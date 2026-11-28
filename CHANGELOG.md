@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The Host ships with a pinned bykit 0.2.4: `bykit run` prints one line per failing pytest or cargo test, `bykit port` no longer starts netstat on Windows, and `bykit page --session` keeps a browser tab open between calls.
+
 ## [0.7.32]
 
 ### Added
