@@ -356,7 +356,10 @@ export function SurfaceTabs({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const closingFocus = useRef<{ id: string; index: number; node: HTMLElement } | null>(null);
   const [menu, setMenu] = useState<SurfaceTabMenu | null>(null);
-  const [fileActionError, setFileActionError] = useState<string | null>(null);
+  const [fileActionError, setFileActionError] = useState<{
+    title: string;
+    details: string;
+  } | null>(null);
   const { revealInFileManager, folderBrowser } = useRemoteFolderBrowser();
   const fileIds = files.map((file) => file.id);
   const focusFileTab = useCallback((id: string | undefined) => {
@@ -557,11 +560,15 @@ export function SurfaceTabs({
     }
     void action.catch((error) => {
       console.error(`Failed to run file-tab action ${id}:`, error);
-      setFileActionError(
-        id === "open-default"
-          ? t("Could not open the file in its default app: {p0}", { p0: String(error) })
-          : t("Could not complete the file action: {p0}", { p0: String(error) }),
-      );
+      setFileActionError({
+        title:
+          id === "open-default"
+            ? t("Couldn’t open the file in its default app")
+            : id === "reveal"
+              ? t("Could not open the folder.")
+              : t("Could not complete this action."),
+        details: String(error),
+      });
     });
   };
 
@@ -809,7 +816,11 @@ export function SurfaceTabs({
         />
       ) : null}
       {fileActionError ? (
-        <FileActionError details={fileActionError} onDismiss={() => setFileActionError(null)} />
+        <FileActionError
+          title={fileActionError.title}
+          details={fileActionError.details}
+          onDismiss={() => setFileActionError(null)}
+        />
       ) : null}
     </PaneHeader>
   );

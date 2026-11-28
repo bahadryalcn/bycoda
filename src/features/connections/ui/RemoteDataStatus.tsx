@@ -208,7 +208,7 @@ export function RemoteDataStatus({
         }
         historyMessage={`${message}\n${noticeDetails}`}
         durationMs={null}
-        extra={<ErrorDetails title={message} detail={noticeDetails} />}
+        detail={noticeDetails}
         action={
           onRefresh
             ? {

@@ -3,12 +3,14 @@ import {
   type PendingNotification,
 } from "./notifications/assistant-notifications";
 import { taskNeedsInput } from "../../src/shared/model/host-contracts/task-stop";
+import { pathKey } from "../../src/shared/lib/paths";
 import { hostModelRoutingService } from "../model-routing/runtime";
 import { HostDomainRefusalError } from "../domains/context";
 import type { AssistantObservation } from "./observations/assistant-observation-journal";
 import { createHash, randomUUID } from "node:crypto";
 import {
   AssistantNarrationReceipts,
+  narrationReceiptKey,
   type NarrationEvent,
   type NarrationReceipt,
   type NarrationIdentity,
@@ -154,7 +156,12 @@ import {
 } from "./work/assistant-owned-work";
 import type { HostTask } from "../../src/features/tasks/model/hostTasks";
 import { stallRecoveryAutonomy } from "./work/assistant-jobs-stall";
-import { GOAL_RESENT, hasErrorCode, resubmitGoal } from "./work/assistant-goal-recovery";
+import {
+  GOAL_MISSING_CLOSED,
+  GOAL_RESENT,
+  hasErrorCode,
+  resubmitGoal,
+} from "./work/assistant-goal-recovery";
 import {
   HostAssistantVoiceContexts,
   type AssistantVoiceToolSource,
@@ -306,6 +313,13 @@ export interface AssistantPorts {
   /** Transport supplies a live source permit and holds it through actual disclosure. */
   taskNotificationAllowed?(notification: AssistantNotification): Promise<boolean>;
   listProjects?(): Promise<{ id: string; path: string; name: string }[]>;
+  /** Summary of one session in its project list, desktop-live sessions included; read-only. */
+  readSessionSummary?(
+    projectId: string,
+    sessionId: string,
+  ): Promise<
+    import("../../src/features/connections/model/protocol").HostSessionSummary | undefined
+  >;
   createGoal?(input: {
     job: AssistantJob;
     profile: AssistantProfile;
@@ -464,6 +478,12 @@ type ChiefIntent = {
 };
 const DAY = 86400000;
 const HOUR = 3600000;
+const GOAL_MISSING_TICK_LIMIT = 3;
+/** A narration claim that never settles stops suppressing the phone push after this long. */
+const NARRATION_CLAIM_GRACE_MS = 90_000;
+/** A job request refused before anything ran: clients see "not sent", never an unknown outcome. */
+const refuseJob = (message: string) =>
+  new HostDomainRefusalError("COMMAND_INVALID", "validation", false, message);
 
 /** One Host-owned supervisor. All requests and ticks share admission. SQLite
  * transactions contain only local durable work; external effects use durable
@@ -665,6 +685,8 @@ export class HostAssistant {
       notify: (value) => this.queueNotification(value),
       activity: (kind, summary, extra) => this.activity(kind, summary, extra),
       onError: (error) => ports.onError?.(error),
+      readSessionSummary: (projectId, sessionId) =>
+        ports.readSessionSummary?.(projectId, sessionId),
     });
     this.ready = Promise.all([
       this.actionJournal.ready,
@@ -1183,6 +1205,14 @@ export class HostAssistant {
       ...value,
       title: (await this.safeOutput(value.title)).slice(0, 200),
       body: (await this.safeOutput(value.body)).slice(0, 2000),
+      ...(value.followed
+        ? {
+            followed: {
+              ...value.followed,
+              title: (await this.safeOutput(value.followed.title)).slice(0, 200),
+            },
+          }
+        : {}),
     });
   }
   async notifications(profile: AssistantProfile): Promise<AssistantNotification[]> {
@@ -1494,6 +1524,34 @@ export class HostAssistant {
   async trackDirectWork(input: TrackedWorkInput): Promise<void> {
     await this.ready;
     await this.tracked.track(input);
+  }
+  /**
+   * Follows one session of a project: the Assistant started it (auto-follow) or the owner asked.
+   * An explicit follow needs a live session; an auto-follow of a just-created desktop session
+   * may precede its list summary and falls back to the given title.
+   */
+  async followSession(
+    projectId: string,
+    sessionId: string,
+    options: { requestedBy?: "assistant" | "owner"; title?: string; threadId?: string } = {},
+  ): Promise<void> {
+    await this.ready;
+    const summary = await this.ports.readSessionSummary?.(projectId, sessionId);
+    const requestedBy = options.requestedBy ?? "owner";
+    if (!summary && requestedBy === "owner") throw new Error("Session not found in this project.");
+    await this.tracked.track({
+      kind: "session",
+      id: sessionId,
+      projectId,
+      title: options.title ?? summary?.title ?? "Session",
+      ...(options.threadId ? { threadId: options.threadId } : {}),
+      requestedBy,
+      notify: "done-and-attention",
+    });
+  }
+  async unfollowSession(projectId: string, sessionId: string): Promise<boolean> {
+    await this.ready;
+    return this.tracked.untrack("session", sessionId, projectId);
   }
   async ownedTaskAllowed(task: HostTask): Promise<boolean> {
     return assistantOwnedTaskAllowed(
@@ -2758,6 +2816,13 @@ export class HostAssistant {
     });
     return this.disposal;
   }
+  private async projectIdForPath(path: string): Promise<string> {
+    const found = ((await this.ports.listProjects?.()) ?? []).find(
+      (project) => pathKey(project.path) === pathKey(path),
+    );
+    if (!found) throw new Error("The project is not known to this Host.");
+    return found.id;
+  }
   private owner(principal: AssistantPrincipal) {
     if (principal !== "owner")
       throw new Error("This action requires the owner's direct authority.");
@@ -2785,9 +2850,29 @@ export class HostAssistant {
     runtime: <T>(id: string, fallback: T) => this.runtime(id, fallback),
     profile: () => this.profile(),
     manualPolicy: () => this.manualPolicy(),
+    projectName: async (projectId: string) =>
+      ((await this.ports.listProjects?.()) ?? []).find((project) => project.id === projectId)?.name,
     ports: this.ports,
     ownerQuestions: this.ownerQuestions,
   });
+  /**
+   * True when a live call already took this followed-work event, so a phone push would repeat it.
+   * A delivered receipt counts; a claim still pending counts only briefly, so a dropped call or a crash
+   * cannot silence the push forever. An unknown delivery does not count: the owner may not have heard it.
+   */
+  async narrationHeard(eventId: string): Promise<boolean> {
+    const room = await this.globalRoomBinding();
+    if (!room) return false;
+    const row = await this.repository.get<Runtime>(
+      "runtime",
+      narrationReceiptKey(room.id, `notification:${eventId}`),
+    );
+    const receipt = row?.value as NarrationReceipt | undefined;
+    return (
+      receipt?.state === "delivered" ||
+      (receipt?.state === "pending" && this.now() - row!.updatedAt <= NARRATION_CLAIM_GRACE_MS)
+    );
+  }
   private narrationSource = (eventId: string) => narrationSource(this.narrationDeps(), eventId);
   private narrationSourceAuthorized = (event: NarrationEvent) =>
     narrationSourceAuthorized(this.narrationDeps(), event);
@@ -3263,7 +3348,6 @@ export class HostAssistant {
         }
         const profile = await this.profile();
         if (
-          (!profile.voiceNarration && profile.proactiveSpeech === "never") ||
           !profile.enabled ||
           !profile.setupComplete ||
           narrationQuietHours(profile, this.now()) ||
@@ -3724,6 +3808,20 @@ export class HostAssistant {
             "The owner changed conversation retention.",
           );
         }, "critical");
+        return { ok: true };
+      }
+      case "tracked.follow":
+      case "tracked.unfollow": {
+        this.owner(principal);
+        const projectId = await this.projectIdForPath(input.projectPath);
+        if (input.op === "tracked.unfollow") {
+          await this.unfollowSession(projectId, input.sessionId);
+          return { ok: true };
+        }
+        await this.followSession(projectId, input.sessionId, {
+          requestedBy: "assistant",
+          ...(input.title ? { title: input.title } : {}),
+        });
         return { ok: true };
       }
       case "voice.language.record": {
@@ -4709,9 +4807,9 @@ export class HostAssistant {
         this.owner(principal);
         const job = await this.require<AssistantJob>("jobs", input.id);
         if (job.version !== input.expectedVersion)
-          throw new Error("Job changed; refresh before reviewing task deletion.");
+          throw refuseJob("Job changed; refresh before reviewing task deletion.");
         if (!this.ports.jobDeletion)
-          throw new Error("Canonical task deletion is unavailable on this Host.");
+          throw refuseJob("Canonical task deletion is unavailable on this Host.");
         return { deleteReview: await this.ports.jobDeletion.review(job) };
       }
       case "jobs.deleteAbort": {
@@ -4720,7 +4818,7 @@ export class HostAssistant {
         if (job.version !== input.expectedVersion)
           throw new Error("Job changed; refresh before keeping its tasks.");
         if (!this.ports.jobDeletion)
-          throw new Error("Canonical task deletion is unavailable on this Host.");
+          throw refuseJob("Canonical task deletion is unavailable on this Host.");
         return {
           job: await this.ports.jobDeletion.abort(job, this.now(), (state) =>
             this.repository.put<AssistantJob>(
@@ -4872,23 +4970,23 @@ export class HostAssistant {
       }
       case "jobs.replan": {
         if (principal === "assistant")
-          throw new Error("Replanning requires the owner or the supervisor.");
+          throw refuseJob("Replanning requires the owner or the supervisor.");
         if (principal === "chief" && !(await this.supervisionAllowed()))
-          throw new Error("Automatic replanning requires current Chief autonomy.");
+          throw refuseJob("Automatic replanning requires current Chief autonomy.");
         const profile = await this.profile();
         const usage = await this.usage(profile);
         if (usage.mode !== "run" || (await this.runtime("paused", false)))
-          throw new Error("The supervisor is paused or restricted by its budget.");
-        if (!this.ports.replanGoal) throw new Error("Goal replanning is unavailable.");
+          throw refuseJob("The supervisor is paused or restricted by its budget.");
+        if (!this.ports.replanGoal) throw refuseJob("Goal replanning is unavailable.");
         const job = await this.require<AssistantJob>("jobs", input.id);
-        if (job.kind === "quick") throw new Error("Quick actions do not use goal replanning.");
+        if (job.kind === "quick") throw refuseJob("Quick actions do not use goal replanning.");
         if (job.version !== input.expectedVersion)
-          throw new Error("Job changed; reload before replanning.");
+          throw refuseJob("Job changed; reload before replanning.");
         if (!job.goalId || terminal.has(job.status) || job.status === "paused")
-          throw new Error("Only an active unpaused linked goal may be replanned.");
+          throw refuseJob("Only an active unpaused linked goal may be replanned.");
         const attempts = await this.runtime<number>(`replans:${job.id}`, 0);
         if (attempts >= 3)
-          throw new Error("Automatic replan limit reached; the owner must review this job.");
+          throw refuseJob("Automatic replan limit reached; the owner must review this job.");
         await this.store.transaction(async () => {
           if (principal === "chief" && !(await this.supervisionAllowed()))
             throw new Error("Automatic replanning requires current Chief autonomy.");
@@ -5241,10 +5339,10 @@ export class HostAssistant {
     taskDeleteToken?: string,
   ): Promise<AssistantJob> {
     const job = await this.require<AssistantJob>("jobs", id);
-    if (job.version !== expectedVersion) throw new Error("Job changed; reload before changing it.");
+    if (job.version !== expectedVersion) throw refuseJob("Job changed; reload before changing it.");
     if (action === "delete" && deleteTasks) {
       if (!this.ports.jobDeletion || !taskDeleteToken)
-        throw new Error("Review the exact canonical task deletion scope first.");
+        throw refuseJob("Review the exact canonical task deletion scope first.");
       try {
         return await this.ports.jobDeletion.delete(
           job,
@@ -5300,19 +5398,30 @@ export class HostAssistant {
       }
     }
     if (await this.ports.jobDeletion?.pending(id))
-      throw new Error(
+      throw refuseJob(
         "Resolve the pending task deletion by retrying its reviewed scope or choosing Keep job and tasks; no Stop will be replayed.",
       );
     if (action === "resume" && job.awaitingOwnerRestart)
-      throw new Error(
+      throw refuseJob(
         "Review and explicitly restart the restored tasks from the task board; restoring never starts work.",
       );
     if (action === "resume" && terminal.has(job.status))
-      throw new Error("A finished or cancelled job cannot restart; submit a new job.");
+      throw refuseJob("A finished or cancelled job cannot restart; submit a new job.");
+    let goalMissing = false;
     if (job.goalId && !terminal.has(job.status)) {
       if (!this.ports.controlGoal)
-        throw new Error("Goal control is unavailable; this job has not been stopped.");
-      await this.ports.controlGoal(job.goalId, action === "delete" ? "stop" : action, job);
+        throw refuseJob("Goal control is unavailable; this job has not been stopped.");
+      try {
+        await this.ports.controlGoal(job.goalId, action === "delete" ? "stop" : action, job);
+      } catch (error) {
+        if (!hasErrorCode(error, "ASSISTANT_GOAL_MISSING")) throw error;
+        // Nothing runs behind a goal row that is gone: closing the job is the whole stop.
+        if (action !== "stop" && action !== "delete")
+          throw refuseJob(
+            `${error instanceof Error ? error.message : String(error)} Stop or delete the job instead.`,
+          );
+        goalMissing = true;
+      }
     }
     return this.store.transaction(async () => {
       const status: AssistantJobStatus =
@@ -5335,7 +5444,12 @@ export class HostAssistant {
         receipt.fingerprint === assistantQuickFingerprint(job);
       const value: AssistantJob =
         job.kind !== "quick"
-          ? { ...job, status, updatedAt: this.now() }
+          ? {
+              ...job,
+              status,
+              ...(goalMissing ? { summary: GOAL_MISSING_CLOSED } : {}),
+              updatedAt: this.now(),
+            }
           : job.projectId === null
             ? {
                 ...job,
@@ -5763,6 +5877,45 @@ export class HostAssistant {
         ),
       "critical",
     );
+  }
+  /** Counts one more tick that found the job's goal row gone; the third closes the job as failed. */
+  private countGoalMissing(job: AssistantProjectJob) {
+    const ticks = (job.goalMissingTicks ?? 0) + 1;
+    return this.store.transaction(async () => {
+      if (ticks < GOAL_MISSING_TICK_LIMIT) {
+        await this.repository.put(
+          "jobs",
+          { ...job, goalMissingTicks: ticks, updatedAt: this.now() },
+          job.version,
+        );
+        return this.activity("job.goalMissing", "The job's goal row is unavailable.", {
+          jobId: job.id,
+        });
+      }
+      await this.repository.put(
+        "jobs",
+        {
+          ...job,
+          goalMissingTicks: ticks,
+          status: "failed",
+          summary: GOAL_MISSING_CLOSED,
+          updatedAt: this.now(),
+        },
+        job.version,
+      );
+      const event = await this.activity("job.failed", GOAL_MISSING_CLOSED, { jobId: job.id });
+      await this.queueNotification({
+        id: event.id,
+        kind: "job.failed",
+        title: job.title,
+        body: GOAL_MISSING_CLOSED,
+        createdAt: this.now(),
+        jobId: job.id,
+        projectId: job.projectId,
+        projectIds: assistantJobProjectIds(job),
+      });
+      return event;
+    }, "critical");
   }
   private async holdJobScope(job: AssistantJob, error: unknown) {
     const summary = `Goal source needs owner attention: ${String(error).slice(0, 1000)}`;
@@ -6493,6 +6646,8 @@ export class HostAssistant {
     }
     await this.syncHoursHolds(profile);
     if (profile.enabled && profile.setupComplete) await fireDueReminders(this.reminderDeps());
+    // Following work is observation, not an effect: a paused Assistant still tells the owner.
+    if (profile.enabled && profile.setupComplete) await this.tracked.tick(profile);
     if (
       this.emergencyStop ||
       !profile.enabled ||
@@ -6604,7 +6759,13 @@ export class HostAssistant {
           if (hasErrorCode(error, "ASSISTANT_JOB_SCOPE")) await this.holdJobScope(job, error);
           else if (await resubmitGoal(error, job, profile, this.ports))
             events.push(await this.activity("job.resubmitted", GOAL_RESENT, { jobId: job.id }));
-          else await this.recordJobProblem(job.id, jobLog.jobStatusFailureSummary(error));
+          else if (
+            hasErrorCode(error, "ASSISTANT_GOAL_MISSING") &&
+            // A planning job with no work yet is still resubmitted each tick, not given up on.
+            (job.status !== "planning" || job.taskIds.length > 0 || job.sessionIds.length > 0)
+          ) {
+            if (!terminal.has(job.status)) events.push(await this.countGoalMissing(job));
+          } else await this.recordJobProblem(job.id, jobLog.jobStatusFailureSummary(error));
           continue;
         }
         if (status.sessionQuestions) {
@@ -6663,7 +6824,12 @@ export class HostAssistant {
           JSON.stringify(status.progress) !== JSON.stringify(job.progress) ||
           JSON.stringify(status.taskIds) !== JSON.stringify(job.taskIds) ||
           JSON.stringify(status.sessionIds) !== JSON.stringify(job.sessionIds);
-        if (stateChanged || charged !== job.tokens || tokensComplete !== job.tokensComplete) {
+        if (
+          stateChanged ||
+          charged !== job.tokens ||
+          tokensComplete !== job.tokensComplete ||
+          job.goalMissingTicks !== undefined
+        ) {
           job = await this.store.transaction(async () => {
             const next = await this.repository.put(
               "jobs",
@@ -6676,6 +6842,7 @@ export class HostAssistant {
                 summary,
                 tokens: charged,
                 tokensComplete,
+                goalMissingTicks: undefined,
                 updatedAt: this.now(),
               },
               job.version,
@@ -6718,7 +6885,6 @@ export class HostAssistant {
           await this.tracked.nudgeStalled(job, status.sessionIds, profile);
       }
     }
-    await this.tracked.tick(profile);
     const manualState = await this.manualTick(profile);
     incompleteUsage ||= manualState.incomplete;
     await this.store.transaction(async () => {

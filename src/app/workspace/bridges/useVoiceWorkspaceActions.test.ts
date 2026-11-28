@@ -389,6 +389,39 @@ describe("voice workspace owner actions", () => {
     });
   });
 
+  it("asks the Host to follow a submitted session once, never a draft, and survives a follow failure", async () => {
+    const onCreate = vi.fn().mockResolvedValue("created");
+    const onFollowCreated = vi.fn().mockResolvedValue(undefined);
+    const { execute } = setup({ onCreate, onFollowCreated });
+    await execute("workspace.sessions.create", {
+      projectPath: "/project",
+      requestId: "draft",
+      prompt: "unsent text",
+    });
+    expect(onFollowCreated).not.toHaveBeenCalled();
+    expect(
+      await execute("workspace.sessions.create", {
+        projectPath: "/project",
+        requestId: "work",
+        prompt: "Build it",
+        submit: true,
+      }),
+    ).toMatchObject({ status: "accepted", sessionId: "created", submitted: true });
+    expect(onFollowCreated).toHaveBeenCalledExactlyOnceWith({
+      sessionId: "created",
+      projectPath: "/project",
+    });
+    onFollowCreated.mockRejectedValueOnce(new Error("host offline"));
+    expect(
+      await execute("workspace.sessions.create", {
+        projectPath: "/project",
+        requestId: "work-2",
+        prompt: "More",
+        submit: true,
+      }),
+    ).toMatchObject({ status: "accepted", submitted: true });
+  });
+
   it("rejects malformed actions before calling owner callbacks", async () => {
     const onArchive = vi.fn();
     const { execute } = setup({ onArchive });

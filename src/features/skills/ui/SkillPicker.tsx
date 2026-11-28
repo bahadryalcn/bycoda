@@ -12,12 +12,18 @@ import { Button } from "../../../shared/ui/Button";
 import { ListRow } from "../../../shared/ui/ListRow";
 import { skillPickerDescription, skillScopeLabel } from "../model/skillPickerLabels";
 import { t, useLocale } from "../../../shared/i18n";
-import { File, Plus, SkillGroupIcon, SkillIcon, Terminal } from "../../../shared/ui/icons";
+import { File, SkillGroupIcon, SkillIcon, Terminal } from "../../../shared/ui/icons";
+import {
+  usePickerWindow,
+  type PickerWindowEntry,
+} from "../../../shared/ui/picker/usePickerWindow";
 import {
   Fragment,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
+  type CSSProperties,
   type FormEvent,
   type ReactNode,
   type MouseEvent as ReactMouseEvent,
@@ -33,92 +39,32 @@ import {
 } from "../../sessions/data/parentInputClosure";
 
 type Props = {
-  parentSessionId?: string;
   skills: Skill[];
   /** What a row starts with: `/` for commands, `$` for Codex skills. */
   prefix?: "/" | "$";
   query: string;
   active: number;
-  creating: boolean;
-  cwd: string;
   compact?: boolean;
-  showCreate?: boolean;
-  error?: string | null;
-  busy?: boolean;
   /** Id of the listbox; rows derive their ids from it so an owning field can reference the active row. */
   listId?: string;
   onActive: (index: number) => void;
   onPick: (skill: Skill) => void;
-  onStartCreate: () => void;
-  onCancelCreate: () => void;
-  onCreate: (name: string, scope: "project" | "user") => void;
 };
+
+/** Lists longer than this mount only the rows near the viewport, so typing stays fast. */
+const SKILL_PICKER_WINDOW_THRESHOLD = 40;
 
 /** Stable id of the row at `index`, for `aria-activedescendant` on the owning field. */
 export function skillOptionId(listId: string, index: number): string {
   return `${listId}-option-${index}`;
 }
 
-export function SkillPicker({
-  parentSessionId,
-  skills,
-  prefix = "/",
-  query,
-  active,
-  creating,
-  cwd,
-  compact = false,
-  showCreate = true,
-  error,
-  busy,
-  listId,
-  onActive,
-  onPick,
-  onStartCreate,
-  onCancelCreate,
-  onCreate,
-}: Props) {
+/** Read-only command and skill list; skills are created from the Skills screen, not here. */
+export function SkillPicker(props: Props) {
   useLocale();
   return (
     <div data-skill-picker className="flex min-h-0 flex-col">
-      {creating ? (
-        <CreateSkillForm
-          parentSessionId={parentSessionId}
-          query={query}
-          cwd={cwd}
-          error={error}
-          busy={busy}
-          onCancel={onCancelCreate}
-          onCreate={onCreate}
-        />
-      ) : (
-        <>
-          <SkillPickerList
-            skills={skills}
-            prefix={prefix}
-            query={query}
-            active={active}
-            compact={compact}
-            listId={listId}
-            onActive={onActive}
-            onPick={onPick}
-          />
-          {showCreate ? (
-            <div className="flex shrink-0 justify-end px-3 pb-2 pt-1">
-              <Button
-                variant="secondary"
-                size="sm"
-                type="button"
-                startIcon={<Plus />}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={onStartCreate}
-              >
-                {t("New skill")}
-              </Button>
-            </div>
-          ) : null}
-        </>
-      )}
+      <SkillPickerList {...props} prefix={props.prefix ?? "/"} />
     </div>
   );
 }
@@ -144,22 +90,42 @@ function SkillPickerList({
 }) {
   useLocale();
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
+  const listRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef<HTMLButtonElement>(null);
   const pointer = useRef({ x: Number.NaN, y: Number.NaN, allow: false });
   const fromPointer = useRef(false);
 
+  // Headings and options in display order; a long list mounts only the entries near the viewport.
+  const browsing = !query.trim();
+  const entries: PickerWindowEntry[] = [];
+  const entryOf: number[] = [];
+  skills.forEach((skill, index) => {
+    const section = sectionOf(skill);
+    if (browsing && section !== (index > 0 ? sectionOf(skills[index - 1]) : "commands"))
+      entries.push({ kind: "heading", key: `heading:${section}`, group: section, groupKey: section });
+    entryOf[index] = entries.length;
+    entries.push({ kind: "option", key: skillKey(skill), index });
+  });
+  const windowed = entries.length > SKILL_PICKER_WINDOW_THRESHOLD;
+  const win = usePickerWindow(entries, () => listRef.current, windowed);
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Re-arms pointer hover only after the pointer moves over a new result list.
   useEffect(() => {
     pointer.current.allow = false;
   }, [skills]);
 
-  // Keep the selected result visible when ranking changes without changing its index.
+  const revealActive = useEffectEvent(() => {
+    if (windowed) win.scrollToEntry(entryOf[active] ?? 0);
+    else activeRef.current?.scrollIntoView({ block: "nearest" });
+  });
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keeps the keyboard-selected row visible in the scrolled list when ranking or the active index changes.
   useEffect(() => {
     if (fromPointer.current) {
       fromPointer.current = false;
       return;
     }
     pointer.current.allow = false;
-    activeRef.current?.scrollIntoView({ block: "nearest" });
+    revealActive();
   }, [active, skills]);
 
   const onListMouseMove = (e: ReactMouseEvent<HTMLDivElement>) => {
@@ -189,44 +155,39 @@ function SkillPickerList({
     );
   }
 
-  return (
-    <PickerListRoot
-      ref={lockOverscroll}
-      id={listId}
-      label={t("Commands and skills")}
-      onMouseMove={onListMouseMove}
-      className={`${compact ? "max-h-48" : "max-h-[min(240px,40vh)]"} min-h-0 overflow-y-auto overscroll-none px-1 py-1`}
-    >
-      {skills.map((skill, index) => {
-        const group = isSkillGroupPickerItem(skill) ? skill : null;
-        const highlighted = index === active;
-        const description = group ? group.members.join(", ") : skillPickerDescription(skill);
-        const section = sectionOf(skill);
-        const showHeading =
-          !query.trim() && section !== (index > 0 ? sectionOf(skills[index - 1]) : "commands");
-        return (
-          <Fragment
-            key={
-              group ? `group:${group.groupId}` : `${skill.kind}:${skill.source}:${skill.invocation}`
-            }
-          >
-            {showHeading ? (
-              <Text
-                as="p"
-                size="caption"
-                tone="secondary"
-                weight="medium"
-                className="px-2 pb-0.5 pt-1.5"
-              >
-                {SECTION_HEADINGS[section]()}
-              </Text>
-            ) : null}
+  // A windowed entry sits in a measured wrapper so the window learns its real height.
+  const renderEntry = (entry: PickerWindowEntry, position: number, measured: boolean) => {
+    const content = entryContent(entry);
+    return measured ? (
+      <div key={entry.key} ref={win.measureElement} data-index={position}>
+        {content}
+      </div>
+    ) : (
+      <Fragment key={entry.key}>{content}</Fragment>
+    );
+  };
+
+  const entryContent = (entry: PickerWindowEntry) => {
+    if (entry.kind === "heading")
+      return (
+        <Text as="p" size="caption" tone="secondary" weight="medium" className="px-2 pb-0.5 pt-1.5">
+          {SECTION_HEADINGS[entry.group as PickerSection]()}
+        </Text>
+      );
+    const index = entry.index;
+    const skill = skills[index]!;
+    const group = isSkillGroupPickerItem(skill) ? skill : null;
+    const highlighted = index === active;
+    const description = group ? group.members.join(", ") : skillPickerDescription(skill);
+    return (
             <ListRow
               data-has-description={!compact && description ? "" : undefined}
               ref={highlighted ? activeRef : undefined}
               id={listId ? skillOptionId(listId, index) : undefined}
               role="option"
               aria-selected={highlighted}
+              aria-setsize={windowed ? skills.length : undefined}
+              aria-posinset={windowed ? index + 1 : undefined}
               active={highlighted}
               icon={
                 group ? (
@@ -284,11 +245,53 @@ function SkillPickerList({
                 ) : null}
               </span>
             </ListRow>
-          </Fragment>
-        );
-      })}
+    );
+  };
+
+  const rows = windowed
+    ? win.items.map((item) => {
+        const entry = entries[item.index];
+        return entry ? renderEntry(entry, item.index, true) : null;
+      })
+    : entries.map((entry, position) => renderEntry(entry, position, false));
+  const lead = windowed ? (win.items[0]?.start ?? 0) : 0;
+  const tail =
+    windowed && win.items.length ? win.totalSize - win.items[win.items.length - 1]!.end : 0;
+
+  return (
+    <PickerListRoot
+      ref={(element: HTMLDivElement | null) => {
+        listRef.current = element;
+        lockOverscroll(element);
+      }}
+      id={listId}
+      label={t("Commands and skills")}
+      onMouseMove={onListMouseMove}
+      className={`${compact ? "max-h-48" : "max-h-[min(240px,40vh)]"} min-h-0 overflow-y-auto overscroll-none px-1 py-1`}
+    >
+      {lead > 0 ? (
+        <div
+          aria-hidden
+          className="[block-size:var(--skill-picker-spacer)]"
+          style={{ "--skill-picker-spacer": `${lead}px` } as CSSProperties}
+        />
+      ) : null}
+      {rows}
+      {tail > 0 ? (
+        <div
+          aria-hidden
+          className="[block-size:var(--skill-picker-spacer)]"
+          style={{ "--skill-picker-spacer": `${tail}px` } as CSSProperties}
+        />
+      ) : null}
     </PickerListRoot>
   );
+}
+
+function skillKey(skill: Skill): string {
+  return isSkillGroupPickerItem(skill)
+    ? `group:${skill.groupId}`
+    : `${skill.kind}:${skill.source}:${skill.invocation}`;
 }
 
 /**

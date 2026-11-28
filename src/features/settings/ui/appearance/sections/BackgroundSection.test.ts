@@ -31,7 +31,8 @@ it("previews image blur during a drag and saves only on release", async () => {
     onChatBackgroundBlur: save,
   } as unknown as AppearanceSettings;
   await act(async () => root.render(createElement(ChatBackgroundCard, { appearance })));
-  const slider = host.querySelector<HTMLElement>('[role="slider"]')!;
+  // The blur slider is the only one reading in px; the visibility sliders read in %.
+  const slider = host.querySelector<HTMLElement>('[role="slider"][aria-valuetext="0px"]')!;
   const thumbs = slider.parentElement!.parentElement!;
   const control = thumbs.parentElement!;
   const track = control.firstElementChild!;

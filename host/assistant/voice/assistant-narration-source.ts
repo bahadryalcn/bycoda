@@ -10,6 +10,9 @@ import type { ManualSupervisionPolicy } from "../../../src/shared/model/assistan
 import { assistantJobProjectIds } from "../../../src/shared/model/assistantProjects";
 import { assistantPolicy } from "../../../src/shared/model/assistantPolicy";
 import { truncateGraphemes } from "../../../src/shared/lib/text/truncate";
+import { translateInLocale } from "../../../src/shared/i18n/core";
+import { resolveLocale, type Locale } from "../../../src/shared/i18n/languages";
+import type { FollowedWork } from "../work/assistant-tracked-work";
 import type { AssistantRepository } from "../repository";
 import type { AssistantPorts } from "../service";
 import type { RoomManagementAdmission } from "../management/assistant-management-turn";
@@ -20,6 +23,7 @@ type Notice = Omit<AssistantNotification, "eligible" | "deferredReason"> & {
   projectId?: string;
   taskId?: string;
   taskCreatedAt?: number;
+  followed?: FollowedWork;
 };
 /** What narration sources read from the assistant service. */
 export type NarrationSourceDeps = {
@@ -29,6 +33,8 @@ export type NarrationSourceDeps = {
   runtime<T>(id: string, fallback: T): Promise<T>;
   profile(): Promise<AssistantProfile>;
   manualPolicy(): Promise<ManualSupervisionPolicy>;
+  /** Display name of a project, for spoken followed-work updates. */
+  projectName?(projectId: string): Promise<string | undefined>;
   ports: { taskNotificationAllowed?(notification: AssistantNotification): Promise<boolean> };
   ownerQuestions: {
     get(id: string): Promise<{
@@ -42,9 +48,82 @@ export type NarrationSourceDeps = {
     }>;
   };
 };
-/** Proactive reminders follow the proactive-speech setting; job updates need the narration switch. */
+/**
+ * Proactive reminders follow the proactive-speech setting and job updates need the narration switch.
+ * Followed work was asked for by the assistant or the owner, so it is spoken either way.
+ */
 export const narrationKindAllowed = (profile: AssistantProfile, kind: NarrationEvent["kind"]) =>
-  kind === "reminder" ? profile.proactiveSpeech !== "never" : !!profile.voiceNarration;
+  kind === "followed-work"
+    ? true
+    : kind === "reminder"
+      ? profile.proactiveSpeech !== "never"
+      : !!profile.voiceNarration;
+/** Undelivered followed-work events stay narratable this long; other events only 5 minutes. */
+const FOLLOWED_WORK_MS = 2 * 60 * 60_000;
+const narrationMaxAge = (event: NarrationEvent) =>
+  event.kind === "followed-work" ? FOLLOWED_WORK_MS : 300_000;
+const TRACKED_NOTICE = "notification:tracked:";
+const FOLLOWED_STATES: Record<string, string> = {
+  "job.done": "The {p2} {p1} in the {p0} project finished.",
+  "job.failed": "The {p2} {p1} in the {p0} project failed.",
+  "job.waiting": "The {p2} {p1} in the {p0} project needs your input.",
+  "job.stalled": "The {p2} {p1} in the {p0} project has stalled.",
+};
+const FOLLOWED_KINDS: Record<string, string> = {
+  session: "tracked session",
+  goal: "tracked goal",
+  task: "tracked task",
+  crew: "tracked crew run",
+  job: "tracked job",
+  automation: "tracked automation run",
+};
+/** The owner's language: the profile's, or the last one they spoke when it is "auto". */
+async function ownerLocale(deps: NarrationSourceDeps): Promise<Locale> {
+  const profile = await deps.profile();
+  const language =
+    !profile.language || profile.language === "auto"
+      ? (await deps.runtime<{ language: string } | null>("lastSpokenLanguage", null))?.language
+      : profile.language;
+  return resolveLocale(language ? [language] : []);
+}
+/** A followed session, goal, task, crew run or job that finished, failed, stalled or needs the owner. */
+async function followedWorkSource(
+  deps: NarrationSourceDeps,
+  eventId: string,
+): Promise<NarrationEvent | undefined> {
+  const notice = await deps.runtime<Notice | null>(eventId, null);
+  const template = notice && FOLLOWED_STATES[notice.kind];
+  if (
+    !notice ||
+    !template ||
+    !notice.followed ||
+    !notice.projectId ||
+    notice.acknowledgedAt !== undefined ||
+    notice.supersededBy ||
+    notice.createdAt > deps.now() ||
+    deps.now() - notice.createdAt > FOLLOWED_WORK_MS
+  )
+    return undefined;
+  const { kind, id, title } = notice.followed;
+  // Untracking withdraws the follow, and so the pending announcement.
+  if (!(await deps.runtime<unknown>(`tracked:${kind}:${id}`, null))) return undefined;
+  const locale = await ownerLocale(deps);
+  const project = (await deps.projectName?.(notice.projectId)) ?? notice.projectId;
+  const text = await translateInLocale(locale, template, {
+    p0: truncateGraphemes(project.replace(/\s+/g, " ").trim(), 80),
+    p1: truncateGraphemes(title.replace(/\s+/g, " ").trim(), 80),
+    p2: await translateInLocale(locale, FOLLOWED_KINDS[kind] ?? FOLLOWED_KINDS.job),
+  });
+  return {
+    eventId,
+    kind: "followed-work",
+    text,
+    createdAt: notice.createdAt,
+    projectIds: [notice.projectId],
+    accountProofs: [],
+    sourceVersion: String(notice.createdAt),
+  };
+}
 export const narrationQuietHours = (profile: AssistantProfile, now: number) => {
   const hour = new Date(now).getHours();
   return (
@@ -117,6 +196,7 @@ export async function narrationSource(
   eventId: string,
 ): Promise<NarrationEvent | undefined> {
   if (eventId.startsWith(REMINDER)) return reminderSource(deps, eventId);
+  if (eventId.startsWith(TRACKED_NOTICE)) return followedWorkSource(deps, eventId);
   if (eventId.startsWith("question:")) {
     const row = await deps.store.db
       .prepare("SELECT value FROM assistant_owner_questions WHERE id=?")
@@ -271,6 +351,8 @@ export async function narrationSourceAuthorized(
   event: NarrationEvent,
 ): Promise<boolean> {
   if (event.eventId.startsWith(REMINDER)) return !!(await reminderSource(deps, event.eventId));
+  if (event.eventId.startsWith(TRACKED_NOTICE))
+    return !!(await followedWorkSource(deps, event.eventId));
   if (event.eventId.startsWith("question:")) {
     const question = (await deps.ownerQuestions.get(event.eventId.slice(9))).ownerQuestion;
     return (
@@ -317,7 +399,7 @@ export async function pendingNarrationEvents(input: PendingInput): Promise<Narra
       .all()),
     ...(await deps.store.db
       .prepare(
-        "SELECT id FROM assistant_runtime WHERE ((id>='notification:observation:' AND id<'notification:observation;') OR (id>='notification:reminder:' AND id<'notification:reminder;')) AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 100",
+        "SELECT id FROM assistant_runtime WHERE ((id>='notification:observation:' AND id<'notification:observation;') OR (id>='notification:reminder:' AND id<'notification:reminder;') OR (id>='notification:tracked:' AND id<'notification:tracked;')) AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 100",
       )
       .all()),
   ].map((row) => String(row.id));
@@ -333,7 +415,7 @@ export async function pendingNarrationEvents(input: PendingInput): Promise<Narra
       if (
         !event ||
         !narrationKindAllowed(profile, event.kind) ||
-        deps.now() - event.createdAt > 300_000 ||
+        deps.now() - event.createdAt > narrationMaxAge(event) ||
         event.createdAt > deps.now() ||
         !(await receipts.available(identity.threadId, event.eventId))
       )

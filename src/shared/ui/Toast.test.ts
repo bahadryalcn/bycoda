@@ -381,6 +381,45 @@ it("places the action after the message and blocks a second activation while pen
   }
 });
 
+it("shows a short detail in the card and puts a long one behind Details at the bottom end", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const notice = (detail: string) =>
+    createElement(Toast, {
+      tone: "danger",
+      message: "Couldn’t open the folder",
+      detail,
+      action: { label: "Retry", onClick: vi.fn() },
+      onDismiss: vi.fn(),
+    });
+  const buttons = () =>
+    [...document.querySelectorAll('[role="alert"] button')].map((b) => b.textContent);
+  try {
+    act(() => root.render(notice("Expected an absolute file path")));
+    const alert = document.querySelector('[role="alert"]')!;
+    expect(alert.textContent).toContain("Expected an absolute file path");
+    expect(buttons().some((label) => label?.startsWith("Details"))).toBe(false);
+
+    act(() => root.render(notice("Error: spawn ENOENT\n    at onexit (child_process:286:19)")));
+    expect(alert.textContent).not.toContain("spawn ENOENT");
+    const labels = buttons();
+    const details = labels.findIndex((label) => label?.startsWith("Details"));
+    expect(details).toBeGreaterThanOrEqual(0);
+    // Details sits before the one action, in the card's bottom row.
+    expect(details).toBeLessThan(labels.indexOf("Retry"));
+
+    act(() => root.render(notice("Couldn’t open the folder.")));
+    expect(buttons().some((label) => label?.startsWith("Details"))).toBe(false);
+    expect(alert.textContent?.match(/Couldn’t open the folder/g)).toHaveLength(1);
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("uses the routine corner by default and honours an explicit placement", () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");

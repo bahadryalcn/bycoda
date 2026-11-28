@@ -1,6 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { monotonicNow } from "../../src/shared/lib/time/timestamps";
 import { captureRoomProject } from "../assistant/management/assistant-management-dispatch";
+import type {
+  VerifiedProject,
+  VisibilityIdentity,
+} from "../assistant/native/assistant-visibility-admission";
+import { rememberVoiceCallProof, takeVoiceCallProof } from "../voice/voice-call-budget";
 import { type NativeLibraryProof } from "../assistant/native/assistant-native-library-proof";
 import { type NativeVoiceLease } from "../assistant/native/assistant-native-voice-leases";
 import { verifyAssistantNotificationReceipt } from "../assistant/native/assistant-notification-receipt";
@@ -210,24 +215,64 @@ export function createAssistantDisclosureRuntime(
     const operationHash = createHash("sha256")
       .update(JSON.stringify([call.family, call.action, call.input]))
       .digest("hex");
-    const captured = (await dependencies.conversationDesktop.callAssistantThread(
-      "privacy.scope.capture",
-      { action: call.action, requestId: call.requestId, operationHash },
-      {
-        threadId: call.threadId,
-        environmentId: dependencies.engine.store.environmentId,
-        projectId: call.projectId,
-        targetProjectCwd: project.cwd,
-        ...(expectedDeviceHash ? { targetDeviceHash: expectedDeviceHash } : {}),
-      },
-      authorized,
-    )) as { relayId: string; envelope: unknown; deviceHash: string };
-    if (!/^[a-f0-9]{64}$/.test(captured.deviceHash))
-      throw new Error("Native project source device is unavailable.");
-    if (expectedDeviceHash && captured.deviceHash !== expectedDeviceHash)
-      throw new Error("Native project source device changed.");
+    // One voice tool call proves its project scope once: the later stage of the same call holds
+    // that proof again (same call id, action, operation, project and device, at most 5 s old).
+    const proofKey = JSON.stringify([
+      "scope",
+      call.requestId,
+      call.action,
+      operationHash,
+      call.threadId,
+      call.projectId,
+      project.cwd,
+      expectedDeviceHash ?? "",
+    ]);
+    const remembered = takeVoiceCallProof<{ proof: VerifiedProject; deviceHash: string }>(proofKey);
+    const reusable =
+      remembered && dependencies.visibilityAdmission.canReuse(remembered.proof)
+        ? remembered
+        : undefined;
+    let captured: { relayId: string; envelope: unknown; deviceHash: string } | undefined;
+    if (!reusable) {
+      captured = (await dependencies.conversationDesktop.callAssistantThread(
+        "privacy.scope.capture",
+        { action: call.action, requestId: call.requestId, operationHash },
+        {
+          threadId: call.threadId,
+          environmentId: dependencies.engine.store.environmentId,
+          projectId: call.projectId,
+          targetProjectCwd: project.cwd,
+          ...(expectedDeviceHash ? { targetDeviceHash: expectedDeviceHash } : {}),
+        },
+        authorized,
+      )) as { relayId: string; envelope: unknown; deviceHash: string };
+      if (!/^[a-f0-9]{64}$/.test(captured.deviceHash))
+        throw new Error("Native project source device is unavailable.");
+      if (expectedDeviceHash && captured.deviceHash !== expectedDeviceHash)
+        throw new Error("Native project source device changed.");
+    }
+    const deviceHash = reusable?.deviceHash ?? captured!.deviceHash;
+    const held = (valid: () => boolean, identity: VisibilityIdentity) =>
+      dependencies.engine.store.withProjectIdentityRead(
+        [{ projectId: call.projectId!, cwd: project.cwd }],
+        (identityValid) =>
+          dependencies.engine.store.db.withAuthorization(
+            async () =>
+              valid() && identityValid() && (await authorized()) && valid() && identityValid(),
+            async () => {
+              captureRoomProject(call.projectId!, project.cwd);
+              return body(() => valid() && identityValid(), {
+                deviceHash,
+                projectCwd: project.cwd,
+                ...identity,
+              });
+            },
+          ),
+      );
+    if (reusable)
+      return dependencies.visibilityAdmission.withReusedCapture(reusable.proof, authorized, held);
     return dependencies.visibilityAdmission.withCapture(
-      captured.envelope,
+      captured!.envelope,
       {
         environmentId: dependencies.engine.store.environmentId,
         threadId: call.threadId,
@@ -236,26 +281,11 @@ export function createAssistantDisclosureRuntime(
         action: call.action,
         requestId: call.requestId,
         operationHash,
-        relayId: captured.relayId,
+        relayId: captured!.relayId,
       },
       authorized,
-      (valid, identity) =>
-        dependencies.engine.store.withProjectIdentityRead(
-          [{ projectId: call.projectId!, cwd: project.cwd }],
-          (identityValid) =>
-            dependencies.engine.store.db.withAuthorization(
-              async () =>
-                valid() && identityValid() && (await authorized()) && valid() && identityValid(),
-              async () => {
-                captureRoomProject(call.projectId!, project.cwd);
-                return body(() => valid() && identityValid(), {
-                  deviceHash: captured.deviceHash,
-                  projectCwd: project.cwd,
-                  ...identity,
-                });
-              },
-            ),
-        ),
+      held,
+      (proof) => rememberVoiceCallProof(proofKey, { proof, deviceHash }),
     );
   };
   let taskNotificationReadyUntil = 0;

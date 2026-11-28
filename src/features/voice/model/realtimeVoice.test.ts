@@ -590,6 +590,59 @@ it.each(["timeout", "sync"])(
   },
 );
 
+it("reports a Host failure that changed nothing as failed with its code, not uncertain", async () => {
+  vi.useFakeTimers();
+  const events = callbacks();
+  events.tool.mockRejectedValue(
+    new Error("Host rejected request: [DESKTOP_RELAY_TIMEOUT] Desktop relay timed out."),
+  );
+  const voice = await connectedWithFakeTimers(events),
+    socket = sockets[0];
+  acceptInput(socket, "Notlari listele");
+  socket.emit({ type: "response.created", response: { id: "r1" } });
+  socket.emit({
+    type: "response.function_call_arguments.done",
+    response_id: "r1",
+    call_id: "c1",
+    name: "app_tool_call",
+    arguments: '{"requestId":"read-1"}',
+  });
+  socket.emit({ type: "response.done", response: { id: "r1", output: [] } });
+  await vi.advanceTimersByTimeAsync(0);
+  const output = socket.sent().find((event) => event.item?.type === "function_call_output");
+  expect(JSON.parse(output.item.output)).toMatchObject({
+    status: "failed",
+    code: "DESKTOP_RELAY_TIMEOUT",
+    requestId: "read-1",
+    error: "Desktop relay timed out.",
+  });
+  voice.close();
+});
+
+it("keeps an effect failure that only mentions a code mid-text uncertain", async () => {
+  vi.useFakeTimers();
+  const events = callbacks();
+  events.tool.mockRejectedValue(new Error("Host said [DESKTOP_RELAY_TIMEOUT] while writing."));
+  const voice = await connectedWithFakeTimers(events),
+    socket = sockets[0];
+  acceptInput(socket, "Dosyayi yaz");
+  socket.emit({ type: "response.created", response: { id: "r1" } });
+  socket.emit({
+    type: "response.function_call_arguments.done",
+    response_id: "r1",
+    call_id: "c1",
+    name: "app_tool_call",
+    arguments: '{"requestId":"write-1"}',
+  });
+  socket.emit({ type: "response.done", response: { id: "r1", output: [] } });
+  await vi.advanceTimersByTimeAsync(0);
+  const output = socket.sent().find((event) => event.item?.type === "function_call_output");
+  const parsed = JSON.parse(output.item.output);
+  expect(parsed.status).toBe("uncertain");
+  expect(parsed.code).toBeUndefined();
+  voice.close();
+});
+
 it("bounds large tool output and restores listening after a suppressed tool", async () => {
   vi.useFakeTimers();
   const events = callbacks();

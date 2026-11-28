@@ -119,6 +119,7 @@ import { InterruptedNotice } from "./InterruptedNotice";
 import { CONTINUE_PROMPT } from "../model/inFlight";
 import { useSubagentSheet } from "./SubagentSheet";
 import { SessionSubagentSheet, useDockActions } from "./SessionSubagentSheet";
+import { AdvisorPanelHost } from "./AdvisorRow";
 import { useSubagentRelay } from "./useSubagentRelay";
 import { dockTurnOpen, isBackgroundOnly } from "../model/activityDock";
 import { requestOpenSubagent } from "./subagentFocus";
@@ -2107,96 +2108,102 @@ const LocalSessionPane = memo(function LocalSessionPane({
                     sessionId={session.id}
                     onMouseDown={focusPane}
                   >
-                    <AgentTranscript
-                      codeExecution={
-                        !session.worktreeRemoved &&
-                        !session.inboxAsk &&
-                        !session.orchestrationLeadId &&
-                        !managed
-                          ? {
-                              sessionId: session.id,
-                              projectCwd: session.cwd,
-                              native: !remote,
-                              openTerminal: onRunCode,
-                              openRemoteTerminal: onRunRemoteCode,
-                            }
-                          : undefined
-                      }
-                      approvalContext={approvalContext}
-                      sessionId={session.id}
-                      delegatedRunOwner={session.id}
-                      blocks={
-                        projectedDraft || recoveryErrorId
-                          ? liveBlocks.filter(
-                              (block) =>
-                                block.id !== recoveryErrorId &&
-                                (!projectedDraft || block.id !== draftBlock?.id),
-                            )
-                          : liveBlocks
-                      }
-                      performanceTraceId={performanceTraceId}
-                      historyLoading={session.historyLoading && !session.storedHistory}
-                      historyLoadError={session.historyLoadError}
-                      onRetryHistory={
-                        onRetrySessionHistory ? () => onRetrySessionHistory(session.id) : undefined
-                      }
-                      remoteHistoryHasMore={hasEarlierHistory}
-                      remoteHistoryLoading={remoteHistoryLoading}
-                      remoteHistoryError={remoteHistoryError}
-                      onLoadRemoteHistory={readEarlierHistory}
-                      onLoadRemoteBlock={onLoadRemoteBlock}
-                      inlineVisualHost={inlineVisualHost}
-                      canRewindMessage={canRewindMessage}
-                      onRewindMessage={rewindMessage}
-                      busy={!!session.busy}
-                      visible={visible}
-                      cwd={workCwd}
-                      harness={session.harness}
-                      model={session.model}
-                      modelSettings={session.modelSettings}
-                      providerAccountId={session.providerAccountId}
-                      usageLimitRecovery={usageLimitRecovery}
-                      pendingQuestion={!!session.pendingQuestion}
-                      pendingOwnerApproval={session.pendingOwnerApproval}
-                      questionBehavior={session.pendingQuestion?.behavior}
-                      liveStatusInDock
-                      backgroundTasks={session.backgroundTasks}
-                      backgroundAgents={session.backgroundAgents}
-                      retryMessage={session.retryMessage}
-                      preparingTurn={!!session.worktreePreparing}
-                      onApproval={session.worktreeRemoved ? undefined : approve}
-                      onAddToChat={addSelectionToChat}
-                      onSaveNote={notesEnabled ? saveNote : undefined}
-                      onSendDraft={draftBlock ? sendDraft : undefined}
-                      onEditDraft={draftBlock && !remote ? editDraft : undefined}
-                      onRemoveDraft={draftBlock ? removeDraft : undefined}
-                      onSaveSelectionNote={notesEnabled ? saveSelectionNote : undefined}
-                      onOpenFile={onOpenFile}
-                      onOpenDiff={onOpenDiff}
-                      onOpenPlan={openPlan}
-                      onBuildPlan={session.worktreeRemoved ? undefined : buildPlan}
-                      planBuildTargets={!remote}
-                      onSecondOpinion={
-                        !session.inboxAsk && !session.worktreeRemoved && onSecondOpinion
-                          ? secondOpinion
-                          : undefined
-                      }
-                      onHandoff={
-                        !session.inboxAsk && !session.worktreeRemoved && onHandoff
-                          ? handoff
-                          : undefined
-                      }
-                      branch={branch}
-                      onJumpToBottomChange={setShowJumpToBottom}
-                      onReadingChange={setReadingHistory}
-                      onJumpToBottomReady={onJumpToBottomReady}
-                      onRevealReady={onRevealReady}
-                      onNavigateReady={onNavigateReady}
-                      onScrollerChange={setTranscriptScroller}
-                      editingLastTurn={editingLastTurn}
-                      onEditLastTurn={undefined}
-                      latestTurnAccessory={latestTurnAccessory}
-                    />
+                    {/* This pane's SessionSubagentSheet answers an advisor row's open request. */}
+                    <AdvisorPanelHost.Provider value>
+                      <AgentTranscript
+                        codeExecution={
+                          !session.worktreeRemoved &&
+                          !session.inboxAsk &&
+                          !session.orchestrationLeadId &&
+                          !managed
+                            ? {
+                                sessionId: session.id,
+                                projectCwd: session.cwd,
+                                native: !remote,
+                                openTerminal: onRunCode,
+                                openRemoteTerminal: onRunRemoteCode,
+                              }
+                            : undefined
+                        }
+                        approvalContext={approvalContext}
+                        sessionId={session.id}
+                        delegatedRunOwner={session.id}
+                        blocks={
+                          projectedDraft || recoveryErrorId
+                            ? liveBlocks.filter(
+                                (block) =>
+                                  block.id !== recoveryErrorId &&
+                                  (!projectedDraft || block.id !== draftBlock?.id),
+                              )
+                            : liveBlocks
+                        }
+                        performanceTraceId={performanceTraceId}
+                        historyLoading={session.historyLoading && !session.storedHistory}
+                        historyLoadError={session.historyLoadError}
+                        onRetryHistory={
+                          onRetrySessionHistory
+                            ? () => onRetrySessionHistory(session.id)
+                            : undefined
+                        }
+                        remoteHistoryHasMore={hasEarlierHistory}
+                        remoteHistoryLoading={remoteHistoryLoading}
+                        remoteHistoryError={remoteHistoryError}
+                        onLoadRemoteHistory={readEarlierHistory}
+                        onLoadRemoteBlock={onLoadRemoteBlock}
+                        inlineVisualHost={inlineVisualHost}
+                        canRewindMessage={canRewindMessage}
+                        onRewindMessage={rewindMessage}
+                        busy={!!session.busy}
+                        visible={visible}
+                        cwd={workCwd}
+                        harness={session.harness}
+                        model={session.model}
+                        modelSettings={session.modelSettings}
+                        providerAccountId={session.providerAccountId}
+                        usageLimitRecovery={usageLimitRecovery}
+                        pendingQuestion={!!session.pendingQuestion}
+                        pendingOwnerApproval={session.pendingOwnerApproval}
+                        questionBehavior={session.pendingQuestion?.behavior}
+                        liveStatusInDock
+                        backgroundTasks={session.backgroundTasks}
+                        backgroundAgents={session.backgroundAgents}
+                        retryMessage={session.retryMessage}
+                        preparingTurn={!!session.worktreePreparing}
+                        onApproval={session.worktreeRemoved ? undefined : approve}
+                        onAddToChat={addSelectionToChat}
+                        onSaveNote={notesEnabled ? saveNote : undefined}
+                        onSendDraft={draftBlock ? sendDraft : undefined}
+                        onEditDraft={draftBlock && !remote ? editDraft : undefined}
+                        onRemoveDraft={draftBlock ? removeDraft : undefined}
+                        onSaveSelectionNote={notesEnabled ? saveSelectionNote : undefined}
+                        onOpenFile={onOpenFile}
+                        onOpenDiff={onOpenDiff}
+                        onOpenPlan={openPlan}
+                        onBuildPlan={session.worktreeRemoved ? undefined : buildPlan}
+                        planBuildTargets={!remote}
+                        onSecondOpinion={
+                          !session.inboxAsk && !session.worktreeRemoved && onSecondOpinion
+                            ? secondOpinion
+                            : undefined
+                        }
+                        onHandoff={
+                          !session.inboxAsk && !session.worktreeRemoved && onHandoff
+                            ? handoff
+                            : undefined
+                        }
+                        branch={branch}
+                        onJumpToBottomChange={setShowJumpToBottom}
+                        onReadingChange={setReadingHistory}
+                        onJumpToBottomReady={onJumpToBottomReady}
+                        onRevealReady={onRevealReady}
+                        onNavigateReady={onNavigateReady}
+                        onScrollerChange={setTranscriptScroller}
+                        editingLastTurn={editingLastTurn}
+                        onEditLastTurn={undefined}
+                        latestTurnAccessory={latestTurnAccessory}
+                        latestTurnReviewsChanges={showReview}
+                      />
+                    </AdvisorPanelHost.Provider>
                   </PooledTranscript>
                 )}
               </LiveSessionBlocks>
@@ -2311,6 +2318,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
           visible={visible}
           busy={sessionBusy}
           cwd={workCwd}
+          modelSettings={session.modelSettings}
           native={{
             block: subagentSheet.block,
             liveSessionId: remote ? undefined : session.id,

@@ -37,12 +37,12 @@ the gap in its report.
 The Host ships a pinned bykit, so no install is needed; agent sessions run the
 bundled copy ahead of any bykit you installed yourself. Your own terminals and
 shell are not changed.
-**Settings > Tools > bykit** turns the instructions off or on for this computer's
-Host; the change applies from the next agent turn.
+**Tell agents to use bykit** in **Settings > Models > Providers** turns the instructions
+off or on for this computer's Host; the change applies from the next agent turn.
 
 ## Tool defaults
 
-**Settings > Tools** has Browser, Devices, Logs, Development Servers and bykit tabs
+**Settings > Tools** has Browser, Devices, Logs and Development Servers tabs
 on one page. It saves local application defaults. New tool views use these defaults;
 retained views, explicit choices and restored drafts keep their own state. Reset
 applies to the active tab.
@@ -119,6 +119,12 @@ The panel obtains control automatically. Agents use `devices.action` with
 device lease. Folding clears inspection targets and refreshes the still frame;
 capture each pose to check layouts. Physical phones and ordinary simulators do not
 offer these controls. The selected Xcode must include the Duo simulator runtime.
+
+The device toolbar sets **Appearance** and **Text size** on Android devices and iOS
+simulators. Agents use `devices.action` under the same device lease with
+`{ type: "appearance", mode: "light" | "dark" }` or
+`{ type: "textSize", size: "small" | "default" | "large" | "extraLarge" }`.
+The setting applies to the device and can persist after the panel closes.
 
 Devices obtains control automatically for the selected running device while the panel
 is open. If another controller holds the device, the panel waits until it becomes
@@ -545,10 +551,15 @@ In a Claude conversation, a Claude advisor (for example Fable with an Opus main 
 Claude Code's own advisor tool: it answers inside the main agent's turn, sees the native
 conversation context and starts no separate session. It runs on the conversation's account
 whichever account label you picked, so the Advisor menu lists each Claude model once. Its
-advice shows in the transcript as an Advisor row with the provider icon, model and state.
-While it works, the Thinking label uses the shared working shimmer and respects motion
-preferences. Returned advice is collapsed by default; click the row to expand or collapse
-its Markdown content, without a line limit. Codex and the other providers have no built-in advisor, so their advisor is a
+consultation shows in the transcript as one step lined up with the activity rows around it:
+the provider icon, "Consulting Fable 5.2…" with the shared working shimmer while it works,
+then "Consulted Fable 5.2" with an Advisor badge and a check. When the advice text arrived,
+the row shows a chevron and opens the advice in the side panel; when the provider kept the
+advice back (an encrypted result), the row says so and has nothing to open. A failed or
+unanswered call says Failed or Interrupted. The activity dock lists the advisor beside the
+subagents, without counting it as a run and without a Stop. An advisor consulted on another
+provider shows as the same one-line step under the subagent cards and opens its own run in
+the side panel; its Stop and Retry stay on the row. Codex and the other providers have no built-in advisor, so their advisor is a
 Host advisor: read-only, in plan mode, seeing only the question and context the main model
 sends it, writing only to the main agent. Its answer arrives as an Advisor completion. When
 the Host does not respond for a turn, the conversation says the advisor is off for

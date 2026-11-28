@@ -10,12 +10,14 @@ import { assistantJobProjectIds } from "../../../src/shared/model/assistantProje
 /** The job's linked goal row is missing: it was never written, or was lost. */
 export class AssistantGoalMissingError extends Error {
   readonly code = "ASSISTANT_GOAL_MISSING";
-  constructor() {
+  constructor(readonly goalId?: string) {
     super("The linked goal is unavailable.");
     this.name = "AssistantGoalMissingError";
   }
 }
 
+/** Summary of a job closed because its goal row is gone. */
+export const GOAL_MISSING_CLOSED = "Goal missing; job closed.";
 export const GOAL_RESENT = "The job's goal was missing; it was resubmitted to the planner.";
 
 export function hasErrorCode(error: unknown, code: string): boolean {

@@ -18,7 +18,7 @@ export function localScheduleHint(account: SocialAccount): string | undefined {
 
 export type QuoteTarget = { id: string; label: string };
 
-/** Posts Bycoda published to an X account, newest first, for choosing a quote target. */
+/** Posts bycoda published to an X account, newest first, for choosing a quote target. */
 export function publishedXPosts(
   jobs: readonly SocialJob[],
   accountId: string,

@@ -83,6 +83,28 @@ it("serves the catalog without models the desktop turned off", async () => {
   expect(out).toMatchObject({ models: { codex: [{ id: "codex:b" }] } });
 });
 
+it("serves a provider the desktop turned off with no models and no accounts", async () => {
+  const f = fixture();
+  const service = createModelsService({
+    ...f.ports,
+    providers: ["codex", "claude"],
+    read: vi.fn(async () => ({ ...f.catalog, models: { ...f.catalog.models, claude: [{ id: "claude:x", name: "X" }] } })),
+    disabledProviders: async () => ["claude"],
+  });
+  const result = await service.list({}, f.context);
+  expect(result.models).toMatchObject({ codex: [{ id: "codex:özgün" }], claude: [] });
+  expect(result.accounts).toEqual({ codex: await f.ports.accounts().then((value) => value.codex) });
+});
+it("fails the list when the disabled-providers read fails instead of exposing them", async () => {
+  const f = fixture();
+  const service = createModelsService({
+    ...f.ports,
+    disabledProviders: async () => {
+      throw new Error("provider settings read failed");
+    },
+  });
+  await expect(service.list({}, f.context)).rejects.toThrow("provider settings read failed");
+});
 it("clears the default Codex catalog when only a separate account is signed in", async () => {
   const f = fixture();
   f.ports.accounts.mockResolvedValue({ codex: [{ id: "other", label: "Other account" }] });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   filterNoteLibrary,
   groupNoteLibrary,
+  noteGroupDisambiguation,
   noteLibraryProjects,
   noteLibraryDate,
   noteLibraryMatchLocation,
@@ -130,4 +131,19 @@ describe("note library", () => {
         expect(groups.find((group) => group.label === "#two")?.notes[0].id).toBe("a");
     },
   );
+});
+
+describe("noteGroupDisambiguation", () => {
+  it("names the parent folder only for groups that share a label", () => {
+    const groups = [
+      { key: "a", label: "Harbor QA", path: "/work/temp/harbor" },
+      { key: "b", label: "Harbor QA", path: "/work/other/harbor" },
+      { key: "c", label: "Solo", path: "/work/temp/solo" },
+      { key: "d", label: "", path: undefined },
+    ];
+    expect([...noteGroupDisambiguation(groups)]).toEqual([
+      ["a", "temp"],
+      ["b", "other"],
+    ]);
+  });
 });

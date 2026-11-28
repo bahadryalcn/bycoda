@@ -37,7 +37,7 @@ import {
 import { isListedConversation } from "../../shared/model/host-contracts/delegation";
 import { snapshotSessionList } from "../../features/sessions/ui/sessionListDropZones";
 import { NewSessionProjectDialog } from "../../features/projects/ui/NewSessionProjectDialog";
-import { useSessionProjectAppearance } from "./useSessionProjectAppearance";
+import { useSessionProjectAppearance } from "../../features/projects/ui/useSessionProjectAppearance";
 import { sessionProviderHistory } from "../../features/sessions/model/sessionProviderHistory";
 import { AssistantManagedBadge } from "../../features/sessions/ui/AssistantManagedBadge";
 import { BackgroundSessionMark } from "../../features/sessions/ui/BackgroundSessionMark";
@@ -1432,9 +1432,7 @@ function SidebarComponent({
         toast.show({
           tone: "warning",
           message: t("Could not complete this action."),
-          extra: (
-            <ErrorDetails title={t("Could not complete this action.")} detail={errorText(error)} />
-          ),
+          detail: errorText(error),
         });
         return;
       }

@@ -185,7 +185,7 @@ may work and sets the job controls together:
 
 In the detailed work-mode step, choose a mode explicitly. The available
 default model becomes the worker, and you manage the model list later in
-**Settings > Models > Background work**. If no default model is available, choose a work mode
+**Settings > Models > Automatic models**. If no default model is available, choose a work mode
 that starts no work, or add a model in Settings first. Rules you want the assistant
 to follow are added in Memory. Opening setup alone does not save a worker or start
 work.
@@ -618,7 +618,7 @@ the display lit or change the power plan. Unsupported or failed requests are
 shown explicitly.
 
 The assistant's daily token budget controls its own scheduling. The limits in
-**Settings > Models > Background work** apply to model routing across background
+**Settings > Models > Automatic models** apply to model routing across background
 work. Both apply when the assistant starts work. At 80% of the assistant's daily
 budget, the supervisor switches to
 reporting and no new job starts, while children already dispatched keep working;
@@ -637,7 +637,7 @@ unavailable. This breakdown does not claim cache measurements for the separate
 Chief or conversational utility calls.
 
 Configure separate assistant planning, Chief and reply roles in **Settings >
-Models > Background work > Who uses what**. Worker permissions and independent review retain
+Models > Automatic models > Who uses what**. Worker permissions and independent review retain
 their existing settings.
 
 Advanced context settings separately control when workers compact their context
@@ -655,7 +655,7 @@ limit. Chief context renews at the local briefing time and earlier when it reach
 
 ### Shared model routing
 
-Manage models in **Settings > Models > Background work**, using **All models** for priority,
+Manage models in **Settings > Models > Automatic models**, using **All models** for priority,
 accounts, quota reserves, **Groups** for named subsets, and **Who uses what** for Worker,
 Planning, Chief and Reply roles. Room settings link there; the separate assistant
 pool editor is removed. Assistant jobs follow the assistant worker role.

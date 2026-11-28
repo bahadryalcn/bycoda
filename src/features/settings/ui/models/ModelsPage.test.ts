@@ -30,7 +30,10 @@ vi.mock("@tauri-apps/api/core", () => ({
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ ask: vi.fn(async () => true) }));
 vi.mock("../../../automations/model/machineSnapshot", () => ({ machineCapabilities: vi.fn() }));
-vi.mock("../../../connections/public/connections", () => ({ remoteRequest: vi.fn() }));
+vi.mock("../../../connections/public/connections", () => ({
+  remoteRequest: vi.fn(),
+  useRemoteMachines: () => ({ machines: [] }),
+}));
 vi.mock("../../../../integrations/harness/core/availability", () => ({
   isHarnessAvailable: (id: string) => id === "claude" || id === "cursor" || id === "codex",
   hasProbedHarnessAvailability: () => true,
@@ -123,7 +126,7 @@ describe("model defaults scope inheritance", () => {
     });
     await render("work");
     await vi.waitFor(() => expect(container.textContent).toContain("RPC_AUTHORIZATION"));
-    expect(container.textContent).not.toContain("Background work is not available on this Host.");
+    expect(container.textContent).not.toContain("Automatic models are not available on this Host.");
     expect(container.textContent?.match(/RPC_AUTHORIZATION/g)).toHaveLength(1);
     expect(
       [...container.querySelectorAll("button")].filter((node) => node.textContent === "Retry"),
@@ -135,7 +138,7 @@ describe("model defaults scope inheritance", () => {
     vi.mocked(machineCapabilities).mockRejectedValue(new Error("synthetic probe failure"));
     await render("work");
     await vi.waitFor(() => expect(container.textContent).toContain("synthetic probe failure"));
-    expect(container.textContent).not.toContain("Background work is not available on this Host.");
+    expect(container.textContent).not.toContain("Automatic models are not available on this Host.");
     expect(container.querySelector('[data-testid="model-order"]')).toBeNull();
   });
 
@@ -288,8 +291,8 @@ describe("model defaults scope inheritance", () => {
         ...container.querySelectorAll<HTMLButtonElement>(
           '[role="radiogroup"][aria-label="Where these settings apply"] [role="radio"]',
         ),
-      ].find((node) => node.textContent === "One project")!;
-    // An open project target is already on "One project"; reopen its picker from the trigger.
+      ].find((node) => node.textContent === "Groups and projects")!;
+    // A chosen target is already on "Groups and projects"; reopen its list from the trigger.
     if (projectSegment().getAttribute("aria-checked") === "true") {
       await act(async () =>
         container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click(),
@@ -310,6 +313,13 @@ describe("model defaults scope inheritance", () => {
           .click(),
       );
     }
+    // The list stays open for more picks; Done closes it.
+    const done = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[role="dialog"][aria-label="Choose groups or projects"] button',
+      ),
+    ].find((node) => node.textContent === "Done");
+    if (done) await act(async () => done.click());
   }
 
   it("lets a project pick the account a provider starts on and inherit its defaults", async () => {
@@ -342,7 +352,7 @@ describe("model defaults scope inheritance", () => {
       "1 unsaved change",
     );
     await selectScope("repo", "Discard and leave");
-    expect(checkedScope()).toBe("One project");
+    expect(checkedScope()).toBe("Groups and projects");
     expect(container.querySelector("[data-settings-save-bar]")?.textContent).not.toContain(
       "unsaved change",
     );
@@ -664,7 +674,7 @@ describe("model defaults scope inheritance", () => {
     await act(async () => pending.resolve());
     expect(container.querySelector("[data-settings-save-bar]")?.textContent).toContain("Saved");
     await selectScope("repo");
-    expect(checkedScope()).toBe("One project");
+    expect(checkedScope()).toBe("Groups and projects");
   });
   it("keeps one draft across providers and accounts in one project", async () => {
     localStorage.setItem(

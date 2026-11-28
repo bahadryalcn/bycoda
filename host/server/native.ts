@@ -30,6 +30,7 @@ import {
   readProviderAccountStyles,
 } from "../providers/provider-account-styles";
 import { readDisabledModels } from "../providers/disabled-models";
+import { readDisabledProviders } from "../providers/disabled-providers";
 import { providerAuthStatus } from "../providers/provider-auth";
 import {
   createProviderAccountStatusCache,
@@ -132,6 +133,7 @@ export function createNativeRuntime(
     },
     providers: dependencies.providers,
     disabledModels: () => readDisabledModels(dependencies.engine.store),
+    disabledProviders: () => readDisabledProviders(dependencies.engine.store),
   });
   const nativeDevicesService = createNativeDevicesService();
   const nativeDevicesOwner = (token: string) =>

@@ -201,8 +201,6 @@ export function useVoiceAppBridge(deps: Deps) {
   };
   const onCreate = async (request: VoiceSessionCreate) => {
     assertVisible(request.projectPath);
-    if (request.workspaceRequestId && request.submit)
-      throw new Error("Room desktop session creation cannot submit work.");
     const choice = newDefaultSession(request.projectPath);
     if (request.harness !== undefined && !HARNESSES.includes(request.harness as Session["harness"]))
       throw new Error("Unknown voice session provider.");
@@ -218,17 +216,23 @@ export function useVoiceAppBridge(deps: Deps) {
     );
     if (request.workspaceRequestId) {
       const { createRoomSession } = await import("../../../features/sessions/data/sessionStore");
-      const created = request.prompt.trim()
-        ? (await import("../sessions/useSessionDraftActions")).addSessionDraft(
-            session,
-            request.prompt,
-            [],
-            request.requestId,
-          )
-        : session;
+      // A submitted request persists an empty session and sends through the normal submit path.
+      const created =
+        request.prompt.trim() && !request.submit
+          ? (await import("../sessions/useSessionDraftActions")).addSessionDraft(
+              session,
+              request.prompt,
+              [],
+              request.requestId,
+            )
+          : session;
       await createRoomSession(created);
       assertVisible(request.projectPath);
       latest.current.appendEmpty(created);
+      if (request.submit) {
+        const accepted = await latest.current.onSubmit?.(created.id, request.prompt);
+        if (!accepted) throw new Error("The new session could not accept the work.");
+      }
     } else if (!request.prompt.trim() && !request.submit) {
       latest.current.appendEmpty(session);
     } else {
@@ -332,6 +336,9 @@ export function useVoiceAppBridge(deps: Deps) {
     },
     listSessions,
     onCreate,
+    onFollowCreated: async ({ sessionId, projectPath }) => {
+      await assistantRequest({ op: "tracked.follow", sessionId, projectPath });
+    },
     onCreateProject,
     onSelectProject: deps.onSelectProject,
     listProjectActions: readProjectActionCatalog,

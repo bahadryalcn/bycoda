@@ -168,6 +168,12 @@ export class AssistantVisibilityFence {
     if (this.entries.size >= MAX_ENTRIES) throw new Error("Room visibility capacity reached");
   }
 
+  /** Whether this source still holds exactly the registration made at `sequence`. */
+  registered(source: RoomVisibilitySource, sequence: number): boolean {
+    const entry = this.entries.get(sourceKey(source));
+    return !!entry?.active && entry.sequence === sequence;
+  }
+
   /** Acquire immediately before admitting the physical effect; always release. */
   acquire(
     source: RoomVisibilitySource,

@@ -498,12 +498,35 @@ const switchBlocks: Block[] = [
     },
   },
 ];
+// scene=live-work: a live turn whose group holds a finished search and a running command.
+const liveWorkBlocks: Block[] = [
+  { id: "lw-user", role: "user", text: "Run the affected tests.", startedAt: now - minutes(1) },
+  { id: "lw-said", role: "assistant", text: "Tests passed. Running the other affected tests." },
+  {
+    id: "lw-find",
+    role: "tool",
+    text: "Find FileEditor|MarkdownViewShell",
+    tool: {
+      kind: "search",
+      status: "completed",
+      preview: { kind: "search", query: "FileEditor|MarkdownViewShell" },
+    },
+  },
+  shell(
+    "lw-run",
+    "bykit run -- pnpm vitest run src/features/files src/features/sessions/ui",
+    "in_progress",
+  ),
+];
+
 const sceneBlocks = (
   q.get("scene") === "interleaved"
     ? interleavedBlocks
     : q.get("scene") === "switch"
       ? switchBlocks
-      : blocks
+      : q.get("scene") === "live-work"
+        ? liveWorkBlocks
+        : blocks
 ).map((block, index, all) =>
   streaming && index === all.length - 1 ? { ...block, streaming: true } : block,
 );

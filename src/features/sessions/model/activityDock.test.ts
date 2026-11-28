@@ -13,6 +13,7 @@ import {
 import type { Block, Session } from "./session";
 import { newSession } from "./session";
 import { delegatedAgentBlock } from "./delegatedAgents";
+import { canStopAgent } from "./backgroundStop";
 import { appendSteerUser, applyHarnessEvent } from "../../../integrations/harness/core/apply";
 
 describe("dockTurnOpen", () => {
@@ -131,6 +132,41 @@ function derive(patch: Partial<ActivityDockInput> = {}) {
     ...patch,
   });
 }
+
+describe("built-in advisor rows", () => {
+  const advisorCall = (id: string, status: string, detail?: string): Block => ({
+    id,
+    role: "tool",
+    text: "advisor",
+    tool: { callId: id, kind: "advisor", title: "advisor", status, detail },
+  });
+
+  it("lists advisor calls without counting them, and never offers to stop one", () => {
+    const dock = derive({
+      busy: true,
+      blocks: [
+        user,
+        advisorCall("adv-1", "completed", "Check the migration order."),
+        advisorCall("adv-2", "in_progress"),
+        agent("a", "in_progress"),
+      ],
+    });
+    const advisors = dock.agents.filter((row) => row.kind === "advisor");
+    expect(advisors.map((row) => [row.blockId, row.status, row.advice, row.callId])).toEqual([
+      ["adv-1", "done", true, undefined],
+      ["adv-2", "running", false, undefined],
+    ]);
+    expect(dock.running).toBe(1);
+    expect(dock.finished).toBe(0);
+    expect(canStopAgent(advisors[1], true)).toBe(false);
+  });
+
+  it("marks a call the idle session never answered as interrupted", () => {
+    const dock = derive({ busy: false, blocks: [user, advisorCall("adv", "in_progress")] });
+    expect(dock.agents[0]).toMatchObject({ kind: "advisor", status: "interrupted" });
+    expect(dock.interrupted).toBe(0);
+  });
+});
 
 describe("deriveActivityDock", () => {
   it("is working while the agent is at it", () => {

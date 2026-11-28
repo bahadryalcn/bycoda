@@ -1,3 +1,4 @@
+import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import { normalizeVoiceSearch } from "../../../shared/model/voice-realtime/voiceFeatureLexicon";
 
 const usageSubject = /\b(?:tokens?|kullanim\w*|usage|tuketim\w*)\b/;
@@ -14,13 +15,17 @@ const artifactChange = /\b(?:ekle\w*|yaz\w*|olustur\w*|add|create|build|code)\b/
 // Spoken build requests: a creation verb in a request form plus a buildable object. Past
 // tenses are left out so "ne yaptın" or "did you build it" stays a question about state.
 const creationVerb =
-  /\b(?:yap(?:ar|alim|abilir\w*|in|iniz|sana|sin|mani|man)?|yaptir(?:ir|alim|abilir\w*|in|iniz|sana|sin|mani|man)?|hazirla(?:r|yalim|yabilir\w*|yin|yiniz|sana|sin|mani|man)?|kur(?:ar|alim|abilir\w*|un|unuz|sana|sun|mani|man)?|cikar(?:ir|alim|abilir\w*|in|iniz|sana|sin|mani|man)?|olustur(?:ur|alim|abilir\w*|un|unuz|sana|sun|mani|man)?|make|build|create|write|code|develop|set up|put together|spin up|whip up)\b/;
+  /\b(?:yap(?:ar|alim|abilir\w*|acak\w*|maya\w*|in|iniz|sana|iver|sin|mani|man)?|yaz(?:ar|arsin|alim|abilir\w*|acak\w*|in|iniz|sana|sin|mani|man)?|kodla(?:r|yalim|yabilir\w*|yacak\w*|yin|sana|sin|mani|man)?|gelistir(?:ir|ebilir\w*|ecek\w*|in|sene|mene|meni)?|yaptir(?:ir|alim|abilir\w*|in|iniz|sana|sin|mani|man)?|hazirla(?:r|yalim|yabilir\w*|yin|yiniz|sana|sin|mani|man)?|kur(?:ar|alim|abilir\w*|un|unuz|sana|sun|mani|man)?|cikar(?:ir|alim|abilir\w*|in|iniz|sana|sin|mani|man)?|olustur(?:ur|alim|abilir\w*|un|unuz|sana|sun|mani|man)?|make|build|create|write|code|develop|set up|put together|spin up|whip up)\b/;
 const creationObject =
   /\b(?:oyun\w*|games?|uygulama\w*|apps?|applications?|sayfa\w*|pages?|web ?site\w*|site\w*|arac(?:i|ini)?|tools?|script\w*|betik\w*|program\w*|bots?|eklenti\w*|extensions?|plugins?|servis\w*|services?|api|cli|prototip\w*|prototypes?|demo\w*|landing|bilesen\w*|components?|widget\w*|ozellik\w*|features?)\b/;
 const askedAboutPast =
   /\b(?:did|have|has|had) (?:you|it|we|i|they)\b|\bwho (?:made|built|created|wrote)\b/;
 const viewChange =
   /\b(?:tam ekran\w*|fullscreen|full screen|kucult\w*|buyut\w*|minimi[sz]e|maximi[sz]e|mini (?:mod\w*|mode|view|gorunum\w*)|sessiz\w*|mute|(?:dark|light) (?:mode|theme)|(?:karanlik|koyu|acik) (?:mod\w*|tema\w*))\b/;
+// Urging or answering a clarifying question ("onunla yap", "yapsana", "hangisi olursa"): it
+// restates the carried request, whatever else the owner said around it.
+const urgesCarried =
+  /\b(?:onunla yap\w*|yapsana|yapsin|basla\w*|hangisi\w*|soyledigimi yap\w*|hangisini de yap\w*)\b/;
 const declined =
   /\b(?:hayir|vazgec\w*|iptal\w*|bosver|gerek yok|istemiyorum|durdur\w*|no|nope|cancel\w*|never ?mind|forget it|stop)\b/;
 
@@ -194,7 +199,11 @@ function continuesWork(speech: string, intent: string, carried: string) {
     intent === "ambiguous" &&
     Boolean(carried) &&
     acceptedIntent(carried) === "work" &&
-    (!speech.trim() || amendWork.test(speech) || answersPendingQuestion(speech))
+    !declined.test(speech) &&
+    (!speech.trim() ||
+      amendWork.test(speech) ||
+      urgesCarried.test(speech) ||
+      answersPendingQuestion(speech))
   );
 }
 
@@ -240,6 +249,9 @@ export function voiceWorkRefusal(
     : continues && sessionRequested(carried)
       ? carried
       : undefined;
+  const heard = truncateGraphemes(utterance, 160);
+  const refused = <T extends object>(reason: VoiceRefusalReason, body: T) =>
+    ({ accepted: false, status: "refused", ...body, reason, heard }) as const;
   const args = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
   const usageView = args.view === "usage" || (args.view === "settings" && args.section === "usage");
   const openingUsage =
@@ -262,14 +274,12 @@ export function voiceWorkRefusal(
     openingUsage &&
     (!usageViewRequest.test(speech) || doNotOpen.test(speech))
   )
-    return {
-      accepted: false,
-      status: "refused",
+    return refused("target-mismatch", {
       intent: "display",
       error:
         "The current request does not ask to open the Usage screen. The workspace did not navigate.",
       next: "Follow the latest request. Use a Usage report only when the owner asks for usage data.",
-    } as const;
+    } as const);
   if (
     sessionSpeech &&
     (tool === "give_jobs" ||
@@ -280,14 +290,12 @@ export function voiceWorkRefusal(
         (workActions.has(action) ||
           ["sessions.create", "sessions.submit", "workspace.sessions.open"].includes(action))))
   )
-    return {
-      accepted: false,
-      status: "refused",
+    return refused("target-mismatch", {
       intent: "normal_session",
       error:
         "The owner requested a normal conversation in the project workspace. No operation was dispatched.",
       next: "Resolve the visible project. Use the workspace family's create, open or submit tool for the exact normal session. For open, use surface project.",
-    } as const;
+    } as const);
   if (
     sessionSpeech &&
     tool === "app_tool_call" &&
@@ -296,13 +304,11 @@ export function voiceWorkRefusal(
       (action === "workspace.sessions.create" && args.submit === true)) &&
     sessionSubmitUnrequested(sessionSpeech)
   )
-    return {
-      accepted: false,
-      status: "refused",
+    return refused("target-mismatch", {
       intent: "normal_session",
       error: "The current request does not ask to send the prompt. No work was submitted.",
       next: "Keep text unsent. When opening a new session, pass prompt with submit false.",
-    } as const;
+    } as const);
   const work =
     tool === "submit_work" ||
     tool === "give_jobs" ||
@@ -324,7 +330,43 @@ export function voiceWorkRefusal(
   }
   const details =
     intent === "ambiguous" && tool === "give_jobs" ? ambiguousJobDetails : refusalDetails[intent];
-  return { accepted: false, status: "refused", intent, ...details };
+  return refused(ambiguousReason(speech, intent, carried), { intent, ...details });
+}
+
+/**
+ * Logs one intent-gate refusal on the same sink as the "[voice.connection]" lines, so refused
+ * work is visible in the desktop log. The transcript itself stays out of the log (length only).
+ */
+export function logVoiceRefusal(
+  refusal: { reason: VoiceRefusalReason; heard: string },
+  tool: string,
+  action: unknown,
+  carried: boolean,
+) {
+  console.warn("[voice.intent] refused", {
+    tool,
+    action: typeof action === "string" ? action : undefined,
+    reason: refusal.reason,
+    heardChars: refusal.heard.length,
+    carried,
+  });
+}
+
+export type VoiceRefusalReason =
+  | "ambiguous"
+  | "declined"
+  | "empty-speech"
+  | "no-carried-request"
+  | "target-mismatch";
+
+function ambiguousReason(speech: string, intent: string, carried: string): VoiceRefusalReason {
+  if (intent !== "ambiguous") return "target-mismatch";
+  if (!speech.trim()) return "empty-speech";
+  if (declined.test(speech)) return "declined";
+  // A follow-up ("onunla yap", "ve ekle") with no request to follow.
+  if (!carried && (urgesCarried.test(speech) || amendWork.test(speech)))
+    return "no-carried-request";
+  return "ambiguous";
 }
 
 const refusalDetails = {

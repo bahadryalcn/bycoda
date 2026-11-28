@@ -12,26 +12,41 @@ import { useSubagentRunIdentity } from "./useSubagentRunIdentity";
 const NO_STEPS: SubagentStepStrip = { cells: [], total: 0, failed: 0 };
 
 /** A subagent's dock row, in the same card as its transcript row. */
-export function DockAgentCard({ agent, provider }: { agent: DockAgent; provider?: HarnessId }) {
+export function DockAgentCard({
+  agent,
+  provider,
+  advisorModel,
+}: {
+  agent: DockAgent;
+  provider?: HarnessId;
+  /** A built-in advisor row is named for the session's advisor model. */
+  advisorModel?: string;
+}) {
   const t = useT();
   const child = useSession(agent.sessionId);
   const { account, effort } = useSubagentRunIdentity(
     child ?? { harness: provider, providerAccountId: agent.providerAccountId },
     child?.model,
   );
-  const advisor = !!child && delegationParentOf(child)?.kind === "advisor";
+  const builtInAdvisor = agent.kind === "advisor";
+  const advisor = builtInAdvisor || (!!child && delegationParentOf(child)?.kind === "advisor");
   return (
     <SubagentRowContent
       layout="dock"
       harness={provider}
       account={account}
-      name={agent.name}
+      name={builtInAdvisor ? (advisorModel ?? agent.name) : agent.name}
       active={agent.status === "running"}
       failed={agent.status === "failed"}
       handle={agent.crewMember?.handle}
       badge={advisor ? <AdvisorBadge /> : undefined}
       details={[
         agent.round && agent.round > 1 ? t("Round {p0}", { p0: agent.round }) : undefined,
+        builtInAdvisor && agent.status === "done"
+          ? agent.advice
+            ? t("Consulted")
+            : t("Advice not shared by the provider")
+          : undefined,
         agent.model ? modelNameBesideIcon(agent.model) : advisor ? undefined : t("Subagent"),
         // An account this device does not list (a remote Host's) still names the exact one used.
         account?.accountLabel ?? agent.providerAccountId,

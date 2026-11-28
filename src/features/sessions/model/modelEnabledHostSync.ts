@@ -2,13 +2,23 @@ import { invoke } from "@tauri-apps/api/core";
 import { remoteRequest } from "../../connections/public/connections";
 import { retryOnLocalHostAvailable } from "../../connections/public/localHostRetry";
 import type { RemoteMachine } from "../../connections";
-import { disabledModelIds, subscribeModels } from "./models";
+import {
+  disabledModelIds,
+  loadHiddenPickerProviders,
+  subscribeModels,
+  subscribePickerVisibility,
+} from "./models";
+
+const currentLists = () => ({
+  disabledModels: disabledModelIds(),
+  disabledProviders: [...loadHiddenPickerProviders()].sort(),
+});
 
 /**
- * Publishes the models turned off in Settings to this desktop's Host, which hides them from the
- * catalog it serves phones. Runs once on load, then after each change; a push that finds the
- * local Host missing or failing retries on a short backoff and when the Host reports recovery,
- * always with the current list.
+ * Publishes the models and providers turned off in Settings to this desktop's Host: it hides the
+ * models from the catalog it serves phones, and automatic model choice skips both. Runs once on
+ * load, then after each change; a push that finds the local Host missing or failing retries on a
+ * short backoff and when the Host reports recovery, always with the current lists.
  */
 export function startModelEnabledHostSync(): () => void {
   let sent = "";
@@ -22,8 +32,8 @@ export function startModelEnabledHostSync(): () => void {
     },
   );
   const push = () => {
-    const disabled = disabledModelIds();
-    const body = JSON.stringify(disabled);
+    const lists = currentLists();
+    const body = JSON.stringify(lists);
     if (body === sent || running) return;
     const attemptEpoch = epoch;
     running = (async () => {
@@ -32,13 +42,8 @@ export function startModelEnabledHostSync(): () => void {
         retry.later();
         return;
       }
-      await remoteRequest(
-        machine.id,
-        "host.settings.save",
-        { disabledModels: disabled },
-        false,
-        true,
-      );
+      // Older Hosts ignore the provider list and keep honoring the model list.
+      await remoteRequest(machine.id, "host.settings.save", lists, false, true);
       if (attemptEpoch === epoch) sent = body;
       retry.reset();
     })()
@@ -48,13 +53,15 @@ export function startModelEnabledHostSync(): () => void {
       })
       .finally(() => {
         running = undefined;
-        if (JSON.stringify(disabledModelIds()) !== body || attemptEpoch !== epoch) push();
+        if (JSON.stringify(currentLists()) !== body || attemptEpoch !== epoch) push();
       });
   };
   push();
-  const unsubscribe = subscribeModels(push);
+  const unsubscribeModels = subscribeModels(push);
+  const unsubscribeProviders = subscribePickerVisibility(push);
   return () => {
-    unsubscribe();
+    unsubscribeModels();
+    unsubscribeProviders();
     retry.stop();
   };
 }

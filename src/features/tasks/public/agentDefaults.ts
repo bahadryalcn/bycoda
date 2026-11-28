@@ -6,6 +6,8 @@ export {
   parseAgentDefaults,
   USAGE_LIMIT_FAILOVERS,
   type UsageLimitFailover,
+  STREAMING_TEXT_MODES,
+  type StreamingTextMode,
   type AgentDefaults,
   type AgentDefaultsRecord,
 } from "../model/hostSettings";

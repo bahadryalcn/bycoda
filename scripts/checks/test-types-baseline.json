@@ -132,7 +132,7 @@
     "src/app/shell/SessionFolderListRows.test.ts": 4,
     "src/app/shell/SidebarPagination.test.ts": 1,
     "src/app/shell/ToolNavigation.test.ts": 2,
-    "src/app/shell/sessionProjectAppearanceStore.test.ts": 3,
+    "src/features/projects/model/sessionProjectAppearanceStore.test.ts": 3,
     "src/app/shell/useCheckoutChangeStats.test.ts": 1,
     "src/app/workspace/bridges/useOrchestratorBinding.test.ts": 2,
     "src/app/workspace/bridges/useVoiceAppBridge.test.ts": 1,

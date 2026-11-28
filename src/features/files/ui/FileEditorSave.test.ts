@@ -320,7 +320,7 @@ it("coalesces toolbar and Explorer saves while a write is pending", async () => 
   await act(async () => finish());
   expect(disk).toBe("pending original\r\n");
   expect(onDirtyChange).toHaveBeenLastCalledWith("/repo/save.txt", true);
-  expect(container.querySelector("footer [role=status]")?.textContent).toBe("Unsaved changes");
+  expect(container.querySelector("header [role=status]")?.textContent).toBe("Unsaved changes");
   await act(async () => saveButton().click());
   expect(disk).toBe("later pending original\r\n");
 });

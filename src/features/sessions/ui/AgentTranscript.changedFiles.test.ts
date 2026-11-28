@@ -80,3 +80,33 @@ it("renders the settled turn's file list below its footer and opens the diff or 
   await act(async () => button()?.click());
   expect(onOpenFile).toHaveBeenCalledExactlyOnceWith("/repo/src/main.ts");
 });
+
+it("leaves the latest turn's changes to the session review card", async () => {
+  const editTurn = (id: string): Block[] => [
+    { id: `${id}-prompt`, role: "user", text: "Edit", durationMs: 1_000 },
+    {
+      id: `${id}-edit`,
+      role: "tool",
+      text: `Edit src/${id}.ts`,
+      tool: {
+        kind: "edit",
+        status: "completed",
+        fileChanges: [{ path: `src/${id}.ts`, counts: { additions: 1, deletions: 0 } }],
+      },
+    },
+    { id: `${id}-reply`, role: "assistant", text: "Done" },
+  ];
+  await act(async () =>
+    root.render(
+      createElement(AgentTranscript, {
+        blocks: [...editTurn("first"), ...editTurn("latest")],
+        cwd: "/repo",
+        busy: false,
+        latestTurnReviewsChanges: true,
+      }),
+    ),
+  );
+  const lists = mount.querySelectorAll('ul[aria-label="Changed files"]');
+  expect(lists).toHaveLength(1);
+  expect(lists[0]?.textContent).toContain("src/first.ts");
+});

@@ -7,6 +7,8 @@ import { AwakeClock } from "../../src/shared/lib/time/awakeClock";
 import { DESKTOP_TAKE_WAIT_MS } from "../../src/shared/model/host-contracts/native-services";
 import { ChangeSignal } from "../changeSignal";
 import { createLogger } from "../diagnostics/logger";
+import { VoiceToolError } from "../voice/voice-tool-error";
+import { remainingVoiceCallBudgetMs } from "../voice/voice-call-budget";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 
 const log = createLogger("host.desktop-relay");
@@ -28,6 +30,8 @@ const REQUEST_TIMEOUT_MS = 240_000;
  * fails here instead of holding its caller, and a relay slot, for the full request timeout.
  */
 export const CAPTURE_REQUEST_MS = 30_000;
+/** Prefix of the finish error the desktop sends for a request it refused for capacity. */
+const BUSY_PREFIX = "[DESKTOP_RELAY_BUSY]";
 const CANCELLED = "Desktop relay request was cancelled by its caller.";
 const CAPTURE_ACTIONS = new Set(["privacy.scope.capture", "privacy.account.capture"]);
 /**
@@ -332,7 +336,18 @@ export class ConversationDesktopRelay {
       );
     }
     const id = randomUUID();
-    const timeoutMs = CAPTURE_ACTIONS.has(action) ? CAPTURE_REQUEST_MS : REQUEST_TIMEOUT_MS;
+    // Inside a voice call the captures share its Host budget, so two in a row end before the
+    // client stops waiting; an exhausted budget fails at once, before anything was asked.
+    const callBudgetMs = CAPTURE_ACTIONS.has(action) ? remainingVoiceCallBudgetMs() : undefined;
+    if (callBudgetMs !== undefined && callBudgetMs <= 0)
+      throw new VoiceToolError(
+        "DESKTOP_RELAY_TIMEOUT",
+        "The voice call ran out of time before the desktop was asked.",
+        true,
+      );
+    const timeoutMs = CAPTURE_ACTIONS.has(action)
+      ? Math.min(CAPTURE_REQUEST_MS, callBudgetMs ?? CAPTURE_REQUEST_MS)
+      : REQUEST_TIMEOUT_MS;
     return new Promise((resolve, reject) => {
       const deadline = Date.now() + timeoutMs;
       // The caller giving up ends the request wherever it is: still queued, or already claimed.
@@ -346,11 +361,20 @@ export class ConversationDesktopRelay {
       };
       const detach = () => signal?.removeEventListener("abort", onAbort);
       const timer = setTimeout(() => {
+        const entry = this.pending.get(id);
         this.pending.delete(id);
         detach();
+        const claimed = !!entry?.claimed;
+        log.warn(
+          `desktop relay timeout action=${action} claimed=${claimed} queuedMs=${
+            entry ? (entry.claimedAt ?? monotonicNow()) - entry.queuedAt : timeoutMs
+          } desktopMs=${entry?.claimedAt === undefined ? "none" : elapsedSince(entry.claimedAt)}`,
+        );
         reject(
-          new Error(
+          new VoiceToolError(
+            "DESKTOP_RELAY_TIMEOUT",
             "Desktop relay timed out. Check the desktop connection; inspect state before retrying mutations.",
+            !claimed,
           ),
         );
       }, timeoutMs);
@@ -640,6 +664,11 @@ export class ConversationDesktopRelay {
         failed: !!error,
       });
     if (!authorized) entry.reject(new Error("Session authority revoked."));
+    else if (error?.startsWith(BUSY_PREFIX))
+      // The desktop refused before starting, so nothing ran and the caller may retry.
+      entry.reject(
+        new VoiceToolError("DESKTOP_RELAY_BUSY", error.slice(BUSY_PREFIX.length).trim(), true),
+      );
     else if (error) entry.reject(new Error(error));
     else entry.resolve(value, owner);
     return { accepted: true };

@@ -23,6 +23,7 @@ export const AssistantJobHoldReasonSchema = z.enum([
   "limits",
   "noModel",
   "dependency",
+  "permission",
 ]);
 /** Why a queued job is not starting. */
 export type AssistantJobHoldReason = z.infer<typeof AssistantJobHoldReasonSchema>;

@@ -78,7 +78,7 @@ An idle local model is released from memory after five minutes.
 OpenRouter transcription choices come from its current catalog; discovery failures
 remain visible, and a removed model requires an explicit replacement.
 
-Voice reply models are configured in **Settings > Models > Background work > Who uses
+Voice reply models are configured in **Settings > Models > Automatic models > Who uses
 what**, under the voice reply role. The assistant uses the same Host-wide order,
 groups and limits; Room no longer has a separate model pool editor. Selection is
 resolved when execution starts and never switches a running session. See

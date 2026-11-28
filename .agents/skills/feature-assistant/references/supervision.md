@@ -19,6 +19,10 @@ contracts live in [Room, capture and delivery](room-and-delivery.md).
   tracking grants no write authority. Jobs autonomy may nudge its own stalled job worker once
   per stall (the one-time restart gate is `supervisionAllowed(true)`); other supervision stays Chief-only.
 
+- A normal coding session is followed with `trackDirectWork({ kind: "session", ... requestedBy })`;
+  the reader uses the session list summary (desktop-live sessions included) and idle counts as done
+  only after the turn ran. Tracked work ticks while the Assistant is paused: observation is not an effect.
+
 - Host PR watches (`host/assistant/work/assistant-pr-watch.ts`, Room tools `pullRequests.assistant*`) read
   GitHub only through the read-only `PrReader` and notify on transitions; they never write.
 

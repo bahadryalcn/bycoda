@@ -46,6 +46,17 @@ it("rolls ink from a body share so chrome can never exceed body", () => {
   expect(surface).not.toMatch(/--transcript-ink-[\w-]+:[^;]*transparent/);
 });
 
+it("rests live work below the full-ink sweep so the shimmer stays visible over art", () => {
+  expect(surface).toMatch(
+    /\[data-transcript-reply\]\s*\{[^}]*--ui-working-label-ink:\s*var\(--transcript-ink-command\)/,
+  );
+  const indicator = read("src/shared/ui/WorkingIndicator.module.css");
+  expect(indicator).toMatch(
+    /\.labeled \.label\[data-tone="secondary"\]\s*\{\s*color:\s*var\(--ui-working-label-ink, var\(--ui-text-secondary\)\)/,
+  );
+  expect(indicator).toMatch(/\.sweepText\s*\{[^}]*color:\s*var\(--color-content\)/);
+});
+
 it("paints the reading surface without the floating chat glass", () => {
   expect(surface).not.toContain("--ui-chat-glass-");
   expect(surface).toMatch(/--transcript-surface-color:\s*var\(--ui-chat-pane-canvas\)/);

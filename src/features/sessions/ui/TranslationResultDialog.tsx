@@ -181,16 +181,6 @@ export function TranslationResultDialog({
               {reprompt ? t("Reprompt") : t("Translate selected text")}
             </Button>
           ) : null}
-          {result && !pending && !error ? (
-            <CopyButton
-              variant="secondary"
-              label={t("Copy")}
-              resetKeys={[result]}
-              onClick={() => setCopyFailed(false)}
-              onCopy={() => copyMessage(result)}
-              onCopyError={() => setCopyFailed(true)}
-            />
-          ) : null}
           <Button
             variant={result && !pending && !error ? "primary" : "secondary"}
             disabled={!result || pending || !!error}
@@ -290,13 +280,25 @@ export function TranslationResultDialog({
                 <span className={styles.status} role="status">
                   {pending ? <Spinner size="xs" /> : null}
                   {pending ? (reprompt ? t("Rewriting…") : t("Translating…")) : null}
-                  {pending ? (
+                  {/* The count appears once a wait is noticeable; "0s" beside the spinner is noise. */}
+                  {pending && elapsed >= 2 ? (
                     <span aria-hidden="true" className={styles.elapsed}>
                       {elapsed}s
                     </span>
                   ) : null}
                 </span>
               </Text>
+              {result && !pending && !error ? (
+                <CopyButton
+                  iconOnly
+                  size="xs"
+                  label={t("Copy")}
+                  resetKeys={[result]}
+                  onClick={() => setCopyFailed(false)}
+                  onCopy={() => copyMessage(result)}
+                  onCopyError={() => setCopyFailed(true)}
+                />
+              ) : null}
             </header>
             <div className={styles.result}>
               {pending && !result ? (

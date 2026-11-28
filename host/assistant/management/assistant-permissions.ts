@@ -90,9 +90,7 @@ export function assistantProjectMutationAllowed(
   );
 }
 
-export function roomOperationReadOnly(
-  call: Pick<RoomManagementCall, "family" | "action">,
-): boolean {
+export function roomOperationReadOnly(call: { family: string; action: string }): boolean {
   return (
     voiceToolCatalog().find((tool) => tool.family === call.family && tool.action === call.action)
       ?.annotations?.readOnlyHint === true

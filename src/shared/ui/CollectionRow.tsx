@@ -18,6 +18,8 @@ export type CollectionRowProps = Omit<ActionHostProps, "title" | "children" | "o
   action?: ReactNode;
   /** The item was read or seen: the title recedes to secondary ink. */
   seen?: boolean;
+  /** Title weight: `medium` (default) or `regular` when a heading above the rows must read stronger. A seen row is regular. */
+  titleWeight?: "regular" | "medium";
   /** Whole-row primary target. */
   onOpen?: ButtonProps["onClick"];
   /** Extra props of the primary button (aria-label, handlers, data attributes, ref). */
@@ -44,6 +46,7 @@ export function CollectionRow({
   trailing,
   action,
   seen,
+  titleWeight = "medium",
   onOpen,
   primary,
   className,
@@ -78,7 +81,7 @@ export function CollectionRow({
           as="span"
           size="secondary"
           tone={seen ? "secondary" : "primary"}
-          weight={seen ? "regular" : "medium"}
+          weight={seen ? "regular" : titleWeight}
           truncate
           className="min-w-0 shrink"
         >

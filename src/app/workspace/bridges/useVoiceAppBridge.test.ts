@@ -27,6 +27,12 @@ vi.mock("../../../features/assistant/model/assistantClient", () => ({
   assistantRequest: vi.fn(async () => ({})),
 }));
 
+const roomStore = vi.hoisted(() => ({ createRoomSession: vi.fn(async () => ({})) }));
+vi.mock("../../../features/sessions/data/sessionStore", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../features/sessions/data/sessionStore")>()),
+  createRoomSession: roomStore.createRoomSession,
+}));
+
 const session = (id: string, cwd = "/project") =>
   ({ id, cwd, harness: "codex", model: "test", title: "Voice", blocks: [] }) as Session;
 
@@ -278,6 +284,44 @@ describe("sessions the voice assistant creates", () => {
         typeof setHarnessAvailability
       >[0],
     );
+  });
+
+  it("lets a Room request create and submit in one call through the normal submit path", async () => {
+    setHarnessAvailability(
+      Object.fromEntries(HARNESSES.map((id) => [id, true])) as Parameters<
+        typeof setHarnessAvailability
+      >[0],
+    );
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const onSubmit = vi.fn(async () => true);
+    const appendEmpty = vi.fn();
+    let bridge: ReturnType<typeof useVoiceAppBridge> | undefined;
+    function Probe() {
+      bridge = useVoiceAppBridge({
+        projects: [{ path: "/project", name: "Project" }],
+        sessions: [],
+        projectPath: "/project",
+        launch: vi.fn(async () => {}),
+        appendEmpty,
+        onSubmit,
+      });
+      return null;
+    }
+    const element = document.createElement("div"),
+      root = createRoot(element);
+    try {
+      await act(async () => root.render(createElement(Probe)));
+      const result = await bridge!.workspace.execute(
+        "workspace.sessions.create",
+        { projectPath: "/project", requestId: "r1", prompt: "do it", submit: true },
+        "room-1",
+      );
+      expect(result).toMatchObject({ status: "accepted", submitted: true });
+      expect(onSubmit).toHaveBeenCalledWith(expect.any(String), "do it");
+      expect(appendEmpty).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => root.unmount());
+    }
   });
 
   it("opens in full access when the assistant profile's worker is full access", async () => {

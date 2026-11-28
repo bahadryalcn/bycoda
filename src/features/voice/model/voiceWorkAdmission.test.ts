@@ -135,3 +135,63 @@ describe("voice work admission", () => {
     });
   });
 });
+
+describe("natural Turkish work requests (2026-11-27 call)", () => {
+  const carried = "Dayı projesinde Pac-Man oyununu yap.";
+  it.each([
+    "Dayı projesinde Pac-Man oyununu yap.",
+    "Dayı projesinde bayağı Pacman oyunu yapacaksın",
+    "Pac-Man oyunu yapmanı istiyorum",
+    "bir pacman oyunu yazar mısın",
+    "hadi Dayı'da oyunu kodla",
+  ])("classifies %j as work", (speech) => {
+    expect(voiceCarriedWorkSpeech(speech)).toBe(speech);
+  });
+
+  it.each([
+    "bitince bana haberler",
+    "Duydun mu beni? Hangisini de yapabiliyorsan onunla yap.",
+    "Hangisini yapabiliyorsan onunla yap",
+    "Dayı projesinde pekmen ölünü yap",
+    "Duydun mu beni? Neden hâlâ başlamadın, söylediğimi yapsana artık",
+  ])("keeps the carried request through %j", (speech) => {
+    expect(voiceCarriedWorkSpeech(speech, carried)).toBe(carried);
+    expect(createSession(speech, "Create a Pac-Man game.", carried)).toBeUndefined();
+  });
+
+  it("clears the carried request only for declining or unrelated speech", () => {
+    expect(voiceCarriedWorkSpeech("vazgeçtim, iptal et", carried)).toBe("");
+    expect(voiceCarriedWorkSpeech("bugün hava çok güzel değil mi sence Arif", carried)).toBe("");
+  });
+});
+
+describe("refusal diagnostics", () => {
+  it("reports empty speech", () => {
+    expect(voiceWorkRefusal("", "submit_work", undefined, undefined, "x")).toMatchObject({
+      reason: "empty-speech",
+      heard: "",
+    });
+  });
+  it("reports ambiguous speech with what was heard", () => {
+    expect(voiceWorkRefusal("tamam", "give_jobs")).toMatchObject({
+      reason: "ambiguous",
+      heard: "tamam",
+    });
+  });
+  it("reports a declined carry and a missing carried request", () => {
+    expect(voiceWorkRefusal("hayır", "submit_work", undefined, pacMan, "x")).toMatchObject({
+      reason: "declined",
+      heard: "hayır",
+    });
+    expect(createSession("Hangisini yapabiliyorsan onunla yap", "Create a game.")).toMatchObject({
+      reason: "no-carried-request",
+    });
+  });
+  it("reports a target mismatch and bounds heard", () => {
+    expect(
+      voiceWorkRefusal("Sadece token kullanımını göster", "submit_work", undefined, pacMan, "x"),
+    ).toMatchObject({ reason: "target-mismatch" });
+    const heard = voiceWorkRefusal("a".repeat(400), "give_jobs");
+    expect(heard && "heard" in heard && heard.heard.length).toBeLessThanOrEqual(161);
+  });
+});

@@ -3,12 +3,16 @@ import { EMPTY_MODEL_ROUTING } from "../../src/shared/model/host-contracts/model
 import { createHostModelRoutingService, hostModelRoutingService } from "./runtime";
 import { createModelRoutingService, type ModelRoutingPorts } from "./service";
 import { readDisabledModels } from "../providers/disabled-models";
+import { readDisabledProviders } from "../providers/disabled-providers";
 import { providerAuthStatus } from "../providers/provider-auth";
 
 const warm = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock("./service", () => ({ createModelRoutingService: vi.fn((ports) => ports) }));
 vi.mock("../providers/disabled-models", () => ({
   readDisabledModels: vi.fn(async () => ["claude:opus-4.7"]),
+}));
+vi.mock("../providers/disabled-providers", () => ({
+  readDisabledProviders: vi.fn(async () => undefined),
 }));
 vi.mock("../providers/provider-accounts", () => ({
   hostProviderAccounts: vi.fn(async () => ({ codex: [{ id: "work" }] })),
@@ -84,6 +88,33 @@ it("uses catalog, disabled preferences, account auth and quota without picker fa
   const unknown = await ports.signals({ ...EMPTY_MODEL_ROUTING, entries }, { awaitQuota: true });
   expect(unknown.signedIn(entries[1]!)).toBe(true);
   expect(unknown.available(entries[0]!)).toBe(true);
+});
+
+it("skips every entry of a provider turned off in the desktop, and ignores an unreadable list", async () => {
+  vi.mocked(readDisabledModels).mockResolvedValue([]);
+  createHostModelRoutingService({
+    store: {} as never,
+    catalog: async () => ({ models: { codex: [{ id: "codex:x" }], opencode: [{ id: "opencode:k" }] } }),
+    command: async () => "cli",
+    readLimits: vi.fn(),
+  });
+  const ports = vi.mocked(createModelRoutingService).mock.calls.at(-1)![0] as ModelRoutingPorts;
+  const entry = (harness: "codex" | "opencode", model: string) => ({
+    id: harness,
+    harness,
+    model,
+    modelSettings: {},
+    unknownLimit: "use" as const,
+  });
+  const codex = entry("codex", "codex:x");
+  const opencode = entry("opencode", "opencode:k");
+  const state = { ...EMPTY_MODEL_ROUTING, entries: [codex, opencode] };
+  vi.mocked(readDisabledProviders).mockResolvedValueOnce(["opencode"]);
+  const off = await ports.signals(state);
+  expect(off.available(opencode)).toBe(false);
+  expect(off.available(codex)).toBe(true);
+  vi.mocked(readDisabledProviders).mockRejectedValueOnce(new Error("invalid"));
+  expect((await ports.signals(state)).available(opencode)).toBe(true);
 });
 
 it("probes each account once for run-start resolutions and again for the settings read", async () => {

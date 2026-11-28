@@ -7,6 +7,7 @@ import {
   SessionProviderSchema,
   SessionRuntimeModeSchema,
 } from "../../../src/shared/model/host-contracts/session-commands";
+import type { TrackedWorkInput } from "../work/assistant-tracked-work";
 import {
   assistantSessionWorkTarget,
   runAssistantSessionWork,
@@ -115,6 +116,8 @@ export async function executeRoomSessionAction(
     HostEngine,
     "command" | "updateSession" | "waitForRun" | "withCommandAdmission" | "withMessageAuthor"
   >,
+  /** Observation-only follow of the session this Room just put to work (owner decision D1). */
+  follow?: (item: TrackedWorkInput) => Promise<void>,
 ) {
   const input = schemas[action].parse(raw);
   const check = async () => {
@@ -237,11 +240,13 @@ export async function executeRoomSessionAction(
           work,
         ),
     );
+  let followTitle = "";
   const receipt =
     action === "sessions.submit"
       ? await (async () => {
           const value = schemas["sessions.submit"].parse(raw);
           const current = await target(value.sessionId);
+          followTitle = current.session.title;
           return runAssistantSessionWork(store, engine, {
             source: { kind: "assistant", id: `room:${source.threadId}`, occurrence: commandId },
             projectId: source.projectId,
@@ -253,6 +258,17 @@ export async function executeRoomSessionAction(
           });
         })()
       : await dispatch();
+  if (action === "sessions.submit")
+    // Best effort: the accepted work already happened and must not be reported as failed.
+    await follow?.({
+      kind: "session",
+      id: receipt.sessionId,
+      projectId: source.projectId,
+      title: followTitle,
+      threadId: source.threadId,
+      requestedBy: "assistant",
+      notify: "done-and-attention",
+    }).catch(() => undefined);
   await check();
   return { state: "accepted", requestId: input.requestId, ...receipt };
 }

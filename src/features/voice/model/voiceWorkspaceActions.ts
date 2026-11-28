@@ -112,6 +112,8 @@ export type VoiceWorkspaceActionsDeps = {
   /** Creates a new folder (native file access consent applies) and adds it to the rail. */
   onCreateProject?: (request: VoiceProjectCreate) => Promise<string>;
   onCreate?: (request: VoiceSessionCreate) => Promise<string>;
+  /** Asks the Host to follow a session voice just created with work, so the owner hears the outcome. */
+  onFollowCreated?: (request: { sessionId: string; projectPath: string }) => Promise<void>;
   onOpen?: (sessionId: string, workspaceRequestId?: string) => void | Promise<void>;
   /** Must delegate the existing close action, including dirty-file/terminal prompts. */
   onClose?: (sessionId: string) => void | boolean | Promise<void | boolean>;
@@ -181,7 +183,7 @@ export const voiceWorkspaceTools = [
   ],
   [
     "workspace.sessions.create",
-    "Create a normal coding session in a visible project. In Global voice scope, omit projectPath when the owner has not identified a unique project. The session action waits for their selection and preserves the original draft or execution request. To write a draft, pass prompt and leave submit false. Set submit true only when the owner asks to send or run it. Returns the exact sessionId for follow-up.",
+    "Create a normal coding session in a visible project. In Global voice scope, omit projectPath when the owner has not identified a unique project. The session action waits for their selection and preserves the original draft or execution request. To write a draft, pass prompt and leave submit false. Set submit true only when the owner asks to send or run it. Returns the exact sessionId for follow-up. Started work is followed automatically; you will be told when it finishes, fails or needs the owner. Do not offer time reminders for completion.",
     {
       projectPath: text,
       requestId: text,

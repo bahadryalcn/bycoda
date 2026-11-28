@@ -25,12 +25,12 @@ Use for the application mark, wordmark lockups, favicons, startup mark, installe
 
 ## Preserve
 
-- Keep the six-lobed saucer rim, six independent outlined diamond droplets and bold filled `</>` code symbol. No connecting strokes between droplets.
-- Small shell/favicon exports use the canonical `smallDrop` optical variant: shorter outer tips leave room for pixel-sized strokes without joining the rim. Render each raster at its target dimensions, not by resizing the 1024px master. Include Windows 20/40px DPI sizes and use small-metric assets for the Windows tray rather than shrinking the default large window icon a second time.
+- Keep the bold six-lobed saucer rim, six filled teardrops whose tips touch the rim's inner edge at each lobe, and the `</>` code symbol at rim weight. Drop tips end at the inner edge so coloured drops never overlap the rim.
+- Small shell/favicon exports only raise the rim stroke to a pixel minimum; drops and code keep the canonical paths. Render each raster at its target dimensions, not by resizing the 1024px master. Include Windows 20/40px DPI sizes and use small-metric assets for the Windows tray rather than shrinking the default large window icon a second time.
 - Keep optical gaps, aspect ratio and the existing custom outlined wordmark. Check 16/24/32/48 px before assuming large artwork works as an icon.
 - Use the same geometry in exported assets and embedded voice feedback; do not maintain independent copies of path strings in React or native consumers.
 - Keep loading state truthful. Logo updates do not change startup readiness, async operation state, microphone consent, audio authority or provider identity.
-- Startup advances one red droplet outline at a time. Reduced motion stops the loop; reveal animations use their static final state. Never spin the whole logo.
+- Startup advances one red droplet fill at a time. Reduced motion stops the loop; reveal animations use their static final state. Never spin the whole logo.
 - Keep fixed black/white, light/dark, transparent, adaptive and maskable exports. Platform launch icons retain safe zones, alpha and required dimensions.
 - Generation does not authorize install, publication, release or app identity changes. Keep mobile's separate Git state and concurrent voice/UI changes.
 - Website copies retain their existing public URLs and locale-specific social layouts. Synchronize from canonical exports, not independent redraws. Keep historical product screenshot provenance and distinguish it from live branding. Active product captures with an old visible mark need a fresh isolated native capture and updated manifest; never paste a new mark into screenshot evidence or hot-swap another session's frozen source/runtime to make it look current.

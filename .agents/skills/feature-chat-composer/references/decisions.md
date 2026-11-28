@@ -34,6 +34,14 @@ Owner decision, 2026-11-08, chat citations, source: owner chat:
 
 Recorded decision: Add citation writes a `[quoteN]` token at the composer caret (or the end) so a quote can be named inside a sentence, the way `[imageN]` tokens work. The snapshot itself still lives outside the textarea; quote chips show their `quoteN` label, removing one renumbers the remaining tokens, and sent messages show the token as a pill that highlights or jumps to the source. The provider projection labels each snapshot with its `ref` token. This supersedes the earlier rule that the editable text carries no citation content.
 
+## File comments live with their chips
+
+Owner decision, 2026-11-28, file comment chips in the composer, source: owner chat:
+
+> ilk eklendiğinde 2 side gözükmeli. Çünkü bunu referans olarak başka yere çekebilirim konuşma içerisinde. silincede silinmesi gerekiyor kesince kesmeli tekrar kopyalayıp yapıştırırsam gözükmeli
+
+Recorded decision: a file comment shows its row above the draft and its chip in the text at the same time. A user edit (Backspace, Delete, cut, undo) that removes a file comment's last chip removes the comment and renumbers the remaining tokens; a comment that had no chip before the edit stays. Copy and cut put the tokens and their snapshots on the clipboard (`application/x-bycoda-citations`), and paste appends them as new citations with fresh ids. Message quotes keep the earlier rule: deleting their token keeps the quote, and copy/cut leave them on the native clipboard. Programmatic draft replacement never removes a citation. Known limit: undo after a chip deletion restores the token text but not its comment.
+
 ## Delivery notice as a dismissible pane card
 
 Owner decision, 2026-11-18, queued-message delivery status, source: owner chat:

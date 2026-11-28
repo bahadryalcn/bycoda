@@ -11,6 +11,7 @@ export function voiceWorkStatus(entry: VoiceWorkEntry): [StatusTextTone, string]
   if (entry.status === "running") return ["running", t("Starting")];
   if (entry.status === "failed" || entry.progress === "failed") return ["failed", t("Failed")];
   if (entry.status === "uncertain") return ["needs-you", t("Unknown")];
+  if (entry.progress === "waiting") return ["needs-you", t("Needs input")];
   if (entry.progress === "working") return ["running", t("Working")];
   if (entry.progress === "finished") return ["done", t("Finished")];
   return ["idle", t("Started")];

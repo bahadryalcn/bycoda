@@ -729,6 +729,12 @@ it("saves a preserved draft only after choosing Keep my draft", async () => {
 it("shows the library's Document editor with tabs, tags and word count", async () => {
   await render();
   expect(container.querySelector('[role="tablist"][aria-label="Note sections"]')).toBeTruthy();
+  expect(container.querySelector('input[aria-label="Add note tag"]')).toBeNull();
+  await act(async () =>
+    [...container.querySelectorAll<HTMLButtonElement>("button")]
+      .find((node) => node.textContent === "Add tag")!
+      .click(),
+  );
   expect(container.querySelector('input[aria-label="Add note tag"]')).toBeTruthy();
   expect(container.textContent).toContain("0 words");
   await input(body(), "Hello ![x.png](/note-assets/x.png)");

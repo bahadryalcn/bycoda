@@ -204,3 +204,32 @@ it("renders Markdown and keeps attachment tokens interactive in ordinary message
   expect(message.querySelector("li code")?.textContent).toBe("[image1]");
   expect(message.querySelector('a[href="https://example.com/docs"]')?.textContent).toBe("Docs");
 });
+
+it("shows attachment tokens as pills in a collapsed long message", () => {
+  act(() =>
+    root.render(
+      createElement(AgentTranscript, {
+        blocks: [
+          {
+            id: "prompt",
+            role: "user",
+            text: "Look at [image1] here. " + "Long content ".repeat(200),
+            attachments: [
+              {
+                id: "photo",
+                kind: "image",
+                name: "photo.png",
+                mimeType: "image/png",
+                size: 1,
+                path: "/fixture/photo.png",
+              },
+            ],
+          },
+        ],
+      }),
+    ),
+  );
+  const card = container.querySelector('[aria-label="Show full long text"]')!.parentElement!;
+  expect(card.querySelector('[data-attachment-kind="image"]')).not.toBeNull();
+  expect(card.textContent).toContain("Look at");
+});

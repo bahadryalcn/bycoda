@@ -524,6 +524,59 @@ it("rechecks after target discovery before issuing Android input", async () => {
   await host.dispose();
 });
 
+it.each(["ios", "android"] as const)(
+  "changes settings on the exact %s target without opening an app",
+  async (platform) => {
+    const directory = await mkdtemp(join(tmpdir(), "bycoda-device-authority-"));
+    const { host, discovery } = fixture("darwin", directory);
+    discovery.mockImplementation(async (id) => device(id, platform));
+    const output = JSON.stringify({ success: true });
+    const command = vi.spyOn(processes, "deviceCommand").mockResolvedValue(output);
+    const track = vi.fn(<T>(work: Promise<T>) => work);
+    try {
+      await expect(
+        host.action("target", { type: "appearance", mode: "dark" }, {
+          authorized: () => true,
+          track,
+        }),
+      ).resolves.toBe(output);
+      await expect(
+        host.action("target", { type: "textSize", size: "default" }, { authorized: () => true }),
+      ).resolves.toBe(output);
+      const selector = [
+        "--platform",
+        platform,
+        platform === "ios" ? "--udid" : "--serial",
+        "target",
+        "--json",
+      ];
+      expect(command.mock.calls.map(([, args]) => args.slice(1))).toEqual([
+        ["settings", "appearance", "dark", ...selector],
+        ["settings", "text-size", "large", ...selector],
+      ]);
+      expect(track).toHaveBeenCalledOnce();
+    } finally {
+      await host.dispose();
+      await removeFixture(directory);
+    }
+  },
+);
+
+it("rejects device settings for physical Apple devices before tool setup", async () => {
+  const { host, internal, discovery } = fixture("darwin");
+  discovery.mockImplementation(async (id) => ({ ...device(id, "ios"), physical: true }));
+  const command = vi.spyOn(processes, "deviceCommand").mockResolvedValue("");
+  try {
+    await expect(host.action("phone", { type: "textSize", size: "large" })).rejects.toThrow(
+      "DEVICE_ACTION_UNSUPPORTED",
+    );
+    expect(internal.installed).not.toHaveBeenCalled();
+    expect(command).not.toHaveBeenCalled();
+  } finally {
+    await host.dispose();
+  }
+});
+
 it("does not send input after a previously admitted agent open settles under revocation", async () => {
   const directory = await mkdtemp(join(tmpdir(), "bycoda-device-authority-"));
   const { host, internal } = fixture("darwin", directory);

@@ -67,8 +67,8 @@ it("retains reload after failure and prevents duplicate preview creation while r
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       "Preview service unavailable",
     );
-    const reload = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Reload preview",
+    const reload = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Reload preview"]',
     )!;
     expect(reload).toBeDefined();
     invoke.mockImplementation(async (command: string) =>

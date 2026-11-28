@@ -125,7 +125,7 @@ describe("theme suggestion Host command", () => {
       '"liveScene": "none"|"threads"',
       '"image": {"scope": "empty"|"all"',
       '"chat": {"layout": "full"|"chat"',
-      '"streaming": "paced"|"adaptive"',
+      '"streaming": "paced"|"adaptive"|"instant"',
       '"workingStrength": 50-250',
       '"motion": {"crewTheme": "classic"|"star-wars"|"lotr"|"matrix"',
     ])

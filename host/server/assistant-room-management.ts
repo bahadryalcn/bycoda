@@ -30,6 +30,10 @@ import { isGlobalFolderFileWrite } from "../assistant/folders/assistant-folder-t
 import { isRoomInboxAction } from "../assistant/room/assistant-room-inbox";
 import { isRoomNotebookAction } from "../assistant/room/assistant-room-notebook";
 import { callRoomPrWatch, isRoomPrWatchAction } from "../assistant/room/assistant-room-pr-watch";
+import {
+  callRoomSessionFollow,
+  isRoomSessionFollowAction,
+} from "../assistant/room/assistant-room-follow";
 import { validateRoomOrganization } from "../assistant/room/assistant-room-organization";
 import {
   isRoomSessionAction,
@@ -505,6 +509,17 @@ export function registerRoomManagement(
         if (isRoomPrWatchAction(call.action))
           return dependencies.withRoomProjectScope(call, authorized, () =>
             callRoomPrWatch(dependencies.assistant.tracked.prWatch, call, authorized),
+          );
+        if (isRoomSessionFollowAction(call.action))
+          return dependencies.withRoomProjectScope(call, authorized, () =>
+            callRoomSessionFollow(
+              {
+                follow: (...args) => dependencies.assistant.followSession(...args),
+                unfollow: (...args) => dependencies.assistant.unfollowSession(...args),
+              },
+              call,
+              authorized,
+            ),
           );
         if (isRoomAppRead(call.action))
           return dependencies.withRoomProjectScope(call, authorized, (valid, captured) =>

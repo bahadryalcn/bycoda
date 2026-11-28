@@ -5,6 +5,7 @@ import {
   modelsFor,
   nativeModelId,
   defaultModelSettings,
+  isPickerProviderVisible,
   modelEffortSetting,
 } from "../../sessions/public/models";
 
@@ -21,8 +22,9 @@ export function pickTextHarness(preferred?: HarnessId): HarnessId {
     preferred && TEXT_HARNESSES.includes(preferred)
       ? [preferred, ...TEXT_HARNESSES.filter((id) => id !== preferred)]
       : TEXT_HARNESSES;
+  // The automatic pick never lands on a provider turned off in Settings.
   return (
-    ordered.find(isHarnessAvailable) ??
+    ordered.find((id) => isHarnessAvailable(id) && isPickerProviderVisible(id)) ??
     (preferred && TEXT_HARNESSES.includes(preferred) ? preferred : "cursor")
   );
 }

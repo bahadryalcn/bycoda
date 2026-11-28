@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   VOICE_WORK_UPDATE_MAX_AGE_MS,
+  HostNarrationDedupe,
+  parseFollowedNarration,
+  settleHostNarration,
   voiceAnnouncementsOpen,
   voiceWorkEnded,
   voiceWorkEndedUpdate,
@@ -21,6 +24,105 @@ const entry = (overrides: Partial<VoiceWorkEntry> = {}): VoiceWorkEntry => ({
   title: "Snake game",
   ...overrides,
 });
+describe("work ended wording", () => {
+  it("says failed, not finished, for a failed session", () => {
+    const failed = voiceWorkEnded(entry({ progress: "failed" }));
+    expect(failed.data).toContain('"result":"failed"');
+    expect(failed.speech).toMatch(/^Failed:/u);
+    expect(failed.keys).toEqual(["s1:failed"]);
+  });
+  it("announces a session that needs the owner", () => {
+    const waiting = voiceWorkEnded(entry({ progress: "waiting" }));
+    expect(waiting.data).toContain('"result":"needs your input"');
+    expect(waiting.speech).toMatch(/^Needs your input:/u);
+    expect(waiting.id).toBe("w1:waiting");
+    expect(waiting.keys).toEqual(["s1:waiting"]);
+  });
+});
+
+describe("settleHostNarration", () => {
+  const id = (state: string, turn: string) => `notification:tracked:session:s1:${state}:${turn}`;
+  const failedUpdate = () => voiceWorkEnded(entry({ progress: "failed" }));
+
+  it("an unplayed, aborted or failed Host claim does not silence the ledger", () => {
+    const dedupe = new HostNarrationDedupe();
+    expect(settleHostNarration(dedupe, id("failed", "t1"), "unplayed")).toBe("unknown");
+    expect(dedupe.hostCovers(failedUpdate().keys)).toBe(false);
+  });
+
+  it("a played Host event covers the ledger, and so does a queued no-receipt one", () => {
+    const dedupe = new HostNarrationDedupe();
+    expect(settleHostNarration(dedupe, id("failed", "t1"), "played")).toBe("delivered");
+    expect(dedupe.hostCovers(failedUpdate().keys)).toBe(true);
+    const queued = new HostNarrationDedupe();
+    expect(settleHostNarration(queued, id("failed", "t1"), "queued")).toBe("unknown");
+    expect(queued.hostCovers(failedUpdate().keys)).toBe(true);
+  });
+
+  it("settles delivered without speaking only for an event the desktop provably played", () => {
+    const dedupe = new HostNarrationDedupe();
+    expect(dedupe.desktopCovers(id("done", "t1"))).toBe(false);
+    dedupe.desktopSpoke(["s1:done"]);
+    expect(dedupe.desktopCovers(id("done", "t1"))).toBe(true);
+    expect(settleHostNarration(dedupe, id("done", "t1"), "covered")).toBe("delivered");
+  });
+
+  it("speaks the Host event of a second turn after the session ran again", () => {
+    const dedupe = new HostNarrationDedupe();
+    dedupe.desktopSpoke(["s1:done"]);
+    dedupe.sessionRestarted("s1");
+    expect(dedupe.desktopCovers(id("done", "t2"))).toBe(false);
+    settleHostNarration(dedupe, id("done", "t1"), "played");
+    dedupe.sessionRestarted("s1");
+    expect(dedupe.hostCovers(["s1:done"])).toBe(false);
+  });
+
+  it("queued desktop speech that never played does not cover the Host event", () => {
+    const dedupe = new HostNarrationDedupe();
+    // The companion calls desktopSpoke only from a played receipt; a queued update leaves no mark.
+    expect(dedupe.desktopCovers(id("failed", "t1"))).toBe(false);
+  });
+});
+
+describe("HostNarrationDedupe", () => {
+  const eventId = (state: string, turn = "") =>
+    `notification:tracked:session:s1:${state}${turn ? `:${turn}` : ""}`;
+
+  it("parses followed-session narration ids", () => {
+    expect(parseFollowedNarration(eventId("failed", "t9"))).toEqual({
+      sessionId: "s1",
+      state: "failed",
+      key: "s1:failed",
+    });
+    expect(parseFollowedNarration(eventId("waiting"))?.key).toBe("s1:waiting");
+    expect(parseFollowedNarration("notification:tracked:job:j1:done")).toBeUndefined();
+    expect(parseFollowedNarration("notification:reminder:x")).toBeUndefined();
+  });
+
+  it("keeps the ledger quiet when the Host narrated the same session and state", () => {
+    const dedupe = new HostNarrationDedupe();
+    dedupe.hostSpoke(eventId("failed", "t1"));
+    expect(dedupe.hostCovers(voiceWorkEnded(entry({ progress: "failed" })).keys)).toBe(true);
+    expect(dedupe.hostCovers(voiceWorkEnded(entry({ progress: "finished" })).keys)).toBe(false);
+    expect(dedupe.hostCovers(undefined)).toBe(false);
+  });
+
+  it("tells the Host narration the desktop already announced it", () => {
+    const dedupe = new HostNarrationDedupe();
+    dedupe.desktopSpoke(voiceWorkEnded(entry({ progress: "waiting" })).keys);
+    expect(dedupe.desktopCovers(eventId("waiting", "t2"))).toBe(true);
+    expect(dedupe.desktopCovers(eventId("done"))).toBe(false);
+  });
+
+  it("forgets a mark after the update age so a later turn is announced", () => {
+    let now = 0;
+    const dedupe = new HostNarrationDedupe(() => now);
+    dedupe.hostSpoke(eventId("done"));
+    now = VOICE_WORK_UPDATE_MAX_AGE_MS + 1;
+    expect(dedupe.hostCovers(["s1:done"])).toBe(false);
+  });
+});
+
 const open = {
   status: "live",
   presence: "active",

@@ -106,9 +106,7 @@ export function SkillActionsMenu({
               {
                 kind: "item" as const,
                 id: off ? "enable" : "disable",
-                label: off
-                  ? t("Enable {p0}", { p0: skill.name })
-                  : t("Disable {p0}", { p0: skill.name }),
+                label: off ? t("Enable") : t("Disable"),
                 disabled: policySaving,
                 icon: off ? <Eye className="icon-sm" /> : <EyeOff className="icon-sm" />,
               },
@@ -117,7 +115,7 @@ export function SkillActionsMenu({
         {
           kind: "item",
           id: "copy",
-          label: t("Copy path of {p0}", { p0: skill.name }),
+          label: t("Copy path"),
           icon: <Copy className="icon-sm" />,
         },
         ...(!machine
@@ -125,7 +123,7 @@ export function SkillActionsMenu({
               {
                 kind: "item" as const,
                 id: "reveal",
-                label: t("Reveal {p0} in file explorer", { p0: skill.name }),
+                label: t("Reveal in file manager"),
                 icon: <FolderOpen className="icon-sm" />,
               },
             ]
@@ -135,7 +133,7 @@ export function SkillActionsMenu({
               {
                 kind: "item" as const,
                 id: "delete",
-                label: t("Delete {p0}", { p0: skill.name }),
+                label: t("Delete"),
                 title: t("Delete skill permanently"),
                 danger: true,
                 disabled: deleteBlocked,

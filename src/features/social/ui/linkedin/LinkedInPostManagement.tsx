@@ -133,7 +133,7 @@ export function LinkedInPostManagement({
             </Button>
             {!jobsLoaded && !is("posts") ? (
               <Text as="span" size="caption" tone="muted">
-                {t("Load the posts you published from Bycoda to edit or delete them.")}
+                {t("Load the posts you published from bycoda to edit or delete them.")}
               </Text>
             ) : null}
           </div>

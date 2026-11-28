@@ -9,7 +9,6 @@ import { ContinuousList } from "../../../shared/ui/ContinuousList";
 import { FilterTrigger } from "../../../shared/ui/FilterTrigger";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { Select } from "../../../shared/ui/Select";
-import { Checkbox } from "../../../shared/ui/Checkbox";
 import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
 import { InlineAction } from "../../../shared/ui/ActionHost";
 import { ContextMenu } from "../../../shared/ui/ContextMenu";
@@ -23,20 +22,30 @@ import { motionAttributes } from "../../../shared/ui/Motion";
 import { PaneHeader } from "../../../shared/ui/PaneHeader";
 import { Sash } from "../../../shared/ui/Sash";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
+import { SessionProjectIcon } from "../../projects/ui/useSessionProjectAppearance";
 import { Tab, TabList, TabPanel, Tabs, TabStrip } from "../../../shared/ui/Tabs";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { NoteTagsEditor, sameTags } from "./NoteTagsEditor";
-import { NoteWordCount } from "./NoteWordCount";
+import { NoteActionsMenu } from "./NoteActionsMenu";
+import { NoteBulkActions } from "./NoteBulkActions";
+import { NoteStatusBar } from "./NoteStatusBar";
+import { discardBlankNote, markCreatedInLibrary } from "../model/noteBlank";
+import { applyBulkNoteChange, type BulkNoteChange } from "../model/noteBulk";
+import {
+  effectiveSelection,
+  noteRangeIds,
+  toggleNoteId,
+  type NoteRow,
+} from "../model/noteSelection";
 import { useQueryVisible } from "../../../shared/hooks/useQueryVisible";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { bridgeQueryEvents } from "../../../shared/lib/queryClient";
 import { projectDisplayNameFrom, useProjectLabels } from "../../projects/model/projectNames";
 import { ToolHeader } from "../../../app/shell/ToolNavigation";
 import { SurfaceSelection } from "../../sessions/ui/SurfaceSelection";
-import { formatDate, t, useLocale } from "../../../shared/i18n";
-import { Plus, Search, File, Trash2, SlidersHorizontal, Check } from "../../../shared/ui/icons";
+import { t, useLocale } from "../../../shared/i18n";
+import { Plus, Search, File, SlidersHorizontal } from "../../../shared/ui/icons";
 import { Popover } from "../../../shared/ui/Popover";
-import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
 import { TextField } from "../../../shared/ui/TextField";
 import { SearchInput, SearchInputGroup } from "../../../shared/ui/SearchInput";
 import { WorkingIndicator } from "../../../shared/ui/WorkingIndicator";
@@ -54,13 +63,13 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
 } from "react";
 import { SearchableProjectPicker } from "../../projects/ui/SearchableProjectPicker";
 import { OverlayNav } from "../../../app/shell/TitleBar";
 import { WindowControls } from "../../../app/shell/WindowControls";
 import { useDragResize } from "../../../shared/hooks/useDragResize";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
-import { formatRelativeTime } from "../../inbox/model/githubTasks";
 import {
   createNote,
   noteTitleError,
@@ -98,6 +107,7 @@ import { useNoteImageInsertion } from "./useNoteImageInsertion";
 import {
   filterNoteLibrary,
   groupNoteLibrary,
+  noteGroupDisambiguation,
   loadNoteLibraryPreferences,
   noteLibraryProjects,
   noteLibraryDate,
@@ -207,6 +217,8 @@ export function NotesView({
     structuralSharing: false,
   });
   const notes = notesQuery.data ?? [];
+  const notesRef = useRef(notes);
+  notesRef.current = notes;
   const loading = notesQuery.isPending;
   const setNotes = useCallback(
     (update: NoteSummary[] | ((current: NoteSummary[]) => NoteSummary[])) => {
@@ -311,9 +323,11 @@ export function NotesView({
       rememberedNoteId
     );
   });
-  const [selectionMode, setSelectionMode] = useState(false);
   const [mobileListVisible, setMobileListVisible] = useState(false);
+  // The multi-selection: active whenever it holds a note. The anchor is where a Shift+click range starts.
   const [checkedIds, setCheckedIds] = useState<Set<string>>(() => new Set());
+  const selecting = checkedIds.size > 0;
+  const selectionAnchor = useRef<NoteRow | null>(null);
   const [selectionNotes, setSelectionNotes] = useState(notesQuery.data);
   const [deleteTargets, setDeleteTargets] = useState<NoteSummary[] | null>(null);
   type LibraryMenu = { target: NoteMenuTarget } & (
@@ -329,8 +343,10 @@ export function NotesView({
   } | null>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [bulkUpdating, setBulkUpdating] = useState(false);
+  const bulkRunning = bulkDeleting || bulkUpdating;
+  const bulkReason = bulkDeleting ? t("Deleting…") : t("Updating…");
   const bulkBusy = useRef(false);
-  const selectionButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const reveal = () => {
       const target = takeNoteLibraryTarget();
@@ -419,18 +435,40 @@ export function NotesView({
         hasActiveOverlay()
       )
         return;
+      if (bulkBusy.current) return;
       event.preventDefault();
       event.stopPropagation();
-      if (bulkBusy.current) return;
-      if (selectionMode) {
-        setSelectionMode(false);
-        setCheckedIds(new Set());
-        selectionButton.current?.focus();
-      } else onCloseRef.current();
+      if (selecting) setCheckedIds(new Set());
+      else onCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectionMode]);
+  }, [selecting]);
+
+  // Leaving a note (another selection, or closing the library) removes it when nothing was written in it.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- the cleanup runs on leaving the note or unmounting; it acts on the stored note, which no render can compute
+  // The open note as the delete step sees it: it must still be left when the delete runs.
+  const openNoteId = useRef<string | null>(null);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- publishes the open note to a ref the deferred blank-note delete reads; no render can compute it
+  useEffect(() => {
+    openNoteId.current = selectedId;
+    const id = selectedId;
+    if (!id) return;
+    return () => {
+      void discardBlankNote(
+        id,
+        notesRef.current.find((note) => note.id === id),
+        () => openNoteId.current !== id,
+      ).catch(() => {});
+    };
+  }, [selectedId]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- leaving the library leaves the open note too; the cleanup runs once on unmount
+  useEffect(
+    () => () => {
+      openNoteId.current = null;
+    },
+    [],
+  );
 
   const visible = useMemo(
     () =>
@@ -447,6 +485,7 @@ export function NotesView({
     () => groupNoteLibrary(visible, libraryPreferences.grouping, projectLabels),
     [visible, libraryPreferences.grouping, projectLabels],
   );
+  const groupHints = useMemo(() => noteGroupDisambiguation(groups), [groups]);
   const headings = libraryPreferences.grouping !== "none";
   const libraryRows = useMemo(
     () =>
@@ -467,6 +506,24 @@ export function NotesView({
       ),
     [groups, collapsedGroups],
   );
+  const navigableRows = useMemo(
+    () => navigable.map((item): NoteRow => ({ id: item.note.id, group: item.group })),
+    [navigable],
+  );
+  const navigableIds = useMemo(
+    () => [...new Set(navigableRows.map((row) => row.id))],
+    [navigableRows],
+  );
+  // The selection only ever holds rows that can be seen: a new query, filter or collapsed group drops the rest.
+  const navigableKey = navigableRows.map((row) => `${row.group}\u0000${row.id}`).join("\n");
+  const [prunedFor, setPrunedFor] = useState(navigableKey);
+  if (prunedFor !== navigableKey) {
+    setPrunedFor(navigableKey);
+    setCheckedIds((current) => {
+      const next = effectiveSelection(current, navigableRows);
+      return next.size === current.size ? current : next;
+    });
+  }
   const navigateNote = (
     event: ReactKeyboardEvent<HTMLButtonElement>,
     id: string,
@@ -597,6 +654,7 @@ export function NotesView({
         { title: "", body: "", ...(scope ?? defaultCreateScope()) },
         work,
       );
+      markCreatedInLibrary(note.id);
       setNotes(await loadLibraryNoteSummaries(true));
       setSelectedId(note.id);
       setMobileListVisible(false);
@@ -632,14 +690,75 @@ export function NotesView({
     onClose();
   };
 
-  const toggleChecked = (id: string) => {
+  const toggleChecked = (id: string, group: string) => {
     if (bulkBusy.current) return;
-    setCheckedIds((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+    selectionAnchor.current = { id, group };
+    setCheckedIds((current) => toggleNoteId(current, id));
+  };
+  const clearSelection = (current: Set<string>) => (current.size ? new Set<string>() : current);
+  // Ctrl/Cmd toggles one note; Shift selects the visible rows from the anchor (or the open note) to this one.
+  const selectWithModifier = (event: ReactMouseEvent, id: string, group: string) => {
+    if (event.shiftKey) {
+      const open = selectedId
+        ? (navigableRows.find((row) => row.id === selectedId && row.group === selectedGroup) ??
+          navigableRows.find((row) => row.id === selectedId) ??
+          null)
+        : null;
+      const range = noteRangeIds(navigableRows, selectionAnchor.current ?? open, { id, group });
+      setCheckedIds((current) =>
+        event.ctrlKey || event.metaKey ? new Set([...current, ...range]) : new Set(range),
+      );
+    } else toggleChecked(id, group);
+  };
+  // Keys while focus is in the list: Ctrl/Cmd+A selects every navigable note, Delete removes the selection.
+  const onListKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || isImeComposition(event.nativeEvent) || bulkBusy.current) return;
+    if (event.target instanceof HTMLInputElement && event.target.type !== "checkbox") return;
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "a") {
+      event.preventDefault();
+      setCheckedIds(new Set(navigableIds));
+    } else if (event.key === "Delete" && selecting) {
+      event.preventDefault();
+      setDeleteTargets(notes.filter((note) => checkedIds.has(note.id)));
+    }
+  };
+  // Runs one edit over the selection in turn. Notes that failed, or whose editor holds unsaved input,
+  // stay selected and are reported with a count; Retry repeats only those.
+  const runBulkChange = async (ids: string[], change: BulkNoteChange) => {
+    if (bulkBusy.current || ids.length === 0) return;
+    bulkBusy.current = true;
+    setBulkUpdating(true);
+    try {
+      const outcome = await applyBulkNoteChange(ids, change);
+      window.dispatchEvent(new Event(NOTES_CHANGED_EVENT));
+      // The open editor stays inert until the list (and with it the editor's stored base) is fresh.
+      await refresh().catch(() => {});
+      const left = [...outcome.skipped, ...outcome.failed.map((failure) => failure.id)];
+      setCheckedIds(new Set(left));
+      if (left.length === 0) {
+        setActionFailure(null);
+        return;
+      }
+      const titleOf = (id: string) => notes.find((note) => note.id === id)?.title || t("Untitled");
+      setActionFailure({
+        kind: "bulk",
+        message: [
+          t("{p0} of {p1} notes were not updated.", { p0: left.length, p1: ids.length }),
+          ...(outcome.skipped.length
+            ? [
+                t("{p0} notes have unsaved edits in the editor and were left unchanged.", {
+                  p0: outcome.skipped.length,
+                }),
+              ]
+            : []),
+          ...outcome.failed.map((failure) => `${titleOf(failure.id)}: ${failure.message}`),
+        ].join("\n"),
+        retry: () => void runBulkChange(left, change),
+      });
+    } finally {
+      bulkBusy.current = false;
+      setBulkUpdating(false);
+    }
   };
   // Resolves to a message when the batch could not start; the confirmation then stays
   // open on the same targets so Delete retries them. Per-note failures are reported in the library.
@@ -721,12 +840,10 @@ export function NotesView({
           : null,
       );
       setDeleteTargets(null);
-      if (!failures.length) setSelectionMode(false);
     } finally {
       ownerBatches.forEach((work) => work?.());
       bulkBusy.current = false;
       setBulkDeleting(false);
-      selectionButton.current?.focus();
     }
     return null;
   };
@@ -795,13 +912,8 @@ export function NotesView({
       setMobileListVisible(false);
       if (id === "edit-title") setTitleFocus({ id: summary.id, token: ++findSequence.current });
     } else if (id === "add-to-chat") void addNoteToChatFromMenu(summary);
-    else if (id === "toggle-check") {
-      if (selectionMode) toggleChecked(summary.id);
-      else {
-        setSelectionMode(true);
-        setCheckedIds(new Set([summary.id]));
-      }
-    } else if (id === "delete") setDeleteTargets([summary]);
+    else if (id === "toggle-check") toggleChecked(summary.id, target.group);
+    else if (id === "delete") setDeleteTargets([summary]);
     else if (id === "delete-selected")
       setDeleteTargets(notes.filter((note) => checkedIds.has(note.id)));
   };
@@ -818,7 +930,7 @@ export function NotesView({
         "note-library-sidebar relative flex h-full min-h-0 shrink-0 flex-col",
       )}
     >
-      <div className="flex min-h-9 shrink-0 items-center gap-1 px-2 pt-1">
+      <div className="note-library-header">
         <LiveText
           size="caption"
           tone="secondary"
@@ -833,26 +945,9 @@ export function NotesView({
                 : t("{p0} notes", { p0: notes.length })
           }
         />
-        {notes.length > 0 || selectionMode ? (
-          <Button
-            ref={selectionButton}
-            variant="ghost"
-            size="sm"
-            iconOnly
-            label={t("Select notes")}
-            pressed={selectionMode}
-            disabled={bulkDeleting}
-            disabledReason={t("Deleting…")}
-            onClick={() => {
-              setSelectionMode((current) => !current);
-              setCheckedIds(new Set());
-            }}
-          >
-            <Check className="icon-sm" />
-          </Button>
-        ) : null}
         <Button
           variant="primary"
+          size="sm"
           loading={creating}
           onClick={() => void onCreate()}
           startIcon={<Plus className="icon-sm" />}
@@ -861,7 +956,7 @@ export function NotesView({
         </Button>
       </div>
       {notes.length > 0 || filtered || loading ? (
-        <div className="flex shrink-0 items-center gap-1 px-2 py-1">
+        <div className="flex shrink-0 items-center gap-1 px-2 pb-1 pt-2">
           <SearchInputGroup appearance="field" className="min-w-0 flex-1">
             <Search className="icon-xs shrink-0" tone="secondary" aria-hidden="true" />
             <SearchInput
@@ -993,65 +1088,38 @@ export function NotesView({
           </div>
         </Popover>
       ) : null}
-      {selectionMode ? (
-        <div {...surfaceAttributes({ frame: "pane", edge: "block-end" }, "note-bulk-actions")}>
-          <Checkbox
-            aria-label={t("Select all filtered notes")}
-            disabled={bulkDeleting || visible.length === 0}
-            disabledReason={bulkDeleting ? t("Deleting…") : t("No notes to select.")}
-            checked={visible.length > 0 && visible.every((note) => checkedIds.has(note.id))}
-            indeterminate={
-              visible.some((note) => checkedIds.has(note.id)) &&
-              !visible.every((note) => checkedIds.has(note.id))
-            }
-            onChange={(event) => {
-              const checked = event.target.checked;
-              setCheckedIds((current) => {
-                const next = new Set(current);
-                for (const note of visible) {
-                  if (checked) next.add(note.id);
-                  else next.delete(note.id);
-                }
-                return next;
-              });
-            }}
-            label={t("{p0} selected", { p0: checkedIds.size })}
-            size="caption"
-            tone="secondary"
-            className="note-select-all"
-          />
-          <Button
-            tone="danger"
-            disabled={checkedIds.size === 0 || bulkDeleting}
-            disabledReason={bulkDeleting ? t("Deleting…") : t("Select a note first.")}
-            onClick={() => setDeleteTargets(notes.filter((note) => checkedIds.has(note.id)))}
-          >
-            <Trash2 className="icon-sm" />
-            {t("Delete selected")}
-          </Button>
-          <Button
-            variant="ghost"
-            disabled={bulkDeleting}
-            disabledReason={t("Deleting…")}
-            onClick={() => {
-              setSelectionMode(false);
-              setCheckedIds(new Set());
-            }}
-          >
-            {t("Cancel")}
-          </Button>
-        </div>
+      {selecting ? (
+        <NoteBulkActions
+          count={checkedIds.size}
+          allSelected={navigableIds.length > 0 && navigableIds.every((id) => checkedIds.has(id))}
+          someSelected={navigableIds.some((id) => checkedIds.has(id))}
+          canSelectAll={navigableIds.length > 0}
+          busy={bulkRunning}
+          busyReason={bulkReason}
+          recents={recents}
+          activeCwd={cwd}
+          availableTags={allTags}
+          onSelectAll={(checked) =>
+            setCheckedIds((current) => {
+              const next = new Set(current);
+              for (const id of navigableIds) {
+                if (checked) next.add(id);
+                else next.delete(id);
+              }
+              return next;
+            })
+          }
+          onMove={(path) => void runBulkChange([...checkedIds], { move: path })}
+          onAddTag={(tag) => void runBulkChange([...checkedIds], { addTag: tag })}
+          onDelete={() => setDeleteTargets(notes.filter((note) => checkedIds.has(note.id)))}
+          onCancel={() => setCheckedIds(new Set())}
+        />
       ) : null}
-      {filtered ? (
-        <div className="flex justify-end px-2 pb-1">
-          <Button variant="link" onClick={clearFilters}>
-            {t("Clear filters")}
-          </Button>
-        </div>
-      ) : null}
+      {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Keys bubble from the focusable note rows inside; this wrapper only adds the list shortcuts and is not a focus target. */}
       <div
         ref={listScroller}
         className="min-h-0 flex-1 overflow-hidden flex flex-col"
+        onKeyDown={onListKeyDown}
         onScroll={() => setMenu((current) => (current && "x" in current ? null : current))}
         onContextMenu={(event) => {
           // Rows and headings own their menus; only empty space and the empty state reach here.
@@ -1082,7 +1150,7 @@ export function NotesView({
                     ? creating
                     : actionFailure.kind === "chat"
                       ? addingToChat
-                      : bulkDeleting
+                      : bulkRunning
                 }
                 onClick={() => actionFailure.retry?.()}
                 className="underline"
@@ -1155,6 +1223,8 @@ export function NotesView({
                           ? t("No project")
                           : t("Untagged"))
                       }
+                      hint={groupHints.get(row.group.key)}
+                      projectIcon={libraryPreferences.grouping === "project"}
                       collapsed={collapsedGroups.has(row.group.key)}
                       menuOpen={menu?.target.kind === "group" && menu.target.key === row.group.key}
                       onToggle={() =>
@@ -1183,16 +1253,7 @@ export function NotesView({
                     />
                   </div>
                 ) : (
-                  <div role="listitem" className="note-selectable-row">
-                    {selectionMode ? (
-                      <Checkbox
-                        aria-label={t("Select note: {p0}", { p0: row.note.title })}
-                        checked={checkedIds.has(row.note.id)}
-                        disabled={bulkDeleting}
-                        disabledReason={t("Deleting…")}
-                        onChange={() => toggleChecked(row.note.id)}
-                      />
-                    ) : null}
+                  <div role="listitem">
                     <NoteCard
                       note={row.note}
                       projectLabels={projectLabels}
@@ -1204,11 +1265,19 @@ export function NotesView({
                         bodyMatches?.query === deferredQuery.trim() ? bodyMatches.ids : undefined
                       }
                       active={selectedSummary?.id === row.note.id}
-                      onSelect={() => {
-                        if (selectionMode) {
-                          toggleChecked(row.note.id);
+                      highlighted={
+                        selecting
+                          ? checkedIds.has(row.note.id)
+                          : selectedSummary?.id === row.note.id
+                      }
+                      onSelect={(event) => {
+                        if (bulkBusy.current) return;
+                        if (event.shiftKey || event.ctrlKey || event.metaKey) {
+                          selectWithModifier(event, row.note.id, row.group.key);
                           return;
                         }
+                        selectionAnchor.current = { id: row.note.id, group: row.group.key };
+                        setCheckedIds(clearSelection);
                         setSelectedGroup(row.group.key);
                         setSelectedId(row.note.id);
                         setMobileListVisible(false);
@@ -1284,7 +1353,7 @@ export function NotesView({
       <div className="flex min-h-0 min-w-0 flex-1">
         {list}
         <div
-          inert={bulkDeleting}
+          inert={bulkRunning}
           className="notes-workspace-detail flex min-h-0 min-w-0 flex-1 flex-col"
         >
           {selectedSummary && !visible.some((note) => note.id === selectedSummary.id) ? (
@@ -1357,6 +1426,7 @@ export function NotesView({
               activeCwd={cwd}
               onSaved={onSaved}
               onAddToChat={onAddToChat}
+              onDelete={() => selectedSummary && setDeleteTargets([selectedSummary])}
             />
           )}
         </div>
@@ -1406,10 +1476,10 @@ export function NotesView({
           }
           items={noteMenuItems(menu.target, {
             openId: selectedId,
-            selectionMode,
+            selectionMode: selecting,
             checkedIds,
             creating,
-            deleting: bulkDeleting,
+            deleting: bulkRunning,
             collapsed: menu.target.kind === "group" && collapsedGroups.has(menu.target.key),
             scopeLabel: createScopeLabel(defaultCreateScope()),
           })}
@@ -1430,6 +1500,7 @@ function NoteCard({
   query,
   bodyMatches,
   active,
+  highlighted,
   onSelect,
   onNavigate,
   menuOpen,
@@ -1442,8 +1513,11 @@ function NoteCard({
   sort: NoteSort;
   query: string;
   bodyMatches?: ReadonlySet<string>;
+  /** The note open in the editor. */
   active: boolean;
-  onSelect: () => void;
+  /** Painted selected: the open note, or a note in the multi-selection while one exists. */
+  highlighted: boolean;
+  onSelect: (event: ReactMouseEvent<HTMLButtonElement>) => void;
   onNavigate: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
   menuOpen: boolean;
   onMenu: (place: MenuPlace) => void;
@@ -1454,13 +1528,26 @@ function NoteCard({
   const project = noteSourceProject(note.sourceCwd, projectLabels);
   const match = noteLibraryMatchLocation(note, query, bodyMatches);
   const preview = match === "content" ? t("Match in note") : note.preview || t("No preview");
-  const secondary = [grouping !== "project" ? project : "", preview].filter(Boolean).join(" · ");
+  const prefix = grouping !== "project" ? project : "";
   return (
     <CollectionRow
-      selected={active}
+      selected={highlighted}
+      titleWeight="regular"
       className="min-w-0 flex-1"
       title={note.title || t("Untitled")}
-      secondary={secondary}
+      secondary={
+        prefix ? (
+          <>
+            <Text as="span" size="caption" tone="secondary">
+              {prefix}
+            </Text>
+            {" · "}
+            {preview}
+          </>
+        ) : (
+          preview
+        )
+      }
       trailing={
         validDate ? (
           <Timestamp
@@ -1515,6 +1602,8 @@ function isMenuKey(event: ReactKeyboardEvent) {
 function NoteGroupHeading({
   group,
   label,
+  hint,
+  projectIcon,
   collapsed,
   menuOpen,
   onToggle,
@@ -1522,6 +1611,10 @@ function NoteGroupHeading({
 }: {
   group: { key: string; path?: string; totalNotes: number };
   label: string;
+  /** Parent folder that tells apart project groups sharing this label. */
+  hint?: string;
+  /** Show the project's rail icon before the label. */
+  projectIcon: boolean;
   collapsed: boolean;
   menuOpen: boolean;
   onToggle: () => void;
@@ -1534,6 +1627,9 @@ function NoteGroupHeading({
       expanded={!collapsed}
       onExpandedChange={onToggle}
       count={group.totalNotes}
+      host
+      tone="primary"
+      icon={projectIcon && group.path ? <SessionProjectIcon cwd={group.path} /> : undefined}
       className="note-group-heading mt-1"
       onContextMenu={(event) => {
         event.preventDefault();
@@ -1548,26 +1644,34 @@ function NoteGroupHeading({
         });
       }}
       actions={
-        <Button
-          variant="ghost"
-          size="sm"
-          iconOnly
+        <InlineAction
           label={t("Actions for {p0}", { p0: label })}
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           onClick={(event) => onMenu({ anchor: event.currentTarget })}
         >
           <MoreHorizontal className="icon-sm" />
-        </Button>
+        </InlineAction>
       }
     >
-      {group.path ? (
-        <Tooltip label={group.path}>
-          <span>{label}</span>
-        </Tooltip>
-      ) : (
-        label
-      )}
+      {/* The caption role is micro; the heading steps up to body so it outranks the rows' secondary-size titles. */}
+      <Text as="span" size="body" weight="medium" tone="primary">
+        {group.path ? (
+          <Tooltip label={group.path}>
+            <span>
+              {label}
+              {hint ? (
+                <Text as="span" size="body" weight="regular" tone="muted">
+                  {" · "}
+                  {hint}
+                </Text>
+              ) : null}
+            </span>
+          </Tooltip>
+        ) : (
+          label
+        )}
+      </Text>
     </SectionLabel>
   );
 }
@@ -1579,6 +1683,7 @@ function NoteDetail({
   activeCwd,
   onSaved,
   onAddToChat,
+  onDelete,
   findRequest,
   onFindHandled,
 }: {
@@ -1588,6 +1693,7 @@ function NoteDetail({
   activeCwd?: string;
   onSaved: (note: Note) => void;
   onAddToChat: (note: Note, targetCwd?: string) => void;
+  onDelete: () => void;
   findRequest?: NoteFindRequest;
   onFindHandled?: (token: number) => void;
 }) {
@@ -1612,6 +1718,7 @@ function NoteDetail({
       activeCwd={activeCwd}
       onSaved={onSaved}
       onAddToChat={onAddToChat}
+      onDelete={onDelete}
       findRequest={findRequest}
       onFindHandled={onFindHandled}
     />
@@ -1625,6 +1732,7 @@ function NoteEditor({
   activeCwd,
   onSaved,
   onAddToChat,
+  onDelete,
   findRequest,
   onFindHandled,
 }: {
@@ -1634,6 +1742,7 @@ function NoteEditor({
   activeCwd?: string;
   onSaved: (note: Note) => void;
   onAddToChat: (note: Note, targetCwd?: string) => void;
+  onDelete: () => void;
   findRequest?: NoteFindRequest;
   onFindHandled?: (token: number) => void;
 }) {
@@ -1712,8 +1821,6 @@ function NoteEditor({
   const editorViewRef = useRef<EditorView | null>(null);
   const previewViewRef = useRef<EditorView | null>(null);
   const previewRangeRef = useRef<{ from: number; to: number } | null>(null);
-  const [actionsOpen, setActionsOpen] = useState(false);
-  const actionsButton = useRef<HTMLButtonElement>(null);
   const [saving, setSaving] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const recoveringRef = useRef(false);
@@ -1763,7 +1870,6 @@ function NoteEditor({
     imageBusy,
     finalize: finalizeRef.current,
   });
-  const time = formatRelativeTime(new Date(note.updatedAt).toISOString());
   useEffect(() => {
     const sync = () => {
       setEdits({ ...draftState.edits.current });
@@ -2028,7 +2134,7 @@ function NoteEditor({
   };
 
   const editorFrame = surfaceAttributes(
-    { frame: "card", radius: "card" },
+    { frame: "pane", radius: "card" },
     "note-editor-body relative",
   );
   return (
@@ -2039,6 +2145,7 @@ function NoteEditor({
       }}
       // Focusable so a paste over the preview reaches onPreviewPaste.
       tabIndex={-1}
+      data-note-mode={visibleMode}
       onKeyDown={onEditorShortcut}
       onPaste={onPreviewPaste}
       className="note-detail min-h-0 min-w-0 flex-1"
@@ -2105,19 +2212,6 @@ function NoteEditor({
               />
             )}
             <div className="note-detail-actions">
-              {preparing ? (
-                <LoadingText>{t("Preparing checkpoint…")}</LoadingText>
-              ) : (
-                <NoteSaveStatus
-                  state={noteSaveState({
-                    deleting: false,
-                    saveError,
-                    recovering,
-                    saving: Boolean(saving || saveAction),
-                    dirty,
-                  })}
-                />
-              )}
               <NoteChatAction
                 projectCwd={sourceCwd ?? activeCwd}
                 recents={recents}
@@ -2125,69 +2219,7 @@ function NoteEditor({
                 disabledReason={t("Write something in the note first.")}
                 onAdd={(targetCwd) => onAddToChat(draft, targetCwd)}
               />
-              <Button
-                variant="ghost"
-                iconOnly
-                label={t("Details")}
-                ref={actionsButton}
-                aria-haspopup="dialog"
-                aria-expanded={actionsOpen}
-                onClick={() => setActionsOpen((open) => !open)}
-              >
-                <MoreHorizontal className="icon-sm" />
-              </Button>
-              {actionsOpen ? (
-                <Popover
-                  anchor={actionsButton}
-                  align="end"
-                  width={340}
-                  kind="dialog"
-                  aria-label={t("Details")}
-                  onDismiss={() => setActionsOpen(false)}
-                  variant="panel"
-                  className="note-details-popover"
-                >
-                  <Text
-                    as="div"
-                    weight="medium"
-                    {...surfaceAttributes(
-                      { frame: "pane", edge: "block-end" },
-                      "note-details-title wrap-anywhere",
-                    )}
-                  >
-                    {title.trim() || note.title || t("Untitled")}
-                  </Text>
-                  <DescriptionList size="sm">
-                    <DescriptionItem term={t("Project")}>
-                      {sourceCwd ? (
-                        <>
-                          {projectDisplayNameFrom(sourceCwd, projectLabels)}
-                          <Text as="div" size="caption" tone="secondary" wrap="anywhere">
-                            {sourceCwd}
-                          </Text>
-                        </>
-                      ) : (
-                        t("No project")
-                      )}
-                    </DescriptionItem>
-                    {note.slug ? (
-                      <DescriptionItem term={t("File")} monospace>
-                        {`${note.slug}.md`}
-                      </DescriptionItem>
-                    ) : null}
-                    <DescriptionItem term={t("Tags")}>
-                      {tags.length ? tags.map((tag) => `#${tag}`).join(" ") : t("None")}
-                    </DescriptionItem>
-                    <DescriptionItem term={t("Created")}>
-                      {formatDate(note.createdAt, { dateStyle: "medium", timeStyle: "short" })}
-                    </DescriptionItem>
-                    <DescriptionItem term={t("Updated")}>
-                      {formatDate(note.updatedAt, { dateStyle: "medium", timeStyle: "short" })}
-                      {time ? ` · ${time}` : ""}
-                    </DescriptionItem>
-                  </DescriptionList>
-                </Popover>
-              ) : null}
+              <NoteActionsMenu body={body} onDelete={onDelete} />
             </div>
           </div>
           <Text
@@ -2214,9 +2246,6 @@ function NoteEditor({
                 }}
               />
             </div>
-            <span className="tabular-nums">
-              <NoteWordCount body={body} />
-            </span>
             <div className="note-detail-tags">
               <NoteTagsEditor
                 availableTags={availableTags}
@@ -2396,6 +2425,29 @@ function NoteEditor({
               </NoteEditorPane>
             </div>
           </TabPanel>
+          <NoteStatusBar
+            projectLabel={sourceCwd ? projectDisplayNameFrom(sourceCwd, projectLabels) : undefined}
+            projectPath={sourceCwd}
+            fileName={note.slug ? `${note.slug}.md` : undefined}
+            body={body}
+            createdAt={note.createdAt}
+            updatedAt={note.updatedAt}
+            saveStatus={
+              preparing ? (
+                <LoadingText>{t("Preparing checkpoint…")}</LoadingText>
+              ) : (
+                <NoteSaveStatus
+                  state={noteSaveState({
+                    deleting: false,
+                    saveError,
+                    recovering,
+                    saving: Boolean(saving || saveAction),
+                    dirty,
+                  })}
+                />
+              )
+            }
+          />
         </Tabs>
       </SurfaceSelection>
     </div>

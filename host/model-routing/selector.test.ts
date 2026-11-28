@@ -148,6 +148,19 @@ describe("model routing selection", () => {
     draft.roles["task.worker"] = { kind: "fixed", target };
     expect(selectModelRouting(draft, input, noSignals)).toMatchObject({ ok: true, target });
   });
+  it("sends a job fixed to a provider turned off to the model order, but keeps an explicit item", () => {
+    const draft = state([entry("a")]);
+    const target = { harness: "opencode" as const, model: "opencode:k", modelSettings: {} };
+    draft.roles["task.worker"] = { kind: "fixed", target };
+    const off = signals({ providerOff: (harness) => harness === "opencode" });
+    expect(selectModelRouting(draft, input, off)).toMatchObject({
+      ok: true,
+      source: { kind: "order", entryId: "a" },
+    });
+    expect(
+      selectModelRouting(draft, { ...input, choice: { kind: "fixed" }, fixed: target }, off),
+    ).toMatchObject({ ok: true, target, source: { kind: "fixed" } });
+  });
   it("layers delegation global, provider, account, then fixed item keys without mutation", () => {
     const draft = state([entry("a")]);
     draft.delegation = {

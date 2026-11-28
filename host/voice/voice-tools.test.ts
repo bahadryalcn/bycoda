@@ -165,9 +165,11 @@ it("routes real owner voice RPCs through scoped tools without leaking or retaini
         expect(diagnostic).toHaveBeenCalledWith(
           "Voice tool",
           expect.objectContaining({
-            action: null,
+            family: "conversation",
+            action: "notes.list",
             requestId: null,
             stage: "validate-call",
+            code: "VOICE_TOOL_INVALID_PARAMS",
             outcome: "error",
             fingerprint: expect.stringMatching(/^[0-9a-f]{12}$/),
           }),
@@ -660,4 +662,13 @@ it("accepts an exact account target only for a projectless social Room", () => {
   expect(() => parseVoiceToolCall({ ...call, projectId: "project" })).toThrow();
   expect(() => parseVoiceToolCall({ ...call, sessionId: "session" })).toThrow();
   expect(() => parseVoiceToolCall({ ...call, family: "conversation" })).toThrow();
+});
+
+it("throws typed pre-effect errors with stable codes", () => {
+  expect(() => parseVoiceToolCall({ ...request(), action: "explode" })).toThrowError(
+    expect.objectContaining({ code: "VOICE_TOOL_UNKNOWN", preEffect: true }),
+  );
+  expect(() => parseVoiceToolCall({ ...request(), sessionId: undefined })).toThrowError(
+    expect.objectContaining({ code: "VOICE_TOOL_INVALID_PARAMS", preEffect: true }),
+  );
 });

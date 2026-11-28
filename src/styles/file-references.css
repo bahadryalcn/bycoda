@@ -36,7 +36,9 @@
     transparent
   );
   display: inline-flex;
-  align-items: center;
+  /* The label's text sets the chip's baseline so it sits on the line with the words around it;
+     the icon centres itself and stays out of baseline alignment (see .file-ref-icon). */
+  align-items: baseline;
   gap: var(--space-1);
   max-inline-size: 100%;
   vertical-align: baseline;
@@ -113,6 +115,7 @@
 .file-ref-icon {
   display: inline-flex;
   flex: none;
+  align-self: center;
 }
 .file-ref-label {
   min-inline-size: 0;

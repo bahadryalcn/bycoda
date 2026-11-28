@@ -13,6 +13,7 @@ import { withHostGitMutation } from "../git/git-mutations";
 import { generateGitText } from "../git/git-text-generation";
 import { hostModelRoutingService } from "../model-routing/runtime";
 import { readModelRouting } from "../model-routing/storage";
+import { firstProviderOn, readDisabledProviders } from "../providers/disabled-providers";
 import { TEXT_HARNESSES } from "../../src/features/source-control/model/gitGenerationChoice";
 import type { GitStagedContext, GitRangeContext } from "../../src/platform/tauri/fs";
 import {
@@ -118,7 +119,14 @@ export function createGitRuntime(
       const preferred =
         params.preferred && dependencies.providers.includes(params.preferred)
           ? params.preferred
-          : dependencies.providers.find((provider) => TEXT_HARNESSES.includes(provider));
+          : firstProviderOn(
+              dependencies.providers,
+              // The automatic pick skips providers turned off; an unreadable list skips none.
+              choice
+                ? undefined
+                : await readDisabledProviders(dependencies.engine.store).catch(() => undefined),
+              (provider) => TEXT_HARNESSES.includes(provider),
+            );
       if (!choice && !preferred)
         throw new Error("No text generation provider is available on this Host");
       return generateGitText(

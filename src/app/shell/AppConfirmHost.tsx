@@ -2,7 +2,7 @@ import { OwnerApprovalInbox } from "../../features/notifications";
 import { OwnerRequestSource } from "../../features/sessions/ui/OwnerRequestSource";
 import { NotificationProjectIconContext } from "../../features/sessions/ui/NotificationHistoryItem";
 import { Text } from "../../shared/ui/Text";
-import { SessionProjectIcon } from "./useSessionProjectAppearance";
+import { SessionProjectIcon } from "../../features/projects/ui/useSessionProjectAppearance";
 import {
   ownerApprovalsSnapshot,
   subscribeOwnerApprovals,

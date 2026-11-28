@@ -73,13 +73,13 @@ describe("HTML Go Live", () => {
     vi.unstubAllGlobals();
   });
 
-  async function render(path = "/repo/store/gallery.html", source = true) {
+  async function render(path = "/repo/store/gallery.html", source = true, active = true) {
     await act(async () =>
       root.render(
         createElement(FileEditor, {
           path,
           cwd: "/repo",
-          active: true,
+          active,
           onDirtyChange: () => {},
         }),
       ),
@@ -102,7 +102,7 @@ describe("HTML Go Live", () => {
   }
   const button = () =>
     [...container.querySelectorAll<HTMLButtonElement>('button, [role="tab"]')].find(
-      (item) => item.textContent === "Open in Chrome",
+      (item) => item.getAttribute("aria-label") === "Open in Chrome",
     );
   const opened = () =>
     bridge.invoke.mock.calls.filter(([command]) => command === "open_html_in_chrome");
@@ -155,6 +155,21 @@ describe("HTML Go Live", () => {
     expect(bridge.invoke).toHaveBeenCalledWith("reveal_path", {
       path: "/repo/store/live-preview.html",
     });
+  });
+
+  it("keeps the live preview running while focus moves to another pane", async () => {
+    const path = "/repo/store/focus-preview.html";
+    await render(path, false);
+    const frame = container.querySelector('iframe[title="HTML live preview"]');
+    expect(frame).not.toBeNull();
+    await render(path, false, false);
+    expect(container.querySelector('iframe[title="HTML live preview"]')).toBe(frame);
+    await render(path, false, true);
+    expect(container.querySelector('iframe[title="HTML live preview"]')).toBe(frame);
+    const calls = (command: string) =>
+      bridge.invoke.mock.calls.filter(([name]) => name === command).length;
+    expect(calls("create_html_preview")).toBe(1);
+    expect(calls("close_html_preview")).toBe(0);
   });
 
   it("reveals a mapped remote HTML file locally and browses an unmapped one", async () => {

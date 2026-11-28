@@ -1,8 +1,14 @@
 # Models and provider settings
 
 Open **Settings > Models** to manage model routing, chat defaults, subagents and providers
-for this computer's Host. Its tabs, in order, are **Background work**, **Defaults** and
-**Providers**. Decision models have their own Settings page.
+for this computer's Host. Its tabs, in order, are **Providers**, **Defaults** and
+**Automatic models** (the models tasks, goals, automations, crews and helpers use).
+Decision models have their own Settings page.
+
+A provider turned off under **Providers** is never chosen automatically: model order,
+groups, setup, automatic subagents, the advisor and helper text skip it, and its rows in
+**Automatic models** show **Provider off**. A saved advisor or subagent on it shows as
+unavailable until the provider is turned back on.
 
 In a conversation, focus the model picker and press **Alt+Down** to open recent
 models. Arrow keys skip unavailable models. While the menu shows only unavailable
@@ -54,10 +60,10 @@ While a save is committing, wait for it to finish before leaving or discarding.
 Above the Jobs, Models & order, Groups and Limits tabs, **Set up with rules** uses the built-in rules. The planning model beside **Set up with AI** (**Automatic** until you pick one) opens
 to change the model, account, effort or speed.
 You can cancel a running setup. Both actions prepare a draft for review before **Save changes**.
-With an empty model list, Background work opens on **Models & order**; **Jobs** can
+With an empty model list, Automatic models opens on **Models & order**; **Jobs** can
 still bind fixed models without building a model order.
 
-- **Background work** has four tabs over one draft with one Save: **Jobs**, **Models &
+- **Automatic models** has four tabs over one draft with one Save: **Jobs**, **Models &
   order**, **Groups** and **Limits**. A dot on a tab marks unsaved changes in
   it. When Save is refused for one model, the save bar's **Show** link opens **Models &
   order** and highlights that row.
@@ -107,10 +113,15 @@ still bind fixed models without building a model order.
 - **Providers** holds the provider list and, for the selected provider, accounts,
   version and updates, runtime path and its model catalog.
 
-Conversation defaults start with **Bycoda defaults**. New conversations use them
-unless their project has its own settings. Choose **Project overrides** in the
-scope menu only when specific projects or groups need different settings. Saving
-Bycoda defaults does not overwrite project exceptions or change existing conversations.
+Conversation defaults start with **All projects**. New conversations use them
+unless their project or one of its groups has its own settings. Choose **Groups and
+projects** in **Where these settings apply** when specific groups or projects need
+different settings: the list shows groups and projects in their own sections, a project
+on another computer names that computer, and you can tick several at once; Save writes
+the same changes to each. A group keeps its own settings, so a project added to the group
+later follows them. A project's own value wins over its group's, and a group inside a
+workspace group wins over the outer one. Saving All projects does not overwrite group or
+project exceptions or change existing conversations.
 The old Work and Models settings destinations and search links open Settings > Models.
 
 Effort uses ascending bars, from Faster to Deeper. The selected level appears above
@@ -178,7 +189,7 @@ account continues from a summary. OpenCode and Antigravity keep one sign-in per
 computer: their account row can be renamed, coloured and tagged Personal or Work,
 and Antigravity's setup steps open below it. The
 catalog manages model availability. Decision models have their own page, **Settings > Decision models**. Shared model
-order, limits and groups are managed in Settings > Models > Background work.
+order, limits and groups are managed in Settings > Models > Automatic models.
 
 For a remote project, the conversation's model picker shows the models and
 signed-in profiles supplied by the Host that runs the conversation. Add a
@@ -241,7 +252,7 @@ If Bycoda cannot verify the new version, update details include the updater's ou
 
 Decision models keep connection status on each model row. Open Details for full connection paths, and expand Scan settings to change discovery locations. Collapsing these settings keeps unsaved values.
 
-In **Settings > Models > Background work > Limits**, token and cost limits can be set for all providers and for each provider, per local calendar day, week (Monday to Sunday) or month. The table shows token limits; **Cost limits** reveals the USD columns, which stay open while any cost is set (subscription plans have no real dollar cost, so USD is the API list-price equivalent). Token cells accept shorthand such as 500K or 5M. Empty values and zero mean unlimited. Limits prevent new unattended turns after a threshold is reached; a turn already running can exceed it. For Claude, Codex and OpenCode, **Keep free (%)** is a provider default for models without their own reserve: those models are skipped while less than that share of the account's plan quota is left. An account with no quota left is always skipped, even when Keep free is 0, and returns when its limit resets.
+In **Settings > Models > Automatic models > Limits**, token and cost limits can be set for all providers and for each provider, per local calendar day, week (Monday to Sunday) or month. The table shows token limits; **Cost limits** reveals the USD columns, which stay open while any cost is set (subscription plans have no real dollar cost, so USD is the API list-price equivalent). Token cells accept shorthand such as 500K or 5M. Empty values and zero mean unlimited. Limits prevent new unattended turns after a threshold is reached; a turn already running can exceed it. For Claude, Codex and OpenCode, **Keep free (%)** is a provider default for models without their own reserve: those models are skipped while less than that share of the account's plan quota is left. An account with no quota left is always skipped, even when Keep free is 0, and returns when its limit resets.
 
 ## Automatic compaction
 
@@ -271,10 +282,10 @@ advertised by their own catalog. Unsupported settings are not copied across prov
 
 ## Routing and decision model settings
 
-Background work is edited on the selected Host with one Save bar. Changes remain drafts until Save; a version conflict requires loading the latest settings before saving again. Quota read failures show a retry action; an unknown quota is a separate valid state.
+Automatic models is edited on the selected Host with one Save bar. Changes remain drafts until Save; a version conflict requires loading the latest settings before saving again. Quota read failures show a retry action; an unknown quota is a separate valid state.
 
 Decision models show the Host used for scanning, local installation and saved keys. The app prefers this computer’s Host, then the first connected Host. Adding a model and testing it are separate steps: a failed connection test leaves the added source available to edit or retry.
 
-In **Settings > Models > Background work**, **Set up with rules** (above the tabs) fills the whole draft at once. It adds every active provider account and enabled model that is missing, orders them, fills the groups, binds every job in Jobs and sets subagents and the advisor. Strong models at a moderate price (such as Opus and Sol) come first, cheaper capable models (Sonnet, Terra) next, top-priced models (Fable, Astra) after them and light models last; reviews and planning use a group led by the strongest models, quick replies and helper text such as titles, commit messages and translation go to low-cost models, and Work and Personal groups are created when an account has a kind. The advisor is the strongest model; each provider's best standard and light model become subagents, capped at Medium effort, replacing provider and account overrides of those settings in the draft. Prices come from OpenRouter and capability scores from Artificial Analysis (through OpenRouter), fetched by the Host and cached for six hours; the built-in table keeps the owner-reviewed ordering of known families and is used when the feed is unavailable. **Set up with AI** uses the model selected in the picker. **Automatic** starts with the model bound to **Routing setup**, or the cheapest strong model you can use. Effort follows the job: the main order runs at Medium, groups used only by simple jobs at Low, and groups used by reviews or planning at High; a model without a level gets its closest one, so the same model can appear once per effort. The built-in setup never picks an effort above High: set higher levels on an entry yourself, and an entry you set above High is kept for the High groups. Automatic planning uses standard speed. The planner control can override effort and speed for a planning call. Model order entries in the generated draft use standard speed. Low reasoning effort is available for simple jobs. Groups with the same name are refilled. A setup draft clears rows pinned to removed accounts and cleans up affected group and job bindings. The result under the setup actions names the planner or explains why the built-in rules prepared the draft. Invalid parts of an answer are dropped instead of discarding the whole plan. Review the draft and press **Save changes** to apply through the existing Host-owner and version checks. If the model-order or group limit would be exceeded, nothing is added; reduce unused choices or groups and retry.
+In **Settings > Models > Automatic models**, **Set up with rules** (above the tabs) fills the whole draft at once. It adds every active provider account and enabled model that is missing, orders them, fills the groups, binds every job in Jobs and sets subagents and the advisor. Strong models at a moderate price (such as Opus and Sol) come first, cheaper capable models (Sonnet, Terra) next, top-priced models (Fable, Astra) after them and light models last; reviews and planning use a group led by the strongest models, quick replies and helper text such as titles, commit messages and translation go to low-cost models, and Work and Personal groups are created when an account has a kind. The advisor is the strongest model; each provider's best standard and light model become subagents, capped at Medium effort, replacing provider and account overrides of those settings in the draft. Prices come from OpenRouter and capability scores from Artificial Analysis (through OpenRouter), fetched by the Host and cached for six hours; the built-in table keeps the owner-reviewed ordering of known families and is used when the feed is unavailable. **Set up with AI** uses the model selected in the picker. **Automatic** starts with the model bound to **Routing setup**, or the cheapest strong model you can use. Effort follows the job: the main order runs at Medium, groups used only by simple jobs at Low, and groups used by reviews or planning at High; a model without a level gets its closest one, so the same model can appear once per effort. The built-in setup never picks an effort above High: set higher levels on an entry yourself, and an entry you set above High is kept for the High groups. Automatic planning uses standard speed. The planner control can override effort and speed for a planning call. Model order entries in the generated draft use standard speed. Low reasoning effort is available for simple jobs. Groups with the same name are refilled. A setup draft clears rows pinned to removed accounts and cleans up affected group and job bindings. The result under the setup actions names the planner or explains why the built-in rules prepared the draft. Invalid parts of an answer are dropped instead of discarding the whole plan. Review the draft and press **Save changes** to apply through the existing Host-owner and version checks. If the model-order or group limit would be exceeded, nothing is added; reduce unused choices or groups and retry.
 
 Accounts, projects and project groups can be tagged **Personal** or **Work**. An account without a tag, or whose name does not say work or personal, is shared. A run in a tagged project skips accounts tagged for the other kind and moves on to the next entry; if every entry is skipped, the work waits. Fixed models are never filtered, and runs without a project (such as the assistant) are unaffected. Tagging a project overrides its group's tag.

@@ -113,6 +113,17 @@
   min-inline-size: 0;
   inline-size: auto;
 }
+/* The host paints one fill across the choice and its actions, so the choice stays clear
+   instead of stacking its own hover or selected fill over half of the row. Repeated
+   classes outrank the shared row states. */
+.actionRow.actionRow > .row.row.row {
+  background: transparent;
+}
+/* Keyboard highlight lives on the choice (aria-activedescendant); the host shows it.
+   Selection keeps its fill, as it does under the pointer. */
+.actionRow:not([data-selected]):has(> [data-highlighted]) {
+  background-image: var(--action-host-hover);
+}
 .actions {
   display: flex;
   flex: none;

@@ -7,7 +7,7 @@ import {
 import { Badge, StatusBadge } from "../../../shared/ui/Badge";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
-import { PaneHeader } from "../../../shared/ui/PaneHeader";
+import { Portal } from "../../../shared/ui/Portal";
 import { useT } from "../../../shared/i18n";
 import type { SshEndpoint } from "../model/serverInventory";
 import styles from "./ServerTerminalSession.module.css";
@@ -43,8 +43,13 @@ export function ServerTerminalSession({
   identityFile,
   keyGenerationPath,
   actions,
+  actionsTarget,
+  active,
   children,
 }: {
+  /** The shared tab-row slot that shows the session's actions; nothing renders until it mounts. */
+  actionsTarget: HTMLElement | null;
+  active: boolean;
   endpoint?: SshEndpoint;
   target?: string;
   port?: number | null;
@@ -79,10 +84,14 @@ export function ServerTerminalSession({
     (endpoint ? `${endpoint.user ? `${endpoint.user}@` : ""}${endpoint.host}` : (target ?? "SSH"));
   return (
     <div className={styles.session} data-server-terminal-session>
-      {/* The tab already names the terminal and shows its state; the toolbar holds only actions. */}
-      <PaneHeader
-        actions={
-          <>
+      {/* The tab already names the terminal and shows its state; the tab row holds only its
+          actions, and only the active session's actions are shown. */}
+      {actionsTarget ? (
+        <Portal target={actionsTarget}>
+          <div
+            data-server-terminal-actions
+            className={active ? "flex shrink-0 items-center gap-1" : "hidden"}
+          >
             {actions}
             <div ref={setToolbarTarget} />
             <InfoPopover label={t("Connection details")}>
@@ -94,9 +103,9 @@ export function ServerTerminalSession({
                 {key ? <DescriptionItem term={t("Identity file")}>{key}</DescriptionItem> : null}
               </DescriptionList>
             </InfoPopover>
-          </>
-        }
-      />
+          </div>
+        </Portal>
+      ) : null}
       {children(fontSize, setFontSize, preferences.terminalLineHeight, toolbarTarget)}
     </div>
   );

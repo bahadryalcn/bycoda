@@ -18,12 +18,6 @@ export async function handleRoomWorkspaceAction(
   workspaceRequestId?: string,
 ) {
   if (!isRoomWorkspaceAction(action)) throw new Error("Unsupported Room workspace action.");
-  if (
-    action === "workspace.sessions.create" &&
-    input.submit !== undefined &&
-    input.submit !== false
-  )
-    throw new Error("Room session creation cannot submit work.");
   if (!target || !target.valid() || !(await authorize()))
     throw new Error("Assistant Room target or authority is unavailable.");
   if (!target.valid()) throw new Error("Target project is unavailable or private.");

@@ -688,3 +688,26 @@ it("still asks under Full access when the delete does not identify the item", as
   await f.call("assistant_note_delete", deleteNote, "Delete the note");
   expect(f.confirm).toHaveBeenCalledTimes(2);
 });
+it("names a Host refusal for a job stop and lets the same words retry, but keeps an uncertain outcome", async () => {
+  const f = fixture();
+  const stop = () =>
+    f.call("assistant_job_control", { id: "job-a", expectedVersion: 1, action: "stop" });
+  const refusal = Object.assign(new Error("The linked goal is unavailable."), {
+    delivery: "not-sent",
+  });
+  const base = f.request.getMockImplementation()!;
+  f.request.mockImplementation(async (input) => {
+    if (input.op === "jobs.control") throw refusal;
+    return base(input);
+  });
+  await expect(stop()).rejects.toThrow("Bu iş yapılamadı: The linked goal is unavailable.");
+  await expect(stop()).rejects.toThrow("Bu iş yapılamadı");
+  expect(f.request.mock.calls.filter(([input]) => input.op === "jobs.control")).toHaveLength(2);
+  f.request.mockImplementation(async (input) => {
+    if (input.op === "jobs.control") throw new Error("lost acknowledgement");
+    return base(input);
+  });
+  await expect(stop()).rejects.toThrow("lost acknowledgement");
+  await expect(stop()).rejects.toThrow("lost acknowledgement");
+  expect(f.request.mock.calls.filter(([input]) => input.op === "jobs.control")).toHaveLength(3);
+});

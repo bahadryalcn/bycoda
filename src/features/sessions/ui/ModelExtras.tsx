@@ -29,7 +29,7 @@ import {
 import { catalogText } from "../model/catalogText";
 import { isDelegationSetting, isMultiSetting } from "../model/crossDelegation";
 import { isReservedDelegationKey } from "../../../shared/model/host-contracts/delegation";
-import type { AgentModel, ModelSetting } from "../model/models";
+import { isPickerProviderVisible, type AgentModel, type ModelSetting } from "../model/models";
 import { HARNESSES, HARNESS_TITLE, type HarnessId } from "../model/session";
 import { useModelSource, type ModelSource } from "./modelSource";
 import { AdvisorControl } from "./AdvisorControl";
@@ -60,7 +60,10 @@ function extraSettingsJson(
   return JSON.stringify(
     menuSettings({
       current,
-      harnesses: HARNESSES.filter((id) => source.available(id)),
+      // This computer's providers turned off in Settings are never offered as helpers.
+      harnesses: HARNESSES.filter(
+        (id) => source.available(id) && (source.id !== undefined || isPickerProviderVisible(id)),
+      ),
       source,
       accountChoices: true,
       signedOutAccounts: source.accounts === undefined ? signedOutAccountKeys(usage) : undefined,

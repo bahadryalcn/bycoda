@@ -20,7 +20,7 @@ for (const theme of ["light", "dark"])
       });
     });
 
-/** Save state of a Markdown file sits beside Save in the view shell, not in the footer (plain files use the footer). */
+/** Save state sits beside Save in the toolbar row: the view shell for Markdown, the header for plain files. */
 const saveStatus = (page: Page) => page.locator("[role=status]:not([aria-label])");
 
 test("Ctrl+S distinguishes a saved source from a failed format without claiming failed disk writes were saved", async ({

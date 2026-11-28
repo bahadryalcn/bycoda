@@ -14,6 +14,7 @@ import { projectName } from "../../../shared/lib/paths";
 import {
   liveAgentsFromSessions,
   workingProjectPaths,
+  type LiveAgent,
 } from "../../../features/sessions/model/liveAgents";
 import { remoteLiveAgents } from "../../../features/connections/model/remoteRailSessions";
 import { useProjectBranches } from "../../../features/source-control/hooks/useProjectBranches";
@@ -26,6 +27,8 @@ export interface HistoryListsDeps {
   projectBranches: ReturnType<typeof useProjectBranches>;
   orchestrationRuns: Parameters<typeof historyWithLiveSessions>[4];
   unopenedRemote: Parameters<typeof remoteLiveAgents>[0];
+  /** Conversations other windows run; their projects count as busy here too. */
+  otherWindowAgents: readonly LiveAgent[];
 }
 
 export interface HistoryLists {
@@ -40,6 +43,7 @@ export interface HistoryLists {
 export function useHistoryLists(deps: HistoryListsDeps): HistoryLists {
   const { history, sessions, sidebarCwd, projectBranches, orchestrationRuns, unopenedRemote } =
     deps;
+  const { otherWindowAgents } = deps;
   // `history` now spans every visited project; consumers that expect the
   // current project only get this slice.
   const projectHistory = useMemo(
@@ -111,8 +115,9 @@ export function useHistoryLists(deps: HistoryListsDeps): HistoryLists {
       workingProjectPaths([
         ...liveAgentsFromSessions(sessions),
         ...remoteLiveAgents(unopenedRemote),
+        ...otherWindowAgents,
       ]),
-    [sessions, unopenedRemote],
+    [sessions, unopenedRemote, otherWindowAgents],
   );
   const busyProjectPathsRef = useRef(nextBusyProjectPaths);
   if (!stringArraysEqual(busyProjectPathsRef.current, nextBusyProjectPaths)) {

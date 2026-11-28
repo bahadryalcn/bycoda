@@ -30,9 +30,10 @@ impl Drop for Permit {
 
 /// Settles a request the desktop cannot start now. The Host never re-offers a claimed request,
 /// so it is answered at once instead of waiting for its relay deadline.
-const BUSY_ERROR: &str = "Desktop is busy with other requests. Retry shortly.";
-/// Busy replies queued for the settlement worker. A full queue leaves the overflow to its
-/// Host deadline rather than growing threads or stalling the poll loop.
+/// The bracketed code is mapped by the Host's relay `finish` to `DESKTOP_RELAY_BUSY`.
+const BUSY_ERROR: &str = "[DESKTOP_RELAY_BUSY] Desktop is busy with other requests. Retry shortly.";
+/// Busy replies queued for the settlement worker. Overflow is answered on its own short-lived
+/// thread, so the poll loop never stalls and no claimed request waits for its Host deadline.
 const BUSY_QUEUE: usize = 32;
 
 /// Pairs each request, in order, with a permit while capacity lasts and never waits for one;
@@ -56,16 +57,26 @@ struct BusyJob {
     taken: Arc<crate::remote::NativeServiceReply>,
 }
 
-/// Hands refused requests to the settlement worker without blocking; returns how many it could
-/// not queue (full or closed). Those are dropped and their Host deadline settles them.
-fn queue_busy<T>(queue: &std::sync::mpsc::SyncSender<T>, jobs: Vec<T>) -> usize {
-    let mut dropped = 0;
+/// Hands refused requests to the settlement worker without blocking; returns, in order, the
+/// jobs it could not queue (full or closed) so the caller still answers each one at once.
+fn queue_busy<T>(queue: &std::sync::mpsc::SyncSender<T>, jobs: Vec<T>) -> Vec<T> {
+    let mut overflow = Vec::new();
     for job in jobs {
-        if queue.try_send(job).is_err() {
-            dropped += 1;
+        match queue.try_send(job) {
+            Ok(()) => {}
+            Err(std::sync::mpsc::TrySendError::Full(job))
+            | Err(std::sync::mpsc::TrySendError::Disconnected(job)) => overflow.push(job),
         }
     }
-    dropped
+    overflow
+}
+
+/// Answers a refused request with the busy error; the Host maps it to `DESKTOP_RELAY_BUSY`.
+fn settle_busy(job: BusyJob) {
+    let reply = job
+        .taken
+        .project(|_| Ok(json!({"id": job.request["id"], "error": BUSY_ERROR})));
+    deliver_finish(&job.request, &job.issuer, reply);
 }
 
 /// Delivers a reply to the issuer that handed out the request, logging a lost finish.
@@ -206,10 +217,7 @@ pub(crate) fn start_desktop_relay(app: AppHandle) {
     let (busy_queue, busy_jobs) = std::sync::mpsc::sync_channel::<BusyJob>(BUSY_QUEUE);
     std::thread::spawn(move || {
         for job in busy_jobs {
-            let reply = job
-                .taken
-                .project(|_| Ok(json!({"id": job.request["id"], "error": BUSY_ERROR})));
-            deliver_finish(&job.request, &job.issuer, reply);
+            settle_busy(job);
         }
     });
     std::thread::spawn(move || {
@@ -288,7 +296,7 @@ pub(crate) fn start_desktop_relay(app: AppHandle) {
                         drop(result);
                     });
                 }
-                let dropped = queue_busy(
+                let overflow = queue_busy(
                     &busy_queue,
                     busy.into_iter()
                         .map(|request| BusyJob {
@@ -298,10 +306,15 @@ pub(crate) fn start_desktop_relay(app: AppHandle) {
                         })
                         .collect(),
                 );
-                if dropped > 0 {
-                    log::warn!(
-                        "[desktop relay] {dropped} busy request(s) were not queued; the Host deadline settles them"
-                    );
+                // A full settlement queue must not leave a claimed request waiting for its Host
+                // deadline: answer the whole overflow batch serially on one aside thread, so
+                // threads stay bounded per poll.
+                if !overflow.is_empty() {
+                    std::thread::spawn(move || {
+                        for job in overflow {
+                            settle_busy(job);
+                        }
+                    });
                 }
             }
             let session_active = grants().lock().map(|map| !map.is_empty()).unwrap_or(true);
@@ -393,17 +406,31 @@ mod tests {
     }
 
     #[test]
-    fn busy_queue_overflow_never_blocks_and_is_counted() {
+    fn busy_queue_overflow_never_blocks_and_is_returned_to_be_answered() {
         let (queue, jobs) = std::sync::mpsc::sync_channel::<u32>(2);
-        assert_eq!(queue_busy(&queue, vec![1, 2, 3, 4]), 2);
+        // Jobs the full queue cannot take come back, in order, so none is dropped.
+        assert_eq!(queue_busy(&queue, vec![1, 2, 3, 4]), vec![3, 4]);
         assert_eq!(jobs.try_iter().collect::<Vec<_>>(), vec![1, 2]);
-        // A closed worker also reports instead of panicking or parking.
+        // A closed worker also hands the job back instead of panicking or parking.
         drop(jobs);
-        assert_eq!(queue_busy(&queue, vec![5]), 1);
+        assert_eq!(queue_busy(&queue, vec![5]), vec![5]);
     }
 
     #[test]
-    fn busy_error_names_the_retry_so_callers_do_not_read_it_as_offline() {
+    fn ninth_concurrent_claim_is_answered_busy_at_once_not_dropped() {
+        let slots = Arc::new(PhysicalSlots::new(8));
+        let requests: Vec<u32> = (1..=9).collect();
+        let (admitted, busy) = admit(&slots, requests);
+        assert_eq!(admitted.len(), 8);
+        assert_eq!(busy, vec![9]);
+        // Even with the settlement queue full, the claim is handed back for an immediate answer.
+        let (queue, _jobs) = std::sync::mpsc::sync_channel::<u32>(0);
+        assert_eq!(queue_busy(&queue, busy), vec![9]);
+    }
+
+    #[test]
+    fn busy_error_carries_the_code_the_host_maps_and_names_the_retry() {
+        assert!(BUSY_ERROR.starts_with("[DESKTOP_RELAY_BUSY] "));
         assert!(BUSY_ERROR.contains("busy"));
         assert!(!BUSY_ERROR.to_lowercase().contains("offline"));
     }

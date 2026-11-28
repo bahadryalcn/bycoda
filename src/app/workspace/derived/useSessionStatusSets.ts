@@ -13,6 +13,7 @@ import {
 import {
   liveAgentsFromSessions,
   withoutSettledAgents,
+  type LiveAgent,
 } from "../../../features/sessions/model/liveAgents";
 import {
   useRemoteSessionLifecycleLists,
@@ -168,6 +169,50 @@ export function useApprovalSessionIds(sessions: Session[]): Set<string> {
   return useStableState(nextApprovalSessionIds, setsEqual);
 }
 
+export type SessionRowStatus = {
+  busy: Set<string>;
+  approval: Set<string>;
+  waits: ReadonlyMap<string, SessionWait>;
+};
+
+/**
+ * Session rows read this window's own sets plus the summaries other windows publish for the
+ * conversations they run, so a conversation working in a detached window shows here too.
+ */
+export function withOtherWindowAgents(
+  local: SessionRowStatus,
+  otherWindowAgents: readonly LiveAgent[],
+): SessionRowStatus {
+  if (!otherWindowAgents.length) return local;
+  const busy = new Set(local.busy);
+  const approval = new Set(local.approval);
+  const waits = new Map(local.waits);
+  for (const agent of otherWindowAgents) {
+    if (agent.needsApproval) approval.add(agent.id);
+    else if (agent.waiting) waits.set(agent.id, agent.waiting);
+    else if (!agent.done) busy.add(agent.id);
+  }
+  return { busy, approval, waits };
+}
+
+/** Ref-stable row status; each set keeps its reference while its content is unchanged. */
+export function useSessionRowStatus(
+  busy: Set<string>,
+  approval: Set<string>,
+  waits: ReadonlyMap<string, SessionWait>,
+  otherWindowAgents: readonly LiveAgent[],
+): SessionRowStatus {
+  const next = useMemo(
+    () => withOtherWindowAgents({ busy, approval, waits }, otherWindowAgents),
+    [busy, approval, waits, otherWindowAgents],
+  );
+  return {
+    busy: useStableState(next.busy, setsEqual),
+    approval: useStableState(next.approval, setsEqual),
+    waits: useStableState(next.waits, waitMapsEqual),
+  };
+}
+
 /** Finished sessions the user has not looked at yet. Wraps useUnseenFinishedSessions. */
 export function useUnseenFinishedIds(
   sessions: Session[],
@@ -219,6 +264,15 @@ export function useLiveAgentStatus({
     );
   }, [sessions, tabs]);
   const windowLiveAgents = useWindowLiveAgents(stableLiveAgents, ownedLiveSessionKeys);
+  // Conversations another window runs, including one whose tab closed there mid-turn. Unopened
+  // Host summaries have their own rows; sessions mounted here already report their own status.
+  const otherWindowAgents = useStableState(
+    useMemo(() => {
+      const mounted = new Set(sessions.map((session) => session.id));
+      return windowLiveAgents.filter((agent) => !agent.listedRemote && !mounted.has(agent.id));
+    }, [sessions, windowLiveAgents]),
+    liveAgentsEqual,
+  );
   // Settled records live on the Host that owns each session: this computer's or a remote one.
   const { views: localLifecycle } = useSessionLifecycleList(liveAgentsEnabled);
   const remoteMachineIds = [
@@ -239,5 +293,5 @@ export function useLiveAgentStatus({
       return views?.get(agent.id) ?? views?.get(remoteSessionFor(agent.id) ?? "");
     });
   }, [windowLiveAgents, lockSnapshot, liveAgentsEnabled, localLifecycle, remoteLifecycle]);
-  return { nextLiveAgents, liveAgents, ownedLiveSessionKeys, sessionWaits };
+  return { nextLiveAgents, liveAgents, otherWindowAgents, ownedLiveSessionKeys, sessionWaits };
 }

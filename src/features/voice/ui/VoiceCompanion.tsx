@@ -97,7 +97,12 @@ import {
 import { voiceActionLabel } from "./VoiceToolActivityPanel";
 import { sharedVoiceWorkLedger, type VoiceWorkEntry } from "../model/voiceWorkLedger";
 import { recordVoiceWork, runVoiceWork, voiceWorkCall } from "../model/voiceWorkGuard";
-import { voiceAnnouncementsOpen } from "../model/voiceWorkAnnouncements";
+import {
+  HostNarrationDedupe,
+  settleHostNarration,
+  voiceAnnouncementsOpen,
+} from "../model/voiceWorkAnnouncements";
+import { voiceSessionStatus } from "../model/voiceSessionStatus";
 import {
   logVoiceDiagnostic,
   VoiceRecoveryLog,
@@ -146,6 +151,7 @@ import {
   voiceSessionNeedsProject,
   voiceSessionOpenSurface,
   voiceWorkRefusal,
+  logVoiceRefusal,
 } from "../model/voiceWorkAdmission";
 import { resolveVoiceProjects, voiceProjectNames } from "../model/voiceProjectNames";
 import {
@@ -420,6 +426,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const workConnection = useRef({ epoch: -1, at: 0 });
   // The app's own record of work voice started; it outlives provider sockets and is re-seeded.
   const [ledger] = useState(sharedVoiceWorkLedger);
+  // Host narration and the ledger announcement of one session event: only one is spoken.
+  const [narrationDedupe] = useState(() => new HostNarrationDedupe());
   const [recoveryLog] = useState(() => new VoiceRecoveryLog());
   /** The owner's last request until a reply to it plays; a reconnect reports it as interrupted. */
   const unansweredTurn = useRef("");
@@ -1347,12 +1355,16 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         const event = claimed.narrationEvents?.[0];
         if (!claimed.narrationClaimed || !event) return;
         let played = false;
-        if (current()) {
+        let queued = false;
+        const covered = narrationDedupe.desktopCovers(event.eventId);
+        if (covered) {
+          // The work ledger already played this session event: settle without speaking again.
+        } else if (current()) {
           if (runtime instanceof RealtimeVoice && !receipts) {
             // No playback receipt exists for this provider: the model relays the claimed text
             // through the status update path and the event settles as delivery-unknown, never
             // as played history.
-            runtime.speak(event.text);
+            queued = runtime.speak(event.text);
           } else if (runtime instanceof RealtimeVoice) {
             const output = runtime.speakWithReceipt(event.text, event.eventId, abort.signal);
             narrationPlayback.current = output;
@@ -1385,7 +1397,11 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           threadId: source.threadId,
           generation: narration.generationKey,
           eventId: event.eventId,
-          state: played ? "delivered" : "unknown",
+          state: settleHostNarration(
+            narrationDedupe,
+            event.eventId,
+            covered ? "covered" : played ? "played" : queued ? "queued" : "unplayed",
+          ),
         });
       } catch {
         // Pending receipts remain durable and are never replayed after an unknown outcome.
@@ -1411,7 +1427,13 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     settings.holdAnnouncements,
     phase,
     realtime?.provider,
+    narrationDedupe,
   ]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- A session that runs another turn starts a new event, so marks of its earlier finish or failure must not cover the next one.
+  useEffect(() => {
+    for (const session of props.sessions)
+      if (session.busy) narrationDedupe.sessionRestarted(session.id);
+  }, [props.sessions, narrationDedupe]);
   const announce = useVoiceWorkAnnouncements({
     ledger,
     sessions: props.sessions,
@@ -1428,12 +1450,25 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       }) &&
       !choice &&
       !jobReview,
+    status: voiceSessionStatus,
     deliver: (update) => {
+      // The Host narrated this session event while the update waited: it is already heard.
+      if (narrationDedupe.hostCovers(update.keys)) return true;
       const runtime = client.current;
       if (!runtime || !voiceDisclosureCurrent()) return false;
-      return runtime instanceof RealtimeVoice
-        ? runtime.speak(update.data)
-        : runtime.speak(update.speech, false);
+      // Only a playback receipt proves the owner heard it, so only that covers the Host event.
+      const heard = () => narrationDedupe.desktopSpoke(update.keys);
+      if (!(runtime instanceof RealtimeVoice)) return runtime.speak(update.speech, false, heard);
+      if (realtime?.provider !== "openai" || !runtime.isOutputReady())
+        return runtime.speak(update.data);
+      void runtime
+        .speakWithReceipt(update.speech, update.id)
+        .then((receipt) => {
+          if (receipt.status === "played") heard();
+          else if (receipt.status === "unavailable") runtime.speak(update.data);
+        })
+        .catch(() => {});
+      return true;
     },
     // A submitted session turn already has its own "Agent turn ended" announcement.
     skip: (entry) => entry.tool === "submit_work" || !voiceWorkVisible(entry),
@@ -2710,6 +2745,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           decision.text ?? text,
         );
         if (refusal) {
+          logVoiceRefusal(refusal, "submit_work", undefined, Boolean(carriedWorkSpeech()));
           const spoken =
             refusal.intent === "ambiguous"
               ? t("What would you like your assistant to do or change?")
@@ -2920,7 +2956,10 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       args.family,
       ownerPressedView,
     );
-    if (refusal) return refusal;
+    if (refusal) {
+      logVoiceRefusal(refusal, name, args.action, Boolean(carried));
+      return refusal;
+    }
     // Jobs waiting for review are not started work; a repeat proposal hears about the review.
     if (name === "give_jobs" && pendingJobs.current)
       return { status: "awaiting_review", reviewId: pendingJobs.current.review.id };

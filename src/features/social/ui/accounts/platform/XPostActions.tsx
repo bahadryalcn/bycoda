@@ -164,7 +164,7 @@ export function XPostActions({ account, client, disabled }: Props) {
           </div>
           {jobs && !posts.length ? (
             <InlineMessage tone="info">
-              {t("No posts published from Bycoda yet. Use a post ID instead.")}
+              {t("No posts published from bycoda yet. Use a post ID instead.")}
             </InlineMessage>
           ) : null}
           <Disclosure summary={t("Use a post ID instead")} variant="row">

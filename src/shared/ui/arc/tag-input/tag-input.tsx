@@ -26,8 +26,11 @@ import {
 
 export interface TagInputProps {
   label: string;
-  /** Compact toolbar geometry; form remains the default for existing consumers. */
-  fieldVariant?: "form" | "compact";
+  /**
+   * Compact toolbar geometry; form remains the default for existing consumers. `inline` draws no frame
+   * around the tags: they flow as one-line chips and the text input is a short bordered field at the end.
+   */
+  fieldVariant?: "form" | "compact" | "inline";
   value?: string[];
   defaultValue?: string[];
   onValueChange?: (value: string[]) => unknown;

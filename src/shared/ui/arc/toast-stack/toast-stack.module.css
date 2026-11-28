@@ -108,6 +108,14 @@
     font-size: var(--ui-font-caption);
     line-height: var(--ui-leading-caption);
   }
+  /* A short technical reason reads as part of the copy, quieter than the message. */
+  .detail {
+    margin-block-start: 0.125rem;
+    color: var(--text-secondary);
+    font-size: var(--ui-font-caption);
+    line-height: var(--ui-leading-caption);
+    overflow-wrap: anywhere;
+  }
   .count {
     margin-inline-start: 0.25rem;
     color: var(--ui-text-muted);

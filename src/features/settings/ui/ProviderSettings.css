@@ -12,6 +12,8 @@
   grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr);
   align-items: start;
   gap: 20px;
+  /* Separates the provider list from the all-provider groups above it. */
+  margin-block-start: var(--ui-space-4);
 }
 
 /* Tabs lead the page; each tab shows one concern. */

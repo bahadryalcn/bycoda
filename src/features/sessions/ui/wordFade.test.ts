@@ -9,7 +9,9 @@ import {
   revealEnd,
   rehypeWordFade,
   usePacedText,
+  useWordFadeWindow,
   WORD_FADE_MS,
+  WORD_FADE_TOTAL_MS,
 } from "./wordFade";
 import { PresentationVisibility } from "./presentationVisibility";
 
@@ -197,7 +199,7 @@ describe("paced streaming", () => {
     act(() => vi.advanceTimersByTime(2_000));
     expect(shown()).toBe("I will review the diff and recent commits");
     render("I will review the diff and **recent** commits", false);
-    act(() => vi.advanceTimersByTime(WORD_FADE_MS));
+    act(() => vi.advanceTimersByTime(WORD_FADE_TOTAL_MS));
     expect(shown()).toBe("I will review the diff and recent commits");
     expect(fading()).toBe(false);
     // Words past their fade are plain text again.
@@ -222,12 +224,25 @@ describe("paced streaming", () => {
 
     act(() => vi.advanceTimersByTime(2_000));
     expect(shown()).toBe(reply);
-    act(() => vi.advanceTimersByTime(WORD_FADE_MS));
+    act(() => vi.advanceTimersByTime(WORD_FADE_TOTAL_MS));
     // A finished reply drops the class its fade rule needs, so hiding and
     // showing it cannot replay the fade; the few spans left are inert.
     expect(fading()).toBe(false);
     expect(container.querySelectorAll("[data-word-fade]").length).toBeLessThan(20);
     expect(shown()).toBe(reply);
+  });
+
+  it("shows streamed text at once without a fade in instant mode", () => {
+    localStorage.setItem("bycoda.streamingTextMode", "instant");
+    try {
+      render("", true);
+      render(reply, true);
+      expect(shown()).toBe(reply);
+      expect(fading()).toBe(false);
+      expect(container.querySelector("[data-word-fade]")).toBeNull();
+    } finally {
+      localStorage.removeItem("bycoda.streamingTextMode");
+    }
   });
 
   it("shows a reply that never streamed whole, as plain text", () => {
@@ -255,6 +270,51 @@ describe("paced streaming", () => {
     expect(container.querySelectorAll("p")).toHaveLength(2);
     expect(container.querySelector("p")!.querySelector("[data-word-fade]")).toBeNull();
     expect(shown()).toBe("Hello thereNew tail");
+  });
+});
+
+describe("word stagger", () => {
+  let container: HTMLDivElement;
+  let root: Root2;
+  let options: ReturnType<typeof useWordFadeWindow>;
+  function Probe({ text }: { text: string }) {
+    options = useWordFadeWindow(text);
+    return null;
+  }
+  const render = (text: string) => act(() => root.render(createElement(Probe, { text })));
+  const delay = (fromEnd: number) => options.wordStyle?.(fromEnd);
+
+  beforeEach(() => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    container = document.createElement("div");
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  });
+
+  it("starts words let out together in reading order and never retimes them", () => {
+    render("");
+    render("one two three four five six");
+    expect(delay(5)).toBeUndefined();
+    expect(delay(4)).toBe("animation-delay:16ms");
+    expect(delay(1)).toBe("animation-delay:60ms");
+    expect(delay(0)).toBe("animation-delay:60ms");
+
+    render("one two three four five six seven");
+    expect(delay(0)).toBeUndefined();
+    expect(delay(1)).toBe("animation-delay:60ms");
+    expect(delay(5)).toBe("animation-delay:16ms");
+  });
+
+  it("keeps the start of a word that grows", () => {
+    render("");
+    render("one tw");
+    render("one two three");
+    expect(delay(1)).toBe("animation-delay:16ms");
+    expect(delay(0)).toBeUndefined();
   });
 });
 

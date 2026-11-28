@@ -18,6 +18,7 @@ export interface HttpToolRequest {
   response: ServerResponse;
   voiceToolLog:
     | {
+        family?: string | null;
         action: string | null;
         requestId: string | null;
         startedAt: number;

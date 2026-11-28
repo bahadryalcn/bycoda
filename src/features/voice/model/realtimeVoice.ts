@@ -141,6 +141,9 @@ export type VoiceDiagnostic =
 const MAX_LATENCY_SAMPLES = 200;
 /** Provider error code/type and tool names are short identifiers; cut anyway. */
 const MAX_DIAGNOSTIC_CODE = 80;
+/** Codes of `VoiceToolError` (host/voice/voice-tool-error.ts) the Host sends in brackets for a failure that changed nothing. */
+const HOST_FAILURE_CODE =
+  /^(?:Host rejected request:\s*)?\[(VOICE_TOOL_UNKNOWN|VOICE_TOOL_INVALID_PARAMS|DESKTOP_RELAY_TIMEOUT|DESKTOP_RELAY_BUSY|GOAL_MISSING|INTENT_REFUSED)\]\s/;
 
 function recordSample(samples: number[], value: number) {
   samples.push(value);
@@ -1349,12 +1352,25 @@ export class RealtimeVoice {
       undefined,
       name === "app_tool_call" && typeof args.requestId === "string" ? args.requestId : undefined,
     )
-      .catch((error: unknown) => ({
-        status: "uncertain",
-        requestId: args.requestId,
-        error: errorText(error),
-        retry: "Read the operation state before retrying. No automatic resend was made.",
-      }))
+      .catch((error: unknown) => {
+        const text = errorText(error);
+        // The Host names a code only for a failure that changed nothing (it never reached the
+        // effect, or the action only reads), so that failure is safe to report and retry.
+        const match = HOST_FAILURE_CODE.exec(text);
+        return match
+          ? {
+              status: "failed",
+              code: match[1],
+              requestId: args.requestId,
+              error: text.slice(match[0].length),
+            }
+          : {
+              status: "uncertain",
+              requestId: args.requestId,
+              error: text,
+              retry: "Read the operation state before retrying. No automatic resend was made.",
+            };
+      })
       .then((output) => {
         this.pendingCalls--;
         if (this.closed) {

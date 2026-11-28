@@ -9,6 +9,11 @@ import { ActivityDock } from "../../../src/features/sessions/ui/ActivityDock";
 import { AgentTranscript } from "../../../src/features/sessions/ui/AgentTranscript";
 import { MessageQueue } from "../../../src/features/sessions/ui/MessageQueue";
 import { LiveSessionBlocks } from "../../../src/features/sessions/ui/LiveSessionBlocks";
+import { AdvisorSheet } from "../../../src/features/sessions/ui/AdvisorSheet";
+import { AdvisorPanelHost } from "../../../src/features/sessions/ui/AdvisorRow";
+import { useSubagentSheet } from "../../../src/features/sessions/ui/SubagentSheet";
+import { isAdvisorBlock } from "../../../src/features/sessions/model/transcriptActivity";
+import { advisorModelName } from "../../../src/features/sessions/model/advisorModelName";
 
 const parentId = "audit-parent";
 const startedAt = Date.now() - 120_000;
@@ -20,6 +25,7 @@ function child(
   patch: Partial<Session>,
   round: number,
   blocks: Block[],
+  kind: "subagent" | "advisor" = "subagent",
 ): Session {
   return {
     ...newSession("claude", "/fixture"),
@@ -30,7 +36,7 @@ function child(
       delegationParent: JSON.stringify({
         parentSessionId: parentId,
         runId: `run-${index}`,
-        kind: "subagent",
+        kind,
         model: "claude:haiku",
         startedAt: startedAt + index * 1000,
         ...(round > 1 ? { round } : {}),
@@ -83,6 +89,8 @@ const parentBlocks: Block[] = [
   call(1),
   call(2),
   call(3),
+  // An advisor consulted on another provider: a child session, shown as one advisor step.
+  call(4),
   {
     id: "delegate-failed",
     role: "tool",
@@ -141,17 +149,47 @@ const queued = {
   },
 };
 
+/** `?runs=N`: N plain delegated runs, every third still running, for the group layout by count. */
+function seedRunCount(count: number) {
+  const indexes = Array.from({ length: count }, (_, i) => i + 1);
+  setSessions([
+    {
+      ...newSession("codex", "/fixture"),
+      id: parentId,
+      busy: false,
+      blocks: [
+        { id: "ask", role: "user", text: `Split the work across ${count} subagents.`, startedAt },
+        ...indexes.map(call),
+        { id: "answer", role: "assistant", text: "The runs are underway." },
+      ],
+    },
+    ...indexes.map((index) =>
+      child(index, `SEO i18n group ${index}`, index % 3 === 0 ? { busy: true } : {}, 1, [
+        brief(index),
+        ...(index % 3 === 0 ? [] : [said(index, `Group ${index} translated.`)]),
+      ]),
+    ),
+  ]);
+}
+
 export function seedSubagentAudit() {
+  const params = new URLSearchParams(location.search);
+  const runs = Number(params.get("runs"));
+  if (runs > 0) return seedRunCount(runs);
   setSessions([
     {
       ...newSession("codex", "/fixture"),
       id: parentId,
       busy: false,
       blocks: parentBlocks.map((block) =>
-        block.tool?.kind === "advisor" &&
-        new URLSearchParams(location.search).has("advisor-pending")
-          ? { ...block, tool: { ...block.tool, status: "pending" } }
-          : block,
+        block.tool?.kind !== "advisor"
+          ? block
+          : params.has("advisor-pending")
+            ? { ...block, tool: { ...block.tool, status: "pending" } }
+            : // `?advisor-hidden`: the provider returned an encrypted advice block.
+              params.has("advisor-hidden")
+              ? { ...block, tool: { ...block.tool, detail: undefined } }
+              : block,
       ),
       modelSettings: { crossAdvisor: '{"harness":"claude","model":"claude:fable-5-2"}' },
     },
@@ -174,7 +212,24 @@ export function seedSubagentAudit() {
         startedAt: startedAt + 60_000,
       },
     ]),
+    child(
+      4,
+      "Should the migration check run first?",
+      { harness: "codex", model: "codex:gpt-a" },
+      1,
+      [brief(4), said(4, "Yes: run the migration check before the benchmarks.")],
+      "advisor",
+    ),
   ]);
+}
+
+/** The session pane's native panel for the built-in advisor, opened from its row. */
+function AdvisorPanel({ blocks, model }: { blocks: Block[]; model?: string }) {
+  const sheet = useSubagentSheet(blocks, true);
+  if (!sheet.block || !isAdvisorBlock(sheet.block)) return null;
+  return (
+    <AdvisorSheet block={sheet.block} model={model} busy={false} visible onClose={sheet.close} />
+  );
 }
 
 /** The real transcript, queue and dock around one delegating conversation. */
@@ -189,29 +244,32 @@ export function SubagentAuditFixture() {
   }, []);
   return (
     <main className="flex h-dvh min-w-0 flex-col bg-background-base text-content" data-session-drop>
-      <div className="min-h-0 flex-1 overflow-auto">
-        <LiveSessionBlocks
-          sessionId={parentId}
-          visible
-          enabled={false}
-          fallback={parent.blocks}
-          delegatedCards
-        >
-          {(blocks) => (
-            <AgentTranscript
-              delegatedRunOwner={parentId}
-              modelSettings={parent.modelSettings}
-              blocks={blocks}
-              // A pending advisor call reads "Thinking…" only while the turn is running.
-              busy={new URLSearchParams(location.search).has("advisor-pending")}
-              onSaveNote={noop}
-              onSendDraft={() => true}
-              onEditDraft={() => true}
-              onRemoveDraft={() => true}
-            />
-          )}
-        </LiveSessionBlocks>
-      </div>
+      {/* Like a session pane: `AdvisorPanel` below answers the advisor row's open request. */}
+      <AdvisorPanelHost.Provider value>
+        <div className="min-h-0 flex-1 overflow-auto">
+          <LiveSessionBlocks
+            sessionId={parentId}
+            visible
+            enabled={false}
+            fallback={parent.blocks}
+            delegatedCards
+          >
+            {(blocks) => (
+              <AgentTranscript
+                delegatedRunOwner={parentId}
+                modelSettings={parent.modelSettings}
+                blocks={blocks}
+                // A pending advisor call reads "Consulting…" only while the turn is running.
+                busy={new URLSearchParams(location.search).has("advisor-pending")}
+                onSaveNote={noop}
+                onSendDraft={() => true}
+                onEditDraft={() => true}
+                onRemoveDraft={() => true}
+              />
+            )}
+          </LiveSessionBlocks>
+        </div>
+      </AdvisorPanelHost.Provider>
       <div data-composer className="mx-auto w-full max-w-4xl px-4 pb-3">
         <MessageQueue
           sessionId={parentId}
@@ -232,6 +290,7 @@ export function SubagentAuditFixture() {
           onOpenAgent={noop}
         />
       </div>
+      <AdvisorPanel blocks={parent.blocks} model={advisorModelName(parent.modelSettings)} />
     </main>
   );
 }

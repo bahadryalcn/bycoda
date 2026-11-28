@@ -262,12 +262,14 @@ export const VOICE_CAPABILITY_COVERAGE: Record<
       "sessions.submit.status",
       "sessions.stop",
       "sessions.configure",
+      "sessions.follow",
+      "sessions.unfollow",
       "sessions.contextual.create",
       "sessions.draft",
       "ownerQuestions.answer",
     ],
     remaining:
-      "Handoff is unsent; arbitrary fork/send/destructive restore require their dedicated workflows.",
+      "Handoff is unsent; arbitrary fork/send/destructive restore require their dedicated workflows. Sessions the Assistant starts are followed automatically; sessions.follow and unfollow are Room-only, observation-only and project-scoped.",
   },
   shell: {
     tools: ["shell.profiles"],

@@ -1,5 +1,7 @@
 /** Bound the wait, not the effect. Expiry never proves cancellation or permits replay. */
 export const VOICE_TOOL_TIMEOUT_MS = 35_000;
+/** Everything the Host does for one call, privacy captures included, ends before the client gives up. */
+export const VOICE_TOOL_HOST_BUDGET_MS = VOICE_TOOL_TIMEOUT_MS - 3_000;
 export type VoiceToolWait = { waitForOwner(): void };
 export const voiceToolWaitsForOwner = (name: string, args: Record<string, unknown>) =>
   name === "present_choices" ||

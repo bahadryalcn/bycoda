@@ -31,7 +31,7 @@ it("reopens saved Models settings in Providers Defaults", () => {
 it.each(Object.entries(TOOL_SETTINGS_TAB_ANCHORS) as [ToolSettingsTab, string][])(
   "migrates the %s section to its canonical page and destination",
   (alias, anchor) => {
-    // bykit moved into Models → Background work; the other tool tabs stay on Tools.
+    // bykit moved into Models → Providers; the other tool tabs stay on Tools.
     const page = alias === "bykit" ? "providers" : "tools";
     localStorage.setItem("bycoda.settingsSection", alias);
     expect(loadSettingsSection()).toBe(page);

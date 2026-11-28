@@ -171,9 +171,9 @@ describe("links in sent messages", () => {
       container.querySelector<HTMLAnchorElement>("[data-user-link-preview]")!.click(),
     );
 
-    // The raw Host text sits behind the notice's Details link; the visible line names the failure.
+    // The visible line names the failure; the short Host reason shows in the card itself.
     expect(document.body.textContent).toContain("Couldn’t open the file in its default app");
-    expect(document.body.textContent).toContain("Details");
+    expect(document.body.textContent).toContain(failure);
     expect(openUrl).not.toHaveBeenCalled();
   });
 

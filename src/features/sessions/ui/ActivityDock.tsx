@@ -18,7 +18,13 @@ import {
   type ProviderAccount,
 } from "../../providers/public/providerAccounts";
 import { Check, ChevronRight, CircleAlert, Square } from "../../../shared/ui/icons";
-import { useActivityDock, useDockCountParts, useStopAllControl } from "../model/reactiveReads";
+import {
+  useActivityDock,
+  useAdvisorModelName,
+  useDockCountParts,
+  useStopAllControl,
+} from "../model/reactiveReads";
+import { useSession } from "../model/sessionsStore";
 import {
   groupDockAgents,
   type ActivityDock as ActivityDockModel,
@@ -176,7 +182,7 @@ export const ActivityDock = memo(function ActivityDock({
     !pendingOwnerApproval &&
     dock.state === "needs-input" &&
     !hasPendingApproval(blocks) &&
-    dock.agents.length === 0 &&
+    dock.agents.every((agent) => agent.kind === "advisor") &&
     dock.backgroundCount === 0 &&
     !backgroundAgents;
 
@@ -271,6 +277,7 @@ function DockBody({
   // Children the transcript shows as cards are listed too: the list is the one place that
   // gathers every run, and the composer's subagent control steps aside while it shows.
   const listed = dock.agents;
+  const advisorModel = useAdvisorModelName(useSession(sessionId)?.modelSettings);
   const hasAgents = listed.length > 0;
   const open = expanded && hasAgents;
   const listId = `activity-dock-agents-${sessionId}`;
@@ -417,6 +424,7 @@ function DockBody({
                 key={agent.blockId}
                 agent={agent}
                 harness={harness}
+                advisorModel={advisorModel}
                 onOpen={onOpenAgent}
                 stop={stop}
               />
@@ -524,11 +532,14 @@ function accountSnapshot(provider: HarnessId | undefined, accountId: string | un
 function DockAgentRow({
   agent,
   harness,
+  advisorModel,
   onOpen,
   stop,
 }: {
   agent: DockAgent;
   harness?: HarnessId;
+  /** The session's built-in advisor model, named on its advisor rows. */
+  advisorModel?: string;
   onOpen: (agent: DockAgent) => void;
   stop: DockStop;
 }) {
@@ -547,7 +558,18 @@ function DockAgentRow({
   );
   const account: ProviderAccount | undefined = accountJson ? JSON.parse(accountJson) : undefined;
   const accountLabel = account?.label ?? agent.providerAccountId;
-  const summary = [agent.name, agent.model, accountLabel, agent.detail, statusWord]
+  const advisor = agent.kind === "advisor";
+  const card = agent.kind !== "command";
+  // An advisor row opens only once its text arrived; there is nothing else behind it.
+  const openable = !advisor || !!agent.advice;
+  const name = advisor ? (advisorModel ?? agent.name) : agent.name;
+  const summary = [
+    name,
+    advisor ? t("Advisor") : agent.model,
+    accountLabel,
+    agent.detail,
+    statusWord,
+  ]
     .filter(Boolean)
     .join(", ");
   const key = agent.callId ?? agent.blockId;
@@ -557,21 +579,34 @@ function DockAgentRow({
     // One grid row: the row button spans it, Stop and the chevron sit on its end in their own
     // columns, so every Stop stands just left of its arrow and the whole row still opens the item.
     <div
-      className={`activity-dock-item grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] py-0.5 ${agent.kind === "agent" ? "items-center" : "items-start"}`}
+      className={`activity-dock-item grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] py-0.5 ${card ? "items-center" : "items-start"}`}
     >
       <Button
         variant="item"
         type="button"
         aria-label={
-          agent.kind === "agent" ? t("Open {p0}", { p0: summary }) : t("Show {p0}", { p0: summary })
+          agent.kind === "command"
+            ? t("Show {p0}", { p0: summary })
+            : openable
+              ? t("Open {p0}", { p0: summary })
+              : summary
+        }
+        disabled={!openable}
+        disabledReason={
+          openable
+            ? undefined
+            : agent.status === "done"
+              ? t("Advice not shared by the provider")
+              : t("No advice to show yet")
         }
         data-dock-agent={agent.blockId}
+        data-dock-agent-kind={agent.kind}
         data-dock-agent-state={agent.status}
         onClick={() => onOpen(agent)}
-        className={`activity-dock-agent col-span-full row-start-1 min-w-0 items-center text-start ${agent.kind === "agent" ? rowStyles.row : ""}`}
+        className={`activity-dock-agent col-span-full row-start-1 min-w-0 items-center text-start ${card ? rowStyles.row : ""}`}
       >
-        {agent.kind === "agent" ? (
-          <DockAgentCard agent={agent} provider={provider} />
+        {card ? (
+          <DockAgentCard agent={agent} provider={provider} advisorModel={advisorModel} />
         ) : (
           <>
             {/* A command has no provider and keeps its state mark. */}
@@ -666,12 +701,14 @@ function DockAgentRow({
           <Square className="icon-xs" strokeWidth={1.75} aria-hidden />
         </Button>
       ) : null}
-      <ChevronRight
-        className="pointer-events-none col-start-3 row-start-1 me-2 icon-xs shrink-0 self-center"
-        tone="secondary"
-        strokeWidth={1.75}
-        aria-hidden
-      />
+      {openable ? (
+        <ChevronRight
+          className="pointer-events-none col-start-3 row-start-1 me-2 icon-xs shrink-0 self-center"
+          tone="secondary"
+          strokeWidth={1.75}
+          aria-hidden
+        />
+      ) : null}
     </div>
   );
 }

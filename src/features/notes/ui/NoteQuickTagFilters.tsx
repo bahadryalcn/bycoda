@@ -18,7 +18,7 @@ export function NoteQuickTagFilters({
   return (
     <ScrollArea
       axis="x"
-      scrollbar="hidden"
+      scrollbar="always"
       className="note-quick-tags"
       role="group"
       aria-label={t("Filter by tag")}

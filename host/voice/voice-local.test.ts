@@ -477,6 +477,41 @@ it("reloads a warm recognizer when dictation starts with other settings", async 
   }
 });
 
+it("names why a start was refused in the startup log", async () => {
+  const service = new LocalVoiceService();
+  const inspect = vi
+    .spyOn(runtime, "inspectVoiceRuntime")
+    .mockResolvedValue({ ready: true, missing: [], python: "python", ttsPath: "tts" });
+  const internals = service as unknown as {
+    ensureWorker: () => Promise<unknown>;
+    loading?: Promise<unknown>;
+    speech: { start: (config: unknown) => Promise<void> };
+  };
+  vi.spyOn(internals, "ensureWorker").mockImplementation(async () => {
+    internals.loading = Promise.resolve(workerInfo);
+    return workerInfo;
+  });
+  vi.spyOn(internals.speech, "start").mockResolvedValue();
+  const write = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+  const startupLines = () =>
+    write.mock.calls
+      .map(([value]) => String(value))
+      .filter((value) => value.includes("local voice startup"));
+  try {
+    await service.start({ natural: true, voiceId: "F1" }, true);
+    await expect(service.start({ natural: true, voiceId: "M2" })).rejects.toThrow(
+      "Voice settings changed.",
+    );
+    expect(startupLines().at(-1)).toContain("reason=settings-changed");
+    await expect(service.start({ natural: "invalid" })).rejects.toThrow();
+    expect(startupLines().at(-1)).toContain("reason=config-invalid");
+  } finally {
+    service.close();
+    inspect.mockRestore();
+    write.mockRestore();
+  }
+});
+
 // The phone read "the computer is not ready" whenever the desktop already ran voice with other settings.
 it("lets the phone join a runtime loaded with other settings while desktop windows stay refused", async () => {
   const service = new LocalVoiceService();

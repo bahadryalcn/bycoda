@@ -95,7 +95,17 @@ type DeviceDiscovery = DeviceDiscoverySources & {
   complete: Promise<void>;
   completedAt?: number;
 };
-export function deviceActionArgs(action: DeviceAction): string[] {
+const TEXT_SIZE_CATEGORY = {
+  small: "small",
+  default: "large",
+  large: "extra-large",
+  extraLarge: "extra-extra-large",
+};
+
+export function deviceActionArgs(
+  action: DeviceAction,
+  platform?: DeviceSummary["platform"],
+): string[] {
   const coordinate = (value: number) => {
     if (!Number.isInteger(value) || value < 0 || value > 20000)
       throw new Error("Invalid device coordinate: use an integer between 0 and 20000.");
@@ -141,6 +151,20 @@ export function deviceActionArgs(action: DeviceAction): string[] {
       if (action.orientation !== "portrait" && action.orientation !== "landscape")
         throw new Error("Invalid device orientation");
       return ["orientation", action.orientation === "portrait" ? "portrait" : "landscape-left"];
+    case "appearance":
+      if (action.mode !== "light" && action.mode !== "dark")
+        throw new Error("Invalid device appearance mode");
+      return ["settings", "appearance", action.mode];
+    case "textSize": {
+      if (typeof action.size !== "string" || !Object.hasOwn(TEXT_SIZE_CATEGORY, action.size))
+        throw new Error("Invalid device text size");
+      // The CLI's closest Android rung to 1.3 is 1.35. On iOS use Dynamic Type categories.
+      const category =
+        platform === "android" && action.size === "extraLarge"
+          ? "extra-extra-extra-large"
+          : TEXT_SIZE_CATEGORY[action.size];
+      return ["settings", "text-size", category];
+    }
     case "fold":
       if (!["closed", "half-open", "open"].includes(action.posture))
         throw new Error("Invalid device fold posture");
@@ -1533,9 +1557,14 @@ export class DeviceHost {
     action: DeviceAction,
     effect?: DeviceEffectContext,
   ): Promise<string> {
-    let args = deviceActionArgs(action);
     const device = await this.device(id);
+    let args = deviceActionArgs(action, device.platform);
     if (!device.booted) throw new Error("Boot the device before interacting");
+    const deviceSetting = action.type === "appearance" || action.type === "textSize";
+    if (deviceSetting && device.platform === "ios" && (this.platform !== "darwin" || device.physical))
+      throw new Error(
+        "DEVICE_ACTION_UNSUPPORTED: Appearance and text size require an iOS simulator on a Mac or an Android device.",
+      );
     if (
       action.type === "fold" &&
       (this.platform !== "darwin" ||
@@ -1555,15 +1584,11 @@ export class DeviceHost {
       });
     }
     await mkdir(this.stateDir, { recursive: true, mode: 0o700 });
-    const session = `bycoda-${device.platform}-${device.id.replace(/[^A-Za-z0-9_-]/g, "_")}`;
-    const selector = [
+    const targetSelector = [
       "--platform",
       device.platform,
       device.platform === "ios" ? "--udid" : "--serial",
       device.id,
-      "--session",
-      session,
-      "--json",
     ];
     const options = {
       cwd: this.baseDir,
@@ -1575,6 +1600,20 @@ export class DeviceHost {
       },
       timeoutMs: 30_000,
     };
+    if (deviceSetting) {
+      // Device-wide settings use the exact selector directly and keep the current app in place.
+      this.lastCapture = undefined;
+      const output = await this.command(
+        effect,
+        this.nodePath,
+        [this.entry("agent"), ...args, ...targetSelector, "--json"],
+        options,
+      );
+      this.verifyAgentResult(output);
+      return output;
+    }
+    const session = `bycoda-${device.platform}-${device.id.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+    const selector = [...targetSelector, "--session", session, "--json"];
     // The private daemon exits after ten idle seconds. Never trust the local
     // session cache after that exit, and never replay a potentially sent input.
     {

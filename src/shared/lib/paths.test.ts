@@ -70,6 +70,15 @@ describe("workspace file references", () => {
     }
   });
 
+  it.each(["/", "\\", " / ", "//", "/:12"])(
+    "does not treat a bare separator as a file reference: %s",
+    (href) => {
+      for (const cwd of ["C:/work/repo", "/repo"]) {
+        expect(resolveWorkspaceFileReference(href, cwd)).toBeUndefined();
+      }
+    },
+  );
+
   it("uses URL authority/path semantics for local file URLs", () => {
     expect(
       resolveWorkspaceFileReference("FILE://LOCALHOST/C:/Work/My%20File.ts#L3", "C:/repo"),

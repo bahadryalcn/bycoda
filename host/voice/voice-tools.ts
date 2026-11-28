@@ -22,6 +22,7 @@ import {
 import { voiceThreadToolAllowed } from "../../src/shared/model/voiceToolScope";
 export { voiceThreadToolAllowed } from "../../src/shared/model/voiceToolScope";
 import { createHash } from "node:crypto";
+import { VoiceToolError } from "./voice-tool-error";
 
 export type VoiceToolFamily = "conversation" | "social" | "runtime-logs";
 type Input = Record<string, unknown>;
@@ -129,12 +130,21 @@ export function parseVoiceToolCall(params: Input) {
         !identity(params.requestId) ||
         !identity(params.threadId)))
   )
-    throw new Error("Voice tools require an explicit verified project and session.");
+    throw new VoiceToolError(
+      "VOICE_TOOL_INVALID_PARAMS",
+      "Voice tools require an explicit verified project and session.",
+      true,
+    );
   const input = params.input;
   const tool = voiceToolCatalog().find(
     (candidate) => candidate.family === params.family && candidate.action === params.action,
   );
-  if (!tool) throw new Error("Unknown voice tool. Discover the available tools first.");
+  if (!tool)
+    throw new VoiceToolError(
+      "VOICE_TOOL_UNKNOWN",
+      "Unknown voice tool. Discover the available tools first.",
+      true,
+    );
   if (tool.family === "conversation") {
     if (isAssistantObservationAction(tool.action))
       validateAssistantObservationInput(tool.action, input);
@@ -146,7 +156,11 @@ export function parseVoiceToolCall(params: Input) {
       Object.hasOwn(input, key),
     )
   )
-    throw new Error("Social identity fields are assigned by the host.");
+    throw new VoiceToolError(
+      "VOICE_TOOL_INVALID_PARAMS",
+      "Social identity fields are assigned by the host.",
+      true,
+    );
   const normalized =
     tool.family === "social"
       ? normalizeSocialToolRequest(input, params.requestId as string | undefined)

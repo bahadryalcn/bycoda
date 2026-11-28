@@ -13,6 +13,7 @@ vi.mock("../../../integrations/harness/core/automaticSubagents", () => ({
 vi.mock("../../sessions/public/models", () => ({
   modelsFor: models,
   isModelEnabled: (id: string) => !id.endsWith(":disabled"),
+  isPickerProviderVisible: (id: string) => id !== "opencode",
 }));
 vi.mock("../../providers/public/providerAccounts", () => ({
   defaultProviderAccountId: account,
@@ -73,6 +74,8 @@ it("binds live enabled-model and default-account readers before startup", async 
   const read = bindCatalog.mock.calls[0][0];
   expect(read().models).toContainEqual({ id: "codex:live", harness: "codex" });
   expect(read().models.some((model: { id: string }) => model.id.endsWith(":disabled"))).toBe(false);
+  expect(models).not.toHaveBeenCalledWith("opencode");
+  expect(models).toHaveBeenCalledWith("codex");
   expect(read().defaultAccounts).toEqual({ claude: "work", codex: "work" });
   account.mockReturnValueOnce("personal");
   expect(read().defaultAccounts.claude).toBe("personal");

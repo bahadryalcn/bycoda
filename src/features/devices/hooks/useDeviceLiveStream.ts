@@ -22,6 +22,8 @@ const PUSH_FRAGMENT_LIMIT = 64;
 const PUSH_BASE64_LIMIT =
   Math.ceil(DEVICE_STREAM_MAX_CHUNK_BYTES / 3) * 4 + PUSH_FRAGMENT_LIMIT * 4;
 const RESTART_PUSH = Symbol("restart device stream");
+// A picture reported complete continued in the next chunk, so it was decoded truncated.
+const LOST_PICTURE = Symbol("device stream picture cut short");
 
 function canFallBackToPolling(cause: unknown, setupFailed: boolean | undefined) {
   return (
@@ -360,7 +362,9 @@ export function useDeviceLiveStream({
             splitBytes = boundary ? 0 : splitBytes + bytes.length;
             if (splitBytes > DEVICE_STREAM_MAX_CHUNK_BYTES) throw RESTART_PUSH;
           }
-          for (const unit of units.push(bytes, boundary)) {
+          const found = units.push(bytes, boundary);
+          if (units.lost) throw LOST_PICTURE;
+          for (const unit of found) {
             if (decoder.decodeQueueSize > DECODE_QUEUE_LIMIT) await relieveDecoder();
             if (cancelled) return;
             if (push?.failure) throw push.failure.cause;
@@ -386,6 +390,11 @@ export function useDeviceLiveStream({
           push = undefined;
           cursor = undefined;
           splitBytes = 0;
+          // Not a failure: without a cursor the Host replays from its latest key picture.
+          if (cause === LOST_PICTURE) {
+            recover();
+            continue;
+          }
           if (usePolling) {
             subscribe = undefined;
             recover();

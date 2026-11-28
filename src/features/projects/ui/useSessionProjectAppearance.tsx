@@ -1,20 +1,20 @@
 import { useSyncExternalStore } from "react";
-import { projectKey, projectName } from "../../shared/lib/paths";
-import { ProjectLogoIcon } from "../../features/projects/ui/ProjectLogoIcon";
-import { ProjectMascot } from "../../features/projects/ui/ProjectMascot";
+import { projectKey, projectName } from "../../../shared/lib/paths";
+import { ProjectLogoIcon } from "./ProjectLogoIcon";
+import { ProjectMascot } from "./ProjectMascot";
 import {
   railBackgroundColor,
   resolveTabGroupColor,
   resolveTabGroupLabel,
   resolveTabGroupMascot,
   useResolvedTabGroupLogo,
-} from "../../features/workspace/model/tabGroups";
+} from "../../workspace/public/tabGroups";
 import {
   getSessionProjectAppearanceServerSnapshot,
   getSessionProjectAppearanceSnapshot,
   getSessionProjectBackground,
   subscribeSessionProjectAppearance,
-} from "./sessionProjectAppearanceStore";
+} from "../model/sessionProjectAppearanceStore";
 
 /** The rail background of a project; the lookup is cached per appearance snapshot, so the result is stable. */
 function useSessionProjectBackground(key: string) {

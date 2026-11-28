@@ -138,7 +138,7 @@ and allows staging. Commit variants are unavailable while generation is pending;
 if the staged changes or branch move, the generated message comes with a reminder
 to review it. If the draft changes during generation, **Use AI message** lets you
 replace it with the generated message. Configure the commit and pull request generation model globally in
-**Settings > Models > Background work > Who uses what**. The commit field keeps only the generate/cancel
+**Settings > Models > Automatic models > Who uses what**. The commit field keeps only the generate/cancel
 action, without a separate model settings menu. Saved legacy checkout selections
 remain available as a fallback when global model routing is unavailable. Account
 selection is resolved when generation runs.
@@ -179,9 +179,14 @@ prevent a saved split choice from being rendered. A failed preference save keeps
 persisted selection and offers local retry. Diff consumers listen for changes from
 other windows without creating another preference store.
 
-Use **Add to chat** on a file or diff line comment to insert an inline reference
-such as `build.mjs L20`. Select it in the draft to view or edit the comment.
-Sent references open the saved comment, file path and source line.
+In a file's inline diff, a line comment opens as a row inside the code, under the
+line (under the whole change for a removed line); other diff views open it beside
+the line. Use **Add to chat** to insert an inline reference such as
+`build.mjs L20`. The comment's row above the draft stays visible while the
+reference sits in the text; select either to view or edit the comment. Deleting
+the last reference, or removing the row, removes the comment; cutting the
+reference carries the comment, and pasting it back restores both. Sent references
+open the saved comment, file path and source line.
 
 ## GitHub CLI
 

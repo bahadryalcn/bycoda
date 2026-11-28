@@ -22,7 +22,7 @@ import {
   subscribeProviderAccounts,
 } from "../../../providers/public/providerAccounts";
 import {
-  loadProjectProviderSettings,
+  loadOwnProjectProviderSettings,
   projectProviderSettingsPersisted,
   resetProjectSessionPreferences,
   subscribeProjectProviders,
@@ -38,6 +38,9 @@ import {
   defaultsTargetLabel,
   parseAccountDraftKey,
   parseTargetValue,
+  selectedTargets,
+  selectionValue,
+  targetStoreKey,
   targetValue,
 } from "../../model/providerDefaultsDraft";
 import { defaultsDraftChanges } from "./defaultsChanges";
@@ -45,7 +48,6 @@ import { saveDefaultsTargetsWithDelegation } from "../../model/providerDefaultsS
 import { useDelegationProfile } from "../../../model-routing/public/delegation";
 import { prepareDefaultsDraft } from "../../model/providerDefaultsSupport";
 import { ProviderDefaultsPanel, storedDefaultProvider } from "../ProviderDefaultsPanel";
-import { BykitSettingsPage } from "../ToolSettings";
 import { ProviderDefaultsScopeRow } from "../providerDefaultsTargetsPicker";
 import { ProviderDefaultsSaveBar, type DefaultsSaveState } from "../ProviderDefaultsSaveBar";
 import { hasProjectOverrides } from "../providerDefaultsScope";
@@ -148,8 +150,12 @@ export function ModelsPage({
   const [activeProvider, setProvider] = useState<HarnessId>(
     retained.provider ?? storedDefaultProvider({ kind: "global" }),
   );
-  // One draft spans every provider and account, so switching them never hides an edit.
-  const transactionKey = `defaults:${JSON.stringify([scope.local?.id ?? "", cwd ?? "", targetChoice])}`;
+  // One draft spans every provider and account, so switching them never hides an edit. Adding or
+  // removing a group or project keeps it (the change set is applied to the targets at save time);
+  // moving between All projects and chosen targets starts a new one.
+  const targets = selectedTargets(targetChoice);
+  const target = targets[0] ?? { kind: "global" as const };
+  const transactionKey = `defaults:${JSON.stringify([scope.local?.id ?? "", cwd ?? "", target.kind === "global"])}`;
   const [draft, setDraftState] = useRetainedTransaction(transactionKey + ":draft", EMPTY_DRAFT);
   const [saving, setSaving] = useRetainedTransaction(transactionKey + ":saving", false);
   const [saveState, setSaveState] = useRetainedTransaction<DefaultsSaveState>(
@@ -164,7 +170,6 @@ export function ModelsPage({
   const orderedHarnesses = [...HARNESSES].sort(
     (left, right) => Number(isHarnessAvailable(right)) - Number(isHarnessAvailable(left)),
   );
-  const target = parseTargetValue(targetChoice);
   const changes = defaultsDraftChanges(draft, setDraft);
   const editedProviders = new Set(
     Object.keys(draft.providers).concat(
@@ -182,7 +187,7 @@ export function ModelsPage({
     const destinations =
       saveState.state === "error" && saveState.failed
         ? saveState.failed.map(parseTargetValue)
-        : [target];
+        : targets;
     const prepared = activeProvider
       ? prepareDefaultsDraft(
           draft,
@@ -218,10 +223,11 @@ export function ModelsPage({
     return unchanged;
   };
 
-  const project = target.kind === "project" ? target.path : null;
-  // The settings shell offers "Restore defaults" for a project; visibility and accounts stay.
+  // The settings shell offers "Restore defaults" for one project or group; visibility and
+  // accounts stay.
+  const project = targets.length === 1 ? targetStoreKey(target) : undefined;
   useSettingsPageReset(
-    project && tab === "defaults" && hasProjectOverrides(loadProjectProviderSettings(project))
+    project && tab === "defaults" && hasProjectOverrides(loadOwnProjectProviderSettings(project))
       ? () => {
           const outcome = persistProviderPreference(
             () => resetProjectSessionPreferences(project),
@@ -280,9 +286,6 @@ export function ModelsPage({
               </HostModelSource>
             ) : null}
           </div>
-          {/* Agent behavior saves at once and applies to this computer's Host, so it follows the
-              Host-scoped editor instead of looking like part of its draft and Save bar. */}
-          {tab === "work" ? <BykitSettingsPage /> : null}
         </div>
       </div>
       <div
@@ -291,16 +294,21 @@ export function ModelsPage({
         hidden={tab !== "defaults"}
       >
         <ProviderDefaultsScopeRow
-          target={target}
+          targets={targets}
           cwd={cwd}
           recents={recents}
           projectsOnlyChats={delegation.supported}
-          onTargetChange={(value) => {
+          onTargetsChange={(next) => {
+            const value = selectionValue(next);
             if (value === targetChoice) return;
-            leave.guard(() => {
+            const apply = () => {
               updateRetainedModelsPage({ target: value });
               setTargetChoice(value);
-            });
+            };
+            // Only leaving All projects, or returning to it, asks about unsaved edits.
+            const scopeChanges = (value === "global") !== (target.kind === "global");
+            if (scopeChanges) leave.guard(apply);
+            else apply();
           }}
         />
         <ProviderDefaultsPanel
@@ -312,6 +320,7 @@ export function ModelsPage({
             setAccountScope(next);
           }}
           target={target}
+          targets={targets}
           draft={draft}
           onDraftChange={setDraft}
           hostDelegation={delegation.supported ? delegation.state?.delegation : undefined}

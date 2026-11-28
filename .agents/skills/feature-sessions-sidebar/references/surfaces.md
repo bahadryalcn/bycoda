@@ -2,7 +2,7 @@
 
 All source paths are repository-relative. Follow imports for secondary controls.
 
-Session appearance: `src/app/shell/sessionProjectAppearanceStore.ts` shares one
+Session appearance: `src/features/projects/model/sessionProjectAppearanceStore.ts` shares one
 snapshot/subscription across cards. Keep storage reads independent of card count,
 refreshing project/logo/sibling changes with storage-failure and server fallbacks.
 
@@ -53,7 +53,7 @@ after schema changes.
 Provider-history projection: `src/features/sessions/model/sessionProviderHistory.ts`,
 `src-tauri/src/session_store/provider_history.rs`, `host/store.ts`,
 `host/desktop/desktopSessions.ts`; preserve optional summary metadata in remote protocol mappings.
-Project identity: `src/app/shell/useSessionProjectAppearance.tsx` reuses rail appearance
+Project identity: `src/features/projects/ui/useSessionProjectAppearance.tsx` reuses rail appearance
 resolvers and ActionHost ground. Layout/interaction fixtures: `tests/browser/sessions/session-row-layout.spec.ts`.
 
 Global Last Sessions workspace: `src/features/sessions/hooks/useGlobalRecentSessions.ts`

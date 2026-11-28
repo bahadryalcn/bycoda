@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HostStore } from "../../store";
 import { AssistantRepository } from "../repository";
+import { VoiceToolError } from "../../voice/voice-tool-error";
 import { AssistantActionJournal } from "./assistant-action-journal";
 import type { AssistantPorts } from "../service";
 import type { RoomManagementAdmission, RoomManagementCall } from "./assistant-management-turn";
@@ -223,4 +224,39 @@ it("hands every source of every row to one disclosure, with no cap on how many",
   const history = await journal.activity(50, ports, admission, "thread");
   expect(history).toHaveLength(10);
   expect(new Set(scopes.flatMap((scope) => scope.projects)).size).toBe(9);
+});
+
+it.each([
+  ["notes.list", false, "failed"],
+  ["files.write", true, "failed"],
+  ["files.write", false, "unknown"],
+])("journals a %s failure (pre-effect %s) as %s", async (action, preEffect, expected) => {
+  const directory = mkdtempSync(join(tmpdir(), "assistant-journal-"));
+  const store = new HostStore(join(directory, "host.db"));
+  cleanups.push(async () => {
+    await store.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  await store.ready;
+  const project = await store.addProject(directory, "Test");
+  const journal = new AssistantActionJournal(store, () => 1);
+  const call: RoomManagementCall = {
+    threadId: "thread",
+    projectId: project.id,
+    family: "conversation",
+    action,
+    requestId: "request",
+    input: {},
+  };
+  await expect(
+    journal.run(call, store.environmentId, async () => {
+      throw new VoiceToolError("DESKTOP_RELAY_TIMEOUT", "timed out", preEffect);
+    }),
+  ).rejects.toThrow("timed out");
+  const rows = await store.db.prepare("SELECT value FROM assistant_action_journal").all();
+  const results = rows
+    .map((row) => JSON.parse(String((row as { value: string }).value)))
+    .filter((row) => row.phase === "result");
+  expect(results).toHaveLength(1);
+  expect(results[0].outcome).toBe(expected);
 });

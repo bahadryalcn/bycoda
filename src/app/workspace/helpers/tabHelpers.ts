@@ -8,6 +8,7 @@ import {
   type HarnessId,
   type Session,
 } from "../../../features/sessions/model/session";
+import { waitStillWorking, type SessionWait } from "../../../features/sessions/model/sessionWait";
 import { terminalTabLabel } from "../../../features/terminal/model/terminalTab";
 import {
   firstLeafId,
@@ -49,6 +50,8 @@ export function titleTabsEqual(a: TitleTab[], b: TitleTab[]): boolean {
       tab.more.join("\u0000") === other.more.join("\u0000") &&
       tab.harnesses.join("\u0000") === other.harnesses.join("\u0000") &&
       tab.busyHarnesses.join("\u0000") === other.busyHarnesses.join("\u0000") &&
+      (tab.waitingHarnesses ?? []).join("\u0000") ===
+        (other.waitingHarnesses ?? []).join("\u0000") &&
       (tab.doneHarnesses ?? []).join("\u0000") === (other.doneHarnesses ?? []).join("\u0000") &&
       tab.files.join("\u0000") === other.files.join("\u0000") &&
       tab.multiPane === other.multiPane &&
@@ -93,6 +96,8 @@ export function toTitleTab(
   dirtyFiles: Set<string>,
   unseenFinishedIds: ReadonlySet<string>,
   pendingWindowMove = false,
+  /** The rail's Waiting map, so a turn that ended with delegated work still running shows it. */
+  sessionWaits: ReadonlyMap<string, SessionWait> = new Map(),
 ): TitleTab {
   const paneIds = leafIds(tab.layout);
   const multiPane = paneIds.length > 1;
@@ -111,15 +116,25 @@ export function toTitleTab(
   const harnesses: HarnessId[] = [];
   const busySeen = new Set<HarnessId>();
   const busyHarnesses: HarnessId[] = [];
+  const waitingSeen = new Set<HarnessId>();
+  const waitingHarnesses: HarnessId[] = [];
   const doneSeen = new Set<HarnessId>();
   const doneHarnesses: HarnessId[] = [];
   const ordered = focused
     ? [focused, ...tabSessions.filter((session) => session.id !== focused.id)]
     : tabSessions;
   for (const session of ordered) {
-    if (session.busy && !sessionNeedsInput(session) && !busySeen.has(session.harness)) {
+    const needsInput = sessionNeedsInput(session);
+    const wait = needsInput ? undefined : sessionWaits.get(session.id);
+    // Same split as session rows: the turn's own background work is working, delegated
+    // children and wake sources are a wait.
+    const working = (session.busy && !needsInput) || waitStillWorking(wait);
+    if (working && !busySeen.has(session.harness)) {
       busySeen.add(session.harness);
       busyHarnesses.push(session.harness);
+    } else if (!working && wait && !waitingSeen.has(session.harness)) {
+      waitingSeen.add(session.harness);
+      waitingHarnesses.push(session.harness);
     }
     if (unseenFinishedIds.has(session.id) && !doneSeen.has(session.harness)) {
       doneSeen.add(session.harness);
@@ -196,6 +211,7 @@ export function toTitleTab(
         : undefined,
     harnesses,
     busyHarnesses,
+    waitingHarnesses,
     doneHarnesses,
     files,
     multiPane,

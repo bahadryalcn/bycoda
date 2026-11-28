@@ -15,6 +15,16 @@ import { isWordFadeSpace as isSpace, WordFadeSegments } from "./wordFadeSegments
 /** How long one word takes to fade in; matches `word-fade-in` in index.css. */
 export const WORD_FADE_MS = 320;
 /**
+ * Words let out in the same step start one after another, this far apart, so
+ * a burst reads left to right instead of landing as one block.
+ */
+export const WORD_STAGGER_MS = 16;
+/** The latest a word in a burst starts, so a long burst never trails behind. */
+export const WORD_STAGGER_MAX_MS = 60;
+/** How long a word keeps its span: its latest start plus its fade. */
+export const WORD_FADE_TOTAL_MS = WORD_FADE_MS + WORD_STAGGER_MAX_MS;
+const staggerDelay = (place: number) => Math.min(place * WORD_STAGGER_MS, WORD_STAGGER_MAX_MS);
+/**
  * The slowest the reveal goes, in characters a second, so the tail of a
  * finished reply never crawls out.
  */
@@ -222,7 +232,8 @@ export function useWordFading(active: boolean, fadeMs = WORD_FADE_MS): boolean {
       setLingering(true);
       return;
     }
-    const timer = window.setTimeout(() => setLingering(false), fadeMs);
+    // The last word of a burst starts up to the stagger late.
+    const timer = window.setTimeout(() => setLingering(false), fadeMs + WORD_STAGGER_MAX_MS);
     return () => window.clearTimeout(timer);
   }, [active, fadeMs]);
 
@@ -247,6 +258,35 @@ export type WordFadeOptions = {
 };
 
 export const ADAPTIVE_FADE_MAX_MS = 300;
+const ADAPTIVE_WINDOW_MS = ADAPTIVE_FADE_MAX_MS + WORD_STAGGER_MAX_MS;
+
+/** A word's fixed timing, set once when it arrives so a later render cannot retime its fade. */
+type WordTiming = { at: number; delay: number; duration?: number };
+
+function wordTimingStyle(word: WordTiming | undefined): string | undefined {
+  if (!word) return undefined;
+  const parts: string[] = [];
+  if (word.duration !== undefined) parts.push(`animation-duration:${word.duration}ms`);
+  if (word.delay) parts.push(`animation-delay:${word.delay}ms`);
+  return parts.length ? parts.join(";") : undefined;
+}
+
+/** Records `count` words that arrived together, staggered in reading order. */
+function pushWords(words: WordTiming[], count: number, at: number, duration?: number) {
+  for (let place = 0; place < count; place++) {
+    words.push({ at, delay: staggerDelay(place), duration });
+  }
+}
+
+/** Whether the text grew inside a word already showing, which keeps its element and fade. */
+function continuesWord(text: string, from: number): boolean {
+  return (
+    from > 0 &&
+    from < text.length &&
+    !isSpace(text.charCodeAt(from - 1)) &&
+    !isSpace(text.charCodeAt(from))
+  );
+}
 
 /** Arrival-only fade window. Timing belongs to each word, never to the container:
  * a later burst cannot retime a fade that is already running. */
@@ -264,7 +304,7 @@ export function useArrivalFadeWindow(
     lastBurst: null as number | null,
     base: entrance && enabled && visible ? 0 : text.length,
     log: [] as { at: number; length: number }[],
-    words: [] as { at: number; duration: number }[],
+    words: [] as WordTiming[],
     fresh: 0,
   });
   const options = useMemo(
@@ -273,8 +313,7 @@ export function useArrivalFadeWindow(
       freshWords: () => state.current.fresh,
       wordStyle: (fromEnd: number) => {
         const words = state.current.words;
-        const word = words[words.length - fromEnd - 1];
-        return word ? `animation-duration:${word.duration}ms` : undefined;
+        return wordTimingStyle(words[words.length - fromEnd - 1]);
       },
     }),
     [],
@@ -304,24 +343,18 @@ export function useArrivalFadeWindow(
     const previousLength = s.log.length ? s.log[s.log.length - 1].length : s.base;
     const newWords = countTokens(text, previousLength);
     // Extending an unfinished word keeps its original fade and element.
-    const continuing =
-      previousLength > 0 &&
-      !isSpace(text.charCodeAt(previousLength - 1)) &&
-      previousLength < text.length &&
-      !isSpace(text.charCodeAt(previousLength));
-    for (let i = continuing ? 1 : 0; i < newWords; i++) {
-      s.words.push({ at: now, duration });
-    }
+    const continuing = continuesWord(text, previousLength);
+    pushWords(s.words, newWords - (continuing ? 1 : 0), now, duration);
     s.log.push({ at: now, length: text.length });
     s.lastBurst = now;
   }
   s.text = text;
   s.enabled = enabled;
   s.visible = visible;
-  while (s.log.length && s.log[0].at <= now - ADAPTIVE_FADE_MAX_MS) {
+  while (s.log.length && s.log[0].at <= now - ADAPTIVE_WINDOW_MS) {
     s.base = s.log.shift()!.length;
   }
-  s.words = s.words.filter((word) => word.at > now - ADAPTIVE_FADE_MAX_MS);
+  s.words = s.words.filter((word) => word.at > now - ADAPTIVE_WINDOW_MS);
   const settledPartial =
     s.base > 0 &&
     s.base < text.length &&
@@ -335,31 +368,46 @@ let nextWindowId = 0;
 
 /**
  * A reply's fade window: how many of the words at the end of its text were
- * let out within the last `WORD_FADE_MS`. Only those need a span; words that
- * finished fading are plain text, so a long reply keeps a handful of spans, not
- * one per word. The returned options object never changes, and carries a
- * distinct `id` because Streamdown caches its processors by plugin name and
- * serialised options, and the plugin must read this reply's window, not
- * another's.
+ * let out within the last `WORD_FADE_TOTAL_MS`. Only those need a span; words
+ * that finished fading are plain text, so a long reply keeps a handful of spans,
+ * not one per word. Words let out in the same step carry a staggered start. The
+ * returned options object never changes, and carries a distinct `id` because
+ * Streamdown caches its processors by plugin name and serialised options, and
+ * the plugin must read this reply's window, not another's.
  */
 export function useWordFadeWindow(text: string): WordFadeOptions & { id: number } {
   const state = useRef({
     length: text.length,
     // Text already there when the reply mounts is not a new word.
     log: [{ at: -Infinity, length: text.length }],
+    words: [] as WordTiming[],
     fresh: 0,
   });
   const options = useMemo(
-    () => ({ id: nextWindowId++, freshWords: () => state.current.fresh }),
+    () => ({
+      id: nextWindowId++,
+      freshWords: () => state.current.fresh,
+      wordStyle: (fromEnd: number) => {
+        const words = state.current.words;
+        return wordTimingStyle(words[words.length - fromEnd - 1]);
+      },
+    }),
     [],
   );
 
   const s = state.current;
   const now = performance.now();
-  if (text.length < s.length) s.log = [{ at: -Infinity, length: text.length }];
-  else if (text.length > s.length) s.log.push({ at: now, length: text.length });
+  if (text.length < s.length) {
+    s.log = [{ at: -Infinity, length: text.length }];
+    s.words = [];
+  } else if (text.length > s.length) {
+    const added = countTokens(text, s.length) - (continuesWord(text, s.length) ? 1 : 0);
+    pushWords(s.words, added, now);
+    s.log.push({ at: now, length: text.length });
+  }
   s.length = text.length;
-  while (s.log.length > 1 && s.log[1].at <= now - WORD_FADE_MS) s.log.shift();
+  while (s.log.length > 1 && s.log[1].at <= now - WORD_FADE_TOTAL_MS) s.log.shift();
+  s.words = s.words.filter((word) => word.at > now - WORD_FADE_TOTAL_MS);
   s.fresh = countTokens(text, s.log[0].length);
 
   return options;

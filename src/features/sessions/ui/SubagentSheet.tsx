@@ -35,7 +35,12 @@ import { delegatedBriefText } from "../model/delegatedAgents";
 import { commandCopyText, emptyOutputReason, inspectCommand } from "../model/commandInspection";
 import type { AgentStep, Block } from "../model/session";
 import type { DelegationKind } from "../../../shared/model/host-contracts/delegation";
-import { isSubagentBlock, subagentName, subagentReport } from "../model/transcriptActivity";
+import {
+  isAdvisorBlock,
+  isSubagentBlock,
+  subagentName,
+  subagentReport,
+} from "../model/transcriptActivity";
 import { SubagentReport, SubagentStateLine, runLabelWith } from "./SubagentAnatomy";
 import { ActivityRow } from "./AgentTranscriptActivity";
 import { blockForStep } from "../model/agentStepBlocks";
@@ -87,7 +92,7 @@ export function useSubagentSheet(blocks: Block[], visible: boolean) {
       const id = (event as CustomEvent<string>).detail;
       if (typeof id !== "string") return;
       const block = blocksRef.current.find((entry) => entry.id === id);
-      if (block && isSubagentBlock(block)) open(id);
+      if (block && (isSubagentBlock(block) || isAdvisorBlock(block))) open(id);
     };
     window.addEventListener(VIEW_SUBAGENT_EVENT, onView);
     return () => window.removeEventListener(VIEW_SUBAGENT_EVENT, onView);

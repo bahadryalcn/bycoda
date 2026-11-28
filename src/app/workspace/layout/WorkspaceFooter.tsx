@@ -5,7 +5,7 @@ import type { SettingsSectionId } from "../../../features/settings/model/setting
 import { canOpenTerminalIn } from "../../../features/projects/model/recents";
 import { ProjectTerminalDock } from "../../../features/terminal/ui/ProjectTerminalDock";
 import { ApprovalToasts } from "../../../features/sessions/ui/ApprovalToasts";
-import { SessionProjectIcon } from "../../shell/useSessionProjectAppearance";
+import { SessionProjectIcon } from "../../../features/projects/ui/useSessionProjectAppearance";
 import { LocalHostVersionPrompt } from "../../../features/connections/public/LocalHostDownNotice";
 import { runUpdateFlow } from "../../model/updater";
 import { HiddenDictationIndicator } from "../../../features/voice/ui/HiddenDictationIndicator";

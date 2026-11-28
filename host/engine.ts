@@ -85,6 +85,7 @@ import {
 } from "../src/features/sessions/model/handoff";
 import { isVisionImage } from "../src/features/sessions/model/attachmentPrompt";
 import { isSessionErrorBlock } from "../src/features/sessions/model/sessionIssue";
+import { usageLimitAfterTargetChange } from "../src/features/sessions/model/usageLimit";
 import { adoptedTranscriptLead } from "../src/features/connections/model/adoptedSessions";
 import { transcriptDigests } from "../src/features/sync/model/conversationDigest";
 import {
@@ -2856,6 +2857,7 @@ export class HostEngine {
               const changedAccount =
                 command.providerAccountId !== undefined &&
                 (selectedAccount ?? "default") !== (inheritedAccount ?? "default");
+              const configured = value.session;
               value = {
                 ...value,
                 session: {
@@ -2889,6 +2891,17 @@ export class HostEngine {
                     : {}),
                 },
               };
+              // A limit kept across a model change on the same account belongs to the model
+              // it stopped: record that origin so the notice offers to continue now instead
+              // of resuming at the reset. Switching back to the limited model drops it again.
+              if (value.session.usageLimit)
+                value = {
+                  ...value,
+                  session: {
+                    ...value.session,
+                    usageLimit: usageLimitAfterTargetChange(configured, value.session),
+                  },
+                };
               if (
                 changedAccount &&
                 !changedHarness &&
@@ -3263,6 +3276,9 @@ export class HostEngine {
                         ? { author: this.messageAuthors.getStore() }
                         : {}),
                       text: command.type === "compact" ? "/compact" : command.text,
+                      // The mode this turn ran in, so the transcript and a failed-turn Retry
+                      // on desktop and the phone send it again as a plan turn.
+                      ...(turnIntent === "plan" ? { intent: "plan" as const } : {}),
                       ...(command.type === "send" && command.secondOpinion
                         ? { secondOpinion: command.secondOpinion }
                         : {}),

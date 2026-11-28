@@ -17,7 +17,7 @@ export type PlatformFieldProps = {
   /** Publishing is not available for this account, or the editor is locked. */
   disabled: boolean;
   creator?: TikTokCreatorInfo;
-  /** Jobs Bycoda already ran, for choosing a post to quote. */
+  /** Jobs bycoda already ran, for choosing a post to quote. */
   posts?: readonly SocialJob[];
   onChange: (next: PlatformDraft) => void;
 };

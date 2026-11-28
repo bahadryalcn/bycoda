@@ -228,7 +228,7 @@ function WorkspaceToolPanelsComponent({
   };
   const toolRail = {
     ...railPlacement,
-    onToggleSidebar: toolWindow ? undefined : onToggleSidebar,
+    onToggleSidebar,
   };
   const auxiliaryHeader = (
     <PaneHeader

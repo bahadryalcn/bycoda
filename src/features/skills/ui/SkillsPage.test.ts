@@ -99,7 +99,7 @@ async function chooseFromMenu(trigger: string, item: string) {
   await act(async () => row!.click());
 }
 
-// Existing preview scenarios explicitly switch from the default editor to rendered Markdown.
+// Skills open on the rendered Markdown; choosing Preview again is a no-op that keeps focus handling uniform.
 async function openPreview(label: string) {
   const target = await click(label);
   const focused = document.activeElement as HTMLElement;
@@ -314,14 +314,20 @@ describe("Settings skill preview", () => {
     act(() => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } }));
   }
 
-  it("opens the editor by name and preserves drafts across selection and preview", async () => {
+  it("opens on the preview and preserves drafts across selection and preview", async () => {
     await render();
     await click("Project guide");
-    expect(container.querySelector('[aria-label="Skill instructions"]')).not.toBeNull();
+    expect(container.querySelector('[aria-label="Skill instructions"]')).toBeNull();
+    expect(button("Preview").getAttribute("aria-checked")).toBe("true");
+    await click("Edit");
     edit("# Draft instructions");
     await click("Other guide");
-    // A modified row announces its draft mark in its accessible name.
+    // A modified row announces its draft mark and reopens on the preview of that draft.
     await click("Project guide, Draft");
+    expect(container.querySelector('[aria-label="Skill preview"] h1')?.textContent).toBe(
+      "Draft instructions",
+    );
+    await click("Edit");
     expect(container.querySelector(".cm-content")?.textContent).toContain("Draft instructions");
     await click("Preview");
     expect(container.querySelector('[aria-label="Skill preview"] h1')?.textContent).toBe(
@@ -346,6 +352,7 @@ describe("Settings skill preview", () => {
     });
     await render();
     await click("Project guide");
+    await click("Edit");
     edit("---\nname: guide\n---\n\n# Updated instructions\n");
     await click("Save");
     await click("Saving…");
@@ -363,6 +370,7 @@ describe("Settings skill preview", () => {
   it.each(["disk changed", "write failed"])("keeps the draft when %s", async (failure) => {
     await render();
     await click("Project guide");
+    await click("Edit");
     edit("# Keep this draft");
     vi.mocked(invoke).mockImplementation(async (command) => {
       if (command === "read_text_file")
@@ -387,7 +395,7 @@ describe("Settings skill preview", () => {
   it("does not delete a skill when confirmation is cancelled", async () => {
     await render();
     await click("Actions for Project guide");
-    await click("Delete Project guide");
+    await click("Delete");
     expect(ask).toHaveBeenCalledWith(
       expect.stringContaining("entire folder"),
       expect.objectContaining({
@@ -417,13 +425,13 @@ describe("Settings skill preview", () => {
     await render();
     await openPreview("Project guide");
     await click("Actions for Project guide");
-    await click("Delete Project guide");
+    await click("Delete");
     expect(invoke).toHaveBeenCalledWith("skill_delete", {
       path: skills[0].path,
       cwd: "D:/repo",
     });
     expect(container.querySelector('[aria-label="Skill preview"]')).toBeNull();
-    expect(container.querySelector('[aria-label="Delete Project guide"]')).toBeNull();
+    expect(document.querySelector('[role^="menuitem"]')).toBeNull();
     expect(loadDisabledSkillPaths()).toEqual([skills[1].path]);
   });
 
@@ -433,11 +441,11 @@ describe("Settings skill preview", () => {
     await render();
     vi.mocked(invoke).mockImplementationOnce(() => pending.promise);
     await click("Actions for Project guide");
-    await click("Delete Project guide");
+    await click("Delete");
     await click("Actions for Project guide");
-    expect(button("Delete Project guide").disabled).toBe(true);
+    expect(button("Delete").disabled).toBe(true);
     await click("Actions for Personal guide");
-    await click("Delete Personal guide");
+    await click("Delete");
     expect(
       vi.mocked(invoke).mock.calls.filter(([command]) => command === "skill_delete"),
     ).toHaveLength(1);
@@ -445,7 +453,7 @@ describe("Settings skill preview", () => {
     expect(container.textContent).toContain("Could not delete Project guide.");
     expect(button("Project guide")).toBeDefined();
     await click("Actions for Project guide");
-    expect(button("Delete Project guide").disabled).toBe(false);
+    expect(button("Delete").disabled).toBe(false);
   });
   it.each(["document", "error"])(
     "never shows the previous %s under a newly selected skill while its read is pending",
@@ -838,8 +846,8 @@ describe("Settings skill preview", () => {
         ?.getAttribute("aria-checked"),
     ).toBe("false");
     await click("Actions for Personal guide");
-    expect(button("Copy path of Personal guide")).toBeDefined();
-    expect(button("Reveal Personal guide in file explorer")).toBeDefined();
+    expect(button("Copy path")).toBeDefined();
+    expect(button("Reveal in file manager")).toBeDefined();
   });
 });
 
@@ -926,15 +934,19 @@ describe("Skills on connected machines", () => {
     vi.mocked(ask).mockResolvedValue(true);
     await renderLocalProject();
     await click("Actions for kit:plan");
-    expect(document.querySelector('[aria-label="Delete kit:plan"]')).toBeNull();
+    expect(
+      Array.from(document.querySelectorAll('[role^="menuitem"]')).some(
+        (item) => item.textContent?.trim() === "Delete",
+      ),
+    ).toBe(false);
     await click("Actions for mac-notes");
-    await click("Delete mac-notes");
+    await click("Delete");
     expect(hostCalls).toContainEqual({
       machineId: "machine-mac",
       command: "skill_delete",
       args: { path: macSkills[0].path, cwd: "" },
     });
-    expect(container.querySelector('[aria-label="Delete mac-notes"]')).toBeNull();
+    expect(document.querySelector('[role^="menuitem"]')).toBeNull();
     expect(container.textContent).toContain("kit:plan");
   });
 
@@ -1155,7 +1167,7 @@ it("disables and re-enables a skill from its row actions without opening it", as
   });
   await render();
   await click("Actions for personal-guide");
-  await click("Disable personal-guide");
+  await click("Disable");
   expect(invoke).toHaveBeenCalledWith("skill_policy_set", {
     cwd: "",
     name: "personal-guide",
@@ -1164,7 +1176,7 @@ it("disables and re-enables a skill from its row actions without opening it", as
   expect(button("personal-guide").closest("[data-off]")).not.toBeNull();
   expect(container.querySelector('[aria-label="Skill preview"]')).toBeNull();
   await click("Actions for personal-guide");
-  await click("Enable personal-guide");
+  await click("Enable");
   expect(button("personal-guide").closest("[data-off]")).toBeNull();
 });
 
@@ -1196,15 +1208,17 @@ it("edits group membership in bulk from the Groups view, keeping missing members
   const group = createSkillGroup({ name: "Writing", skillNames: ["Project guide", "Gone"] });
   await render();
   await click("Groups");
-  expect(container.querySelector('[aria-label="Skill groups"]')?.textContent).toContain(
-    "/group-writing",
-  );
+  expect(container.querySelector('[aria-label="Skill groups"]')?.textContent).toContain("Writing");
   expect(container.textContent).toContain("Select a group");
   await act(async () =>
     container.querySelector<HTMLButtonElement>('[aria-label="Skill groups"] button')!.click(),
   );
+  expect(container.textContent).toContain("/group-writing runs 2 skills");
   expect(container.textContent).toContain("1 missing skills stay in the group: Gone");
+  // A group with members opens on them.
+  expect(button("In group").getAttribute("aria-checked")).toBe("true");
   expect(checkbox("Project guide").checked).toBe(true);
+  await click("All");
   await act(async () => checkbox("Select all").click());
   const all = listSkillGroups().find((item) => item.id === group.id)!.skillNames;
   expect(all.slice(0, 2)).toEqual(["Project guide", "Gone"]);

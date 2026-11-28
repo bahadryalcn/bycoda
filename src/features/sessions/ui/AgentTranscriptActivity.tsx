@@ -12,8 +12,10 @@ import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
 import { stripAnsi } from "../../../shared/lib/ansi";
 import { BrandMark } from "../../../shared/ui/BrandMark";
 import {
+  Brain,
   ChatPending,
   ChatNote,
+  CircleDot,
   ChatEdit,
   ChatAgent,
   ChatExplore,
@@ -40,7 +42,6 @@ import {
 } from "./ToolInspectionPanel";
 import { WebSearchRow } from "./WebSearchRow";
 import { isWebSearchBlock } from "../model/searchSources";
-import { Spinner } from "../../../shared/ui/Spinner";
 import { SubagentRow, SubagentStack } from "./SubagentCards";
 import { SessionErrorNotice } from "./SessionErrorNotice";
 import { Button } from "../../../shared/ui/Button";
@@ -112,8 +113,6 @@ type ActivityPhasesProps = {
   blocks: Block[];
   cwd?: string;
   done?: boolean;
-  /** False inside a nested panel, which supplies its own gutter. */
-  padded?: boolean;
   onApproval?: (requestId: number, decision: ApprovalDecision) => void;
   onOpenFile?: (path: string) => void;
   onOpenDiff?: (path: string) => void;
@@ -134,7 +133,6 @@ export const ActivityPhases = memo(function ActivityPhases({
   blocks,
   cwd,
   done,
-  padded = true,
   onApproval,
   onOpenFile,
   onOpenDiff,
@@ -142,8 +140,10 @@ export const ActivityPhases = memo(function ActivityPhases({
   useLocale();
   const phases = buildActivityPhases(blocks);
 
+  // No gutter of its own: the reply surface or a nested panel owns it, so the
+  // work lines up with the prose around it.
   return (
-    <div className={`flex min-w-0 flex-col ${padded ? "px-4" : ""}`}>
+    <div className="flex min-w-0 flex-col">
       <TranscriptVirtualRows
         listId={`phases:${blocks[0]?.id}`}
         rows={phases.map((phase, index) => ({
@@ -180,7 +180,6 @@ function sameActivity(a: ActivityPhasesProps, b: ActivityPhasesProps): boolean {
   return (
     a.cwd === b.cwd &&
     a.done === b.done &&
-    a.padded === b.padded &&
     a.onApproval === b.onApproval &&
     a.onOpenFile === b.onOpenFile &&
     a.onOpenDiff === b.onOpenDiff &&
@@ -340,7 +339,9 @@ const ActivityPhaseGroup = memo(function ActivityPhaseGroup({
     <div
       {...surfaceAttributes(
         { frame: "none", radius: "none", variant: "page" },
-        "transcript-activity-group flex min-w-0 flex-col",
+        // The step summary pads its hover wash; pulling the group out by that
+        // padding puts its icon on the prose edge, like the lone and inert rows.
+        "transcript-activity-group -mx-(--ui-space-2) flex min-w-0 flex-col",
       )}
     >
       <Disclosure
@@ -641,9 +642,31 @@ function ActivityStatusRow({ block }: { block: Block }) {
   // Idle (paused) once the row settles, so a finished row keeps no ticker.
   const elapsedMs = useElapsedFrom(startedAt, !running);
   const elapsed = running ? format.formatElapsed(elapsedMs) : null;
+  // A running row reads like every other live row: a still icon, the label under the shared sweep.
+  if (running) {
+    return (
+      <div className="flex min-w-0 items-center gap-1.5 py-1">
+        <CircleDot className="icon-sm shrink-0" tone="secondary" />
+        <OverflowTooltip label={block.text.trim()}>
+          <span className="flex min-w-0 flex-1 font-sans">
+            <WorkingIndicator
+              className="min-w-0 flex-1"
+              text={{ size: "body" }}
+              truncate
+              glyph={false}
+            >
+              {block.text.trim()}
+            </WorkingIndicator>
+          </span>
+        </OverflowTooltip>
+        <span className="shrink-0 text-ui-micro text-(--transcript-ink-chrome) tabular-nums">
+          {elapsed}
+        </span>
+      </div>
+    );
+  }
   return (
     <div className="flex min-w-0 items-center gap-1.5 py-1">
-      {running ? <Spinner size="xs" className="shrink-0" /> : null}
       <OverflowTooltip label={block.text.trim()}>
         <span
           className={`min-w-0 flex-1 truncate font-sans text-ui-body ${block.notice === "interrupt" ? "font-medium text-(--ui-tone-danger-fg)" : "text-(--transcript-ink-chrome)"}`}
@@ -749,9 +772,10 @@ export function ActivityThinkingRow({
   const t = useT();
   const [open, setOpen] = useRetainedDisclosure<boolean>(`ActivityThinkingRow:${block.id}`, false);
   const text = open ? t("Thinking…") : proseSummary(block.text) || t("Thinking…");
-  // While reasoning streams in, the line itself carries the shared sweep.
+  // While reasoning streams in, the line itself carries the shared sweep. Brain, as on the
+  // turn's activity line, so thinking wears one mark wherever it shows.
   const icon = bare ? null : (
-    <ChatNote className="icon-sm shrink-0 text-(--transcript-ink-chrome)" strokeWidth={1.75} />
+    <Brain className="icon-sm shrink-0 text-(--transcript-ink-chrome)" strokeWidth={1.75} />
   );
   const label = block.streaming ? (
     <WorkingIndicator
@@ -982,7 +1006,7 @@ function ActivityToolRow({
   const editCounts = editLineCounts(block.tool?.preview);
   const rowContent = (
     <span className="flex min-w-0 flex-1 items-center gap-1.5">
-      {bare ? null : <ActivityToolIcon state={state} live={live} />}
+      {bare ? null : <ActivityToolIcon state={state} />}
       {summary}
       {pending ? null : <ToolCallStatusIcon state={state} stopped={isStoppedBlock(block)} />}
       {hasResult && block.tool?.preview?.kind === "write" && !errorDetail ? (
@@ -1171,14 +1195,11 @@ function BycodaCallRow({
   );
 }
 
-function ActivityToolIcon({ state, live = false }: { state: ToolCallState; live?: boolean }) {
+function ActivityToolIcon({ state }: { state: ToolCallState }) {
   useLocale();
+  // Still even while live: the running label's sweep is the row's only motion.
   if (state === "pending") {
-    return live ? (
-      <Spinner size="sm" tone="secondary" />
-    ) : (
-      <ChatPending className="icon-sm shrink-0" tone="secondary" strokeWidth={1.75} />
-    );
+    return <ChatPending className="icon-sm shrink-0" tone="secondary" strokeWidth={1.75} />;
   }
 
   return (
@@ -1283,7 +1304,7 @@ export function ToolCall({
   );
 }
 
-/** An MCP tool call: the tool in the body ink, its server a step back in the chrome ink. */
+/** An MCP tool call: the tool in the chrome ink, its server a step back in the tool ink. */
 function McpCallText({
   call,
   failed = false,
@@ -1293,8 +1314,8 @@ function McpCallText({
 }) {
   return (
     <>
-      <span className={failed ? undefined : "text-(--transcript-ink-body)"}>{call.tool}</span>{" "}
-      <span className={failed ? undefined : "text-(--transcript-ink-chrome)"}>{call.server}</span>
+      <span className={failed ? undefined : "text-(--transcript-ink-chrome)"}>{call.tool}</span>{" "}
+      <span className={failed ? undefined : "text-(--transcript-tool-ink)"}>{call.server}</span>
     </>
   );
 }
@@ -1342,9 +1363,7 @@ function ToolCallSummary({
           {action && target ? (
             <>
               {toolActionText(t, action)}{" "}
-              <span className="font-mono text-ui-secondary text-(--transcript-ink-chrome)">
-                {target}
-              </span>
+              <span className="font-mono text-ui-secondary">{target}</span>
             </>
           ) : (
             <>
@@ -1387,9 +1406,9 @@ function ToolCallSummary({
     preview?.kind === "write" &&
     previewMatchesFile &&
     (preview.contentOnly || preview.lines?.some((line) => line.kind !== "context"));
-  // One line, two roles: the action label in the body ink, its value a step back in the chrome ink.
-  const actionTone = failed ? "text-(--ui-tone-danger-fg)" : "text-(--transcript-ink-body)";
-  const targetTone = failed ? "text-(--ui-tone-danger-fg)" : "text-(--transcript-ink-chrome)";
+  // A settled step is quiet: action and value rest in the tool ink, the same ink a running
+  // line rests in under its sweep, and come up to the body ink while the row is hovered or focused.
+  const toolTone = failed ? "text-(--ui-tone-danger-fg)" : "text-(--transcript-tool-ink)";
 
   return (
     <span className="flex min-w-0 flex-1 items-center gap-1.5 font-mono text-ui-secondary">
@@ -1398,7 +1417,7 @@ function ToolCallSummary({
           {toolActionText(t, action)}
         </WorkingIndicator>
       ) : (
-        <span className={`shrink-0 font-sans text-ui-body ${actionTone}`}>
+        <span className={`shrink-0 font-sans text-ui-body ${toolTone}`}>
           {toolActionText(t, action)}
         </span>
       )}
@@ -1412,7 +1431,7 @@ function ToolCallSummary({
             onOpen={openFile && filePath ? () => openFile(filePath) : undefined}
             onOpenFile={onOpenFile}
             className={`-my-0.5 flex min-w-0 cursor-pointer items-center gap-1 rounded py-0.5 text-start hover:text-(--ui-tone-info-fg) ${
-              chip ? `max-w-full ${targetTone}` : `flex-1 ${targetTone}`
+              chip ? `max-w-full ${toolTone}` : `flex-1 ${toolTone}`
             }`}
           >
             <FileTypeIcon name={fileName} isDir={false} />
@@ -1440,7 +1459,7 @@ function ToolCallSummary({
           <OverflowTooltip label={target}>
             <span
               className={`flex min-w-0 items-center gap-1 ${
-                chip ? `max-w-full ${targetTone}` : `flex-1 ${targetTone}`
+                chip ? `max-w-full ${toolTone}` : `flex-1 ${toolTone}`
               }`}
             >
               <FileTypeIcon name={fileName} isDir={action === "List"} />
@@ -1453,12 +1472,12 @@ function ToolCallSummary({
           {preview?.kind === "search" ? (
             // The query is plain text in the value ink, so a search reads as a question asked, not a command run.
             <span className="flex min-w-0 flex-1">
-              <span className={`min-w-0 max-w-full truncate font-sans text-ui-body ${targetTone}`}>
+              <span className={`min-w-0 max-w-full truncate font-sans text-ui-body ${toolTone}`}>
                 {target}
               </span>
             </span>
           ) : (
-            <span className={`flex min-w-0 flex-1 items-center gap-1.5 ${targetTone}`}>
+            <span className={`flex min-w-0 flex-1 items-center gap-1.5 ${toolTone}`}>
               <span className="min-w-0 truncate">{target}</span>
             </span>
           )}
@@ -1611,7 +1630,8 @@ export function HandoffDivider({ block }: { block: Block }) {
         >
           {preparing ? (
             <>
-              <Spinner size="xs" className="shrink-0" />
+              {/* The target's mark holds still; the sweep on the label is the only motion. */}
+              <HarnessIcon harness={meta.to} className="size-3.5 shrink-0" />
               <WorkingIndicator glyph={false}>{label}</WorkingIndicator>
             </>
           ) : terminal ? (

@@ -24,8 +24,11 @@ export function SkillGroupDialogs({
   edit,
   onClose,
   onCreated,
+  skillNames,
 }: {
   edit: GroupEdit;
+  /** Installed skill names; a group command may not take one. */
+  skillNames?: ReadonlySet<string>;
   onClose: () => void;
   /** A new group opens in the membership editor. */
   onCreated?: (group: SkillGroup) => void;
@@ -61,6 +64,11 @@ export function SkillGroupDialogs({
         )
       )
         throw new Error(t("Another group already uses /{p0}", { p0: effective }));
+      // A group command wins over a skill of the same name, which would hide that skill.
+      if (skillNames?.has(effective))
+        throw new Error(
+          t("A skill already uses /{p0}. Choose another command.", { p0: effective }),
+        );
       if (edit.kind === "create")
         onCreated?.(
           createSkillGroup({

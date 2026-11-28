@@ -1,4 +1,10 @@
 {
+  "tracked session": "session",
+  "tracked goal": "goal",
+  "tracked task": "task",
+  "tracked crew run": "crew run",
+  "tracked job": "job",
+  "tracked automation run": "automation run",
   "Linux asks through your desktop portal when a tool starts. Choose the screen or device in that dialog. Check your desktop privacy settings and sandbox permissions if access fails.": "Linux asks through your desktop portal. If access fails, check desktop privacy settings and sandbox permissions.",
   "Windows has no separate privacy toggle for this access. Desktop control cannot control an elevated app from a non-elevated process.": "Windows has no privacy toggle for this. Desktop control cannot control an elevated app from a non-elevated process.",
   "Microphone access is blocked. Allow this site in your browser's microphone permissions, check system microphone access, then try again.": "Microphone access is blocked. Allow this site in your browser's microphone permissions, then try again.",

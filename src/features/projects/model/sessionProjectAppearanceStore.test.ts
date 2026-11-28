@@ -7,7 +7,7 @@ import {
   saveTabGroupLabel,
   saveTabGroupLogo,
   saveTabGroupMascot,
-} from "../../features/workspace/model/tabGroups";
+} from "../../workspace/model/tabGroups";
 import {
   getSessionProjectAppearanceSnapshot,
   getSessionProjectBackground,

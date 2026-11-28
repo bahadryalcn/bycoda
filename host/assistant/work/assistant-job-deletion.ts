@@ -13,6 +13,7 @@ import type {
   AssistantJobDeleteReview,
 } from "../../../src/shared/model/host-contracts/assistant";
 import { assertAssistantGoalProjects } from "./assistant-job-scope";
+import { HostDomainRefusalError } from "../../domains/context";
 import { purgeJobSessionReceipts } from "./assistant-receipt-retention";
 import { assistantJobProjectIds } from "../../../src/shared/model/assistantProjects";
 import { newRequestId } from "../../../src/shared/lib/id/requestId";
@@ -94,7 +95,10 @@ export class HostAssistantJobDeletion {
       throw new Error("Only a project job's exact canonical goal can delete its tasks.");
     const row = await this.store.db.prepare("SELECT value FROM goals WHERE id=?").get(job.goalId);
     if (!row)
-      throw new Error(
+      throw new HostDomainRefusalError(
+        "COMMAND_INVALID",
+        "validation",
+        false,
         "The canonical goal is unavailable; delete only the job or inspect its source.",
       );
     const goal = JSON.parse(row.value) as HostGoal;

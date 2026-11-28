@@ -5,7 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Copy, Minus, Square, X } from "../../shared/ui/icons";
 import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Toast } from "../../shared/ui/ToastRegion";
-import { ErrorDetails, errorHeadline, fitsOneLine } from "../../shared/ui/ErrorDetails";
+import { errorHeadline } from "../../shared/ui/ErrorDetails";
 import { setNativeFullscreen } from "../../platform/tauri/fullscreen";
 import { refreshWindowState, useNativeWindowState } from "../../platform/tauri/windowState";
 import { surfaceAttributes } from "../../shared/ui/Surface";
@@ -92,7 +92,7 @@ function NativeWindowControls() {
           tone="danger"
           durationMs={null}
           message={errorHeadline(error)}
-          extra={fitsOneLine(error) ? undefined : <ErrorDetails detail={error} />}
+          detail={error}
           onDismiss={() => setError(null)}
         />
       ) : null}

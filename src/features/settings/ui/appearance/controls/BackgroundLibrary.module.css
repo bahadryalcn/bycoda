@@ -4,8 +4,13 @@
   grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
   gap: var(--ui-space-2);
   width: 100%;
+  /* A growing library scrolls inside about two and a half rows instead of stretching the page;
+     the padding keeps the selection ring and focus outline from being clipped. */
+  max-block-size: 26rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   margin: 0;
-  padding: 0;
+  padding: 3px;
   list-style: none;
 }
 .item {

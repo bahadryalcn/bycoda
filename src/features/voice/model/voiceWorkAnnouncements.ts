@@ -36,7 +36,12 @@ const workName = (entry: VoiceWorkEntry) =>
 export function voiceWorkEndedUpdate(entry: VoiceWorkEntry) {
   const data = {
     work: workName(entry),
-    result: entry.progress === "failed" ? "failed" : "finished",
+    result:
+      entry.progress === "failed"
+        ? "failed"
+        : entry.progress === "waiting"
+          ? "needs your input"
+          : "finished",
     ...(entry.sessionIds.length ? { sessionIds: entry.sessionIds.slice(0, 3) } : {}),
     ...(entry.jobIds.length ? { jobIds: entry.jobIds.slice(0, 3) } : {}),
   };
@@ -45,20 +50,115 @@ export function voiceWorkEndedUpdate(entry: VoiceWorkEntry) {
 
 /** The same update as plain speech for local voice, which reads text aloud as written. */
 export function voiceWorkEndedSpeech(entry: VoiceWorkEntry) {
-  return entry.progress === "failed"
-    ? t("Failed: {p0}", { p0: workName(entry) })
-    : t("Finished: {p0}", { p0: workName(entry) });
+  if (entry.progress === "failed") return t("Failed: {p0}", { p0: workName(entry) });
+  if (entry.progress === "waiting") return t("Needs your input: {p0}", { p0: workName(entry) });
+  return t("Finished: {p0}", { p0: workName(entry) });
 }
 
-/** One unprompted update: `data` for a realtime model to relay, `speech` for local voice to read. */
-export type VoiceUpdate = { id: string; data: string; speech: string };
+/**
+ * One unprompted update: `data` for a realtime model to relay, `speech` for local voice to read.
+ * `keys` name the session states it reports (see `HostNarrationDedupe`).
+ */
+export type VoiceUpdate = { id: string; data: string; speech: string; keys?: readonly string[] };
+
+/** The Host's followed-work state a ledger progress reports. */
+const HOST_STATE = { finished: "done", failed: "failed", waiting: "waiting" } as const;
 
 export function voiceWorkEnded(entry: VoiceWorkEntry): VoiceUpdate {
+  const state =
+    entry.progress && entry.progress in HOST_STATE
+      ? HOST_STATE[entry.progress as keyof typeof HOST_STATE]
+      : undefined;
   return {
     id: `${entry.id}:${entry.progress ?? entry.status}`,
     data: voiceWorkEndedUpdate(entry),
     speech: voiceWorkEndedSpeech(entry),
+    ...(state && entry.sessionIds.length
+      ? { keys: entry.sessionIds.map((id) => `${id}:${state}`) }
+      : {}),
   };
+}
+
+const FOLLOWED_SESSION_EVENT =
+  /^notification:tracked:session:(.+?):(done|failed|waiting|stalled)(?::.+)?$/u;
+
+/** The session and state of a Host followed-session narration event; other events have none. */
+export function parseFollowedNarration(eventId: string) {
+  const match = FOLLOWED_SESSION_EVENT.exec(eventId);
+  if (!match) return undefined;
+  return { sessionId: match[1]!, state: match[2]!, key: `${match[1]}:${match[2]}` };
+}
+
+/**
+ * Keeps the owner from hearing one session event twice: once from the Host's followed-work
+ * narration and once from the desktop work ledger. Whichever speaks first marks the event; the
+ * other stays quiet. Events match on session and state because the Host's turn id and the
+ * desktop's turn key are different identifiers.
+ */
+// shortcut: a mark lives VOICE_WORK_UPDATE_MAX_AGE_MS instead of one turn id, upgrade when both
+// sides share a turn id.
+export class HostNarrationDedupe {
+  private host = new Map<string, number>();
+  private desktop = new Map<string, number>();
+  constructor(private readonly now: () => number = Date.now) {}
+
+  /** The Host path claimed this narration event, so the owner hears it from there. */
+  hostSpoke(eventId: string) {
+    const parsed = parseFollowedNarration(eventId);
+    if (parsed) this.host.set(parsed.key, this.now());
+  }
+
+  /** The desktop announced these session states. */
+  desktopSpoke(keys: readonly string[] | undefined) {
+    for (const key of keys ?? []) this.desktop.set(key, this.now());
+  }
+
+  /** Every session state of the update was already narrated by the Host. */
+  hostCovers(keys: readonly string[] | undefined) {
+    return !!keys?.length && keys.every((key) => this.fresh(this.host, key));
+  }
+
+  /** The desktop already announced the session state this Host narration event reports. */
+  desktopCovers(eventId: string) {
+    const parsed = parseFollowedNarration(eventId);
+    return !!parsed && this.fresh(this.desktop, parsed.key);
+  }
+
+  /** A session started another turn: earlier marks no longer describe its next finish or failure. */
+  sessionRestarted(sessionId: string) {
+    const prefix = `${sessionId}:`;
+    for (const marks of [this.host, this.desktop])
+      for (const key of [...marks.keys()]) if (key.startsWith(prefix)) marks.delete(key);
+  }
+
+  private fresh(marks: Map<string, number>, key: string) {
+    const at = marks.get(key);
+    if (at === undefined) return false;
+    if (elapsedSince(at, this.now()) <= VOICE_WORK_UPDATE_MAX_AGE_MS) return true;
+    marks.delete(key);
+    return false;
+  }
+}
+
+/**
+ * What became of a claimed Host narration event on this desktop. `covered`: the work ledger
+ * provably played the same session state. `played`: playback receipt. `queued`: handed to a
+ * provider without a receipt. `unplayed`: aborted, superseded or failed to play.
+ */
+export type HostNarrationOutcome = "covered" | "played" | "queued" | "unplayed";
+
+/**
+ * Records the outcome and returns the receipt state to settle. Only a Host event that was
+ * actually played (or handed to a receipt-less provider) silences the ledger; an unplayed one
+ * settles unknown, which the Host never replays, so its other channels still run.
+ */
+export function settleHostNarration(
+  dedupe: HostNarrationDedupe,
+  eventId: string,
+  outcome: HostNarrationOutcome,
+): "delivered" | "unknown" {
+  if (outcome === "played" || outcome === "queued") dedupe.hostSpoke(eventId);
+  return outcome === "played" || outcome === "covered" ? "delivered" : "unknown";
 }
 
 export const VOICE_WORK_UPDATE_MAX_AGE_MS = 10 * 60 * 1000;

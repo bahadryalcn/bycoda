@@ -83,6 +83,18 @@ an uncertain reply never authorizes a new ID and another execution. Trust and
 noninteractive authentication must already work; this route cannot accept new
 host keys, import credentials or approve proxy credential access.
 
+## Device appearance and text size
+
+`devices.action` requires the exact `deviceId`, an active `leaseId`, and a
+`requestId`. `appearance` accepts `mode` of `light` or `dark`. `textSize`
+accepts `size` of `small`, `default`, `large`, or `extraLarge`. Both change
+device-wide settings on Android and iOS simulators. Physical Apple devices
+return `DEVICE_ACTION_UNSUPPORTED`.
+
+Windows Android uses ADB font scales 0.85, 1.0, 1.15, and 1.3. Other Android Hosts
+use the nearest agent-device presets (0.88, 1.0, 1.12, and 1.35). On iOS simulators
+the actions use Dynamic Type categories small, large, extra-large, and extra-extra-large.
+
 ## Browser preview
 
 `browser.preview` accepts a stable `requestId`, URL, optional viewport and `show`

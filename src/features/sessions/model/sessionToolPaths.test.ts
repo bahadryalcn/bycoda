@@ -26,7 +26,7 @@ it("includes subagent steps and marks listed folders", () => {
       ],
     },
   };
-  expect(sessionToolFilePaths([listed, agent], "G:/Projects/bycoda")).toEqual([
+  expect(sessionToolFilePaths([listed, agent], "G:/Projects/workspace")).toEqual([
     "G:/Projects/bykit/src/read.rs",
     "G:/Projects/bykit/src/",
   ]);
@@ -42,9 +42,9 @@ it("lists files the tools touched, newest first and once each", () => {
     tool("again", { preview: { kind: "write", path: "G:/Projects/bykit/src/port.rs" } }),
     { id: "a", role: "assistant", text: "Now `read.rs`." },
   ];
-  expect(sessionToolFilePaths(blocks, "G:/Projects/bycoda")).toEqual([
+  expect(sessionToolFilePaths(blocks, "G:/Projects/workspace")).toEqual([
     "G:/Projects/bykit/src/port.rs",
     "G:/Projects/bykit/src/page.rs",
-    "G:/Projects/bycoda/src/local.ts",
+    "G:/Projects/workspace/src/local.ts",
   ]);
 });

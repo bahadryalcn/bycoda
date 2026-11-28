@@ -1,9 +1,9 @@
 import { Text } from "../../../shared/ui/Text";
 import { memo, useEffect, useState, type ReactNode } from "react";
 import { useLocale } from "../../../shared/i18n";
-import { Spinner } from "../../../shared/ui/Spinner";
+import { Motion } from "../../../shared/ui/Motion";
 import { WorkingIndicator } from "../../../shared/ui/WorkingIndicator";
-import { Brain, Clock, RefreshCw } from "../../../shared/ui/icons";
+import { Brain, CircleDot, Clock, RefreshCw } from "../../../shared/ui/icons";
 import { claimTurnClock, type TurnActivityPhase } from "../model/turnActivity";
 import { formatElapsed, useElapsedFrom } from "./useElapsedFrom";
 
@@ -114,11 +114,20 @@ function TurnActivityRow({
       tone="inherit"
       className="turn-activity-line flex min-w-0 items-center gap-1.5 px-4 py-1 font-sans text-(--transcript-ink-chrome)"
     >
-      <TurnActivityIcon phase={phase} />
-      {/* The label carries the live signal (the shared sweep); the clock stays still. */}
-      <WorkingIndicator className="min-w-0" truncate glyph={false} live>
-        {label}
-      </WorkingIndicator>
+      {/* Keyed by phase so a new phase rises in instead of swapping in place. */}
+      <Motion
+        key={phase}
+        as="span"
+        enter="rise"
+        duration="reveal"
+        className="flex min-w-0 items-center gap-1.5"
+      >
+        <TurnActivityIcon phase={phase} />
+        {/* The label carries the live signal (the shared sweep); icon and clock stay still. */}
+        <WorkingIndicator className="min-w-0" truncate glyph={false} live>
+          {label}
+        </WorkingIndicator>
+      </Motion>
       {children}
     </Text>
   );
@@ -147,5 +156,6 @@ function TurnActivityIcon({ phase }: { phase: TurnActivityPhase }) {
   if (phase === "thinking") return <Brain {...props} />;
   if (phase === "waiting") return <Clock {...props} />;
   if (phase === "retrying" || phase === "reconnecting") return <RefreshCw {...props} />;
-  return <Spinner size="sm" />;
+  // Still, like every icon here: the sweep is the row's only motion.
+  return <CircleDot {...props} />;
 }

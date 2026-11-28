@@ -46,14 +46,8 @@ function render(skills: Skill[]): string {
       skills,
       query: "",
       active: 0,
-      creating: false,
-      cwd: "",
-      showCreate: false,
       onActive: vi.fn(),
       onPick: vi.fn(),
-      onStartCreate: vi.fn(),
-      onCancelCreate: vi.fn(),
-      onCreate: vi.fn(),
     }),
   );
 }

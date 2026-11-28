@@ -11,7 +11,7 @@ import {
 import { useT } from "../../shared/i18n";
 import { Maximize2, Minimize2 } from "../../shared/ui/icons";
 import { Toast } from "../../shared/ui/ToastRegion";
-import { ErrorDetails, errorHeadline, fitsOneLine } from "../../shared/ui/ErrorDetails";
+import { errorHeadline } from "../../shared/ui/ErrorDetails";
 
 const shortcutLabel = () => keybindingShortcutLabel("App: Toggle Full Screen", FULLSCREEN_SHORTCUT);
 
@@ -45,7 +45,7 @@ export function useFullscreenToggle() {
       tone="danger"
       durationMs={null}
       message={errorHeadline(error)}
-      extra={fitsOneLine(error) ? undefined : <ErrorDetails detail={error} />}
+      detail={error}
       onDismiss={() => setError(null)}
     />
   ) : null;

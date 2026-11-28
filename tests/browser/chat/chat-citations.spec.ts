@@ -18,9 +18,12 @@ test("file comments stay compact and retain details through draft and send", asy
       await page.getByRole("button", { name: "Add to chat", exact: true }).click();
 
       const composer = page.getByTestId("composer-pane");
-      const pill = composer.getByRole("button", { name: "claudeText.ts L149", exact: true });
+      const pill = composer.locator('[data-inline-reference="file-comment"]');
       await expect(pill).toHaveText("claudeText.ts L149");
-      await expect(composer.getByRole("group", { name: "Quoted reply" })).toHaveCount(0);
+      // The comment's row stays above the draft while its chip sits in the text.
+      const row = composer.getByRole("group", { name: "Quoted reply" });
+      await expect(row).toHaveCount(1);
+      await expect(row.getByText("Keep the original behavior.")).toBeVisible();
       await composer.screenshot({ path: `${directory}/draft-${theme}-${width}.png` });
       await page.evaluate(() => window.__chatCitationFixture.remount());
       await pill.click();
@@ -45,6 +48,58 @@ test("file comments stay compact and retain details through draft and send", asy
       await expect(sentDetails.getByText("Keep the original behavior on retry.")).toBeVisible();
     }
   }
+});
+
+test("a file comment chip cuts, pastes and deletes with its comment in the inline editor", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/chat/chat-citations.html?fileComment", {
+    waitUntil: "domcontentloaded",
+  });
+  await page.getByRole("button", { name: "Comment on line 149" }).click();
+  await page
+    .getByRole("textbox", { name: "Comment", exact: true })
+    .fill("Keep the original behavior.");
+  await page.getByRole("button", { name: "Add to chat", exact: true }).click();
+  const composer = page.getByTestId("composer-pane");
+  const pill = composer.locator('[data-inline-reference="file-comment"]');
+  const row = composer.getByRole("group", { name: "Quoted reply" });
+  await expect(pill).toHaveCount(1);
+  await expect(row).toHaveCount(1);
+
+  // The chip is the inline editor's widget, so these are the app's real edit paths.
+  const editor = composer.locator(".cm-content");
+  await editor.click();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Control+x");
+  await expect(pill).toHaveCount(0);
+  await expect(row).toHaveCount(0);
+
+  await page.keyboard.press("Control+v");
+  await expect(pill).toHaveCount(1);
+  await expect(row).toHaveCount(1);
+  await expect(row.getByText("Keep the original behavior.")).toBeVisible();
+
+  // Backspace from the end reaches the chip, whichever field (inline editor or
+  // native textarea) holds the restored draft.
+  await page.keyboard.press("Control+End");
+  for (let press = 0; press < 4 && (await row.count()) > 0; press++)
+    await page.keyboard.press("Backspace");
+  await expect(row).toHaveCount(0);
+  await expect(pill).toHaveCount(0);
+  // The draft's own field keeps the prose and no dangling token.
+  await expect(composer.locator("textarea.composer-field")).toHaveValue(
+    /^Keep my existing draft\.\s*$/,
+  );
+
+  // Undo brings the chip back together with its comment; redo takes both out again.
+  await page.keyboard.press("Control+z");
+  await expect(pill).toHaveCount(1);
+  await expect(row).toHaveCount(1);
+  await expect(row.getByText("Keep the original behavior.")).toBeVisible();
+  await page.keyboard.press("Control+y");
+  await expect(pill).toHaveCount(0);
+  await expect(row).toHaveCount(0);
 });
 
 test("interrupted recovery keeps Continue on the right above a distinct composer surface", async ({

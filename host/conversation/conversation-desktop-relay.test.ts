@@ -1,5 +1,8 @@
 import { expect, it, vi } from "vitest";
 import { NATIVE_SERVICES_RPC_SCHEMAS } from "../../src/shared/model/host-contracts/native-services";
+import { runWithVoiceCallBudget } from "../voice/voice-call-budget";
+import { VOICE_TOOL_TIMEOUT_MS } from "../../src/features/voice/model/voiceRuntimeDeadline";
+import { setDefaultLogSink, type LogSink } from "../diagnostics/logger";
 import {
   CAPTURE_REQUEST_MS,
   ConversationDesktopRelay,
@@ -165,6 +168,25 @@ it.each(["supervised", "auto-accept-edits", "auto", "full-access"])(
     relay.close();
   },
 );
+
+it("fails a caller at once with a pre-effect DESKTOP_RELAY_BUSY when the desktop refuses for capacity", async () => {
+  const relay = new ConversationDesktopRelay("host");
+  await relay.take("native");
+  const pending = relay.call(action, {}, "/project", principal, () => true);
+  const [request] = await relay.take("native");
+  await relay.finish(
+    String(request.id),
+    undefined,
+    "[DESKTOP_RELAY_BUSY] Desktop is busy with other requests. Retry shortly.",
+    "native",
+  );
+  await expect(pending).rejects.toMatchObject({
+    code: "DESKTOP_RELAY_BUSY",
+    preEffect: true,
+    message: "Desktop is busy with other requests. Retry shortly.",
+  });
+  relay.close();
+});
 
 it("defaults to approval and ignores tool-supplied permission fields", async () => {
   const relay = new ConversationDesktopRelay("host");
@@ -476,6 +498,36 @@ it("gives a privacy capture the lifetime of the proof it asks for, not the relay
   }
 });
 
+it("fails an unclaimed capture timeout with a typed pre-effect error and logs the claim state", async () => {
+  vi.useFakeTimers();
+  const write = vi.fn();
+  setDefaultLogSink({ write } as unknown as LogSink);
+  try {
+    const relay = new ConversationDesktopRelay("host");
+    await relay.take(device);
+    const pending = capture(relay);
+    const settled = pending.then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(CAPTURE_REQUEST_MS + 1);
+    await expect(settled).resolves.toMatchObject({
+      code: "DESKTOP_RELAY_TIMEOUT",
+      preEffect: true,
+    });
+    expect(write).toHaveBeenCalledWith(
+      "warn",
+      "host.desktop-relay",
+      expect.stringContaining("claimed=false"),
+      undefined,
+    );
+    relay.close();
+  } finally {
+    setDefaultLogSink(undefined);
+    vi.useRealTimers();
+  }
+});
+
 it("drops a pending capture when its caller gives up, so no desktop claims it later", async () => {
   const relay = new ConversationDesktopRelay("host");
   await relay.take(device);
@@ -583,4 +635,57 @@ it("lets native send every Full access permission query the relay answers", () =
     expect(schema.safeParse({ id: "r", action: `${action}.permission` }).success, action).toBe(
       true,
     );
+});
+
+it("keeps two sequential captures of one voice call inside the client wait", async () => {
+  vi.useFakeTimers();
+  try {
+    const relay = new ConversationDesktopRelay("host");
+    await relay.take(device);
+    const started = Date.now();
+    let endedAt = 0;
+    const failures: unknown[] = [];
+    const call = runWithVoiceCallBudget(async () => {
+      for (let index = 0; index < 2; index += 1)
+        await capture(relay).catch((error: unknown) => {
+          failures.push(error);
+          endedAt = Date.now() - started;
+        });
+    });
+    for (let tick = 0; tick < 70; tick += 1) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      await relay.take(device);
+    }
+    await call;
+    expect(failures).toHaveLength(2);
+    for (const failure of failures)
+      expect(failure).toMatchObject({ code: "DESKTOP_RELAY_TIMEOUT" });
+    expect(endedAt).toBeGreaterThan(0);
+    expect(endedAt).toBeLessThan(VOICE_TOOL_TIMEOUT_MS - 2_000);
+    relay.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("gives a capture started from work detached from a finished voice call the normal deadline", async () => {
+  vi.useFakeTimers();
+  try {
+    const relay = new ConversationDesktopRelay("host");
+    await relay.take(device);
+    let detached!: Promise<unknown>;
+    await runWithVoiceCallBudget(async () => {
+      detached = new Promise((resolve) => {
+        setTimeout(() => resolve(capture(relay).catch((error: unknown) => error)), 40_000);
+      });
+    });
+    await vi.advanceTimersByTimeAsync(40_000);
+    const [request] = await relay.take(device);
+    expect(Number(request.deadline) - Date.now()).toBe(CAPTURE_REQUEST_MS);
+    await vi.advanceTimersByTimeAsync(CAPTURE_REQUEST_MS + 1);
+    await expect(detached).resolves.toMatchObject({ code: "DESKTOP_RELAY_TIMEOUT" });
+    relay.close();
+  } finally {
+    vi.useRealTimers();
+  }
 });

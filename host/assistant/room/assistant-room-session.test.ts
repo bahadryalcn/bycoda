@@ -7,6 +7,11 @@ import { HostStore } from "../../store";
 import { HostEngine } from "../../engine";
 import { writerWorkspaces } from "../../workspaces/writer-workspaces.test-support";
 import { executeRoomSessionAction, validateRoomSessionAction } from "./assistant-room-session";
+import {
+  callRoomSessionFollow,
+  describeRoomSessionFollowTool,
+  isRoomSessionFollowAction,
+} from "./assistant-room-follow";
 import type { SendTurnInput } from "../../../src/integrations/harness/core/types";
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -237,4 +242,90 @@ it("retains strict request identity and forbids hidden first turns or forged aut
   expect(() => validateRoomSessionAction("sessions.create", create, "different")).toThrow(
     "identity changed",
   );
+});
+it("follows the session a Room submit starts as the assistant's own work, never a create or a refused submit", async () => {
+  const f = await fixture();
+  const follow = vi.fn(async () => undefined);
+  const run = (input: Record<string, unknown>, action: "sessions.create" | "sessions.submit") =>
+    executeRoomSessionAction(action, input, f.source, async () => true, f.store, f.engine, follow);
+  const created = await run(create, "sessions.create");
+  // An unsent create starts no work.
+  expect(follow).not.toHaveBeenCalled();
+  const session = await f.store.session(created.sessionId);
+  await expect(
+    run(
+      { requestId: "stale", sessionId: created.sessionId, expectedRevision: 99, text: "Work" },
+      "sessions.submit",
+    ),
+  ).rejects.toThrow();
+  expect(follow).not.toHaveBeenCalled();
+  await run(
+    {
+      requestId: "go",
+      sessionId: created.sessionId,
+      expectedRevision: session.revision,
+      text: "Work",
+    },
+    "sessions.submit",
+  );
+  expect(follow).toHaveBeenCalledExactlyOnceWith({
+    kind: "session",
+    id: created.sessionId,
+    projectId: f.source.projectId,
+    title: session.session.title,
+    threadId: "real-room",
+    requestedBy: "assistant",
+    notify: "done-and-attention",
+  });
+  // A follow failure never fails accepted work.
+  const failing = vi.fn(async () => {
+    throw new Error("follow store down");
+  });
+  f.finished.resolve();
+  await f.engine.waitForRun(created.sessionId, (await f.store.session(created.sessionId)).runId!);
+  const next = await f.store.session(created.sessionId);
+  await expect(
+    executeRoomSessionAction(
+      "sessions.submit",
+      {
+        requestId: "again",
+        sessionId: created.sessionId,
+        expectedRevision: next.revision,
+        text: "More",
+      },
+      f.source,
+      async () => true,
+      f.store,
+      f.engine,
+      failing,
+    ),
+  ).resolves.toMatchObject({ state: "accepted" });
+  expect(failing).toHaveBeenCalledOnce();
+});
+it("follows and unfollows a project session on the owner's request without native review", async () => {
+  const follow = vi.fn(async () => undefined);
+  const unfollow = vi.fn(async () => true);
+  const call = (action: string, input: Record<string, unknown>, permit = true, projectId = "p") =>
+    callRoomSessionFollow(
+      { follow, unfollow },
+      { action, input, threadId: "thread", projectId },
+      async () => permit,
+    );
+  expect(isRoomSessionFollowAction("sessions.follow")).toBe(true);
+  expect(isRoomSessionFollowAction("sessions.submit")).toBe(false);
+  expect(describeRoomSessionFollowTool("sessions.follow")).toContain("followed automatically");
+  expect(await call("sessions.follow", { sessionId: "s1" })).toEqual({
+    following: true,
+    sessionId: "s1",
+  });
+  expect(follow).toHaveBeenCalledWith("p", "s1", { requestedBy: "owner", threadId: "thread" });
+  expect(await call("sessions.unfollow", { sessionId: "s1" })).toEqual({
+    removed: true,
+    sessionId: "s1",
+  });
+  expect(unfollow).toHaveBeenCalledWith("p", "s1");
+  await expect(call("sessions.follow", { sessionId: "" })).rejects.toThrow();
+  await expect(call("sessions.follow", { sessionId: "s1", extra: 1 })).rejects.toThrow();
+  await expect(call("sessions.follow", { sessionId: "s1" }, false)).rejects.toThrow("revoked");
+  await expect(call("sessions.follow", { sessionId: "s1" }, true, "")).rejects.toThrow("project");
 });

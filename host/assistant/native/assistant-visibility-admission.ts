@@ -82,11 +82,14 @@ type VisibilityPolicy = {
   privacyRevision: number;
   generation: string;
 };
-type VerifiedProject = {
+/** A project capture the Host already verified; it may be held again within its caller's binding. */
+export type VerifiedProject = {
   policy: VisibilityPolicy;
   value: z.infer<typeof captureSchema>;
   installationId: string;
   revision: string;
+  /** Set when held again without a new desktop capture: its registration is not renewed. */
+  reused?: boolean;
 };
 type VerifiedAccount = {
   policy: VisibilityPolicy;
@@ -274,8 +277,39 @@ export class AssistantVisibilityAdmission {
     expected: ExpectedVisibilityCapture,
     authorized: () => Promise<boolean>,
     body: (valid: () => boolean, identity: VisibilityIdentity) => Promise<T>,
+    onVerified?: (proof: VerifiedProject) => void,
   ): Promise<T> {
-    return this.withCaptures([{ envelope, expected }], authorized, body);
+    const collected = this.collect(authorized);
+    const verified = await collected.project(envelope, expected);
+    onVerified?.(verified);
+    return collected.run(body);
+  }
+
+  /**
+   * Whether an earlier verified capture can be held again: same trusted policy, and the fence
+   * still carries the registration that capture made. Anything else needs a new capture.
+   */
+  canReuse(proof: VerifiedProject): boolean {
+    return (
+      this.currentPolicyOf(proof.policy) &&
+      this.fence.registered(
+        {
+          issuer: proof.value.issuer,
+          environmentId: this.hostId,
+          threadId: proof.value.threadId,
+        },
+        proof.value.sequence,
+      )
+    );
+  }
+
+  /** Holds an already verified capture again; its native proof was consumed when first verified. */
+  withReusedCapture<T>(
+    proof: VerifiedProject,
+    authorized: () => Promise<boolean>,
+    body: (valid: () => boolean, identity: VisibilityIdentity) => Promise<T>,
+  ): Promise<T> {
+    return this.withVerified([{ ...proof, reused: true }], [], authorized, body);
   }
 
   /**
@@ -288,7 +322,9 @@ export class AssistantVisibilityAdmission {
     const accounts: VerifiedAccount[] = [];
     return {
       project: async (envelope: unknown, expected: ExpectedVisibilityCapture) => {
-        projects.push(await this.verifyProject(envelope, expected, authorized));
+        const verified = await this.verifyProject(envelope, expected, authorized);
+        projects.push(verified);
+        return verified;
       },
       account: async (envelope: unknown, expected: ExpectedAccountCapture) => {
         accounts.push(await this.verifyAccount(envelope, expected, authorized));
@@ -492,12 +528,17 @@ export class AssistantVisibilityAdmission {
             projectId: value.projectId,
             cwd: value.targetCwd,
           }));
-          this.fence.register(
-            source,
-            Math.max(...[...group.projects, ...group.accounts].map((item) => item.value.sequence)),
-            targets,
-            policy.epoch,
+          const sequence = Math.max(
+            ...[...group.projects, ...group.accounts].map((item) => item.value.sequence),
           );
+          if (group.projects.some((item) => item.reused)) {
+            // A held-again capture keeps its first registration; a newer one supersedes it.
+            if (
+              group.projects.some((item) => !item.reused) ||
+              !this.fence.registered(source, sequence)
+            )
+              throw new Error("Native project scope revoked.");
+          } else this.fence.register(source, sequence, targets, policy.epoch);
           for (const target of targets) permits.push(this.fence.acquire(source, target));
           if (group.accounts.length) permits.push(this.fence.acquireSource(source));
         }

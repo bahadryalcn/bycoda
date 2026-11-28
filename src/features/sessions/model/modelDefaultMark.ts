@@ -3,7 +3,7 @@ import {
   supportsProviderAccounts,
 } from "../../providers/public/providerAccounts";
 import { defaultSessionChoice, resolveModel } from "./models";
-import { loadProjectProviderSettings, projectDefaultAccountId } from "./projectProviders";
+import { loadOwnProjectProviderSettings, projectDefaultAccountId } from "./projectProviders";
 import type { HarnessId } from "./session";
 
 /** Where a new conversation in a project starts: provider, account and model. */
@@ -38,7 +38,8 @@ export function modelDefault(project: string, hostAccounts: boolean): ModelDefau
     harness: choice.harness,
     model: resolveModel(choice.harness, choice.model).id,
     accountId,
-    pinned: loadProjectProviderSettings(project).defaultHarness === choice.harness,
+    // Only the project's own pin can be unpinned here; a group's default is not pinned to it.
+    pinned: loadOwnProjectProviderSettings(project).defaultHarness === choice.harness,
   };
 }
 

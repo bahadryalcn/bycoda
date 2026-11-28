@@ -33,3 +33,9 @@ status. The Save control shows pending work, and errors still offer recovery.
 Owner decision, 2026-11-22: "notun adı = metnin ilk başlığı" (translated: the note's name is the first heading of its text).
 
 When the body has a level-one heading outside code fences, `upsertNote` stores its text as the name, and renaming in the title field rewrites that heading, so the two always match. A body without one keeps its stored name (older notes keep theirs); the first-line fallback applies only to blank names.
+
+# Blank notes and the editor actions menu
+
+Owner decision, 2026-11-28: "evet senin dediğin gibi olsun" (translated: yes, do it as you proposed), approving automatic deletion of blank notes and replacing the editor's Details popover.
+
+The Details popover is gone: the editor header has a Note actions menu (copy as Markdown, duplicate, delete) and a status line under the editor shows project, file, size, dates and save state. Delete from either menu opens the library confirmation. A note the user leaves (another selection, or closing the library) is deleted silently only when its stored title is empty or "Untitled", body is blank, it has no tags or session link, and it has no unsaved draft or save in flight. Selection supports Ctrl/Cmd and Shift clicks with bulk move, tag and delete.

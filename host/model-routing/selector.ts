@@ -25,6 +25,8 @@ export interface ModelRoutingSignals {
   quota(entry: ModelRoutingEntry): ModelRoutingQuota;
   /** The entry account's scope; undefined means a shared account. */
   accountKind(entry: ModelRoutingEntry): ModelRoutingScope | undefined;
+  /** The owner turned this provider off in the desktop; absent means none is off. */
+  providerOff?(harness: string): boolean;
 }
 import type { ModelRoutingResolveInput } from "../domains/model-routing/ports";
 export type { ModelRoutingResolveInput } from "../domains/model-routing/ports";
@@ -118,9 +120,13 @@ export function selectModelRouting(
   signals: ModelRoutingSignals,
   catalog?: ModelRoutingCatalog,
 ): ModelRoutingResolution {
+  const bound = state.roles[input.role];
   const choice =
     !input.choice || input.choice.kind === "default"
-      ? (state.roles[input.role] ?? { kind: "order" as const })
+      ? // A job fixed to a provider turned off follows the model order instead.
+        bound?.kind === "fixed" && signals.providerOff?.(bound.target.harness)
+        ? { kind: "order" as const }
+        : (bound ?? { kind: "order" as const })
       : input.choice;
   if (choice.kind === "fixed") {
     const roleChoice = state.roles[input.role];

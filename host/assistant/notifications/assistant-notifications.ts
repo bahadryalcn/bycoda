@@ -7,10 +7,13 @@ import { taskNeedsInput } from "../../../src/shared/model/host-contracts/task-st
 import { assistantPolicy } from "../../../src/shared/model/assistantPolicy";
 import type { StoreDatabase } from "../../store-db";
 import { assistantNotificationUrgent } from "../work/assistant-job-holds";
+import type { FollowedWork } from "../work/assistant-tracked-work";
 
 export type PendingNotification = Omit<AssistantNotification, "eligible" | "deferredReason"> & {
   acknowledgedAt?: number;
   supersededBy?: string;
+  /** Set for work the assistant or the owner asked to follow; never leaves the Host. */
+  followed?: FollowedWork;
 };
 
 type NotificationPorts = {
@@ -47,6 +50,7 @@ export async function readAssistantNotifications(
       const {
         acknowledgedAt: _,
         supersededBy: __,
+        followed,
         ...value
       } = (JSON.parse(row.value) as { value: PendingNotification }).value;
       if (value.kind === "task.done" || value.kind === "task.needsInput") {
@@ -113,6 +117,8 @@ export async function readAssistantNotifications(
         }
         urgent = await pending;
       }
+      // Followed work that needs the owner is urgent: it reaches a phone even when the policy only lets urgent items through.
+      if (followed && value.kind === "job.waiting") urgent = true;
       const policy = assistantPolicy(profile),
         choice = presence === "present" ? policy.notificationPresent : policy.notificationAway;
       const reason: AssistantNotification["deferredReason"] =
@@ -120,9 +126,13 @@ export async function readAssistantNotifications(
           ? "unknown"
           : presence === "dnd"
             ? "dnd"
-            : quiet
-              ? "quiet"
-              : choice === "all" || (choice === "urgent" && urgent)
+            : quiet && !(followed && value.kind === "job.waiting" && presence !== "present")
+              ? // Followed work that needs the owner is the one thing that skips quiet hours (D2).
+                "quiet"
+              : // Followed work reaches an owner who is away whatever the away policy says; a present owner keeps the policy.
+                (followed && presence !== "present") ||
+                  choice === "all" ||
+                  (choice === "urgent" && urgent)
                 ? null
                 : presence === "present"
                   ? "settings"

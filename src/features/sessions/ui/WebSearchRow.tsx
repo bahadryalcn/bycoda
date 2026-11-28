@@ -29,6 +29,19 @@ const FAN = [
 ];
 const CARD_GRID =
   "m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,9.5rem),1fr))] gap-2 p-0 px-2 pb-2 pt-1";
+/** One card shape for a source and for the "more sources" summary. */
+const CARD_BUTTON = {
+  variant: "secondary",
+  layout: "stacked",
+  align: "start",
+  controlHeight: "fill",
+  controlMinHeight: "large",
+  padding: { block: "xl" },
+  motion: "none",
+  type: "button",
+  className: "w-full min-w-0",
+} as const;
+const CARD_BODY = "flex h-full w-full min-w-0 flex-col justify-between gap-2.5";
 
 /** The site's favicon once it loads (fetched near the viewport, cached per site), its initial before. */
 function SiteIcon({ domain, load }: { domain: string; load: boolean }) {
@@ -82,14 +95,7 @@ function SourceCard({
   const format = useFormat();
   return (
     <Button
-      variant="secondary"
-      layout="stacked"
-      align="start"
-      controlHeight="fill"
-      controlMinHeight="large"
-      motion="none"
-      type="button"
-      className="w-full min-w-0"
+      {...CARD_BUTTON}
       tooltip={source.url}
       tooltipWide
       onClick={(event) => {
@@ -97,7 +103,7 @@ function SourceCard({
         void openExternal(source.url).catch(() => {});
       }}
     >
-      <span className="flex h-full w-full min-w-0 flex-col justify-between gap-2">
+      <span className={CARD_BODY}>
         <ClampText
           as="span"
           lines={2}
@@ -142,18 +148,8 @@ function SourceCardGrid({ sources, load }: { sources: readonly SearchSource[]; l
       ))}
       {folded ? (
         <li {...motionAttributes({ enter: "rise", duration: "standard" }, "flex min-w-0")}>
-          <Button
-            variant="secondary"
-            layout="stacked"
-            align="start"
-            controlHeight="fill"
-            controlMinHeight="large"
-            motion="none"
-            type="button"
-            className="w-full min-w-0"
-            onClick={() => setShowAll(true)}
-          >
-            <span className="group/web-search flex h-full w-full min-w-0 flex-col justify-between gap-2">
+          <Button {...CARD_BUTTON} onClick={() => setShowAll(true)}>
+            <span className={`group/web-search ${CARD_BODY}`}>
               <SiteStack sources={rest} load={load} />
               <Text size="caption" weight="medium">
                 {t("{p0} more sources", { p0: format.formatNumber(rest.length) })}

@@ -55,8 +55,8 @@ if (process.argv.includes("--favicons-only")) {
   console.log("Native-size favicons generated.");
   process.exit(0);
 }
-const mark = (color, compact = false) =>
-  `<g fill="none" stroke="${color}" stroke-linecap="round" stroke-linejoin="round"><path d="${geometry.rim}" stroke-width="${compact ? 2.4 : geometry.rimStroke}"/>${Array.from({ length: 6 }, (_, i) => `<path data-tea-drop="${i}" transform="rotate(${i * 60} 40 40)" stroke-width="${geometry.dropStroke}" d="${geometry.drop}"/>`).join("")}<path fill="${color}" stroke="none" d="${geometry.code}"/></g>`;
+const mark = (color) =>
+  `<g fill="none" stroke="${color}" stroke-linecap="round" stroke-linejoin="round"><path d="${geometry.rim}" stroke-width="${geometry.rimStroke}"/>${Array.from({ length: 6 }, (_, i) => `<path data-tea-drop="${i}" transform="rotate(${i * 60} 40 40)" fill="${color}" stroke="none" d="${geometry.drop}"/>`).join("")}<path fill="${color}" stroke="none" d="${geometry.code}"/></g>`;
 const glyphs = {
   b: "M0 6V44 M0 31C0 13 28 13 28 31S0 49 0 31Z",
   y: "M0 18L14 40 M28 18L11 46Q8 51 3 51",
@@ -138,17 +138,17 @@ function animatedMark(color = fullBlack) {
   return mark(color).replace(
     /<path data-tea-drop="(\d+)"/g,
     (_, drop) =>
-      `<path data-tea-drop="${drop}" class="tea-drop" style="animation-delay:${(0.5 + index++ * 0.12).toFixed(2)}s" stroke="${color}"`,
+      `<path data-tea-drop="${drop}" class="tea-drop" style="animation-delay:${(0.5 + index++ * 0.12).toFixed(2)}s"`,
   );
 }
-const teaStyle = `<style>.tea-drop{animation:tea-red .85s cubic-bezier(.4,0,.2,1) forwards}@keyframes tea-red{to{stroke:${teaRed}}}@media(prefers-reduced-motion:reduce){.tea-drop{animation:none;stroke:${teaRed}}}</style>`;
+const teaStyle = `<style>.tea-drop{animation:tea-red .85s cubic-bezier(.4,0,.2,1) forwards}@keyframes tea-red{to{fill:${teaRed}}}@media(prefers-reduced-motion:reduce){.tea-drop{animation:none;fill:${teaRed}}}</style>`;
 assets["mark-tea-red-animated"] = svg(80, 80, teaStyle + animatedMark());
 assets["mark-tea-red-animated-dark"] = svg(80, 80, teaStyle + animatedMark(silver));
 // White logo with exactly one red drop advancing clockwise every 240ms.
 // The previous drop returns to white, and reduced motion retains the white mark.
 const loadingGraphite = "#2B2F36";
 function loadingMark(ink) {
-  const style = `<style>.tea-drop{stroke:${ink};animation:tea-loading 1.44s steps(1,end) infinite}@keyframes tea-loading{0%{stroke:${teaRed}}16.6666667%,100%{stroke:${ink}}}@media(prefers-reduced-motion:reduce){.tea-drop{animation:none;stroke:${ink}}}</style>`;
+  const style = `<style>.tea-drop{fill:${ink};animation:tea-loading 1.44s steps(1,end) infinite}@keyframes tea-loading{0%{fill:${teaRed}}16.6666667%,100%{fill:${ink}}}@media(prefers-reduced-motion:reduce){.tea-drop{animation:none;fill:${ink}}}</style>`;
   let drop = 0;
   return svg(
     80,
@@ -168,14 +168,10 @@ assets["logo-horizontal-tea-red-animated"] = svg(
   80,
   teaStyle + animatedMark() + `<g transform="translate(104 12)">${letters(fullBlack)}</g>`,
 );
-const redMark = mark(fullBlack).replace(
-  /data-tea-drop="(\d+)"/g,
-  `data-tea-drop="$1" stroke="${teaRed}"`,
-);
-const redMarkDark = mark(silver).replace(
-  /data-tea-drop="(\d+)"/g,
-  `data-tea-drop="$1" stroke="${teaRed}"`,
-);
+const redDrops = (markup) =>
+  markup.replace(/(data-tea-drop="\d+" transform="[^"]+") fill="[^"]+"/g, `$1 fill="${teaRed}"`);
+const redMark = redDrops(mark(fullBlack));
+const redMarkDark = redDrops(mark(silver));
 assets["mark-tea-red"] = svg(80, 80, redMark);
 assets["mark-tea-red-dark"] = svg(80, 80, redMarkDark);
 assets["logo-horizontal-tea-red"] = svg(

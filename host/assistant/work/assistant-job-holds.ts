@@ -1,4 +1,6 @@
 import { NO_VERIFICATION } from "./assistant-goal-verification";
+import { assistantProjectMutationAllowed } from "../management/assistant-permissions";
+import { assistantJobProjectIds } from "../../../src/shared/model/assistantProjects";
 import type {
   AssistantJobHoldReason,
   AssistantSnapshot,
@@ -35,6 +37,10 @@ export function assistantJobHolds(input: HoldInput): Record<string, AssistantJob
     const held = input.modelHolds?.[job.id]?.held;
     const reason =
       gate ??
+      // The tick skips a queued job the permission level forbids to change, without a word.
+      (assistantProjectMutationAllowed(profile, assistantJobProjectIds(job))
+        ? null
+        : "permission") ??
       (input.dependencies?.[job.id] &&
       input.jobs.find((item) => item.id === input.dependencies?.[job.id])?.status !== "done"
         ? "dependency"

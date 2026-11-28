@@ -7,6 +7,8 @@ import { DesktopDelete } from "../desktop/desktopDelete";
 import { RemoteActivityFeed } from "../desktop/remoteActivity";
 import { type DesktopSessionMeta } from "../desktop/desktopSessions";
 import { createDedupedWarn } from "../diagnostics/log-dedupe";
+import { createLogger } from "../diagnostics/logger";
+import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import { sessionNotFound } from "../sessions/session-authority";
 import { SessionQueues } from "../sessions/session-queue";
 import { AdoptedChanges } from "../workspaces/adoptedChanges";
@@ -197,6 +199,9 @@ export async function createSessionsRuntime(
   };
   // The desktop asks again every minute for a conversation this Host does not store.
   const queueRefusalWarn = createDedupedWarn({ windowMs: 60 * 60_000, maxKeys: 500 });
+  const queueLog = createLogger("host.sessions");
+  const queueFirstAsked = new Map<string, number>();
+  const NEW_SESSION_GRACE_MS = 10_000;
   const queueSessionStatus = async (id: string) => {
     const metadata = await dependencies.desktop.metadataAsync(id);
     const provider =
@@ -209,17 +214,28 @@ export async function createSessionsRuntime(
       (await dependencies.engine.store.projects()).some((project) =>
         dependencies.desktop.samePath(project.cwd, metadata.cwd),
       )
-    )
+    ) {
+      queueFirstAsked.delete(id);
       return metadata.running ? "running" : "idle";
+    }
     // Every caller asks before its effect, so a conversation neither side stores
     // is refused as not sent rather than failing with an unknown outcome.
     if (!(await dependencies.engine.store.sessionAuthority(id))) {
       // The refusal reaches the caller as one sentence; the log keeps which check failed.
-      queueRefusalWarn(
-        `Queue refused for ${id}: ${!metadata ? "no desktop record" : !provider ? "provider not offered by this Host" : "no Host project at its folder"}`,
-      );
+      const reason = `Queue refused for ${id}: ${!metadata ? "no desktop record" : !provider ? "provider not offered by this Host" : "no Host project at its folder"}`;
+      // A conversation asked about within seconds of its first ask has usually not reached
+      // the desktop record yet, so only a lasting miss is worth a warning.
+      const firstAsked = queueFirstAsked.get(id) ?? monotonicNow();
+      if (!queueFirstAsked.has(id)) {
+        queueFirstAsked.set(id, firstAsked);
+        while (queueFirstAsked.size > 500)
+          queueFirstAsked.delete(queueFirstAsked.keys().next().value!);
+      }
+      if (elapsedSince(firstAsked) < NEW_SESSION_GRACE_MS) queueLog.debug(reason);
+      else queueRefusalWarn(reason);
       throw sessionNotFound();
     }
+    queueFirstAsked.delete(id);
     return await dependencies.engine.store.sessionStatus(id);
   };
   /** Existence check for queue calls. A conversation the host already stores is one indexed

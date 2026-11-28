@@ -92,7 +92,7 @@ function LinkedInLiveAccount({ account, client, disabled }: Props) {
             <InfoPopover label={t("Details")}>
               <Text as="p">
                 {t(
-                  "LinkedIn only lets you create and start a Live event in its own studio. Bycoda opens the page; you finish it there.",
+                  "LinkedIn only lets you create and start a Live event in its own studio. bycoda opens the page; you finish it there.",
                 )}
               </Text>
             </InfoPopover>

@@ -6,6 +6,12 @@ import type { DeviceAction } from "../../src/shared/model/host-contracts/native-
 const PACKAGE = /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/;
 const SERIAL = /^[A-Za-z0-9_.:-]{1,200}$/;
 const MAX_XML_BYTES = 512 * 1024;
+const FONT_SCALE = {
+  small: "0.85",
+  default: "1.0",
+  large: "1.15",
+  extraLarge: "1.3",
+};
 export function androidSnapshotNodes(xml: string) {
   // Comments and CDATA are not actionable UIAutomator nodes.
   const markup = xml.replace(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>/g, "");
@@ -164,6 +170,16 @@ export async function androidDeviceControl(
         "user_rotation",
         action.orientation === "portrait" ? "0" : "1",
       ]);
+      break;
+    case "appearance":
+      if (action.mode !== "light" && action.mode !== "dark")
+        throw new Error("Invalid device appearance mode");
+      await run(["cmd", "uimode", "night", action.mode === "dark" ? "yes" : "no"]);
+      break;
+    case "textSize":
+      if (typeof action.size !== "string" || !Object.hasOwn(FONT_SCALE, action.size))
+        throw new Error("Invalid device text size");
+      await run(["settings", "put", "system", "font_scale", FONT_SCALE[action.size]]);
       break;
     case "press":
       await run(["input", "tap", coordinate(action.x), coordinate(action.y)]);

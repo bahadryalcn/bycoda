@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 export type NarrationEvent = {
   eventId: string;
-  kind: "progress" | "completed" | "question" | "reminder";
+  kind: "progress" | "completed" | "question" | "reminder" | "followed-work";
   text: string;
   createdAt: number;
   projectIds: string[];
@@ -30,6 +30,9 @@ type Ports = {
     effect: (valid: () => boolean) => Promise<T>,
   ): Promise<T>;
 };
+export function narrationReceiptKey(threadId: string, eventId: string): string {
+  return key(threadId, eventId);
+}
 function key(threadId: string, eventId: string): string {
   return `narration-receipt:${createHash("sha256")
     .update(JSON.stringify([threadId, eventId]))

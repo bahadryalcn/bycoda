@@ -126,8 +126,8 @@ it("lists the three Models tabs and mounts a provider's setup rows only once it 
   const tabs = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
   expect(tabs.map((node) => node.textContent?.trim())).toEqual([
     "Providers",
-    "Background work",
     "Defaults",
+    "Automatic models",
   ]);
   // Only the selected provider's detail is mounted; the others wait until they are opened.
   expect(container.querySelector('[data-setting-id="cli-path-claude"]')).not.toBeNull();

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { useFormat, useT } from "../../../../shared/i18n";
 import type {
   ModelRoutingEntry,
@@ -15,7 +15,14 @@ import { ArrowRight, GripVertical, Trash2, TriangleAlert } from "../../../../sha
 import { REMOTE_PROVIDERS, isRemoteProvider } from "../../../connections/public/protocol";
 import { ModelPicker } from "../../../sessions/public/ModelPicker";
 import { supportsProviderAccounts } from "../../../providers/public/providerAccounts";
-import { defaultModelSettings, resolveModel } from "../../../sessions/public/models";
+import {
+  defaultModelSettings,
+  getPickerVisibilitySnapshot,
+  isPickerProviderVisible,
+  resolveModel,
+  subscribePickerVisibility,
+} from "../../../sessions/public/models";
+import { useModelSource } from "../../../sessions/public/modelSource";
 import { entrySettings, percentDraft } from "../../model/modelRoutingDraft";
 import { PLAN_QUOTA_PROVIDERS } from "./ModelOrderLimits";
 import type { useAnimatedReorder } from "../../../../shared/hooks/useAnimatedReorder";
@@ -134,6 +141,19 @@ export function ModelOrderRow({
   const format = useFormat();
   const quotaLabel = useQuotaLabel();
   const left = quotaLabel(status, statusLoading, statusError);
+  const source = useModelSource();
+  useSyncExternalStore(
+    subscribePickerVisibility,
+    getPickerVisibilitySnapshot,
+    getPickerVisibilitySnapshot,
+  );
+  // This computer's provider switch is the reason the owner can act on, so it wins one chip.
+  const providerOff = source.id === undefined && !isPickerProviderVisible(entry.harness);
+  const skipped = providerOff
+    ? t("Provider off")
+    : status?.skip
+      ? skipLabel(status.skip, t)
+      : undefined;
   return (
     <div
       ref={(node) => sortable?.setItemRef(entry.id, node)}
@@ -259,16 +279,16 @@ export function ModelOrderRow({
           </>
         )}
         <div className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 @min-[58rem]/model-order:col-start-6 @min-[58rem]/model-order:row-start-1 @min-[58rem]/model-order:justify-end">
-          {next ? (
+          {next && !providerOff ? (
             <Text size="caption" tone="accent" className="inline-flex items-center gap-1">
               <ArrowRight className="icon-sm" aria-hidden />
               {t("Next")}
             </Text>
           ) : null}
-          {status?.skip ? (
+          {skipped ? (
             <Text size="caption" tone="warning" className="inline-flex items-center gap-1">
               <TriangleAlert className="icon-sm shrink-0" aria-hidden />
-              {skipLabel(status.skip, t)}
+              {skipped}
             </Text>
           ) : null}
           {left !== accountQuota ? (

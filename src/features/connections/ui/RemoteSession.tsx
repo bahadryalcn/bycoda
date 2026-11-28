@@ -4493,11 +4493,7 @@ function ConnectedRemoteSession({
               </span>
             }
             historyMessage={"history" in notice ? notice.history : notice.text}
-            extra={
-              "details" in notice && notice.details ? (
-                <ErrorDetails title={notice.text} detail={notice.details} />
-              ) : undefined
-            }
+            detail={"details" in notice ? notice.details : undefined}
             action={
               notice.action && notice.action.kind !== "dismiss"
                 ? {

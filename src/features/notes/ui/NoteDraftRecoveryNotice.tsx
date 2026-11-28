@@ -1,7 +1,6 @@
 import { errorText } from "../../../shared/lib/errors";
 import { Text } from "../../../shared/ui/Text";
 import { Button } from "../../../shared/ui/Button";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { t, useLocale } from "../../../shared/i18n";
 import { useEffect, useState } from "react";
@@ -119,11 +118,7 @@ export function NoteDraftRecoveryNotice() {
           key={id}
           tone="danger"
           title={t("Could not save note")}
-          extra={
-            draft.error ? (
-              <ErrorDetails title={t("Could not save note")} detail={draft.error} />
-            ) : undefined
-          }
+          detail={draft.error ?? undefined}
           action={{
             label: t("Retry save"),
             pending: retryingDrafts.has(id),

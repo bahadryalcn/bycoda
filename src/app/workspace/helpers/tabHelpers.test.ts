@@ -26,6 +26,24 @@ it("builds the title tab from every pane, focused session first", () => {
   expect(title.blank).toBe(false);
 });
 
+it("marks a tab waiting while its ended turn's delegated children still run", () => {
+  const a = session("a", "claude");
+  const tab = newTab(a.id);
+  const waits = new Map([[a.id, { kind: "delegated" as const, count: 2 }]]);
+  const title = toTitleTab(tab, [a], new Set(), new Set(), false, waits);
+  expect(title.busyHarnesses).toEqual([]);
+  expect(title.waitingHarnesses).toEqual(["claude"]);
+});
+
+it("keeps a tab working while the turn's own subagents run", () => {
+  const a = session("a", "claude");
+  const tab = newTab(a.id);
+  const waits = new Map([[a.id, { kind: "agents" as const, count: 1 }]]);
+  const title = toTitleTab(tab, [a], new Set(), new Set(), false, waits);
+  expect(title.busyHarnesses).toEqual(["claude"]);
+  expect(title.waitingHarnesses).toEqual([]);
+});
+
 it("uses the first session for a duplicated id, as find did", () => {
   const a = session("a", "claude");
   const duplicate = session("a", "codex", true);

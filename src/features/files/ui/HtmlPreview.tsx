@@ -7,6 +7,10 @@ import { Portal } from "../../../shared/ui/Portal";
 import { RefreshCw } from "../../../shared/ui/icons";
 import type { TranscriptSelection } from "../../sessions";
 import { readHtmlPreviewSelection, withHtmlSelectionBridge } from "../model/htmlPreviewSelection";
+import {
+  readHtmlPreviewScrollbarTheme,
+  withHtmlPreviewScrollbar,
+} from "../model/htmlPreviewScrollbar";
 import { Button } from "../../../shared/ui/Button";
 import { PreviewSelectionMenu } from "./PreviewSelection";
 import { HtmlPreviewSecurityActions } from "./HtmlPreviewSecurityActions";
@@ -25,6 +29,7 @@ export function HtmlPreview({
   compact = false,
   sourceVisible = false,
   originalSource = source,
+  openActions = true,
 }: {
   path: string;
   source: string;
@@ -36,6 +41,8 @@ export function HtmlPreview({
   compact?: boolean;
   sourceVisible?: boolean;
   originalSource?: string;
+  /** Sandbox note and open-in-default-app; the file editor offers its own Open in Chrome. */
+  openActions?: boolean;
 }) {
   useLocale();
   const [state, setState] = useState<{ url?: string; error?: string }>({});
@@ -67,7 +74,10 @@ export function HtmlPreview({
     void invoke<string>("create_html_preview", {
       token: requestToken,
       path,
-      content: withHtmlSelectionBridge(source, channel),
+      content: withHtmlSelectionBridge(
+        withHtmlPreviewScrollbar(source, readHtmlPreviewScrollbarTheme(document.documentElement)),
+        channel,
+      ),
     })
       .then((id) => {
         token = id;
@@ -113,17 +123,17 @@ export function HtmlPreview({
           ))}
     >
       {toolbar}
-      <HtmlPreviewSecurityActions key={path} path={path} />
+      {openActions ? <HtmlPreviewSecurityActions key={path} path={path} /> : null}
       <Button
         variant="ghost"
         size="sm"
-        {...(compact
-          ? { iconOnly: true as const, label: t("Reload preview") }
-          : { iconOnly: false as const })}
+        iconOnly
+        label={t("Reload preview")}
+        tooltip={t("Reload preview")}
         loading={!state.url && !state.error}
         onClick={reloadPreview}
       >
-        {compact ? <RefreshCw className="icon-sm" /> : t("Reload preview")}
+        <RefreshCw className="icon-sm" />
       </Button>
     </div>
   );

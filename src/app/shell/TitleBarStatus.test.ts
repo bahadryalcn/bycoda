@@ -88,21 +88,19 @@ describe("title tab response status", () => {
   });
 });
 
-it.each([true, false])(
-  "offers a separate session sidebar toggle when the project rail is %s",
-  (projectRailOpen) => {
-    const onToggleSidebar = vi.fn();
-    const onToggleSessionSidebar = vi.fn();
+it.each(["/project", ""])(
+  "offers no rail or session sidebar toggle in a detached window (cwd: %j)",
+  (cwd) => {
     act(() =>
       root.render(
         createElement(TitleBar, {
+          detached: true,
           tabs: [tab("active")],
           activeId: "active",
-          cwd: "/project",
-          projectRailOpen,
+          cwd,
+          projectRailOpen: false,
           sessionSidebarOpen: false,
-          onToggleSidebar,
-          onToggleSessionSidebar,
+          onToggleSidebar: vi.fn(),
           onNew: vi.fn(),
           onSelect: vi.fn(),
           onClose: vi.fn(),
@@ -112,15 +110,34 @@ it.each([true, false])(
       ),
     );
 
-    const toggle = container.querySelector<HTMLButtonElement>(
-      'button[aria-label^="Toggle Session Sidebar"]',
-    );
-    expect(toggle).not.toBeNull();
-    act(() => toggle?.click());
-    expect(onToggleSessionSidebar).toHaveBeenCalledOnce();
-    expect(onToggleSidebar).not.toHaveBeenCalled();
+    expect(container.querySelector('button[aria-label^="Toggle Session Sidebar"]')).toBeNull();
+    expect(container.querySelector('button[aria-label^="Toggle sidebar"]')).toBeNull();
   },
 );
+
+it("reaches the rail and session sidebar through one toggle in the main window", () => {
+  act(() =>
+    root.render(
+      createElement(TitleBar, {
+        tabs: [tab("active")],
+        activeId: "active",
+        cwd: "/project",
+        spansWindow: true,
+        projectRailOpen: false,
+        sessionSidebarOpen: false,
+        onToggleSidebar: vi.fn(),
+        onNew: vi.fn(),
+        onSelect: vi.fn(),
+        onClose: vi.fn(),
+        onCloseMany: vi.fn(),
+        onReorder: vi.fn(),
+      }),
+    ),
+  );
+
+  expect(container.querySelector('button[aria-label^="Toggle Session Sidebar"]')).toBeNull();
+  expect(container.querySelector('button[aria-label^="Toggle sidebar"]')).not.toBeNull();
+});
 
 it.each([true, false])(
   "keeps search/new fallback only while session sidebar is closed (open: %s)",

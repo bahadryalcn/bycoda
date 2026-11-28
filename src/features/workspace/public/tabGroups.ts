@@ -1,6 +1,9 @@
 /** Public workspace contract; exports stay explicit to preserve load isolation. */
 export {
+  TAB_GROUP_LOGOS_CHANGED,
   getTabGroupLogosSnapshot,
+  railBackgroundColor,
+  loadRailBackgrounds,
   loadTabGroupColors,
   loadTabGroupCustomColors,
   loadTabGroupLabels,

@@ -50,8 +50,8 @@
   color: var(--ui-tone-danger-fg);
 }
 .drop {
-  fill: none;
-  stroke: currentColor;
+  fill: currentColor;
+  stroke: none;
   transform-box: fill-box;
   transform-origin: 50% 100%;
 }

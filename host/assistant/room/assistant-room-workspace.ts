@@ -14,13 +14,15 @@ const schemas = {
     originalInput: z.record(z.string(), z.unknown()),
   }),
   "workspace.projects.select": z.strictObject({ requestId: id }),
-  "workspace.sessions.create": z.strictObject({
-    requestId: id,
-    harness: id.optional(),
-    model: id.optional(),
-    prompt: z.string().max(16000).optional(),
-    submit: z.literal(false).optional(),
-  }),
+  "workspace.sessions.create": z
+    .strictObject({
+      requestId: id,
+      harness: id.optional(),
+      model: id.optional(),
+      prompt: z.string().max(16000).optional(),
+      submit: z.boolean().optional(),
+    })
+    .refine((input) => !input.submit || !!input.prompt?.trim(), "Submitted work needs a prompt."),
   "workspace.sessions.open": z.strictObject({ requestId: id, sessionId: id }),
   "workspace.sessions.submit": z.strictObject({
     requestId: id.regex(/^[A-Za-z0-9_-]+$/),
@@ -96,7 +98,7 @@ export const ROOM_WORKSPACE_TOOLS = {
       harness: text,
       model: text,
       prompt: { type: "string", maxLength: 16000 },
-      submit: { enum: [false] },
+      submit: { type: "boolean" },
     },
     ["requestId"],
   ),

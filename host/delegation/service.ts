@@ -63,6 +63,9 @@ import { AgentCommunication, delegationReplyCommandId } from "./communication";
 import { agentMessageDelivery, inspectAgentSession } from "./message-delivery";
 import { limitedDelegates, usageLimitMessage, type DelegationQuota } from "./usage-limits";
 
+/** The Host catalog plus the providers the owner turned off, which are never offered or resolved. */
+export type DelegationCatalog = HostModelCatalog & { disabledProviders?: readonly string[] };
+
 export type DelegationDependencies = {
   engine: SessionRunEngine & { store: HostStore };
   /** Folder that holds Host feature state. */
@@ -70,7 +73,7 @@ export type DelegationDependencies = {
   featureSession: (
     sessionId: string,
   ) => Promise<Pick<HostSession, "projectId" | "session" | "runId">>;
-  models: (projectId: string) => Promise<HostModelCatalog>;
+  models: (projectId: string) => Promise<DelegationCatalog>;
   providers: readonly RemoteProvider[];
   defaultAccounts?: () => Promise<Partial<Record<RemoteProvider, string>>>;
   authStatus: (
@@ -292,7 +295,10 @@ export class ConversationDelegation {
     return { ...own, depth: 1 as const };
   }
 
-  private async selected(session: Session, catalog: HostModelCatalog) {
+  private async selected(session: Session, catalog: DelegationCatalog) {
+    const providers = this.deps.providers.filter(
+      (provider) => !catalog.disabledProviders?.includes(provider),
+    );
     const signedOutAccounts = new Set<string>();
     const defaultAccounts =
       session.modelSettings[CROSS_SUBAGENTS_KEY] === AUTOMATIC_SUBAGENTS
@@ -300,7 +306,7 @@ export class ConversationDelegation {
         : {};
     if (session.modelSettings[CROSS_SUBAGENTS_KEY] === AUTOMATIC_SUBAGENTS) {
       await Promise.all(
-        this.deps.providers.map(async (provider) => {
+        providers.map(async (provider) => {
           const account =
             provider === session.harness
               ? (session.providerAccountId ?? "default")
@@ -314,12 +320,13 @@ export class ConversationDelegation {
       harness: session.harness,
       providerAccountId: session.providerAccountId,
       models: subagentCatalogModels(catalog.models),
-      providers: this.deps.providers,
+      providers,
       signedOutAccounts,
       defaultAccounts,
     };
     const allowed = resolveSubagents(session.modelSettings[CROSS_SUBAGENTS_KEY], input);
     // Claude Code's own advisor answers a Claude conversation's Claude pick inside its turn.
+    // An advisor on a provider turned off stays listed; `resolve` reports it unavailable.
     const allowedAdvisor = nativeAdvisor(session.harness, session.modelSettings)
       ? undefined
       : decodeAdvisor(session.modelSettings[CROSS_ADVISOR_KEY]);
@@ -348,8 +355,12 @@ export class ConversationDelegation {
     };
   }
 
-  private resolve(ref: DelegateModelRef, catalog: HostModelCatalog): AgentModel | undefined {
-    if (!this.deps.providers.includes(ref.harness)) return undefined;
+  private resolve(ref: DelegateModelRef, catalog: DelegationCatalog): AgentModel | undefined {
+    if (
+      !this.deps.providers.includes(ref.harness) ||
+      catalog.disabledProviders?.includes(ref.harness)
+    )
+      return undefined;
     const model = catalog.models[ref.harness]?.find((candidate) => candidate.id === ref.model);
     if (model) return model;
     // Native Claude family aliases are selectable settings, even when the catalog

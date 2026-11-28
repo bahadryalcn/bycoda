@@ -13,7 +13,7 @@ import {
   subscribeInlineBlame,
 } from "../../settings/public/settings";
 import { displayPath } from "../../../shared/lib/paths";
-import { UserRound } from "../../../shared/ui/icons";
+import { GitCommitVertical } from "../../../shared/ui/icons";
 
 /** The inline blame preference, shared by every open editor. */
 export function useInlineBlame(): boolean {
@@ -66,7 +66,7 @@ export function InlineBlameToggle({ reason }: { reason: string | null }) {
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => saveInlineBlame(!on)}
     >
-      <UserRound className="icon-sm" strokeWidth={1.75} />
+      <GitCommitVertical className="icon-sm" strokeWidth={1.75} />
     </Button>
   );
 }

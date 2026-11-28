@@ -2,6 +2,9 @@
 export {
   clearProjectModelChoice,
   clearProjectProviders,
+  groupProviderKey,
+  inheritedProjectProviderKey,
+  loadOwnProjectProviderSettings,
   loadProjectProviderSettings,
   normalizeProviderDefaults,
   projectProviderSettingsPersisted,
@@ -10,6 +13,7 @@ export {
   resetProjectSessionPreferences,
   setProjectDefaultModel,
   setProjectDefaultProvider,
+  setProjectGroupChainReader,
   setProjectProviderAccount,
   storedProjectAccountId,
   setProjectProviderHidden,

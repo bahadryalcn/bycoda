@@ -264,6 +264,8 @@ export type AgentRunMeta = {
   startedAt?: number;
   /** Epoch ms the run reached a terminal state. Absent while running, and on runs that never recorded one. */
   endedAt?: number;
+  /** Delegated child only: the child answers as the conversation's advisor, not as a subagent. */
+  role?: "advisor";
   /** Delegated child only: which round of the conversation this run shows; set from round 2. */
   round?: number;
   /** A delegated ask that failed before any child session existed: no run, only its reason. */

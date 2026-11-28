@@ -204,6 +204,15 @@ export function boundTranslator(): typeof t {
 export function t(message: string, values?: Record<string, unknown>): string {
   return translateAt(locale, message, values);
 }
+/** Translates app-owned copy into one locale regardless of the window language; the Host speaks in the owner's language. */
+export async function translateInLocale(
+  selected: Locale,
+  message: string,
+  values?: Record<string, unknown>,
+): Promise<string> {
+  await loadCatalog(selected);
+  return translateAt(selected, message, values);
+}
 export function translateAt(
   selected: Locale,
   message: string,

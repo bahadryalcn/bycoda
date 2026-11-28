@@ -1,13 +1,17 @@
 import type { HarnessId } from "../../../shared/model/harnessIdentity";
 import { t } from "../../../shared/i18n";
 import { projectDisplayName } from "../../projects/public/projectNames";
-import type { ProviderSessionDefaults } from "../../sessions/public/projectProviders";
+import { loadProjectGroups } from "../../projects/public/projectGroups";
+import {
+  groupProviderKey,
+  type ProviderSessionDefaults,
+} from "../../sessions/public/projectProviders";
 
 /**
  * Providers > Defaults edits a change set, not a stored scope. Each field holds the value the
  * owner picked (`null` clears it back to inheritance); Save writes the set to the chosen target.
- * The same change set can be applied to Global or to one project, so the target is picked at
- * save time.
+ * The same change set can be applied to Global, or to several projects and groups at once, so
+ * the targets are picked at save time.
  */
 export type DraftValue = string | null;
 
@@ -16,9 +20,9 @@ export type ProviderDefaultsChange = {
   effort?: DraftValue;
   runtimeMode?: DraftValue;
   extras?: Record<string, DraftValue>;
-  /** Project target: keep the provider out of the picker there. */
+  /** Project and group targets: keep the provider out of the picker there. */
   hidden?: boolean;
-  /** Project target: the account new conversations start on (`null` follows the provider's default). */
+  /** Project and group targets: the account new conversations start on (`null` follows the provider's default). */
   account?: DraftValue;
 };
 
@@ -32,26 +36,101 @@ export type DefaultsDraft = {
   delegation?: Record<string, DraftValue>;
 };
 
-export type DefaultsTarget = { kind: "global" } | { kind: "project"; path: string };
+/** A group target saves to the group's own layer, so projects added to it later follow it. */
+export type DefaultsTarget =
+  | { kind: "global" }
+  | { kind: "project"; path: string }
+  | { kind: "group"; id: string };
 
 export const EMPTY_DRAFT: DefaultsDraft = { providers: {}, accounts: {} };
 
 const PROJECT_PREFIX = "project:";
+const GROUP_PREFIX = "group:";
 
 export function targetValue(target: DefaultsTarget): string {
-  return target.kind === "project" ? `${PROJECT_PREFIX}${target.path}` : "global";
+  if (target.kind === "project") return `${PROJECT_PREFIX}${target.path}`;
+  return target.kind === "group" ? `${GROUP_PREFIX}${target.id}` : "global";
 }
 
-/** Window-local selection encoding: `global` or `project:<path>`; anything else is Global. */
+/** One target's encoding: `global`, `project:<path>` or `group:<id>`; anything else is Global. */
 export function parseTargetValue(value: string): DefaultsTarget {
-  return value.startsWith(PROJECT_PREFIX) && value.length > PROJECT_PREFIX.length
-    ? { kind: "project", path: value.slice(PROJECT_PREFIX.length) }
-    : { kind: "global" };
+  if (value.startsWith(PROJECT_PREFIX) && value.length > PROJECT_PREFIX.length)
+    return { kind: "project", path: value.slice(PROJECT_PREFIX.length) };
+  if (value.startsWith(GROUP_PREFIX) && value.length > GROUP_PREFIX.length)
+    return { kind: "group", id: value.slice(GROUP_PREFIX.length) };
+  return { kind: "global" };
 }
+
+/**
+ * The window-local selection: one encoded target, or a JSON list of several projects and
+ * groups. Global never mixes with others; an empty or unreadable list is Global.
+ */
+export function selectedTargets(selection: string): DefaultsTarget[] {
+  let values: unknown = [selection];
+  if (selection.startsWith("[")) {
+    try {
+      values = JSON.parse(selection);
+    } catch {
+      values = [];
+    }
+  }
+  const targets = (Array.isArray(values) ? values : [])
+    .filter((value): value is string => typeof value === "string")
+    .map(parseTargetValue)
+    .filter((target) => target.kind !== "global");
+  const unique = [...new Map(targets.map((target) => [targetValue(target), target])).values()];
+  return unique.length ? unique : [{ kind: "global" }];
+}
+
+export function selectionValue(targets: readonly DefaultsTarget[]): string {
+  const values = targets.filter((target) => target.kind !== "global").map(targetValue);
+  return values.length === 0 ? "global" : values.length === 1 ? values[0]! : JSON.stringify(values);
+}
+
+/** The store key a project or group target reads and writes; undefined for All projects. */
+export function targetStoreKey(target: DefaultsTarget): string | undefined {
+  if (target.kind === "project") return target.path;
+  return target.kind === "group" ? groupProviderKey(target.id) : undefined;
+}
+
+/** Stands for a field the chosen targets store differently; no pick ever equals it. */
+export const MIXED_VALUE = "\u0000mixed";
+
+/** The value every target stores, or `MIXED_VALUE` when they disagree. */
+export function agreedValue<T>(values: readonly T[]): T | typeof MIXED_VALUE {
+  const [first] = values;
+  return values.every((value) => (value ?? null) === (first ?? null)) ? first! : MIXED_VALUE;
+}
+
+/**
+ * What a pick is compared with when several targets share one change set: each field's common
+ * stored value, or `MIXED_VALUE`, so a pick one target already has is still saved to the others.
+ */
+export function agreedSessionDefaults(
+  layers: readonly ProviderSessionDefaults[],
+): ProviderSessionDefaults {
+  const extras: Record<string, string> = {};
+  for (const id of new Set(layers.flatMap((layer) => Object.keys(layer.extras ?? {})))) {
+    const value = agreedValue(layers.map((layer) => layer.extras?.[id]));
+    if (value !== undefined) extras[id] = value;
+  }
+  const effort = agreedValue(layers.map((layer) => layer.effort));
+  const runtimeMode = agreedValue(layers.map((layer) => layer.runtimeMode));
+  return {
+    ...(effort !== undefined ? { effort } : {}),
+    ...(runtimeMode !== undefined ? { runtimeMode: runtimeMode as RuntimeModeValue } : {}),
+    ...(Object.keys(extras).length ? { extras } : {}),
+  };
+}
+
+type RuntimeModeValue = NonNullable<ProviderSessionDefaults["runtimeMode"]>;
 
 /** What the page and save bar call a target. */
 export function defaultsTargetLabel(target: DefaultsTarget): string {
-  return target.kind === "project" ? projectDisplayName(target.path) : t("All projects");
+  if (target.kind === "project") return projectDisplayName(target.path);
+  if (target.kind === "group")
+    return loadProjectGroups().find((group) => group.id === target.id)?.name ?? t("Group");
+  return t("All projects");
 }
 
 export function accountDraftKey(harness: HarnessId, accountId: string): string {

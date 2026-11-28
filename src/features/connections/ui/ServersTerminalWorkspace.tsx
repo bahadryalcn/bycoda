@@ -12,6 +12,7 @@ import { PaneHeader } from "../../../shared/ui/PaneHeader";
 import { WindowControls } from "../../../app/shell/WindowControls";
 import { IS_MAC } from "../../../platform/tauri/platform";
 import { Button } from "../../../shared/ui/Button";
+import { Divider } from "../../../shared/ui/Divider";
 import { Tab, TabList, Tabs } from "../../../shared/ui/Tabs";
 import { ActionHost, InlineAction } from "../../../shared/ui/ActionHost";
 import { confirmCloseTerminal } from "../../terminal/model/terminalClose";
@@ -73,6 +74,7 @@ export function ServersTerminalWorkspace({
     }[]
   >([]);
   const [active, setActive] = useState<string | null>(null);
+  const [actionsSlot, setActionsSlot] = useState<HTMLDivElement | null>(null);
   const closingRef = useRef(new Set<string>());
   const [closing, setClosing] = useState<Set<string>>(new Set());
   const [closeNotice, setCloseNotice] = useState<{ title: string; details?: string }>();
@@ -410,7 +412,7 @@ export function ServersTerminalWorkspace({
             <div
               {...surfaceAttributes(
                 { frame: "pane", edge: "bottom", variant: "workspace-panel" },
-                "flex shrink-0 items-start gap-1 px-2 py-1",
+                "flex shrink-0 items-center gap-1 px-2 py-1",
               )}
             >
               <Button
@@ -431,7 +433,18 @@ export function ServersTerminalWorkspace({
                   serverTerminalRestoreState.activate(next.restoreId);
                 }}
               >
-                <TabList className="min-w-0 flex-1" scroll="wrap" label={t("SSH terminals")}>
+                {/* Tabs scroll sideways between the return button and the fixed session actions. */}
+                <TabList
+                  className="min-w-0 flex-1"
+                  scroll="auto"
+                  scrollbar="hidden"
+                  label={t("SSH terminals")}
+                  onWheel={(event) => {
+                    // A vertical mouse wheel scrolls the hidden-scrollbar strip sideways.
+                    if (Math.abs(event.deltaY) > Math.abs(event.deltaX))
+                      event.currentTarget.scrollLeft += event.deltaY;
+                  }}
+                >
                   {terminals.map((terminal) => (
                     <ActionHost
                       key={terminal.id}
@@ -484,6 +497,8 @@ export function ServersTerminalWorkspace({
                   ))}
                 </TabList>
               </Tabs>
+              <Divider orientation="vertical" inset="sm" decorative className="self-stretch" />
+              <div ref={setActionsSlot} className="flex shrink-0 items-center" />
               {navigation?.active ? null : windowControls}
             </div>
             {terminals.map((terminal) => (
@@ -511,6 +526,8 @@ export function ServersTerminalWorkspace({
                   {(actions, onSendToAgent, onSendToHost) => (
                     <ServerTerminalSession
                       actions={actions}
+                      actionsTarget={actionsSlot}
+                      active={active === terminal.id}
                       keyGenerationPath={terminal.keyGenerationPath}
                       target={terminal.server?.machine?.ssh?.target}
                       port={terminal.server?.machine?.ssh?.port}

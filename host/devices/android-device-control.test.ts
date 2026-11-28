@@ -255,6 +255,50 @@ describe("Windows Android SDK controls", () => {
       androidDeviceControl("adb.exe", "emulator-5554", { type: "press", x: -1, y: 2 }, { command }),
     ).rejects.toThrow("coordinate");
   });
+  it("sets appearance and font scale using fixed ADB arguments after authorization", async () => {
+    const command = vi.fn<typeof deviceCommand>().mockResolvedValue("");
+    const authorize = vi.fn(async () => {});
+    for (const action of [
+      { type: "appearance", mode: "light" },
+      { type: "appearance", mode: "dark" },
+      { type: "textSize", size: "small" },
+      { type: "textSize", size: "default" },
+      { type: "textSize", size: "large" },
+      { type: "textSize", size: "extraLarge" },
+    ] as const)
+      await androidDeviceControl("adb.exe", "emulator-5554", action, { command, authorize });
+    expect(command.mock.calls.map((call) => call[1].slice(3))).toEqual([
+      ["cmd", "uimode", "night", "no"],
+      ["cmd", "uimode", "night", "yes"],
+      ["settings", "put", "system", "font_scale", "0.85"],
+      ["settings", "put", "system", "font_scale", "1.0"],
+      ["settings", "put", "system", "font_scale", "1.15"],
+      ["settings", "put", "system", "font_scale", "1.3"],
+    ]);
+    const authorityChecks = authorize.mock.invocationCallOrder;
+    expect(authorityChecks).toHaveLength(12);
+    command.mock.invocationCallOrder.forEach((order, index) => {
+      expect(authorityChecks[index * 2]).toBeLessThan(order);
+      expect(authorityChecks[index * 2 + 1]).toBeGreaterThan(order);
+    });
+    command.mockClear();
+    for (const action of [
+      { type: "appearance", mode: "toggle" },
+      { type: "textSize", size: "constructor" },
+    ] as const)
+      await expect(
+        androidDeviceControl("adb.exe", "emulator-5554", action as never, { command }),
+      ).rejects.toThrow("Invalid device");
+    await expect(
+      androidDeviceControl("adb.exe", "emulator-5554", { type: "appearance", mode: "dark" }, {
+        command,
+        authorize: async () => {
+          throw new Error("DEVICE_AUTHORITY_REVOKED");
+        },
+      }),
+    ).rejects.toThrow("DEVICE_AUTHORITY_REVOKED");
+    expect(command).not.toHaveBeenCalled();
+  });
   it("quotes shell metacharacters literally and rejects unsupported text before dispatch", async () => {
     const command = vi.fn<typeof deviceCommand>().mockResolvedValue("");
     const text = "a ' ; echo injected # $(echo nested) `echo more` & | %";

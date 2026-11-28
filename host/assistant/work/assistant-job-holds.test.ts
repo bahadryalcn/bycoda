@@ -39,6 +39,7 @@ describe("assistantJobHolds", () => {
     ["budget", { usage: { mode: "paused" } }, {}],
     ["report", {}, { autonomy: "report" }],
     ["hours", { workHoursActive: false }, {}],
+    ["permission", {}, { permissionLevel: "watch" }],
     ["noExecution", {}, { execution: null }],
     ["noExecution", { canCreateGoal: false }, {}],
   ])("holds queued project jobs as %s", (reason, over, profile) => {

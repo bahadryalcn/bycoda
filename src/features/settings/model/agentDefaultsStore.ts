@@ -1,8 +1,10 @@
 import {
   DEFAULT_AGENT_DEFAULTS,
   parseAgentDefaults,
+  STREAMING_TEXT_MODES,
   type AgentDefaults,
   type AgentDefaultsRecord,
+  type StreamingTextMode,
 } from "../../tasks/public/agentDefaults";
 
 /**
@@ -70,8 +72,8 @@ export function legacyAgentDefaults(): AgentDefaultsRecord {
         /* Invalid legacy value retains default. */
       }
     }
-    value.streamingTextMode =
-      localStorage.getItem("bycoda.streamingTextMode") === "adaptive" ? "adaptive" : "paced";
+    const mode = localStorage.getItem("bycoda.streamingTextMode") as StreamingTextMode | null;
+    value.streamingTextMode = mode && STREAMING_TEXT_MODES.includes(mode) ? mode : "paced";
   } catch {
     /* Storage unavailable; Host still receives valid defaults. */
   }

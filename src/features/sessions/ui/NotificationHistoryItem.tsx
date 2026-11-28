@@ -6,7 +6,6 @@ import { pathKey, prettyCwd, projectName } from "../../../shared/lib/paths";
 import { ActionHost, InlineAction, actionContentAttributes } from "../../../shared/ui/ActionHost";
 import { Toast } from "../../../shared/ui/ToastRegion";
 import { Button } from "../../../shared/ui/Button";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { StatusDot } from "../../../shared/ui/StatusDot";
 import { Text } from "../../../shared/ui/Text";
 import { Check, ExternalLink, X } from "../../../shared/ui/icons";
@@ -293,13 +292,11 @@ function HistoryFailureToast({
   failure: HistoryFailure;
   onDismiss: () => void;
 }) {
-  const detail = failure.detail?.trim();
-  const distinct = detail && detail !== failure.title;
   return (
     <Toast
       tone="warning"
       message={failure.title}
-      extra={distinct ? <ErrorDetails title={failure.title} detail={detail} /> : undefined}
+      detail={failure.detail}
       onDismiss={onDismiss}
     />
   );

@@ -88,8 +88,8 @@ it("offers one-provider or all-providers at save time, not in the scope row", as
     await act(async () =>
       root.render(
         createElement(ProviderDefaultsScopeRow, {
-          target: { kind: "global" },
-          onTargetChange: vi.fn(),
+          targets: [{ kind: "global" }],
+          onTargetsChange: vi.fn(),
         }),
       ),
     );
@@ -111,8 +111,8 @@ it("shows where defaults are saved above the fields, not in the save bar", async
     await act(async () =>
       root.render(
         createElement(ProviderDefaultsScopeRow, {
-          target: { kind: "global" },
-          onTargetChange: vi.fn(),
+          targets: [{ kind: "global" }],
+          onTargetsChange: vi.fn(),
         }),
       ),
     );

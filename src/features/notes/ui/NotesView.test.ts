@@ -270,10 +270,10 @@ it("bounds a thousand-note library and preserves focus and selected identity wit
   expect(container.querySelector<HTMLInputElement>('[aria-label="Note title"]')?.value).toBe(
     "Final library item",
   );
-  const clear = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
-    (node) => node.textContent === "Clear filters",
-  )!;
-  await act(async () => clear.click());
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(filter, "");
+    filter.dispatchEvent(new Event("input", { bubbles: true }));
+  });
   expect(container.querySelectorAll("[data-note-id]").length).toBeLessThan(64);
   expect(container.querySelector('[aria-current="true"]')?.textContent).toContain(
     "Final library item",
@@ -1019,6 +1019,11 @@ it.each(["title", "body", "tags"] as const)(
       await act(async () => button!.click());
     };
     const editInput = async (label: string, value: string) => {
+      // The tag input mounts only after the collapsed "Add tag" button is pressed.
+      const opener = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+        (node) => node.textContent === "Add tag",
+      );
+      if (label === "Add note tag" && opener) await act(async () => opener.click());
       const input = container.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
       await act(async () => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
@@ -1070,7 +1075,7 @@ it.each(["title", "body", "tags"] as const)(
     );
     expect(editorView().state.doc.toString()).toBe(expected.body);
     expect(
-      [...container.querySelectorAll('[aria-label="Tags"] span')].map((tag) => tag.textContent),
+      [...container.querySelectorAll(".note-tags span")].map((tag) => tag.textContent),
     ).toEqual(expect.arrayContaining(expected.tags.map((tag) => `#${tag}`)));
     expect(projectButton()?.textContent).toContain("portognjeeen");
   },
@@ -1147,7 +1152,7 @@ it("keeps a completed move after returning to the note while it saves", async ()
   expect(stored.sourceCwd).toBe("/work/portognjeeen");
 });
 
-it("keeps the raw save error behind Details", async () => {
+it("keeps the raw save error behind the error details", async () => {
   await render();
   invoke.mockRejectedValueOnce(new Error("Disk full"));
   await chooseProject();
@@ -1271,7 +1276,7 @@ function saveShortcut() {
 
 function button(label: string) {
   return [...document.querySelectorAll<HTMLButtonElement>("button")].find(
-    (item) => item.textContent?.trim() === label,
+    (item) => item.textContent?.trim() === label || item.getAttribute("aria-label") === label,
   )!;
 }
 
@@ -1468,12 +1473,11 @@ it("keeps failed bulk deletions selected, preserves their drafts and never recre
     container.querySelector<HTMLButtonElement>('[data-note-id="bulk-b"]')!.click(),
   );
   await editTitle("Unsaved before bulk delete");
-  await act(async () =>
-    container.querySelector<HTMLButtonElement>('[aria-label="Select notes"]')!.click(),
-  );
-  await act(async () =>
-    container.querySelector<HTMLInputElement>('[aria-label="Select all filtered notes"]')!.click(),
-  );
+  await act(async () => {
+    container
+      .querySelector('[data-note-id="bulk-b"]')!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true }));
+  });
   await act(async () => button("Delete selected").click());
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
     "Delete 2 notes permanently?",
@@ -1492,10 +1496,8 @@ it("keeps failed bulk deletions selected, preserves their drafts and never recre
   expect(document.body.textContent).toContain("Could not load or update notes.");
   expect(container.textContent).toContain("1 selected");
   expect(
-    container.querySelector<HTMLInputElement>(
-      '[aria-label="Select note: Unsaved before bulk delete"]',
-    )?.checked,
-  ).toBe(true);
+    container.querySelector('[data-note-id="bulk-b"]')?.closest("[data-selected]"),
+  ).not.toBeNull();
   expect(
     invoke.mock.calls.filter(
       ([command, args]) => command === "notes_upsert" && args.note.id === "bulk-a",
@@ -1532,4 +1534,219 @@ it("clears a list error when a later automatic refresh succeeds", async () => {
   expect(container.textContent).toContain("Cannot refresh");
   await act(async () => window.dispatchEvent(new Event(NOTES_CHANGED_EVENT)));
   expect(container.textContent).not.toContain("Cannot refresh");
+});
+
+function libraryNotes() {
+  return ["a", "b", "c", "d"].map((id, index) => ({
+    ...stored,
+    id,
+    slug: id,
+    title: `Note ${id}`,
+    body: `Body ${id}`,
+    updatedAt: 10 - index,
+  }));
+}
+const row = (id: string) => container.querySelector<HTMLButtonElement>(`[data-note-id="${id}"]`)!;
+const checked = (id: string) => row(id).closest("[data-selected]") !== null;
+async function clickRow(id: string, modifiers: MouseEventInit = {}) {
+  await act(async () =>
+    row(id).dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true, ...modifiers }),
+    ),
+  );
+}
+const pressOnRow = (id: string, init: KeyboardEventInit) =>
+  act(async () => {
+    row(id).dispatchEvent(
+      new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }),
+    );
+  });
+
+it("selects notes with Ctrl and Shift clicks, Ctrl+A and Escape while a plain click only opens", async () => {
+  const all = libraryNotes();
+  invoke.mockImplementation(async (command: string, args?: { id?: string }) => {
+    if (command === "notes_list_summaries") return all.map(summarizeNote);
+    if (command === "notes_get") return all.find((note) => note.id === args?.id) ?? null;
+    throw new Error(`Unexpected command: ${command}`);
+  });
+  await render();
+  await clickRow("b");
+  expect(container.textContent).not.toContain("selected");
+  await clickRow("d", { ctrlKey: true });
+  await clickRow("a", { ctrlKey: true });
+  expect(container.textContent).toContain("2 selected");
+  expect([checked("a"), checked("b"), checked("d")]).toEqual([true, false, true]);
+  await clickRow("d", { ctrlKey: true });
+  expect(container.textContent).toContain("1 selected");
+  // A plain click opens the note and drops the selection.
+  await clickRow("b");
+  expect(container.textContent).not.toContain("selected");
+  // Shift selects the visible range from the plain-clicked anchor.
+  await clickRow("d", { shiftKey: true });
+  expect(container.textContent).toContain("3 selected");
+  expect([checked("a"), checked("b"), checked("c")]).toEqual([false, true, true]);
+  await pressOnRow("b", { key: "a", ctrlKey: true });
+  expect(container.textContent).toContain("4 selected");
+  await act(async () => {
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+  });
+  expect(container.textContent).not.toContain("selected");
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it("limits the selection, its count and select-all to the notes that are still visible", async () => {
+  const all = libraryNotes();
+  invoke.mockImplementation(async (command: string, args?: { id?: string }) => {
+    if (command === "notes_list_summaries") return all.map(summarizeNote);
+    if (command === "notes_get") return all.find((note) => note.id === args?.id) ?? null;
+    throw new Error(`Unexpected command: ${command}`);
+  });
+  await render();
+  await clickRow("a", { ctrlKey: true });
+  await clickRow("c", { ctrlKey: true });
+  expect(container.textContent).toContain("2 selected");
+  const filter = container.querySelector<HTMLInputElement>('[aria-label="Filter notes"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      filter,
+      "Note c",
+    );
+    filter.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await vi.waitFor(() => expect(container.querySelectorAll("[data-note-id]")).toHaveLength(1));
+  // The hidden note left the selection with the filter: it is neither counted nor acted on.
+  expect(container.textContent).toContain("1 selected");
+  await pressOnRow("c", { key: "Delete" });
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+    "Delete note permanently?",
+  );
+  expect(invoke.mock.calls.some(([command]) => command === "notes_delete")).toBe(false);
+});
+
+it("does not delete the selection with Backspace", async () => {
+  const all = libraryNotes();
+  invoke.mockImplementation(async (command: string, args?: { id?: string }) => {
+    if (command === "notes_list_summaries") return all.map(summarizeNote);
+    if (command === "notes_get") return all.find((note) => note.id === args?.id) ?? null;
+    throw new Error(`Unexpected command: ${command}`);
+  });
+  await render();
+  await clickRow("a", { ctrlKey: true });
+  await pressOnRow("a", { key: "Backspace" });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+it("deletes the selection with the Delete key after confirming", async () => {
+  let all = libraryNotes();
+  const deleted: string[] = [];
+  invoke.mockImplementation(async (command: string, args?: { id?: string }) => {
+    if (command === "notes_list_summaries") return all.map(summarizeNote);
+    if (command === "notes_get") return all.find((note) => note.id === args?.id) ?? null;
+    if (command === "notes_delete") {
+      deleted.push(args!.id!);
+      all = all.filter((note) => note.id !== args!.id);
+      return;
+    }
+    throw new Error(`Unexpected command: ${command}`);
+  });
+  await render();
+  await clickRow("a", { ctrlKey: true });
+  await clickRow("c", { ctrlKey: true });
+  await pressOnRow("c", { key: "Delete" });
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+    "Delete 2 notes permanently?",
+  );
+  expect(deleted).toEqual([]);
+  const confirm = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+    (node) => (node.getAttribute("aria-label") ?? node.textContent?.trim()) === "Confirm delete",
+  )!;
+  await act(async () => confirm.click());
+  await vi.waitFor(() => expect(deleted.sort()).toEqual(["a", "c"]));
+  expect(container.textContent).not.toContain("selected");
+});
+
+it("keeps a blank note this view did not create when the user opens another one", async () => {
+  const blank = {
+    ...stored,
+    id: "foreign-blank",
+    slug: "foreign-blank",
+    title: "Untitled",
+    body: "",
+    tags: [],
+    sourceSessionId: undefined,
+    updatedAt: 20,
+  };
+  const written = { ...stored, id: "written", slug: "written", title: "Written", body: "Words" };
+  const all = [blank, written];
+  invoke.mockImplementation(async (command: string, args?: { id?: string }) => {
+    if (command === "notes_list_summaries") return all.map(summarizeNote);
+    if (command === "notes_get") return all.find((note) => note.id === args?.id) ?? null;
+    throw new Error(`Unexpected command: ${command}`);
+  });
+  await render();
+  await clickRow("foreign-blank");
+  await clickRow("written");
+  await act(async () => {});
+  expect(invoke.mock.calls.some(([command]) => command === "notes_delete")).toBe(false);
+});
+
+it("removes a blank note created here when the user opens another one, and keeps one with content", async () => {
+  const blank = {
+    ...stored,
+    id: "blank",
+    slug: "blank",
+    title: "",
+    body: "",
+    tags: [],
+    sourceSessionId: undefined,
+    sourceCwd: undefined,
+    createdAt: 30,
+    updatedAt: 20,
+  };
+  const written = {
+    ...stored,
+    id: "written",
+    slug: "written",
+    title: "Written",
+    body: "Words",
+    updatedAt: 10,
+  };
+  let all = [written];
+  vi.spyOn(crypto, "randomUUID").mockReturnValueOnce(
+    "blank" as `${string}-${string}-${string}-${string}-${string}`,
+  );
+  invoke.mockImplementation(async (command: string, args?: { id?: string }) => {
+    if (command === "notes_list_summaries") return all.map(summarizeNote);
+    if (command === "notes_get") return all.find((note) => note.id === args?.id) ?? null;
+    if (command === "notes_upsert") {
+      all = [blank, ...all];
+      return blank;
+    }
+    if (command === "notes_delete") {
+      all = all.filter((note) => note.id !== args!.id);
+      return;
+    }
+    throw new Error(`Unexpected command: ${command}`);
+  });
+  await render();
+  await act(async () => button("New note").click());
+  await vi.waitFor(() => expect(row("blank")).toBeTruthy());
+  await clickRow("written");
+  await vi.waitFor(() =>
+    expect(invoke.mock.calls.filter(([command]) => command === "notes_delete")).toEqual([
+      ["notes_delete", { id: "blank", expectedUpdatedAt: 20 }],
+    ]),
+  );
+  // Leaving the note that has content never deletes it.
+  all = [
+    ...all,
+    { ...blank, id: "other", slug: "other", title: "Other", body: "More", updatedAt: 5 },
+  ];
+  await act(async () => window.dispatchEvent(new Event(NOTES_CHANGED_EVENT)));
+  await vi.waitFor(() => expect(row("other")).toBeTruthy());
+  await clickRow("other");
+  await act(async () => {});
+  expect(invoke.mock.calls.filter(([command]) => command === "notes_delete")).toHaveLength(1);
 });

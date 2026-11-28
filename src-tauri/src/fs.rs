@@ -2389,21 +2389,57 @@ pub async fn git_rebase(cwd: String, reference: String) -> Result<(), String> {
 
 /// Start a repository in a folder that is not inside one.
 #[tauri::command]
-pub async fn git_init(cwd: String) -> Result<(), String> {
+/// Returns whether the initial commit was made; false means no git identity is configured.
+pub async fn git_init(cwd: String) -> Result<bool, String> {
     spawn_git_mutation(cwd, git_init_for)
         .await
         .map_err(|e| e.to_string())?
 }
 
-fn git_init_for(root: &Path) -> Result<(), String> {
+fn git_init_for(root: &Path) -> Result<bool, String> {
+    git_init_with(root, &[])
+}
+
+/// `identity` is extra global git options (`-c k=v`) for the commit only; tests pin or remove
+/// the author this way instead of touching the process environment.
+fn git_init_with(root: &Path, identity: &[&str]) -> Result<bool, String> {
     // A new repository may only start where Git finds none, never nested in one.
     match git_checked(root, &["rev-parse", "--is-inside-work-tree"]) {
-        Err(error) if error.to_lowercase().contains("not a git repository") => {
-            git_checked(root, &["init", "--quiet"])
-        }
-        Err(error) => Err(error),
-        Ok(()) => Err("This folder is already inside a Git repository".into()),
+        Err(error) if error.to_lowercase().contains("not a git repository") => {}
+        Err(error) => return Err(error),
+        Ok(()) => return Err("This folder is already inside a Git repository".into()),
     }
+    git_checked(root, &["init", "--quiet"])?;
+    // A missing identity or an unwritable folder leaves a valid repository without a commit;
+    // `git_checked` runs under the local git deadline.
+    let ignore = root.join(".gitignore");
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&ignore)
+    {
+        Ok(mut file) => {
+            if std::io::Write::write_all(&mut file, b"node_modules/\ndist/\n").is_err() {
+                return Ok(false);
+            }
+        }
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+        Err(_) => return Ok(false),
+    }
+    Ok(git_checked(root, &["add", "--", ".gitignore"])
+        .and_then(|()| {
+            let mut args = identity.to_vec();
+            args.extend([
+                "commit",
+                "--quiet",
+                "-m",
+                "Initial commit",
+                "--",
+                ".gitignore",
+            ]);
+            git_checked(root, &args)
+        })
+        .is_ok())
 }
 
 /// Trust only this checkout after an explicit owner confirmation.
@@ -9805,6 +9841,41 @@ mod tests {
         std::fs::create_dir_all(&nested).unwrap();
         assert!(git_init_for(&nested).is_err());
         assert!(!nested.join(".git").exists());
+    }
+
+    #[test]
+    fn git_init_leaves_an_initial_commit_with_a_gitignore() {
+        let dir = tmp("git-init-commit");
+        if git_checked(&dir.0, &["rev-parse", "--is-inside-work-tree"]).is_ok() {
+            return;
+        }
+        // A fixed identity makes the commit independent of this machine's git config.
+        let identity = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
+        assert!(git_init_with(&dir.0, &identity).unwrap());
+        assert_eq!(
+            git_run(&dir.0, &["log", "-1", "--format=%s"])
+                .unwrap()
+                .trim(),
+            "Initial commit"
+        );
+        assert!(git_run(&dir.0, &["ls-files"])
+            .unwrap()
+            .contains(".gitignore"));
+        let ignore = std::fs::read_to_string(dir.0.join(".gitignore")).unwrap();
+        assert!(ignore.contains("node_modules/") && ignore.contains("dist/"));
+    }
+
+    #[test]
+    fn git_init_without_an_identity_keeps_the_repository_and_skips_the_commit() {
+        let dir = tmp("git-init-no-identity");
+        if git_checked(&dir.0, &["rev-parse", "--is-inside-work-tree"]).is_ok() {
+            return;
+        }
+        // An empty author name is refused by git whatever the machine's config says.
+        let none = ["-c", "user.name=", "-c", "user.email="];
+        assert!(!git_init_with(&dir.0, &none).unwrap());
+        assert!(git_diff_index_checked(&dir.0, true).unwrap().repository);
+        assert!(git_run(&dir.0, &["rev-parse", "--verify", "HEAD"]).is_none());
     }
 
     #[test]
