@@ -44,6 +44,7 @@ import {
   CONVERSATION_IMAGE_TOOLS,
   describeImageConversationTool,
 } from "./conversation-image-tools";
+import { HEADLESS_TOOLS, describeHeadlessConversationTool } from "../headless/headless-tools";
 import { callConversationAppRead } from "./conversation-app-read";
 import { APP_UI_NAVIGATION_VIEWS, APP_UI_SETTINGS } from "../../src/app/model/appUiControl";
 import { createInterface } from "node:readline";
@@ -182,6 +183,7 @@ export const CONVERSATION_TOOLS = {
   ...DESKTOP_CONTROL_CONVERSATION_TOOLS,
   ...CONVERSATION_VISUAL_TOOLS,
   ...CONVERSATION_IMAGE_TOOLS,
+  ...HEADLESS_TOOLS,
   ...CONVERSATION_CREW_READ_TOOLS,
   ...CONVERSATION_FILE_TOOLS,
   ...PROJECT_CONVERSATION_TOOLS,
@@ -846,6 +848,7 @@ function conversationToolDescription(action: string) {
     describeDesktopControlConversationTool(action) ??
     describeVisualConversationTool(action) ??
     describeImageConversationTool(action) ??
+    describeHeadlessConversationTool(action) ??
     describeRuntimeReadConversationTool(action) ??
     describeStewardConversationTool(action) ??
     describeLiveStreamConversationTool(action) ??

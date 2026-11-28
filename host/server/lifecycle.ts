@@ -165,6 +165,7 @@ export async function createLifecycleRuntime(
     | "deviceHost"
     | "sharedBrowser"
     | "conversationPreviews"
+    | "headlessPages"
     | "logMonitors"
     | "tunnels"
     | "desktop"
@@ -343,6 +344,8 @@ export async function createLifecycleRuntime(
       drain("deviceHost", async () => await dependencies.deviceHost.dispose());
       drain("sharedBrowser", async () => await dependencies.sharedBrowser.close());
       drain("conversationPreviews", () => dependencies.conversationPreviews.close());
+      // bykit's idle watcher runs from the bundled binary; closing frees it (and the runtime folder).
+      drain("headlessPages", async () => await dependencies.headlessPages.closeAll());
       drain("logMonitors", async () => await dependencies.logMonitors.close());
       drain("tunnels", async () => await dependencies.tunnels.close());
       drain("desktop", async () => await dependencies.desktop.closeAsync());

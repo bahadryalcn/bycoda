@@ -54,12 +54,22 @@ export function crewToolCatalog(): { action: string; write: boolean; summary: st
 
 const PRESET_EXTRA: Record<"design" | "browser", readonly string[]> = {
   design: ["images.generate", "visuals.preview", "visuals.render", "images.status"],
-  browser: ["browser.*"],
+  browser: ["browser.*", "headless.page", "headless.close"],
 };
 
-const entryMatches = (entry: string, action: string) =>
+const matchesEntry = (entry: string, action: string) =>
   entry === action ||
   (entry.endsWith(".*") ? action.startsWith(entry.slice(0, -1)) : action.startsWith(`${entry}.`));
+
+/**
+ * Tool groups that also cover a later group: a member allowed the browser group gets the
+ * headless page tools too, so saved developer, designer and tester lists keep their profile.
+ */
+const GROUP_ALSO: Record<string, readonly string[]> = { browser: ["headless"] };
+
+const entryMatches = (entry: string, action: string) =>
+  matchesEntry(entry, action) ||
+  (GROUP_ALSO[entry] ?? []).some((group) => matchesEntry(group, action));
 
 /** Presets are action allowlists derived from the real catalog; `code` has none. */
 function presetAllows(profile: CrewToolProfile, action: string): boolean {

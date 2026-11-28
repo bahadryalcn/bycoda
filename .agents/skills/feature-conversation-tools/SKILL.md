@@ -14,7 +14,7 @@ the bycoda app skill owns tool usage, never granting operation authority here.
 
 - UI/presentation: `src/features/host-tools/`, through SessionHostTools and ToolsWorkspace; `src/features/devices/` owns device inspection and capture.
 - Target/transport: `src/features/connections/model/`, through hostFeatureClient; `src/integrations/harness/core/` supplies workflow/runtime guidance.
-- Host: `host/conversation/`, through tool-management and conversation-tools; domain owners remain in `host/browser/`, `host/devices/` and `host/dev-servers/`. Secret requests, storage and `secrets.run` belong to `host/secrets/`.
+- Host: `host/conversation/`, through tool-management and conversation-tools; domain owners remain in `host/browser/`, `host/devices/` and `host/dev-servers/`; `host/headless/` owns the bykit `headless.*` page tools. Secret requests, storage and `secrets.run` belong to `host/secrets/`.
 - Native: `src-tauri/src/` owns configured detached windows and remote delivery; inspect corresponding `mobile/` routes independently.
 
 ## Workflow

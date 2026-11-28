@@ -131,6 +131,34 @@ is not supported.
 It cannot be combined with `machineId`. Omitting it preserves the existing target.
 Completion still requires the matching panel/tab/machine to be mounted.
 
+## Headless page checks
+
+`headless.page` and `headless.close` (domain `headless`, not `browser.*`, so no lease or
+shared-browser routing applies) run the bundled bykit's `page --session`
+(`host/headless/`). The Host derives the bykit session name, `bc` + the first 12 hex of
+sha256(projectId NUL sessionId) + `-` + `label` (default `main`, `^[a-z0-9-]{1,12}$`);
+callers cannot name another conversation's session. Parameters map 1:1 to bykit flags
+(`text`, `html`, `eval` up to 4096 characters, `console`, up to 10 `click`, `waitFor`,
+`waitMs` 0-10000, `size`, `theme`, `timeoutSeconds` 1-60, default 30) and are passed as an
+argument list, never through a shell. `url` is `http(s)://`, or `file://` for an existing
+path inside the conversation's working folder (its worktree when it has one); omitted, the
+call acts on the current page without reload.
+
+The binary is the bundled bykit, else bykit on PATH, at version 0.2.4 or newer; otherwise
+the call fails naming the version found. It runs in the conversation's folder with a
+deadline of `timeoutSeconds` + 15 s. The result is `{ ok, exitCode, text }`, clipped at
+40,000 characters (`truncated: true`). Exit 1 (page error) returns `ok: false` with bykit's
+message; exit 2 (invalid input, or no page yet without `url`) is a validation error. Both
+tools are write-scoped session tools with execution effects; voice, Room, remote grants
+and external MCP credentials do not expose them. For crew members they belong to the browser
+group: the `browser` preset and any saved tool list with `browser` (the developer, designer and
+tester profiles) allow them, and the read-only preset blocks them. At shutdown the Host closes tracked sessions,
+then shell-started sessions whose watcher uses this Host's bundled bykit, within the shutdown budget;
+there is no conversation-end hook, so an idle session
+otherwise ends after bykit's 15 idle minutes. Its idle watcher runs from the bundled
+`bin/bykit.exe`, which on Windows keeps that runtime folder's binary locked meanwhile; the
+installers skip a locked old runtime and remove it on a later install.
+
 ## Social and adapter parity
 
 `socialToolCatalog` supplies the same schemas and scope classifications to

@@ -132,6 +132,7 @@ export function createHttpRuntime(
     | "deviceHost"
     | "devicePreviews"
     | "conversationPreviews"
+    | "headlessPages"
     | "sharedBrowser"
     | "devServers"
     | "diagnostics"

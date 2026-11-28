@@ -33,6 +33,7 @@ import {
   type ManagementAction,
 } from "../conversation/conversation-management-tools";
 import { ConversationPreviewWorkflow } from "../conversation/conversation-preview";
+import type { HeadlessPages } from "../headless/headless-pages";
 import { ConversationProjectTools } from "../conversation/conversation-project-tools";
 import { ConversationRuntimeReadTools } from "../conversation/conversation-runtime-read-tools";
 import { ConversationStewardTools } from "../conversation/conversation-steward-tools";
@@ -228,6 +229,7 @@ export interface ServerBindings {
   >["approveManagementOperation"];
   sharedBrowser: SessionBrowserRegistry & { recordings: BrowserRecordingService };
   conversationPreviews: ConversationPreviewWorkflow;
+  headlessPages: HeadlessPages;
   browserRuntime: BrowserRuntime;
   nativeAdmissionOwner: NativeAdmissionOwner;
   roomVisibleProject: ReturnType<typeof createAssistantNativeRuntime>["roomVisibleProject"];

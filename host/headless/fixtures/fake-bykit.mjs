@@ -1,0 +1,38 @@
+// Test double for the bykit CLI: records each call and answers like `bykit page --session`.
+// FAKE_BYKIT_LOG: file that receives one JSON line per call ({ args, cwd }).
+// FAKE_BYKIT_VERSION: version printed by --version (default 0.2.4).
+// FAKE_BYKIT_MODE: ok (default), page-error, invalid, crash, hang, big.
+import { appendFileSync } from "node:fs";
+
+const args = process.argv.slice(2);
+if (process.env.FAKE_BYKIT_LOG)
+  appendFileSync(process.env.FAKE_BYKIT_LOG, `${JSON.stringify({ args, cwd: process.cwd() })}\n`);
+if (args[0] === "--version") {
+  console.log(`bykit ${process.env.FAKE_BYKIT_VERSION ?? "0.2.4"}`);
+  process.exit(0);
+}
+const session = args.find((arg) => arg.startsWith("--session="))?.slice(10) ?? "none";
+const mode = process.env.FAKE_BYKIT_MODE ?? "ok";
+if (args.includes("--close")) {
+  console.log(`session ${session} closed`);
+  process.exit(0);
+}
+if (mode === "page-error") {
+  console.log(`Fixture · http://127.0.0.1/ · 1280×900 · session ${session}`);
+  console.error("page script failed: ReferenceError: missing is not defined");
+  process.exit(1);
+}
+if (mode === "invalid") {
+  console.error(`session ${session} has no page yet: give a URL`);
+  process.exit(2);
+}
+if (mode === "crash") process.exit(3);
+if (mode === "hang") setTimeout(() => process.exit(0), 60_000);
+else if (mode === "big") {
+  process.stdout.write(`${"x".repeat(50_000)}\n`);
+} else {
+  // One invalid UTF-8 byte must not drop the line after it.
+  process.stdout.write(Buffer.from([0xff, 0x0a]));
+  console.log(`Fixture · http://127.0.0.1/ · 1280×900 · session ${session}`);
+  console.log("--- text body ---\nhello");
+}

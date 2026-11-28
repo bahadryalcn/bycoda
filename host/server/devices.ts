@@ -16,6 +16,7 @@ import { RuntimeLogMonitors } from "../execution/runtime-log-monitors";
 import { RuntimeLogsService } from "../execution/runtime-logs";
 import { RuntimeLogWaiter } from "../execution/runtime-log-wait";
 import { RuntimeTerminalLogs } from "../execution/runtime-terminal-logs";
+import { HeadlessPages } from "../headless/headless-pages";
 import { GenericAcpService } from "../providers/generic-acp";
 import { HandoffHistoryStore } from "../tasks/handoff-history";
 import type { ServerBindings } from "./bindings";
@@ -83,6 +84,7 @@ export function createDevicesRuntime(
   // Best-effort startup prune of recordings older than 24 hours; a failure never blocks the Host.
   void sharedBrowser.recordings.pruneStale().catch(() => undefined);
   const conversationPreviews = new ConversationPreviewWorkflow();
+  const headlessPages = new HeadlessPages();
   const devServers = new DevServersService({
     runtimeLogs,
     startActivity: (cwd, ownerId) => dependencies.startWorkspaceActivity(cwd, "devServer", ownerId),
@@ -105,6 +107,7 @@ export function createDevicesRuntime(
     logMonitors,
     sharedBrowser,
     conversationPreviews,
+    headlessPages,
     devServers,
   };
 }

@@ -56,6 +56,7 @@ import {
   isImageConversationTool,
 } from "../conversation/conversation-image-tools";
 import { isWorkspaceConversationTool } from "../conversation/conversation-workspace-tools";
+import { isHeadlessConversationTool } from "../headless/headless-tools";
 import { openDevServerBrowser } from "../dev-servers/dev-server-browser";
 import {
   RUNTIME_LOG_CONVERSATION_ACTIONS,
@@ -115,6 +116,7 @@ export async function dispatchConversationTools(
     | "deviceHost"
     | "devicePreviews"
     | "conversationPreviews"
+    | "headlessPages"
     | "sharedBrowser"
     | "tasks"
     | "devServers"
@@ -378,6 +380,17 @@ export async function dispatchConversationTools(
                   scopedDeviceAuthorized,
                 ),
             });
+      } else if (isHeadlessConversationTool(action)) {
+        const own = await dependencies.featureMeta(boundPrincipal.sessionId);
+        if (own.projectId !== projectId)
+          throw new Error("Conversation belongs to another project.");
+        const root = await resolveHostWorktreeAsync(project.cwd, sessionWorkCwd(own.session));
+        request.result = await dependencies.headlessPages.call(action, args, {
+          projectId,
+          sessionId: boundPrincipal.sessionId,
+          root,
+          authorized: scopedDeviceAuthorized,
+        });
       } else if (isFileConversationTool(action)) {
         const own = await dependencies.featureMeta(boundPrincipal.sessionId);
         if (own.projectId !== projectId)

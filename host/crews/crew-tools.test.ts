@@ -33,6 +33,8 @@ describe("presets", () => {
       "files.delete",
       "terminals.write",
       "browser.open",
+      "headless.page",
+      "headless.close",
       "images.generate",
       "tasks.start",
       "devServers.start",
@@ -57,11 +59,18 @@ describe("presets", () => {
     expect(design).not.toContain("browser.open");
     expect(design.filter((action) => !readOnly.has(action))).toEqual(["images.generate"]);
     const browser = allowed({ preset: "browser" });
-    expect(browser).toEqual(expect.arrayContaining(["browser.open", "browser.input"]));
+    expect(browser).toEqual(
+      expect.arrayContaining(["browser.open", "browser.input", "headless.page", "headless.close"]),
+    );
     expect(browser).not.toContain("images.generate");
     expect(browser).not.toContain("files.write");
     expect(
-      browser.filter((action) => !readOnly.has(action) && !action.startsWith("browser.")),
+      browser.filter(
+        (action) =>
+          !readOnly.has(action) &&
+          !action.startsWith("browser.") &&
+          !action.startsWith("headless."),
+      ),
     ).toEqual([]);
   });
 
@@ -70,9 +79,11 @@ describe("presets", () => {
     const both = allowed({ preset: "read-only", extras: ["design", "browser"] });
     expect(both).toEqual(expect.arrayContaining(["images.generate", "browser.open"]));
     expect(both).not.toContain("files.write");
-    expect(both.filter((a) => !readOnly.has(a) && !a.startsWith("browser."))).toEqual([
-      "images.generate",
-    ]);
+    expect(
+      both.filter(
+        (a) => !readOnly.has(a) && !a.startsWith("browser.") && !a.startsWith("headless."),
+      ),
+    ).toEqual(["images.generate"]);
     const mixed = allowed({ preset: "design", extras: ["browser"] });
     expect(mixed).toEqual(both);
     expect(allowed({ preset: "read-only", extras: ["browser"] })).not.toContain("images.generate");
@@ -87,6 +98,16 @@ describe("presets", () => {
     expect(names).toEqual(expect.arrayContaining(["tools.list", "crews.request"]));
     expect(names).not.toContain("files.write");
     expect(names).not.toContain("terminals.write");
+  });
+
+  it("gives a saved browser group the headless page tools without changing the list", () => {
+    const withBrowser = allowed({ preset: "custom", conversationTools: ["files", "browser"] });
+    expect(withBrowser).toEqual(expect.arrayContaining(["headless.page", "headless.close"]));
+    const withoutBrowser = allowed({ preset: "custom", conversationTools: ["files", "devices"] });
+    expect(withoutBrowser).not.toContain("headless.page");
+    expect(allowed({ preset: "read-only", conversationTools: ["browser"] })).not.toContain(
+      "headless.page",
+    );
   });
 
   it("only narrows: a list cannot widen a preset", () => {

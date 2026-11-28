@@ -26,6 +26,11 @@ connection and reports any failure. The agent can use bycoda's tools when they
 match the target you asked for. For example, opening an existing Chrome window
 uses Computer Use and its app permissions.
 
+For checks you do not need to watch, agents can also use `headless.page`: a private
+headless browser per conversation that keeps its page between calls. It has none of
+your cookies or logins, is not shown in the Browser panel, and closes after 15 idle
+minutes or when the Host stops. It needs the bundled bykit 0.2.4 or newer.
+
 ## bykit
 
 Agents use `bykit` for searches with many results, big files, JSON and locale
