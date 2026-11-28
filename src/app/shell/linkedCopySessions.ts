@@ -34,6 +34,10 @@ export type CopySessions = {
   sessions: SessionSummary[];
   /** Copies whose machine has not answered: their rows are the last known list. */
   stale: ReadonlySet<string>;
+  /** Remote copies' sessions their machine reports running, and waiting for input. A local
+   * copy's live state is this computer's own and comes from its busy and approval sets. */
+  busy: ReadonlySet<string>;
+  needsInput: ReadonlySet<string>;
 };
 
 /**
@@ -48,6 +52,8 @@ export function copySessions(
 ): CopySessions {
   const sessions: SessionSummary[] = [];
   const stale = new Set<string>();
+  const busy = new Set<string>();
+  const needsInput = new Set<string>();
   const seen = new Set<string>();
   const add = (session: SessionSummary) => {
     const key = copySessionKey(session);
@@ -76,10 +82,13 @@ export function copySessions(
       )
         continue;
       if (!fresh) stale.add(pathKey(copy));
+      // A cached list's status is not trusted: only a fresh answer marks live work.
+      if (fresh && session.needsInput) needsInput.add(session.id);
+      else if (fresh && session.status === "running") busy.add(session.id);
       add(remoteSessionSummary(session, copy));
     }
   }
-  return { sessions: sessions.sort(compareSessionSummaries), stale };
+  return { sessions: sessions.sort(compareSessionSummaries), stale, busy, needsInput };
 }
 
 export function copySessionKey(session: Pick<SessionSummary, "cwd" | "id">): string {
@@ -90,13 +99,89 @@ export function isCopyRow(row: SessionListRow): boolean {
   return row.kind === "session" && row.section === "copy";
 }
 
+function copyRow(session: SessionSummary, groupSection?: "pinned"): SessionListRow {
+  return {
+    kind: "session",
+    key: copySessionKey(session),
+    session,
+    section: "copy",
+    depth: 0,
+    ...(groupSection ? { groupSection } : {}),
+  };
+}
+
 /**
- * Places the other copies' sessions among the list's loose rows by recency.
- * Pins, reminders, folders and the settled shelf belong to the open copy and
- * keep their rows; a copy's session goes after the last loose row that is not
- * older than it, which leaves the open copy's own order untouched.
+ * Places the other copies' sessions in the open copy's list, so the project's
+ * list reads the same from either machine. A pinned copy session joins the
+ * Pinned block after the open copy's own pins; the block appears for it when
+ * the open copy has none. Every other copy session goes among the loose rows,
+ * after the last one that is not older than it. Reminders, folders and the
+ * settled shelf belong to the open copy, and its own order stays untouched.
  */
 export function mergeCopyRows(
+  rows: readonly SessionListRow[],
+  copies: readonly SessionSummary[],
+  pinned: { collapsed: boolean; expandCollapsed: boolean } = {
+    collapsed: false,
+    expandCollapsed: false,
+  },
+): SessionListRow[] {
+  if (copies.length === 0) return rows as SessionListRow[];
+  const pinnedCopies = copies.filter((session) => session.pinned).sort(compareSessionSummaries);
+  const looseRows = mergeLooseCopyRows(
+    rows,
+    copies.filter((session) => !session.pinned),
+  );
+  return pinnedCopies.length > 0 ? mergePinnedCopyRows(looseRows, pinnedCopies, pinned) : looseRows;
+}
+
+function mergePinnedCopyRows(
+  rows: readonly SessionListRow[],
+  copies: readonly SessionSummary[],
+  { collapsed, expandCollapsed }: { collapsed: boolean; expandCollapsed: boolean },
+): SessionListRow[] {
+  const header = rows.findIndex((row) => row.kind === "group" && row.entry.kind === "pinned");
+  const existing = header < 0 ? undefined : rows[header];
+  const entry =
+    existing?.kind === "group" && existing.entry.kind === "pinned"
+      ? existing.entry
+      : { kind: "pinned" as const, collapsed, sessions: [], folders: [] };
+  // The header counts and reports the status of every pinned session, the copies' included.
+  const group: SessionListRow = {
+    kind: "group",
+    key: "group:pinned",
+    entry: { ...entry, sessions: [...entry.sessions, ...copies] },
+  };
+  const children =
+    entry.collapsed && !expandCollapsed ? [] : copies.map((session) => copyRow(session, "pinned"));
+  if (header >= 0) {
+    let end = header + 1;
+    while (end < rows.length && rowInPinned(rows[end])) end += 1;
+    return [
+      ...rows.slice(0, header),
+      group,
+      ...rows.slice(header + 1, end),
+      ...children,
+      ...rows.slice(end),
+    ];
+  }
+  // Where the open copy's own Pinned block would be: above its loose rows.
+  let at = rows.findIndex(
+    (row) =>
+      row.kind === "session" &&
+      row.depth === 0 &&
+      (row.section === "ungrouped" || row.section === "copy"),
+  );
+  if (at < 0) at = rows.findIndex((row) => row.kind === "group" && row.entry.kind === "settled");
+  if (at < 0) at = rows.length;
+  return [...rows.slice(0, at), group, ...children, ...rows.slice(at)];
+}
+
+function rowInPinned(row: SessionListRow): boolean {
+  return (row.kind === "session" || row.kind === "folder") && row.groupSection === "pinned";
+}
+
+function mergeLooseCopyRows(
   rows: readonly SessionListRow[],
   copies: readonly SessionSummary[],
 ): SessionListRow[] {
@@ -129,13 +214,7 @@ export function mergeCopyRows(
         break;
       }
     }
-    merged.splice(at, 0, {
-      kind: "session",
-      key: copySessionKey(session),
-      session,
-      section: "copy",
-      depth: 0,
-    });
+    merged.splice(at, 0, copyRow(session));
   }
   return [...rows.slice(0, start), ...merged, ...rows.slice(end)];
 }

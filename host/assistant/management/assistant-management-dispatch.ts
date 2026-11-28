@@ -76,6 +76,7 @@ const targetActions = new Set([
   "tools.search",
   "tools.describe",
   "tools.status",
+  "tools.selfCheck",
   "sessions.list",
   "sessions.read",
 ]);
@@ -402,7 +403,13 @@ export function createRoomManagementDispatcher(ports: {
       },
       ...((call.family === "runtime-logs" && !!call.projectId) ||
       (call.family === "conversation" &&
-        (["tools.list", "tools.search", "tools.describe", "tools.status"].includes(call.action) ||
+        ([
+          "tools.list",
+          "tools.search",
+          "tools.describe",
+          "tools.status",
+          "tools.selfCheck",
+        ].includes(call.action) ||
           (!call.projectId && ["servers.list", "servers.get"].includes(call.action)) ||
           (!!call.projectId &&
             [

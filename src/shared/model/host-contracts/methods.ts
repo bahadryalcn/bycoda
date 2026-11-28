@@ -20,6 +20,7 @@ import {
   SecretInputAnswerResultSchema,
 } from "./secrets-input";
 import * as modelRoutingDto from "./model-routing";
+import * as providerDefaultsDto from "./provider-defaults";
 import { desktopStatusMethods } from "./desktop-status-methods";
 import {
   DEVICE_LIFECYCLE_RPC_SCHEMAS,
@@ -597,6 +598,20 @@ export const HOST_RPC_METHODS = Object.freeze({
     ),
     requiredCapability: modelRoutingDto.HOST_MODEL_ROUTING,
   },
+  "providerDefaults.get": {
+    ...read(
+      providerDefaultsDto.ProviderDefaultsGetParamsSchema,
+      providerDefaultsDto.ProviderDefaultsGetResultSchema,
+    ),
+    requiredCapability: providerDefaultsDto.HOST_PROVIDER_DEFAULTS,
+  },
+  "providerDefaults.save": {
+    ...control(
+      providerDefaultsDto.ProviderDefaultsSaveParamsSchema,
+      providerDefaultsDto.ProviderDefaultsSaveResultSchema,
+    ),
+    requiredCapability: providerDefaultsDto.HOST_PROVIDER_DEFAULTS,
+  },
   "modelRouting.status": {
     ...read(
       modelRoutingDto.ModelRoutingStatusParamsSchema,
@@ -873,7 +888,7 @@ export const HOST_RPC_METHODS = Object.freeze({
     goalsDto.GoalsRecheckParamsSchema,
     goalsDto.HostGoalSchema,
   ),
-  "goals.approve": goalOperation(goalsDto.GoalsIdParamsSchema, goalsDto.HostGoalSchema),
+  "goals.approve": goalOperation(goalsDto.GoalsApproveParamsSchema, goalsDto.HostGoalSchema),
   "goals.update": goalOperation(goalsDto.GoalsUpdateParamsSchema, goalsDto.HostGoalSchema),
   "goals.replan": goalOperation(goalsDto.GoalsReplanParamsSchema, goalsDto.HostGoalSchema),
   "goals.cancel": goalOperation(goalsDto.GoalsIdParamsSchema, goalsDto.HostGoalSchema),

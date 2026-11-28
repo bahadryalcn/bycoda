@@ -63,6 +63,50 @@ it("rebuilds a decorated session row when its branch or project name changes, an
   expect(renamed.list[0].repo).toBe("Renamed");
 });
 
+/** A draft any paired device reports marks its row; the row drops the mark once it is sent. */
+it("marks rows whose unsent draft another device reported", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "bycoda-session-drafts-"));
+  const store = new HostStore(join(directory, "host.db"));
+  cleanups.push(async () => {
+    await store.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const project = await store.addProject("/drafts", "Drafts");
+  let reported = new Set(["s1"]);
+  let runtime!: Awaited<ReturnType<typeof createSessionListRuntime>>;
+  await createSessionListRuntime(
+    {
+      engine: { store },
+      desktop: {
+        listSnapshotAsync: async () => ({ sessions: [], fingerprint: "fixed" }),
+        samePath: (a: string, b: string) => a === b,
+        pathKey: (path: string) => path,
+      },
+      desktopWatch: async () => false,
+      catchUp: async () => undefined,
+      tasks: { changeEtag: async () => "tasks" },
+      providers: [],
+      pullRequestWatch: { wakeSources: () => new Map() },
+      accountPlatform: { drafts: { draftSessionIds: async () => reported, version: () => 1 } },
+    } as never,
+    (value) => {
+      runtime = value;
+    },
+  );
+  const rows = [
+    { id: "s1", status: "idle", updatedAt: 2, title: "Typed on the Mac" },
+    { id: "s2", status: "idle", updatedAt: 1, title: "Untouched" },
+  ] as never;
+  const build = () => runtime.buildProjectSessionList(project, rows, "t", new Map());
+  const marked = await build();
+  expect(marked.list.map((row) => [row.id, row.unsentDraft])).toEqual([
+    ["s1", true],
+    ["s2", undefined],
+  ]);
+  reported = new Set();
+  expect((await build()).list.map((row) => row.unsentDraft)).toEqual([undefined, undefined]);
+});
+
 /** The registered folders are read once per registry change, not once per list build. */
 it("re-reads the registered folders only after a project is added", async () => {
   const directory = mkdtempSync(join(tmpdir(), "bycoda-session-registry-"));

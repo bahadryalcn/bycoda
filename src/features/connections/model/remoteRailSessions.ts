@@ -105,6 +105,35 @@ export function remoteSessionWait(
   return session.waiting ?? wakeSourceWait(session.wakeSources, now);
 }
 
+/** The state an open tab shows for its host session. */
+export type ShownTabState = {
+  busy: boolean;
+  needsInput: boolean;
+  issue?: "retrying" | "failed";
+};
+
+/**
+ * What an open tab takes from its machine's fresh list when that list is newer than the
+ * tab's last snapshot; undefined when the snapshot is current. A hidden tab reads no
+ * transcript, so the run state is taken at once and `read` asks for one transcript read
+ * when the listed state (running, asking, failed, retrying) differs from the shown one.
+ */
+export function listedTabState(
+  row: RemoteRailSession | undefined,
+  snapshot: Pick<HostSessionSummary, "updatedAt"> | undefined,
+  shown: ShownTabState,
+): { busy: boolean; read: boolean } | undefined {
+  if (!row?.fresh) return undefined;
+  if (snapshot && row.session.updatedAt <= snapshot.updatedAt) return undefined;
+  const { session } = row;
+  const busy = session.status === "running";
+  const read =
+    busy !== shown.busy ||
+    !!session.needsInput !== shown.needsInput ||
+    session.issue !== shown.issue;
+  return { busy, read };
+}
+
 /** The rail's working card for host sessions that run without an open tab
  * here, and those that finished since, until they are looked at. */
 export function remoteLiveAgents(

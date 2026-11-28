@@ -105,8 +105,10 @@ export function CrewsPage({
       : tab === "work"
         ? {
             label: t("New work"),
-            disabled: !definitions?.length,
-            reason: t("Create a crew first."),
+            disabled: !definitions?.length || !state.data?.taskExecutionSupported,
+            reason: definitions?.length
+              ? t("This host does not support crew work yet.")
+              : t("Create a crew first."),
             onClick: () =>
               setDialog({
                 kind: "start",

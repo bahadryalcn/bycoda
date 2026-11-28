@@ -91,3 +91,13 @@ The seven-day window is only the default time filter for the project groups; Tod
 by project is the default; settling moves a row to the shelf instead of hiding it,
 and a pinned row stays in Pinned. Pins and settle state are the ones each
 project list shows.
+
+Owner decision, 2026-11-28, on the combined list's header and project rows:
+
+> 42 is the total session count and it gets mixed up with the number actively running; no
+> need to show it (translated)
+
+The pane is titled All sessions; the rail section that previews the last N rows keeps
+Last sessions. Project headers show state marks only, never a total, taken from the
+same row status as the session rows (failed outranks interrupted and needs input); Pinned and Settled
+keep theirs. The header action reads New session and still asks for the owning project.

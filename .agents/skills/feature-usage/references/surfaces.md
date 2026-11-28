@@ -2,7 +2,7 @@
 
 Paths are repository-relative. Read the affected subsection only; reports and rule gates are not interchangeable.
 
-`src/features/providers/model/rateLimitHistory.ts` shares one storage listener and caches bounded per-account observations. Preserve 90-day/16,000-sample retention, explicit cross-window clears, and in-memory samples after failed storage writes. A reading appends to this window's small `bycoda.quotaHistory.v1.segment.<id>` key; the legacy `bycoda.quotaHistory.v1` array is rewritten only when a segment folds in. Another window's segment event merges without reparsing the base.
+Quota history belongs to the Host that reads the quotas. `host/usage/quota-history.ts` records every new good reading from `readAccountQuota` and `observeCodexQuota` (never `pi-*`) into one atomic file with 90-day retention, a stored cap and five-minute unchanged-reading dedup; it never writes before its file was read, and recording never fails or delays a quota read. `usage.quotaHistory.read`/`.import` (`usage.quotaHistory.v1`) serve it; `usage.planShare.read` uses it when no observations are sent. `src/features/providers/model/rateLimitHistory.ts` reads it from this computer's Host, reports `unavailable`/`error`/`loading` apart from empty, and hands an older build's `bycoda.quotaHistory.v1` keys to the Host once, removing them only after the Host accepted them. Do not store quota history in localStorage again. See [decisions](decisions.md).
 
 ## Analytics and visualization
 
@@ -30,7 +30,7 @@ Paths are repository-relative. Read the affected subsection only; reports and ru
   `USAGE_CHECK_WAIT_MS` (currently 3,000 ms) warn and allow the send; do not restore
   the old audit's fail-closed description. Preserve configuration/validation error
   handling separately and do not infer Host task-budget policy from this gate.
-- Quota observations use `bycoda.quotaHistory.v1`; preserve retention/dedup/reset/current timestamp semantics from the model. Observed history is not provider historical truth; no gap interpolation or invented points.
+- Quota observations are the Host's recorded history (top of this page); preserve retention/dedup/reset/current timestamp semantics. Observed history is not provider historical truth; no gap interpolation or invented points.
 - Keep v1 rule compatibility and token-threshold versus account-percent semantics. Common machine scope excludes remote cwd and cannot silently extend to other machines/Host tasks.
 - Native quota reads include `fetch_claude_usage`, `fetch_claude_usage_once`, `fetch_opencode_go_usage`; Codex quota uses provider account rate-limit reads. Confirm actual current transport before adding refresh behavior.
 - Banked resets are spent only from a confirmed click in `src/app/shell/UsageProviderChip.tsx`: Codex through `account/rateLimitResetCredit/consume`, Claude through `consume_claude_limit_reset` (the `/limit-reset` request of Claude Code). Neither renews credentials, and an unconfirmed answer is never shown as a used reset.

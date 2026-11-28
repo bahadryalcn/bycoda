@@ -115,7 +115,6 @@ it("draws a broken ring without turning arcs on error and shows the avatar initi
 
 it("states where audio goes only when it leaves this computer", () => {
   const props = {
-    visualState: "listening" as const,
     artwork: "listening" as const,
     working: false,
     audioLevel: { current: 0.5 },
@@ -143,4 +142,24 @@ it("states where audio goes only when it leaves this computer", () => {
 
   act(() => root.render(createElement(VoiceCompanionStatus, { ...props, privacy: "" })));
   expect(host.querySelector('[aria-label="Privacy"]')).toBeNull();
+});
+
+it("shrinks the stage orb to the small size while it yields room to notices and work rows", () => {
+  const props = {
+    artwork: "muted" as const,
+    working: false,
+    audioLevel: { current: 0 },
+    statusText: "Ready to connect",
+    sessionStatusText: "",
+    privacy: "",
+    name: "Arif",
+    avatar: undefined,
+    stage: true,
+    caption: "",
+    onStopWork: () => {},
+  };
+  act(() => root.render(createElement(VoiceCompanionStatus, { ...props, yielding: true })));
+  expect(host.querySelector('[data-call-art="orb"]')?.getAttribute("data-size")).toBe("small");
+  act(() => root.render(createElement(VoiceCompanionStatus, props)));
+  expect(host.querySelector('[data-call-art="orb"]')?.getAttribute("data-size")).toBe("stage");
 });

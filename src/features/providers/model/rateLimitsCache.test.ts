@@ -22,6 +22,19 @@ vi.mock("./rateLimitsFetch", () => ({
 const fetchClaude = vi.mocked(fetchClaudeRateLimits);
 
 vi.mock("./grokRateLimitsFetch", () => ({ fetchGrokRateLimits: vi.fn() }));
+const hostQuota = vi.hoisted(() => ({
+  read: vi.fn((): Promise<ProviderRateLimits | undefined> | undefined => undefined),
+  handOver: vi.fn(async () => {}),
+}));
+vi.mock("./hostAccountQuota", () => ({ readHostAccountQuota: hostQuota.read }));
+vi.mock("./rateLimitHistory", () => ({ handOverLegacyQuotaHistory: hostQuota.handOver }));
+
+it("hands stored quota history to the Host on the first Host-served read", async () => {
+  hostQuota.read.mockReturnValueOnce(Promise.resolve(usage(12)));
+  expect((await loadRateLimits("claude", "host-served", true)).session?.usedPercent).toBe(12);
+  expect(hostQuota.handOver).toHaveBeenCalledTimes(1);
+  expect(fetchClaude).not.toHaveBeenCalled();
+});
 
 it("loads Grok quotas separately and retains last known windows after failure", async () => {
   const previous = { ...usage(25), provider: "grok" as const };

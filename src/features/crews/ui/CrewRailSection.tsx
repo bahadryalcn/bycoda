@@ -246,11 +246,15 @@ export function CrewRailSection({
                 <InlineAction
                   reveal="always"
                   label={t("New work with {p0}", { p0: crew.name })}
-                  tooltip={t("New work")}
+                  tooltip={
+                    data.taskExecutionSupported
+                      ? t("New work")
+                      : t("This host does not support crew work yet.")
+                  }
                   motion="none"
                   type="button"
                   data-no-drag
-                  disabled={pending}
+                  disabled={pending || !data.taskExecutionSupported}
                   onClick={() => setDialog({ kind: "start", definitionId: crew.id })}
                 >
                   <Play className="icon-sm" strokeWidth={1.75} />

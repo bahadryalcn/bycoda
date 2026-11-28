@@ -24,6 +24,14 @@ export const AutomationRunStatusSchema = z.enum([
   "skipped",
   "cancelled",
 ]);
+/** Why an occurrence was skipped or failed. Clients word it from this code, never from `error`. */
+export const AutomationRunReasonSchema = z.enum([
+  "previous_run_active",
+  "previous_run_waiting",
+  "open_proposal_limit",
+  "scan_session_missing",
+]);
+export type AutomationRunReason = z.infer<typeof AutomationRunReasonSchema>;
 const stepId = z.string().min(1).max(64);
 /** One step of a recipe: work created through `createWork`, or a pause for the owner's decision. */
 export const RecipeStepSchema = z.discriminatedUnion("kind", [
@@ -63,6 +71,7 @@ export const RECIPE_STOP_CODES = [
   "step_stopped",
   "step_uncertain",
   "owner_stopped",
+  "step_not_created",
 ] as const;
 export const RecipeStopSchema = z.strictObject({
   code: z.enum(RECIPE_STOP_CODES),
@@ -109,6 +118,9 @@ const editable = {
     ])
     .optional(),
   ...AutomationScheduleSchema.shape,
+  // Only an automation runs once; stewards and previews keep the recurring kinds.
+  scheduleKind: z.enum(["hourly", "daily", "weekdays", "weekly", "once"]),
+  runAt: SafeCounterSchema.optional(),
   id: z.string(),
   name: z.string(),
   prompt: z.string(),
@@ -191,6 +203,7 @@ export const HostAutomationRunSchema = z.strictObject({
   sessionId: z.string().optional(),
   runId: z.string().optional(),
   error: z.string().optional(),
+  reason: AutomationRunReasonSchema.optional(),
   needsInput: z.boolean().optional(),
   workspaceId: z.string().optional(),
   activityId: z.string().optional(),

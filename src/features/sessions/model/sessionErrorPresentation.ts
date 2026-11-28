@@ -5,11 +5,17 @@ const PROTOCOL_FAILURE = /^(?:(?:API )?Error:\s*)?(?:HTTP(?:\/\d(?:\.\d)?)?\s+)?
 const HTTP_SUFFIX = /\s*\(HTTP(?:\/\d(?:\.\d)?)?\s+[45]\d{2}\)\s*$/i;
 const USAGE_LIMIT =
   /^(?:you['’]ve hit your (?:(?:weekly|usage) )?limit|(?:weekly )?usage limit reached)\b[\s.·:,-]*/i;
+const WEEKLY_LIMIT = /^(?:you['’]ve hit your )?weekly\b/i;
 
 function readableMessage(summary: string, raw: string) {
   const clean = summary.replace(HTTP_SUFFIX, "").trim();
   if (USAGE_LIMIT.test(clean)) {
-    return { usageLimit: true, summary: clean.replace(USAGE_LIMIT, ""), detail: raw };
+    return {
+      usageLimit: true,
+      ...(WEEKLY_LIMIT.test(clean) ? { weekly: true } : {}),
+      summary: clean.replace(USAGE_LIMIT, ""),
+      detail: raw,
+    };
   }
   return { summary: clean, ...(clean !== raw ? { detail: raw } : {}) };
 }
@@ -19,6 +25,8 @@ export function sessionErrorPresentation(text: string): {
   summary?: string;
   detail?: string;
   usageLimit?: boolean;
+  /** The provider named its weekly limit. */
+  weekly?: boolean;
 } {
   const protocol = PROTOCOL_FAILURE.test(text.trimStart());
   if (!protocol && !text.trimStart().startsWith("{")) return readableMessage(text, text);

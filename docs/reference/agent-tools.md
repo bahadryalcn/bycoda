@@ -16,6 +16,9 @@ namespaced IDs or exact tool names. Its JSON document may span chunks: concatena
 `content` in cursor order until `nextCursor` is null before parsing. Cursors are
 bound to the request and catalog revision. `tools.status` reports declared support
 and explicit capability evidence. A missing domain probe remains `unknown`.
+`tools.selfCheck` (Assistant Room and voice only) is a read-only self-check: 25 tools
+per page with `allowed`, `requiresProject`, `approvalRequired`, `portPresent` and the
+last failure code since Host start (`lastError`, per project scope). It runs nothing.
 
 Legacy `tools.list` and direct tool names remain supported. Search/description
 does not dynamically register native tools with a provider. Current session

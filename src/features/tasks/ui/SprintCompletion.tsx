@@ -8,7 +8,12 @@ import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
-import { sprintProjectKey, sprintTaskKey, type SprintReport } from "../model/hostSprints";
+import {
+  defaultRolloverTarget,
+  sprintProjectKey,
+  sprintTaskKey,
+  type SprintReport,
+} from "../model/hostSprints";
 import type { SprintBoardController } from "../model/sprintClient";
 import "./sprints.css";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
@@ -29,8 +34,11 @@ export function SprintCompletion({
 }) {
   const t = useT();
   const unfinished = report.tasks.filter((task) => task.status !== "done" && !task.deleted);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [target, setTarget] = useState("backlog");
+  // Unfinished work moves on by default, to the same place the Host would choose.
+  const [selected, setSelected] = useState(() => unfinished.map(sprintTaskKey));
+  const [target, setTarget] = useState(
+    () => defaultRolloverTarget(board.sprints, report.sprint.id, unfinished) ?? "backlog",
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef(false);
@@ -77,12 +85,14 @@ export function SprintCompletion({
           setBusy(true);
           setError(null);
           try {
+            // An explicit empty selection keeps the work; an omitted one would move it.
             await onComplete(
-              selected.length
+              unfinished.length
                 ? {
                     rollover: {
                       taskKeys: selected,
-                      targetSprintId: effectiveTarget === "backlog" ? null : effectiveTarget,
+                      targetSprintId:
+                        !selected.length || effectiveTarget === "backlog" ? null : effectiveTarget,
                     },
                   }
                 : {},

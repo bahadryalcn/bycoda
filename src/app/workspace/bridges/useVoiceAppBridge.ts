@@ -18,6 +18,8 @@ import {
   newSession,
   HARNESSES,
   runtimeModeForNewSession,
+  sessionDisplayTitle,
+  titleFromPrompt,
   type RuntimeMode,
   type Session,
 } from "../../../features/sessions/model/session";
@@ -231,7 +233,8 @@ export function useVoiceAppBridge(deps: Deps) {
       latest.current.appendEmpty(created);
       if (request.submit) {
         const accepted = await latest.current.onSubmit?.(created.id, request.prompt);
-        if (!accepted) throw new Error("The new session could not accept the work.");
+        // The session is already persisted: report it instead of failing the whole create.
+        if (!accepted) return { notSubmitted: created.id };
       }
     } else if (!request.prompt.trim() && !request.submit) {
       latest.current.appendEmpty(session);
@@ -336,8 +339,16 @@ export function useVoiceAppBridge(deps: Deps) {
     },
     listSessions,
     onCreate,
-    onFollowCreated: async ({ sessionId, projectPath }) => {
-      await assistantRequest({ op: "tracked.follow", sessionId, projectPath });
+    onFollowCreated: async ({ sessionId, projectPath, prompt }) => {
+      // Named after the request until the session has its own title.
+      const { harness } = newDefaultSession(projectPath);
+      const title = sessionDisplayTitle(titleFromPrompt(prompt, harness), harness);
+      await assistantRequest({
+        op: "tracked.follow",
+        sessionId,
+        projectPath,
+        ...(prompt.trim() ? { title } : {}),
+      });
     },
     onCreateProject,
     onSelectProject: deps.onSelectProject,

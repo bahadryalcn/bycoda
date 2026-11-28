@@ -25,7 +25,8 @@ import { createLifecycleRuntime } from "./server/lifecycle";
 import { createManagementRuntime } from "./server/management";
 import { createMobileRuntime } from "./server/mobile";
 import { McpHub } from "./mcp/hub/hub";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
+import { QuotaHistoryStore, setHostQuotaHistory } from "./usage/quota-history";
 import { createNativeRuntime } from "./server/native";
 import { createProjectsRuntime } from "./server/projects";
 import { createRegistryRuntime } from "./server/registry";
@@ -355,6 +356,9 @@ export async function createHostServer(
     createStewardsRuntime(dependencies, stewardsRuntime.publish),
   );
   const devicesRuntime = createDevicesRuntime(dependencies);
+  setHostQuotaHistory(
+    new QuotaHistoryStore(join(devicesRuntime.featureDirectory, "usage", "quota-history.json")),
+  );
   const voiceRuntime = createVoiceRuntime(dependencies);
   // Before Social so the decision service can be handed to it (see phase3-p35b-done.md).
   const decisionRuntime = createDecisionModelsRuntime(dependencies);

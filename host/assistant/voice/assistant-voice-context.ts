@@ -141,6 +141,7 @@ const supportedConversation = new Set([
   "tools.search",
   "tools.describe",
   "tools.status",
+  "tools.selfCheck",
   "resources.read",
   "devServers.list",
   "devServers.details",

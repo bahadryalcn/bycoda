@@ -140,6 +140,7 @@ export const HostGoalSchema = HostGoalInputSchema.extend({
   plan: GoalPlanSchema.optional(),
   planError: z.string().optional(),
   error: z.string().optional(),
+  unstoppedTaskIds: z.array(z.string()).optional(),
   finalAcceptance: GoalFinalAcceptanceSchema.optional(),
   finalAcceptanceHistory: z.array(GoalFinalAcceptanceSchema).optional(),
   budgetUsage: GoalBudgetUsageSchema.optional(),
@@ -164,7 +165,11 @@ export const GoalsRecheckParamsSchema = GoalsIdParamsSchema.extend({
 export const GoalsUpdateParamsSchema = GoalsRecheckParamsSchema.extend({
   settings: GoalSettingsSchema,
 });
-export const GoalsReplanParamsSchema = GoalsIdParamsSchema.extend({
+/** `expectedUpdatedAt` is the goal version the owner decided on; a changed goal is refused. */
+export const GoalsApproveParamsSchema = GoalsIdParamsSchema.extend({
+  expectedUpdatedAt: SafeCounterSchema.optional(),
+});
+export const GoalsReplanParamsSchema = GoalsApproveParamsSchema.extend({
   feedback: z.string().optional(),
 });
 export const GoalsDeleteParamsSchema = GoalsIdParamsSchema.extend({

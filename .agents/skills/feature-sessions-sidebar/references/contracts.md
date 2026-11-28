@@ -36,6 +36,12 @@ Read only the section needed for the change. Source owners remain in [the surfac
 
 - Unsent text or attachments use the existing composer-draft subscription, including disk-restored drafts. Do not mark the session currently being typed in as an inactive draft; retain existing saved-draft/status precedence.
 
+- Another machine's rows (remote lists and linked-copy rows) mark Draft from the Host summary's `unsentDraft`. The Host sets it from the desktop projection (a `composer_drafts` row) and from `drafts.presence.report` snapshots of any paired device; each desktop also reports the Host session ids behind its tabs of other machines' conversations to those Hosts (`drafts.presence.list.v1`). Only ids travel; the text never leaves its machine. `unsentDraft` is separate from `draft` (a saved draft turn), which still hides rows and blocks settling.
+
+- Host-run session summaries carry `lastActivityAt` from the end of the last sent turn (its user block's start plus duration) or run activity, capped at `updatedAt`; metadata saves never advance it. It is excluded from the list-visible change key, so streaming saves do not rebuild project lists. Stored summaries gain it when next saved.
+
+- Linked-copy rows take Working and input state from their machine's fresh list (`copySessions` busy/needsInput), never from this computer's busy set alone, and the header working count includes them.
+
 ## Activity and snapshots
 
 - Keep interrupted warnings in local/global/recent lists through partial history loading until continuation. Order/time filters use `lastActivityAt`, falling back to `updatedAt` for old summaries. Quit/recovery preserves activity while `updatedAt` still advances for Host synchronization and conflict checks.

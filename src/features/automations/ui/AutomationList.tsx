@@ -179,7 +179,8 @@ function triggerText(trigger: AutomationTrigger): string {
 
 /** The first trigger; the card lists the others behind a "+N". */
 function triggerLabel(automation: Automation): string {
-  if (automation.hostTrigger) return automationScheduleLabel(automation);
+  if (automation.hostTrigger || automation.hostRunAt !== undefined)
+    return automationScheduleLabel(automation);
   const first = automationTriggers(automation)[0];
   return first ? triggerText(first) : "No trigger";
 }

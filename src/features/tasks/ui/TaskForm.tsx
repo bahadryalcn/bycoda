@@ -167,21 +167,21 @@ export function TaskForm({
     setSubmitMode(mode);
     onSubmit(mode, draft);
   };
-  const limit = draft.maxRunMinutes;
+  // 0 (and an older draft's omitted limit) is the Host default.
+  const limit = draft.maxRunMinutes ?? 0;
   const limitLabel =
     RUN_TIME_LIMIT_OPTIONS.find((option) => option.value === String(limit))?.label ??
-    (limit === undefined ? undefined : format.formatDuration(limit * 60_000));
+    format.formatDuration(limit * 60_000);
   const defaultLimit = routing.state?.defaultMaxRunMinutes;
   const defaultLimitLabel = routing.state
-    ? `${t("Default")} · ${defaultLimit ? format.formatDuration(defaultLimit * 60_000) : t("No limit")}`
-    : t("Default");
-  const timeLimitOptions = [
-    { value: "inherit", label: defaultLimitLabel },
-    ...RUN_TIME_LIMIT_OPTIONS,
-  ];
+    ? `${t("Host default")} · ${defaultLimit ? format.formatDuration(defaultLimit * 60_000) : t("No limit")}`
+    : t("Host default");
+  const timeLimitOptions = RUN_TIME_LIMIT_OPTIONS.map((option) =>
+    option.value === "0" ? { value: "0", label: defaultLimitLabel } : option,
+  );
   const requirementCount = draft.preflightRequirements?.length ?? 0;
   const optionSummary = [
-    limit === 0 ? t("No time limit") : limitLabel,
+    limit ? limitLabel : undefined,
     draft.verifyCommand.trim(),
     !hasCrew && draft.helpers?.mode === "off" ? t("Subagents off") : undefined,
     draft.budget ? t("Run budget") : undefined,
@@ -397,19 +397,13 @@ export function TaskForm({
                       variant="pill"
                       align="end"
                       searchable={false}
-                      value={limit === undefined ? "inherit" : String(limit)}
+                      value={String(limit)}
                       options={
-                        limit !== undefined &&
-                        !RUN_TIME_LIMIT_OPTIONS.some((option) => option.value === String(limit))
-                          ? [
-                              ...timeLimitOptions,
-                              { value: String(limit), label: limitLabel ?? String(limit) },
-                            ]
-                          : timeLimitOptions
+                        RUN_TIME_LIMIT_OPTIONS.some((option) => option.value === String(limit))
+                          ? timeLimitOptions
+                          : [...timeLimitOptions, { value: String(limit), label: limitLabel }]
                       }
-                      onChange={(value) =>
-                        update("maxRunMinutes", value === "inherit" ? undefined : Number(value))
-                      }
+                      onChange={(value) => update("maxRunMinutes", Number(value))}
                     />
                   </TaskFormRow>
                   <TaskFormRow

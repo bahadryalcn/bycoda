@@ -78,6 +78,7 @@ async function open(call: ReturnType<typeof vi.fn>, accessSupported = true, proj
       project: { id: project },
       definitions: [crew],
       accessSupported,
+      taskExecutionSupported: true,
     },
     call,
     refetch: vi.fn().mockResolvedValue(undefined),

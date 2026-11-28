@@ -1,6 +1,10 @@
 import { expect, it, vi } from "vitest";
 import { NATIVE_SERVICES_RPC_SCHEMAS } from "../../src/shared/model/host-contracts/native-services";
-import { runWithVoiceCallBudget } from "../voice/voice-call-budget";
+import {
+  runWithVoiceCallBudget,
+  VOICE_DISCLOSURE_FLOOR_MS,
+  withVoiceDisclosureStage,
+} from "../voice/voice-call-budget";
 import { VOICE_TOOL_TIMEOUT_MS } from "../../src/features/voice/model/voiceRuntimeDeadline";
 import { setDefaultLogSink, type LogSink } from "../diagnostics/logger";
 import {
@@ -662,6 +666,31 @@ it("keeps two sequential captures of one voice call inside the client wait", asy
       expect(failure).toMatchObject({ code: "DESKTOP_RELAY_TIMEOUT" });
     expect(endedAt).toBeGreaterThan(0);
     expect(endedAt).toBeLessThan(VOICE_TOOL_TIMEOUT_MS - 2_000);
+    relay.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("gives the disclosure capture a floor and never calls its timeout pre-effect", async () => {
+  vi.useFakeTimers();
+  try {
+    const relay = new ConversationDesktopRelay("host");
+    await relay.take(device);
+    let failure: unknown;
+    const call = runWithVoiceCallBudget(async () => {
+      // The room operation waited on an owner approval and used the whole Host budget.
+      await new Promise((resolve) => setTimeout(resolve, VOICE_TOOL_TIMEOUT_MS));
+      await withVoiceDisclosureStage(() => capture(relay)).catch((error: unknown) => {
+        failure = error;
+      });
+    });
+    await vi.advanceTimersByTimeAsync(VOICE_TOOL_TIMEOUT_MS);
+    // Still queued, never claimed: the desktop was asked and had a few seconds to answer.
+    expect(failure).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(VOICE_DISCLOSURE_FLOOR_MS + 1);
+    await call;
+    expect(failure).toMatchObject({ code: "DESKTOP_RELAY_TIMEOUT", preEffect: false });
     relay.close();
   } finally {
     vi.useRealTimers();

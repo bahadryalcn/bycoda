@@ -2,6 +2,7 @@ import type { AssistantNotification } from "../../src/shared/model/host-contract
 import type { StoreDatabase } from "../store-db";
 import type { BackgroundEffectSource } from "../assistant/native/assistant-background-effect";
 import type { ExpoPushMessage } from "./expo-push";
+import type { PushEventKind } from "./push-events";
 import type { PushRecipient } from "./push-store";
 
 /** Kinds worth waking the owner during quiet hours; `job.waiting` is only urgent with approvals pending. */
@@ -205,6 +206,19 @@ export class AssistantPushLedger {
       )
       .run(deviceHash, id, occurrence);
   }
+}
+
+const FOLLOWED_SESSION_PUSH = /^tracked:session:(.+?):(done|failed|waiting)(?::.+)?$/u;
+const SESSION_EVENT_OF = { done: "finished", failed: "failed", waiting: "input" } as const;
+
+/** The Session channel event that reports the same thing as a followed-session notification. */
+export function followedSessionPushEvent(
+  notificationId: string,
+): { sessionId: string; kind: PushEventKind } | undefined {
+  const match = FOLLOWED_SESSION_PUSH.exec(notificationId);
+  return match
+    ? { sessionId: match[1]!, kind: SESSION_EVENT_OF[match[2] as keyof typeof SESSION_EVENT_OF] }
+    : undefined;
 }
 
 /** A followed-work update the live call already spoke is not pushed again; other items pass untouched. */

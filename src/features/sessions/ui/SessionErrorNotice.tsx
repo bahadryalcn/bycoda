@@ -32,7 +32,8 @@ export function usageLimitFailureId(blocks: readonly Block[]): string | undefine
 
 /**
  * The one transcript failure notice: the reason once, with Retry beside it when the turn can be
- * resent. Protocol diagnostics stay behind Details.
+ * resent. Protocol diagnostics stay behind Details; a usage limit says everything in its title
+ * and reset line, so it has no Details.
  */
 export function SessionErrorNotice({ text, errorId }: { text: string; errorId?: string }) {
   const t = useT();
@@ -45,14 +46,13 @@ export function SessionErrorNotice({ text, errorId }: { text: string; errorId?: 
   const summary = errorHeadline(
     !missingPath && message.summary ? message.summary : t("The last turn failed"),
   );
-  const title = message.usageLimit ? t("Usage limit reached") : summary;
-  const details = detail ? <ErrorDetails title={title} detail={detail} /> : undefined;
   if (message.usageLimit) {
+    const title = message.weekly ? t("Weekly limit reached") : t("Usage limit reached");
     if (usageLimitRecovery && usageLimitRecovery.errorId === errorId) {
       return (
         <UsageLimitNotice
           {...usageLimitRecovery.notice}
-          details={details}
+          title={title}
           providerSummary={message.summary ? errorHeadline(message.summary) : undefined}
         />
       );
@@ -62,10 +62,10 @@ export function SessionErrorNotice({ text, errorId }: { text: string; errorId?: 
         kind="warning"
         title={title}
         detail={message.summary ? errorHeadline(message.summary) : undefined}
-        extra={details}
       />
     );
   }
+  const details = detail ? <ErrorDetails title={summary} detail={detail} /> : undefined;
   return (
     <TranscriptNotice
       kind="error"

@@ -9,7 +9,14 @@ import type { ServerBindings } from "./bindings";
 export async function createSessionListRuntime(
   dependencies: Pick<
     ServerBindings,
-    "engine" | "desktopWatch" | "desktop" | "catchUp" | "tasks" | "providers" | "pullRequestWatch"
+    | "engine"
+    | "desktopWatch"
+    | "desktop"
+    | "catchUp"
+    | "tasks"
+    | "providers"
+    | "pullRequestWatch"
+    | "accountPlatform"
   >,
   publish: (runtime: Awaited<ReturnType<typeof createSessionListRuntime>>) => void,
 ) {
@@ -192,9 +199,18 @@ export async function createSessionListRuntime(
       cwd: string;
       branch: string | undefined;
       crewRunId: string | undefined;
+      unsentDraft: boolean;
       value: HostSessionSummary;
     }
   >();
+  /** Draft presence lives in the account platform, which boots after this runtime. */
+  const draftPresence = () => {
+    try {
+      return dependencies.accountPlatform.drafts;
+    } catch {
+      return undefined;
+    }
+  };
   /** Other registered ids of the same folder (legacy path spellings), in a stable order. */
   // The registry changes only in addProject, which moves projectRegistryVersion; reuse the
   // loaded rows until then instead of scanning every registered project on each poll.
@@ -242,6 +258,7 @@ export async function createSessionListRuntime(
     const projectId = project.id;
     const stamps = new Map(local.map((session) => [session.id, session]));
     const { store } = dependencies.engine;
+    const reportedDrafts = (await draftPresence()?.draftSessionIds()) ?? new Set<string>();
     // The Host directory lists one entry per folder, so sessions stored under a
     // legacy duplicate id of the same folder stay visible through the listed id.
     // Pure reads: they run on read connections beside the writer, so a rebuild never waits
@@ -297,13 +314,15 @@ export async function createSessionListRuntime(
     const decorated = summaries.map((session) => {
       const crewRunId = crews.get(session.id);
       const branch = branches.get(session.cwd ?? project.cwd);
+      const unsentDraft = !!session.unsentDraft || reportedDrafts.has(session.id);
       const cached = decoratedSummaries.get(session);
       if (
         cached &&
         cached.name === project.name &&
         cached.cwd === project.cwd &&
         cached.branch === branch &&
-        cached.crewRunId === crewRunId
+        cached.crewRunId === crewRunId &&
+        cached.unsentDraft === unsentDraft
       )
         return cached.value;
       const value = {
@@ -316,12 +335,14 @@ export async function createSessionListRuntime(
             ? session.cwd
             : undefined,
         ...(crewRunId ? { crewRunId } : {}),
+        ...(unsentDraft ? { unsentDraft: true } : {}),
       };
       decoratedSummaries.set(session, {
         name: project.name,
         cwd: project.cwd,
         branch,
         crewRunId,
+        unsentDraft,
         value,
       });
       return value;
@@ -403,6 +424,8 @@ export async function createSessionListRuntime(
       project.cwd,
       project.name,
       local.fingerprint,
+      // A device reporting a draft written or sent rebuilds the list that marks it.
+      String(draftPresence()?.version() ?? 0),
       JSON.stringify([...wakeSources]),
     ].join("\0");
     // Desktop metadata/live state and watched Git revisions are scoped to the

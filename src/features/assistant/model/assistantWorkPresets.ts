@@ -3,11 +3,15 @@ import type { AssistantProfilePatch } from "../../../shared/model/host-contracts
 
 /** One answer to "how freely may the assistant work?". Each preset sets the five job controls
  * together; any other combination is "custom" and keeps the owner's individual choices. */
-export type AssistantWorkPreset = "watch" | "ask" | "free";
+export type AssistantWorkPreset = "watch" | "ask" | "free" | "full-autonomy";
 
 type PresetValues = Required<
   Pick<AssistantProfilePatch, "autonomy" | "planApproval" | "confirmJobs" | "allowRoutineQuestions">
-> & { runtimeMode: "supervised" | "full-access" };
+> & {
+  runtimeMode: "supervised" | "full-access";
+  /** Set only by a preset that changes the critical exclusions; the others leave them alone. */
+  criticalExclusions?: NonNullable<AssistantProfilePatch["criticalExclusions"]>;
+};
 
 export const ASSISTANT_WORK_PRESETS: Record<AssistantWorkPreset, PresetValues> = {
   watch: {
@@ -31,7 +35,26 @@ export const ASSISTANT_WORK_PRESETS: Record<AssistantWorkPreset, PresetValues> =
     allowRoutineQuestions: true,
     runtimeMode: "full-access",
   },
+  // Owner decision D6 (2026-11-28): never the default. Spend is the one default exclusion
+  // dropped; deleting, pushing to main, sending and Computer use keep their approvals.
+  "full-autonomy": {
+    autonomy: "chief",
+    planApproval: "never",
+    confirmJobs: false,
+    allowRoutineQuestions: true,
+    runtimeMode: "full-access",
+    criticalExclusions: [
+      "pushMain",
+      "deleteProject",
+      "deleteSession",
+      "sendMessages",
+      "computerUse",
+    ],
+  },
 };
+
+const sameSet = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((item) => b.includes(item));
 
 /** The translated label and one-line description of a preset; call it while rendering. */
 export function assistantWorkPresetText(name: AssistantWorkPreset): {
@@ -56,16 +79,29 @@ export function assistantWorkPresetText(name: AssistantWorkPreset): {
           "Runs jobs without asking. Commands and file changes run without confirmation.",
         ),
       };
+    case "full-autonomy":
+      return {
+        label: t("Full autonomy"),
+        description: t(
+          "Starts jobs, tasks, goals and crews without asking. Messaging sessions, commands, terminals, dev servers, deleting, pushing to main, sending and Computer use still ask.",
+        ),
+      };
   }
 }
 
 /** The preset the profile matches exactly, or "custom". A profile without a worker model
  * matches by its job controls alone, since there is no permission to compare. */
 export function assistantWorkPreset(value: AssistantProfilePatch): AssistantWorkPreset | "custom" {
-  for (const [name, preset] of Object.entries(ASSISTANT_WORK_PRESETS) as [
-    AssistantWorkPreset,
-    PresetValues,
-  ][]) {
+  // Presets that pin the exclusions come first so "free", which ignores them, cannot shadow one.
+  const entries = (
+    Object.entries(ASSISTANT_WORK_PRESETS) as [AssistantWorkPreset, PresetValues][]
+  ).sort(([, a], [, b]) => Number(!!b.criticalExclusions) - Number(!!a.criticalExclusions));
+  for (const [name, preset] of entries) {
+    if (
+      preset.criticalExclusions &&
+      !sameSet(preset.criticalExclusions, value.criticalExclusions ?? [])
+    )
+      continue;
     if (
       value.autonomy === preset.autonomy &&
       (value.planApproval ?? "large") === preset.planApproval &&
@@ -84,9 +120,10 @@ export function applyAssistantWorkPreset(
   value: AssistantProfilePatch,
   name: AssistantWorkPreset,
 ): AssistantProfilePatch {
-  const { runtimeMode, ...jobs } = ASSISTANT_WORK_PRESETS[name];
+  const { runtimeMode, criticalExclusions, ...jobs } = ASSISTANT_WORK_PRESETS[name];
   return {
     ...jobs,
+    ...(criticalExclusions ? { criticalExclusions: [...criticalExclusions] } : {}),
     ...(value.execution ? { execution: { ...value.execution, runtimeMode } } : {}),
   };
 }

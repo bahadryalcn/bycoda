@@ -48,6 +48,9 @@ vi.mock("./UsageVisualizations", () => ({
   TimeDistribution: () => null,
 }));
 vi.mock("./UsageQuotaHistory", () => ({ QuotaHistory: () => null }));
+vi.mock("../../providers/model/rateLimitHistory", () => ({
+  useRateLimitHistory: () => ({ samples: [], state: "ready" }),
+}));
 vi.mock("../model/usageAnalytics", async (original) => {
   const real = await original<typeof import("../model/usageAnalytics")>();
   return {

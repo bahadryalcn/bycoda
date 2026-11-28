@@ -223,3 +223,19 @@ projects; a group saves its own layer (`group:<id>` in project provider settings
 resolves outermost group, nearer group, then the project. Settings edits read a target's own
 values (`loadOwnProjectProviderSettings`). The Models tabs are Providers, Defaults and
 Automatic models; "Tell agents to use bykit" sits on the Providers tab.
+
+## Each machine owns its provider defaults
+
+Date: 2026-11-28
+
+Owner: "it seems the data of whichever machine's session I am working in should show", then, after comparing T3 Code: "let us do it exactly the same way, completely. Fix the phone too if there is anything to fix" (translated from Turkish)
+
+Provider defaults (default models, provider and account defaults, project and group settings)
+belong to the machine that runs the conversation. Each desktop keeps its own on its Host
+(`providerDefaults.*`, versioned with conflict retry; a three-way merge keeps edits from other
+devices). A draft aimed at another machine, on the desktop or the phone, resolves that
+machine's document with the shared resolver: project/group provider and model, then the
+device's last choice, then the machine's first provider; effort, extras and access mode come
+from the machine's layers. A choice made in the draft wins. Device preferences (last choice,
+favorites, picker layout) stay on the device. Settings saves a remote project's defaults to its
+machine and reads them back. Hosts without the capability keep device-local behavior.

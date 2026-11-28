@@ -484,6 +484,18 @@ describe("confirmed goal mutation results", () => {
     },
   );
 
+  it("sends the reviewed version with an approval or replan when the Host guards it", async () => {
+    const [current] = boardGoalsFromHost(local, [], [stored]);
+    const guarded = { ...current, decisionGuardSupported: true };
+    vi.mocked(remoteRequest).mockResolvedValue(stored);
+    await approveGoal(guarded);
+    await replanGoal(guarded, "");
+    expect(vi.mocked(remoteRequest).mock.calls.map((call) => [call[1], call[2]])).toEqual([
+      ["goals.approve", { goalId: stored.id, expectedUpdatedAt: stored.updatedAt }],
+      ["goals.replan", { goalId: stored.id, expectedUpdatedAt: stored.updatedAt }],
+    ]);
+  });
+
   it("propagates mutation failures without fabricating an updated goal", async () => {
     const [current] = boardGoalsFromHost(mac, [], [stored]);
     vi.mocked(remoteRequest).mockRejectedValue(new Error("Host unavailable"));

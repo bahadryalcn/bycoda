@@ -686,6 +686,16 @@ export class DesktopSessions {
         throw error;
       /* older desktop without the table */
     }
+    // Text typed into a composer and left unsent: the desktop keeps a row only while
+    // there is something to send, so the row's presence is the answer. Only ids are read.
+    const composerDrafts = new Set<string>();
+    if (!blocks)
+      try {
+        for (const r of db.prepare("SELECT session_id FROM composer_drafts").all())
+          composerDrafts.add(String(r.session_id));
+      } catch {
+        /* older desktop without the table */
+      }
     // Internal orchestration workers, so lists can hide them as the desktop does.
     const leads = new Map<string, string>();
     if (
@@ -709,6 +719,7 @@ export class DesktopSessions {
         const row: Row = sqlRow;
         const lead = leads.get(String(row.id));
         if (lead) row.orchestration_lead_id = lead;
+        if (composerDrafts.has(String(row.id))) row.unsent_draft = 1;
         if (summaryProjection && typeof row.summary_provider_history === "string") {
           row.provider_history = parse(row.summary_provider_history);
           row.interrupted = Number(row.summary_interrupted) !== 0;
@@ -859,6 +870,7 @@ export class DesktopSessions {
       ...(row.orchestration_lead_id
         ? { orchestrationLeadId: String(row.orchestration_lead_id) }
         : {}),
+      ...(Number(row.unsent_draft) ? { unsentDraft: true } : {}),
       origin: "desktop",
     };
   }
@@ -938,6 +950,8 @@ export class DesktopSessions {
       ids: string[];
       stored: boolean[];
       content?: string;
+      /** Sessions the database records as interrupted; `value` carries the heartbeat overlay. */
+      interrupted?: ReadonlySet<string>;
       bytes: number;
       value: { fingerprint: string; sessions: HostSessionSummary[] };
     }
@@ -1109,9 +1123,22 @@ export class DesktopSessions {
       previous.refreshed = Date.now();
       return previous.value;
     }
+    // The database says idle or interrupted; a reused base carries the last overlay instead.
+    const interrupted = complete
+      ? new Set(
+          complete.sessions
+            .filter((session) => session.status === "interrupted")
+            .map((session) => session.id),
+        )
+      : (previous!.interrupted ?? new Set<string>());
     const sessions = base.map((session, index) => ({
       ...session,
-      status: this.isRunning(session.id, stored[index]) ? ("running" as const) : ("idle" as const),
+      // The heartbeat alone decides running.
+      status: this.isRunning(session.id, stored[index])
+        ? ("running" as const)
+        : interrupted.has(session.id)
+          ? ("interrupted" as const)
+          : ("idle" as const),
     }));
     const value = {
       sessions,
@@ -1125,6 +1152,7 @@ export class DesktopSessions {
       stored,
       live,
       content: result.fingerprint,
+      interrupted,
       bytes: complete?.bytes ?? previous!.bytes,
       value,
     });

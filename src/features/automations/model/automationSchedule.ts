@@ -9,6 +9,13 @@ export type AutomationSchedule = {
   dayOfWeek: number;
 };
 
+/** A Host automation also runs once, at `runAt` (epoch ms), which the parser requires exactly
+ * for `once`; local automations and stewards recur. Shaped like the Host contract. */
+export type HostAutomationSchedule = Omit<AutomationSchedule, "scheduleKind"> & {
+  scheduleKind: AutomationScheduleKind | "once";
+  runAt?: number;
+};
+
 /** Only the newest missed occurrence is eligible; bound recovery after a long offline interval. */
 export function latestOverdueOccurrence(
   nextRunAfter: (after: number) => number,
@@ -33,7 +40,12 @@ export function isScheduleKind(value: string): value is AutomationScheduleKind {
   return value === "hourly" || value === "daily" || value === "weekdays" || value === "weekly";
 }
 
-export function nextAutomationRunAt(schedule: AutomationSchedule, after = Date.now()): number {
+export function nextAutomationRunAt(
+  schedule: AutomationSchedule | HostAutomationSchedule,
+  after = Date.now(),
+): number {
+  // Its only occurrence, even once passed: the scheduler turns it off when it runs.
+  if (schedule.scheduleKind === "once") return schedule.runAt ?? NaN;
   const start = new Date(after);
   if (!Number.isFinite(start.getTime())) return NaN;
   const [hour, minute] = parseTime(schedule.time);

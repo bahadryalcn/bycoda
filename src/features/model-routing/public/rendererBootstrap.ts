@@ -12,6 +12,7 @@ import {
 import {
   groupProviderKey,
   setProjectGroupChainReader,
+  setProjectGroupMembersReader,
 } from "../../sessions/public/projectProviders";
 
 const GROUP_KEY_PREFIX = groupProviderKey("");
@@ -40,6 +41,7 @@ setProjectGroupChainReader((key) => {
     ? projectGroupAncestorIds(key.slice(GROUP_KEY_PREFIX.length), groups, assignments)
     : projectGroupIdsToExpand(key, groups, assignments);
 });
+setProjectGroupMembersReader(() => Object.keys(loadProjectGroupAssignments(loadProjectGroups())));
 
 let started = false;
 

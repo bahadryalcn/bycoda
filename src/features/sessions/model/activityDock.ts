@@ -190,7 +190,20 @@ export function deriveActivityDock({
     handoff < 0
       ? execution
       : execution.slice(handoff === execution.length - 1 ? handoff : handoff + 1);
-  const agents = [...turn.flatMap((block) => dockAgent(block, busy)), ...delegatedAgents];
+  // Children of earlier executions stay in their transcript cards and the subagent history
+  // menu; here only those started or messaged in this execution, or still at work, count.
+  const executionStartedAt = visibleBlocks[ownerIndex]?.startedAt;
+  const currentDelegated =
+    executionStartedAt === undefined
+      ? delegatedAgents
+      : delegatedAgents.filter(
+          (agent) =>
+            agent.status === "running" ||
+            agent.needsInput ||
+            agent.startedAt === undefined ||
+            agent.startedAt >= executionStartedAt,
+        );
+  const agents = [...turn.flatMap((block) => dockAgent(block, busy)), ...currentDelegated];
   // An advisor call is part of the main agent's own answer: listed, never counted.
   const counted = agents.filter((agent) => agent.kind !== "advisor");
   const running = counted.filter((agent) => agent.status === "running").length;

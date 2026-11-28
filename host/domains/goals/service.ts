@@ -8,9 +8,14 @@ export interface HostGoalsServicePorts<Goal extends dto.HostGoal> {
     list(): Promise<Goal[]>;
     create(raw: unknown): Promise<Goal>;
     recheckFinalReview(id: string, expectedUpdatedAt: unknown): Promise<Goal>;
-    approve(id: string): Promise<Goal>;
+    approve(id: string, expectedUpdatedAt?: number): Promise<Goal>;
     update(id: string, settings: unknown, expectedUpdatedAt: unknown): Promise<Goal>;
-    replan(id: string, feedback?: unknown): Promise<Goal>;
+    replan(
+      id: string,
+      feedback?: unknown,
+      reviewed?: undefined,
+      expectedUpdatedAt?: number,
+    ): Promise<Goal>;
     cancel(id: string): Promise<Goal>;
     delete(id: string, withTasks?: boolean): Promise<void>;
   };
@@ -65,14 +70,16 @@ export function createHostGoalsService<Goal extends dto.HostGoal>(
         ports.goals.recheckFinalReview(v.goalId, v.expectedUpdatedAt),
       ),
     approve: (p: unknown, c: HostDomainContext, o: Options = {}) =>
-      execute(dto.GoalsIdParamsSchema, p, c, o, (v) => ports.goals.approve(v.goalId)),
+      execute(dto.GoalsApproveParamsSchema, p, c, o, (v) =>
+        ports.goals.approve(v.goalId, v.expectedUpdatedAt),
+      ),
     update: (p: unknown, c: HostDomainContext, o: Options = {}) =>
       execute(dto.GoalsUpdateParamsSchema, p, c, o, (v) =>
         ports.goals.update(v.goalId, v.settings, v.expectedUpdatedAt),
       ),
     replan: (p: unknown, c: HostDomainContext, o: Options = {}) =>
       execute(dto.GoalsReplanParamsSchema, p, c, o, (v) =>
-        ports.goals.replan(v.goalId, v.feedback),
+        ports.goals.replan(v.goalId, v.feedback, undefined, v.expectedUpdatedAt),
       ),
     cancel: (p: unknown, c: HostDomainContext, o: Options = {}) =>
       execute(dto.GoalsIdParamsSchema, p, c, o, (v) => ports.goals.cancel(v.goalId)),

@@ -3,6 +3,8 @@ import {
   classifyVoiceFailure,
   recentVoiceContext,
   VOICE_RECONNECT_DELAYS,
+  voiceDroppedToolsSeed,
+  voiceLostSpeechLine,
   voiceLostSpeechNotice,
   voiceResumeTurns,
 } from "./voiceReconnect";
@@ -46,6 +48,31 @@ describe("voice conversation resume", () => {
     expect(withRequest).not.toContain("x".repeat(301));
     expect(alone).toContain("Work this voice assistant started");
     expect(alone).toContain("never say work was not started unless that state confirms it");
+  });
+});
+
+describe("dropped tool outcomes and the local fallback line", () => {
+  it("seeds only tool, request id and status as data that is never re-executed", () => {
+    const seed = voiceDroppedToolsSeed([
+      { tool: "app_tool_call", requestId: "req-1", status: "accepted" },
+      { tool: "submit_work", status: "failed" },
+    ]);
+    expect(seed).toContain('{"tool":"app_tool_call","requestId":"req-1","status":"accepted"}');
+    expect(seed).toContain('{"tool":"submit_work","status":"failed"}');
+    expect(seed).toMatch(/never (?:re-?)?execute/i);
+    expect(voiceDroppedToolsSeed([])).toBe("");
+    const bounded = voiceDroppedToolsSeed(
+      Array.from({ length: 40 }, (_, index) => ({ tool: `t${index}`, status: "done" })),
+    );
+    expect(bounded).not.toContain('"t0"');
+    expect(bounded).toContain('"t39"');
+  });
+
+  it("speaks the lost-speech line in the owner's language", async () => {
+    await expect(voiceLostSpeechLine("tr")).resolves.toBe(
+      "Bağlantı koptu, son söylediğini kaçırdım, tekrar eder misin?",
+    );
+    await expect(voiceLostSpeechLine("en")).resolves.toContain("repeat");
   });
 });
 

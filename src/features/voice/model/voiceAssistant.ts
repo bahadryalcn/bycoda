@@ -48,6 +48,8 @@ export type VoiceAssistantInput = {
   onFailure?: (message: string) => void;
   /** Owner persona block from voicePersonaInstructions; style only. */
   persona?: string;
+  /** Language lock or accepted spoken language code for progress, failure and limit texts. */
+  language?: string;
 };
 
 type Decision =
@@ -176,7 +178,7 @@ export async function converseWithAssistant(
   } catch (error) {
     // Cancellation stays silent; any other failure is spoken, bounded and free of internals.
     if (input.signal.aborted) throw error;
-    const reply = voiceFailureReply(input.transcript, error);
+    const reply = voiceFailureReply(input.transcript, error, input.language);
     input.onFailure?.(reply);
     return { action: "reply", reply, requestIds: observedRequestIds(observations) };
   }
@@ -236,13 +238,13 @@ async function runTurn(
       input.signal.throwIfAborted();
       return {
         action: "reply",
-        reply: summary || voiceLimitFallback(input.transcript),
+        reply: summary || voiceLimitFallback(input.transcript, input.language),
         requestIds: observedRequestIds(observations),
       };
     }
     if (!progressSent && turn > 0 && elapsedSince(startedAt) >= VOICE_PROGRESS_AFTER_MS) {
       progressSent = true;
-      input.onProgress?.(voiceProgressText(input.transcript));
+      input.onProgress?.(voiceProgressText(input.transcript, input.language));
     }
     const key = callKey(decision.name, decision.args);
     let result: unknown;

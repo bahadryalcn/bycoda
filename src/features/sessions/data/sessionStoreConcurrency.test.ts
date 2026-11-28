@@ -67,6 +67,19 @@ describe("session persistence concurrency", () => {
     });
   });
 
+  it("notifies subscribers once when a read confirms a deleted conversation", async () => {
+    const { getSession, getDeletedSessionsRevision, subscribeDeletedSessions } = await loadStore();
+    const listener = vi.fn();
+    const unsubscribe = subscribeDeletedSessions(listener);
+    const before = getDeletedSessionsRevision();
+    mocks.invoke.mockRejectedValue("Session was deleted");
+    expect(await getSession("other-window")).toBeNull();
+    expect(await getSession("other-window")).toBeNull();
+    expect(listener).toHaveBeenCalledOnce();
+    expect(getDeletedSessionsRevision()).toBe(before + 1);
+    unsubscribe();
+  });
+
   it("does not treat unreadable deletion status as an empty result", async () => {
     const { listDeletedSessionIds } = await loadStore();
     mocks.invoke.mockResolvedValue(undefined);
@@ -119,6 +132,28 @@ describe("session persistence concurrency", () => {
     await deleteSession("deleted-during-read");
     reading.resolve({ ...session("deleted-during-read"), createdAt: 1, updatedAt: 1 });
     expect(await result).toBeNull();
+  });
+
+  it("reports whether the stored transcript already holds every block of a copy", async () => {
+    const { storeCoversSession } = await loadStore();
+    const stored = {
+      ...session("advanced"),
+      blocks: [
+        { id: "user", role: "user", text: "hello" },
+        { id: "reply", role: "assistant", text: "newer elsewhere" },
+      ],
+      createdAt: 1,
+      updatedAt: 2,
+    };
+    mocks.invoke.mockImplementation((command: string) =>
+      Promise.resolve(command === "session_get" ? stored : undefined),
+    );
+    const copy = { ...session("advanced"), busy: false };
+    expect(await storeCoversSession(copy)).toBe(true);
+    const unique = { id: "local-only", role: "user" as const, text: "typed here" };
+    expect(await storeCoversSession({ ...copy, blocks: [...copy.blocks, unique] })).toBe(false);
+    mocks.invoke.mockResolvedValue(null);
+    expect(await storeCoversSession(copy)).toBe(false);
   });
 
   it("passes original dates for a newly adopted row without changing ordinary saves", async () => {

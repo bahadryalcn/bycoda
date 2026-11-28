@@ -33,7 +33,9 @@ export type ButtonVariant =
   | "item"
   | "tab"
   | "chip"
-  | "caption";
+  | "caption"
+  /** Secondary states without the resting fill: a hairline-bordered action on a busy chrome surface. */
+  | "outline";
 export type ButtonShape = "default" | "pill";
 export type ButtonTone = "neutral" | "accent" | "info" | "success" | "warning" | "danger";
 
@@ -408,8 +410,13 @@ export function Button({
   };
   useEffect(() => () => void clearLongPress(), []);
   const insetText = inset === "text";
-  // Chips and window caption controls use ghost interaction roles.
-  const hierarchy = variant === "chip" || variant === "caption" ? "ghost" : variant;
+  // Chips and window caption controls use ghost interaction roles; outline keeps secondary's.
+  const hierarchy =
+    variant === "chip" || variant === "caption"
+      ? "ghost"
+      : variant === "outline"
+        ? "secondary"
+        : variant;
   const resolvedTone: ButtonTone = tone ?? "neutral";
   const structural = variant === "item" || variant === "tab";
   // A text action with a start icon swaps that icon for the spinner in the same slot.

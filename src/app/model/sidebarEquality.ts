@@ -50,6 +50,7 @@ function sessionSummaryEqual(a: SessionSummary, b: SessionSummary): boolean {
     a.archived === b.archived &&
     a.pinned === b.pinned &&
     a.draft === b.draft &&
+    a.unsentDraft === b.unsentDraft &&
     a.automationId === b.automationId &&
     plainEqual(a.delegationParent, b.delegationParent) &&
     plainEqual(a.backgroundOwner, b.backgroundOwner) &&

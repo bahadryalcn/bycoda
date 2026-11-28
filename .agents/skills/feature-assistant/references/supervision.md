@@ -21,7 +21,10 @@ contracts live in [Room, capture and delivery](room-and-delivery.md).
 
 - A normal coding session is followed with `trackDirectWork({ kind: "session", ... requestedBy })`;
   the reader uses the session list summary (desktop-live sessions included) and idle counts as done
-  only after the turn ran. Tracked work ticks while the Assistant is paused: observation is not an effect.
+  only after the turn ran. A session follow covers one turn: it ends after the first done or failed
+  state (waiting and stalled keep it open), and the session list is read once per project per tick.
+  A create whose submit was refused is not followed. Tracked work ticks while the Assistant is paused:
+  observation is not an effect.
 
 - Host PR watches (`host/assistant/work/assistant-pr-watch.ts`, Room tools `pullRequests.assistant*`) read
   GitHub only through the read-only `PrReader` and notify on transitions; they never write.

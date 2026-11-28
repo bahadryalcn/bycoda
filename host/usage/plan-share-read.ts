@@ -1,8 +1,11 @@
 import { rowCost, rowTokens } from "../../src/features/providers/model/usagePricing";
 import {
   PlanShareParamsSchema,
+  type PlanShareObservation,
+  type PlanShareParams,
   type PlanShareResult,
 } from "../../src/shared/model/host-contracts/usage-plan-share";
+import type { QuotaHistoryStore } from "./quota-history";
 import { loadPricing } from "./cost-report";
 import { scanLogs, type Provider } from "./cost-scan";
 import { computePlanShare, type PlanShareTurn } from "./plan-share";
@@ -11,8 +14,33 @@ export type PlanShareDeps = {
   environmentId: string;
   /** Log directories per provider account, keyed `provider:accountId`. */
   accountRoots: () => Promise<Record<string, { provider: Provider; roots: string[] }>>;
+  /** This Host's recorded quota history, used when the caller sends no observations. */
+  history?: Pick<QuotaHistoryStore, "read">;
   now?: () => number;
 };
+
+const KIND = { fiveHour: "session", weekly: "weekly" } as const;
+/** Same bound the caller-supplied observations have. */
+const MAX_OBSERVATIONS = 16_000;
+
+async function recordedObservations(
+  deps: PlanShareDeps,
+  params: PlanShareParams,
+): Promise<PlanShareObservation[]> {
+  if (params.observations) return params.observations;
+  if (!deps.history) return [];
+  const { samples } = await deps.history.read({
+    kinds: [KIND[params.window]],
+    ...(params.accounts ? { accounts: params.accounts } : {}),
+  });
+  return samples.slice(-MAX_OBSERVATIONS).map((sample) => ({
+    account: sample.account,
+    at: sample.at,
+    usedPercent: sample.used,
+    windowMinutes: sample.minutes,
+    resetsAt: sample.resetsAt,
+  }));
+}
 
 const DAY_MS = 86_400_000;
 /**
@@ -30,8 +58,8 @@ const folderName = (path: string) =>
 
 /**
  * `usage.planShare.read`: reads each account's provider logs (never another account's), prices
- * every request and attributes the supplied quota observations to sessions. Observations come from
- * the caller because only the desktop keeps quota history.
+ * every request and attributes this Host's recorded quota history (or observations an older
+ * desktop still sends) to sessions.
  */
 export async function readPlanShare(deps: PlanShareDeps, value: unknown): Promise<PlanShareResult> {
   const params = PlanShareParamsSchema.parse(value);
@@ -70,7 +98,7 @@ export async function readPlanShare(deps: PlanShareDeps, value: unknown): Promis
     accounts: computePlanShare({
       window: params.window,
       now,
-      observations: params.observations,
+      observations: await recordedObservations(deps, params),
       turns,
       accounts: params.accounts,
       sessionIds: params.sessionIds,

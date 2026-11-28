@@ -310,6 +310,8 @@ export type HostSessionSummary = Omit<HostSession, "session" | "blockRevisions" 
   worktreeCwd?: string;
   repo?: string;
   draft?: boolean;
+  /** The machine's composer holds text or attachments typed into it and not sent yet. */
+  unsentDraft?: boolean;
   /** Set when the session lives in the bycoda app on the host machine, not yet adopted by the host. */
   origin?: "desktop";
   /** Internal orchestration worker: the lead conversation that owns it. Lists hide it. */

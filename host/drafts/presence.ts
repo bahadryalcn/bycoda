@@ -3,6 +3,8 @@ import { z } from "zod";
 import { readStateFile, writeFileAtomic } from "../storage/atomic-write";
 
 export const DRAFT_PRESENCE_METHOD = "drafts.presence.report";
+/** Advertised when session lists mark rows whose draft any paired device reported. */
+export const DRAFT_PRESENCE_LIST_CAPABILITY = "drafts.presence.list.v1";
 export const DraftPresenceReport = z
   .object({
     clientId: z.string().min(1).max(128),
@@ -40,6 +42,10 @@ function sameSessions(a: string[], b: string[]): boolean {
 /** Single-owner Host: all paired devices belong to its owner. No device may clear another. */
 export class DraftPresenceRegistry {
   private snapshots: Snapshot[] = [];
+  /** Moves whenever a client's reported draft set changes; list caches key on it. */
+  private changes = 0;
+  /** Told after a reported draft set changed, so open session lists refresh their marks. */
+  onChange?: () => void;
   /** Clock of the last durable write; 0 makes the first report after a restart refresh the file. */
   private persistedAt = 0;
   private tail = Promise.resolve();
@@ -94,10 +100,37 @@ export class DraftPresenceRegistry {
         this.persistedAt = now;
       }
       this.snapshots = next;
+      if (changed) {
+        this.changes += 1;
+        this.onChange?.();
+      }
     });
     this.tail = operation.catch(() => {});
     await operation;
     return { accepted: true };
+  }
+  /** Changes when any client's reported draft set changes. */
+  version(): number {
+    return this.changes;
+  }
+  /**
+   * Sessions any paired device reports holding unsent composer text, for list rows. Unlike
+   * `hasUnsentDraft` this never answers "unknown": a row is marked only when a report says so.
+   */
+  async draftSessionIds(): Promise<ReadonlySet<string>> {
+    try {
+      await this.ready;
+      await this.tail;
+      const devices = await this.devices();
+      const now = this.now();
+      return new Set(
+        this.snapshots
+          .filter((row) => devices.includes(row.deviceId) && !expiredClean(row, now))
+          .flatMap((row) => row.sessionIds),
+      );
+    } catch {
+      return new Set();
+    }
   }
   /** Paired device ids; a batch caller reads them once and passes them to `hasUnsentDraft`. */
   listDevices(): Promise<string[]> {

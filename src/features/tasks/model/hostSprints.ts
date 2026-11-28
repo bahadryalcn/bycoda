@@ -35,6 +35,31 @@ export type HostSprint = SprintFields & {
   startedAt?: number;
   completedAt?: number;
 };
+/** Where a closing sprint's unfinished work goes by default: the earliest planned
+ * sprint holding every task's project, else the backlog (`null`). The Host applies
+ * it to an omitted rollover and the completion dialog preselects it. */
+export function defaultRolloverTarget(
+  sprints: readonly HostSprint[],
+  completingId: string,
+  tasks: readonly Pick<SprintProjectRef, "environmentId" | "projectId">[],
+): string | null {
+  const [next] = sprints
+    .filter(
+      (sprint) =>
+        sprint.id !== completingId &&
+        sprint.state === "planned" &&
+        tasks.every((task) =>
+          sprint.projects.some((project) => sprintProjectKey(project) === sprintProjectKey(task)),
+        ),
+    )
+    .sort(
+      (a, b) =>
+        (a.startsAt ?? Infinity) - (b.startsAt ?? Infinity) ||
+        a.createdAt - b.createdAt ||
+        a.id.localeCompare(b.id),
+    );
+  return next?.id ?? null;
+}
 export type SprintCommand = { requestId: string; expectedRevision: number };
 export type SprintCompleteInput = SprintCommand & {
   rollover?: { taskKeys: string[]; targetSprintId: string | null };

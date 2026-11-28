@@ -52,6 +52,31 @@ it("emits immutable transition once and retains it across failed delivery and re
   });
   expect(attempts).toHaveLength(2);
 });
+it("replaces an earlier trigger and skips tasks an automation or steward opened", async () => {
+  const { store } = await fixture();
+  // The definition an earlier Host installed, which emitted every task transition.
+  await store.db.exec(`DROP TRIGGER automation_task_transition;
+    CREATE TRIGGER automation_task_transition AFTER UPDATE ON tasks
+    WHEN json_extract(NEW.value,'$.status') IN ('done','blocked') BEGIN
+      INSERT INTO automation_event_outbox(id,kind,project_id)
+      VALUES ('transition:' || lower(hex(randomblob(16))),'task.finished','project');
+    END`);
+  const restarted = new AutomationEventOutbox(store);
+  await restarted.prepare();
+  for (const source of ["automation", "steward", "manual"]) {
+    await store.db
+      .prepare("INSERT INTO tasks VALUES (?,?)")
+      .run(source, JSON.stringify({ status: "running", projectId: "project", source }));
+    await store.db
+      .prepare("UPDATE tasks SET value=json_set(value,'$.status','done') WHERE id=?")
+      .run(source);
+  }
+  const events: AutomationTransitionEvent[] = [];
+  await restarted.drain(async (event) => {
+    events.push(event);
+  });
+  expect(events).toHaveLength(1);
+});
 it("rolls event back with source transition", async () => {
   const { store, outbox } = await fixture();
   await expect(

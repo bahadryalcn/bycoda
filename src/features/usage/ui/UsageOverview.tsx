@@ -319,7 +319,7 @@ export function UsageOverview({
         ? {
             start:
               view === "limits"
-                ? quotaHistory.reduce(
+                ? quotaHistory.samples.reduce(
                     (first, sample) => Math.min(first, sample.at),
                     interval.end - 86_400_000,
                   )

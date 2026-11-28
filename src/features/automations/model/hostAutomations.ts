@@ -1,6 +1,10 @@
 import { isRemoteProvider, type RemoteProvider } from "../../connections/model/protocol";
 import { RUNTIME_MODES, type RuntimeMode } from "../../sessions/model/session";
-import { isScheduleKind, type AutomationSchedule } from "./automationSchedule";
+import {
+  isScheduleKind,
+  type AutomationScheduleKind,
+  type HostAutomationSchedule,
+} from "./automationSchedule";
 import type { AutomationRunStatus } from "./automations";
 import {
   crewIncompatibility,
@@ -11,6 +15,7 @@ import {
 } from "../../../shared/model/host-contracts/work-executor";
 import {
   RecipeSchema,
+  type AutomationRunReason,
   type Recipe,
   type RecipeInstance,
 } from "../../../shared/model/host-contracts/automations";
@@ -29,7 +34,7 @@ export const HOST_AUTOMATION_PROJECT_TASKS = "automations.project-tasks";
 export const HOST_AUTOMATION_PROJECT_SCAN = "automations.project-scan";
 export const HOST_AUTOMATION_RECIPES = "automations.recipes";
 
-export type HostAutomationInput = AutomationSchedule & {
+export type HostAutomationInput = HostAutomationSchedule & {
   template?: { kind: "project-scan"; sourceStewardId: string };
   /** Ordered steps each occurrence runs instead of one prompt; the Host numbers its versions. */
   recipe?: Recipe;
@@ -106,6 +111,8 @@ export type HostAutomationRun = {
   /** The session turn this run started. */
   runId?: string;
   error?: string;
+  /** Why it was skipped or failed, when the Host knows; `error` is only its English wording. */
+  reason?: AutomationRunReason;
   /** While running: the session is waiting on an approval or a question. */
   needsInput?: boolean;
 };
@@ -161,8 +168,18 @@ export function parseHostAutomation(input: unknown): HostAutomationInput {
     throw new Error("Invalid automation model");
   if (!RUNTIME_MODES.includes(v.runtimeMode as never))
     throw new Error("Invalid automation run mode.");
-  if (typeof v.scheduleKind !== "string" || !isScheduleKind(v.scheduleKind))
+  if (
+    typeof v.scheduleKind !== "string" ||
+    (v.scheduleKind !== "once" && !isScheduleKind(v.scheduleKind))
+  )
     throw new Error("Invalid automation schedule.");
+  // The Host checks that a one-time run is ahead when it turns the automation on.
+  if (v.scheduleKind === "once" && !Number.isSafeInteger(v.runAt))
+    throw new Error("A one-time automation needs a run time.");
+  if (v.scheduleKind !== "once" && v.runAt !== undefined)
+    throw new Error("Only a one-time automation has a run time.");
+  if (v.scheduleKind === "once" && v.trigger !== undefined)
+    throw new Error("A one-time automation runs at its time, not on a trigger.");
   if (typeof v.time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(v.time))
     throw new Error("Invalid automation time.");
   const settings = v.modelSettings ?? {};
@@ -176,12 +193,24 @@ export function parseHostAutomation(input: unknown): HostAutomationInput {
     throw new Error("Invalid automation options");
   const executor = parseWorkExecutor(v.executor);
   const helpers = parseWorkHelpers(v.helpers);
+  // A General automation runs in a Room session, not a project task, so these would be dropped.
+  if (!v.projectId && (executor || helpers || v.isolate !== undefined))
+    throw new Error("Who runs it, helpers and worktree need a project.");
   if (executor?.kind === "crew") {
     const conflict = crewIncompatibility({
       isolate: v.isolate as boolean | undefined,
       modelChoice: v.modelChoice as { kind: string } | undefined,
     });
     if (conflict) throw new Error(`${conflict.field}: ${conflict.reason}`);
+  }
+  // Each step runs with the automation's settings, so a crew step is checked against them too.
+  for (const step of recipe?.steps ?? []) {
+    if (step.kind !== "task" || (step.executor ?? executor)?.kind !== "crew") continue;
+    const conflict = crewIncompatibility({
+      isolate: v.isolate as boolean | undefined,
+      modelChoice: (step.modelChoice ?? v.modelChoice) as { kind: string } | undefined,
+    });
+    if (conflict) throw new Error(`${step.title}: ${conflict.field}: ${conflict.reason}`);
   }
   let trigger: HostAutomationInput["trigger"];
   if (v.trigger !== undefined) {
@@ -212,6 +241,9 @@ export function parseHostAutomation(input: unknown): HostAutomationInput {
           | "automation.failed",
       };
     else throw new Error("Invalid automation trigger");
+    // Events come from one project's work; a General automation would catch every project's.
+    if (trigger.kind === "event" && !v.projectId)
+      throw new Error("An event trigger needs a project.");
   }
   if (
     v.template !== undefined &&
@@ -244,7 +276,9 @@ export function parseHostAutomation(input: unknown): HostAutomationInput {
     model: v.model,
     modelSettings: settings as Record<string, string>,
     runtimeMode: v.runtimeMode as RuntimeMode,
-    scheduleKind: v.scheduleKind,
+    ...(v.scheduleKind === "once"
+      ? { scheduleKind: "once" as const, runAt: v.runAt as number }
+      : { scheduleKind: v.scheduleKind as AutomationScheduleKind }),
     minute: whole(v.minute, 0, 59, "time"),
     time: v.time,
     dayOfWeek: whole(v.dayOfWeek, 0, 6, "time"),

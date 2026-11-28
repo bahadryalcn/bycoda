@@ -21,6 +21,15 @@ describe("related work", () => {
     expect(rows).toEqual(["plain", "crew-1", "orphan"]);
   });
 
+  it("keeps a task of a deleted epic on the board", () => {
+    const all = [task("kept", { goalId: "g" }), task("gone", { goalId: "deleted" })];
+    const known = new Set(["m:g"]);
+    expect(all.filter((entry) => !isSubordinateTask(entry, all, known)).map((e) => e.id)).toEqual([
+      "gone",
+    ]);
+    expect(isSubordinateTask(task("other", { goalId: "g" }), all, new Set(["x:g"]))).toBe(false);
+  });
+
   it("does not match a crew task of another machine", () => {
     const all = [
       task("a", { crewExecutionId: "run" }),

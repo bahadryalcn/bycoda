@@ -33,9 +33,12 @@ export const STORY_POINTS = SPRINT_STORY_POINTS;
 const COORDINATOR_KEY = "bycoda.tasks.planning-environment.v1";
 const EMPTY_BOARD: SprintBoard = { sprints: [], planning: [], sources: [] };
 const EMPTY_SYNC_ERRORS: string[] = [];
+const NO_CONTEXTS: SprintGoalContext[] = [];
 const EMPTY_SYNC_FAILURES: Record<string, string> = {};
 export const SPRINT_POLL_MS = 15_000;
 export const SPRINT_MAX_BACKOFF_MS = 300_000;
+/** Planning resynchronizes a source older than this, ahead of the Host's 60 s limit. */
+const PLAN_FRESH_MS = 45_000;
 
 /** Everything the planning Host last told us, tagged with the coordinator it
  * came from. State from another coordinator is ignored when read, so changing
@@ -600,8 +603,18 @@ export function useSprintBoard(
     if (task.stale) throw new Error("Reconnect this task's machine before changing its plan.");
     const ref = taskRef(task);
     if (!ref) throw new Error("This task's machine is not connected.");
-    // A newly created task may not have reached the coordinator's source journal yet.
-    if (!knownTasks.current.has(sprintTaskKey(ref))) await read();
+    // A newly created task may not have reached the coordinator's source journal yet,
+    // and the Host refuses planning once the machine's last sync is older than 60 s.
+    const source = dataRef.current.sources.find(
+      (entry) => entry.environmentId === ref.environmentId,
+    );
+    if (
+      !knownTasks.current.has(sprintTaskKey(ref)) ||
+      !source ||
+      source.caughtUp === false ||
+      Date.now() - source.syncedAt > PLAN_FRESH_MS
+    )
+      await read();
     if (epoch !== generation.current)
       throw new Error("The planning Host changed. Refresh before saving.");
     const previous = dataRef.current.planning.find(
@@ -762,6 +775,8 @@ export function useSprintBoard(
     sprints: data.sprints,
     planning,
     sources: data.sources,
+    /** Epic planning contexts; an older planning Host sends none. */
+    contexts: data.contexts ?? NO_CONTEXTS,
     loading,
     error,
     syncErrors,

@@ -1,3 +1,4 @@
+import { t } from "../../../shared/i18n";
 import { projectDisplayName } from "../../projects/model/projectNames";
 
 import { taskNeedsInput } from "../../../shared/model/host-contracts/task-stop";
@@ -89,9 +90,9 @@ export function buildDailySummary(input: DailySummaryInput): DailySummary {
   const waiting = new Map<string, SummaryTask>();
   for (const task of tasks) {
     if (task.status === "review")
-      waiting.set(summaryTaskKey(task), entry(task, "Ready for review"));
+      waiting.set(summaryTaskKey(task), entry(task, t("Ready for review")));
     else if (taskNeedsInput(task) && (task.status === "running" || task.status === "verifying"))
-      waiting.set(summaryTaskKey(task), entry(task, "Needs your input"));
+      waiting.set(summaryTaskKey(task), entry(task, t("Needs your input")));
   }
   const goals = input.goals.filter((goal) => !goal.stale);
   const progress = (goal: BoardGoal): SummaryGoal => ({
@@ -134,12 +135,14 @@ export function buildDailySummary(input: DailySummaryInput): DailySummary {
 /** One short line for the notification, e.g. "3 finished · 1 blocked". */
 export function summaryHeadline(summary: DailySummary): string {
   const parts = [
-    summary.finished.length ? `${summary.finished.length} finished` : "",
-    summary.blocked.length ? `${summary.blocked.length} blocked` : "",
-    summary.waiting.length ? `${summary.waiting.length} waiting for you` : "",
+    summary.finished.length ? t("{p0} finished", { p0: summary.finished.length }) : "",
+    summary.blocked.length ? t("{p0} blocked", { p0: summary.blocked.length }) : "",
+    summary.waiting.length ? t("{p0} waiting for you", { p0: summary.waiting.length }) : "",
     summary.suggestions.length
-      ? `${summary.suggestions.length} new ${summary.suggestions.length === 1 ? "suggestion" : "suggestions"}`
+      ? summary.suggestions.length === 1
+        ? t("{p0} new suggestion", { p0: 1 })
+        : t("{p0} new suggestions", { p0: summary.suggestions.length })
       : "",
   ].filter(Boolean);
-  return parts.length ? parts.join(" · ") : "No background activity";
+  return parts.length ? parts.join(" · ") : t("No background activity");
 }

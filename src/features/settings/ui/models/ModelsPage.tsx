@@ -36,6 +36,7 @@ import { persistProviderPreference } from "../../../providers/public/providerPre
 import {
   EMPTY_DRAFT,
   defaultsTargetLabel,
+  draftSize,
   parseAccountDraftKey,
   parseTargetValue,
   selectedTargets,
@@ -44,6 +45,11 @@ import {
   targetValue,
 } from "../../model/providerDefaultsDraft";
 import { defaultsDraftChanges } from "./defaultsChanges";
+import { parseRemotePath } from "../../../connections/public/remoteProjects";
+import {
+  mirrorRemoteProjectDefaults,
+  publishRemoteProjectDefaults,
+} from "../../../connections/public/remoteProjectDefaults";
 import { saveDefaultsTargetsWithDelegation } from "../../model/providerDefaultsSave";
 import { useDelegationProfile } from "../../../model-routing/public/delegation";
 import { prepareDefaultsDraft } from "../../model/providerDefaultsSupport";
@@ -162,6 +168,20 @@ export function ModelsPage({
     transactionKey + ":outcome",
     { state: "idle" },
   );
+  // A project on another machine shows what that machine keeps now; it owns those defaults.
+  // Skipped while a draft is open so the values under an edit do not move.
+  const remoteProjects = targets.flatMap((entry) =>
+    entry.kind === "project" && parseRemotePath(entry.path) ? [entry.path] : [],
+  );
+  useQuery({
+    queryKey: ["settings", "remote-project-defaults", remoteProjects],
+    queryFn: async () => {
+      await mirrorRemoteProjectDefaults(remoteProjects);
+      return true;
+    },
+    enabled: tab === "defaults" && remoteProjects.length > 0 && draftSize(draft) === 0,
+    staleTime: 0,
+  });
   const setDraft = (next: typeof draft) => {
     setDraftState(next);
     setSaveState({ state: "idle" });
@@ -233,10 +253,14 @@ export function ModelsPage({
             () => resetProjectSessionPreferences(project),
             projectProviderSettingsPersisted,
           );
-          setSaveState(
-            outcome.state === "saved"
-              ? { state: "saved", target: defaultsTargetLabel(target) }
-              : { state: "error", message: outcome.message },
+          if (outcome.state !== "saved") {
+            setSaveState({ state: "error", message: outcome.message });
+            return;
+          }
+          // The machine that keeps a remote project forgets its overrides too.
+          void publishRemoteProjectDefaults(project).then(
+            () => setSaveState({ state: "saved", target: defaultsTargetLabel(target) }),
+            (error: unknown) => setSaveState({ state: "error", message: errorText(error) }),
           );
         }
       : null,

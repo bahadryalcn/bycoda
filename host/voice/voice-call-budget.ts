@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { VOICE_TOOL_HOST_BUDGET_MS } from "../../src/features/voice/model/voiceRuntimeDeadline";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
+import { VoiceToolError } from "./voice-tool-error";
 
 /** A capture proof stays reusable by the stages of one call for this long. */
 export const VOICE_CALL_PROOF_MAX_AGE_MS = 5_000;
@@ -38,9 +39,24 @@ export function rememberVoiceCallProof(key: string, proof: unknown): void {
 
 const disclosureStages = new AsyncLocalStorage<true>();
 
-/** Marks the project-result-disclosure stage: the only stage that may take a remembered proof. */
-export function withVoiceDisclosureStage<T>(run: () => Promise<T>): Promise<T> {
-  return disclosureStages.run(true, run);
+/**
+ * The disclosure stage keeps at least this long for its capture, however much of the budget the
+ * room operation used (an owner approval wait counts against it).
+ */
+export const VOICE_DISCLOSURE_FLOOR_MS = 5_000;
+
+/**
+ * Marks the project-result-disclosure stage: the only stage that may take a remembered proof.
+ * The room operation already ran, so no failure in here may claim that nothing happened.
+ */
+export async function withVoiceDisclosureStage<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await disclosureStages.run(true, run);
+  } catch (error) {
+    if (error instanceof VoiceToolError && error.preEffect)
+      throw new VoiceToolError(error.code, error.message, false);
+    throw error;
+  }
 }
 
 /**
@@ -63,6 +79,9 @@ export function takeVoiceCallProof<T>(key: string): T | undefined {
 export function remainingVoiceCallBudgetMs(): number | undefined {
   const budget = budgets.getStore();
   return budget && !budget.done
-    ? Math.max(0, budget.totalMs - elapsedSince(budget.startedAt))
+    ? Math.max(
+        disclosureStages.getStore() ? VOICE_DISCLOSURE_FLOOR_MS : 0,
+        budget.totalMs - elapsedSince(budget.startedAt),
+      )
     : undefined;
 }

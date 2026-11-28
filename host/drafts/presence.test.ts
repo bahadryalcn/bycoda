@@ -39,6 +39,19 @@ async function setup() {
     },
   };
 }
+it("lists every paired device's reported drafts and announces only real changes", async () => {
+  const { registry, report, revokePhone } = await setup();
+  const changes: number[] = [];
+  registry.onChange = () => changes.push(registry.version());
+  expect([...(await registry.draftSessionIds())]).toEqual([]);
+  await report("desktop", ["mine"]);
+  await report("phone", ["typed-on-phone"]);
+  await report("phone", ["typed-on-phone"]);
+  expect([...(await registry.draftSessionIds())].sort()).toEqual(["mine", "typed-on-phone"]);
+  expect(changes).toEqual([1, 2]);
+  revokePhone();
+  expect([...(await registry.draftSessionIds())]).toEqual(["mine"]);
+});
 it("unknown paired clients block, every clean client allows", async () => {
   const { registry, report } = await setup();
   expect(await registry.hasUnsentDraft("s", 1000)).toBeUndefined();

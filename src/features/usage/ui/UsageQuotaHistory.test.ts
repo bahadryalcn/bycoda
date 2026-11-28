@@ -2,9 +2,14 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-const { history } = vi.hoisted(() => ({ history: [] as Record<string, unknown>[] }));
+const { history, historyState } = vi.hoisted(() => ({
+  history: [] as Record<string, unknown>[],
+  historyState: { value: "ready" },
+}));
 const prefs = vi.hoisted(() => ({ remaining: false }));
-vi.mock("../../providers/model/rateLimitHistory", () => ({ useRateLimitHistory: () => history }));
+vi.mock("../../providers/model/rateLimitHistory", () => ({
+  useRateLimitHistory: () => ({ samples: history, state: historyState.value }),
+}));
 vi.mock("../../settings/model/displayPrefs", () => ({
   useShowRemainingUsage: () => prefs.remaining,
 }));
@@ -199,6 +204,34 @@ it("sorts Time and Reset chronologically over year boundaries, with missing rese
     vi.unstubAllGlobals();
   }
 });
+it.each([
+  ["unavailable", "This computer's Host does not keep limit history yet"],
+  ["error", "Limit history could not be read"],
+  ["ready", "No limit history yet"],
+])("tells a %s history apart from an empty one", async (state, message) => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  history.splice(0, history.length);
+  historyState.value = state;
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        createElement(QuotaHistory, {
+          window: { start: 0, end: 200 },
+          filters: { provider: [], account: [], project: [], model: [], group: [], machine: [] },
+          accounts: [{ id: "work", provider: "claude" as const, label: "Work" }],
+        }),
+      ),
+    );
+    expect(host.textContent).toContain(message);
+  } finally {
+    historyState.value = "ready";
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
 it("bounds plot nodes for thousands of samples while the review table and count keep the data", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   // happy-dom has no layout: give the windowed table a viewport and row heights.

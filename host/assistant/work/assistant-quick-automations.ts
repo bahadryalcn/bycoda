@@ -65,7 +65,7 @@ export type AssistantQuickAutomationResult = {
 };
 export type AssistantQuickAutomationService = Pick<
   HostAutomations,
-  "list" | "save" | "withAuthorization" | "usesStore" | "scheduleOnce"
+  "list" | "save" | "withAuthorization" | "usesStore"
 >;
 const ONCE_WINDOW = "A one-time automation must run at a future time within one year.";
 const quickAutomationRunAtValid = (runAt: number | undefined, now: number) =>
@@ -88,19 +88,8 @@ function normalizedQuickAutomationAction(
   };
 }
 export function assistantQuickAutomationConfiguration(job: AssistantQuickAutomationJob) {
-  const { kind: _, runAt, ...action } = normalizedQuickAutomationAction(job.quickAction);
-  // A one-time run is stored as a daily schedule at its local time and armed with `scheduleOnce` after saving.
-  const at = new Date(runAt ?? 0);
-  const once =
-    runAt === undefined
-      ? {}
-      : {
-          scheduleKind: "daily",
-          minute: 0,
-          time: `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`,
-          dayOfWeek: at.getDay(),
-        };
-  return parseHostAutomation({ id: assistantQuickAutomationId(job.id), ...action, ...once });
+  const { kind: _, ...action } = normalizedQuickAutomationAction(job.quickAction);
+  return parseHostAutomation({ id: assistantQuickAutomationId(job.id), ...action });
 }
 export function assistantQuickAutomationFingerprint(job: AssistantQuickAutomationJob) {
   return createHash("sha256")
@@ -285,7 +274,6 @@ export class HostAssistantQuickAutomations {
             throw new Error(
               "The actual automation configuration did not match the owner's reviewed payload.",
             );
-          if (runAt !== undefined) await automations.scheduleOnce(automationId, runAt);
           await this.write({
             ...receipt!,
             state: "completed",

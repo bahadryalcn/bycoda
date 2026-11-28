@@ -617,6 +617,37 @@ describe("host automations", () => {
       "Automation event identity changed",
     );
   });
+  it("opens an event occurrence only for a task no automation or steward opened", async () => {
+    const { automations, input, store, tasks } = await setup();
+    await automations.save(input({ trigger: { kind: "event", event: "task.finished" } }));
+    await tasks.list();
+    const finish = async (id: string, source?: string) => {
+      const task = {
+        id,
+        title: id,
+        prompt: id,
+        projectId: input().projectId,
+        status: "todo",
+        ...(source ? { source } : {}),
+        ...(source === "automation" ? { automationId: id === "own" ? "nightly" : "other" } : {}),
+        createdAt: 1,
+        updatedAt: 1,
+      };
+      await store.db.prepare("INSERT INTO tasks VALUES (?, ?)").run(id, JSON.stringify(task));
+      await store.db
+        .prepare("UPDATE tasks SET value=json_set(value,'$.status','done') WHERE id=?")
+        .run(id);
+      await automations.tick();
+    };
+    // Its own task, another automation's task and a steward's task finish, even after the
+    // run that opened them closed: none opens an occurrence.
+    await finish("own", "automation");
+    await finish("other", "automation");
+    await finish("steward", "steward");
+    expect(await automations.runs("nightly")).toEqual([]);
+    await finish("manual");
+    expect(await automations.runs("nightly")).toHaveLength(1);
+  });
   it("records event rows only for matches and keeps dedupe after the automation is disabled", async () => {
     const { automations, input, store } = await setup();
     const trigger = { kind: "event", event: "task.finished" };
@@ -994,6 +1025,82 @@ describe("host automations", () => {
     ).toBeUndefined();
     expect((await automations.list())[0].needsInput).toBeUndefined();
   });
+});
+it("refuses to delete a task an active automation run owns, so the run never loses it", async () => {
+  const f = await setup();
+  await f.automations.save(f.input());
+  const pending = await f.automations.runNow("nightly");
+  await expect(f.tasks.delete(pending.taskId!)).rejects.toMatchObject({
+    code: "automation_run_active",
+    message: "An automation run is still using this task. Stop that run before deleting the task.",
+  });
+  await f.automations.tick();
+  expect(await f.tasks.get(pending.taskId!)).toBeDefined();
+  expect((await f.automations.runs("nightly"))[0]).toMatchObject({
+    id: pending.id,
+    status: "pending",
+  });
+  expect(
+    await f.store.db
+      .prepare("SELECT task_id FROM automation_tasks WHERE run_id=?")
+      .get(pending.id),
+  ).toMatchObject({ task_id: pending.taskId });
+  await f.automations.stopRun("nightly", pending.id);
+  await f.tasks.delete(pending.taskId!);
+  expect(await f.tasks.get(pending.taskId!)).toBeUndefined();
+  await f.automations.tick();
+  expect((await f.automations.runs("nightly"))[0].status).toBe("cancelled");
+});
+it("treats a task waiting in review as a waiting run: skips with a reason and stops on request", async () => {
+  const f = await setup();
+  await f.automations.save(f.input());
+  const run = await f.runAndSchedule("nightly");
+  await vi.waitFor(() => expect(f.turns).toHaveLength(1), { timeout: 20000 });
+  f.turns[0].finish();
+  await f.settled(run.sessionId!);
+  f.clock.now += MINUTE;
+  await f.tickAll();
+  expect((await f.tasks.get(run.taskId!))?.status).toBe("review");
+  expect((await f.automations.runs("nightly"))[0]).toMatchObject({
+    id: run.id,
+    status: "running",
+    needsInput: true,
+  });
+  expect(await f.automations.runNow("nightly")).toMatchObject({
+    status: "skipped",
+    reason: "previous_run_waiting",
+    error: "Skipped: the previous run is waiting for you.",
+  });
+  await expect(f.automations.delete("nightly")).rejects.toMatchObject({
+    code: "automation_run_waiting",
+  });
+  await expect(f.tasks.delete(run.taskId!)).rejects.toMatchObject({
+    code: "automation_run_active",
+  });
+  expect((await f.automations.stopRun("nightly", run.id)).run).toMatchObject({
+    id: run.id,
+    status: "cancelled",
+  });
+  // The reviewed work stays the owner's; stopping the run neither merges nor discards it.
+  expect((await f.tasks.get(run.taskId!))?.status).toBe("review");
+  expect((await f.automations.list())[0].needsInput).toBeUndefined();
+  await f.automations.delete("nightly");
+  expect(await f.automations.list()).toEqual([]);
+});
+it("names a still-going previous run in its skipped occurrence", async () => {
+  const f = await setup();
+  await f.automations.save(f.input());
+  await f.runAndSchedule("nightly");
+  await vi.waitFor(() => expect(f.turns).toHaveLength(1), { timeout: 20000 });
+  expect(await f.automations.runNow("nightly")).toMatchObject({
+    status: "skipped",
+    reason: "previous_run_active",
+    error: PREVIOUS_RUN_SKIP,
+  });
+  await expect(f.automations.delete("nightly")).rejects.toMatchObject({
+    code: "automation_run_active",
+  });
+  f.turns[0].finish();
 });
 it("cancels an owned queued Task without dispatching it later", async () => {
   const f = await setup();

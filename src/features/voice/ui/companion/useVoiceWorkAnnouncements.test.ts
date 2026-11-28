@@ -168,6 +168,34 @@ it("stays quiet for a failure the Host already played", async () => {
   expect(await failedWithHostOutcome("played")).not.toHaveBeenCalled();
 });
 
+it("returns a stalled live session to working when it writes a new block", async () => {
+  const ledger = memoryLedger();
+  started(ledger);
+  const { newSession } = await import("../../../sessions/model/session");
+  const live = (blocks: { id: string; text: string }[]) => ({
+    ...newSession(),
+    id: "s1",
+    busy: true,
+    blocks: blocks.map((block) => ({ ...block, role: "assistant" as const })),
+  });
+  const props = { ledger, jobs: [], open: false, deliver: () => true };
+  const render = (session: ReturnType<typeof live>) =>
+    act(async () => root.render(createElement(Probe, { ...props, sessions: [session] })));
+  const first = live([{ id: "b1", text: "working on it" }]);
+  await render(first);
+  expect(ledger.entries()[0]!.progress).toBe("working");
+  ledger.markStalled("s1");
+  await render({ ...first });
+  expect(ledger.entries()[0]!.progress).toBe("stalled");
+  await render(
+    live([
+      { id: "b1", text: "working on it" },
+      { id: "b2", text: "next step" },
+    ]),
+  );
+  expect(ledger.entries()[0]!.progress).toBe("working");
+});
+
 it("still announces a failure when the Host claim was aborted or failed to play", async () => {
   const speak = await failedWithHostOutcome("unplayed");
   expect(speak).toHaveBeenCalledOnce();

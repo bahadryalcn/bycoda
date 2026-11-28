@@ -113,7 +113,12 @@ export function useAutomationActions({
         throw new Error(t("Create a new automation to use another project."));
       }
       const saved = nextDraft.runInBackground
-        ? await saveHostAutomation(machines, nextDraft)
+        ? await saveHostAutomation(machines, nextDraft).catch(async (reason: unknown) => {
+            // A refused guard means the list is stale; show the Host's current copy and keep
+            // the owner's draft open with the reason.
+            await refreshHost().catch(() => undefined);
+            throw reason;
+          })
         : await saveAutomation(nextDraft);
       if (saved.host) confirmSaved(saved);
       setDraft(null);

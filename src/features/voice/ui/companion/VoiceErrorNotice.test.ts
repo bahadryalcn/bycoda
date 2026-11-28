@@ -1,25 +1,27 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
+import { act, createElement, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
 const platform = vi.hoisted(() => ({ mac: false, win: false, native: true }));
 const openPrivacySettings = vi.hoisted(() => vi.fn(async (_pane: string) => {}));
-vi.mock("../../../../platform/tauri/platform", () => ({
-  get IS_MAC() {
-    return platform.mac;
-  },
-  get IS_WIN() {
-    return platform.win;
-  },
-  get IS_LINUX() {
-    return !platform.mac && !platform.win;
-  },
-}));
+vi.mock("../../../../platform/tauri/platform", async (importOriginal) =>
+  Object.defineProperties(await importOriginal<object>(), {
+    IS_MAC: { get: () => platform.mac, enumerable: true },
+    IS_WIN: { get: () => platform.win, enumerable: true },
+    IS_LINUX: { get: () => !platform.mac && !platform.win, enumerable: true },
+  }),
+);
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => platform.native }));
 vi.mock("../../../../platform/tauri/privacySettings", () => ({ openPrivacySettings }));
 
-import { VoiceErrorNotice } from "./VoiceErrorNotice";
+import {
+  VoiceErrorNotice,
+  voiceErrorDetail,
+  voiceErrorTitle,
+  voiceTitledError,
+} from "./VoiceErrorNotice";
+import { VoiceCompanionView, type VoiceCompanionViewProps } from "./VoiceCompanionView";
 import { microphoneBlockedMessage } from "../../model/microphoneAccess";
 
 let root: Root | undefined;
@@ -66,23 +68,172 @@ it.each(["mac", "win", "linux", "browser"] as const)(
   },
 );
 
-it("keeps raw transport text behind Details and offers Reconnect as the one primary action", async () => {
+it("keeps raw transport text behind Details and Dismiss as a quiet button beside it", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   element = document.createElement("div");
   document.body.append(element);
   root = createRoot(element);
   const onDismiss = vi.fn();
-  const onReconnect = vi.fn();
   const error = "Realtime connection closed unexpectedly";
-  await act(async () =>
-    root!.render(createElement(VoiceErrorNotice, { error, onDismiss, onReconnect })),
-  );
+  await act(async () => root!.render(createElement(VoiceErrorNotice, { error, onDismiss })));
   expect(element.textContent).not.toContain(error);
-  expect(element.textContent).toContain("Voice needs attention");
   const buttons = [...element.querySelectorAll("button")];
   expect(buttons.some((button) => button.textContent?.startsWith("Details"))).toBe(true);
-  const reconnect = buttons.find((button) => button.textContent === "Reconnect")!;
-  await act(async () => reconnect.click());
+  expect(buttons.filter((button) => button.dataset.buttonVariant === "primary")).toHaveLength(0);
+  const dismiss = buttons.find((button) => button.textContent === "Dismiss")!;
+  expect(dismiss.dataset.buttonVariant).toBe("ghost");
+  await act(async () => dismiss.click());
   expect(onDismiss).toHaveBeenCalledOnce();
-  expect(onReconnect).toHaveBeenCalledOnce();
+});
+
+const noop = () => {};
+function viewProps(overrides: Partial<VoiceCompanionViewProps>): VoiceCompanionViewProps {
+  return {
+    compact: false,
+    status: "idle",
+    handle: null,
+    visualState: "off",
+    working: false,
+    audioLevel: { current: 0 },
+    title: "Arif",
+    name: "Arif",
+    scopeTitle: "Global",
+    summary: "",
+    muted: false,
+    speakerMuted: false,
+    manual: false,
+    statusText: "Ready to connect",
+    sessionStatusText: "",
+    startDisabled: false,
+    privacy: "Audio goes to the provider.",
+    pushHint: "",
+    workspace: true,
+    globalScope: true,
+    canDetach: false,
+    toolActivities: [],
+    chatTurns: [],
+    error: "",
+    liveText: "",
+    toggleRef: createRef(),
+    sessionPicker: null,
+    choice: null,
+    jobReview: null,
+    recovery: null,
+    onScopeChange: noop,
+    onFloat: noop,
+    onStopWaiting: noop,
+    onStopWork: noop,
+    onStart: noop,
+    onClose: noop,
+    onDismiss: noop,
+    onDismissError: noop,
+    onToggleCompact: noop,
+    onToggleMute: noop,
+    onToggleSpeaker: noop,
+    onSilence: noop,
+    onFinish: noop,
+    onManualChange: noop,
+    ...overrides,
+  } as VoiceCompanionViewProps;
+}
+
+async function renderView(overrides: Partial<VoiceCompanionViewProps>) {
+  platform.native = false;
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  element = document.createElement("div");
+  document.body.append(element);
+  root = createRoot(element);
+  await act(async () => root!.render(createElement(VoiceCompanionView, viewProps(overrides))));
+  return element;
+}
+
+const primaryButtons = (scope: Element) =>
+  [...scope.querySelectorAll("button")].filter(
+    (button) => button.dataset.buttonVariant === "primary",
+  );
+
+it("states the real reason on the status line instead of Ready to connect", async () => {
+  const view = await renderView({
+    error: "Host rejected request: [DESKTOP_RELAY_TIMEOUT] No reply within 20s",
+  });
+  expect(view.textContent).toContain("The desktop did not respond.");
+  expect(view.textContent).not.toContain("Ready to connect");
+  expect(view.textContent).not.toContain("Voice needs attention");
+});
+
+it("keeps an unknown error generic on the status line with its raw text behind Details", async () => {
+  const view = await renderView({ error: "socket hang up" });
+  const visible = view.cloneNode(true) as HTMLElement;
+  // The assertive live region is read aloud only; it carries the raw text.
+  visible.querySelectorAll('[role="alert"]').forEach((node) => node.remove());
+  expect(visible.textContent).toContain("Voice needs attention");
+  expect(visible.textContent).not.toContain("socket hang up");
+  expect(visible.textContent).not.toContain("Ready to connect");
+});
+
+it("shows exactly one primary button: Reconnect replaces Start voice and Dismiss is quiet", async () => {
+  const onStart = vi.fn();
+  const onDismissError = vi.fn();
+  const view = await renderView({ error: "socket hang up", onStart, onDismissError });
+  const primary = primaryButtons(view);
+  expect(primary.map((button) => button.textContent)).toEqual(["Reconnect"]);
+  expect(view.textContent).not.toContain("Start voice");
+  const dismiss = [...view.querySelectorAll("button")].find(
+    (button) => button.textContent === "Dismiss",
+  )!;
+  expect(dismiss.dataset.buttonVariant).toBe("ghost");
+  await act(async () => primary[0].click());
+  expect(onDismissError).toHaveBeenCalledOnce();
+  expect(onStart).toHaveBeenCalledOnce();
+});
+
+it("keeps Start voice as the one primary button without an error", async () => {
+  const view = await renderView({});
+  expect(primaryButtons(view).map((button) => button.textContent)).toEqual(["Start voice"]);
+});
+
+it("renders no status dot beside the status line", async () => {
+  const view = await renderView({ visualState: "error", error: "socket hang up" });
+  expect(view.querySelector('[data-appearance="solid"][data-tone]')).toBeNull();
+});
+
+it("shrinks the idle orb for a notice or work rows and keeps the live and empty orb large", async () => {
+  const orbSize = (view: Element) =>
+    view.querySelector('[data-call-art="orb"]')?.getAttribute("data-size");
+  const work = createElement("div", null, "Work rows");
+  expect(orbSize(await renderView({ error: "socket hang up" }))).toBe("small");
+  await act(async () => root!.unmount());
+  element!.remove();
+  expect(orbSize(await renderView({ voiceWork: work, hasWork: true }))).toBe("small");
+  await act(async () => root!.unmount());
+  element!.remove();
+  // A work list element with no visible entries is empty: the orb stays large.
+  expect(orbSize(await renderView({ voiceWork: work, hasWork: false }))).toBe("stage");
+  await act(async () => root!.unmount());
+  element!.remove();
+  expect(orbSize(await renderView({}))).toBe("stage");
+  await act(async () => root!.unmount());
+  element!.remove();
+  expect(orbSize(await renderView({ status: "live", error: "socket hang up" }))).toBe("stage");
+  await act(async () => root!.unmount());
+  element!.remove();
+  expect(orbSize(await renderView({ fullScreen: true, error: "socket hang up" }))).toBe("stage");
+});
+
+it("titles a failed session create with its own sentence and keeps the raw cause as detail", () => {
+  const title = "Could not create session.";
+  const error = voiceTitledError(title, new Error("ENOENT: no such file, mkdir 'C:/x'"));
+  expect(voiceErrorTitle(error)).toBe(title);
+  expect(voiceErrorDetail(error)).toBe("ENOENT: no such file, mkdir 'C:/x'");
+  // No cause: the sentence alone, nothing to hide behind Details.
+  expect(voiceTitledError(title, undefined)).toBe(title);
+  // Raw text that merely starts with another line keeps the generic title.
+  expect(voiceErrorTitle("socket hang up\nmore")).toBe("Voice needs attention");
+  expect(voiceErrorDetail("socket hang up")).toBe("socket hang up");
+});
+
+it("names the privacy info button, which opens its explanation", async () => {
+  const view = await renderView({});
+  const info = view.querySelector<HTMLButtonElement>('button[aria-label="Privacy"]')!;
+  expect(info.getAttribute("aria-haspopup")).toBe("dialog");
 });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { setLanguagePreference } from "../../../shared/i18n";
 import { buildTaskStop } from "../../../shared/model/host-contracts/task-stop";
 import { buildDailySummary, summaryHeadline, type DailySummaryInput } from "./dailySummary";
 import type { BoardGoal } from "./goalClient";
@@ -201,6 +202,24 @@ describe("summaryHeadline", () => {
       tasks: [task({ source: "steward", createdAt: 1500 })],
     });
     expect(summaryHeadline(summary)).toBe("1 new suggestion");
+  });
+
+  it("translates the headline and the waiting details", async () => {
+    await setLanguagePreference("tr");
+    try {
+      const summary = build({
+        tasks: [
+          task({ id: "d", status: "blocked", updatedAt: 1500 }),
+          task({ id: "e", status: "review" }),
+          task({ source: "steward", createdAt: 1500 }),
+        ],
+      });
+      expect(summaryHeadline(summary)).toBe("1 engellendi · 1 sizi bekliyor · 1 yeni öneri");
+      expect(summary.waiting[0].detail).toBe("İncelemeye hazır");
+      expect(summaryHeadline(build())).toBe("Arka plan etkinliği yok");
+    } finally {
+      await setLanguagePreference("en");
+    }
   });
 
   it("says so when there is nothing", () => {

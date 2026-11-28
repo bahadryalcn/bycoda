@@ -1,42 +1,31 @@
 import { expect, it } from "vitest";
-import { planShareFingerprint, planShareObservations, samePlanShareScope } from "./planShareQuery";
+import { idleRateLimits, type ProviderRateLimits } from "../../../shared/model/provider-quota";
+import { planShareFingerprint, samePlanShareScope } from "./planShareQuery";
 
-const sample = (
-  account: string,
-  kind: "session" | "weekly" | "monthly",
-  at: number,
-  used = 10,
-) => ({
-  account,
-  at,
-  kind,
-  used,
-  minutes: 300,
-  resetsAt: null,
+const reading = (
+  updatedAt: number,
+  status: ProviderRateLimits["status"] = "ok",
+): ProviderRateLimits => ({
+  ...idleRateLimits("claude"),
+  status,
+  updatedAt,
+  session: { usedPercent: 10, windowMinutes: 300, resetsAt: null },
 });
 
-it("keeps only the requested window kind and accounts", () => {
-  const samples = [
-    sample("claude:a", "session", 1),
-    sample("claude:a", "weekly", 2),
-    sample("codex:b", "session", 3),
-    sample("claude:a", "monthly", 4),
-  ];
-  expect(planShareObservations(samples, "fiveHour").map((entry) => entry.at)).toEqual([1, 3]);
-  expect(planShareObservations(samples, "weekly").map((entry) => entry.at)).toEqual([2]);
-  expect(
-    planShareObservations(samples, "fiveHour", ["codex:b"]).map((entry) => entry.account),
-  ).toEqual(["codex:b"]);
+it("fingerprints the newest reading per account and ignores accounts without windows", () => {
+  const first = planShareFingerprint({ "claude:a": reading(1), "codex:b": idleRateLimits("codex") });
+  const second = planShareFingerprint({ "claude:a": reading(5) });
+  expect(first).not.toBe(second);
+  expect(second).toBe('[["claude:a",5]]');
 });
 
-it("fingerprints the newest reading per account", () => {
-  const first = planShareObservations([sample("claude:a", "session", 1)], "fiveHour");
-  const second = planShareObservations(
-    [sample("claude:a", "session", 1), sample("claude:a", "session", 5)],
-    "fiveHour",
+it("keeps the fingerprint while a read refreshes and limits it to the requested accounts", () => {
+  expect(planShareFingerprint({ "claude:a": reading(5, "fetching") })).toBe(
+    planShareFingerprint({ "claude:a": reading(5) }),
   );
-  expect(planShareFingerprint(first)).not.toBe(planShareFingerprint(second));
-  expect(planShareFingerprint(second)).toBe('[["claude:a",5]]');
+  expect(
+    planShareFingerprint({ "claude:a": reading(5), "claude:b": reading(7) }, ["claude:b"]),
+  ).toBe('[["claude:b",7]]');
 });
 
 it("keeps an estimate across quota readings but not across windows", () => {

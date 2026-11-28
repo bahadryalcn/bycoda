@@ -2,14 +2,11 @@ import type { ReactNode } from "react";
 import { Button } from "../../../../shared/ui/Button";
 import { LiveText } from "../../../../shared/ui/LiveText";
 import { Text } from "../../../../shared/ui/Text";
-import { StatusDot } from "../../../../shared/ui/StatusDot";
 import { InfoPopover } from "../../../../shared/ui/InfoPopover";
 import { OverflowTooltip } from "../../../../shared/ui/Tooltip";
 import { Square } from "../../../../shared/ui/icons";
 import { t } from "../../../../shared/i18n";
-import type { VoiceVisualState } from "../../model/voiceVisualState";
 import { VoiceCallScene } from "./VoiceCallScene";
-import { voiceStatusTone } from "./VoiceLauncher";
 import type { VoiceCallArtworkState } from "./voiceCallArtwork";
 import styles from "./VoiceCompanionParts.module.css";
 
@@ -18,7 +15,6 @@ import styles from "./VoiceCompanionParts.module.css";
  * transcript by switching to the status strip.
  */
 export function VoiceCompanionStatus({
-  visualState,
   artwork,
   fullScreen,
   working,
@@ -28,10 +24,10 @@ export function VoiceCompanionStatus({
   privacy,
   scope,
   stage,
+  yielding,
   caption,
   onStopWork,
 }: {
-  visualState: VoiceVisualState;
   artwork: VoiceCallArtworkState;
   fullScreen?: boolean;
   working: boolean;
@@ -43,11 +39,12 @@ export function VoiceCompanionStatus({
   scope?: ReactNode;
   /** Show the large call stage. */
   stage: boolean;
+  /** The idle orb makes room for a notice or work rows beneath it. */
+  yielding?: boolean;
   /** The latest spoken line, shown under the status on the large stage. */
   caption: string;
   onStopWork: () => void;
 }) {
-  const tone = voiceStatusTone(visualState);
   const work = working ? sessionStatusText : "";
   return (
     <div
@@ -61,11 +58,10 @@ export function VoiceCompanionStatus({
           state={artwork}
           level={audioLevel}
           expanded={fullScreen}
-          size={stage ? "stage" : "strip"}
+          size={stage ? (yielding ? "small" : "stage") : "strip"}
         />
         <div className={styles.statusText}>
           <div className={styles.statusLine}>
-            {tone && <StatusDot tone={tone} size="fixed" appearance="solid" />}
             <LiveText
               size={fullScreen ? "heading" : stage ? "body" : "secondary"}
               weight="medium"

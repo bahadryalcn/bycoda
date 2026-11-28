@@ -51,11 +51,19 @@ export function NotificationBell({
             enter="rise"
             duration="standard"
             aria-hidden
-            className={`pointer-events-none absolute -inset-bs-2 start-2.5 inline-flex items-center rounded-full px-0.5 ${
+            // The end edge is pinned so a wide count grows over the bell, not onto the next control.
+            className={`pointer-events-none absolute -inset-bs-1.5 -end-1.5 inline-flex items-center rounded-full px-0.5 ${
               tone === "warning" ? "bg-(--ui-tone-warning-subtle)" : "bg-(--ui-tone-accent-subtle)"
             }`}
           >
-            <Badge variant="count" size="xs" leading="none" tone={tone} data-notification-badge="">
+            <Badge
+              variant="count"
+              size="xs"
+              overlay
+              leading="none"
+              tone={tone}
+              data-notification-badge=""
+            >
               {count}
             </Badge>
           </Motion>

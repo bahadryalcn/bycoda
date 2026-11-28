@@ -8,6 +8,7 @@ import type { Session } from "../../sessions/model/session";
 import { registerToolsUiControl } from "../../host-tools/toolsUiControl";
 import type { VoiceAssistantInput } from "../model/voiceAssistant";
 import * as historyTransport from "../model/voiceHistoryTransport";
+import * as localLine from "../model/voiceLocalLine";
 import * as groupLock from "../../group-lock/model/groupLock";
 import * as roomPrivacy from "../../group-lock/model/roomPrivacyProjection";
 import { pendingOwnerQuestionPresentations } from "../../assistant/model/assistantOwnerQuestionPresentations";
@@ -149,7 +150,7 @@ vi.mock("../../../platform/tauri/voiceTalkEvent", async (original) => ({
 const mock = vi.hoisted(() => ({
   callbacks: null as any,
   close: vi.fn(),
-  speak: vi.fn((_text: string, _append?: boolean) => true),
+  speak: vi.fn((_text: string, _append?: boolean, _options?: { readTools?: boolean }) => true),
   delivered: [] as Array<() => void>,
   autoDeliver: true,
   preview: vi.fn(async (..._args: unknown[]) => {}),
@@ -164,6 +165,8 @@ const mock = vi.hoisted(() => ({
   realtimeSecret: vi.fn(async () => ({ value: "v", expires_at: 1, model: "m", url: "wss://x" })),
   localConstructed: vi.fn(),
   finishTurn: vi.fn(),
+  cancelNotice: vi.fn(),
+  quiet: true,
   configureConversation: vi.fn(),
   mute: vi.fn(),
   setOutputMuted: vi.fn(),
@@ -205,6 +208,10 @@ vi.mock("../model/realtimeVoice", () => ({
     pause = mock.silence;
     configureConversation = mock.configureConversation;
     finishTurn = mock.finishTurn;
+    cancelNotice = mock.cancelNotice;
+    get quiet() {
+      return mock.quiet;
+    }
   },
 }));
 // Each companion mount gets its own in-memory work ledger, so tests never share started work.
@@ -406,6 +413,8 @@ beforeEach(() => {
   assistantHost.contexts.clear();
   presence.value = "active";
   mock.delivered = [];
+  mock.quiet = true;
+  mock.cancelNotice.mockClear();
   mock.autoDeliver = true;
   localStorage.removeItem("bycoda.voice.scope");
   vi.spyOn(historyTransport, "captureLocalVoiceHistory").mockImplementation(() => ({
@@ -1341,7 +1350,7 @@ it("shows the Host's reason when the cloud companion cannot get a credential", a
   await setup();
   expect(mock.realtimeArgs[0]).toBe("openai");
   expect(container.textContent).toContain("OpenAI Realtime is not signed in. Sign in to Codex.");
-  expect(container.textContent).toContain("Start voice");
+  expect(container.textContent).toContain("Reconnect");
 });
 
 // Regression: a Host step that never answered left the companion on "Connecting voice…"
@@ -1376,13 +1385,13 @@ it("picks the voice session from the panel and keeps it while the active session
   const { render, onSubmit } = await setup();
   // The session picker lists sessions with their project; choosing one pins it.
   const picker = container.querySelector<HTMLButtonElement>('button[aria-label^="Voice session"]');
-  // Unpinned, the picker follows the active session.
-  expect(picker?.textContent).toBe("Follow active session");
+  // Unpinned, the picker follows the active session and names its project and title.
+  expect(picker?.textContent).toBe("aAlpha");
   await act(async () => picker!.click());
   const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) =>
     item.textContent?.includes("Beta"),
   );
-  expect(option?.textContent).toContain("b");
+  expect(option?.textContent).toContain("Idle");
   await act(async () => option!.click());
   await render("a");
   await speech("Fix the filter");
@@ -1493,13 +1502,115 @@ it("offers Global for a fresh workspace and keeps both scope choices discoverabl
   await setupGlobal("a", "openai", null);
   const choices = [...container.querySelectorAll('[role="radio"]')];
   expect(
-    choices.find((choice) => choice.textContent?.includes("Global"))?.getAttribute("aria-checked"),
+    choices
+      .find((choice) => choice.textContent?.includes("All projects"))
+      ?.getAttribute("aria-checked"),
   ).toBe("true");
-  expect(choices.find((choice) => choice.textContent?.includes("Project"))).toBeDefined();
+  expect(choices.find((choice) => choice.textContent?.includes("This project"))).toBeDefined();
   expect(localStorage.getItem("bycoda.voice.scope")).toBe("global");
   expect(mock.realtimeConnect).toHaveBeenCalledOnce();
   expect(mock.close).not.toHaveBeenCalled();
 });
+/** The header's target: the resolved project path, or the unresolved note's text. */
+const targetChip = () => {
+  const chip = container.querySelector("header [data-voice-target]");
+  return chip?.getAttribute("data-voice-target") || chip?.textContent;
+};
+const pickerOption = (text: string) =>
+  [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) =>
+    item.textContent?.includes(text),
+  );
+async function openVoicePicker() {
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label^="Voice session"]')!.click(),
+  );
+}
+/** The "New session in this project" row of one project's group. */
+function newSessionRow(project: string) {
+  const group = [...document.querySelectorAll<HTMLElement>('[role="group"]')].find(
+    (item) =>
+      document.getElementById(item.getAttribute("aria-labelledby")!)?.textContent === project,
+  );
+  return [...(group?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])].find((item) =>
+    item.textContent?.includes("New session in this project"),
+  );
+}
+
+it("asks for the project in the all-projects header unless the destination is resolved", async () => {
+  await setupGlobal("a");
+  expect(targetChip()).toBe("Project will be asked");
+  await act(async () => root.unmount());
+  container.remove();
+  await setupGlobal("a", "openai", "global", undefined, [{ path: "/a" }]);
+  expect(targetChip()).toBe("/a");
+});
+
+it("does not treat a project-scope pin as the global new-work destination", async () => {
+  await setupGlobal("a", "openai", "project");
+  await openVoicePicker();
+  await act(async () => pickerOption("Beta")!.click());
+  const allProjects = [...container.querySelectorAll<HTMLElement>('[role="radio"]')].find((item) =>
+    item.textContent?.includes("All projects"),
+  )!;
+  await act(async () => allProjects.click());
+  expect(targetChip()).toBe("Project will be asked");
+});
+
+it("creates a session in the chosen project without a prompt and pins it", async () => {
+  const { workspace, render } = await setupGlobal("a", "openai", "project");
+  const created = { ...b, id: "n1", title: "Fresh" } as unknown as Session;
+  workspace.execute.mockResolvedValueOnce({ status: "accepted", sessionId: "n1" } as never);
+  await openVoicePicker();
+  await act(async () => newSessionRow("b")!.click());
+  expect(workspace.execute).toHaveBeenCalledWith("workspace.sessions.create", {
+    projectPath: "/b",
+    requestId: expect.any(String),
+  });
+  await render("a", [a, b, created]);
+  expect(container.querySelector('button[aria-label^="Voice session"]')?.textContent).toContain(
+    "Fresh",
+  );
+});
+
+it.each([
+  ["a rejected result", () => Promise.resolve({ status: "rejected" }), "Could not create session."],
+  ["a thrown error", () => Promise.reject(new Error("boom")), "boom"],
+])("shows an error when creating the session fails with %s", async (_name, result, shown) => {
+  const { workspace } = await setupGlobal("a", "openai", "project");
+  workspace.execute.mockImplementationOnce(result as never);
+  await openVoicePicker();
+  await act(async () => newSessionRow("b")!.click());
+  expect(container.textContent).toContain(shown);
+});
+
+it("refuses to create a session in a project that became locked", async () => {
+  const { workspace } = await setupGlobal("a", "openai", "project");
+  await openVoicePicker();
+  const locked = vi.spyOn(groupLock, "isProjectLocked").mockImplementation((path) => path === "/b");
+  try {
+    await act(async () => newSessionRow("b")?.click());
+    expect(workspace.execute).not.toHaveBeenCalledWith(
+      "workspace.sessions.create",
+      expect.anything(),
+    );
+  } finally {
+    locked.mockRestore();
+  }
+});
+
+it("keeps locked projects out of the voice session picker", async () => {
+  const locked = vi.spyOn(groupLock, "isProjectLocked").mockImplementation((path) => path === "/b");
+  try {
+    await setupGlobal("a", "openai", "project");
+    await openVoicePicker();
+    expect(pickerOption("Beta")).toBeUndefined();
+    expect(newSessionRow("b")).toBeUndefined();
+    expect(newSessionRow("a")).toBeDefined();
+  } finally {
+    locked.mockRestore();
+  }
+});
+
 it("keeps saved Project local audio through project/config navigation and binds each utterance at onset", async () => {
   const { render, onSubmit } = await setupGlobal("a", "local", "project");
   expect(localStorage.getItem("bycoda.voice.scope")).toBe("project");
@@ -1550,7 +1661,7 @@ it("keeps cloud audio/transcript through project and scope changes without widen
   await act(() => accept());
   await act(() => mock.realtime.transcript("Original Alpha speech"));
   const global = [...container.querySelectorAll<HTMLElement>('[role="radio"]')].find((choice) =>
-    choice.textContent?.includes("Global"),
+    choice.textContent?.includes("All projects"),
   )!;
   await act(() => global.click());
   expect(mock.close).not.toHaveBeenCalled();
@@ -2357,7 +2468,7 @@ it("keeps cloud disconnected when runtime registration is not confirmed", async 
 it("starts global cloud voice without an active coding session and exposes workspace discovery", async () => {
   const { workspace, onSubmit } = await setupGlobal(null);
   expect(mock.realtimeConnect.mock.calls, container.textContent ?? "Voice UI").toHaveLength(1);
-  expect(container.textContent).toContain("Global");
+  expect(container.textContent).toContain("All projects");
   expect(await mock.realtime.tool("app_context", {})).toMatchObject({
     scope: "global",
     projects: [{ path: "/a" }, { path: "/b" }],
@@ -2891,6 +3002,129 @@ it("asks once for speech lost before a commit ACK and keeps the last accepted re
   expect(mock.toolCall).not.toHaveBeenCalled();
   expect(onSubmit).not.toHaveBeenCalled();
 });
+const lostSpeech = () =>
+  mock.realtime.error("Voice connection is too slow. Start voice again.", true, {
+    recoverable: true,
+    code: "audio-commit-unacknowledged",
+    speechLost: true,
+  });
+it("delivers the lost-speech notice with read tools, retries it, then speaks a local line", async () => {
+  const spoken = vi.spyOn(localLine, "speakLocalLine").mockReturnValue(true);
+  await setupGlobal("a", "openai", "project");
+  await act(() => mock.realtime.transcript("Open the game tab"));
+  mock.speak.mockClear();
+  vi.useFakeTimers();
+  await act(() => lostSpeech());
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(mock.speak).toHaveBeenCalledTimes(1);
+  expect(mock.speak.mock.calls[0][2]).toEqual({ readTools: true });
+  await act(async () => vi.advanceTimersByTimeAsync(8000));
+  expect(mock.speak).toHaveBeenCalledTimes(2);
+  expect(mock.speak.mock.calls[1][2]).toEqual({ readTools: true });
+  expect(spoken).not.toHaveBeenCalled();
+  await act(async () => vi.advanceTimersByTimeAsync(8000));
+  expect(mock.speak).toHaveBeenCalledTimes(2);
+  await vi.waitFor(() => expect(spoken).toHaveBeenCalledOnce());
+  expect(spoken).toHaveBeenCalledWith(
+    "Bağlantı koptu, son söylediğini kaçırdım, tekrar eder misin?",
+    "tr",
+  );
+  spoken.mockRestore();
+});
+it("cancels a queued notice retry when the first notice finished playing", async () => {
+  await setupGlobal("a", "openai", "project");
+  await act(() => mock.realtime.transcript("Open the game tab"));
+  vi.useFakeTimers();
+  await act(() => lostSpeech());
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  // The retry queues while the first notice still plays, then its reply completes.
+  await act(async () => vi.advanceTimersByTimeAsync(8000));
+  mock.cancelNotice.mockClear();
+  await act(async () => {
+    mock.realtime.reply("Bağlantı koptu.", false, "r-notice");
+    mock.realtime.replyPlayed("r-notice");
+  });
+  expect(mock.cancelNotice).toHaveBeenCalled();
+  mock.speak.mockClear();
+  await act(async () => vi.advanceTimersByTimeAsync(30_000));
+  expect(mock.speak).not.toHaveBeenCalled();
+});
+it("clears the lost-speech marker even when the played notice has no pending reply", async () => {
+  const spoken = vi.spyOn(localLine, "speakLocalLine").mockReturnValue(true);
+  await setupGlobal("a", "openai", "project");
+  await act(() => mock.realtime.transcript("Open the game tab"));
+  vi.useFakeTimers();
+  await act(() => lostSpeech());
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  await act(async () => mock.realtime.replyPlayed("never-registered"));
+  await act(async () => vi.advanceTimersByTimeAsync(30_000));
+  expect(spoken).not.toHaveBeenCalled();
+  spoken.mockRestore();
+});
+it("waits for a quiet engine before the local line and gives up after three re-arms", async () => {
+  const spoken = vi.spyOn(localLine, "speakLocalLine").mockReturnValue(true);
+  await setupGlobal("a", "openai", "project");
+  await act(() => mock.realtime.transcript("Open the game tab"));
+  vi.useFakeTimers();
+  await act(() => lostSpeech());
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  mock.quiet = false;
+  await act(async () => vi.advanceTimersByTimeAsync(8000 * 5));
+  expect(spoken).not.toHaveBeenCalled();
+  mock.quiet = true;
+  await act(async () => vi.advanceTimersByTimeAsync(8000 * 5));
+  expect(spoken).not.toHaveBeenCalled();
+  spoken.mockRestore();
+});
+it("speaks the local line when the engine becomes quiet within the re-arms", async () => {
+  const spoken = vi.spyOn(localLine, "speakLocalLine").mockReturnValue(true);
+  await setupGlobal("a", "openai", "project");
+  await act(() => mock.realtime.transcript("Open the game tab"));
+  vi.useFakeTimers();
+  await act(() => lostSpeech());
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  mock.quiet = false;
+  await act(async () => vi.advanceTimersByTimeAsync(8000 * 3));
+  expect(spoken).not.toHaveBeenCalled();
+  mock.quiet = true;
+  await act(async () => vi.advanceTimersByTimeAsync(8000));
+  await vi.waitFor(() => expect(spoken).toHaveBeenCalledOnce());
+  spoken.mockRestore();
+});
+it("stops retrying the lost-speech notice once its reply played", async () => {
+  const spoken = vi.spyOn(localLine, "speakLocalLine").mockReturnValue(true);
+  await setupGlobal("a", "openai", "project");
+  await act(() => mock.realtime.transcript("Open the game tab"));
+  mock.speak.mockClear();
+  vi.useFakeTimers();
+  await act(() => lostSpeech());
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  await act(async () => {
+    mock.realtime.reply("Bağlantı koptu, tekrar eder misin?", false, "r-notice");
+    mock.realtime.replyPlayed("r-notice");
+  });
+  await act(async () => vi.advanceTimersByTimeAsync(30_000));
+  expect(mock.speak).toHaveBeenCalledTimes(1);
+  expect(spoken).not.toHaveBeenCalled();
+  spoken.mockRestore();
+});
+it("seeds dropped tool outcomes into the next session as text and never re-runs them", async () => {
+  await setupGlobal("a", "openai", "project");
+  await act(() => mock.realtime.transcript("Start the build"));
+  vi.useFakeTimers();
+  await act(() => {
+    mock.realtime.toolDropped({ tool: "app_tool_call", requestId: "req-9", status: "accepted" });
+    return mock.realtime.error("Voice connection closed.", true, {
+      recoverable: true,
+      code: "1006",
+    });
+  });
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  const options = mock.realtimeConnect.mock.lastCall?.[2] as { droppedTools?: string };
+  expect(options.droppedTools).toContain('"requestId":"req-9"');
+  expect(options.droppedTools).toContain('"status":"accepted"');
+  expect(mock.toolCall).not.toHaveBeenCalled();
+});
 it("repeats an unheard recovery notice after a second drop, then stops once it played", async () => {
   await setupGlobal("a", "openai", "project");
   await act(() => mock.realtime.transcript("Play some music"));
@@ -3255,7 +3489,7 @@ it.each([false, true, "changed", "cancelled", "reconnect", "scope"] as const)(
       );
     } else if (mode === "scope") {
       const projectScope = [...container.querySelectorAll<HTMLElement>('[role="radio"]')].find(
-        (choice) => choice.textContent?.includes("Project"),
+        (choice) => choice.textContent?.includes("This project"),
       );
       expect(projectScope).toBeDefined();
       await act(() => projectScope!.click());

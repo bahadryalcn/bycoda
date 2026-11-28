@@ -76,6 +76,8 @@ export function GoalCard({
   const reason =
     stop && stop.code !== "unrecorded" ? summaryText(stop) : (goal.planError ?? goal.error);
   const finished = goal.status === "done" || goal.status === "cancelled";
+  // A cancel that could not stop every task stays actionable until it does.
+  const unstopped = Boolean(goal.unstoppedTaskIds?.length);
   const hasDetails =
     !finished ||
     planned.length > 0 ||
@@ -89,12 +91,13 @@ export function GoalCard({
   const needsOwner =
     goal.status === "awaiting-approval" ||
     goal.status === "blocked" ||
+    unstopped ||
     (goal.status !== "cancelled" &&
       goal.finalAcceptance != null &&
       goal.finalAcceptance.status !== "passed");
   const open = hasDetails && (chosenOpen ?? needsOwner);
   const canEdit = !finished;
-  const canCancel = !finished;
+  const canCancel = !finished || unstopped;
   const canDelete = goal.status !== "planning" && goal.status !== "running";
   const hasSessions = goal.taskIds.length > 0;
   const projects = goal.projects.map((project) => project.name).join(", ");
@@ -254,7 +257,7 @@ export function GoalCard({
           ) : null}
         </div>
       </ActionHost>
-      {goal.status === "blocked" && reason ? (
+      {(goal.status === "blocked" || unstopped) && reason ? (
         <InlineError className="goal-card-reason" details={reason} />
       ) : null}
       {/* Disclosure keeps its body mounted while closed, so a replan draft survives collapsing. */}

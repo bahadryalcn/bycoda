@@ -11,6 +11,7 @@ import { HARNESSES } from "../../../shared/model/harnessIdentity";
 import { humanizeModelId } from "../../../shared/model/modelNameFromId";
 import { loadProjectProviderSettings, projectDefaultAccountId } from "./projectProviders";
 import { accountSessionDefaults } from "./accountSessionDefaults";
+import { EFFORT_SETTING_IDS } from "../../../shared/model/machineProviderDefaults";
 import {
   hasProbedHarnessAvailability,
   isHarnessAvailable,
@@ -811,17 +812,6 @@ export function mergeModelSettings(
   return delegation.carryCrossDelegation(current, next);
 }
 
-const EFFORT_SETTING_IDS = new Set([
-  "effort",
-  "reasoning",
-  "reasoningEffort",
-  // Pi and OMP expose their reasoning level as a `thinking` select.
-  "thinking",
-  // OpenCode exposes reasoning levels as `variant`; treat it as effort so the
-  // standalone effort control and dedup behave like Codex/Cursor/Grok.
-  "variant",
-]);
-
 /** True for the select setting ids that control reasoning effort. */
 export function isEffortSettingId(id: string): boolean {
   return EFFORT_SETTING_IDS.has(id);
@@ -1079,6 +1069,15 @@ export function saveDefaultModel(harness: HarnessId, model: string) {
   } catch (error) {
     console.warn("Model preferences storage failed", error);
     // private mode / quota
+  }
+}
+
+/** Replaces every provider's default model at once (machine defaults sync). */
+export function replaceDefaultModels(next: Partial<Record<HarnessId, string>>): void {
+  try {
+    modelPreferenceStorage()?.setItem(DEFAULT_MODELS_KEY, JSON.stringify(next));
+  } catch (error) {
+    console.warn("Model preferences storage failed", error);
   }
 }
 

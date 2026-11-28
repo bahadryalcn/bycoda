@@ -745,6 +745,22 @@ them. A short answer to its question (a project name, "yes", "start") continues
 the request it belongs to. While it waits for your answer or approval the status
 line says so, and while a tool runs it names the tool.
 
+Sessions, jobs and projects the assistant starts are followed without a reminder.
+When one finishes, fails, stalls or waits for you, the assistant says so in a live
+call (even with narration turned off) or sends a push when no call is open. A push
+for work waiting on you arrives even when you are away or in quiet hours; a finished
+item respects quiet hours. Say "stop following it" to end that.
+
+**Work started by voice** lists only real work, grouped by project with the
+project's icon: each row shows its live state (**Working**, **Waiting on you**,
+**Stalled**, **Failed**, **Finished**) and when it changed. Finished rows older than
+six hours move behind **Show older**. The session picker lists projects first, each
+with **New session in this project** and its sessions with their status. The header
+always names the current target; in **All projects** it shows where new work goes, or
+**Project will be asked** when the assistant will ask. When voice fails, the status
+line names the reason and offers one action (such as **Reconnect**). If the
+connection drops while you speak, the assistant asks you to repeat what it missed.
+
 With **Full access** saved under Settings, Assistant, Access (standing permission
 **Everything**, no exceptions), voice asks for no confirmation: deleting a job, a
 note or a session you named happens directly, and a deleted session keeps its

@@ -2204,7 +2204,7 @@ describe("collapsed rail Inbox actions", () => {
     await act(async () => render());
     const header = container.querySelector("[data-workspace-header]")!;
     const title = header.querySelector("h2")!;
-    expect(title.textContent).toBe("Last sessions");
+    expect(title.textContent).toBe("All sessions");
     expect(title.closest("[data-pane-header-heading]")).not.toBeNull();
     const search = header.querySelector<HTMLButtonElement>('button[aria-label="Search sessions"]')!;
     expect(title.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

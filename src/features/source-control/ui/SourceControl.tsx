@@ -18,6 +18,8 @@ type Props = {
   repositoryPaths?: readonly string[];
   onOpenRepository?: (request: RepositoryReviewRequest) => void;
   cwd: string;
+  /** The active session's working copy; anchors the worktree overview (see SourceControl). */
+  sessionCwd?: string;
   enabled: boolean;
   textHarness?: HarnessId;
   selectedPath?: string;
@@ -33,14 +35,27 @@ type Props = {
  * repository, change, branch or history read starts until the machine is available. An
  * offline machine keeps what was loaded (worktrees or changes) with its reconnect notice. */
 export function SourceControl(props: Props) {
-  const { cwd, enabled, repositoryPaths, onOpenRepository } = props;
-  const worktrees = useProjectWorktrees(
-    cwd,
-    enabled && !repositoryPaths?.length && !!onOpenRepository,
-  );
+  const { cwd, sessionCwd, enabled, repositoryPaths, onOpenRepository } = props;
+  const listing = enabled && !repositoryPaths?.length && !!onOpenRepository;
+  // A file focused in another worktree of the session's repository must not reorder or reset
+  // the worktree overview: it stays anchored to the session's checkout.
+  const sessionTrees = useProjectWorktrees(sessionCwd ?? "", listing && !!sessionCwd);
+  const anchored =
+    !!sessionCwd &&
+    pathKey(sessionCwd) !== pathKey(cwd) &&
+    (sessionTrees.data?.worktrees ?? []).some(
+      (tree) => isListedWorktree(tree) && pathKey(tree.path) === pathKey(cwd),
+    );
+  const ownTrees = useProjectWorktrees(cwd, listing && !anchored);
+  const worktrees = anchored ? sessionTrees : ownTrees;
   return (
     <MachineGate cwd={cwd} hasData={() => !!worktrees.data || peekDiffIndex(cwd) !== null}>
-      <SourceControlContent {...props} worktrees={worktrees} />
+      <SourceControlContent
+        {...props}
+        cwd={anchored ? sessionCwd : cwd}
+        selectedCwd={cwd}
+        worktrees={worktrees}
+      />
     </MachineGate>
   );
 }
@@ -58,8 +73,9 @@ function SourceControlContent({
   onOpenInEditor,
   onOpenAllChanges,
   onOpenCommit,
+  selectedCwd,
   worktrees: { data, error, loading, refresh },
-}: Props & { worktrees: ReturnType<typeof useProjectWorktrees> }) {
+}: Props & { selectedCwd: string; worktrees: ReturnType<typeof useProjectWorktrees> }) {
   useLocale();
   // The sidebar header is the only worktree selector; its focus is keyed by the project folder.
   const focus = useWorktreeFocus(data?.worktrees.find((tree) => tree.isMain)?.path ?? cwd);
@@ -107,6 +123,7 @@ function SourceControlContent({
           focusPath={focus?.path}
           enabled={enabled}
           textHarness={textHarness}
+          selectedCwd={selectedCwd}
           selectedPath={selectedPath}
           selectedKind={selectedKind}
           selectedSha={selectedSha}

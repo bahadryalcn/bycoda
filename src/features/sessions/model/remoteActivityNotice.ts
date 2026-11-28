@@ -28,6 +28,8 @@ export type RemoteActivityNotice = {
   failed: number;
   /** Acting device names, most recent last; empty when unknown. */
   devices: string[];
+  /** Devices whose action did not happen, most recent last; a failure names only these. */
+  failedDevices: string[];
 };
 
 const MAX_DEVICES = 3;
@@ -55,14 +57,15 @@ export function noteRemoteActivity(input: {
   );
   const ok = input.ok !== false;
   const device = input.device?.trim().slice(0, 160);
+  const withDevice = (names: string[] = []) =>
+    device ? [...names.filter((name) => name !== device), device].slice(-MAX_DEVICES) : names;
   const next: RemoteActivityNotice = {
     scope: current?.scope ?? input.scope,
     kind: input.kind,
     done: (current?.done ?? 0) + (ok ? 1 : 0),
     failed: (current?.failed ?? 0) + (ok ? 0 : 1),
-    devices: device
-      ? [...(current?.devices ?? []).filter((name) => name !== device), device].slice(-MAX_DEVICES)
-      : (current?.devices ?? []),
+    devices: withDevice(current?.devices),
+    failedDevices: ok ? (current?.failedDevices ?? []) : withDevice(current?.failedDevices),
   };
   snapshot = [...snapshot.filter((entry) => entry !== current), next];
   store.notify();

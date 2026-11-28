@@ -217,3 +217,26 @@ it("ends the turn when steady unvoiced room noise follows speech", () => {
   // The turn ended near the speech, not at the 20 s cap.
   expect(end.mock.calls[0][0].length).toBeLessThan(16000 * 3);
 });
+
+it("keeps a 45 s monologue as one utterance when the turn cap is 60 s", () => {
+  const end = vi.fn();
+  const vad = new VoiceVad(16000, vi.fn(), end, vi.fn(), { maxTurnSeconds: 60 });
+  for (let i = 0; i < 703; i++) vad.push(voicedFrame());
+  expect(end).not.toHaveBeenCalled();
+  for (let i = 0; i < 12; i++) vad.push(new Int16Array(1024));
+  expect(end).toHaveBeenCalledTimes(1);
+  expect(end.mock.calls[0][0].length).toBeGreaterThan(16000 * 44);
+  expect(end.mock.calls[0][1]).toBeFalsy();
+});
+
+it("marks forced cap flushes as continued and keeps listening until the speaker stops", () => {
+  const start = vi.fn(),
+    end = vi.fn();
+  const vad = new VoiceVad(16000, start, end, vi.fn(), { maxTurnSeconds: 60 });
+  for (let i = 0; i < 1900; i++) vad.push(voicedFrame()); // about 121 s
+  for (let i = 0; i < 12; i++) vad.push(new Int16Array(1024));
+  expect(start).toHaveBeenCalledTimes(1);
+  expect(end.mock.calls.length).toBeGreaterThan(2);
+  expect(end.mock.calls.slice(0, -1).every(([, continued]) => continued === true)).toBe(true);
+  expect(end.mock.calls.at(-1)![1]).toBeFalsy();
+});

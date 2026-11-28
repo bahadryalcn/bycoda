@@ -144,6 +144,7 @@ import { assistantReminderOp, fireDueReminders } from "./work/assistant-reminder
 import * as modelHold from "./work/assistant-model-hold";
 import * as goalAdmission from "./work/assistant-goal-admission";
 import { AssistantTrackedWork, type TrackedWorkInput } from "./work/assistant-tracked-work";
+import { followedSessionTitle } from "./work/assistant-tracked-work-reader";
 import {
   AssistantRoomActions,
   assistantProjectMutationAllowed,
@@ -313,13 +314,10 @@ export interface AssistantPorts {
   /** Transport supplies a live source permit and holds it through actual disclosure. */
   taskNotificationAllowed?(notification: AssistantNotification): Promise<boolean>;
   listProjects?(): Promise<{ id: string; path: string; name: string }[]>;
-  /** Summary of one session in its project list, desktop-live sessions included; read-only. */
-  readSessionSummary?(
+  /** Session summaries of one project list, desktop-live sessions included; read-only. */
+  readSessionSummaries?(
     projectId: string,
-    sessionId: string,
-  ): Promise<
-    import("../../src/features/connections/model/protocol").HostSessionSummary | undefined
-  >;
+  ): Promise<readonly import("../../src/features/connections/model/protocol").HostSessionSummary[]>;
   createGoal?(input: {
     job: AssistantJob;
     profile: AssistantProfile;
@@ -685,8 +683,7 @@ export class HostAssistant {
       notify: (value) => this.queueNotification(value),
       activity: (kind, summary, extra) => this.activity(kind, summary, extra),
       onError: (error) => ports.onError?.(error),
-      readSessionSummary: (projectId, sessionId) =>
-        ports.readSessionSummary?.(projectId, sessionId),
+      readSessionSummaries: (projectId) => ports.readSessionSummaries?.(projectId),
     });
     this.ready = Promise.all([
       this.actionJournal.ready,
@@ -1536,14 +1533,17 @@ export class HostAssistant {
     options: { requestedBy?: "assistant" | "owner"; title?: string; threadId?: string } = {},
   ): Promise<void> {
     await this.ready;
-    const summary = await this.ports.readSessionSummary?.(projectId, sessionId);
+    const summary = (await this.ports.readSessionSummaries?.(projectId))?.find(
+      (row) => row.id === sessionId,
+    );
     const requestedBy = options.requestedBy ?? "owner";
     if (!summary && requestedBy === "owner") throw new Error("Session not found in this project.");
     await this.tracked.track({
       kind: "session",
       id: sessionId,
       projectId,
-      title: options.title ?? summary?.title ?? "Session",
+      // The tracked tick replaces this with the session's own title once it has one.
+      title: options.title ?? (summary && followedSessionTitle(summary)) ?? "Session",
       ...(options.threadId ? { threadId: options.threadId } : {}),
       requestedBy,
       notify: "done-and-attention",
@@ -6668,7 +6668,12 @@ export class HostAssistant {
         continue;
       }
       let job: AssistantProjectJob = { ...original, projectIds: assistantJobProjectIds(original) };
-      if (terminal.has(job.status) && job.tokensComplete !== false) continue;
+      if (
+        terminal.has(job.status) &&
+        // A job whose goal row is gone has no usage left to read.
+        (job.tokensComplete !== false || (job.goalMissingTicks ?? 0) >= GOAL_MISSING_TICK_LIMIT)
+      )
+        continue;
       if (job.status === "queued" && (await jobAfter.holdForDependency(this.afterDeps(), job)))
         continue;
       if (
@@ -6757,14 +6762,26 @@ export class HostAssistant {
         } catch (error) {
           incompleteUsage = true;
           if (hasErrorCode(error, "ASSISTANT_JOB_SCOPE")) await this.holdJobScope(job, error);
-          else if (await resubmitGoal(error, job, profile, this.ports))
-            events.push(await this.activity("job.resubmitted", GOAL_RESENT, { jobId: job.id }));
-          else if (
-            hasErrorCode(error, "ASSISTANT_GOAL_MISSING") &&
-            // A planning job with no work yet is still resubmitted each tick, not given up on.
-            (job.status !== "planning" || job.taskIds.length > 0 || job.sessionIds.length > 0)
-          ) {
-            if (!terminal.has(job.status)) events.push(await this.countGoalMissing(job));
+          else if (hasErrorCode(error, "ASSISTANT_GOAL_MISSING")) {
+            if (terminal.has(job.status)) {
+              // Its usage can never be completed: mark the row so later ticks skip it.
+              await this.store.transaction(
+                () =>
+                  this.repository.put(
+                    "jobs",
+                    { ...job, goalMissingTicks: GOAL_MISSING_TICK_LIMIT },
+                    job.version,
+                  ),
+                "critical",
+              );
+            } else {
+              // A planning job with no work yet is resubmitted, but only until the tick that
+              // closes it: a goal row that never appears fails the job like any other orphan.
+              const closing = (job.goalMissingTicks ?? 0) + 1 >= GOAL_MISSING_TICK_LIMIT;
+              if (!closing && (await resubmitGoal(error, job, profile, this.ports)))
+                events.push(await this.activity("job.resubmitted", GOAL_RESENT, { jobId: job.id }));
+              events.push(await this.countGoalMissing(job));
+            }
           } else await this.recordJobProblem(job.id, jobLog.jobStatusFailureSummary(error));
           continue;
         }

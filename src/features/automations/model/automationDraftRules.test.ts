@@ -3,6 +3,7 @@ import {
   automationName,
   backgroundRequired,
   backgroundTriggerReady,
+  localWorkUnsupported,
   resolveRunMode,
   withAddedTrigger,
   withBackgroundChoice,
@@ -147,6 +148,17 @@ it("starts the Host-only Project scan template in the background and drops it fo
   expect(other.runInBackground).toBe(false);
 });
 
+it("flags a draft that runs on this computer but carries a team, helpers or steps", () => {
+  const recipe = { steps: [{ title: "a" }] } as unknown as AutomationDraft["workRecipe"];
+  const executor = { kind: "crew" } as unknown as AutomationDraft["workExecutor"];
+  expect(localWorkUnsupported(draft())).toBe(false);
+  expect(localWorkUnsupported(draft({ workRecipe: recipe }))).toBe(true);
+  expect(localWorkUnsupported(draft({ workExecutor: executor }))).toBe(true);
+  expect(localWorkUnsupported(draft({ workHelpers: {} as AutomationDraft["workHelpers"] }))).toBe(
+    true,
+  );
+  expect(localWorkUnsupported(draft({ workRecipe: recipe, runInBackground: true }))).toBe(false);
+});
 it("derives the stored name from the first instruction line unless one is given", () => {
   expect(automationName({ name: "  Nightly  ", prompt: "Do things" })).toBe("Nightly");
   expect(

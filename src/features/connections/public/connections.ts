@@ -16,4 +16,5 @@ export {
   useRemoteMachines,
 } from "../model/connections";
 export { machineLabel } from "../model/machineIdentity";
+export { boundDraftSessionIds, createRemoteDraftReporter } from "../model/remoteDraftPresence";
 export { machineSupportsLazyHistory } from "../model/remoteSessionSnapshotCache";

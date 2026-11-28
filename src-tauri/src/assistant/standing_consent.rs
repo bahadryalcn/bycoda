@@ -251,6 +251,14 @@ fn classify(grant: &Grant, request: &Value) -> Option<bool> {
     }
     let operation = &request["input"]["operation"];
     let action = operation["action"].as_str()?;
+    // Creating a session with `submit` sends its prompt: the same effect as a submit.
+    let action = if action == "workspace.sessions.create"
+        && operation["input"]["submit"].as_bool() == Some(true)
+    {
+        "workspace.sessions.submit"
+    } else {
+        action
+    };
     if let Some(critical) = room_gate_critical(action) {
         let kept = match critical {
             RoomGateKeeps::AnyExclusion => !grant.critical_exclusions.is_empty(),
@@ -602,6 +610,25 @@ mod tests {
             ),
             Some(false)
         );
+    }
+    #[test]
+    fn create_with_submit_keeps_the_submit_exclusions() {
+        for exclusion in ["spend", "sendMessages"] {
+            let grant = Grant {
+                revision: 1,
+                environment_id: "host".into(),
+                permission_level: "everything".into(),
+                project_ids: vec![],
+                critical_exclusions: vec![exclusion.into()],
+                issuer: "i".into(),
+                principal: "p".into(),
+            };
+            let create = |submit: bool| {
+                json!({"input":{"operation":{"action":"workspace.sessions.create", "input":{"prompt":"Build it", "submit":submit}}}})
+            };
+            assert_eq!(classify(&grant, &create(true)), None);
+            assert_eq!(classify(&grant, &create(false)), Some(true));
+        }
     }
     #[test]
     fn push_exclusion_uses_reviewed_destination_not_local_branch() {

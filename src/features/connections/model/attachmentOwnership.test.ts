@@ -184,7 +184,18 @@ it("acquires surviving references before retiring a closed window, preserving li
     { draft: ["file"] },
     request,
   );
-  expect(request.mock.calls[2][0]).toBe("attachments.claim");
+  const calls = request.mock.calls as unknown as Array<[string, { ownerId?: string }]>;
+  const inventory = calls.findIndex(
+    ([method, params]) => method === "attachments.claims" && params.ownerId === old.ownerId,
+  );
+  const claim = calls.findIndex(
+    ([method, params]) => method === "attachments.claim" && params.ownerId === current.ownerId,
+  );
+  const release = calls.findIndex(([method]) => method === "attachments.release");
+  // The retiring owner's Host claims are read, then adopted, before anything is released.
+  expect(inventory).toBeGreaterThanOrEqual(0);
+  expect(claim).toBeGreaterThan(inventory);
+  expect(release).toBeGreaterThan(claim);
   const releases = request.mock.calls.filter(([method]) => method === "attachments.release");
   expect(releases).toHaveLength(1);
   expect(releases[0][1]).toEqual(expect.objectContaining({ ownerId: old.ownerId }));

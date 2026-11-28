@@ -567,6 +567,66 @@ it("hands closed-window queue claims to durable global drafts and retires them a
   }
 });
 
+it("adopts only the global references a retired closed-window owner actually held", async () => {
+  recordRemoteCapabilities("narrow-queue-host", [ATTACHMENT_OWNERSHIP_CAPABILITY]);
+  let draftIds = ["held-file", "host-only-file", "other-draft-file"];
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command) =>
+    command === "session_attachment_references" ? { draftIds, queues: {} } : undefined,
+  );
+  const oldOwner = JSON.stringify(["desktop-queue", "narrow-queue-session", "closed-window"]);
+  const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+  const request: QueueTransport = async (method, params) => {
+    calls.push({ method, params });
+    // The Host also holds a claim the closed window's ledger never recorded.
+    if (method === "attachments.claims")
+      return {
+        claims:
+          params.ownerId === oldOwner ? [{ id: "host-only-file", claimId: "lost-save" }] : [],
+      } as never;
+    return { messages: [], revision: 0 } as never;
+  };
+  await attachmentOwnershipScope(
+    "narrow-queue-machine",
+    "narrow-queue-host",
+    oldOwner,
+    request,
+  ).acquire("cache", ["held-file"]);
+  const client = new SharedQueueClient(
+    "narrow-queue-machine",
+    "narrow-queue-host",
+    "narrow-queue-session",
+    "remote:narrow",
+    request,
+    vi.fn(async (_machine, files) => files),
+  );
+  try {
+    await client.initialize();
+    await vi.waitFor(() =>
+      expect(
+        calls.some(
+          (call) => call.method === "attachments.release" && call.params.ownerId === oldOwner,
+        ),
+      ).toBe(true),
+    );
+    const claimed = calls
+      .filter((call) => call.method === "attachments.claim" && call.params.ownerId !== oldOwner)
+      .flatMap((call) => call.params.ids as string[]);
+    expect(new Set(claimed)).toEqual(new Set(["held-file", "host-only-file"]));
+    // A later refresh never widens the adopted set to newer global drafts.
+    draftIds = ["held-file", "host-only-file", "other-draft-file", "new-draft-file"];
+    await client.sync();
+    await client.sync();
+    const after = calls
+      .filter((call) => call.method === "attachments.claim" && call.params.ownerId !== oldOwner)
+      .flatMap((call) => call.params.ids as string[]);
+    expect(after).not.toContain("other-draft-file");
+    expect(after).not.toContain("new-draft-file");
+  } finally {
+    vi.mocked(invoke).mockImplementation(original);
+  }
+});
+
 it("claims again against the new revision when another computer changed the queue first", async () => {
   const clientId = "desktop:racing";
   let queue: SharedQueue = {

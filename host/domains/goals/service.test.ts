@@ -193,7 +193,16 @@ describe("paired goal domain", () => {
         ],
       },
     });
-    const result = await f.service.approve({ goalId: current.id }, f.context);
+    await expect(
+      f.service.approve({ goalId: current.id, expectedUpdatedAt: current.updatedAt - 1 }, f.context),
+    ).rejects.toThrow("This goal changed.");
+    await expect(
+      f.service.replan({ goalId: current.id, expectedUpdatedAt: current.updatedAt - 1 }, f.context),
+    ).rejects.toThrow("This goal changed.");
+    const result = await f.service.approve(
+      { goalId: current.id, expectedUpdatedAt: current.updatedAt },
+      f.context,
+    );
     expect(result.status).toBe("running");
     expect(result.taskIds).toHaveLength(1);
     const child = await f.tasks.get(result.taskIds[0]);

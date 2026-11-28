@@ -139,6 +139,7 @@ describe("durable conflict child lifecycle", () => {
       autoMerge: true,
       worktreeCwd: "source-path",
       sessionId: "worker",
+      source: "automation",
       title: "Original",
       prompt: "Original work",
       harness: "codex",
@@ -185,6 +186,8 @@ describe("durable conflict child lifecycle", () => {
     await recoverCommittedConflict(context, reserved, plan);
     expect(tasks.size).toBe(2);
     expect(tasks.get(childId)?.conflictParent?.id).toBe("parent");
+    // The child keeps its parent's origin, so automation work never triggers an automation.
+    expect(tasks.get(childId)?.source).toBe("automation");
     expect(await budgetParent(context, tasks.get(childId)!)).toEqual(tasks.get("parent"));
     await recoverCommittedConflict(context, tasks.get("parent")!, plan);
     expect(tasks.size).toBe(2);

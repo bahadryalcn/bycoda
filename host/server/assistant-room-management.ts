@@ -12,6 +12,7 @@ import {
   roomAccountResult,
   roomManagementDiscovery,
 } from "../assistant/management/assistant-management-dispatch";
+import { roomToolSelfCheck } from "../assistant/management/assistant-tool-self-check";
 import { workspaceOperationJson } from "../assistant/native/assistant-workspace-owner";
 import { verifyWorkspaceReceipt } from "../assistant/native/assistant-workspace-receipt";
 import { describeWorkspaceTransfer } from "../assistant/native/assistant-workspace-transfer";
@@ -327,6 +328,11 @@ export function registerRoomManagement(
               call.input,
               assistantModelPoolSource(dependencies.assistant),
             );
+          if (call.action === "tools.selfCheck")
+            return roomToolSelfCheck(call.input, undefined, {
+              profile: await dependencies.assistant.profile(),
+              ports: dependencies.assistantPorts,
+            });
           if (
             ["tools.list", "tools.search", "tools.describe", "tools.status"].includes(call.action)
           )
@@ -688,6 +694,11 @@ export function registerRoomManagement(
             call.input,
             assistantModelPoolSource(dependencies.assistant),
           );
+        if (call.action === "tools.selfCheck")
+          return roomToolSelfCheck(call.input, call.projectId, {
+            profile: await dependencies.assistant.profile(),
+            ports: dependencies.assistantPorts,
+          });
         if (["tools.list", "tools.search", "tools.describe", "tools.status"].includes(call.action))
           return roomManagementDiscovery(call.action, call.input, call.projectId);
         if (

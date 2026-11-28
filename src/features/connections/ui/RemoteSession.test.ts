@@ -3919,18 +3919,20 @@ it("keeps an independent queue-storage retry available beside a connection probl
   machineDown = unreachable;
   openExistingChat();
   await renderRemoteProbe();
-  expect(document.body.textContent).toContain("queue storage unavailable");
+  await vi.waitFor(() => {
+    expect(document.body.textContent).toContain("queue storage unavailable");
+    expect(
+      [...document.body.querySelectorAll("button")].filter(
+        (button) => button.textContent === "Reconnect",
+      ),
+    ).toHaveLength(1);
+  });
   const queueNotice = [...document.querySelectorAll("[data-toast-tone]")].find((notice) =>
     notice.textContent?.includes("queue storage unavailable"),
   );
   expect(
     [...queueNotice!.querySelectorAll("button")].filter(
       (button) => button.textContent === "Reload queue",
-    ),
-  ).toHaveLength(1);
-  expect(
-    [...document.body.querySelectorAll("button")].filter(
-      (button) => button.textContent === "Reconnect",
     ),
   ).toHaveLength(1);
 });
@@ -4645,7 +4647,9 @@ slow(
     queueReadFailed = true;
     openExistingChat();
     await renderRemoteProbe();
-    expect(remoteOverrides.sendBlockedReason).toContain("Could not load queued messages");
+    await vi.waitFor(() =>
+      expect(remoteOverrides.sendBlockedReason).toContain("Could not load queued messages"),
+    );
     await act(async () => {
       expect(remoteOverrides.onSubmit!("shell", "New message", [])).toBe(false);
     });

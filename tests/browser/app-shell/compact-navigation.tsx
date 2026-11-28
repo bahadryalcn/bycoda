@@ -130,6 +130,7 @@ const client = new QueryClient({ defaultOptions: { queries: { retry: false } } }
 const badgeCount = Number(new URLSearchParams(location.search).get("badgeCount"));
 const expandedRail = new URLSearchParams(location.search).has("expandedRail");
 const notificationFixture = new URLSearchParams(location.search).has("notificationBell");
+const notificationCount = Number(new URLSearchParams(location.search).get("notificationCount"));
 const lastSessionsHeader = new URLSearchParams(location.search).has("lastSessionsHeader");
 const projectHeader = new URLSearchParams(location.search).has("projectHeader");
 const titleBar = new URLSearchParams(location.search).has("titleBar");
@@ -312,7 +313,12 @@ function Fixture() {
               triggerTarget={notificationTarget}
               notices={(extraNotification
                 ? [...history, { ...history[0], id: "extra-notification" }]
-                : history
+                : notificationCount > history.length
+                  ? Array.from({ length: notificationCount }, (_, index) => ({
+                      ...history[index % history.length],
+                      id: `notification-${index}`,
+                    }))
+                  : history
               ).map((session) => ({
                 sessionId: session.id,
                 requestId: 1,

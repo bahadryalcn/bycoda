@@ -42,6 +42,19 @@ describe("explicit assistant authority", () => {
       ),
     ).toBe(false);
   });
+  it("gates a session created with submit like a submit", () => {
+    const create = (submit?: boolean) => ({
+      action: "workspace.sessions.create",
+      input: { prompt: "Build it", ...(submit === undefined ? {} : { submit }) },
+    });
+    for (const exclusion of ["spend", "sendMessages"] as const) {
+      const profile = { criticalExclusions: [exclusion] };
+      expect(assistantCriticalApprovalRequired(profile, create(true))).toBe(true);
+      expect(assistantCriticalApprovalRequired(profile, create(false))).toBe(false);
+      expect(assistantCriticalApprovalRequired(profile, create())).toBe(false);
+    }
+    expect(assistantCriticalApprovalRequired({ criticalExclusions: [] }, create(true))).toBe(false);
+  });
   it("critical mirror restrictions use the reviewed push destination", () => {
     const profile = {
       criticalExclusions: ["pushMain", "sendMessages"] as ("pushMain" | "sendMessages")[],
@@ -118,6 +131,54 @@ describe("explicit assistant authority", () => {
       }),
     ).toBe(false);
     expect(assistantRoomMutationAllowed(profile, call("files.write"))).toBe(false);
+  });
+  it("lets selected-project authority create notebook notes from its own project only", () => {
+    const profile = { permissionLevel: "projects" as const, permissionProjectIds: ["p"] };
+    expect(assistantRoomMutationAllowed(profile, call("notebook.create", "p"))).toBe(true);
+    // The notebook is Host-global and keyed by id: existing notes are not project-scoped.
+    expect(assistantRoomMutationAllowed(profile, call("notebook.update", "p"))).toBe(false);
+    // Outside the granted project, or with no project at all, the write is refused.
+    expect(assistantRoomMutationAllowed(profile, call("notebook.create", "other"))).toBe(false);
+    expect(assistantRoomMutationAllowed(profile, call("notebook.create"))).toBe(false);
+    expect(
+      assistantRoomMutationAllowed(profile, {
+        ...call("notebook.create", "p"),
+        input: { projectId: "other" },
+      }),
+    ).toBe(false);
+    // Deleting a note stays an owner decision.
+    expect(assistantRoomMutationAllowed(profile, call("notebook.delete", "p"))).toBe(false);
+  });
+  it("Full autonomy drops the spend exclusion and keeps destructive approvals", () => {
+    // The exclusions the web "full-autonomy" preset saves (host code never imports features).
+    const profile = {
+      criticalExclusions: [
+        "pushMain",
+        "deleteProject",
+        "deleteSession",
+        "sendMessages",
+        "computerUse",
+      ] as ("pushMain" | "deleteProject" | "deleteSession" | "sendMessages" | "computerUse")[],
+    };
+    for (const action of ["tasks.start", "goals.create", "automations.runNow", "crews.start"])
+      expect(assistantCriticalApprovalRequired(profile, { action })).toBe(false);
+    for (const action of [
+      "sessions.message",
+      "workspace.sessions.submit",
+      "commands.run",
+      "terminals.create",
+      "devServers.start",
+      "projects.delete",
+      "sessions.delete",
+      "social.send",
+    ])
+      expect(assistantCriticalApprovalRequired(profile, { action })).toBe(true);
+    expect(
+      assistantCriticalApprovalRequired(profile, {
+        action: "git.push",
+        input: { review: { targetRef: "refs/heads/main" } },
+      }),
+    ).toBe(true);
   });
   it("Stop revokes captured direct-voice actions across Resume, while reads remain available", async () => {
     const actions = new AssistantRoomActions(

@@ -143,6 +143,7 @@ export function RepeatRecipeDialog({ task, onClose }: { task: RepeatSource; onCl
             harness: task.harness,
             modelSettings: task.modelSettings,
             modelChoice: task.modelChoice,
+            isolate: task.isolate === true,
           }}
           onChange={setSteps}
         />

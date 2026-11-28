@@ -47,6 +47,7 @@ export function remoteSessionSummary(session: HostSessionSummary, cwd: string): 
     pinned: session.pinned,
     linkedWorkItem: session.linkedWorkItem,
     draft: session.draft,
+    ...(session.unsentDraft ? { unsentDraft: true } : {}),
     repo: session.repo,
     branch: session.branch,
     worktreeCwd:

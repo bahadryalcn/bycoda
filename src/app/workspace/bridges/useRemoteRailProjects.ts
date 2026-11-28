@@ -15,6 +15,7 @@ import {
 } from "../../../features/connections/model/remoteCreateIntent";
 import { unopenedRemoteSessions } from "../../../features/connections/model/remoteRailSessions";
 import { remoteSessionProjectKey } from "../../../features/connections/model/sessionMachineTarget";
+import { pathKey } from "../../../shared/lib/paths";
 
 export interface RemoteRailProjectsDeps {
   visibleRecents: ReadonlyArray<{ path: string }>;
@@ -41,8 +42,21 @@ export function useRemoteRailProjects({
   sessions,
   includeProjectless = false,
 }: RemoteRailProjectsDeps): RemoteRailProjects {
-  const remoteRailProjects = useMemo(
-    () => [
+  // Projects of open remote tabs are listed too, even when off the rail: a hidden tab takes
+  // its state from this list, so its finished or asking turn shows without opening it.
+  const openRemoteProjects = useMemo(
+    () =>
+      [
+        ...new Set(
+          sessions.map((session) => remoteSessionProjectKey(session)).filter(isRemoteProjectPath),
+        ),
+      ]
+        .sort()
+        .join("\n"),
+    [sessions],
+  );
+  const remoteRailProjects = useMemo(() => {
+    const projects = [
       ...new Set(
         [
           ...visibleRecents.map((project) => project.path),
@@ -51,9 +65,16 @@ export function useRemoteRailProjects({
             .map((stub) => stub.cwd) ?? []),
         ].filter(isRemoteProjectPath),
       ),
-    ],
-    [visibleRecents, sessionRecovery, lockSnapshot],
-  );
+    ];
+    // One list per project: an open tab's project already on the rail is not listed twice.
+    const keys = new Set(projects.map(pathKey));
+    for (const project of openRemoteProjects ? openRemoteProjects.split("\n") : [])
+      if (!keys.has(pathKey(project))) {
+        keys.add(pathKey(project));
+        projects.push(project);
+      }
+    return projects;
+  }, [visibleRecents, sessionRecovery, lockSnapshot, openRemoteProjects]);
   const { sessions: listedRemoteSessions, freshProjects: freshRemoteProjects } =
     useRemoteRailSessions(remoteRailProjects, includeProjectless);
   // Bindings and create intents live outside React state: re-derive when they change.

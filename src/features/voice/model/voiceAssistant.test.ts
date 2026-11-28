@@ -311,6 +311,39 @@ it("emits one progress notice after a slow step, in the turn language", async ()
   }
 });
 
+it("speaks progress and failure in the passed owner language, not a transcript guess", async () => {
+  vi.useFakeTimers();
+  try {
+    run
+      .mockResolvedValueOnce('{"type":"tool","name":"app_context","args":{}}')
+      .mockResolvedValueOnce('{"type":"tool","name":"app_tool_call","args":{"a":1}}')
+      .mockResolvedValueOnce('{"type":"tool","name":"app_tool_call","args":{"a":2}}')
+      .mockResolvedValueOnce('{"type":"reply","text":"Tamam."}');
+    const onProgress = vi.fn();
+    const slow = vi.fn(async () => {
+      await vi.advanceTimersByTimeAsync(7000);
+      return { status: "completed" };
+    });
+    await converseWithAssistant(
+      input({ transcript: "Duydun mu beni", language: "tr", onProgress, execute: slow }),
+    );
+    expect(onProgress).toHaveBeenCalledWith("Hâlâ üzerindeyim…");
+  } finally {
+    vi.useRealTimers();
+  }
+  run.mockRejectedValueOnce(new Error("boom"));
+  const turkish = await converseWithAssistant(
+    input({ transcript: "Duydun mu beni", language: "tr" }),
+  );
+  expect(turkish.reply).toBe("Bunu tamamlayamadım: boom.");
+  run.mockRejectedValueOnce(new Error("boom"));
+  // A known English language wins over Turkish words in the transcript.
+  const english = await converseWithAssistant(
+    input({ transcript: "Bir not oluştur", language: "en" }),
+  );
+  expect(english.reply).toBe("I couldn't finish that: boom.");
+});
+
 it("stays quiet when the turn is fast", async () => {
   run
     .mockResolvedValueOnce('{"type":"tool","name":"app_context","args":{}}')

@@ -197,7 +197,7 @@ export async function createSessionsRuntime(
     }
     return value;
   };
-  // The desktop asks again every minute for a conversation this Host does not store.
+  // The desktop asks again every minute for any open conversation this Host does not store.
   const queueRefusalWarn = createDedupedWarn({ windowMs: 60 * 60_000, maxKeys: 500 });
   const queueLog = createLogger("host.sessions");
   const queueFirstAsked = new Map<string, number>();
@@ -231,8 +231,18 @@ export async function createSessionsRuntime(
         while (queueFirstAsked.size > 500)
           queueFirstAsked.delete(queueFirstAsked.keys().next().value!);
       }
-      if (elapsedSince(firstAsked) < NEW_SESSION_GRACE_MS) queueLog.debug(reason);
-      else queueRefusalWarn(reason);
+      // An open chat that was never saved (or a new one still being recorded) is asked
+      // about routinely and holds nothing here. Only a lasting miss for a queue that still
+      // holds messages is worth a warning: those messages can no longer be sent.
+      const held =
+        elapsedSince(firstAsked) < NEW_SESSION_GRACE_MS
+          ? 0
+          : await sessionQueues.get(id).then(
+              (queue) => queue.messages.length,
+              () => 0,
+            );
+      if (held > 0) queueRefusalWarn(`${reason}; ${held} queued message(s) cannot be sent`);
+      else queueLog.debug(reason);
       throw sessionNotFound();
     }
     queueFirstAsked.delete(id);

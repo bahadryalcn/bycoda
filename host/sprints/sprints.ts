@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { HostStore } from "../store";
 import { TASK_STATUSES } from "../../src/features/tasks/model/hostTasks";
 import {
+  defaultRolloverTarget,
   sprintProjectKey,
   sprintTaskKey,
   SPRINT_STORY_POINTS,
@@ -305,7 +306,8 @@ export class HostSprints {
       const sprint = await this.current(id, input.expectedRevision);
       if (sprint.state !== "active") throw new Error("Only an active sprint can complete.");
       await this.requireSynced(sprint);
-      const rollover = input.rollover;
+      // An omitted selection carries all unfinished work; an explicit empty one keeps it.
+      const rollover = input.rollover ?? (await this.defaultRollover(id));
       const items: SprintPlanItem[] = [];
       if (rollover) {
         if (
@@ -355,6 +357,18 @@ export class HostSprints {
       }
       return next;
     });
+  }
+  private async defaultRollover(id: string) {
+    const items: SprintPlanItem[] = [];
+    for (const item of await this.all<SprintPlanItem>("sprint_planning")) {
+      if (item.sprintId !== id) continue;
+      const task = await this.read<Snapshot>("sprint_task_snapshots", sprintTaskKey(item));
+      if (task && !task.deleted && task.status !== "done") items.push(item);
+    }
+    return {
+      taskKeys: items.map(sprintTaskKey),
+      targetSprintId: defaultRolloverTarget(await this.all<HostSprint>("sprints"), id, items),
+    };
   }
   async archive(id: string, input: SprintCommand): Promise<HostSprint> {
     return this.command(input.requestId, ["archive", id, input], async () => {
@@ -479,6 +493,26 @@ export class HostSprints {
         }
       }
       return context;
+    });
+  }
+  /** Drops the planning context of epics this Host deletes, after any earlier hook. */
+  bindGoals(goals: { onDelete?: (goal: { id: string }) => void }) {
+    const previous = goals.onDelete;
+    goals.onDelete = (goal) => {
+      previous?.(goal);
+      this.forgetGoal(this.store.environmentId, goal.id).catch((reason: unknown) =>
+        console.warn("Could not clear a deleted epic's sprint context.", reason),
+      );
+    };
+  }
+  private async forgetGoal(environmentId: string, goalId: string) {
+    await this.ready;
+    await this.store.transaction(async () => {
+      await this.store.db.checkAuthorization();
+      const { changes } = await this.store.db
+        .prepare("DELETE FROM sprint_goal_contexts WHERE id=?")
+        .run(JSON.stringify([environmentId, goalId]));
+      if (changes) this.store.afterCommit(() => this.onChange?.());
     });
   }
   private async liveReport(id: string): Promise<SprintReport> {

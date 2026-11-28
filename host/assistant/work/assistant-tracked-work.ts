@@ -46,7 +46,7 @@ export interface TrackedWorkDeps extends JobsStallDeps {
   notify(value: TrackedWorkNotification): Promise<void>;
   read?: TrackedWorkReader;
   /** Summary source of followed sessions, desktop-live ones included. */
-  readSessionSummary?: TrackedSessionReader;
+  readSessionSummaries?: TrackedSessionReader;
 }
 
 /**
@@ -57,13 +57,18 @@ export class AssistantTrackedWork {
   private readonly read: TrackedWorkReader;
   /** Pull requests the Room asked to follow; polled from the same tick. */
   readonly prWatch: AssistantPrWatch;
+  /** One session list per project for the running tick, however many of its sessions are followed. */
+  private sessionLists?: Map<string, ReturnType<TrackedSessionReader>>;
   constructor(private readonly deps: TrackedWorkDeps) {
     this.prWatch = new AssistantPrWatch(deps);
     this.read =
       deps.read ??
-      storeTrackedWorkReader(deps.repository.store, (projectId, sessionId) =>
-        deps.readSessionSummary?.(projectId, sessionId),
-      );
+      storeTrackedWorkReader(deps.repository.store, (projectId) => {
+        const lists = this.sessionLists;
+        if (!lists) return deps.readSessionSummaries?.(projectId);
+        if (!lists.has(projectId)) lists.set(projectId, deps.readSessionSummaries?.(projectId));
+        return lists.get(projectId);
+      });
   }
   /** Jobs mode only: one fixed follow-up per stall of the job's own workers. */
   nudgeStalled(
@@ -130,6 +135,17 @@ export class AssistantTrackedWork {
         "SELECT value FROM assistant_runtime WHERE id>='tracked:' AND id<'tracked;' AND deleted_at IS NULL ORDER BY updated_at,id LIMIT ?",
       )
       .all(MAX_TRACKED_WORK * 2);
+    this.sessionLists = new Map();
+    try {
+      await this.tickRows(rows, profile);
+    } finally {
+      this.sessionLists = undefined;
+    }
+  }
+  private async tickRows(
+    rows: readonly Record<string, unknown>[],
+    profile: Pick<AssistantProfile, "stallMinutes">,
+  ): Promise<void> {
     for (const raw of rows) {
       const row = JSON.parse(String(raw.value)) as Row,
         item = row.value,
@@ -139,14 +155,19 @@ export class AssistantTrackedWork {
           await this.store.db.prepare("DELETE FROM assistant_runtime WHERE id=?").run(row.id);
           continue;
         }
+        // A session follow covers one turn: after its finish or failure only a new follow
+        // (`track`) reports again. Waiting and stalled keep it open.
+        if (item.kind === "session" && (item.state === "done" || item.state === "failed")) continue;
         const seen = await this.read(item, { now, stallMs: profile.stallMinutes * 60000 });
         const next = seen ?? {
           state: now - item.createdAt > GONE_GRACE_MS ? ("gone" as const) : ("active" as const),
         };
-        if (next.state === item.state) continue;
-        const label = `${LABEL[item.kind]}: ${item.title}`;
+        const title = (seen?.title ?? item.title).slice(0, 200);
+        const changed = next.state !== item.state;
+        if (!changed && title === item.title) continue;
+        const label = `${LABEL[item.kind]}: ${title}`;
         await this.store.transaction(async () => {
-          const { terminalAt: _, ...rest } = item;
+          const { terminalAt, ...rest } = item;
           await this.deps.repository.put<Row>(
             "runtime",
             {
@@ -154,14 +175,21 @@ export class AssistantTrackedWork {
               updatedAt: now,
               value: {
                 ...rest,
+                title,
                 state: next.state,
-                stateAt: now,
-                ...(TERMINAL.has(next.state) ? { terminalAt: now } : {}),
+                stateAt: changed ? now : item.stateAt,
+                ...(!changed
+                  ? terminalAt === undefined
+                    ? {}
+                    : { terminalAt }
+                  : TERMINAL.has(next.state)
+                    ? { terminalAt: now }
+                    : {}),
               },
             },
             row.version,
           );
-          if (!NOTIFIED.has(next.state)) return;
+          if (!changed || !NOTIFIED.has(next.state)) return;
           const body =
             next.state === "done"
               ? [`${LABEL[item.kind]} is done.`, next.verification].filter(Boolean).join(" ")
@@ -184,7 +212,7 @@ export class AssistantTrackedWork {
                   followed: {
                     kind: item.kind,
                     id: item.id,
-                    title: item.title,
+                    title,
                     requestedBy: item.requestedBy,
                   },
                 }

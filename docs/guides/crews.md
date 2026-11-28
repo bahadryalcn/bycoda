@@ -430,7 +430,10 @@ accepted assignments and crew completion. A required task check must pass on the
 final integration assignment or sole assignment. Stopping the parent pauses and
 cancels its active crew work; retry creates a fresh run. Coordinators have a
 separate allowance under the host task limit so a one-worker host can delegate.
-Task execution requires `crews.tasks.v1`.
+Task execution requires `crews.tasks.v1`; without it, **New work** and the task dialog are
+disabled with a reason. A recipe step in an automation can also run with a crew: the Host checks
+the step's crew and isolation when the recipe is saved and refuses a mismatch, rather than
+failing the first run.
 
 All roles have normal host session tools under their existing permissions. Agents
 use `tools.list` to discover actions, `crews.schema` and `crews.inspect` to inspect

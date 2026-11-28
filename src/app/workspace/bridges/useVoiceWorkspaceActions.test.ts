@@ -410,6 +410,7 @@ describe("voice workspace owner actions", () => {
     expect(onFollowCreated).toHaveBeenCalledExactlyOnceWith({
       sessionId: "created",
       projectPath: "/project",
+      prompt: "Build it",
     });
     onFollowCreated.mockRejectedValueOnce(new Error("host offline"));
     expect(

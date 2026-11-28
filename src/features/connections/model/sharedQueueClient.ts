@@ -333,19 +333,24 @@ export class SharedQueueClient {
               Object.entries(global).map(([key, ids]) => [`recovered:${key}`, ids]),
             );
             if (!this.recoveredAttachmentOwners) {
-              const retired = await retireClosedAttachmentOwners(
+              await retireClosedAttachmentOwners(
                 this.machineId,
                 this.environmentId,
                 scope,
                 recovered,
                 this.request,
               );
-              this.recoveredSources =
-                retired || scope.sourceNames().some((source) => source.startsWith("recovered:"))
-                  ? recovered
-                  : {};
               this.recoveredAttachmentOwners = true;
-            } else this.recoveredSources = recovered;
+            }
+            // Recovered sources only ever shrink: keep the ids this ledger already adopted
+            // that some durable reference still needs, never newer global references.
+            const adopted = scope.sourceIds((source) => source.startsWith("recovered:"));
+            this.recoveredSources = Object.fromEntries(
+              Object.entries(recovered).map(([key, ids]) => [
+                key,
+                ids.filter((id) => adopted.has(id)),
+              ]),
+            );
           }
           await scope.reconcileDurable({ ...savedSources, ...this.recoveredSources });
           this.attachmentFingerprint = fingerprint;

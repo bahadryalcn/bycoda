@@ -1,4 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  getDeletedSessionsRevision,
+  isSessionDeleted,
+  subscribeDeletedSessions,
+} from "../../../features/sessions/data/sessionStore";
 import { type Session, sessionNeedsInput } from "../../../features/sessions/model/session";
 import { useUnseenFinishedSessions } from "../../../features/sessions/hooks/useUnseenFinishedSessions";
 import {
@@ -281,10 +286,15 @@ export function useLiveAgentStatus({
   const { lists: remoteLifecycle } = useRemoteSessionLifecycleLists(
     liveAgentsEnabled && remoteMachineIds.length ? JSON.stringify(remoteMachineIds) : "",
   );
+  // Another window keeps advertising a conversation it still holds after this one deleted it.
+  const deletedRevision = useSyncExternalStore(
+    subscribeDeletedSessions,
+    getDeletedSessionsRevision,
+  );
   const liveAgents = useMemo(() => {
     if (!liveAgentsEnabled) return [];
     const unlocked = windowLiveAgents.filter(
-      (agent) => !isProjectLockedIn(lockSnapshot, agent.cwd),
+      (agent) => !isProjectLockedIn(lockSnapshot, agent.cwd) && !isSessionDeleted(agent.id),
     );
     return withoutSettledAgents(unlocked, (agent) => {
       if (!parseRemotePath(agent.cwd)) return localLifecycle.get(agent.id);
@@ -292,6 +302,14 @@ export function useLiveAgentStatus({
       const views = machineId ? remoteLifecycle.get(machineId) : undefined;
       return views?.get(agent.id) ?? views?.get(remoteSessionFor(agent.id) ?? "");
     });
-  }, [windowLiveAgents, lockSnapshot, liveAgentsEnabled, localLifecycle, remoteLifecycle]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the revision invalidates the module-level deleted set read
+  }, [
+    windowLiveAgents,
+    lockSnapshot,
+    liveAgentsEnabled,
+    localLifecycle,
+    remoteLifecycle,
+    deletedRevision,
+  ]);
   return { nextLiveAgents, liveAgents, otherWindowAgents, ownedLiveSessionKeys, sessionWaits };
 }

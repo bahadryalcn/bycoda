@@ -1,8 +1,12 @@
 import type { AssistantProfilePatch } from "../../../../shared/model/host-contracts/assistant";
 import type { DesktopControlConfiguration } from "../../../../shared/model/host-contracts/desktop-control";
-import { applyAssistantWorkPreset, assistantWorkPreset } from "../../model/assistantWorkPresets";
+import {
+  applyAssistantWorkPreset,
+  ASSISTANT_WORK_PRESETS,
+  assistantWorkPreset,
+} from "../../model/assistantWorkPresets";
 
-export type AssistantAccessChoice = "ask" | "full";
+export type AssistantAccessChoice = "ask" | "full" | "autonomy";
 type ComputerAccess = Pick<
   DesktopControlConfiguration,
   "enabled" | "permissionMode" | "allowPhysicalInput"
@@ -109,6 +113,18 @@ export function assistantAccessMode(
     consent.exclusions.length === 0
   )
     return "full";
+  // Full autonomy keeps Computer use, commands and file changes asking: only spend is lifted.
+  if (
+    profile.execution &&
+    work === "full-autonomy" &&
+    computer.permissionMode === "ask" &&
+    !commands &&
+    !changes &&
+    consent.level === "everything" &&
+    !consent.exclusions.includes("spend") &&
+    consent.exclusions.length === ASSISTANT_WORK_PRESETS["full-autonomy"].criticalExclusions?.length
+  )
+    return "autonomy";
   if (
     profile.execution &&
     work === "ask" &&
@@ -123,13 +139,19 @@ export function assistantAccessMode(
 
 /**
  * Called only by an explicit owner choice; mounting settings never expands grants.
- * Full access grants everything with no critical exclusions (the owner may re-add some);
+ * Full autonomy grants everything with every exclusion but spend. Full access grants everything with no critical exclusions (the owner may re-add some);
  * Work and ask drops any broad grant and restores every exclusion.
  */
 export function assistantAccessPatch(
   profile: AssistantProfilePatch,
   choice: AssistantAccessChoice,
 ): AssistantProfilePatch {
+  if (choice === "autonomy")
+    return {
+      ...applyAssistantWorkPreset(profile, "full-autonomy"),
+      permissionLevel: "everything",
+      permissionProjectIds: [],
+    };
   return {
     ...applyAssistantWorkPreset(profile, choice === "full" ? "free" : "ask"),
     permissionLevel: choice === "full" ? "everything" : "ask",

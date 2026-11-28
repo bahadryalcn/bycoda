@@ -207,6 +207,24 @@ export async function updateGoalSettings(
   });
 }
 
+/** Called by the goal's delete transaction: the tasks it keeps become independent board work. */
+export async function detachGoal(context: TaskContext, goalId: string): Promise<void> {
+  await context.ready;
+  return context.store.db.scope(async () => {
+    const rows = await context.store.db
+      .prepare("SELECT id FROM tasks WHERE json_extract(value,'$.goalId')=?")
+      .all(goalId);
+    for (const row of rows) {
+      const task = await context.find(String(row.id));
+      if (!task || task.goalId !== goalId) continue;
+      if (context.delivering.has(task.id))
+        throw new Error("A goal task is being merged. Try again later.");
+      const { goalId: _goalId, ...rest } = task;
+      await context.write({ ...rest, updatedAt: Math.max(context.now(), task.updatedAt + 1) });
+    }
+  });
+}
+
 export async function owningGoal(context: TaskContext, id: string): Promise<HostGoal | undefined> {
   if (
     !(await context.store.db

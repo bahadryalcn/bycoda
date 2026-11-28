@@ -1,1 +1,5 @@
-export { useRateLimitHistory, type QuotaSample } from "../model/rateLimitHistory";
+export {
+  useRateLimitHistory,
+  type QuotaSample,
+  type RateLimitHistory,
+} from "../model/rateLimitHistory";

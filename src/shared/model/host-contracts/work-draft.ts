@@ -1,0 +1,184 @@
+import { z } from "zod";
+import { AutomationEditableConfigurationSchema, AutomationScheduleSchema } from "./automations";
+import { GoalBudgetSchema, GoalWorkspaceSchema } from "./goals";
+import { ModelRoutingItemChoiceSchema } from "./model-routing";
+import { SafeCounterSchema } from "./schemas";
+import {
+  ModelSettingsSchema,
+  SessionProviderSchema,
+  SessionRuntimeModeSchema,
+} from "./session-commands";
+import { TaskConfigurationSchema } from "./tasks";
+import {
+  crewIncompatibility,
+  WorkExecutorSchema,
+  WorkHelpersSchema,
+  type WorkIncompatibilityField,
+} from "./work-executor";
+
+// Draft for owner review: not registered in methods.ts and not used yet. `work.compose` will
+// parse this once on the Host and route it to the existing owners (createWork, goals,
+// automations); semantic checks that need state (project ownership, sprint status, crew
+// definition, runAt distance) stay with those owners.
+
+const id = z.string().min(1).max(200);
+/** A plan spans at most this many projects; a task exactly one. */
+export const WORK_DRAFT_MAX_PROJECTS = 8;
+
+const editable = AutomationEditableConfigurationSchema.shape;
+/** The automation trigger union (continuous or event), shared rather than copied. */
+const RepeatTriggerSchema = editable.trigger.unwrap();
+/** The automation schedule, with `once` and its absolute `runAt` (epoch ms). */
+const RepeatScheduleSchema = AutomationScheduleSchema.extend({
+  scheduleKind: editable.scheduleKind,
+  time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  runAt: SafeCounterSchema.min(1).optional(),
+});
+const RepeatLimitsSchema = z.strictObject({
+  maxRunsPerDay: editable.maxRunsPerDay.unwrap().min(1).optional(),
+  missedRunGraceMinutes: editable.missedRunGraceMinutes.unwrap().optional(),
+});
+
+/** Exactly one of `schedule` (time) or `trigger` (event or continuous) starts a repeat. */
+export const WorkDraftWhenSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("now") }),
+  /** Task: saved as To do. Plan: saved with manualStart. */
+  z.strictObject({ kind: z.literal("later") }),
+  z.strictObject({
+    kind: z.literal("repeat"),
+    schedule: RepeatScheduleSchema.optional(),
+    trigger: RepeatTriggerSchema.optional(),
+    limits: RepeatLimitsSchema.optional(),
+  }),
+]);
+
+/** Which model runs the work and with which access; the same fields tasks and goals store. */
+export const WorkDraftExecutionSchema = z.strictObject({
+  modelChoice: ModelRoutingItemChoiceSchema.optional(),
+  harness: SessionProviderSchema,
+  providerAccountId: z.string().min(1).max(200).optional(),
+  model: z.string().max(200),
+  modelSettings: ModelSettingsSchema.optional(),
+  runtimeMode: SessionRuntimeModeSchema,
+});
+
+/** Absent fields follow the project's workspace policy. `targets` is keyed by project id. */
+export const WorkDraftWorkspaceSchema = z.strictObject({
+  isolate: z.boolean().optional(),
+  targets: z.record(id, GoalWorkspaceSchema).optional(),
+});
+
+/** Absent `enabled` follows the project setting, whatever the source (K6, B34). */
+export const WorkDraftReviewSchema = z.strictObject({
+  enabled: z.boolean().optional(),
+  verifyCommand: z.string().min(1).max(2_000).optional(),
+  reviewer: TaskConfigurationSchema.shape.reviewerConfig,
+});
+
+export const WorkDraftPlanSchema = z.strictObject({
+  approvePlan: z.boolean().optional(),
+  maxRunningTasks: SafeCounterSchema.min(1).max(20).optional(),
+  finalReview: z.boolean().optional(),
+});
+
+/** Applied by the sprint Host on its next ingest; kept and shown until it lands (B01, B02). */
+export const WorkDraftSprintIntentSchema = z.strictObject({
+  environmentId: id,
+  sprintId: id,
+  storyPoints: z.number().nonnegative().max(1_000).optional(),
+});
+
+/** Where the request came from; the same values a task's `origin` records. */
+const WorkDraftOriginSchema = TaskConfigurationSchema.shape.origin.unwrap();
+
+const draftObject = z.strictObject({
+  /** The one idempotency key: the same id returns the first result, never a second record. */
+  requestId: id,
+  /** The owner's text, unchanged. */
+  request: z.string().min(1).max(256_000),
+  /** Absent: the Host derives one from `request`, for tasks and plans alike (B15). */
+  title: z.string().min(1).max(200).optional(),
+  /** The first entry is the lead project of a plan. */
+  projectIds: z.array(id).max(WORK_DRAFT_MAX_PROJECTS),
+  shape: z.enum(["task", "plan"]),
+  when: WorkDraftWhenSchema,
+  executor: WorkExecutorSchema,
+  helpers: WorkHelpersSchema.optional(),
+  execution: WorkDraftExecutionSchema,
+  workspace: WorkDraftWorkspaceSchema.optional(),
+  review: WorkDraftReviewSchema.optional(),
+  autoMerge: z.boolean().optional(),
+  continueUntilDone: z.boolean().optional(),
+  /** Absent: the Host default. There is no 0 meaning "default" or "no limit" (B14). */
+  maxRunMinutes: SafeCounterSchema.min(1).max(10_080).optional(),
+  budget: GoalBudgetSchema.optional(),
+  plan: WorkDraftPlanSchema.optional(),
+  sprintIntent: WorkDraftSprintIntentSchema.optional(),
+  origin: WorkDraftOriginSchema,
+});
+
+const CREW_FIELD_PATH: Record<WorkIncompatibilityField, (string | number)[]> = {
+  isolate: ["workspace", "isolate"],
+  workspace: ["workspace", "targets"],
+  review: ["review", "enabled"],
+  autoMerge: ["autoMerge"],
+  continueUntilDone: ["continueUntilDone"],
+  model: ["execution", "modelChoice"],
+};
+
+/** One piece of work as every create surface describes it. */
+export const WorkDraftSchema = draftObject.superRefine((draft, ctx) => {
+  const issue = (path: (string | number)[], message: string) =>
+    ctx.addIssue({ code: "custom", path, message });
+  const projects = draft.projectIds.length;
+  const repeat = draft.when.kind === "repeat" ? draft.when : undefined;
+
+  if (new Set(draft.projectIds).size !== projects)
+    issue(["projectIds"], "Each project can appear only once.");
+  if (draft.shape === "task" && !repeat && projects !== 1)
+    issue(["projectIds"], "A task needs exactly one project.");
+  if (draft.shape === "task" && repeat && projects > 1)
+    issue(["projectIds"], "A repeating task runs in at most one project.");
+  if (draft.shape === "plan" && projects < 1)
+    issue(["projectIds"], "A plan needs at least one project.");
+  if (draft.shape === "task" && draft.plan)
+    issue(["plan"], "Plan options apply only when the work is planned first.");
+
+  if (repeat) {
+    if (!repeat.schedule === !repeat.trigger)
+      issue(["when"], "A repeat needs either a schedule or a trigger.");
+    const schedule = repeat.schedule;
+    if (schedule && (schedule.scheduleKind === "once") !== (schedule.runAt !== undefined))
+      issue(["when", "schedule", "runAt"], "A one-time repeat needs runAt, and only it.");
+    if (repeat.trigger?.kind === "event" && projects === 0)
+      issue(["projectIds"], "An event trigger needs a project (K7).");
+    if (draft.sprintIntent)
+      issue(["sprintIntent"], "A repeat cannot target one sprint; add its work to a sprint.");
+  }
+
+  const targets = Object.keys(draft.workspace?.targets ?? {});
+  if (targets.some((projectId) => !draft.projectIds.includes(projectId)))
+    issue(["workspace", "targets"], "A working branch must belong to one of the projects.");
+
+  if (draft.executor.kind === "crew") {
+    const blocked = crewIncompatibility({
+      isolate: draft.workspace?.isolate,
+      workspace: targets.length > 0 ? draft.workspace?.targets : undefined,
+      review: draft.review?.enabled,
+      autoMerge: draft.autoMerge,
+      continueUntilDone: draft.continueUntilDone,
+      modelChoice: draft.execution.modelChoice,
+    });
+    if (blocked) issue(CREW_FIELD_PATH[blocked.field], blocked.reason);
+  }
+});
+
+export type WorkDraft = z.infer<typeof WorkDraftSchema>;
+export type WorkDraftWhen = z.infer<typeof WorkDraftWhenSchema>;
+
+/** Validates a draft from the wire. Throws with the first reason; never trusts the client. */
+export function parseWorkDraft(value: unknown): WorkDraft {
+  const parsed = WorkDraftSchema.safeParse(value);
+  if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid work draft");
+  return parsed.data;
+}

@@ -2,10 +2,10 @@ import { errorText } from "../../../shared/lib/errors";
 import { createStore } from "../../../shared/lib/store";
 import { useSyncExternalStore } from "react";
 import { focusManager, replaceEqualDeep } from "@tanstack/react-query";
-import { recordRateLimitHistory } from "./rateLimitHistory";
 import { fetchGrokRateLimits } from "./grokRateLimitsFetch";
 import { fetchPiUsage } from "./piUsage";
 import { readHostAccountQuota } from "./hostAccountQuota";
+import { handOverLegacyQuotaHistory } from "./rateLimitHistory";
 import { subscribeCodexQuotaObservations } from "../../../integrations/harness/providers/codex/codexQuotaObservations";
 import {
   errorRateLimits,
@@ -37,7 +37,6 @@ function keyFor(provider: QuotaSource, accountId: string): string {
 }
 
 function publish(key: string, value: ProviderRateLimits): ProviderRateLimits {
-  if (!key.startsWith("pi-")) recordRateLimitHistory(key, value);
   const previous = snapshots.get(key);
   value = replaceEqualDeep(previous, value);
   if (previous === value) return value;
@@ -122,6 +121,8 @@ export function loadRateLimits(
     try {
       const intent = oneShot ? "approved" : force && !background ? "refresh" : "read";
       const hostRead = readHostAccountQuota(provider, accountId, intent, maxAgeMs);
+      // Startup polling frees the quota history older builds kept in localStorage.
+      if (hostRead) void handOverLegacyQuotaHistory().catch(console.warn);
       result =
         (hostRead ? await hostRead : undefined) ??
         (provider === "claude"

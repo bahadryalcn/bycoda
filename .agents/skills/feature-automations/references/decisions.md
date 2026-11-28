@@ -19,3 +19,11 @@ Reusable recipes are automations whose body is an ordered list of steps; there i
 - A recipe is `HostAutomation.recipe` (`version`, `steps`); a task step is created through `createWork`, a decision step pauses the occurrence until the owner approves or declines.
 - An occurrence is an ordinary automation run whose `recipe` instance copies the steps and run settings it started with, so editing a recipe (a new version) never changes a running occurrence.
 - Each step result is saved in the transaction that creates its task. A saved step is never started again; a step whose task cannot be read stops the occurrence with `step_uncertain` and is not repeated.
+
+## Task events only from owner work
+
+Owner decision K7, 2026-11-28, work hub plan, source: owner chat (translated):
+
+> "Görev bitti/bloke" tetikleyicisi yalnız elle veya asistanla açılan görevleri dinler; hiçbir otomasyonun görevi tetiklemez. Projesiz otomasyon olay tetikleyicisi alamaz.
+
+Recorded decision: a `task.finished` or `task.blocked` event comes only from a task whose `source` is not `automation` or `steward`; work derived from such a task (conflict-recovery child, crew assignment) keeps that `source`. The filter lives in the outbox trigger, which is replaced once per process. An automation without a project cannot have an event trigger; the parser rejects it and the editor does not offer one.

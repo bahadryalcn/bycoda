@@ -79,6 +79,12 @@ export function voiceWorkEnded(entry: VoiceWorkEntry): VoiceUpdate {
   };
 }
 
+/**
+ * Dedupe keys of the "Agent turn ended" line of a session voice submitted work to: it reports
+ * the same finish the Host narrates when that session is also followed.
+ */
+export const voiceTurnEndedKeys = (sessionId: string): readonly string[] => [`${sessionId}:done`];
+
 const FOLLOWED_SESSION_EVENT =
   /^notification:tracked:session:(.+?):(done|failed|waiting|stalled)(?::.+)?$/u;
 
@@ -100,6 +106,7 @@ export function parseFollowedNarration(eventId: string) {
 export class HostNarrationDedupe {
   private host = new Map<string, number>();
   private desktop = new Map<string, number>();
+  private handed = new Map<string, number>();
   constructor(private readonly now: () => number = Date.now) {}
 
   /** The Host path claimed this narration event, so the owner hears it from there. */
@@ -113,6 +120,15 @@ export class HostNarrationDedupe {
     for (const key of keys ?? []) this.desktop.set(key, this.now());
   }
 
+  /**
+   * The desktop handed these session states to a provider that gives no playback receipt.
+   * Returns `accepted`, so it wraps the hand-off call.
+   */
+  desktopQueued(keys: readonly string[] | undefined, accepted = true) {
+    if (accepted) for (const key of keys ?? []) this.handed.set(key, this.now());
+    return accepted;
+  }
+
   /** Every session state of the update was already narrated by the Host. */
   hostCovers(keys: readonly string[] | undefined) {
     return !!keys?.length && keys.every((key) => this.fresh(this.host, key));
@@ -124,11 +140,17 @@ export class HostNarrationDedupe {
     return !!parsed && this.fresh(this.desktop, parsed.key);
   }
 
+  /** The desktop handed this Host event's session state to a receipt-less provider. */
+  desktopHandedOff(eventId: string) {
+    const parsed = parseFollowedNarration(eventId);
+    return !!parsed && this.fresh(this.handed, parsed.key);
+  }
+
   /** A session started another turn: earlier marks no longer describe its next finish or failure. */
   sessionRestarted(sessionId: string) {
     const prefix = `${sessionId}:`;
-    for (const marks of [this.host, this.desktop])
-      for (const key of [...marks.keys()]) if (key.startsWith(prefix)) marks.delete(key);
+    for (const marks of [this.host, this.desktop, this.handed])
+      for (const key of marks.keys()) if (key.startsWith(prefix)) marks.delete(key);
   }
 
   private fresh(marks: Map<string, number>, key: string) {
@@ -143,9 +165,11 @@ export class HostNarrationDedupe {
 /**
  * What became of a claimed Host narration event on this desktop. `covered`: the work ledger
  * provably played the same session state. `played`: playback receipt. `queued`: handed to a
- * provider without a receipt. `unplayed`: aborted, superseded or failed to play.
+ * provider without a receipt. `handed`: the work ledger handed the same session state to a
+ * provider without a receipt, so it is not spoken again. `unplayed`: aborted, superseded or
+ * failed to play.
  */
-export type HostNarrationOutcome = "covered" | "played" | "queued" | "unplayed";
+export type HostNarrationOutcome = "covered" | "played" | "queued" | "handed" | "unplayed";
 
 /**
  * Records the outcome and returns the receipt state to settle. Only a Host event that was

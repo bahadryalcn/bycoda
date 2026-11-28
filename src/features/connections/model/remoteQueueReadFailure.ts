@@ -31,6 +31,15 @@ export function classifyQueueReadFailure(
   };
 }
 
+/**
+ * The host does not know the conversation yet. A new conversation's queue is often
+ * read before its Host record is written, so this refusal is retried quietly first;
+ * other refusals (sign-in, identity, outdated Host) keep their own timing.
+ */
+export function isQueueRecordPending(error: unknown): boolean {
+  return typeof error === "string" && /session not found on this machine/i.test(error);
+}
+
 /** Technical lines for the card's Details and for the notification history. */
 export function queueReadFailureDetail(failure: QueueReadFailure, machineName?: string): string {
   return [

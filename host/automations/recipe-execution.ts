@@ -38,6 +38,39 @@ export function startRecipeInstance(recipe: Recipe, config: RecipeInstanceConfig
 
 export const recipeTaskId = (runId: string, index: number) => `recipe-${runId}-${index}`;
 
+/** A step's task could not be created. Thrown inside the advance transaction, which rolls back,
+ * so no task or receipt exists; the caller then stops the occurrence with `recipeStepNotCreated`. */
+export class RecipeStepNotCreatedError extends Error {
+  constructor(
+    readonly runId: string,
+    readonly stepIndex: number,
+    cause: unknown,
+  ) {
+    super(cause instanceof Error ? cause.message : String(cause));
+  }
+}
+
+/** Stops the occurrence at the step whose task was never created; running it again is safe. */
+export function recipeStepNotCreated(
+  run: HostAutomationRun,
+  error: RecipeStepNotCreatedError,
+): RecipeAdvance | undefined {
+  const instance = run.recipe;
+  if (!instance || instance.stop || recipeCursor(instance) !== error.stepIndex) return undefined;
+  return stopped(
+    run,
+    instance,
+    [...instance.results],
+    {
+      code: "step_not_created",
+      stepIndex: error.stepIndex,
+      message: truncateGraphemes(error.message, 1000),
+      nextAction: "run_again",
+    },
+    "failed",
+  );
+}
+
 /** One sentence the owner can read in the instance view; the task stays the full record. */
 function taskSummary(task: HostTask): string {
   const attempt = task.attemptHistory?.at(-1)?.workerSummary?.trim();
@@ -116,7 +149,9 @@ export async function advanceRecipe(
           },
         },
         { requestId: `${run.id}:${index}` },
-      );
+      ).catch((error: unknown) => {
+        throw new RecipeStepNotCreatedError(run.id, index, error);
+      });
       results.push({ stepId: step.id, status: "running", taskId: id, at: now });
       return { run: withResults() };
     }

@@ -71,6 +71,38 @@ it("reads each account's logs separately and attributes the observed increase", 
   expect(first.untrackedPercent).toBe(0);
 });
 
+it("uses this Host's recorded history when the caller sends no observations", async () => {
+  vi.stubGlobal("fetch", () => Promise.reject(new Error("offline")));
+  const dir = await mkdtemp(join(tmpdir(), "plan-share-"));
+  dirs.push(dir);
+  await writeFile(join(dir, "s1.jsonl"), line("2026-11-09T10:00:00Z", "m1"));
+  const read = vi.fn(async () => ({
+    samples: [
+      {
+        account: "claude:a",
+        at: NOW - 60_000,
+        kind: "session" as const,
+        used: 12,
+        minutes: 300,
+        resetsAt: NOW + 2 * 3_600_000,
+      },
+    ],
+    truncated: false,
+  }));
+  const result = await readPlanShare(
+    {
+      environmentId: "env",
+      now: () => NOW,
+      history: { read },
+      accountRoots: async () => ({ "claude:a": { provider: "claude", roots: [dir] } }),
+    },
+    { window: "fiveHour", accounts: ["claude:a"] },
+  );
+  expect(read).toHaveBeenCalledWith({ kinds: ["session"], accounts: ["claude:a"] });
+  expect(result.accounts[0]).toMatchObject({ observedPercent: 12 });
+  expect(result.accounts[0].jobs).toMatchObject([{ sessionId: "s1", estimatedPercent: 12 }]);
+});
+
 it("reads only the window's span of logs, however old the quota history is", async () => {
   vi.stubGlobal("fetch", () => Promise.reject(new Error("offline")));
   const dir = await mkdtemp(join(tmpdir(), "plan-share-"));

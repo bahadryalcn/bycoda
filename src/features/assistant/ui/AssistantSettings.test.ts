@@ -603,6 +603,42 @@ it("Work and ask replaces a broad native grant with ask", async () => {
   );
 });
 
+it("Full autonomy grants everything without spend only on Save, and Work and ask restores spend", async () => {
+  mock.grant = { revision: 9, active: true, permissionLevel: "ask", criticalExclusions: [] };
+  await render(withExecution());
+  await press("Access");
+  await press("Full autonomy");
+  await press("Save");
+  expect(mock.consentSets).toEqual([
+    {
+      environmentId: "settings-fixture",
+      expectedRevision: 9,
+      permissionLevel: "everything",
+      projectIds: [],
+      criticalExclusions: [
+        "pushMain",
+        "deleteProject",
+        "deleteSession",
+        "sendMessages",
+        "computerUse",
+      ],
+    },
+  ]);
+  await press("Work and ask");
+  await press("Save");
+  expect(mock.consentSets[1]).toMatchObject({
+    permissionLevel: "ask",
+    criticalExclusions: [
+      "pushMain",
+      "deleteProject",
+      "deleteSession",
+      "sendMessages",
+      "computerUse",
+      "spend",
+    ],
+  });
+});
+
 it("a Host mirror of everything never shows Full access without an active native grant", async () => {
   mock.full = true;
   for (const grant of [

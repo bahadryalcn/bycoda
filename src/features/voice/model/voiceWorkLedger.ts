@@ -1,10 +1,11 @@
 import { formatDate } from "../../../shared/i18n";
 import { createStoredSetting } from "../../../shared/lib/storedSetting";
+import { projectKey } from "../../../shared/lib/paths";
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import { elapsedSince } from "../../../shared/lib/time/timestamps";
 
 export type VoiceWorkStatus = "running" | "done" | "failed" | "uncertain";
-export type VoiceWorkProgress = "working" | "idle" | "waiting" | "finished" | "failed";
+export type VoiceWorkProgress = "working" | "idle" | "waiting" | "stalled" | "finished" | "failed";
 export type VoiceWorkEntry = {
   id: string;
   tool: string;
@@ -36,8 +37,12 @@ export type VoiceWorkObservedState = {
     failed?: boolean;
     /** Waits for an approval, a question or another answer from the owner. */
     needsInput?: boolean;
+    /** Opaque marker of the session's live output; a change after a stall mark means it recovered. */
+    activity?: string;
   }[];
   jobs: readonly { id: string; status: string; title?: string }[];
+  /** Projects in the workspace; a created project is finished once its folder is listed. */
+  projects?: readonly { path: string }[];
 };
 
 export const VOICE_WORK_LEDGER_MAX_ENTRIES = 30;
@@ -91,6 +96,16 @@ export function isTrackedVoiceWork(tool: string, action?: string): boolean {
   if (!action) return true;
   const verb = action.split(".").pop() ?? action;
   return !READ_VERBS.has(verb);
+}
+
+export type VoiceWorkKind = "session" | "job" | "project" | "note";
+
+/** What the work is, for grouping and wording: a created project, a session, a job or a bare request. */
+export function voiceWorkKind(entry: Pick<VoiceWorkEntry, "action" | "sessionIds" | "jobIds">) {
+  if (entry.action?.endsWith("projects.create")) return "project" as const;
+  if (entry.sessionIds.length) return "session" as const;
+  if (entry.jobIds.length) return "job" as const;
+  return "note" as const;
 }
 
 const clean = (text: string, max: number) =>
@@ -175,7 +190,7 @@ function normalizeEntry(value: unknown): VoiceWorkEntry | undefined {
     (item) => item === value.status,
   );
   if (!status) return undefined;
-  const progress = (["working", "idle", "waiting", "finished", "failed"] as const).find(
+  const progress = (["working", "idle", "waiting", "stalled", "finished", "failed"] as const).find(
     (item) => item === value.progress,
   );
   const settledAt = Number.isFinite(Number(value.settledAt)) ? Number(value.settledAt) : undefined;
@@ -230,11 +245,18 @@ export class VoiceWorkLedger {
   private listeners = new Set<() => void>();
   private snapshot: readonly VoiceWorkEntry[] = [];
   private counter = 0;
+  /** Last output marker seen per session, and its value when each row was marked stalled. */
+  private activity = new Map<string, string>();
+  private stallMarks = new Map<string, string>();
 
   // shortcut: one webview owns the ledger; a second window does not see live changes, upgrade to
   // a storage-event subscription if the overlay window ever starts tools.
   constructor(private readonly options: { now?: () => number; storage?: VoiceWorkStorage } = {}) {
-    this.list = this.storage.load().map((entry) => ({ ...entry }));
+    // Entries stored before reads were excluded would show as work, so they are dropped on load.
+    this.list = this.storage
+      .load()
+      .filter((entry) => isTrackedVoiceWork(entry.tool, entry.action))
+      .map((entry) => ({ ...entry }));
     this.list = this.prune(this.list.map((entry) => this.recoverLost(entry)));
     this.snapshot = [...this.list];
   }
@@ -350,6 +372,10 @@ export class VoiceWorkLedger {
         ? { projectPath: entry.projectPath ?? found.projectPath }
         : {}),
       ...(outcome ? { outcome: clean(outcome, OUTCOME_MAX) } : {}),
+      // A created project is finished once its folder is in the workspace; until then it is working.
+      ...(next === "done" && voiceWorkKind(entry) === "project"
+        ? { progress: status === "completed" ? ("finished" as const) : ("working" as const) }
+        : {}),
     };
     this.list[index] = settled;
     this.commit();
@@ -387,9 +413,23 @@ export class VoiceWorkLedger {
     const jobs = new Map(state.jobs.map((item) => [item.id, item]));
     const reported: VoiceWorkEntry[] = [];
     let changed = false;
+    for (const session of state.sessions)
+      if (session.activity !== undefined) this.activity.set(session.id, session.activity);
+    const recovered = (entry: VoiceWorkEntry) =>
+      entry.sessionIds.some((id) => {
+        const seen = this.activity.get(id);
+        return seen !== undefined && seen !== (this.stallMarks.get(entry.id) ?? "");
+      });
     this.list = this.list.map((entry) => {
       if (entry.status !== "done" || entry.progress === "finished" || entry.progress === "failed")
         return entry;
+      if (voiceWorkKind(entry) === "project") {
+        const key = entry.projectPath ? projectKey(entry.projectPath) : undefined;
+        if (!key || !state.projects?.some((project) => projectKey(project.path) === key))
+          return entry;
+        changed = true;
+        return { ...entry, progress: "finished" };
+      }
       const linked = [
         ...entry.sessionIds.flatMap((id) => sessions.get(id) ?? []),
         ...entry.jobIds.flatMap((id) => jobs.get(id) ?? []),
@@ -419,10 +459,16 @@ export class VoiceWorkLedger {
       const progress: VoiceWorkProgress = waiting
         ? "waiting"
         : working
-          ? "working"
+          ? // A Host-reported stall holds until the work ends or the session shows new activity.
+            entry.progress === "stalled" && !recovered(entry)
+            ? "stalled"
+            : "working"
           : failed
             ? "failed"
-            : entry.progress === "working" || entry.progress === "waiting" || jobDone
+            : entry.progress === "working" ||
+                entry.progress === "waiting" ||
+                entry.progress === "stalled" ||
+                jobDone
               ? "finished"
               : "idle";
       if (progress === entry.progress && title === entry.title) return entry;
@@ -434,6 +480,33 @@ export class VoiceWorkLedger {
     });
     if (changed) this.commit();
     return reported;
+  }
+
+  /** The Host reported a followed session stalled: its running rows say so until it ends. */
+  markStalled(sessionId: string) {
+    let changed = false;
+    this.list = this.list.map((entry) => {
+      const open =
+        entry.progress === undefined || entry.progress === "idle" || entry.progress === "working";
+      if (entry.status !== "done" || !open || !entry.sessionIds.includes(sessionId)) return entry;
+      changed = true;
+      // Remember the session's output marker, so any later output clears the stall.
+      this.stallMarks.set(entry.id, this.activity.get(sessionId) ?? "");
+      return { ...entry, progress: "stalled" };
+    });
+    if (changed) this.commit();
+  }
+
+  /** The session is active again (a non-stalled Host event arrived): its stalled rows work again. */
+  clearStalled(sessionId: string) {
+    let changed = false;
+    this.list = this.list.map((entry) => {
+      if (entry.progress !== "stalled" || !entry.sessionIds.includes(sessionId)) return entry;
+      changed = true;
+      this.stallMarks.delete(entry.id);
+      return { ...entry, progress: "working" };
+    });
+    if (changed) this.commit();
   }
 
   entries(): readonly VoiceWorkEntry[] {

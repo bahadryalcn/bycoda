@@ -11,7 +11,10 @@ import {
 import { sameProjectPath } from "../../../features/projects/model/recents";
 import { pathKey } from "../../../shared/lib/paths";
 import type { useWorkspaceNavigation } from "../../hooks/useWorkspaceNavigation";
-import type { useWorktreeFocus } from "../../../features/source-control/model/worktreeFocus";
+import {
+  worktreeFocus,
+  type useWorktreeFocus,
+} from "../../../features/source-control/model/worktreeFocus";
 import type { useWorkspacePins } from "../state/useWorkspacePins";
 
 export interface WorktreeDeckTabsDeps {
@@ -19,6 +22,8 @@ export interface WorktreeDeckTabsDeps {
   sessions: Session[];
   sidebarCwd: string;
   projectCwd: string;
+  /** The open project's copies on other machines: one project, so one tab strip. */
+  projectCopies?: readonly string[];
   inboxViewOpen: boolean;
   activeTabId: string;
   projectWorktree: ReturnType<typeof useWorktreeFocus>;
@@ -31,12 +36,14 @@ export function useWorktreeDeckTabs({
   sessions,
   sidebarCwd,
   projectCwd,
+  projectCopies = [],
   inboxViewOpen,
   activeTabId,
   projectWorktree,
   tabWorkspace,
   workspaceNavigation,
 }: WorktreeDeckTabsDeps) {
+  const copyList = projectCopies.join("\n");
   /** Open tabs per workspace in the sidebar's project, keyed by worktree
    * path, so the switcher can show what each worktree still has open. */
   const nextWorktreeTabStats = useMemo(() => {
@@ -77,18 +84,27 @@ export function useWorktreeDeckTabs({
     // Each worktree keeps its own tabs; the others stay open, just hidden.
     const worktree = projectWorktree?.path ?? projectCwd;
     const projectTabs = new Set(filterTabsForProject(tabs, sessions, projectCwd));
+    // Another machine's copy shows the tabs of the worktree its own header is on.
+    const copyWorktree = new Map<WorkspaceTab, string>();
+    for (const copy of copyList ? copyList.split("\n") : []) {
+      const focus = worktreeFocus(copy)?.path ?? copy;
+      for (const tab of filterTabsForProject(tabs, sessions, copy)) copyWorktree.set(tab, focus);
+    }
     return tabs
-      .filter((tab) => isExternalFileWorkspaceTab(tab) || projectTabs.has(tab))
+      .filter(
+        (tab) => isExternalFileWorkspaceTab(tab) || projectTabs.has(tab) || copyWorktree.has(tab),
+      )
       .filter((tab) => {
         if (tab.id === activeTabId) return true;
         const workspace = tabWorkspace(tab, sessions);
-        return !workspace || sameProjectPath(workspace, worktree);
+        return !workspace || sameProjectPath(workspace, copyWorktree.get(tab) ?? worktree);
       });
   }, [
     activeTabId,
     tabs,
     sessions,
     projectCwd,
+    copyList,
     inboxViewOpen,
     projectWorktree?.path,
     tabWorkspace,

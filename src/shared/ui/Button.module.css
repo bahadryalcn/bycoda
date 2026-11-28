@@ -456,6 +456,18 @@
   background: var(--surface);
   border-color: var(--button-border);
 }
+/* Outline rests transparent on a neutral hairline; hover, press, busy and disabled stay secondary. */
+.control[data-button-variant="outline"]:not(
+    :hover,
+    :active,
+    [data-button-selected],
+    [aria-expanded="true"],
+    [aria-busy="true"],
+    [aria-disabled="true"]
+  ) {
+  background: transparent;
+  border-color: var(--border);
+}
 .control:is(
   [data-button-hierarchy="ghost"],
   [data-button-hierarchy="link"],

@@ -660,6 +660,68 @@ describe("durable assistant ownership and supervision", () => {
     const again = await f.request({ ...create, idempotencyKey: "orphan-again" });
     expect(again.job!.id).not.toBe(snapshot.jobs[0].id);
   });
+  it("stops reading the goal of a job closed for its missing goal row", async () => {
+    let goalGone = false;
+    let reads = 0;
+    const f = await setup({
+      createGoal: async ({ job }) => ({ goalId: `assistant-${job.id}` }),
+      goalStatus: async (id) => {
+        reads++;
+        if (goalGone) throw new AssistantGoalMissingError(id);
+        return {
+          status: "running",
+          taskIds: ["task"],
+          sessionIds: ["session"],
+          progress: { done: 0, total: 1 },
+        };
+      },
+    });
+    await f.configure();
+    await f.request({
+      op: "jobs.create",
+      title: "Orphan",
+      request: "Orphan work",
+      projectId: "project",
+      idempotencyKey: "orphan-reads",
+    });
+    await f.request({ op: "tick" });
+    goalGone = true;
+    for (let tick = 0; tick < 3; tick++) await f.request({ op: "tick" });
+    expect((await f.request({ op: "snapshot" })).snapshot!.jobs[0].status).toBe("failed");
+    const closedAt = reads;
+    await f.request({ op: "tick" });
+    await f.request({ op: "tick" });
+    expect(reads).toBe(closedAt);
+  });
+  it("fails a planning job whose goal row never appears, after three ticks", async () => {
+    let submissions = 0;
+    const f = await setup({
+      createGoal: async ({ job }) => {
+        submissions++;
+        return { goalId: `assistant-${job.id}` };
+      },
+      goalStatus: async (id) => {
+        throw new AssistantGoalMissingError(id);
+      },
+    });
+    await f.configure();
+    await f.request({
+      op: "jobs.create",
+      title: "Never planned",
+      request: "Never planned work",
+      projectId: "project",
+      idempotencyKey: "planning-orphan",
+    });
+    for (let tick = 0; tick < 3; tick++) await f.request({ op: "tick" });
+    const snapshot = (await f.request({ op: "snapshot" })).snapshot!;
+    expect(snapshot.jobs[0]).toMatchObject({
+      status: "failed",
+      summary: "Goal missing; job closed.",
+    });
+    expect(snapshot.notifications?.map((n) => n.kind)).toContain("job.failed");
+    // The first submission plus one resubmission per counted tick before the close.
+    expect(submissions).toBe(3);
+  });
   it("reconciles ambiguous dispatch by stable identity without replaying the planner", async () => {
     let creates = 0;
     let recovered = false;

@@ -27,6 +27,10 @@
   color: var(--ui-tone-accent-on-solid);
   --badge-foreground: var(--ui-tone-accent-on-solid);
 }
+/* A count pinned to an icon corner: the type floor, so a capped "99+" stays within its trigger. */
+.overlay.overlay.overlay {
+  font-size: var(--ui-font-micro);
+}
 .xs.xs[data-variant="dot"] {
   padding-inline: 0;
 }

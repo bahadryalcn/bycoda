@@ -372,6 +372,9 @@ export class HostTasks {
   /** Published only for an actual committed removal, never a failed/absent delete. */
   onDelete?: (task: { id: string; projectId: string }) => void;
 
+  /** A producer that still owns the task, such as an active automation run, refuses its deletion. */
+  deletionHold?: (task: HostTask) => Promise<void>;
+
   protected listCache?: TaskListCache;
 
   protected projectListCache = new Map<string, TaskProjectListCache>();
@@ -471,6 +474,11 @@ export class HostTasks {
     settings: Parameters<typeof goalBudget.updateGoalSettings>[3],
   ): Promise<void> {
     return goalBudget.updateGoalSettings(this.context, goalId, taskIds, settings);
+  }
+
+  /** Called by the goal's delete transaction; clears the link of every task the goal leaves. */
+  detachGoal(goalId: string): Promise<void> {
+    return goalBudget.detachGoal(this.context, goalId);
   }
 
   /** Re-points one queued assistant-goal task that has not started to another model. */

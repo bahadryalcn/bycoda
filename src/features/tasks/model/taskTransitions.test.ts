@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { setLanguagePreference } from "../../../shared/i18n";
 import type { Automation } from "../../automations/model/automations";
 import type { BoardGoal } from "./goalClient";
 import type { BoardTask } from "./taskClient";
@@ -157,6 +158,21 @@ describe("background transitions", () => {
     expect(
       messages({ automations: [automation()] }, { automations: [automation({}, true)] }),
     ).toEqual(["automations/input: Waiting for you: Nightly audit"]);
+  });
+
+  it("translates the notification text", async () => {
+    await setLanguagePreference("tr");
+    try {
+      const failed = automation({ lastRunStatus: "failed", lastRunError: "Timed out", lastRunAt: 20 });
+      expect(messages({ automations: [automation()] }, { automations: [failed] })).toEqual([
+        "automations/failed: Otomasyon başarısız oldu: Nightly audit — Timed out",
+      ]);
+      expect(
+        messages({ automations: [automation()] }, { automations: [automation({}, true)] }),
+      ).toEqual(["automations/input: Sizi bekliyor: Nightly audit"]);
+    } finally {
+      await setLanguagePreference("en");
+    }
   });
 
   it("leaves out automations this app runs itself", () => {

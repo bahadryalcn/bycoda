@@ -85,6 +85,38 @@ it("filters in the read worker and reapplies current heartbeat authority without
   expect(desktop.opened).toBe(0);
 });
 
+it("lists unsent composer drafts and keeps an interrupted turn across the heartbeat overlay", async () => {
+  const { db, live, desktop, cwd } = fixture();
+  db.exec(
+    "CREATE TABLE composer_drafts(session_id TEXT PRIMARY KEY,draft_json TEXT,updated_at INTEGER)",
+  );
+  db.prepare("INSERT INTO composer_drafts VALUES('visible','{\"text\":\"half typed\"}',1)").run();
+  db.prepare("UPDATE sessions SET blocks_json=?,updated_at=2 WHERE id='visible'").run(
+    JSON.stringify([
+      { id: "u", role: "user", text: "hello" },
+      { id: "n", role: "system", notice: "interrupt", text: "Connection lost." },
+    ]),
+  );
+  const listed = await desktop.listSnapshotAsync(cwd, "P", ["codex"]);
+  expect(listed.sessions[0]).toMatchObject({
+    id: "visible",
+    status: "interrupted",
+    unsentDraft: true,
+  });
+  expect(JSON.stringify(listed)).not.toContain("half typed");
+  live.beat({ clientId: "window", sessions: [{ id: "visible", busy: true }] });
+  expect((await desktop.listSnapshotAsync(cwd, "P", ["codex"])).sessions[0].status).toBe("running");
+  live.beat({ clientId: "window", sessions: [] });
+  expect((await desktop.listSnapshotAsync(cwd, "P", ["codex"])).sessions[0].status).toBe(
+    "interrupted",
+  );
+  // Sending or clearing a draft writes only the draft table, never the session row.
+  db.prepare("DELETE FROM composer_drafts WHERE session_id='visible'").run();
+  expect(
+    (await desktop.listSnapshotAsync(cwd, "P", ["codex"])).sessions[0].unsentDraft,
+  ).toBeUndefined();
+});
+
 it("does not block a main-thread timer and uses a heartbeat arriving during a locked read", async () => {
   const { db, live, desktop, cwd } = fixture();
   await desktop.listSnapshotAsync(cwd, "warm", ["codex"]);

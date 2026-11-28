@@ -5,6 +5,7 @@ import type {
 import type { WorkExecutor, WorkHelpers } from "../../../shared/model/host-contracts/work-executor";
 import type { Recipe, RecipeInstance } from "./automationRecipe";
 import { dateTimeFormat } from "../../../shared/lib/intl";
+import { formatDate, t } from "../../../shared/i18n/core";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { HarnessId, RuntimeMode } from "../../sessions/model/session";
@@ -67,6 +68,8 @@ const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 export type Automation = {
   hostTrigger?: import("./hostAutomations").HostAutomationInput["trigger"];
   hostTemplate?: import("./hostAutomations").HostAutomationInput["template"];
+  /** A one-time Host automation's run time; its time trigger is then only a placeholder. */
+  hostRunAt?: number;
   /** Absent on legacy agent automations. SSH runbooks require native review. */
   executor?: "agent" | "ssh";
   sshRunbook?: {
@@ -210,6 +213,10 @@ export function formatAutomationRunDuration(
 export type AutomationDraft = {
   hostTrigger?: import("./hostAutomations").HostAutomationInput["trigger"];
   hostTemplate?: import("./hostAutomations").HostAutomationInput["template"];
+  /** A one-time Host automation's run time, saved back as `scheduleKind: "once"`. */
+  hostRunAt?: number;
+  /** The Host record this edit opened; the save names it, so a newer edit elsewhere is refused. */
+  hostConfiguration?: HostAutomation;
   hostMachineId?: string;
   /** Identity minted when a new background draft starts; a retried create reuses it. */
   hostCreateId?: string;
@@ -374,8 +381,13 @@ export function nextRunPreview(at: number): string {
 }
 
 export function automationScheduleLabel(
-  automation: Pick<Automation, "scheduleKind" | "minute" | "time" | "dayOfWeek" | "hostTrigger">,
+  automation: Pick<Automation, "scheduleKind" | "minute" | "time" | "dayOfWeek" | "hostTrigger"> &
+    Partial<Pick<Automation, "hostRunAt">>,
 ): string {
+  if (automation.hostRunAt !== undefined)
+    return t("Once · {p0}", {
+      p0: formatDate(automation.hostRunAt, { dateStyle: "medium", timeStyle: "short" }),
+    });
   if (automation.hostTrigger?.kind === "continuous")
     return `Continuous · ${automation.hostTrigger.minimumGapMinutes} min`;
   if (automation.hostTrigger?.kind === "event") return automation.hostTrigger.event;
@@ -458,6 +470,8 @@ export function draftFromAutomation(automation: Automation): AutomationDraft {
     id: automation.id,
     hostTrigger: automation.hostTrigger,
     hostTemplate: automation.hostTemplate,
+    hostRunAt: automation.hostRunAt,
+    hostConfiguration: automation.host?.configuration,
     hostMachineId: automation.host?.machineId,
     name: automation.name,
     prompt: automation.prompt,

@@ -266,6 +266,14 @@ describe("host crews", () => {
     expect(f.sourceRows).toHaveLength(1);
   });
 
+  it("keeps an automation's origin on the assignments of its crew task", async () => {
+    const f = await setup();
+    const run = await f.start();
+    f.sourceRows.find((task) => task.id === run.sourceTaskId)!.source = "automation";
+    await f.assign();
+    // An assignment finishing must not trigger an automation as owner work would.
+    expect(f.rows[0].source).toBe("automation");
+  });
   it("preserves a delegated approval's source occurrence and refuses reused or missing identities", async () => {
     const f = await setup();
     const definition = (await f.service.list(f.project.id)).definitions[0]!;

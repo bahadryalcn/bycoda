@@ -280,7 +280,7 @@ export function AssistantSettings({
       return;
     }
     if (
-      (choice !== "ask" && choice !== "full") ||
+      (choice !== "ask" && choice !== "full" && choice !== "autonomy") ||
       busy ||
       access === "loading" ||
       !computerAccess.current ||
@@ -289,7 +289,7 @@ export function AssistantSettings({
       return;
     const next = choice as AssistantAccessChoice;
     const execution =
-      draft.execution ?? defaultWorker(next === "full" ? "full-access" : "supervised");
+      draft.execution ?? defaultWorker(next === "ask" ? "supervised" : "full-access");
     if (!execution) {
       setProblem({ message: t("Choose a worker model before enabling job execution.") });
       return;
@@ -299,7 +299,7 @@ export function AssistantSettings({
       ...assistantAccessPatch({ ...current, execution }, next),
     }));
     setCustomAccessOpen(false);
-    computerAccess.current(next, true);
+    computerAccess.current(next === "full" ? "full" : "ask", true);
     foldersAccess.current(next === "full");
     // The preset also replaces the native grant on Save: full grants everything, ask drops it.
     consentChanged.current = true;
@@ -667,6 +667,12 @@ export function AssistantSettings({
                             value: "full",
                             label: t("Full access"),
                             icon: <Shield className="icon-sm" />,
+                            disabled: busy || access === "loading",
+                          },
+                          {
+                            value: "autonomy",
+                            label: t("Full autonomy"),
+                            icon: <Sparkles className="icon-sm" />,
                             disabled: busy || access === "loading",
                           },
                           {

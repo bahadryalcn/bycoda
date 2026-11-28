@@ -190,6 +190,19 @@ export function savedProjectLinks(recents: readonly RecentProject[]): ProjectLin
   );
 }
 
+/**
+ * Whether two projects are copies of one repository on different machines, from the saved
+ * identities: one project to the user, so they share a tab strip. A separated copy links nothing.
+ */
+export function areLinkedCopies(a: string, b: string): boolean {
+  const repositories = loadProjectRepositories();
+  const repository = repositories[pathKey(a)];
+  if (!repository || repositories[pathKey(b)] !== repository || machineOf(a) === machineOf(b))
+    return false;
+  const separated = loadSeparatedProjects();
+  return !separated.has(pathKey(a)) && !separated.has(pathKey(b));
+}
+
 /** Whether another rail project on a different machine is a checkout of the same repository. */
 export function hasLinkableCopy(
   path: string,

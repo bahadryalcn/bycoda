@@ -48,6 +48,7 @@ export function WorkspaceSourceControl({
   focusPath,
   singleRepository = false,
   onRefresh,
+  selectedCwd,
   selectedPath,
   selectedKind,
   selectedSha,
@@ -64,6 +65,8 @@ export function WorkspaceSourceControl({
   /** Preserve the ordinary panel until this repository has initialized submodules. */
   singleRepository?: boolean;
   onRefresh?: () => void;
+  /** Working copy of the open file the selection belongs to; defaults to the session's checkout. */
+  selectedCwd?: string;
   selectedPath?: string;
   selectedKind?: GitFileDiffKind;
   selectedSha?: string;
@@ -256,6 +259,12 @@ export function WorkspaceSourceControl({
       ? projectKey(path) === projectKey(session)
       : projectKey(path) === projectKey(cwd);
   };
+  // The open file's checkout carries the selection; it may be another worktree than the session's.
+  const selects = (path: string) => {
+    if (!selectedCwd) return own(path);
+    const selection = checkouts ? sessionCheckout(selectedCwd, paths) : selectedCwd;
+    return !!selection && projectKey(path) === projectKey(selection);
+  };
   // The project folder reads as the project; any other worktree as its branch.
   const name = (path: string) =>
     (worktrees[path] && !worktrees[path].isMain ? worktreeRowTitle(worktrees[path]) : undefined) ||
@@ -323,9 +332,9 @@ export function WorkspaceSourceControl({
         submodules={submodulesOf(path)}
         enabled={enabled}
         textHarness={textHarness}
-        selectedPath={own(path) ? selectedPath : undefined}
-        selectedKind={own(path) ? selectedKind : undefined}
-        selectedSha={own(path) ? selectedSha : undefined}
+        selectedPath={selects(path) ? selectedPath : undefined}
+        selectedKind={selects(path) ? selectedKind : undefined}
+        selectedSha={selects(path) ? selectedSha : undefined}
         checkout={
           worktrees[path]
             ? { onRefresh: refreshAll, onMissing: () => confirmGone(path) }
@@ -427,9 +436,9 @@ export function WorkspaceSourceControl({
             cwd={target || cwd}
             enabled={enabled}
             textHarness={textHarness}
-            selectedPath={own(target || cwd) ? selectedPath : undefined}
-            selectedKind={own(target || cwd) ? selectedKind : undefined}
-            selectedSha={own(target || cwd) ? selectedSha : undefined}
+            selectedPath={selects(target || cwd) ? selectedPath : undefined}
+            selectedKind={selects(target || cwd) ? selectedKind : undefined}
+            selectedSha={selects(target || cwd) ? selectedSha : undefined}
             refreshInTarget={showHeader}
             checkout={
               checkouts
@@ -452,7 +461,7 @@ export function WorkspaceSourceControl({
                 key={sectionsCwd}
                 cwd={sectionsCwd}
                 enabled={enabled}
-                selectedSha={own(sectionsCwd) ? selectedSha : undefined}
+                selectedSha={selects(sectionsCwd) ? selectedSha : undefined}
                 onOpenCommit={callbacks(sectionsCwd).onOpenCommit}
                 paneRef={listRef}
                 repositories={{

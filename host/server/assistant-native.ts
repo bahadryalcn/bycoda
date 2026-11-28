@@ -299,8 +299,8 @@ export function createAssistantNativeRuntime(
     });
   };
   // The same list summaries push events read, so desktop-live sessions are followed too.
-  dependencies.assistantPorts.readSessionSummary = async (projectId, sessionId) =>
-    (await dependencies.projectSessionList(projectId)).list.find((row) => row.id === sessionId);
+  dependencies.assistantPorts.readSessionSummaries = async (projectId) =>
+    (await dependencies.projectSessionList(projectId)).list;
   dependencies.assistantPorts.roomObservationDelivered = async (
     threadId,
     observations,

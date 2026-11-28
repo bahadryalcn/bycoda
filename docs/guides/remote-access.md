@@ -388,23 +388,32 @@ an enrollment token.
 
 ## Activity from other devices
 
-When another device (a remote PC or phone) changes conversations on this computer
-through its Host, the project's sidebar shows a notice that names the device, for
-example "Work laptop deleted 3 conversations." Notices for the same kind of action
-add up on one line until you dismiss it. They cover deleting, archiving, stopping,
-approval and question answers, worktree changes, project workspace settings, and
-conversations that another computer took over and stopped here. Inbox changes made
-through this computer's GitHub or Jira accounts by another device appear at the top
-of the Inbox.
+Paired devices are your own, so when another device (a remote PC or phone) changes
+conversations on this computer through its Host, the sidebar simply follows the
+change: a deleted conversation leaves the list, an archived one moves, and no notice
+repeats what you did. Only an action that could not be completed leaves a notice
+that names the device and the action, for example "Work laptop · Delete
+conversations: 1 could not be completed." Failures of the same kind add up on one
+line until you dismiss it. This covers deleting, archiving, stopping, approval and
+question answers, worktree changes, project workspace settings, inbox changes, and
+conversations that another computer took over.
 
 Long device names wrap within the notice. Its dismiss button stays at the trailing
 edge beside the first line, including when the message also offers a recovery action.
 
-The reverse also applies: when you view a project on another computer, the sidebar
-says "<machine> deleted N conversations." or "<machine> archived N conversations."
-when that machine changes them. Your own actions do not produce a notice on your
-own screen. Deleting many conversations from a remote PC sends the deletions
-together, and both sides report the result.
+## Working on both computers
+
+A project that lives on two computers lists both copies' conversations. The other
+computer's rows show the same states as your own: **Working** while it runs a turn,
+the input mark while it waits for an answer, **Interrupted** after a lost turn, and
+**Draft** while text typed into its composer is waiting to be sent (the text itself
+stays on the computer where it was typed). This also covers a conversation of the other
+computer that you typed into from here: its row shows Draft on both computers. The working count in the sidebar header includes them.
+
+Short interruptions stay quiet. A queued-message read that fails (for example while
+a new conversation is still being recorded on the other computer, or the Host is
+briefly busy) is retried in the background, and a notice appears only if the
+problem lasts.
 
 ## Catching up a conversation on this computer
 

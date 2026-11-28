@@ -3,7 +3,7 @@ import * as sharedI18n from "../../../shared/i18n";
 import * as connections from "../../connections/model/connections";
 import { LOCAL_SYNC_MACHINE_NAME } from "../../connections/model/localSync";
 import type { RemoteMachine } from "../../connections/model/protocol";
-import { draftFromAutomation, newAutomationDraft } from "./automations";
+import { automationScheduleLabel, draftFromAutomation, newAutomationDraft } from "./automations";
 import {
   BACKGROUND_TRIGGER_ERROR,
   automationFromHost,
@@ -11,9 +11,15 @@ import {
   hostAutomationFromDraft,
   hostProjectCwd,
   previewHostAutomation,
+  saveHostAutomation,
   setHostAutomationEnabled,
 } from "./hostAutomationClient";
-import type { HostAutomation } from "./hostAutomations";
+import {
+  HOST_AUTOMATION_PROJECT_TASKS,
+  parseHostAutomation,
+  type HostAutomation,
+} from "./hostAutomations";
+import * as snapshot from "./machineSnapshot";
 import { createAutomationTrigger } from "./automations";
 
 const mac: RemoteMachine = {
@@ -112,6 +118,30 @@ describe("background automations", () => {
     });
   });
 
+  it("keeps a one-time host automation one-time through the editor draft", () => {
+    const runAt = new Date("2026-10-08T09:00:00").getTime();
+    const once = { ...stored, scheduleKind: "once" as const, runAt };
+    const automation = automationFromHost(mac, "remote://env-mac/Users/me/app", once);
+    expect(automation.hostRunAt).toBe(runAt);
+    expect(automationScheduleLabel(automation)).toMatch(/^Once · /);
+    const saved = hostAutomationFromDraft(draftFromAutomation(automation), "nightly", "project-1");
+    expect(saved).toMatchObject({ scheduleKind: "once", runAt });
+  });
+
+  it("leaves project-only options out of a General automation the Host would refuse", () => {
+    const draft = {
+      ...draftFromAutomation(automationFromHost(local, "", { ...stored, projectId: "" })),
+      workspaceMode: "current" as const,
+      workExecutor: { kind: "crew" as const, crewDefinitionId: "crew" },
+      workHelpers: { mode: "off" as const },
+    };
+    const saved = hostAutomationFromDraft(draft, stored.id, "");
+    expect(saved).not.toHaveProperty("isolate");
+    expect(saved).not.toHaveProperty("executor");
+    expect(saved).not.toHaveProperty("helpers");
+    expect(() => parseHostAutomation(saved)).not.toThrow();
+  });
+
   it("refuses event triggers and more than one schedule", () => {
     const draft = newAutomationDraft("G:/app", "claude", "claude:test");
     expect(() => hostAutomationFromDraft(draft, "id", "project-1")).toThrow(
@@ -182,6 +212,33 @@ it("preserves projectless continuous and Project scan contracts through editing"
     trigger: source.trigger,
     template: source.template,
     missedRunGraceMinutes: 15,
+  });
+});
+
+describe("saving a background automation", () => {
+  it("names the Host record the editor opened, so an edit made elsewhere is refused", async () => {
+    const automation = automationFromHost(mac, "remote://env-mac/Users/me/app", stored);
+    const draft = { ...draftFromAutomation(automation), name: "Renamed" };
+    const capabilities = vi
+      .spyOn(snapshot, "machineCapabilities")
+      .mockResolvedValue([HOST_AUTOMATION_PROJECT_TASKS]);
+    const projects = vi
+      .spyOn(snapshot, "machineProjects")
+      .mockResolvedValue([{ id: "project-1", cwd: "/Users/me/app", name: "app" }]);
+    const remote = vi.spyOn(connections, "remoteRequest").mockResolvedValue(stored);
+    try {
+      await saveHostAutomation([mac], draft);
+      const [, method, params] = remote.mock.calls[0];
+      expect(method).toBe("automations.save");
+      expect((params as { automation: unknown }).automation).toMatchObject({
+        name: "Renamed",
+        expectedConfiguration: stored,
+      });
+    } finally {
+      remote.mockRestore();
+      projects.mockRestore();
+      capabilities.mockRestore();
+    }
   });
 });
 

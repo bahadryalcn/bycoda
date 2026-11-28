@@ -1,5 +1,8 @@
 import { createRoot } from "react-dom/client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { VoiceWorkList } from "../../../src/features/voice/ui/companion/VoiceWorkList";
+import { VoiceSessionPicker } from "../../../src/features/voice/ui/VoicePanelChoices";
+import type { VoiceWorkEntry } from "../../../src/features/voice/model/voiceWorkLedger";
 import { Text } from "../../../src/shared/ui/Text";
 import { surfaceAttributes } from "../../../src/shared/ui/Surface";
 import { VoiceCompanionRecovery } from "../../../src/features/voice/ui/companion/VoiceCompanionRecovery";
@@ -160,13 +163,60 @@ function RecoveryFixture() {
   );
 }
 
-/** `?surface=view`: the real VoiceCompanionView in its panel; `compact`, `error` and `chat` vary it. */
+const FIXTURE_PROJECTS = [
+  "C:/Projects/clinic-booking",
+  "C:/Projects/pacman-game",
+  "C:/Projects/monocode",
+];
+const pickerSessions = FIXTURE_PROJECTS.map(
+  (cwd, index) =>
+    ({
+      id: `s${index + 1}`,
+      title: ["Booking form", "Pac-Man", "Voice panel"][index],
+      cwd,
+      blocks: [],
+      harness: "codex",
+      model: "fixture-model",
+      busy: index === 1,
+    }) as unknown as Session,
+);
+
+/** `?work=N`: N voice work entries across three real project paths in mixed states. */
+function workEntries(count: number): VoiceWorkEntry[] {
+  const progress = ["working", "waiting", "finished", "failed", "stalled"] as const;
+  return Array.from({ length: count }, (_, index) => ({
+    id: `w${index}`,
+    tool: "start_session",
+    request: "Start the work",
+    startedAt: Date.now() - index * 90_000,
+    status: "done",
+    projectPath: FIXTURE_PROJECTS[index % 3],
+    sessionIds: [`s${(index % 3) + 1}`],
+    jobIds: [],
+    title: ["Booking form", "Pac-Man game", "Voice panel layout"][index % 3],
+    progress: progress[index % progress.length],
+  })) as VoiceWorkEntry[];
+}
+
+/** `?surface=view`: the real VoiceCompanionView in its panel; `compact`, `error`, `chat`, `work=N` and `picker` vary it. */
 function ViewFixture() {
+  // `?picker=open` opens the target picker after mount, as a click would.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- fixture only: opens the picker for a screenshot
+  useEffect(() => {
+    if (params.get("picker") !== "open") return;
+    const timer = setTimeout(
+      () => document.querySelector<HTMLElement>('button[aria-label^="Voice session"]')?.click(),
+      300,
+    );
+    return () => clearTimeout(timer);
+  }, []);
   const compact = params.has("compact");
   const [chatError] = useState(params.get("error") ?? "");
   const panelRef = useRef<HTMLElement | null>(null);
   const noop = () => {};
   const live = params.get("state") !== "idle";
+  const size = params.get("size")?.split("x").map(Number);
+  const work = Number(params.get("work") ?? 0);
   return (
     <Text
       as="section"
@@ -184,7 +234,14 @@ function ViewFixture() {
         voiceStyles.panel,
       )}
       data-compact={compact || undefined}
-      style={{ position: "relative", right: "auto", bottom: "auto", marginInline: "auto" }}
+      style={{
+        position: "relative",
+        right: "auto",
+        bottom: "auto",
+        marginInline: "auto",
+        // `?size=436x707` pins the floating panel's size, as VoicePanelResize does.
+        ...(size ? { width: size[0], height: size[1] } : {}),
+      }}
     >
       <VoiceCompanionView
         compact={compact}
@@ -224,11 +281,26 @@ function ViewFixture() {
               ]
             : []
         }
+        hasWork={work > 0}
+        voiceWork={
+          work ? <VoiceWorkList entries={workEntries(work)} onOpenSession={noop} /> : undefined
+        }
         error={chatError}
         onDismissError={noop}
         liveText=""
         toggleRef={{ current: null }}
-        sessionPicker={null}
+        sessionPicker={
+          params.has("picker") ? (
+            <VoiceSessionPicker
+              sessions={pickerSessions}
+              projects={pickerSessions.map((entry) => ({ path: entry.cwd }))}
+              activeId="s1"
+              pinned={null}
+              onPin={noop}
+              onNewSession={noop}
+            />
+          ) : null
+        }
         choice={null}
         jobReview={null}
         recovery={null}

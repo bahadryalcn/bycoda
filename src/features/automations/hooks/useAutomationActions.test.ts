@@ -2,11 +2,12 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { Automation, AutomationRun } from "../model/automations";
+import type { FormEvent } from "react";
+import type { Automation, AutomationDraft, AutomationRun } from "../model/automations";
 import { automationKey } from "../model/automationKey";
 import { useAutomationActions } from "./useAutomationActions";
 
-const api = vi.hoisted(() => ({ manual: vi.fn(), host: vi.fn(), pause: vi.fn() }));
+const api = vi.hoisted(() => ({ manual: vi.fn(), host: vi.fn(), pause: vi.fn(), save: vi.fn() }));
 vi.mock("../model/automations", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../model/automations")>()),
   createManualAutomationRun: api.manual,
@@ -15,6 +16,7 @@ vi.mock("../model/hostAutomationClient", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../model/hostAutomationClient")>()),
   runHostAutomationNow: api.host,
   setHostAutomationEnabled: api.pause,
+  saveHostAutomation: api.save,
 }));
 
 let root: Root;
@@ -121,6 +123,16 @@ it("releases a rejected manual request for retry and retains its error feedback"
   expect(actions.running).toBeNull();
 });
 
+it("keeps the draft open and reloads the Host list when a background save was refused", async () => {
+  const conflict = new Error("Configuration changed in another client. Reopen it.");
+  api.save.mockRejectedValueOnce(conflict);
+  const draft = { id: "job", cwd: "/repo", runInBackground: true } as AutomationDraft;
+  await act(async () => actions.onSave({ preventDefault: () => {} } as FormEvent, draft));
+  expect(api.save).toHaveBeenCalledOnce();
+  expect(deps.refreshHost).toHaveBeenCalledOnce();
+  expect(deps.setDraft).not.toHaveBeenCalled();
+  expect(actions.actionError).toContain("Configuration changed in another client");
+});
 it("reloads the Host list and reports the refusal when a pause was based on a stale copy", async () => {
   const conflict = new Error("Configuration changed in another client. Reopen it.");
   api.pause.mockRejectedValueOnce(conflict);

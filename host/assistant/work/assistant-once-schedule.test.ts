@@ -44,13 +44,12 @@ describe("one-time automations", () => {
     expect(parse({ ...action, scheduleKind: "daily" }).success).toBe(false);
     expect(parse({ ...action, scheduleKind: "daily", runAt: undefined }).success).toBe(true);
   });
-  it("store as a daily schedule at the local run time", () => {
+  it("store as a one-time schedule with its exact run time", () => {
     const config = assistantQuickAutomationConfiguration({
       id: "job",
       quickAction: action,
     } as unknown as AssistantQuickAutomationJob);
-    expect(config).toMatchObject({ scheduleKind: "daily", time: "09:00", minute: 0 });
-    expect(config).not.toHaveProperty("runAt");
+    expect(config).toMatchObject({ scheduleKind: "once", runAt: action.runAt, time: "09:00" });
   });
   it("must be in the future and at most a year away", () => {
     const now = action.runAt - 3_600_000;

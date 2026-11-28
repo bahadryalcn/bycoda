@@ -343,6 +343,9 @@ export const CONVERSATION_TOOLS = {
     cursor: { type: "string", minLength: 1, maxLength: 200 },
     limit: { type: "integer", minimum: 1, maximum: 20 },
   }),
+  "tools.selfCheck": object({
+    cursor: { type: "string", minLength: 1, maxLength: 200 },
+  }),
   "tasks.create": object(
     {
       execution: THREAD_WORK_EXECUTION_SCHEMA,
@@ -827,6 +830,7 @@ const ROOM_ONLY_ACTIONS = new Set<string>([
   "files.operation.status",
   "devServers.operation.status",
   "browser.operation.status",
+  "tools.selfCheck",
 ]);
 export function isRoomOnlyConversationAction(action: string): boolean {
   return ROOM_ONLY_ACTIONS.has(action);
@@ -932,6 +936,8 @@ function conversationToolDescription(action: string) {
     return "Read full schemas and workflow/retry/readback metadata for up to four exact tool IDs or names. Concatenate JSON content chunks until nextCursor is null. Discovery never enables a tool or grants authority.";
   if (action === "tools.status")
     return "Read bounded declared support and capability evidence for tool IDs. Unknown readiness is explicit; use the referenced domain probe before acting. Does not claim, connect, install or authorize anything.";
+  if (action === "tools.selfCheck")
+    return "Room and voice only. Read-only self-check of every tool in one call, 25 per page (follow nextCursor): per tool id allowed, requiresProject, approvalRequired, portPresent and lastError (last failure code since Host start). Use it for requests like try every tool or what can you use, instead of calling tools one by one. It runs nothing, changes nothing and grants no authority.";
   if (action === "machines.list")
     return "List connected machine identities through the desktop. Select an exact machineId from this result before targeting a remote device or opening its tools. A listed machine is not proof that its device SDK or simulator is ready; use devices.preflight. Does not add machines or change connections.";
   if (action === "logs.sources")

@@ -212,6 +212,8 @@ export async function recoverCommittedConflict(
       modelChoice: latest.modelChoice,
       reviewerConfig: latest.reviewerConfig,
       goalId: latest.goalId,
+      // The parent's origin, so a child of automation work triggers no automation either.
+      ...(latest.source ? { source: latest.source } : {}),
       workspace: { checkoutCwd: binding.targetDirectory, baseBranch: binding.targetBranch },
       isolate: true,
       review: true,

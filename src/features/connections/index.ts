@@ -31,6 +31,7 @@ export type * as modelRemoteHealthApi from "./public/remoteHealth";
 export type * as modelMachineAvailabilityApi from "./public/machineAvailability";
 export type * as modelRemoteMachineChannelApi from "./public/remoteMachineChannel";
 export type * as modelRemoteProjectsApi from "./public/remoteProjects";
+export type * as remoteProjectDefaultsApi from "./public/remoteProjectDefaults";
 export type * as modelUseRemoteProjectApi from "./public/useRemoteProject";
 export type * as modelUseReloadOnReconnectApi from "./public/useReloadOnReconnect";
 export type * as modelRemoteSessionActionsApi from "./public/remoteSessionActions";

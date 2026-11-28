@@ -1573,6 +1573,8 @@ fn session_managed_owner_rpc_allowlist_excludes_trusted_native_protocol() {
         "modelRouting.resolve",
         "modelRouting.save",
         "modelRouting.status",
+        "providerDefaults.get",
+        "providerDefaults.save",
         "workspaces.prepare",
         "workspaces.prepare.status",
         "workspaces.prepare.cancel",
