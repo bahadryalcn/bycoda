@@ -15,6 +15,7 @@ import { AGENT_TOOL_SCHEMAS } from "../delegation/tools";
 import { LIVE_STREAM_CONVERSATION_TOOLS } from "../live-stream/tools";
 import { PULL_REQUEST_WATCH_TOOLS } from "../pull-request-watch/pull-request-watch-tools";
 import { EXTERNAL_MCP_TOOLS } from "./conversation-external-mcp-tools";
+import { HEADLESS_TOOLS } from "../headless/headless-tools";
 
 /** Metadata describes existing operations; it never grants permission or dispatches them. */
 export type ManagedToolGroup = "conversation" | "social" | "runtime-logs";
@@ -105,6 +106,7 @@ for (const action of [
 ])
   CONVERSATION_ACTIONS.add(action);
 CONVERSATION_ACTIONS.add("browser.resize");
+for (const action of Object.keys(HEADLESS_TOOLS)) CONVERSATION_ACTIONS.add(action);
 for (const action of Object.keys(AGENT_TOOL_SCHEMAS)) CONVERSATION_ACTIONS.add(action);
 for (const action of Object.keys(LIVE_STREAM_CONVERSATION_TOOLS)) CONVERSATION_ACTIONS.add(action);
 for (const action of ["servers.ssh.execute", "servers.ssh.status", "servers.ssh.cancel"])
@@ -157,6 +159,8 @@ const READBACKS: Record<string, string[]> = {
   logs: ["logs.read", "logs.wait"],
   liveStream: ["liveStream.status", "liveStream.report"],
   resources: ["resources.read"],
+  // A call without url reads the session's current page again without reload.
+  headless: ["headless.page"],
 };
 const CANCELLATIONS: Record<string, string[]> = {
   "crews.start": ["crews.stop"],
@@ -191,6 +195,7 @@ const CANCELLATIONS: Record<string, string[]> = {
   "liveStream.demo": ["liveStream.stop"],
   "liveStream.obsStream": ["liveStream.obsStream"],
   "liveStream.goLive": ["liveStream.endLive"],
+  "headless.page": ["headless.close"],
 };
 const SOCIAL_READBACKS: Record<string, string[]> = {
   policy: ["policy.get"],
@@ -282,6 +287,9 @@ function effectFor(group: ManagedToolGroup, action: string, read: boolean): Tool
   if (action === "secrets.request") return ["presentation", "local-state"];
   if (action === "secrets.materialize" || action === "secrets.revoke") return ["local-state"];
   if (action === "secrets.run") return ["execution", "local-state"];
+  // A private headless browser: clicks and scripts run, nothing is presented to the owner.
+  if (action === "headless.page" || action === "headless.close")
+    return ["execution", "local-state"];
   if (read) return ["read"];
   if (action === "servers.ssh.execute") return ["execution", "external-write"];
   if (action === "servers.ssh.cancel") return ["execution", "local-state"];

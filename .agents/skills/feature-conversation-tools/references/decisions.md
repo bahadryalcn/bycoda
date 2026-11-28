@@ -118,3 +118,20 @@ that hides the Devices tool), **Agents can use devices** (the local Host's `agen
 setting; the Host refuses agent and assistant `devices.*` calls while it is off) and
 **Device sources** built on saved bycoda machines. Sources need bycoda Host on the
 other computer; direct SSH device hosts without a Host were left out of scope.
+
+## Headless page checks
+
+Owner request, 2026-11-28, original Turkish:
+
+> bunuda ayrı tool olarak eklesek duruma göre kullansa akıllı bir şekilde
+
+(Add bykit's `page --session` as a separate tool so agents choose it or the shared
+browser depending on the situation.)
+
+Recorded decision: `headless.page` and `headless.close` are their own `headless` domain,
+outside `browser.*` leases and routing. The choice between them and the shared browser
+lives in the tool descriptions, not in the bykit runtime hint. The shared browser's
+annotation tools still state that arbitrary scripts and selectors cannot be executed;
+that remains true for the shared browser. `headless.page` does run caller scripts and
+selectors, but only in bykit's own isolated headless profile, which holds none of the
+owner's cookies or logins.

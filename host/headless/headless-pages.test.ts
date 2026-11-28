@@ -1,0 +1,385 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  voiceGlobalToolAllowed,
+  voiceThreadToolAllowed,
+} from "../../src/shared/model/voiceToolScope";
+import { roomManagementToolAllowed } from "../assistant/management/assistant-management-dispatch";
+import {
+  conversationAuthorizationScope,
+  sessionConversationToolCatalog,
+  validateSessionConversationTool,
+} from "../conversation/conversation-tools";
+import { crewToolAllowed } from "../crews/crew-tools";
+import { externalMcpCatalog, managedMcpCatalog } from "../mcp/mcp-http";
+import {
+  HEADLESS_TEXT_LIMIT,
+  HeadlessPages,
+  compareVersions,
+  watcherSessions,
+  type BykitCommand,
+} from "./headless-pages";
+import { headlessPageArgs, headlessSessionName } from "./headless-tools";
+
+const fake = fileURLToPath(new URL("./fixtures/fake-bykit.mjs", import.meta.url));
+const folders: string[] = [];
+
+describe("shutdown watcher discovery", () => {
+  it("matches only this Windows binary and parses quoted paths", () => {
+    const binary = "C:\\Program Files\\bycoda\\runtime\\v1\\bin\\bykit.exe";
+    const other = "C:\\Program Files\\bycoda\\runtime\\v2\\bin\\bykit.exe";
+    const rows = [
+      {
+        ExecutablePath: binary.toUpperCase(),
+        CommandLine: `"${binary}" __session-watch shell-1 123 456`,
+      },
+      { ExecutablePath: other, CommandLine: `"${other}" __session-watch other 1 2` },
+      {
+        ExecutablePath: "C:\\other\\bykit.exe",
+        CommandLine: '"C:\\other\\bykit.exe" __session-watch wrong 1 2',
+      },
+      { ExecutablePath: binary, CommandLine: `"${binary}" page --session nope` },
+    ];
+    expect(watcherSessions(JSON.stringify(rows), binary, true)).toEqual(["shell-1"]);
+  });
+
+  it("matches only this Unix binary and validates session names", () => {
+    const binary = "/opt/bycoda/runtime/v1/bin/bykit";
+    const rows = [
+      `12 ${binary} __session-watch own_1 1 2`,
+      "13 /opt/bycoda/runtime/v2/bin/bykit __session-watch other 1 2",
+      `14 ${binary} __session-watch ../invalid 1 2`,
+    ].join("\n");
+    expect(watcherSessions(rows, binary, false)).toEqual(["own_1"]);
+  });
+});
+afterEach(() => {
+  for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
+});
+function folder() {
+  const path = mkdtempSync(join(tmpdir(), "headless-page-"));
+  folders.push(path);
+  return path;
+}
+
+function service(
+  options: { mode?: string; version?: string; command?: BykitCommand | null; grace?: number } = {},
+) {
+  const root = folder();
+  const log = join(root, "calls.jsonl");
+  const pages = new HeadlessPages({
+    locate: async () =>
+      options.command === null
+        ? undefined
+        : (options.command ?? { file: process.execPath, args: [fake] }),
+    env: () => ({
+      ...process.env,
+      FAKE_BYKIT_LOG: log,
+      FAKE_BYKIT_MODE: options.mode ?? "ok",
+      FAKE_BYKIT_VERSION: options.version ?? "0.2.4",
+    }),
+    deadlineGraceMs: options.grace,
+  });
+  const calls = () => {
+    try {
+      return readFileSync(log, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as { args: string[]; cwd: string })
+        .filter((call) => call.args[0] !== "--version");
+    } catch {
+      return [];
+    }
+  };
+  const context = (sessionId = "session-a", projectId = "project-1") => ({
+    projectId,
+    sessionId,
+    root,
+    authorized: async () => true,
+  });
+  return { pages, calls, context, root };
+}
+
+describe("headless.page argv mapping", () => {
+  it("maps every parameter to its bykit flag, never through a shell", () => {
+    expect(
+      headlessPageArgs("bc0123456789ab-main", {
+        url: "http://127.0.0.1:5173/",
+        text: "main",
+        html: "header",
+        eval: "-1 + document.title.length",
+        console: true,
+        click: ["#a", "-b"],
+        waitFor: ".panel",
+        waitMs: 250,
+        size: "800x600",
+        theme: "dark",
+        timeoutSeconds: 12,
+      }),
+    ).toEqual([
+      "page",
+      "http://127.0.0.1:5173/",
+      "--session=bc0123456789ab-main",
+      "--all",
+      "--timeout=12",
+      "--html=header",
+      "--eval=-1 + document.title.length",
+      "--console",
+      "--click=#a",
+      "--click=-b",
+      "--wait-for=.panel",
+      "--wait=250",
+      "--size=800x600",
+      "--theme=dark",
+      "--text=main",
+    ]);
+  });
+
+  it("puts a bare --text last and omits the url for a follow-up call", () => {
+    expect(headlessPageArgs("bcx-main", { text: "" })).toEqual([
+      "page",
+      "--session=bcx-main",
+      "--all",
+      "--timeout=30",
+      "--text",
+    ]);
+    expect(headlessPageArgs("bcx-main", { console: false })).toEqual([
+      "page",
+      "--session=bcx-main",
+      "--all",
+      "--timeout=30",
+    ]);
+  });
+});
+
+describe("headless session names", () => {
+  it("derives bc + 12 hex + label from project and session", () => {
+    const name = headlessSessionName("project-1", "session-a");
+    expect(name).toMatch(/^bc[0-9a-f]{12}-main$/);
+    expect(headlessSessionName("project-1", "session-a")).toBe(name);
+    const longest = headlessSessionName("p", "s", "abcdefghijkl");
+    expect(longest.length).toBeLessThanOrEqual(27);
+    expect(longest).toMatch(/^[A-Za-z0-9_-]{1,32}$/);
+    expect(headlessSessionName("project-1", "session-b")).not.toBe(name);
+    expect(headlessSessionName("project-2", "session-a")).not.toBe(name);
+    // The NUL separator keeps the two identities apart.
+    expect(headlessSessionName("ab", "c")).not.toBe(headlessSessionName("a", "bc"));
+  });
+
+  it("keeps each conversation on its own session", async () => {
+    const { pages, calls, context } = service();
+    await pages.page({ url: "http://127.0.0.1/" }, context("session-a"));
+    await pages.page({ url: "http://127.0.0.1/", label: "two" }, context("session-a"));
+    await pages.page({}, context("session-b"));
+    const sessions = calls().map((call) => call.args.find((arg) => arg.startsWith("--session=")));
+    expect(sessions).toEqual([
+      `--session=${headlessSessionName("project-1", "session-a")}`,
+      `--session=${headlessSessionName("project-1", "session-a", "two")}`,
+      `--session=${headlessSessionName("project-1", "session-b")}`,
+    ]);
+    // Closing B's main session never touches A's.
+    await pages.close({}, context("session-b"));
+    expect(pages.trackedSessions("project-1", "session-a")).toHaveLength(2);
+    expect(pages.trackedSessions("project-1", "session-b")).toEqual([]);
+  });
+
+  it("never accepts a caller-supplied session name", () => {
+    expect(() =>
+      validateSessionConversationTool("headless.page", { session: "bcother-main" }),
+    ).toThrow("Unknown or protected field");
+    for (const label of ["Main", "../x", "abcdefghijklm", ""])
+      expect(() => validateSessionConversationTool("headless.page", { label }), label).toThrow();
+    expect(() => validateSessionConversationTool("headless.close", { label: "a-1" })).not.toThrow();
+  });
+});
+
+describe("headless.page execution", () => {
+  it("runs in the conversation folder and returns bykit's output with exit 0", async () => {
+    const { pages, calls, context, root } = service();
+    const result = await pages.page({ url: "http://127.0.0.1/", text: "" }, context());
+    expect(result.ok).toBe(true);
+    expect(result.exitCode).toBe(0);
+    expect(result.text).toContain("�\nFixture · http://127.0.0.1/");
+    expect(result.text).toContain("hello");
+    expect(calls()[0].cwd.toLowerCase()).toBe(root.toLowerCase());
+  });
+
+  it("returns a page error (exit 1) as text so the agent sees it", async () => {
+    const { pages, context } = service({ mode: "page-error" });
+    const result = await pages.page({ eval: "missing" }, context());
+    expect(result).toMatchObject({ ok: false, exitCode: 1 });
+    expect(result.text).toContain("page script failed: ReferenceError");
+  });
+
+  it("turns exit 2 into a validation error with bykit's message", async () => {
+    const { pages, context } = service({ mode: "invalid" });
+    await expect(pages.page({ text: "" }, context())).rejects.toThrow(
+      /^Invalid headless\.page input: session bc[0-9a-f]{12}-main has no page yet: give a URL$/,
+    );
+  });
+
+  it("reports another exit status as a failure", async () => {
+    const { pages, context } = service({ mode: "crash" });
+    await expect(pages.page({}, context())).rejects.toThrow("bykit exited with 3");
+  });
+
+  it("clips long output and says so", async () => {
+    const { pages, context } = service({ mode: "big" });
+    const result = await pages.page({}, context());
+    expect(result.truncated).toBe(true);
+    expect(result.text.length).toBeLessThan(HEADLESS_TEXT_LIMIT + 200);
+    expect(result.text).toContain(`output clipped at ${HEADLESS_TEXT_LIMIT} characters`);
+  });
+
+  it("stops a call at timeoutSeconds plus the grace deadline", async () => {
+    const { pages, context } = service({ mode: "hang", grace: 200 });
+    const started = Date.now();
+    await expect(pages.page({ timeoutSeconds: 1 }, context())).rejects.toThrow(
+      "did not finish within 1 s and was stopped",
+    );
+    expect(Date.now() - started).toBeLessThan(10_000);
+  });
+
+  it("rejects file:// outside the conversation folder before running bykit", async () => {
+    const { pages, calls, context, root } = service();
+    const outside = join(folder(), "page.html");
+    writeFileSync(outside, "<p>outside</p>");
+    mkdirSync(join(root, "site"));
+    const inside = join(root, "site", "index.html");
+    writeFileSync(inside, "<p>inside</p>");
+    for (const url of [
+      pathToFileURL(outside).href,
+      pathToFileURL(join(root, "missing.html")).href,
+      "javascript:alert(1)",
+      "ftp://example.com/",
+      "not a url",
+    ])
+      await expect(pages.page({ url }, context()), url).rejects.toThrow(
+        "url must be an http:// or https:// URL",
+      );
+    expect(calls()).toEqual([]);
+    await expect(pages.page({ url: pathToFileURL(inside).href }, context())).resolves.toMatchObject(
+      { ok: true },
+    );
+  });
+
+  it("refuses a revoked conversation before any process starts", async () => {
+    const { pages, calls, context } = service();
+    await expect(
+      pages.page({ url: "http://127.0.0.1/" }, { ...context(), authorized: async () => false }),
+    ).rejects.toThrow("Session authority revoked");
+    expect(calls()).toEqual([]);
+  });
+});
+
+describe("bykit version gate", () => {
+  it("rejects 0.2.2 with a message naming the version", async () => {
+    const { pages, calls, context } = service({ version: "0.2.2" });
+    await expect(pages.page({ url: "http://127.0.0.1/" }, context())).rejects.toThrow(
+      "headless.page needs bykit 0.2.4 or newer; this Host has 0.2.2.",
+    );
+    expect(calls()).toEqual([]);
+    const bundled = service({
+      command: { file: process.execPath, args: [fake], version: "0.2.2" },
+    });
+    await expect(bundled.pages.bykit()).rejects.toThrow("this Host has 0.2.2.");
+  });
+
+  it("accepts 0.2.4 and newer", async () => {
+    await expect(service({ version: "0.2.4" }).pages.bykit()).resolves.toMatchObject({
+      version: "0.2.4",
+    });
+    await expect(service({ version: "0.10.0" }).pages.bykit()).resolves.toMatchObject({
+      version: "0.10.0",
+    });
+    expect(compareVersions("0.2.10", "0.2.4")).toBe(1);
+    expect(compareVersions("0.2.4", "0.2.4")).toBe(0);
+  });
+
+  it("names a missing binary", async () => {
+    await expect(service({ command: null }).pages.bykit()).rejects.toThrow(
+      "this Host has none (no bundled bykit and none on PATH).",
+    );
+    const vanished = service({
+      command: { file: join(folder(), "bykit-missing.exe"), version: "0.2.4" },
+    });
+    await expect(
+      vanished.pages.page({ url: "http://127.0.0.1/" }, vanished.context()),
+    ).rejects.toThrow("this Host has none (the bykit binary is missing).");
+  });
+});
+
+describe("headless.close and shutdown", () => {
+  it("closes one labelled session", async () => {
+    const { pages, calls, context } = service();
+    await pages.page({ url: "http://127.0.0.1/", label: "two" }, context());
+    const result = await pages.close({ label: "two" }, context());
+    expect(result).toMatchObject({ ok: true, exitCode: 0 });
+    expect(calls().at(-1)?.args).toEqual([
+      "page",
+      `--session=${headlessSessionName("project-1", "session-a", "two")}`,
+      "--close",
+    ]);
+    expect(pages.trackedSessions("project-1", "session-a")).toEqual([]);
+  });
+
+  it("closes every tracked session at shutdown and refuses new calls", async () => {
+    const { pages, calls, context } = service();
+    await pages.page({ url: "http://127.0.0.1/" }, context("session-a"));
+    await pages.page({ url: "http://127.0.0.1/" }, context("session-b"));
+    await pages.closeAll();
+    const closed = calls()
+      .filter((call) => call.args.includes("--close"))
+      .map((call) => call.args[1]);
+    expect(closed.sort()).toEqual(
+      [
+        `--session=${headlessSessionName("project-1", "session-a")}`,
+        `--session=${headlessSessionName("project-1", "session-b")}`,
+      ].sort(),
+    );
+    await expect(pages.page({}, context())).rejects.toThrow("shutting down");
+  });
+});
+
+describe("headless tool exposure", () => {
+  it("is a session write tool with execution effects", () => {
+    for (const action of ["headless.page", "headless.close"]) {
+      expect(conversationAuthorizationScope(action)).toBe("write");
+      const tool = sessionConversationToolCatalog().find((entry) => entry.action === action)!;
+      expect(tool.annotations.readOnlyHint).toBe(false);
+      expect(tool.description).toContain("untrusted");
+    }
+    const managed = managedMcpCatalog().find((entry) => entry.id === "conversation:headless.page")!;
+    expect(managed).toMatchObject({
+      family: "headless",
+      supported: true,
+      effects: ["execution", "local-state"],
+      cancellation: ["conversation:headless.close"],
+      presentation: "none",
+    });
+  });
+
+  it("stays out of voice, Room, external MCP and read-only crew scopes", () => {
+    const grant = {
+      id: "g",
+      name: "g",
+      projectId: "p",
+      createdAt: 1,
+      expiresAt: 2,
+      scopes: { conversation: ["read", "write"] as ("read" | "write")[] },
+    };
+    for (const action of ["headless.page", "headless.close"]) {
+      expect(voiceGlobalToolAllowed("conversation", action)).toBe(false);
+      expect(voiceThreadToolAllowed("conversation", action)).toBe(false);
+      expect(roomManagementToolAllowed("conversation", action)).toBe(false);
+      expect(roomManagementToolAllowed("conversation", action, "project-1")).toBe(false);
+      expect(externalMcpCatalog("conversation", grant).some((tool) => tool.action === action)).toBe(
+        false,
+      );
+      expect(crewToolAllowed({ preset: "read-only" }, action)).toBe(false);
+    }
+  });
+});
