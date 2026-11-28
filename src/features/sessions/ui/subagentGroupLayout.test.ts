@@ -1,10 +1,19 @@
 import { expect, it } from "vitest";
 import { subagentGroupLayout, subagentGroupProgress } from "./subagentGroupLayout";
 
-it("keeps one run as a row, shows two or three as cards and more as rows", () => {
-  expect(subagentGroupLayout(1)).toBe("row");
-  expect([2, 3].map(subagentGroupLayout)).toEqual(["cards", "cards"]);
-  expect([4, 6, 12].map(subagentGroupLayout)).toEqual(["list", "list", "list"]);
+it("fills whole card rows for two, three, four and six runs and lists every other count", () => {
+  expect([2, 3, 4, 6].map(subagentGroupLayout)).toEqual([
+    { kind: "cards", columns: 2 },
+    { kind: "cards", columns: 3 },
+    { kind: "cards", columns: 2 },
+    { kind: "cards", columns: 3 },
+  ]);
+  expect([1, 5, 7, 12].map((count) => subagentGroupLayout(count).kind)).toEqual([
+    "list",
+    "list",
+    "list",
+    "list",
+  ]);
 });
 
 it("counts finished and failed runs for the header", () => {

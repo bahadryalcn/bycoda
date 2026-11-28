@@ -525,6 +525,49 @@ it("drops a decode backlog and resumes at the next key picture instead of laggin
   expect(container.querySelector("canvas.device-panel-live")).not.toBeNull();
 });
 
+const part = (from: number, to?: number) =>
+  btoa(String.fromCharCode(...keyBytes.slice(from, to)));
+
+it("reopens push at once from a key picture when a boundary cut a picture short", async () => {
+  const { subscribe, subscriptions } = pushStream();
+  const api = { ...makeApi(undefined), subscribeStream: subscribe };
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  await settle();
+  await act(async () =>
+    subscriptions[0]!.chunk(chunk({ cursor: 20, reset: true, boundary: true, base64: part(0, 20) })),
+  );
+  await act(async () =>
+    subscriptions[0]!.chunk(chunk({ cursor: 22, boundary: true, base64: part(20) })),
+  );
+  expect(subscriptions[0]!.close).toHaveBeenCalledOnce();
+  await advance(0);
+  expect(subscribe).toHaveBeenCalledTimes(2);
+  await act(async () =>
+    subscriptions[1]!.chunk(chunk({ cursor: 22, reset: true, base64: keyPicture })),
+  );
+  expect(FakeVideoDecoder.decoded).toEqual(["key", "key"]);
+  expect(container.querySelector("canvas.device-panel-live")).not.toBeNull();
+});
+
+it("polls from a fresh cursor when a short chunk cut a picture short", async () => {
+  const stream = vi
+    .fn<NonNullable<DevicePanelApi["stream"]>>()
+    .mockResolvedValueOnce(chunk({ cursor: 20, reset: true, base64: part(0, 20) }))
+    .mockResolvedValueOnce(chunk({ cursor: 22, base64: part(20) }))
+    .mockResolvedValueOnce(chunk({ cursor: 22, reset: true, base64: keyPicture }))
+    .mockReturnValue(new Promise(() => {}));
+  await act(async () => root.render(createElement(DevicePanel, { api: makeApi(stream) })));
+  await settle();
+  expect(stream.mock.calls.slice(0, 4)).toEqual([
+    [device.id, undefined],
+    [device.id, 20],
+    [device.id, undefined],
+    [device.id, 22],
+  ]);
+  expect(FakeVideoDecoder.decoded).toEqual(["key", "key"]);
+  expect(container.querySelector("canvas.device-panel-live")).not.toBeNull();
+});
+
 it("does not read again once viewing ends during a retry backoff", async () => {
   const stream = vi
     .fn<NonNullable<DevicePanelApi["stream"]>>()

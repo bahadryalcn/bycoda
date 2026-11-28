@@ -133,19 +133,6 @@ function close(timeoutMs = 30_000) {
   return closed;
 }
 
-async function openSkillCreation(extra: Record<string, unknown> = {}) {
-  await draw({ harness: "claude", initialDraft: "/new-fixture-skill", ...extra });
-  await act(async () =>
-    container.querySelector("textarea")!.dispatchEvent(new Event("input", { bubbles: true })),
-  );
-  const create = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
-    (button) => button.textContent === "New skill",
-  );
-  expect(create).toBeDefined();
-  await act(async () => create!.click());
-  return document.querySelector<HTMLFormElement>("[data-skill-picker] form")!;
-}
-
 it("rejects an already open slash completion before changing its closed draft", async () => {
   await draw({ harness: "claude", initialDraft: "/pla" });
   const input = container.querySelector("textarea")!;
@@ -201,61 +188,15 @@ it("rejects insertion from an already open plus menu without dropping its draft"
   expect(() => closure.assertCurrent()).not.toThrow();
 });
 
-it("does not start skill creation from a form that was open before closure", async () => {
-  const form = await openSkillCreation();
-  expect(form).not.toBeNull();
-  const closure = close();
-  await closure.captureAndFlush();
+it("offers no skill creation from the slash picker", async () => {
+  await draw({ harness: "claude", initialDraft: "/new-fixture-skill" });
   await act(async () =>
-    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+    container.querySelector("textarea")!.dispatchEvent(new Event("input", { bubbles: true })),
   );
-  expect(ports.invoke.mock.calls.some(([command]) => command === "create_path")).toBe(false);
-  expect(container.querySelector("textarea")!.value).toBe("/new-fixture-skill");
-  expect(() => closure.assertCurrent()).not.toThrow();
-});
-
-it("owns accepted skill completion through its write and retries only its later draft ACK", async () => {
-  const written = deferred();
-  const opened = vi.fn();
-  let failDraft = true;
-  ports.invoke.mockImplementation(async (command: string) => {
-    if (command === "create_path") return "/fixture/.agents/skills/new-fixture-skill";
-    if (command === "write_text_file") {
-      await written.promise;
-      return null;
-    }
-    if (command === "session_set_draft") {
-      if (failDraft) {
-        failDraft = false;
-        throw new Error("Skill capture ACK unavailable");
-      }
-      return null;
-    }
-    return [];
-  });
-  const form = await openSkillCreation({ onOpenFile: opened });
-  await act(async () =>
-    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
-  );
-  await vi.waitFor(() =>
-    expect(ports.invoke.mock.calls.some(([command]) => command === "write_text_file")).toBe(true),
-  );
-  const closure = close();
-  const rejected = expect(closure.captureAndFlush()).rejects.toThrow(
-    "Skill capture ACK unavailable",
-  );
-  expect(mountedComposerObservation().active).toBeGreaterThan(0);
-  await act(async () => written.resolve());
-  await rejected;
-  await closure.retryFailed(owner);
-  await closure.captureAndFlush();
-  expect(ports.invoke.mock.calls.filter(([command]) => command === "create_path")).toHaveLength(1);
-  expect(ports.invoke.mock.calls.filter(([command]) => command === "write_text_file")).toHaveLength(
-    1,
-  );
-  expect(opened).toHaveBeenCalledExactlyOnceWith(
-    "/fixture/.agents/skills/new-fixture-skill/SKILL.md",
-  );
+  expect(document.querySelector("[data-skill-picker]")).not.toBeNull();
+  expect(
+    [...document.querySelectorAll("button")].some((button) => button.textContent === "New skill"),
+  ).toBe(false);
 });
 
 it("retries inspection of the actual selected paths without reopening their successful chooser", async () => {

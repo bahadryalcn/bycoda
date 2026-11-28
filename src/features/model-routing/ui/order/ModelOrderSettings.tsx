@@ -52,7 +52,7 @@ export function ModelOrderSettings({ machineId, supported }: ModelOrderSettingsP
   if (!supported || !machineId)
     return (
       <SettingsFeedback state="error">
-        {t("Background work is not available on this Host.")}
+        {t("Automatic models are not available on this Host.")}
       </SettingsFeedback>
     );
   return <OrderSettingsLoader key={machineId} machineId={machineId} />;
@@ -162,7 +162,7 @@ function OrderSettingsForm({
         />
       </FieldGroup>
       <Tabs value={tab} onValueChange={setTab} panels="shared">
-        <TabList label={t("Background work")} scrollbar="hidden">
+        <TabList label={t("Automatic models")} scrollbar="hidden">
           {tabs.map((item) => (
             <Tab key={item.id} value={item.id}>
               {item.label}
@@ -233,7 +233,7 @@ function OrderSettingsForm({
       </Tabs>
       <SettingsSaveBar
         id={`background-work:${machineId}`}
-        title={t("Background work")}
+        title={t("Automatic models")}
         changes={changes}
         pending={editor.pending}
         saved={editor.saved}

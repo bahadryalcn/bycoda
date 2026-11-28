@@ -267,12 +267,7 @@ export function VoiceVisualizer({
             <g data-petals>
               {[0, 60, 120, 180, 240, 300].map((angle) => (
                 <g key={angle} transform={`rotate(${angle} 40 40)`}>
-                  <path
-                    data-drop
-                    className={styles.drop}
-                    d={brandGeometry.drop}
-                    strokeWidth={brandGeometry.dropStroke}
-                  />
+                  <path data-drop className={styles.drop} d={brandGeometry.drop} />
                 </g>
               ))}
             </g>

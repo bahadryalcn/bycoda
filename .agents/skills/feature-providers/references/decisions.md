@@ -177,7 +177,7 @@ never runs `agents.consult` (the Host refuses it and the guidance names the buil
 account label of the pick is ignored because the tool runs on the conversation's account.
 Other providers keep Host advisor sessions; only Claude Code has a built-in advisor today (Codex
 0.169 has none). The advisor's server-tool call renders as its own transcript row (`AdvisorRow`)
-and never folds into the activity trail. In a Claude conversation the Advisor menu lists each
+and never folds into the activity trail; see "Advisor display" below for how it reads and opens. In a Claude conversation the Advisor menu lists each
 Claude model once (`builtInAdvisorChoices`). A Host advisor needs the bridge, so an unready
 bridge tells model and owner (`needsHostDelegation`); its notice is headed "Advisor completion".
 
@@ -193,3 +193,33 @@ provider process is replaced. Pi and OMP keep resumable native history under Hos
 OpenCode archives the native session before prompting and can continue it by ID. Preserve
 the selected provider account and the storage of existing conversations. Use a provider's
 verified history control before extending this policy to another native adapter.
+
+## Advisor display
+
+Date: 2026-11-28
+
+Owner: "Advisor questions get lost; I want advisors shown more clearly ... it should also appear in the subagents list, maybe as Advisor. When it finishes we can mark it like 'consulted Fable 5.2'." and "If there is text and we can open it as a sheet, we should be able to open it. But it must not say Open." (translated from Turkish)
+
+Every advisor, built-in or on another provider, reads as one transcript step on the activity
+rows' edge (`AdvisorLine`): "Consulting <model>…" while it works, "Consulted <model>" with the
+Advisor badge after. The whole row opens the side panel only when there is something to read
+(built-in advice text, or a delegated advisor's run); it carries a chevron and no "Open" label.
+The built-in advisor's panel (`AdvisorSheet`) shows only its state and text. Delegated advisors
+leave the subagent cards and keep Stop and Retry on their row. The activity dock lists built-in
+advisor calls (`kind: "advisor"`) without counting them, changing the dock's state or offering Stop.
+
+## Turned-off providers, group defaults and the Models tabs
+
+Date: 2026-11-28
+
+Owner: "I turned OpenCode off and it still picks OpenCode", "I need to see groups and projects separately and pick several at once", "the tab bar should be Providers, Defaults and then background work", bykit's setting "should have one place ... where it spreads to everything", and groups work as their own layer so projects added later follow them. (translated from Turkish)
+
+A provider turned off under Providers is published to this computer's Host with the disabled
+models (`disabledProviders`) and is never chosen automatically: model order, groups, jobs fixed
+to it (they follow the order), delegation (automatic subagents; a saved advisor or subagent,
+Claude aliases included, reads as unavailable), helper text and orchestration skip it. Explicit
+item choices stay as given. Defaults targets are All projects, or any mix of groups and
+projects; a group saves its own layer (`group:<id>` in project provider settings) that
+resolves outermost group, nearer group, then the project. Settings edits read a target's own
+values (`loadOwnProjectProviderSettings`). The Models tabs are Providers, Defaults and
+Automatic models; "Tell agents to use bykit" sits on the Providers tab.

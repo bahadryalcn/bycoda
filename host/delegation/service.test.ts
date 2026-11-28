@@ -503,6 +503,18 @@ describe("agents.delegate model selection", () => {
     });
   });
 
+  it("never resolves a provider the owner turned off, not even a Claude family alias", async () => {
+    setup({ subagents: [{ harness: "claude", model: "haiku" }], advisor: claudeSonnet });
+    deps.models = async () => ({ ...catalog, disabledProviders: ["claude"] });
+    expect(await call("agents.options")).toMatchObject({
+      subagents: [{ ref: "claude:haiku", available: false }],
+      advisor: { ref: "claude:sonnet-5", available: false },
+    });
+    await expect(delegate("req-off")).rejects.toThrow("The selected model is unavailable");
+    await expect(consult("req-off-advisor")).rejects.toThrow("The selected model is unavailable");
+    expect(host.commandsOf("create")).toHaveLength(0);
+  });
+
   it("does not accept arbitrary unknown Claude model names", async () => {
     setup({ subagents: [{ harness: "claude", model: "invented" }] });
     await expect(delegate("req-invalid")).rejects.toThrow("The selected model is unavailable");

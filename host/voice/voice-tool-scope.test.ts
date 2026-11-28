@@ -78,6 +78,8 @@ it("lists the Host-level PR watch tools for a project thread only, never in a se
     "pullRequests.assistantWatch",
     "pullRequests.assistantUnwatch",
     "pullRequests.assistantWatches",
+    "sessions.follow",
+    "sessions.unfollow",
   ];
   const project = ids(voiceToolsForScope({ projectId: "project", threadId: "thread" }));
   const global = voiceToolsForScope({ threadId: "thread" });

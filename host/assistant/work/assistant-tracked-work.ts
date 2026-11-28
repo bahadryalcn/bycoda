@@ -9,6 +9,7 @@ import { nudgeStalledJobSessions, type JobsStallDeps } from "./assistant-jobs-st
 import {
   storeTrackedWorkReader,
   type TrackedKind,
+  type TrackedSessionReader,
   type TrackedWork,
   type TrackedWorkReader,
 } from "./assistant-tracked-work-reader";
@@ -23,21 +24,29 @@ const LABEL: Record<TrackedKind, string> = {
   crew: "Crew",
   job: "Job",
   automation: "Automation",
+  session: "Session",
 };
 const NOTIFIED = new Set(["done", "failed", "waiting", "stalled"]);
 const TERMINAL = new Set(["done", "failed", "cancelled", "gone"]);
 const prefix = "tracked:";
 const keyOf = (kind: TrackedKind, id: string) => `${prefix}${kind}:${id}`;
 type Row = RecordValue & { value: TrackedWork };
-export type TrackedWorkInput = Pick<
-  TrackedWork,
-  "kind" | "id" | "projectId" | "title" | "threadId"
->;
-export type TrackedWorkNotification = Omit<AssistantNotification, "eligible" | "deferredReason">;
+/** `threadId` is the Room thread of direct work; a followed session needs none. */
+export type TrackedWorkInput = Pick<TrackedWork, "kind" | "id" | "projectId" | "title"> &
+  Partial<Pick<TrackedWork, "threadId" | "requestedBy" | "notify">>;
+/** Names the followed work behind a notification: narration speaks its title, delivery rules read it. */
+export type FollowedWork = Pick<TrackedWork, "kind" | "id" | "title"> & {
+  requestedBy: NonNullable<TrackedWork["requestedBy"]>;
+};
+export type TrackedWorkNotification = Omit<AssistantNotification, "eligible" | "deferredReason"> & {
+  followed?: FollowedWork;
+};
 
 export interface TrackedWorkDeps extends JobsStallDeps {
   notify(value: TrackedWorkNotification): Promise<void>;
   read?: TrackedWorkReader;
+  /** Summary source of followed sessions, desktop-live ones included. */
+  readSessionSummary?: TrackedSessionReader;
 }
 
 /**
@@ -50,7 +59,11 @@ export class AssistantTrackedWork {
   readonly prWatch: AssistantPrWatch;
   constructor(private readonly deps: TrackedWorkDeps) {
     this.prWatch = new AssistantPrWatch(deps);
-    this.read = deps.read ?? storeTrackedWorkReader(deps.repository.store);
+    this.read =
+      deps.read ??
+      storeTrackedWorkReader(deps.repository.store, (projectId, sessionId) =>
+        deps.readSessionSummary?.(projectId, sessionId),
+      );
   }
   /** Jobs mode only: one fixed follow-up per stall of the job's own workers. */
   nudgeStalled(
@@ -66,21 +79,29 @@ export class AssistantTrackedWork {
   async track(input: TrackedWorkInput): Promise<void> {
     const id = keyOf(input.kind, input.id);
     await this.store.transaction(async () => {
-      if (await this.deps.repository.get<Row>("runtime", id)) return;
+      const existing = await this.deps.repository.get<Row>("runtime", id);
+      // A followed session can take another turn: a finished follow is re-armed, a live one kept.
+      const rearm = input.kind === "session" && existing && TERMINAL.has(existing.value.state);
+      if (existing && !rearm) return;
       const now = this.deps.now();
-      await this.deps.repository.put<Row>("runtime", {
-        id,
-        version: 0,
-        createdAt: now,
-        updatedAt: now,
-        value: {
-          ...input,
-          title: input.title.slice(0, 200),
-          createdAt: now,
-          state: "tracked",
-          stateAt: now,
+      await this.deps.repository.put<Row>(
+        "runtime",
+        {
+          id,
+          version: existing?.version ?? 0,
+          createdAt: existing?.createdAt ?? now,
+          updatedAt: now,
+          value: {
+            ...input,
+            threadId: input.threadId ?? "",
+            title: input.title.slice(0, 200),
+            createdAt: now,
+            state: "tracked",
+            stateAt: now,
+          },
         },
-      });
+        existing?.version,
+      );
       // Terminal items go first, then the oldest; a full table never blocks new work.
       const rows = await this.store.db
         .prepare(
@@ -89,6 +110,16 @@ export class AssistantTrackedWork {
         .all();
       for (const row of rows.slice(0, Math.max(0, rows.length - MAX_TRACKED_WORK)))
         await this.store.db.prepare("DELETE FROM assistant_runtime WHERE id=?").run(row.id);
+    }, "critical");
+  }
+  /** Stops following one item of the project; false when it was not followed. */
+  async untrack(kind: TrackedKind, id: string, projectId: string): Promise<boolean> {
+    const key = keyOf(kind, id);
+    return this.store.transaction(async () => {
+      const existing = await this.deps.repository.get<Row>("runtime", key);
+      if (!existing || existing.value.projectId !== projectId) return false;
+      await this.store.db.prepare("DELETE FROM assistant_runtime WHERE id=?").run(key);
+      return true;
     }, "critical");
   }
   /** Polls canonical status and queues one notification per item per notable state. */
@@ -141,13 +172,23 @@ export class AssistantTrackedWork {
                   profile.stallMinutes,
                 );
           await this.deps.notify({
-            id: `${row.id}:${next.state}`,
+            id: `${row.id}:${next.state}${next.turn ? `:${next.turn}` : ""}`,
             kind: `job.${next.state}` as TrackedWorkNotification["kind"],
             title: label,
             body,
             createdAt: now,
             projectId: item.projectId,
             projectIds: [item.projectId],
+            ...(item.requestedBy
+              ? {
+                  followed: {
+                    kind: item.kind,
+                    id: item.id,
+                    title: item.title,
+                    requestedBy: item.requestedBy,
+                  },
+                }
+              : {}),
           });
         }, "critical");
       } catch (error) {

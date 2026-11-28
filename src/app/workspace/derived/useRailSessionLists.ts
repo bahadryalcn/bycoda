@@ -11,11 +11,12 @@ import { type WorkspaceTab } from "../../../features/workspace/model/layout";
 import { type PendingWindowMoves } from "../../model/windowTransferPopout";
 import { type Tab as TitleTab } from "../../shell/TitleBar";
 import { titleTabsEqual, toTitleTab } from "../helpers/tabHelpers";
-import { type useUnseenFinishedIds } from "./useSessionStatusSets";
+import { type useSessionWaits, type useUnseenFinishedIds } from "./useSessionStatusSets";
 
 export interface RailSessionListsDeps {
   sessions: Session[];
   unseenFinishedIds: ReturnType<typeof useUnseenFinishedIds>;
+  sessionWaits: ReturnType<typeof useSessionWaits>;
   unopenedRemote: Parameters<typeof remoteLiveSessionInfos>[0];
   history: SessionSummary[];
   deckProjectTabs: WorkspaceTab[];
@@ -70,6 +71,7 @@ export function useRailSessionLists(deps: RailSessionListsDeps): RailSessionList
   const {
     sessions,
     unseenFinishedIds,
+    sessionWaits,
     unopenedRemote,
     history,
     deckProjectTabs,
@@ -101,7 +103,14 @@ export function useRailSessionLists(deps: RailSessionListsDeps): RailSessionList
 
   const nextTitleTabs = useMemo(() => {
     const tabs: TitleTab[] = deckProjectTabs.map((tab) => ({
-      ...toTitleTab(tab, sessions, dirtyFiles, unseenFinishedIds, tab.id in pendingWindowMoves),
+      ...toTitleTab(
+        tab,
+        sessions,
+        dirtyFiles,
+        unseenFinishedIds,
+        tab.id in pendingWindowMoves,
+        sessionWaits,
+      ),
       movingWindow: windowTransferPending || movingWindows.has(tab.id),
     }));
     return tabs;
@@ -110,6 +119,7 @@ export function useRailSessionLists(deps: RailSessionListsDeps): RailSessionList
     sessions,
     dirtyFiles,
     unseenFinishedIds,
+    sessionWaits,
     pendingWindowMoves,
     windowTransferPending,
     movingWindows,

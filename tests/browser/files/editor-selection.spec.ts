@@ -39,32 +39,38 @@ for (const mode of ["file", "inline", "split"]) {
       if (cancel) await page.keyboard.press("Escape");
       await page.mouse.up();
     };
-    await drag(-80);
-    await expect(handle).toHaveAttribute("aria-valuenow", "102");
-    expect((await gutter.boundingBox())!.width).toBeCloseTo(102, 0);
+    await expect(handle).toHaveAttribute("aria-valuenow", "120");
+    await drag(-30);
+    await expect(handle).toHaveAttribute("aria-valuenow", "90");
+    expect((await gutter.boundingBox())!.width).toBeCloseTo(90, 0);
     const bounds = (await gutter.boundingBox())!;
     expect((await handle.boundingBox())!.x).toBeCloseTo(bounds.x + bounds.width, 0);
     await drag(64);
-    await expect(handle).toHaveAttribute("aria-valuenow", "166");
+    await expect(handle).toHaveAttribute("aria-valuenow", "154");
     await drag(-50, true);
-    await expect(handle).toHaveAttribute("aria-valuenow", "166");
+    await expect(handle).toHaveAttribute("aria-valuenow", "154");
     await handle.focus();
     await page.keyboard.press("ArrowLeft");
-    await expect(handle).toHaveAttribute("aria-valuenow", "150");
+    await expect(handle).toHaveAttribute("aria-valuenow", "138");
     expect(await editor.locator(".cm-content").textContent()).toBe(original);
     await page.keyboard.press("Enter");
-    await expect(handle).toHaveAttribute("aria-valuenow", "182");
+    await expect(handle).toHaveAttribute("aria-valuenow", "120");
     await handle.press("Shift+ArrowRight");
-    await expect(handle).toHaveAttribute("aria-valuenow", "246");
+    await expect(handle).toHaveAttribute("aria-valuenow", "184");
     await page.setViewportSize({ width: 420, height: 800 });
     await expect
       .poll(async () => Number(await handle.getAttribute("aria-valuenow")))
       .toBeLessThanOrEqual(168);
     await page.setViewportSize({ width: 1280, height: 800 });
-    await expect(handle).toHaveAttribute("aria-valuenow", "246");
+    await expect(handle).toHaveAttribute("aria-valuenow", "184");
     await handle.press("Enter");
     await handle.press("Shift+ArrowLeft");
-    await expect(handle).toHaveAttribute("aria-valuenow", "118");
+    await expect(handle).toHaveAttribute("aria-valuenow", "72");
+    // The chosen width is remembered for editors opened later.
+    await handle.press("Shift+ArrowRight");
+    await expect(handle).toHaveAttribute("aria-valuenow", "136");
+    await page.reload();
+    await expect(handle).toHaveAttribute("aria-valuenow", "136");
     await editor.locator(".cm-blameCommit").first().hover();
     await expect(page.getByRole("tooltip")).toContainText("Keep blame details and code available");
     await handle.hover();
@@ -485,6 +491,43 @@ test("selected code has a clickable chat action, shortcut and dismiss behavior",
   await expect(toolbar).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(toolbar).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("a diff line comment opens inside the code, takes focus and adds to chat", async ({
+  page,
+}, info) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  // The plain sample with one changed line ("loading state" was "pending state").
+  await page.goto("/tests/browser/files/editor-selection.html?search=inline&readability=plain", {
+    waitUntil: "domcontentloaded",
+  });
+  const open = async () => {
+    await page.locator(".cm-gitInsertedLine").first().hover();
+    await page.locator(".cm-gitHunkBtn[aria-label='Comment on line']").click();
+  };
+  await open();
+  const row = page.locator(".cm-content .cm-diffCommentBox");
+  await expect(row).toBeVisible();
+  // The row sits in the code flow, between lines, not in a floating dialog.
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const field = row.getByRole("textbox", { name: "Comment", exact: true });
+  await expect(field).toBeFocused();
+  await field.pressSequentially("Check the boundary");
+  await expect(field).toHaveValue("Check the boundary");
+  await page.screenshot({ path: info.outputPath("diff-comment-row.png") });
+  await field.press("Escape");
+  await expect(row).toHaveCount(0);
+
+  await open();
+  await expect(field).toBeFocused();
+  await field.fill("Keep this");
+  await field.press("Control+Enter");
+  await expect(row).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Chat draft" })).toHaveValue(
+    /bycoda-citation:.*Keep%20this/,
+  );
   expect(errors).toEqual([]);
 });
 

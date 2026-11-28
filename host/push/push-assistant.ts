@@ -206,3 +206,14 @@ export class AssistantPushLedger {
       .run(deviceHash, id, occurrence);
   }
 }
+
+/** A followed-work update the live call already spoke is not pushed again; other items pass untouched. */
+export async function withoutHeardFollowedWork(
+  pending: AssistantNotification[],
+  heard: (id: string) => Promise<boolean>,
+): Promise<AssistantNotification[]> {
+  const spoken = await Promise.all(
+    pending.map((item) => item.id.startsWith("tracked:") && heard(item.id)),
+  );
+  return pending.filter((_, index) => !spoken[index]);
+}

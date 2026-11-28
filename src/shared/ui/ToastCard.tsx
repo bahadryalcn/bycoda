@@ -1,9 +1,19 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode, type Ref } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useT } from "../i18n";
+import { observeResize } from "../lib/observeResize";
 import { elapsedSince, monotonicNow } from "../lib/time/timestamps";
 import { ToastStackCard, useToastStackItem } from "./arc/toast-stack/toast-stack";
 import { Button } from "./Button";
+import { ErrorDetails, fitsOneLine } from "./ErrorDetails";
 import { X } from "./icons";
 import { NoticeButton, type NoticeAction } from "./Notice";
 import { Progress } from "./Progress";
@@ -156,7 +166,13 @@ export type ToastContentProps = {
   action?: ToastAction;
   /** Additional structured actions under the message, such as "Update all" or Yes / Later / No. */
   actions?: NoticeAction[];
-  /** Escape for one non-button control beside `actions` (an ErrorDetails trigger). */
+  /**
+   * Raw technical text behind the failure. Up to three lines it shows in the card; longer or
+   * multi-line text goes behind "Details" at the bottom end. Hidden when empty or a repeat of the
+   * title or message.
+   */
+  detail?: string;
+  /** Escape for one non-button control beside `actions`. */
   extra?: ReactNode;
   /**
    * Where `actions` sit. `"header"` (default) for actions about a list below, such as
@@ -184,6 +200,26 @@ const WIDTH = {
   lg: "w-[min(360px,calc(100vw-24px))]",
 } as const;
 
+const sameText = (text: string) =>
+  text
+    .trim()
+    .replace(/[\s.…:!]+$/u, "")
+    .toLocaleLowerCase();
+
+/** The technical text worth showing: none when empty or when it repeats the title or message. */
+export function toastDetail(
+  detail: string | undefined,
+  title: string | undefined,
+  message: ReactNode,
+): string | null {
+  const text = detail?.trim();
+  if (!text) return null;
+  const key = sameText(text);
+  if (title && sameText(title) === key) return null;
+  if (typeof message === "string" && sameText(message) === key) return null;
+  return text;
+}
+
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
   if (typeof ref === "function") ref(value);
   else if (ref) ref.current = value;
@@ -207,6 +243,7 @@ export function ToastCard({
   children,
   action,
   actions,
+  detail,
   extra,
   actionsPlacement = "header",
   progress,
@@ -228,10 +265,34 @@ export function ToastCard({
 }) {
   const t = useT();
   const stack = useToastStackItem();
+  const shownDetail = toastDetail(detail, title, message);
+  // The text measured past three lines in this card; a new text is measured again.
+  const [overflowed, setOverflowed] = useState<string | null>(null);
+  const detailBehind =
+    shownDetail !== null && (!fitsOneLine(shownDetail) || overflowed === shownDetail);
+  const detailRef = useRef<HTMLSpanElement>(null);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- measures the clamped inline text before paint and on resize; an overflow moves it behind Details
+  useLayoutEffect(() => {
+    const node = detailRef.current;
+    if (!node || shownDetail === null) return;
+    const check = () => {
+      if (node.scrollHeight > node.clientHeight + 1) setOverflowed(shownDetail);
+    };
+    check();
+    return observeResize(node, check);
+  }, [shownDetail, detailBehind]);
+  const detailTrigger =
+    shownDetail !== null && detailBehind ? (
+      <ErrorDetails
+        title={title ?? (typeof message === "string" ? message : undefined)}
+        detail={shownDetail}
+      />
+    ) : null;
   const hasActions = Boolean(actions?.length || extra);
   const durationMs =
     durationOption === undefined
-      ? toastDurationMs(tone, Boolean(action) || hasActions)
+      ? // A technical reason needs reading time, in the card or behind Details alike.
+        toastDurationMs(tone, Boolean(action) || hasActions || shownDetail !== null)
       : durationOption;
   const surface = useRef<HTMLDivElement>(null);
   useAutoDismiss(surface, {
@@ -242,17 +303,36 @@ export function ToastCard({
     resetKey: `${title ?? ""}\n${typeof message === "string" ? message : ""}\n${count ?? 1}`,
   });
   const actionButton = action ? <NoticeButton action={action} /> : null;
+  const actionItems = (
+    <>
+      {actions?.map((item, index) => (
+        // Labels can repeat (two "Retry" rows); position is the stable identity inside one card.
+        <NoticeButton key={`${index}:${item.label}`} action={item} />
+      ))}
+      {extra}
+    </>
+  );
   const actionRow = (placement: "header" | "footer") =>
     hasActions && actionsPlacement === placement ? (
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        {actions?.map((item, index) => (
-          // Labels can repeat (two "Retry" rows); position is the stable identity inside one card.
-          <NoticeButton key={`${index}:${item.label}`} action={item} />
-        ))}
-        {extra}
+        {actionItems}
         {actionButton}
       </div>
     ) : null;
+  // Details sits at the bottom end of the card, before the one action, below any footer answers.
+  const detailRow = detailTrigger ? (
+    <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 text-ui-secondary">
+      {hasActions && actionsPlacement === "footer" ? actionItems : null}
+      {detailTrigger}
+      {actionButton}
+    </div>
+  ) : null;
+  const headerRow =
+    detailTrigger && hasActions && actionsPlacement === "header" ? (
+      <div className="flex min-w-0 flex-wrap items-center gap-2">{actionItems}</div>
+    ) : detailTrigger ? null : (
+      actionRow("header")
+    );
   const hasBody = Boolean(children || progress || (hasActions && actionsPlacement === "header"));
   // The card is the announced region and the hover/focus timer surface in one element.
   return (
@@ -267,8 +347,15 @@ export function ToastCard({
       closeAlways={durationMs === null}
       title={title}
       description={message}
-      action={hasActions ? null : actionButton}
-      footer={actionRow("footer")}
+      detail={
+        shownDetail !== null && !detailBehind ? (
+          <span ref={detailRef} className="line-clamp-3 select-text">
+            {shownDetail}
+          </span>
+        ) : null
+      }
+      action={hasActions || detailTrigger ? null : actionButton}
+      footer={detailRow ?? actionRow("footer")}
       close={
         onDismiss ? (
           <Button
@@ -292,7 +379,7 @@ export function ToastCard({
     >
       {hasBody ? (
         <>
-          {actionRow("header")}
+          {headerRow}
           {children}
           {progress ? (
             <Progress compact value={progress.value * 100} max={100} label={progress.label} />

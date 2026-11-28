@@ -1,5 +1,4 @@
 import { errorText } from "../../../shared/lib/errors";
-import { presentRemoteError } from "../../connections/public/remoteFailure";
 import {
   isAdoptedTurnStopping,
   subscribeAdoptedStopping,
@@ -8,6 +7,8 @@ import {
   expandSkillGroupTokens,
   isSkillGroupPickerItem,
   skillGroupInsertion,
+  skillGroupUnavailableMessage,
+  unavailableSkillGroups,
 } from "../../skills/public/skillGroups";
 import { SessionSubagentsMenu } from "./SessionSubagentsMenu";
 import type { DockAgent } from "../model/activityDock";
@@ -51,7 +52,16 @@ import {
 } from "../model/translationHistory";
 import { TranscriptSelectionMenu } from "./TranscriptSelectionMenu";
 import { ComposerCitations } from "./ComposerCitations";
-import { chatCitationTokens, removeCitationFromText } from "../model/citationTokens";
+import {
+  CITATION_CLIPBOARD_TYPE,
+  chatCitationTokens,
+  citationTokensRestored,
+  citationClipboard,
+  dropCitations,
+  fileCitationsDroppedByEdit,
+  pastedCitations,
+  removeCitationFromText,
+} from "../model/citationTokens";
 import {
   extractChatCitations,
   withChatCitations,
@@ -186,7 +196,6 @@ import {
   insertPastedTextReference,
 } from "../model/pastedTextAttachment";
 import {
-  createBlankSkill,
   dollarTokenAt,
   rankSkills,
   hasNativeCommands,
@@ -825,7 +834,16 @@ export const Composer = memo(function Composer({
       native: boolean;
     }[]
   >([]);
+  /** Edits that took file comments with their last token, so undo and redo can bring them back. */
+  const citationDropHistory = useRef<
+    {
+      generation: number;
+      before: { text: string; citations: ComposerCitation[] };
+      after: { text: string; citations: ComposerCitation[] };
+    }[]
+  >([]);
   const applyingAttachmentCut = useRef(false);
+  const applyingCitationEdit = useRef(false);
   const draftResetTokenRef = useRef(draftResetToken);
   /** Bumped when the draft is cleared, so a late paste cannot land on the next one. */
   const pasteGenerationRef = useRef(0);
@@ -1038,7 +1056,6 @@ export const Composer = memo(function Composer({
       };
     });
   };
-  const [creatingSkill, setCreatingSkill] = useState(false);
   const [sessionFolderOpen, setSessionFolderOpen] = useState(false);
   const [sessionFolders, setSessionFolders] = useState<SessionFolder[]>([]);
   const [sessionFolderError, setSessionFolderError] = useState<ComposerFeedback>(null);
@@ -1122,8 +1139,6 @@ export const Composer = memo(function Composer({
     mountedClosureRef.current = mountedClosure;
   }, [mountedClosure]);
   const mcpInsertAt = useRef<number | null>(null);
-  const [createError, setCreateError] = useState<string | null>(null);
-  const [createBusy, setCreateBusy] = useState(false);
   const remote = remoteSession;
   const steerSupported = remote
     ? !!remoteFeatures?.steer
@@ -1191,7 +1206,7 @@ export const Composer = memo(function Composer({
     !inboxCard &&
     !noteCard &&
     !handoffCard;
-  const skillPickerOpen = creatingSkill || slash !== null;
+  const skillPickerOpen = slash !== null;
   const canUseSessionFolders = hasProject && !!onPlaceInFolder && canOrganizeSessions(cwd);
   const pickerOpen =
     skillPickerOpen ||
@@ -1710,8 +1725,6 @@ export const Composer = memo(function Composer({
     setModeOpen(false);
     setSlash(null);
     setMention(null);
-    setCreatingSkill(false);
-    setCreateError(null);
     syncHasText("");
   }, [draftResetToken, clearComposer, syncHasText]);
 
@@ -1742,7 +1755,6 @@ export const Composer = memo(function Composer({
    * caret or the skill list moved. Input and click always parse.
    */
   const syncTokensFromTextarea = (el: HTMLTextAreaElement, skipUnchanged = false) => {
-    if (creatingSkill) return;
     // A recalled "/plan" must not pop the menu over the next Up press.
     if (historyRef.current?.text === el.value) return;
     const { selectionStart, selectionEnd } = el;
@@ -1828,8 +1840,6 @@ export const Composer = memo(function Composer({
       syncHasText(incoming.text);
       setSlash(null);
       setMention(null);
-      setCreatingSkill(false);
-      setCreateError(null);
       const caret = result.caret ?? incoming.text.length;
       el.setSelectionRange(caret, caret);
       el.focus();
@@ -1868,7 +1878,6 @@ export const Composer = memo(function Composer({
       const token = slashRef.current;
       if (!el || !token) {
         setSlash(null);
-        setCreatingSkill(false);
         return;
       }
       if (skill.kind === "builtin" && skill.name === MCP_COMMAND.name) {
@@ -1898,7 +1907,6 @@ export const Composer = memo(function Composer({
         setDraft(next);
         syncHasText(next);
         setSlash(null);
-        setCreatingSkill(false);
         openSessionFolderPicker();
         return;
       }
@@ -1917,7 +1925,6 @@ export const Composer = memo(function Composer({
         publishDraft(cleared);
         syncHasText(cleared);
         setSlash(null);
-        setCreatingSkill(false);
         onResumeProviderSession();
         return;
       }
@@ -1941,7 +1948,6 @@ export const Composer = memo(function Composer({
             const edit = insertTemplateBody(el.value, token.start, token.end, body + spacer);
             applyTextareaEdit(el, edit.text, edit.caret + (spacer ? 0 : 1));
             setSlash(null);
-            setCreatingSkill(false);
             el.focus();
           })
           .catch(() => setPasteError(t("Could not insert skill group")));
@@ -1953,7 +1959,6 @@ export const Composer = memo(function Composer({
         const edit = insertTemplateBody(el.value, token.start, token.end, skill.body);
         applyTextareaEdit(el, edit.text, edit.caret);
         setSlash(null);
-        setCreatingSkill(false);
         el.focus();
         return;
       }
@@ -1966,7 +1971,6 @@ export const Composer = memo(function Composer({
       setDraft(next);
       syncHasText(next);
       setSlash(null);
-      setCreatingSkill(false);
       if (skill.kind === "builtin" && skill.name === BTW_COMMAND.name) {
         enterBtwFromPrefix(el);
       }
@@ -2236,9 +2240,6 @@ export const Composer = memo(function Composer({
         submitPending: !!submitLockRef.current,
         submitInput: submitInputRef.current,
         submission,
-        creatingSkill,
-        createBusy,
-        createError,
         sessionFolderOpen,
         mcpPickerOpen,
         mcpLoading,
@@ -2443,9 +2444,22 @@ export const Composer = memo(function Composer({
       openMcpPicker();
       return;
     }
+    // A saved group with no available member here would reach the provider as an unknown
+    // command. Keep the draft, say why, and reload the catalog in case it was still loading.
+    const unavailableGroups = unavailableSkillGroups(value, skillGroups);
+    if (unavailableGroups.length) {
+      setPasteError(skillGroupUnavailableMessage(unavailableGroups));
+      void skillCatalog
+        .refresh({ refresh: true })
+        .catch((error) => console.warn("Skill catalog refresh failed", error));
+      return;
+    }
+    // A group stays one chip in the draft; every outgoing path (send, saved draft, side
+    // question, session folder) carries its member invocations instead.
+    const expanded = expandSkillGroupTokens(value, skillGroups);
     const draftCommand = canSaveDraft
-      ? consumeDraftCommand(value)
-      : { text: value, matched: false };
+      ? consumeDraftCommand(expanded)
+      : { text: expanded, matched: false };
     if (draftSelected && (!canSaveDraft || !onSaveDraft)) {
       setPasteError(
         t(
@@ -2496,8 +2510,6 @@ export const Composer = memo(function Composer({
         setModeOpen(false);
         setSlash(null);
         setMention(null);
-        setCreatingSkill(false);
-        setCreateError(null);
         syncHasText("");
       };
       const accepted = onSaveDraft(
@@ -2510,8 +2522,8 @@ export const Composer = memo(function Composer({
       else finishDraftSave(accepted);
       return;
     }
-    const folderCommand = consumeSessionFolderCommand(value);
-    const btwCommand = consumeBtwCommand(value);
+    const folderCommand = consumeSessionFolderCommand(expanded);
+    const btwCommand = consumeBtwCommand(expanded);
     if (
       btwCommand.matched &&
       onBtwCommand &&
@@ -2550,8 +2562,6 @@ export const Composer = memo(function Composer({
       setModeOpen(false);
       setSlash(null);
       setMention(null);
-      setCreatingSkill(false);
-      setCreateError(null);
       syncHasText("");
       return;
     }
@@ -2577,8 +2587,6 @@ export const Composer = memo(function Composer({
         setModeOpen(false);
         setSlash(null);
         setMention(null);
-        setCreatingSkill(false);
-        setCreateError(null);
         syncHasText("");
       };
       const accepted = onCompactContext?.(...continuationArgs);
@@ -2590,16 +2598,12 @@ export const Composer = memo(function Composer({
       return;
     }
 
-    // A group stays one chip in the draft; providers get its member invocations.
     const command = consumePlanCommand(
-      expandSkillGroupTokens(
-        compactAttachmentDraftTokens(
-          folderCommand.matched && canUseSessionFolders && sessionFolderSelected
-            ? folderCommand.text
-            : value,
-          attachmentsRef.current,
-        ),
-        skillGroups,
+      compactAttachmentDraftTokens(
+        folderCommand.matched && canUseSessionFolders && sessionFolderSelected
+          ? folderCommand.text
+          : expanded,
+        attachmentsRef.current,
       ),
     );
     // A typed /plan must behave like the disabled Plan button: say why, and
@@ -2819,8 +2823,6 @@ export const Composer = memo(function Composer({
     setModeOpen(false);
     setSlash(null);
     setMention(null);
-    setCreatingSkill(false);
-    setCreateError(null);
     setPasteError(null);
     syncHasText("");
   };
@@ -2842,7 +2844,6 @@ export const Composer = memo(function Composer({
       }
       return;
     }
-    if (creatingSkill) return;
     if ((e.ctrlKey || e.metaKey) && !e.altKey && /^[zy]$/i.test(e.key)) {
       const undo = e.key.toLowerCase() === "z" && !e.shiftKey;
       const el = e.currentTarget;
@@ -3235,12 +3236,101 @@ export const Composer = memo(function Composer({
       });
   };
 
+  // Quote tokens travel with their snapshots, so a cut comment pastes back whole.
+  const copyCitationSelection = (event: ClipboardEvent<HTMLTextAreaElement>, cut: boolean) => {
+    const el = event.currentTarget;
+    const { value, selectionStart, selectionEnd } = el;
+    if (selectionStart === selectionEnd) return;
+    const selected = value.slice(selectionStart, selectionEnd);
+    const clipboard = citationClipboard(selected, citationsRef.current);
+    if (!clipboard) return;
+    event.preventDefault();
+    // Other apps get readable labels; a bare `[quoteN]` would bind to another comment.
+    event.clipboardData.setData("text/plain", clipboard.plain);
+    event.clipboardData.setData(CITATION_CLIPBOARD_TYPE, clipboard.payload);
+    if (!cut || !canMutateDraft()) return;
+    // The input handler sees the cut as a user edit and drops comments left without a token.
+    userEditBeforeRef.current = value;
+    applyUndoableTextareaEdit(
+      el,
+      value.slice(0, selectionStart) + value.slice(selectionEnd),
+      selectionStart,
+      applyingCitationEdit,
+    );
+  };
+
+  const copySelection = (event: ClipboardEvent<HTMLTextAreaElement>, cut: boolean) => {
+    copyAttachmentSelection(event, cut);
+    if (!event.defaultPrevented) copyCitationSelection(event, cut);
+  };
+
+  /** A user edit that took a file comment's last token out of the text takes the comment too. */
+  const dropFileCitationsAfterEdit = (el: HTMLTextAreaElement, before: string) => {
+    const citations = citationsRef.current;
+    const dropped = fileCitationsDroppedByEdit(before, el.value, citations);
+    if (!dropped.length) return;
+    const next = dropCitations(el.value, citations, dropped);
+    // Renumbering ahead of the caret shifts it by the same amount.
+    const caret = dropCitations(el.value.slice(0, el.selectionStart), citations, dropped).text
+      .length;
+    citationDropHistory.current = [
+      {
+        generation: pasteGenerationRef.current,
+        before: { text: before, citations },
+        after: { text: next.text, citations: next.citations },
+      },
+      ...citationDropHistory.current.filter((item) => item.generation === pasteGenerationRef.current),
+    ].slice(0, 12);
+    replaceCitations(next.citations);
+    if (next.text !== el.value) applyTextareaEdit(el, next.text, caret);
+  };
+
+  /** Undo or redo landing on a text a comment drop produced restores that side's comments. */
+  const restoreDroppedCitations = (undo: boolean, before: string, after: string) => {
+    const ids = citationsRef.current.map((citation) => citation.id).join();
+    // Native and CodeMirror history group typing, so an undo may reach further back than the
+    // dropping edit: it only has to land on text that holds every dropped comment's token.
+    const entry = citationDropHistory.current.find((item) => {
+      const current = undo ? item.after : item.before;
+      return (
+        item.generation === pasteGenerationRef.current &&
+        current.citations.map((citation) => citation.id).join() === ids &&
+        (undo
+          ? current.text === before && citationTokensRestored(after, item.before, item.after)
+          : item.after.text === after)
+      );
+    });
+    if (!entry) return false;
+    replaceCitations((undo ? entry.before : entry.after).citations);
+    return true;
+  };
+
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     if (!canMutateDraft()) {
       e.preventDefault();
       return;
     }
     setPasteError(null);
+    const citationPayload = e.clipboardData.getData(CITATION_CLIPBOARD_TYPE);
+    const pasted = citationPayload
+      ? pastedCitations(citationPayload, citationsRef.current.length)
+      : null;
+    if (pasted) {
+      e.preventDefault();
+      const el = e.currentTarget;
+      const { value, selectionStart, selectionEnd } = el;
+      parentChanged();
+      replaceCitations([...citationsRef.current, ...pasted.citations]);
+      draftRevisionRef.current += 1;
+      userEditBeforeRef.current = value;
+      // The field stays the authority: the inline editor follows it like an external draft.
+      applyTextareaEdit(
+        el,
+        value.slice(0, selectionStart) + pasted.text + value.slice(selectionEnd),
+        selectionStart + pasted.text.length,
+      );
+      return;
+    }
     const message = messageFromClipboard(e.clipboardData);
     if (message) {
       e.preventDefault();
@@ -3963,87 +4053,12 @@ export const Composer = memo(function Composer({
         ) : skillPickerOpen ? (
           <ComposerSuggestions anchor={boxRef} below={shell} matchComposer>
             <SkillPicker
-              parentSessionId={logicalParentSessionId}
               skills={rankedSkills}
               prefix={slash?.trigger ?? "/"}
-              showCreate={slash?.trigger !== "$"}
               query={slash?.query ?? ""}
               active={skillActive}
-              creating={creatingSkill}
-              cwd={executionCwd}
-              error={createError}
-              busy={createBusy}
               onActive={setSkillActive}
               onPick={pickSkill}
-              onStartCreate={() => {
-                if (!canMutateDraft()) return;
-                setCreatingSkill(true);
-                setCreateError(null);
-              }}
-              onCancelCreate={() => {
-                setCreatingSkill(false);
-                setCreateError(null);
-                const el = ref.current;
-                if (el) syncTokensFromTextarea(el);
-                el?.focus();
-              }}
-              onCreate={(name, scope) => {
-                if (!canMutateDraft()) return;
-                let parentAttempt = parentInputRef.current?.admit() ?? null;
-                if (!parentAttempt) return;
-                const initialParentAttempt = parentAttempt;
-                setCreateBusy(true);
-                setCreateError(null);
-                let createdPath: string | undefined;
-                void mountedClosure
-                  .prepare(async (accepted) => {
-                    if (parentAttempt!.settled) parentAttempt = parentAttempt!.resume();
-                    const attempt = parentAttempt;
-                    if (!attempt) throw new Error("Parent preparation owner changed.");
-                    void accepted.whenSettled?.().then(attempt.finish, attempt.finish);
-                    // A successful file creation is never repeated merely because
-                    // its later mounted capture/Native draft ACK needs retry.
-                    if (createdPath == null) {
-                      createdPath = await createBlankSkill({
-                        cwd: executionCwd,
-                        name,
-                        scope,
-                      });
-                    }
-                    const path = createdPath;
-                    attempt.apply(() =>
-                      accepted.apply(() => {
-                        const el = ref.current;
-                        const token = slashRef.current;
-                        if (el && token) {
-                          const rest = el.value.slice(token.end).replace(/^\s/, "");
-                          const next = `${el.value.slice(0, token.start)}${rest}`;
-                          el.value = next;
-                          resizeComposer(el);
-                          el.setSelectionRange(token.start, token.start);
-                          setDraft(next);
-                          syncHasText(next);
-                        }
-                        setCreatingSkill(false);
-                        setSlash(null);
-                        setCreateError(null);
-                        void skillCatalog.refresh({ refresh: true }).catch((error) => {
-                          console.warn("Composer operation failed", error);
-                        });
-                        onOpenFile?.(path);
-                        el?.focus();
-                      }),
-                    );
-                  })
-                  .catch((err: unknown) => {
-                    initialParentAttempt.finish();
-                    setCreateError(presentRemoteError(err, { explicit: true }));
-                  })
-                  .finally(() => {
-                    initialParentAttempt.finish();
-                    setCreateBusy(false);
-                  });
-              }}
             />
           </ComposerSuggestions>
         ) : null}
@@ -4097,7 +4112,6 @@ export const Composer = memo(function Composer({
             disabled={parentClosed || !!submission}
             onChange={changeCitations}
             drafts={citationCommentDrafts}
-            inlineText={inlineActive ? draft : undefined}
           />
           {attachments.length > 0 ? (
             // Draft actions take the chip row's top-right corner so the text keeps its full width.
@@ -4235,8 +4249,8 @@ export const Composer = memo(function Composer({
                 }`}
                 onFocus={onFocus}
                 onKeyDown={onKeyDown}
-                onCopy={(event) => copyAttachmentSelection(event, false)}
-                onCut={(event) => copyAttachmentSelection(event, true)}
+                onCopy={(event) => copySelection(event, false)}
+                onCut={(event) => copySelection(event, true)}
                 onPaste={onPaste}
                 onScroll={(e) => syncHighlightScroll(e.currentTarget)}
                 onClick={(e) => syncTokensFromTextarea(e.currentTarget)}
@@ -4270,6 +4284,15 @@ export const Composer = memo(function Composer({
                       removeAttachment(files[index].id);
                     }
                   }
+                  const stepped = inputType === "historyUndo" || inputType === "historyRedo";
+                  if (
+                    !(
+                      stepped &&
+                      restoreDroppedCitations(undo, before ?? draftTextRef.current, el.value)
+                    ) &&
+                    before !== null
+                  )
+                    dropFileCitationsAfterEdit(el, before);
                   if (enterBtwFromPrefix(el)) return;
                   inputResize.schedule(el);
                   draftRevisionRef.current += 1;

@@ -11,6 +11,7 @@ import { executionUserIndex } from "./executionTurn";
 import { delegatedChildIdOf } from "./delegatedBlockId";
 import {
   lastTurn,
+  isAdvisorBlock,
   isHiddenTool,
   isNoticeBlock,
   isStoppedBlock,
@@ -84,7 +85,15 @@ export function blockLifecycle(block: Block, busy: boolean): DockAgentStatus {
   return "done";
 }
 
-/** One delegated run or background command in the latest turn. */
+export type AdvisorPhase = "running" | "done" | "failed" | "interrupted";
+
+/** The built-in advisor's state on the same lifecycle rule; nobody can stop it, so a stop reads as interrupted. */
+export function advisorPhase(block: Block, busy: boolean): AdvisorPhase {
+  const status = blockLifecycle(block, busy);
+  return status === "stopped" ? "interrupted" : status;
+}
+
+/** One delegated run, built-in advisor call or background command in the latest turn. */
 export type DockAgent = {
   /** The transcript block that owns the row, for jumping to it. */
   blockId: string;
@@ -94,8 +103,13 @@ export type DockAgent = {
   name: string;
   /** The Crew member a delegated child runs; its portrait and @handle replace the generic marks. */
   crewMember?: CrewMemberChild;
-  /** Subagents open onto their own trail; commands only have a row. */
-  kind: "agent" | "command";
+  /**
+   * Subagents open onto their own trail; commands only have a row. A built-in advisor call is
+   * listed for reference only: it never counts toward the dock's totals or state and has no Stop.
+   */
+  kind: "agent" | "command" | "advisor";
+  /** Advisor only: its text arrived, so the row opens it. */
+  advice?: boolean;
   /** A delegated child session (cross-provider subagent); its own session id. */
   sessionId?: string;
   /** Actual child provider; native runs inherit their owning session's provider. */
@@ -177,10 +191,12 @@ export function deriveActivityDock({
       ? execution
       : execution.slice(handoff === execution.length - 1 ? handoff : handoff + 1);
   const agents = [...turn.flatMap((block) => dockAgent(block, busy)), ...delegatedAgents];
-  const running = agents.filter((agent) => agent.status === "running").length;
-  const failed = agents.filter((agent) => agent.status === "failed").length;
-  const stopped = agents.filter((agent) => agent.status === "stopped").length;
-  const interrupted = agents.filter((agent) => agent.status === "interrupted").length;
+  // An advisor call is part of the main agent's own answer: listed, never counted.
+  const counted = agents.filter((agent) => agent.kind !== "advisor");
+  const running = counted.filter((agent) => agent.status === "running").length;
+  const failed = counted.filter((agent) => agent.status === "failed").length;
+  const stopped = counted.filter((agent) => agent.status === "stopped").length;
+  const interrupted = counted.filter((agent) => agent.status === "interrupted").length;
   // Delegated children run in their own sessions. Once the parent turn has
   // ended, the ones still running are what keeps the dock open.
   const delegatedRunning = delegatedAgents.filter((agent) => agent.status === "running").length;
@@ -217,7 +233,7 @@ export function deriveActivityDock({
       backgroundCount > 0 ? (busy ? backgroundAgents : delegatedRunning) : undefined,
     agents,
     running,
-    finished: agents.length - running - failed - stopped - interrupted,
+    finished: counted.length - running - failed - stopped - interrupted,
     failed,
     stopped,
     interrupted,
@@ -226,6 +242,22 @@ export function deriveActivityDock({
 
 /** The dock row of one transcript block (native subagent or background command), if it has one. */
 export function dockAgent(block: Block, busy: boolean): DockAgent[] {
+  if (isAdvisorBlock(block)) {
+    const phase = advisorPhase(block, busy);
+    // No callId: the advisor runs inside the main agent's API call and cannot be stopped alone.
+    return [
+      {
+        blockId: block.id,
+        name: t("Advisor"),
+        kind: "advisor",
+        // The built-in advisor is Claude Code's, whatever provider the dock falls back to.
+        harness: "claude",
+        status: phase,
+        advice: !!block.tool?.detail?.trim(),
+        detail: phase === "interrupted" ? t("Interrupted") : "",
+      },
+    ];
+  }
   const agent = isSubagentBlock(block);
   if (!agent && !(isToolBlock(block) && block.tool?.background)) return [];
   if (isHiddenTool(block)) return [];

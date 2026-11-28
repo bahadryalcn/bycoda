@@ -1,6 +1,7 @@
 import { TranscriptHistoryNotice } from "./TranscriptHistoryNotice";
 import {
   collectSearchSources,
+  dropRepeatedSourcesList,
   linkSearchCitations,
   type SearchSource,
 } from "../model/searchSources";
@@ -70,6 +71,7 @@ import {
   X,
   MessageSquare,
   Pause,
+  Brain,
 } from "../../../shared/ui/icons";
 import { PerformanceTraceContext } from "./performanceTraceContext";
 import {
@@ -111,7 +113,6 @@ import { TaskListPreview } from "./TaskListPreview";
 import { HandoffButton, SecondOpinionButton } from "./SecondOpinionButton";
 import { SecondOpinionCard } from "./SecondOpinionCard";
 import { NoteMiniCard } from "../../notes/ui/NoteMiniCard";
-import { Spinner } from "../../../shared/ui/Spinner";
 import { Popover } from "../../../shared/ui/Popover";
 import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
 import { Button } from "../../../shared/ui/Button";
@@ -282,6 +283,8 @@ type Props = {
   ) => void;
   /** Session-level output shown after the latest reply and before its action row. */
   latestTurnAccessory?: ReactNode;
+  /** The accessory reviews the working tree, so the latest turn omits its own changed-file list. */
+  latestTurnReviewsChanges?: boolean;
   /** False while another tab is in front; local transcript state is retained. */
   visible?: boolean;
   /** Kept mounted after its pane closed. Showing it again counts as a new visit. */
@@ -340,6 +343,7 @@ function AgentTranscriptComponent({
   onRevealReady,
   onNavigateReady,
   latestTurnAccessory,
+  latestTurnReviewsChanges = false,
   visible = true,
   parked = false,
   onScrollerChange,
@@ -840,6 +844,7 @@ function AgentTranscriptComponent({
                 activitySessionId={activityOwnsClock ? sessionId : undefined}
                 anchorPrompt={anchorTurn && isLastTurn}
                 latestTurnAccessory={isLastTurn && !parked ? latestTurnAccessory : undefined}
+                hideChangedFiles={isLastTurn && !parked && latestTurnReviewsChanges}
                 workOpen={
                   (openWork[turnId] ?? false) || (waitingForApproval && hasPendingApproval(turn))
                 }
@@ -1043,6 +1048,8 @@ type TurnProps = {
   activitySessionId?: string;
   anchorPrompt: boolean;
   latestTurnAccessory?: ReactNode;
+  /** The session review card already lists this turn's changes. */
+  hideChangedFiles: boolean;
   workOpen: boolean;
   searchCurrent: string | null;
   transcriptLayout: TranscriptLayout;
@@ -1113,6 +1120,7 @@ const Turn = memo(function Turn({
   activitySessionId,
   anchorPrompt,
   latestTurnAccessory,
+  hideChangedFiles,
   workOpen,
   searchCurrent,
   transcriptLayout,
@@ -1422,7 +1430,8 @@ const Turn = memo(function Turn({
   const promptIds = new Set(items.slice(0, promptCount).map(turnItemKey));
   const promptRows = virtualRows.filter((row) => promptIds.has(row.id));
   const replyRows = virtualRows.filter((row) => !promptIds.has(row.id));
-  const changedFiles = useTurnChangedFiles(turn, cwd, settled);
+  const turnChangedFiles = useTurnChangedFiles(turn, cwd, settled);
+  const changedFiles = hideChangedFiles ? [] : turnChangedFiles;
   const hasReply =
     changedFiles.length > 0 ||
     replyRows.some((row) => row.id !== lineRow.id || showFoldLine) ||
@@ -1527,9 +1536,17 @@ function InitialThinking({ live, embedded = false }: { live: boolean; embedded?:
   const t = useT();
   return (
     <div
-      className={`min-w-0 pt-3 pb-1 font-sans text-ui-body text-(--transcript-ink-chrome) ${embedded ? "" : "px-4"}`}
+      className={`flex min-w-0 items-center gap-1.5 py-1 font-sans text-ui-body text-(--transcript-ink-chrome) ${embedded ? "" : "px-4"}`}
     >
-      {live ? <WorkingIndicator>{t("Thinking…")}</WorkingIndicator> : t("Thinking…")}
+      {/* The turn activity line's mark and spacing, so thinking reads the same everywhere. */}
+      <Brain className="icon-sm shrink-0" tone="secondary" />
+      {live ? (
+        <WorkingIndicator className="min-w-0" truncate glyph={false}>
+          {t("Thinking…")}
+        </WorkingIndicator>
+      ) : (
+        t("Thinking…")
+      )}
     </div>
   );
 }
@@ -2244,6 +2261,7 @@ const TranscriptBlock = memo(function TranscriptBlock({
       return (
         <AdvisorRow
           block={block}
+          embedded={embedded}
           sessionBusy={planBusy}
           modelSettings={planModelSettings}
           cwd={cwd}
@@ -2355,7 +2373,11 @@ const TranscriptBlock = memo(function TranscriptBlock({
       className={`min-w-0 pb-1 text-(--transcript-ink-body) ${embedded ? "" : "px-4"} ${underLine ? "pt-1" : "pt-3"}`}
     >
       <AgentMarkdown
-        text={searchSources?.length ? linkSearchCitations(block.text, searchSources) : block.text}
+        text={
+          searchSources?.length
+            ? linkSearchCitations(dropRepeatedSourcesList(block.text, searchSources), searchSources)
+            : block.text
+        }
         streaming={block.streaming}
         revealOnMount={revealOnMount}
         localMedia
@@ -2393,11 +2415,14 @@ function ShellRunCard({ run, embedded }: { run: ShellRun; embedded?: boolean }) 
             aria-hidden
           />
           <span className="min-w-0 flex-1 whitespace-pre-wrap break-words text-(--ui-tone-neutral-fg)">
-            {run.command}
+            {/* While it runs the command itself carries the shared sweep, like other live rows. */}
+            {run.running ? (
+              <WorkingIndicator glyph={false}>{run.command}</WorkingIndicator>
+            ) : (
+              run.command
+            )}
           </span>
-          {run.running ? (
-            <Spinner size="xs" className="shrink-0" />
-          ) : status ? (
+          {status ? (
             <span
               className={`shrink-0 text-ui-micro ${run.timedOut ? "text-(--ui-tone-warning-fg)" : "text-(--ui-tone-danger-fg)"}`}
             >

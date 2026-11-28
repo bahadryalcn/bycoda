@@ -215,11 +215,17 @@ export function createVoiceWorkspaceActions(
         ...(args.harness === undefined ? {} : { harness: clean(args.harness, "harness", 200) }),
         ...(args.model === undefined ? {} : { model: clean(args.model, "model", 200) }),
       });
+      const sessionId = clean(id, "created session ID");
+      // Work the Assistant starts is followed automatically; a failed follow never fails the create.
+      if (args.submit === true)
+        await Promise.resolve(read().onFollowCreated?.({ sessionId, projectPath: path })).catch(
+          (error: unknown) => console.warn("Host session follow failed", error),
+        );
       return {
         action,
         status: "accepted",
         projectPath: path,
-        sessionId: clean(id, "created session ID"),
+        sessionId,
         submitted: args.submit === true,
       };
     }

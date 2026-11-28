@@ -91,6 +91,7 @@ import { storedDefaultProvider } from "./ProviderDefaultsPanel";
 import { ProviderModelsGroup } from "./ProviderModelsGroup";
 import { ProviderRuntimeGroup } from "./ProviderRuntimeGroup";
 import { ModelsPage as DefaultsPage } from "./models/ModelsPage";
+import { BykitSettingsPage } from "./ToolSettings";
 
 let retainedTab: ProvidersTab = "providers";
 
@@ -363,8 +364,9 @@ export function ProvidersPage({
   );
   const tabs: { id: ProvidersTab; label: string }[] = [
     { id: "providers", label: t("Providers") },
-    { id: "work", label: t("Background work") },
     { id: "defaults", label: t("Defaults") },
+    // Which models automatic work uses; "Background work" names Tasks and Automations elsewhere.
+    { id: "work", label: t("Automatic models") },
   ];
 
   return (
@@ -453,6 +455,8 @@ export function ProvidersPage({
                 {null}
               </Group>
             ) : null}
+            {/* Applies to every provider's agents, so it sits with the other all-provider settings. */}
+            {tab === "providers" ? <BykitSettingsPage /> : null}
             <div className="provider-cli-workspace">
               <div className="provider-cli-select">
                 <SearchableSelect

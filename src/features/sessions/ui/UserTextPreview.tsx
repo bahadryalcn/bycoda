@@ -87,7 +87,7 @@ function TextCard({
   messageId: string;
   renderActions: (dismiss: () => void, showLabels?: boolean) => ReactNode;
 }) {
-  const { part, markdown } = content;
+  const { part, markdown, attachments, citations } = content;
   const t = useT();
   const locale = useLocale();
   const expandButton = useRef<HTMLButtonElement>(null);
@@ -152,15 +152,16 @@ function TextCard({
             <ClampText
               expandable={false}
               lines={4}
+              inert
               size={json ? "caption" : "inherit"}
               tone={json ? "secondary" : "inherit"}
               className={`whitespace-pre-wrap break-words ${json ? "font-mono" : "font-sans"}`}
             >
-              {excerpt}
+              <AttachmentTokenText text={excerpt} attachments={attachments} citations={citations} />
             </ClampText>
           ) : (
             <ClampText expandable={false} lines={4} inert>
-              <UserMessageMarkdown text={excerpt} />
+              <UserMessageMarkdown text={excerpt} attachments={attachments} citations={citations} />
             </ClampText>
           )}
         </div>
@@ -169,7 +170,7 @@ function TextCard({
             <Button
               motion="none"
               size="sm"
-              variant="secondary"
+              variant="link"
               type="button"
               startIcon={<ChevronUp className="icon-sm" aria-hidden />}
               onClick={() => toggleInline(false)}

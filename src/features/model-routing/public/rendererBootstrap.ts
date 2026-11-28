@@ -1,13 +1,29 @@
 import { setAutomaticSubagentCatalogReader } from "../../../integrations/harness/core/automaticSubagents";
 import { subagentCatalogModels } from "../../../shared/model/automaticSubagents";
 import { HARNESSES } from "../../../shared/model/harnessIdentity";
-import { modelsFor, isModelEnabled } from "../../sessions/public/models";
+import { modelsFor, isModelEnabled, isPickerProviderVisible } from "../../sessions/public/models";
 import { defaultProviderAccountId } from "../../providers/public/providerAccounts";
+import {
+  loadProjectGroupAssignments,
+  loadProjectGroups,
+  projectGroupAncestorIds,
+  projectGroupIdsToExpand,
+} from "../../projects/public/projectGroups";
+import {
+  groupProviderKey,
+  setProjectGroupChainReader,
+} from "../../sessions/public/projectProviders";
+
+const GROUP_KEY_PREFIX = groupProviderKey("");
 
 setAutomaticSubagentCatalogReader(() => ({
   models: subagentCatalogModels(
     Object.fromEntries(
-      HARNESSES.map((id) => [id, modelsFor(id).filter((model) => isModelEnabled(model.id))]),
+      // A provider turned off in Settings offers no automatic subagents.
+      HARNESSES.map((id) => [
+        id,
+        isPickerProviderVisible(id) ? modelsFor(id).filter((model) => isModelEnabled(model.id)) : [],
+      ]),
     ),
   ),
   defaultAccounts: {
@@ -15,6 +31,15 @@ setAutomaticSubagentCatalogReader(() => ({
     codex: defaultProviderAccountId("codex"),
   },
 }));
+
+// Group defaults layer under project defaults: a project (or group key) reads its groups, nearest first.
+setProjectGroupChainReader((key) => {
+  const groups = loadProjectGroups();
+  const assignments = loadProjectGroupAssignments(groups);
+  return key.startsWith(GROUP_KEY_PREFIX)
+    ? projectGroupAncestorIds(key.slice(GROUP_KEY_PREFIX.length), groups, assignments)
+    : projectGroupIdsToExpand(key, groups, assignments);
+});
 
 let started = false;
 

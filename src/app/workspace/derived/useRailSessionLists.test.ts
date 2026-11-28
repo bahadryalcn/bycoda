@@ -38,6 +38,7 @@ it("rebuilds only what changed when sessions or unrelated App state update", asy
   const tabProjectsRef = { current: new Map<string, string>() };
   const stable = {
     unseenFinishedIds: new Set<string>(),
+    sessionWaits: new Map(),
     unopenedRemote: [],
     history: [],
     deckProjectTabs: [tab],

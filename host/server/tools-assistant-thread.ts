@@ -4,6 +4,10 @@ import { conversationSessionPage } from "../../src/shared/model/conversationSess
 import { isRoomNotebookAction } from "../assistant/room/assistant-room-notebook";
 import { callRoomPrWatch, isRoomPrWatchAction } from "../assistant/room/assistant-room-pr-watch";
 import {
+  callRoomSessionFollow,
+  isRoomSessionFollowAction,
+} from "../assistant/room/assistant-room-follow";
+import {
   isRoomWorkspaceAction,
   validateRoomWorkspaceAction,
 } from "../assistant/room/assistant-room-workspace";
@@ -168,6 +172,15 @@ export async function handleAssistantThreadTools(
         if (isRoomPrWatchAction(action))
           return callRoomPrWatch(
             dependencies.assistant.tracked.prWatch,
+            { action, input: args, ...ports.boundPrincipal },
+            authorized,
+          );
+        if (isRoomSessionFollowAction(action))
+          return callRoomSessionFollow(
+            {
+              follow: (...args) => dependencies.assistant.followSession(...args),
+              unfollow: (...args) => dependencies.assistant.unfollowSession(...args),
+            },
             { action, input: args, ...ports.boundPrincipal },
             authorized,
           );

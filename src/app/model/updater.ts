@@ -1,5 +1,4 @@
 import { errorText } from "../../shared/lib/errors";
-import { ErrorDetails } from "../../shared/ui/ErrorDetails";
 import { t } from "../../shared/i18n";
 import { PRODUCT_IDENTITY } from "../../shared/lib/productIdentity";
 import { confirmInApp } from "../../shared/model/appConfirm";
@@ -198,7 +197,7 @@ async function runUpdateFlowOnce(
       toast.show({
         tone: "danger",
         title: t("Couldn't check for updates."),
-        extra: createElement(ErrorDetails, { detail: error }),
+        detail: error,
       });
     }
     return failed;

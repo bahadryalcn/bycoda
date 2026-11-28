@@ -7,7 +7,6 @@ import { Text } from "../../../shared/ui/Text";
 import { Button } from "../../../shared/ui/Button";
 import { DropdownMenu, type DropdownMenuItem } from "../../../shared/ui/DropdownMenu";
 import { AndroidIcon, Apple, MoreHorizontal, Plus } from "../../../shared/ui/icons";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { toast } from "../../../shared/ui/ToastRegion";
 import { Group, Row, SettingsFeedback, Toggle } from "../../../shared/ui/settings";
@@ -154,7 +153,7 @@ export function DeviceSourcesGroup() {
           toast.show({
             title: t("Connection failed"),
             tone: "danger",
-            extra: <ErrorDetails detail={message} title={t("Connection failed")} />,
+            detail: message,
           });
       },
     );

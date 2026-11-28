@@ -167,6 +167,8 @@ export type AssistantProjectJob = AssistantJobBase & {
   projectId: string;
   projectIds?: string[];
   goalId?: string;
+  /** Consecutive maintenance ticks that found the goal row gone; the job fails at 3. */
+  goalMissingTicks?: number;
   quickAction?: never;
   quickResult?: never;
   quickIntent?: never;
@@ -176,6 +178,7 @@ export type AssistantQuickNoteJob = AssistantJobBase & {
   projectId: null;
   projectIds: string[];
   goalId?: never;
+  goalMissingTicks?: never;
   quickAction: { kind: "note"; title: string; body: string };
   quickResult?: { noteId: string; automationId?: never };
   quickIntent?: never;
@@ -185,6 +188,7 @@ export type AssistantQuickAutomationJob = AssistantJobBase & {
   projectId: string;
   projectIds: string[];
   goalId?: never;
+  goalMissingTicks?: never;
   quickAction: AssistantQuickAutomationAction;
   quickResult?: { automationId: string; noteId?: never };
   quickIntent?: { automationId: string };
@@ -467,6 +471,14 @@ export const AssistantRequestValidationSchema = z.union([
       }),
     z.strictObject({ op: z.literal("threads.clear"), threadId: id, expectedVersion: version }),
     z.strictObject({ op: z.literal("conversations.retention"), days: retentionDays }),
+    /** The desktop voice path asks the Host to follow a session it just created and submitted. */
+    z.strictObject({
+      op: z.literal("tracked.follow"),
+      sessionId: id,
+      projectPath: text(4096),
+      title: text(200).optional(),
+    }),
+    z.strictObject({ op: z.literal("tracked.unfollow"), sessionId: id, projectPath: text(4096) }),
     z.strictObject({
       op: z.literal("voice.language.record"),
       language: z.enum(["tr-TR", "en-US", "de-DE", "fr-FR", "es-ES", "pt-PT", "zh-CN", "ja-JP"]),
@@ -669,7 +681,7 @@ export type AssistantResponse = {
   sendIdentity?: { instanceId: string };
   narrationEvents?: {
     eventId: string;
-    kind: "progress" | "completed" | "question" | "reminder";
+    kind: "progress" | "completed" | "question" | "reminder" | "followed-work";
     text: string;
     createdAt: number;
   }[];
@@ -774,6 +786,7 @@ const projectJobSchema = z
     goalId: id.optional(),
     awaitingOwnerRestart: z.boolean().optional(),
     pendingTaskDeletion: z.boolean().optional(),
+    goalMissingTicks: z.number().int().min(1).max(100).optional(),
     taskIds: z.array(id).max(1000),
     sessionIds: z.array(id).max(1000),
     progress: z.strictObject({ done: version, total: version }),
@@ -1038,7 +1051,7 @@ export const AssistantResponseValidationSchema = z.strictObject({
     .array(
       z.strictObject({
         eventId: id,
-        kind: z.enum(["progress", "completed", "question", "reminder"]),
+        kind: z.enum(["progress", "completed", "question", "reminder", "followed-work"]),
         text: z.string().max(8000),
         createdAt: z.number(),
       }),

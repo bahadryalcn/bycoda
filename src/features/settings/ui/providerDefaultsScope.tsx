@@ -18,14 +18,18 @@ import {
 } from "../../sessions/public/providerSessionDefaults";
 import { Row, Select } from "../../../shared/ui/settings";
 
-/** What unset rows follow: Global through the target's account in projects, the product in Global. */
+/**
+ * What unset rows follow: in a project or group, its nearest group (`parentKey`) or else Global,
+ * through the target's account; in Global, the product defaults.
+ */
 export function inheritedProviderDefaults(
   harness: HarnessId,
   projectScope: boolean,
   accountId?: string,
+  parentKey?: string,
 ) {
   return projectScope
-    ? providerSessionDefaults(harness, undefined, accountId)
+    ? providerSessionDefaults(harness, parentKey, accountId)
     : productSessionDefaults(harness);
 }
 

@@ -41,7 +41,9 @@ export function stopAllControl(dock: ActivityDock, perItem: boolean): StopAllCon
   if (dock.running === 0 && dock.backgroundCount === 0) return null;
   // After the turn, only delegated children may still run; each is its own session,
   // so stopping them never needs the whole-turn fallback.
-  const running = dock.agents.filter((agent) => agent.status === "running");
+  const running = dock.agents.filter(
+    (agent) => agent.status === "running" && agent.kind !== "advisor",
+  );
   const delegatedOnly =
     dock.state === "background" &&
     running.length > 0 &&

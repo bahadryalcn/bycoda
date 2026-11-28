@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Block } from "./session";
 import {
   collectSearchSources,
+  dropRepeatedSourcesList,
   isWebSearchBlock,
   isWebSearchName,
   linkSearchCitations,
@@ -65,6 +66,29 @@ describe("collectSearchSources", () => {
         },
       }) as Block;
     expect(collectSearchSources([block("1", [a]), block("2"), block("3", [a, b])])).toEqual([a, b]);
+  });
+});
+
+describe("dropRepeatedSourcesList", () => {
+  it("drops a closing sources list whose links are all source cards", () => {
+    const text =
+      "Use redirects [1].\n\n**Sources:**\n\n- [Alpha](https://alpha.dev/a#top)\n- [Beta](https://beta.io/b?x=1)\n";
+    expect(dropRepeatedSourcesList(text, [a, b])).toBe("Use redirects [1].");
+    expect(dropRepeatedSourcesList("Hi.\n## Sources\n1. https://www.alpha.dev/a/.", [a])).toBe(
+      "Hi.",
+    );
+  });
+
+  it("keeps lists with unknown or missing links, other headings and code", () => {
+    const unknown = "Hi.\n\nSources:\n- [Alpha](https://www.alpha.dev/a)\n- [Gamma](https://g.dev)";
+    expect(dropRepeatedSourcesList(unknown, [a, b])).toBe(unknown);
+    const plain = "Hi.\n\nSources:\n- Alpha docs";
+    expect(dropRepeatedSourcesList(plain, [a])).toBe(plain);
+    const steps = "Hi.\n\nSteps:\n- https://www.alpha.dev/a";
+    expect(dropRepeatedSourcesList(steps, [a])).toBe(steps);
+    const code = "```md\nSources:\n- https://www.alpha.dev/a";
+    expect(dropRepeatedSourcesList(code, [a])).toBe(code);
+    expect(dropRepeatedSourcesList(unknown, [])).toBe(unknown);
   });
 });
 

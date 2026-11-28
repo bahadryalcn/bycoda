@@ -1,5 +1,6 @@
 import { useT } from "../../../shared/i18n";
 import type { RuntimeMode } from "../model/session";
+import { Button } from "../../../shared/ui/Button";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { runtimeModeCopy } from "./runtimeModeCopy";
@@ -53,9 +54,28 @@ export function AccessPicker({
           if (restoreFocus) onClose?.();
         }}
         tooltip={current.hint}
+        // The compact trigger is a plain toolbar icon, like the composer's other icon tools.
+        renderTrigger={
+          iconOnly
+            ? ({ props, open, selected }) => (
+                <Button
+                  {...props}
+                  variant="ghost"
+                  size="sm"
+                  iconOnly
+                  label={current.label}
+                  selected={open}
+                  data-access-picker-trigger=""
+                  data-access-picker-compact=""
+                  onMouseDown={(event) => event.preventDefault()}
+                >
+                  {selected[0]?.icon}
+                </Button>
+              )
+            : undefined
+        }
         triggerProps={{
           "data-access-picker-trigger": "",
-          "data-access-picker-compact": iconOnly || undefined,
           "aria-label": current.label,
           onMouseDown: (event) => event.preventDefault(),
         }}

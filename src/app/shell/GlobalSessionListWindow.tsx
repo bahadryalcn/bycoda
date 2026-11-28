@@ -27,7 +27,7 @@ import {
   type SessionListRow,
   type SessionListVirtualProps,
 } from "./sessionListWindow";
-import { SessionProjectIcon } from "./useSessionProjectAppearance";
+import { SessionProjectIcon } from "../../features/projects/ui/useSessionProjectAppearance";
 import styles from "./Sidebar.module.css";
 
 /**

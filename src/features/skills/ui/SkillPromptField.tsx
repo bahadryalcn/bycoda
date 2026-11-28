@@ -27,6 +27,13 @@ import { PromptField } from "../../../shared/ui/PromptField";
 import { DraftToken } from "../../../shared/ui/DraftToken";
 import { SkillIcon } from "../../../shared/ui/icons";
 import { useComposerSkills } from "../../sessions/ui/useComposerSkills";
+import { useSkillGroups } from "../model/skillGroups";
+import {
+  isSkillGroupPickerItem,
+  skillGroupExpansion,
+  skillGroupPickerItems,
+} from "../model/skillGroupPicker";
+import { cachedSkillPolicy } from "../model/skillPreferences";
 
 type Props = {
   value: string;
@@ -79,14 +86,20 @@ export function SkillPromptField({
     pickerOpen: slash !== null,
   });
   const skills = skillCatalog.skills;
+  // Stored prompts run later without this field, so a picked group is written as its members.
+  const groups = useSkillGroups();
+  const groupItems = useMemo(
+    () => skillGroupPickerItems(groups, skills, cachedSkillPolicy()),
+    [groups, skills],
+  );
   const rankedSkills = useMemo(
     () =>
       rankSkills(
-        skills,
+        [...skills, ...groupItems],
         slash?.query ?? "",
         hasNativeCommands(harness) ? Number.POSITIVE_INFINITY : undefined,
       ),
-    [harness, skills, slash?.query],
+    [harness, skills, groupItems, slash?.query],
   );
   const skillNames = useMemo(() => new Set(skills.map((skill) => skill.invocation)), [skills]);
 
@@ -117,9 +130,13 @@ export function SkillPromptField({
         return;
       }
 
-      const next = replaceSlashToken(field.value, token, skill.invocation);
+      // replaceSlashToken adds the introducer, so the expansion drops its own first one.
+      const inserted = isSkillGroupPickerItem(skill)
+        ? skillGroupExpansion(skill, token.trigger ?? "/").slice(1)
+        : skill.invocation;
+      const next = replaceSlashToken(field.value, token, inserted);
       field.value = next;
-      let cursor = token.start + skill.invocation.length + 1;
+      let cursor = token.start + inserted.length + 1;
       if (next[cursor] === " ") cursor += 1;
       field.setSelectionRange(cursor, cursor);
       onChange(next);
@@ -218,16 +235,10 @@ export function SkillPromptField({
             skills={rankedSkills}
             query={slash.query}
             active={active}
-            creating={false}
-            cwd={cwd}
             compact
             listId={listId}
-            showCreate={false}
             onActive={setActive}
             onPick={pickSkill}
-            onStartCreate={() => undefined}
-            onCancelCreate={() => undefined}
-            onCreate={() => undefined}
           />
         </Popover>
       ) : null}

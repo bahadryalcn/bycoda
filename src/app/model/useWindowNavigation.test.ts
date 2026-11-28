@@ -14,6 +14,7 @@ vi.mock("@tauri-apps/api/window", () => ({
   getAllWindows: vi.fn(),
   getCurrentWindow: () => ({ label: "tools", listen: api.listen }),
 }));
+import { invoke } from "@tauri-apps/api/core";
 import {
   useWindowNavigation,
   type WindowDestination,
@@ -113,7 +114,7 @@ it("rejects requests for another project rather than changing its tools workspac
   expect(open).not.toHaveBeenCalled();
 });
 
-it("rejects an owned-focus request when its session has since closed", async () => {
+it("rejects an owned-focus request when its session has since closed and released", async () => {
   await act(async () =>
     root.render(h(Harness, { value: { ...state, tools: false, sessionIds: [] } })),
   );
@@ -130,4 +131,21 @@ it("rejects an owned-focus request when its session has since closed", async () 
     "workspace_navigation_result",
     expect.objectContaining({ id: "focus", error: expect.stringContaining("no longer open") }),
   );
+});
+
+it("reopens a conversation whose tab closed while this window still runs its turn", async () => {
+  vi.mocked(invoke).mockResolvedValueOnce(true);
+  await act(async () =>
+    root.render(h(Harness, { value: { ...state, tools: false, sessionIds: [] } })),
+  );
+  const target = { kind: "session", sessionId: "running", requireOwned: true } as const;
+  await listeners.get("workspace_navigation_open")!({
+    payload: { id: "focus", replyTo: "main", target },
+  });
+  expect(invoke).toHaveBeenCalledWith("verify_session_window_owner", { sessionId: "running" });
+  expect(open).toHaveBeenCalledWith(target);
+  expect(api.emitTo).toHaveBeenCalledWith("main", "workspace_navigation_result", {
+    id: "focus",
+    error: undefined,
+  });
 });

@@ -23,6 +23,9 @@ import { confirmReload, hasInFlightSessions } from "../../model/appLifecycle";
 import { sessionsRef } from "../../../features/sessions/model/sessionsStore";
 
 export interface WindowChromeActionDeps {
+  /** A detached window mounts neither the rail nor the session sidebar: their toggles do nothing
+   * there, and must not rewrite the saved choices the main window restores. */
+  detached: boolean;
   /** Committed values, so the toggles persist outside a state updater. */
   projectRailOpen: boolean;
   sessionSidebarOpen: boolean;
@@ -58,6 +61,7 @@ export interface WindowChromeActions {
 /** Window zoom, sidebar/rail toggles, file-picker/find openers and reload. */
 export function useWindowChromeActions(deps: WindowChromeActionDeps): WindowChromeActions {
   const {
+    detached,
     projectRailOpen,
     sessionSidebarOpen,
     setProjectRailOpen,
@@ -98,17 +102,19 @@ export function useWindowChromeActions(deps: WindowChromeActionDeps): WindowChro
   }, [projectRailOpen, sessionSidebarOpen]);
 
   const onToggleProjectRail = useCallback(() => {
+    if (detached) return;
     const next = !openRef.current.projectRail;
     openRef.current.projectRail = next;
     setProjectRailOpen(next);
     saveProjectRailOpen(next);
-  }, [setProjectRailOpen]);
+  }, [detached, setProjectRailOpen]);
   const onToggleSessionSidebar = useCallback(() => {
+    if (detached) return;
     const next = !openRef.current.sessionSidebar;
     openRef.current.sessionSidebar = next;
     setSessionSidebarOpen(next);
     saveSessionSidebarOpen(next);
-  }, [setSessionSidebarOpen]);
+  }, [detached, setSessionSidebarOpen]);
 
   const onToggleSidebar = useCallback(() => {
     const { projectRail, sessionSidebar } = openRef.current;

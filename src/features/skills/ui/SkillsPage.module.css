@@ -170,8 +170,16 @@
 .detailHeader {
   padding-inline: clamp(1rem, 3cqi, 2rem);
 }
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+  margin-block-start: var(--ui-space-1);
+}
 .description {
-  margin-block: var(--ui-space-3);
+  margin-block: var(--ui-space-3) 0;
 }
 .toolbar {
   flex-wrap: wrap;
@@ -251,32 +259,46 @@
   }
 }
 
-/* Group membership editor: search and filter, one bulk choice, then the checklist. */
+/* Group membership editor: search and filter, one bulk choice, then the checklist. Every band
+   shares the detail header's inline padding so the title, controls and rows sit on one edge. */
+.groupEditorToolbar,
+.groupEditorNote,
+.groupEditorBulk,
+.groupEditorContent {
+  padding-inline: clamp(1rem, 3cqi, 2rem);
+}
 .groupEditorToolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  padding: 0 1rem 0.5rem;
+  padding-block: 0.25rem 0.5rem;
 }
 .groupEditorToolbar > :first-child {
   flex: 1 1 14rem;
   min-inline-size: 0;
 }
 .groupEditorNote {
-  padding: 0 1rem 0.5rem;
-  overflow-wrap: anywhere;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  padding-block-end: 0.5rem;
+}
+.groupEditorNote > :first-child {
+  flex: 1;
+  min-inline-size: 0;
 }
 .groupEditorBulk {
   flex: none;
-  padding: 0.25rem 1rem 0.375rem;
+  padding-block: 0.25rem 0.375rem;
 }
 .groupEditorList {
   flex: 1;
   overflow-y: auto;
 }
 .groupEditorContent {
-  padding: 0.25rem 1rem 1rem;
+  padding-block: 0.25rem 1rem;
 }
 
 .folders {

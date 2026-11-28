@@ -154,6 +154,8 @@ export function voiceThreadToolAllowed(family: string, action: string) {
       "pullRequests.assistantWatch",
       "pullRequests.assistantUnwatch",
       "pullRequests.assistantWatches",
+      "sessions.follow",
+      "sessions.unfollow",
     ].includes(action)
   )
     return true;

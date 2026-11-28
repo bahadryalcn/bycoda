@@ -39,7 +39,8 @@ export async function createAssistantProjectJob(
       return old;
     }
     const active = (await repository.list<AssistantJob>("jobs", 10000)).filter(
-      (job) => !FINISHED.has(job.status),
+      // A job whose goal row is gone can never run: it neither answers a retry nor takes a slot.
+      (job) => !FINISHED.has(job.status) && !job.goalMissingTicks,
     );
     // A repeated request with a new key (a retry after a misread status) would run the
     // same work twice in one checkout; answer it with the job that is already active.

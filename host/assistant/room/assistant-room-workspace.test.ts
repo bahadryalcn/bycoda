@@ -18,6 +18,10 @@ it("requires exact operation identity, explicit target and nonempty submitted wo
       "a",
     ),
   ).toThrow();
+  const submitted = { requestId: "a", prompt: "build it", submit: true };
+  expect(validateRoomWorkspaceAction("workspace.sessions.create", submitted, "a")).toEqual(
+    submitted,
+  );
   expect(validateRoomWorkspaceAction("workspace.sessions.create", { requestId: "a" }, "a")).toEqual(
     { requestId: "a" },
   );

@@ -1,5 +1,5 @@
 import { HARNESSES } from "../../sessions/model/session";
-import { modelsFor } from "../../sessions/model/models";
+import { isModelEnabled, isPickerProviderVisible, modelsFor } from "../../sessions/model/models";
 import {
   isHarnessAvailable,
   probeHarnessAvailability,
@@ -10,16 +10,17 @@ import { validateOrchestrationSettings } from "./orchestrationPlan";
 /** Discover worker choices only when the user sends an orchestration request. */
 export async function discoverOrchestrationSettings() {
   await probeHarnessAvailability();
-  const installed = HARNESSES.filter(isHarnessAvailable);
+  // Workers never come from a provider or model turned off in Settings.
+  const installed = HARNESSES.filter(
+    (harness) => isHarnessAvailable(harness) && isPickerProviderVisible(harness),
+  );
   await refreshHarnessCatalogs(installed);
   return validateOrchestrationSettings({
     maxWorkers: 2,
     choices: installed.filter(isHarnessAvailable).flatMap((harness) =>
-      modelsFor(harness).map(({ id, name }) => ({
-        harness,
-        model: id,
-        name,
-      })),
+      modelsFor(harness)
+        .filter(({ id }) => isModelEnabled(id))
+        .map(({ id, name }) => ({ harness, model: id, name })),
     ),
   });
 }

@@ -16,12 +16,26 @@ const hex = (value: number) => value.toString(16).padStart(2, "0");
  */
 export class H264AccessUnits {
   private pending = new Uint8Array(0);
+  /** The last push ended by emitting its tail as a complete picture. */
+  private tailEmitted = false;
+  /**
+   * The last push continued a picture already emitted as complete, so that picture was cut
+   * short and later pictures reference it. Nothing is emitted until `reset`.
+   */
+  lost = false;
 
   reset() {
     this.pending = new Uint8Array(0);
+    this.tailEmitted = false;
+    this.lost = false;
   }
 
   push(chunk: Uint8Array, boundary: boolean): H264AccessUnit[] {
+    if (this.lost) return [];
+    if (this.tailEmitted && chunk.length && !startsWithStartCode(chunk)) {
+      this.lost = true;
+      return [];
+    }
     let bytes = chunk;
     if (this.pending.length) {
       bytes = new Uint8Array(this.pending.length + chunk.length);
@@ -68,6 +82,12 @@ export class H264AccessUnits {
       units.push({ data: bytes.slice(unitStart), key, codec });
       this.pending = new Uint8Array(0);
     } else this.pending = bytes.slice(unitStart);
+    this.tailEmitted = unitStart >= 0 && boundary && hasSlice;
     return units;
   }
+}
+
+function startsWithStartCode(bytes: Uint8Array) {
+  const at = bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 0 ? 1 : 0;
+  return bytes[at] === 0 && bytes[at + 1] === 0 && bytes[at + 2] === 1;
 }

@@ -16,17 +16,22 @@ export type SessionPushState = {
 export type PushSnapshot = Map<string, SessionPushState>;
 
 /** Delegated children, drafts and archived rows never notify, as on the desktop. */
-function notifies(session: HostSessionSummary): boolean {
+export function notifies(session: HostSessionSummary): boolean {
   return !session.delegationParent && !session.draft && !session.archived;
+}
+
+/** Identifies the failed turn of a session; undefined while its last turn did not fail. */
+export function failedTurnOf(session: HostSessionSummary): string | undefined {
+  return session.issue === "failed"
+    ? (session.issueTurnId ?? `updated:${session.updatedAt}`)
+    : undefined;
 }
 
 function stateOf(session: HostSessionSummary): SessionPushState {
   return {
     status: session.status,
     needsInput: session.needsInput === true,
-    ...(session.issue === "failed"
-      ? { failedTurn: session.issueTurnId ?? `updated:${session.updatedAt}` }
-      : {}),
+    ...(session.issue === "failed" ? { failedTurn: failedTurnOf(session) } : {}),
   };
 }
 

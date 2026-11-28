@@ -3,6 +3,7 @@ import {
   providerDefaultAccounts,
 } from "../providers/provider-account-styles";
 import { readDisabledModels } from "../providers/disabled-models";
+import { readDisabledProviders } from "../providers/disabled-providers";
 import { applyDisabledModels } from "../domains/models/disabled-models";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -250,11 +251,16 @@ export function createProjectsRuntime(
         );
       }, NOTICE_WATCH_MS).unref();
     },
-    models: async (projectId) =>
-      applyDisabledModels(
+    models: async (projectId) => ({
+      ...applyDisabledModels(
         await models(projectId),
         await readDisabledModels(dependencies.engine.store),
       ),
+      // An unreadable provider list keeps every provider, like model routing.
+      disabledProviders: await readDisabledProviders(dependencies.engine.store).catch(
+        () => undefined,
+      ),
+    }),
     providers: dependencies.providers,
     authStatus: readHarnessAuthStatus,
     // The same provider quota samples that skip spent entries in the model order.

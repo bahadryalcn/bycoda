@@ -115,6 +115,41 @@ it("marks an advisor run as the advisor", () => {
   expect(container.querySelector("[data-subagent-advisor]")).toBeNull();
 });
 
+it("shows an advisor run beside the cards as one advisor step that opens its own panel", () => {
+  const advisor = child(true);
+  advisor.modelSettings = {
+    [DELEGATION_PARENT_KEY]: JSON.stringify({
+      parentSessionId: "parent-1",
+      runId: "ask_3",
+      kind: "advisor",
+      model: "codex:gpt-a",
+      startedAt: 1,
+    }),
+  };
+  fake.child = advisor;
+  const block = delegatedCardBlock(advisor);
+  expect(block.agentRun?.role).toBe("advisor");
+  act(() => {
+    root.render(
+      createElement(
+        DelegatedRunOwner.Provider,
+        { value: "parent-1" },
+        createElement(SubagentStack, { blocks: [block], embedded: true }),
+      ),
+    );
+  });
+  expect(container.querySelector("[data-subagent-card]")).toBeNull();
+  expect(container.querySelector("[data-subagent-list]")).toBeNull();
+  const row = container.querySelector('[data-advisor-row][data-advisor-state="running"]')!;
+  expect(row.textContent).toContain("Consulting");
+  // Still a running child: its Stop stays on the row and never opens it.
+  act(() => row.querySelector<HTMLButtonElement>('button[aria-label^="Stop "]')!.click());
+  expect(fake.stop).toHaveBeenCalledWith("parent-1", "child-1");
+  expect(fake.open).not.toHaveBeenCalled();
+  act(() => row.querySelector<HTMLButtonElement>("[data-advisor-open]")!.click());
+  expect(fake.open).toHaveBeenCalledWith("parent-1", "child-1");
+});
+
 it("stops a running member and offers no Stop once it is done", () => {
   render(child(true));
   const stop = container.querySelector<HTMLButtonElement>('button[aria-label="Stop Reviewer"]');
@@ -191,12 +226,32 @@ it("opens a card's run from a click anywhere on the card while it has no work to
   expect(opened).toEqual(["r0"]);
 });
 
-it("lays more than three runs out as rows under a finished counter", () => {
+it("lays four runs out as two rows of two cards and six as two rows of three", () => {
   renderStack(["in_progress", "completed", "failed", "completed"]);
+  expect(container.querySelectorAll("[data-subagent-card]")).toHaveLength(4);
+  expect(
+    container.querySelector("[data-subagent-columns]")?.getAttribute("data-subagent-columns"),
+  ).toBe("2");
+  renderStack(["completed", "completed", "completed", "completed", "completed", "in_progress"]);
+  expect(container.querySelectorAll("[data-subagent-card]")).toHaveLength(6);
+  expect(
+    container.querySelector("[data-subagent-columns]")?.getAttribute("data-subagent-columns"),
+  ).toBe("3");
+});
+
+it("lays five runs out as full-width rows under a finished counter", () => {
+  renderStack(["in_progress", "completed", "failed", "completed", "completed"]);
   expect(container.querySelector("[data-subagent-card]")).toBeNull();
   expect(container.querySelector("[data-subagent-list]")).not.toBeNull();
-  expect(container.textContent).toContain("2/4 done");
+  expect(container.textContent).toContain("3/5 done");
   expect(container.textContent).toContain("1 failed");
+});
+
+it("shows a lone run as one full-width row without the counter", () => {
+  renderStack(["in_progress"]);
+  expect(container.querySelector("[data-subagent-card]")).toBeNull();
+  expect(container.querySelector("[data-subagent-list]")).not.toBeNull();
+  expect(container.textContent).not.toContain("done");
 });
 
 function unstarted(id: string, reason: string, name = "Subagent"): Block {

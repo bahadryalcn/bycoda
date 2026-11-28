@@ -29,7 +29,7 @@ import {
   type PromptTemplate,
 } from "./promptTemplates";
 import {
-  loadProjectProviderSettings,
+  loadOwnProjectProviderSettings,
   normalizeProviderDefaults,
   resetProjectSessionPreferences,
   setProjectDefaultModel,
@@ -219,8 +219,8 @@ export function createDesktopPreferencesControl(overrides: Partial<Deps> = {}) {
     const catalogRevision = deps.catalogRevision();
     const templates = loadPromptTemplates();
     const project = context.projectCwd
-      ? loadProjectProviderSettings(context.projectCwd)
-      : ({} as ReturnType<typeof loadProjectProviderSettings>);
+      ? loadOwnProjectProviderSettings(context.projectCwd)
+      : ({} as ReturnType<typeof loadOwnProjectProviderSettings>);
     const globals = loadGlobalSessionDefaults();
     const globalModels = loadDefaultModels();
     const providers = HARNESSES.map((harness) => {
@@ -441,10 +441,10 @@ export function createDesktopPreferencesControl(overrides: Partial<Deps> = {}) {
         verify = () => JSON.stringify(loadPromptTemplates()) === JSON.stringify(next);
       } else if (change.kind === "projectReset") {
         exact(change, ["kind"]);
-        const hidden = JSON.stringify(loadProjectProviderSettings(requireProject(context)).hidden);
+        const hidden = JSON.stringify(loadOwnProjectProviderSettings(requireProject(context)).hidden);
         apply = () => resetProjectSessionPreferences(requireProject(context));
         verify = () => {
-          const value = loadProjectProviderSettings(requireProject(context));
+          const value = loadOwnProjectProviderSettings(requireProject(context));
           return (
             !value.defaultHarness &&
             !value.defaultModel &&
@@ -472,13 +472,13 @@ export function createDesktopPreferencesControl(overrides: Partial<Deps> = {}) {
           if (change.kind === "projectDefaultProvider") {
             apply = () => setProjectDefaultProvider(requireProject(context), provider.id, model.id);
             verify = () => {
-              const value = loadProjectProviderSettings(requireProject(context));
+              const value = loadOwnProjectProviderSettings(requireProject(context));
               return value.defaultHarness === provider.id && value.defaultModel === model.id;
             };
           } else if (change.kind === "projectDefaultModel") {
             apply = () => setProjectDefaultModel(requireProject(context), provider.id, model.id);
             verify = () =>
-              loadProjectProviderSettings(requireProject(context)).models?.[provider.id] ===
+              loadOwnProjectProviderSettings(requireProject(context)).models?.[provider.id] ===
               model.id;
           } else if (change.kind === "globalDefaultProvider") {
             apply = () => saveLastModelChoice(provider.id, model.id);
@@ -514,7 +514,7 @@ export function createDesktopPreferencesControl(overrides: Partial<Deps> = {}) {
               setProjectSessionDefaults(requireProject(context), provider.id, clean.safe);
             verify = () =>
               JSON.stringify(
-                loadProjectProviderSettings(requireProject(context)).defaults?.[provider.id] ?? {},
+                loadOwnProjectProviderSettings(requireProject(context)).defaults?.[provider.id] ?? {},
               ) === JSON.stringify(normalizeProviderDefaults(clean.safe));
           } else {
             apply = () => saveGlobalSessionDefaults(provider.id, clean.safe);

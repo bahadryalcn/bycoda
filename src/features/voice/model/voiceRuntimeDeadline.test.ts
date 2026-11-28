@@ -1,5 +1,10 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { setVoiceApprovalPort, voiceRuntimeDeadline } from "./voiceRuntimeDeadline";
+import {
+  setVoiceApprovalPort,
+  VOICE_TOOL_HOST_BUDGET_MS,
+  VOICE_TOOL_TIMEOUT_MS,
+  voiceRuntimeDeadline,
+} from "./voiceRuntimeDeadline";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -149,4 +154,8 @@ it("keeps an unrelated tool and audio initialization on their own deadlines", as
   const audio = expect(voiceRuntimeDeadline(never, signal, 100)).rejects.toThrow("timed out");
   await vi.advanceTimersByTimeAsync(100);
   await Promise.all([unrelated, audio]);
+});
+
+it("keeps the Host budget of a voice call two seconds inside the client wait", () => {
+  expect(VOICE_TOOL_HOST_BUDGET_MS).toBeLessThan(VOICE_TOOL_TIMEOUT_MS - 2_000);
 });

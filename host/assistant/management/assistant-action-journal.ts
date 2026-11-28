@@ -11,6 +11,7 @@ import type { NativeLibraryProof } from "../native/assistant-native-library-proo
 import { truncateGraphemes } from "../../../src/shared/lib/text/truncate";
 import { elapsedSince, monotonicNow } from "../../../src/shared/lib/time/timestamps";
 import { createLogger } from "../../diagnostics/logger";
+import { roomOperationReadOnly } from "./assistant-permissions";
 
 type Action = {
   identity: string;
@@ -161,11 +162,16 @@ export class AssistantActionJournal {
     try {
       result = await effect();
     } catch (error) {
-      // An exception after entering the effect is not proof that nothing happened.
+      // An exception after entering an effect is not proof that nothing happened, unless the
+      // error says nothing ran (`preEffect`) or the action only reads, so a read that times out
+      // is a failure to retry, not an unknown outcome to reconcile.
+      const nothingChanged =
+        roomOperationReadOnly(call) ||
+        (!!error && typeof error === "object" && "preEffect" in error && error.preEffect === true);
       await this.append({
         ...base,
         phase: "result",
-        outcome: "unknown",
+        outcome: nothingChanged ? "failed" : "unknown",
         createdAt: this.now(),
         projects,
         accounts: [],

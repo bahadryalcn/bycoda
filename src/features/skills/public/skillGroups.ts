@@ -5,7 +5,10 @@ export {
   isSkillGroupPickerItem,
   skillGroupPickerItems,
   skillGroupInsertion,
+  skillGroupExpansion,
   skillGroupRuns,
+  skillGroupUnavailableMessage,
+  unavailableSkillGroups,
 } from "../model/skillGroupPicker";
 export type { SkillGroupPickerItem, SkillGroupRun } from "../model/skillGroupPicker";
 export { cachedSkillPolicy } from "../model/skillPreferences";

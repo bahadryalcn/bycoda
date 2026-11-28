@@ -1,4 +1,10 @@
+/* Stays in view below the page bar and tab header while the layer settings scroll beneath it. */
 .preview {
+  position: sticky;
+  inset-block-start: calc(
+    var(--settings-page-bar-height, 0px) + var(--appearance-generator-height, 0px)
+  );
+  z-index: 1;
   display: grid;
   gap: var(--ui-space-3);
   min-width: 0;

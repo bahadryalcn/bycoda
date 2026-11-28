@@ -1,11 +1,18 @@
-import { chatCitationToken } from "./chatCitation";
+import {
+  chatCitationToken,
+  extractChatCitations,
+  fileCommentLabel,
+  withChatCitations,
+  type ComposerCitation,
+} from "./chatCitation";
 import { findTokenMatches, rewriteTokenMatches, type TokenMatch } from "./attachmentTokens";
 
 /**
  * Inline `[quote1]` references to a draft's or message's citations.
  *
  * The citation list stays the authority: a token is plain text that lets the
- * user place a quote inside a sentence, and deleting one keeps its citation.
+ * user place a quote inside a sentence. Deleting a message quote's token keeps
+ * the quote; a file comment goes with the last token a user edit removes.
  */
 export function chatCitationTokens(count: number): string[] {
   return Array.from({ length: count }, (_, index) => chatCitationToken(index));
@@ -35,6 +42,110 @@ export function splitCitationTokens(
   }
   if (at < text.length) parts.push({ text: text.slice(at) });
   return parts;
+}
+
+/**
+ * File comments whose last token a user edit took out of the text. A comment
+ * that had no token before the edit is kept, so a row-only comment never vanishes.
+ */
+export function fileCitationsDroppedByEdit(
+  before: string,
+  after: string,
+  citations: readonly ComposerCitation[],
+): number[] {
+  if (before === after || !citations.some((citation) => citation.file)) return [];
+  const had = new Set(findCitationTokens(before, citations.length).map((match) => match.index));
+  const kept = new Set(findCitationTokens(after, citations.length).map((match) => match.index));
+  return citations.flatMap((citation, index) =>
+    citation.file && had.has(index) && !kept.has(index) ? [index] : [],
+  );
+}
+
+/**
+ * Whether `text` holds a `[quoteN]` token for every comment that the edit from
+ * `before` to `after` dropped (numbered as in `before`), so undoing it may bring them back.
+ */
+export function citationTokensRestored(
+  text: string,
+  before: { citations: readonly ComposerCitation[] },
+  after: { citations: readonly ComposerCitation[] },
+): boolean {
+  const kept = new Set(after.citations.map((citation) => citation.id));
+  const present = new Set(findCitationTokens(text, before.citations.length).map((m) => m.index));
+  const dropped = before.citations.flatMap((citation, index) =>
+    kept.has(citation.id) ? [] : [index],
+  );
+  return dropped.length > 0 && dropped.every((index) => present.has(index));
+}
+
+/** Takes the citations at `indices` out of the list and renumbers the text's tokens. */
+export function dropCitations(
+  text: string,
+  citations: readonly ComposerCitation[],
+  indices: readonly number[],
+): { text: string; citations: ComposerCitation[] } {
+  let next = text;
+  let count = citations.length;
+  for (const index of [...indices].sort((a, b) => b - a)) {
+    next = removeCitationFromText(next, count, index);
+    count -= 1;
+  }
+  const dropped = new Set(indices);
+  return { text: next, citations: citations.filter((_, index) => !dropped.has(index)) };
+}
+
+/** Clipboard type that carries copied quote tokens together with their snapshots. */
+export const CITATION_CLIPBOARD_TYPE = "application/x-bycoda-citations";
+
+/**
+ * Clipboard contents for a selection holding file comment chips. `payload` is
+ * the selected text with those chips renumbered from `[quote1]` plus their
+ * snapshots; `plain` names each chip by its label for other apps. Message quote
+ * tokens stay with the draft's quote (a cut keeps it), so they are left out.
+ * Null when the selection holds no file comment chip.
+ */
+export function citationClipboard(
+  selected: string,
+  citations: readonly ComposerCitation[],
+): { payload: string; plain: string } | null {
+  const matches = findCitationTokens(selected, citations.length);
+  const order = [
+    ...new Set(matches.filter((match) => citations[match.index].file).map((m) => m.index)),
+  ];
+  if (!order.length) return null;
+  const text = rewriteTokenMatches(selected, matches, (match) =>
+    citations[match.index].file ? chatCitationToken(order.indexOf(match.index)) : "",
+  );
+  const plain = rewriteTokenMatches(selected, matches, (match) => {
+    const file = citations[match.index].file;
+    return file ? fileCommentLabel(file) : "";
+  });
+  return {
+    payload: withChatCitations(
+      text,
+      order.map((index) => citations[index]),
+    ),
+    plain,
+  };
+}
+
+/**
+ * Reads a payload from `citationClipboard` for a draft that already holds
+ * `count` citations: the text to insert, with tokens numbered after the
+ * existing ones, and the snapshots to append. Null for foreign or invalid data.
+ */
+export function pastedCitations(
+  payload: string,
+  count: number,
+): { text: string; citations: ComposerCitation[] } | null {
+  const { text, citations } = extractChatCitations(payload);
+  if (!citations.length) return null;
+  const matches = findCitationTokens(text, citations.length);
+  return {
+    text: rewriteTokenMatches(text, matches, (match) => chatCitationToken(count + match.index)),
+    // A pasted copy is its own citation, so editing one comment never edits the other.
+    citations: citations.map((citation) => ({ ...citation, id: crypto.randomUUID() })),
+  };
 }
 
 /** Removes the citation token at `removedIndex` and renumbers the rest to stay gapless. */

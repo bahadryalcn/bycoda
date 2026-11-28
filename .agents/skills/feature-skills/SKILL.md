@@ -23,6 +23,8 @@ Use for Skills management UI, catalog/policy state, document edit/preview/split,
 
 ## Preserve
 
+- Prompts leave the renderer with group tokens expanded; an unresolvable group refuses the send and keeps the draft.
+
 - Host/native policy writers share their existing lock and schema and sync before replacement. Retain corrupt/unreadable policy in place; a dangling link or failed read must not become an empty policy or re-enable disabled skills on the next read.
 
 - Installation inventory, same-name active copy, owner machine enable policy, invocation metadata and provider restrictions are separate states; enabled in one layer is not permission in another.

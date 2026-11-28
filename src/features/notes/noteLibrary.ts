@@ -1,7 +1,7 @@
 import { projectDisplayNameFrom } from "../projects/public/projectNames";
 import { looksLikeProject } from "../projects/public/recents";
 import { loadTabGroupLabels } from "../workspace/public/tabGroups";
-import { pathKey } from "../../shared/lib/paths";
+import { parentPath, pathKey, projectName } from "../../shared/lib/paths";
 import { noteSourceProject, type NoteMetadata } from "./notes";
 
 export type NoteGrouping = "project" | "tag" | "none";
@@ -164,4 +164,24 @@ export function groupNoteLibrary<NoteItem extends NoteMetadata>(
       a.label.localeCompare(b.label) ||
       a.key.localeCompare(b.key),
   );
+}
+
+/**
+ * Parent folder names that tell apart groups sharing one visible label (several checkouts called
+ * "Harbor QA"). A group with a unique label, or without a path, has no entry.
+ */
+export function noteGroupDisambiguation(
+  groups: readonly { key: string; label: string; path?: string }[],
+): Map<string, string> {
+  const counts = new Map<string, number>();
+  for (const group of groups) {
+    if (group.label && group.path) counts.set(group.label, (counts.get(group.label) ?? 0) + 1);
+  }
+  const result = new Map<string, string>();
+  for (const group of groups) {
+    if (!group.path || (counts.get(group.label) ?? 0) < 2) continue;
+    const parent = projectName(parentPath(group.path));
+    if (parent && parent !== "/") result.set(group.key, parent);
+  }
+  return result;
 }

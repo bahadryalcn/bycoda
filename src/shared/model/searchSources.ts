@@ -105,6 +105,48 @@ function escapeLinkTitle(value: string): string {
   return value.replace(/\\/g, "\\\\").replace(/"/g, "'").replace(/\s+/g, " ");
 }
 
+const SOURCES_HEADING =
+  /^\s{0,3}(?:#{1,6}\s+)?(?:\*\*|__)?(?:sources|references|kaynaklar)(?::\s*(?:\*\*|__)?|(?:\*\*|__)?:?)\s*$/i;
+const LIST_ITEM = /^\s*(?:[-*+]|\d{1,3}[.)])\s+\S/;
+const ITEM_URL = /https?:\/\/[^\s<>()"']+/gi;
+
+/** The same page whatever fragment, `www.`, trailing slash or host case a reply writes it with. */
+function sourceKey(url: string): string | undefined {
+  try {
+    const parsed = new URL(url);
+    parsed.hash = "";
+    parsed.hostname = parsed.hostname.replace(/^www\./, "");
+    return parsed.href.replace(/\/$/, "");
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Drop a reply's closing "Sources:" link list when every link in it is already one of the turn's
+ * source cards, so the pages are not listed twice. Any other ending is left as written.
+ */
+export function dropRepeatedSourcesList(text: string, sources: readonly SearchSource[]): string {
+  if (sources.length === 0) return text;
+  const lines = text.trimEnd().split("\n");
+  let index = lines.length - 1;
+  const items: string[] = [];
+  while (index >= 0 && LIST_ITEM.test(lines[index]!)) items.push(lines[index--]!);
+  while (index >= 0 && !lines[index]!.trim()) index--;
+  if (!items.length || index < 0 || !SOURCES_HEADING.test(lines[index]!)) return text;
+  const before = lines.slice(0, index).join("\n");
+  // An open fence means the "list" is code.
+  if ((before.match(/^\s*(?:```|~~~)/gm)?.length ?? 0) % 2 === 1) return text;
+  const known = new Set(sources.map((source) => sourceKey(source.url)));
+  const covered = items.every((item) => {
+    const urls = [...item.matchAll(ITEM_URL)].map((match) =>
+      sourceKey(match[0].replace(/[.,;:!?]+$/, "")),
+    );
+    return urls.length > 0 && urls.every((key) => key !== undefined && known.has(key));
+  });
+  return covered ? before.trimEnd() : text;
+}
+
 /**
  * Turn `[n]` in reply prose into a link to the nth source. The title and domain ride on the
  * link title, so hovering shows where the claim came from. Code is left alone, and a number

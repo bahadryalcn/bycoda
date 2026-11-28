@@ -367,6 +367,19 @@ test.describe("surface modes", () => {
     await expect(row).toHaveCSS("opacity", "1");
   });
 
+  test("actions=always keeps the action row quiet until its reply is hovered", async ({ page }) => {
+    await open(page, { actions: "always" });
+    const reply = page.locator("[data-transcript-reply]").first();
+    const row = reply.locator("[data-transcript-actions-row]").first();
+    await page.mouse.move(0, 0);
+    await expect(row).toHaveCSS("opacity", "0.4");
+    await page.mouse.move(640, 300);
+    await page.mouse.wheel(0, -4000);
+    await expect(reply).toBeInViewport();
+    await reply.hover({ position: { x: 20, y: 20 } });
+    await expect(row).toHaveCSS("opacity", "1");
+  });
+
   test("reduced transparency makes the reply opaque and drops the backdrop filter", async ({
     page,
     browserName,

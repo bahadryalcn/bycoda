@@ -11,6 +11,7 @@ import {
   translationTargets,
   translationErrorKind,
   repromptReference,
+  unwrapEchoedQuotes,
 } from "./translation";
 import {
   selectedTextOffset,
@@ -214,5 +215,24 @@ describe("offline translation routing", () => {
       "Merhaba, then Hello again",
     );
     expect(selectedTextOffset(value, "Missing", 0)).toBe(-1);
+  });
+});
+
+describe("echoed JSON quotes", () => {
+  it("drops wrapping quotes the source did not have", () => {
+    const source = "Dikkat etmen gereken bir şey";
+    expect(unwrapEchoedQuotes('"Something you need to pay attention to"', source)).toBe(
+      "Something you need to pay attention to",
+    );
+    expect(unwrapEchoedQuotes("“Something”", source)).toBe("Something");
+    // A streamed partial loses its opening quote before the closing one arrives.
+    expect(unwrapEchoedQuotes('"Something you', source)).toBe("Something you");
+    expect(unwrapEchoedQuotes('"', source)).toBe("");
+  });
+
+  it("keeps quotes the source had and quotes inside the text", () => {
+    expect(unwrapEchoedQuotes('"Hello"', '"Merhaba"')).toBe('"Hello"');
+    expect(unwrapEchoedQuotes('Say "hello"', "Merhaba de")).toBe('Say "hello"');
+    expect(unwrapEchoedQuotes("partial ", "kısmi")).toBe("partial ");
   });
 });

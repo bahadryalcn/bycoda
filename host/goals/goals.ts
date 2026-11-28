@@ -386,8 +386,33 @@ export class HostGoals {
         await this.store.db.checkAuthorization();
         await this.tasks.delete(task.id, false);
       }
-    const deleted = await this.store.db.prepare("DELETE FROM goals WHERE id=?").run(id);
-    if (Number(deleted.changes) > 0) this.store.afterCommit(() => this.onDelete?.({ id }));
+    await this.store.transaction(async () => {
+      const deleted = await this.store.db.prepare("DELETE FROM goals WHERE id=?").run(id);
+      if (Number(deleted.changes) > 0) {
+        await this.closeAssistantJob(id);
+        this.store.afterCommit(() => this.onDelete?.({ id }));
+      }
+    });
+  }
+  /** An Assistant job whose goal was deleted would be a permanent orphan; close it with the goal.
+   * Written straight to the job row (version bumped like the repository does), not through
+   * `controlGoal`, which would look for the goal just removed. */
+  private async closeAssistantJob(goalId: string): Promise<void> {
+    if (!goalId.startsWith("assistant-")) return;
+    const table = await this.store.db
+      .prepare("SELECT 1 AS found FROM sqlite_master WHERE type='table' AND name='assistant_jobs'")
+      .get();
+    if (!table) return;
+    const now = this.now();
+    await this.store.db
+      .prepare(
+        `UPDATE assistant_jobs SET
+           value=json_set(value,'$.status','cancelled','$.summary','Goal deleted by owner.','$.updatedAt',?,'$.version',version+1),
+           version=version+1, updated_at=?
+         WHERE json_extract(value,'$.goalId')=? AND deleted_at IS NULL
+           AND json_extract(value,'$.status') NOT IN ('done','failed','cancelled')`,
+      )
+      .run(now, now, goalId);
   }
   /** No cleanup or cancellation here: the exact chain was already retired. */
   async deleteStoppedAssistantGoal(id: string, expectedValue: string): Promise<void> {

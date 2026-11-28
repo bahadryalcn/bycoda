@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearProjectModelChoice,
   clearProjectProviders,
+  groupProviderKey,
+  isProviderHidden,
+  loadOwnProjectProviderSettings,
   loadProjectProviderSettings,
+  setProjectGroupChainReader,
+  setProjectProviderAccount,
   projectProviderSettingsPersisted,
   projectProvidersRevision,
   rebaseProjectProviders,
@@ -121,5 +126,72 @@ describe("project provider settings", () => {
     });
     setProjectProviderHidden("/repo/a", "grok", true);
     expect(projectProviderSettingsPersisted()).toBe(false);
+  });
+});
+
+describe("group provider settings", () => {
+  let storage: Map<string, string>;
+  // "/repo/a" sits in group "inner", which sits in workspace group "outer".
+  const chains: Record<string, string[]> = { "/repo/a": ["inner", "outer"] };
+
+  beforeEach(() => {
+    storage = new Map();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        storage.set(key, value);
+      },
+    });
+    setProjectGroupChainReader((project) => chains[project] ?? []);
+  });
+
+  afterEach(() => {
+    setProjectGroupChainReader(undefined);
+    vi.unstubAllGlobals();
+  });
+
+  it("resolves project over nearest group over outer group, field by field", () => {
+    const outer = groupProviderKey("outer");
+    const inner = groupProviderKey("inner");
+    setProjectDefaultProvider(outer, "codex", "codex:gpt-5");
+    setProjectSessionDefaults(outer, "claude", { effort: "low", extras: { fast: "true" } });
+    setProjectProviderHidden(outer, "grok", true);
+    setProjectSessionDefaults(inner, "claude", { effort: "high" });
+    setProjectProviderAccount(inner, "claude", "work");
+    setProjectDefaultModel("/repo/a", "claude", "claude:opus-5");
+    expect(loadProjectProviderSettings("/repo/a")).toEqual({
+      defaultHarness: "codex",
+      defaultModel: "codex:gpt-5",
+      accounts: { claude: "work" },
+      models: { claude: "claude:opus-5" },
+      defaults: { claude: { effort: "high", extras: { fast: "true" } } },
+      hidden: ["grok"],
+    });
+    // The editor reads what the project itself stores.
+    expect(loadOwnProjectProviderSettings("/repo/a")).toEqual({
+      models: { claude: "claude:opus-5" },
+    });
+    expect(isProviderHidden("/repo/a", "grok")).toBe(true);
+  });
+
+  it("applies a group to projects added later and after a project value is cleared", () => {
+    const inner = groupProviderKey("inner");
+    setProjectDefaultModel(inner, "claude", "claude:sonnet-5");
+    chains["/repo/new"] = ["inner"];
+    expect(loadProjectProviderSettings("/repo/new").models).toEqual({ claude: "claude:sonnet-5" });
+    setProjectDefaultModel("/repo/new", "claude", "claude:opus-5");
+    expect(loadProjectProviderSettings("/repo/new").models).toEqual({ claude: "claude:opus-5" });
+    clearProjectModelChoice("/repo/new", "claude");
+    expect(loadProjectProviderSettings("/repo/new").models).toEqual({ claude: "claude:sonnet-5" });
+  });
+
+  it("keeps group records apart from project paths and resolves a group over its parents", () => {
+    setProjectDefaultModel(groupProviderKey("outer"), "codex", "codex:gpt-5");
+    chains[groupProviderKey("inner")] = ["outer"];
+    expect(loadProjectProviderSettings(groupProviderKey("inner")).models).toEqual({
+      codex: "codex:gpt-5",
+    });
+    expect(loadOwnProjectProviderSettings(groupProviderKey("inner"))).toEqual({});
+    expect(loadProjectProviderSettings("group-outer")).toEqual({});
   });
 });

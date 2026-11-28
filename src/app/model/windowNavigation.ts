@@ -253,9 +253,10 @@ export function useWindowNavigation(
             let error: string | undefined;
             try {
               const own = { ...current.current.state, label };
+              // A tab closed while its turn runs keeps the native claim until the process exits,
+              // so the native owner decides; the handler reopens such a conversation here.
               if (payload.target.kind === "session" && payload.target.requireOwned) {
                 if (
-                  !own.sessionIds.includes(payload.target.sessionId) ||
                   !(await invoke<boolean>("verify_session_window_owner", {
                     sessionId: payload.target.sessionId,
                   }))

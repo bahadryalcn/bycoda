@@ -4,8 +4,10 @@ import { t, useLocale } from "../../../shared/i18n";
 import { HARNESS_TITLE, type HarnessId } from "../../../shared/model/harnessIdentity";
 import { defaultSessionChoice, loadHiddenPickerProviders } from "../../sessions/public/models";
 import {
+  inheritedProjectProviderKey,
+  loadOwnProjectProviderSettings,
   loadProjectProviderSettings,
-  storedProjectAccountId,
+  type ProjectProviderSettings,
   type ProviderSessionDefaults,
 } from "../../sessions/public/projectProviders";
 import {
@@ -13,11 +15,15 @@ import {
   globalProviderSessionDefaults,
 } from "../../sessions/public/providerSessionDefaults";
 import {
+  MIXED_VALUE,
   accountDraftKey,
+  agreedSessionDefaults,
+  agreedValue,
   overlaySessionDefaults,
   recordField,
   recordSessionDefaults,
   changeSize,
+  targetStoreKey,
   withChange,
   type DefaultsDraft,
   type DefaultsTarget,
@@ -44,10 +50,19 @@ import {
 /** Past this many providers a segmented control stops fitting its row; a Select takes over. */
 const MAX_SEGMENTED_PROVIDERS = 4;
 
+const isKey = (key: string | undefined): key is string => !!key;
+
+/** The account a target itself stores for a provider; a pinned default on it wins. */
+function ownAccount(settings: ProjectProviderSettings, harness: HarnessId): string | undefined {
+  return (
+    (settings.defaultHarness === harness ? settings.defaultAccount : undefined) ??
+    settings.accounts?.[harness]
+  );
+}
+
 /** The provider new conversations start with for a target, before pending changes. */
 export function storedDefaultProvider(target: DefaultsTarget): HarnessId {
-  // Groups write into each project, so before saving they show what Global resolves to.
-  return defaultSessionChoice(target.kind === "project" ? target.path : undefined).harness;
+  return defaultSessionChoice(targetStoreKey(target)).harness;
 }
 
 /**
@@ -57,6 +72,7 @@ export function storedDefaultProvider(target: DefaultsTarget): HarnessId {
 export function ProviderDefaultsPanel({
   harness,
   target,
+  targets,
   draft,
   onDraftChange,
   section,
@@ -76,12 +92,18 @@ export function ProviderDefaultsPanel({
   accountScope: Partial<Record<HarnessId, string>>;
   onAccountScopeChange: (harness: HarnessId, accountId: string) => void;
   harness: HarnessId;
+  /** The previewed target: the rows show its values. */
   target: DefaultsTarget;
+  /** Every chosen target; Save writes the change set to each. Defaults to `[target]`. */
+  targets?: readonly DefaultsTarget[];
   draft: DefaultsDraft;
   onDraftChange: (next: DefaultsDraft) => void;
 }) {
   useLocale();
-  const project = target.kind === "project" ? target.path : null;
+  // A project path or a group's key; the rows show what it stores over what it inherits.
+  const project = targetStoreKey(target) ?? null;
+  const parentKey = project ? inheritedProjectProviderKey(project) : undefined;
+  const own = loadOwnProjectProviderSettings(project ?? undefined);
   const globalModel = globalModelFor(harness);
   const accountId =
     target.kind === "global" &&
@@ -96,8 +118,7 @@ export function ProviderDefaultsPanel({
 
   // Project and group targets save which account the provider starts on; the rows below then
   // inherit through that account. Global keeps its scope switch instead.
-  const storedAccount =
-    target.kind === "project" ? storedProjectAccountId(project ?? undefined, harness) : undefined;
+  const storedAccount = project ? ownAccount(own, harness) : undefined;
   const projectAccount =
     target.kind === "global"
       ? undefined
@@ -110,9 +131,11 @@ export function ProviderDefaultsPanel({
     ? projectAccount
     : undefined;
   const inheritedModel =
+    (parentKey ? loadProjectProviderSettings(parentKey).models?.[harness] : undefined) ??
     (knownProjectAccount
       ? accountSessionDefaults(harness, knownProjectAccount).model
-      : undefined) ?? globalModel;
+      : undefined) ??
+    globalModel;
 
   let base: ProviderSessionDefaults;
   let inherited: ProviderSessionDefaults;
@@ -127,17 +150,42 @@ export function ProviderDefaultsPanel({
     inherited = defaultsScope.inheritedProviderDefaults(harness, false);
     storedModel = globalModel;
   } else {
-    base = project ? (loadProjectProviderSettings(project).defaults?.[harness] ?? {}) : {};
-    inherited = defaultsScope.inheritedProviderDefaults(harness, true, knownProjectAccount);
+    base = own.defaults?.[harness] ?? {};
+    inherited = defaultsScope.inheritedProviderDefaults(
+      harness,
+      true,
+      knownProjectAccount,
+      parentKey,
+    );
     storedModel = project ? storedProjectModel(project, harness) : undefined;
   }
+  const storedHidden = (own.hidden ?? []).includes(harness);
+  // Several groups or projects share one change set: a pick is compared with what they all
+  // store (or a mixed marker), so it reaches every target, not just the previewed one.
+  const shared = !accountId ? (targets ?? [target]).map(targetStoreKey).filter(isKey) : [];
+  const several = shared.length > 1;
+  const owns = several ? shared.map((key) => loadOwnProjectProviderSettings(key)) : [];
+  const recordBase = several
+    ? agreedSessionDefaults(owns.map((layer) => layer.defaults?.[harness] ?? {}))
+    : base;
+  const recordModel = several
+    ? agreedValue(shared.map((key) => storedProjectModel(key, harness)))
+    : storedModel;
+  const recordAccount = several
+    ? agreedValue(owns.map((layer) => ownAccount(layer, harness) ?? null))
+    : (storedAccount ?? null);
+  const recordHidden = several
+    ? agreedValue(owns.map((layer) => (layer.hidden ?? []).includes(harness)))
+    : storedHidden;
+  const mixed =
+    several &&
+    [recordModel, recordAccount, recordHidden, recordBase.effort, recordBase.runtimeMode]
+      .concat(Object.values(recordBase.extras ?? {}))
+      .includes(MIXED_VALUE);
   const modelValue = change?.model !== undefined ? (change.model ?? undefined) : storedModel;
   const selectedModel = modelValue ?? inheritedModel;
 
   const hiddenGlobally = loadHiddenPickerProviders().includes(harness);
-  const storedHidden = project
-    ? (loadProjectProviderSettings(project).hidden ?? []).includes(harness)
-    : false;
 
   // Helpers: All providers (the Host's shared layer) unless this provider keeps its own values.
   const [helperChoice, setHelperChoice] = useState<Partial<Record<HarnessId, "all" | "provider">>>(
@@ -224,6 +272,13 @@ export function ProviderDefaultsPanel({
 
   return (
     <>
+      {mixed ? (
+        <Text as="p" size="caption" tone="secondary">
+          {t(
+            "The chosen targets store different values for some settings; the rows show the first one. A value you pick is saved to all of them.",
+          )}
+        </Text>
+      ) : null}
       <ProviderDefaultsForm
         key={`${harness}:${accountId ?? ""}`}
         harness={harness}
@@ -307,19 +362,19 @@ export function ProviderDefaultsPanel({
         inheritedDefaults={inherited}
         scopeDefaults={overlaySessionDefaults(base, change)}
         onSessionDefaultsChange={(next) =>
-          onDraftChange(withChange(draft, slot, recordSessionDefaults(change, base, next)))
+          onDraftChange(withChange(draft, slot, recordSessionDefaults(change, recordBase, next)))
         }
         inherits={inherits}
         modelOverride={inherits ? modelValue : undefined}
         globalModel={inherits ? inheritedModel : undefined}
         onModelChange={(model) =>
-          onDraftChange(withChange(draft, slot, recordField(change, "model", model, storedModel)))
+          onDraftChange(withChange(draft, slot, recordField(change, "model", model, recordModel)))
         }
         onModelReset={
           inherits
             ? () =>
                 onDraftChange(
-                  withChange(draft, slot, recordField(change, "model", null, storedModel)),
+                  withChange(draft, slot, recordField(change, "model", null, recordModel)),
                 )
             : undefined
         }
@@ -341,7 +396,7 @@ export function ProviderDefaultsPanel({
                   withChange(
                     draft,
                     slot,
-                    recordField(change, "account", id || null, storedAccount ?? null),
+                    recordField(change, "account", id || null, recordAccount),
                   ),
                 )
               }
@@ -356,7 +411,11 @@ export function ProviderDefaultsPanel({
                 locked: hiddenGlobally,
                 onChange: (visible) =>
                   onDraftChange(
-                    withChange(draft, slot, recordField(change, "hidden", !visible, storedHidden)),
+                    withChange(
+                      draft,
+                      slot,
+                      recordField(change, "hidden", !visible, recordHidden as boolean),
+                    ),
                   ),
               }
         }

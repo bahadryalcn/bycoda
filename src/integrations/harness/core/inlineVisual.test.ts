@@ -106,6 +106,19 @@ it("retains a stored visual reference and rejects references that could name a p
   ).toBeUndefined();
 });
 
+it("recognizes a render call whose title is the friendly label and whose kind names the tool", () => {
+  const ref = { version: 2, id: "b".repeat(64), title: "Tabs", height: 236 };
+  const session = applyHarnessEvent(newSession("claude", "/tmp"), {
+    type: "tool.updated",
+    callId: "visual",
+    title: "visuals render",
+    kind: "mcp__bycoda-conversation__conversation_visuals_render",
+    status: "completed",
+    detail: JSON.stringify({ bycodaInlineVisual: ref }),
+  });
+  expect(session.blocks[0].inlineVisual).toEqual(ref);
+});
+
 it("keeps standards mode and lets theme values never escape the base sheet", () => {
   const page = sandboxedInlineVisual("<!DOCTYPE html><html><body>x</body></html>", true, {
     "--background": "red;}</style><script>alert(1)</script>",

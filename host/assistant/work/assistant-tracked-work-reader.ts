@@ -12,10 +12,14 @@ import type { HostAutomationRun } from "../../../src/features/automations/model/
 import type { HostGoal } from "../../../src/features/tasks/model/hostGoals";
 import type { HostTask } from "../../../src/features/tasks/model/hostTasks";
 import type { CrewRun } from "../../../src/features/crews/model/crew";
+import type { HostSessionSummary } from "../../../src/features/connections/model/protocol";
+import { failedTurnOf, notifies } from "../../push/push-events";
 import { confirmedSilence } from "../../execution/confirmed-silence";
 import { describeVerification } from "./assistant-goal-verification";
 
-export type TrackedKind = "goal" | "task" | "crew" | "job" | "automation";
+export type TrackedKind = "goal" | "task" | "crew" | "job" | "automation" | "session";
+/** Who asked for the follow; later narration and urgency read it. */
+export type TrackedRequester = "assistant" | "owner";
 export type TrackedState =
   | "tracked"
   | "active"
@@ -35,17 +39,63 @@ export type TrackedWork = {
   state: TrackedState;
   stateAt: number;
   terminalAt?: number;
+  /** Set for followed sessions. */
+  requestedBy?: TrackedRequester;
+  /** Followed sessions report finishes and anything needing the owner. */
+  notify?: "done-and-attention";
 };
 export type TrackedObservation = {
-  state: Exclude<TrackedState, "tracked">;
+  /** `tracked` leaves the follow unchanged: nothing has started yet. */
+  state: TrackedState;
+  /** Distinguishes repeated notable states of one followed session (one per turn). */
+  turn?: string;
   summary?: string;
   waitingReason?: "error" | "planApproval" | "owner";
   verification?: string;
 };
 export type TrackedWorkReader = (
-  item: Pick<TrackedWork, "kind" | "id">,
+  item: Pick<TrackedWork, "kind" | "id"> &
+    Partial<Pick<TrackedWork, "state" | "projectId" | "createdAt">>,
   context: { now: number; stallMs: number },
 ) => Promise<TrackedObservation | undefined>;
+/** The session list summary of one session, desktop-live sessions included. */
+export type TrackedSessionReader = (
+  projectId: string,
+  sessionId: string,
+) => Promise<HostSessionSummary | undefined> | undefined;
+
+/**
+ * A followed session read from the same summary fields push events use. Idle counts as finished
+ * only after the turn was seen running or showed activity after the follow began.
+ */
+function sessionObservation(
+  store: HostStore,
+  summary: HostSessionSummary,
+  item: Partial<Pick<TrackedWork, "state" | "createdAt">>,
+  now: number,
+  stallMs: number,
+): TrackedObservation {
+  const activityAt = summary.runActivity?.lastActivityAt ?? summary.lastActivityAt;
+  const turn = failedTurnOf(summary) ?? String(activityAt ?? summary.updatedAt);
+  if (summary.needsInput) return { state: "waiting", waitingReason: "owner", turn };
+  if (summary.status === "running") {
+    const silentFor = confirmedSilence(store, activityAt ?? summary.updatedAt, now);
+    return { state: silentFor >= stallMs ? "stalled" : "active", turn };
+  }
+  const progressed =
+    item.state === "active" ||
+    item.state === "stalled" ||
+    item.state === "waiting" ||
+    (activityAt ?? 0) > (item.createdAt ?? Infinity);
+  if (!progressed) return { state: "tracked" };
+  if (summary.issue === "failed")
+    return {
+      state: "failed",
+      turn: failedTurnOf(summary),
+      summary: summary.issueMessage?.slice(0, 1000),
+    };
+  return { state: "done", turn };
+}
 
 /** Whether every running session of the work has been silent for the stall window. */
 async function silent(
@@ -116,8 +166,18 @@ const row = async (store: HostStore, sql: string, id: string) => {
 };
 
 /** Read-only canonical status of work the assistant tracks; it never writes these records. */
-export function storeTrackedWorkReader(store: HostStore): TrackedWorkReader {
+export function storeTrackedWorkReader(
+  store: HostStore,
+  readSession?: TrackedSessionReader,
+): TrackedWorkReader {
   const reader: TrackedWorkReader = async (item, { now, stallMs }) => {
+    if (item.kind === "session") {
+      if (!readSession || !item.projectId) return undefined;
+      const summary = await readSession(item.projectId, item.id);
+      return summary && notifies(summary)
+        ? sessionObservation(store, summary, item, now, stallMs)
+        : undefined;
+    }
     if (item.kind === "task") {
       const task = (await row(store, "SELECT value FROM tasks WHERE id=?", item.id)) as
         | HostTask

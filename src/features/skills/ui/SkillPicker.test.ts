@@ -36,13 +36,8 @@ describe("native command picker", () => {
         skills: [SESSION_FOLDER_COMMAND, PLAN_COMMAND, COMPACT_COMMAND, ...native],
         query: "",
         active: 0,
-        creating: false,
-        cwd: "/repo",
         onActive: vi.fn(),
         onPick: vi.fn(),
-        onStartCreate: vi.fn(),
-        onCancelCreate: vi.fn(),
-        onCreate: vi.fn(),
       }),
     );
     expect(html).toContain("/omp:plan");
@@ -55,5 +50,47 @@ describe("native command picker", () => {
     expect(html).toContain("&lt;reviewer&gt; [path]");
     expect(html).toContain("omp · custom");
     expect(html).toContain("list --all");
+  });
+});
+
+describe("skill picker size", () => {
+  const skills = (count: number): Skill[] =>
+    Array.from({ length: count }, (_, index) => ({
+      kind: "file",
+      name: `skill-${index}`,
+      invocation: `skill-${index}`,
+      description: "",
+      path: `/skills/skill-${index}/SKILL.md`,
+      scope: "user",
+      source: "agents",
+    })) as Skill[];
+  const options = (count: number) =>
+    renderToStaticMarkup(
+      createElement(SkillPicker, {
+        skills: skills(count),
+        query: "",
+        active: 0,
+        onActive: vi.fn(),
+        onPick: vi.fn(),
+      }),
+    ).split('role="option"').length - 1;
+
+  it("mounts every row of a short list and only a window of a long one", () => {
+    expect(options(12)).toBe(12);
+    expect(options(300)).toBeLessThan(60);
+  });
+
+  it("offers no skill creation", () => {
+    expect(
+      renderToStaticMarkup(
+        createElement(SkillPicker, {
+          skills: skills(3),
+          query: "",
+          active: 0,
+          onActive: vi.fn(),
+          onPick: vi.fn(),
+        }),
+      ),
+    ).not.toContain("New skill");
   });
 });

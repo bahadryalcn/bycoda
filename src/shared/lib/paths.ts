@@ -270,6 +270,9 @@ export function resolveWorkspaceFileReference(
   href: string,
   cwd?: string,
 ): { path: string; navigation?: { line: number; column?: number } } | undefined {
+  // A lone separator in prose ("a.png / b.png") names no file; it must not become the root folder.
+  const named = href.trim().replace(/(?::\d+(?::\d+)?|#L\d+(?:-L\d+)?)$/, "");
+  if (/^[\\/]+$/.test(named)) return undefined;
   return parseWorkspaceFileReference(href, cwd, true);
 }
 

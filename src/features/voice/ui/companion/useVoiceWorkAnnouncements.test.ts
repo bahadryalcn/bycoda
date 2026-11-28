@@ -2,7 +2,11 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { VoiceUpdate } from "../../model/voiceWorkAnnouncements";
+import {
+  HostNarrationDedupe,
+  settleHostNarration,
+  type VoiceUpdate,
+} from "../../model/voiceWorkAnnouncements";
 import {
   VoiceWorkLedger,
   type VoiceWorkEntry,
@@ -113,4 +117,59 @@ it("skips entries another announcer reports", async () => {
   );
   expect(ledger.entries()[0]?.progress).toBe("finished");
   expect(deliver).not.toHaveBeenCalled();
+});
+
+it("announces a failed session as failed and a waiting session as needing the owner", async () => {
+  const ledger = memoryLedger();
+  started(ledger);
+  const deliver = vi.fn((_update: VoiceUpdate) => true);
+  const base = { ledger, jobs: [], open: true, deliver };
+  const status = (session: { id: string; failed?: boolean; needsInput?: boolean }) => ({
+    failed: session.failed === true,
+    needsInput: session.needsInput === true,
+  });
+  const render = (sessions: Props["sessions"]) =>
+    act(async () => root.render(createElement(Probe, { ...base, status, sessions })));
+  await render([{ id: "s1", busy: true }]);
+  await render([{ id: "s1", busy: true, needsInput: true } as never]);
+  expect(deliver).toHaveBeenCalledOnce();
+  expect(deliver.mock.calls[0]?.[0].speech).toMatch(/^Needs your input:/u);
+  await render([{ id: "s1", busy: false, failed: true } as never]);
+  expect(deliver).toHaveBeenCalledTimes(2);
+  expect(deliver.mock.calls[1]?.[0].speech).toMatch(/^Failed:/u);
+  expect(deliver.mock.calls[1]?.[0].data).not.toContain("finished");
+});
+
+async function failedWithHostOutcome(outcome: "played" | "unplayed") {
+  const ledger = memoryLedger();
+  started(ledger);
+  const dedupe = new HostNarrationDedupe();
+  settleHostNarration(dedupe, "notification:tracked:session:s1:failed:t1", outcome);
+  const speak = vi.fn((_update: VoiceUpdate) => true);
+  // The companion's deliver: stay quiet when the Host already played the same session state.
+  const deliver = (update: VoiceUpdate) => dedupe.hostCovers(update.keys) || speak(update);
+  const props = {
+    ledger,
+    jobs: [],
+    open: true,
+    deliver,
+    status: () => ({ failed: true, needsInput: false }),
+  };
+  await act(async () =>
+    root.render(createElement(Probe, { ...props, sessions: [{ id: "s1", busy: true }] })),
+  );
+  await act(async () =>
+    root.render(createElement(Probe, { ...props, sessions: [{ id: "s1", busy: false }] })),
+  );
+  return speak;
+}
+
+it("stays quiet for a failure the Host already played", async () => {
+  expect(await failedWithHostOutcome("played")).not.toHaveBeenCalled();
+});
+
+it("still announces a failure when the Host claim was aborted or failed to play", async () => {
+  const speak = await failedWithHostOutcome("unplayed");
+  expect(speak).toHaveBeenCalledOnce();
+  expect(speak.mock.calls[0]?.[0].speech).toMatch(/^Failed:/u);
 });

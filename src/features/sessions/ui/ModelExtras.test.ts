@@ -8,6 +8,7 @@ import {
   resolveModel,
   modelsFor,
   saveModelEnabled,
+  savePickerProviderVisible,
   setHarnessModels,
 } from "../model/models";
 vi.mock("./modelSource", () => ({
@@ -194,6 +195,31 @@ it("offers enabled Claude models in unified advisor choices", () => {
   expect(options.some((o) => o.textContent?.includes("Opus 5"))).toBe(true);
   expect(options.some((o) => o.textContent?.includes("Haiku"))).toBe(false);
   expect(container.querySelector('[aria-label="Subagent model"]')).toBeNull();
+});
+
+it("offers no advisor choices from a provider turned off in Settings", () => {
+  setHarnessModels("claude", [
+    { id: "claude:sonnet-5", harness: "claude", name: "Sonnet 5", nativeId: "sonnet-5" },
+  ]);
+  setHarnessModels("codex", [
+    { id: "codex:gpt-6", harness: "codex", name: "GPT 6", nativeId: "gpt-6" },
+  ]);
+  savePickerProviderVisible("codex", false);
+  act(() =>
+    root.render(
+      createElement(ModelExtras, {
+        harness: "claude",
+        model: "claude:sonnet-5",
+        values: { crossAdvisor: encodeAdvisor({ harness: "claude", model: "claude:sonnet-5" })! },
+        onSettingsChange: vi.fn(),
+      }),
+    ),
+  );
+  act(() => container.querySelector<HTMLButtonElement>('[aria-label="Extras"]')!.click());
+  act(() => advisorModel().click());
+  const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+  expect(options.some((o) => o.textContent?.includes("Sonnet 5"))).toBe(true);
+  expect(options.some((o) => o.textContent?.includes("GPT 6"))).toBe(false);
 });
 
 it("retains the saved accountless advisor value in the native select", () => {

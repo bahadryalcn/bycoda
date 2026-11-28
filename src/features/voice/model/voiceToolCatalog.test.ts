@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { voiceToolCatalog } from "../../../../host/voice/voice-tools";
+import { voiceTools } from "./voiceToolSchemas";
+import { voiceWorkspaceTools } from "./voiceWorkspaceActions";
 import {
   readVoiceToolCatalog,
   selectVoiceTools,
@@ -307,5 +309,19 @@ describe("voice tool discovery", () => {
           `${label}: ${query}`,
         ).toBeGreaterThan(0);
       }
+  });
+});
+
+describe("voice tool descriptions about started work", () => {
+  const followed =
+    "Started work is followed automatically; you will be told when it finishes, fails or needs the owner. Do not offer time reminders for completion.";
+  it("tells the model that work it starts is followed automatically", () => {
+    for (const name of ["give_jobs", "submit_work"])
+      expect(voiceTools.find((entry) => entry.name === name)?.description, name).toContain(
+        followed,
+      );
+    expect(
+      voiceWorkspaceTools.find((entry) => entry.name === "workspace.sessions.create")?.description,
+    ).toContain(followed);
   });
 });

@@ -8,7 +8,8 @@ export type VoiceJobHold =
   | "disabled"
   | "limits"
   | "noModel"
-  | "dependency";
+  | "dependency"
+  | "permission";
 type ReceiptJob = { id: string; title: string; status: string };
 
 const NEXT: Record<VoiceJobHold, string> = {
@@ -27,6 +28,8 @@ const NEXT: Record<VoiceJobHold, string> = {
     "Jobs wait because every model in the pool is at its limit; they start after the limit resets.",
   noModel:
     "Jobs wait because no model in the pool can run them; the owner can add one in Room settings.",
+  permission:
+    "Jobs wait because the assistant's permission level does not allow changing this project; the owner can raise it in Room settings.",
   dependency:
     "A job waits for the job it was told to follow; it starts when that job is done, and stays queued if that job failed or was cancelled.",
 };

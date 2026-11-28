@@ -1,62 +1,223 @@
-import type { ComponentProps } from "react";
+import { createContext, useContext, type ComponentProps, type ReactNode } from "react";
 import { useT } from "../../../shared/i18n";
+import { surfaceAttributes } from "../../../shared/ui/Surface";
+import { AgentMarkdown } from "./AgentMarkdown";
 import { Badge } from "../../../shared/ui/Badge";
+import { Button } from "../../../shared/ui/Button";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { HarnessIcon } from "../../../shared/ui/identity/HarnessIcon";
-import { surfaceAttributes } from "../../../shared/ui/Surface";
+import { Check, ChevronRight } from "../../../shared/ui/icons";
 import { Text } from "../../../shared/ui/Text";
 import { WorkingIndicator } from "../../../shared/ui/WorkingIndicator";
+import { advisorPhase, type DockAgentStatus } from "../model/activityDock";
 import { useAdvisorModelName } from "../model/reactiveReads";
-import type { Block } from "../model/session";
-import { toolCallState } from "../model/transcriptActivity";
-import { AgentMarkdown } from "./AgentMarkdown";
+import type { Block, HarnessId } from "../model/session";
+import { requestViewSubagent } from "./subagentFocus";
+import { AdvisorBadge } from "./SubagentRowContent";
+
+/** The advisor mark and its outcome: shared by the advisor rows and the advisor panel. */
+export function AdvisorStatus({
+  status,
+  needsInput = false,
+  note,
+}: {
+  status: DockAgentStatus;
+  needsInput?: boolean;
+  /** A short caption after the state, such as advice the provider kept back. */
+  note?: string;
+}) {
+  const t = useT();
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5" data-advisor-status={status}>
+      <AdvisorBadge />
+      {needsInput && status === "running" ? (
+        <Badge size="xs" appearance="subtle" tone="warning">
+          {t("Needs input")}
+        </Badge>
+      ) : status === "done" ? (
+        <Check className="icon-xs shrink-0" tone="success" strokeWidth={2} aria-label={t("Done")} />
+      ) : status === "failed" ? (
+        <Badge size="xs" appearance="subtle" tone="danger">
+          {t("Failed")}
+        </Badge>
+      ) : status === "interrupted" || status === "stopped" ? (
+        <Badge size="xs" appearance="subtle" tone="warning">
+          {status === "stopped" ? t("Stopped by you") : t("Interrupted")}
+        </Badge>
+      ) : null}
+      {note ? (
+        <Text size="caption" tone="muted" truncate className="min-w-0">
+          {note}
+        </Text>
+      ) : null}
+    </span>
+  );
+}
+
+/**
+ * One advisor consultation as a transcript step, the same for Claude's built-in advisor and an
+ * advisor on another provider: who was consulted, the state, and, when there is something to
+ * read, the whole row opens it in the session's side panel. `actions` (Stop) sit beside the row
+ * and never open it.
+ */
+export function AdvisorLine({
+  harness,
+  model,
+  status,
+  needsInput,
+  note,
+  embedded,
+  onOpen,
+  inlineBody,
+  actions,
+  footer,
+}: {
+  harness?: HarnessId;
+  model?: string;
+  status: DockAgentStatus;
+  needsInput?: boolean;
+  /** A caption after the state: the question asked, or advice the provider kept back. */
+  note?: string;
+  /** Inside the reply surface, which owns the gutter. */
+  embedded: boolean;
+  /** Present when there is advice or a run to open in the side panel. */
+  onOpen?: () => void;
+  /** Where no side panel listens, the advice opens under the row instead. */
+  inlineBody?: ReactNode;
+  actions?: ReactNode;
+  /** A line under the row, such as Retry or a failed Stop. */
+  footer?: ReactNode;
+}) {
+  const t = useT();
+  const running = status === "running";
+  // Only an answered consultation says "Consulted"; a failed or cut-off one names the advisor.
+  const label = running
+    ? model
+      ? t("Consulting {p0}…", { p0: model })
+      : t("Consulting the advisor…")
+    : status === "done"
+      ? model
+        ? t("Consulted {p0}", { p0: model })
+        : t("Consulted the advisor")
+      : model
+        ? t("Advisor: {p0}", { p0: model })
+        : t("Advisor");
+  const stateWord =
+    needsInput && running
+      ? t("Needs input")
+      : {
+          running: t("Running"),
+          done: t("Done"),
+          failed: t("Failed"),
+          stopped: t("Stopped by you"),
+          interrupted: t("Interrupted"),
+        }[status];
+  const description = [stateWord, note].filter(Boolean).join(", ");
+  const summary = (
+    <span className="flex min-w-0 flex-1 items-center gap-1.5">
+      {harness ? <HarnessIcon harness={harness} size="sm" className="shrink-0" /> : null}
+      {running && !needsInput ? (
+        <WorkingIndicator size="sm" text={{ size: "secondary" }}>
+          {label}
+        </WorkingIndicator>
+      ) : (
+        <Text size="secondary" tone="inherit" truncate className="min-w-0">
+          {label}
+        </Text>
+      )}
+      <AdvisorStatus status={status} needsInput={needsInput} note={note} />
+    </span>
+  );
+  // The reply surface owns the gutter. The row pulls out by its own padding so its icon sits on
+  // the prose edge, like the activity steps around it.
+  return (
+    <div
+      data-advisor-row
+      data-advisor-state={status}
+      className={`flex min-w-0 flex-col py-0.5 ${embedded ? "-mx-(--ui-space-2)" : "px-2"}`}
+    >
+      <div className="flex min-w-0 items-center gap-1">
+        {onOpen ? (
+          <Button
+            variant="item"
+            type="button"
+            controlMinHeight="compact"
+            padding={{ inline: "md" }}
+            fullWidth
+            motion="none"
+            className="min-w-0 flex-1 text-start"
+            aria-label={t("Show advice from {p0}", { p0: model ?? t("Advisor") })}
+            aria-description={description}
+            endIcon={<ChevronRight className="icon-xs shrink-0" strokeWidth={1.75} aria-hidden />}
+            onClick={onOpen}
+            data-advisor-open
+          >
+            {summary}
+          </Button>
+        ) : inlineBody ? (
+          <Disclosure
+            variant="step"
+            chevron="end"
+            live={running}
+            summary={summary}
+            summaryLabel={t("Show advice from {p0}", { p0: model ?? t("Advisor") })}
+            aria-description={description}
+            className="min-w-0 flex-1"
+          >
+            {inlineBody}
+          </Disclosure>
+        ) : (
+          <Disclosure
+            variant="step"
+            collapsible={false}
+            live={running}
+            summary={summary}
+            className="min-w-0 flex-1"
+          />
+        )}
+        {actions}
+      </div>
+      {footer ? <div className="flex min-w-0 flex-col items-start gap-1 ps-2">{footer}</div> : null}
+    </div>
+  );
+}
 
 /**
  * The provider's own advisor (Claude Code's advisor tool) giving a second opinion inside the
- * main agent's turn. It is no separate session: one row names the advisor model and its state,
- * and the full advice opens below it when the owner expands the row.
+ * main agent's turn. It is no separate session: once the advisor's text arrived, the row opens
+ * it in the session's side panel; an encrypted or missing answer leaves a row with nothing to open.
  */
 export function AdvisorRow({
   block,
   modelSettings,
+  embedded = false,
+  sessionBusy = true,
   cwd,
   onOpenFile,
-  sessionBusy = true,
 }: {
   block: Block;
   modelSettings?: Record<string, string>;
-  cwd?: string;
-  onOpenFile?: ComponentProps<typeof AgentMarkdown>["onOpenFile"];
+  embedded?: boolean;
   /** False once the session is idle: a call still marked pending then never got its answer. */
   sessionBusy?: boolean;
+  cwd?: string;
+  onOpenFile?: ComponentProps<typeof AgentMarkdown>["onOpenFile"];
 }) {
   const t = useT();
-  const state = toolCallState(block);
+  const panel = useContext(AdvisorPanelHost);
   const model = useAdvisorModelName(modelSettings);
-  const advice = block.tool?.detail?.trim();
-  const status =
-    state === "pending" && !sessionBusy ? null : state === "pending" ? (
-      <WorkingIndicator size="sm" text={{ size: "caption" }}>
-        {t("Thinking…")}
-      </WorkingIndicator>
-    ) : state === "accepted" ? null : (
-      <Badge size="xs" appearance="subtle" tone="danger">
-        {t("Failed")}
-      </Badge>
-    );
-  const summary = (
-    <span className="flex min-w-0 items-center gap-2">
-      <HarnessIcon harness="claude" size="sm" className="shrink-0" />
-      <Text size="inherit" tone="inherit" truncate className="min-w-0">
-        {model ? `${t("Advisor")} · ${model}` : t("Advisor")}
-      </Text>
-      {status}
-    </span>
-  );
+  const status = advisorPhase(block, sessionBusy);
+  const advice = block.tool?.detail?.trim() ?? "";
   return (
-    <div data-advisor-row className="flex min-w-0 flex-col px-4 pbs-1 pbe-1.5">
-      {advice ? (
-        <Disclosure variant="plain" size="sm" textSize="caption" tone="secondary" summary={summary}>
+    <AdvisorLine
+      harness="claude"
+      model={model}
+      status={status}
+      note={status === "done" && !advice ? t("Advice not shared by the provider") : undefined}
+      embedded={embedded}
+      onOpen={advice && panel ? () => requestViewSubagent(block.id) : undefined}
+      inlineBody={
+        advice && !panel ? (
           <Text
             {...surfaceAttributes(
               { frame: "pane", edge: "inline-start" },
@@ -68,12 +229,14 @@ export function AdvisorRow({
           >
             <AgentMarkdown text={advice} revealOnMount={false} cwd={cwd} onOpenFile={onOpenFile} />
           </Text>
-        </Disclosure>
-      ) : (
-        <Text as="div" size="caption" tone="inherit" className="text-(--transcript-ink-chrome)">
-          {summary}
-        </Text>
-      )}
-    </div>
+        ) : undefined
+      }
+    />
   );
 }
+
+/**
+ * True inside a session pane whose side panel answers an advisor row's open request. Other
+ * transcripts (an agent tab, a side question) have no panel, so the advice opens under the row.
+ */
+export const AdvisorPanelHost = createContext(false);

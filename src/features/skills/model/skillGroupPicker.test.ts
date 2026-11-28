@@ -63,6 +63,38 @@ it("expands group tokens to member invocations at send, keeping the introducer",
   expect(expandSkillGroupTokens("path/group-ui stays", items)).toBe("path/group-ui stays");
 });
 
+it("names saved groups this session cannot resolve instead of sending them as unknown commands", async () => {
+  const { unavailableSkillGroups, skillGroupExpansion } = await import("./skillGroupPicker");
+  localStorage.clear();
+  const ui = createSkillGroup({ name: "UI", skillNames: ["a", "b"] });
+  const other = createSkillGroup({ name: "Other", skillNames: ["z"], invocation: "bahadr" });
+  const skills: Skill[] = ["a", "b"].map((name) => ({
+    kind: "file",
+    name,
+    invocation: name,
+    description: "",
+    scope: "user",
+    source: "agents",
+    path: `/skills/${name}/SKILL.md`,
+  }));
+  const items = skillGroupPickerItems([ui, other], skills, {
+    disabledNames: [],
+    disabledPaths: [],
+  });
+  // A group whose members are not installed for this agent resolves to nothing here.
+  expect(items.map((item) => item.invocation)).toEqual(["group-ui"]);
+  expect(unavailableSkillGroups("/bahadr ile bunları da düzenle", items)).toEqual(["/bahadr"]);
+  expect(unavailableSkillGroups("$bahadr and /bahadr, /bahadr", items)).toEqual([
+    "$bahadr",
+    "/bahadr",
+  ]);
+  expect(unavailableSkillGroups("/group-ui fix it", items)).toEqual([]);
+  // Unknown commands, quoted code and paths are not saved groups.
+  expect(unavailableSkillGroups("/unknown `/bahadr` path/bahadr", items)).toEqual([]);
+  expect(unavailableSkillGroups("/bahadr", [])).toEqual(["/bahadr"]);
+  expect(skillGroupExpansion(items[0], "$")).toBe("$a $b");
+});
+
 it("reads a sent group's expanded members as the group again", async () => {
   const { skillGroupRuns } = await import("./skillGroupPicker");
   const groups = [

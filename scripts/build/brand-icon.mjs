@@ -1,5 +1,5 @@
 // Render shell icons at their actual pixel size. Keep the canonical logo paths;
-// optical adjustments below apply only to small raster exports.
+// the only small-size optical adjustment is a pixel-minimum rim stroke.
 export const WINDOWS_ICON_SIZES = Object.freeze([16, 20, 24, 32, 40, 48, 64, 96, 128, 256]);
 
 export function renderBrandIcon(
@@ -16,17 +16,12 @@ export function renderBrandIcon(
   const rim = small
     ? Math.max(geometry.rimStroke, (size <= 20 ? 0.85 : 1) / scale)
     : geometry.rimStroke;
-  const drop = small
-    ? Math.max(geometry.dropStroke, (size <= 20 ? 0.65 : 0.8) / scale)
-    : geometry.dropStroke;
-  // Shorten the outer tips at small sizes so thicker strokes never join the rim.
-  const dropPath = small ? geometry.smallDrop : geometry.drop;
   const inset = small ? 0 : size / 32;
   const style =
     responsive && small
-      ? `<style>@media(max-width:20px){[data-icon-rim]{stroke-width:${(0.85 * size) / (16 * scale)}}[data-tea-drop]{stroke-width:${(0.65 * size) / (16 * scale)}}}</style>`
+      ? `<style>@media(max-width:20px){[data-icon-rim]{stroke-width:${(0.85 * size) / (16 * scale)}}}</style>`
       : "";
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" role="img" aria-label="bycoda">${style}<rect x="${inset}" y="${inset}" width="${size - inset * 2}" height="${size - inset * 2}" rx="${(size * 220) / 1024}" fill="${background}"/><g transform="translate(${offset} ${offset}) scale(${scale})" fill="none" stroke="${foreground}" stroke-linecap="round" stroke-linejoin="round"><path data-icon-rim="" d="${geometry.rim}" stroke-width="${rim}"/>${Array.from({ length: 6 }, (_, index) => `<path data-tea-drop="${index}" transform="rotate(${index * 60} 40 40)" d="${dropPath}" stroke-width="${drop}"/>`).join("")}<path d="${geometry.code}" fill="${foreground}" stroke="none"/></g></svg>\n`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" role="img" aria-label="bycoda">${style}<rect x="${inset}" y="${inset}" width="${size - inset * 2}" height="${size - inset * 2}" rx="${(size * 220) / 1024}" fill="${background}"/><g transform="translate(${offset} ${offset}) scale(${scale})" fill="none" stroke="${foreground}" stroke-linecap="round" stroke-linejoin="round"><path data-icon-rim="" d="${geometry.rim}" stroke-width="${rim}"/>${Array.from({ length: 6 }, (_, index) => `<path data-tea-drop="${index}" transform="rotate(${index * 60} 40 40)" d="${geometry.drop}" fill="${foreground}" stroke="none"/>`).join("")}<path d="${geometry.code}" fill="${foreground}" stroke="none"/></g></svg>\n`;
 }
 
 export function encodeIcon(images) {

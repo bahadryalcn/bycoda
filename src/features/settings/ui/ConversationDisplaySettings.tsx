@@ -1,7 +1,11 @@
 import { useSyncExternalStore } from "react";
 import { useStoredPreferenceState } from "../../../shared/hooks/useStoredPreferenceState";
 import { t, useLocale } from "../../../shared/i18n";
-import { loadStreamingTextMode, subscribeStreamingTextMode } from "../model/settings";
+import {
+  loadStreamingTextMode,
+  subscribeStreamingTextMode,
+  type StreamingTextMode,
+} from "../model/settings";
 import { DEFAULT_AGENT_DEFAULTS } from "../../tasks/public/agentDefaults";
 import { APPEARANCE_DEFAULTS } from "../model/appearancePreferences";
 import {
@@ -20,7 +24,7 @@ export function ConversationDisplaySettings({ appearance: a }: { appearance: App
   useLocale();
   const p = a.preferences;
   const { commit, pending, feedback } = useConfirmedPreferences();
-  const saveMode = (next: "paced" | "adaptive") =>
+  const saveMode = (next: StreamingTextMode) =>
     commit("streaming-text-mode", {
       write: () => saveAgentDefaultConfirmed("streamingTextMode", next),
       verify: () => loadStreamingTextMode() === next,
@@ -126,9 +130,10 @@ export function ConversationDisplaySettings({ appearance: a }: { appearance: App
           disabled={pending("streaming-text-mode")}
           options={[
             { value: "paced", label: t("Paced") },
-            { value: "adaptive", label: t("Instant") },
+            { value: "adaptive", label: t("Adaptive") },
+            { value: "instant", label: t("Instant") },
           ]}
-          onChange={(value) => saveMode(value === "adaptive" ? "adaptive" : "paced")}
+          onChange={saveMode}
         />
       </Row>
     </>

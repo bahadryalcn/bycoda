@@ -30,7 +30,7 @@ import {
   useTabGroupMascots,
 } from "../../workspace/model/tabGroups";
 import { useProjectLabels } from "../model/projectNames";
-import { Plus } from "../../../shared/ui/icons";
+import { Folder, Plus } from "../../../shared/ui/icons";
 import { ProjectLogoIcon } from "./ProjectLogoIcon";
 import { ProjectMascot } from "./ProjectMascot";
 import { PROJECT_WINDOW_THRESHOLD, ProjectOptionIcon } from "./ProjectOptionIcon";
@@ -86,6 +86,8 @@ type Props = {
   railCwd?: string;
   busy?: boolean;
   disabled?: boolean;
+  /** Why the picker is disabled, shown as its tooltip; defaults to a generic reason. */
+  disabledReason?: string;
   /** Hide targets unsupported by desktop-only filesystem integrations. */
   localOnly?: boolean;
   mode?: "switch" | "move";
@@ -119,6 +121,7 @@ export function SearchableProjectPicker({
   railCwd,
   busy = false,
   disabled = false,
+  disabledReason,
   localOnly = false,
   mode = "switch",
   chooseLabel,
@@ -239,7 +242,7 @@ export function SearchableProjectPicker({
         motion="none"
         type="button"
         disabled={disabled}
-        disabledReason={disabled ? t("Not available right now.") : undefined}
+        disabledReason={disabled ? (disabledReason ?? t("Not available right now.")) : undefined}
         tooltip={inProject ? cwd : undefined}
         aria-label={inProject ? t("{p0}, current project {p1}", { p0: action, p1: label }) : choose}
         selected={open || appearance === "filled"}
@@ -259,7 +262,11 @@ export function SearchableProjectPicker({
           buttonClassName ? ` ${buttonClassName}` : ""
         }`}
       >
-        {!inProject ? null : logoPath ? (
+        {!inProject ? (
+          compact ? (
+            <Folder className="icon-sm shrink-0" />
+          ) : null
+        ) : logoPath ? (
           <ProjectLogoIcon
             path={logoPath}
             className="icon-sm shrink-0 rounded-sm"

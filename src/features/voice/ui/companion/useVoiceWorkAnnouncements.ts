@@ -13,9 +13,13 @@ import type { VoiceWorkEntry, VoiceWorkLedger } from "../../model/voiceWorkLedge
  * announcement gate) is true. `deliver` then speaks it on whichever client is live and returns
  * false when no client can take it, so it stays queued across reconnects.
  */
-export function useVoiceWorkAnnouncements(input: {
+export function useVoiceWorkAnnouncements<
+  S extends { id: string; busy?: boolean; title?: string },
+>(input: {
   ledger: VoiceWorkLedger;
-  sessions: readonly { id: string; busy?: boolean; title?: string }[];
+  sessions: readonly S[];
+  /** Whether a session's last turn failed or it waits for the owner; reported by the ledger. */
+  status?: (session: S) => { failed: boolean; needsInput: boolean };
   jobs: readonly { id: string; status: string; title?: string }[] | undefined;
   open: boolean;
   deliver: (update: VoiceUpdate) => boolean;
@@ -26,16 +30,22 @@ export function useVoiceWorkAnnouncements(input: {
   const [pending, setPending] = useState(0);
   const deliver = useEffectEvent(input.deliver);
   const skip = useEffectEvent((entry: VoiceWorkEntry) => input.skip?.(entry) === true);
+  const status = useEffectEvent((session: S) => input.status?.(session));
   const { ledger, sessions, jobs, open } = input;
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Feeds session and job state from the app stores into the persisted work ledger, which lives outside React.
   useEffect(() => {
     // Sessions or jobs changed: let the ledger see linked work start and end.
     const ended = ledger.observe({
-      sessions: sessions.map((session) => ({
-        id: session.id,
-        busy: Boolean(session.busy),
-        ...(session.title ? { title: session.title } : {}),
-      })),
+      sessions: sessions.map((session) => {
+        const state = status(session);
+        return {
+          id: session.id,
+          busy: Boolean(session.busy),
+          ...(session.title ? { title: session.title } : {}),
+          ...(state?.failed ? { failed: true } : {}),
+          ...(state?.needsInput ? { needsInput: true } : {}),
+        };
+      }),
       jobs: (jobs ?? []).map((job) => ({
         id: job.id,
         status: job.status,

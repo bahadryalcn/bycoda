@@ -181,9 +181,27 @@ export function projectGroupIdsToExpand(
   groups: readonly ProjectGroup[],
   assignments: Record<string, string>,
 ): string[] {
+  return groupChainFrom(projectGroupIdForPath(path, assignments), groups, assignments);
+}
+
+/** The groups a group sits in, nearest first, without the group itself. */
+export function projectGroupAncestorIds(
+  groupId: string,
+  groups: readonly ProjectGroup[],
+  assignments: Record<string, string>,
+): string[] {
+  const group = groups.find((entry) => entry.id === groupId);
+  const parentId = group ? projectGroupParentId(group, groups, assignments) : undefined;
+  return groupChainFrom(parentId, groups, assignments).filter((id) => id !== groupId);
+}
+
+function groupChainFrom(
+  start: string | undefined,
+  groups: readonly ProjectGroup[],
+  assignments: Record<string, string>,
+): string[] {
   const byId = new Map(groups.map((group) => [group.id, group]));
   const ids: string[] = [];
-  const start = projectGroupIdForPath(path, assignments);
   let current = start ? byId.get(start) : undefined;
   while (current && !ids.includes(current.id)) {
     ids.push(current.id);

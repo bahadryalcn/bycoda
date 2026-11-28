@@ -508,6 +508,7 @@ function repeatKey(options: ToastOptions, fixedId: boolean): string | null {
     options.tone,
     options.title ?? "",
     options.message ?? "",
+    options.detail ?? "",
     options.placement ?? "",
     options.durationMs ?? "",
     options.dismissible ?? true,

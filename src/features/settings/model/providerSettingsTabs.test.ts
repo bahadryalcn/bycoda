@@ -1,9 +1,10 @@
 import { expect, it } from "vitest";
 import { providersTabForSetting, PROVIDERS_TABS } from "./providerSettingsTabs";
 it("routes every installation reveal and provider option to the Providers tab", () => {
-  expect(PROVIDERS_TABS).toEqual(["providers", "work", "defaults"]);
+  expect(PROVIDERS_TABS).toEqual(["providers", "defaults", "work"]);
   for (const id of [
     "harness-updates",
+    "bykit-instructions",
     "cli-path-codex",
     "cli-path-claude",
     "claude-hooks",
@@ -31,7 +32,7 @@ it("opens chat and subagent defaults inside Defaults for existing model links", 
     expect(providersTabForSetting(id)).toBe("defaults");
 });
 
-it("routes model order and roles to Background work", () => {
+it("routes model order and roles to Automatic models", () => {
   for (const id of ["models-order", "models-roles"])
     expect(providersTabForSetting(id)).toBe("work");
 });

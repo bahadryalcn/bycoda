@@ -1,14 +1,14 @@
 import type { DockAgentStatus } from "../model/activityDock";
 
-/** Up to this many delegated runs of one turn show as cards; more show as aligned rows. */
-export const SUBAGENT_CARD_LIMIT = 3;
+/** Card columns for the run counts that fill even card rows; every other count is a row list. */
+const CARD_COLUMNS: Readonly<Record<number, number>> = { 2: 2, 3: 3, 4: 2, 6: 3 };
 
-export type SubagentGroupLayout = "row" | "cards" | "list";
+export type SubagentGroupLayout = { kind: "cards"; columns: number } | { kind: "list" };
 
-/** One run keeps its own row; two or three are cards; more are aligned rows under a counter. */
+/** Two, three, four and six runs are full rows of cards (2, 3, 2×2, 3×2); one, five and more are one full-width row each. */
 export function subagentGroupLayout(count: number): SubagentGroupLayout {
-  if (count <= 1) return "row";
-  return count > SUBAGENT_CARD_LIMIT ? "list" : "cards";
+  const columns = CARD_COLUMNS[count];
+  return columns ? { kind: "cards", columns } : { kind: "list" };
 }
 
 /** The header counter of the row list: how many runs finished, and how many of those that ended did not succeed. */

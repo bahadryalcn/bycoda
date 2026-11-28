@@ -45,7 +45,7 @@ keeps your original request and the chat it came from.
 
 Tasks, epics and stewards choose **Default**, **Any model** or **Fixed** for each model
 role from the model chip. Default follows the role that matches where the work came from in
-**Settings > Models > Background work** (board, chat, voice and Room use the task worker role;
+**Settings > Models > Automatic models** (board, chat, voice and Room use the task worker role;
 an automation uses the automation role). A background automation chooses **Run with**, **Model**
 and **Helpers** in its own rows. In a chat, **Use this session's model** is a fixed choice with
 that session's model. Any model uses

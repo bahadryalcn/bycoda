@@ -6,15 +6,6 @@ import { AgentMarkdown } from "./AgentMarkdown";
 import { TranscriptToolPaths } from "./TranscriptToolPaths";
 import { openErrorDetails } from "./errorDetails.fixture";
 
-async function rawDetails(scope: ParentNode = document): Promise<string> {
-  const trigger = scope.querySelector<HTMLButtonElement>('button[aria-label^="Details"]');
-  if (!trigger) return "";
-  await act(async () => trigger.click());
-  return (
-    document.querySelector<HTMLElement>('[role="dialog"][aria-label^="Details"]')?.textContent ?? ""
-  );
-}
-
 const actions = vi.hoisted(() => ({
   browseDirectory: vi.fn(),
   revealPath: vi.fn(),
@@ -131,8 +122,8 @@ it("reports a failed folder request without guessing a different parent", async 
   await revealFromMenu();
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   const alert = document.querySelector<HTMLElement>('[role="alert"]')!;
-  expect(alert.textContent).toContain("Couldn’t open the file in its default app");
-  expect(await rawDetails(alert)).toContain("The machine disconnected");
+  expect(alert.textContent).toContain("Could not open the folder.");
+  expect(alert.textContent).toContain("The machine disconnected");
   expect(actions.browseDirectory).not.toHaveBeenCalledWith("remote://env/repo/assets");
 });
 afterEach(() => {

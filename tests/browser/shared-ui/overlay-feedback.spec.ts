@@ -448,6 +448,33 @@ test.describe("feedback behavior", () => {
       .filter({ hasText: "Couldn’t open the file in its default app" });
     await page.clock.fastForward(60_000);
     await expect(fileError).toBeVisible();
+    // A reason that fits shows in the card itself, with no Details link.
+    await expect(fileError).toContainText("Could not rename the file.");
+    await expect(fileError.getByRole("button", { name: /^Details/ })).toHaveCount(0);
+  });
+
+  test("a long toast detail sits behind Details at the card's bottom end", async ({ page }) => {
+    await open(page);
+    await page.getByRole("button", { name: "Show long detail toast" }).click();
+    const card = page.getByRole("alert").filter({ hasText: "The server action failed." });
+    await expect(card).not.toContainText("spawn pnpm ENOENT");
+    const details = card.getByRole("button", { name: /^Details/ });
+    const [box, trigger, retry, title] = await Promise.all([
+      card.boundingBox(),
+      details.boundingBox(),
+      card.getByRole("button", { name: "Retry" }).boundingBox(),
+      card.getByText("The server action failed.").boundingBox(),
+    ]);
+    // Bottom row, below the title, ending at the card's inline end with the action last.
+    expect(trigger!.y).toBeGreaterThan(title!.y + title!.height - 1);
+    expect(trigger!.x + trigger!.width).toBeLessThanOrEqual(retry!.x);
+    expect(box!.x + box!.width - (retry!.x + retry!.width)).toBeLessThanOrEqual(16);
+    await details.click();
+    const panel = page.getByRole("dialog", { name: /^Details/ });
+    await expect(panel).toContainText("spawn pnpm ENOENT");
+    // The panel lines up with the trigger's end instead of spilling past the card's start.
+    const opened = (await panel.boundingBox())!;
+    expect(Math.abs(opened.x + opened.width - (trigger!.x + trigger!.width))).toBeLessThanOrEqual(2);
   });
 
   test("toasts stack newest in front and fan out on hover", async ({ page }) => {

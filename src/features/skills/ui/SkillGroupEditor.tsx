@@ -5,6 +5,7 @@ import { Alert } from "../../../shared/ui/Alert";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { Button } from "../../../shared/ui/Button";
 import { Checkbox } from "../../../shared/ui/Checkbox";
+import { ClampText } from "../../../shared/ui/ClampText";
 import { Divider } from "../../../shared/ui/Divider";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Heading } from "../../../shared/ui/Heading";
@@ -41,7 +42,10 @@ export function SkillGroupEditor({
 }) {
   useLocale();
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<MemberFilter>("all");
+  // A group with members opens on them; an empty group opens on every skill to pick from.
+  const [filter, setFilter] = useState<MemberFilter>(() =>
+    group.skillNames.length ? "members" : "all",
+  );
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const moreTrigger = useRef<HTMLButtonElement>(null);
@@ -169,13 +173,13 @@ export function SkillGroupEditor({
         </div>
       ) : null}
       {missing.length ? (
-        <div className={`${styles.groupEditorNote} ${styles.headingRow}`}>
-          <Text size="caption" tone="secondary" className="min-w-0 flex-1">
+        <div className={styles.groupEditorNote}>
+          <ClampText as="p" lines={1} expandable={false} size="caption" tone="secondary">
             {t("{p0} missing skills stay in the group: {p1}", {
               p0: missing.length,
               p1: missing.join(", "),
             })}
-          </Text>
+          </ClampText>
           <Button variant="ghost" size="sm" onClick={() => apply([], missing)}>
             {t("Remove missing")}
           </Button>
@@ -215,7 +219,13 @@ export function SkillGroupEditor({
                   appearance="row"
                   size="secondary"
                   label={entry.name}
-                  description={entry.primary.skill.description || undefined}
+                  description={
+                    entry.primary.skill.description ? (
+                      <ClampText as="span" lines={1} expandable={false} size="inherit">
+                        {entry.primary.skill.description}
+                      </ClampText>
+                    ) : undefined
+                  }
                   checked={members.has(entry.name)}
                   onChange={(event) =>
                     event.currentTarget.checked ? apply([entry.name], []) : apply([], [entry.name])

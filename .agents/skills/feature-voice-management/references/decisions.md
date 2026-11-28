@@ -122,3 +122,15 @@ full-access coding session's Jira board move or transition skips the desktop rev
 one-use native permit bound to that exact change (`inbox.write.authorize`, issued only after the
 Host confirms the session mode); the board path has no delete, and anything that is not a move or
 a transition gets no permit. Credential entry, OS permissions and install/update are unchanged.
+
+## One privacy-scope capture per voice tool call
+
+2026-11-28, owner chat (approved the recommended option; "hepsini düzeltmeye başla", translated:
+"start fixing all of them"): the room-operation and project-result-disclosure stages of one voice
+tool call reuse a single `privacy.scope.capture` proof. The proof is bound to the same call id,
+action, operation, project, CWD and device and is at most 5 seconds old (held per call in
+`host/voice/voice-call-budget.ts`). Only the disclosure stage may take the remembered proof, and
+only once; other scope checks inside the call capture normally. A different project, call id or an
+older proof captures again, as does a changed policy or a fence that was revoked or reopened. The
+age counts from Host verification, not from the native challenge issue time (shortcut, a few
+hundred ms of gap).

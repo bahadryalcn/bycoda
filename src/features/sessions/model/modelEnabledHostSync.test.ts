@@ -4,12 +4,19 @@ const mocks = vi.hoisted(() => ({
   request: vi.fn(),
   invoke: vi.fn(),
   disabled: [] as string[],
+  hiddenProviders: [] as string[],
+  providerListeners: new Set<() => void>(),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 vi.mock("../../connections/public/connections", () => ({ remoteRequest: mocks.request }));
 vi.mock("./models", () => ({
   disabledModelIds: () => mocks.disabled,
   subscribeModels: () => () => undefined,
+  loadHiddenPickerProviders: () => mocks.hiddenProviders,
+  subscribePickerVisibility: (listener: () => void) => {
+    mocks.providerListeners.add(listener);
+    return () => mocks.providerListeners.delete(listener);
+  },
 }));
 import { announceRemoteRecovery } from "../../connections/model/remoteHealth";
 import { startModelEnabledHostSync } from "./modelEnabledHostSync";
@@ -20,6 +27,7 @@ const sent = () => mocks.request.mock.calls.map((call) => call[2].disabledModels
 beforeEach(() => {
   vi.useFakeTimers();
   mocks.disabled = ["model-a"];
+  mocks.hiddenProviders = [];
   mocks.request.mockReset().mockResolvedValue({});
   mocks.invoke.mockReset().mockResolvedValue(null);
 });
@@ -39,6 +47,24 @@ it("publishes the disabled models once the local Host is up, after a cold start"
   expect(mocks.request.mock.calls[0]?.[1]).toBe("host.settings.save");
   await vi.advanceTimersByTimeAsync(60_000);
   expect(sent()).toEqual([["model-a"]]);
+});
+
+it("publishes the providers turned off with the models, and again when that list changes", async () => {
+  mocks.invoke.mockResolvedValue({ id: "local" });
+  mocks.hiddenProviders = ["opencode"];
+  stop = startModelEnabledHostSync();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(mocks.request.mock.calls[0]?.[2]).toEqual({
+    disabledModels: ["model-a"],
+    disabledProviders: ["opencode"],
+  });
+  mocks.hiddenProviders = ["pi", "opencode"];
+  for (const listener of mocks.providerListeners) listener();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(mocks.request.mock.calls.map((call) => call[2].disabledProviders)).toEqual([
+    ["opencode"],
+    ["opencode", "pi"],
+  ]);
 });
 
 it("publishes the current list when the machine reports recovery", async () => {

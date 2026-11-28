@@ -5,7 +5,12 @@ import {
   type DelegationParent,
 } from "../../../shared/model/host-contracts/delegation";
 import { newSession, type Session } from "../../../features/sessions/model/session";
-import { computeSessionWaits, wakeRecheckDelay } from "./useSessionStatusSets";
+import type { LiveAgent } from "../../../features/sessions/model/liveAgents";
+import {
+  computeSessionWaits,
+  wakeRecheckDelay,
+  withOtherWindowAgents,
+} from "./useSessionStatusSets";
 
 function session(id: string, patch: Partial<Session> = {}): Session {
   return { ...newSession("claude", "/repo"), id, blocks: [], ...patch };
@@ -122,5 +127,43 @@ describe("wakeRecheckDelay", () => {
   it("fires right away for an expiry that has already passed", () => {
     expect(wakeRecheckDelay(now - 1, now)).toBe(1);
     expect(wakeRecheckDelay(now, now)).toBe(1);
+  });
+});
+
+describe("withOtherWindowAgents", () => {
+  const agent = (id: string, patch: Partial<LiveAgent> = {}): LiveAgent => ({
+    ownerWindowLabel: "window-2",
+    id,
+    cwd: "/repo",
+    title: id,
+    harness: "claude",
+    activity: "",
+    needsApproval: false,
+    done: false,
+    ...patch,
+  });
+  const local = {
+    busy: new Set(["local-busy"]),
+    approval: new Set(["local-asking"]),
+    waits: new Map(),
+  };
+
+  it("keeps the local sets when no other window runs anything", () => {
+    expect(withOtherWindowAgents(local, [])).toBe(local);
+  });
+
+  it("shows another window's working, asking and waiting conversations on their rows", () => {
+    const wait = { kind: "delegated" as const, count: 1 };
+    const status = withOtherWindowAgents(local, [
+      agent("working"),
+      agent("asking", { needsApproval: true }),
+      agent("waiting", { waiting: wait }),
+      agent("finished", { done: true }),
+    ]);
+    expect([...status.busy].sort()).toEqual(["local-busy", "working"]);
+    expect([...status.approval].sort()).toEqual(["asking", "local-asking"]);
+    expect(status.waits.get("waiting")).toBe(wait);
+    expect(status.busy.has("finished")).toBe(false);
+    expect(local.busy.size).toBe(1);
   });
 });

@@ -584,7 +584,7 @@ export const CONVERSATION_TOOLS = {
       requestId: string,
       action: {
         description:
-          "Use integer coordinates in 0..20000; type text must contain 1..4096 characters, no NUL or leading hyphen. App targets: 1..256 trimmed characters, no leading hyphen or line breaks. Labels and text expectations: 1..300 nonblank characters without NUL or line breaks; expectations cannot start with a hyphen.",
+          "Use integer coordinates in 0..20000; type text must contain 1..4096 characters, no NUL or leading hyphen. App targets: 1..256 trimmed characters, no leading hyphen or line breaks. Labels and text expectations: 1..300 nonblank characters without NUL or line breaks; expectations cannot start with a hyphen. Appearance and text size apply device-wide on Android and iOS simulators.",
         oneOf: [
           object({ type: { const: "pressNode" }, inspectionId: string, nodeId: string }, [
             "type",
@@ -592,6 +592,14 @@ export const CONVERSATION_TOOLS = {
             "nodeId",
           ]),
           object({ type: { const: "home" } }, ["type"]),
+          object({ type: { const: "appearance" }, mode: { enum: ["light", "dark"] } }, [
+            "type",
+            "mode",
+          ]),
+          object(
+            { type: { const: "textSize" }, size: { enum: ["small", "default", "large", "extraLarge"] } },
+            ["type", "size"],
+          ),
           object({ type: { const: "fold" }, posture: { enum: ["closed", "half-open", "open"] } }, [
             "type",
             "posture",
@@ -852,6 +860,8 @@ function conversationToolDescription(action: string) {
     describeProjectConversationTool(action) ??
     serverConversationDescription(action);
   if (extension) return extension;
+  if (action === "devices.action")
+    return "Control the exact running device with an active lease and a unique requestId. Appearance and text size change device-wide settings on Android devices and iOS simulators.";
   if (action === "devServers.operation.status")
     return "Read the existing dev server receipt in the same project. Use the operationId, original action and unchanged action arguments in originalInput. Set the project in the outer tool target and omit requestId from originalInput. Pending means the original operation is still active. Uncertain or unknown means the effect could not be confirmed. Check details and logs before taking any further action.";
   if (

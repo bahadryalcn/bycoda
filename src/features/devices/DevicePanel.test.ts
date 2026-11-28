@@ -146,6 +146,12 @@ const showDetails = async () => {
   if (trigger) await act(async () => trigger.click());
 };
 const clickButton = async (name: string) => act(async () => button(name).click());
+const menuRow = (text: string) =>
+  [...document.body.querySelectorAll<HTMLElement>("[role^=menuitem]")].find(
+    (node) => node.textContent?.trim() === text,
+  )!;
+const checkedMenuRow = () =>
+  document.body.querySelector("[role^=menuitem][aria-checked=true]")?.textContent?.trim();
 const openOptions = async () => {
   if (!document.querySelector('[role="dialog"][aria-label="Device options"]'))
     await clickButton("Device options");
@@ -751,7 +757,7 @@ it("retains successful action output when the follow-up screenshot fails", async
   await act(async () => root.render(createElement(DevicePanel, { api })));
   await act(async () => button("Home").click());
   await openOptions();
-  await clickButton("Device action result");
+  await clickButton("Last action output");
   expect(document.querySelector(".device-panel-output")?.textContent).toBe("Action result");
   expect(container.querySelector('[role="alert"]')?.textContent).toContain("Action completed");
   expect(api.action).toHaveBeenCalledOnce();
@@ -1346,8 +1352,8 @@ it("uses device defaults without booting or sending input", async () => {
     expect(api.capture).not.toHaveBeenCalled();
     expect(api.start).not.toHaveBeenCalled();
     expect(api.claimControl).toHaveBeenCalledOnce();
-    await openOptions();
-    expect(document.body.textContent).toContain("200%");
+    await clickButton("Zoom");
+    expect(checkedMenuRow()).toBe("200%");
   } finally {
     localStorage.removeItem("bycoda.toolPreferences.deviceAutoLive.v1");
     localStorage.removeItem("bycoda.toolPreferences.devicePreviewScale.v1");
@@ -1368,8 +1374,8 @@ it("keeps mounted live and zoom choices when settings change and another device 
     await act(async () => root.render(createElement(DevicePanel, { api })));
     localStorage.setItem(liveKey, "true");
     localStorage.setItem(scaleKey, "3");
-    await openOptions();
-    await act(async () => button("Zoom in").click());
+    await clickButton("Zoom");
+    await act(async () => menuRow("300%").click());
     await act(async () => devicePicker().click());
     const options = document.body.querySelectorAll<HTMLButtonElement>('[role="option"]');
     await act(async () => options[1].click());
@@ -1378,8 +1384,8 @@ it("keeps mounted live and zoom choices when settings change and another device 
         .querySelector('[aria-pressed][aria-label="Live view"]')
         ?.getAttribute("aria-pressed"),
     ).toBe("false");
-    await openOptions();
-    expect(document.body.textContent).toContain("225%");
+    await clickButton("Zoom");
+    expect(checkedMenuRow()).toBe("300%");
     expect(api.claimControl).toHaveBeenLastCalledWith("second", expect.any(String));
   } finally {
     localStorage.removeItem(liveKey);

@@ -9,7 +9,13 @@ import {
   isDelegatedChildOf,
   isDelegatedDescendantOf,
 } from "../model/delegatedAgents";
-import { useDelegatedDockAgents, useNestedDelegationOwner } from "../model/reactiveReads";
+import {
+  useAdvisorModelName,
+  useDelegatedDockAgents,
+  useNestedDelegationOwner,
+} from "../model/reactiveReads";
+import { isAdvisorBlock } from "../model/transcriptActivity";
+import { AdvisorSheet } from "./AdvisorSheet";
 import {
   sessionNeedsInput,
   type Attachment,
@@ -320,7 +326,8 @@ export function useDockActions({
   const openDockAgent = useCallback(
     (agent: DockAgent) => {
       if (agent.sessionId) openChild(agent.sessionId);
-      else if (agent.kind === "agent") requestViewSubagent(agent.blockId);
+      else if (agent.kind === "agent" || agent.kind === "advisor")
+        requestViewSubagent(agent.blockId);
       else openNative(agent.blockId);
     },
     [openNative, openChild],
@@ -362,11 +369,14 @@ export function SessionSubagentSheet({
   onLoadRemoteBlock,
   onOpenFile,
   onOpenDiff,
+  modelSettings,
 }: {
   visible: boolean;
   /** Whether the pane's own turn is busy; used for the native run. */
   busy: boolean;
   cwd?: string;
+  /** The session's settings, which name its built-in advisor model. */
+  modelSettings?: Record<string, string>;
   native: {
     block?: Block;
     liveSessionId?: string;
@@ -387,6 +397,7 @@ export function SessionSubagentSheet({
   onOpenDiff?: (path: string) => void;
 }) {
   const translate = useT();
+  const advisorModel = useAdvisorModelName(modelSettings);
   const panelSelected = !native.block && delegated.isOpen !== false;
   // Keep the closed sheet's last child so its scroll and disclosure state survive.
   // Reopening selects the current snapshot, including everything received while closed.
@@ -459,6 +470,22 @@ export function SessionSubagentSheet({
   );
   const owner = useNestedDelegationOwner(selected ? child.id : undefined);
 
+  if (currentBlock && isAdvisorBlock(currentBlock)) {
+    return (
+      <>
+        {owners}
+        <AdvisorSheet
+          block={currentBlock}
+          model={advisorModel}
+          busy={busy}
+          visible={visible}
+          cwd={cwd}
+          onClose={native.close}
+          onOpenFile={onOpenFile}
+        />
+      </>
+    );
+  }
   if (currentBlock) {
     const callId = currentBlock.agentRun?.workflow ? undefined : currentBlock.tool?.callId;
     return (

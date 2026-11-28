@@ -678,3 +678,26 @@ it("rejects stale asynchronous metadata callbacks after deletion and quiescent r
   expect((await f.tasks.get(task.id))?.stop?.nextAction).toBe("restart");
   expect((await f.goals.list())[0].awaitingOwnerRestart).toBe(true);
 });
+
+it("refuses task-deletion review of an orphan job as not-sent, then lets the job alone be stopped and deleted", async () => {
+  const f = await fixture("none", 1);
+  await f.store.db.prepare("DELETE FROM goals WHERE id=?").run(f.goalId);
+  const value = await f.current();
+  await expect(
+    f.rpc({ op: "jobs.deleteReview", id: f.job.id, expectedVersion: value.version }),
+  ).rejects.toMatchObject({ name: "HostDomainRefusalError", delivery: "not-sent" });
+  const stopped = await f.rpc({
+    op: "jobs.control",
+    id: f.job.id,
+    expectedVersion: value.version,
+    action: "stop",
+  });
+  expect(stopped.job).toMatchObject({ status: "cancelled", summary: "Goal missing; job closed." });
+  await f.rpc({
+    op: "jobs.control",
+    id: f.job.id,
+    expectedVersion: stopped.job!.version,
+    action: "delete",
+  });
+  expect((await f.rpc({ op: "snapshot" })).snapshot!.jobs).toEqual([]);
+});

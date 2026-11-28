@@ -58,6 +58,7 @@ import {
   useApprovalSessionIds,
   useUnseenFinishedIds,
   useLiveAgentStatus,
+  useSessionRowStatus,
 } from "./workspace/derived/useSessionStatusSets";
 import { useWorkspaceNotifications } from "./workspace/derived/useWorkspaceNotifications";
 import { useActiveWorkspaceContext } from "./workspace/derived/useActiveWorkspaceContext";
@@ -292,7 +293,10 @@ import { useSidebarTabSelection } from "./workspace/layout/useSidebarTabSelectio
 import { useWorktreeDeckTabs } from "./workspace/layout/useWorktreeDeckTabs";
 import { useInboxRepairLists } from "./workspace/layout/useInboxRepairLists";
 import { useSessionPaneProps } from "./workspace/layout/useSessionPaneProps";
-import { useWorkspaceChromeFlags } from "./workspace/layout/useWorkspaceChromeFlags";
+import {
+  isDetachedSessionWindow,
+  useWorkspaceChromeFlags,
+} from "./workspace/layout/useWorkspaceChromeFlags";
 import { useLayoutControl } from "./workspace/layout/useLayoutControl";
 import { useWorkspaceTitleBar } from "./workspace/layout/useWorkspaceTitleBar";
 import { useRecoveryControl } from "./workspace/layout/useRecoveryControl";
@@ -884,7 +888,13 @@ function Workspace({
     activeSessionId ? remoteSessionFor(activeSessionId) : undefined,
   );
 
-  const { nextLiveAgents, liveAgents, ownedLiveSessionKeys, sessionWaits } = useLiveAgentStatus({
+  const {
+    nextLiveAgents,
+    liveAgents,
+    otherWindowAgents,
+    ownedLiveSessionKeys,
+    sessionWaits,
+  } = useLiveAgentStatus({
     sessions,
     tabs,
     listedRemoteSessions,
@@ -894,6 +904,12 @@ function Workspace({
     lockSnapshot,
     liveAgentsEnabled,
   });
+  const sessionRowStatus = useSessionRowStatus(
+    busySessionIds,
+    approvalSessionIds,
+    sessionWaits,
+    otherWindowAgents,
+  );
 
   const [notificationTriggerTarget, setNotificationTriggerTarget] =
     useState<HTMLSpanElement | null>(null);
@@ -2329,6 +2345,7 @@ function Workspace({
   const { railLiveSessions, recentSessions, titleTabs } = useRailSessionLists({
     sessions,
     unseenFinishedIds,
+    sessionWaits,
     unopenedRemote,
     history,
     deckProjectTabs,
@@ -2390,6 +2407,7 @@ function Workspace({
       projectBranches,
       orchestrationRuns,
       unopenedRemote,
+      otherWindowAgents,
     },
   );
   const {
@@ -2423,6 +2441,7 @@ function Workspace({
     onReload,
     onFindInProject,
   } = useWindowChromeActions({
+    detached: isDetachedSessionWindow(windowTransfer, toolWindow),
     projectRailOpen: storedProjectRailOpen,
     sessionSidebarOpen: storedSessionSidebarOpen,
     setServersViewOpen,
@@ -2640,7 +2659,8 @@ function Workspace({
                   ) === target.sessionId),
             )?.id ?? target.sessionId;
           if (target.requireOwned) {
-            if (!focusOpenSession(localId))
+            // Still natively owned but its tab was closed: the turn runs here, so it reopens here.
+            if (!focusOpenSession(localId) && !(await onSelectHistorySession(localId)))
               throw new Error(
                 "The conversation is no longer open in this window. Retry opening it.",
               );
@@ -2983,6 +3003,8 @@ function Workspace({
       projectRailOpen,
       visibleRecents,
     });
+  // Tool views in a detached window have no rail or session sidebar to reveal.
+  const toolViewSidebarToggle = detachedSessionWindow ? undefined : onToggleSidebar;
   useTraySessions({
     history,
     live: railLiveSessions,
@@ -3057,7 +3079,6 @@ function Workspace({
     onRailBack,
     onRailForward,
     onToggleSidebar,
-    onToggleSessionSidebar,
     activateTab: onSelectWorkspaceTab,
     onNew,
     onNewTerminal,
@@ -3395,9 +3416,9 @@ function Workspace({
                       onOpenFilesSearch={sidebarActions.onOpenFilesSearch}
                       searchFocusToken={searchFocusToken}
                       sessions={sidebarHistory}
-                      busySessionIds={busySessionIds}
-                      sessionWaits={sessionWaits}
-                      approvalSessionIds={approvalSessionIds}
+                      busySessionIds={sessionRowStatus.busy}
+                      sessionWaits={sessionRowStatus.waits}
+                      approvalSessionIds={sessionRowStatus.approval}
                       activeSessionId={active?.id}
                       historyFailed={historyFailed}
                       pending={historyPending}
@@ -3608,7 +3629,7 @@ function Workspace({
                       compactProjectRail={compactProjectRail}
                       compactRailActive={compactRailActive}
                       onLeaveSearch={onLeaveSearch}
-                      onToggleSidebar={onToggleSidebar}
+                      onToggleSidebar={toolViewSidebarToggle}
                       onOpenFile={onOpenFile}
                       onSelectHistorySession={onSelectHistorySession}
                       onSelectProject={onSelectProject}
@@ -3665,7 +3686,7 @@ function Workspace({
                       projectRailOpen={projectRailOpen}
                       compactProjectRail={compactProjectRail}
                       compactRailActive={compactRailActive}
-                      onToggleSidebar={onToggleSidebar}
+                      onToggleSidebar={toolViewSidebarToggle}
                       pickProject={pickProject}
                       onSelectAssistantProject={onSelectProject}
                       onLeaveInbox={onLeaveInbox}

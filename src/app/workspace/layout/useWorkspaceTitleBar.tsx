@@ -26,7 +26,6 @@ export interface WorkspaceTitleBarDeps {
   onRailBack: TitleBarProps["onGoBack"];
   onRailForward: TitleBarProps["onGoForward"];
   onToggleSidebar: TitleBarProps["onToggleSidebar"];
-  onToggleSessionSidebar: TitleBarProps["onToggleSessionSidebar"];
   activateTab: TitleBarProps["onSelect"];
   onNew: TitleBarProps["onNew"];
   onNewTerminal: TitleBarProps["onNewTerminal"];
@@ -70,7 +69,6 @@ export function useWorkspaceTitleBar({
   onRailBack,
   onRailForward,
   onToggleSidebar,
-  onToggleSessionSidebar,
   activateTab,
   onNew,
   onNewTerminal,
@@ -125,7 +123,6 @@ export function useWorkspaceTitleBar({
       onGoBack={onRailBack}
       onGoForward={onRailForward}
       onToggleSidebar={onToggleSidebar}
-      onToggleSessionSidebar={onToggleSessionSidebar}
       onSelect={activateTab}
       onNew={onNew}
       onNewTerminal={onNewTerminal}

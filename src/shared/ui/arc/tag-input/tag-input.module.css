@@ -158,3 +158,37 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* Inline: no frame around the tags. Chips keep one line each (an ellipsis past their max width) and flow
+   like plain chips; the draft input is a short bordered field at the end of the row. */
+.field[data-variant="inline"] .control {
+  overflow: visible;
+  border: 0;
+  background: transparent;
+}
+.field[data-variant="inline"] .content {
+  min-block-size: var(--ui-field-height-sm);
+  padding: 0;
+}
+.field[data-variant="inline"] .tag {
+  flex: none;
+  max-inline-size: 16rem;
+}
+.field[data-variant="inline"] .tagLabel {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.field[data-variant="inline"] .content input {
+  flex: 0 1 11rem;
+  inline-size: 11rem;
+  min-inline-size: 6rem;
+  min-block-size: var(--ui-field-height-sm);
+  border: 1px solid var(--ui-field-border);
+  border-radius: var(--ui-field-radius);
+  background: var(--ui-field-surface);
+}
+.field[data-variant="inline"] .content input:focus-visible {
+  border-color: var(--ui-field-border-focus);
+}

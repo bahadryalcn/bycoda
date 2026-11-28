@@ -1,86 +1,254 @@
-import { useState } from "react";
+import { useId, useRef, useState, useSyncExternalStore } from "react";
 import { t } from "../../../shared/i18n";
+import { pathKey } from "../../../shared/lib/paths";
+import { Button } from "../../../shared/ui/Button";
+import { Folder, FolderTree } from "../../../shared/ui/icons";
+import {
+  PickerFooter,
+  PickerList,
+  PopoverSearchHeader,
+  pickerOptionText,
+  usePickerList,
+  type PickerOption,
+} from "../../../shared/ui/picker";
+import { Popover } from "../../../shared/ui/Popover";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { Text } from "../../../shared/ui/Text";
 import { Group, Row } from "../../../shared/ui/settings";
-import type { RecentProject } from "../../projects/public/recents";
-import { SearchableProjectPicker } from "../../projects/public/SearchableProjectPicker";
-import { targetValue, type DefaultsTarget } from "../model/providerDefaultsDraft";
+import { useRemoteMachines } from "../../connections/public/connections";
+import { parseRemotePath } from "../../connections/public/remoteProjects";
+import {
+  loadProjectGroupAssignments,
+  loadProjectGroups,
+  type ProjectGroup,
+} from "../../projects/public/projectGroups";
+import { projectDisplayName } from "../../projects/public/projectNames";
+import {
+  looksLikeProject,
+  subscribeProjectPathsChanged,
+  type RecentProject,
+} from "../../projects/public/recents";
+import {
+  defaultsTargetLabel,
+  parseTargetValue,
+  targetValue,
+  type DefaultsTarget,
+} from "../model/providerDefaultsDraft";
+
+// Groups and their members are read from storage; the rail announces every change to them.
+let groupsRevision = 0;
+const groupsSnapshot = () => groupsRevision;
+const subscribeGroups = (listener: () => void) =>
+  subscribeProjectPathsChanged(() => {
+    groupsRevision += 1;
+    listener();
+  });
+
+const iconClass = "icon-sm shrink-0";
 
 /**
- * Where the edits below apply: all projects, or one project. It sits above the fields it
- * governs, so the target is read before a value is changed. Choosing Project opens the shared
- * project picker; closing it without a pick returns to All projects.
+ * Groups first, then projects: the open one, recent ones and every grouped one. A project row
+ * names its group, and a project on another machine names that machine instead of its address.
+ */
+export function defaultsTargetOptions(
+  cwd: string | undefined,
+  recents: readonly RecentProject[],
+  groups: readonly ProjectGroup[],
+  assignments: Record<string, string>,
+  machineName: (environmentId: string) => string | undefined,
+): PickerOption[] {
+  const members = new Map<string, number>();
+  for (const owner of Object.values(assignments))
+    members.set(owner, (members.get(owner) ?? 0) + 1);
+  const options: PickerOption[] = groups.map((group) => {
+    const count = members.get(group.id) ?? 0;
+    return {
+      value: targetValue({ kind: "group", id: group.id }),
+      title: group.name,
+      icon: group.workspaceFile ? (
+        <FolderTree className={iconClass} aria-hidden />
+      ) : (
+        <Folder className={iconClass} aria-hidden />
+      ),
+      meta: count === 1 ? t("1 project") : t("{p0} projects", { p0: count }),
+      group: t("Groups"),
+    };
+  });
+  const names = new Map(groups.map((group) => [group.id, group.name]));
+  const seen = new Set<string>();
+  for (const path of [cwd, ...recents.map((entry) => entry.path), ...Object.keys(assignments)]) {
+    if (!path || !looksLikeProject(path) || seen.has(pathKey(path))) continue;
+    seen.add(pathKey(path));
+    const remote = parseRemotePath(path);
+    const owner = names.get(assignments[pathKey(path)] ?? "");
+    const machine = remote
+      ? (machineName(remote.environmentId) ?? t("Another computer"))
+      : undefined;
+    options.push({
+      value: targetValue({ kind: "project", path }),
+      title: projectDisplayName(path),
+      textValue: `${projectDisplayName(path)} ${remote?.hostPath ?? path}`,
+      meta: [owner, machine].filter(Boolean).join(" · ") || undefined,
+      group: t("Projects"),
+    });
+  }
+  return options;
+}
+
+/** "All projects", one target's name, or how many groups and projects are chosen. */
+export function defaultsTargetsSummary(targets: readonly DefaultsTarget[]): string {
+  const chosen = targets.filter((target) => target.kind !== "global");
+  if (!chosen.length) return t("All projects");
+  if (chosen.length === 1) return defaultsTargetLabel(chosen[0]!);
+  const groups = chosen.filter((target) => target.kind === "group").length;
+  const projects = chosen.length - groups;
+  const parts = [
+    groups === 1 ? t("1 group") : groups ? t("{p0} groups", { p0: groups }) : "",
+    projects === 1 ? t("1 project") : projects ? t("{p0} projects", { p0: projects }) : "",
+  ];
+  return parts.filter(Boolean).join(", ");
+}
+
+/**
+ * Where the edits below apply: all projects, or any mix of groups and projects at once. It sits
+ * above the fields it governs, so the targets are read before a value is changed. A group saves
+ * its own layer, so projects added to it later follow it.
  */
 export function ProviderDefaultsScopeRow({
-  target,
+  targets,
   cwd,
   recents,
-  onTargetChange,
+  onTargetsChange,
   projectsOnlyChats = false,
 }: {
-  target: DefaultsTarget;
-  /** The open project; it is offered in the picker even before it is in the recents. */
+  targets: readonly DefaultsTarget[];
+  /** The open project; it is offered even before it is in the recents. */
   cwd?: string;
   recents?: RecentProject[];
-  /** Receives `global` or `project:<path>`. */
-  onTargetChange: (value: string) => void;
-  /** Project values do not reach unattended work; the row says so. */
+  onTargetsChange: (targets: DefaultsTarget[]) => void;
+  /** Project and group values do not reach unattended work; the row says so. */
   projectsOnlyChats?: boolean;
 }) {
+  useSyncExternalStore(subscribeGroups, groupsSnapshot, groupsSnapshot);
+  const { machines } = useRemoteMachines();
+  const anchor = useRef<HTMLButtonElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const countId = useId();
+  const [open, setOpen] = useState(false);
   const [choosing, setChoosing] = useState(false);
-  const project = target.kind === "project" ? target.path : "";
-  const projectMode = choosing || target.kind === "project";
+  const [query, setQuery] = useState("");
+  const values = targets.filter((target) => target.kind !== "global").map(targetValue);
+  const scoped = choosing || values.length > 0;
+  const groups = loadProjectGroups();
+  const options = defaultsTargetOptions(
+    cwd,
+    recents ?? [],
+    groups,
+    loadProjectGroupAssignments(groups),
+    (environmentId) => machines.find((machine) => machine.environmentId === environmentId)?.name,
+  );
+  const needle = query.trim().toLocaleLowerCase();
+  const visible = needle
+    ? options.filter((option) => pickerOptionText(option).toLocaleLowerCase().includes(needle))
+    : options;
+  const offered = new Set(options.map((option) => option.value));
+  const change = (next: string[]) =>
+    onTargetsChange(next.filter((value) => offered.has(value)).map(parseTargetValue));
+  const list = usePickerList({
+    options: visible,
+    multiple: true,
+    value: values,
+    onChange: change,
+    inputRef: search,
+    resetKey: `${open}:${query}`,
+  });
+  const close = () => {
+    setOpen(false);
+    setQuery("");
+    if (!values.length) setChoosing(false);
+  };
   return (
     <Group id="defaults-scope" layout="full" title={null}>
       <Row
         label={t("Where these settings apply")}
         description={
-          projectMode
+          scoped
             ? t(
-                "These settings apply only to this project. A row with a reset button differs from All projects; reset returns it to that value.",
+                "These settings apply to the chosen groups and projects. A group's settings also apply to projects added to it later; a project's own value wins. A row with a reset button differs from what it inherits.",
               )
             : t(
-                "Every new conversation starts with these settings. A project uses them for each setting it does not change.",
+                "Every new conversation starts with these settings. A group or project uses them for each setting it does not change.",
               )
         }
         descriptionVisible
       >
         <SegmentedControl
           label={t("Where these settings apply")}
-          value={projectMode ? "project" : "global"}
+          value={scoped ? "scoped" : "global"}
           options={[
             { value: "global", label: t("All projects") },
-            { value: "project", label: t("One project") },
+            { value: "scoped", label: t("Groups and projects") },
           ]}
           onValueChange={(next) => {
-            if (next === "project") {
-              if (target.kind !== "project") setChoosing(true);
+            if (next === "scoped") {
+              setChoosing(true);
+              setOpen(true);
               return;
             }
             setChoosing(false);
-            if (target.kind !== "global") onTargetChange(targetValue({ kind: "global" }));
+            if (values.length) onTargetsChange([{ kind: "global" }]);
           }}
         />
-        {projectMode ? (
-          <SearchableProjectPicker
-            cwd={project}
-            railCwd={cwd}
-            recents={recents ?? []}
-            appearance="filled"
-            chooseLabel={t("Choose project")}
-            openOnMount={choosing}
-            onDismiss={() => setChoosing(false)}
-            onSelectProject={(path) => {
-              setChoosing(false);
-              onTargetChange(targetValue({ kind: "project", path }));
-            }}
-          />
+        {scoped ? (
+          <Button
+            ref={anchor}
+            size="sm"
+            aria-haspopup="dialog"
+            expanded={open}
+            onClick={() => (open ? close() : setOpen(true))}
+          >
+            {values.length ? defaultsTargetsSummary(targets) : t("Choose groups or projects")}
+          </Button>
         ) : null}
-        {projectMode && projectsOnlyChats ? (
+        {scoped && projectsOnlyChats ? (
           <Text size="caption" tone="muted">
             {t("Chats only")}
           </Text>
+        ) : null}
+        {open ? (
+          <Popover
+            anchor={anchor}
+            side="bottom"
+            align="start"
+            maxHeight={520}
+            flow="auto"
+            kind="dialog"
+            aria-label={t("Choose groups or projects")}
+            onDismiss={close}
+            variant="panel"
+          >
+            <PopoverSearchHeader
+              {...list.searchProps}
+              label={t("Search groups and projects")}
+              value={query}
+              onValueChange={setQuery}
+            />
+            <PickerList
+              label={t("Choose groups or projects")}
+              controller={list}
+              className="min-h-0 overflow-y-auto"
+            />
+            <PickerFooter align="between">
+              <Text size="caption" tone="secondary" id={countId}>
+                {values.length
+                  ? t("{p0} selected", { p0: values.length })
+                  : t("Choose at least one group or project.")}
+              </Text>
+              <Button onClick={close} aria-describedby={countId}>
+                {t("Done")}
+              </Button>
+            </PickerFooter>
+          </Popover>
         ) : null}
       </Row>
     </Group>

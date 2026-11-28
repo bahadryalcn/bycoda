@@ -18,6 +18,7 @@ import type { ServerBindings } from "./bindings";
 import type { OwnerRpcRequest } from "./owner-rpc-context";
 import { WATCH_STAMP_MS } from "./support";
 import { saveDisabledModels } from "../providers/disabled-models";
+import { saveDisabledProviders } from "../providers/disabled-providers";
 import { saveBykitEnabled } from "../bykit/bykit-hint";
 import { readAgentDevicesEnabled, saveAgentDevicesEnabled } from "../devices/device-agent-access";
 import {
@@ -104,6 +105,8 @@ export async function handleDevicesRpc(
         );
       if (request.params.disabledModels !== undefined)
         await saveDisabledModels(dependencies.engine.store, request.params.disabledModels);
+      if (request.params.disabledProviders !== undefined)
+        await saveDisabledProviders(dependencies.engine.store, request.params.disabledProviders);
       if (
         request.params.providerAccountStyles !== undefined ||
         request.params.disabledModels !== undefined

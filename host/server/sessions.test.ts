@@ -82,3 +82,19 @@ it("checks the desktop run holder for an adopted session without loading its tra
   expect(await runtime.desktopRunHolder("adopted")).toBeUndefined();
   expect(store.session).not.toHaveBeenCalled();
 });
+
+it("logs a queue refusal for a brand-new session at debug and warns once it stays unknown", async () => {
+  vi.useFakeTimers();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const runtime = await fixture();
+    await runtime.queueSessionKnown("fresh-session").catch(() => undefined);
+    expect(warn).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(11_000);
+    await runtime.queueSessionKnown("fresh-session").catch(() => undefined);
+    expect(warn).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+    warn.mockRestore();
+  }
+});

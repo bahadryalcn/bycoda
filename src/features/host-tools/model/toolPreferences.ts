@@ -103,6 +103,9 @@ export const toolPreferences = {
     1 as 1 | 1.5 | 2 | 3,
     oneOf([1, 1.5, 2, 3] as const),
   ),
+  /** Device panel view: a phone frame around the screen, and the screen filling the panel. */
+  deviceFrame: preference("deviceFrame", false, boolean),
+  deviceFillPanel: preference("deviceFillPanel", false, boolean),
   logsFollow: preference("logsFollow", true, boolean),
   logsGrouped: preference("logsGrouped", true, boolean),
   logsRefreshInterval: preference(

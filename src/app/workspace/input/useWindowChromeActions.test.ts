@@ -37,15 +37,18 @@ let latest: Snapshot;
 function Harness({
   initialRail,
   initialSidebar,
+  detached = false,
 }: {
   initialRail: boolean;
   initialSidebar: boolean;
+  detached?: boolean;
 }) {
   const [projectRailOpen, setProjectRailOpen] = useState(initialRail);
   const [sessionSidebarOpen, setSessionSidebarOpen] = useState(initialSidebar);
   const noop = () => undefined;
   const dirtyFilesRef = useRef(new Set<string>());
   const actions = useWindowChromeActions({
+    detached,
     projectRailOpen,
     sessionSidebarOpen,
     setProjectRailOpen,
@@ -70,10 +73,14 @@ function Harness({
   return null;
 }
 
-function render(initialRail = false, initialSidebar = false) {
+function render(initialRail = false, initialSidebar = false, detached = false) {
   act(() => {
     root!.render(
-      createElement(StrictMode, null, createElement(Harness, { initialRail, initialSidebar })),
+      createElement(
+        StrictMode,
+        null,
+        createElement(Harness, { initialRail, initialSidebar, detached }),
+      ),
     );
   });
 }
@@ -205,5 +212,20 @@ describe("useWindowChromeActions toggles under StrictMode", () => {
     expect(latest.sessionSidebarOpen).toBe(true);
     expect(appearance.saveProjectRailOpen.mock.calls).toEqual([[true]]);
     expect(appearance.saveSessionSidebarOpen.mock.calls).toEqual([[true]]);
+  });
+
+  it("leaves the saved rail and sidebar choices alone in a detached window", () => {
+    render(true, true, true);
+
+    act(() => {
+      latest.actions.onToggleSidebar();
+      latest.actions.onToggleProjectRail();
+      latest.actions.onToggleSessionSidebar();
+    });
+
+    expect(latest.projectRailOpen).toBe(true);
+    expect(latest.sessionSidebarOpen).toBe(true);
+    expect(appearance.saveProjectRailOpen).not.toHaveBeenCalled();
+    expect(appearance.saveSessionSidebarOpen).not.toHaveBeenCalled();
   });
 });

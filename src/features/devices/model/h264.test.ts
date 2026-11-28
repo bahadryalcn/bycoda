@@ -47,6 +47,26 @@ it("accepts three-byte start codes and drops bytes before the first one", () => 
   expect([...units[0].data]).toEqual(short);
 });
 
+it("reports a picture that a boundary cut short instead of dropping its tail silently", () => {
+  const units = new H264AccessUnits();
+  const picture = bytes(sps, pps, idr);
+  // A quiet gap mid-NAL is reported as a boundary: the head goes out as if complete.
+  expect(units.push(picture.slice(0, picture.length - 2), true)).toHaveLength(1);
+  expect(units.lost).toBe(false);
+  expect(units.push(bytes(Array.from(picture.slice(-2)), delta(1)), true)).toEqual([]);
+  expect(units.lost).toBe(true);
+  units.reset();
+  expect(units.lost).toBe(false);
+  expect(units.push(bytes(sps, pps, idr), true)).toHaveLength(1);
+});
+
+it("does not report loss when the next chunk after a boundary starts a new NAL", () => {
+  const units = new H264AccessUnits();
+  units.push(bytes(sps, pps, idr), true);
+  expect(units.push(bytes(delta(1)), true)).toHaveLength(1);
+  expect(units.lost).toBe(false);
+});
+
 it("forgets a partial picture on reset", () => {
   const units = new H264AccessUnits();
   units.push(bytes(delta(1)), false);

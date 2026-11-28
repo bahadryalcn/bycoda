@@ -91,6 +91,11 @@ export const DeviceActionSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("home") }),
   z.strictObject({ type: z.literal("key"), key: z.enum(["back", "appSwitcher"]) }),
   z.strictObject({ type: z.literal("rotate"), orientation: z.enum(["portrait", "landscape"]) }),
+  z.strictObject({ type: z.literal("appearance"), mode: z.enum(["light", "dark"]) }),
+  z.strictObject({
+    type: z.literal("textSize"),
+    size: z.enum(["small", "default", "large", "extraLarge"]),
+  }),
   z.strictObject({
     type: z.literal("fold"),
     posture: z.enum(["closed", "half-open", "open"]),

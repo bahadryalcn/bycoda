@@ -35,6 +35,7 @@ describe("agent defaults", () => {
     expect(
       parseAgentDefaults({ streamingTextMode: "adaptive" }, current.agentDefaults),
     ).toMatchObject({ resumeAtReset: false, streamingTextMode: "adaptive" });
+    expect(parseAgentDefaults({ streamingTextMode: "instant" }).streamingTextMode).toBe("instant");
   });
   it("keeps usage limit failover off until the owner picks a target", () => {
     expect(DEFAULT_AGENT_DEFAULTS.usageLimitFailover).toBe("off");

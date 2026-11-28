@@ -7,6 +7,8 @@ import { t, useLocale } from "../../../shared/i18n";
 import { Modal } from "../../../shared/ui/Modal";
 import { Button } from "../../../shared/ui/Button";
 import { Heading } from "../../../shared/ui/Heading";
+import { Badge } from "../../../shared/ui/Badge";
+import { ExternalLink } from "../../../shared/ui/icons";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { TextField } from "../../../shared/ui/TextField";
 import { Select } from "../../../shared/ui/Select";
@@ -307,27 +309,29 @@ export function RecommendedSkills({
         {linkError ? (
           <InlineError details={linkError}>{t("Could not complete the skill action.")}</InlineError>
         ) : null}
-        <TextField
-          label={t("Search recommended skills")}
-          hideLabel
-          type="search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={t("Search recommended skills")}
-        />
-        <SegmentedControl
-          label={t("Show recommended skills")}
-          value={view}
-          options={[
-            { value: "available", label: t("Not installed") },
-            {
-              value: "installed",
-              label: t("Installed ({p0})", { p0: installedCount }),
-            },
-            { value: "all", label: t("All") },
-          ]}
-          onValueChange={(next) => setView(next as CatalogView)}
-        />
+        <div className={styles.filters}>
+          <TextField
+            label={t("Search recommended skills")}
+            hideLabel
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={t("Search recommended skills")}
+          />
+          <SegmentedControl
+            label={t("Show recommended skills")}
+            value={view}
+            options={[
+              { value: "available", label: t("Not installed") },
+              {
+                value: "installed",
+                label: t("Installed ({p0})", { p0: installedCount }),
+              },
+              { value: "all", label: t("All") },
+            ]}
+            onValueChange={(next) => setView(next as CatalogView)}
+          />
+        </div>
         <ol className={styles.list}>
           {shown.map((skill) => {
             const result = attempts[`${targetKey}:${skill.id}`]?.result;
@@ -345,15 +349,35 @@ export function RecommendedSkills({
                     <Heading size="item" level={3}>
                       {skill.name}
                     </Heading>
-                    <Text size="caption" tone="secondary" leading="inherit">
-                      {[catalogText(skill.category), other ? t("On {p0}", { p0: other }) : ""]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </Text>
+                    <Badge size="xs">{catalogText(skill.category)}</Badge>
+                    {other ? (
+                      <Text size="caption" tone="secondary" leading="inherit">
+                        {t("On {p0}", { p0: other })}
+                      </Text>
+                    ) : null}
                   </div>
-                  <Text as="p" size="secondary" leading="normal">
+                  <Text as="p" size="secondary" tone="secondary" leading="normal">
                     {catalogText(skill.description)}
                   </Text>
+                  {skill.note ? (
+                    <Text as="p" size="caption" tone="secondary" leading="normal">
+                      {catalogText(skill.note)}
+                    </Text>
+                  ) : null}
+                  <div className={styles.links}>
+                    <Button
+                      variant="link"
+                      size="sm"
+                      startIcon={<ExternalLink />}
+                      onClick={() => {
+                        void openExternal(skill.sourceUrl).catch((error: unknown) =>
+                          setLinkError(errorText(error)),
+                        );
+                      }}
+                    >
+                      {skill.repository.replace("https://github.com/", "")}
+                    </Button>
+                  </div>
                   <Disclosure
                     size="sm"
                     className={styles.recipe}
@@ -370,21 +394,6 @@ export function RecommendedSkills({
                       onCopyError={(error) => setLinkError(errorText(error))}
                     />
                   </Disclosure>
-                  {skill.note ? (
-                    <Text as="p" size="secondary" leading="normal">
-                      {catalogText(skill.note)}
-                    </Text>
-                  ) : null}
-                  <Button
-                    variant="link"
-                    onClick={() => {
-                      void openExternal(skill.sourceUrl).catch((error: unknown) =>
-                        setLinkError(errorText(error)),
-                      );
-                    }}
-                  >
-                    {skill.repository.replace("https://github.com/", "")}
-                  </Button>
                   {result?.status === "installed" && result.path ? (
                     <Text size="caption" tone="secondary" leading="inherit" className={styles.path}>
                       {result.path}
@@ -431,7 +440,9 @@ export function RecommendedSkills({
                   ) : null}
                 </div>
                 <Button
-                  variant={unresolved ? "secondary" : "primary"}
+                  variant="secondary"
+                  size="sm"
+                  className={styles.install}
                   loading={busy === skill.id}
                   loadingLabel={progressLabel}
                   disabled={

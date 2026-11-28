@@ -2080,6 +2080,30 @@ describe("goal tasks", () => {
     await goals.delete("other", true);
     expect((await tasks.list()).map((entry) => entry.id)).not.toContain(other.id);
   });
+  it("closes the Assistant job of a deleted assistant goal so it cannot be orphaned", async () => {
+    const { goals, lead, plan, planned, tasks, store } = await setup();
+    await plan(planReply([{ key: "a", project: lead.cwd }]), {
+      id: "assistant-j1",
+      approvePlan: false,
+    });
+    await tasks.move((await planned("assistant-j1")).a.id, "blocked");
+    // The job table belongs to the Assistant service; this fixture writes its row directly.
+    await store.db.exec(`CREATE TABLE IF NOT EXISTS assistant_jobs (
+      id TEXT PRIMARY KEY, value TEXT NOT NULL, version INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL, deleted_at INTEGER, request_key TEXT UNIQUE)`);
+    const job = { id: "j1", version: 3, updatedAt: 1, status: "running", goalId: "assistant-j1" };
+    await store.db
+      .prepare("INSERT INTO assistant_jobs(id,value,version,updated_at) VALUES(?,?,?,?)")
+      .run("j1", JSON.stringify(job), 3, 1);
+    await goals.delete("assistant-j1");
+    const row = (await store.db.prepare("SELECT value,version FROM assistant_jobs").get())!;
+    expect(row.version).toBe(4);
+    expect(JSON.parse(row.value)).toMatchObject({
+      status: "cancelled",
+      summary: "Goal deleted by owner.",
+      version: 4,
+    });
+  });
 });
 describe("goal merging and work limits", () => {
   it("defaults newly planned goal tasks to the current checkout", async () => {

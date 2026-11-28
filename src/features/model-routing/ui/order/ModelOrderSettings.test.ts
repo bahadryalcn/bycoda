@@ -33,6 +33,9 @@ vi.mock("../../../sessions/public/models", () => ({
     id: "effort",
     options: [{ value: "low" }, { value: "high" }],
   }),
+  isPickerProviderVisible: (id: string) => id !== "opencode",
+  subscribePickerVisibility: () => () => undefined,
+  getPickerVisibilitySnapshot: () => 0,
 }));
 vi.mock("../../../providers/public/accountIdentity", () => ({ AccountColorDot: () => null }));
 vi.mock("../../../settings/public/settings", () => ({
@@ -42,9 +45,10 @@ vi.mock("../../../automations/public/hostMachines", () => ({
   machineCapabilities: async () => [],
 }));
 // A Host source that reports no providers: the list derives its Add choices from it.
+const source = vi.hoisted(() => ({ id: "host" as string | undefined }));
 vi.mock("../../../sessions/public/modelSource", () => ({
   useModelSource: () => ({
-    id: "host",
+    id: source.id,
     available: () => false,
     probed: () => true,
     modelsFor: () => [],
@@ -246,7 +250,7 @@ it.each([
   { machineId: undefined, supported: true },
 ])("shows unavailable state without querying when %j", async (props) => {
   await act(() => root.render(createElement(ModelOrderSettings, props)));
-  expect(container.textContent).toContain("Background work is not available");
+  expect(container.textContent).toContain("Automatic models are not available");
   expect(useOrderSettings).not.toHaveBeenCalled();
   expect(container.querySelector("input")).toBeNull();
 });
@@ -264,6 +268,24 @@ it("renders one line with picker, profile, settings, quota and skip reason", asy
   // The settings sit in the row; nothing hides behind an overflow menu.
   expect(container.querySelector('[aria-haspopup="dialog"]')).toBeNull();
   expect(container.querySelector('input[type="number"]')).not.toBeNull();
+});
+
+it("shows one Provider off chip instead of the skip reason and Next for a provider turned off", async () => {
+  const props = rowProps();
+  props.entry.harness = "opencode";
+  // An explicit Host source never reads this computer's provider switches.
+  await act(() => root.render(createElement(ModelOrderRow, { ...props, next: true })));
+  expect(container.textContent).not.toContain("Provider off");
+  source.id = undefined;
+  try {
+    await act(() => root.render(createElement(ModelOrderRow, { ...props, next: false })));
+    expect(container.textContent).toContain("Provider off");
+    expect(container.textContent).not.toContain("Below the reserved limit");
+    await act(() => root.render(createElement(ModelOrderRow, { ...props, next: true })));
+    expect(container.textContent).not.toContain("Next");
+  } finally {
+    source.id = "host";
+  }
 });
 
 it("passes the account to the picker and shows the row settings inline", async () => {

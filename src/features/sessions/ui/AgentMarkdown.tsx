@@ -1065,7 +1065,10 @@ export const AgentMarkdown = memo(function AgentMarkdown({
   const codePlugin = useCodeHighlightPlugin();
   const markdownPlugins = useMemo(() => ({ code: codePlugin, mermaid }), [codePlugin]);
   const [fileMenu, setFileMenu] = useState<FileLinkMenu | null>(null);
-  const [fileActionError, setFileActionError] = useState<string | null>(null);
+  const [fileActionError, setFileActionError] = useState<{
+    title: string;
+    details: string;
+  } | null>(null);
   const [remoteFolder, setRemoteFolder] = useState<string>();
   const [revealRemoteOnOpen, setRevealRemoteOnOpen] = useState(false);
   // Read at click time so streaming text does not recreate the file callbacks.
@@ -1119,11 +1122,10 @@ export const AgentMarkdown = memo(function AgentMarkdown({
         if (await isLocalDirectory(resolved)) await openPathWithDefaultApp(resolved);
         else await revealPath(resolved);
       })().catch((error) =>
-        setFileActionError(
-          t("Could not open the containing folder: {p0}", {
-            p0: presentRemoteError(error, { explicit: true }),
-          }),
-        ),
+        setFileActionError({
+          title: t("Could not open the folder."),
+          details: presentRemoteError(error, { explicit: true }),
+        }),
       );
     },
     [cwd, resolveInMessage, t],
@@ -1163,15 +1165,17 @@ export const AgentMarkdown = memo(function AgentMarkdown({
     loadStreamingTextMode,
   );
   const adaptive = textMode === "adaptive";
+  const instant = textMode === "instant";
   const reducedMotion = usePrefersReducedMotion();
   // Keep one hook order when preferences change during an active reply.
-  const paced = usePacedText(text, !!streaming, revealOnMount, !adaptive);
+  const paced = usePacedText(text, !!streaming, revealOnMount, textMode === "paced");
   const [mountEntrance, setMountEntrance] = useState(revealOnMount ?? !!streaming);
   useEffect(() => {
     setMountEntrance(false);
   }, []);
+  // Instant shows streamed text as it arrives, with no word fade.
   const fading = useWordFading(
-    !!streaming || paced.revealing || (adaptive && mountEntrance),
+    !instant && (!!streaming || paced.revealing || (adaptive && mountEntrance)),
     adaptive ? ADAPTIVE_FADE_MAX_MS : undefined,
   );
   const visible = usePresentationVisible(fading);
@@ -1272,11 +1276,13 @@ export const AgentMarkdown = memo(function AgentMarkdown({
     }
     void action.catch((error) => {
       console.error(`Failed to run file-link action ${id}:`, error);
-      setFileActionError(
-        id === "open-default"
-          ? t("Could not open the file in its default app: {p0}", { p0: String(error) })
-          : t("Could not complete the file action: {p0}", { p0: String(error) }),
-      );
+      setFileActionError({
+        title:
+          id === "open-default"
+            ? t("Couldn’t open the file in its default app")
+            : t("Could not complete this action."),
+        details: String(error),
+      });
     });
   };
 
@@ -1340,7 +1346,8 @@ export const AgentMarkdown = memo(function AgentMarkdown({
             ) : null}
             {fileActionError ? (
               <FileActionError
-                details={fileActionError}
+                title={fileActionError.title}
+                details={fileActionError.details}
                 onDismiss={() => setFileActionError(null)}
               />
             ) : null}

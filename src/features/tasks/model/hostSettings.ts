@@ -10,6 +10,9 @@ export const HOST_AUTO_ARCHIVE = "host.settings.autoArchive.v1";
  * eligible entry of the Host's model order. */
 export const USAGE_LIMIT_FAILOVERS = ["off", "account", "order"] as const;
 export type UsageLimitFailover = (typeof USAGE_LIMIT_FAILOVERS)[number];
+/** How streamed reply text appears: paced word reveal, arrival fade, or plain text at once. */
+export const STREAMING_TEXT_MODES = ["paced", "adaptive", "instant"] as const;
+export type StreamingTextMode = (typeof STREAMING_TEXT_MODES)[number];
 
 export type AgentDefaults = {
   keepAwakeWhileAgentsWork: boolean;
@@ -18,7 +21,7 @@ export type AgentDefaults = {
   resumeAtReset: boolean;
   /** Where a chat continues when its provider stops it at a usage limit; `off` waits. */
   usageLimitFailover: UsageLimitFailover;
-  streamingTextMode: "paced" | "adaptive";
+  streamingTextMode: StreamingTextMode;
   archiveMergedSessions: boolean;
   archiveInactiveDays: number;
 };
@@ -75,9 +78,9 @@ export function parseAgentDefaults(
     next.usageLimitFailover = v.usageLimitFailover as UsageLimitFailover;
   }
   if (v.streamingTextMode !== undefined) {
-    if (v.streamingTextMode !== "paced" && v.streamingTextMode !== "adaptive")
+    if (!STREAMING_TEXT_MODES.includes(v.streamingTextMode as StreamingTextMode))
       throw new Error("Invalid streaming mode");
-    next.streamingTextMode = v.streamingTextMode;
+    next.streamingTextMode = v.streamingTextMode as StreamingTextMode;
   }
   if (v.archiveInactiveDays !== undefined)
     next.archiveInactiveDays = whole(v.archiveInactiveDays, 0, 3650, "inactive days");

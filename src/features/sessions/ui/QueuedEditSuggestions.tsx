@@ -76,7 +76,6 @@ export type QueuedEditSuggestionsHandle = {
 export function QueuedEditSuggestions({
   ref,
   scope,
-  parentSessionId,
   field,
   anchor,
   canEdit,
@@ -85,7 +84,6 @@ export function QueuedEditSuggestions({
 }: {
   ref: Ref<QueuedEditSuggestionsHandle>;
   scope: QueuedEditSuggestionScope;
-  parentSessionId?: string;
   field: RefObject<HTMLTextAreaElement | null>;
   anchor: RefObject<HTMLDivElement | null>;
   canEdit: () => boolean;
@@ -314,21 +312,12 @@ export function QueuedEditSuggestions({
     return (
       <ComposerSuggestions anchor={anchor} below={false} matchComposer>
         <SkillPicker
-          parentSessionId={parentSessionId}
           skills={skills}
           prefix={slash.trigger ?? "/"}
-          showCreate={false}
           query={slash.query}
           active={skillActive}
-          creating={false}
-          cwd={executionCwd}
-          error={null}
-          busy={false}
           onActive={selectSkill}
           onPick={pickSkill}
-          onStartCreate={() => {}}
-          onCancelCreate={() => {}}
-          onCreate={() => {}}
         />
       </ComposerSuggestions>
     );

@@ -198,7 +198,7 @@ export function DictationButton({
           ? t("Stop dictation")
           : t("Dictate");
   return (
-    <ButtonGroup aria-label={t("Dictation")} surface="navigation">
+    <ButtonGroup aria-label={t("Dictation")} surface="transparent">
       <Button
         variant="ghost"
         motion="none"

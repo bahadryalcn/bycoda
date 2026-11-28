@@ -4,7 +4,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Block } from "../model/session";
 import { advisorModelName } from "../model/advisorModelName";
-import { AdvisorRow } from "./AdvisorRow";
+import { AdvisorPanelHost, AdvisorRow } from "./AdvisorRow";
+import { AdvisorSheet } from "./AdvisorSheet";
+import { useSubagentSheet } from "./SubagentSheet";
+import { VIEW_SUBAGENT_EVENT } from "./subagentFocus";
 import { HARNESS_ICONS } from "../../../shared/ui/identity/HarnessIcon";
 import { resetHarnessModelOverlays, setHarnessModels, type AgentModel } from "../model/models";
 
@@ -31,10 +34,14 @@ const advisor = (status: string, detail?: string): Block =>
     tool: { callId: "adv", kind: "advisor", title: "advisor", status, detail },
   }) as Block;
 
+const fable = { crossAdvisor: '{"harness":"claude","model":"claude:fable-5-2"}' };
+
+/** The row inside a session pane, whose side panel answers its open request. */
+const row = (props: Parameters<typeof AdvisorRow>[0]) =>
+  createElement(AdvisorPanelHost.Provider, { value: true }, createElement(AdvisorRow, props));
+
 it("names the advisor model from the conversation's selection", () => {
-  expect(
-    advisorModelName({ crossAdvisor: '{"harness":"claude","model":"claude:fable-5-2"}' }),
-  ).toBe("Fable 5.2");
+  expect(advisorModelName(fable)).toBe("Fable 5.2");
   expect(advisorModelName({ advisor: "fable" })).toBe("Fable");
   expect(advisorModelName({ advisor: "off" })).toBeUndefined();
   expect(advisorModelName(undefined)).toBeUndefined();
@@ -54,86 +61,117 @@ it("refreshes the advisor name when the live model catalog changes", () => {
       ]),
     );
   publish("Advisor first");
-  act(() =>
-    root.render(createElement(AdvisorRow, { block: advisor("pending"), modelSettings: settings })),
-  );
-  expect(container.textContent).toContain("Advisor · Advisor first");
+  act(() => root.render(row({ block: advisor("pending"), modelSettings: settings })));
+  expect(container.textContent).toContain("Consulting Advisor first…");
   publish("Advisor updated");
-  expect(container.textContent).toContain("Advisor · Advisor updated");
+  expect(container.textContent).toContain("Consulting Advisor updated…");
 });
 
-it("shows the advisor, its model and state, with the advice behind a disclosure", () => {
-  const settings = { crossAdvisor: '{"harness":"claude","model":"claude:fable-5-2"}' };
-  act(() =>
-    root.render(createElement(AdvisorRow, { block: advisor("pending"), modelSettings: settings })),
-  );
-  expect(container.textContent).toContain("Advisor · Fable 5.2");
-  expect(container.textContent).toContain("Thinking…");
+it("says it is consulting while running, then consulted with a done mark", () => {
+  act(() => root.render(row({ block: advisor("pending"), modelSettings: fable })));
+  expect(container.textContent).toContain("Consulting Fable 5.2…");
+  expect(container.querySelector("[data-subagent-advisor]")?.textContent).toBe("Advisor");
   expect(container.querySelector("img")?.getAttribute("src")).toBe(HARNESS_ICONS.claude);
   expect(container.querySelector('[data-working-variant], [class*="sweep"]')).not.toBeNull();
   act(() =>
     root.render(
-      createElement(AdvisorRow, {
+      row({
         block: advisor("completed", "Check the migration order first."),
-        modelSettings: settings,
+        modelSettings: fable,
       }),
     ),
   );
-  // A finished advisor shows no status text: only a pending or failed state is worth saying.
-  expect(container.textContent).not.toContain("Thinking…");
-  expect(container.textContent).not.toContain("Failed");
-  const details = container.querySelector("details")!;
-  expect(details).not.toBeNull();
-  expect(details.open).toBe(false);
-  expect(details.textContent).toContain("Check the migration order first.");
+  expect(container.textContent).toContain("Consulted Fable 5.2");
+  expect(container.querySelector('[data-advisor-status="done"]')).not.toBeNull();
+  // The advice itself lives in the side panel, not under the row.
+  expect(container.textContent).not.toContain("Check the migration order first.");
+  expect(container.querySelector("details")).toBeNull();
 });
 
-it("keeps long advice visible without a line clamp and updates it while pending", () => {
-  const render = (status: string, detail: string) =>
-    act(() => root.render(createElement(AdvisorRow, { block: advisor(status, detail) })));
-  render("pending", "First observation.");
+it("opens the advice in the side panel only when there is text to read", () => {
+  const views: string[] = [];
+  const onView = (event: Event) => views.push((event as CustomEvent<string>).detail);
+  window.addEventListener(VIEW_SUBAGENT_EVENT, onView);
+  try {
+    act(() => root.render(row({ block: advisor("completed", "Advice."), modelSettings: fable })));
+    const open = container.querySelector<HTMLButtonElement>("[data-advisor-open]")!;
+    expect(open.getAttribute("aria-label")).toBe("Show advice from Fable 5.2");
+    act(() => open.click());
+    expect(views).toEqual(["adv"]);
+
+    // An encrypted result: a plain step that says so, with nothing to open.
+    act(() => root.render(row({ block: advisor("completed") })));
+    expect(container.querySelector("[data-advisor-open]")).toBeNull();
+    expect(container.querySelector("button")).toBeNull();
+    expect(container.textContent).toContain("Consulted the advisor");
+    expect(container.textContent).toContain("Advice not shared by the provider");
+  } finally {
+    window.removeEventListener(VIEW_SUBAGENT_EVENT, onView);
+  }
+});
+
+it("keeps the advice readable under the row where no side panel listens", () => {
+  act(() =>
+    root.render(
+      createElement(AdvisorRow, {
+        block: advisor("completed", "Check the order."),
+        modelSettings: fable,
+      }),
+    ),
+  );
+  expect(container.querySelector("[data-advisor-open]")).toBeNull();
   const details = container.querySelector("details")!;
   expect(details.open).toBe(false);
+  expect(container.querySelector("summary")?.getAttribute("aria-label")).toBe(
+    "Show advice from Fable 5.2",
+  );
   act(() => container.querySelector("summary")!.click());
   expect(details.open).toBe(true);
-  render("pending", "First observation.\n\n**Check the schema.**");
-  expect(container.textContent).toContain("Check the schema.");
-  expect(container.querySelector('[data-streamdown="strong"]')?.textContent).toBe(
-    "Check the schema.",
-  );
-  render("completed", Array.from({ length: 30 }, (_, index) => `Advice line ${index}`).join("\n"));
-  expect(details.open).toBe(true);
-  expect(container.textContent).toContain("Advice line 29");
-  expect(container.querySelector('[class*="clamp"]')).toBeNull();
-  expect(container.querySelector('[class*="sweep"]')).toBeNull();
+  expect(details.textContent).toContain("Check the order.");
 });
 
-it("shows failure details and keeps advice collapsible", () => {
-  act(() =>
-    root.render(createElement(AdvisorRow, { block: advisor("failed", "Advisor unavailable.") })),
-  );
+it("states the outcome to assistive tech on the openable row", () => {
+  act(() => root.render(row({ block: advisor("failed", "Unavailable."), modelSettings: fable })));
+  const open = container.querySelector("[data-advisor-open]")!;
+  expect(open.getAttribute("aria-description")).toBe("Failed");
+});
+
+it("shows a failure, and an unanswered call once the session is idle", () => {
+  act(() => root.render(row({ block: advisor("failed", "Unavailable.") })));
   expect(container.textContent).toContain("Failed");
-  expect(container.textContent).toContain("Advisor unavailable.");
-  const details = container.querySelector("details")!;
-  expect(details.open).toBe(false);
-  act(() => container.querySelector("summary")!.click());
-  expect(details.open).toBe(true);
-  act(() => container.querySelector("summary")!.click());
-  expect(details.open).toBe(false);
-});
-
-it("stops saying it is thinking once the session is idle and the call never got an answer", () => {
-  act(() =>
-    root.render(createElement(AdvisorRow, { block: advisor("pending"), sessionBusy: false })),
-  );
-  expect(container.textContent).toContain("Advisor");
-  expect(container.textContent).not.toContain("Thinking…");
+  // A failed call never claims it consulted anyone.
+  expect(container.textContent).not.toContain("Consulted");
+  expect(container.querySelector("[data-advisor-open]")).not.toBeNull();
+  act(() => root.render(row({ block: advisor("pending"), sessionBusy: false })));
+  expect(container.textContent).toContain("Interrupted");
+  expect(container.textContent).not.toContain("Consulting");
   expect(container.querySelector('[data-working-variant], [class*="sweep"]')).toBeNull();
 });
 
-it("keeps an encrypted advisor result a plain row with nothing to open", () => {
-  act(() => root.render(createElement(AdvisorRow, { block: advisor("completed") })));
-  expect(container.textContent).toContain("Advisor");
-  expect(container.querySelector("details")).toBeNull();
-  expect(container.querySelector("summary")).toBeNull();
+it("lets the session's sheet open an advisor call, and the panel shows its advice", () => {
+  const blocks = [advisor("completed", "Reuse **dockAgent**.")];
+  let opened: Block | undefined;
+  function Probe() {
+    opened = useSubagentSheet(blocks, true).block;
+    return null;
+  }
+  act(() => root.render(createElement(Probe)));
+  act(() => {
+    window.dispatchEvent(new CustomEvent(VIEW_SUBAGENT_EVENT, { detail: "adv" }));
+  });
+  expect(opened?.id).toBe("adv");
+
+  act(() =>
+    root.render(
+      createElement(AdvisorSheet, {
+        block: blocks[0],
+        model: "Fable 5.2",
+        busy: false,
+        visible: true,
+        onClose: () => {},
+      }),
+    ),
+  );
+  expect(document.body.textContent).toContain("Advisor: Fable 5.2");
+  expect(document.querySelector("[data-advisor-sheet]")?.textContent).toContain("Reuse dockAgent.");
 });

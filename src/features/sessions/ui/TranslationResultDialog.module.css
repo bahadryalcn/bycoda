@@ -29,7 +29,13 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--ui-space-2);
-  padding: var(--ui-space-3) var(--ui-space-3) 0;
+  /* Both panes reserve the row the spinner and the copy button need, so their titles align. */
+  min-block-size: calc(var(--ui-control-height-xs) + var(--ui-space-2));
+  padding: var(--ui-space-2) var(--ui-space-2) 0 var(--ui-space-3);
+}
+
+.paneHeader > :first-child {
+  margin-inline-end: auto;
 }
 
 .text,
@@ -54,6 +60,7 @@
 }
 
 .elapsed {
+  color: var(--ui-text-muted);
   font-variant-numeric: tabular-nums;
 }
 

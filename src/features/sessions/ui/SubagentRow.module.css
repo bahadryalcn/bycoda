@@ -183,21 +183,39 @@
   }
 }
 
-/* Up to three runs as cards. Each card spans the same six row tracks of the shared grid
-   through a subgrid, so titles, models, states, bars and actions line up across a row and
-   every card in it is as tall as the tallest. */
+/* Two, three, four or six runs as cards, `--subagent-card-columns` to a row across the full width.
+   Each column is at least 11rem, so a narrow pane drops to fewer columns instead of squeezing the
+   cards. Each card spans the same five row tracks of the shared grid through a subgrid, so titles,
+   models, states and bars line up across a row and every card in it is as tall as the tallest. */
 .cards {
+  --subagent-card-columns: 2;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(
+      max(
+        11rem,
+        calc(
+          (100% - (var(--subagent-card-columns) - 1) * var(--space-2)) /
+            var(--subagent-card-columns)
+        )
+      ),
+      1fr
+    )
+  );
   grid-auto-rows: auto;
   gap: var(--space-2);
   margin-block: var(--space-1);
 }
 
+.cards[data-subagent-columns="3"] {
+  --subagent-card-columns: 3;
+}
+
 .card {
   position: relative;
   display: grid;
-  grid-row: span 6;
+  grid-row: span 5;
   grid-template-rows: subgrid;
   row-gap: 0;
   align-items: start;
@@ -211,14 +229,29 @@
 }
 
 .cardTitle {
+  display: flex;
   justify-self: stretch;
   min-inline-size: 0;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-1);
   margin-block-end: var(--space-1);
   text-align: start;
 }
 
-/* The card's one action covers the whole face; the tracks above stay text, so a click anywhere
-   on them lands on it. Interactive tracks (reason, footer) are lifted over it. */
+/* Open in panel and Stop beside the title; they pull up so the title's first line sets the row. */
+.cardActions {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin-block: calc(-1 * var(--space-1));
+  margin-inline-end: calc(-1 * var(--space-1));
+}
+
+/* The card's one action covers the whole face; the tracks stay text, so a click anywhere
+   on them lands on it. Interactive parts (actions, reason) are lifted over it. */
 .cardAction {
   position: absolute;
   inset: 0;
@@ -227,8 +260,7 @@
   border-radius: inherit;
 }
 
-.cardReason,
-.cardFooter {
+.cardReason {
   position: relative;
   z-index: 2;
 }
@@ -253,9 +285,14 @@
   block-size: 1rem;
 }
 
-/* Always present, so the tracks stay aligned; it only takes room on a card whose run failed. */
+/* Always present, so the tracks stay aligned; it only takes room on a card whose run failed
+   or whose stop failed, with Retry under the reason. */
 .cardReason {
+  display: flex;
   min-inline-size: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
 }
 
 .cardReason:not(:empty) {
@@ -282,28 +319,20 @@
   align-self: end;
 }
 
-.cardFooter {
-  display: flex;
-  min-inline-size: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-1);
-  margin-block-start: var(--space-2);
-}
-
-/* More than three: one aligned row each. The tracks are the same in every row, so the
-   states, bars and counts form columns without the rows sharing a grid. */
+/* One, five or more runs: one full-width row each in a framed list. The tracks are the same in
+   every row, so the states, bars and counts form columns without the rows sharing a grid. */
 .list {
   display: flex;
   min-inline-size: 0;
   flex-direction: column;
+  margin-block: var(--space-1);
+  padding: var(--space-1);
   container: subagent-list / inline-size;
 }
 
 .listHeader {
   padding-block: var(--space-1);
-  padding-inline-start: var(--space-1);
+  padding-inline: var(--space-2);
 }
 
 .content[data-layout="list"] {

@@ -573,6 +573,12 @@ Time spent answering those dialogs does not consume the timeout for saving the
 workspace. A failed save keeps the app open and reports the failure.
 
 Opening a conversation already held by another window focuses that window.
+A conversation whose tab you closed while it was still running stays with the
+window that runs it: opening it from any window reopens it there. Session rows and
+project busy indicators also show conversations that are working, waiting or asking
+in other windows. A detached window has no project rail or session sidebar, so it
+shows no toggle for them, and sidebar commands there leave the main window's saved
+layout unchanged.
 The sidebar shows **Opening…** when a selection takes longer than half a second.
 When available, the last saved page of a local Host conversation can appear while
 the Host confirms the transcript. You can keep typing a draft during this check.
@@ -896,6 +902,15 @@ The toolbar wraps in narrow panes. Source and Split remain available for exact M
 
 Add to chat prepares context in the note's project. Its adjacent menu selects another
 project without moving or relinking the note. The message remains unsent.
+
+In the library, Ctrl/Cmd+click adds or removes a note from the selection and Shift+click
+selects every visible note from the last clicked one. While the list has focus, Ctrl/Cmd+A
+selects all visible notes, Escape clears the selection and Delete asks to delete it. A plain
+click opens a note and clears the selection. With notes selected, the bar above the list moves
+them to a project, adds a tag, or deletes them; notes that fail stay selected with Retry, and
+a note whose open editor has unsaved edits is left unchanged. The note menu beside Add to chat
+copies the note as Markdown, duplicates it or deletes it after confirmation. A note you leave
+while it is still blank (no title, text, tags or linked session) is removed without a prompt.
 
 ## Models and providers
 

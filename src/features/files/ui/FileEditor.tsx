@@ -6,8 +6,9 @@ import { Text as UiText } from "../../../shared/ui/Text";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { t, useLocale } from "../../../shared/i18n/technical";
-import { Folder, Save } from "../../../shared/ui/icons";
+import { ExternalLink, Folder, Save } from "../../../shared/ui/icons";
 import { Button } from "../../../shared/ui/Button";
+import { Divider } from "../../../shared/ui/Divider";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Alert } from "../../../shared/ui/Alert";
@@ -169,6 +170,10 @@ export function FileEditor({
   const reloadGitRef = useRef<(() => void) | null>(null);
   const [loadState, setLoadState] = useState<LoadState>({ status: "loading" });
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
+  // The HTML preview portals its Reload action into the document toolbar row.
+  const [htmlToolbar, setHtmlToolbar] = useState<HTMLElement | null>(null);
+  const [diffToolbar, setDiffToolbar] = useState<HTMLElement | null>(null);
+  const [diffStat, setDiffStat] = useState<HTMLElement | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [draft, setDraft] = useState("");
   const [dirty, setDirty] = useState(false);
@@ -1321,22 +1326,74 @@ export function FileEditor({
   }
 
   renderedDocumentRef.current = documentId;
-  const saveAction = (
+  const hasMarkdownShell = Boolean(markdown || svg || html || viewKind);
+  const saveProps = {
+    size: "sm",
+    variant: dirty || saveState.status === "error" ? "secondary" : "ghost",
+    shortcut: "Mod+S",
+    disabled: editorClosure.closed() || (!dirty && saveState.status !== "error"),
+    disabledReason: editorClosure.closed() ? t("Preparing checkpoint…") : t("No unsaved changes"),
+    loading: saveState.status === "saving",
+    onClick: () => void requestSave(),
+    className: "shrink-0",
+  } as const;
+  // Document views share one toolbar row, so Save is an icon there.
+  const saveAction = hasMarkdownShell ? (
+    <Button {...saveProps} iconOnly label={t("Save")}>
+      <Save className="icon-sm" />
+    </Button>
+  ) : (
     <Button
-      size="sm"
-      variant={dirty || saveState.status === "error" ? "secondary" : "ghost"}
+      {...saveProps}
       aria-label={t("Save")}
-      shortcut="Mod+S"
-      disabled={editorClosure.closed() || (!dirty && saveState.status !== "error")}
-      disabledReason={editorClosure.closed() ? t("Preparing checkpoint…") : t("No unsaved changes")}
-      loading={saveState.status === "saving"}
       loadingLabel={t("Saving…")}
       startIcon={<Save className="icon-sm" />}
-      onClick={() => void requestSave()}
-      className="shrink-0"
     >
       {t("Save")}
     </Button>
+  );
+  const revealAction = (
+    <Button
+      size="sm"
+      iconOnly
+      label={revealLabel()}
+      tooltip={revealLabel()}
+      variant="ghost"
+      onClick={() =>
+        void revealInFileManager(path).catch((error: unknown) =>
+          setChromeError({
+            title: t("Couldn’t open the file location"),
+            details: String(error),
+          }),
+        )
+      }
+    >
+      <Folder className="icon-sm" />
+    </Button>
+  );
+  const chromeAction = (
+    <Button
+      size="sm"
+      variant="ghost"
+      iconOnly
+      label={t("Open in Chrome")}
+      tooltip={t("Open in Chrome")}
+      disabled={openingChrome || isRemoteProjectPath(path)}
+      disabledReason={
+        isRemoteProjectPath(path) ? t("Open in Chrome is available for local HTML files.") : undefined
+      }
+      loading={openingChrome}
+      onClick={() => void goLive()}
+    >
+      <ExternalLink className="icon-sm" />
+    </Button>
+  );
+  const pathLabel = (
+    <Tooltip label={path} when={path === relativePath ? "overflow" : "always"}>
+      <UiText size="inherit" tone="inherit" truncate className="min-w-0 flex-1 font-mono">
+        {relativePath}
+      </UiText>
+    </Tooltip>
   );
   const saveStatusText = editorClosure.closed()
     ? t("Preparing checkpoint…")
@@ -1373,7 +1430,6 @@ export function FileEditor({
       ) : null}
     </>
   );
-  const hasMarkdownShell = Boolean(markdown || svg || html || viewKind);
   // One document/save/recovery/capture binding list for the plain file and the
   // Markdown/SVG/HTML Source pane; they differ only in the view arguments below.
   const sourceEditorKey = fileSourceEditorKey(documentId, reloadKey, editorRevision);
@@ -1531,9 +1587,27 @@ export function FileEditor({
           mode={mode}
           onModeChange={setMode}
           leading={
+            <UiText
+              as="div"
+              size="micro"
+              tone="muted"
+              className="flex min-w-0 flex-1 items-center gap-2"
+            >
+              {pathLabel}
+              {saveStatus}
+            </UiText>
+          }
+          actions={
             <>
               {saveAction}
-              {saveStatus}
+              {html ? (
+                <>
+                  <span ref={setHtmlToolbar} className="contents" />
+                  {revealAction}
+                  {chromeAction}
+                </>
+              ) : null}
+              <InlineBlameToggle reason={footerBlameReason} />
             </>
           }
           preview={
@@ -1562,7 +1636,14 @@ export function FileEditor({
             ) : viewKind === "log" ? (
               <LogFileView text={draft} visible={shown && mode === "preview"} />
             ) : html ? (
-              <HtmlPreview path={path} source={draft} active={active && mode === "preview"} />
+              // Visibility, not focus: clicking another pane must not tear the page down.
+              <HtmlPreview
+                path={path}
+                source={draft}
+                active={shown && mode === "preview"}
+                toolbarTarget={htmlToolbar}
+                openActions={false}
+              />
             ) : (
               <SvgPreview source={draft} name={basename(path)} />
             )
@@ -1585,10 +1666,35 @@ export function FileEditor({
           }
         />
       ) : (
-        <CodeMirrorEditor
-          key={sourceEditorKey}
-          {...fileSourceEditorProps(sourceEditorContract, { active, shown })}
-        />
+        <>
+          <UiText
+            as="header"
+            size="micro"
+            tone="muted"
+            {...surfaceAttributes(
+              { frame: "pane", edge: "bottom" },
+              `flex min-h-[var(--ui-control-height-compact)] shrink-0 items-center gap-1 px-2.5 ${saveState.status === "error" ? "flex-wrap" : ""}`,
+            )}
+          >
+            {showDiff ? <span ref={setDiffStat} className="contents" /> : null}
+            {pathLabel}
+            {saveStatus}
+            <InlineBlameToggle reason={footerBlameReason} />
+            {showDiff ? (
+              <>
+                <Divider orientation="vertical" inset="sm" decorative />
+                <span ref={setDiffToolbar} className="contents" />
+              </>
+            ) : null}
+            <Divider orientation="vertical" inset="sm" decorative />
+            {saveAction}
+          </UiText>
+          <CodeMirrorEditor
+            key={sourceEditorKey}
+            {...fileSourceEditorProps(sourceEditorContract, { active, shown })}
+            toolbarTarget={showDiff ? { stat: diffStat, nav: diffToolbar } : undefined}
+          />
+        </>
       )}
       {chromeError ? (
         <InlineError
@@ -1598,58 +1704,6 @@ export function FileEditor({
           {chromeError.title}
         </InlineError>
       ) : null}
-      <UiText
-        as="footer"
-        size="micro"
-        tone="muted"
-        {...surfaceAttributes(
-          { frame: "pane", edge: "top" },
-          `flex min-h-[var(--ui-control-height-compact)] shrink-0 items-center gap-1 px-2.5 ${saveState.status === "error" ? "flex-wrap" : ""}`,
-        )}
-      >
-        <Tooltip label={path} when={path === relativePath ? "overflow" : "always"}>
-          <UiText size="inherit" tone="inherit" truncate className="min-w-0 flex-1 font-mono">
-            {relativePath}
-          </UiText>
-        </Tooltip>
-        {html ? (
-          <Button
-            size="sm"
-            iconOnly
-            label={revealLabel()}
-            variant="ghost"
-            onClick={() =>
-              void revealInFileManager(path).catch((error: unknown) =>
-                setChromeError({
-                  title: t("Couldn’t open the file location"),
-                  details: String(error),
-                }),
-              )
-            }
-          >
-            <Folder className="icon-sm" />
-          </Button>
-        ) : null}
-        {html ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={openingChrome || isRemoteProjectPath(path)}
-            disabledReason={
-              isRemoteProjectPath(path)
-                ? t("Open in Chrome is available for local HTML files.")
-                : undefined
-            }
-            loading={openingChrome}
-            onClick={() => void goLive()}
-          >
-            {t("Open in Chrome")}
-          </Button>
-        ) : null}
-        <InlineBlameToggle reason={footerBlameReason} />
-        {hasMarkdownShell ? null : saveAction}
-        {hasMarkdownShell ? null : saveStatus}
-      </UiText>
       {folderBrowser}
     </div>
   );

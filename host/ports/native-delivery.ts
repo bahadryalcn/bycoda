@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { createLogger } from "../diagnostics/logger";
 import type { HostStore } from "../store";
 import type { createNativeDeliveryStore } from "../native-delivery/native-delivery-store";
 import type { NativeDeliveryOwnerPorts } from "../domains/native-delivery/ports";
@@ -26,6 +27,8 @@ import {
 } from "../../src/shared/model/host-contracts/native-delivery-epochs";
 import { nativeDeliveryMatchesEpochFence } from "../../src/shared/model/host-contracts/native-delivery";
 
+const log = createLogger("host.native-delivery");
+
 /**
  * A compaction or close whose expected floor is stale (an earlier one applied but its reply was
  * lost) rolls its transaction back before any change. It is a refusal the desktop answers by
@@ -52,8 +55,19 @@ export function bindNativeDeliveryOwner(
     if (!(await authorized())) throw new HostDomainAuthorizationError();
   };
   return {
-    call: (method, params, retain, ingress) =>
+    call: (method, params, retainCheck, ingress) =>
       store.db.withAuthorization(authorized, async () => {
+        // Names which retained check failed, so "Result authority expired." is diagnosable.
+        const retain = (check: () => Promise<boolean>) =>
+          retainCheck(async () => {
+            if (!(await authorized())) {
+              log.warn("retained result check failed", { method, check: "device" });
+              return false;
+            }
+            const held = await check();
+            if (!held) log.warn("retained result check failed", { method, check: "row-state" });
+            return held;
+          });
         await authorize();
         if (method === NATIVE_DELIVERY_EPOCH_GAP_METHOD) {
           retain(authorized);
@@ -246,10 +260,15 @@ export function bindNativeDeliveryOwner(
           retain(async () => {
             if (!(await authorized())) return false;
             const current = await journal.readMetadata(principal, kind, identity);
+            // The desktop may ACK this very result before the transport's second check: a row
+            // retired with the consumed digest of this result was delivered, not revoked.
             return (
-              current?.state === "recorded" &&
-              current.resultSource?.sha256 === resultSource.sha256 &&
-              current.resultSource.byteLength === resultSource.byteLength
+              (current?.state === "recorded" &&
+                current.resultSource?.sha256 === resultSource.sha256 &&
+                current.resultSource.byteLength === resultSource.byteLength) ||
+              (current?.state === "retired" &&
+                current.consumedResult?.sha256 === resultSource.sha256 &&
+                current.consumedResult.byteLength === resultSource.byteLength)
             );
           });
           await authorize();

@@ -4,7 +4,7 @@ import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import { elapsedSince } from "../../../shared/lib/time/timestamps";
 
 export type VoiceWorkStatus = "running" | "done" | "failed" | "uncertain";
-export type VoiceWorkProgress = "working" | "idle" | "finished" | "failed";
+export type VoiceWorkProgress = "working" | "idle" | "waiting" | "finished" | "failed";
 export type VoiceWorkEntry = {
   id: string;
   tool: string;
@@ -29,7 +29,14 @@ export type VoiceWorkStorage = {
   save(entries: readonly VoiceWorkEntry[]): void;
 };
 export type VoiceWorkObservedState = {
-  sessions: readonly { id: string; busy: boolean; title?: string; failed?: boolean }[];
+  sessions: readonly {
+    id: string;
+    busy: boolean;
+    title?: string;
+    failed?: boolean;
+    /** Waits for an approval, a question or another answer from the owner. */
+    needsInput?: boolean;
+  }[];
   jobs: readonly { id: string; status: string; title?: string }[];
 };
 
@@ -168,7 +175,7 @@ function normalizeEntry(value: unknown): VoiceWorkEntry | undefined {
     (item) => item === value.status,
   );
   if (!status) return undefined;
-  const progress = (["working", "idle", "finished", "failed"] as const).find(
+  const progress = (["working", "idle", "waiting", "finished", "failed"] as const).find(
     (item) => item === value.progress,
   );
   const settledAt = Number.isFinite(Number(value.settledAt)) ? Number(value.settledAt) : undefined;
@@ -390,12 +397,14 @@ export class VoiceWorkLedger {
       if (!linked.length) return entry;
       let working = false;
       let failed = false;
+      let waiting = false;
       let jobDone = false;
       let title = entry.title;
       for (const id of entry.sessionIds) {
         const session = sessions.get(id);
         if (!session) continue;
         title ??= text(session.title);
+        if (session.needsInput) waiting = true;
         if (session.busy) working = true;
         else if (session.failed) failed = true;
       }
@@ -407,17 +416,20 @@ export class VoiceWorkLedger {
         else if (job.status === "done") jobDone = true;
         else failed = true;
       }
-      const progress: VoiceWorkProgress = working
-        ? "working"
-        : failed
-          ? "failed"
-          : entry.progress === "working" || jobDone
-            ? "finished"
-            : "idle";
+      const progress: VoiceWorkProgress = waiting
+        ? "waiting"
+        : working
+          ? "working"
+          : failed
+            ? "failed"
+            : entry.progress === "working" || entry.progress === "waiting" || jobDone
+              ? "finished"
+              : "idle";
       if (progress === entry.progress && title === entry.title) return entry;
       changed = true;
       const next = { ...entry, progress, ...(title ? { title } : {}) };
-      if (progress === "finished" || progress === "failed") reported.push(next);
+      if (progress === "finished" || progress === "failed" || progress === "waiting")
+        reported.push(next);
       return next;
     });
     if (changed) this.commit();

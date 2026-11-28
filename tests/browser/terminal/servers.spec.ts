@@ -260,7 +260,8 @@ for (const theme of ["light", "dark"]) {
       await expect(page.getByRole("region", { name: "SSH terminal", exact: true })).toBeVisible();
       await expect.poll(async () => (await requests()).length).toBe(1);
       expect((await requests())[0].input.connectionId).toBe("fixture-3");
-      const session = page.locator("[data-server-terminal-session]:visible");
+      // The active session's actions sit at the end of the SSH tab row.
+      const session = page.locator("[data-server-terminal-actions]:visible");
       const typography = session.getByRole("group", { name: "Terminal text size" });
       await expect(typography).toHaveCount(0);
       await session.getByRole("button", { name: "Terminal pane actions", exact: true }).click();
@@ -865,9 +866,10 @@ for (const theme of ["light", "dark"]) {
         .getByRole("button", { name: /^Server 03/ })
         .dblclick();
       const header = page.locator("[data-server-terminal-session]");
-      const ask = header.getByRole("button", { name: "Ask AI", exact: true });
-      const find = header.getByRole("button", { name: "Find in terminal", exact: true });
-      const more = header.getByRole("button", { name: "Terminal pane actions", exact: true });
+      const actions = page.locator("[data-server-terminal-actions]:visible");
+      const ask = actions.getByRole("button", { name: "Ask AI", exact: true });
+      const find = actions.getByRole("button", { name: "Find in terminal", exact: true });
+      const more = actions.getByRole("button", { name: "Terminal pane actions", exact: true });
       await expect(ask).toBeVisible();
       await expect(find).toBeInViewport();
       await expect(more).toBeInViewport();
@@ -2536,4 +2538,57 @@ for (const theme of ["light", "dark"]) {
     expect(commands).not.toContain("pty_write");
     expect(commands).not.toContain("ssh_runbook_preview");
   });
+}
+
+for (const theme of ["light", "dark"]) {
+  for (const width of [800, 1280]) {
+    test(`SSH tab row scrolls tabs and keeps session actions fixed ${theme} ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 600 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(
+        `/tests/browser/terminal/servers.html?terminalWorkspace=1&agentFixture=1&theme=${theme}`,
+      );
+      const inventory = page.getByRole("list", { name: "Servers" });
+      for (const index of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+        const name = `Server ${String(index).padStart(2, "0")}`;
+        await inventory.getByRole("button", { name: new RegExp(`^${name}`) }).dblclick();
+        await expect(page.getByRole("tab", { name, exact: true })).toHaveAttribute(
+          "aria-selected",
+          "true",
+        );
+        if (index < 10) await page.getByRole("button", { name: "Servers", exact: true }).click();
+      }
+      const strip = page.getByRole("tablist", { name: "SSH terminals" });
+      const actions = page.locator("[data-server-terminal-actions]:visible");
+      await expect(actions).toHaveCount(1);
+      const more = actions.getByRole("button", { name: "Terminal pane actions", exact: true });
+      await expect(actions.getByRole("button", { name: "Ask AI", exact: true })).toBeInViewport();
+      await expect(more).toBeInViewport();
+      // The strip overflows sideways in one row instead of wrapping or pushing the actions out.
+      const overflow = await strip.evaluate((node) => ({
+        scrolls: node.scrollWidth > node.clientWidth,
+        height: node.getBoundingClientRect().height,
+      }));
+      expect(overflow.scrolls).toBe(true);
+      expect(overflow.height).toBeLessThan(40);
+      const selected = strip.getByRole("tab", { name: "Server 10", exact: true });
+      const stripBox = (await strip.boundingBox())!;
+      const selectedBox = (await selected.boundingBox())!;
+      const actionsBox = (await actions.boundingBox())!;
+      // The newly selected tab is scrolled fully into the strip (sub-pixel tolerance).
+      expect(selectedBox.x + selectedBox.width).toBeLessThanOrEqual(stripBox.x + stripBox.width + 1);
+      expect(selectedBox.x).toBeGreaterThanOrEqual(stripBox.x - 1);
+      expect(stripBox.x + stripBox.width).toBeLessThanOrEqual(actionsBox.x + 1);
+      // A vertical wheel moves the strip sideways.
+      const before = await strip.evaluate((node) => node.scrollLeft);
+      await strip.hover();
+      await page.mouse.wheel(0, -400);
+      await expect.poll(() => strip.evaluate((node) => node.scrollLeft)).toBeLessThan(before);
+      const folder = "temp/verification/2026-11-28-ssh-tab-row-actions";
+      await mkdir(folder, { recursive: true });
+      await page.screenshot({ path: `${folder}/overflow-${theme}-${width}.png` });
+    });
+  }
 }

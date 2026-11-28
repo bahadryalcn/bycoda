@@ -27,6 +27,14 @@ export type LocalVoiceTranscript =
 const voiceStartLog = createLogger("host.voice");
 const SLOW_VOICE_START_MS = 5_000;
 type StartPhase = { at: number; outcome: "ready" | "failed" | "cached" | "not-ready"; ms?: number };
+/** Why a start was refused, for the startup log; `none` while no refusal was named. */
+type StartRefusal =
+  | "settings-changed"
+  | "config-invalid"
+  | "probe"
+  | "recognizer"
+  | "speech"
+  | "none";
 type StartPhases = Partial<Record<"probe" | "recognizer" | "speech", StartPhase>>;
 
 async function timeStartPhase<T>(
@@ -172,6 +180,7 @@ export class LocalVoiceService {
     const recognizerPresentAtStart = this.loading !== undefined;
     const speechStartedAtStart = this.speech.started;
     let outcome = "failed";
+    const refusal: { reason: StartRefusal } = { reason: "none" };
     this.starting++;
     if (!recognitionOnly) this.conversationStarts++;
     try {
@@ -180,6 +189,7 @@ export class LocalVoiceService {
         recognitionOnly,
         options.joinLoaded === true,
         phases,
+        refusal,
       );
       outcome = "ready";
       return info;
@@ -188,9 +198,13 @@ export class LocalVoiceService {
       if (!recognitionOnly) this.conversationStarts--;
       const totalMs = Math.round(elapsedSince(startedAt));
       if (outcome === "failed" || totalMs >= SLOW_VOICE_START_MS) {
+        // A failure the start did not name itself came from loading the recognizer or the speech voice.
+        if (outcome === "failed" && refusal.reason === "none")
+          refusal.reason = phases.speech?.outcome === "failed" ? "speech" : "recognizer";
         const fields: Record<string, DiagnosticLogFields[string]> = {
           traceId: trace?.id,
           outcome,
+          reason: refusal.reason,
           totalMs,
           recognitionOnly,
           recognizerPresentAtStart,
@@ -215,8 +229,11 @@ export class LocalVoiceService {
     recognitionOnly: boolean,
     joinLoaded: boolean,
     phases: StartPhases,
+    refusal: { reason: StartRefusal },
   ): Promise<LocalVoiceInfo> {
+    refusal.reason = "config-invalid";
     const config = voiceRuntimeConfig(value);
+    refusal.reason = "none";
     const { idleUnloadMinutes, ...workerConfig } = config;
     const key = JSON.stringify(workerConfig);
     if (this.warm) {
@@ -229,13 +246,19 @@ export class LocalVoiceService {
     let joined = false;
     /** Set when this start brings the reply voice a dictation-only runtime lacks. */
     let adopt = false;
-    const join = (refusal: string) => {
-      if (!joinLoaded) throw new Error(refusal);
+    const join = (message: string) => {
+      if (!joinLoaded) {
+        refusal.reason = "settings-changed";
+        throw new Error(message);
+      }
       // Any loaded recognizer can transcribe; a reply voice exists only if the owner enabled it.
       // Dictation alone (the computer's or this phone's) chose no reply voice, so the call brings its own.
       // Only a running voice conversation that chose silent replies keeps the refusal.
       if (!recognitionOnly && config.natural && !this.speechConfig.natural) {
-        if (!this.onlyDictation()) throw new Error(VOICE_CONVERSATION_WITHOUT_SPEECH);
+        if (!this.onlyDictation()) {
+          refusal.reason = "speech";
+          throw new Error(VOICE_CONVERSATION_WITHOUT_SPEECH);
+        }
         adopt = true;
       }
       joined = true;
@@ -245,10 +268,12 @@ export class LocalVoiceService {
     if (!this.loading) {
       if (value !== undefined) {
         const found = await this.inspectInstallation(key, config, phases);
-        if (!found.ready)
+        if (!found.ready) {
+          refusal.reason = "probe";
           throw new Error(
             `Voice setup is incomplete: ${found.missing.join(", ")}. Open Settings → Voice assistant. Choose Locate existing to find installed voice files, or Install to get missing files.`,
           );
+        }
         // A concurrent start may have finished probing while this one was waiting.
         if (this.loading && this.runtimeKey !== key)
           join("Another voice configuration is connected.");
@@ -269,14 +294,19 @@ export class LocalVoiceService {
     if (adopt) {
       // The dictation probe did not look for speech files; this call's settings must be installed.
       const found = await this.inspectInstallation(key, config, phases);
-      if (!found.ready)
+      if (!found.ready) {
+        refusal.reason = "probe";
         throw new Error(
           `Voice setup is incomplete: ${found.missing.join(", ")}. Open Settings → Voice assistant. Choose Locate existing to find installed voice files, or Install to get missing files.`,
         );
+      }
       if (!this.loading) throw new Error("Local voice disconnected.");
       // A concurrent call may have brought a reply voice while this one probed.
       if (!this.speechConfig.natural) {
-        if (!this.onlyDictation()) throw new Error(VOICE_CONVERSATION_WITHOUT_SPEECH);
+        if (!this.onlyDictation()) {
+          refusal.reason = "speech";
+          throw new Error(VOICE_CONVERSATION_WITHOUT_SPEECH);
+        }
         this.adoptedSpeech = { ...config, python: found.python, ttsPath: found.ttsPath };
       }
     }

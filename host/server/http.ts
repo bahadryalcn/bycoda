@@ -28,6 +28,8 @@ import { HostDbClosingError } from "../storage/store-read-pool";
 import { RequestAuthorizationError } from "../store-db";
 import { serializedResponse } from "../sync/sync-transfer";
 import { HostVoiceToolDisclosure } from "../voice/voice-tool-disclosure";
+import { voiceToolFailureText } from "../voice/voice-tool-error";
+import { roomOperationReadOnly } from "../assistant/management/assistant-permissions";
 import type { ServerBindings } from "./bindings";
 import { endResponseAndAwaitWrite } from "./http-response-write";
 import { assertResponseFits, HostResultTooLargeError } from "./http-result-limit";
@@ -941,7 +943,17 @@ export function createHttpRuntime(
             )
             .end(
               JSON.stringify({
-                error: !internal && error instanceof Error ? error.message : "Host request failed",
+                error:
+                  (voiceToolLog &&
+                    voiceToolFailureText(
+                      error,
+                      !!voiceToolLog.action &&
+                        roomOperationReadOnly({
+                          family: voiceToolLog.family ?? "conversation",
+                          action: voiceToolLog.action,
+                        }),
+                    )) ||
+                  (!internal && error instanceof Error ? error.message : "Host request failed"),
                 ...(deviceEffectAdmitted
                   ? { code: "HOST_DEVICE_OPERATION_UNCONFIRMED", delivery: "unknown" }
                   : error instanceof OwnerRpcDeadlineError || error instanceof HostStoppingError
@@ -979,6 +991,7 @@ export function createHttpRuntime(
         await Promise.allSettled(resultScopeSettlements);
         if (voiceToolLog)
           console.info("Voice tool", {
+            ...(voiceToolLog.family ? { family: voiceToolLog.family } : {}),
             action: voiceToolLog.action,
             requestId: voiceToolLog.requestId,
             elapsedMs: elapsedSince(voiceToolLog.startedAt),

@@ -267,6 +267,25 @@ describe("observe", () => {
     expect(out[0]!.progress).toBe("failed");
   });
 
+  it("reports a session that waits for the owner once, then finishes after it", () => {
+    const { ledger } = setup();
+    created(ledger);
+    ledger.observe({ sessions: [{ id: "s1", busy: true }], jobs: [] });
+    const waiting = ledger.observe({
+      sessions: [{ id: "s1", busy: true, needsInput: true }],
+      jobs: [],
+    });
+    expect(waiting.map((entry) => entry.progress)).toEqual(["waiting"]);
+    expect(
+      ledger.observe({ sessions: [{ id: "s1", busy: true, needsInput: true }], jobs: [] }),
+    ).toEqual([]);
+    expect(ledger.observe({ sessions: [{ id: "s1", busy: true }], jobs: [] })).toEqual([]);
+    expect(ledger.entries()[0]!.progress).toBe("working");
+    ledger.observe({ sessions: [{ id: "s1", busy: false, needsInput: true }], jobs: [] });
+    const done = ledger.observe({ sessions: [{ id: "s1", busy: false }], jobs: [] });
+    expect(done.map((entry) => entry.progress)).toEqual(["finished"]);
+  });
+
   it("follows linked jobs through terminal statuses", () => {
     const { ledger } = setup();
     const id = ledger.start({ tool: "give_jobs", args: {}, request: "r" })!;

@@ -2,10 +2,12 @@ import { Code } from "../../../shared/ui/Code";
 import { Text } from "../../../shared/ui/Text";
 import { TextareaField } from "../../../shared/ui/TextareaField";
 import { Button } from "../../../shared/ui/Button";
+import { Portal } from "../../../shared/ui/Portal";
 import { OverflowTooltip } from "../../../shared/ui/Tooltip";
+import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { t, useLocale } from "../../../shared/i18n/git";
-import { useState } from "react";
-import { MessageSquarePlus, X } from "../../../shared/ui/icons";
+import { useState, type ReactNode } from "react";
+import { MessageSquare, MessageSquarePlus, X } from "../../../shared/ui/icons";
 import { Popover, type PopoverAnchor } from "../../../shared/ui/Popover";
 import {
   diffCommentLocation,
@@ -27,37 +29,20 @@ type DiffCommentComposerProps = {
   onDismiss: () => void;
 };
 
+/** Keyed by line so a draft never follows the form onto another line. */
+function lineKey(path: string, line: UnifiedLine) {
+  return `${line.kind}\0${diffCommentLocation({ path, line })}`;
+}
+
+/** Floating comment form, for diff views that cannot open a row inside the code. */
 export function DiffCommentComposer(props: DiffCommentComposerProps) {
-  // Keyed by line so a draft never follows the composer onto another line.
   const { path, target } = props;
-  return (
-    <DiffCommentComposerBody
-      key={`${target.line.kind}\0${diffCommentLocation({ path, line: target.line })}`}
-      {...props}
-    />
-  );
+  return <DiffCommentComposerBody key={lineKey(path, target.line)} {...props} />;
 }
 
 function DiffCommentComposerBody({ path, target, onDismiss }: DiffCommentComposerProps) {
   useLocale();
-  const draftTarget = { path, line: target.line };
-  const [comment, setComment] = useState(() => readDiffCommentDraft(draftTarget));
-  const location = diffCommentLocation(draftTarget);
-  const updateComment = (next: string) => {
-    setComment(next);
-    writeDiffCommentDraft(draftTarget, next);
-  };
-  const discard = () => {
-    writeDiffCommentDraft(draftTarget, "");
-    onDismiss();
-  };
-  const addToChat = () => {
-    const text = formatDiffComment(draftTarget, comment);
-    if (!text) return;
-    requestAddToChat(text, "plain");
-    discard();
-  };
-
+  const form = useDiffCommentForm(path, target.line, onDismiss);
   return (
     <Popover
       anchor={target.anchor}
@@ -67,25 +52,132 @@ function DiffCommentComposerBody({ path, target, onDismiss }: DiffCommentCompose
       width={320}
       // An outside press keeps unsent text; Escape and Cancel discard it.
       onDismiss={(reason) => {
-        if (reason === "outside" && comment.trim()) return;
-        discard();
+        if (reason === "outside" && form.comment.trim()) return;
+        form.discard();
       }}
       kind="dialog"
-      aria-label={t("Comment on {p0}", { p0: location })}
+      aria-label={t("Comment on {p0}", { p0: form.location })}
       variant="compact"
     >
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          addToChat();
-        }}
-      >
-        <div className="mb-1.5 flex items-center gap-2 px-0.5">
-          <OverflowTooltip label={location}>
-            <Text truncate className="min-w-0 flex-1">
-              <Code size="inherit">{location}</Code>
-            </Text>
-          </OverflowTooltip>
+      <DiffCommentFormBody form={form} title={<Code size="inherit">{form.location}</Code>} />
+    </Popover>
+  );
+}
+
+/**
+ * Comment form rendered into an editor-owned row under the commented line, so
+ * it reads as part of the code instead of floating over it.
+ */
+export function DiffCommentInline({
+  path,
+  line,
+  host,
+  onDismiss,
+}: {
+  path: string;
+  line: UnifiedLine;
+  host: HTMLElement;
+  onDismiss: () => void;
+}) {
+  return (
+    <Portal target={host}>
+      <DiffCommentInlineBody
+        key={lineKey(path, line)}
+        path={path}
+        line={line}
+        onDismiss={onDismiss}
+      />
+    </Portal>
+  );
+}
+
+function DiffCommentInlineBody({
+  path,
+  line,
+  onDismiss,
+}: {
+  path: string;
+  line: UnifiedLine;
+  onDismiss: () => void;
+}) {
+  useLocale();
+  const form = useDiffCommentForm(path, line, onDismiss);
+  const number = line.kind === "del" ? line.oldNumber : line.newNumber;
+  return (
+    <section
+      {...surfaceAttributes(
+        { frame: "card", edge: "all", radius: "card", tone: "accent", ring: "tone-accent" },
+        "p-2",
+      )}
+      aria-label={t("Comment on {p0}", { p0: form.location })}
+    >
+      <DiffCommentFormBody
+        form={form}
+        title={
+          <span className="inline-flex items-center gap-1.5">
+            <MessageSquare className="icon-xs" strokeWidth={1.75} />
+            {/* The full path:line stays in the tooltip and the accessible name. */}
+            {number == null
+              ? t("Comment on {p0}", { p0: form.location })
+              : t("Comment on line {p0}", { p0: number })}
+          </span>
+        }
+        inline
+      />
+    </section>
+  );
+}
+
+type DiffCommentForm = ReturnType<typeof useDiffCommentForm>;
+
+function useDiffCommentForm(path: string, line: UnifiedLine, onDismiss: () => void) {
+  const draftTarget = { path, line };
+  const [comment, setComment] = useState(() => readDiffCommentDraft(draftTarget));
+  const discard = () => {
+    writeDiffCommentDraft(draftTarget, "");
+    onDismiss();
+  };
+  return {
+    comment,
+    location: diffCommentLocation(draftTarget),
+    update: (next: string) => {
+      setComment(next);
+      writeDiffCommentDraft(draftTarget, next);
+    },
+    discard,
+    addToChat: () => {
+      const text = formatDiffComment(draftTarget, comment);
+      if (!text) return;
+      requestAddToChat(text, "plain");
+      discard();
+    },
+  };
+}
+
+function DiffCommentFormBody({
+  form,
+  title,
+  inline = false,
+}: {
+  form: DiffCommentForm;
+  title: ReactNode;
+  /** Inline rows show a labelled Cancel; the popover keeps its close icon only. */
+  inline?: boolean;
+}) {
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        form.addToChat();
+      }}
+    >
+      <div className="mb-1.5 flex items-center gap-2 px-0.5">
+        <OverflowTooltip label={form.location}>
+          <Text truncate tone="secondary" className="min-w-0 flex-1">
+            {title}
+          </Text>
+        </OverflowTooltip>
+        {inline ? null : (
           <Button
             size="sm"
             iconOnly
@@ -93,43 +185,61 @@ function DiffCommentComposerBody({ path, target, onDismiss }: DiffCommentCompose
             variant="ghost"
             motion="none"
             type="button"
-            onClick={discard}
+            onClick={form.discard}
           >
             <X className="icon-xs" strokeWidth={1.75} />
           </Button>
-        </div>
-        <TextareaField
-          hideLabel
-          label={t("Comment")}
-          autoFocus
-          minRows={3}
-          maxRows={8}
-          autosize
-          value={comment}
-          onChange={(event) => updateComment(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && comment.trim()) {
-              event.preventDefault();
-              addToChat();
-            }
-          }}
-          placeholder={t("Leave a comment…")}
-          className="w-full"
-        />
-        <div className="mt-2 flex justify-end">
+        )}
+      </div>
+      <TextareaField
+        hideLabel
+        label={t("Comment")}
+        autoFocus
+        minRows={inline ? 2 : 3}
+        maxRows={8}
+        autosize
+        value={form.comment}
+        onChange={(event) => form.update(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && form.comment.trim()) {
+            event.preventDefault();
+            form.addToChat();
+          }
+          // The popover owns Escape itself; the in-code row has no overlay to do it.
+          if (event.key === "Escape" && inline) {
+            event.preventDefault();
+            event.stopPropagation();
+            form.discard();
+          }
+        }}
+        placeholder={t("Leave a comment…")}
+        className="w-full"
+      />
+      <div className="mt-2 flex justify-end gap-1.5">
+        {inline ? (
           <Button
             size="sm"
-            variant="primary"
+            variant="ghost"
             motion="none"
-            type="submit"
-            shortcut="Mod+Enter"
-            disabled={!comment.trim()}
-            startIcon={<MessageSquarePlus className="icon-sm" strokeWidth={1.75} />}
+            type="button"
+            shortcut="Escape"
+            onClick={form.discard}
           >
-            {t("Add to chat")}
+            {t("Cancel")}
           </Button>
-        </div>
-      </form>
-    </Popover>
+        ) : null}
+        <Button
+          size="sm"
+          variant="primary"
+          motion="none"
+          type="submit"
+          shortcut="Mod+Enter"
+          disabled={!form.comment.trim()}
+          startIcon={<MessageSquarePlus className="icon-sm" strokeWidth={1.75} />}
+        >
+          {t("Add to chat")}
+        </Button>
+      </div>
+    </form>
   );
 }

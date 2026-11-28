@@ -1,11 +1,11 @@
 /** The Models page tabs, in display order. */
-export const PROVIDERS_TABS = ["providers", "work", "defaults"] as const;
+export const PROVIDERS_TABS = ["providers", "defaults", "work"] as const;
 export type ProvidersTab = (typeof PROVIDERS_TABS)[number];
 
 /** The tab that holds a searched setting; undefined leaves the current tab. */
 export function providersTabForSetting(id: string | null): ProvidersTab | undefined {
   if (!id) return undefined;
-  if (id === "models-order" || id === "models-roles" || id === "bykit-instructions") return "work";
+  if (id === "models-order" || id === "models-roles") return "work";
   if (
     [
       "models-chat",
@@ -21,6 +21,7 @@ export function providersTabForSetting(id: string | null): ProvidersTab | undefi
     return "defaults";
   if (
     id === "harness-updates" ||
+    id === "bykit-instructions" ||
     id.startsWith("cli-path-") ||
     id === "enabled-models" ||
     id === "claude-hooks" ||

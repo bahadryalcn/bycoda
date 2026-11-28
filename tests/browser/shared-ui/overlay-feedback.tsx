@@ -313,6 +313,19 @@ function NoticesSection() {
       ) : null}
       <div className="flex items-center gap-2">
         <Button onClick={() => setShowFileError(true)}>Show file action error</Button>
+        <Button
+          onClick={() =>
+            toast.show({
+              tone: "danger",
+              message: "The server action failed.",
+              detail:
+                "Error: spawn pnpm ENOENT\n    at ChildProcess._handle.onexit (node:internal/child_process:286:19)\n    at onErrorNT (node:internal/child_process:484:16)\nexit code: -4058",
+              action: { label: "Retry", onClick: () => count("detail-retry") },
+            })
+          }
+        >
+          Show long detail toast
+        </Button>
         <Button onClick={addToast}>Add toast</Button>
         <Button
           onClick={() =>

@@ -160,13 +160,9 @@ describe("file tab context menu", () => {
 
     await pick("Open in default app");
 
-    expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(
-      "Couldn’t open the file in its default app",
-    );
-    await act(async () =>
-      document.body.querySelector<HTMLButtonElement>('button[aria-label^="Details"]')!.click(),
-    );
-    expect(document.body.textContent).toContain("No application can open this file");
+    const alert = document.body.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain("Couldn’t open the file in its default app");
+    expect(alert?.textContent).toContain("No application can open this file");
   });
 
   it.each(["left", "right"] as const)(

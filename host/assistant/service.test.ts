@@ -8,6 +8,7 @@ import { AssistantResponseSchema } from "../../src/shared/model/host-contracts/a
 import { chiefContextAction, tokenBudgetMode, workerContextAction } from "./cost";
 import { AssistantModelsHeldError } from "./models/assistant-model-execution";
 import { AssistantTextPreflightError } from "./core/assistant-text-budget";
+import { AssistantGoalMissingError } from "./work/assistant-goal-recovery";
 
 it("keeps job planning separate, durable and text-only before explicit job admission", async () => {
   const reply = vi.fn(async () => ({ text: "Brief: revise the release notes.", tokens: 12 }));
@@ -567,6 +568,97 @@ describe("durable assistant ownership and supervision", () => {
     });
     expect(controls).toEqual([`assistant-${job.id}:stop`]);
     expect((await f.request({ op: "snapshot" })).snapshot!.jobs).toHaveLength(0);
+  });
+  it("stops and deletes a job whose goal row is gone without asking the missing goal", async () => {
+    let goalGone = false;
+    const f = await setup({
+      createGoal: async ({ job }) => ({ goalId: `assistant-${job.id}` }),
+      goalStatus: async (id) => {
+        if (goalGone) throw new AssistantGoalMissingError(id);
+        return {
+          status: "running",
+          taskIds: ["task"],
+          sessionIds: ["session"],
+          progress: { done: 0, total: 1 },
+        };
+      },
+      controlGoal: async (id) => {
+        if (goalGone) throw new AssistantGoalMissingError(id);
+      },
+    });
+    await f.configure();
+    for (const key of ["orphan-stop", "orphan-delete"])
+      await f.request({
+        op: "jobs.create",
+        title: key,
+        request: `Work for ${key}`,
+        projectId: "project",
+        idempotencyKey: key,
+      });
+    await f.request({ op: "tick" });
+    goalGone = true;
+    const jobs = (await f.request({ op: "snapshot" })).snapshot!.jobs;
+    const [stopJob, deleteJob] = ["orphan-stop", "orphan-delete"].map((title) =>
+      jobs.find((job) => job.title === title)!,
+    );
+    const stopped = await f.request({
+      op: "jobs.control",
+      id: stopJob.id,
+      expectedVersion: stopJob.version,
+      action: "stop",
+    });
+    expect(stopped.job).toMatchObject({
+      status: "cancelled",
+      summary: "Goal missing; job closed.",
+    });
+    await f.request({
+      op: "jobs.control",
+      id: deleteJob.id,
+      expectedVersion: deleteJob.version,
+      action: "delete",
+    });
+    expect((await f.request({ op: "snapshot" })).snapshot!.jobs.map((job) => job.id)).toEqual([
+      stopJob.id,
+    ]);
+  });
+  it("fails a job after three ticks without its goal row and notifies the owner", async () => {
+    let goalGone = false;
+    const f = await setup({
+      createGoal: async ({ job }) => ({ goalId: `assistant-${job.id}` }),
+      goalStatus: async (id) => {
+        if (goalGone) throw new AssistantGoalMissingError(id);
+        return {
+          status: "running",
+          taskIds: ["task"],
+          sessionIds: ["session"],
+          progress: { done: 0, total: 1 },
+        };
+      },
+    });
+    await f.configure();
+    const create = {
+      op: "jobs.create",
+      title: "Orphan",
+      request: "Orphan work",
+      projectId: "project",
+      idempotencyKey: "orphan-ticks",
+    };
+    await f.request(create);
+    await f.request({ op: "tick" });
+    goalGone = true;
+    await f.request({ op: "tick" });
+    await f.request({ op: "tick" });
+    expect((await f.request({ op: "snapshot" })).snapshot!.jobs[0].status).toBe("running");
+    await f.request({ op: "tick" });
+    const snapshot = (await f.request({ op: "snapshot" })).snapshot!;
+    expect(snapshot.jobs[0]).toMatchObject({
+      status: "failed",
+      summary: "Goal missing; job closed.",
+    });
+    expect(snapshot.notifications?.map((n) => n.kind)).toContain("job.failed");
+    // The orphan no longer blocks the same request from starting again.
+    const again = await f.request({ ...create, idempotencyKey: "orphan-again" });
+    expect(again.job!.id).not.toBe(snapshot.jobs[0].id);
   });
   it("reconciles ambiguous dispatch by stable identity without replaying the planner", async () => {
     let creates = 0;

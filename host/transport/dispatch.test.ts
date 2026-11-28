@@ -270,6 +270,17 @@ describe("pre-execution refusals keep their message and code", () => {
     });
   });
 
+  it("reports an error that declares preEffect as not-sent, never as an unknown outcome", async () => {
+    const preEffect = Object.assign(new Error("Goal is gone."), { preEffect: true });
+    expect(await refusing(preEffect)).toMatchObject({
+      code: "invalid-params",
+      message: "Goal is gone.",
+      details: { category: "validation", retryable: false, delivery: "not-sent" },
+    });
+    const late = Object.assign(new Error("late"), { preEffect: false });
+    expect(await refusing(late)).toMatchObject({ details: { delivery: "unknown" } });
+  });
+
   it("does not let a plain error thrown after execution pass as not-sent", async () => {
     const error = await refusing(new Error("write committed, reply failed"));
     expect(error).toMatchObject({

@@ -4,7 +4,7 @@ import {
   getSessionProjectAppearanceSnapshot,
   getSessionProjectBackground,
   subscribeSessionProjectAppearance,
-} from "./sessionProjectAppearanceStore";
+} from "../../features/projects/model/sessionProjectAppearanceStore";
 
 /**
  * A project or group's saved rail background. It lives in localStorage, which React Compiler

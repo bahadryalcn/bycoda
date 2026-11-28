@@ -2,7 +2,11 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { saveProviderAccount } from "../../providers/model/providerAccounts";
 import { loadDefaultModels, loadLastModelChoice } from "../../sessions/public/models";
-import { loadProjectProviderSettings } from "../../sessions/public/projectProviders";
+import {
+  loadOwnProjectProviderSettings,
+  loadProjectProviderSettings,
+  setProjectGroupChainReader,
+} from "../../sessions/public/projectProviders";
 import {
   accountSessionDefaults,
   loadGlobalSessionDefaults,
@@ -10,17 +14,22 @@ import {
 } from "../../sessions/public/providerSessionDefaults";
 import {
   EMPTY_DRAFT,
+  MIXED_VALUE,
   accountDraftKey,
+  agreedSessionDefaults,
+  agreedValue,
   draftSize,
   overlaySessionDefaults,
   parseTargetValue,
   recordField,
   recordSessionDefaults,
+  selectedTargets,
+  selectionValue,
   targetValue,
   withChange,
   type DefaultsDraft,
 } from "./providerDefaultsDraft";
-import { saveDefaultsDraft } from "./providerDefaultsSave";
+import { saveDefaultsDraft, saveDefaultsTargets } from "./providerDefaultsSave";
 import { providersTabForSetting } from "./providerSettingsTabs";
 
 beforeEach(() => {
@@ -63,8 +72,58 @@ it("counts pending changes across providers, accounts and the default provider",
 it("round-trips targets and drops anything else to Global", () => {
   const project = { kind: "project", path: "/work/web" } as const;
   expect(parseTargetValue(targetValue(project))).toEqual(project);
-  expect(parseTargetValue("group:wallet")).toEqual({ kind: "global" });
+  expect(parseTargetValue("group:wallet")).toEqual({ kind: "group", id: "wallet" });
   expect(parseTargetValue("project:")).toEqual({ kind: "global" });
+  expect(parseTargetValue("group:")).toEqual({ kind: "global" });
+});
+
+it("keeps several groups and projects as one selection, never mixed with Global", () => {
+  const group = { kind: "group", id: "wallet" } as const;
+  const project = { kind: "project", path: "/work/web" } as const;
+  const value = selectionValue([group, project, group]);
+  expect(selectedTargets(value)).toEqual([group, project]);
+  expect(selectionValue([{ kind: "global" }, project])).toBe(targetValue(project));
+  expect(selectedTargets(selectionValue([]))).toEqual([{ kind: "global" }]);
+  expect(selectedTargets("[broken")).toEqual([{ kind: "global" }]);
+});
+
+it("saves a pick to every target even when the first one already stores it", () => {
+  const first = { effort: "high", extras: { fast: "true" } };
+  const second = { effort: "low", extras: { fast: "true" } };
+  const base = agreedSessionDefaults([first, second]);
+  expect(base).toEqual({ effort: MIXED_VALUE, extras: { fast: "true" } });
+  // Choosing "high" (what the first target has) is still a change for the second target.
+  const change = recordSessionDefaults(undefined, base, { ...first });
+  expect(change).toEqual({ effort: "high" });
+  expect(recordField(undefined, "model", "m1", agreedValue(["m1", "m2"]))).toEqual({
+    model: "m1",
+  });
+  expect(recordField(undefined, "model", "m1", agreedValue(["m1", "m1"]))).toBeUndefined();
+  setProjectGroupChainReader(undefined);
+  const draft: DefaultsDraft = { providers: { codex: change! }, accounts: {} };
+  saveDefaultsTargets(draft, [
+    { kind: "project", path: "/a" },
+    { kind: "project", path: "/b" },
+  ]);
+  expect(loadOwnProjectProviderSettings("/b").defaults?.codex?.effort).toBe("high");
+});
+
+it("saves a group once to its own layer, which its projects then read", () => {
+  setProjectGroupChainReader((key) => (key === "/work/web" ? ["wallet"] : []));
+  try {
+    const draft: DefaultsDraft = {
+      providers: { codex: { model: "gpt-x", effort: "high" } },
+      accounts: {},
+    };
+    expect(saveDefaultsTargets(draft, [{ kind: "group", id: "wallet" }]).failed).toEqual([]);
+    expect(loadOwnProjectProviderSettings("/work/web")).toEqual({});
+    expect(loadProjectProviderSettings("/work/web")).toMatchObject({
+      models: { codex: "gpt-x" },
+      defaults: { codex: { effort: "high" } },
+    });
+  } finally {
+    setProjectGroupChainReader(undefined);
+  }
 });
 
 it("saves a change set to Global", () => {
@@ -184,6 +243,8 @@ it("maps searched settings to their Providers tab", () => {
   expect(providersTabForSetting("terminal-account-profiles-codex")).toBe("providers");
   expect(providersTabForSetting("acp-registry")).toBe("providers");
   expect(providersTabForSetting("models-roles")).toBe("work");
+  // bykit applies to every provider, so search opens it on the Providers tab.
+  expect(providersTabForSetting("bykit-instructions")).toBe("providers");
   expect(providersTabForSetting("subagents")).toBe("defaults");
   expect(providersTabForSetting("decision-models")).toBeUndefined();
   expect(providersTabForSetting("show-remaining-usage")).toBeUndefined();

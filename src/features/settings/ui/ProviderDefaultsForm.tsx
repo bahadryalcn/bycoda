@@ -32,6 +32,7 @@ import {
   defaultModelId,
   hasLiveCatalog,
   isEnabledChoice,
+  isPickerProviderVisible,
   modelEffortSetting,
   modelsFor,
   resolveModel,
@@ -171,7 +172,8 @@ export function ProviderDefaultsForm({
   const extrasFor = (model: AgentModel): ModelSetting[] =>
     menuSettings({
       current: model,
-      harnesses: HARNESSES.filter(isHarnessAvailable),
+      // Providers turned off in Settings are never offered as helpers.
+      harnesses: HARNESSES.filter((id) => isHarnessAvailable(id) && isPickerProviderVisible(id)),
       source: { modelsFor },
       accountChoices: true,
       currentAccountId: supportsProviderAccounts(harness)

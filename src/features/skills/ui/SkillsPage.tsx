@@ -53,7 +53,7 @@ import { X } from "../../../shared/ui/icons";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { confirmInApp } from "../../../shared/model/appConfirm";
 import { canTransferSkill, SkillExistsError, transferSkill } from "../model/transferSkill";
-import { useMarkdownMode } from "../../sessions/ui/MarkdownModeToggle";
+import { setMarkdownViewMode, useMarkdownMode } from "../../sessions/ui/MarkdownModeToggle";
 import { MarkdownSource } from "../../sessions/ui/AgentMarkdown";
 import { cachedLocalSkills, loadLocalSkills } from "../model/localSkillsCache";
 import { SkillDocumentPreview } from "./SkillDocumentPreview";
@@ -281,8 +281,10 @@ export function SkillsPage({
   const onPreview = (skill: DiscoveredSkill, machine: Machine | null = null): void => {
     if (savePending.current) return;
     setActionsMenu(null);
-    setEditing(!machine && canDeleteSkill(skill));
+    // Every skill opens on its rendered document; editing and source are one click away.
+    setEditing(false);
     setSplit(false);
+    setMarkdownViewMode(`skill:${skill.path}`, "preview");
     previewOpener.current = `name:${skill.path}`;
     setPreviewMachine(machine);
     if (previewSkill?.path !== skill.path) {
@@ -1037,29 +1039,33 @@ export function SkillsPage({
                   <X className="icon-sm" aria-hidden="true" />
                 </Button>
               </div>
-              <Text as="p" size="caption" tone="secondary" leading="inherit">
-                {previewSkill.scope === "user"
-                  ? t("All projects")
-                  : previewSkill.scope === "builtin"
-                    ? PRODUCT_IDENTITY.displayName
-                    : t("Project")}{" "}
-                · {previewSkill.source} · {previewMachine?.name ?? t("This computer")}
+              <div className={styles.meta}>
+                <Text size="caption" tone="secondary" leading="inherit" truncate>
+                  {[
+                    previewSkill.scope === "user"
+                      ? t("All projects")
+                      : previewSkill.scope === "builtin"
+                        ? PRODUCT_IDENTITY.displayName
+                        : t("Project"),
+                    previewSkill.source,
+                    previewMachine?.name ?? t("This computer"),
+                  ].join(" / ")}
+                </Text>
                 {previewSkill.modelInvocable === false || previewSkill.userInvocable === false ? (
-                  <>
-                    {" "}
-                    <Badge size="sm">
-                      {previewSkill.modelInvocable === false
-                        ? previewSkill.userInvocable === false
-                          ? t("Invocation disabled")
-                          : t("Manual only")
-                        : t("Automatic only")}
-                    </Badge>
-                  </>
+                  <Badge size="xs">
+                    {previewSkill.modelInvocable === false
+                      ? previewSkill.userInvocable === false
+                        ? t("Invocation disabled")
+                        : t("Manual only")
+                      : t("Automatic only")}
+                  </Badge>
                 ) : null}
-                {!canDeleteSkill(previewSkill) || previewMachine
-                  ? ` · ${!canDeleteSkill(previewSkill) ? t("Managed skill") : t("Read-only copy")}`
-                  : null}
-              </Text>
+                {!canDeleteSkill(previewSkill) || previewMachine ? (
+                  <Badge size="xs">
+                    {!canDeleteSkill(previewSkill) ? t("Managed skill") : t("Read-only copy")}
+                  </Badge>
+                ) : null}
+              </div>
               {previewSkill.description ? (
                 <ClampText
                   as="p"
@@ -1086,8 +1092,8 @@ export function SkillsPage({
                     label={t("Markdown view")}
                     value={split ? "split" : editingSource ? "edit" : previewMode}
                     options={[
-                      ...(editable ? [{ value: "edit", label: t("Edit") }] : []),
                       { value: "preview", label: t("Preview") },
+                      ...(editable ? [{ value: "edit", label: t("Edit") }] : []),
                       ...(!editable ? [{ value: "source", label: t("Source") }] : []),
                       { value: "split", label: t("Split") },
                     ]}
@@ -1254,6 +1260,7 @@ export function SkillsPage({
           edit={groupEdit}
           onClose={() => setGroupEdit(null)}
           onCreated={(group) => groupView.selectGroup(group.id)}
+          skillNames={new Set(entries.map((entry) => entry.name))}
         />
       ) : null}
       {actionsMenu ? (

@@ -66,6 +66,11 @@ Room thread, project CWD, invoking Native device and privacy admission until the
 response is written. Browser input keeps its original operation ID after unknown
 delivery. A preview has separate page-readiness and mounted-panel acknowledgements.
 
+One voice tool call proves its project scope with one `privacy.scope.capture`. Only the result
+disclosure stage of the same call holds that verified proof again, once, when call id, action,
+operation, project, CWD and device match and the proof is at most 5 seconds old, the policy is
+unchanged and the fence still carries its registration. Anything else captures again.
+
 Summary generation and artifact commit qualify their source separately. Project
 summaries retain exact project/CWD proofs; account-only summaries use signed
 `privacy.account.capture` from the actual Global Room window and exact account

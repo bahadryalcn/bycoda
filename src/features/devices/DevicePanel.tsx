@@ -3,13 +3,16 @@ import type { CSSProperties, ReactNode } from "react";
 import { surfaceAttributes } from "../../shared/ui/Surface";
 import { OutputBlock } from "../../shared/ui/OutputBlock";
 import { Text } from "../../shared/ui/Text";
-import { ScrollArea } from "../../shared/ui/ScrollArea";
 import { NumberField } from "../../shared/ui/NumberField";
 import { DeviceBar } from "./ui/DeviceBar";
 import { DeviceSetupPanel } from "./ui/DeviceSetupPanel";
 import { DeviceConnectState, DeviceWaitingState } from "./ui/DeviceStageStates";
 import { DeviceFrameState } from "./ui/DeviceFrameState";
 import { DeviceOptionsMenu } from "./ui/DeviceOptionsMenu";
+import { DeviceRail, type DeviceAppliedSettings } from "./ui/DeviceRail";
+import { saveFileCopy } from "../../platform/tauri/fs";
+import { shouldHandleGlobalEscape } from "../../shared/ui/overlay";
+import { framePng, screenshotName } from "./model/screenshot";
 import { DeviceInspector } from "./ui/DeviceInspector";
 import { presentRemoteError } from "../connections/public/remoteFailure";
 import { useGracedFailure } from "../connections/public/transientFailure";
@@ -48,21 +51,7 @@ import {
   rasterizeImageAnnotations,
   type ImageAnnotationDocument,
 } from "../../shared/ui/ImageAnnotationCanvas";
-import {
-  AppWindow,
-  Check,
-  CursorMagicSelection,
-  Home,
-  ImagePlus,
-  Keyboard,
-  MessageSquarePlus,
-  MoreHorizontal,
-  Pause,
-  Pencil,
-  Play,
-  RotateCcw,
-  Trash2,
-} from "../../shared/ui/icons";
+import { Check, MessageSquarePlus, MoreHorizontal, RotateCcw, Trash2 } from "../../shared/ui/icons";
 import "./DevicePanel.css";
 import { hitTestDeviceNodes } from "./deviceInspector";
 import {
@@ -256,6 +245,18 @@ function DevicePanelSurface({
     saved?.annotationTool ?? "box",
   );
   const [zoom, setZoom] = useState(saved?.zoom ?? toolPreferences.devicePreviewScale.load());
+  const [deviceFrame, setDeviceFrame] = useState(() => toolPreferences.deviceFrame.load());
+  const [fillPanel, setFillPanel] = useState(() => toolPreferences.deviceFillPanel.load());
+  const changeDeviceFrame = (on: boolean) => {
+    setDeviceFrame(on);
+    toolPreferences.deviceFrame.save(on);
+  };
+  const changeFillPanel = (on: boolean) => {
+    setFillPanel(on);
+    toolPreferences.deviceFillPanel.save(on);
+  };
+  // What this panel last applied per device; the Host does not report these settings back.
+  const [appliedSettings, setAppliedSettings] = useState<Record<string, DeviceAppliedSettings>>({});
   const [annotations, setAnnotationState] = useState<Record<string, AnnotationDraft>>(
     () => saved?.annotations ?? (draftScope ? (annotationDraftCache.get(draftScope) ?? {}) : {}),
   );
@@ -705,7 +706,8 @@ function DevicePanelSurface({
       if (timer) clearTimeout(timer);
     };
   }, [live, selected, capture, status?.running, visible, streaming]);
-  const action = (command: DeviceAction) =>
+  const action = (command: DeviceAction) => {
+    const deviceId = selected;
     void execute(
       command.type,
       async (isCurrent) => {
@@ -717,7 +719,7 @@ function DevicePanelSurface({
           throw new Error("DEVICE_CONTROL_LEASE_INVALID");
         setInspection(undefined);
         setSelectedNode("");
-        if (command.type === "fold") {
+        if (command.type === "fold" || command.type === "rotate") {
           setFrameStale(true);
           setImageSize({ width: 0, height: 0 });
         }
@@ -736,6 +738,19 @@ function DevicePanelSurface({
       },
       (value) => {
         setOutput(value.output);
+        const setting =
+          command.type === "rotate"
+            ? { rotate: command.orientation }
+            : command.type === "appearance"
+              ? { appearance: command.mode }
+              : command.type === "textSize"
+                ? { textSize: command.size }
+                : undefined;
+        if (setting)
+          setAppliedSettings((current) => ({
+            ...current,
+            [deviceId]: { ...current[deviceId], ...setting },
+          }));
         if (command.type === "openApp") setApp(command.app);
         else if (command.type === "home" && device?.platform === "ios")
           setApp("com.apple.springboard");
@@ -751,6 +766,7 @@ function DevicePanelSurface({
         }
       },
     );
+  };
   // Screen gestures reach the device like a remote screen: they never put the panel in its busy
   // state, so the stage, device bar and following taps stay live while earlier input is sent.
   // Gestures run one after another in the order the user made them.
@@ -1313,6 +1329,25 @@ function DevicePanelSurface({
       },
     );
   const shownFrame = annotating ? draft?.frame : frame;
+  // Saving waits on the native Save dialog, so it never holds the panel's device operation.
+  const [savingScreenshot, setSavingScreenshot] = useState(false);
+  const saveScreenshot = async () => {
+    const still = (!annotating ? liveStream.snapshot() : undefined) ?? shownFrame;
+    if (!still || !device || savingScreenshot) return;
+    setSavingScreenshot(true);
+    try {
+      const saved = await saveFileCopy({
+        name: screenshotName(device.name, still.capturedAt),
+        data: await framePng(still),
+      });
+      if (saved && mounted.current) setDeviceNotice({ text: t("Screenshot saved."), error: false });
+    } catch (cause) {
+      if (mounted.current)
+        setDeviceNotice({ text: presentRemoteError(cause) ?? String(cause), error: true });
+    } finally {
+      if (mounted.current) setSavingScreenshot(false);
+    }
+  };
   const toolbarReason =
     connectionUnavailable ||
     (liveCaptureUnavailable && captureFailure.visibleError) ||
@@ -1339,14 +1374,30 @@ function DevicePanelSurface({
           menu: "Device options",
           app: "Open app",
           text: "Type text",
-          coordinates: "Coordinate controls",
+          coordinates: "Press by coordinates",
           note: "Annotation note",
           setup: "Setup and access",
-          output: "Device action result",
+          output: "Last action output",
           inspector: "Device accessibility inspector",
         }[surface],
       )
     : "";
+  // Fill mode needs the rail to exit it, so it applies only while a device is shown.
+  const filling = fillPanel && !!device;
+  const panelRef = useRef<HTMLElement>(null);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- window key listener: Escape inside this panel leaves fill mode once no overlay or control has claimed it
+  useEffect(() => {
+    if (!filling) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!shouldHandleGlobalEscape(event)) return;
+      if (!(event.target instanceof Node) || !panelRef.current?.contains(event.target)) return;
+      event.preventDefault();
+      setFillPanel(false);
+      toolPreferences.deviceFillPanel.save(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [filling]);
   // In the device bar before a device is chosen, then at the end of the screen's control rail.
   const optionsButton = (side: "bottom" | "left") => (
     <Button
@@ -1366,6 +1417,8 @@ function DevicePanelSurface({
       className="host-tool-panel device-panel bycoda-arc"
       aria-label={t("Devices")}
       aria-busy={busy || loadingDevices || discoveryFailure.pending}
+      data-device-fill={filling || undefined}
+      ref={panelRef}
     >
       {shownError && !discoveryShownCentrally && status && (
         <div className="device-panel-error">
@@ -1431,20 +1484,22 @@ function DevicePanelSurface({
       )}
       {status?.running && (
         <>
-          <DeviceBar
-            devices={devices}
-            selected={selected}
-            hostLabel={hostLabel}
-            disabled={busy || loadingDevices}
-            loading={loadingDevices || discoveryFailure.pending}
-            discoveryFailed={discoveryUnavailable}
-            refreshing={operation === "refresh" || loadingDevices}
-            refreshDisabled={unavailable("refresh", !loadingDevices)}
-            onSelect={selectDevice}
-            onRefresh={refreshDevices}
-          >
-            {!device && optionsButton("bottom")}
-          </DeviceBar>
+          {!filling && (
+            <DeviceBar
+              devices={devices}
+              selected={selected}
+              hostLabel={hostLabel}
+              disabled={busy || loadingDevices}
+              loading={loadingDevices || discoveryFailure.pending}
+              discoveryFailed={discoveryUnavailable}
+              refreshing={operation === "refresh" || loadingDevices}
+              refreshDisabled={unavailable("refresh", !loadingDevices)}
+              onSelect={selectDevice}
+              onRefresh={refreshDevices}
+            >
+              {!device && optionsButton("bottom")}
+            </DeviceBar>
+          )}
           <DeviceNotices
             actionCompleted={!!actionCompleted}
             refreshFrame={{
@@ -1476,6 +1531,7 @@ function DevicePanelSurface({
           <div
             {...surfaceAttributes({ variant: "canvas" }, "device-panel-stage")}
             data-rail={device ? true : undefined}
+            data-device-frame={(device && deviceFrame) || undefined}
           >
             <div className="device-panel-viewport">
               <div
@@ -1834,77 +1890,28 @@ function DevicePanelSurface({
               </div>
             </div>
             {device && (
-              <ScrollArea
-                axis="both"
-                scrollbar="hidden"
-                {...surfaceAttributes(
-                  {
-                    frame: "pane",
-                    edge: "all",
-                    radius: "pill",
-                    variant: "floating",
-                    elevation: "floating",
-                  },
-                  "device-panel-toolbar device-panel-rail",
-                )}
-                role="toolbar"
-                aria-orientation="vertical"
-                aria-label={t("Device actions")}
-              >
-                <div
-                  {...surfaceAttributes({ separator: "pane-block" }, "device-panel-group")}
-                  role="group"
-                  aria-label={t("Control")}
-                >
-                  <Button
-                    variant="ghost"
-                    iconOnly
-                    tooltipSide="left"
-                    label={t("Home")}
-                    tooltipDetails={[t("Send the device to its home screen.")]}
-                    loading={operation === "home"}
-                    disabled={unavailable("home", canControlDevice && !annotating)}
-                    disabledReason={controlReason}
-                    onClick={() => action({ type: "home" })}
-                  >
-                    <Home className="icon-sm" aria-hidden />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    iconOnly
-                    tooltipSide="left"
-                    label={t("Device text input")}
-                    tooltipDetails={[t("Enter text on the controlled device.")]}
-                    disabled={!controlEnabled}
-                    disabledReason={controlReason}
-                    aria-haspopup="dialog"
-                    aria-expanded={surface === "text"}
-                    onClick={(event) => openSurface("text", event.currentTarget)}
-                  >
-                    <Keyboard className="icon-sm" aria-hidden />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    iconOnly
-                    tooltipSide="left"
-                    label={t("Choose app to open")}
-                    tooltipDetails={[t("Open an app by name or bundle ID.")]}
-                    disabled={!controlEnabled}
-                    disabledReason={controlReason}
-                    aria-haspopup="dialog"
-                    aria-expanded={surface === "app"}
-                    onClick={(event) => openSurface("app", event.currentTarget)}
-                  >
-                    <AppWindow className="icon-sm" aria-hidden />
-                  </Button>
-                </div>
-                <Button
-                  {...surfaceAttributes({ separator: "pane-block" })}
-                  variant="ghost"
-                  iconOnly
-                  tooltipSide="left"
-                  label={t("Inspect device screen")}
-                  tooltipDetails={[
+              <DeviceRail
+                key={device.id}
+                platform={device.platform}
+                operation={operation}
+                controlUnavailable={(name) => unavailable(name, canControlDevice && !annotating)}
+                controlReason={controlReason}
+                applied={appliedSettings[device.id] ?? {}}
+                onAction={action}
+                textInput={{
+                  disabled: !controlEnabled,
+                  disabledReason: controlReason,
+                  expanded: surface === "text",
+                  onClick: (anchor) => openSurface("text", anchor),
+                }}
+                openApp={{
+                  disabled: !controlEnabled,
+                  disabledReason: controlReason,
+                  expanded: surface === "app",
+                  onClick: (anchor) => openSurface("app", anchor),
+                }}
+                inspect={{
+                  details:
                     inspection && surface === "inspector"
                       ? t("Exit inspection and return to the device screen.")
                       : inspection
@@ -1914,18 +1921,14 @@ function DevicePanelSurface({
                         : t(
                             "Pause live view and inspect an accessibility snapshot. Selecting a node does not press it.",
                           ),
-                  ]}
-                  tone="info"
-                  selected={!!inspection}
-                  loading={operation === "inspect"}
-                  disabled={!controlEnabled || !api.inspect}
-                  disabledReason={
-                    !api.inspect
-                      ? t("This Host does not support device inspection.")
-                      : controlReason
-                  }
-                  onClick={(event) => {
-                    setSurfaceAnchor(event.currentTarget);
+                  selected: !!inspection,
+                  loading: operation === "inspect",
+                  disabled: !controlEnabled || !api.inspect,
+                  disabledReason: !api.inspect
+                    ? t("This Host does not support device inspection.")
+                    : controlReason,
+                  onClick: (anchor) => {
+                    setSurfaceAnchor(anchor);
                     if (inspection && surface !== "inspector") setSurface("inspector");
                     else if (inspection) {
                       setInspection(undefined);
@@ -1933,101 +1936,64 @@ function DevicePanelSurface({
                       setHoveredNode("");
                       setSurface(undefined);
                     } else inspectDevice();
-                  }}
-                >
-                  <CursorMagicSelection className="icon-sm" aria-hidden />
-                </Button>
-                <div
-                  {...surfaceAttributes({ separator: "pane-block" }, "device-panel-group")}
-                  role="group"
-                  aria-label={t("Mark")}
-                >
-                  <Button
-                    variant="ghost"
-                    iconOnly
-                    tooltipSide="left"
-                    label={t("Mark device screen")}
-                    tooltipDetails={[t("Pause live view and mark a captured frame.")]}
-                    pressed={annotating}
-                    disabled={(!frame && !streaming) || busy}
-                    disabledReason={
-                      !frame && !streaming
-                        ? t("Marking needs a captured frame.")
-                        : t("Wait for the current operation to finish")
-                    }
-                    onClick={beginAnnotation}
-                  >
-                    <Pencil className="icon-sm" aria-hidden />
-                  </Button>
-                  {annotating && draft && onAddImage ? (
-                    <Button
-                      variant="ghost"
-                      iconOnly
-                      tooltipSide="left"
-                      label={t("Add marked image to draft")}
-                      loading={operation === "addImage"}
-                      disabled={unavailable("addImage")}
-                      disabledReason={t(
-                        "Wait for the current device action to finish, or set up the device first.",
-                      )}
-                      onClick={addImage}
-                    >
-                      <MessageSquarePlus className="icon-sm" aria-hidden />
-                    </Button>
-                  ) : null}
-                </div>
-                <div
-                  {...surfaceAttributes({ separator: "pane-block" }, "device-panel-group")}
-                  role="group"
-                  aria-label={t("View")}
-                >
-                  <Button
-                    variant="ghost"
-                    iconOnly
-                    tooltipSide="left"
-                    label={t("Capture")}
-                    tooltipDetails={[t("Capture one fresh frame without changing live view.")]}
-                    loading={operation === "capture"}
-                    disabled={unavailable("capture", canViewDevice && !annotating)}
-                    disabledReason={
-                      annotating ? t("Finish marking to use control and capture.") : undefined
-                    }
-                    onClick={refreshFrame}
-                  >
-                    <ImagePlus className="icon-sm" aria-hidden />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    iconOnly
-                    tooltipSide="left"
-                    label={t("Live view")}
-                    tooltipDetails={[
-                      live
-                        ? t("Pause live updates and keep the current frame.")
-                        : t("Resume live updates from the device."),
-                    ]}
-                    pressed={live}
-                    disabled={!canView}
-                    disabledReason={
-                      busy ? t("Wait for the current operation to finish") : undefined
-                    }
-                    onClick={() => {
-                      // Pausing keeps the picture that was on screen, not an older still.
-                      const still = liveStream.snapshot();
-                      if (still) setFrame(still);
-                      setAnnotating(false);
-                      setLive(!live);
-                    }}
-                  >
-                    {live ? (
-                      <Pause className="icon-sm" aria-hidden />
-                    ) : (
-                      <Play className="icon-sm" aria-hidden />
-                    )}
-                  </Button>
-                  {optionsButton("left")}
-                </div>
-              </ScrollArea>
+                  },
+                }}
+                mark={{
+                  pressed: annotating,
+                  disabled: (!frame && !streaming) || busy,
+                  disabledReason:
+                    !frame && !streaming
+                      ? t("Marking needs a captured frame.")
+                      : t("Wait for the current operation to finish"),
+                  onClick: beginAnnotation,
+                }}
+                addMarked={
+                  annotating && draft && onAddImage
+                    ? {
+                        loading: operation === "addImage",
+                        disabled: unavailable("addImage"),
+                        disabledReason: t(
+                          "Wait for the current device action to finish, or set up the device first.",
+                        ),
+                        onClick: addImage,
+                      }
+                    : undefined
+                }
+                capture={{
+                  loading: operation === "capture",
+                  disabled: unavailable("capture", canViewDevice && !annotating),
+                  disabledReason: annotating
+                    ? t("Finish marking to use control and capture.")
+                    : undefined,
+                  onClick: refreshFrame,
+                }}
+                screenshot={{
+                  loading: savingScreenshot,
+                  disabled: (!shownFrame && !streaming) || savingScreenshot,
+                  disabledReason:
+                    !shownFrame && !streaming ? t("No screen to save yet.") : undefined,
+                  onClick: () => void saveScreenshot(),
+                }}
+                live={{
+                  on: live,
+                  disabled: !canView,
+                  disabledReason: busy ? t("Wait for the current operation to finish") : undefined,
+                  onClick: () => {
+                    // Pausing keeps the picture that was on screen, not an older still.
+                    const still = liveStream.snapshot();
+                    if (still) setFrame(still);
+                    setAnnotating(false);
+                    setLive(!live);
+                  },
+                }}
+                more={optionsButton("left")}
+                frame={deviceFrame}
+                fill={fillPanel}
+                zoom={zoom}
+                onFrame={changeDeviceFrame}
+                onFill={changeFillPanel}
+                onZoom={setZoom}
+              />
             )}
             {frame && (
               <DeviceFrameState
@@ -2170,12 +2136,6 @@ function DevicePanelSurface({
                     }
                   : undefined
               }
-              inspect={{
-                loading: operation === "inspect",
-                disabled: unavailable("inspect", canControlDevice && !annotating && !!api.inspect),
-                disabledReason: controlReason,
-                onClick: inspectDevice,
-              }}
               coordinates={{
                 disabled: !canControlDevice || annotating,
                 disabledReason: controlReason,
@@ -2197,8 +2157,6 @@ function DevicePanelSurface({
                 }
               }
               output={output ? () => setSurface("output") : undefined}
-              zoom={zoom}
-              onZoom={setZoom}
               onSetup={() => setSurface("setup")}
             />
           )}

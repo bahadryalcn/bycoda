@@ -78,9 +78,90 @@ export function projectProvidersRevision(): number {
   return revision;
 }
 
+const GROUP_PREFIX = "group:";
+
+/** The storage key of a project group's own provider settings; setters accept it like a path. */
+export function groupProviderKey(groupId: string): string {
+  return `${GROUP_PREFIX}${groupId}`;
+}
+
+const storeKey = (project: string) =>
+  project.startsWith(GROUP_PREFIX) ? project : pathKey(project);
+
+let readGroupChain: (project: string) => readonly string[] = () => [];
+
+/**
+ * Renderer composition supplies a project's (or group key's) groups, nearest first, so this
+ * store needs no project-group import. Unset, projects inherit nothing from groups.
+ */
+export function setProjectGroupChainReader(
+  reader: ((project: string) => readonly string[]) | undefined,
+): void {
+  readGroupChain = reader ?? (() => []);
+  revision += 1;
+}
+
+/** Where a project (or group key) inherits from: its nearest group's key, or undefined for Global. */
+export function inheritedProjectProviderKey(project: string): string | undefined {
+  const [nearest] = readGroupChain(project);
+  return nearest ? groupProviderKey(nearest) : undefined;
+}
+
+/** What the project (or group key) itself stores, without anything a group gives it. */
+export function loadOwnProjectProviderSettings(
+  project: string | undefined,
+): ProjectProviderSettings {
+  if (!project) return {};
+  return readAll()[storeKey(project)] ?? {};
+}
+
+/**
+ * What new conversations and automatic work there use: the outermost group first, then each
+ * nearer group, then the project's own values, field by field. A group applies to projects
+ * added to it later.
+ */
 export function loadProjectProviderSettings(project: string | undefined): ProjectProviderSettings {
   if (!project) return {};
-  return readAll()[pathKey(project)] ?? {};
+  const all = readAll();
+  const own = all[storeKey(project)] ?? {};
+  // Most setups store no group layer; skip reading the groups then.
+  if (!Object.keys(all).some((key) => key.startsWith(GROUP_PREFIX))) return own;
+  const layers = readGroupChain(project)
+    .map((id) => all[groupProviderKey(id)])
+    .filter((layer): layer is ProjectProviderSettings => !!layer);
+  // shortcut: hidden providers add up, so a project cannot show one its group hides; upgrade
+  // to a per-provider shown/hidden override when owners need that.
+  return layers.length ? [...layers.reverse(), own].reduce(layerSettings, {}) : own;
+}
+
+function layerSettings(
+  base: ProjectProviderSettings,
+  top: ProjectProviderSettings,
+): ProjectProviderSettings {
+  const defaults = { ...base.defaults };
+  for (const [harness, entry] of Object.entries(top.defaults ?? {}) as [
+    HarnessId,
+    ProviderSessionDefaults,
+  ][]) {
+    const below = defaults[harness] ?? {};
+    const extras = { ...below.extras, ...entry.extras };
+    defaults[harness] = {
+      ...below,
+      ...entry,
+      ...(Object.keys(extras).length ? { extras } : {}),
+    };
+  }
+  // The default provider, its model and account move together.
+  const pick = top.defaultHarness ? top : base;
+  return normalize({
+    defaultHarness: pick.defaultHarness,
+    defaultModel: pick.defaultModel,
+    defaultAccount: pick.defaultAccount,
+    accounts: { ...base.accounts, ...top.accounts },
+    models: { ...base.models, ...top.models },
+    defaults,
+    hidden: [...(base.hidden ?? []), ...(top.hidden ?? [])],
+  });
 }
 
 export function isProviderHidden(project: string | undefined, harness: HarnessId): boolean {
@@ -286,7 +367,7 @@ function update(
   project: string,
   change: (current: ProjectProviderSettings) => ProjectProviderSettings,
 ): void {
-  const key = pathKey(project);
+  const key = storeKey(project);
   const all = { ...readAll() };
   const next = normalize(change(all[key] ?? {}));
   if (empty(next)) delete all[key];

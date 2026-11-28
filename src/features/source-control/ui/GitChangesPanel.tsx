@@ -1562,9 +1562,9 @@ function ChangedFiles({
         </Popover>
       ) : null}
       <div
-        // A grouped repository's files scroll within a capped height, so a long list never
-        // pushes the other repositories out of reach; wheel gestures chain to the overview
-        // list at either end.
+        // A grouped repository's files scroll within at most the visible overview height, so
+        // a long list never pushes the other repositories out of reach; wheel gestures chain
+        // to the overview list at either end.
         ref={fill ? lockOverscroll : undefined}
         className={`min-h-0 py-1 ${fill ? "flex-1 overflow-y-auto overscroll-none" : `shrink-0 ${styles.sectionFiles}`} ${failure ? "opacity-60" : ""}`}
       >

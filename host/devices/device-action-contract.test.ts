@@ -4,7 +4,7 @@ import {
   conversationToolCatalog,
 } from "../conversation/conversation-tools";
 import { deviceActionArgs } from "./device-host";
-import type { DeviceAction } from "../../src/features/devices/types";
+import type { DeviceAction } from "../../src/shared/model/host-contracts/native-devices";
 
 describe("advertised device actions match executable arguments", () => {
   const accepted: DeviceAction[] = [
@@ -18,6 +18,12 @@ describe("advertised device actions match executable arguments", () => {
     { type: "pressNode", inspectionId: "inspection", nodeId: "0" },
     { type: "waitForText", text: "Ready", timeoutMs: 120000 },
     { type: "home" },
+    { type: "appearance", mode: "light" },
+    { type: "appearance", mode: "dark" },
+    { type: "textSize", size: "small" },
+    { type: "textSize", size: "default" },
+    { type: "textSize", size: "large" },
+    { type: "textSize", size: "extraLarge" },
     { type: "fold", posture: "closed" },
     { type: "fold", posture: "half-open" },
     { type: "fold", posture: "open" },
@@ -45,6 +51,8 @@ describe("advertised device actions match executable arguments", () => {
     { type: "waitForText", text: "Ready\n" },
     { type: "waitForText", text: "   " },
     { type: "waitForText", text: "Ready", timeoutMs: 120001 },
+    { type: "appearance", mode: "--help" } as unknown as DeviceAction,
+    { type: "textSize", size: "constructor" } as unknown as DeviceAction,
   ];
   for (const [index, action] of accepted.entries()) {
     it(`accepts supported action ${index}: ${action.type}`, () => {
@@ -104,5 +112,19 @@ describe("advertised device actions match executable arguments", () => {
         action,
       }),
     ).toThrow();
+  });
+  it("maps appearance and text sizes to supported agent-device settings", () => {
+    expect(deviceActionArgs({ type: "appearance", mode: "dark" })).toEqual([
+      "settings", "appearance", "dark",
+    ]);
+    expect(deviceActionArgs({ type: "textSize", size: "default" })).toEqual([
+      "settings", "text-size", "large",
+    ]);
+    expect(deviceActionArgs({ type: "textSize", size: "extraLarge" }, "ios")).toEqual([
+      "settings", "text-size", "extra-extra-large",
+    ]);
+    expect(deviceActionArgs({ type: "textSize", size: "extraLarge" }, "android")).toEqual([
+      "settings", "text-size", "extra-extra-extra-large",
+    ]);
   });
 });

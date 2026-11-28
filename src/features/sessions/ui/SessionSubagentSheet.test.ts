@@ -15,8 +15,11 @@ import { LocalSessionReferenceProvider } from "./LocalSessionReferenceContext";
 import {
   SessionSubagentSheet,
   useDelegatedSheet,
+  useDockActions,
   type DelegatedSheetState,
 } from "./SessionSubagentSheet";
+import type { DockAgent } from "../model/activityDock";
+import { VIEW_SUBAGENT_EVENT } from "./subagentFocus";
 import type { SubagentChatComposer, SubagentRelay } from "./SubagentMessageForm";
 import { retryDelegated } from "./delegatedFocus";
 import { registerRemoteSessionActions } from "../../connections/model/remoteSessionActions";
@@ -198,6 +201,56 @@ it("reads current command output while the pane holds a previous block", () => {
   expect(fake.sheetProps.at(-1)?.block).toBe(latest);
   render(props({ native: { ...native, liveSessionId: undefined } }));
   expect(fake.sheetProps.at(-1)?.block).toBe(command);
+});
+
+it("opens a built-in advisor call as the advisor panel, not as command details", () => {
+  const advisorCall: Block = {
+    id: "adv",
+    role: "tool",
+    text: "advisor",
+    tool: { callId: "adv", kind: "advisor", status: "completed", detail: "Check the order." },
+  };
+  const close = vi.fn();
+  render(
+    props({
+      native: { ...props().native, block: advisorCall, close },
+      modelSettings: { crossAdvisor: '{"harness":"claude","model":"claude:fable-5-2"}' },
+    }),
+  );
+  expect(fake.sheetProps).toHaveLength(0);
+  const dialog = document.querySelector('[role="dialog"]')!;
+  expect(dialog.getAttribute("aria-label") ?? dialog.textContent).toContain("Advisor: Fable 5.2");
+  expect(dialog.querySelector("[data-advisor-sheet]")?.textContent).toContain("Check the order.");
+});
+
+it("opens a dock advisor row through the pane's native panel request", () => {
+  const views: string[] = [];
+  const onView = (event: Event) => views.push((event as CustomEvent<string>).detail);
+  window.addEventListener(VIEW_SUBAGENT_EVENT, onView);
+  let open: ((agent: DockAgent) => void) | undefined;
+  function Probe() {
+    open = useDockActions({
+      sessionId: "parent",
+      blocks: [],
+      busy: false,
+      perItemStop: false,
+      stopBackground: async () => undefined,
+      onStop: () => undefined,
+      onSubmitToSession: () => true,
+      native: { open: vi.fn(), close: vi.fn() },
+      btwOpen: false,
+    }).openDockAgent;
+    return null;
+  }
+  try {
+    act(() => root.render(createElement(Probe)));
+    act(() =>
+      open!({ blockId: "adv", name: "Advisor", kind: "advisor", status: "done", detail: "" }),
+    );
+    expect(views).toEqual(["adv"]);
+  } finally {
+    window.removeEventListener(VIEW_SUBAGENT_EVENT, onView);
+  }
 });
 
 it("routes a native subagent's message through the main agent relay", () => {

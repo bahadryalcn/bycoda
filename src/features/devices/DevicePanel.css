@@ -73,15 +73,35 @@
 .device-panel-stage[data-rail] .device-panel-canvas {
   padding-inline-end: var(--device-rail-clearance);
 }
+/* Fill mode: no device bar, and the screen keeps only a hairline of breathing room. */
+.device-panel[data-device-fill] .device-panel-canvas {
+  padding: 4px;
+}
+.device-panel[data-device-fill] .device-panel-stage[data-rail] .device-panel-canvas {
+  padding-inline-end: var(--device-rail-clearance);
+}
+/* Device frame: a solid bezel ring drawn by the screen's own shadow, so the input area and the
+   painted screen stay the same box. The screen shrinks by the bezel to keep it in view. */
+.device-panel-stage[data-device-frame] {
+  --device-bezel: var(--space-3);
+  --device-bezel-ink: var(--ui-tone-neutral-solid);
+}
 .device-panel-preview-control[data-device-screen] {
   --button-hover: transparent;
   --button-pressed: transparent;
   --button-disabled-surface: transparent;
-  --device-screen-inline: min(100cqw, calc(100cqh * var(--device-aspect, 0.46)));
+  --device-room: calc(2 * var(--device-bezel, 0px));
+  --device-screen-inline: min(
+    100cqw - var(--device-room),
+    calc((100cqh - var(--device-room)) * var(--device-aspect, 0.46))
+  );
   position: relative;
   flex: none;
   inline-size: var(--device-screen-inline);
-  block-size: min(100cqh, calc(100cqw / var(--device-aspect, 0.46)));
+  block-size: min(
+    100cqh - var(--device-room),
+    calc((100cqw - var(--device-room)) / var(--device-aspect, 0.46))
+  );
   /* ui-drift-ignore: surface-style -- The native input area must match the painted screen. */
   border-width: 0;
 }
@@ -95,7 +115,8 @@
   object-fit: contain;
   border-radius: calc(var(--device-screen-inline) * 0.07);
   box-shadow:
-    0 0 0 1px var(--ui-pane-border),
+    0 0 0 var(--device-bezel, 0px) var(--device-bezel-ink, transparent),
+    0 0 0 calc(var(--device-bezel, 0px) + 1px) var(--ui-pane-border),
     var(--ui-elevation-floating);
 }
 .device-panel-live {
@@ -174,7 +195,7 @@
 .device-panel-popover > header {
   margin-block-end: 8px;
 }
-/* Options popover: icon-led action rows, then one zoom row under a hairline. */
+/* Options popover: icon-led action rows, then the Advanced rows under a hairline. */
 .device-panel-menu-actions,
 .device-panel-command,
 .device-panel-setup {
@@ -187,15 +208,9 @@
 .device-panel-command > p {
   margin: 0;
 }
-.device-panel-zoom {
-  display: flex;
-  align-items: center;
-  gap: 2px;
+.device-panel-advanced {
   margin-block-start: 8px;
   padding-block-start: 8px;
-}
-.device-panel-zoom-value {
-  min-inline-size: 3.5rem;
 }
 /* Setup sheet: machine, runtime, platform checks and actions. */
 .device-panel-setup {

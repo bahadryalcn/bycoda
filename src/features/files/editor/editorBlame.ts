@@ -296,7 +296,7 @@ const blameGutter = gutter({
 const blameTheme = EditorView.theme({
   ".cm-blameGutter": {
     boxSizing: "border-box",
-    width: "var(--editor-blame-width, 182px)",
+    width: "var(--editor-blame-width, 120px)",
     minWidth: "0",
     overflow: "hidden",
     paddingRight: "6px",

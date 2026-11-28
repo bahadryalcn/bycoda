@@ -555,11 +555,16 @@ export function groupTurnItems(blocks: Block[], options?: { settled?: boolean })
     }
     // Delegated runs keep their own rows while the turn is live. Once settled
     // they fold in, except a run that died and a Crew member's own conversation.
+    // Every run of the turn joins its first group, so a second batch started after
+    // more prose or work lands beside the first instead of under a second set of cards.
     if (isSubagentBlock(block) && (!settled || ownsRow(block))) {
+      const group = items.find((item) => item.type === "subagents");
+      if (group) {
+        group.blocks.push(block);
+        return;
+      }
       flush();
-      const last = items[items.length - 1];
-      if (last?.type === "subagents") last.blocks.push(block);
-      else items.push({ type: "subagents", blocks: [block] });
+      items.push({ type: "subagents", blocks: [block] });
       return;
     }
     if (isActivityBlock(block) || (settled && !!block.interjection)) {

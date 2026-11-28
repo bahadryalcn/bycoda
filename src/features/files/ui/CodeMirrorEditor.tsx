@@ -2,6 +2,7 @@ import { errorText } from "../../../shared/lib/errors";
 import { Text as UiText } from "../../../shared/ui/Text";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 import { EditorBlameResize } from "./EditorBlameResize";
+import { Portal } from "../../../shared/ui/Portal";
 import { Button } from "../../../shared/ui/Button";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { t, useLocale } from "../../../shared/i18n/technical";
@@ -47,6 +48,7 @@ import { displayPath } from "../../../shared/lib/paths";
 import type { EditorNavigation, OpenFileFn } from "../../search/model/search";
 import {
   DiffCommentComposer,
+  DiffCommentInline,
   type DiffCommentComposerTarget,
 } from "../../source-control/public/DiffCommentComposer";
 
@@ -81,9 +83,12 @@ import {
   diffNavigablePositions,
   diffNavUpdateRelevant,
   diffScrollToChunk,
+  diffCommentBoxPlacement,
   editorGit,
+  setDiffCommentBox,
   setGitOriginal,
 } from "../editor/editorGit";
+import { observeResize } from "../../../shared/lib/observeResize";
 import {
   createSplitDiff,
   setSplitCanStage,
@@ -229,6 +234,7 @@ function StandardCodeMirrorEditor({
   saveRequestRef,
   onOpenFile,
   formatOnSave = true,
+  toolbarTarget,
 }: {
   path: string;
   cwd: string;
@@ -265,6 +271,11 @@ function StandardCodeMirrorEditor({
   /** Lets the conflict bar step to the next conflicted file. */
   onOpenFile?: OpenFileFn;
   formatOnSave?: boolean;
+  /**
+   * Slots in the parent's toolbar row that the diff stat and change navigation
+   * join; a `null` slot is still mounting. Undefined keeps the editor's own row.
+   */
+  toolbarTarget?: { stat: HTMLElement | null; nav: HTMLElement | null };
 }) {
   useLocale();
   const hostRef = useRef<HTMLDivElement>(null);
@@ -368,6 +379,8 @@ function StandardCodeMirrorEditor({
     deletions: number;
   } | null>(null);
   const [commentTarget, setCommentTarget] = useState<DiffCommentComposerTarget | null>(null);
+  // One host for the in-code comment row; the editor places it, React fills it.
+  const [commentHost] = useState(() => document.createElement("div"));
   const [selectionTarget, setSelectionTarget] = useState<EditorSelectionTarget | null>(null);
   const gitOptions = {
     onStage: canStage ? (contents: string) => onStageGitRef.current?.(contents) : undefined,
@@ -1245,24 +1258,84 @@ function StandardCodeMirrorEditor({
     view.focus();
   }, [active, path, showDiff]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Sync the in-code comment row into CodeMirror's decorations when the comment target opens or closes.
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || !commentTarget) return;
+    view.dispatch({
+      effects: setDiffCommentBox.of({ line: commentTarget.line, host: commentHost }),
+    });
+    // The form mounted into the host before the editor placed it, so autofocus had no effect.
+    commentHost.querySelector<HTMLTextAreaElement>("textarea")?.focus({ preventScroll: true });
+    return () => {
+      if (viewRef.current === view) view.dispatch({ effects: setDiffCommentBox.of(null) });
+    };
+  }, [commentTarget, commentHost]);
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Observe the scroller and form sizes so the row stays within the visible code and line geometry follows its height.
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || !commentTarget) return;
+    const fit = () => {
+      const gutters = view.dom.querySelector(".cm-gutters")?.getBoundingClientRect().width ?? 0;
+      commentHost.style.setProperty(
+        "--diff-comment-box-width",
+        `${Math.max(240, view.scrollDOM.clientWidth - gutters)}px`,
+      );
+    };
+    fit();
+    const unobserveScroller = observeResize(view.scrollDOM, fit);
+    const unobserveHost = observeResize(commentHost, () => view.requestMeasure());
+    return () => {
+      unobserveScroller();
+      unobserveHost();
+    };
+  }, [commentTarget, commentHost]);
+
   // The selection menu never outlives the editor being active.
   if (!active && selectionTarget !== null) setSelectionTarget(null);
   if (!active && contextTarget !== null) setContextTarget(null);
+  // Comments attach to diff lines; leaving the unified diff drops the open form.
+  if ((!showDiff || splitDiff) && commentTarget !== null) setCommentTarget(null);
+  const inlineComment =
+    commentTarget !== null &&
+    viewRef.current !== null &&
+    diffCommentBoxPlacement(viewRef.current.state, commentTarget.line) !== null;
+
+  const chunkNavigation = (embedded: boolean) => (
+    <DiffChunkNav
+      embedded={embedded}
+      index={chunkNav?.index ?? 0}
+      total={chunkNav?.positions.length ?? 0}
+      additions={chunkNav?.additions ?? 0}
+      deletions={chunkNav?.deletions ?? 0}
+      onPrev={() => stepChunkNav(-1)}
+      onNext={() => stepChunkNav(1)}
+    />
+  );
 
   return (
     <>
       <EditorBlameResize view={blameView} enabled={blameOn} />
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        {showDiff ? (
-          <DiffChunkNav
-            index={chunkNav?.index ?? 0}
-            total={chunkNav?.positions.length ?? 0}
-            additions={chunkNav?.additions ?? 0}
-            deletions={chunkNav?.deletions ?? 0}
-            onPrev={() => stepChunkNav(-1)}
-            onNext={() => stepChunkNav(1)}
-          />
-        ) : null}
+        {!showDiff ? null : toolbarTarget === undefined ? (
+          chunkNavigation(false)
+        ) : (
+          <>
+            {toolbarTarget.stat ? (
+              <Portal target={toolbarTarget.stat}>
+                <DiffChunkStat
+                  additions={chunkNav?.additions ?? 0}
+                  deletions={chunkNav?.deletions ?? 0}
+                  embedded
+                />
+              </Portal>
+            ) : null}
+            {toolbarTarget.nav ? (
+              <Portal target={toolbarTarget.nav}>{chunkNavigation(true)}</Portal>
+            ) : null}
+          </>
+        )}
         <EditorConflictBar
           count={conflictCount}
           canMarkResolved={hadConflicts && stillUnmerged}
@@ -1314,7 +1387,17 @@ function StandardCodeMirrorEditor({
           />
         </ConflictLayoutFrame>
       </div>
-      {commentTarget ? (
+      {commentTarget && inlineComment ? (
+        <DiffCommentInline
+          path={commentPath}
+          line={commentTarget.line}
+          host={commentHost}
+          onDismiss={() => {
+            setCommentTarget(null);
+            viewRef.current?.focus();
+          }}
+        />
+      ) : commentTarget ? (
         <DiffCommentComposer
           path={commentPath}
           target={commentTarget}
@@ -1385,6 +1468,7 @@ function editorSelectionTarget(
 }
 
 function DiffChunkNav({
+  embedded,
   index,
   total,
   additions,
@@ -1392,6 +1476,8 @@ function DiffChunkNav({
   onPrev,
   onNext,
 }: {
+  /** Joins a parent toolbar row instead of drawing its own; the stat is placed separately. */
+  embedded: boolean;
   index: number;
   total: number;
   additions: number;
@@ -1400,13 +1486,20 @@ function DiffChunkNav({
   onNext: () => void;
 }) {
   useLocale();
+  const Root = embedded ? "div" : "header";
   return (
-    <header
-      className="flex min-h-(--ui-control-height-compact) shrink-0 items-center justify-between gap-2 px-2"
+    <Root
+      className={
+        embedded
+          ? "flex shrink-0 items-center gap-2"
+          : "flex min-h-(--ui-control-height-compact) shrink-0 items-center justify-between gap-2 px-2"
+      }
       role="toolbar"
       aria-label={t("Jump between changes")}
     >
-      <DiffChunkStat additions={additions} deletions={deletions} />
+      {embedded ? null : (
+        <DiffChunkStat additions={additions} deletions={deletions} embedded={false} />
+      )}
       <div className="flex shrink-0 items-center gap-1">
         <Button
           variant="ghost"
@@ -1443,15 +1536,23 @@ function DiffChunkNav({
         </Button>
         <DiffLayoutToggle />
       </div>
-    </header>
+    </Root>
   );
 }
 
-function DiffChunkStat({ additions, deletions }: { additions: number; deletions: number }) {
+function DiffChunkStat({
+  additions,
+  deletions,
+  embedded,
+}: {
+  additions: number;
+  deletions: number;
+  embedded: boolean;
+}) {
   useLocale();
   const format = useFormat();
   if (additions <= 0 && deletions <= 0) {
-    return <span className="min-w-0 flex-1" />;
+    return embedded ? null : <span className="min-w-0 flex-1" />;
   }
   return (
     <span className="flex min-w-0 shrink-0 items-center gap-1.5 font-sans text-ui-micro font-medium tabular-nums">

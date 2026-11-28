@@ -1,5 +1,6 @@
 import { isImeComposition } from "../../../shared/lib/keyboard";
 import { loadAgentDefault, saveAgentDefault, subscribeAgentDefaults } from "./agentDefaultsStore";
+import type { StreamingTextMode } from "../../tasks/public/agentDefaults";
 import { modelsSettingsEntries } from "./modelsSettingsEntries";
 import { TOOL_SETTINGS_INDEX, TOOL_SETTINGS_SECTIONS } from "./toolSettingsSections";
 import { toolSettingsAnchorForSection, toolSettingsTabForSection } from "./toolSettingsSections";
@@ -44,7 +45,7 @@ import {
   INTEGRATIONS_SETTINGS_INDEX,
 } from "./integrationsSettingsIndex";
 const SECTION_KEY = "bycoda.settingsSection";
-export type StreamingTextMode = "paced" | "adaptive";
+export type { StreamingTextMode };
 export const loadStreamingTextMode = () => loadAgentDefault("streamingTextMode");
 export const subscribeStreamingTextMode = subscribeAgentDefaults;
 export function saveStreamingTextMode(value: StreamingTextMode) {

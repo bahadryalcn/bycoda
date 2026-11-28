@@ -147,7 +147,7 @@ export function assistantExecutionPorts(
     if (!job || job.goalId !== id)
       throw new Error("Goal control requires the exact saved assistant job.");
     const goal = (await goals.list()).find((value) => value.id === id);
-    if (!goal) throw new Error("The linked goal is unavailable.");
+    if (!goal) throw new AssistantGoalMissingError(id);
     assertAssistantGoalProjects(job, goal);
     return goal;
   };
@@ -394,7 +394,7 @@ export function assistantExecutionPorts(
     },
     goalStatus: async (id, profile, knownSessionIds, job) => {
       let goal = (await goals.list()).find((value) => value.id === id);
-      if (!goal) throw new AssistantGoalMissingError();
+      if (!goal) throw new AssistantGoalMissingError(id);
       if (job) {
         await knownJobProjects(job);
         assertAssistantGoalProjects(job, goal);

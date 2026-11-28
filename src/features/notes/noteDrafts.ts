@@ -63,21 +63,36 @@ export function mountNotesView() {
     notifyDrafts();
   };
 }
-const pendingPrunes = new WeakSet<Draft>();
-export function pruneDraft(id: string, draft: Draft) {
-  if (drafts.get(id) !== draft) return;
+/**
+ * Why a draft cannot be dropped: "held" while it carries input that is not stored yet (edits, errors,
+ * a mounted editor, a queued save, unapplied inputs), "working" while only operations such as an image
+ * insertion are still running, null when nothing is left. Pruning and blank-note removal share this.
+ */
+export function draftHold(
+  id: string,
+  draft: Draft,
+  /** True when called from inside the note's own save-queue entry, which must not count itself. */
+  insideQueue = false,
+): "held" | "working" | null {
   if (
     draft.mounts ||
     draft.error ||
     draft.imageApplicationErrors?.length ||
     draft.project.current ||
     Object.keys(draft.edits.current).length ||
-    noteSaveQueues.has(id)
+    (!insideQueue && noteSaveQueues.has(id)) ||
+    draft.inputOwner?.hasUnappliedPrivateInputs()
   )
-    return;
+    return "held";
+  return draft.inputOwner?.hasPendingWork() ? "working" : null;
+}
+const pendingPrunes = new WeakSet<Draft>();
+export function pruneDraft(id: string, draft: Draft) {
+  if (drafts.get(id) !== draft) return;
+  const hold = draftHold(id, draft);
+  if (hold === "held") return;
   const owner = draft.inputOwner;
-  if (owner?.hasUnappliedPrivateInputs()) return;
-  if (owner?.hasPendingWork()) {
+  if (hold === "working" && owner) {
     if (!pendingPrunes.has(draft)) {
       pendingPrunes.add(draft);
       void owner.whenSettled().then(() => {

@@ -275,16 +275,25 @@ export function createHostDispatcher(services: HostServices) {
         // clients keep its message and code. The category ("conflict" or
         // "validation") tells them whether to wait or fix the request; the numeric
         // RPC code stays invalid-params for both.
-        if (cause instanceof HostDomainRefusalError)
+        // An error that declares `preEffect` (VoiceToolError) is the same fact: nothing ran.
+        const refusal =
+          cause instanceof HostDomainRefusalError
+            ? cause
+            : cause instanceof Error && "preEffect" in cause && cause.preEffect === true
+              ? new HostDomainRefusalError("COMMAND_INVALID", "validation", false, cause.message, {
+                  cause,
+                })
+              : undefined;
+        if (refusal)
           throw new HostDispatchError(
             "invalid-params",
-            cause.message,
+            refusal.message,
             { cause },
             {
-              category: cause.category,
-              retryable: cause.retryable,
+              category: refusal.category,
+              retryable: refusal.retryable,
               delivery: "not-sent",
-              code: cause.code,
+              code: refusal.code,
               ...(definition.kind === "command" && typeof params.commandId === "string"
                 ? { commandId: params.commandId }
                 : {}),

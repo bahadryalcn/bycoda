@@ -287,6 +287,8 @@ export interface ToastStackCardProps extends Omit<HTMLAttributes<HTMLDivElement>
   title?: string;
   /** Under the title; on its own it is the toast's one line. */
   description?: ReactNode;
+  /** A short technical reason under the copy, in secondary text. */
+  detail?: ReactNode;
   /** One action at the end of the row; it drops under the copy when the card is narrow. */
   action?: ReactNode;
   /** The dismiss control, in the corner. */
@@ -308,6 +310,7 @@ export function ToastStackCard({
   closeAlways,
   title,
   description,
+  detail,
   action,
   close,
   children,
@@ -367,6 +370,7 @@ export function ToastStackCard({
               {title ? null : repeat}
             </div>
           ) : null}
+          {detail ? <div className={styles.detail}>{detail}</div> : null}
           {children ? <div className={styles.body}>{children}</div> : null}
         </div>
         {action ? (

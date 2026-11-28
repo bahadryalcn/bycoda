@@ -27,7 +27,7 @@ export function useMenuError(menuPath: string | undefined, menuOpen: boolean) {
       toast.show({
         tone: "danger",
         message,
-        extra: details ? <ErrorDetails title={message} detail={details} /> : undefined,
+        detail: details,
       });
     else setState(message === null ? null : { path: menuPath, message, details });
   };

@@ -396,6 +396,7 @@ export function delegatedAgentBlock(
     agentRun: {
       name: title,
       ...(member?.handle ? { agentType: `@${member.handle}` } : {}),
+      ...(parent?.kind === "advisor" ? { role: "advisor" as const } : {}),
       model: child.runningModelTarget?.model || child.model || parent?.model,
       ...(first?.text ? { prompt: first.text } : {}),
       steps,

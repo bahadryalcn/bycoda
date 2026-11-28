@@ -413,3 +413,208 @@ describe("done notification verification", () => {
     ]);
   });
 });
+
+describe("tracked desktop sessions", () => {
+  const sessionItem = (id = "s1") => ({
+    kind: "session" as const,
+    id,
+    projectId: "project",
+    title: `Session ${id}`,
+    requestedBy: "assistant" as const,
+    notify: "done-and-attention" as const,
+  });
+  async function followed(clock = { now: 20_000_000 }) {
+    let summary: Record<string, unknown> | undefined = { id: "s1", status: "running" };
+    const f = await setup({
+      now: () => clock.now,
+      readSessionSummary: async () => summary as never,
+    });
+    return {
+      ...f,
+      clock,
+      set: (value: Record<string, unknown> | undefined) => (summary = value),
+    };
+  }
+  const kinds = async (f: Awaited<ReturnType<typeof followed>>) =>
+    (await f.notices()).map((n) => n.kind);
+
+  it("emits job.done once when a desktop-only session finishes its turn", async () => {
+    const f = await followed();
+    await f.service.trackDirectWork(sessionItem());
+    await f.service.tick();
+    expect(await kinds(f)).toEqual([]);
+    f.set({ id: "s1", status: "idle" });
+    await f.service.tick();
+    await f.service.tick();
+    expect(await kinds(f)).toEqual(["job.done"]);
+    expect((await f.notices())[0].title).toBe("Session: Session s1");
+  });
+
+  it("emits job.waiting when the session needs input", async () => {
+    const f = await followed();
+    await f.service.trackDirectWork(sessionItem());
+    f.set({ id: "s1", status: "running", needsInput: true });
+    await f.service.tick();
+    await f.service.tick();
+    expect(await kinds(f)).toEqual(["job.waiting"]);
+  });
+
+  it("emits job.failed when the turn failed", async () => {
+    const f = await followed();
+    await f.service.trackDirectWork(sessionItem());
+    await f.service.tick();
+    f.set({
+      id: "s1",
+      status: "idle",
+      issue: "failed",
+      issueTurnId: "turn1",
+      issueMessage: "Boom",
+    });
+    await f.service.tick();
+    await f.service.tick();
+    expect(await kinds(f)).toEqual(["job.failed"]);
+  });
+
+  it("emits job.stalled after a running session is silent for the stall window", async () => {
+    const f = await followed();
+    await f.service.trackDirectWork(sessionItem());
+    f.set({ id: "s1", status: "running", lastActivityAt: f.clock.now - 5 * 60000 });
+    await f.service.tick();
+    expect(await kinds(f)).toEqual([]);
+    f.set({ id: "s1", status: "running", lastActivityAt: f.clock.now - 25 * 60000 });
+    await f.service.tick();
+    expect(await kinds(f)).toEqual(["job.stalled"]);
+  });
+
+  it("does not report done for a session that has not started a turn yet", async () => {
+    const f = await followed();
+    f.set({ id: "s1", status: "idle" });
+    await f.service.trackDirectWork(sessionItem());
+    for (let i = 0; i < 3; i++) {
+      await f.service.tick();
+      expect(await kinds(f)).toEqual([]);
+    }
+  });
+
+  it("follows a second turn after the first finished", async () => {
+    const f = await followed();
+    await f.service.trackDirectWork(sessionItem());
+    await f.service.tick();
+    f.set({ id: "s1", status: "idle", updatedAt: 1 });
+    await f.service.tick();
+    f.set({ id: "s1", status: "running" });
+    await f.service.trackDirectWork(sessionItem());
+    await f.service.tick();
+    f.set({ id: "s1", status: "idle", updatedAt: 2 });
+    await f.service.tick();
+    expect(await kinds(f)).toEqual(["job.done", "job.done"]);
+  });
+
+  it("keeps reporting while the Assistant is paused", async () => {
+    const f = await followed();
+    await f.service.trackDirectWork(sessionItem());
+    await f.service.tick();
+    await f.service.request({ op: "pauseAll" }, "owner");
+    f.set({ id: "s1", status: "idle" });
+    await f.service.tick();
+    expect(await kinds(f)).toEqual(["job.done"]);
+  });
+});
+
+describe("tracked desktop sessions, more paths", () => {
+  const sessionItem = (requestedBy: "assistant" | "owner" = "owner") => ({
+    kind: "session" as const,
+    id: "s1",
+    projectId: "project",
+    title: "Session s1",
+    requestedBy,
+    notify: "done-and-attention" as const,
+  });
+  async function followed(initial: Record<string, unknown>) {
+    let summary: Record<string, unknown> | undefined = initial;
+    const f = await setup({ readSessionSummary: async () => summary as never });
+    return { ...f, set: (value: Record<string, unknown>) => (summary = value) };
+  }
+  const kinds = async (f: Awaited<ReturnType<typeof followed>>) =>
+    (await f.notices()).map((n) => n.kind);
+
+  it("persists who asked for the follow", async () => {
+    const f = await followed({ id: "s1", status: "running" });
+    await f.service.trackDirectWork(sessionItem("assistant"));
+    const row = await f.store.db
+      .prepare("SELECT value FROM assistant_runtime WHERE id='tracked:session:s1'")
+      .get();
+    expect(JSON.parse(String(row!.value)).value).toMatchObject({
+      requestedBy: "assistant",
+      notify: "done-and-attention",
+    });
+  });
+
+  it("reports a failed turn with its message", async () => {
+    const f = await followed({ id: "s1", status: "running" });
+    await f.service.trackDirectWork(sessionItem());
+    await f.service.tick();
+    f.set({ id: "s1", status: "idle", issue: "failed", issueTurnId: "t1", issueMessage: "Boom" });
+    await f.service.tick();
+    expect((await f.notices()).map((n) => [n.kind, n.body])).toEqual([["job.failed", "Boom"]]);
+  });
+
+  it("notifies again for a new failed turn id after re-following", async () => {
+    const f = await followed({ id: "s1", status: "running" });
+    await f.service.trackDirectWork(sessionItem());
+    await f.service.tick();
+    f.set({ id: "s1", status: "idle", issue: "failed", issueTurnId: "t1" });
+    await f.service.tick();
+    f.set({ id: "s1", status: "running" });
+    await f.service.trackDirectWork(sessionItem());
+    await f.service.tick();
+    f.set({ id: "s1", status: "idle", issue: "failed", issueTurnId: "t2" });
+    await f.service.tick();
+    expect(await kinds(f)).toEqual(["job.failed", "job.failed"]);
+  });
+
+  it("follows a desktop-created session by path through tracked.follow and drops it on tracked.unfollow", async () => {
+    const f = await followed({ id: "s1", status: "running" });
+    const projectPath = (await f.service.request({ op: "projects.list" }, "owner")).projects![0]
+      .path;
+    await f.service.request(
+      { op: "tracked.follow", sessionId: "s1", projectPath, title: "Built by voice" },
+      "owner",
+    );
+    await f.service.tick();
+    f.set({ id: "s1", status: "idle" });
+    await f.service.tick();
+    expect((await f.notices()).map((n) => [n.kind, n.title])).toEqual([
+      ["job.done", "Session: Built by voice"],
+    ]);
+    await f.service.request({ op: "tracked.follow", sessionId: "s2", projectPath }, "owner");
+    await f.service.request({ op: "tracked.unfollow", sessionId: "s2", projectPath }, "owner");
+    await f.service.tick();
+    expect(await kinds(f)).toEqual(["job.done"]);
+    await expect(
+      f.service.request({ op: "tracked.follow", sessionId: "s1", projectPath: "/nope" }, "owner"),
+    ).rejects.toThrow("project");
+    await expect(
+      f.service.request({ op: "tracked.follow", sessionId: "s1", projectPath }, "assistant"),
+    ).rejects.toThrow("owner");
+  });
+
+  it("an explicit Room follow needs a live session in the project; unfollow reports what it removed", async () => {
+    let summary: Record<string, unknown> | undefined;
+    const f = await setup({ readSessionSummary: async () => summary as never });
+    await expect(f.service.followSession("project", "s1")).rejects.toThrow("not found");
+    summary = { id: "s1", title: "Spoken", status: "running" };
+    await f.service.followSession("project", "s1");
+    expect(await f.service.unfollowSession("project", "s1")).toBe(true);
+    expect(await f.service.unfollowSession("project", "s1")).toBe(false);
+  });
+
+  it("does not follow delegated, draft or archived sessions", async () => {
+    const f = await followed({ id: "s1", status: "running", archived: true });
+    await f.service.trackDirectWork(sessionItem());
+    await f.service.tick();
+    f.set({ id: "s1", status: "idle", archived: true });
+    await f.service.tick();
+    expect(await kinds(f)).toEqual([]);
+  });
+});

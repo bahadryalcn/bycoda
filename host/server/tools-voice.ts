@@ -18,6 +18,7 @@ import { THREAD_CREW_WRITES } from "../conversation/conversation-thread-crew-too
 import { isDesktopControlConversationTool } from "../conversation/conversation-desktop-control-tools";
 import { managedDiscoveryResult, managedMcpCatalog } from "../mcp/mcp-http";
 import { serializedResponse } from "../sync/sync-transfer";
+import { runWithVoiceCallBudget, withVoiceDisclosureStage } from "../voice/voice-call-budget";
 import { HostVoiceToolDisclosure } from "../voice/voice-tool-disclosure";
 import { voiceToolsForScope } from "../voice/voice-tool-scope";
 import {
@@ -27,7 +28,7 @@ import {
 } from "../voice/voice-tools";
 import type { ServerBindings } from "./bindings";
 import type { HttpToolRequest } from "./http-tool-context";
-export async function handleVoiceTools(
+async function dispatchVoiceTools(
   dependencies: Pick<
     ServerBindings,
     | "engine"
@@ -118,6 +119,12 @@ export async function handleVoiceTools(
   }
   const log = request.voiceToolLog!;
   log.stage = "validate-call";
+  // Identifiers only when they are short and plain, so a malformed call still logs what it asked for.
+  const loggable = (value: unknown) =>
+    typeof value === "string" && /^[a-zA-Z][\w.]{0,63}$/.test(value) ? value : null;
+  log.family = loggable(request.params.family);
+  log.action = loggable(request.params.action);
+  log.requestId = loggable(request.params.requestId);
   const call = parseVoiceToolCall(request.params);
   log.action = call.action;
   log.requestId = call.requestId ?? null;
@@ -587,26 +594,30 @@ export async function handleVoiceTools(
     });
     log.stage = "project-result-disclosure";
     request.voiceDisclosure?.bindProjectProofs(output.contributorProjects ?? []);
-    await dependencies.withRoomProjectScope(qualifiedCall, authorized, async () => {
-      if (
-        !output.source.projectCwd ||
-        (await dependencies.engine.store.project(call.projectId!)).cwd !== output.source.projectCwd
-      )
-        throw new Error("Voice project identity changed before disclosure.");
-      log.stage = "writing-result";
-      await request.endResult(output.value, async () => {
-        if (!(await authorized())) throw new Error("Native owner authority revoked.");
-      });
-      if (!request.response.writableFinished)
-        await new Promise<void>((resolve, reject) => {
-          request.response.once("finish", resolve);
-          request.response.once("close", () =>
-            request.response.writableFinished
-              ? resolve()
-              : reject(new Error("Voice response delivery is unknown.")),
-          );
+    // The disclosure stage may hold the room-operation stage's scope proof instead of capturing again.
+    await withVoiceDisclosureStage(() =>
+      dependencies.withRoomProjectScope(qualifiedCall, authorized, async () => {
+        if (
+          !output.source.projectCwd ||
+          (await dependencies.engine.store.project(call.projectId!)).cwd !==
+            output.source.projectCwd
+        )
+          throw new Error("Voice project identity changed before disclosure.");
+        log.stage = "writing-result";
+        await request.endResult(output.value, async () => {
+          if (!(await authorized())) throw new Error("Native owner authority revoked.");
         });
-    });
+        if (!request.response.writableFinished)
+          await new Promise<void>((resolve, reject) => {
+            request.response.once("finish", resolve);
+            request.response.once("close", () =>
+              request.response.writableFinished
+                ? resolve()
+                : reject(new Error("Voice response delivery is unknown.")),
+            );
+          });
+      }),
+    );
     return true;
   }
   const delegated = await prepareVoiceToolDispatch(request.params, {
@@ -647,4 +658,9 @@ export async function handleVoiceTools(
     request.runtimePrincipal = await dependencies.runtimeLogAccess.principalForToken(request.token);
 
   return false;
+}
+
+/** One voice tool call; its desktop captures share the Host budget that ends before the client's wait. */
+export function handleVoiceTools(...args: Parameters<typeof dispatchVoiceTools>) {
+  return runWithVoiceCallBudget(() => dispatchVoiceTools(...args));
 }

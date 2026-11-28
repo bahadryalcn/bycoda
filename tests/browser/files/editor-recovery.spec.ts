@@ -163,7 +163,7 @@ test("file-only recovery persists a separate permanent tab, preserves an existin
   expect(state.dirty).toContain(state.initialDocument);
   expect(state.dirty).toContain(recovered.id);
   expect(state.writes).toHaveLength(0);
-  await expect(page.locator('[data-workspace="recovered"] footer [role="status"]')).toContainText(
+  await expect(page.locator('[data-workspace="recovered"] header [role="status"]')).toContainText(
     "Unsaved changes",
   );
   await page.getByRole("button", { name: "Existing document", exact: true }).click();
@@ -176,7 +176,7 @@ test("file-only recovery persists a separate permanent tab, preserves an existin
   await expect.poll(async () => (await snapshot(page)).reports.length).toBe(1);
   expect((await snapshot(page)).disk).toBe("Recovered unsaved text\r\nİstanbul 漢🦀\r\n");
   expect((await snapshot(page)).reports[0].documentId).toBe(recovered.id);
-  await expect(page.locator('[data-workspace="recovered"] footer [role="status"]')).toHaveText(
+  await expect(page.locator('[data-workspace="recovered"] header [role="status"]')).toHaveText(
     "Saved",
   );
   await sourceUntouched(page);
@@ -188,7 +188,7 @@ test("recovered text stays dirty for a full enabled-autosave window until explic
   await page.goto("/tests/browser/files/editor-recovery.html?autosave");
   await openCatalog(page);
   await openCopy(page);
-  await expect(page.locator('[data-workspace="recovered"] footer [role="status"]')).toContainText(
+  await expect(page.locator('[data-workspace="recovered"] header [role="status"]')).toContainText(
     "Unsaved changes",
   );
   // This observes the real 1000ms editor autosave window; it is not an IPC SLO.
@@ -210,7 +210,7 @@ for (const disk of ["missing", "changed"]) {
     await expect(
       page.getByRole("button", { name: "Overwrite disk version", exact: true }),
     ).toBeVisible();
-    await expect(page.locator('[data-workspace="recovered"] footer [role="status"]')).toContainText(
+    await expect(page.locator('[data-workspace="recovered"] header [role="status"]')).toContainText(
       "Unsaved changes",
     );
     expect((await snapshot(page)).writes).toHaveLength(0);

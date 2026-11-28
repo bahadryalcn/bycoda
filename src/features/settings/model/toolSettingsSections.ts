@@ -12,7 +12,7 @@ export const TOOL_SETTINGS_SECTIONS: SettingsSection[] = [
       return t("Browser, devices, logs and development server defaults.");
     },
     keywords:
-      "browser device phone emulator simulator viewport live preview scale logs tail grouped development dev servers localhost refresh interval bykit agent instructions files search edit scripts",
+      "browser device phone emulator simulator viewport live preview scale logs tail grouped development dev servers localhost refresh interval",
   },
 ];
 

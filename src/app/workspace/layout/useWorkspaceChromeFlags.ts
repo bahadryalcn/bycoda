@@ -13,6 +13,14 @@ export interface WorkspaceChromeFlagsDeps {
   visibleRecents: ReturnType<typeof useProjectState>["visibleRecents"];
 }
 
+/** A transferred-tabs or tool window: one column without the project rail or session sidebar. */
+export function isDetachedSessionWindow(
+  windowTransfer: WindowTransferPayload | null,
+  toolWindow: ToolWindow | null,
+): boolean {
+  return Boolean(windowTransfer || toolWindow);
+}
+
 export function useWorkspaceChromeFlags({
   toolWindow,
   windowTransfer,
@@ -21,7 +29,7 @@ export function useWorkspaceChromeFlags({
   visibleRecents,
 }: WorkspaceChromeFlagsDeps) {
   const compactProjectRail = collapsedProjectRailMode === "compact";
-  const detachedSessionWindow = Boolean(windowTransfer || toolWindow);
+  const detachedSessionWindow = isDetachedSessionWindow(windowTransfer, toolWindow);
   const compactRailActive = !detachedSessionWindow && compactProjectRail && !projectRailOpen;
   const trayProjectKeys = useMemo(
     () => new Set(visibleRecents.map((project) => pathKey(project.path))),

@@ -4,6 +4,7 @@ import type {
   AssistantResponse,
 } from "../../../shared/model/host-contracts/assistant";
 import { assistantJobProjectIds, assistantJobVisible } from "../../assistant/model/assistantJobs";
+import { classifyCommandFailure } from "../../connections/public/connections";
 import { withTimeout } from "../../../shared/lib/withTimeout";
 import { formatVoiceOpenWork } from "./voiceOpenWork";
 import { verifiedAssistantJobDeleteReview } from "../../assistant/model/assistantJobDeletion";
@@ -496,7 +497,14 @@ export class VoiceAssistantControls {
                       ? { deleteTasks: true, taskDeleteToken: deleteReview.sourceToken }
                       : {}),
                   },
-        );
+        ).catch((error: unknown) => {
+          // A refusal changed nothing: say why, and let the owner retry the same words.
+          if (classifyCommandFailure(error) === "uncertain") throw error;
+          attempted = false;
+          throw new Error(
+            `Bu iş yapılamadı: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
         if (
           !response.job ||
           response.job.id !== target.id ||

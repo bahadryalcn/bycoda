@@ -306,6 +306,31 @@ it("keeps existing ids, limits and unknown entries, refills same-named pools; is
   expect(setup(second, candidates)).toEqual(second);
 });
 
+it("never refills a tier list with a provider turned off on this computer", () => {
+  // The mock hides Claude; an earlier setup left a Claude row in the Balanced list.
+  const base = draft();
+  base.routing.entries.push({
+    id: "off",
+    harness: "claude",
+    model: "enabled",
+    modelSettings: {},
+    unknownLimit: "use",
+  });
+  base.routing.pools = [{ id: "balanced", name: "Balanced", entryIds: ["off"] }];
+  const found = setupCandidates(source());
+  expect(found.some(({ target }) => target.harness === "claude")).toBe(false);
+  const next = applySmartSetup(
+    base,
+    found,
+    rulePlan(
+      found.map((item) => ({ ...item, profile: { intelligence: 3, cost: 2, estimated: false } })),
+      names,
+    ),
+    source(),
+  );
+  for (const pool of next.routing.pools) expect(pool.entryIds).not.toContain("off");
+});
+
 it("drops removed account rows and cleans up their group and role references", () => {
   const base = draft();
   const gone = candidate("retired", 5, 3, { id: "removed", label: "Removed" });

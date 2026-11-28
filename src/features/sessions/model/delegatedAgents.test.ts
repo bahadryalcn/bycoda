@@ -578,6 +578,11 @@ describe("a subagent's own subagents", () => {
   const underAdvisor = child("under", {}, { parentSessionId: "adv", runId: "run-u" });
   const sessions = [root, sub, grand, advisor, underAdvisor];
 
+  it("mark an advisor's run so the transcript shows it as an advisor step", () => {
+    expect(delegatedAgentBlock(advisor).agentRun?.role).toBe("advisor");
+    expect(delegatedAgentBlock(sub).agentRun?.role).toBeUndefined();
+  });
+
   it("belong to the subagent that started them, never to an advisor", () => {
     expect(isDelegatedChildOf(grand, sub)).toBe(true);
     expect(isDelegatedChildOf(grand, root)).toBe(false);

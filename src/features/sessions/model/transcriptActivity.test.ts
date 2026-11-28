@@ -731,14 +731,23 @@ describe("the subagent stack", () => {
     expect(stack.type === "subagents" && stack.blocks).toHaveLength(2);
   });
 
-  it("starts a fresh stack when the agent narrates between spawns", () => {
+  it("keeps a turn's later spawns in its first stack when the agent narrates or works between them", () => {
     const items = groupTurnItems([
       agent("a1", "Correctness review"),
       { id: "note", role: "assistant", text: "Adding one more." },
+      shell("s1"),
       agent("a2", "Quality review"),
+      shell("s2"),
     ]);
 
-    expect(items.map((item) => item.type)).toEqual(["subagents", "block", "subagents"]);
+    expect(items.map((item) => item.type)).toEqual(["subagents", "block", "activity"]);
+    const stack = items[0];
+    expect(stack.type === "subagents" && stack.blocks.map((block) => block.id)).toEqual([
+      "a1",
+      "a2",
+    ]);
+    const work = items[2];
+    expect(work.type === "activity" && work.blocks.map((block) => block.id)).toEqual(["s1", "s2"]);
   });
 
   it("folds across a stack, so the turn's status line stays at the top", () => {

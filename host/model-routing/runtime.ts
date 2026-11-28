@@ -4,6 +4,7 @@ import {
   QUOTA_WARM_TIMEOUT_MS,
 } from "../assistant/models/assistant-quota-reader";
 import { readDisabledModels } from "../providers/disabled-models";
+import { readDisabledProviders } from "../providers/disabled-providers";
 import { createProviderAccountStatusCache } from "../providers/provider-account-status";
 import {
   hostProviderAccounts,
@@ -63,10 +64,12 @@ export function createHostModelRoutingService(ports: {
     accounts: () => hostProviderAccounts(),
     catalog,
     async signals(state, options) {
-      const [models, disabled, accounts] = await Promise.all([
+      const [models, disabled, accounts, providersOff] = await Promise.all([
         catalog(),
         readDisabledModels(ports.store),
         hostProviderAccounts(),
+        // An unreadable list must not stop routing; every provider then stays usable.
+        readDisabledProviders(ports.store).catch(() => undefined),
         // Settings status only: run-start resolution stays non-blocking.
         options?.awaitQuota
           ? (async () => {
@@ -124,8 +127,11 @@ export function createHostModelRoutingService(ports: {
           ? id.replace(/^claude:claude-/, "claude:").replace(/\./g, "-")
           : id;
       const off = new Set((disabled ?? []).map(preferenceKey));
+      const offProviders = new Set(providersOff ?? []);
       return {
+        // A provider turned off in the desktop's provider list is skipped like a disabled model.
         available: (entry) =>
+          !offProviders.has(entry.harness) &&
           !off.has(preferenceKey(entry.model)) &&
           !!models?.models[entry.harness]?.some((model) => model.id === entry.model),
         signedIn: (entry) =>
@@ -133,6 +139,7 @@ export function createHostModelRoutingService(ports: {
         quota: (entry) => quota.reading(entry.harness, entry.providerAccountId, entry.model),
         accountKind: (entry) =>
           providerAccountKind(accounts, entry.harness, entry.providerAccountId),
+        providerOff: (harness) => offProviders.has(harness),
       };
     },
   });

@@ -3,6 +3,8 @@ export {
   assignProjectsToNamedGroup,
   loadProjectGroupAssignments,
   loadProjectGroups,
+  projectGroupAncestorIds,
+  projectGroupIdsToExpand,
   projectGroupIncludesWorkspaceRoot,
   projectGroupWorkspaceRoot,
   reorderProjectGroups,

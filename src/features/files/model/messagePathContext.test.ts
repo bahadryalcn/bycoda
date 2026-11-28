@@ -93,7 +93,7 @@ describe("message path context", () => {
   });
 
   it("finds a bare file next to files the session's tools touched outside the project", async () => {
-    const cwd = "G:/Projects/monocode";
+    const cwd = "G:/Projects/workspace";
     const sessionPaths = [
       "G:/Projects/bykit/temp/read.patch",
       "G:/Projects/bykit/src/port.rs",
@@ -123,14 +123,14 @@ describe("message path context", () => {
 
   it("searches inside a folder the session listed", () => {
     expect(
-      sessionFileCandidates("G:/Projects/monocode/read.rs", "G:/Projects/monocode", [
+      sessionFileCandidates("G:/Projects/workspace/read.rs", "G:/Projects/workspace", [
         "G:/Projects/bykit/src/",
       ]),
     ).toEqual(["G:/Projects/bykit/src/read.rs"]);
   });
 
   it("finds a file in a sibling of the folder the session worked in", async () => {
-    const cwd = "G:/Projects/my_projects/monocode";
+    const cwd = "G:/Projects/my_projects/workspace";
     const expected = "G:/Projects/my_projects/bykit/src/read.rs";
     listDir.mockImplementation(async (path: string) =>
       path === "G:/Projects/my_projects/bykit"

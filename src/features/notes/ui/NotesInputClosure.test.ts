@@ -219,6 +219,14 @@ function button(label: string) {
   expect(found, label).toBeTruthy();
   return found!;
 }
+/** The tag input mounts only after the collapsed "Add tag" button is pressed. */
+async function tagInput() {
+  const open = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+    (node) => node.textContent === "Add tag",
+  );
+  if (open) await act(async () => open.click());
+  return host.querySelector<HTMLInputElement>('input[aria-label="Add note tag"]');
+}
 async function ready() {
   let data!: Awaited<ReturnType<typeof captureNotesInputs>>;
   await vi.waitFor(async () => {
@@ -317,16 +325,12 @@ it("holds real title IME before changing readOnly or focus", async () => {
   });
 });
 
-it("captures uncommitted private library tags and session title without blur or Native save", async () => {
+it("captures an uncommitted private session title without blur or Native save", async () => {
   await render(true);
   const titleButton = host.querySelector<HTMLButtonElement>('button[aria-label^="Note title:"]')!;
   await act(async () => titleButton.click());
   const inline = host.querySelectorAll<HTMLInputElement>('input[aria-label="Note title"]');
   await input(inline[inline.length - 1], "Private unsaved title");
-  await input(
-    host.querySelector<HTMLInputElement>('input[aria-label="Add note tag"]')!,
-    "private-tag-draft",
-  );
   const gate = close();
   const data = await gate.capture();
   const ports = data.snapshots.flatMap(
@@ -335,11 +339,28 @@ it("captures uncommitted private library tags and session title without blur or 
   expect(ports).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ source: "inline-edit", draft: "Private unsaved title" }),
-      expect.objectContaining({ source: "tag-input", draft: "private-tag-draft" }),
     ]),
   );
   expect(invoke.mock.calls.some(([command]) => command === "notes_upsert")).toBe(false);
   expect(inline[inline.length - 1].value).toBe("Private unsaved title");
+  data.release();
+});
+
+// The tag input takes focus when it opens, which commits an inline title, so each draft is captured on its own.
+it("captures an uncommitted private library tag without blur or Native save", async () => {
+  await render(true);
+  await input((await tagInput())!, "private-tag-draft");
+  const gate = close();
+  const data = await gate.capture();
+  const ports = data.snapshots.flatMap(
+    (row) => (row.snapshot.inputs ?? []) as Record<string, unknown>[],
+  );
+  expect(ports).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ source: "tag-input", draft: "private-tag-draft" }),
+    ]),
+  );
+  expect(invoke.mock.calls.some(([command]) => command === "notes_upsert")).toBe(false);
   data.release();
 });
 
@@ -854,10 +875,11 @@ it("continues one original bulk-delete across closure for twenty undrafted rows 
     const baseline = await ready();
     baseline.release();
     expect(all.filter((note) => !drafts.has(note.id))).toHaveLength(20);
-    await act(async () => button("Select notes").click());
-    await act(async () =>
-      host.querySelector<HTMLInputElement>('[aria-label="Select all filtered notes"]')!.click(),
-    );
+    await act(async () => {
+      host
+        .querySelector("button[data-note-id]")!
+        .dispatchEvent(new KeyboardEvent("keydown", { key: "a", ctrlKey: true, bubbles: true }));
+    });
     await act(async () => button("Delete selected").click());
     const confirm = [
       ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
@@ -882,8 +904,10 @@ it("continues one original bulk-delete across closure for twenty undrafted rows 
     expect(new Set(deleted).size).toBe(20);
     expect(deleted).toHaveLength(20);
     expect(
-      host.querySelector<HTMLInputElement>('[aria-label="Select note: Bulk note 20"]')!.checked,
-    ).toBe(true);
+      [...host.querySelectorAll("[data-note-id]")]
+        .find((node) => node.textContent?.includes("Bulk note 20"))
+        ?.closest("[data-selected]"),
+    ).not.toBeNull();
     expect(document.body.textContent).toContain("Could not load or update notes.");
     await expect(deleteNote("still-closed-row", 1)).rejects.toThrow("Preparing checkpoint");
     expect(invoke.mock.calls.filter(([command]) => command === "notes_delete")).toHaveLength(21);
@@ -1000,10 +1024,8 @@ it("keeps exact private tags through actual Escape, visible Copy/Open recovery, 
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
   try {
     await act(async () => root.render(createElement(Owner)));
-    await vi.waitFor(() =>
-      expect(host.querySelector('input[aria-label="Add note tag"]')).not.toBeNull(),
-    );
-    const field = host.querySelector<HTMLInputElement>('input[aria-label="Add note tag"]')!;
+    await vi.waitFor(async () => expect(await tagInput()).not.toBeNull());
+    const field = (await tagInput())!;
     const original = "  \t private raw 漢🦀  ";
     await input(field, original);
     const gate = close();
@@ -1034,10 +1056,8 @@ it("keeps exact private tags through actual Escape, visible Copy/Open recovery, 
     before.release();
     await act(async () => gate.release());
     await act(async () => recoveryButton("Open note").click());
-    await vi.waitFor(() =>
-      expect(host.querySelector('input[aria-label="Add note tag"]')).not.toBeNull(),
-    );
-    const replacement = host.querySelector<HTMLInputElement>('input[aria-label="Add note tag"]')!;
+    await vi.waitFor(async () => expect(await tagInput()).not.toBeNull());
+    const replacement = (await tagInput())!;
     expect(replacement.value).toBe("");
     const remounted = await ready();
     expect(remounted.snapshots.flatMap((row) => row.snapshot.inputs ?? [])).toEqual(
@@ -1120,7 +1140,7 @@ it("refuses an oversized private paste and a direct filter:false CM document bef
   await render();
   const baseline = await ready();
   baseline.release();
-  const field = host.querySelector<HTMLInputElement>('input[aria-label="Add note tag"]')!;
+  const field = (await tagInput())!;
   await input(field, "existing exact raw");
   const paste = new Event("paste", { bubbles: true, cancelable: true });
   Object.defineProperty(paste, "clipboardData", {

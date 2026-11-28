@@ -15,7 +15,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  PanelRight,
   Inbox,
   Menu,
   PanelLeft,
@@ -129,6 +128,8 @@ export type Tab = {
   harnesses: HarnessId[];
   /** Harnesses with an in-flight turn in this tab. */
   busyHarnesses: HarnessId[];
+  /** Harnesses whose turn ended while delegated work or a wake source still holds them. */
+  waitingHarnesses?: HarnessId[];
   /** Harnesses with a finished response that has not been focused yet. */
   doneHarnesses?: HarnessId[];
   /** Open file basenames, active files first. */
@@ -175,7 +176,6 @@ type Props = {
   onGoBack?: () => void;
   onGoForward?: () => void;
   onToggleSidebar: () => void;
-  onToggleSessionSidebar?: () => void;
   onSelect: (id: string) => void;
   onNew: () => void;
   onNewTerminal?: () => void;
@@ -273,11 +273,13 @@ export function buildTabCopy(
 function TabHarnesses({
   harnesses,
   busyHarnesses,
+  waitingHarnesses,
   doneHarnesses,
   dimmed,
 }: {
   harnesses: HarnessId[];
   busyHarnesses: HarnessId[];
+  waitingHarnesses: HarnessId[];
   doneHarnesses: HarnessId[];
   dimmed: boolean;
 }) {
@@ -286,12 +288,19 @@ function TabHarnesses({
   const extra = harnesses.length - shown.length;
   const opacity = dimmed ? "opacity-55" : "opacity-100";
   const busy = new Set(busyHarnesses);
+  const waiting = new Set(waitingHarnesses);
   const done = new Set(doneHarnesses);
 
   return (
     <span className="flex shrink-0 items-center">
       {shown.map((harness, i) => {
-        const status = busy.has(harness) ? "busy" : done.has(harness) ? "done" : "idle";
+        const status = busy.has(harness)
+          ? "busy"
+          : waiting.has(harness)
+            ? "waiting"
+            : done.has(harness)
+              ? "done"
+              : "idle";
         return (
           <span
             key={harness}
@@ -302,6 +311,8 @@ function TabHarnesses({
           >
             {status === "busy" ? (
               <TerminalSpinner />
+            ) : status === "waiting" ? (
+              <Clock className="icon-sm shrink-0 text-(--color-active)" strokeWidth={1.75} />
             ) : status === "done" ? (
               <CheckCircle className="icon-sm shrink-0" tone="success" strokeWidth={2} />
             ) : (
@@ -464,6 +475,7 @@ function TitleTabItem({
           <TabHarnesses
             harnesses={tab.harnesses}
             busyHarnesses={tab.busyHarnesses}
+            waitingHarnesses={tab.waitingHarnesses ?? []}
             doneHarnesses={tab.doneHarnesses ?? []}
             dimmed={!active}
           />
@@ -797,7 +809,6 @@ function TitleBarComponent({
   onGoBack,
   onGoForward,
   onToggleSidebar,
-  onToggleSessionSidebar,
   onSelect,
   onNew,
   onNewTerminal,
@@ -1243,38 +1254,9 @@ function TitleBarComponent({
       ) : !IS_MAC ? (
         <AppMenuButton />
       ) : null}
-      {/* A detached window has no rail: without a project its title bar takes over the
-          traffic lights and the rail toggle. */}
-      {projectless && railClosed && !spansWindow ? (
-        <>
-          <WindowChromeInset />
-          <div className="flex shrink-0 items-center px-1.5">
-            <IconButton
-              label={t("Toggle sidebar")}
-              command="App: Toggle Sidebar"
-              active={projectRailOpen}
-              onClick={onToggleSidebar}
-            >
-              <PanelLeft className="icon-sm" strokeWidth={1.75} />
-            </IconButton>
-          </div>
-        </>
-      ) : null}
-      {!sessionSidebarOpen && !projectless && onToggleSessionSidebar ? (
-        <>
-          <WindowChromeInset active={railClosed && !spansWindow} />
-          <div className="flex shrink-0 items-center px-1.5">
-            <IconButton
-              label={t("Toggle Session Sidebar")}
-              command="App: Toggle Session Sidebar"
-              active={sessionSidebarOpen}
-              onClick={onToggleSessionSidebar}
-            >
-              <PanelRight className="icon-sm" strokeWidth={1.75} />
-            </IconButton>
-          </div>
-        </>
-      ) : null}
+      {/* A detached window mounts neither the rail nor the session sidebar, so its bar has no
+          toggle for them; it only keeps the traffic lights clear. */}
+      {!spansWindow ? <WindowChromeInset /> : null}
       {showProjectButton && onSelectProject ? (
         <CwdPicker
           cwd={cwd}

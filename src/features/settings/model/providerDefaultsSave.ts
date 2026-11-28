@@ -20,7 +20,7 @@ import {
 } from "../../sessions/public/models";
 import {
   clearProjectModelChoice,
-  loadProjectProviderSettings,
+  loadOwnProjectProviderSettings,
   normalizeProviderDefaults,
   projectProviderSettingsPersisted,
   setProjectDefaultModel,
@@ -39,6 +39,7 @@ import {
 import {
   overlaySessionDefaults,
   parseAccountDraftKey,
+  targetStoreKey,
   type DefaultsDraft,
   type DefaultsTarget,
   type ProviderDefaultsChange,
@@ -55,7 +56,7 @@ export function globalModelFor(harness: HarnessId): string {
 
 /** The model a project stores for a provider; undefined when it follows Global. */
 export function storedProjectModel(project: string, harness: HarnessId): string | undefined {
-  const settings = loadProjectProviderSettings(project);
+  const settings = loadOwnProjectProviderSettings(project);
   return (
     settings.models?.[harness] ??
     (settings.defaultHarness === harness ? settings.defaultModel : undefined)
@@ -108,7 +109,7 @@ function writeProject(project: string, draft: DefaultsDraft) {
     if (typeof change.model === "string") setProjectDefaultModel(project, harness, change.model);
     else if (change.model === null) clearProjectModelChoice(project, harness);
     if (sessionChanged(change)) {
-      const stored = loadProjectProviderSettings(project).defaults?.[harness] ?? {};
+      const stored = loadOwnProjectProviderSettings(project).defaults?.[harness] ?? {};
       setProjectSessionDefaults(project, harness, overlaySessionDefaults(stored, change));
     }
     if (change.hidden !== undefined) setProjectProviderHidden(project, harness, change.hidden);
@@ -147,11 +148,13 @@ export function saveDefaultsDraft(
   return persistProviderPreference(
     () => {
       writeAccounts(draft, checks);
-      if (target.kind === "global") {
+      const key = targetStoreKey(target);
+      if (!key) {
         writeGlobal(draft, checks);
         return;
       }
-      writeProject(target.path, draft);
+      // A group writes its own layer once; its projects resolve through it.
+      writeProject(key, draft);
       checks.push(projectProviderSettingsPersisted);
     },
     () => checks.every((check) => check()),

@@ -5,7 +5,7 @@ export function xPostLabel(job: Pick<SocialJob, "payload" | "platformId">) {
   return job.payload.text.trim().slice(0, 100) || job.platformId || "";
 }
 
-/** Posts this account published through MonoCode that X confirmed; only these have an X post id. */
+/** Posts this account published through bycoda that X confirmed; only these have an X post id. */
 export function xPublishedPosts(jobs: SocialJob[], accountId: string) {
   return jobs.filter(
     (job) =>

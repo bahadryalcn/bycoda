@@ -179,6 +179,15 @@ it("reports a missing linked goal with its typed code so the job can be resubmit
     message: "The linked goal is unavailable.",
   });
 });
+it("reports a missing goal on control with the same typed code, so the job can still be closed", async () => {
+  const f = fixture();
+  const ports = assistantExecutionPorts(f.store, f.goals, f.tasks);
+  f.list.mockResolvedValue([]);
+  const job = { id: "j2", goalId: "assistant-j2", kind: "project" } as never;
+  await expect(ports.controlGoal!("assistant-j2", "stop", job)).rejects.toMatchObject({
+    code: "ASSISTANT_GOAL_MISSING",
+  });
+});
 it("gives assigned Claude workers provider compaction while preserving separate planner settings", async () => {
   const f = fixture(),
     ports = assistantExecutionPorts(f.store, f.goals, f.tasks);

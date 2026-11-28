@@ -5101,6 +5101,10 @@ describe("headless session ownership", () => {
       attachments: [{ name: "notes.txt", size: 5 }],
     });
     expect(turns[0].input.attachments?.[0].path).toContain(fileId);
+    // The user block keeps the mode, so a failed-turn Retry resends it as a plan turn.
+    expect(
+      (await store.session(id)).session.blocks.find((block) => block.id === "send-draft"),
+    ).toMatchObject({ role: "user", intent: "plan" });
     expect((await store.summaries((await store.session(id)).projectId))[0].draft).toBe(false);
     turns[0].finish();
   });
@@ -6575,6 +6579,47 @@ describe("headless session ownership", () => {
     await engine.waitForRun(id, secondRunReceipt.runId);
     expect((await store.session(id)).status).toBe("idle");
     expect((await store.session(id)).session.usageLimit).toBeUndefined();
+  });
+
+  it("keeps a usage limit's origin across a model change on the same account", async () => {
+    const { engine, store, turns, id, waitForTurnStart } = await setup();
+    const receipt = await engine.command({
+      type: "send",
+      commandId: "limited",
+      sessionId: id,
+      text: "Work",
+      resumeAtReset: true,
+    });
+    await waitForTurnStart();
+    turns[0].input.onEvent({ type: "usage.limited", resetsAt: 5_000 });
+    turns[0].finish();
+    await engine.waitForRun(id, receipt.runId);
+    const configure = (commandId: string, model: string) =>
+      engine.command({
+        type: "configure",
+        commandId,
+        sessionId: id,
+        harness: "codex",
+        model,
+        modelSettings: {},
+        runtimeMode: "supervised",
+      });
+
+    // Another model can continue now; the notice must not offer to wait for the reset.
+    await configure("other-model", "codex:other");
+    expect((await store.session(id)).session.usageLimit).toEqual({
+      resetsAt: 5_000,
+      resumeAtReset: true,
+      recoveryFrom: { harness: "codex", model: "codex:test", providerAccountId: "default" },
+    });
+    await configure("third-model", "codex:third");
+    expect((await store.session(id)).session.usageLimit?.recoveryFrom?.model).toBe("codex:test");
+    // Back on the limited model, the limit is its own again.
+    await configure("limited-model", "codex:test");
+    expect((await store.session(id)).session.usageLimit).toEqual({
+      resetsAt: 5_000,
+      resumeAtReset: true,
+    });
   });
 
   it("validates untrusted commands before execution", () => {

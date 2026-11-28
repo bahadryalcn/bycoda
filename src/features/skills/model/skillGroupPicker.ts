@@ -1,3 +1,4 @@
+import { t } from "../../../shared/i18n";
 import { skillDisabled, type SkillPolicy } from "../../../integrations/harness/core/skillPolicy";
 import { loadSkillRestrictions } from "./skillPreferences";
 import { loadSkills, slugSkillName, type Skill, type SkillCatalogContext } from "./skills";
@@ -70,18 +71,54 @@ export async function skillGroupInsertion(
 }
 
 /** Replaces each group token with its members' invocations, keeping the token's introducer. */
-export function expandSkillGroupTokens(text: string, groups: readonly SkillGroupPickerItem[]) {
-  const byInvocation = new Map(groups.map((group) => [group.invocation, group.members]));
+type ResolvedGroup = { invocation: string; members: readonly string[] };
+
+export function expandSkillGroupTokens(text: string, groups: readonly ResolvedGroup[]) {
+  const byInvocation = new Map(groups.map((group) => [group.invocation, group]));
   let out = "";
   let cursor = 0;
   for (const token of skillInvocationTokens(text)) {
-    const members = byInvocation.get(token.name);
-    if (!members) continue;
-    const prefix = text[token.start];
-    out += text.slice(cursor, token.start) + members.map((name) => `${prefix}${name}`).join(" ");
+    const group = byInvocation.get(token.name);
+    if (!group) continue;
+    out +=
+      text.slice(cursor, token.start) +
+      skillGroupExpansion(group, text[token.start] === "$" ? "$" : "/");
     cursor = token.end;
   }
   return out + text.slice(cursor);
+}
+
+/**
+ * Commands (with their introducer) of saved groups named in `text` that resolve to no available
+ * skill in this catalog. Sending them would hand the provider an unknown command, so callers
+ * refuse the send and keep the draft instead.
+ */
+export function unavailableSkillGroups(
+  text: string,
+  groups: readonly Pick<ResolvedGroup, "invocation">[],
+  saved: readonly Pick<SkillGroup, "name" | "invocation">[] = listSkillGroups(),
+): string[] {
+  const resolved = new Set(groups.map((group) => group.invocation));
+  const known = new Set(saved.map(skillGroupInvocation));
+  const missing = skillInvocationTokens(text)
+    .filter((token) => known.has(token.name) && !resolved.has(token.name))
+    .map((token) => `${text[token.start]}${token.name}`);
+  return [...new Set(missing)];
+}
+
+export function skillGroupUnavailableMessage(commands: readonly string[]): string {
+  return t(
+    "{p0} has no skills available in this session. Install or enable its skills for this agent and machine, or remove it from the message.",
+    { p0: commands.join(", ") },
+  );
+}
+
+/** Text inserted for a picked group where no chip survives until send (stored prompts). */
+export function skillGroupExpansion(
+  group: Pick<ResolvedGroup, "members">,
+  prefix: "/" | "$" = "/",
+) {
+  return group.members.map((name) => `${prefix}${name}`).join(" ");
 }
 
 export type SkillGroupRun = {

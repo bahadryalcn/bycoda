@@ -1319,9 +1319,13 @@ function upsertTool(
   const inlineVisual =
     !patch.streaming &&
     !patch.detailTruncated &&
-    isInlineVisualRenderTool(
-      patch.title ?? (index >= 0 ? session.blocks[index].tool?.title : undefined),
-    ) &&
+    // The title may be a friendly label ("visuals render"); the kind keeps the raw tool name.
+    (isInlineVisualRenderTool(
+      patch.kind ?? (index >= 0 ? session.blocks[index].tool?.kind : undefined),
+    ) ||
+      isInlineVisualRenderTool(
+        patch.title ?? (index >= 0 ? session.blocks[index].tool?.title : undefined),
+      )) &&
     !/error|fail|reject|cancel/i.test(patch.status ?? "")
       ? inlineVisualFromResult(patch.detail)
       : undefined;

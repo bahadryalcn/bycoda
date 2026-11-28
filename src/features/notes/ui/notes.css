@@ -44,37 +44,37 @@
   overscroll-behavior: contain;
 }
 
+/* One line in normal flow: the counter shrinks, the icon actions keep their size. */
 .note-bulk-actions {
   display: flex;
   flex: none;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--ui-space-1);
-  padding: var(--ui-space-2);
+  min-inline-size: 0;
+  padding: var(--ui-space-1) var(--ui-space-2);
 }
 
 .note-select-all {
   display: flex;
   align-items: center;
   gap: var(--ui-space-1);
-  flex: 1;
-  white-space: nowrap;
-}
-
-.note-selectable-row {
-  display: flex;
-  align-items: center;
-  gap: var(--ui-space-1);
+  flex: 1 1 0;
   min-inline-size: 0;
-}
-
-.note-selectable-row > input {
-  flex: none;
-  margin-inline-start: var(--ui-space-1);
+  white-space: nowrap;
 }
 
 .note-group-heading {
   inline-size: 100%;
+}
+
+.note-library-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--ui-space-1);
+  min-block-size: var(--ui-control-height-md);
+  padding-block-start: var(--ui-space-2);
+  padding-inline: var(--ui-space-2);
 }
 
 .note-library-pages {
@@ -151,16 +151,6 @@
   /* Fill the row so chips and the tag input stay on one line. */
   flex: 1 1 20rem;
   min-inline-size: 0;
-}
-
-.note-details-popover {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ui-space-2);
-}
-
-.note-details-title {
-  padding-block-end: var(--ui-space-2);
 }
 
 /* One strip that scrolls sideways. Each chip keeps its own width (no shrinking into

@@ -22,6 +22,7 @@ import { Popover } from "../../../shared/ui/Popover";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import { hasActiveOverlay } from "../../../shared/ui/overlay";
 import { requestOpenNoteLibrary } from "../noteNavigation";
+import { editorDrafts, pendingSaves } from "../model/sessionNoteStore";
 import "./notes.css";
 import "./sessionNotes.css";
 import { SurfaceSelection } from "../../sessions/ui/SurfaceSelection";
@@ -112,23 +113,6 @@ function createSessionNote(sessionId: string, project: string, parent?: NoteInpu
     parent,
   );
 }
-
-// Saves of one note run in order and outlive the editor that started them, so a
-// reload never reads the list before a pending edit has been written.
-const pendingSaves = new Map<string, Promise<void>>();
-type NoteDraft = {
-  title: string;
-  body: string;
-  tags?: string[];
-  base: Note;
-  owner?: NoteInputOwner;
-  mounts?: number;
-  error?: string | null;
-  skipSave?: boolean;
-  conflict?: boolean;
-  unadmittedInputs?: string[];
-};
-const editorDrafts = new Map<string, NoteDraft>();
 
 function enqueueSave(
   id: string,

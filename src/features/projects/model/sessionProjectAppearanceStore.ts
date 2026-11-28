@@ -1,4 +1,4 @@
-import { subscribeProjectPathsChanged } from "../../features/projects/model/recents";
+import { subscribeProjectPathsChanged } from "./recents";
 import {
   loadRailBackgrounds,
   loadTabGroupColors,
@@ -7,7 +7,7 @@ import {
   loadTabGroupLogos,
   loadTabGroupMascots,
   TAB_GROUP_LOGOS_CHANGED,
-} from "../../features/workspace/model/tabGroups";
+} from "../../workspace/public/tabGroups";
 
 type Snapshot = {
   colors: ReturnType<typeof loadTabGroupColors>;

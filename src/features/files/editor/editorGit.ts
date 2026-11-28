@@ -163,6 +163,96 @@ class DeletedLineWidget extends WidgetType {
   }
 }
 
+/** The open line comment form: React renders into `host`, the editor places it. */
+export type DiffCommentBox = { line: UnifiedLine; host: HTMLElement };
+
+/** Opens (or with null closes) the in-editor comment form under a diff line. */
+export const setDiffCommentBox = StateEffect.define<DiffCommentBox | null>();
+
+// The form lives in the document flow, under its line, instead of floating over the code.
+class DiffCommentBoxWidget extends WidgetType {
+  constructor(readonly host: HTMLElement) {
+    super();
+  }
+
+  override eq(other: DiffCommentBoxWidget) {
+    return other.host === this.host;
+  }
+
+  toDOM() {
+    this.host.classList.add("cm-diffCommentBox");
+    this.host.contentEditable = "false";
+    return this.host;
+  }
+
+  override get estimatedHeight() {
+    return 128;
+  }
+
+  // Typing, clicks and shortcuts inside the form belong to the form, not the editor.
+  override ignoreEvent() {
+    return true;
+  }
+
+  // The host is owned by React and reused; the editor must not tear its content down.
+  override destroy() {}
+}
+
+/**
+ * Where the form sits: under an added line, under the inserted lines of a
+ * changed hunk for a deleted line, or under the removed lines of a pure deletion.
+ */
+export function diffCommentBoxPlacement(
+  state: EditorState,
+  line: UnifiedLine,
+): { pos: number; side: number } | null {
+  const doc = state.doc;
+  if (line.kind === "add" || line.kind === "context") {
+    const number = line.newNumber;
+    if (number == null || number < 1 || number > doc.lines) return null;
+    return { pos: doc.line(number).to, side: 1 };
+  }
+  if (line.kind !== "del" || line.oldNumber == null) return null;
+  const original = state.field(originalField, false);
+  if (!original) return null;
+  for (const chunk of state.field(chunksField)) {
+    if (chunk.fromA === chunk.toA) continue;
+    const first = original.lineAt(Math.min(chunk.fromA, original.length)).number;
+    const last = first + deletedLineTexts(original, chunk).length - 1;
+    if (line.oldNumber < first || line.oldNumber > last) continue;
+    if (chunk.fromB !== chunk.toB) {
+      const end = Math.max(chunk.fromB, Math.min(chunk.endB, doc.length) - 1);
+      return { pos: doc.lineAt(Math.min(end, doc.length)).to, side: 1 };
+    }
+    return { pos: widgetPos(doc, chunk), side: -1 };
+  }
+  return null;
+}
+
+function commentBoxDecorations(state: EditorState, box: DiffCommentBox | null): DecorationSet {
+  const placement = box && diffCommentBoxPlacement(state, box.line);
+  if (!box || !placement) return Decoration.none;
+  return Decoration.set(
+    Decoration.widget({
+      widget: new DiffCommentBoxWidget(box.host),
+      block: true,
+      side: placement.side,
+    }).range(placement.pos),
+  );
+}
+
+const commentBoxField = StateField.define<{ box: DiffCommentBox | null; deco: DecorationSet }>({
+  create: () => ({ box: null, deco: Decoration.none }),
+  update(value, tr) {
+    let box = value.box;
+    for (const effect of tr.effects) if (effect.is(setDiffCommentBox)) box = effect.value;
+    const chunksChanged = tr.state.field(chunksField) !== tr.startState.field(chunksField, false);
+    if (box === value.box && !tr.docChanged && !chunksChanged) return value;
+    return { box, deco: commentBoxDecorations(tr.state, box) };
+  },
+  provide: (field) => EditorView.decorations.from(field, (value) => value.deco),
+});
+
 export function editorGit(options?: {
   onStage?: GitStageHandler;
   onComment?: GitCommentHandler;
@@ -173,6 +263,7 @@ export function editorGit(options?: {
     originalField,
     chunksField,
     gitDecorations,
+    commentBoxField,
     gitGutter,
     gitHunkActions,
     gitTheme,
@@ -1012,6 +1103,17 @@ const gitTheme = EditorView.theme({
   ".cm-gitHunkBtn:focus-visible": {
     outline: "1px solid var(--color-accent)",
     outlineOffset: "-1px",
+  },
+  // Stays in view while long unwrapped lines scroll sideways; React sets the width.
+  ".cm-diffCommentBox": {
+    position: "sticky",
+    left: "0",
+    boxSizing: "border-box",
+    maxWidth: "var(--diff-comment-box-width, 100%)",
+    padding: "4px 12px 6px 6px",
+    fontFamily: "var(--font-sans, sans-serif)",
+    whiteSpace: "normal",
+    cursor: "auto",
   },
 });
 

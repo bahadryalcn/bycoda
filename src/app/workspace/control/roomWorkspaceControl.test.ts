@@ -64,3 +64,30 @@ it("passes the native request identity and waits for the original workspace acti
   finish();
   await expect(result).resolves.toMatchObject({ status: "accepted" });
 });
+
+it("dispatches a submitted create only after the native authority check", async () => {
+  const execute = vi.fn(async () => ({
+    action: "workspace.sessions.create",
+    status: "accepted" as const,
+  }));
+  const workspace = { execute } as unknown as ReturnType<typeof createVoiceWorkspaceActions>;
+  const input = { requestId: "r", prompt: "build it", submit: true };
+  const target = { projectCwd: "canonical", valid: () => true };
+  const authorize = vi.fn(async () => false);
+  await expect(
+    handleRoomWorkspaceAction("workspace.sessions.create", input, target, authorize, workspace),
+  ).rejects.toThrow("authority is unavailable");
+  expect(authorize).toHaveBeenCalledOnce();
+  expect(execute).not.toHaveBeenCalled();
+  await handleRoomWorkspaceAction(
+    "workspace.sessions.create",
+    input,
+    target,
+    async () => true,
+    workspace,
+  );
+  expect(execute).toHaveBeenCalledWith("workspace.sessions.create", {
+    ...input,
+    projectPath: "canonical",
+  });
+});

@@ -1359,9 +1359,13 @@ html:not(.is-mac) ::-webkit-scrollbar-thumb {
 
 /* "Always" shows the resting thumb everywhere, or on one ScrollArea with scrollbar="always";
    the hover and pressed steps below still win. */
-html:not(.is-mac)[data-scrollbar-visibility="always"] ::-webkit-scrollbar-thumb,
-html:not(.is-mac) [data-scrollbar="always"]::-webkit-scrollbar-thumb {
+html:not(.is-mac)[data-scrollbar-visibility="always"] ::-webkit-scrollbar-thumb {
   background: var(--ui-scrollbar-thumb);
+}
+
+/* A strip that asks for "always" signals hidden content, so its resting thumb uses the stronger step. */
+html:not(.is-mac) [data-scrollbar="always"]::-webkit-scrollbar-thumb {
+  background: var(--ui-scrollbar-thumb-hover);
 }
 
 html:not(.is-mac) :hover::-webkit-scrollbar-thumb,
@@ -2853,18 +2857,6 @@ html.is-reordering {
 [data-explorer-dragging],
 [data-explorer-dragging] * {
   cursor: grabbing !important;
-}
-
-[data-access-picker-compact] {
-  inline-size: var(--ui-control-height-compact);
-  justify-content: center;
-  padding-inline: 0;
-  border-width: 0;
-}
-
-[data-access-picker-compact] > span:not([aria-hidden]),
-[data-access-picker-compact] > svg:last-child {
-  display: none;
 }
 
 /* The whole controls row narrows in steps: secondary text goes first, then
@@ -4479,14 +4471,20 @@ html:not(.theme-light) .markdown-code-token {
 
 /*
  * A streamed word fading in as the paced reveal lets it out (wordFade.tsx).
- * Opacity only: a word that moved would jostle the line it is set on. The
- * fade plays as a word's span is added, and words already on screen keep
- * theirs while the reply is coming in. The spans come off once the fade
- * ends, so a finished reply hidden and shown again never replays.
+ * It develops out of a soft blur and sharpens before it is fully opaque; it
+ * never moves, since a word that moved would jostle the line it is set on.
+ * Words let out together carry a staggered `animation-delay`. The fade plays
+ * as a word's span is added, and words already on screen keep theirs while
+ * the reply is coming in. The spans come off once the fade ends, so a
+ * finished reply hidden and shown again never replays.
  */
 @keyframes word-fade-in {
   from {
     opacity: 0;
+    filter: blur(4px);
+  }
+  70% {
+    filter: blur(0);
   }
 }
 

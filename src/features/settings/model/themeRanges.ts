@@ -66,7 +66,7 @@ export const APPEARANCE_CHOICES = {
   workingStyle: ["pulse", "steady", "off"],
   transcriptLayout: ["full", "chat"],
   chatWidth: ["comfortable", "wide", "full"],
-  streamingTextMode: ["paced", "adaptive"],
+  streamingTextMode: ["paced", "adaptive", "instant"],
   transcriptSurface: ["reply", "column", "off"],
   transcriptCards: ["inset", "outline", "solid"],
   transcriptActions: ["always", "hover"],

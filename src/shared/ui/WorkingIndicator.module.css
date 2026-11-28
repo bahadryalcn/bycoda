@@ -138,6 +138,13 @@
   min-inline-size: 0;
 }
 
+/* A surface whose secondary ink sits near full ink (the transcript over art)
+   lowers the resting label through --ui-working-label-ink, so the full-ink
+   sweep still reads as light passing over it. */
+.labeled .label[data-tone="secondary"] {
+  color: var(--ui-working-label-ink, var(--ui-text-secondary));
+}
+
 /* Exactly the label's box. It clips the wider band itself, so the label never
    reads as overflowing (the overflow tooltip skips it via data-tooltip-ignore). */
 .sweepClip {

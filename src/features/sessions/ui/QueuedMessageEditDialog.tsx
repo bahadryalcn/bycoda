@@ -49,8 +49,20 @@ import {
   withChatCitations,
   type ComposerCitation,
 } from "../model/chatCitation";
-import { removeCitationFromText } from "../model/citationTokens";
+import {
+  CITATION_CLIPBOARD_TYPE,
+  citationClipboard,
+  dropCitations,
+  fileCitationsDroppedByEdit,
+  pastedCitations,
+  removeCitationFromText,
+} from "../model/citationTokens";
 import { HARNESS_TITLE } from "../model/session";
+import {
+  expandSkillGroupTokens,
+  skillGroupUnavailableMessage,
+  unavailableSkillGroups,
+} from "../../skills/public/skillGroups";
 import { ComposerAddMenu } from "./ComposerAddMenu";
 import { ComposerCitations } from "./ComposerCitations";
 import { ComposerHighlight, type ComposerReferenceContext } from "./ComposerHighlight";
@@ -192,6 +204,9 @@ function QueueEditContent({
   const dropFeedback = useExternalDropFeedback();
   const draftRef = useRef(draft);
   const applyingCut = useRef(false);
+  const applyingCitationCut = useRef(false);
+  /** The field's value before the user edit now being applied; null for programmatic changes. */
+  const userEditBefore = useRef<string | null>(null);
   const cuts = useRef<{ before: CutVersion; after: CutVersion; native: boolean }[]>([]);
   /** Where the caret goes once the next draft is rendered. */
   const pendingCaret = useRef<number | null>(null);
@@ -257,7 +272,15 @@ function QueueEditContent({
   useEffect(() => {
     const el = field.current;
     if (!el) return;
-    return installAttachmentSelectionPolicy(el, () => draftRef.current.attachments);
+    const removePolicy = installAttachmentSelectionPolicy(el, () => draftRef.current.attachments);
+    const onBeforeInput = () => {
+      userEditBefore.current = el.value;
+    };
+    el.addEventListener("beforeinput", onBeforeInput);
+    return () => {
+      removePolicy();
+      el.removeEventListener("beforeinput", onBeforeInput);
+    };
   }, []);
 
   useEffect(() => {
@@ -308,7 +331,17 @@ function QueueEditContent({
     mutateParentInput(parentChanged, () => {
       if (empty || pendingAttachments.current > 0) return;
       const edited = applyQueuedEdit(body, draft);
-      const next = { ...edited, text: withChatCitations(edited.text, citations) };
+      // The queue sends later without this dialog, so a group token must leave as its members.
+      const groups = references?.skillGroups ?? [];
+      const unavailable = unavailableSkillGroups(edited.text, groups);
+      if (unavailable.length) {
+        setError(skillGroupUnavailableMessage(unavailable));
+        return;
+      }
+      const next = {
+        ...edited,
+        text: withChatCitations(expandSkillGroupTokens(edited.text, groups), citations),
+      };
       const input = {
         source: "queue-edit-save-intent",
         message,
@@ -384,6 +417,41 @@ function QueueEditContent({
     else parentChanged();
   };
 
+  /** A user edit that took a file comment's last token out of the text takes the comment too. */
+  const dropFileCitationsAfterEdit = (el: HTMLTextAreaElement, before: string) => {
+    const dropped = fileCitationsDroppedByEdit(before, el.value, citations);
+    if (!dropped.length) return false;
+    const next = dropCitations(el.value, citations, dropped);
+    // Renumbering ahead of the caret shifts it by the same amount.
+    const caret = dropCitations(el.value.slice(0, el.selectionStart), citations, dropped).text
+      .length;
+    setCitations(next.citations);
+    change(next.text, caret);
+    return true;
+  };
+
+  // File comment tokens travel with their snapshots, so a cut comment pastes back whole.
+  const copyCitationSelection = (event: ClipboardEvent<HTMLTextAreaElement>, cut: boolean) => {
+    const el = event.currentTarget;
+    const { value, selectionStart, selectionEnd } = el;
+    if (selectionStart === selectionEnd) return;
+    const clipboard = citationClipboard(value.slice(selectionStart, selectionEnd), citations);
+    if (!clipboard) return;
+    event.preventDefault();
+    // Other apps get readable labels; a bare `[quoteN]` would bind to another comment.
+    event.clipboardData.setData("text/plain", clipboard.plain);
+    event.clipboardData.setData(CITATION_CLIPBOARD_TYPE, clipboard.payload);
+    if (!cut || !parentChanged.canMutate()) return;
+    // The input handler sees the cut as a user edit and drops comments left without a token.
+    userEditBefore.current = value;
+    applyUndoableTextareaEdit(
+      el,
+      value.slice(0, selectionStart) + value.slice(selectionEnd),
+      selectionStart,
+      applyingCitationCut,
+    );
+  };
+
   const restoreCut = (field: HTMLTextAreaElement, version: CutVersion) => {
     updateDraft(version);
     field.value = version.text;
@@ -453,7 +521,10 @@ function QueueEditContent({
       selectionEnd,
       before.attachments,
     );
-    if (!selection) return;
+    if (!selection) {
+      copyCitationSelection(event, cut);
+      return;
+    }
     event.preventDefault();
     const isCurrent = () => alive.current && field.current === el && parentChanged.canMutate();
     if (!isCurrent()) return;
@@ -497,6 +568,18 @@ function QueueEditContent({
       return;
     }
     const data = event.clipboardData;
+    const payload = data.getData(CITATION_CLIPBOARD_TYPE);
+    const pastedComments = payload ? pastedCitations(payload, citations.length) : null;
+    if (pastedComments) {
+      event.preventDefault();
+      const { value, selectionStart, selectionEnd } = event.currentTarget;
+      setCitations([...citations, ...pastedComments.citations]);
+      change(
+        value.slice(0, selectionStart) + pastedComments.text + value.slice(selectionEnd),
+        selectionStart + pastedComments.text.length,
+      );
+      return;
+    }
     const message = messageFromClipboard(data);
     const files = message?.files ?? filesFromClipboard(data);
     if (files.length > 0) {
@@ -769,12 +852,16 @@ function QueueEditContent({
             onInput={(event) => {
               const el = event.currentTarget;
               if (!parentChanged.canMutate()) return;
+              const before = userEditBefore.current;
+              userEditBefore.current = null;
               const { inputType } = event.nativeEvent as InputEvent;
               const undo = inputType === "historyUndo";
               const cut = (undo || inputType === "historyRedo") && findCut(undo, el.value);
               if (cut) restoreCut(el, undo ? cut.before : cut.after);
-              else if (!applyingCut.current && el.value !== draftRef.current.text)
-                change(el.value, el.selectionStart ?? el.value.length);
+              else if (!applyingCut.current && el.value !== draftRef.current.text) {
+                if (before === null || !dropFileCitationsAfterEdit(el, before))
+                  change(el.value, el.selectionStart ?? el.value.length);
+              }
               menus.current?.sync(el);
             }}
             onClick={(event) => menus.current?.sync(event.currentTarget)}
@@ -794,7 +881,6 @@ function QueueEditContent({
                     disabled={parentClosed}
                     onChange={changeCitations}
                     drafts={citationCommentDrafts}
-                    inlineText={inlineActive ? draft.text : undefined}
                   />
                   {draft.attachments.length > 0 ? (
                     <div className="flex flex-wrap gap-1.5 px-3 pt-2.5">
@@ -873,7 +959,6 @@ function QueueEditContent({
             <QueuedEditSuggestions
               ref={menus}
               scope={suggestions}
-              parentSessionId={parentSessionId}
               field={field}
               anchor={dropBox}
               canEdit={parentChanged.canMutate}

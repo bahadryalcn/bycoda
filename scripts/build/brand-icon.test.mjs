@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { renderBrandIcon } from "./brand-icon.mjs";
 
-test("shell vectors retain six separate optical drops and native-size strokes", async () => {
+test("shell vectors retain six filled drops and native-size strokes", async () => {
   const geometry = JSON.parse(
     await readFile(new URL("../../src/shared/lib/brandGeometry.json", import.meta.url), "utf8"),
   );
@@ -13,7 +13,10 @@ test("shell vectors retain six separate optical drops and native-size strokes", 
   ]) {
     const svg = renderBrandIcon(geometry, 24, { foreground, background: "none" });
     assert.equal((svg.match(/data-tea-drop=/g) ?? []).length, 6);
-    assert.equal((svg.match(new RegExp(`d="${geometry.smallDrop}"`, "g")) ?? []).length, 6);
+    assert.equal(
+      (svg.match(new RegExp(`d="${geometry.drop}" fill="${foreground}"`, "g")) ?? []).length,
+      6,
+    );
     assert.ok(svg.includes(`d="${geometry.code}"`));
     assert.ok(svg.includes('width="24" height="24"'));
     assert.ok(svg.includes('fill="none"'));

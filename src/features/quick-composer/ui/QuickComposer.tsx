@@ -64,6 +64,14 @@ import { Popover, popupListClassName } from "../../../shared/ui/Popover";
 import { AttachmentChip } from "../../sessions/ui/AttachmentChip";
 import { ComposerHighlight } from "../../sessions/ui/ComposerHighlight";
 import { useComposerSkills } from "../../sessions/ui/useComposerSkills";
+import {
+  cachedSkillPolicy,
+  expandSkillGroupTokens,
+  skillGroupPickerItems,
+  skillGroupUnavailableMessage,
+  unavailableSkillGroups,
+  useSkillGroups,
+} from "../../skills/public/skillGroups";
 import { skillTextParts, skillInvocationTokens } from "../../skills/model/skills";
 import {
   attachmentDraftTokens,
@@ -228,9 +236,11 @@ export function QuickComposer({
     executionCwd: cwd ?? "",
     pickerOpen: false,
   });
-  const skillNames = new Set(
-    skills.filter((skill) => skill.kind !== "template").map((skill) => skill.invocation),
-  );
+  const skillGroups = skillGroupPickerItems(useSkillGroups(), skills, cachedSkillPolicy());
+  const skillNames = new Set([
+    ...skills.filter((skill) => skill.kind !== "template").map((skill) => skill.invocation),
+    ...skillGroups.map((group) => group.invocation),
+  ]);
   const [error, setError] = useState<QuickNotice | null>(null);
   const [uiBusy, setBusy] = useState(false);
   const busy = uiBusy || owner.launching;
@@ -416,7 +426,14 @@ export function QuickComposer({
       current.pickedRuntimeMode,
     );
     const launchMode = quickPromptMode(submittedPrompt.trim());
-    const text = compactAttachmentDraftTokens(launchMode.prompt.trim(), current.attachments);
+    const typed = compactAttachmentDraftTokens(launchMode.prompt.trim(), current.attachments);
+    // A saved group the new session cannot resolve would start it with an unknown command.
+    const unavailableGroups = recoveringLaunch ? [] : unavailableSkillGroups(typed, skillGroups);
+    if (unavailableGroups.length) {
+      setError({ title: skillGroupUnavailableMessage(unavailableGroups) });
+      return;
+    }
+    const text = expandSkillGroupTokens(typed, skillGroups);
     if (
       (!recoveringLaunch && !text && !current.attachments.length) ||
       (!recoveringLaunch && !current.cwd) ||

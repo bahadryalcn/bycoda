@@ -7,9 +7,11 @@
   padding-inline: 6px;
 }
 
-/* Each repository's staged and unstaged lists share one capped, scrollable height. */
+/* Each repository file list may fill the visible overview (its size container),
+   less the repository and section header rows, so every file is readable
+   without leaving the list; longer lists scroll inside it. */
 .sectionFiles {
-  max-block-size: min(20rem, 45vh);
+  max-block-size: max(8rem, calc(100cqb - 2 * var(--ui-control-height-compact) - 0.5rem));
   overflow-y: auto;
 }
 

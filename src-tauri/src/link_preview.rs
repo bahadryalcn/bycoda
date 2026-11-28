@@ -39,12 +39,28 @@ fn fetch_link_preview_sync(raw: &str) -> Result<LinkPreviewMetadata, String> {
     // One deadline for the whole preview; every fetch draws from it.
     let deadline = Instant::now() + LINK_PREVIEW_DEADLINE;
     let url = parse_public_url(raw)?;
-    let page = fetch_resource(
-        url,
+    let page = match fetch_resource(
+        url.clone(),
         "text/html,application/xhtml+xml;q=0.9",
-        MAX_PAGE_BYTES,
+        Oversize::Truncate(MAX_PAGE_BYTES),
         deadline,
-    )?;
+    ) {
+        Ok(page) => page,
+        // A page that refuses us can still serve its icon at the conventional path.
+        Err(error) => {
+            let favicon_data_url = url
+                .join("/favicon.ico")
+                .ok()
+                .and_then(|icon| fetch_icon_data_url(icon, deadline));
+            if favicon_data_url.is_none() {
+                return Err(error);
+            }
+            return Ok(LinkPreviewMetadata {
+                title: None,
+                favicon_data_url,
+            });
+        }
+    };
     if !is_html(&page.content_type) {
         return Ok(LinkPreviewMetadata {
             title: None,
@@ -74,16 +90,50 @@ fn fetch_link_preview_sync(raw: &str) -> Result<LinkPreviewMetadata, String> {
 }
 
 fn fetch_icon_data_url(url: Url, deadline: Instant) -> Option<String> {
-    let icon = fetch_resource(url, "image/*,*/*;q=0.1", MAX_ICON_BYTES, deadline).ok()?;
+    let icon = fetch_resource(
+        url,
+        "image/*,*/*;q=0.1",
+        Oversize::Reject(MAX_ICON_BYTES),
+        deadline,
+    )
+    .ok()?;
     let mime = image_mime(icon.content_type.as_deref(), &icon.bytes)?;
     let encoded = base64::engine::general_purpose::STANDARD.encode(icon.bytes);
     Some(format!("data:{mime};base64,{encoded}"))
 }
 
+/// What to do with a body past its byte limit.
+#[derive(Clone, Copy)]
+enum Oversize {
+    /// Keep the first bytes: a page's title and icon links sit in its `<head>`.
+    Truncate(usize),
+    /// Fail: a cut-off image is unusable.
+    Reject(usize),
+}
+
+/// Read at most the limit, plus one byte to tell a body that exactly fits from one that is longer.
+fn read_limited(reader: impl Read, oversize: Oversize) -> Result<Vec<u8>, String> {
+    let max_bytes = match oversize {
+        Oversize::Truncate(max) | Oversize::Reject(max) => max,
+    };
+    let mut bytes = Vec::new();
+    reader
+        .take(max_bytes as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "Could not read link preview".to_string())?;
+    if bytes.len() > max_bytes {
+        if let Oversize::Reject(_) = oversize {
+            return Err("Link preview response is too large".into());
+        }
+        bytes.truncate(max_bytes);
+    }
+    Ok(bytes)
+}
+
 fn fetch_resource(
     mut url: Url,
     accept: &str,
-    max_bytes: usize,
+    oversize: Oversize,
     deadline: Instant,
 ) -> Result<FetchedResource, String> {
     let agent = ureq::AgentBuilder::new()
@@ -131,23 +181,17 @@ fn fetch_resource(
                 response.status()
             ));
         }
-        if let Some(length) = response
-            .header("Content-Length")
-            .and_then(|value| value.parse::<usize>().ok())
-        {
-            if length > max_bytes {
+        if let Oversize::Reject(max_bytes) = oversize {
+            if response
+                .header("Content-Length")
+                .and_then(|value| value.parse::<usize>().ok())
+                .is_some_and(|length| length > max_bytes)
+            {
                 return Err("Link preview response is too large".into());
             }
         }
         let content_type = response.header("Content-Type").map(str::to_string);
-        let mut reader = response.into_reader().take(max_bytes as u64 + 1);
-        let mut bytes = Vec::new();
-        reader
-            .read_to_end(&mut bytes)
-            .map_err(|_| "Could not read link preview".to_string())?;
-        if bytes.len() > max_bytes {
-            return Err("Link preview response is too large".into());
-        }
+        let bytes = read_limited(response.into_reader(), oversize)?;
         return Ok(FetchedResource {
             final_url: url,
             content_type,
@@ -599,7 +643,25 @@ mod tests {
     fn expired_deadline_starts_no_request() {
         // Fails before validation or any socket work, so nothing goes on the wire.
         let url = Url::parse("https://example.com/").unwrap();
-        assert!(fetch_resource(url, "text/html", MAX_PAGE_BYTES, Instant::now()).is_err());
+        assert!(fetch_resource(
+            url,
+            "text/html",
+            Oversize::Truncate(MAX_PAGE_BYTES),
+            Instant::now()
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn oversized_pages_keep_their_head_and_oversized_icons_fail() {
+        let page = b"<head><link rel=icon href=/i.png></head>".repeat(4);
+        let kept = read_limited(&page[..], Oversize::Truncate(40)).unwrap();
+        assert_eq!(kept, page[..40]);
+        assert!(read_limited(&page[..], Oversize::Reject(40)).is_err());
+        assert_eq!(
+            read_limited(&page[..], Oversize::Reject(page.len())).unwrap(),
+            page
+        );
     }
 
     #[test]

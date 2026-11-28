@@ -1,17 +1,14 @@
 import { surfaceAttributes } from "../../../shared/ui/Surface";
-import { formatNumber } from "../../../shared/i18n";
 import { t, useLocale } from "../../../shared/i18n/technical";
 import { Button } from "../../../shared/ui/Button";
+import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import type { DeviceAction } from "../types";
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
-  Accessibility,
   Crosshair,
   Maximize2,
   MessageSquarePlus,
   Minimize2,
-  Minus,
-  Plus,
   Settings,
   Smartphone,
   Terminal,
@@ -24,23 +21,21 @@ type Action = {
   onClick: () => void;
 };
 
-/** The device rail's overflow: icon-led inspection, conversation and setup actions, then zoom. */
+/**
+ * The device rail's overflow: fold postures, conversation and setup actions, then an Advanced
+ * section with keyboard-reachable coordinate input and the last action's raw result. Inspection
+ * and zoom live on the rail itself.
+ */
 export function DeviceOptionsMenu({
-  inspect,
   coordinates,
   addDevice,
   output,
-  zoom,
-  onZoom,
   onSetup,
   fold,
 }: {
-  inspect: Action;
   coordinates: Action;
   addDevice?: Action;
   output?: () => void;
-  zoom: number;
-  onZoom: (zoom: number) => void;
   onSetup: () => void;
   fold?: {
     loading: boolean;
@@ -50,6 +45,7 @@ export function DeviceOptionsMenu({
   };
 }) {
   useLocale();
+  const advancedLabel = useId();
   const [foldPosture, setFoldPosture] =
     useState<Extract<DeviceAction, { type: "fold" }>["posture"]>();
   const foldDevice = (posture: Extract<DeviceAction, { type: "fold" }>["posture"]) => {
@@ -93,25 +89,6 @@ export function DeviceOptionsMenu({
             </Button>
           </>
         )}
-        <Button
-          variant="item"
-          disabled={inspect.disabled}
-          disabledReason={inspect.disabledReason}
-          loading={inspect.loading}
-          onClick={inspect.onClick}
-          startIcon={<Accessibility className="icon-sm" aria-hidden />}
-        >
-          {t("Accessibility snapshot")}
-        </Button>
-        <Button
-          variant="item"
-          disabled={coordinates.disabled}
-          disabledReason={coordinates.disabledReason}
-          onClick={coordinates.onClick}
-        >
-          <Crosshair className="icon-sm" aria-hidden />
-          {t("Coordinate controls")}
-        </Button>
         {addDevice && (
           <Button
             variant="item"
@@ -124,52 +101,43 @@ export function DeviceOptionsMenu({
             {t("Add device to conversation")}
           </Button>
         )}
-        {output && (
-          <Button variant="item" onClick={output}>
-            <Terminal className="icon-sm" aria-hidden />
-            {t("Device action result")}
-          </Button>
-        )}
-        <Button variant="item" onClick={onSetup}>
-          <Settings className="icon-sm" aria-hidden />
+        <Button
+          variant="item"
+          onClick={onSetup}
+          startIcon={<Settings className="icon-sm" aria-hidden />}
+        >
           {t("Setup and access")}
         </Button>
       </div>
       <div
-        {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "device-panel-zoom")}
+        {...surfaceAttributes(
+          { frame: "pane", edge: "block-start" },
+          "device-panel-menu-actions device-panel-advanced",
+        )}
         role="group"
-        aria-label={t("Zoom")}
+        aria-labelledby={advancedLabel}
       >
+        <SectionLabel variant="menu" id={advancedLabel}>
+          {t("Advanced")}
+        </SectionLabel>
         <Button
-          variant="ghost"
-          iconOnly
-          label={t("Zoom out")}
-          disabled={zoom <= 1}
-          disabledReason={t("Minimum zoom reached")}
-          onClick={() => onZoom(Math.max(1, zoom - 0.25))}
+          variant="item"
+          disabled={coordinates.disabled}
+          disabledReason={coordinates.disabledReason}
+          onClick={coordinates.onClick}
+          startIcon={<Crosshair className="icon-sm" aria-hidden />}
         >
-          <Minus className="icon-sm" aria-hidden />
+          {t("Press by coordinates")}
         </Button>
-        <Button
-          variant="ghost"
-          className="device-panel-zoom-value"
-          tooltip={t("Fit to panel")}
-          disabled={zoom === 1}
-          disabledReason={t("Already fitted to panel")}
-          onClick={() => onZoom(1)}
-        >
-          {formatNumber(zoom, { style: "percent" })}
-        </Button>
-        <Button
-          variant="ghost"
-          iconOnly
-          label={t("Zoom in")}
-          disabled={zoom >= 3}
-          disabledReason={t("Maximum zoom reached")}
-          onClick={() => onZoom(Math.min(3, zoom + 0.25))}
-        >
-          <Plus className="icon-sm" aria-hidden />
-        </Button>
+        {output && (
+          <Button
+            variant="item"
+            onClick={output}
+            startIcon={<Terminal className="icon-sm" aria-hidden />}
+          >
+            {t("Last action output")}
+          </Button>
+        )}
       </div>
     </>
   );

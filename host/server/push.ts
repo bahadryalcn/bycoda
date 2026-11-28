@@ -1,6 +1,6 @@
 import { ApprovalRegistry } from "../approvals/approval-registry";
 import { ApprovalStore } from "../approvals/approval-store";
-import { AssistantPushLedger } from "../push/push-assistant";
+import { AssistantPushLedger, withoutHeardFollowedWork } from "../push/push-assistant";
 import { createSocialPushSource, SocialPushLedger } from "../push/push-social";
 import { PushNotifications } from "../push/push-service";
 import { createPushSessionInventory } from "../push/push-session-inventory";
@@ -97,7 +97,8 @@ export function createPushRuntime(
       }),
     assistant: async () => {
       const assistant = dependencies.assistant;
-      return assistant.notifications(await assistant.profile());
+      const pending = await assistant.notifications(await assistant.profile());
+      return withoutHeardFollowedWork(pending, (id) => assistant.narrationHeard(id));
     },
     environmentId: dependencies.engine.store.environmentId,
     sessions: () => sessionInventory.read(),
