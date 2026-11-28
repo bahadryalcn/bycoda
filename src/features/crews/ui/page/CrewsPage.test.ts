@@ -20,6 +20,7 @@ vi.mock("../../model/crewClient", () => ({
     isSuccess: true,
     data: {
       modelPoolsSupported: true,
+      taskExecutionSupported: true,
       machine: { id: "host" },
       project: { id: "p" },
       definitions: crews.definitions,

@@ -242,6 +242,17 @@ export class LocalVoiceService {
       // A recognizer kept warm for other settings has no users; reload it.
       if (this.runtimeKey !== key && !this.leases.size) this.close();
     }
+    // Talk wins over a runtime held only by dictation or wake leases with other settings, as long as
+    // none is transcribing. Those leases expire and their clients start again.
+    if (
+      this.loading &&
+      this.runtimeKey !== key &&
+      !recognitionOnly &&
+      !joinLoaded &&
+      !this.requests.size &&
+      this.onlyDictation()
+    )
+      this.close();
     /** Whether this start uses a runtime loaded for other settings. */
     let joined = false;
     /** Set when this start brings the reply voice a dictation-only runtime lacks. */

@@ -12,6 +12,8 @@ export function voiceEngineMessage(message: string): string {
       return t("Voice capture reached its limit. Finish this turn before continuing.");
     case "Voice connection is too slow. Start voice again.":
       return t("Voice connection is too slow. Start voice again.");
+    case "Some of your speech was lost. Please say it again.":
+      return t("Some of your speech was lost. Please say it again.");
     case "Voice connection failed. Start voice again.":
       return t("Voice connection failed. Start voice again.");
     case "Voice connection permission denied.":

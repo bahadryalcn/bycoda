@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AssistantNotification } from "../../src/shared/model/host-contracts/assistant";
+import type { HostSessionSummary } from "../../src/features/connections/model/protocol";
 import { StoreDatabase } from "../store-db";
 import type { ExpoPushMessage } from "./expo-push";
 import { AssistantPushLedger } from "./push-assistant";
@@ -52,11 +53,12 @@ async function setup(phoneHashes: string[]) {
   let pending: AssistantNotification[] = [];
   const assistant = vi.fn(async () => pending);
   const sent: ExpoPushMessage[] = [];
+  let sessions: HostSessionSummary[] = [];
   const create = (send?: (messages: readonly ExpoPushMessage[]) => Promise<void>) =>
     new PushNotifications({
       store,
       environmentId: "env-1",
-      sessions: async () => [],
+      sessions: async () => sessions,
       assistant,
       assistantLedger: new AssistantPushLedger(db),
       wallNow: () => 1_000,
@@ -79,8 +81,40 @@ async function setup(phoneHashes: string[]) {
     set: (items: AssistantNotification[]) => {
       pending = items;
     },
+    sessions: (status: "running" | "idle", needsInput = false) => {
+      sessions = [
+        { id: "s1", projectId: "p1", title: "T", harness: "claude", status, needsInput },
+      ] as HostSessionSummary[];
+    },
   };
 }
+
+describe("followed session and Session channel", () => {
+  const pushed = (sent: ExpoPushMessage[]) =>
+    sent.map((m) => `${m.data.kind}:${m.data.notificationId ?? m.data.sessionId}`);
+
+  it("pushes a followed session's finish once: the Session push covers the Assistant item", async () => {
+    const t = await setup(["phone-a"]);
+    t.sessions("running");
+    await t.service.tick();
+    t.sessions("idle");
+    t.set([notification("tracked:session:s1:done:42"), notification("tracked:session:s2:done")]);
+    await t.service.tick();
+    expect(pushed(t.sent)).toEqual(["finished:s1", "assistant:tracked:session:s2:done"]);
+    // The covered item stays covered on later ticks.
+    await t.service.tick();
+    expect(t.sent).toHaveLength(2);
+  });
+
+  it("still pushes the Assistant item when no Session push went to that phone", async () => {
+    const t = await setup(["phone-a"]);
+    t.sessions("idle");
+    await t.service.tick();
+    t.set([{ ...notification("tracked:session:s1:waiting:42"), kind: "job.waiting" }]);
+    await t.service.tick();
+    expect(pushed(t.sent)).toEqual(["assistant:tracked:session:s1:waiting:42"]);
+  });
+});
 
 describe("assistant push tick reads", () => {
   it("reads pending items once per tick, not once per phone and item", async () => {

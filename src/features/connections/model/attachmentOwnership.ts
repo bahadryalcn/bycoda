@@ -1,4 +1,5 @@
 import { getAllWindows, getCurrentWindow } from "@tauri-apps/api/window";
+import { setItemFreeingSpace } from "./storageQuota";
 
 /** Nonsecret, durable claim/release intent. Bytes and credentials never enter this ledger. */
 export const ATTACHMENT_OWNERSHIP_CAPABILITY = "attachments.ownership.v1";
@@ -53,6 +54,14 @@ export class AttachmentOwnership {
   sourceNames(): string[] {
     return Object.keys(this.refresh().sources);
   }
+  /** Every id the named sources reference in the stored ledger. */
+  sourceIds(matches: (source: string) => boolean): Set<string> {
+    return new Set(
+      Object.entries(this.refresh().sources).flatMap(([source, ids]) =>
+        matches(source) ? ids : [],
+      ),
+    );
+  }
   constructor(
     readonly ownerId: string,
     scope: string,
@@ -96,8 +105,9 @@ export class AttachmentOwnership {
     return this.state;
   }
   private save(next: Ledger) {
-    // Persist first: a failed local write must never authorize a host release.
-    this.storage.setItem(this.key, JSON.stringify(next));
+    // Persist first: a failed local write must never authorize a host release. A full store
+    // gives up empty ledgers and disposable caches before this write fails.
+    setItemFreeingSpace(this.storage, this.key, JSON.stringify(next), sweepEmptyAttachmentLedgers);
     this.state = next;
   }
   private ordered<T>(operation: () => Promise<T>): Promise<T> {
@@ -213,42 +223,12 @@ export class AttachmentOwnership {
               ids: ids.slice(index, index + 20),
             });
         }
-        let after: Release | undefined;
-        const cursors = new Set<string>();
-        do {
-          const response = (await this.request("attachments.claims", {
-            ownerId: this.ownerId,
-            ...(after ? { after } : {}),
-          })) as { claims: Release[]; next?: Release };
+        for (const entry of await hostClaims(this.request, this.ownerId))
           if (
-            !response ||
-            !Array.isArray(response.claims) ||
-            response.claims.length > 200 ||
-            response.claims.some(
-              (entry) =>
-                !entry || typeof entry.id !== "string" || typeof entry.claimId !== "string",
-            )
+            (!referenced.has(entry.id) || claims[entry.id] !== entry.claimId) &&
+            !releases.some((old) => old.id === entry.id && old.claimId === entry.claimId)
           )
-            throw new Error("Invalid attachment claim inventory");
-          for (const entry of response.claims)
-            if (
-              (!referenced.has(entry.id) || claims[entry.id] !== entry.claimId) &&
-              !releases.some((old) => old.id === entry.id && old.claimId === entry.claimId)
-            )
-              releases.push(entry);
-          after = response.next;
-          if (after) {
-            const cursor = JSON.stringify(after);
-            if (
-              typeof after.id !== "string" ||
-              typeof after.claimId !== "string" ||
-              cursors.has(cursor) ||
-              !response.claims.length
-            )
-              throw new Error("Invalid attachment claim inventory cursor");
-            cursors.add(cursor);
-          }
-        } while (after);
+            releases.push(entry);
       }
       for (const id of this.state.held.filter((id) => !referenced.has(id))) {
         const claimId = this.state.claims[id];
@@ -321,6 +301,45 @@ export class AttachmentOwnership {
     });
     await this.drain();
   }
+}
+
+/** Every claim the Host holds for one owner, across pages; a malformed page throws. */
+async function hostClaims(
+  request: AttachmentOwnershipRequest,
+  ownerId: string,
+): Promise<Release[]> {
+  const claims: Release[] = [];
+  let after: Release | undefined;
+  const cursors = new Set<string>();
+  do {
+    const response = (await request("attachments.claims", {
+      ownerId,
+      ...(after ? { after } : {}),
+    })) as { claims: Release[]; next?: Release };
+    if (
+      !response ||
+      !Array.isArray(response.claims) ||
+      response.claims.length > 200 ||
+      response.claims.some(
+        (entry) => !entry || typeof entry.id !== "string" || typeof entry.claimId !== "string",
+      )
+    )
+      throw new Error("Invalid attachment claim inventory");
+    claims.push(...response.claims);
+    after = response.next;
+    if (after) {
+      const cursor = JSON.stringify(after);
+      if (
+        typeof after.id !== "string" ||
+        typeof after.claimId !== "string" ||
+        cursors.has(cursor) ||
+        !response.claims.length
+      )
+        throw new Error("Invalid attachment claim inventory cursor");
+      cursors.add(cursor);
+    }
+  } while (after);
+  return claims;
 }
 
 const scopes = new Map<string, AttachmentOwnership>();
@@ -396,6 +415,8 @@ export async function retireClosedAttachmentOwners(
   const prefix = "bycoda:attachment-ownership:v1:";
   const scope = JSON.stringify([machineId, environmentId]);
   const retiring: string[] = [];
+  /** Ids the retiring owners claim, locally or on the Host; only these lose a claim. */
+  const retiringIds = new Set<string>();
   for (let index = 0; index < localStorage.length; index++) {
     const key = localStorage.key(index);
     if (!key?.startsWith(prefix)) continue;
@@ -403,10 +424,26 @@ export async function retireClosedAttachmentOwners(
     if (storedScope !== scope || ownerId === current.ownerId) continue;
     const [storedKind, storedLogical, label] = JSON.parse(ownerId) as string[];
     if (storedKind !== kind || storedLogical !== logical || live.has(label)) continue;
+    // An unreadable ledger throws here, before anything is released.
+    const ledger = JSON.parse(localStorage.getItem(key)!) as Ledger;
+    for (const id of [
+      ...ledger.held,
+      ...Object.values(ledger.sources).flat(),
+      ...Object.keys(ledger.claims ?? {}),
+    ])
+      retiringIds.add(id);
     retiring.push(ownerId);
   }
   if (!retiring.length) return false;
-  for (const [source, ids] of Object.entries(sources)) await current.acquire(source, ids);
+  // Releasing a retiring owner drops every claim the Host holds for it, including ones its
+  // ledger never recorded (a save that failed after the Host claimed).
+  for (const ownerId of retiring)
+    for (const claim of await hostClaims(request, ownerId)) retiringIds.add(claim.id);
+  // Adopting every global reference made each queue ledger a copy of all drafts.
+  for (const [source, ids] of Object.entries(sources)) {
+    const held = ids.filter((id) => retiringIds.has(id));
+    if (held.length) await current.acquire(source, held);
+  }
   for (const ownerId of retiring)
     await attachmentOwnershipScope(machineId, environmentId, ownerId, request).reconcileDurable({});
   return true;

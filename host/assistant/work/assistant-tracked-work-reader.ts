@@ -13,6 +13,7 @@ import type { HostGoal } from "../../../src/features/tasks/model/hostGoals";
 import type { HostTask } from "../../../src/features/tasks/model/hostTasks";
 import type { CrewRun } from "../../../src/features/crews/model/crew";
 import type { HostSessionSummary } from "../../../src/features/connections/model/protocol";
+import { sessionDisplayTitle } from "../../../src/features/sessions/model/session";
 import { failedTurnOf, notifies } from "../../push/push-events";
 import { confirmedSilence } from "../../execution/confirmed-silence";
 import { describeVerification } from "./assistant-goal-verification";
@@ -52,17 +53,26 @@ export type TrackedObservation = {
   summary?: string;
   waitingReason?: "error" | "planApproval" | "owner";
   verification?: string;
+  /** The followed session's current title, without its harness prefix. */
+  title?: string;
 };
 export type TrackedWorkReader = (
   item: Pick<TrackedWork, "kind" | "id"> &
     Partial<Pick<TrackedWork, "state" | "projectId" | "createdAt">>,
   context: { now: number; stallMs: number },
 ) => Promise<TrackedObservation | undefined>;
-/** The session list summary of one session, desktop-live sessions included. */
+/** The session list summaries of one project, desktop-live sessions included. */
 export type TrackedSessionReader = (
   projectId: string,
-  sessionId: string,
-) => Promise<HostSessionSummary | undefined> | undefined;
+) => Promise<readonly HostSessionSummary[] | undefined> | undefined;
+
+/** The title a follow speaks: a session title without its harness prefix; no placeholder. */
+export function followedSessionTitle(
+  summary: Pick<HostSessionSummary, "title" | "harness">,
+): string | undefined {
+  const title = sessionDisplayTitle(summary.title ?? "", summary.harness).trim();
+  return title && title !== "New session" ? title : undefined;
+}
 
 /**
  * A followed session read from the same summary fields push events use. Idle counts as finished
@@ -173,10 +183,13 @@ export function storeTrackedWorkReader(
   const reader: TrackedWorkReader = async (item, { now, stallMs }) => {
     if (item.kind === "session") {
       if (!readSession || !item.projectId) return undefined;
-      const summary = await readSession(item.projectId, item.id);
-      return summary && notifies(summary)
-        ? sessionObservation(store, summary, item, now, stallMs)
-        : undefined;
+      const summary = (await readSession(item.projectId))?.find((row) => row.id === item.id);
+      if (!summary || !notifies(summary)) return undefined;
+      const title = followedSessionTitle(summary);
+      return {
+        ...sessionObservation(store, summary, item, now, stallMs),
+        ...(title ? { title } : {}),
+      };
     }
     if (item.kind === "task") {
       const task = (await row(store, "SELECT value FROM tasks WHERE id=?", item.id)) as

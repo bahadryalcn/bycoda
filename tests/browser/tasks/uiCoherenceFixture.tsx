@@ -42,7 +42,9 @@ export function UiCoherenceFixture() {
     maxRunMinutes: 0,
     verifyDefaults: { review: false },
     approvePlan: false,
-    status: "done",
+    // ?unstopped: a cancel that could not stop every task.
+    status: query.has("unstopped") ? "cancelled" : "done",
+    ...(query.has("unstopped") ? { unstoppedTaskIds: ["fixture-task-1"] } : {}),
     taskIds: [],
     createdAt: 1,
     updatedAt: 1,

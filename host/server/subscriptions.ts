@@ -49,6 +49,7 @@ export function createSubscriptionsRuntime(
     | "transfers"
     | "modelsService"
     | "catalogs"
+    | "accountPlatform"
   >,
 ) {
   const bulkTransfers = new HostBulkTransfers({
@@ -394,6 +395,16 @@ export function createSubscriptionsRuntime(
       refreshDirectoryStreams();
   }, DIRECTORY_AGING_CHECK_MS);
   agingTimer.unref();
+  // A paired device reported a draft written or sent: project lists mark those rows.
+  const drafts = dependencies.accountPlatform?.drafts;
+  if (drafts) {
+    const previousDraftChange = drafts.onChange;
+    drafts.onChange = () => {
+      previousDraftChange?.();
+      for (const projectId of streamProjectVersions.keys())
+        subscriptionHub.invalidate({ kind: "project", projectId });
+    };
+  }
   const unsubscribeDelegationMessages =
     dependencies.conversationDelegation.communication.subscribeMessageChanges((sessionId) => {
       subscriptionHub.invalidate({ kind: "delegationMessages", sessionId });

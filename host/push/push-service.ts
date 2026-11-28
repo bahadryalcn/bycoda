@@ -13,6 +13,7 @@ import {
   AssistantPushLedger,
   assistantPushAllowed,
   assistantPushMessage,
+  followedSessionPushEvent,
   type AssistantPushSource,
 } from "./push-assistant";
 import {
@@ -46,6 +47,10 @@ const EXPO_BACKOFF_BASE_MS = 30_000;
 const EXPO_BACKOFF_CAP_MS = 10 * 60_000;
 /** An Assistant tick's read of pending items and phones is reused for sends until it is this old, then re-read. */
 const ASSISTANT_RECHECK_MS = 1_000;
+/** A Session push covers the Assistant's notification of the same followed-session state this long. */
+const SESSION_PUSH_COVER_MS = 15 * 60_000;
+const sessionPushKey = (deviceHash: string, event: Pick<PushEvent, "sessionId" | "kind">) =>
+  `${deviceHash}\n${event.sessionId}\n${event.kind}`;
 
 /** An event owed to a phone; `failedSince` is set once Expo has refused it, which starts its retry window. */
 type QueuedEvent = PushEvent & { failedSince?: number };
@@ -111,6 +116,8 @@ export class PushNotifications {
   private presence = new Map<string, number>();
   /** Events waiting for a phone's later ticks, keyed by the phone's device hash. Memory only. */
   private backlog = new Map<string, QueuedEvent[]>();
+  /** When a Session event push last reached a phone, by phone, session and kind. Memory only. */
+  private sessionPushed = new Map<string, number>();
   /** Phones an approval push already reached, so a retry for another phone never repeats it. Memory only. */
   private approvalDelivery = new Map<string, { since: number; done: Set<string> }>();
   /** Last owned-event set and the recipient fingerprint it was computed under. Memory only. */
@@ -290,6 +297,11 @@ export class PushNotifications {
     // Only what Expo certainly did not take returns to the queue (throttled, never sent): accepted or
     // unknown-outcome pushes are never sent twice, and the retry window starts at the first refusal.
     const unsent = new Set(await this.attempt(entries.map((entry) => entry.message)));
+    for (const [key, at] of this.sessionPushed)
+      if (elapsedSince(at, now) > SESSION_PUSH_COVER_MS) this.sessionPushed.delete(key);
+    for (const { recipient, event, message } of entries)
+      if (!unsent.has(message))
+        this.sessionPushed.set(sessionPushKey(recipient.deviceHash, event), now);
     for (const { recipient } of plan) {
       const refused = entries
         .filter((entry) => entry.recipient === recipient && unsent.has(entry.message))
@@ -403,6 +415,19 @@ export class PushNotifications {
     for (const phone of view.phones.values()) {
       if (!phone.events.assistant) continue;
       for (const item of view.pending.values()) {
+        // The Session channel already told this phone about this followed-session state: record
+        // the occurrence as delivered, also for an item its quiet hours still hold back.
+        const event = followedSessionPushEvent(item.id);
+        const pushedAt = event && this.sessionPushed.get(sessionPushKey(phone.deviceHash, event));
+        if (pushedAt !== undefined && elapsedSince(pushedAt, this.now()) <= SESSION_PUSH_COVER_MS) {
+          const occurrence = await ledger.reserve(
+            phone.deviceHash,
+            item,
+            (this.deps.wallNow ?? Date.now)(),
+          );
+          if (occurrence !== null) await ledger.accept(phone.deviceHash, item.id, occurrence);
+          continue;
+        }
         if (assistantPushAllowed(item, phone))
           sends.push({ deviceHash: phone.deviceHash, id: item.id });
       }

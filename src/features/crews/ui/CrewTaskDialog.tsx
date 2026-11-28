@@ -33,6 +33,14 @@ export function CrewTaskDialog({
 }) {
   useLocale();
   const data = state.data;
+  if (data && !data.taskExecutionSupported)
+    return (
+      <Modal title={t("New task")} onClose={onClose}>
+        <Alert tone="warning">
+          {t("This host does not support crew work yet. Update the host to start work here.")}
+        </Alert>
+      </Modal>
+    );
   return data ? (
     <CrewTaskDraft
       key={JSON.stringify([data.machine.id, data.project.id, definitionId])}
@@ -86,6 +94,11 @@ function CrewTaskDraft({
     drafts.set(key, initial);
     return initial;
   });
+  // Saving retires the draft; an explicit Cancel discards it. Dismissing the dialog keeps it.
+  const cancel = () => {
+    drafts.delete(key);
+    onClose();
+  };
   const [saving, setSaving] = useState(false);
   // Creation failures keep the form and draft; a start failure never reopens creation.
   const [error, setError] = useState<string>();
@@ -189,7 +202,7 @@ function CrewTaskDraft({
                 setDraft(next);
               }
             }}
-            onCancel={onClose}
+            onCancel={cancel}
             onSubmit={(mode, next) => {
               void save(mode, next);
             }}

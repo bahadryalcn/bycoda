@@ -16,7 +16,7 @@ import { ActionHost, InlineAction, InlineMoreAction } from "../../shared/ui/Acti
 import { Button } from "../../shared/ui/Button";
 import { TextField } from "../../shared/ui/TextField";
 import { useT } from "../../shared/i18n";
-import { Check, CircleAlert, Folder, FolderOpen, Plus } from "../../shared/ui/icons";
+import { Check, CircleAlert, Folder, FolderOpen, PenLine, Plus } from "../../shared/ui/icons";
 import { isImeComposition } from "../../shared/lib/keyboard";
 
 export function FolderRow({
@@ -29,6 +29,9 @@ export function FolderRow({
   needsApproval,
   groupIcon,
   total,
+  showCount = true,
+  issue,
+  draft = false,
   onPointerDown,
   onToggle,
   onContextMenu,
@@ -42,6 +45,12 @@ export function FolderRow({
   sessions: SessionSummary[];
   /** The group's full size when only part of it is loaded; defaults to the listed sessions. */
   total?: number;
+  /** False leaves only the status marks, where a total would read as a working count. */
+  showCount?: boolean;
+  /** A listed session failed or was interrupted; outranks needs input like a session row. */
+  issue?: "failed" | "interrupted";
+  /** A listed session holds an unsent draft; marked while the group is folded. */
+  draft?: boolean;
   expanded: boolean;
   busy: boolean;
   done: boolean;
@@ -66,19 +75,39 @@ export function FolderRow({
           <TerminalSpinner />
         </span>
       ) : null}
-      {needsApproval ? (
-        <span role="img" aria-label={t("Needs input")}>
-          <CircleAlert className="icon-xs" tone="warning" strokeWidth={1.75} />
+      {issue || needsApproval ? (
+        <span
+          role="img"
+          aria-label={
+            issue === "failed"
+              ? t("Failed")
+              : issue === "interrupted"
+                ? t("Interrupted")
+                : t("Needs input")
+          }
+        >
+          <CircleAlert
+            className="icon-xs"
+            tone={issue === "failed" ? "danger" : "warning"}
+            strokeWidth={1.75}
+          />
         </span>
       ) : !expanded && !busy && done ? (
         <Check className="icon-xs" tone="success" />
       ) : null}
-      <span
-        data-action-yield={actionCount ? "" : undefined}
-        className={`text-end ${actionCount === 2 ? "pointer-fine:w-10" : actionCount === 1 ? "pointer-fine:w-5" : ""}`}
-      >
-        {count}
-      </span>
+      {draft && !expanded ? (
+        <span role="img" aria-label={t("Draft")}>
+          <PenLine className="icon-xs" tone="warning" strokeWidth={1.75} />
+        </span>
+      ) : null}
+      {showCount ? (
+        <span
+          data-action-yield={actionCount ? "" : undefined}
+          className={`text-end ${actionCount === 2 ? "pointer-fine:w-10" : actionCount === 1 ? "pointer-fine:w-5" : ""}`}
+        >
+          {count}
+        </span>
+      ) : null}
     </Text>
   );
   const header = (

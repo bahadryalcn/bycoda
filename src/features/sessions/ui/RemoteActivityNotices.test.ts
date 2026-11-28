@@ -42,11 +42,15 @@ it.each(actions)(
   },
 );
 
-it("retains the existing completed and failed counts for a partially successful action", () => {
-  noteRemoteActivity({ kind: "deleted", scope: { cwd: "/work" }, device: "Tablet" });
+it("shows nothing for the owner's completed actions and still reports a failed one", () => {
+  noteRemoteActivity({ kind: "deleted", scope: { cwd: "/work" }, device: "MacBook Pro" });
+  expect(
+    renderToStaticMarkup(createElement(RemoteActivityNotices, { cwd: "/work" })),
+  ).not.toContain("MacBook Pro");
   noteRemoteActivity({ kind: "deleted", scope: { cwd: "/work" }, device: "Tablet", ok: false });
   const html = renderToStaticMarkup(createElement(RemoteActivityNotices, { cwd: "/work" }));
-  expect(html).toContain("Tablet deleted 1 conversation.");
-  expect(html).toContain("1 could not be completed.");
-  expect(html).not.toContain("Delete conversations:");
+  expect(html).toContain("Tablet · Delete conversations: 1 could not be completed.");
+  expect(html).not.toContain("deleted 1 conversation");
+  // The device whose deletion went through is not named in the failure.
+  expect(html).not.toContain("MacBook Pro");
 });

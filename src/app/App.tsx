@@ -160,6 +160,9 @@ import { useProjectBranches } from "../features/source-control/hooks/useProjectB
 import { useInboxActivity } from "../features/inbox/hooks/useInboxUnseen";
 import { IS_MAC } from "../platform/tauri/platform";
 import { useLinkedWorkspaceGroups } from "../features/projects/hooks/useLinkedWorkspaceGroups";
+import { useSavedProjectLinks } from "../features/projects/hooks/useProjectLinks";
+import { isProjectPasswordLocked } from "../features/group-lock/model/groupLock";
+import { otherProjectCopies } from "./shell/linkedCopySessions";
 import { providerAdditionalDirsForSession } from "../features/projects/model/additionalDirs";
 import { setAdditionalDirsResolver } from "../integrations/harness/core/additionalDirs";
 import { leafIds, newTab } from "../features/workspace/model/layout";
@@ -586,6 +589,7 @@ function Workspace({
     desktopLiveHandlers,
     linkedSessionUpdatesRef,
     onRemoteSnapshot,
+    applyListedRunStates,
   } = useRemoteHostSync();
   const linkedWorkItemActivityFetches = useRef(new Map<string, number>());
   const tabsRef = useRef(tabs);
@@ -880,6 +884,11 @@ function Workspace({
     sessions,
     includeProjectless: sidebarCwd === "~" || lastSessionsOpen,
   });
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Hidden remote tabs read no transcript: copy each machine's listed run state into them so Activity shows finished turns.
+  useEffect(
+    () => applyListedRunStates(listedRemoteSessions),
+    [applyListedRunStates, listedRemoteSessions],
+  );
   // The unopened list already leaves out loaded sessions and the one a tab is
   // creating, so the user's own first turn never shows as finished elsewhere.
   const [remoteUnseenFinishedIds, dismissRemoteFinished] = useRemoteUnseenFinished(
@@ -888,22 +897,17 @@ function Workspace({
     activeSessionId ? remoteSessionFor(activeSessionId) : undefined,
   );
 
-  const {
-    nextLiveAgents,
-    liveAgents,
-    otherWindowAgents,
-    ownedLiveSessionKeys,
-    sessionWaits,
-  } = useLiveAgentStatus({
-    sessions,
-    tabs,
-    listedRemoteSessions,
-    unseenFinishedIds,
-    unopenedRemote,
-    remoteUnseenFinishedIds,
-    lockSnapshot,
-    liveAgentsEnabled,
-  });
+  const { nextLiveAgents, liveAgents, otherWindowAgents, ownedLiveSessionKeys, sessionWaits } =
+    useLiveAgentStatus({
+      sessions,
+      tabs,
+      listedRemoteSessions,
+      unseenFinishedIds,
+      unopenedRemote,
+      remoteUnseenFinishedIds,
+      lockSnapshot,
+      liveAgentsEnabled,
+    });
   const sessionRowStatus = useSessionRowStatus(
     busySessionIds,
     approvalSessionIds,
@@ -1381,11 +1385,15 @@ function Workspace({
     setComposerFocused,
   });
 
+  // The open project's copies on other machines share its tab strip; hidden or locked copies don't.
+  const projectLinks = useSavedProjectLinks(visibleRecents);
+  const projectCopies = otherProjectCopies(projectLinks, projectCwd, isProjectPasswordLocked);
   const { worktreeTabStats, deckProjectTabs } = useWorktreeDeckTabs({
     tabs,
     sessions,
     sidebarCwd,
     projectCwd,
+    projectCopies,
     inboxViewOpen,
     activeTabId,
     projectWorktree,
@@ -3404,6 +3412,7 @@ function Workspace({
                       recoveryControl={recoveryControl}
                       cwd={sidebarCwd}
                       gitCwd={gitCwd}
+                      sessionGitCwd={active ? sessionWorkCwd(active) : undefined}
                       worktreeTabStats={worktreeTabStats}
                       onSelectWorkspace={sidebarActions.onSelectWorkspace}
                       workspaceNavigation={workspaceNavigation}

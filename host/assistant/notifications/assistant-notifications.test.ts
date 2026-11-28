@@ -41,7 +41,7 @@ async function read(
     manualPolicy: async () => ({ enabled: false, projectIds: [] }),
     profile: async () => profile,
     jobWaitingApprovals: async () => false,
-    safeOutput: async (text) => text,
+    safeOutput: async (text: string) => text,
   } as unknown as Parameters<typeof readAssistantNotifications>[1]);
   return item;
 }

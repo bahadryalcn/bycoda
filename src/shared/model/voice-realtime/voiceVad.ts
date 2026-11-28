@@ -108,7 +108,7 @@ export class VoiceVad {
   constructor(
     private rate: number,
     private start: () => void,
-    private end: (audio: Int16Array) => void,
+    private end: (audio: Int16Array, continued?: boolean) => void,
     private discard?: () => void,
     /** With `pause`, a short silence (0.2 s) asks the owner whether the sentence is
      * finished (`commit`); `endSilence` is then only the fallback. */
@@ -117,6 +117,8 @@ export class VoiceVad {
       endSilence?: number;
       manualTurnEnd?: boolean;
       limit?: () => void;
+      /** Length at which a still-running turn is handed over as a `continued` chunk (default 20). */
+      maxTurnSeconds?: number;
     } = {},
   ) {}
   /** Stricter onset while the assistant is speaking (echo residue, breaths). */
@@ -196,7 +198,8 @@ export class VoiceVad {
       }
       return; // Only the owner's Finish turn control commits this audio.
     }
-    if (this.quiet >= this.rate * end || this.count >= this.rate * 20) return this.flush();
+    if (this.quiet >= this.rate * end) return this.flush();
+    if (this.count >= this.rate * (this.options.maxTurnSeconds ?? 20)) return this.splitTurn();
     if (
       this.options.pause &&
       !this.paused &&
@@ -239,6 +242,19 @@ export class VoiceVad {
       this.voiced >= this.rate * VAD_TUNING.minUtteranceVoiced ? this.audio() : undefined;
     this.reset();
     if (result) this.end(result);
+    else this.discard?.();
+  }
+  /** Hands over the audio so far as a `continued` chunk and keeps the turn open, so a long
+   * monologue stays one turn and its owner joins the chunks until the speaker stops. */
+  private splitTurn() {
+    const audio = this.audio();
+    const voiced = this.voiced >= this.rate * VAD_TUNING.minUtteranceVoiced;
+    this.chunks = [];
+    this.count = 0;
+    this.voiced = 0;
+    this.paused = false;
+    this.pauseId++;
+    if (voiced) this.end(audio, true);
     else this.discard?.();
   }
   /** Ends the current turn; the background floor and strictness are kept. */

@@ -43,6 +43,45 @@ test("notification bell lives beside Settings in both left rail modes", async ({
   }
 });
 
+test("a capped notification count stays inside the bell beside Settings", async ({ page }) => {
+  await installNavigationFixture(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const theme of ["light", "dark"]) {
+    for (const [width, expanded] of [
+      [1280, true],
+      [800, false],
+    ] as const) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(
+        `/tests/browser/app-shell/compact-navigation.html?notificationBell&notificationCount=120${expanded ? "&expandedRail" : ""}`,
+      );
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        theme === "light",
+      );
+      const bell = page.getByRole("button", { name: "Notifications", exact: true });
+      await expect(bell.locator("[data-notification-badge]")).toHaveText("99+");
+      const settings = page
+        .locator("[data-sidebar-account-footer]")
+        .getByRole("button", { name: "Settings", exact: true });
+      const badge = (await bell.locator("[data-enter=rise]").boundingBox())!;
+      const bellBounds = (await bell.boundingBox())!;
+      const settingsBounds = (await settings.boundingBox())!;
+      expect(badge.x + badge.width).toBeLessThanOrEqual(bellBounds.x + bellBounds.width);
+      // The narrow rail stacks Settings below the bell, so check that the boxes do not intersect.
+      const overlapsSettings =
+        badge.x < settingsBounds.x + settingsBounds.width &&
+        settingsBounds.x < badge.x + badge.width &&
+        badge.y < settingsBounds.y + settingsBounds.height &&
+        settingsBounds.y < badge.y + badge.height;
+      expect(overlapsSettings).toBe(false);
+      await page.screenshot({
+        path: `temp/verification/notification-bell/capped-${theme}-${width}.png`,
+      });
+    }
+  }
+});
+
 test("notification bell updates only the count when a notification arrives", async ({ page }) => {
   await installNavigationFixture(page);
   await page.emulateMedia({ reducedMotion: "no-preference" });

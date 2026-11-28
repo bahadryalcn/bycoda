@@ -499,7 +499,7 @@ it("names why a start was refused in the startup log", async () => {
       .filter((value) => value.includes("local voice startup"));
   try {
     await service.start({ natural: true, voiceId: "F1" }, true);
-    await expect(service.start({ natural: true, voiceId: "M2" })).rejects.toThrow(
+    await expect(service.start({ natural: true, voiceId: "M2" }, true)).rejects.toThrow(
       "Voice settings changed.",
     );
     expect(startupLines().at(-1)).toContain("reason=settings-changed");
@@ -535,7 +535,7 @@ it("lets the phone join a runtime loaded with other settings while desktop windo
       true,
     );
     const phoneConfig = { natural: true, voiceId: "M2", idleUnloadMinutes: 1 };
-    await expect(service.start(phoneConfig)).rejects.toThrow("Voice settings changed.");
+    await expect(service.start(phoneConfig, true)).rejects.toThrow("Voice settings changed.");
     const listening = await service.start(phoneConfig, true, { joinLoaded: true });
     const speaking = await service.start(phoneConfig, false, { joinLoaded: true });
     expect(new Set([desktop.lease, listening.lease, speaking.lease]).size).toBe(3);
@@ -593,6 +593,60 @@ it("starts the phone call's reply voice beside a recognizer that only dictation 
     // Desktop windows are still told to disconnect other voice settings.
     await expect(service.start({ natural: true })).rejects.toThrow("Voice settings changed.");
   } finally {
+    inspect.mockRestore();
+    service.close();
+  }
+});
+
+it("reloads a runtime held only by idle dictation when Talk starts with other settings", async () => {
+  const service = new LocalVoiceService();
+  const inspect = vi
+    .spyOn(runtime, "inspectVoiceRuntime")
+    .mockResolvedValue({ ready: true, missing: [], python: "python", ttsPath: "tts" });
+  const internals = service as unknown as {
+    ensureWorker: () => Promise<unknown>;
+    loading?: Promise<unknown>;
+    runtime: runtime.VoiceRuntimeConfig;
+    speech: { start: (config: unknown) => Promise<void> };
+  };
+  vi.spyOn(internals, "ensureWorker").mockImplementation(async () => {
+    internals.loading = Promise.resolve(workerInfo);
+    return workerInfo;
+  });
+  vi.spyOn(internals.speech, "start").mockResolvedValue();
+  try {
+    const dictation = await service.start({ natural: false }, true);
+    const call = await service.start({ natural: true, voiceId: "M2" });
+    expect(call.lease).not.toBe(dictation.lease);
+    expect(internals.runtime).toMatchObject({ natural: true, voiceId: "M2" });
+    // The reloaded dictation lease must be started again.
+    expect(() => service.keepAlive(dictation.lease)).toThrow("Voice connection expired");
+  } finally {
+    inspect.mockRestore();
+    service.close();
+  }
+});
+
+it("keeps refusing Talk while dictation is transcribing", async () => {
+  const service = new LocalVoiceService();
+  const inspect = vi
+    .spyOn(runtime, "inspectVoiceRuntime")
+    .mockResolvedValue({ ready: true, missing: [], python: "python" });
+  const internals = service as unknown as {
+    ensureWorker: () => Promise<unknown>;
+    loading?: Promise<unknown>;
+    requests: Map<string, unknown>;
+  };
+  vi.spyOn(internals, "ensureWorker").mockImplementation(async () => {
+    internals.loading = Promise.resolve(workerInfo);
+    return workerInfo;
+  });
+  try {
+    await service.start({ natural: false }, true);
+    internals.requests.set("busy", { timer: setTimeout(() => {}, 0), reject: () => {} });
+    await expect(service.start({ natural: true })).rejects.toThrow("Voice settings changed.");
+  } finally {
+    internals.requests.clear();
     inspect.mockRestore();
     service.close();
   }

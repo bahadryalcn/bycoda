@@ -8,33 +8,45 @@ const h = vi.hoisted(() => ({
   saveTask: vi.fn(),
   startTask: vi.fn(),
   refetch: vi.fn(),
+  newDraft: vi.fn(),
   data: {
     machine: { id: "m1", name: "Mac" },
     project: { id: "p1" },
     definitions: [],
     modelPoolsSupported: false,
+    taskExecutionSupported: true,
   },
 }));
 
 vi.mock("../../tasks/public/taskCreation", () => ({
-  newTaskDraft: (cwd: string) => ({ cwd, model: "", modelSettings: {} }),
+  newTaskDraft: (cwd: string) => {
+    h.newDraft();
+    return { cwd, model: "", modelSettings: {} };
+  },
   saveTask: h.saveTask,
   startTask: h.startTask,
   TaskForm: ({
     onSubmit,
+    onCancel,
     crewPreselected,
   }: {
     onSubmit: (mode: string, draft: object) => void;
+    onCancel: () => void;
     crewPreselected?: boolean;
   }) =>
     createElement(
-      "button",
-      {
-        type: "button",
-        "data-preselected": String(!!crewPreselected),
-        onClick: () => onSubmit("queued", { cwd: "/repo", model: "" }),
-      },
-      "submit",
+      "div",
+      null,
+      createElement(
+        "button",
+        {
+          type: "button",
+          "data-preselected": String(!!crewPreselected),
+          onClick: () => onSubmit("queued", { cwd: "/repo", model: "" }),
+        },
+        "submit",
+      ),
+      createElement("button", { type: "button", onClick: onCancel }, "cancel"),
     ),
 }));
 vi.mock("../../connections/public/HostModelSource", () => ({
@@ -117,6 +129,31 @@ it("closes after a confirmed start even when the list refresh fails", async () =
   expect(h.saveTask).toHaveBeenCalledTimes(1);
   expect(text()).not.toContain("could not be started");
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it("explains instead of showing the form when the host cannot run crew tasks", () => {
+  h.data.taskExecutionSupported = false;
+  try {
+    render();
+    expect(button("submit")).toBeUndefined();
+    expect(text()).toContain("does not support crew work yet");
+  } finally {
+    h.data.taskExecutionSupported = true;
+  }
+});
+
+it("forgets the draft when the dialog is cancelled", async () => {
+  const onClose = render();
+  await act(async () => {
+    button("cancel")?.click();
+  });
+  expect(onClose).toHaveBeenCalled();
+  // A reopened dialog starts from a fresh draft rather than the abandoned one.
+  expect(h.newDraft).toHaveBeenCalledTimes(1);
+  act(() => root.unmount());
+  root = createRoot(container);
+  render();
+  expect(h.newDraft).toHaveBeenCalledTimes(2);
 });
 
 it("does not ask for the crew again when the caller named it", () => {

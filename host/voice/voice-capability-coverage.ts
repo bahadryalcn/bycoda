@@ -62,7 +62,7 @@ export const VOICE_CAPABILITY_COVERAGE: Record<
       "Finite session command allowlist; session shell/send/rewind require dedicated owner workflow. commands.run is Room-only, needs exact native approval per run unless the owner enabled Run commands without asking, and runs only inside an owner-chosen folder or the project working copy.",
   },
   conversation: {
-    tools: ["tools.search", "tools.describe"],
+    tools: ["tools.search", "tools.describe", "tools.selfCheck"],
     remaining: "Grant issuance and native relay are internal transport.",
   },
   crews: {

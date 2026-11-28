@@ -2,6 +2,7 @@ import type { HostProviderAccountCatalog } from "../providers/provider-accounts"
 import type { LimitsFetch } from "./limits-fetch";
 import type { NamedWindow, WindowKind } from "./limits-parse";
 import { windowReading, type WindowReading } from "./limits-pace";
+import { recordHostQuotaReading } from "./quota-history";
 import {
   errorRateLimits,
   idleRateLimits,
@@ -119,6 +120,29 @@ export function observeCodexQuota(
   const merged = { ...result, desktop, limits: { ...result.limits, windows } };
   observation.latest = merged;
   observation.good.result = merged;
+  recordHostQuotaReading(
+    "codex",
+    accountId,
+    desktop,
+    Number.isFinite(update.updatedAt) && update.updatedAt > 0 ? update.updatedAt : Date.now(),
+  );
+}
+
+/** The account-wide windows of a good reading, as the desktop shows and records them. */
+function overallLimits(provider: QuotaSource, good: Good): ProviderRateLimits {
+  const billing = quotaBillingProvider(provider);
+  return {
+    ...(good.result.desktop ?? {
+      ...idleRateLimits(billing),
+      ...Object.fromEntries(
+        good.result.limits.windows
+          .filter(({ model }) => model === null)
+          .map(({ kind, window }) => [kind, window]),
+      ),
+      status: "ok" as const,
+    }),
+    updatedAt: good.observedAt,
+  };
 }
 
 /** Report readers and individual consumers share one provider call per Host account. */
@@ -179,6 +203,8 @@ export function readAccountQuota(
       entry.failures = latest.status === "ok" ? 0 : entry.failures + 1;
       entry.nextReadAt = attemptedAt + delay;
       entry.observation = { latest, good, attemptedAt, nextReadAt: entry.nextReadAt };
+      if (latest.status === "ok" && good)
+        recordHostQuotaReading(provider, accountId, overallLimits(provider, good), attemptedAt);
       return entry.observation;
     })
     .finally(() => {
@@ -201,20 +227,7 @@ export async function readDesktopQuota(
     intent,
     maxAgeMs,
   );
-  const previous = good
-    ? {
-        ...(good.result.desktop ?? {
-          ...idleRateLimits(provider),
-          ...Object.fromEntries(
-            good.result.limits.windows
-              .filter(({ model }) => model === null)
-              .map(({ kind, window }) => [kind, window]),
-          ),
-          status: "ok" as const,
-        }),
-        updatedAt: good.observedAt,
-      }
-    : null;
+  const previous = good ? overallLimits(target.provider, good) : null;
   if (latest.status === "ok" && previous) return previous;
   if (latest.status === "ok") throw new Error("Quota observation missing");
   const failure =

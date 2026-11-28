@@ -141,3 +141,27 @@ it("derives the computer use mode from the standing permission and its Computer 
   );
   expect(computerPermissionMode({})).toBe("ask");
 });
+
+it("Full autonomy is its own access label and patch", () => {
+  const profile = { execution, ...assistantAccessPatch({ execution }, "autonomy") };
+  expect(profile.permissionLevel).toBe("everything");
+  expect(profile.criticalExclusions).not.toContain("spend");
+  expect(profile.criticalExclusions).toHaveLength(5);
+  const granted = consentFor({
+    ...everything,
+    criticalExclusions: profile.criticalExclusions ?? [],
+  });
+  expect(assistantAccessMode(profile, asking, false, false, granted)).toBe("autonomy");
+  // Full access (no exclusions) and Work and ask never read as autonomy.
+  expect(
+    assistantAccessMode(
+      assistantAccessPatch({ execution }, "full"),
+      full,
+      true,
+      true,
+      consentFor(everything),
+    ),
+  ).toBe("full");
+  // Leaving restores spend through the other choices.
+  expect(assistantAccessPatch(profile, "ask").criticalExclusions).toContain("spend");
+});

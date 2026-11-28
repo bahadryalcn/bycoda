@@ -522,6 +522,107 @@ describe("HostSprints", () => {
       (await sprints.list()).planning.find((item) => item.taskId === "race")?.sprintId,
     ).toBeNull();
   });
+  it("forgets a deleted epic's sprint context on this Host and keeps earlier delete hooks", async () => {
+    const { store, sprints, input } = await setup();
+    await sprints.create({
+      ...input,
+      projects: [{ ...input.projects[0], environmentId: store.environmentId }],
+      projectCapacities: {},
+    });
+    const context = (goalId: string, requestId: string) =>
+      sprints.setGoalContext({
+        environmentId: store.environmentId,
+        goalId,
+        sprintId: "one",
+        requestId,
+        expectedRevision: 0,
+      });
+    await context("gone", "gone-context");
+    await context("kept", "kept-context");
+    const earlier: string[] = [];
+    const goals: { onDelete?: (goal: { id: string }) => void } = {
+      onDelete: (goal) => earlier.push(goal.id),
+    };
+    sprints.bindGoals(goals);
+    goals.onDelete!({ id: "gone" });
+    await expect
+      .poll(async () => (await sprints.list()).contexts?.map((item) => item.goalId))
+      .toEqual(["kept"]);
+    expect(earlier).toEqual(["gone"]);
+    // A recreated epic with the same identity starts a fresh context revision.
+    await expect(context("gone", "recreated")).resolves.toMatchObject({ revision: 1 });
+  });
+  it("defaults an omitted rollover to the next planned sprint, else the backlog", async () => {
+    const { sprints, input, task } = await setup();
+    await sprints.ingest({
+      environmentId: "pc",
+      cursor: 1,
+      events: [
+        {
+          sequence: 1,
+          projectId: "a",
+          taskId: "finished",
+          status: "done",
+          effectiveAt: 1000,
+          deleted: false,
+          task: task("finished", "a", "done"),
+        },
+      ],
+    });
+    await sprints.create(input);
+    await sprints.create({ ...input, id: "later", requestId: "later", startsAt: 9000 });
+    await sprints.create({ ...input, id: "next", requestId: "next", startsAt: 5000 });
+    for (const taskId of ["same", "finished"])
+      await sprints.plan({
+        environmentId: "pc",
+        projectId: "a",
+        taskId,
+        sprintId: "one",
+        expectedRevision: 0,
+        requestId: `plan-${taskId}`,
+      });
+    await sprints.start("one", { expectedRevision: 1, requestId: "start" });
+    await sprints.complete("one", { expectedRevision: 2, requestId: "finish" });
+    const planning = (await sprints.list()).planning;
+    expect(planning.find((item) => item.taskId === "same")?.sprintId).toBe("next");
+    expect(planning.find((item) => item.taskId === "finished")?.sprintId).toBe("one");
+    expect((await sprints.report("one")).tasks.map((item) => item.sprintId)).toEqual([
+      "one",
+      "one",
+    ]);
+
+    await sprints.start("next", { expectedRevision: 1, requestId: "start-next" });
+    await sprints.update("later", {
+      expectedRevision: 1,
+      requestId: "drop-a",
+      projects: [input.projects[1]],
+      projectCapacities: {},
+    });
+    await sprints.complete("next", { expectedRevision: 2, requestId: "finish-next" });
+    expect(
+      (await sprints.list()).planning.find((item) => item.taskId === "same")?.sprintId,
+    ).toBeNull();
+  });
+  it("keeps every unfinished task in the sprint when the owner deselects all of them", async () => {
+    const { sprints, input } = await setup();
+    await sprints.create(input);
+    await sprints.create({ ...input, id: "next", requestId: "next" });
+    await sprints.plan({
+      environmentId: "pc",
+      projectId: "a",
+      taskId: "same",
+      sprintId: "one",
+      expectedRevision: 0,
+      requestId: "plan",
+    });
+    await sprints.start("one", { expectedRevision: 1, requestId: "start" });
+    await sprints.complete("one", {
+      expectedRevision: 2,
+      requestId: "finish",
+      rollover: { taskKeys: [], targetSprintId: null },
+    });
+    expect((await sprints.list()).planning[0]?.sprintId).toBe("one");
+  });
   it("tombstones absent tasks only inside a rehydrated visible project scope", async () => {
     const { sprints, input, task, advance } = await setup();
     await sprints.create(input);

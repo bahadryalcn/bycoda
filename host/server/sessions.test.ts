@@ -57,6 +57,33 @@ it("refuses a queue existence check for a session nobody stores as not sent", as
   }
 });
 
+it("warns about a lasting refusal only while the refused queue still holds messages", async () => {
+  vi.useFakeTimers({ toFake: ["performance", "Date"] });
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const runtime = await fixture();
+    const ask = (id: string) => runtime.queueSessionKnown(id, true).catch(() => undefined);
+    await ask("never-saved");
+    await ask("orphaned");
+    vi.advanceTimersByTime(11_000);
+    // An open chat that was never saved holds nothing here: refused quietly.
+    await ask("never-saved");
+    expect(warn).not.toHaveBeenCalled();
+    await runtime.sessionQueues.change(
+      "orphaned",
+      { messages: [], revision: 0 },
+      { messages: [{ id: "m", text: "left behind", attachments: [] }], revision: 0 },
+    );
+    await ask("orphaned");
+    expect(warn.mock.calls.map(([line]) => String(line))).toEqual([
+      expect.stringContaining("orphaned: no desktop record; 1 queued message(s) cannot be sent"),
+    ]);
+  } finally {
+    warn.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
 it("checks the desktop run holder for an adopted session without loading its transcript", async () => {
   const store = {
     session: vi.fn(async () => ({ projectId: "project", desktop: {}, status: "idle" })),
@@ -83,18 +110,3 @@ it("checks the desktop run holder for an adopted session without loading its tra
   expect(store.session).not.toHaveBeenCalled();
 });
 
-it("logs a queue refusal for a brand-new session at debug and warns once it stays unknown", async () => {
-  vi.useFakeTimers();
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  try {
-    const runtime = await fixture();
-    await runtime.queueSessionKnown("fresh-session").catch(() => undefined);
-    expect(warn).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(11_000);
-    await runtime.queueSessionKnown("fresh-session").catch(() => undefined);
-    expect(warn).toHaveBeenCalledTimes(1);
-  } finally {
-    vi.useRealTimers();
-    warn.mockRestore();
-  }
-});

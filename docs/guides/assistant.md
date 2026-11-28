@@ -182,6 +182,13 @@ may work and sets the job controls together:
   and big plans.
 - **Work freely** runs jobs without asking; commands and file changes run without
   confirmation.
+- **Full autonomy** is like Work freely and also stops asking before starting
+  jobs, tasks, goals, automation runs and crews. Messaging sessions, commands,
+  terminals, dev servers, deleting projects or sessions, pushing or merging on
+  main, sending messages and Computer use still ask. It is never the default
+  and is chosen under **Settings > Access > Access presets**; picking it grants
+  everything with those exceptions, and Save applies it. Choosing Work and ask
+  or Full access instead replaces the exceptions again.
 
 In the detailed work-mode step, choose a mode explicitly. The available
 default model becomes the worker, and you manage the model list later in
@@ -323,9 +330,10 @@ the original request and note identity for inspection rather than creating a
 second note.
 
 Choose **Scheduled automation** for recurring work. Review the project, schedule,
-model choice and run limits before saving. A background automation also sets **Run with**
-(Agent, Crew or Auto) and **Helpers**; each occurrence resolves them again when it starts, while
-a fixed model is never replaced by another. **Use settings** follows the automation
+model choice and run limits before saving. This quick form has no **Run with** or **Helpers**:
+the automation runs one agent. Open it in Automations to set **Run with** (Agent, Crew or Auto)
+and **Helpers** on a background automation; each occurrence resolves them again when it starts,
+while a fixed model is never replaced by another. **Use settings** follows the automation
 role, **Any model** uses the shared order or a group, and **Fixed** uses the chosen model.
 **Manage in Models** opens shared priority and limits. The model resolves when
 each run starts; running sessions keep their model. Creation saves the schedule without
@@ -336,7 +344,8 @@ After the computer running a schedule has been offline, both desktop and Host
 recurring automations consider only the newest
 missed occurrence. It runs only within its configured grace period; the schedule
 then advances to a future occurrence instead of replaying every missed run.
-One-time runs keep their exact scheduled time. Repeated **Run** clicks for the same
+One-time runs keep their exact scheduled time while they wait; a skipped one is recorded as
+skipped and its automation turns off, so it does not run later. Repeated **Run** clicks for the same
 automation share one pending launch; other automations remain independent.
 
 A background automation can run **Steps** instead of one prompt: a recipe. Choose **Repeat this**
@@ -347,8 +356,10 @@ step pauses the run until you **Approve** or **Decline**; declining stops that r
 reason. Editing a recipe starts a new version, and a run in progress finishes on the version it
 started with. Each step's result is saved, so a step that finished is never repeated after a Host
 restart, and a step whose outcome cannot be read is not repeated either: the run stops and names
-the step. A recipe runs by hand or on a schedule; open a run in Automations to see its steps and
-open their tasks.
+the step. A step whose task cannot be created stops the run as failed with the reason; nothing
+was started, so running it again is safe. A step run by a crew cannot use an isolated
+checkout: the step shows why, and the recipe is not saved until it is fixed. A recipe runs by
+hand or on a schedule; open a run in Automations to see its steps and open their tasks.
 
 Plan approval can be required always, only for big jobs, or never. Big jobs have
 four or more planned tasks or span multiple projects. The selected policy is
@@ -451,11 +462,14 @@ additional permissions. Unrelated jobs can continue while a question waits.
 ### One-time schedules, reminders and job chaining
 
 An automation created from a quick job can run **once** at an exact date and time
-(up to a year ahead) instead of repeating. The Host stores it as an ordinary
-automation armed for that moment; it runs a single time and then turns itself off.
-The review shows the run time. Changing its schedule later in Automations makes it
-a normal repeating schedule. A run missed while the computer was off for more than
-twelve hours is recorded as skipped, as for other automations.
+(up to a year ahead) instead of repeating. The Host stores it as a one-time
+automation; it turns itself off once its run starts. If the previous run is still
+going, the Host is stopping or no model is available, it waits and runs on a later
+check instead. Automations shows it as **Once** with its time; removing that trigger
+and adding a time trigger makes it repeat. Turning it on again after its time has
+passed is refused. A run missed while the computer was off for more than twelve
+hours, or past the daily run limit, is recorded as skipped and the automation turns
+off.
 
 **Reminders** are personal and start no work. The assistant keeps them separately
 from jobs; each one fires once at its time as an assistant notification, with

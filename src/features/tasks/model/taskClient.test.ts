@@ -186,7 +186,8 @@ describe("task board", () => {
     const draft = newTaskDraft("G:/app", "claude", "claude:test");
     expect(draft).toMatchObject({
       runtimeMode: "auto",
-      maxRunMinutes: undefined,
+      // 0 is the Host default, the same value an epic draft starts with.
+      maxRunMinutes: 0,
       verifyCommand: "",
       review: false,
       continueUntilDone: true,
@@ -481,11 +482,18 @@ it.each([undefined, true, false])(
 );
 
 describe("task runtime inheritance", () => {
-  it("keeps omitted limits distinct from explicit unlimited through wire and parsing", () => {
+  it("sends a 0 limit as the Host default and still parses an older explicit unlimited task", () => {
     const draft = newTaskDraft("G:/app", "claude", "claude:test");
     const wire = hostTaskFromDraft({ ...draft, title: "Task" }, "runtime", "project-1");
     expect(wire).not.toHaveProperty("maxRunMinutes");
+    expect(
+      hostTaskFromDraft({ ...draft, title: "Task", maxRunMinutes: 30 }, "runtime", "project-1"),
+    ).toMatchObject({ maxRunMinutes: 30 });
     expect(parseHostTask(wire)).toMatchObject({ maxRunMinutes: 0, inheritMaxRunMinutes: true });
+    // An inherited task edits as the Host default.
+    expect(
+      draftFromTask(boardTaskFromHost(local, "G:/app", parseHostTask(wire))).maxRunMinutes,
+    ).toBe(0);
     const explicit = parseHostTask({ ...wire, maxRunMinutes: 0 });
     expect(explicit.maxRunMinutes).toBe(0);
     expect(explicit.inheritMaxRunMinutes).toBeUndefined();
@@ -504,13 +512,17 @@ describe("task runtime inheritance", () => {
       reviewNotes: [],
     });
     const draft = draftFromTask(board);
-    expect(draft.maxRunMinutes).toBeUndefined();
+    expect(draft.maxRunMinutes).toBe(0);
     expect(hostTaskFromDraft(draft, task.id, task.projectId)).not.toHaveProperty("maxRunMinutes");
+    // Owner decision: 0 has one meaning, the Host default, so an older unlimited task
+    // saved again inherits the Host's limit.
     const unlimited = draftFromTask({
       ...board,
       inheritMaxRunMinutes: undefined,
       maxRunMinutes: 0,
     });
-    expect(hostTaskFromDraft(unlimited, task.id, task.projectId).maxRunMinutes).toBe(0);
+    expect(hostTaskFromDraft(unlimited, task.id, task.projectId)).not.toHaveProperty(
+      "maxRunMinutes",
+    );
   });
 });

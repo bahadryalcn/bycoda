@@ -65,8 +65,13 @@ features own their mutations, retained data, drafts and uncertain outcomes.
   `temporary`. Reads retry through `model/transientFailure.ts` and report sustained
   failures after the read grace. The read hook never resends a write.
 - Every remote-device action that changes what another machine's screen shows
-  records a remote activity notice. The Host resolves the requesting device
-  name from the paired-device list; a device's own actions never notify itself.
+  records remote activity, but only failed actions are shown: paired devices are the
+  owner's, so a completed one is the owner's own change and the list just follows it.
+  The Host resolves the requesting device name from the paired-device list; a device's
+  own actions never notify itself. Decision: [decisions](references/decisions.md).
+- Any failed shared-queue read is retried quietly and shown only after
+  `REMOTE_QUEUE_READ_GRACE_MS`; a new conversation's queue is often read before its
+  Host record exists.
 - Remote activity notices are informational: they never gate sends, replay
   mutations or stand in for connection recovery.
 - A failed user-started action or read shows `describeRemoteError(reason).message` and keeps

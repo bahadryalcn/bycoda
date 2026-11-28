@@ -14,8 +14,9 @@ import {
 export type TaskStopTone = "neutral" | "info" | "warning" | "danger";
 
 export type TaskStopSummary = {
-  /** `unrecorded` is a blocked task saved without a code. */
-  code: TaskStopCode | TaskWaitCode | "unrecorded";
+  /** `unrecorded` is a blocked task saved without a code; `goal_cancel_partial` a cancelled
+   * goal some of whose tasks did not stop. */
+  code: TaskStopCode | TaskWaitCode | "unrecorded" | "goal_cancel_partial";
   /** Short state label. */
   title: string;
   /** One clamped sentence of detail, when there is one. */

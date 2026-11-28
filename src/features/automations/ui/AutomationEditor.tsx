@@ -22,6 +22,7 @@ import {
   automationName,
   backgroundRequired,
   backgroundTriggerReady,
+  localWorkUnsupported,
   resolveRunMode,
   withTemplate,
 } from "../model/automationDraftRules";
@@ -161,7 +162,14 @@ export function AutomationEditor({
     looksLikeProject(draft.cwd) || (background && !draft.cwd && !!draft.hostMachineId);
   const hasName = automationName(draft).length > 0;
   const hasTrigger = !background || backgroundTriggerReady(draft);
-  const valid = hasInstructions && hasName && hasProject && hasTrigger && draft.model.length > 0;
+  const localUnsupported = localWorkUnsupported(draft);
+  const valid =
+    hasInstructions &&
+    hasName &&
+    hasProject &&
+    hasTrigger &&
+    !localUnsupported &&
+    draft.model.length > 0;
   const reason = saving
     ? undefined
     : !hasInstructions
@@ -172,7 +180,9 @@ export function AutomationEditor({
           ? t("Add a name to continue.")
           : !hasTrigger
             ? t("Choose one schedule or event to continue.")
-            : undefined;
+            : localUnsupported
+              ? t("An automation that runs on this computer does not support teams or steps.")
+              : undefined;
   const canSubmit = valid && !saving && (!saved || dirty);
 
   return (
@@ -245,6 +255,7 @@ export function AutomationEditor({
                 harness: draft.harness,
                 modelSettings: draft.modelSettings,
                 modelChoice: draft.modelChoice,
+                isolate: draft.workspaceMode === "worktree",
               }}
               onChange={(steps) =>
                 update("workRecipe", { version: draft.workRecipe!.version, steps })

@@ -2,301 +2,153 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { idleRateLimits } from "./rateLimits";
-const key = "bycoda.quotaHistory.v1";
-const segmentPrefix = `${key}.segment.`;
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { RemoteMachine } from "../../connections/public/protocol";
+
+const mocks = vi.hoisted(() => ({
+  request: vi.fn(),
+  host: vi.fn(),
+}));
+vi.mock("../../connections/public/connections", () => ({ remoteRequest: mocks.request }));
+vi.mock("./hostAccountQuota", () => ({ localHostWith: mocks.host }));
+
 type History = typeof import("./rateLimitHistory");
-let recordRateLimitHistory: History["recordRateLimitHistory"];
-let useRateLimitHistory: History["useRateLimitHistory"];
-// The history keeps this window's unfolded samples and a snapshot in module state, and clearing
-// storage does not fire a storage event in the same window, so each test loads a fresh module.
-beforeEach(async () => {
-  localStorage.clear();
-  vi.resetModules();
-  ({ recordRateLimitHistory, useRateLimitHistory } = await import("./rateLimitHistory"));
-});
-const segmentKeys = () =>
-  Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)!).filter(
-    (name) => name.startsWith(segmentPrefix),
-  );
-/** Every persisted reading: the legacy base array plus all window segments. */
-function stored(): { account: string; at: number; used: number }[] {
-  const rows: { account: string; at: number; used: number }[] = [];
-  for (const name of [key, ...segmentKeys()]) {
-    try {
-      rows.push(...JSON.parse(localStorage.getItem(name) ?? "[]"));
-    } catch {
-      // An unreadable value holds no readable rows.
-    }
-  }
-  return rows.sort((a, b) => a.at - b.at);
-}
-const row = (account: string, at: number, kind = "session") => ({
+let history: History;
+const key = "bycoda.quotaHistory.v1";
+const machine = { id: "local", environmentId: "env" } as RemoteMachine;
+const row = (account: string, at: number, used = 20) => ({
   account,
   at,
-  kind,
-  used: 20,
-  minutes: 60,
+  kind: "session",
+  used,
+  minutes: 300,
   resetsAt: null,
 });
-const reading = (at: number, used = 10) => ({
-  ...idleRateLimits("codex"),
-  status: "ok" as const,
-  updatedAt: at,
-  session: { usedPercent: used, windowMinutes: 60, resetsAt: null },
+
+beforeEach(async () => {
+  localStorage.clear();
+  mocks.request.mockReset();
+  mocks.host.mockReset();
+  vi.resetModules();
+  history = await import("./rateLimitHistory");
 });
+
 async function mount() {
-  const root = createRoot(document.createElement("div"));
-  const seen: number[] = [];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const seen: Array<{ state: string; count: number }> = [];
   function Probe() {
-    seen.push(useRateLimitHistory().length);
+    const value = history.useRateLimitHistory();
+    seen.push({ state: value.state, count: value.samples.length });
     return null;
   }
-  await act(async () => root.render(createElement(Probe)));
+  const root = createRoot(document.createElement("div"));
+  await act(async () =>
+    root.render(createElement(QueryClientProvider, { client }, createElement(Probe))),
+  );
   return { seen, unmount: () => act(async () => root.unmount()) };
 }
-it("records only successful readings, deduplicates and preserves actual reset boundaries", () => {
-  const at = Date.now();
-  const limits = {
-    ...idleRateLimits("codex"),
-    status: "ok" as const,
-    updatedAt: at,
-    session: { usedPercent: 40, windowMinutes: 300, resetsAt: at + 3_600_000 },
-  };
-  recordRateLimitHistory("codex:work", limits);
-  recordRateLimitHistory("codex:work", limits);
-  recordRateLimitHistory("codex:work", { ...limits, status: "error", updatedAt: at + 1 });
-  expect(stored()).toHaveLength(1);
-  recordRateLimitHistory("codex:work", {
-    ...limits,
-    updatedAt: at + 1000,
-    session: { ...limits.session, usedPercent: 1, resetsAt: at + 18_000_000 },
-  });
-  recordRateLimitHistory("codex:personal", limits);
-  const rows = stored();
-  expect(rows).toHaveLength(3);
-  expect(
-    rows
-      .filter((s: { account: string }) => s.account === "codex:work")
-      .map((s: { used: number }) => s.used),
-  ).toEqual([40, 1]);
-});
-it("bounds history and drops readings older than retention", async () => {
-  localStorage.setItem(
-    key,
-    JSON.stringify([
-      {
-        account: "codex:work",
-        at: Date.now() - 91 * 86_400_000,
-        kind: "session",
-        used: 40,
-        minutes: 300,
-        resetsAt: null,
-      },
-    ]),
-  );
-  recordRateLimitHistory("codex:work", {
-    ...idleRateLimits("codex"),
-    status: "ok",
-    updatedAt: Date.now(),
-    session: { usedPercent: 1, windowMinutes: 300, resetsAt: null },
-  });
-  // The expired reading stays in storage until the next fold but is never loaded.
-  const { seen, unmount } = await mount();
-  expect(seen.at(-1)).toBe(1);
-  await unmount();
-});
 
-it("shares one storage listener and preserves memory after a quota failure", async () => {
-  const add = vi.spyOn(window, "addEventListener");
-  const remove = vi.spyOn(window, "removeEventListener");
-  const container = document.createElement("div");
-  const root = createRoot(container);
-  const seen: number[] = [];
-  function Probe() {
-    seen.push(useRateLimitHistory().length);
-    return null;
-  }
-  await act(async () => {
-    root.render(createElement("div", null, createElement(Probe), createElement(Probe)));
-  });
-  expect(add.mock.calls.filter(([type]) => type === "storage")).toHaveLength(1);
-  const fail = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
-    throw new Error("quota");
-  });
-  const at = Date.now();
-  await act(async () => {
-    recordRateLimitHistory("failed-write", {
-      ...idleRateLimits("codex"),
-      status: "ok",
-      updatedAt: at,
-      session: { usedPercent: 40, windowMinutes: 300, resetsAt: null },
-    });
-    recordRateLimitHistory("failed-write", {
-      ...idleRateLimits("codex"),
-      status: "ok",
-      updatedAt: at + 1,
-      session: { usedPercent: 45, windowMinutes: 300, resetsAt: null },
-    });
-  });
-  expect(seen.at(-1)).toBe(2);
-  expect(fail).toHaveBeenCalledTimes(2);
-  const deniedRead = vi.spyOn(localStorage, "getItem").mockImplementation(() => {
-    throw new Error("storage denied");
-  });
-  await act(async () => window.dispatchEvent(new StorageEvent("storage", { key: null })));
-  expect(seen.at(-1)).toBe(2);
-  deniedRead.mockRestore();
-  // Another window explicitly clears storage even though this window's failed
-  // writes left its last observed raw value null.
-  await act(async () => window.dispatchEvent(new StorageEvent("storage", { key: null })));
-  expect(seen.at(-1)).toBe(0);
-  await act(async () => {
-    recordRateLimitHistory("failed-write", {
-      ...idleRateLimits("codex"),
-      status: "ok",
-      updatedAt: at,
-      session: { usedPercent: 40, windowMinutes: 300, resetsAt: null },
-    });
-    recordRateLimitHistory("failed-write", {
-      ...idleRateLimits("codex"),
-      status: "ok",
-      updatedAt: at + 1,
-      session: { usedPercent: 45, windowMinutes: 300, resetsAt: null },
-    });
-  });
-  expect(seen.at(-1)).toBe(2);
-  fail.mockRestore();
-  const external = [
-    { account: "other", at, kind: "weekly", used: 10, minutes: 60, resetsAt: null },
-  ];
-  localStorage.setItem(key, JSON.stringify(external));
-  await act(async () =>
-    window.dispatchEvent(new StorageEvent("storage", { key, newValue: JSON.stringify(external) })),
-  );
-  expect(seen.at(-1)).toBe(3);
-  await act(async () => root.unmount());
-  expect(remove.mock.calls.filter(([type]) => type === "storage")).toHaveLength(1);
-  add.mockRestore();
-  remove.mockRestore();
-});
-
-it("keeps ordered bounded history without reparsing on every publication", () => {
+it("reads valid legacy rows, rounds times, and drops expired or malformed ones", () => {
   const now = Date.now();
-  const samples = Array.from({ length: 16_000 }, (_, index) => ({
-    account: `account-${index}`,
-    at: now - 20_000 + index,
-    kind: "session",
-    used: 20,
-    minutes: 60,
-    resetsAt: null,
-  }));
-  localStorage.setItem(key, JSON.stringify(samples));
-  const parse = vi.spyOn(JSON, "parse");
-  for (let index = 0; index < 5; index++)
-    recordRateLimitHistory(`new-${index}`, {
-      ...idleRateLimits("codex"),
-      status: "ok",
-      updatedAt: now + index,
-      session: { usedPercent: index, windowMinutes: 60, resetsAt: null },
-    });
-  expect(parse).toHaveBeenCalledTimes(1);
-  parse.mockRestore();
-  const saved = stored();
-  expect(saved).toHaveLength(16_005);
-  expect(saved.at(-1)!.account).toBe("new-4");
-  expect(saved.every((value, index) => !index || saved[index - 1].at <= value.at)).toBe(true);
+  const raw = JSON.stringify([
+    row("claude:a", now - 10.4),
+    row("claude:a", now - 91 * 86_400_000),
+    { ...row("claude:a", now), used: 140 },
+    null,
+  ]);
+  expect(history.parseLegacyQuotaSamples(raw, now - 90 * 86_400_000)).toEqual([
+    row("claude:a", Math.round(now - 10.4)),
+  ]);
+  expect(history.parseLegacyQuotaSamples("{not json", 0)).toEqual([]);
 });
 
-it("appends to a small segment and never rewrites the legacy array per reading", () => {
+it("hands the stored history to the Host and removes the keys only after it accepted them", async () => {
   const now = Date.now();
-  const legacy = JSON.stringify(
-    Array.from({ length: 16_000 }, (_, index) => row(`legacy-${index}`, now - 20_000 + index)),
+  localStorage.setItem(key, JSON.stringify([row("claude:a", now - 2_000)]));
+  localStorage.setItem(`${key}.segment.w1`, JSON.stringify([row("codex:b", now - 1_000)]));
+  localStorage.setItem("bycoda.other", "kept");
+  mocks.request.mockRejectedValueOnce(new Error("Host offline"));
+  await expect(history.importLegacyQuotaHistory(machine)).rejects.toThrow("Host offline");
+  expect(localStorage.getItem(key)).not.toBeNull();
+  mocks.request.mockResolvedValueOnce({ imported: 2 });
+  await history.importLegacyQuotaHistory(machine);
+  expect(mocks.request).toHaveBeenLastCalledWith(
+    "local",
+    "usage.quotaHistory.import",
+    { samples: [row("claude:a", now - 2_000), row("codex:b", now - 1_000)] },
+    false,
+    false,
+    "env",
   );
-  localStorage.setItem(key, legacy);
-  const write = vi.spyOn(localStorage, "setItem");
-  for (let index = 0; index < 5; index++)
-    recordRateLimitHistory(`new-${index}`, reading(now + index, index));
-  const writes = write.mock.calls.slice();
-  write.mockRestore();
-  expect(writes).toHaveLength(5);
-  expect(writes.every(([name]) => name !== key)).toBe(true);
-  expect(Math.max(...writes.map(([, value]) => String(value).length))).toBeLessThan(2_000);
-  expect(localStorage.getItem(key)).toBe(legacy);
-  expect(stored()).toHaveLength(16_005);
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(localStorage.getItem(`${key}.segment.w1`)).toBeNull();
+  expect(localStorage.getItem("bycoda.other")).toBe("kept");
 });
 
-it("folds a full segment into the base array within retention and the sample cap", () => {
-  const now = Date.now();
-  const expired = row("expired", now - 91 * 86_400_000);
-  const recent = Array.from({ length: 15_800 }, (_, index) =>
-    row(`recent-${index}`, now - 100_000 + index),
-  );
-  localStorage.setItem(key, JSON.stringify([expired, ...recent]));
-  for (let index = 0; index < 500; index++)
-    recordRateLimitHistory(`fold-${index}`, reading(now + index, index % 100));
-  expect(segmentKeys()).toEqual([]);
-  const base: { account: string }[] = JSON.parse(localStorage.getItem(key)!);
-  expect(base).toHaveLength(16_000);
-  expect(base.some((sample) => sample.account === "expired")).toBe(false);
-  expect(base.at(-1)!.account).toBe("fold-499");
-});
-
-it("merges another window's segment without reparsing the base and folds it on compaction", async () => {
+it("hands over once at startup, waits for a capable Host, and splits large histories", async () => {
   const now = Date.now();
   localStorage.setItem(
     key,
-    JSON.stringify(
-      Array.from({ length: 1000 }, (_, index) => row(`legacy-${index}`, now - 50_000 + index)),
-    ),
+    JSON.stringify(Array.from({ length: 12_000 }, (_, index) => row("claude:a", now - 20_000 + index))),
   );
-  const { seen, unmount } = await mount();
-  expect(seen.at(-1)).toBe(1000);
-  const foreignKey = `${segmentPrefix}other-window`;
-  const first = JSON.stringify([row("other", now + 1, "weekly")]);
-  localStorage.setItem(foreignKey, first);
-  const parse = vi.spyOn(JSON, "parse");
-  await act(async () =>
-    window.dispatchEvent(new StorageEvent("storage", { key: foreignKey, newValue: first })),
-  );
-  const parsed = parse.mock.calls.map(([text]) => String(text));
-  parse.mockRestore();
-  expect(seen.at(-1)).toBe(1001);
-  expect(parsed.filter((text) => text.length > 1_000)).toEqual([]);
-  expect(parsed).toContain(first);
-  // The other window appends again before this window folds; no event has arrived yet.
-  localStorage.setItem(
-    foreignKey,
-    JSON.stringify([row("other", now + 1, "weekly"), row("other", now + 2, "weekly")]),
-  );
-  await act(async () => {
-    for (let index = 0; index < 500; index++)
-      recordRateLimitHistory(`own-${index}`, reading(now + 10 + index));
+  mocks.host.mockResolvedValueOnce(undefined);
+  await history.handOverLegacyQuotaHistory();
+  expect(mocks.request).not.toHaveBeenCalled();
+  expect(localStorage.getItem(key)).not.toBeNull();
+  mocks.host.mockResolvedValue(machine);
+  mocks.request.mockResolvedValue({ imported: 5_000 });
+  await history.handOverLegacyQuotaHistory();
+  expect(mocks.request.mock.calls.map(([, , params]) => params.samples.length)).toEqual([
+    5_000, 5_000, 2_000,
+  ]);
+  expect(localStorage.getItem(key)).toBeNull();
+  await history.handOverLegacyQuotaHistory();
+  expect(mocks.request).toHaveBeenCalledTimes(3);
+});
+
+it("keeps a key another window rewrote while the import was in flight", async () => {
+  localStorage.setItem(key, JSON.stringify([row("claude:a", Date.now() - 1_000)]));
+  mocks.request.mockImplementationOnce(async () => {
+    localStorage.setItem(key, JSON.stringify([row("claude:a", Date.now())]));
+    return { imported: 1 };
   });
-  expect(segmentKeys()).toEqual([]);
-  expect(JSON.parse(localStorage.getItem(key)!)).toHaveLength(1000 + 2 + 500);
-  expect(seen.at(-1)).toBe(1502);
-  await unmount();
+  await history.importLegacyQuotaHistory(machine);
+  expect(localStorage.getItem(key)).not.toBeNull();
 });
 
-it("folds segments left by closed windows when a window starts", async () => {
-  const now = Date.now();
-  for (let index = 0; index < 9; index++)
-    localStorage.setItem(
-      `${segmentPrefix}closed-${index}`,
-      JSON.stringify([row(`closed-${index}`, now - 1000 + index)]),
-    );
-  const { seen, unmount } = await mount();
-  expect(seen.at(-1)).toBe(9);
-  expect(segmentKeys()).toEqual([]);
-  expect(JSON.parse(localStorage.getItem(key)!)).toHaveLength(9);
-  await unmount();
+it("shows the Host's history and reports a Host without it as unavailable, not empty", async () => {
+  mocks.host.mockResolvedValueOnce(undefined);
+  const missing = await mount();
+  await vi.waitFor(() => expect(missing.seen.at(-1)).toEqual({ state: "unavailable", count: 0 }));
+  await missing.unmount();
+
+  mocks.host.mockResolvedValue(machine);
+  mocks.request.mockResolvedValue({
+    environmentId: "env",
+    samples: [row("claude:a", Date.now() - 1_000)],
+    truncated: false,
+  });
+  const ready = await mount();
+  expect(ready.seen[0]).toEqual({ state: "loading", count: 0 });
+  await vi.waitFor(() => expect(ready.seen.at(-1)).toEqual({ state: "ready", count: 1 }));
+  expect(mocks.request).toHaveBeenCalledWith(
+    "local",
+    "usage.quotaHistory.read",
+    { sinceMs: expect.any(Number) },
+    false,
+    false,
+    "env",
+  );
+  await ready.unmount();
 });
 
-it("ignores an unreadable segment and keeps the readable history", () => {
-  const now = Date.now();
-  localStorage.setItem(key, JSON.stringify([row("kept", now - 10)]));
-  localStorage.setItem(`${segmentPrefix}broken`, "{not json");
-  recordRateLimitHistory("fresh", reading(now));
-  expect(stored().map((sample) => sample.account)).toEqual(["kept", "fresh"]);
+it("reports a failed read as an error", async () => {
+  mocks.host.mockResolvedValue(machine);
+  mocks.request.mockRejectedValue(new Error("Host failed"));
+  const failed = await mount();
+  // The hook retries once (about a second) before it reports the failure.
+  await vi.waitFor(() => expect(failed.seen.at(-1)).toEqual({ state: "error", count: 0 }), {
+    timeout: 5_000,
+  });
+  await failed.unmount();
 });

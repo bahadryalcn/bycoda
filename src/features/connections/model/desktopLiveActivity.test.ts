@@ -46,7 +46,14 @@ describe("remote command notices", () => {
     );
     expect(applied).toBe(true);
     expect(notices()).toEqual([
-      { scope: { cwd: "/project" }, kind: "stopped", done: 1, failed: 0, devices: ["Phone"] },
+      {
+        scope: { cwd: "/project" },
+        kind: "stopped",
+        done: 1,
+        failed: 0,
+        devices: ["Phone"],
+        failedDevices: [],
+      },
     ]);
   });
 
@@ -98,7 +105,14 @@ describe("run lease take-back", () => {
     );
     expect(stop).toHaveBeenCalledTimes(2);
     expect(notices()).toEqual([
-      { scope: { cwd: "/project" }, kind: "takenOver", done: 1, failed: 0, devices: [] },
+      {
+        scope: { cwd: "/project" },
+        kind: "takenOver",
+        done: 1,
+        failed: 0,
+        devices: [],
+        failedDevices: [],
+      },
     ]);
   });
 });
@@ -120,7 +134,7 @@ describe("remote inbox jobs", () => {
   it("records a finished write", async () => {
     await run(write, async () => ({}));
     expect(notices()).toEqual([
-      { scope: "inbox", kind: "inbox", done: 1, failed: 0, devices: ["Laptop"] },
+      { scope: "inbox", kind: "inbox", done: 1, failed: 0, devices: ["Laptop"], failedDevices: [] },
     ]);
   });
 

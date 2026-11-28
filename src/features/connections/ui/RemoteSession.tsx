@@ -188,7 +188,8 @@ import { useAttachmentOwnerReconcile } from "../model/useAttachmentOwnerReconcil
 import { useQueuedSendDrain } from "../model/useQueuedSendDrain";
 import { useRemotePageCacheRestore } from "../model/useRemotePageCacheRestore";
 import { localSessionPagePreview } from "../model/localSessionPagePreview";
-import { useSharedRemoteQueue } from "../model/useSharedRemoteQueue";
+import { registerRemoteStatusReader } from "../model/remoteStatusReads";
+import { REMOTE_QUEUE_READ_GRACE_MS, useSharedRemoteQueue } from "../model/useSharedRemoteQueue";
 import {
   registerDeliveryResolver,
   requestDeliveryReview,
@@ -206,10 +207,12 @@ import {
   describeRemoteError,
   isConnectionFailure,
   isTransientTransportError,
+  presentRemoteError,
   remoteErrorText,
 } from "../model/remoteFailure";
 import { errorText } from "../../../shared/lib/errors";
 import { useGracedFailure } from "../model/transientFailure";
+import { isQueueRecordPending } from "../model/remoteQueueReadFailure";
 import {
   classifyCommandFailure,
   COMMAND_RETRY_AUTOMATIC_LIMIT,
@@ -225,6 +228,12 @@ import {
   type RemoteProject,
 } from "../model/remoteProjects";
 import { carryModelSettings, findRemoteModel, sameModelSettings } from "../model/remoteModels";
+import {
+  machineDraftConfiguration,
+  markRemoteDraftSeeded,
+  useMachineProviderDefaults,
+} from "../model/machineDraftDefaults";
+import { loadLastModelChoice } from "../../sessions/public/models";
 import {
   isRemoteProvider,
   REMOTE_PROVIDERS,
@@ -859,7 +868,10 @@ function ConnectedRemoteSession({
     unseenActive ||
     (startingActive && !starting?.draft) ||
     pendingSendActive;
-  const sharedQueueEnabled = !!descriptor?.capabilities.includes("sessions.queue");
+  // A conversation the host confirmed deleted has no queue to read: asking again only
+  // repeats the refusal. Its saved local copy stays readable through the fallback.
+  const sharedQueueEnabled =
+    !!descriptor?.capabilities.includes("sessions.queue") && !remoteDeleted;
   const queue = useSharedRemoteQueue(
     activeSessionId,
     machine.id,
@@ -941,6 +953,8 @@ function ConnectedRemoteSession({
     let controlChannelFailed = false;
     let failed = 0;
     let polling = false;
+    // The app asked this hidden tab to read once: its machine lists a different state.
+    let statusReadRequested = false;
     let ownerReadPending = false;
     let ownerResetGeneration = 0;
     const historyGeneration = createRemoteHistoryGeneration();
@@ -1180,6 +1194,7 @@ function ConnectedRemoteSession({
           );
         }
         if (
+          !statusReadRequested &&
           cachedDescriptors.get(machine.id)?.capabilities.includes("machine.changes") &&
           (!visibleRef.current || document.hidden)
         ) {
@@ -1189,6 +1204,7 @@ function ConnectedRemoteSession({
           reportRemoteMachineStatus(machine.id, true);
           return;
         }
+        statusReadRequested = false;
         const known = historyGeneration.known(
           snapshotRef.current !== diskPage.current &&
             !forceTailRead.current &&
@@ -1434,7 +1450,13 @@ function ConnectedRemoteSession({
     wake.current = onVisibility;
     document.addEventListener("visibilitychange", onVisibility);
     void poll();
+    const unregisterStatusReader = registerRemoteStatusReader(shell.id, () => {
+      if (bindingGen.isDeleted(bindingKey)) return;
+      statusReadRequested = true;
+      void poll();
+    });
     return () => {
+      unregisterStatusReader();
       disposed = true;
       wake.current = () => {};
       clearTimeout(timer);
@@ -1472,12 +1494,53 @@ function ConnectedRemoteSession({
     () => (descriptor?.providers ?? []).filter(isRemoteProvider),
     [descriptor],
   );
-  // A new session starts with the tab's model when the host offers it, and
-  // otherwise with the host's first model. Settings follow the host's entry:
-  // the same id can differ between machines, such as `claude:opus` offering a
-  // 1M context only on an account that has it.
+  // A new draft first takes the machine's own provider defaults (its Host keeps them), as a
+  // conversation started on that machine would; a choice made in this draft is kept. Older Hosts
+  // without the defaults keep the tab's model.
+  const draftSeedKey = `bycoda.remoteDraftSeeded:${machine.environmentId}:${shell.id}:${project.cwd}`;
+  const draftSeeded = useRef<boolean | undefined>(undefined);
+  draftSeeded.current ??= !!sessionId || localStorage.getItem(draftSeedKey) === "1";
+  const markDraftSeeded = () => markRemoteDraftSeeded(draftSeeded, draftSeedKey);
+  const machineDefaults = useMachineProviderDefaults({
+    machineId: machine.id,
+    environmentId: machine.environmentId,
+    capabilities: descriptor?.capabilities,
+    enabled: online && !sessionId && !draftSeeded.current,
+  });
+  // A new session starts with the machine's defaults (above), else the tab's model when the
+  // host offers it, and otherwise with the host's first model. Settings follow the host's
+  // entry: the same id can differ between machines, such as `claude:opus` offering a 1M
+  // context only on an account that has it.
   useEffect(() => {
-    if (!online || sessionId || !catalog || !providers.length) return;
+    if (sessionId) {
+      // The conversation exists: its draft marker is no longer needed.
+      localStorage.removeItem(draftSeedKey);
+      return;
+    }
+    if (!online || !catalog || !providers.length) return;
+    if (!draftSeeded.current) {
+      if (machineDefaults === undefined) return;
+      markRemoteDraftSeeded(draftSeeded, draftSeedKey);
+      const seeded =
+        machineDefaults &&
+        machineDraftConfiguration({
+          document: machineDefaults,
+          hostPath: projectless ? undefined : project.cwd,
+          projectKey: projectless ? undefined : project.key,
+          providers,
+          models: (harness) => catalog.models[harness] ?? [],
+          accounts: catalog.accounts,
+          sticky: loadLastModelChoice(),
+        });
+      if (seeded) {
+        setDraft((current) => ({
+          ...current,
+          ...seeded,
+          providerAccountId: seeded.providerAccountId,
+        }));
+        return;
+      }
+    }
     const harness = providers.includes(draft.harness) ? draft.harness : providers[0];
     const models = catalog.models[harness] ?? [];
     const model =
@@ -1499,7 +1562,19 @@ function ConnectedRemoteSession({
             providerAccountId: current.harness === harness ? current.providerAccountId : undefined,
           };
     });
-  }, [online, catalog, providers, sessionId, draft.harness, draft.model]);
+  }, [
+    online,
+    catalog,
+    providers,
+    sessionId,
+    draft.harness,
+    draft.model,
+    machineDefaults,
+    draftSeedKey,
+    projectless,
+    project.cwd,
+    project.key,
+  ]);
 
   const saved: Configuration | undefined = hostSession && {
     harness: hostSession.harness as RemoteProvider,
@@ -1557,7 +1632,11 @@ function ConnectedRemoteSession({
         ...update(changes ?? saved),
         authorityGeneration: remoteIntentAuthority(snapshot).authorityGeneration,
       });
-    else setDraft(update);
+    else {
+      // The owner chose for this draft: the machine's defaults no longer replace it.
+      markDraftSeeded();
+      setDraft(update);
+    }
   };
 
   const accountAvailable = (provider: "codex" | "claude" | "grok", accountId: string): boolean => {
@@ -3338,10 +3417,14 @@ function ConnectedRemoteSession({
   const outageShownCentrally = useConnectionErrorShownCentrally(error);
   const waitingForReconnect =
     !!pending && !sending && !retryStopped && !online && !pendingNeedsConfirmation;
-  // A busy host (deadline, overload) is read again quietly first; sending stays held meanwhile.
+  // A busy host (deadline, overload) or a conversation whose Host record is not written yet
+  // is read again quietly first; only a lasting failure is shown. Sending stays held meanwhile.
+  const queueRecordPending = isQueueRecordPending(queue.error);
   const { pending: queueRetrying, visibleError: queueProblem } = useGracedFailure({
     error: queue.error,
     retry: queue.retryRead,
+    defer: queueRecordPending,
+    ...(queueRecordPending ? { graceMs: REMOTE_QUEUE_READ_GRACE_MS } : {}),
     scope: questionDraftScope,
   });
   const notice =
@@ -4338,8 +4421,17 @@ function ConnectedRemoteSession({
           ),
         );
       const generation = followUpGeneration.current;
-      if (!(await queue.prepareSend(true)))
-        throw new Error(t("The queue could not be synchronized. Retry before sending."));
+      if (!(await queue.prepareSend(true))) {
+        // Name why the queue could not be read (a busy Host says so) rather than a bare failure.
+        const reason = queue.currentError();
+        throw new Error(
+          reason
+            ? t("The queue could not be synchronized: {p0}", {
+                p0: presentRemoteError(reason, { explicit: true }),
+              })
+            : t("The queue could not be synchronized. Retry before sending."),
+        );
+      }
       if (generation !== followUpGeneration.current || !alive.current) return false;
       const message = queue.current().messages.find((entry) => entry.id === id);
       if (!message) return false;

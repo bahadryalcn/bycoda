@@ -110,6 +110,11 @@ export function CrewsTeams({
               layout={shown}
               deleteSupported={data.deleteSupported}
               canOpenCoordinator={!!onOpenSession}
+              startDisabledReason={
+                data.taskExecutionSupported
+                  ? undefined
+                  : t("This host does not support crew work yet.")
+              }
               onStart={() => setDialog({ kind: "start", definitionId: crew.id })}
               onPick={(id, single) => {
                 if (id === "open" && single) openCoordinator(single);

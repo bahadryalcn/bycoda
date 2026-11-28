@@ -135,3 +135,43 @@ it("keeps Inbox tabs scoped to the selected project while a projectless chat rem
     vi.unstubAllGlobals();
   }
 });
+
+it("shows the tabs of the project's copy on another machine in one strip", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  const copy = "remote://mac/Users/owner/repo";
+  const sessions = [
+    newDefaultSession("/repo"),
+    newDefaultSession(copy),
+    { ...newDefaultSession(copy), worktreeCwd: `${copy}-feature` },
+    newDefaultSession("/other"),
+  ];
+  const tabs = sessions.map((session) => newTab(session.id));
+  function Harness({ projectCopies }: { projectCopies: string[] }) {
+    const deck = useWorktreeDeckTabs({
+      tabs,
+      sessions,
+      sidebarCwd: "/repo",
+      projectCwd: "/repo",
+      projectCopies,
+      activeTabId: tabs[0].id,
+      projectWorktree: undefined,
+      tabWorkspace: (tab, list) =>
+        list.find((session) => session.id === tab.focusedId)?.worktreeCwd ?? null,
+      workspaceNavigation: { revision: 0 },
+      inboxViewOpen: false,
+    });
+    // The copy's other worktree stays hidden like one of this copy's own would.
+    expect(deck.deckProjectTabs.map((tab) => tab.id)).toEqual(
+      projectCopies.length ? [tabs[0].id, tabs[1].id] : [tabs[0].id],
+    );
+    return null;
+  }
+  try {
+    await act(async () => root.render(createElement(Harness, { projectCopies: [] })));
+    await act(async () => root.render(createElement(Harness, { projectCopies: [copy] })));
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});

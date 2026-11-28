@@ -206,7 +206,7 @@ export function createVoiceWorkspaceActions(
       const prompt = typeof args.prompt === "string" ? args.prompt : "";
       if (args.submit === true && !prompt.trim())
         throw new Error("Work cannot be submitted without a prompt.");
-      const id = await fn({
+      const created = await fn({
         projectPath: path,
         requestId: clean(args.requestId, "requestId"),
         prompt,
@@ -215,18 +215,29 @@ export function createVoiceWorkspaceActions(
         ...(args.harness === undefined ? {} : { harness: clean(args.harness, "harness", 200) }),
         ...(args.model === undefined ? {} : { model: clean(args.model, "model", 200) }),
       });
-      const sessionId = clean(id, "created session ID");
+      const submitted = args.submit === true && typeof created === "string";
+      const sessionId = clean(
+        typeof created === "string" ? created : created.notSubmitted,
+        "created session ID",
+      );
       // Work the Assistant starts is followed automatically; a failed follow never fails the create.
-      if (args.submit === true)
-        await Promise.resolve(read().onFollowCreated?.({ sessionId, projectPath: path })).catch(
-          (error: unknown) => console.warn("Host session follow failed", error),
-        );
+      if (submitted)
+        await Promise.resolve(
+          read().onFollowCreated?.({ sessionId, projectPath: path, prompt }),
+        ).catch((error: unknown) => console.warn("Host session follow failed", error));
       return {
         action,
         status: "accepted",
         projectPath: path,
         sessionId,
-        submitted: args.submit === true,
+        submitted,
+        // The session is persisted either way: say so instead of failing a create that happened.
+        ...(args.submit === true && !submitted
+          ? {
+              error: "The session was created, but it did not accept the work.",
+              next: "Tell the owner. Send the work to this sessionId with workspace.sessions.submit; do not create another session.",
+            }
+          : {}),
       };
     }
     const id = clean(args.sessionId, "sessionId");

@@ -140,6 +140,8 @@ export type SessionSummary = DelegationCollectionMetadata & {
   archived?: boolean;
   pinned?: boolean;
   draft?: boolean;
+  /** Another machine's composer holds unsent text for this session (remote rows only). */
+  unsentDraft?: boolean;
   linkedWorkItem?: LinkedWorkItem;
   automationId?: string;
 };
@@ -411,7 +413,38 @@ function incrementalBlocks(session: Session): PersistedBlock[] {
 
 const sessionWriteQueues = new Map<string, Promise<unknown>>();
 const sessionWriteLeadById = new Map<string, string>();
-const deletedSessionIds = new Set<string>();
+const deletedSessionListeners = new Set<() => void>();
+let deletedSessionsRevision = 0;
+function deletedSessionsChanged(): void {
+  deletedSessionsRevision++;
+  for (const listener of deletedSessionListeners) listener();
+}
+/** Observable so summaries this window cannot clear itself (another window's
+ * Activity rows) disappear once a delete or a failed open confirms the loss. */
+const deletedSessionIds = new (class extends Set<string> {
+  override add(sessionId: string): this {
+    if (this.has(sessionId)) return this;
+    super.add(sessionId);
+    deletedSessionsChanged();
+    return this;
+  }
+  override delete(sessionId: string): boolean {
+    const removed = super.delete(sessionId);
+    if (removed) deletedSessionsChanged();
+    return removed;
+  }
+})();
+
+export function subscribeDeletedSessions(listener: () => void): () => void {
+  deletedSessionListeners.add(listener);
+  return () => {
+    deletedSessionListeners.delete(listener);
+  };
+}
+
+export function getDeletedSessionsRevision(): number {
+  return deletedSessionsRevision;
+}
 
 /**
  * Newest not-yet-started live snapshot per session. A live write waits in the
@@ -1380,6 +1413,18 @@ export function getSession(
 
 export function isSessionDeleted(sessionId: string): boolean {
   return deletedSessionIds.has(sessionId);
+}
+
+/**
+ * Whether the stored transcript already holds every block this copy would
+ * persist. A save that lost its revision check to another writer then has
+ * nothing of this copy left to keep.
+ */
+export async function storeCoversSession(session: Session): Promise<boolean> {
+  const stored = await getSession(session.id);
+  if (!stored) return false;
+  const storedIds = new Set(stored.blocks.map((block) => block.id));
+  return session.blocks.every((block) => !storedBlockForm(block) || storedIds.has(block.id));
 }
 
 /** Check layout references without hydrating every inactive transcript. */

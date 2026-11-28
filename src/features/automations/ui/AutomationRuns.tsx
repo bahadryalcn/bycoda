@@ -210,6 +210,14 @@ function runTriggerMeta(
   if (draft.hostTrigger?.kind === "continuous")
     return { kind: "time", label: automationScheduleLabel(draft) };
   if (draft.hostTrigger?.kind === "event") return { kind: "tasks", label: draft.hostTrigger.event };
+  // A one-time run's time trigger is only a placeholder; its label names the exact time.
+  if (draft.hostRunAt !== undefined && run.trigger === "scheduled")
+    return {
+      kind: "time",
+      get label() {
+        return t("Scheduled · {p0}", { p0: automationScheduleLabel(draft) });
+      },
+    };
   if (run.trigger === "event") {
     const kind = run.eventKind ?? draft.triggerKind;
     const event = run.event ?? draft.triggerEvent;

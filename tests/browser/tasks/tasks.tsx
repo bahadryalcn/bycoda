@@ -1296,6 +1296,7 @@ void languageReady
     }
   })
   .then(() => setLanguagePreference(query.get("lang") === "tr" ? "tr" : "en"))
+  .then(() => document.documentElement.classList.toggle("theme-light", query.get("theme") === "light"))
   .then(() =>
     createRoot(document.getElementById("root")!).render(
       <QueryClientProvider

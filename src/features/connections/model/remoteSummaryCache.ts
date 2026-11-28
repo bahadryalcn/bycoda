@@ -108,6 +108,29 @@ function syncIndex(): Map<string, number> {
   return next;
 }
 
+/**
+ * Frees localStorage for state that must persist (a queue record, an attachment claim) by
+ * dropping every cached summary and any queued write. Lists reload from their machines.
+ */
+export function evictRemoteSummaryCache(): number {
+  pending.clear();
+  pendingBytes = 0;
+  if (flushTimer) clearTimeout(flushTimer);
+  flushTimer = undefined;
+  const entries = syncIndex();
+  let removed = 0;
+  try {
+    for (const entry of [...entries.keys()]) {
+      localStorage.removeItem(entry);
+      track(entry);
+      removed++;
+    }
+  } finally {
+    knownLength = localStorage.length;
+  }
+  return removed;
+}
+
 export function writeRemoteSummaryCache(key: string, value: string): void {
   if (!key.startsWith(PREFIX)) throw new Error("Invalid summary cache key");
   const size = value.length * 2;

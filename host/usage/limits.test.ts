@@ -2,6 +2,7 @@ import { beforeEach, expect, it } from "vitest";
 import { windowReading } from "./limits-pace";
 import { parseClaudeUsage, parseCodexLimits, resetTimestamp } from "./limits-parse";
 import { clearLimitsCache, readDesktopQuota, readUsageLimits } from "./limits-report";
+import { setHostQuotaHistory, type QuotaHistoryStore } from "./quota-history";
 
 const NOW = Date.parse("2026-11-09T12:00:00Z");
 const week = 10_080;
@@ -86,6 +87,33 @@ it("normalises reset timestamps", () => {
 });
 
 beforeEach(clearLimitsCache);
+
+it("records each new good reading once into the Host quota history, never pi accounts", async () => {
+  const recorded: Array<{ account: string; at: number; weekly?: number }> = [];
+  setHostQuotaHistory({
+    record: async (account: string, limits: { weekly?: { usedPercent: number } }, at: number) => {
+      recorded.push({ account, at, weekly: limits.weekly?.usedPercent });
+    },
+  } as unknown as QuotaHistoryStore);
+  try {
+    const deps = {
+      environmentId: "env-history",
+      now: () => NOW,
+      accounts: async () => ({}),
+      fetchAccount: async () => ({
+        status: "ok" as const,
+        limits: parseClaudeUsage({ seven_day: { utilization: 41 } }),
+      }),
+    };
+    await readDesktopQuota(deps, { provider: "claude", accountId: "work" }, "read");
+    // A cached answer is not a new reading.
+    await readDesktopQuota(deps, { provider: "claude", accountId: "work" }, "read");
+    await readDesktopQuota(deps, { provider: "pi-anthropic", accountId: "default" }, "read");
+    expect(recorded).toEqual([{ account: "claude:work", at: NOW, weekly: 41 }]);
+  } finally {
+    setHostQuotaHistory(undefined);
+  }
+});
 
 it("joins scoped reads, retains the timestamp on 429 and skips unrelated accounts", async () => {
   let now = NOW;

@@ -90,7 +90,6 @@ type ProjectRow = {
     collapseKey: string;
     collapsed: boolean;
     sessions: SessionSummary[];
-    total: number;
   };
   /** Set on the row that loads a segment's next page once it scrolls into view. */
   loader?: CatalogSegmentKey;
@@ -131,6 +130,7 @@ export function GlobalSessionListWindow({
   busyIds,
   doneIds,
   approvalIds,
+  stateOf,
   paging,
   onlySettled = false,
   onArchiveSettled,
@@ -148,6 +148,8 @@ export function GlobalSessionListWindow({
   busyIds: ReadonlySet<string>;
   doneIds: ReadonlySet<string>;
   approvalIds: ReadonlySet<string>;
+  /** Each row's status; project headers mark failed, interrupted and draft rows from it. */
+  stateOf?: (session: SessionSummary) => SessionRowStatusKind;
   /** Absent for a fully loaded list (tests, fixtures). */
   paging?: GlobalSessionPaging;
   /** The Settled filter is on: every listed session is settled. */
@@ -198,7 +200,6 @@ export function GlobalSessionListWindow({
           collapseKey: globalSectionCollapseKey(section, view)!,
           collapsed,
           sessions: section.sessions,
-          total: section.total,
         },
       });
     } else if (view.groupBy === "state") {
@@ -287,6 +288,7 @@ export function GlobalSessionListWindow({
               <SectionLabel className="px-2.5 py-2">{row.label}</SectionLabel>
             </li>
           );
+        const states = new Set(stateOf ? project.sessions.map(stateOf) : []);
         return (
           <li
             {...virtual}
@@ -301,7 +303,15 @@ export function GlobalSessionListWindow({
               <FolderRow
                 folder={{ name: row.label }}
                 sessions={project.sessions}
-                total={project.total}
+                showCount={false}
+                issue={
+                  states.has("failed")
+                    ? "failed"
+                    : states.has("interrupted")
+                      ? "interrupted"
+                      : undefined
+                }
+                draft={states.has("draft")}
                 expanded={!project.collapsed}
                 busy={project.sessions.some((session) => busyIds.has(session.id))}
                 done={project.sessions.some((session) => doneIds.has(session.id))}

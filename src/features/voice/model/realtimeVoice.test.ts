@@ -914,6 +914,7 @@ it.each(["xai", "openai"] as const)(
       );
       expect(socket.sent().some((event) => event.type === "conversation.item.delete")).toBe(false);
       expect(socket.sent().filter((event) => event.type === "response.create")).toHaveLength(1);
+      socket.emit({ type: "response.created", response: { id: "r1" } });
       await vi.advanceTimersByTimeAsync(30_000);
       expect(events.error).not.toHaveBeenCalled();
       expect(events.tool).not.toHaveBeenCalled();
@@ -2274,7 +2275,7 @@ it("waits for a natural mid-sentence pause before ending the turn", async () => 
   expect(appends()).toHaveLength(0);
   for (let i = 0; i < 9; i++) pushFrame(speech);
   for (let i = 0; i < 30; i++) pushFrame(new Int16Array(1024));
-  expect(appends()).toHaveLength(1);
+  expect(commitsOf(sockets[0])).toHaveLength(1);
   voice.close();
 });
 
@@ -2566,6 +2567,7 @@ it("accepts a slow commit ACK that arrives inside the wait", async () => {
       item_id: "slow",
       transcript: "geç geldi",
     });
+    sockets[0].emit({ type: "response.created", response: { id: "r1" } });
     await vi.advanceTimersByTimeAsync(15_000);
     expect(events.transcript).toHaveBeenCalledExactlyOnceWith("geç geldi");
     expect(events.error).not.toHaveBeenCalled();
@@ -3022,6 +3024,9 @@ it("emits the fail state and one session summary when the commit is never acknow
         responses: 0,
         toolCalls: 0,
         toolResultsDropped: 0,
+        accepted: 0,
+        intercepted: 0,
+        unanswered: 0,
         firstAudioMedianMs: undefined,
       },
     ]);
@@ -3097,4 +3102,592 @@ it("never puts transcripts, provider messages or tool arguments into a diagnosti
   socket.onclose?.({ code: 1006, wasClean: false });
   expect(events.diagnostic.mock.calls.length).toBeGreaterThan(3);
   expect(JSON.stringify(events.diagnostic.mock.calls)).not.toMatch(/PRIVATE/);
+});
+
+const SPEECH_LOST = "Some of your speech was lost. Please say it again.";
+
+function speechFrames(count: number, silence = 30) {
+  const speech = Int16Array.from({ length: 1024 }, (_, i) =>
+    Math.round(4000 * Math.sin((2 * Math.PI * 150 * i) / 24000)),
+  );
+  for (let i = 0; i < count; i++) pushFrame(speech);
+  for (let i = 0; i < silence; i++) pushFrame(new Int16Array(1024));
+}
+const commitsOf = (socket: Socket) =>
+  socket.sent().filter((event) => event.type === "input_audio_buffer.commit");
+
+it("holds a candidate while a tool call is pending and commits it after the result is sent", async () => {
+  setup();
+  let settle!: (value: unknown) => void;
+  const events = {
+    ...callbacks(),
+    tool: vi.fn(
+      () =>
+        new Promise<unknown>((resolve) => {
+          settle = resolve;
+        }),
+    ),
+  };
+  const voice = new RealtimeVoice("openai", events, "tr");
+  await voice.connect(secret("openai"));
+  const socket = sockets[0];
+  acceptInput(socket, "Ara");
+  socket.emit({ type: "response.created", response: { id: "r1" } });
+  socket.emit({
+    type: "response.function_call_arguments.done",
+    response_id: "r1",
+    call_id: "c1",
+    name: "app_tool_call",
+    arguments: "{}",
+  });
+  expect(commitsOf(socket)).toHaveLength(1);
+  speechFrames(9);
+  expect(commitsOf(socket)).toHaveLength(1);
+  settle({ ok: true });
+  await vi.waitFor(() => expect(commitsOf(socket)).toHaveLength(2));
+  const sent = socket.sent();
+  const outputAt = sent.findIndex((event) => event.item?.type === "function_call_output");
+  const secondCommit = sent.map((event) => event.type).lastIndexOf("input_audio_buffer.commit");
+  expect(outputAt).toBeGreaterThan(-1);
+  expect(secondCommit).toBeGreaterThan(outputAt);
+  voice.close();
+});
+
+it("commits a spoken answer while present_choices waits for the owner, and resolves it", async () => {
+  setup();
+  let settle: ((value: unknown) => void) | undefined;
+  const events = {
+    ...callbacks(),
+    tool: vi.fn(
+      () =>
+        new Promise<unknown>((resolve) => {
+          settle = resolve;
+        }),
+    ),
+    interceptTranscript: vi.fn((text: string) => {
+      settle?.({ kind: "answered", answer: text });
+      return !!settle;
+    }),
+  };
+  const voice = new RealtimeVoice("openai", events, "tr");
+  await voice.connect(secret("openai"));
+  const socket = sockets[0];
+  acceptInput(socket, "Hangisi?");
+  socket.emit({ type: "response.created", response: { id: "r1" } });
+  socket.emit({
+    type: "response.function_call_arguments.done",
+    response_id: "r1",
+    call_id: "choice",
+    name: "present_choices",
+    arguments: "{}",
+  });
+  socket.emit({ type: "response.done", response: { id: "r1", output: [] } });
+  expect(commitsOf(socket)).toHaveLength(1);
+  acceptInput(socket, "ilki", "answer");
+  expect(commitsOf(socket)).toHaveLength(2);
+  expect(events.interceptTranscript).toHaveBeenCalledWith("ilki");
+  await vi.waitFor(() =>
+    expect(socket.sent()).toContainEqual(
+      expect.objectContaining({
+        type: "conversation.item.create",
+        item: expect.objectContaining({ type: "function_call_output", call_id: "choice" }),
+      }),
+    ),
+  );
+  voice.close();
+});
+
+it("sends a long candidate as bounded appends before one commit", async () => {
+  setup();
+  const voice = new RealtimeVoice("openai", callbacks(), "tr");
+  await voice.connect(secret("openai"));
+  speechFrames(1000);
+  const appends = sockets[0].sent().filter((event) => event.type === "input_audio_buffer.append");
+  expect(appends.length).toBeGreaterThan(1);
+  for (const append of appends) expect(String(append.audio).length).toBeLessThanOrEqual(100_000);
+  expect(commitsOf(sockets[0])).toHaveLength(1);
+  voice.close();
+});
+
+it("rejects a pending commit with speechLost when the provider reports an unrelated error", async () => {
+  vi.useFakeTimers();
+  try {
+    const events = callbacks();
+    const voice = await connectedWithFakeTimers(events);
+    candidateAudio();
+    sockets[0].emit({ type: "error", error: { code: "rate_limit_exceeded", message: "slow" } });
+    expect(sockets[0].sent()).toContainEqual({ type: "input_audio_buffer.clear" });
+    expect(events.error).toHaveBeenCalledExactlyOnceWith("slow", false, {
+      recoverable: true,
+      code: "rate_limit_exceeded",
+      speechLost: true,
+    });
+    sockets[0].emit({ type: "input_audio_buffer.cleared" });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(events.error).toHaveBeenCalledTimes(1);
+    expect(sockets[0].close).not.toHaveBeenCalled();
+    voice.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("clears a slow commit and keeps the session when the provider is still alive (D4)", async () => {
+  vi.useFakeTimers();
+  try {
+    const events = callbacks();
+    const voice = await connectedWithFakeTimers(events, "xai");
+    candidateAudio();
+    await vi.advanceTimersByTimeAsync(12_000);
+    sockets[0].emit({ type: "rate_limits.updated" });
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(sockets[0].sent()).toContainEqual({ type: "input_audio_buffer.clear" });
+    expect(events.error).toHaveBeenCalledExactlyOnceWith(SPEECH_LOST, false, {
+      recoverable: true,
+      code: "audio-commit-unacknowledged",
+      speechLost: true,
+    });
+    expect(sockets[0].close).not.toHaveBeenCalled();
+    // The next candidate waits for the clear acknowledgement, then goes out normally.
+    candidateAudio();
+    expect(commitsOf(sockets[0])).toHaveLength(1);
+    sockets[0].emit({ type: "input_audio_buffer.cleared" });
+    expect(commitsOf(sockets[0])).toHaveLength(2);
+    voice.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps a 62 s monologue as one committed candidate", async () => {
+  setup();
+  const voice = new RealtimeVoice("openai", callbacks(), "tr");
+  await voice.connect(secret("openai"));
+  speechFrames(3000);
+  expect(commitsOf(sockets[0])).toHaveLength(1);
+  const sent = sockets[0].sent().filter((event) => event.type === "input_audio_buffer.append");
+  // 3000 frames of 1024 samples, as base64 of 16-bit samples: one candidate holds all of it.
+  expect(sent.reduce((sum, event) => sum + String(event.audio).length, 0)).toBeGreaterThan(
+    8_000_000,
+  );
+  voice.close();
+});
+
+it("tells the owner when a queued candidate is dropped instead of dropping it silently", async () => {
+  setup();
+  const events = callbacks();
+  const voice = new RealtimeVoice("openai", events, "tr");
+  await voice.connect(secret("openai"));
+  for (let i = 0; i < 3; i++) speechFrames(9);
+  expect(events.error).not.toHaveBeenCalled();
+  speechFrames(9);
+  expect(events.error).toHaveBeenCalledExactlyOnceWith(SPEECH_LOST, false, {
+    recoverable: true,
+    code: "speech-dropped",
+    speechLost: true,
+  });
+  voice.close();
+});
+
+it("ends a held long turn when the microphone is switched instead of joining it to the next turn", async () => {
+  setup();
+  const voice = new RealtimeVoice("openai", callbacks(), "tr");
+  await voice.connect(secret("openai"));
+  speechFrames(3000, 0);
+  expect(commitsOf(sockets[0])).toHaveLength(0);
+  await voice.switchMicrophone("usb-mic");
+  expect(commitsOf(sockets[0])).toHaveLength(1);
+  speechFrames(9);
+  sockets[0].emit({ type: "input_audio_buffer.committed", item_id: "a" });
+  expect(commitsOf(sockets[0])).toHaveLength(1);
+  voice.close();
+});
+
+it("resumes commits after a cleared commit without any cleared event and keeps the session", async () => {
+  vi.useFakeTimers();
+  try {
+    const events = callbacks();
+    const voice = await connectedWithFakeTimers(events, "xai");
+    candidateAudio();
+    await vi.advanceTimersByTimeAsync(12_000);
+    sockets[0].emit({ type: "rate_limits.updated" });
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(sockets[0].sent()).toContainEqual({ type: "input_audio_buffer.clear" });
+    candidateAudio();
+    expect(commitsOf(sockets[0])).toHaveLength(1);
+    // The next unrelated provider frame releases the fence.
+    sockets[0].emit({ type: "rate_limits.updated" });
+    expect(commitsOf(sockets[0])).toHaveLength(2);
+    sockets[0].emit({ type: "input_audio_buffer.committed", item_id: "n" });
+    expect(events.error).toHaveBeenCalledTimes(1);
+    expect(sockets[0].close).not.toHaveBeenCalled();
+    voice.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("releases the clear fence by timer when the provider stays silent", async () => {
+  vi.useFakeTimers();
+  try {
+    const events = callbacks();
+    const voice = await connectedWithFakeTimers(events, "xai");
+    candidateAudio();
+    await vi.advanceTimersByTimeAsync(12_000);
+    sockets[0].emit({ type: "rate_limits.updated" });
+    await vi.advanceTimersByTimeAsync(3_000);
+    candidateAudio();
+    expect(commitsOf(sockets[0])).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(commitsOf(sockets[0])).toHaveLength(2);
+    expect(sockets[0].close).not.toHaveBeenCalled();
+    voice.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("deletes the stale item the provider inserts for a cleared commit", async () => {
+  vi.useFakeTimers();
+  try {
+    const voice = await connectedWithFakeTimers(callbacks(), "xai");
+    candidateAudio();
+    await vi.advanceTimersByTimeAsync(12_000);
+    sockets[0].emit({ type: "rate_limits.updated" });
+    await vi.advanceTimersByTimeAsync(3_000);
+    sockets[0].emit({
+      type: "conversation.item.added",
+      item: { id: "stale", type: "message", role: "user" },
+    });
+    expect(sockets[0].sent()).toContainEqual({
+      type: "conversation.item.delete",
+      item_id: "stale",
+    });
+    voice.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps a pending commit when the provider error belongs to a response", async () => {
+  vi.useFakeTimers();
+  try {
+    const events = callbacks();
+    const voice = await connectedWithFakeTimers(events);
+    candidateAudio();
+    sockets[0].emit({
+      type: "error",
+      response_id: "r9",
+      error: { code: "rate_limit_exceeded", message: "slow" },
+    });
+    expect(sockets[0].sent()).not.toContainEqual({ type: "input_audio_buffer.clear" });
+    expect(events.error).toHaveBeenCalledExactlyOnceWith("slow", false, {
+      recoverable: true,
+      code: "rate_limit_exceeded",
+    });
+    voice.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("never binds the stale events of a dropped commit to the next commit", async () => {
+  vi.useFakeTimers();
+  try {
+    const events = callbacks();
+    const voice = await connectedWithFakeTimers(events, "xai");
+    const socket = sockets[0];
+    candidateAudio();
+    await vi.advanceTimersByTimeAsync(12_000);
+    socket.emit({ type: "rate_limits.updated" });
+    await vi.advanceTimersByTimeAsync(3_000);
+    candidateAudio();
+    // An unrelated frame releases the fence, so the next candidate is committed.
+    socket.emit({ type: "rate_limits.updated" });
+    expect(commitsOf(socket)).toHaveLength(2);
+    // The dropped commit's late events arrive first and are consumed as stale.
+    socket.emit({ type: "input_audio_buffer.committed", item_id: "stale" });
+    socket.emit({
+      type: "conversation.item.added",
+      item: { id: "stale", type: "message", role: "user" },
+    });
+    expect(socket.sent()).toContainEqual({ type: "conversation.item.delete", item_id: "stale" });
+    // The new candidate's own events bind and its transcript is accepted.
+    socket.emit({ type: "input_audio_buffer.committed", item_id: "fresh" });
+    socket.emit({
+      type: "conversation.item.added",
+      item: { id: "fresh", type: "message", role: "user" },
+    });
+    socket.emit({
+      type: "conversation.item.input_audio_transcription.completed",
+      item_id: "fresh",
+      transcript: "merhaba",
+    });
+    expect(events.transcript).toHaveBeenCalledExactlyOnceWith("merhaba");
+    expect(socket.sent()).not.toContainEqual({
+      type: "conversation.item.delete",
+      item_id: "fresh",
+    });
+    voice.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+async function dropTwoCommitsWithoutCleared(events: ReturnType<typeof callbacks>) {
+  const voice = await connectedWithFakeTimers(events, "xai");
+  const socket = sockets[0];
+  candidateAudio();
+  await vi.advanceTimersByTimeAsync(12_000);
+  socket.emit({ type: "rate_limits.updated" });
+  await vi.advanceTimersByTimeAsync(3_000);
+  candidateAudio();
+  socket.emit({ type: "rate_limits.updated" });
+  expect(commitsOf(socket)).toHaveLength(2);
+  // The provider never processed the first commit: the second one's events are eaten as stale.
+  socket.emit({ type: "input_audio_buffer.committed", item_id: "b" });
+  socket.emit({
+    type: "conversation.item.added",
+    item: { id: "b", type: "message", role: "user" },
+  });
+  await vi.advanceTimersByTimeAsync(12_000);
+  socket.emit({ type: "rate_limits.updated" });
+  await vi.advanceTimersByTimeAsync(3_000);
+  return { voice, socket };
+}
+
+it("does not mark a dropped commit stale again when its own events were already consumed", async () => {
+  vi.useFakeTimers();
+  try {
+    const events = callbacks();
+    const { voice, socket } = await dropTwoCommitsWithoutCleared(events);
+    const lost = { recoverable: true, code: "audio-commit-unacknowledged", speechLost: true };
+    expect(events.error).toHaveBeenCalledTimes(2);
+    expect(events.error).toHaveBeenLastCalledWith(SPEECH_LOST, false, lost);
+    const marker = (voice as unknown as { staleCommits?: { committed: number; items: number } })
+      .staleCommits;
+    expect((marker?.committed ?? 0) + (marker?.items ?? 0)).toBeLessThanOrEqual(1);
+    // The third commit is acknowledged and its transcript accepted.
+    candidateAudio();
+    socket.emit({ type: "rate_limits.updated" });
+    expect(commitsOf(socket)).toHaveLength(3);
+    socket.emit({ type: "input_audio_buffer.committed", item_id: "c" });
+    socket.emit({
+      type: "conversation.item.added",
+      item: { id: "c", type: "message", role: "user" },
+    });
+    socket.emit({
+      type: "conversation.item.input_audio_transcription.completed",
+      item_id: "c",
+      transcript: "selam",
+    });
+    expect(events.transcript).toHaveBeenCalledExactlyOnceWith("selam");
+    voice.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("asks again once when an accepted transcript gets no response within 4 s", async () => {
+  vi.useFakeTimers();
+  try {
+    const events = { ...callbacks(), diagnostic: vi.fn() };
+    const voice = await connectedWithFakeTimers(events);
+    const socket = sockets[0];
+    const creates = () => socket.sent().filter((event) => event.type === "response.create");
+    acceptInput(socket, "Duydun mu beni?");
+    expect(creates()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(creates()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(creates()).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(creates()).toHaveLength(2);
+    voice.close();
+    expect(diagnosed(events, "session-summary")[0]).toMatchObject({
+      accepted: 1,
+      intercepted: 0,
+      unanswered: 1,
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("ends a re-asked turn that still gets no response in a recoverable lost-speech failure", async () => {
+  vi.useFakeTimers();
+  try {
+    const events = callbacks();
+    await connectedWithFakeTimers(events);
+    const socket = sockets[0];
+    acceptInput(socket, "Duydun mu beni?");
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(socket.sent().filter((event) => event.type === "response.create")).toHaveLength(2);
+    expect(events.error).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(events.error).toHaveBeenCalledExactlyOnceWith(expect.any(String), true, {
+      recoverable: true,
+      code: "response-not-started",
+      speechLost: true,
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("does not retry an accepted transcript whose response started", async () => {
+  vi.useFakeTimers();
+  try {
+    const events = { ...callbacks(), diagnostic: vi.fn() };
+    const voice = await connectedWithFakeTimers(events);
+    const socket = sockets[0];
+    acceptInput(socket, "Merhaba");
+    socket.emit({ type: "response.created", response: { id: "r1" } });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(socket.sent().filter((event) => event.type === "response.create")).toHaveLength(1);
+    voice.close();
+    expect(diagnosed(events, "session-summary")[0]).toMatchObject({
+      accepted: 1,
+      unanswered: 0,
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("waits at most 2 s for an xAI cancel without a response id, then answers", async () => {
+  vi.useFakeTimers();
+  try {
+    const voice = await connectedWithFakeTimers(callbacks(), "xai");
+    const socket = sockets[0];
+    const creates = () => socket.sent().filter((event) => event.type === "response.create");
+    acceptInput(socket, "Birinci", "input1");
+    expect(creates()).toHaveLength(1);
+    acceptInput(socket, "İkinci", "input2");
+    expect(creates()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(creates()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(creates()).toHaveLength(2);
+    voice.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("reports the outcome of a tool whose result arrived after the session closed", async () => {
+  setup();
+  let settle!: (value: unknown) => void;
+  const events = {
+    ...callbacks(),
+    tool: vi.fn(
+      () =>
+        new Promise<unknown>((resolve) => {
+          settle = resolve;
+        }),
+    ),
+    toolDropped: vi.fn(),
+  };
+  const voice = new RealtimeVoice("openai", events, "tr");
+  await voice.connect(secret("openai"));
+  const socket = sockets[0];
+  acceptInput(socket, "Ara");
+  socket.emit({ type: "response.created", response: { id: "r1" } });
+  socket.emit({
+    type: "response.function_call_arguments.done",
+    response_id: "r1",
+    call_id: "c1",
+    name: "app_tool_call",
+    arguments: JSON.stringify({ requestId: "req-7", query: "PRIVATE" }),
+  });
+  voice.close();
+  // Closing aborts the call, so its outcome is uncertain, whatever the tool later returns.
+  settle({ status: "accepted", secret: "PRIVATE-RESULT" });
+  await vi.waitFor(() => expect(events.toolDropped).toHaveBeenCalledOnce());
+  expect(events.toolDropped).toHaveBeenCalledWith({
+    tool: "app_tool_call",
+    requestId: "req-7",
+    status: "uncertain",
+  });
+});
+
+it("lets a notice response read but never run an effect tool", async () => {
+  setup();
+  const events = callbacks();
+  const voice = new RealtimeVoice("openai", events, "tr");
+  await voice.connect(secret("openai"));
+  const socket = sockets[0];
+  socket.sent().length = 0;
+  voice.speak("The connection dropped.", false, { readTools: true });
+  const create = socket.sent().filter((event) => event.type === "response.create");
+  expect(create).toHaveLength(1);
+  expect(create[0].response?.tool_choice).toBeUndefined();
+  socket.emit({ type: "response.created", response: { id: "r1" } });
+  const call = (call_id: string, name: string, args: object) =>
+    socket.emit({
+      type: "response.function_call_arguments.done",
+      response_id: "r1",
+      call_id,
+      name,
+      arguments: JSON.stringify(args),
+    });
+  call("c1", "app_context", {});
+  call("c2", "submit_work", { text: "Do it" });
+  call("c3", "app_tool_call", { family: "workspace", action: "workspace.sessions.submit" });
+  call("c4", "app_tool_call", { family: "workspace", action: "workspace.sessions.list" });
+  // A read verb is not proof of a read: dm.read can mark messages as read.
+  call("c5", "app_tool_call", { family: "social", action: "dm.read" });
+  await vi.waitFor(() =>
+    expect(
+      socket.sent().filter((event) => event.item?.type === "function_call_output"),
+    ).toHaveLength(5),
+  );
+  expect(events.tool.mock.calls.map((entry: unknown[]) => entry[0])).toEqual([
+    "app_context",
+    "app_tool_call",
+  ]);
+  const outputs = new Map(
+    socket
+      .sent()
+      .filter((event) => event.item?.type === "function_call_output")
+      .map((event) => [event.item.call_id, JSON.parse(event.item.output)]),
+  );
+  for (const id of ["c2", "c3", "c5"]) expect(outputs.get(id)).toMatchObject({ status: "refused" });
+  for (const id of ["c1", "c4"]) expect(outputs.get(id)).not.toMatchObject({ status: "refused" });
+  voice.close();
+});
+
+it("cancels the late created event of an abandoned request and never runs its tools", async () => {
+  vi.useFakeTimers();
+  try {
+    const events = callbacks();
+    const voice = await connectedWithFakeTimers(events, "xai");
+    const socket = sockets[0];
+    acceptInput(socket, "Birinci", "input1");
+    acceptInput(socket, "İkinci", "input2");
+    await vi.advanceTimersByTimeAsync(2_000);
+    const creates = () => socket.sent().filter((event) => event.type === "response.create");
+    expect(creates()).toHaveLength(2);
+    const call = (responseId: string, callId: string) =>
+      socket.emit({
+        type: "response.function_call_arguments.done",
+        response_id: responseId,
+        call_id: callId,
+        name: "app_context",
+        arguments: "{}",
+      });
+    // The cancelled request's response shows up late; it must not match the new request.
+    socket.emit({ type: "response.created", response: { id: "late" } });
+    call("late", "c-late");
+    socket.emit({ type: "response.created", response: { id: "fresh" } });
+    call("fresh", "c-fresh");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(events.tool).toHaveBeenCalledTimes(1);
+    expect(
+      socket.sent().filter((event) => event.type === "response.cancel").length,
+    ).toBeGreaterThan(0);
+    voice.close();
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -21,7 +21,9 @@ export class AutomationEventOutbox {
       {
         table: "tasks",
         trigger: "automation_task_transition",
-        when: "json_extract(OLD.value,'$.status') IS NOT json_extract(NEW.value,'$.status') AND json_extract(NEW.value,'$.status') IN ('done','blocked')",
+        // Only tasks the owner or the assistant opened: a task an automation or steward opened
+        // never triggers an automation, so no automation can trigger itself or another.
+        when: "json_extract(OLD.value,'$.status') IS NOT json_extract(NEW.value,'$.status') AND json_extract(NEW.value,'$.status') IN ('done','blocked') AND coalesce(json_extract(NEW.value,'$.source'),'') NOT IN ('automation','steward')",
         kind: "CASE json_extract(NEW.value,'$.status') WHEN 'done' THEN 'task.finished' ELSE 'task.blocked' END",
         project: "json_extract(NEW.value,'$.projectId')",
       },
@@ -48,12 +50,15 @@ export class AutomationEventOutbox {
         .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?")
         .get(source.table);
       if (!exists) continue;
-      await this.store.db
-        .exec(`CREATE TRIGGER IF NOT EXISTS ${source.trigger} AFTER UPDATE ON ${source.table}
+      // Replaced once per process, so an earlier definition never outlives its code.
+      await this.store.transaction(async () => {
+        await this.store.db.exec(`DROP TRIGGER IF EXISTS ${source.trigger}`);
+        await this.store.db.exec(`CREATE TRIGGER ${source.trigger} AFTER UPDATE ON ${source.table}
         WHEN ${source.when} BEGIN
           INSERT INTO automation_event_outbox(id,kind,project_id)
           VALUES ('transition:' || lower(hex(randomblob(16))),${source.kind},${source.project});
         END`);
+      });
       // Cache only once DDL commits; rollback must not leave a false installed flag.
       this.store.afterCommit(() => {
         this.installed.add(source.table);

@@ -55,7 +55,11 @@ import { VoiceJobReview } from "./VoiceJobReview";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { VoiceToolActivityPanel } from "./VoiceToolActivityPanel";
-import { isActionableVoiceError, voiceErrorTitle } from "./companion/VoiceErrorNotice";
+import {
+  isActionableVoiceError,
+  voiceErrorDetail,
+  voiceErrorTitle,
+} from "./companion/VoiceErrorNotice";
 import { monotonicNow } from "../../../shared/lib/time/timestamps";
 import { useVoicePushToTalk } from "./useVoicePushToTalk";
 
@@ -543,7 +547,10 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
                           {microphoneBlockedMessage()}
                         </Text>
                       ) : (
-                        <ErrorDetails title={voiceErrorTitle(state.error)} detail={state.error} />
+                        <ErrorDetails
+                          title={voiceErrorTitle(state.error)}
+                          detail={voiceErrorDetail(state.error)}
+                        />
                       )}
                     </div>
                   )}

@@ -11,6 +11,7 @@ export type * as modelContributeApi from "./public/contribute";
 export type * as modelChatBackgroundApi from "./public/chatBackground";
 export type * as modelCodeWorkspaceApi from "./public/codeWorkspace";
 export type * as modelImportGroupingApi from "./public/importGrouping";
+export type * as modelLinkedCopiesApi from "./public/linkedCopies";
 export type * as modelMobileProjectDirectoryApi from "./public/mobileProjectDirectory";
 export type * as modelMobileProjectLogosApi from "./public/mobileProjectLogos";
 export type * as modelNewProjectFolderApi from "./public/newProjectFolder";

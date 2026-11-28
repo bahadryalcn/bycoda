@@ -95,5 +95,7 @@ export async function createTasksRuntime(
     dependencies.goalsOverride ??
     new HostGoals(dependencies.engine.store, dependencies.engine, tasks);
   await goals.ready;
+  // A deleted epic leaves no sprint context behind.
+  sprints.bindGoals(goals);
   return { automations, tasks, sprints, goals };
 }

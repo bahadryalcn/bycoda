@@ -76,6 +76,7 @@ export const CONVERSATION_READ_ACTIONS: ReadonlySet<string> = new Set<string>([
   "tools.search",
   "tools.describe",
   "tools.status",
+  "tools.selfCheck",
   "machines.list",
   "devices.status",
   "devices.preflight",

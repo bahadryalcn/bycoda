@@ -427,7 +427,7 @@ describe("tracked desktop sessions", () => {
     let summary: Record<string, unknown> | undefined = { id: "s1", status: "running" };
     const f = await setup({
       now: () => clock.now,
-      readSessionSummary: async () => summary as never,
+      readSessionSummaries: async () => (summary ? [summary] : []) as never,
     });
     return {
       ...f,
@@ -510,6 +510,45 @@ describe("tracked desktop sessions", () => {
     expect(await kinds(f)).toEqual(["job.done", "job.done"]);
   });
 
+  it("ends the follow after the first finished turn; waiting keeps it open", async () => {
+    const f = await followed();
+    await f.service.trackDirectWork(sessionItem());
+    f.set({ id: "s1", status: "running", needsInput: true });
+    await f.service.tick();
+    f.set({ id: "s1", status: "idle", updatedAt: 1 });
+    await f.service.tick();
+    expect((await kinds(f)).sort()).toEqual(["job.done", "job.waiting"]);
+    // A later turn nobody asked to follow is not reported.
+    f.set({ id: "s1", status: "running" });
+    await f.service.tick();
+    f.set({ id: "s1", status: "idle", updatedAt: 2 });
+    await f.service.tick();
+    expect((await kinds(f)).sort()).toEqual(["job.done", "job.waiting"]);
+  });
+
+  it("reads a project's session list once per tick for all its followed sessions", async () => {
+    const readSessionSummaries = vi.fn(async () => [
+      { id: "s1", status: "running" },
+      { id: "s2", status: "running" },
+    ]);
+    const f = await setup({ readSessionSummaries: readSessionSummaries as never });
+    await f.service.trackDirectWork(sessionItem("s1"));
+    await f.service.trackDirectWork(sessionItem("s2"));
+    readSessionSummaries.mockClear();
+    await f.service.tick();
+    expect(readSessionSummaries).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the follow after the session's current title", async () => {
+    const f = await followed();
+    await f.service.trackDirectWork({ ...sessionItem(), title: "Session" });
+    f.set({ id: "s1", status: "running", title: "Snake game" });
+    await f.service.tick();
+    f.set({ id: "s1", status: "idle", title: "Snake game" });
+    await f.service.tick();
+    expect((await f.notices())[0].title).toBe("Session: Snake game");
+  });
+
   it("keeps reporting while the Assistant is paused", async () => {
     const f = await followed();
     await f.service.trackDirectWork(sessionItem());
@@ -532,7 +571,9 @@ describe("tracked desktop sessions, more paths", () => {
   });
   async function followed(initial: Record<string, unknown>) {
     let summary: Record<string, unknown> | undefined = initial;
-    const f = await setup({ readSessionSummary: async () => summary as never });
+    const f = await setup({
+      readSessionSummaries: async () => (summary ? [summary] : []) as never,
+    });
     return { ...f, set: (value: Record<string, unknown>) => (summary = value) };
   }
   const kinds = async (f: Awaited<ReturnType<typeof followed>>) =>
@@ -601,7 +642,9 @@ describe("tracked desktop sessions, more paths", () => {
 
   it("an explicit Room follow needs a live session in the project; unfollow reports what it removed", async () => {
     let summary: Record<string, unknown> | undefined;
-    const f = await setup({ readSessionSummary: async () => summary as never });
+    const f = await setup({
+      readSessionSummaries: async () => (summary ? [summary] : []) as never,
+    });
     await expect(f.service.followSession("project", "s1")).rejects.toThrow("not found");
     summary = { id: "s1", title: "Spoken", status: "running" };
     await f.service.followSession("project", "s1");

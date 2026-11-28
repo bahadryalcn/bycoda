@@ -83,3 +83,13 @@ Source references identify the original card's provenance; they are not acceptan
   settings is the single owner of the assistant's name, address and tone, so the old
   voice persona no longer shapes the prompt when a Host profile exists (only its name
   and legacy rules remain). Consent, mute, Stop work and Disconnect stay on every surface.
+
+- 2026-11-28, owner chat on the voice assistant autonomy plan (translated), decision D4:
+
+  > start fixing all of them
+
+  Recorded context: the owner approved the recommended option for a slow realtime commit
+  acknowledgement. Consequence: when the commit ACK deadline expires but the provider sent
+  a frame within the last 5 s, the runtime sends `input_audio_buffer.clear`, keeps the
+  session and rejects only that candidate with a speech-lost signal; with no recent frame
+  the session still fails and recovers. Do not widen this to transcript timeouts.

@@ -1,3 +1,4 @@
+import { t } from "../../../shared/i18n";
 import type { Automation } from "../../automations/model/automations";
 import { taskNeedsInput } from "../../../shared/model/host-contracts/task-stop";
 import { taskStopText } from "../../../shared/model/taskStopSummary";
@@ -129,25 +130,30 @@ export function backgroundTransitions(
       transitions.push({
         target: "tasks",
         kind: "finished",
-        message: `Ready for review: ${task.title} on ${task.machineName}`,
+        message: t("Ready for review: {p0} on {p1}", { p0: task.title, p1: task.machineName }),
       });
     else if (task.status === "done" && task.autoMerged && before.status !== "done")
       transitions.push({
         target: "tasks",
         kind: "finished",
-        message: `Merged automatically: ${task.title} on ${task.machineName}`,
+        message: t("Merged automatically: {p0} on {p1}", {
+          p0: task.title,
+          p1: task.machineName,
+        }),
       });
     else if (task.status === "blocked" && before.status !== "blocked")
       transitions.push({
         target: "tasks",
         kind: "failed",
-        message: task.error ? `Blocked: ${task.title} — ${task.error}` : `Blocked: ${task.title}`,
+        message: task.error
+          ? t("Blocked: {p0} — {p1}", { p0: task.title, p1: task.error })
+          : t("Blocked: {p0}", { p0: task.title }),
       });
     if (task.needsInput && !before.needsInput)
       transitions.push({
         target: "tasks",
         kind: "input",
-        message: `Waiting for you: ${task.title}`,
+        message: t("Waiting for you: {p0}", { p0: task.title }),
       });
   }
   for (const [key, automation] of next.automations) {
@@ -161,14 +167,17 @@ export function backgroundTransitions(
         target: "automations",
         kind: "failed",
         message: automation.lastRunError
-          ? `Automation failed: ${automation.name} — ${automation.lastRunError}`
-          : `Automation failed: ${automation.name}`,
+          ? t("Automation failed: {p0} — {p1}", {
+              p0: automation.name,
+              p1: automation.lastRunError,
+            })
+          : t("Automation failed: {p0}", { p0: automation.name }),
       });
     if (automation.needsInput && !before.needsInput)
       transitions.push({
         target: "automations",
         kind: "input",
-        message: `Waiting for you: ${automation.name}`,
+        message: t("Waiting for you: {p0}", { p0: automation.name }),
       });
   }
   for (const [key, goal] of next.goals) {
@@ -178,21 +187,21 @@ export function backgroundTransitions(
       transitions.push({
         target: "tasks",
         kind: "input",
-        message: `Plan ready: ${goal.title}`,
+        message: t("Plan ready: {p0}", { p0: goal.title }),
       });
     else if (goal.status === "blocked")
       transitions.push({
         target: "tasks",
         kind: "failed",
         message: goal.error
-          ? `Goal blocked: ${goal.title} — ${goal.error}`
-          : `Goal blocked: ${goal.title}`,
+          ? t("Goal blocked: {p0} — {p1}", { p0: goal.title, p1: goal.error })
+          : t("Goal blocked: {p0}", { p0: goal.title }),
       });
     else if (goal.status === "done")
       transitions.push({
         target: "tasks",
         kind: "finished",
-        message: `Goal done: ${goal.title}`,
+        message: t("Goal done: {p0}", { p0: goal.title }),
       });
   }
   return transitions;

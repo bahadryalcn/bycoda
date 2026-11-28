@@ -1,5 +1,6 @@
 import { getAllWindows } from "@tauri-apps/api/window";
 import { sweepEmptyAttachmentLedgers } from "./attachmentOwnership";
+import { isQuotaError, setItemFreeingSpace } from "./storageQuota";
 import type { RemoteQueue } from "./remoteQueue";
 
 const V1 = "bycoda:shared-queue:v1:";
@@ -10,12 +11,7 @@ const INSTANCE_PREFIX = "bycoda:desktop-instance:v1:";
 export const STORAGE_FULL_MESSAGE =
   "This device's local storage is full. Old queue records were cleaned up but there is still no room; the message stays queued.";
 
-export const isQuotaError = (error: unknown): boolean =>
-  !!error &&
-  typeof error === "object" &&
-  ((error as { name?: string }).name === "QuotaExceededError" ||
-    (error as { name?: string }).name === "NS_ERROR_DOM_QUOTA_REACHED" ||
-    (error as { code?: number }).code === 22);
+export { isQuotaError };
 
 /** The sessions this window serves and the id of its own queue client, for the sweep. */
 let known: { hasSession: (id: string) => boolean; clientId: string } | undefined;
@@ -110,17 +106,10 @@ export function sweepQueueStorage(keep?: string): number {
   return removed + sweepEmptyAttachmentLedgers();
 }
 
-/** Every shared-queue write goes through here: a full store is cleaned once, then retried. */
+/** Every shared-queue write goes through here: a full store is cleaned, then retried. */
 export function writeQueueStorage(key: string, value: string): void {
   try {
-    localStorage.setItem(key, value);
-    return;
-  } catch (error) {
-    if (!isQuotaError(error)) throw error;
-  }
-  try {
-    sweepQueueStorage(key);
-    localStorage.setItem(key, value);
+    setItemFreeingSpace(localStorage, key, value, () => sweepQueueStorage(key));
   } catch (error) {
     if (!isQuotaError(error)) throw error;
     const full = new Error(STORAGE_FULL_MESSAGE, { cause: error });

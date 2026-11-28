@@ -16,6 +16,7 @@ import type { ServerBindings } from "./bindings";
 import { createHostModelRoutingService } from "../model-routing/runtime";
 import { catalogFactsDomain } from "../model-routing/catalog-facts";
 import { createModelRoutingDomainService } from "../domains/model-routing/service";
+import { createProviderDefaultsDomainService } from "../domains/provider-defaults/service";
 import { readUsageLimits } from "../usage/limits-report";
 import { hostUsageLimitsDeps } from "./usage-limits-deps";
 import { resolveBinary } from "./support";
@@ -78,6 +79,7 @@ export function createRegistryRuntime(
     command: async (provider) => (await resolveBinary[provider]()).path,
   });
   const modelRoutingService = createModelRoutingDomainService(modelRouting);
+  const providerDefaultsService = createProviderDefaultsDomainService(dependencies.engine.store);
   const groupLockService = createGroupLockService({
     groupLock: () => dependencies.desktop.live.groupLock,
   });
@@ -132,6 +134,8 @@ export function createRegistryRuntime(
       "models.list": dependencies.modelsService.list,
       "modelRouting.get": modelRoutingService.get,
       "modelRouting.save": modelRoutingService.save,
+      "providerDefaults.get": providerDefaultsService.get,
+      "providerDefaults.save": providerDefaultsService.save,
       "modelRouting.status": modelRoutingService.status,
       "modelRouting.resolve": modelRoutingService.resolve,
       "modelRouting.catalogFacts": catalogFactsService.catalogFacts,

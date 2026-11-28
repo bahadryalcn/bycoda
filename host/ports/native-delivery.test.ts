@@ -12,7 +12,7 @@ async function applyFinish(f: Awaited<ReturnType<typeof nativeDeliveryFixture>>)
   const paramsJson = JSON.stringify({ id: "request-1", result: { text: "done" } });
   const identity = deliveryIdentity(paramsJson);
   const retained: Array<() => Promise<boolean>> = [];
-  const context = { ...f.context(), retainResultAuthority: (check) => void retained.push(check) };
+  const context = { ...f.context(), retainResultAuthority: (check: () => Promise<boolean>) => void retained.push(check) };
   const applied = await f.call(
     "native.services.delivery.apply",
     { ...identity, target: TARGET, paramsJson },

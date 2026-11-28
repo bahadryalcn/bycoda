@@ -42,6 +42,40 @@ it.each([{ kind: "unknown" }, { kind: "pool" }, { kind: "fixed", target: {} }])(
 it.each(["", 1, "a".repeat(201)])("rejects malformed accounts %j", (providerAccountId) => {
   expect(() => parseHostAutomation({ ...input, providerAccountId })).toThrow();
 });
+it("rejects an event trigger on an automation without a project", () => {
+  const trigger = { kind: "event", event: "task.finished" };
+  expect(parseHostAutomation({ ...input, trigger }).trigger).toEqual(trigger);
+  for (const projectId of [undefined, ""])
+    expect(() => parseHostAutomation({ ...input, projectId, trigger })).toThrow(
+      "An event trigger needs a project.",
+    );
+});
+it.each([
+  { executor: { kind: "auto" } },
+  { executor: { kind: "agent" } },
+  { helpers: { mode: "off" } },
+  { isolate: true },
+  { isolate: false },
+])("rejects task options %j on an automation without a project", (options) => {
+  expect(() => parseHostAutomation({ ...input, ...options })).not.toThrow();
+  for (const projectId of [undefined, ""])
+    expect(() => parseHostAutomation({ ...input, ...options, projectId })).toThrow(
+      "Who runs it, helpers and worktree need a project.",
+    );
+});
+it("rejects a recipe whose crew step cannot run with the automation's settings", () => {
+  const crew = { kind: "crew", crewDefinitionId: "crew" };
+  const recipe = (executor?: unknown) => ({
+    version: 1,
+    steps: [{ id: "build", kind: "task", title: "Build", request: "Build it", executor }],
+  });
+  const value = { ...input, recipe: recipe(crew), isolate: true };
+  expect(() => parseHostAutomation(value)).toThrow(
+    "A crew works in the shared project folder. Turn off isolation or choose Agent.",
+  );
+  expect(parseHostAutomation({ ...value, isolate: false }).recipe?.steps).toHaveLength(1);
+  expect(parseHostAutomation({ ...value, recipe: recipe() }).recipe?.steps).toHaveLength(1);
+});
 it("accepts an empty voice model and routed quick automation fields", () => {
   const value = {
     ...input,

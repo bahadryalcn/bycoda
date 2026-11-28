@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
 import { startProviderAccountHostSync } from "../../../features/providers/public/providerAccountHostSync";
 import { WorkspaceActionError } from "../../model/workspaceActionError";
 import { startModelEnabledHostSync } from "../../../features/sessions/model/modelEnabledHostSync";
+import { startMachineProviderDefaultsSync } from "../../../features/sessions/model/machineProviderDefaultsSync";
 import { startBykitHostSync } from "../../../features/host-tools/public/bykitHostSync";
 import { startRendererModelRoutingAfterPaint } from "../../../features/model-routing/public/rendererBootstrap";
 import {
@@ -20,6 +21,17 @@ import { startOwnerActivityReports } from "../../../features/connections/model/o
 import { useSharedLocalQueues } from "../../../features/connections/model/useSharedLocalQueues";
 import type { DesktopLiveHandlers } from "../../../features/connections/model/desktopLive";
 import type { HostSession } from "../../../features/connections/model/protocol";
+import { remoteSessionFor } from "../../../features/connections/model/connections";
+import {
+  listedTabState,
+  type RemoteRailSession,
+} from "../../../features/connections/model/remoteRailSessions";
+import {
+  forgetRemoteStatusReads,
+  requestRemoteStatusRead,
+} from "../../../features/connections/model/remoteStatusReads";
+import { sessionNeedsInput } from "../../../features/sessions/model/session";
+import { sessionIssue } from "../../../features/sessions/model/sessionIssue";
 import {
   keepUnchangedFields,
   remoteSessionState,
@@ -41,6 +53,7 @@ export interface RemoteHostSync {
   desktopLiveHandlers: MutableRefObject<DesktopLiveHandlers>;
   linkedSessionUpdatesRef: MutableRefObject<ReadonlyMap<string, LinkedSessionUpdate>>;
   onRemoteSnapshot: (shellId: string, snapshot?: HostSession) => void;
+  applyListedRunStates: (listed: readonly RemoteRailSession[]) => void;
 }
 
 /** Forget the snapshot of every shell no longer in `sessions`. */
@@ -61,6 +74,8 @@ export function useRemoteHostSync(): RemoteHostSync {
   const refreshAdoptedSessionRef = useRef<RefreshAdoptedSession>(undefined);
   useEffect(() => startProviderAccountHostSync(), []);
   useEffect(() => startModelEnabledHostSync(), []);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps this machine's provider defaults on its own Host so other devices start drafts with them
+  useEffect(() => startMachineProviderDefaultsSync(), []);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Start delegation and catalog synchronization with the Host after the workspace paints.
   useEffect(() => startRendererModelRoutingAfterPaint(), []);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- publishes the Settings bykit switch to the local Host while the workspace is mounted
@@ -170,6 +185,55 @@ export function useRemoteHostSync(): RemoteHostSync {
       );
     });
   }, []);
+  // The listed version each tab was last asked to read for, so one list change asks once.
+  const statusReadsAsked = useRef(new Map<string, number>());
+  // A hidden remote tab reads no transcript, so its run state comes from the machine's
+  // list at once, and the tab reads its transcript once when the listed state (finished,
+  // asking, failed, retrying) differs from what it shows; Activity then shows that state.
+  const applyListedRunStates = useCallback((listed: readonly RemoteRailSession[]) => {
+    const open = new Set(sessionsRef.current.map((session) => session.id));
+    forgetRemoteStatusReads(open);
+    for (const id of statusReadsAsked.current.keys())
+      if (!open.has(id)) statusReadsAsked.current.delete(id);
+    if (!listed.length) return;
+    const byHostId = new Map(listed.map((row) => [row.session.id, row]));
+    const runStates = new Map<string, boolean>();
+    for (const session of sessionsRef.current) {
+      const hostId = remoteSessionFor(session.id);
+      const row = hostId ? byHostId.get(hostId) : undefined;
+      const state = listedTabState(row, lastRemoteSnapshot.current.get(session.id), {
+        busy: !!session.busy,
+        needsInput: sessionNeedsInput(session),
+        issue: sessionIssue(session),
+      });
+      if (!state || !row) continue;
+      runStates.set(session.id, state.busy);
+      if (state.read && statusReadsAsked.current.get(session.id) !== row.session.updatedAt) {
+        statusReadsAsked.current.set(session.id, row.session.updatedAt);
+        requestRemoteStatusRead(session.id);
+      }
+    }
+    if (!runStates.size) return;
+    setSessions((current) => {
+      let changed = false;
+      const next = current.map((session) => {
+        const busy = runStates.get(session.id);
+        if (busy === undefined || !!session.busy === busy) return session;
+        changed = true;
+        // A finished host turn leaves no background wait behind.
+        return busy
+          ? { ...session, busy }
+          : {
+              ...session,
+              busy,
+              backgroundTasks: undefined,
+              backgroundAgents: undefined,
+              backgroundSince: undefined,
+            };
+      });
+      return changed ? next : current;
+    });
+  }, []);
 
   return {
     hydrateAdoptedHistoryRef,
@@ -179,5 +243,6 @@ export function useRemoteHostSync(): RemoteHostSync {
     desktopLiveHandlers,
     linkedSessionUpdatesRef,
     onRemoteSnapshot,
+    applyListedRunStates,
   };
 }

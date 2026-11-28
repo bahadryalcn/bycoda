@@ -76,3 +76,18 @@ export function saveAccountSessionDefaults(
 export function accountSessionDefaultsSnapshot(): string {
   return JSON.stringify(loadAll());
 }
+
+/** Every saved account default, by provider and account. */
+export function loadAllAccountSessionDefaults(): Stored {
+  return loadAll();
+}
+
+/** Replaces every saved account default at once (machine defaults sync); listeners refresh once. */
+export function replaceAllAccountSessionDefaults(next: Stored): void {
+  try {
+    localStorage.setItem(ACCOUNT_DEFAULTS_KEY, JSON.stringify(next));
+  } catch {
+    // Private mode / quota: the next sync compares and tries again.
+  }
+  window.dispatchEvent(new CustomEvent(SESSION_DEFAULTS_CHANGE));
+}

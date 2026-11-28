@@ -85,6 +85,12 @@
 .callOrb[data-expanded] {
   inline-size: min(var(--voice-core-stage-size), 100%);
 }
+/* Idle with a notice or work rows: the orb scales down and the margin hands the freed height to
+   them. Only transform changes; the box keeps its size so the canvas is not resized. */
+.callOrb[data-size="small"] {
+  transform: scale(0.55);
+  margin-block: calc(min(var(--voice-core-stage-size, 260px), 74%) * -0.225);
+}
 .callOrb[data-size="strip"] {
   inline-size: var(--ui-control-height-lg);
 }

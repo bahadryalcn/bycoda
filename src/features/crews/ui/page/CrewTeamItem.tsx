@@ -26,6 +26,7 @@ export function CrewTeamItem({
   deleteSupported,
   canOpenCoordinator,
   onStart,
+  startDisabledReason,
   onPick,
 }: {
   crew: CrewDefinition;
@@ -35,6 +36,8 @@ export function CrewTeamItem({
   deleteSupported?: boolean;
   canOpenCoordinator: boolean;
   onStart: () => void;
+  /** Set when the host cannot start work; New work is then disabled with this reason. */
+  startDisabledReason?: string;
   /** A "…" menu pick, with the crew's single ongoing run for the coordinator item. */
   onPick: (id: string, single?: CrewRunView) => void;
 }) {
@@ -115,7 +118,13 @@ export function CrewTeamItem({
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1">
-        <Button variant="secondary" startIcon={<Play className="icon-sm" />} onClick={onStart}>
+        <Button
+          variant="secondary"
+          startIcon={<Play className="icon-sm" />}
+          disabled={!!startDisabledReason}
+          disabledReason={startDisabledReason}
+          onClick={onStart}
+        >
           {t("New work")}
         </Button>
         <Button

@@ -21,6 +21,7 @@ import { serializedResponse } from "../sync/sync-transfer";
 import { runWithVoiceCallBudget, withVoiceDisclosureStage } from "../voice/voice-call-budget";
 import { HostVoiceToolDisclosure } from "../voice/voice-tool-disclosure";
 import { voiceToolsForScope } from "../voice/voice-tool-scope";
+import { roomToolSelfCheck } from "../assistant/management/assistant-tool-self-check";
 import {
   parseVoiceToolCall,
   prepareVoiceToolDispatch,
@@ -128,6 +129,7 @@ async function dispatchVoiceTools(
   const call = parseVoiceToolCall(request.params);
   log.action = call.action;
   log.requestId = call.requestId ?? null;
+  log.projectId = call.projectId ?? null;
   console.info("Voice tool started", {
     action: log.action,
     requestId: log.requestId,
@@ -488,6 +490,12 @@ async function dispatchVoiceTools(
         environmentId: dependencies.engine.store.environmentId,
         tools: voiceToolsForScope({}),
       };
+    else if (call.action === "tools.selfCheck")
+      request.result = roomToolSelfCheck(call.input, undefined, {
+        profile: await dependencies.assistant.profile(),
+        ports: dependencies.assistantPorts,
+        voiceScope: { threadId: call.threadId! },
+      });
     else if (["tools.search", "tools.describe", "tools.status"].includes(call.action))
       request.result = managedDiscoveryResult(call.action, call.input, managedMcpCatalog());
     else if (

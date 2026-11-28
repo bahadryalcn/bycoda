@@ -20,6 +20,7 @@ export interface HttpToolRequest {
     | {
         family?: string | null;
         action: string | null;
+        projectId?: string | null;
         requestId: string | null;
         startedAt: number;
         outcome: string;

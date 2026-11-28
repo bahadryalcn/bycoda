@@ -9,6 +9,7 @@ import {
   type GlobalSessionCatalogTotals,
 } from "../../features/sessions/model/globalSessionSections";
 import type { GlobalSessionListView } from "../../features/sessions/model/sessionFilters";
+import type { SessionRowStatusKind } from "../../features/sessions/ui/SessionRowStatus";
 import { GlobalSessionListWindow, type GlobalSessionPaging } from "./GlobalSessionListWindow";
 
 const makeSessions = (): SessionSummary[] =>
@@ -28,11 +29,15 @@ function Window({
   view = { groupBy: "none", sort: "newest" },
   catalog,
   paging,
+  stateOf,
+  collapsed = false,
 }: {
   sessions: SessionSummary[];
   view?: GlobalSessionListView;
   catalog?: GlobalSessionCatalogTotals;
   paging?: GlobalSessionPaging;
+  stateOf?: (session: SessionSummary) => SessionRowStatusKind;
+  collapsed?: boolean;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   return createElement(
@@ -47,7 +52,8 @@ function Window({
       scrollRef: scrollRef as RefObject<HTMLDivElement | null>,
       view,
       paging,
-      isCollapsed: () => false,
+      stateOf,
+      isCollapsed: () => collapsed,
       expandCollapsed: false,
       onToggleCollapsed: () => {},
       busyIds: new Set<string>(),
@@ -148,9 +154,10 @@ it("loads a project's next page when its loader row mounts and stops once done",
   await act(async () => root.render(createElement(Window, props)));
   expect(loadMore).toHaveBeenCalledWith("project:/workspace/one");
   expect(loadMore).toHaveBeenCalledWith("project:/workspace/three");
+  // Project headers carry status marks only; a total next to the spinner read as a working count.
   expect(
     container.querySelector('[data-global-project-group="project:/workspace/one"]')?.textContent,
-  ).toContain("90");
+  ).not.toContain("90");
   status.set("project:/workspace/one", "done");
   // A counted project whose pages ended empty disappears.
   status.set("project:/workspace/three", "done");
@@ -159,6 +166,36 @@ it("loads a project's next page when its loader row mounts and stops once done",
   expect(
     container.querySelector('[data-global-project-group="project:/workspace/three"]'),
   ).toBeNull();
+});
+
+it("marks a folded project header with its rows' failed, interrupted and draft states", async () => {
+  const view = { groupBy: "project", sort: "newest" } as const;
+  const all = makeSessions();
+  const one = all.slice(0, 3);
+  const two = all.slice(500, 502);
+  const states: Record<string, SessionRowStatusKind> = {
+    "/workspace/one:session-0": "interrupted",
+    "/workspace/one:session-1": "failed",
+    "/workspace/one:session-2": "draft",
+    "/workspace/two:session-0": "interrupted",
+  };
+  await act(async () =>
+    root.render(
+      createElement(Window, {
+        sessions: [...one, ...two],
+        view,
+        collapsed: true,
+        stateOf: (session) => states[`${session.cwd}:${session.id}`] ?? "idle",
+      }),
+    ),
+  );
+  const marks = (cwd: string) =>
+    [
+      ...container.querySelectorAll(`[data-global-project-group="project:${cwd}"] [role="img"]`),
+    ].map((mark) => mark.getAttribute("aria-label"));
+  // Failed outranks interrupted, as on a session row; a folded group also shows its draft.
+  expect(marks("/workspace/one")).toEqual(["Failed", "Draft"]);
+  expect(marks("/workspace/two")).toEqual(["Interrupted"]);
 });
 
 it("keeps browser scroll anchoring off the windowed session scroller", () => {

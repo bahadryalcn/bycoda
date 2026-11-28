@@ -9,11 +9,19 @@ type DraftAuthority = {
   initialDraft: string | undefined;
   /** Text restored for this session; the baseline until the first local edit. */
   seed: string | undefined;
+  /** Where the composer is mounted; see `composerMount`. */
+  mount: string | undefined;
 };
 
-function authorityOf(sessionId: string): DraftAuthority {
+function authorityOf(sessionId: string, mount: string | undefined): DraftAuthority {
   const restored = getComposerDraft(sessionId);
-  return { sessionId, present: restored !== undefined, initialDraft: restored, seed: restored };
+  return {
+    sessionId,
+    present: restored !== undefined,
+    initialDraft: restored,
+    seed: restored,
+    mount,
+  };
 }
 
 /**
@@ -22,19 +30,35 @@ function authorityOf(sessionId: string): DraftAuthority {
  * once (restored seed -> consumed); every later keystroke bails out, so the pane
  * stays idle while the composer owns the text. The latest text is read through
  * `text()`, never from render state. Another session starts from its own cache.
+ *
+ * `composerMount` names where the composer is mounted. When it changes to another defined
+ * value, the composer remounts empty, so the latest text is offered again as its seed;
+ * otherwise the new composer would publish an empty draft over the typed one.
  */
 export function useSessionComposerDraft(
   sessionId: string,
   partialRevision?: number,
   prepareHistory?: (id: string, mode: "prefetch") => Promise<boolean>,
+  composerMount?: string,
 ) {
-  const [state, setState] = useState(() => authorityOf(sessionId));
+  const [state, setState] = useState(() => authorityOf(sessionId, composerMount));
   const latest = useRef<{ sessionId: string; text: string } | null>(null);
   const prepared = useRef<{ sessionId: string; revision: number } | null>(null);
   let current = state;
   if (state.sessionId !== sessionId) {
     // A reused pane must not offer the previous session's seed or presence.
-    current = authorityOf(sessionId);
+    current = authorityOf(sessionId, composerMount);
+    setState(current);
+  } else if (state.mount !== composerMount) {
+    // The pane publishes every edit to the draft cache, so it holds the latest text.
+    const text = getComposerDraft(sessionId);
+    current = {
+      ...state,
+      mount: composerMount,
+      ...(composerMount !== undefined && state.mount !== undefined && text
+        ? { present: true, initialDraft: text }
+        : {}),
+    };
     setState(current);
   }
   return {
@@ -66,6 +90,7 @@ export function useSessionComposerDraft(
               present: true,
               initialDraft: undefined,
               seed: previous.sessionId === sessionId ? previous.seed : getComposerDraft(sessionId),
+              mount: previous.mount,
             },
       );
     },

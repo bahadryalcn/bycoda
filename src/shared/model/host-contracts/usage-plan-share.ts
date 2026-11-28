@@ -13,7 +13,7 @@ export const HOST_USAGE_PLAN_SHARE = "usage.planShare.v1";
 export const PlanShareWindowSchema = z.enum(["fiveHour", "weekly"]);
 export type PlanShareWindow = z.infer<typeof PlanShareWindowSchema>;
 
-/** One account quota reading: the renderer's quota history for the requested window. */
+/** One account quota reading for the requested window. */
 export const PlanShareObservationSchema = z.strictObject({
   /** `provider:accountId`, the key the quota history already uses. */
   account: z.string().min(1).max(256),
@@ -29,7 +29,11 @@ export type PlanShareObservation = z.infer<typeof PlanShareObservationSchema>;
 
 export const PlanShareParamsSchema = z.strictObject({
   window: PlanShareWindowSchema,
-  observations: z.array(PlanShareObservationSchema).max(16_000),
+  /**
+   * Older desktops sent their own quota history. Omitted, the Host uses the history it records
+   * (`usage.quotaHistory.v1`).
+   */
+  observations: z.array(PlanShareObservationSchema).max(16_000).optional(),
   accounts: z.array(z.string().min(1).max(256)).max(64).optional(),
   sessionIds: z.array(z.string().min(1).max(256)).max(500).optional(),
   taskIds: z.array(z.string().min(1).max(256)).max(500).optional(),

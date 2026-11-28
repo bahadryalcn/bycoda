@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { isOlderVoiceWork } from "./voiceWorkGroups";
 import {
   VOICE_WORK_DUPLICATE_WINDOW_MS,
   VOICE_WORK_LEDGER_MAX_AGE_MS,
@@ -7,6 +8,7 @@ import {
   VOICE_WORK_SEED_MAX_CHARS,
   VoiceWorkLedger,
   isTrackedVoiceWork,
+  voiceWorkKind,
   type VoiceWorkEntry,
   type VoiceWorkStorage,
 } from "./voiceWorkLedger";
@@ -423,5 +425,153 @@ describe("seed", () => {
     expect(seed).toContain("s-visible");
     expect(seed).not.toContain("s-hidden");
     expect(ledger.seed(() => false)).toBe("");
+  });
+});
+
+describe("older work and stalled sessions", () => {
+  it("keeps work settled 7 hours ago in the ledger and classes it older", () => {
+    const { ledger, advance } = setup();
+    const id = ledger.start({
+      tool: "app_tool_call",
+      action: create.action,
+      args: create.args,
+      request: "fix login",
+    })!;
+    ledger.settle(id, { status: "accepted", sessionId: "s1" });
+    ledger.observe({ sessions: [{ id: "s1", busy: true }], jobs: [] });
+    ledger.observe({ sessions: [{ id: "s1", busy: false }], jobs: [] });
+    advance(7 * 3_600_000);
+    expect(VOICE_WORK_LEDGER_MAX_AGE_MS).toBeGreaterThan(7 * 3_600_000);
+    const [entry] = ledger.entries();
+    expect(entry).toMatchObject({ progress: "finished" });
+    expect(isOlderVoiceWork(entry!, T0 + 7 * 3_600_000)).toBe(true);
+    expect(isOlderVoiceWork(entry!, T0 + 5 * 3_600_000)).toBe(false);
+  });
+
+  it("marks a session stalled until it stops being busy", () => {
+    const { ledger } = setup();
+    const id = ledger.start({
+      tool: "app_tool_call",
+      action: create.action,
+      args: create.args,
+      request: "fix login",
+    })!;
+    ledger.settle(id, { status: "accepted", sessionId: "s1" });
+    ledger.observe({ sessions: [{ id: "s1", busy: true }], jobs: [] });
+    ledger.markStalled("s1");
+    expect(ledger.entries()[0]!.progress).toBe("stalled");
+    ledger.observe({ sessions: [{ id: "s1", busy: true }], jobs: [] });
+    expect(ledger.entries()[0]!.progress).toBe("stalled");
+    ledger.observe({ sessions: [{ id: "s1", busy: false }], jobs: [] });
+    expect(ledger.entries()[0]!.progress).toBe("finished");
+  });
+});
+
+describe("stall recovery", () => {
+  const start = (ledger: VoiceWorkLedger) => {
+    const id = ledger.start({
+      tool: "app_tool_call",
+      action: create.action,
+      args: create.args,
+      request: "fix login",
+    })!;
+    ledger.settle(id, { status: "accepted", sessionId: "s1" });
+  };
+
+  it("returns to working when the session shows new activity", () => {
+    const { ledger } = setup();
+    start(ledger);
+    ledger.observe({ sessions: [{ id: "s1", busy: true, activity: "1:b1" }], jobs: [] });
+    ledger.markStalled("s1");
+    ledger.observe({ sessions: [{ id: "s1", busy: true, activity: "1:b1" }], jobs: [] });
+    expect(ledger.entries()[0]!.progress).toBe("stalled");
+    ledger.observe({ sessions: [{ id: "s1", busy: true, activity: "2:b2" }], jobs: [] });
+    expect(ledger.entries()[0]!.progress).toBe("working");
+  });
+
+  it("returns to working when a non-stalled followed event arrives", () => {
+    const { ledger } = setup();
+    start(ledger);
+    ledger.observe({ sessions: [{ id: "s1", busy: true }], jobs: [] });
+    ledger.markStalled("s1");
+    ledger.clearStalled("s1");
+    expect(ledger.entries()[0]!.progress).toBe("working");
+  });
+
+  it("marks a row that is still idle before any progress was seen", () => {
+    const { ledger } = setup();
+    start(ledger);
+    expect(ledger.entries()[0]!.progress).toBeUndefined();
+    ledger.markStalled("s1");
+    expect(ledger.entries()[0]!.progress).toBe("stalled");
+  });
+});
+
+describe("work list contract", () => {
+  it("never records reads, and drops stored reads on load", () => {
+    const { ledger, saved, make } = setup();
+    for (const action of [
+      "workspace.notes.list",
+      "workspace.events.read",
+      "workspace.ownerQuestions.list",
+      "workspace.notebook.list",
+    ]) {
+      expect(ledger.start({ tool: "app_tool_call", action, args: {}, request: "look" })).toBe(
+        undefined,
+      );
+    }
+    expect(ledger.entries()).toEqual([]);
+    const stored = {
+      id: "old",
+      tool: "app_tool_call",
+      action: "workspace.notes.list",
+      request: "",
+      startedAt: T0,
+      status: "done" as const,
+      sessionIds: [],
+      jobIds: [],
+    };
+    const storage: VoiceWorkStorage = { load: () => [stored], save: () => {} };
+    expect(new VoiceWorkLedger({ now: () => T0, storage }).entries()).toEqual([]);
+    expect(saved()).toEqual([]);
+    expect(make().entries()).toEqual([]);
+  });
+
+  it("classifies work by what it created", () => {
+    expect(voiceWorkKind({ action: "workspace.projects.create", sessionIds: [], jobIds: [] })).toBe(
+      "project",
+    );
+    expect(voiceWorkKind({ sessionIds: ["s"], jobIds: [] })).toBe("session");
+    expect(voiceWorkKind({ sessionIds: [], jobIds: ["j"] })).toBe("job");
+    expect(voiceWorkKind({ sessionIds: [], jobIds: [] })).toBe("note");
+  });
+
+  it("finishes a created project once its folder is listed", () => {
+    const { ledger } = setup();
+    const id = ledger.start({
+      tool: "app_tool_call",
+      action: "workspace.projects.create",
+      args: { name: "Atlas" },
+      request: "create Atlas",
+    })!;
+    ledger.settle(id, { status: "accepted", projectPath: "C:/Projects/Atlas" });
+    expect(ledger.entries()[0]).toMatchObject({
+      progress: "working",
+      projectPath: "C:/Projects/Atlas",
+    });
+    expect(
+      ledger.observe({ sessions: [], jobs: [], projects: [{ path: "C:/Projects/Other" }] }),
+    ).toEqual([]);
+    expect(ledger.entries()[0]!.progress).toBe("working");
+    ledger.observe({ sessions: [], jobs: [], projects: [{ path: "C:/Projects/Atlas" }] });
+    expect(ledger.entries()[0]!.progress).toBe("finished");
+    const done = ledger.start({
+      tool: "app_tool_call",
+      action: "workspace.projects.create",
+      args: { name: "Now" },
+      request: "create Now",
+    })!;
+    ledger.settle(done, { status: "completed", projectPath: "C:/Projects/Now" });
+    expect(ledger.entries().find((entry) => entry.id === done)!.progress).toBe("finished");
   });
 });

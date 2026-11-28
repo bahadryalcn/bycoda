@@ -27,9 +27,13 @@ const listed: RemoteRailSession[] = ["known", "mine"].map((id) => ({
   },
 }));
 
+const railProjects = vi.hoisted(() => ({ last: [] as readonly string[] }));
 vi.mock("../../../features/connections/model/connections", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../features/connections/model/connections")>()),
-  useRemoteRailSessions: () => ({ sessions: listed, freshProjects: [] }),
+  useRemoteRailSessions: (projects: readonly string[]) => {
+    railProjects.last = projects;
+    return { sessions: listed, freshProjects: [] };
+  },
 }));
 
 afterEach(() => {
@@ -37,12 +41,12 @@ afterEach(() => {
   localStorage.clear();
 });
 
-async function mount(sessions: Session[]) {
+async function mount(sessions: Session[], visibleRecents = [{ path: project }]) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   let current!: RemoteRailProjects;
   function Harness() {
     current = useRemoteRailProjects({
-      visibleRecents: [{ path: project }],
+      visibleRecents,
       sessionRecovery: null,
       lockSnapshot: {} as never,
       sessions,
@@ -64,6 +68,17 @@ it("counts a bound remote shell as open even with an empty transcript, as bindin
   await act(async () => rememberRemoteSession(shell.id, "known"));
   expect([...view.result().loadedRemoteHostIds]).toEqual(["known"]);
   expect(view.result().unopenedRemote.map(({ session }) => session.id)).toEqual(["mine"]);
+  await view.unmount();
+});
+
+it("lists the projects of open remote tabs off the rail once each", async () => {
+  const other = "remote://env/home/me/other";
+  const view = await mount(
+    [newSession("claude", project), newSession("claude", other), newSession("claude", "C:/local")],
+    [{ path: project }],
+  );
+  // A hidden tab of a project off the rail still gets its machine's list.
+  expect(railProjects.last).toEqual([project, other]);
   await view.unmount();
 });
 

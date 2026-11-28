@@ -77,7 +77,11 @@ local token costs are not treated as plan quota. Reads do not start a conversati
 **Limit history** shows all filtered accounts together by default. Use the account
 selector to focus one account and the window selector to compare the same quota
 period. Colors identify accounts; percentages remain separate, never pooled.
-The expandable table retains exact observations and account names.
+The expandable table retains exact observations and account names. This computer's
+Host records each quota reading it makes and keeps 90 days. The first time an updated app
+opens, it moves the history an older app saved on this computer to the Host. When the
+Host is older and keeps no history, the panel says so instead of showing an empty
+history.
 
 Usage detail tables scroll through all loaded records without numbered pages.
 Sorting, drilldown and exact measurement availability remain available while the

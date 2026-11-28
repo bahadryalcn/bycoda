@@ -38,6 +38,12 @@ export const REMOTE_QUEUE_SAFETY_MS = 15_000;
  * and a turn starting or ending still read it).
  */
 export const REMOTE_QUEUE_WAKE_MIN_MS = 4_000;
+/**
+ * A failing queue read stays quiet this long while it is read again. A new conversation
+ * is often asked about before its Host record exists, and a busy or reconnecting Host
+ * answers late; only a failure that outlasts this is shown.
+ */
+export const REMOTE_QUEUE_READ_GRACE_MS = 20_000;
 /** A follow-up that could not be stored is tried again this many times, a little later each time. */
 const KEEP_ATTEMPTS = 4;
 const KEEP_RETRY_MS = 1_000;
@@ -221,6 +227,8 @@ export function useSharedRemoteQueue(
     return {
       ...fallback,
       failure: undefined as ReturnType<typeof classifyQueueReadFailure> | undefined,
+      // The saved-queue fallback has no Host read that can fail.
+      currentError: (): string | undefined => undefined,
       // shortcut: the saved-queue fallback reports no read state, so its retry counts as settled at once.
       retryRead: async () => fallback.retry(),
       release: async (isCurrent: () => boolean = () => true) => {
@@ -249,6 +257,8 @@ export function useSharedRemoteQueue(
   return {
     queue: state.queue,
     current: () => client.snapshot().queue,
+    /** The read or write error as it is now, for code that runs after an await. */
+    currentError: (): string | undefined => client.snapshot().error,
     loaded: state.loaded,
     error: state.error,
     /** The held read's machine, environment, session, operation, time and class. */

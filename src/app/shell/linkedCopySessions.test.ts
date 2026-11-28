@@ -76,6 +76,25 @@ describe("copySessions", () => {
     expect(result.stale.has(pathKey(MAC))).toBe(true);
   });
 
+  it("carries the other machine's working, input and unsent-draft state onto its rows", () => {
+    const result = copySessions(
+      [MAC],
+      [
+        listed(hosted("working", 4, { status: "running" })),
+        listed(hosted("asking", 3, { status: "running", needsInput: true })),
+        listed(hosted("typed", 2, { unsentDraft: true })),
+        listed(hosted("cached", 1, { status: "running" }), false),
+      ],
+      [],
+    );
+    expect([...result.busy]).toEqual(["working"]);
+    expect([...result.needsInput]).toEqual(["asking"]);
+    expect(result.sessions.find((session) => session.id === "typed")?.unsentDraft).toBe(true);
+    expect(result.sessions.find((session) => session.id === "working")?.unsentDraft).toBe(
+      undefined,
+    );
+  });
+
   it("takes this computer's copy from the local store only", () => {
     const result = copySessions(
       [PC],
@@ -135,5 +154,67 @@ describe("mergeCopyRows", () => {
     expect(
       mergeCopyRows([pinned, loose(local("a", 5)), shelf], copies).map((row) => row.key),
     ).toEqual(["session:p", copySessionKey({ cwd: MAC, id: "m" }), "session:a", "group:settled"]);
+  });
+
+  const pinnedGroup = (sessions: SessionSummary[], collapsed = false): SessionListRow => ({
+    kind: "group",
+    key: "group:pinned",
+    entry: { kind: "pinned", collapsed, sessions, folders: [] },
+  });
+  const pinnedRow = (session: SessionSummary): SessionListRow => ({
+    kind: "session",
+    key: `session:${session.id}`,
+    session,
+    section: "pinned",
+    depth: 0,
+    groupSection: "pinned",
+  });
+  const keysAndSections = (rows: SessionListRow[]) =>
+    rows.map((row) => [row.key, row.kind === "session" ? row.groupSection : undefined]);
+
+  it("joins a copy's pinned session to the open copy's Pinned block", () => {
+    const own = local("p", 1, { pinned: true });
+    const copies = copySessions(
+      [MAC],
+      [listed(hosted("mp", 50, { pinned: true })), listed(hosted("m", 99))],
+      [],
+    ).sessions;
+    const merged = mergeCopyRows(
+      [pinnedGroup([own]), pinnedRow(own), loose(local("a", 5))],
+      copies,
+    );
+    expect(keysAndSections(merged)).toEqual([
+      ["group:pinned", undefined],
+      ["session:p", "pinned"],
+      [copySessionKey({ cwd: MAC, id: "mp" }), "pinned"],
+      [copySessionKey({ cwd: MAC, id: "m" }), undefined],
+      ["session:a", undefined],
+    ]);
+    const header = merged[0];
+    expect(header.kind === "group" ? header.entry.sessions.map((s) => s.id) : []).toEqual([
+      "p",
+      "mp",
+    ]);
+    expect(isCopyRow(merged[2])).toBe(true);
+  });
+
+  it("opens a Pinned block for a copy's pin when the open copy has none", () => {
+    const copies = copySessions([MAC], [listed(hosted("mp", 1, { pinned: true }))], []).sessions;
+    expect(keysAndSections(mergeCopyRows([loose(local("a", 5))], copies))).toEqual([
+      ["group:pinned", undefined],
+      [copySessionKey({ cwd: MAC, id: "mp" }), "pinned"],
+      ["session:a", undefined],
+    ]);
+    // A collapsed block keeps its header only, unless a search expands it.
+    const collapsed = { collapsed: true, expandCollapsed: false };
+    expect(mergeCopyRows([loose(local("a", 5))], copies, collapsed).map((row) => row.key)).toEqual([
+      "group:pinned",
+      "session:a",
+    ]);
+    expect(
+      mergeCopyRows([loose(local("a", 5))], copies, { collapsed: true, expandCollapsed: true }).map(
+        (row) => row.key,
+      ),
+    ).toEqual(["group:pinned", copySessionKey({ cwd: MAC, id: "mp" }), "session:a"]);
   });
 });

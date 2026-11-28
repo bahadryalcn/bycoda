@@ -1,5 +1,9 @@
 import { WS_LIMITS } from "../../src/shared/model/host-contracts";
+import { createDedupedWarn } from "../diagnostics/log-dedupe";
 import { HostDispatchError } from "./dispatch";
+
+/** A refusal reaches the caller only as "busy"; the log keeps which limit was full. */
+const busyWarn = createDedupedWarn();
 
 type Class = "read" | "control";
 export type HostReadBudgetLimits = {
@@ -86,7 +90,11 @@ export class HostReadWorkBudget {
     const globalLimit = kind === "read" ? this.limits.maxReadJobs : this.limits.maxControlJobs;
     const principalLimit =
       kind === "read" ? this.limits.maxReadJobsPerDevice : this.limits.maxControlJobsPerDevice;
-    if (this.counts[kind] >= globalLimit || count[kind] >= principalLimit)
+    if (this.counts[kind] >= globalLimit || count[kind] >= principalLimit) {
+      const device = count[kind] >= principalLimit;
+      busyWarn(
+        `Host refused ${kind} work as busy: ${device ? "per-device" : "all-device"} limit of ${device ? principalLimit : globalLimit} reached`,
+      );
       return Promise.reject(
         new HostDispatchError("overloaded", "Host read capacity is busy; retry later.", undefined, {
           category: "overload",
@@ -94,6 +102,7 @@ export class HostReadWorkBudget {
           delivery: "not-sent",
         }),
       );
+    }
     this.counts[kind]++;
     count[kind]++;
     this.principals.set(principal, count);

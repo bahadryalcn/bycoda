@@ -36,6 +36,10 @@ function stopText(instance: RecipeInstance): string | null {
       return t("Stopped at {p0}", { p0: title });
     case "step_uncertain":
       return t("The outcome of {p0} is unknown, so it was not repeated", { p0: title });
+    case "step_not_created":
+      return stop.message
+        ? t("{p0} could not start: {p1}", { p0: title, p1: stop.message })
+        : t("{p0} could not start", { p0: title });
     case "step_stopped":
       return stop.message
         ? t("{p0} stopped: {p1}", { p0: title, p1: stop.message })

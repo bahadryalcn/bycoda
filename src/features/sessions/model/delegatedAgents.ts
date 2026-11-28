@@ -190,7 +190,8 @@ export function isDelegatedDescendantOf(
 }
 
 /**
- * Dock rows include earlier children so their panels remain accessible. A
+ * Rows for every child, earlier ones included, so the subagent history menu and
+ * panels can reach them; `deriveActivityDock` keeps the current execution's. A
  * verified descendant waiting on the user marks its parent's
  * row, since the parent's sheet is where its request is answered.
  */

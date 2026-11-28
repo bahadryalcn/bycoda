@@ -16,6 +16,7 @@ import { handleBrowserRpc } from "./rpc-browser";
 import { handleConversationRpc } from "./rpc-conversation";
 import { handleCrewsRpc } from "./rpc-crews";
 import { handleModelRoutingRpc } from "./rpc-model-routing";
+import { handleProviderDefaultsRpc } from "./rpc-provider-defaults";
 import { handleDesktopRpc } from "./rpc-desktop";
 import { handleDevelopmentRpc } from "./rpc-development";
 import { handleDevicesRpc } from "./rpc-devices";
@@ -507,6 +508,8 @@ const handlers: Record<
   "usage.quota.read": handleUsageRpc,
   "usage.cost.read": handleUsageRpc,
   "usage.planShare.read": handleUsageRpc,
+  "usage.quotaHistory.read": handleUsageRpc,
+  "usage.quotaHistory.import": handleUsageRpc,
   "usage.rows.read": handleUsageRpc,
   "pullRequests.link": handlePullRequestsRpc,
   "pullRequests.unlink": handlePullRequestsRpc,
@@ -707,6 +710,8 @@ const handlers: Record<
   "models.list": handleProvidersRpc,
   "modelRouting.get": handleModelRoutingRpc,
   "modelRouting.save": handleModelRoutingRpc,
+  "providerDefaults.get": handleProviderDefaultsRpc,
+  "providerDefaults.save": handleProviderDefaultsRpc,
   "modelRouting.status": handleModelRoutingRpc,
   "modelRouting.resolve": handleModelRoutingRpc,
   "modelRouting.catalogFacts": handleModelRoutingRpc,

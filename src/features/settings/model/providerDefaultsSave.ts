@@ -5,6 +5,7 @@ import {
   type ModelRoutingState,
 } from "../../../shared/model/host-contracts/model-routing";
 import { refreshRendererDelegation } from "../../model-routing/public/delegation";
+import { publishRemoteProjectDefaults } from "../../connections/public/remoteProjectDefaults";
 import {
   persistProviderPreference,
   type ProviderPreferenceOutcome,
@@ -204,6 +205,9 @@ export async function saveDefaultsTargetsWithDelegation(
       const outcome = save(draft, target);
       // writeGlobal applies resets against renderer values; restore authoritative inheritance afterwards.
       if (state) refreshRendererDelegation(state.delegation);
+      // A project on another machine is kept by that machine; a refused publish stays retryable.
+      if (outcome.state === "saved" && target.kind === "project")
+        await publishRemoteProjectDefaults(target.path);
       if (outcome.state === "saved") saved.push(target);
       else failed.push({ target, message: outcome.message });
     } catch (error) {

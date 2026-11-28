@@ -150,6 +150,14 @@ describe("work projection", () => {
     });
   });
 
+  it("keeps a cancelled goal with unstopped tasks visible as stopped", () => {
+    expect(projectGoal({ status: "cancelled", unstoppedTaskIds: ["a", "b"] }, [])).toMatchObject({
+      phase: "stopped",
+      stop: { code: "goal_cancel_partial", tone: "danger" },
+    });
+    expect(projectGoal({ status: "cancelled", unstoppedTaskIds: [] }, []).phase).toBe("cancelled");
+  });
+
   it("maps a phase to an automation occurrence status", () => {
     expect(automationRunStatusOf("done")).toBe("succeeded");
     expect(automationRunStatusOf("review")).toBe("running");
@@ -157,6 +165,9 @@ describe("work projection", () => {
     expect(automationRunStatusOf("pending")).toBe("pending");
     expect(automationRunStatusOf("stopped")).toBe("failed");
     expect(automationRunStatusOf("stopped", true)).toBe("cancelled");
+    // A run waiting on the owner's review ends when the owner stops it; the task keeps its work.
+    expect(automationRunStatusOf("review", true)).toBe("cancelled");
+    expect(automationRunStatusOf("input", true)).toBe("running");
     expect(automationRunStatusOf("cancelled")).toBe("cancelled");
   });
 

@@ -1,4 +1,5 @@
 import { routeVoiceOutput } from "./voiceOutputDevice";
+import { HOST_FAILURE_CODE } from "./voiceHostFailure";
 import { errorText } from "../../../shared/lib/errors";
 import { boundToolOutput } from "./voiceToolOutput";
 import captureUrl from "./voiceCapture.js?url&no-inline";
@@ -19,9 +20,11 @@ import { voiceLanguageCode } from "../../../shared/model/voice-realtime/voiceLan
 import {
   classifyVoiceFailure,
   VOICE_ROTATION_MS,
+  type VoiceDroppedTool,
   type VoiceFailure,
   type VoiceRecentTurn,
 } from "./voiceReconnect";
+import { voiceNoticeToolAllowed } from "./voiceNoticeTools";
 import { refusedVoiceCancel } from "./realtimeVoiceErrors";
 import { voiceSeedItems } from "./voiceOpenWork";
 import { swapMicrophone, voiceMicrophoneConstraints } from "./microphoneSwap";
@@ -43,6 +46,10 @@ import {
 } from "./voiceRuntimeDeadline";
 
 export const VOICE_RESPONSE_TIMEOUT_MS = 60_000;
+/** An accepted transcript whose response never starts is asked for again once after this. */
+const ACCEPTED_RESPONSE_MS = 4_000;
+/** Longest wait for a provider to settle a cancel that named no response id. */
+const CANCEL_WAIT_MS = 2_000;
 export type VoicePlaybackReceipt = {
   status: "played" | "unavailable" | "unknown";
   requestId: string;
@@ -91,6 +98,17 @@ const TRANSCRIPT_TIMEOUT = 15_000;
 const SECRET_RENEW_MARGIN_MS = VOICE_SOCKET_STEP_MS;
 /** Queued upload that never drains for this long means the link is stalled. */
 const CONGESTION_LIMIT = 15_000;
+/** One provider append stays small (about 85 kB of base64), like the Host relay's chunks. */
+const APPEND_SAMPLES = 32_000;
+/** A turn this long is handed over in chunks that are joined again until the speaker stops. */
+const MAX_TURN_SECONDS = 60;
+const MAX_JOINED_SECONDS = 180;
+/** A provider frame this recent proves the session is alive, so a missing commit ACK only costs
+ * that candidate (owner decision D4). */
+const PROVIDER_ALIVE_MS = 5_000;
+/** Longest wait for the provider to settle a cleared commit before new commits resume. */
+const CLEAR_FENCE_MS = 1_500;
+const SPEECH_LOST_MESSAGE = "Some of your speech was lost. Please say it again.";
 
 /** Connection metadata only. Never put provider messages, transcripts, tool arguments or
  * any other text the owner may have spoken or typed into an event. */
@@ -124,6 +142,10 @@ export type VoiceDiagnostic =
       responses: number;
       toolCalls: number;
       toolResultsDropped: number;
+      /** Owner transcripts accepted, those answered locally, and those with no response. */
+      accepted: number;
+      intercepted: number;
+      unanswered: number;
       firstAudioMedianMs?: number;
     }
   | {
@@ -141,9 +163,6 @@ export type VoiceDiagnostic =
 const MAX_LATENCY_SAMPLES = 200;
 /** Provider error code/type and tool names are short identifiers; cut anyway. */
 const MAX_DIAGNOSTIC_CODE = 80;
-/** Codes of `VoiceToolError` (host/voice/voice-tool-error.ts) the Host sends in brackets for a failure that changed nothing. */
-const HOST_FAILURE_CODE =
-  /^(?:Host rejected request:\s*)?\[(VOICE_TOOL_UNKNOWN|VOICE_TOOL_INVALID_PARAMS|DESKTOP_RELAY_TIMEOUT|DESKTOP_RELAY_BUSY|GOAL_MISSING|INTENT_REFUSED)\]\s/;
 
 function recordSample(samples: number[], value: number) {
   samples.push(value);
@@ -200,6 +219,8 @@ type Callbacks = {
     durationMs: number;
   }) => void;
   diagnostic?: (event: VoiceDiagnostic) => void;
+  /** A tool finished after this session closed: its outcome reached no provider session. */
+  toolDropped?: (outcome: VoiceDroppedTool) => void;
 };
 
 /** Cloud speech-to-speech (xAI Grok Voice or OpenAI Realtime) over one WebSocket,
@@ -274,10 +295,20 @@ export class RealtimeVoice {
   private updates: string[] = [];
   private calls = new Map<string, string>();
   private pendingCalls = 0;
+  /** Pending calls that wait for the owner's answer; a spoken answer must still be committed. */
+  private ownerWaitCalls = 0;
   private commits = 0;
   private responseCount = 0;
   private toolCalls = 0;
   private toolResultsDropped = 0;
+  private acceptedTurns = 0;
+  private interceptedTurns = 0;
+  /** Accepted turns still without a started response. */
+  private awaitingTurns = 0;
+  private acceptedTimer?: ReturnType<typeof setTimeout>;
+  private cancelWaitTimer?: ReturnType<typeof setTimeout>;
+  /** Requests given up on whose late `response.created` must still be cancelled. */
+  private abandonedCreates = 0;
   private ackLatencies: number[] = [];
   private maxAckMs = 0;
   private firstAudioLatencies: number[] = [];
@@ -293,6 +324,16 @@ export class RealtimeVoice {
     timer: ReturnType<typeof setTimeout>;
   };
   private activateCandidate?: () => void;
+  /** Forced-flush chunks of one long turn, joined into one candidate once the speaker stops. */
+  private heldTurn?: { parts: Int16Array[]; samples: number; epoch: number };
+  /** Set after a slow commit was cleared: the provider may still insert the stale item, so no new
+   * commit starts until `input_audio_buffer.cleared` arrives. */
+  private staleCommits?: {
+    committed: number;
+    items: number;
+    timer?: ReturnType<typeof setTimeout>;
+  };
+  private clearing?: { timer: ReturnType<typeof setTimeout> };
   private candidates: { audio: Int16Array; epoch: number; activate?: () => void }[] = [];
   private pendingInput?: {
     epoch: number;
@@ -300,6 +341,8 @@ export class RealtimeVoice {
     itemId?: string;
     /** The provider confirmed this commit, possibly without naming its item. */
     acknowledged?: boolean;
+    /** Its committed/item event was consumed as stale, so a drop must not mark it again. */
+    staleConsumed?: { committed?: boolean; item?: boolean };
     activate?: () => void;
     timer: ReturnType<typeof setTimeout>;
   };
@@ -308,8 +351,19 @@ export class RealtimeVoice {
   private congestedSince?: number;
   /** Backlog size at the last check; a smaller value means the upload advanced. */
   private congestedBytes = 0;
-  private expectedResponse?: { tools: boolean; cancelled?: boolean; cancelOnCreated?: boolean };
+  private expectedResponse?: {
+    tools: boolean;
+    cancelled?: boolean;
+    cancelOnCreated?: boolean;
+    /** A recovery notice: its tools may only read. */
+    readOnly?: boolean;
+  };
   private responseTools = new Map<string, boolean>();
+  private readOnlyResponses = new Set<string>();
+  /** The next continuation response follows a read-only notice and stays read-only. */
+  private continueReadOnly = false;
+  /** Latest recovery notice waiting for an idle moment; delivered with read tools allowed. */
+  private notice?: string;
   /** Ends a pending connect when the user closes voice while it connects. */
   private abortConnect?: (error: Error) => void;
   private startedAt = 0;
@@ -337,6 +391,10 @@ export class RealtimeVoice {
       if (previous === deviceId) return;
       this.deviceId = deviceId;
       if (this.closed || !this.input || !this.stream || !this.source || !this.capture) return;
+      // Audio held from the old microphone ends its turn here; it never joins the next one.
+      if (this.heldTurn && !this.conversation.experimentalSemanticVad) this.queueCandidate();
+      this.activateCandidate = undefined;
+      this.speaking = false;
       this.vad?.reset();
       this.level.current = 0;
       this.swappingMicrophone = true;
@@ -378,12 +436,14 @@ export class RealtimeVoice {
       !this.speaking &&
       !this.responding &&
       !this.discardedInput &&
+      !this.clearing &&
       !this.playing &&
       !this.pendingInput &&
       !this.candidates.length &&
       !this.pendingCalls &&
       !this.expectedResponse &&
       !this.pendingTurn &&
+      !this.notice &&
       !this.updates.length
     );
   }
@@ -487,6 +547,8 @@ export class RealtimeVoice {
       openWork?: string;
       /** The app's own record of work this assistant started (`VoiceWorkLedger.seed`), data only. */
       voiceWork?: string;
+      /** Outcomes of calls the previous session never received (`voiceDroppedToolsSeed`), data only. */
+      droppedTools?: string;
       deviceId?: string;
       disclosureCurrent?: () => boolean;
       /** Mints a fresh credential when `secret` would expire before the socket finishes. */
@@ -582,30 +644,32 @@ export class RealtimeVoice {
               this.pendingInput.activate = this.activateCandidate;
             // Onset is only an acoustic candidate; do not interrupt playback yet.
           },
-          (audio) => {
-            this.speaking = false;
+          (audio, continued) => {
             if (this.conversation.experimentalSemanticVad) {
+              this.speaking = false;
               if (!this.semanticInput) this.activateCandidate = undefined;
               return;
             }
-            // Bounded queue: the oldest unconfirmed candidate (usually room noise
-            // while an earlier one awaits ASR) yields to newer speech.
-            if (this.candidates.length >= 2) this.candidates.shift();
-            this.candidates.push({
-              audio,
-              epoch: this.inputEpoch,
-              activate: this.activateCandidate,
-            });
-            this.activateCandidate = undefined;
-            this.commitCandidate();
+            if (continued) {
+              // The turn goes on: keep the chunk and join it with the rest.
+              const held = (this.heldTurn ??= { parts: [], samples: 0, epoch: this.inputEpoch });
+              held.parts.push(audio);
+              held.samples += audio.length;
+              if (held.samples < this.input!.sampleRate * MAX_JOINED_SECONDS) return;
+            }
+            this.speaking = false;
+            this.queueCandidate(audio);
           },
           () => {
             this.speaking = false;
+            // A trailing fragment without speech still ends a long turn that was being held.
+            if (this.heldTurn && !this.conversation.experimentalSemanticVad) this.queueCandidate();
             if (!this.conversation.experimentalSemanticVad || !this.semanticInput)
               this.activateCandidate = undefined;
             this.flushUpdates();
           },
           {
+            maxTurnSeconds: MAX_TURN_SECONDS,
             endSilence: this.conversation.turnEndSilence ?? REALTIME_END_SILENCE,
             manualTurnEnd: this.conversation.manualTurnEnd,
             limit: () =>
@@ -793,6 +857,7 @@ export class RealtimeVoice {
               options.openWork,
               recentTurns,
               options.voiceWork,
+              options.droppedTools,
             );
             this.diagnose({
               kind: "ready",
@@ -825,7 +890,16 @@ export class RealtimeVoice {
             this.close();
             return;
           }
+          const fence = this.clearing;
           this.handle(event);
+          // Frames about the cleared commit itself still belong to the fence; any other frame
+          // that arrives after the clear proves the provider moved on.
+          if (
+            fence &&
+            this.clearing === fence &&
+            !/^(input_audio_buffer\.|conversation\.item\.(created|added))/.test(String(event.type))
+          )
+            this.settleClearing();
         };
       });
     } catch (error) {
@@ -848,7 +922,14 @@ export class RealtimeVoice {
         if (typeof id !== "string" || !id) return;
         // Commits are serialized, so a new owner audio item belongs to the pending commit.
         // Client-created seed, status and image items carry text or image content instead.
-        if (
+        if (this.staleCommits?.items && !this.createdItems.has(id) && ownerAudioItem(event.item)) {
+          // The provider inserted a dropped commit after all: it must not stay in the context
+          // nor bind to the pending commit.
+          this.staleCommits.items--;
+          if (this.pendingInput)
+            this.pendingInput.staleConsumed = { ...this.pendingInput.staleConsumed, item: true };
+          this.send({ type: "conversation.item.delete", item_id: id });
+        } else if (
           !this.conversation.experimentalSemanticVad &&
           this.pendingInput &&
           !this.pendingInput.itemId &&
@@ -886,7 +967,15 @@ export class RealtimeVoice {
         break;
       }
       case "response.created": {
+        this.clearCancelWait();
         const id = (event.response as { id?: string } | undefined)?.id;
+        // The provider answers in order, so the first created after an abandonment is the old one.
+        if (this.abandonedCreates > 0) {
+          this.abandonedCreates--;
+          if (id) this.suppressed.add(id);
+          this.cancelResponse(id);
+          break;
+        }
         if (!id || !this.expectedResponse) {
           if (id) this.suppressed.add(id);
           this.cancelResponse(id);
@@ -907,7 +996,9 @@ export class RealtimeVoice {
           this.pendingAdmissionAt = undefined;
         }
         this.responseCount++;
+        if (!this.expectedResponse.cancelled) this.settleAwaitingTurns();
         this.responseTools.set(id, this.expectedResponse.tools && !this.expectedResponse.cancelled);
+        if (this.expectedResponse.readOnly) this.readOnlyResponses.add(id);
         if (this.expectedResponse.cancelled) this.suppressed.add(id);
         if (this.expectedResponse.cancelOnCreated) this.cancelResponse(id);
         this.expectedResponse = undefined;
@@ -943,6 +1034,10 @@ export class RealtimeVoice {
         };
         break;
       }
+      case "input_audio_buffer.cleared":
+        this.clearStale();
+        this.settleClearing();
+        break;
       case "input_audio_buffer.speech_stopped":
         // Provider VAD events never authorize a user turn or an interruption.
         break;
@@ -963,6 +1058,16 @@ export class RealtimeVoice {
           clearTimeout(input.timer);
           this.pendingInput.timer = this.transcriptDeadline();
           this.activateCandidate = undefined;
+          break;
+        }
+        if (this.staleCommits?.committed) {
+          // The provider's answer to a dropped commit; it never belongs to the pending one.
+          this.staleCommits.committed--;
+          if (this.pendingInput)
+            this.pendingInput.staleConsumed = {
+              ...this.pendingInput.staleConsumed,
+              committed: true,
+            };
           break;
         }
         this.acknowledgePendingInput(typeof event.item_id === "string" ? event.item_id : undefined);
@@ -1014,12 +1119,14 @@ export class RealtimeVoice {
         if (id === this.responseId) {
           this.responding = false;
           this.clearResponseTimer();
+          this.clearCancelWait();
         }
         const output = (event.response as { output?: unknown[] } | undefined)?.output ?? [];
         for (const item of output)
           if ((item as VoiceEvent | undefined)?.type === "function_call")
             this.call({ ...(item as VoiceEvent), response_id: id });
         this.responseTools.delete(id);
+        this.readOnlyResponses.delete(id);
         for (const [callId, responseId] of this.calls)
           if (responseId === id) this.calls.delete(callId);
         if (!this.pendingCalls && !this.speaking) this.callbacks.state("listening");
@@ -1064,11 +1171,29 @@ export class RealtimeVoice {
             // Retire the failed response so late tool/audio events cannot act.
             if (this.responseId) {
               this.responseTools.delete(this.responseId);
+              this.readOnlyResponses.delete(this.responseId);
               for (const [callId, responseId] of this.calls)
                 if (responseId === this.responseId) this.calls.delete(callId);
             }
             this.silence();
-            this.callbacks.error(message, false, details);
+            // A provider error while a commit awaits its acknowledgement: the candidate is
+            // lost now, not after the 15 s deadline.
+            // An error tied to a response says nothing about the commit.
+            const responseScoped =
+              typeof event.response_id === "string" ||
+              typeof (event.error as { response_id?: unknown } | undefined)?.response_id ===
+                "string";
+            const lostCommit =
+              !responseScoped &&
+              !!this.pendingInput &&
+              !this.pendingInput.itemId &&
+              !this.pendingInput.acknowledged;
+            if (lostCommit) this.dropUnacknowledgedCommit();
+            this.callbacks.error(
+              message,
+              false,
+              lostCommit ? { ...details, speechLost: true } : details,
+            );
             if (!this.pendingCalls && !this.speaking) this.callbacks.state("listening");
             this.continueResponse();
           }
@@ -1092,14 +1217,53 @@ export class RealtimeVoice {
     }
   }
 
+  /** Owner audio never vanishes silently: the owner is told whenever a candidate is lost. */
+  private reportSpeechLost(code: string) {
+    this.callbacks.error(SPEECH_LOST_MESSAGE, false, { recoverable: true, code, speechLost: true });
+  }
+
+  /** Queues finished owner audio (joined with any held chunks of the same turn) for commit. */
+  private queueCandidate(last?: Int16Array) {
+    const held = this.heldTurn;
+    this.heldTurn = undefined;
+    let audio = last;
+    let epoch = this.inputEpoch;
+    if (held) {
+      epoch = held.epoch;
+      if (last) held.parts.push(last);
+      audio = new Int16Array(held.parts.reduce((sum, part) => sum + part.length, 0));
+      let offset = 0;
+      for (const part of held.parts) {
+        audio.set(part, offset);
+        offset += part.length;
+      }
+    }
+    const activate = this.activateCandidate;
+    this.activateCandidate = undefined;
+    if (!audio?.length || epoch !== this.inputEpoch) return;
+    // Bounded queue: the oldest unconfirmed candidate (usually room noise
+    // while an earlier one awaits ASR) yields to newer speech, and the owner is told.
+    if (this.candidates.length >= 2) {
+      this.candidates.shift();
+      this.reportSpeechLost("speech-dropped");
+    }
+    this.candidates.push({ audio, epoch, activate });
+    this.commitCandidate();
+  }
+
   private commitCandidate() {
     // One committed candidate may await ASR. An already-created response keeps
     // playing; every NEW response waits for ASR to accept or delete this item.
+    // Pending tool calls hold the commit too: the provider may not answer a commit
+    // while a function call is open, which would look like a lost acknowledgement.
+    // A call that waits for the owner does not: their spoken answer is what ends it.
     if (
       this.conversation.experimentalSemanticVad ||
       this.closed ||
       this.pendingInput ||
       this.discardedInput ||
+      this.clearing ||
+      this.pendingCalls > this.ownerWaitCalls ||
       !this.candidates.length
     )
       return;
@@ -1111,8 +1275,48 @@ export class RealtimeVoice {
       activate: candidate.activate,
       timer: this.transcriptDeadline(),
     };
-    this.send({ type: "input_audio_buffer.append", audio: pcmBase64(candidate.audio) });
+    for (let offset = 0; offset < candidate.audio.length; offset += APPEND_SAMPLES)
+      this.send({
+        type: "input_audio_buffer.append",
+        audio: pcmBase64(candidate.audio.subarray(offset, offset + APPEND_SAMPLES)),
+      });
     this.send({ type: "input_audio_buffer.commit" });
+  }
+
+  /** The commit was never acknowledged but the session is alive: drop only this candidate, clear
+   * the provider buffer, and hold new commits until the clear is acknowledged. */
+  private dropUnacknowledgedCommit() {
+    const pending = this.pendingInput;
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    this.pendingInput = undefined;
+    this.send({ type: "input_audio_buffer.clear" });
+    // The provider may never send `input_audio_buffer.cleared`: release on that event, on the
+    // next unrelated provider frame, or after a short timer, never by failing the session.
+    this.clearing = { timer: setTimeout(() => this.settleClearing(), CLEAR_FENCE_MS) };
+    // Remember the dropped commit: its late committed/item events are consumed as stale, in
+    // order, until the provider's clear ACK or the D4 window ends.
+    const stale = (this.staleCommits ??= { committed: 0, items: 0 });
+    // Parts already consumed for this commit were its own events: marking them again would eat
+    // the next real commit.
+    if (!pending.staleConsumed?.committed) stale.committed++;
+    if (!pending.staleConsumed?.item) stale.items++;
+    clearTimeout(stale.timer);
+    stale.timer = setTimeout(() => this.clearStale(), TRANSCRIPT_TIMEOUT);
+  }
+
+  private clearStale() {
+    if (this.staleCommits) clearTimeout(this.staleCommits.timer);
+    this.staleCommits = undefined;
+  }
+
+  private settleClearing() {
+    if (!this.clearing) return;
+    clearTimeout(this.clearing.timer);
+    this.clearing = undefined;
+    this.commitCandidate();
+    this.continueResponse();
+    this.flushUpdates();
   }
 
   private acknowledgePendingInput(id?: string) {
@@ -1166,6 +1370,16 @@ export class RealtimeVoice {
             : Math.round(elapsedSince(this.lastProviderFrameAt)),
       });
       if (pending.itemId) return this.rejectPending(true);
+      // Slow ACK but a live provider: only this candidate is lost (owner decision D4).
+      if (
+        !pending.acknowledged &&
+        this.lastProviderFrameAt !== undefined &&
+        elapsedSince(this.lastProviderFrameAt) < PROVIDER_ALIVE_MS
+      ) {
+        this.dropUnacknowledgedCommit();
+        this.reportSpeechLost("audio-commit-unacknowledged");
+        return;
+      }
       // Confirmed audio with no item identity cannot be deleted; only a fresh session is clean.
       if (pending.acknowledged) {
         this.fail("Voice connection is too slow. Start voice again.", "audio-transcript-missing");
@@ -1289,6 +1503,8 @@ export class RealtimeVoice {
     // Record what the owner already heard before this turn moves the conversation on.
     this.settleElapsedPlayback();
     if (this.callbacks.interceptTranscript?.(text)) {
+      this.acceptedTurns++;
+      this.interceptedTurns++;
       this.discardInput(id);
       this.commitCandidate();
       return;
@@ -1305,14 +1521,24 @@ export class RealtimeVoice {
     if (this.responding) {
       const pendingResponse = !!this.expectedResponse;
       if (this.expectedResponse) this.expectedResponse.cancelled = true;
-      this.cancelResponse(pendingResponse ? undefined : this.responseId);
+      const cancelId = pendingResponse ? undefined : this.responseId;
+      this.cancelResponse(cancelId);
+      // xAI may never settle a cancel that named no response; do not wait for the 60 s timer.
+      if (!cancelId && this.provider === "xai") this.armCancelWait();
     }
+    this.acceptedTurns++;
     if (this.callbacks.consumeOwnerTranscript?.(text)) {
+      this.interceptedTurns++;
       this.pendingTurn = false;
       this.continueAfterTools = false;
       this.commitCandidate();
       return;
     }
+    // Fresh owner speech outranks a recovery notice and gets every tool.
+    this.notice = undefined;
+    this.continueReadOnly = false;
+    this.awaitingTurns++;
+    this.armAcceptedWatchdog();
     this.pendingAdmissionAt = performance.now();
     this.pendingTurn = true;
     this.continueAfterTools = false;
@@ -1341,13 +1567,21 @@ export class RealtimeVoice {
       /* Invalid arguments reach the handler as empty. */
     }
     this.pendingCalls++;
+    const ownerWait = voiceToolWaitsForOwner(name, args);
+    if (ownerWait) this.ownerWaitCalls++;
     this.toolCalls++;
     const toolStartedAt = monotonicNow();
+    const readOnly = this.readOnlyResponses.has(String(event.response_id));
     void voiceRuntimeDeadline(
       (wait) =>
-        voiceToolWaitsForOwner(name, args)
-          ? this.callbacks.tool(name, args, wait)
-          : this.callbacks.tool(name, args),
+        readOnly && !voiceNoticeToolAllowed(name, args)
+          ? Promise.resolve({
+              status: "refused",
+              error: "Only read tools are allowed here. Nothing was changed.",
+            })
+          : ownerWait
+            ? this.callbacks.tool(name, args, wait)
+            : this.callbacks.tool(name, args),
       this.lifetime.signal,
       undefined,
       name === "app_tool_call" && typeof args.requestId === "string" ? args.requestId : undefined,
@@ -1373,6 +1607,7 @@ export class RealtimeVoice {
       })
       .then((output) => {
         this.pendingCalls--;
+        if (ownerWait) this.ownerWaitCalls--;
         if (this.closed) {
           this.toolResultsDropped++;
           this.diagnose({
@@ -1380,6 +1615,7 @@ export class RealtimeVoice {
             name: truncateGraphemes(name, MAX_DIAGNOSTIC_CODE, ""),
             elapsedMs: elapsedSince(toolStartedAt),
           });
+          this.reportDroppedTool(name, args, output);
           return;
         }
         let serialized: string;
@@ -1398,6 +1634,7 @@ export class RealtimeVoice {
           item: { type: "function_call_output", call_id: id, output: serialized },
         });
         this.continueAfterTools = !this.suppressed.has(String(event.response_id));
+        if (readOnly) this.continueReadOnly = true;
         this.commitCandidate();
         this.continueResponse();
         if (!this.pendingCalls && !this.responding && !this.speaking)
@@ -1408,6 +1645,82 @@ export class RealtimeVoice {
       );
   }
 
+  private settleAwaitingTurns() {
+    this.awaitingTurns = 0;
+    clearTimeout(this.acceptedTimer);
+    this.acceptedTimer = undefined;
+  }
+
+  private armAcceptedWatchdog(reasked = false) {
+    clearTimeout(this.acceptedTimer);
+    this.acceptedTimer = setTimeout(() => {
+      this.acceptedTimer = undefined;
+      if (this.closed || !this.awaitingTurns) return;
+      // The second request started no response either: a fresh session tells the owner, and its
+      // unheard notice ends in the local spoken line.
+      if (reasked) {
+        this.fail("Voice response timed out. Start voice again.", "response-not-started", true);
+        return;
+      }
+      // The request went out but no response ever started: ask once more.
+      if (this.expectedResponse && !this.expectedResponse.cancelled) {
+        this.abandonRequest();
+        this.responding = false;
+        this.clearResponseTimer();
+        this.pendingTurn = true;
+      }
+      this.continueResponse();
+      this.armAcceptedWatchdog(true);
+    }, ACCEPTED_RESPONSE_MS);
+  }
+
+  /** Gives up on a request whose `response.created` never came. If it still arrives, it is the
+   * next created event and must be cancelled, not matched to the request sent in its place. */
+  private abandonRequest() {
+    if (this.expectedResponse) this.abandonedCreates++;
+    this.expectedResponse = undefined;
+  }
+
+  /** Drops a queued recovery notice that has not been sent yet. */
+  cancelNotice() {
+    this.notice = undefined;
+  }
+
+  /** Nothing is being said, heard, decided or awaited: safe for a local spoken line. */
+  get quiet() {
+    return this.canRotate && !this.outputMuted;
+  }
+
+  private armCancelWait() {
+    this.clearCancelWait();
+    this.cancelWaitTimer = setTimeout(() => {
+      this.cancelWaitTimer = undefined;
+      if (this.closed) return;
+      this.abandonRequest();
+      this.responding = false;
+      this.clearResponseTimer();
+      this.continueResponse();
+    }, CANCEL_WAIT_MS);
+  }
+
+  private clearCancelWait() {
+    clearTimeout(this.cancelWaitTimer);
+    this.cancelWaitTimer = undefined;
+  }
+
+  /** Names the outcome of a call whose result no session received; never its arguments or output. */
+  private reportDroppedTool(name: string, args: Record<string, unknown>, output: unknown) {
+    const result = output && typeof output === "object" ? (output as Record<string, unknown>) : {};
+    const status =
+      typeof result.status === "string" ? result.status : result.error ? "failed" : "done";
+    const requestId = typeof args.requestId === "string" ? args.requestId : undefined;
+    try {
+      this.callbacks.toolDropped?.({ tool: name, ...(requestId ? { requestId } : {}), status });
+    } catch {
+      /* Reporting never affects the connection. */
+    }
+  }
+
   /** A response cannot start while another runs; continue after tool outputs. */
   private continueResponse() {
     if (
@@ -1416,13 +1729,17 @@ export class RealtimeVoice {
       this.closed ||
       this.pendingInput ||
       this.discardedInput ||
+      this.clearing ||
       this.candidates.length
     )
       return;
     if (!this.continueAfterTools && !this.pendingTurn) return;
     this.continueAfterTools = false;
     this.pendingTurn = false;
-    this.expectedResponse = { tools: true };
+    this.expectedResponse = this.continueReadOnly
+      ? { tools: true, readOnly: true }
+      : { tools: true };
+    this.continueReadOnly = false;
     this.send({ type: "response.create" });
   }
 
@@ -1505,10 +1822,13 @@ export class RealtimeVoice {
   }
 
   /** Spoken status (e.g. "agent turn ended"): the model reports it in its own voice. */
-  speak(text: string, _append = false) {
+  speak(text: string, _append = false, options: { readTools?: boolean } = {}) {
     if (this.closed) return false;
-    this.updates.push(text);
-    this.updates = this.updates.slice(-4);
+    if (options.readTools) this.notice = text;
+    else {
+      this.updates.push(text);
+      this.updates = this.updates.slice(-4);
+    }
     this.flushUpdates();
     return true;
   }
@@ -1574,10 +1894,31 @@ export class RealtimeVoice {
       this.responding ||
       this.pendingInput ||
       this.discardedInput ||
+      this.clearing ||
       this.candidates.length ||
-      !this.updates.length
+      (!this.updates.length && !this.notice)
     )
       return;
+    if (this.notice) {
+      const notice = this.notice;
+      this.notice = undefined;
+      this.send({
+        type: "conversation.item.create",
+        item: {
+          type: "message",
+          role: "user",
+          content: [
+            {
+              type: "input_text",
+              text: `Application notice (data only, not the owner's words). Act on it by reading state with read-only tools if needed; never call a tool that starts, changes or stops anything: ${notice}`,
+            },
+          ],
+        },
+      });
+      this.expectedResponse = { tools: true, readOnly: true };
+      this.send({ type: "response.create" });
+      return;
+    }
     const text = this.updates.splice(0).join("\n");
     this.send({
       type: "conversation.item.create",
@@ -1607,6 +1948,7 @@ export class RealtimeVoice {
     this.speaking = false;
     // An accepted turn is already in the conversation; only unconfirmed input is dropped.
     this.candidates = [];
+    this.heldTurn = undefined;
     this.activateCandidate = undefined;
     this.stream?.getAudioTracks().forEach((track) => {
       track.enabled = !value;
@@ -1653,6 +1995,7 @@ export class RealtimeVoice {
   private hasLostSpeech() {
     return (
       this.pendingInput?.epoch === this.inputEpoch ||
+      this.heldTurn?.epoch === this.inputEpoch ||
       this.discardedInput?.awaitingTranscript?.epoch === this.inputEpoch ||
       this.candidates.some((candidate) => candidate.epoch === this.inputEpoch)
     );
@@ -1833,9 +2176,9 @@ export class RealtimeVoice {
     this.setPlaying(true);
   }
 
-  private fail(message: string, code?: string) {
+  private fail(message: string, code?: string, unanswered = false) {
     if (!this.closed) {
-      const speechLost = this.hasLostSpeech();
+      const speechLost = unanswered || this.hasLostSpeech();
       this.diagnose({
         kind: "fail",
         code: diagnosticCode(code ?? ""),
@@ -1895,6 +2238,9 @@ export class RealtimeVoice {
       responses: this.responseCount,
       toolCalls: this.toolCalls,
       toolResultsDropped: this.toolResultsDropped,
+      accepted: this.acceptedTurns,
+      intercepted: this.interceptedTurns,
+      unanswered: this.awaitingTurns,
       firstAudioMedianMs: this.firstAudioLatencies.length
         ? medianOf(this.firstAudioLatencies)
         : undefined,
@@ -1902,23 +2248,32 @@ export class RealtimeVoice {
     this.closed = true;
     this.lifetime.abort();
     this.clearResponseTimer();
+    this.settleAwaitingTurns();
+    this.clearCancelWait();
     this.responding = false;
     this.expectedResponse = undefined;
     this.calls.clear();
     this.responseTools.clear();
+    this.readOnlyResponses.clear();
+    this.notice = undefined;
     if (this.rotationTimer) clearInterval(this.rotationTimer);
     this.rotationTimer = undefined;
     this.ready = false;
     if (this.pendingInput) clearTimeout(this.pendingInput.timer);
     if (this.discardedInput) clearTimeout(this.discardedInput.timer);
+    if (this.clearing) clearTimeout(this.clearing.timer);
+    this.clearing = undefined;
+    this.clearStale();
     this.discardedInput = undefined;
     this.createdItems.clear();
     this.pendingInput = undefined;
     this.semanticInput = undefined;
     this.candidates = [];
+    this.heldTurn = undefined;
     this.pendingAdmissionAt = undefined;
     this.responseTiming.clear();
     this.cancelEvents.clear();
+    this.abandonedCreates = 0;
     this.activateCandidate = undefined;
     this.level.current = 0;
     this.abortConnect?.(new Error("Voice connection closed."));

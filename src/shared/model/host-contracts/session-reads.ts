@@ -188,6 +188,8 @@ export const SessionSummarySchema = z.strictObject({
   worktreeCwd: z.string().optional(),
   repo: z.string().optional(),
   draft: z.boolean().optional(),
+  /** The machine's composer holds text or attachments typed into it and not sent yet. */
+  unsentDraft: z.boolean().optional(),
   origin: z.literal("desktop").optional(),
   /** Internal orchestration worker: the lead conversation that owns it. */
   orchestrationLeadId: z.string().min(1).max(256).optional(),

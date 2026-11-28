@@ -144,20 +144,17 @@ export function useTaskMutations({
       putTask(saved);
       setDraft(null);
       if (!draft.id && currentSprint && sprintBoard.supported) {
-        try {
-          await sprintBoard.plan(saved, currentSprint.id);
-        } catch (reason) {
+        // A failed assignment keeps its own recovery row and does not hold back the
+        // start the owner asked for; the row retries only the sprint assignment.
+        await sprintBoard.plan(saved, currentSprint.id).catch((reason: unknown) =>
           addPlanningRecovery({
             id: `task:${saved.machineId}:${saved.id}`,
             title: saved.title,
             sprintId: currentSprint.id,
             reason: presentRemoteError(reason, { explicit: true }),
             task: saved,
-          });
-          setError(null);
-          refresh().catch(report);
-          return;
-        }
+          }),
+        );
       }
       if (mode === "queued" && saved.workspaceControlsSupported) {
         saved = await startTask(saved);

@@ -196,7 +196,8 @@ export function newTaskDraft(
     ...(routingSupported ? { modelChoice: { kind: "default" as const } } : {}),
     modelSettings: defaultModelSettings(resolveModel(harness, model)),
     runtimeMode: "auto",
-    maxRunMinutes: undefined,
+    // 0 is the Host default, as for an epic draft.
+    maxRunMinutes: 0,
 
     verifyCommand: "",
     review: false,
@@ -247,7 +248,7 @@ export function draftFromTask(task: BoardTask): TaskDraft {
     model: task.model,
     modelSettings: task.modelSettings,
     runtimeMode: task.runtimeMode,
-    maxRunMinutes: task.inheritMaxRunMinutes ? undefined : task.maxRunMinutes,
+    maxRunMinutes: task.inheritMaxRunMinutes ? 0 : task.maxRunMinutes,
     isolate: task.isolate,
     workspace: task.workspace,
     workspaceLocked: Boolean(task.branch || task.sessionId),
@@ -328,7 +329,8 @@ export function hostTaskFromDraft(
     model: draft.model,
     modelSettings: draft.modelSettings,
     runtimeMode: draft.runtimeMode,
-    ...(draft.maxRunMinutes === undefined ? {} : { maxRunMinutes: draft.maxRunMinutes }),
+    // 0 means the Host default: an omitted limit makes the Host inherit its own.
+    ...(draft.maxRunMinutes ? { maxRunMinutes: draft.maxRunMinutes } : {}),
     // Sent as the owner set them; the Host names any option a crew cannot honor.
     isolate: draft.isolate,
     ...(draft.workspace ? { workspace: draft.workspace } : {}),

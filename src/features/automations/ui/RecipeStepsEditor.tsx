@@ -1,5 +1,6 @@
 import { t, useLocale } from "../../../shared/i18n";
 import type { ModelRoutingItemChoice } from "../../../shared/model/host-contracts/model-routing";
+import { crewIncompatibility } from "../../../shared/model/host-contracts/work-executor";
 import { Button } from "../../../shared/ui/Button";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "../../../shared/ui/icons";
@@ -20,6 +21,8 @@ export type RecipeStepDefaults = {
   harness: Parameters<typeof WorkExecutorFields>[0]["harness"];
   modelSettings: Record<string, string>;
   modelChoice: ModelRoutingItemChoice | undefined;
+  /** Whether each step's task runs isolated; a crew step cannot. */
+  isolate?: boolean;
 };
 
 /** Whether every step has the text it needs; a recipe with an empty step cannot be saved. */
@@ -63,6 +66,15 @@ function TaskStepOverrides({
         modelSettings={defaults.modelSettings}
         executor={step.executor}
         onExecutorChange={(executor) => onChange({ ...step, executor })}
+        // The same check the Host applies when the recipe is saved.
+        executorIssue={
+          step.executor?.kind === "crew"
+            ? crewIncompatibility({
+                isolate: defaults.isolate,
+                modelChoice: step.modelChoice ?? defaults.modelChoice,
+              })?.reason
+            : undefined
+        }
         modelChoice={step.modelChoice ?? defaults.modelChoice}
         onModelChoiceChange={(modelChoice) => onChange({ ...step, modelChoice })}
         fixedModel={

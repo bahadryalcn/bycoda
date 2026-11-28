@@ -1497,6 +1497,11 @@ describe("goal planning", () => {
       JSON.parse(workerPrompt.slice(workerPrompt.indexOf("{"))).task.instructions.objective,
     ).toBe("Instructions for api");
   });
+  it("lets a plan's tasks inherit the Host run limit when the epic's limit is zero", async () => {
+    const { lead, plan, planned } = await setup();
+    await plan(planReply([{ key: "one", project: lead.cwd }]), { maxRunMinutes: 0 });
+    expect((await planned()).one).toMatchObject({ inheritMaxRunMinutes: true });
+  });
   it("waits for the owner to approve the plan when asked to", async () => {
     const { goals, lead, plan, goal, tasks, turns, advance } = await setup();
     const waiting = await plan(planReply([{ key: "one", project: lead.cwd }]), {
@@ -1517,6 +1522,47 @@ describe("goal planning", () => {
     await expect((async () => await goals.approve("goal"))()).rejects.toThrow(
       "Only a plan waiting for approval can be approved.",
     );
+  });
+  it("rejects an approval or replan made from an older read of the plan", async () => {
+    const { goals, lead, plan, goal, tasks } = await setup();
+    const waiting = await plan(planReply([{ key: "one", project: lead.cwd }]), {
+      approvePlan: true,
+    });
+    const stale = waiting.updatedAt - 1;
+    await expect(goals.approve("goal", stale)).rejects.toThrow("This goal changed.");
+    await expect(goals.replan("goal", "Again", undefined, stale)).rejects.toThrow(
+      "This goal changed.",
+    );
+    expect(await goal()).toMatchObject({ status: "awaiting-approval", taskIds: [] });
+    expect(await tasks.list()).toEqual([]);
+    expect((await goals.approve("goal", waiting.updatedAt)).status).toBe("running");
+  });
+  /** Lets an owner cancellation land after the caller read the goal and before `start` runs. */
+  const cancelBeforeStart = (goals: HostGoals) => {
+    const hooked = goals as unknown as { start(goal: unknown, now: number): Promise<unknown> };
+    const start = hooked.start.bind(goals);
+    return vi.spyOn(hooked, "start").mockImplementationOnce(async (goal, now) => {
+      await goals.cancel("goal");
+      return await start(goal, now);
+    });
+  };
+  it("keeps a cancellation that lands after approval read the plan but before its tasks", async () => {
+    const { goals, lead, plan, goal, tasks } = await setup();
+    await plan(planReply([{ key: "one", project: lead.cwd }]), { approvePlan: true });
+    const hook = cancelBeforeStart(goals);
+    await goals.approve("goal");
+    expect(hook).toHaveBeenCalledTimes(1);
+    expect(await goal()).toMatchObject({ status: "cancelled", taskIds: [] });
+    expect(await tasks.list()).toEqual([]);
+  });
+  it("keeps a cancellation that lands while the finished planner starts the plan", async () => {
+    const { goals, lead, create, finish, goal, tasks } = await setup();
+    const created = await create();
+    const hook = cancelBeforeStart(goals);
+    await finish(created.plannerSessionId!, planReply([{ key: "one", project: lead.cwd }]));
+    expect(hook).toHaveBeenCalledTimes(1);
+    expect(await goal()).toMatchObject({ status: "cancelled", taskIds: [] });
+    expect(await tasks.list()).toEqual([]);
   });
   it.each([
     ["no plan at all", () => "I could not decide.", "has no ```json block"],
@@ -2022,6 +2068,45 @@ describe("goal tasks", () => {
     expect(git(repo.cwd, "branch", "--list", before.branch!)).toContain(before.branch);
     await expect(goals.cancel("goal")).rejects.toThrow("This goal is already cancelled.");
   });
+  it("records a goal task that could not be stopped and stops it on a second cancel", async () => {
+    const { goals, lead, plan, planned, tasks } = await setup();
+    await plan(
+      planReply([
+        { key: "a", project: lead.cwd },
+        { key: "b", project: lead.cwd, dependsOn: ["a"] },
+      ]),
+    );
+    const { a } = await planned();
+    expect(a.status).toBe("running");
+    const cancelTask = tasks.cancel.bind(tasks);
+    const spy = vi.spyOn(tasks, "cancel").mockImplementation(async (id, ...rest) => {
+      if (id === a.id) throw new Error("Injected stop failure");
+      return await cancelTask(id, ...rest);
+    });
+    const cancelled = await goals.cancel("goal");
+    expect(cancelled).toMatchObject({ status: "cancelled", unstoppedTaskIds: [a.id] });
+    expect((await tasks.get(a.id))?.status).toBe("running");
+    spy.mockRestore();
+    const retried = await goals.cancel("goal");
+    expect(retried.status).toBe("cancelled");
+    expect(retried.unstoppedTaskIds).toBeUndefined();
+    expect((await tasks.get(a.id))?.status).toBe("blocked");
+    await expect(goals.cancel("goal")).rejects.toThrow("This goal is already cancelled.");
+  });
+  it("does not report a goal task whose stop threw after it already stopped", async () => {
+    const { goals, lead, plan, planned, tasks } = await setup();
+    await plan(planReply([{ key: "a", project: lead.cwd }]));
+    const { a } = await planned();
+    const cancelTask = tasks.cancel.bind(tasks);
+    vi.spyOn(tasks, "cancel").mockImplementation(async (id, ...rest) => {
+      await cancelTask(id, ...rest);
+      throw new Error("Injected late failure");
+    });
+    const cancelled = await goals.cancel("goal");
+    expect(cancelled.status).toBe("cancelled");
+    expect(cancelled.unstoppedTaskIds).toBeUndefined();
+    expect((await tasks.get(a.id))?.status).toBe("blocked");
+  });
   it("cancels a goal while it is planning", async () => {
     const { goals, create, provider, settled, advance, goal } = await setup();
     const created = await create();
@@ -2071,7 +2156,8 @@ describe("goal tasks", () => {
     await tasks.move((await planned()).a.id, "blocked");
     await goals.delete("goal");
     expect(await goals.list()).toEqual([]);
-    expect(await tasks.list()).toHaveLength(1);
+    // The kept task no longer points at the deleted goal, so the board shows it as its own row.
+    expect((await tasks.list()).map((entry) => entry.goalId)).toEqual([undefined]);
     // Deleting tasks with unmerged isolated work is protected. Exercise the
     // allowed direct-checkout case here; branch protection has its own checks.
     await plan(planReply([{ key: "b", project: lead.cwd }]), { id: "other", isolate: false });

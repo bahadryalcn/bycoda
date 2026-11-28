@@ -20,6 +20,7 @@ import {
   SESSION_DEFAULTS_CHANGE,
 } from "./accountSessionDefaults";
 import { productProviderDefaults } from "../../../shared/model/productProviderDefaults";
+import { mergeProviderExtras } from "../../../shared/model/machineProviderDefaults";
 import type { HarnessId } from "./session";
 
 const KEY = "bycoda.providerSessionDefaults.v1";
@@ -46,18 +47,7 @@ export function productSessionDefaults(
   return defaults;
 }
 
-export function mergeProviderExtras(
-  harness: HarnessId,
-  base: Record<string, string> | undefined,
-  override: Record<string, string> | undefined,
-): Record<string, string> {
-  const next = { ...base };
-  if (harness === "claude" && override?.subagentModel != null && override.crossSubagents == null)
-    delete next[CROSS_SUBAGENTS_KEY];
-  if (harness === "claude" && override?.advisor != null && override.crossAdvisor == null)
-    delete next[CROSS_ADVISOR_KEY];
-  return { ...next, ...override };
-}
+export { mergeProviderExtras };
 
 /** Product defaults plus saved global values, without account or project overrides. */
 export function globalProviderSessionDefaults(
@@ -160,6 +150,18 @@ export function saveGlobalSessionDefaults(
     );
   } catch {
     // Private mode / quota.
+  }
+  window.dispatchEvent(new CustomEvent(CHANGE));
+}
+
+/** Replaces every provider's global defaults at once (machine defaults sync). */
+export function replaceGlobalSessionDefaults(
+  next: Partial<Record<HarnessId, ProviderSessionDefaults>>,
+): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(next));
+  } catch {
+    // Private mode / quota: the next sync compares and tries again.
   }
   window.dispatchEvent(new CustomEvent(CHANGE));
 }

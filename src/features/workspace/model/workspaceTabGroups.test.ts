@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   leaf,
   leafIds,
@@ -36,6 +36,7 @@ import {
   isExternalFileWorkspaceTab,
 } from "./workspaceTabGroups";
 import { REMOTE_PROJECT_PREFIX } from "../../projects/model/recents";
+import { pathKey } from "../../../shared/lib/paths";
 
 describe("pane and file group relocation", () => {
   it("moves the last editor pane into the precise target group slot without duplicating surface metadata", () => {
@@ -504,6 +505,42 @@ describe("planWorkspaceTabClose", () => {
         scope: "project",
       }),
     ).toEqual({ action: "close", nextActiveTabId: "tr1" });
+  });
+
+  it("moves to a tab of the project's copy on another machine, never to another project", () => {
+    const copy = `${REMOTE_PROJECT_PREFIX}mac-env/Users/me/bycoda`;
+    const linked = [
+      session("m1", "/projects/bycoda"),
+      session("r1", "/projects/ruler"),
+      session("c1", copy),
+    ];
+    const linkedTabs = [tab("tm1", "m1"), tab("tr1", "r1"), tab("tc1", "c1")];
+    const close = () =>
+      planWorkspaceTabClose({
+        tabs: linkedTabs,
+        sessions: linked,
+        closingTabId: "tm1",
+        scope: "project",
+        worktreeOf: (entry) => workspaceTabWorktree(entry, linked),
+      });
+    const stored = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => stored.get(key) ?? null,
+    });
+    try {
+      expect(close()).toEqual({ action: "keep" });
+      const repository = "github.com/owner/bycoda";
+      stored.set(
+        "bycoda.projectRepositories",
+        JSON.stringify({ [pathKey("/projects/bycoda")]: repository, [pathKey(copy)]: repository }),
+      );
+      expect(close()).toEqual({ action: "close", nextActiveTabId: "tc1" });
+      // A copy the owner shows as its own row is a separate project again.
+      stored.set("bycoda.projectLinkSeparate", JSON.stringify([pathKey(copy)]));
+      expect(close()).toEqual({ action: "keep" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

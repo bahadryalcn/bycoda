@@ -502,6 +502,49 @@ describe("sprint planning authority", () => {
     expect(board.coordinatorEnvironmentId).toBe("mac");
     expect(board.planning.size).toBe(0);
   });
+  it("synchronizes a known task's machine before planning when its source is about to expire", async () => {
+    const task = { id: "task", projectId: "a", machineId: "local", title: "Task" } as BoardTask;
+    const projects = [{ environmentId: "windows", projectId: "a", cwd: "C:/a", name: "A" }];
+    let lists = 0;
+    mocks.capabilities.mockResolvedValue([HOST_SPRINTS, HOST_TASK_HISTORY]);
+    mocks.request.mockImplementation(async (_id, method) => {
+      if (method === "sprints.list")
+        return {
+          sprints: [],
+          planning: [],
+          // After the first snapshot the coordinator last heard from this machine 50 s ago.
+          sources:
+            ++lists > 1
+              ? [
+                  {
+                    environmentId: "windows",
+                    cursor: 1,
+                    syncedAt: Date.now() - 50_000,
+                    visibleProjectIds: ["a"],
+                  },
+                ]
+              : [],
+        };
+      if (method === "tasks.snapshotWithCursor")
+        return {
+          tasks: [{ id: "task", projectId: "a", title: "Task", status: "todo", updatedAt: 1 }],
+          cursor: 1,
+        };
+      if (method === "tasks.events") return { cursor: 1, hasMore: false, events: [] };
+      if (method === "sprints.ingest") return {};
+      if (method === "sprints.plan")
+        return { ...projects[0], taskId: "task", sprintId: "sprint", storyPoints: 3, revision: 1 };
+      throw new Error(`Unexpected ${method}`);
+    });
+    await act(async () => root!.render(createElement(Harness, { projects, tasks: [task] })));
+    const start = mocks.request.mock.calls.length;
+    await act(async () => {
+      await board.plan(task, "sprint", 3);
+    });
+    const methods = mocks.request.mock.calls.slice(start).map((call) => call[1]);
+    expect(methods.indexOf("sprints.ingest")).toBeGreaterThanOrEqual(0);
+    expect(methods.indexOf("sprints.ingest")).toBeLessThan(methods.indexOf("sprints.plan"));
+  });
   it("marks a bounded catch-up incomplete and asks for another refresh", async () => {
     mocks.capabilities.mockResolvedValue([HOST_SPRINTS, HOST_TASK_HISTORY]);
     mocks.request.mockImplementation(async (_id, method, params) => {

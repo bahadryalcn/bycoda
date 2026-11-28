@@ -99,6 +99,33 @@ function knownCanonical(state: PeerState, key: string): string | undefined {
   return typeof stored === "string" ? canonicalizeJsonText(stored) : undefined;
 }
 
+/** Every per-machine sync key: this peer cache and the seen/owned sets kept beside it. */
+const PER_MACHINE_PREFIXES = [
+  "bycoda.sync.peer.v2:",
+  "bycoda.sync.seenAppearance.v2:",
+  "bycoda.sync.seenAssignments.v2:",
+  "bycoda.sync.seenGroups:",
+  "bycoda.sync.railOwned.v2:",
+];
+
+/**
+ * Drops the sync state of machines no longer saved on this computer. Removing a machine left
+ * its whole cache behind (hundreds of KB each); a machine added again starts as a first
+ * contact. An empty list proves nothing (a failed read), so nothing is removed then.
+ */
+export function forgetRemovedSyncMachines(savedMachineIds: readonly string[]): number {
+  if (!savedMachineIds.length) return 0;
+  const saved = new Set(savedMachineIds);
+  const stale: string[] = [];
+  for (let index = 0; index < localStorage.length; index++) {
+    const key = localStorage.key(index);
+    const prefix = key && PER_MACHINE_PREFIXES.find((candidate) => key.startsWith(candidate));
+    if (prefix && !saved.has(key.slice(prefix.length))) stale.push(key);
+  }
+  for (const key of stale) localStorage.removeItem(key);
+  return stale.length;
+}
+
 /** This machine's full cached state for one peer, mainly for tests/debugging. */
 export function loadPeerState(machineId: string): PeerState {
   return load(machineId);

@@ -18,19 +18,12 @@ import { isLocalSyncMachine } from "../../connections/public/localSync";
 import type { RemoteMachine } from "../../connections";
 import type { RecentProject } from "../../projects/public/recents";
 
-export const INHERITED_RUN_TIME_LIMIT_OPTION = {
-  value: "inherit",
-  get label() {
-    return t("Default");
-  },
-};
-
-// The same choices as an automation's run time limit.
+// The same choices as an automation's run time limit; 0 inherits the Host's own.
 export const RUN_TIME_LIMIT_OPTIONS = [
   {
     value: "0",
     get label() {
-      return t("No limit");
+      return t("Host default");
     },
   },
   {

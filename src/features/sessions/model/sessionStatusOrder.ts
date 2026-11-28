@@ -33,7 +33,8 @@ export function sessionStatusOrder(
     if (doneIds?.has(session.id)) return 2;
     if (working || session.issue === "retrying") return 3;
     if (waitingIds?.has(session.id)) return 3.5;
-    if ((session.draft || draftIds?.has(session.id)) && recent(session)) return 4;
+    if ((session.draft || session.unsentDraft || draftIds?.has(session.id)) && recent(session))
+      return 4;
     return 5;
   };
   return (a, b) => rank(a) - rank(b);

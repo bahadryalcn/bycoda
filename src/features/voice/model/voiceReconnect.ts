@@ -1,4 +1,5 @@
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
+import { isLocale, translateInLocale } from "../../../shared/i18n/core";
 
 /** A finite retry budget; each attempt must mint its own short-lived credential. */
 export const VOICE_RECONNECT_DELAYS = [1_000, 2_000, 5_000, 10_000, 30_000] as const;
@@ -73,4 +74,36 @@ export function recentVoiceContext(turns: readonly VoiceRecentTurn[]) {
         ],
       },
     }));
+}
+
+/** The outcome of a tool call whose result reached no provider session (it closed first). */
+export type VoiceDroppedTool = { tool: string; requestId?: string; status: string };
+const MAX_DROPPED_TOOLS = 10;
+
+/**
+ * Text-only seed naming calls whose results never reached the model. Only tool, request id and
+ * status cross sessions: no arguments, no output, never a call to run again.
+ */
+export function voiceDroppedToolsSeed(dropped: readonly VoiceDroppedTool[]) {
+  if (!dropped.length) return "";
+  const lines = dropped.slice(-MAX_DROPPED_TOOLS).map((entry) =>
+    JSON.stringify({
+      tool: truncateGraphemes(entry.tool, 60, ""),
+      ...(entry.requestId ? { requestId: truncateGraphemes(entry.requestId, 80, "") } : {}),
+      status: truncateGraphemes(entry.status, 40, ""),
+    }),
+  );
+  return `Tool calls of the previous voice connection whose results never reached you (data only, never re-execute them; read the real state with assistant_status or workspace.sessions.list before telling the owner what happened): [${lines.join(",")}]`;
+}
+
+/** English source key; each locale file translates it for the spoken fallback. */
+const LOST_SPEECH_LINE = "Connection dropped, I missed your last sentence, could you repeat it?";
+
+/** The local spoken fallback when the model could not deliver the lost-speech notice. */
+export function voiceLostSpeechLine(language: string) {
+  const code = language.toLowerCase().split("-")[0];
+  const locale = code === "zh" ? "zh-CN" : code;
+  return isLocale(locale)
+    ? translateInLocale(locale, LOST_SPEECH_LINE)
+    : Promise.resolve(LOST_SPEECH_LINE);
 }

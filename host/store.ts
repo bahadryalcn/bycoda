@@ -599,6 +599,8 @@ export class HostStore {
       revision: _r,
       updatedAt: _u,
       createdAt: _c,
+      // Moves with `updatedAt` while a turn streams; the turn's end changes status anyway.
+      lastActivityAt: _a,
       ...visible
     } = sessionAttentionListFields(summary(value));
     const moves = this.versions.saved(
@@ -3805,6 +3807,25 @@ function canonicalWorkspaceJson(value: unknown): string {
       : item,
   );
 }
+/**
+ * When the conversation last moved: the end of its newest sent turn (the user block
+ * carries the turn's start and duration) or its run activity, never a metadata save
+ * (pin, rename, archive), which advances `updatedAt` alone. A session with no timed turn
+ * falls back to `updatedAt`; the answer never passes `updatedAt`.
+ */
+export function sessionLastActivity(value: HostSession): number {
+  let latest = Math.max(value.lastActivityAt ?? 0, value.runActivity?.lastActivityAt ?? 0);
+  const blocks = value.session.blocks;
+  const turn = blocks.findLast((block) => block.role === "user" && !block.draft);
+  if (turn && Number.isSafeInteger(turn.startedAt) && turn.startedAt! > 0) {
+    const duration =
+      Number.isSafeInteger(turn.durationMs) && turn.durationMs! > 0 ? turn.durationMs! : 0;
+    latest = Math.max(latest, turn.startedAt! + duration);
+  } else if (latest === 0) return value.updatedAt;
+  // A turn still running, or a reply written after the last timed turn, moved it later.
+  if (value.status === "running" || !turn?.durationMs) latest = Math.max(latest, value.updatedAt);
+  return Math.min(latest, value.updatedAt);
+}
 export function summary(value: HostSession): HostSessionSummary {
   const blocks = value.session.blocks;
   const { root, positions } = indexBlocks(blocks);
@@ -3813,6 +3834,7 @@ export function summary(value: HostSession): HostSessionSummary {
     .sort((a, b) => positions.get(a.id)! - positions.get(b.id)!);
   return {
     ...summaryFromBlocks({ ...value, session: { ...value.session, blocks: representatives } }),
+    lastActivityAt: sessionLastActivity(value),
     widgetContext: sessionWidgetContext(value, root.user?.startedAt, root.user?.durationMs),
     providerHistory: cachedProviderHistory(value.session),
     delegationParent:

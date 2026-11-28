@@ -62,11 +62,11 @@ localStorage.setItem(
         : [],
   }),
 );
-if (stress) {
-  localStorage.setItem(
-    "bycoda.quotaHistory.v1",
-    JSON.stringify(
-      ["codex:default", "claude:default", "claude:work", "claude:shared"].flatMap(
+// The local Host keeps quota history; the fixture answers its read from the query cache.
+queryClient.setQueryData(
+  ["usage-quota-history"],
+  stress
+    ? ["codex:default", "claude:default", "claude:work", "claude:shared"].flatMap(
         (account, accountIndex) =>
           Array.from({ length: 21 }, (_, index) => ({
             account,
@@ -76,10 +76,9 @@ if (stress) {
             minutes: 300,
             resetsAt: null,
           })),
-      ),
-    ),
-  );
-}
+      )
+    : [],
+);
 const session = {
   ...newSession("codex"),
   id: "fixture-session",

@@ -1,4 +1,4 @@
-import type { HostAutomations } from "../automations/automations";
+import { AutomationSkipError, type HostAutomations } from "../automations/automations";
 import { migrateSteward } from "../automations/steward-migration";
 import { routingRun, type RoutedRun } from "../tasks/model-routing";
 import { bindSessionWork } from "../work/session-adapter";
@@ -128,7 +128,8 @@ export class HostStewards {
             task.projectId === steward.projectId &&
             (task.status === "todo" || task.status === "queued"),
         ).length;
-        if (open >= steward.maxOpen) throw new Error(openLimitSkip(steward.maxOpen));
+        if (open >= steward.maxOpen)
+          throw new AutomationSkipError(openLimitSkip(steward.maxOpen), "open_proposal_limit");
         return stewardPrompt(
           steward,
           await this.store.project(steward.projectId),
@@ -142,6 +143,7 @@ export class HostStewards {
         const proposed = await this.propose(steward, await this.reply(sessionId), sessionId);
         await this.write({ ...steward, lastProposed: proposed, lastSessionId: sessionId });
       },
+      deleted: (id) => this.removeDefinition(id),
     };
     for (const steward of await this.list())
       this.migrated.set(steward.id, await migrateSteward(this.store, steward));
@@ -251,11 +253,17 @@ export class HostStewards {
   async delete(id: string): Promise<void> {
     await this.ready;
 
-    const steward = await this.find(id);
-    if (!steward) return;
+    if (!(await this.find(id))) return;
     const automationId = this.migrated.get(id);
+    // Deleting the automation removes this definition too; a missing automation leaves it here.
     if (automationId && this.automations) await this.automations.delete(automationId);
+    await this.removeDefinition(id);
+  }
+
+  private async removeDefinition(id: string): Promise<void> {
+    const steward = await this.find(id);
     this.migrated.delete(id);
+    if (!steward) return;
     await this.store.db.checkAuthorization();
     const deleted = await this.store.db.prepare("DELETE FROM stewards WHERE id=?").run(id);
     if (Number(deleted.changes) > 0)

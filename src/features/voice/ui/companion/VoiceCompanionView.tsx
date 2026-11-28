@@ -41,8 +41,14 @@ import { VoiceCompanionControls } from "./VoiceCompanionControls";
 import { VoiceCompanionMoreMenu } from "./VoiceCompanionMoreMenu";
 import { useVoiceDeviceContextMenu } from "./voiceDeviceMenus";
 import { VoiceCompanionStatus } from "./VoiceCompanionStatus";
-import { VoiceErrorMark, VoiceErrorNotice, voiceErrorTitle } from "./VoiceErrorNotice";
+import {
+  canReconnectVoiceError,
+  VoiceErrorMark,
+  VoiceErrorNotice,
+  voiceErrorTitle,
+} from "./VoiceErrorNotice";
 import { VoiceSidePanel } from "./VoiceSidePanel";
+import { VoiceTargetChip } from "./VoiceTargetChip";
 import type { VoiceChatTurn, VoiceCompanionStatus as Status } from "./voiceCompanionTypes";
 import parts from "./VoiceCompanionParts.module.css";
 import { callArtworkState, type VoiceCallPhase } from "./voiceCallArtwork";
@@ -72,6 +78,8 @@ export type VoiceCompanionViewProps = {
   name: string;
   scopeTitle: string;
   targetTitle?: string;
+  /** Project of the target session; in the all-projects scope the project new work goes to, if known. */
+  projectPath?: string;
   summary: string;
   muted: boolean;
   speakerMuted: boolean;
@@ -88,6 +96,8 @@ export type VoiceCompanionViewProps = {
   toolActivities: VoiceToolActivityEntry[];
   /** Work the voice assistant started; renders nothing while there is none. */
   voiceWork?: ReactNode;
+  /** Whether `voiceWork` lists any rows; an empty list must not shrink the idle orb. */
+  hasWork?: boolean;
   chatTurns: readonly VoiceChatTurn[];
   error: string;
   /** The owner acknowledged the error: clear it. */
@@ -176,8 +186,12 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
       value={p.globalScope ? "global" : "session"}
       onValueChange={(value) => p.onScopeChange(value === "global")}
       options={[
-        { value: "global", label: t("Global"), icon: <Globe className="icon-sm" /> },
-        { value: "session", label: t("Project"), icon: <MessageMultiple className="icon-sm" /> },
+        { value: "global", label: t("All projects"), icon: <Globe className="icon-sm" /> },
+        {
+          value: "session",
+          label: t("This project"),
+          icon: <MessageMultiple className="icon-sm" />,
+        },
       ]}
     />
   ) : null;
@@ -210,7 +224,7 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
               when={p.targetTitle && p.targetTitle !== p.scopeTitle ? "always" : "overflow"}
             >
               <SectionLabel as="h2" className={styles.title}>
-                {p.name || p.title} · {p.scopeTitle}
+                <span>{p.name || p.title}</span> <span>{p.scopeTitle}</span>
               </SectionLabel>
             </Tooltip>
             <OverflowTooltip label={p.summary}>
@@ -227,9 +241,18 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
             </OverflowTooltip>
           </Text>
         ) : (
-          <SectionLabel as="h2" className={styles.title}>
-            {p.title}
-          </SectionLabel>
+          <Text as="div" size="inherit" tone="inherit" leading="snug" className={styles.heading}>
+            <SectionLabel as="h2" className={styles.title}>
+              {p.title}
+            </SectionLabel>
+            {p.workspace || p.projectPath ? (
+              <VoiceTargetChip
+                projectPath={p.projectPath}
+                sessionTitle={p.targetTitle}
+                allProjects={p.workspace && p.globalScope}
+              />
+            ) : null}
+          </Text>
         )}
         {p.compact ? (
           <>
@@ -366,28 +389,22 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
             data-call-live={live || undefined}
           >
             <VoiceCompanionStatus
-              visualState={p.visualState}
               artwork={artwork}
               fullScreen={p.fullScreen}
               working={p.working}
               audioLevel={audioLevel}
-              statusText={p.statusText}
+              statusText={p.error ? voiceErrorTitle(p.error) : p.statusText}
               sessionStatusText={p.sessionStatusText}
               privacy={p.privacy}
               scope={dockScope ? undefined : scope}
               stage={Boolean(p.fullScreen) || !chatShown}
+              yielding={!p.fullScreen && !live && Boolean(p.error || p.hasWork)}
               caption={caption}
               onStopWork={p.onStopWork}
             />
             {p.sessionPicker}
             {!p.fullScreen && chatShown ? <VoiceChatTranscript turns={p.chatTurns} /> : null}
-            {p.error ? (
-              <VoiceErrorNotice
-                error={p.error}
-                onDismiss={p.onDismissError}
-                onReconnect={canTalk ? p.onStart : undefined}
-              />
-            ) : null}
+            {p.error ? <VoiceErrorNotice error={p.error} onDismiss={p.onDismissError} /> : null}
             <LiveText
               mode="assertive"
               {...surfaceAttributes({ frame: "none" }, "sr-only")}
@@ -487,7 +504,13 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
               chatPanelId={p.fullScreen ? chatPanelId : undefined}
               onToggleChat={() => setChatShown(!chatShown)}
               chatHidden={!canShowDrawers}
-              onStart={p.onStart}
+              reconnect={Boolean(p.error) && canReconnectVoiceError(p.error)}
+              onStart={() => {
+                // Reconnect starts over, so the standing failure is acknowledged first.
+                // Setup and actionable errors stay visible so their guidance survives a failed start.
+                if (p.error && canReconnectVoiceError(p.error)) p.onDismissError();
+                p.onStart();
+              }}
               onClose={p.onClose}
               onToggleMute={p.onToggleMute}
               onToggleSpeaker={p.onToggleSpeaker}

@@ -43,6 +43,7 @@ import {
   listInFlightSessions,
   listDeletedSessionIds,
   isSessionDeleted,
+  storeCoversSession,
   listSessionsByProject,
   loadWorkspaceSnapshot,
   isPrimaryWorkspaceWindow,
@@ -977,13 +978,20 @@ export async function persistQuitState(
       if (!shouldPersistSession(session)) return;
       const payload = interrupted.has(session.id) ? markTurnInterrupted(session) : session;
       const saved = await write(upsertSessionPreservingActivity(payload));
+      if (mode !== "quit" || saved !== null) return;
+      // A conversation deleted elsewhere has nothing left to save; the store
+      // skips it, which must not hold the window open on every retry.
+      if (isSessionDeleted(session.id)) return;
+      // Another writer moved the row on. When the stored transcript already
+      // holds every message of this idle copy, closing loses nothing, and a
+      // retry could never win while that writer keeps saving.
+      if (!interrupted.has(session.id) && (await storeCoversSession(session))) return;
       // A revision conflict resolves without a write. Keep this renderer's
       // unique transcript alive rather than reporting it safely persisted.
-      if (mode === "quit" && saved === null) {
-        throw new Error(
-          "The conversation could not be saved. It may have changed in another window.",
-        );
-      }
+      console.warn("Quit save lost its revision check", { sessionId: session.id });
+      throw new Error(
+        `The conversation "${session.title || session.id}" could not be saved. It may have changed in another window.`,
+      );
     }),
   );
   // Drafts wait on a short timer; the quit must not.

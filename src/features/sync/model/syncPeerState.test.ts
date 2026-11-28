@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyPushResult,
   batchLocalChanges,
+  forgetRemovedSyncMachines,
   hasPendingOp,
   hasPulled,
   knownRecordIds,
@@ -21,6 +22,10 @@ function mockLocalStorage() {
       getItem: (key: string) => data.get(key) ?? null,
       setItem: (key: string, value: string) => void data.set(key, value),
       removeItem: (key: string) => void data.delete(key),
+      key: (index: number) => [...data.keys()][index] ?? null,
+      get length() {
+        return data.size;
+      },
     },
     configurable: true,
   });
@@ -30,6 +35,26 @@ const MACHINE = "host-1";
 
 describe("syncPeerState", () => {
   beforeEach(mockLocalStorage);
+
+  it("forgets every sync key of removed machines and keeps saved ones", () => {
+    for (const machine of ["kept", "removed"])
+      for (const prefix of [
+        "bycoda.sync.peer.v2:",
+        "bycoda.sync.seenAppearance.v2:",
+        "bycoda.sync.seenAssignments.v2:",
+        "bycoda.sync.seenGroups:",
+        "bycoda.sync.railOwned.v2:",
+      ])
+        localStorage.setItem(`${prefix}${machine}`, "{}");
+    localStorage.setItem("bycoda.sync.machineId", "self");
+    expect(forgetRemovedSyncMachines([])).toBe(0);
+    expect(forgetRemovedSyncMachines(["kept"])).toBe(5);
+    expect(localStorage.getItem("bycoda.sync.peer.v2:kept")).toBe("{}");
+    expect(localStorage.getItem("bycoda.sync.railOwned.v2:kept")).toBe("{}");
+    expect(localStorage.getItem("bycoda.sync.peer.v2:removed")).toBeNull();
+    expect(localStorage.getItem("bycoda.sync.seenGroups:removed")).toBeNull();
+    expect(localStorage.getItem("bycoda.sync.machineId")).toBe("self");
+  });
 
   it("starts at revision 0 with an empty outbox", () => {
     expect(peerRev(MACHINE)).toBe(0);

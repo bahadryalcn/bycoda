@@ -12,6 +12,13 @@ import { readPlanShare } from "../usage/plan-share-read";
 import { HOST_USAGE_PLAN_SHARE_METHOD } from "../../src/shared/model/host-contracts/usage-plan-share";
 import { HOST_USAGE_ROWS_METHOD } from "../../src/shared/model/host-contracts/usage-rows";
 import {
+  HOST_USAGE_QUOTA_HISTORY_IMPORT_METHOD,
+  HOST_USAGE_QUOTA_HISTORY_METHOD,
+  QuotaHistoryImportParamsSchema,
+  QuotaHistoryReadParamsSchema,
+} from "../../src/shared/model/host-contracts/usage-quota-history";
+import { hostQuotaHistory } from "../usage/quota-history";
+import {
   applyProviderAccountStyles,
   readProviderAccountStyles,
 } from "../providers/provider-account-styles";
@@ -91,10 +98,25 @@ export async function handleUsageRpc(
           ),
       });
       break;
+    case HOST_USAGE_QUOTA_HISTORY_METHOD: {
+      const params = QuotaHistoryReadParamsSchema.parse(request.params ?? {});
+      const history = hostQuotaHistory();
+      if (!history) throw new Error("Quota history is unavailable on this Host");
+      request.result = { environmentId, ...(await history.read(params)) };
+      break;
+    }
+    case HOST_USAGE_QUOTA_HISTORY_IMPORT_METHOD: {
+      const { samples } = QuotaHistoryImportParamsSchema.parse(request.params);
+      const history = hostQuotaHistory();
+      if (!history) throw new Error("Quota history is unavailable on this Host");
+      request.result = { imported: await history.merge(samples) };
+      break;
+    }
     case HOST_USAGE_PLAN_SHARE_METHOD:
       request.result = await readPlanShare(
         {
           environmentId,
+          history: hostQuotaHistory(),
           accountRoots: async () => {
             const roots: Record<string, { provider: "claude" | "codex"; roots: string[] }> = {};
             for (const account of await providerAccountLogRoots())

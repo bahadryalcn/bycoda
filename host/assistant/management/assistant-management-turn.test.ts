@@ -521,3 +521,17 @@ it("retains verified Native library provenance across the model turn and blocks 
     "Native library source became unavailable or changed",
   );
 });
+
+it("does not spend the eight-step budget on tools.selfCheck pages", async () => {
+  const f = fixture();
+  const plans = [
+    ...Array.from({ length: 10 }, () => decision("tools.selfCheck", {})),
+    ...Array.from({ length: 7 }, () => decision("tasks.get", { id: "task" }, "project")),
+    { text: JSON.stringify({ type: "final", text: "All checked" }), tokens: 10 },
+  ];
+  let index = 0;
+  f.model.mockImplementation(async () => plans[index++]);
+  const result = await runRoomManagementTurn(f.input, f.ports);
+  expect(result.text).toBe("All checked");
+  expect(f.tool).toHaveBeenCalledTimes(17);
+});

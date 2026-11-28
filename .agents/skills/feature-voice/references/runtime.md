@@ -34,8 +34,21 @@ recovery; external cancellation wins.
 
 Keep finite ASR confidence/non-speech checks for short lexical/code utterances.
 Text filtering is not acoustic proof. Cloud defaults to `REALTIME_END_SILENCE` (1.2 s);
-saved owner pause applies to both runtimes, never answering mid-sentence. Drop untranscribed, rejected
-or overflowing idle candidates silently; only unacknowledged commits or undrained send
+saved owner pause applies to both runtimes, never answering mid-sentence. Drop untranscribed or
+rejected idle candidates without ending voice; an overflowing candidate is dropped only with a
+speech-lost signal to the owner. A long turn is cut into 60 s chunks that are joined until the
+speaker stops, so it stays one candidate. Candidates are appended in bounded chunks and
+never committed while a tool call is pending. An unacknowledged commit ends voice, except
+when a provider frame arrived within the last 5 s: then only that candidate is lost (clear
+sent, speech-lost signal, new commits wait briefly for the clear ACK, the next provider frame
+or a 1.5 s timer, never failing the session) and the session stays. The dropped commit is
+remembered: its late committed and owner-audio item events are consumed in order as stale (the
+item is deleted, nothing binds to the next commit) until the clear ACK or 15 s. Residual risk:
+events cannot be told apart by id, so if the provider never processed the dropped commit, the
+next commit's own events are consumed as stale and that candidate is lost too (reported as speech
+lost); a commit whose events were already consumed as stale adds no new marker when dropped, and a
+slow commit dropped after an earlier stale consumption can still bind late. A provider error about
+input (not tied to a response) while a commit awaits its ACK loses that candidate the same way. Undrained send
 backlogs end voice. Unvoiced noise cannot indefinitely extend capture. Acknowledged
 manual mode bypasses silence/Smart Turn: only Finish commits; audio caps never auto-answer.
 Conscious owner changes override pending acknowledgements. Default-off OpenAI semantic
@@ -50,6 +63,13 @@ transcribes one at a time (300 ms gap; over 20 bursts a minute for 3 minutes pau
 Talk start. Audio and text of non-matching bursts stay in memory only. The sleep phrase is
 checked in `interceptSpeech` before any model route and closes capture to Ready; both share
 the `wakeEnabled` switch.
+
+An accepted owner transcript always gets a response: no `response.created` within 4 s asks
+once more, and an xAI cancel that named no response id waits at most 2 s. Results of tool calls
+that finish after their session closed are seeded into the next session as text only (tool,
+request id, status), never re-executed. The lost-speech notice runs with read tools only (effect
+tools are refused), is repeated once if unheard, then a local spoken line in the owner's language
+plays.
 
 ## Conversation policy and delivery
 
@@ -101,6 +121,8 @@ capture/output audio contexts and engine-specific timing. Local recognition/runt
 remain specific/recoverable. The shared local worker fails only the slow or unwritable request
 (timed-out requests still count as queued and their late replies are dropped) and ignores
 non-protocol stdout; only worker exit, a dead pipe or a worker silent while owing replies
-restarts it for every lease. Source/protocol fixtures cannot prove speed, accuracy, acoustic
+restarts it for every lease. A Talk start with other settings reloads a runtime held only by
+idle dictation or wake leases (no pending transcription) instead of refusing; any other holder
+still refuses with settings-changed. Source/protocol fixtures cannot prove speed, accuracy, acoustic
 rejection, live-provider interpretation or installed inclusion. Real audio must qualify short
 words, breath, cough, echo, pauses and pending genuine speech.

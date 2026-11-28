@@ -60,7 +60,7 @@ export function QuotaHistory({
   accounts: ProviderAccount[];
 }) {
   useLocale();
-  const history = useRateLimitHistory();
+  const { samples: history, state: historyState } = useRateLimitHistory();
   const showRemaining = useShowRemainingUsage();
   const [selectedKind, setKind] = useState<string | null>(null);
   const [account, setAccount] = useState("");
@@ -331,7 +331,19 @@ export function QuotaHistory({
           </Disclosure>
         </>
       ) : (
-        <EmptyState size="inline" description={t("No limit history yet")} />
+        // Missing or unreadable history is not an empty one.
+        <EmptyState
+          size="inline"
+          description={
+            historyState === "unavailable"
+              ? t("This computer's Host does not keep limit history yet")
+              : historyState === "error"
+                ? t("Limit history could not be read")
+                : historyState === "loading"
+                  ? t("Loading…")
+                  : t("No limit history yet")
+          }
+        />
       )}
     </section>
   );

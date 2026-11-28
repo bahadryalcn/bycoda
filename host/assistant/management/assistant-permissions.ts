@@ -24,7 +24,11 @@ export function assistantCriticalApprovalRequired(
 ): boolean {
   if (!raw || typeof raw !== "object") return true;
   const operation = raw as { action?: unknown; input?: Record<string, unknown> };
-  const action = operation.action;
+  // Creating a session with `submit` sends its prompt: the same effect as a submit.
+  const action =
+    operation.action === "workspace.sessions.create" && operation.input?.submit === true
+      ? "workspace.sessions.submit"
+      : operation.action;
   const exclusions = assistantCriticalExclusions(profile);
   if (
     typeof action === "string" &&
@@ -103,7 +107,13 @@ export function assistantRoomMutationAllowed(profile: Policy, call: RoomManageme
   if (!assistantProjectMutationAllowed(profile, call.projectId ? [call.projectId] : []))
     return false;
   if (profile.permissionLevel !== "projects") return true;
-  if (/^(notebook|preferences|providers|servers|organization|liveStream)\./.test(call.action))
+  // Creating a note is project-scoped work. The notebook is Host-global and keyed by id, so
+  // updating or deleting an existing note stays an owner decision.
+  if (
+    /^(notebook\.(?!create$)|preferences\.|providers\.|servers\.|organization\.|liveStream\.)/.test(
+      call.action,
+    )
+  )
     return false;
   if (
     [

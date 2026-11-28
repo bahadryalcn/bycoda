@@ -104,7 +104,41 @@
     calc(var(--voice-stage-height) - var(--voice-call-chrome-height)),
     260px
   );
-  padding-block: 0;
+  padding-block: 0 var(--ui-space-4);
+  /* The last row can scroll fully clear of the dock edge instead of ending cut mid-text. */
+  scroll-padding-block-end: var(--ui-space-4);
+}
+/* Scroll cue: a soft fade on the body's bottom edge while more content remains below. The scroll
+   timeline only exists when the body overflows, so without overflow (or without support, or
+   with reduced motion) there is no mask. Only the mask changes; no layout property animates. */
+@property --voice-fade {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes voiceBodyFade {
+  0%,
+  92% {
+    --voice-fade: var(--space-6);
+  }
+  100% {
+    --voice-fade: 0px;
+  }
+}
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .body[data-call-stage] {
+      mask-image: linear-gradient(
+        to bottom,
+        CanvasText calc(100% - var(--voice-fade)),
+        transparent
+      );
+      /* ui-drift-ignore: feature-motion -- a scroll-driven edge mask, not timed motion; Motion has no scroll-timeline mask. */
+      animation: voiceBodyFade linear both;
+      /* ui-drift-ignore: feature-motion -- binds the edge mask above to scroll position. */
+      animation-timeline: scroll(self block);
+    }
+  }
 }
 .body[data-call-stage][data-call-live] {
   /* The live dock also includes the turn-ending control. */

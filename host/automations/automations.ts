@@ -8,7 +8,13 @@ import {
   assertUnstartedAutomationTaskRetired,
   stopAutomationTask,
 } from "./task-execution";
-import { advanceRecipe, decideRecipe, startRecipeInstance } from "./recipe-execution";
+import {
+  advanceRecipe,
+  decideRecipe,
+  RecipeStepNotCreatedError,
+  recipeStepNotCreated,
+  startRecipeInstance,
+} from "./recipe-execution";
 import {
   nextRecipeVersion,
   recipeConfigOf,
@@ -30,7 +36,6 @@ import { automationLimits } from "../../src/features/automations/model/automatio
 import {
   latestOverdueOccurrence,
   nextAutomationRunAt,
-  type AutomationSchedule,
 } from "../../src/features/automations/model/automationSchedule";
 import {
   parseHostAutomation,
@@ -38,6 +43,8 @@ import {
   type HostAutomationInput,
   type HostAutomationRun,
 } from "../../src/features/automations/model/hostAutomations";
+import type { AutomationRunReason } from "../../src/shared/model/host-contracts/automations";
+import type { HostTask } from "../../src/features/tasks/model/hostTasks";
 import {
   cancelSessionRun,
   errorMessage,
@@ -73,11 +80,6 @@ const LAUNCH_WAIT_MS = 10000;
  * settling or time-limit enforcement because ticks never block on them. */
 const MAX_CONCURRENT_LAUNCHES = 4;
 const MAX_RUNS_PER_AUTOMATION = 100;
-const sameSchedule = (a: AutomationSchedule, b: AutomationSchedule) =>
-  a.scheduleKind === b.scheduleKind &&
-  a.time === b.time &&
-  a.minute === b.minute &&
-  a.dayOfWeek === b.dayOfWeek;
 const sameTrigger = (a: HostAutomation, b: ReturnType<typeof parseHostAutomation>) =>
   JSON.stringify(a.trigger ?? null) === JSON.stringify(b.trigger ?? null);
 // Legacy JSON readers used JavaScript truthiness, including strings such as "0".
@@ -100,6 +102,22 @@ const DUE_AT = `COALESCE(CASE WHEN json_valid(value) THEN
 const MISSED_RUN_GRACE_MS = 12 * 60 * 60000;
 export const MISSED_RUN_SKIP = "Skipped: missed while this machine was off.";
 export const PREVIOUS_RUN_SKIP = "Skipped: the previous run is still going.";
+export const PREVIOUS_RUN_WAITING_SKIP = "Skipped: the previous run is waiting for you.";
+/** Thrown while preparing an occurrence that should not run now; it is recorded as skipped. */
+export class AutomationSkipError extends Error {
+  constructor(
+    message: string,
+    readonly reason: AutomationRunReason,
+  ) {
+    super(message);
+  }
+}
+/** Refused deletions carry these codes; clients word them from the code. */
+export const RUN_ACTIVE_DELETE = "This automation is still running. Stop its run before deleting it.";
+export const RUN_WAITING_DELETE =
+  "This automation's run is waiting for you. Stop the run, or finish its task, before deleting it.";
+export const TASK_OWNED_BY_RUN =
+  "An automation run is still using this task. Stop that run before deleting the task.";
 /** Runs saved automations on this machine's own clock, so they keep going
  * with no desktop open. Each run is an ordinary host session. */
 export class HostAutomations {
@@ -113,10 +131,24 @@ export class HostAutomations {
     update(input: HostAutomationInput, sourceStewardId: string): Promise<void>;
     prepare(stewardId: string): Promise<string>;
     completed(stewardId: string, sessionId: string): Promise<void>;
+    /** Its automation was deleted; remove the steward definition with it. */
+    deleted(stewardId: string): Promise<void>;
   };
   /** Canonical Task service, shared with project boards and delivery review. */
   bindTasks(tasks: HostTasks): void {
     this.tasks = tasks;
+    tasks.deletionHold = (task) => this.assertTaskReleased(task);
+  }
+  /** A pending or running occurrence still reads its task; deleting it would orphan the run. */
+  private async assertTaskReleased(task: HostTask): Promise<void> {
+    if (task.source !== "automation" || !task.automationRunId) return;
+    await this.ready;
+    const row = await this.store.db
+      .prepare(
+        "SELECT 1 FROM automation_runs WHERE id=? AND json_extract(value, '$.status') IN ('pending','running')",
+      )
+      .get(task.automationRunId);
+    if (row) throw Object.assign(new Error(TASK_OWNED_BY_RUN), { code: "automation_run_active" });
   }
   private readonly engine: SessionRunEngine;
   private timer?: ReturnType<typeof setInterval>;
@@ -156,7 +188,6 @@ export class HostAutomations {
       await store.db.scope(async () => {
         await store.db.exec(`
       CREATE TABLE IF NOT EXISTS automations (id TEXT PRIMARY KEY, value TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS automation_once (id TEXT PRIMARY KEY REFERENCES automations(id) ON DELETE CASCADE, run_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS automation_runs (id TEXT PRIMARY KEY, automation_id TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS automation_tasks (run_id TEXT PRIMARY KEY, automation_id TEXT NOT NULL, task_id TEXT NOT NULL UNIQUE);
       CREATE TABLE IF NOT EXISTS automation_events (automation_id TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE, event_id TEXT NOT NULL, kind TEXT NOT NULL, project_id TEXT, run_id TEXT NOT NULL, PRIMARY KEY(automation_id,event_id));
@@ -255,6 +286,13 @@ export class HostAutomations {
       let input = parseHostAutomation(raw);
       if (input.projectId) await this.store.project(input.projectId);
       const now = this.now();
+      // Turning a one-time automation on needs a time ahead; a paused one may keep a passed time.
+      if (
+        input.scheduleKind === "once" &&
+        input.enabled &&
+        (!input.runAt || input.runAt <= now || input.runAt > now + QUICK_AUTOMATION_MAX_AHEAD_MS)
+      )
+        throw new Error("A one-time automation must run at a future time within one year.");
       const previous = await this.find(input.id);
       if (previous?.template) {
         if (input.template && JSON.stringify(input.template) !== JSON.stringify(previous.template))
@@ -295,18 +333,10 @@ export class HostAutomations {
           },
         };
       }
-      // A one-time arming survives pause/resume edits that keep the schedule; any schedule change drops it.
-      const armed =
-        previous && sameSchedule(previous, input) && sameTrigger(previous, input)
-          ? await this.onceRunAt(input.id)
-          : undefined;
-      if (!armed || armed <= now) await this.clearOnce(input.id);
       return await this.write({
         ...input,
         nextRunAt:
-          armed && armed > now
-            ? armed
-            : input.trigger?.kind === "continuous"
+          input.trigger?.kind === "continuous"
               ? previous && sameTrigger(previous, input)
                 ? previous.nextRunAt
                 : now
@@ -322,35 +352,16 @@ export class HostAutomations {
       });
     });
   }
-  /** Arms a saved automation to run once at `runAt` (epoch ms, in the future, within a year), then turn itself off. */
-  async scheduleOnce(id: string, runAt: number): Promise<void> {
-    await this.ready;
-    if (
-      !Number.isSafeInteger(runAt) ||
-      runAt <= this.now() ||
-      runAt > this.now() + QUICK_AUTOMATION_MAX_AHEAD_MS
-    )
-      throw new Error("A one-time automation must run at a future time within one year.");
-    await this.store.db.scope(async () => {
-      const current = await this.find(id);
-      if (!current) throw new Error("Automation not found.");
-      if (current.trigger) throw new Error("Only scheduled automations can be armed once.");
-      await this.write({ ...current, nextRunAt: runAt });
-      await this.store.db
-        .prepare(
-          "INSERT INTO automation_once(id,run_at) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET run_at=excluded.run_at",
-        )
-        .run(id, runAt);
+  /** Turns a one-time automation off once its occurrence started or can no longer run. A
+   * transient skip leaves it on, so the next tick runs it; an owner's new time is kept. */
+  private async closeOnce(automation: HostAutomation): Promise<void> {
+    if (automation.scheduleKind !== "once") return;
+    await this.store.transaction(async () => {
+      const current = await this.find(automation.id);
+      if (current?.scheduleKind !== "once" || !current.enabled || current.runAt !== automation.runAt)
+        return;
+      await this.write({ ...current, enabled: false });
     });
-  }
-  private async onceRunAt(id: string): Promise<number | undefined> {
-    const row = await this.store.db
-      .prepare("SELECT run_at FROM automation_once WHERE id=?")
-      .get(id);
-    return row ? Number(row.run_at) : undefined;
-  }
-  private async clearOnce(id: string): Promise<void> {
-    await this.store.db.prepare("DELETE FROM automation_once WHERE id=?").run(id);
   }
   /** Read-only preview evaluated by the same clock and scheduler as save. */
   preview(raw: unknown) {
@@ -373,9 +384,11 @@ export class HostAutomations {
   }
   async delete(id: string): Promise<void> {
     await this.ready;
-    if (await this.hasRunningRun(id)) {
-      throw new Error("This automation is still running. Stop its session before deleting it.");
-    }
+    const running = await this.hasRunningRun(id);
+    if (running === "previous_run_waiting")
+      throw Object.assign(new Error(RUN_WAITING_DELETE), { code: "automation_run_waiting" });
+    if (running)
+      throw Object.assign(new Error(RUN_ACTIVE_DELETE), { code: "automation_run_active" });
     if (
       await this.store.db
         .prepare(
@@ -386,8 +399,17 @@ export class HostAutomations {
       throw new Error(
         "This automation is still releasing an owned activity. Wait for cleanup before deleting it.",
       );
-    const deleted = await this.store.db.prepare("DELETE FROM automations WHERE id=?").run(id);
-    if (Number(deleted.changes) > 0) this.store.afterCommit(() => this.onDelete?.({ id }));
+    await this.store.transaction(async () => {
+      const automation = await this.find(id);
+      const deleted = await this.store.db.prepare("DELETE FROM automations WHERE id=?").run(id);
+      if (Number(deleted.changes) === 0) return;
+      // A project scan is its steward's schedule; the steward goes with it, its proposals stay.
+      if (automation?.template?.kind === "project-scan") {
+        if (!this.projectScan) throw new Error("Project scan service is unavailable.");
+        await this.projectScan.deleted(automation.template.sourceStewardId);
+      }
+      this.store.afterCommit(() => this.onDelete?.({ id }));
+    });
   }
   runNow(id: string, reviewed?: HostAutomation): Promise<HostAutomationRun> {
     if (this.closing) return Promise.reject(new Error("Automation service is closing."));
@@ -574,7 +596,14 @@ export class HostAutomations {
       try {
         if (automation.trigger?.kind === "continuous" && (await this.hasActiveRun(automation.id)))
           continue;
-        const once = (await this.onceRunAt(automation.id)) !== undefined;
+        const once = automation.scheduleKind === "once";
+        // A one-time automation stays on until its occurrence starts; while another run of it
+        // is going it waits instead of recording a skipped occurrence every tick.
+        if (
+          once &&
+          (this.launching.has(automation.id) || (await this.hasRunningRun(automation.id)))
+        )
+          continue;
         const occurrence =
           !once && automation.trigger?.kind !== "continuous"
             ? latestOverdueOccurrence(
@@ -584,18 +613,15 @@ export class HostAutomations {
               )
             : undefined;
         const scheduledFor = occurrence?.scheduledFor ?? automation.nextRunAt;
-        const due = await this.write({
-          ...automation,
-          ...(once
-            ? { enabled: false }
-            : {
-                nextRunAt:
-                  automation.trigger?.kind === "continuous"
-                    ? now + automation.trigger.minimumGapMinutes * 60000
-                    : (occurrence?.nextRunAt ?? nextAutomationRunAt(automation, now)),
-              }),
-        });
-        if (once) await this.clearOnce(automation.id);
+        const due = once
+          ? automation
+          : await this.write({
+              ...automation,
+              nextRunAt:
+                automation.trigger?.kind === "continuous"
+                  ? now + automation.trigger.minimumGapMinutes * 60000
+                  : (occurrence?.nextRunAt ?? nextAutomationRunAt(automation, now)),
+            });
         const run = await this.newRun(due, "scheduled", scheduledFor);
         if (
           automation.trigger?.kind !== "continuous" &&
@@ -603,9 +629,10 @@ export class HostAutomations {
             (automation.missedRunGraceMinutes === undefined
               ? MISSED_RUN_GRACE_MS
               : automation.missedRunGraceMinutes * 60000)
-        )
+        ) {
           await this.finish(run, "skipped", MISSED_RUN_SKIP, now);
-        else {
+          await this.closeOnce(due);
+        } else {
           const launch = this.dispatch(`run:${run.id}`, "Could not start an automation:", () =>
             this.launch(due, run, now, once),
           );
@@ -695,7 +722,8 @@ export class HostAutomations {
           !automation.enabled ||
           automation.trigger?.kind !== "event" ||
           automation.trigger.event !== event.kind ||
-          (automation.projectId && automation.projectId !== event.projectId)
+          !automation.projectId ||
+          automation.projectId !== event.projectId
         )
           continue;
         const run = await this.newRun(automation, "event", this.now());
@@ -742,14 +770,19 @@ export class HostAutomations {
       status: "pending",
     });
   }
-  private async hasRunningRun(automationId: string, exceptId = ""): Promise<boolean> {
-    return Boolean(
-      await this.store.db
-        .prepare(
-          "SELECT 1 FROM automation_runs WHERE automation_id=? AND (json_extract(value, '$.status')='running' OR (json_extract(value, '$.status')='pending' AND json_extract(value, '$.taskId') IS NOT NULL)) AND id<>? LIMIT 1",
-        )
-        .get(automationId, exceptId),
-    );
+  /** Why another occurrence may not start: a run is going, or every going run waits on the owner
+   * (its task is in review or asking). Undefined when none is going. */
+  private async hasRunningRun(
+    automationId: string,
+    exceptId = "",
+  ): Promise<"previous_run_active" | "previous_run_waiting" | undefined> {
+    const row = await this.store.db
+      .prepare(
+        `SELECT ${truthyJson("value", "$.needsInput")} AS waiting FROM automation_runs WHERE automation_id=? AND (json_extract(value, '$.status')='running' OR (json_extract(value, '$.status')='pending' AND json_extract(value, '$.taskId') IS NOT NULL)) AND id<>? ORDER BY waiting LIMIT 1`,
+      )
+      .get(automationId, exceptId);
+    if (!row) return undefined;
+    return Number(row.waiting) ? "previous_run_waiting" : "previous_run_active";
   }
   private async hasActiveRun(automationId: string): Promise<boolean> {
     return Boolean(
@@ -796,21 +829,36 @@ export class HostAutomations {
     now: number,
     once = false,
   ): Promise<HostAutomationRun> {
-    if (this.roomParentAdmission && !(await this.roomParentAdmission(automation, run)))
+    // A one-time occurrence ends for good when it starts, misses its day or loses its Room
+    // parent; a previous run, the host stopping or no eligible model only delays it.
+    const closeOnce = once ? () => this.closeOnce(automation) : async () => undefined;
+    if (this.roomParentAdmission && !(await this.roomParentAdmission(automation, run))) {
+      await closeOnce();
       return this.finish(run, "skipped", "Original Room automation was stopped.", now);
+    }
     if (this.launching.has(automation.id))
-      return this.finish(run, "skipped", PREVIOUS_RUN_SKIP, now);
+      return this.finish(run, "skipped", PREVIOUS_RUN_SKIP, now, "previous_run_active");
     this.launching.add(automation.id);
     try {
-      const skip = (await this.hasRunningRun(automation.id, run.id))
-        ? PREVIOUS_RUN_SKIP
-        : run.trigger === "manual"
-          ? null
-          : await this.dailyLimitSkip(automation, run.id, now);
-      if (skip) return await this.finish(run, "skipped", skip, now);
+      const previous = await this.hasRunningRun(automation.id, run.id);
+      if (previous)
+        return await this.finish(
+          run,
+          "skipped",
+          previous === "previous_run_waiting" ? PREVIOUS_RUN_WAITING_SKIP : PREVIOUS_RUN_SKIP,
+          now,
+          previous,
+        );
+      const dailyLimit =
+        run.trigger === "manual" ? null : await this.dailyLimitSkip(automation, run.id, now);
+      if (dailyLimit) {
+        await closeOnce();
+        return await this.finish(run, "skipped", dailyLimit, now);
+      }
       if (this.closing)
         return await this.finish(run, "skipped", "Skipped: the host is stopping.", now);
       if (automation.recipe) {
+        await closeOnce();
         if (!this.tasks) throw new Error("Canonical Task service is unavailable.");
         const started = await this.retainOwnedRun(run, {
           status: "running",
@@ -840,13 +888,12 @@ export class HostAutomations {
           if (once)
             await this.store.transaction(async () => {
               const current = await this.find(automation.id);
-              // Rearm only the one-time schedule this launch disabled, preserving owner edits.
-              if (!current || current.enabled || current.updatedAt !== automation.updatedAt) return;
-              await this.write({ ...current, enabled: true });
-              await this.scheduleOnce(
-                automation.id,
-                Math.max(now + TICK_MS, resolution.nextResetAt ?? 0),
-              );
+              // Moves only the occurrence this launch read, preserving owner edits.
+              if (!current?.enabled || current.updatedAt !== automation.updatedAt) return;
+              await this.write({
+                ...current,
+                nextRunAt: Math.max(now + TICK_MS, resolution.nextResetAt ?? 0),
+              });
             });
           return await this.finish(
             run,
@@ -871,6 +918,7 @@ export class HostAutomations {
         };
         await this.writeRun(run);
       }
+      await closeOnce();
       if (run.execution) automation = { ...automation, ...run.execution };
       if (!automation.projectId) {
         const runtime = getSessionWork(this.store);
@@ -922,6 +970,8 @@ export class HostAutomations {
         });
         throw revoked;
       }
+      if (error instanceof AutomationSkipError)
+        return this.finish(run, "skipped", error.message, now, error.reason);
       return this.finish(run, "failed", errorMessage(error), now);
     } finally {
       this.launching.delete(automation.id);
@@ -1096,6 +1146,24 @@ export class HostAutomations {
   }
   /** Advances a recipe occurrence from its saved row; a repeated tick or a restart finds the same results. */
   private async settleRecipe(run: HostAutomationRun, now: number): Promise<HostAutomationRun> {
+    try {
+      return await this.advanceRecipeRun(run, now);
+    } catch (error) {
+      if (!(error instanceof RecipeStepNotCreatedError) || error.runId !== run.id) throw error;
+      // The advance rolled back; record the stop on the run as it is now, once.
+      return await this.store.transaction(async () => {
+        const row = await this.store.db
+          .prepare("SELECT value FROM automation_runs WHERE id=? AND automation_id=?")
+          .get(run.id, run.automationId);
+        if (!row) return run;
+        const current = JSON.parse(String(row.value)) as HostAutomationRun;
+        if (!["pending", "running"].includes(current.status)) return current;
+        const advance = recipeStepNotCreated(current, error);
+        return advance ? this.applyRecipe(advance, now) : current;
+      });
+    }
+  }
+  private async advanceRecipeRun(run: HostAutomationRun, now: number): Promise<HostAutomationRun> {
     return this.store.transaction(async () => {
       if (!this.tasks) throw new Error("Canonical Task service is unavailable.");
       const row = await this.store.db
@@ -1172,6 +1240,7 @@ export class HostAutomations {
     status: HostAutomationRun["status"],
     error: string | undefined,
     now: number,
+    reason?: AutomationRunReason,
   ): Promise<HostAutomationRun> {
     await this.store.db.checkAuthorization();
     if (run.activityId) await this.workspaces?.activity.stop(run.activityId);
@@ -1200,15 +1269,20 @@ export class HostAutomations {
     return this.store.db.scope(async () => {
       const definition = await this.find(run.automationId);
       if (status === "succeeded" && definition?.template?.kind === "project-scan") {
-        if (!this.projectScan || !run.sessionId)
-          throw new Error("Project scan result service is unavailable.");
-        await this.projectScan.completed(definition.template.sourceStewardId, run.sessionId);
+        if (!this.projectScan) throw new Error("Project scan result service is unavailable.");
+        // Without a session there is no reply to read; close the run rather than retry forever.
+        if (!run.sessionId) {
+          status = "failed";
+          error = "The project scan finished without a session, so it has no suggestions to read.";
+          reason = "scan_session_missing";
+        } else await this.projectScan.completed(definition.template.sourceStewardId, run.sessionId);
       }
       const finished = await this.writeRun({
         ...run,
         status,
         completedAt: now,
         error: error || undefined,
+        reason,
         needsInput: undefined,
       });
       const automation = await this.find(run.automationId);

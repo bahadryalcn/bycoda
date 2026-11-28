@@ -1,4 +1,5 @@
 import { pathKey } from "../../../shared/lib/paths";
+import { REMOTE_PATH_PREFIX } from "../../../shared/lib/remotePaths";
 import {
   providerAccounts,
   supportsProviderAccounts,
@@ -343,6 +344,64 @@ export function rebaseProjectProviders(from: string, to: string): void {
   if (!(fromKey in all)) return;
   all[toKey] = all[fromKey];
   delete all[fromKey];
+  writeAll(all);
+}
+
+/**
+ * This machine's own project and group entries for its Host's provider defaults; another
+ * machine's `remote://` folders belong to that machine and are left out.
+ */
+export function machineProjectProviderEntries(): Stored {
+  return Object.fromEntries(
+    Object.entries(readAll()).filter(([key]) => !key.startsWith(REMOTE_PATH_PREFIX)),
+  );
+}
+
+let readGroupMembers: () => readonly string[] = () => [];
+
+/** Renderer composition supplies the projects placed in groups (paths), like the chain reader. */
+export function setProjectGroupMembersReader(reader: (() => readonly string[]) | undefined): void {
+  readGroupMembers = reader ?? (() => []);
+}
+
+/**
+ * Each of this machine's grouped projects with its groups, nearest first, so a device reading
+ * the machine's defaults layers group settings without the desktop's group store.
+ */
+export function machineProjectGroupChains(): Record<string, string[]> {
+  const paths = new Set([
+    ...readGroupMembers(),
+    ...Object.keys(readAll()).filter((key) => !key.startsWith(GROUP_PREFIX)),
+  ]);
+  const chains: Record<string, string[]> = {};
+  for (const path of paths) {
+    if (path.startsWith(REMOTE_PATH_PREFIX)) continue;
+    const chain = readGroupChain(path);
+    if (chain.length) chains[pathKey(path)] = [...chain];
+  }
+  return chains;
+}
+
+/** Replaces this machine's own entries (machine defaults sync); `remote://` entries stay. */
+export function replaceMachineProjectProviderEntries(next: Stored): void {
+  const kept: Stored = Object.fromEntries(
+    Object.entries(readAll()).filter(([key]) => key.startsWith(REMOTE_PATH_PREFIX)),
+  );
+  for (const [key, value] of Object.entries(next)) {
+    if (key.startsWith(REMOTE_PATH_PREFIX)) continue;
+    const entry = normalize(value);
+    if (!empty(entry)) kept[key] = entry;
+  }
+  writeAll(kept);
+}
+
+/** Replaces one entry as another machine keeps it (that machine's project defaults). */
+export function replaceProjectProviderEntry(key: string, value: ProjectProviderSettings | undefined) {
+  const all = { ...readAll() };
+  const entry = value ? normalize(value) : {};
+  if (JSON.stringify(all[key] ?? {}) === JSON.stringify(entry)) return;
+  if (empty(entry)) delete all[key];
+  else all[key] = entry;
   writeAll(all);
 }
 

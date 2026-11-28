@@ -6,6 +6,7 @@ it("moves the complete HTTP and JSON response behind its readable provider messa
     'API Error: HTTP 429 {"error":{"type":"rate_limit_error","message":"Weekly usage limit reached. Choose another account."},"request_id":"req_weekly_42"}';
   expect(sessionErrorPresentation(raw)).toEqual({
     usageLimit: true,
+    weekly: true,
     summary: "Choose another account.",
     detail: raw,
   });
@@ -47,6 +48,7 @@ it.each(["", " (HTTP 429)"])(
     const raw = `You've hit your weekly limit · resets 8am (Europe/Istanbul)${suffix}`;
     expect(sessionErrorPresentation(raw)).toEqual({
       usageLimit: true,
+      weekly: true,
       summary: "resets 8am (Europe/Istanbul)",
       detail: raw,
     });

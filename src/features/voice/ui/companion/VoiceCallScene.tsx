@@ -27,7 +27,8 @@ export function VoiceCallScene({
   level: { readonly current: number };
   className?: string;
   expanded?: boolean;
-  size?: "stage" | "strip";
+  /** "small" is the stage orb yielding room to a notice or work rows; it scales, never reflows. */
+  size?: "stage" | "strip" | "small";
 }) {
   const element = useRef<HTMLCanvasElement>(null);
   const previousState = useRef<VoiceCallArtworkState>(undefined);

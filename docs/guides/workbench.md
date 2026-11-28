@@ -308,6 +308,10 @@ machine stay separate rows. The row is this computer's checkout when there is on
 the other machine while that copy is open. Removing or archiving the row affects only the
 copy it shows; the other machine's copy then takes the row. The project menu's "Show machines
 separately" gives every copy its own row, and "Combine with other machines" folds them again.
+A combined project reads the same from either machine: its session list shows every copy's
+conversations, with pinned ones from both machines under **Pinned**, and its tab bar keeps the
+open tabs of every copy. Opening another machine's conversation opens it on that machine, and
+Explorer, Changes and the header's workspace then follow that machine's checkout.
 Once the remote workspace is available, its header opens the workspace on its owning machine.
 Activity sits below the project list and starts collapsed. Its header shows activity counts.
 Expanding it leaves the project list scrollable. Last sessions rows in the rail open
@@ -600,17 +604,17 @@ owner storage before displaying their tools. They do not restore the main window
 tabs or consume its recovery state. If storage cannot load, the startup retry
 screen remains available.
 
-Click **Last sessions** in the project rail to open a combined workspace list. It
-shows, by default, the project groups' conversations active during the last seven days,
+Click **Last sessions** in the project rail to open **All sessions**, a combined workspace
+list. It shows, by default, the project groups' conversations active during the last seven days,
 newest first, with each project's saved icon, color and background. The time filter
-widens this to 30 days or all time. Each project header shows its full count; an open
-group loads its conversations page by page as you scroll to its end, so many projects and
+widens this to 30 days or all time. Each project header shows only state marks (working,
+failed, interrupted, needs input, done, and an unsent draft while folded) instead of a count; an open group loads its conversations page by page as you scroll to its end, so many projects and
 long histories stay fast. The list follows changes made in other windows within seconds. Pinned conversations
 come first whatever their age, then one folding group per project, then **No project**,
 then the **Settled** shelf at the end with every settled conversation. Settling a conversation moves it to the shelf instead of
 hiding it; a pinned conversation stays in **Pinned**. Pins and settle state are the same
-ones each project's own list shows, and the shelf opens or closes for both. The sliders
-menu groups conversations by project (the default) or state, or lists them flat, and
+ones each project's own list shows, and the shelf opens or closes for both. The filter
+button narrows the list; the **View** menu groups conversations by project (the default) or state, or lists them flat, and
 sorts by newest or oldest activity; the choice and folded groups are remembered.
 Right-click a conversation to pin or rename it, including a conversation without a project,
 regenerate its title, copy identifiers, link a GitHub issue or PR, or schedule a
@@ -619,14 +623,14 @@ projects while keeping the current conversation open. A refresh keeps the previo
 complete list visible until the new history has loaded; an error leaves that list
 available while retrying.
 Explorer and Changes follow that conversation's real project and
-execution worktree. **New session** in Last sessions asks which project should own the
+execution worktree. **New session** in All sessions asks which project should own the
 new conversation. Search or choose a project, including the current one. Cancelling
 creates nothing. The new conversation uses the chosen project's defaults and selected
-checkout. Choosing the current project keeps Last sessions open. Choosing another
+checkout. Choosing the current project keeps All sessions open. Choosing another
 project opens its **Sessions** list. Choose **No project** to start a conversation
 without a project. Bycoda gives it its own working directory under
 `~/.bycoda-host/scratch` when it first runs. The files stay on disk when the
-conversation is deleted. Choose **No project** next to **Last sessions** to browse these
+conversation is deleted. Choose **No project** next to **Last sessions** in the rail to browse these
 conversations or start another one. Older projectless conversations keep the folder
 configured under **Settings → General**. Choosing a project from the rail returns
 to its own conversation list. The

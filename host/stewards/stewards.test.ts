@@ -154,6 +154,51 @@ describe("host stewards", () => {
     );
     await expect(stewards.stopRun("steward")).rejects.toThrow("no active run");
   });
+  it("deletes the steward when its project-scan automation is deleted", async () => {
+    const { stewards, tasks, automations, input, taskInput } = await setup();
+    const deleted = vi.fn();
+    stewards.onDelete = deleted;
+    await stewards.save(input());
+    await tasks.save(taskInput({ source: "steward", stewardId: "steward" }));
+    await automations.delete(projectScanAutomationId("steward"));
+    expect(await automations.list()).toEqual([]);
+    expect(await stewards.list()).toEqual([]);
+    expect(deleted).toHaveBeenCalledWith({ id: "steward", projectId: input().projectId });
+    await expect(stewards.runNow("steward")).rejects.toThrow("Steward not found.");
+    expect(await tasks.list()).toHaveLength(1);
+  });
+  it("records the open-suggestion limit as a skipped run", async () => {
+    const { stewards, automations, tasks, input, taskInput, steward } = await setup();
+    await stewards.save(input({ maxOpen: 1 }));
+    await tasks.save(taskInput({ source: "steward", stewardId: "steward" }));
+    await stewards.runNow("steward");
+    const id = projectScanAutomationId("steward");
+    expect((await automations.runs(id))[0]).toMatchObject({
+      status: "skipped",
+      reason: "open_proposal_limit",
+      error: openLimitSkip(1),
+    });
+    expect((await automations.list())[0].lastRunStatus).toBe("skipped");
+    expect((await steward()).lastRunStatus).toBe("skipped");
+  });
+  it("fails a finished scan that has no session instead of leaving it open", async () => {
+    const { stewards, automations, tasks, input, store } = await setup();
+    await stewards.save(input());
+    await stewards.runNow("steward");
+    const id = projectScanAutomationId("steward");
+    const [pending] = await automations.runs(id);
+    // A Task row finished with no session, as a legacy or damaged record can be.
+    await store.db
+      .prepare("UPDATE tasks SET value=json_set(value, '$.status', 'done') WHERE id=?")
+      .run(pending.taskId!);
+    expect((await tasks.get(pending.taskId!))?.sessionId).toBeUndefined();
+    await automations.tick();
+    expect((await automations.runs(id))[0]).toMatchObject({
+      id: pending.id,
+      status: "failed",
+      reason: "scan_session_missing",
+    });
+  });
   it("deletes the steward with its automation but keeps its proposals", async () => {
     const { stewards, tasks, automations, input, taskInput } = await setup();
     await stewards.save(input());

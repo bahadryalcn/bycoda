@@ -29,6 +29,7 @@ import { RequestAuthorizationError } from "../store-db";
 import { serializedResponse } from "../sync/sync-transfer";
 import { HostVoiceToolDisclosure } from "../voice/voice-tool-disclosure";
 import { voiceToolFailureText } from "../voice/voice-tool-error";
+import { recordVoiceToolLog } from "../voice/voice-tool-last-error";
 import { roomOperationReadOnly } from "../assistant/management/assistant-permissions";
 import type { ServerBindings } from "./bindings";
 import { endResponseAndAwaitWrite } from "./http-response-write";
@@ -990,6 +991,13 @@ export function createHttpRuntime(
         if (liveAbort) liveRequests.delete(liveAbort);
         for (const release of resultScopeReleases) release();
         await Promise.allSettled(resultScopeSettlements);
+        // A failed call keeps its code for tools.selfCheck; a completed response clears it.
+        if (voiceToolLog)
+          recordVoiceToolLog(
+            voiceToolLog,
+            voiceToolFailure,
+            response.destroyed && !response.writableEnded,
+          );
         if (voiceToolLog)
           console.info("Voice tool", {
             ...(voiceToolLog.family ? { family: voiceToolLog.family } : {}),

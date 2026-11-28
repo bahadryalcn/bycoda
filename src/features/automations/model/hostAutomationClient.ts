@@ -149,10 +149,14 @@ export function automationFromHost(
   cwd: string,
   host: HostAutomation,
 ): Automation {
+  // The local draft has no one-time kind; `hostRunAt` carries it and the time trigger only
+  // shows the run's local time.
+  const scheduleKind = host.scheduleKind === "once" ? "daily" : host.scheduleKind;
   return {
     id: host.id,
     hostTrigger: host.trigger,
     hostTemplate: host.template,
+    ...(host.scheduleKind === "once" ? { hostRunAt: host.runAt } : {}),
     name: host.name,
     prompt: host.prompt,
     harness: host.harness,
@@ -171,14 +175,14 @@ export function automationFromHost(
     runtimeMode: host.runtimeMode,
     triggerKind: "time",
     triggerEvent: "",
-    scheduleKind: host.scheduleKind,
+    scheduleKind,
     minute: host.minute,
     time: host.time,
     dayOfWeek: host.dayOfWeek,
     triggers: [
-      createAutomationTrigger("time", host.scheduleKind, {
+      createAutomationTrigger("time", scheduleKind, {
         id: `${host.id}:time`,
-        scheduleKind: host.scheduleKind,
+        scheduleKind,
         minute: host.minute,
         time: host.time,
         dayOfWeek: host.dayOfWeek,
@@ -228,25 +232,30 @@ export function hostAutomationFromDraft(
     harness: draft.harness,
     providerAccountId: draft.providerAccountId,
     modelChoice: draft.modelChoice,
-    ...(draft.workExecutor && draft.workExecutor.kind !== "agent"
+    // Who runs it, helpers and the worktree need a project; a General automation has none.
+    ...(projectId && draft.workExecutor && draft.workExecutor.kind !== "agent"
       ? { executor: draft.workExecutor }
       : {}),
-    ...(draft.workHelpers && draft.workHelpers.mode !== "settings"
+    ...(projectId && draft.workHelpers && draft.workHelpers.mode !== "settings"
       ? { helpers: draft.workHelpers }
       : {}),
     ...(draft.workRecipe ? { recipe: draft.workRecipe } : {}),
     model: draft.model,
     modelSettings: draft.modelSettings,
     runtimeMode: draft.runtimeMode,
-    scheduleKind: trigger?.scheduleKind ?? draft.scheduleKind,
+    ...(draft.hostRunAt !== undefined
+      ? { scheduleKind: "once" as const, runAt: draft.hostRunAt }
+      : { scheduleKind: trigger?.scheduleKind ?? draft.scheduleKind }),
     minute: trigger?.minute ?? draft.minute,
     time: trigger?.time ?? draft.time,
     dayOfWeek: trigger?.dayOfWeek ?? draft.dayOfWeek,
-    ...(draft.workspaceMode === "worktree"
-      ? { isolate: true }
-      : draft.workspaceMode === "current"
-        ? { isolate: false }
-        : {}),
+    ...(!projectId
+      ? {}
+      : draft.workspaceMode === "worktree"
+        ? { isolate: true }
+        : draft.workspaceMode === "current"
+          ? { isolate: false }
+          : {}),
     maxRunMinutes: draft.maxRunMinutes,
     maxRunsPerDay: draft.maxRunsPerDay,
     enabled: draft.enabled,
@@ -355,11 +364,14 @@ export async function saveHostAutomation(
       machine.id,
       "automations.save",
       {
-        automation: hostAutomationFromDraft(
-          draft,
-          draft.id ?? draft.hostCreateId ?? crypto.randomUUID(),
-          project?.id ?? "",
-        ),
+        automation: {
+          ...hostAutomationFromDraft(
+            draft,
+            draft.id ?? draft.hostCreateId ?? crypto.randomUUID(),
+            project?.id ?? "",
+          ),
+          ...(draft.hostConfiguration ? { expectedConfiguration: draft.hostConfiguration } : {}),
+        },
       },
       false,
       true,

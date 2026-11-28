@@ -1,3 +1,4 @@
+// oxlint-disable-next-line no-restricted-imports -- creates a new project's .gitignore exclusively (flag "wx"), not a state file; an atomic rename would overwrite an existing one
 import { readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { hostGitExec } from "./git-exec-pool";

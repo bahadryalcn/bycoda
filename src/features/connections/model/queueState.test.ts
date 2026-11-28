@@ -170,4 +170,13 @@ describe("a follow-up the host did not take", () => {
     expect(followUpRefusalEvent("Host unreachable")).toBe("coordination");
     expect(followUpRefusalEvent(undefined)).toBe("coordination");
   });
+  it("does not hold the queue when a busy or slow Host sent nothing", () => {
+    // The pane says "This computer is busy right now" for these: a wait, not a decision.
+    for (const failure of [
+      "Error: Host rejected request: Host read capacity is busy; retry later.",
+      "Error: Host rejected request: Host pending control queue limit reached",
+      "Error: Host rejected request: [RPC_TIMEOUT] Host did not answer in time",
+    ])
+      expect(followUpRefusalEvent(failure)).toBe("coordination");
+  });
 });

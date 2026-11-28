@@ -19,6 +19,7 @@ import {
 import { TRIGGER_CATEGORIES, TRIGGER_EVENTS } from "../model/automationTriggerCatalog";
 import {
   applyTriggers,
+  automationScheduleLabel,
   createAutomationTrigger,
   type AutomationDraft,
   type AutomationTrigger,
@@ -86,7 +87,8 @@ export function AutomationTriggerField({
             label: t("Continuous"),
             description: t("Scheduled"),
           },
-          ...HOST_EVENTS.map((event) => ({
+          // A General automation has no project whose work could trigger it.
+          ...(draft.cwd ? HOST_EVENTS : []).map((event) => ({
             value: HOST_EVENT_PREFIX + event.value,
             label: event.label(),
             description: t("Tasks"),
@@ -143,7 +145,13 @@ export function AutomationTriggerField({
           : undefined
       }
     >
-      {draft.hostTrigger ? (
+      {draft.hostRunAt !== undefined ? (
+        <OnceRow
+          label={automationScheduleLabel(draft)}
+          // Removing it leaves no trigger; a new time trigger makes it recurring on purpose.
+          onRemove={() => onChange({ ...withoutTriggers(draft), hostRunAt: undefined })}
+        />
+      ) : draft.hostTrigger ? (
         <HostTriggerRow
           trigger={draft.hostTrigger}
           onChange={(hostTrigger) => onChange({ ...draft, hostTrigger })}
@@ -180,6 +188,26 @@ export function AutomationTriggerField({
         <Alert tone="warning">{describeRemoteError(capabilities.error).message}</Alert>
       ) : null}
     </FieldGroup>
+  );
+}
+
+/** A one-time Host run: its time is set where it was created, so the editor only shows it. */
+function OnceRow({ label, onRemove }: { label: string; onRemove: () => void }) {
+  useLocale();
+  return (
+    <ActionHost
+      controlMinHeight="large"
+      padding={{ inline: "md", block: "xs" }}
+      className="-mx-2 min-w-0 items-center gap-2.5"
+    >
+      <TriggerMark kind="time" className="icon-sm shrink-0" tone="muted" />
+      <Text as="div" size="secondary" tone="neutral" className="min-w-0 flex-1">
+        {label}
+      </Text>
+      <InlineAction label={t("Remove trigger")} onClick={onRemove}>
+        <X />
+      </InlineAction>
+    </ActionHost>
   );
 }
 

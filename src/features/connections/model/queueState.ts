@@ -1,4 +1,5 @@
 import { isLeaseHeld } from "../../sync/model/runLease";
+import { isTransientTransportError } from "./remoteFailure";
 import { hasMissingAttachment } from "../../sessions/public/queuePersistence";
 import type { MessageQueueStatus, QueuedMessage } from "../../sessions";
 
@@ -51,15 +52,17 @@ export const steerWaitReason = (failure: string): boolean =>
 /**
  * What a follow-up the host did not take means for its queue. An explicit
  * refusal is a failed delivery (`reject`: held for the owner). Anything else,
- * including the busy-elsewhere refusal, an unreachable host or no answer,
- * sent nothing and changes nothing (`coordination`).
+ * including the busy-elsewhere refusal, a busy or slow host (shown as "busy
+ * right now", even under the refusal prefix), an unreachable host or no
+ * answer, sent nothing and changes nothing (`coordination`).
  */
 export function followUpRefusalEvent(failure?: string): QueueEvent {
   return failure &&
     /Host rejected request:/.test(failure) &&
     !STEER_BUSY_ELSEWHERE.test(failure) &&
     !steerWaitReason(failure) &&
-    !isLeaseHeld(failure)
+    !isLeaseHeld(failure) &&
+    !isTransientTransportError(failure)
     ? "reject"
     : "coordination";
 }

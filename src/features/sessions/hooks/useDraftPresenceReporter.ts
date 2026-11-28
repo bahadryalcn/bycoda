@@ -31,6 +31,16 @@ export function useDraftPresenceReporter(): void {
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps the composer draft cache subscription and the Host draft-presence report timer in step while the app is open
   useEffect(() => {
     if (!isTauri()) return;
+    let reportRemote: ((clientId: string, ids: readonly string[]) => Promise<void>) | undefined;
+    // Other machines' conversations typed into here: their Hosts mark them Draft too.
+    const reportRemoteDrafts = async (sessionIds: readonly string[]) => {
+      const connections = await import("../../connections/public/connections");
+      reportRemote ??= connections.createRemoteDraftReporter();
+      await reportRemote(
+        `desktop:${getCurrentWindow().label}`,
+        connections.boundDraftSessionIds(sessionIds),
+      );
+    };
     const known = new Set<string>();
     let loaded = false,
       stopped = false,
@@ -58,6 +68,7 @@ export function useDraftPresenceReporter(): void {
           loaded = true;
         }
         const sessionIds = [...known].filter(hasUnsentComposerDraft).sort();
+        void reportRemoteDrafts(sessionIds).catch(() => {});
         if (
           !draftPresenceChanged(previous, sessionIds) &&
           Date.now() - lastReport < REPORT_INTERVAL_MS

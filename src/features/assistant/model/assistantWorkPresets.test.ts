@@ -44,3 +44,20 @@ describe("assistant work presets", () => {
     ).toBe("custom");
   });
 });
+
+describe("full-autonomy preset", () => {
+  it("runs jobs without confirmation or plan approval and drops only the spend exclusion", () => {
+    const preset = ASSISTANT_WORK_PRESETS["full-autonomy"];
+    expect(preset.confirmJobs).toBe(false);
+    expect(preset.planApproval).toBe("never");
+    expect(preset.criticalExclusions).not.toContain("spend");
+    expect([...(preset.criticalExclusions ?? [])].sort()).toEqual(
+      ["computerUse", "deleteProject", "deleteSession", "pushMain", "sendMessages"].sort(),
+    );
+  });
+
+  it("is never what a profile without a choice matches", () => {
+    expect(assistantWorkPreset({ execution })).not.toBe("full-autonomy");
+    expect(assistantWorkPreset(applyAssistantWorkPreset({ execution }, "free"))).toBe("free");
+  });
+});

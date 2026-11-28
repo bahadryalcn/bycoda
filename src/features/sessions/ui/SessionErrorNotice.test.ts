@@ -66,17 +66,16 @@ it("keeps long raw diagnostics complete while the summary stays short", async ()
   expect(document.querySelector('[role="dialog"] pre')?.textContent).toBe(raw);
 });
 
-it("shows a weekly limit as a quiet warning and retains its exact diagnostics", async () => {
+it("shows a weekly limit as a quiet warning with everything inline and no Details", async () => {
   const raw = "You've hit your weekly limit · resets 8am (Europe/Istanbul) (HTTP 429)";
   await act(async () => root.render(createElement(SessionErrorNotice, { text: raw })));
   expect(host.querySelector('[role="alert"]')).toBeNull();
   const notice = host.querySelector('[role="status"]')!;
-  expect(notice.textContent).toContain("Usage limit reached");
+  expect(notice.textContent).toContain("Weekly limit reached");
   expect(notice.textContent).toContain("resets 8am (Europe/Istanbul)");
   expect(notice.textContent).not.toContain("HTTP 429");
   expect(notice.textContent).not.toContain("You've hit your weekly limit");
-  await act(async () => host.querySelector<HTMLButtonElement>("button")!.click());
-  expect(document.querySelector('[role="dialog"] pre')?.textContent).toBe(raw);
+  expect(host.querySelector("button")).toBeNull();
 });
 
 it("keeps a long plain failure out of the transcript while preserving its full text", async () => {
@@ -107,7 +106,7 @@ it("attaches quota recovery to the matching failure and gives its reset one owne
   expect(notices[0].textContent).toContain("resets 8am");
   expect(notices[0].querySelector("[data-usage-limit]")).toBeNull();
   expect(notices[1].hasAttribute("data-usage-limit")).toBe(true);
-  expect(notices[1].textContent).toContain("Usage limit reached");
+  expect(notices[1].textContent).toContain("Weekly limit reached");
   expect(notices[1].textContent).toContain("Limit has reset");
   expect(notices[1].textContent).not.toContain("resets 8am");
   const resume = [...notices[1].querySelectorAll("button")].find(

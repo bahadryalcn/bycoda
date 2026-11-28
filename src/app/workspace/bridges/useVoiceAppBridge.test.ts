@@ -324,6 +324,69 @@ describe("sessions the voice assistant creates", () => {
     }
   });
 
+  async function roomCreate(onSubmit: () => Promise<boolean>) {
+    setHarnessAvailability(
+      Object.fromEntries(HARNESSES.map((id) => [id, true])) as Parameters<
+        typeof setHarnessAvailability
+      >[0],
+    );
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    let bridge: ReturnType<typeof useVoiceAppBridge> | undefined;
+    function Probe() {
+      bridge = useVoiceAppBridge({
+        projects: [{ path: "/project", name: "Project" }],
+        sessions: [],
+        projectPath: "/project",
+        launch: vi.fn(async () => {}),
+        appendEmpty: vi.fn(),
+        onSubmit,
+      });
+      return null;
+    }
+    const element = document.createElement("div"),
+      root = createRoot(element);
+    try {
+      await act(async () => root.render(createElement(Probe)));
+      return await bridge!.workspace.execute(
+        "workspace.sessions.create",
+        {
+          projectPath: "/project",
+          requestId: "r1",
+          prompt: "Build a snake game\nwith scores",
+          submit: true,
+        },
+        "room-1",
+      );
+    } finally {
+      await act(async () => root.unmount());
+    }
+  }
+
+  it("reports a created session that refused the work as created, not submitted", async () => {
+    const { assistantRequest } = await import("../../../features/assistant/model/assistantClient");
+    vi.mocked(assistantRequest).mockClear();
+    const result = await roomCreate(async () => false);
+    expect(result).toMatchObject({ status: "accepted", submitted: false });
+    expect(result.sessionId).toEqual(expect.any(String));
+    expect(String(result.next)).toContain("workspace.sessions.submit");
+    // Nothing runs in it, so there is nothing to follow.
+    expect(assistantRequest).not.toHaveBeenCalledWith(
+      expect.objectContaining({ op: "tracked.follow" }),
+    );
+  });
+
+  it("follows a submitted session under a title taken from its prompt", async () => {
+    const { assistantRequest } = await import("../../../features/assistant/model/assistantClient");
+    vi.mocked(assistantRequest).mockClear();
+    const result = await roomCreate(async () => true);
+    expect(assistantRequest).toHaveBeenCalledWith({
+      op: "tracked.follow",
+      sessionId: result.sessionId,
+      projectPath: "/project",
+      title: "Build a snake game",
+    });
+  });
+
   it("opens in full access when the assistant profile's worker is full access", async () => {
     assistantMock.profile = { execution: { runtimeMode: "full-access" } };
     expect(await createSubmitted("codex")).toMatchObject({ runtimeMode: "full-access" });

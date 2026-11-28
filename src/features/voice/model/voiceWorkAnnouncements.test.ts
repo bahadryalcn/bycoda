@@ -5,6 +5,7 @@ import {
   parseFollowedNarration,
   settleHostNarration,
   voiceAnnouncementsOpen,
+  voiceTurnEndedKeys,
   voiceWorkEnded,
   voiceWorkEndedUpdate,
   VoiceWorkUpdates,
@@ -65,6 +66,27 @@ describe("settleHostNarration", () => {
     dedupe.desktopSpoke(["s1:done"]);
     expect(dedupe.desktopCovers(id("done", "t1"))).toBe(true);
     expect(settleHostNarration(dedupe, id("done", "t1"), "covered")).toBe("delivered");
+  });
+
+  it("a ledger update handed to a receipt-less provider silences the Host event, undelivered", () => {
+    const dedupe = new HostNarrationDedupe();
+    dedupe.desktopQueued(voiceWorkEnded(entry()).keys);
+    expect(dedupe.desktopCovers(id("done", "t1"))).toBe(false);
+    expect(dedupe.desktopHandedOff(id("done", "t1"))).toBe(true);
+    expect(settleHostNarration(dedupe, id("done", "t1"), "handed")).toBe("unknown");
+    dedupe.sessionRestarted("s1");
+    expect(dedupe.desktopHandedOff(id("done", "t2"))).toBe(false);
+  });
+
+  it("the turn-ended line and the Host's done event of one session cover each other", () => {
+    const host = new HostNarrationDedupe();
+    settleHostNarration(host, id("done", "t1"), "played");
+    expect(host.hostCovers(voiceTurnEndedKeys("s1"))).toBe(true);
+    expect(host.hostCovers(voiceTurnEndedKeys("s2"))).toBe(false);
+    const desktop = new HostNarrationDedupe();
+    desktop.desktopQueued(voiceTurnEndedKeys("s1"));
+    expect(desktop.desktopHandedOff(id("done", "t1"))).toBe(true);
+    expect(desktop.desktopHandedOff(id("failed", "t1"))).toBe(false);
   });
 
   it("speaks the Host event of a second turn after the session ran again", () => {

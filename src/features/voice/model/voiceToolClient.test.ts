@@ -14,7 +14,7 @@ vi.mock("../../connections/model/hostFeatureClient", () => ({
   featureHost: captureHost,
   captureVoiceToolHost: globalHost,
 }));
-import { callVoiceTool, discoverVoiceTools } from "./voiceToolClient";
+import { callVoiceTool, discoverVoiceTools, forgetDiscoveredVoiceTools } from "./voiceToolClient";
 
 const target = { cwd: "remote://paired/repo", sessionId: "voice-controller" };
 const descriptor = {
@@ -27,6 +27,7 @@ const descriptor = {
 
 describe("voice tool client", () => {
   beforeEach(() => {
+    forgetDiscoveredVoiceTools();
     request.mockReset();
     remoteId.mockReset();
     rpc.mockReset();
@@ -276,6 +277,26 @@ describe("voice tool client", () => {
     });
   });
 
+  it("rejects an unknown tool locally with the nearest catalog ids and sends no call", async () => {
+    request.mockResolvedValue({
+      tools: [
+        descriptor,
+        { ...descriptor, action: "notes.list", name: "conversation_notes_list" },
+        { ...descriptor, action: "tasks.create", name: "conversation_tasks_create" },
+      ],
+    });
+    await discoverVoiceTools(target);
+    request.mockClear();
+    await expect(
+      callVoiceTool(target, { family: "conversation", action: "notes.explode", input: {} }),
+    ).rejects.toThrow(/^\[VOICE_TOOL_UNKNOWN\].*notes\.create.*notes\.list/s);
+    expect(request).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+    request.mockResolvedValueOnce({ state: "queued" });
+    await callVoiceTool(target, { family: "conversation", action: "notes.create", input: {} });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps model input nested so it cannot replace the captured source identity", async () => {
     const result = { state: "queued", requestId: "same-request", ownerApprovalRequired: true };
     request.mockResolvedValue(result);
@@ -412,4 +433,31 @@ it("binds account-scoped social results to their exact unverified source", async
   });
   await expect(callVoiceTool(target, call)).rejects.toThrow("could not be verified");
   await expect(callVoiceTool({ cwd: "/a", threadId: "room" }, call)).rejects.toThrow("invalid");
+});
+
+describe("voice tool client catalog refresh", () => {
+  beforeEach(() => {
+    forgetDiscoveredVoiceTools();
+    request.mockReset();
+  });
+  it("lets a previously unknown tool through after a rediscovery that lists it, and drops the cache when discovery fails", async () => {
+    const local = { cwd: "C:/refresh", sessionId: "s" };
+    request.mockResolvedValueOnce({ tools: [descriptor] });
+    await discoverVoiceTools(local);
+    await expect(
+      callVoiceTool(local, { family: "conversation", action: "notes.list", input: {} }),
+    ).rejects.toThrow(/Call app_tools_list again to refresh\./);
+    request.mockResolvedValueOnce({
+      tools: [descriptor, { ...descriptor, action: "notes.list", name: "conversation_notes_list" }],
+    });
+    await discoverVoiceTools(local);
+    request.mockResolvedValueOnce({ state: "ok" });
+    await callVoiceTool(local, { family: "conversation", action: "notes.list", input: {} });
+    expect(request).toHaveBeenCalledTimes(3);
+    request.mockRejectedValueOnce(new Error("offline"));
+    await expect(discoverVoiceTools(local)).rejects.toThrow("offline");
+    request.mockResolvedValueOnce({ state: "ok" });
+    await callVoiceTool(local, { family: "conversation", action: "anything.else", input: {} });
+    expect(request).toHaveBeenCalledTimes(5);
+  });
 });

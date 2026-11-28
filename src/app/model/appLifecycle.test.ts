@@ -25,6 +25,8 @@ import {
   parseWorkspaceSnapshot,
 } from "../../features/workspace/model/workspaceSnapshot";
 import {
+  isSessionDeleted,
+  storeCoversSession,
   loadWorkspaceSnapshot,
   saveWorkspaceSnapshot,
 } from "../../features/sessions/data/sessionStore";
@@ -73,6 +75,8 @@ vi.mock("../../features/sessions/data/sessionStore", async (importOriginal) => {
     listSessionsByProject: vi.fn().mockResolvedValue([]),
     isPrimaryWorkspaceWindow: vi.fn().mockReturnValue(true),
     getSession: vi.fn().mockResolvedValue(null),
+    isSessionDeleted: vi.fn().mockReturnValue(false),
+    storeCoversSession: vi.fn().mockResolvedValue(false),
   };
 });
 vi.mock("../../integrations/harness/core/registry", () => ({
@@ -220,6 +224,45 @@ describe("project choices through lifecycle saves", () => {
     const writes = vi.mocked(invoke).mock.calls.filter(([command]) => command === "session_upsert");
     expect(writes).toHaveLength(state.sessions.length);
     for (const [, args] of writes) expect(args).toMatchObject({ preserveActivityAt: true });
+  });
+
+  it("closes past a conversation deleted elsewhere but not past a revision conflict", async () => {
+    const state = workspace();
+    for (const session of state.sessions)
+      session.blocks = [{ id: `user-${session.id}`, role: "user", text: "hello" }];
+    state.sessions[2].title = "Lost race";
+    vi.mocked(invoke).mockImplementation((command: string, args?: unknown) =>
+      command === "session_upsert" &&
+      (args as { session?: { id?: string } } | undefined)?.session?.id === "b1"
+        ? Promise.resolve(null)
+        : nativeSuccess(command),
+    );
+    const { persistQuitState } = await import("./appLifecycle");
+    const quit = () =>
+      persistQuitState(
+        state.sessions,
+        state.tabs,
+        state.activeTabId,
+        state.projectCwd,
+        state.memory,
+      );
+    await expect(quit()).rejects.toThrow('"Lost race" could not be saved');
+    vi.mocked(isSessionDeleted).mockImplementation((id) => id === "b1");
+    try {
+      await expect(quit()).resolves.toBeUndefined();
+      vi.mocked(isSessionDeleted).mockReturnValue(false);
+      // Another writer moved the row on, but it already holds every message here.
+      vi.mocked(storeCoversSession).mockResolvedValue(true);
+      await expect(quit()).resolves.toBeUndefined();
+      // A running turn's streamed text may exist only here: keep the window open.
+      state.sessions[2].busy = true;
+      await expect(quit()).rejects.toThrow('"Lost race" could not be saved');
+    } finally {
+      state.sessions[2].busy = false;
+      vi.mocked(storeCoversSession).mockResolvedValue(false);
+      vi.mocked(isSessionDeleted).mockReturnValue(false);
+      vi.mocked(invoke).mockImplementation((command: string) => nativeSuccess(command));
+    }
   });
 
   it("preserves choices when closing a busy window", async () => {

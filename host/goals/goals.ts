@@ -52,6 +52,12 @@ import {
 import { hasUnmergedBranch, orderTasksForDeletion } from "../../src/features/tasks/model/taskRules";
 const FEEDBACK_LIMIT = 8000;
 const MAX_PLANNER_FORMAT_REPAIRS = 2;
+/** An owner decision made on an older read of the goal is refused; callers that did not
+ * send a version (older desktops, mobile) keep the unguarded behavior. */
+function assertReviewedVersion(goal: HostGoal, expectedUpdatedAt: number | undefined): void {
+  if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== goal.updatedAt)
+    throw new Error("This goal changed. Review the plan again before deciding.");
+}
 /** Plans a job in its lead project and follows ordinary board tasks across projects.
  * Tasks start after their dependencies are merged; progression uses the board timer. */
 export class HostGoals {
@@ -281,11 +287,13 @@ export class HostGoals {
     });
     return updated;
   }
-  /** Creates the tasks of a plan the owner approved. */
-  async approve(id: string): Promise<HostGoal> {
+  /** Creates the tasks of a plan the owner approved. `expectedUpdatedAt` is the version the
+   * owner reviewed; a goal changed since is refused. */
+  async approve(id: string, expectedUpdatedAt?: number): Promise<HostGoal> {
     await this.ready;
 
     const goal = await this.get(id);
+    assertReviewedVersion(goal, expectedUpdatedAt);
     if (goal.status !== "awaiting-approval")
       throw new Error("Only a plan waiting for approval can be approved.");
     const next = await this.start(goal, this.now());
@@ -296,10 +304,16 @@ export class HostGoals {
   }
   /** Plans again, from a plan waiting for approval or a failed planning,
    * with the owner's feedback when given. */
-  async replan(id: string, feedback?: unknown, reviewed?: HostGoal): Promise<HostGoal> {
+  async replan(
+    id: string,
+    feedback?: unknown,
+    reviewed?: HostGoal,
+    expectedUpdatedAt?: number,
+  ): Promise<HostGoal> {
     await this.ready;
 
     const goal = await this.get(id);
+    assertReviewedVersion(goal, expectedUpdatedAt);
     if (reviewed) {
       assertExpectedConfiguration({ expectedConfiguration: reviewed }, goal, parseHostGoal);
       if (reviewed.updatedAt !== goal.updatedAt || reviewed.status !== goal.status)
@@ -341,26 +355,49 @@ export class HostGoals {
   async cancel(id: string): Promise<HostGoal> {
     await this.ready;
 
-    const goal = await this.get(id);
-    if (goal.status === "done" || goal.status === "cancelled")
-      throw new Error(`This goal is already ${goal.status}.`);
-    // Written first, so a tick in between does not take the goal up again.
-    const cancelled = await this.write({
-      ...goal,
-      status: "cancelled",
-      updatedAt: this.now(),
+    // Read and written in one transaction, so a concurrent `start` either sees
+    // the cancellation or has already listed the tasks this stops. Written
+    // first, so a tick in between does not take the goal up again.
+    // A cancelled goal whose tasks did not all stop retries only those.
+    const { goal, cancelled } = await this.store.transaction(async () => {
+      const goal = await this.get(id);
+      if (goal.status === "cancelled" && goal.unstoppedTaskIds?.length)
+        return { goal, cancelled: goal };
+      if (goal.status === "done" || goal.status === "cancelled")
+        throw new Error(`This goal is already ${goal.status}.`);
+      const cancelled = await this.write({
+        ...goal,
+        status: "cancelled",
+        updatedAt: this.now(),
+      });
+      return { goal, cancelled };
     });
+    const retry = goal.status === "cancelled";
     if (goal.status === "planning") await this.stopPlanner(goal);
-    await this.stopFinalReview(goal);
-    for (const taskId of goal.taskIds) {
+    if (!retry) await this.stopFinalReview(goal);
+    const unstopped: string[] = [];
+    for (const taskId of retry ? goal.unstoppedTaskIds! : goal.taskIds) {
       await this.store.db.checkAuthorization();
       try {
         await this.tasks.cancel(taskId, GOAL_CANCELLED);
       } catch (error) {
         console.error("Could not stop a goal task:", errorMessage(error));
+        // Decided by the task's state, not the error: a stop that threw after
+        // the task left its active state is not a failure to stop it.
+        const status = (await this.tasks.get(taskId))?.status;
+        if (status === "running" || status === "verifying" || status === "queued")
+          unstopped.push(taskId);
       }
     }
-    return cancelled;
+    if (!unstopped.length && !cancelled.unstoppedTaskIds) return cancelled;
+    return await this.store.transaction(async () => {
+      const current = await this.get(id);
+      return await this.write({
+        ...current,
+        unstoppedTaskIds: unstopped.length ? unstopped : undefined,
+        updatedAt: Math.max(this.now(), current.updatedAt + 1),
+      });
+    });
   }
   /** Deletes a goal none of whose tasks is running. Its tasks stay on the
    * board unless `withTasks`, which also discards their unmerged branches. */
@@ -386,9 +423,10 @@ export class HostGoals {
         await this.store.db.checkAuthorization();
         await this.tasks.delete(task.id, false);
       }
-    await this.store.transaction(async () => {
+    await this.tasks.transaction(async () => {
       const deleted = await this.store.db.prepare("DELETE FROM goals WHERE id=?").run(id);
       if (Number(deleted.changes) > 0) {
+        await this.tasks.detachGoal(id);
         await this.closeAssistantJob(id);
         this.store.afterCommit(() => this.onDelete?.({ id }));
       }
@@ -1059,16 +1097,22 @@ export class HostGoals {
   /** Creates a task on the board for every task of the plan. */
   private async start(goal: HostGoal, now: number): Promise<HostGoal> {
     const planned = goal.plan?.tasks ?? [];
+    let missingProject: string | undefined;
     try {
       for (const task of planned) await this.store.project(task.projectId ?? "");
     } catch (error) {
-      return await this.blockPlanning(goal, errorMessage(error), now);
+      missingProject = errorMessage(error);
     }
     const ids = new Map(planned.map((task) => [task.key, randomUUID()]));
     const { verifyCommand } = goal.verifyDefaults;
     const review = goalPlanReviews(goal).task;
     // No queued task may escape without its owning goal's complete task list.
     return await this.tasks.transaction(async () => {
+      // The caller read the goal before this transaction; an owner cancel, a
+      // replan or another start may have landed since, and must stay as it is.
+      const current = await this.get(goal.id);
+      if (current.status !== goal.status) return current;
+      if (missingProject) return await this.blockPlanning(goal, missingProject, now);
       for (const task of planned) {
         await this.store.db.checkAuthorization();
         const projectId = task.projectId!;
@@ -1087,7 +1131,8 @@ export class HostGoals {
           model: goal.model,
           modelSettings: goal.modelSettings,
           runtimeMode: goal.runtimeMode,
-          maxRunMinutes: goal.maxRunMinutes,
+          // Zero is the Host default, which an omitted limit inherits; an explicit 0 is unlimited.
+          ...(goal.maxRunMinutes ? { maxRunMinutes: goal.maxRunMinutes } : {}),
           ...(goal.isolate !== undefined ? { isolate: goal.isolate } : {}),
           ...(goal.workspaces?.[projectId] ? { workspace: goal.workspaces[projectId] } : {}),
           ...(goal.manualStart ? { status: "todo" } : {}),

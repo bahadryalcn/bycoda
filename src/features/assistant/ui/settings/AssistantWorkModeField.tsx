@@ -14,6 +14,7 @@ import { useDefaultWorkerExecution } from "./defaultWorkerExecution";
 import { ProfileRow, useProfileRows } from "./SettingsProfileRow";
 import styles from "./work.module.css";
 
+// "full-autonomy" is chosen under Settings > Access, where the native grant is saved with it.
 const PRESETS = ["watch", "ask", "free"] as const satisfies readonly AssistantWorkPreset[];
 
 /**
@@ -33,7 +34,7 @@ export function AssistantWorkModeField({
   const [problem, setProblem] = useState("");
   const current = assistantWorkPreset(value);
   function choose(name: string) {
-    if (!PRESETS.includes(name as AssistantWorkPreset)) return;
+    if (!(PRESETS as readonly string[]).includes(name)) return;
     const preset = name as AssistantWorkPreset;
     const patch = applyAssistantWorkPreset(value, preset);
     const mode = ASSISTANT_WORK_PRESETS[preset];

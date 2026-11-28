@@ -669,6 +669,7 @@ export async function deleteTask(
     throw new Error("Invalid task revision.");
   if (task && expectedUpdatedAt !== undefined && task.updatedAt !== expectedUpdatedAt)
     throw new Error("This task changed. Refresh it before deleting.");
+  if (task) await context.deletionHold?.(task);
   if (
     task &&
     task.status !== "done" &&

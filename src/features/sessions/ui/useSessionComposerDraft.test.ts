@@ -14,14 +14,22 @@ let renders: number;
 const touched = new Set<string>();
 
 function mount(prepareHistory?: (id: string) => Promise<boolean>) {
-  function Probe({ sessionId, revision }: { sessionId: string; revision?: number }) {
+  function Probe({
+    sessionId,
+    revision,
+    composerMount,
+  }: {
+    sessionId: string;
+    revision?: number;
+    composerMount?: string;
+  }) {
     renders += 1;
-    current = useSessionComposerDraft(sessionId, revision, prepareHistory);
+    current = useSessionComposerDraft(sessionId, revision, prepareHistory, composerMount);
     return createElement("output", null, `${current.present}:${current.initialDraft ?? ""}`);
   }
   return {
-    render: (sessionId: string, revision?: number) =>
-      act(async () => root.render(createElement(Probe, { sessionId, revision }))),
+    render: (sessionId: string, revision?: number, composerMount?: string) =>
+      act(async () => root.render(createElement(Probe, { sessionId, revision, composerMount }))),
   };
 }
 
@@ -105,6 +113,26 @@ it("keeps the parent idle while typing: only the first edit renders, later keyst
   // React re-runs the component once before it bails out of the first no-op update; later
   // keystrokes then render nothing, so 60 keystrokes cost at most that one extra render.
   expect(renders).toBeLessThanOrEqual(afterFirstEdit + 1);
+  expect(current.initialDraft).toBeUndefined();
+});
+
+it("offers the latest text again when a blank chat's composer moves from the hero to the dock", async () => {
+  const sessionId = "parent-draft-composer-remount";
+  const view = mount();
+  await view.render(sessionId, undefined, "hero");
+  // The pane writes each edit to the cache as well as to this hook.
+  touched.add(sessionId);
+  await act(async () => current.change("typed before opening a file"));
+  setComposerDraft(sessionId, "typed before opening a file");
+  expect(current.initialDraft).toBeUndefined();
+  // Opening a file splits the pane, so the composer remounts in the dock.
+  await view.render(sessionId, undefined, "dock");
+  expect(current.present).toBe(true);
+  expect(current.initialDraft).toBe("typed before opening a file");
+  await act(async () => current.change("typed before opening a file!"));
+  expect(current.initialDraft).toBeUndefined();
+  // Sending leaves the blank state: the sent text is not offered to the next composer.
+  await view.render(sessionId, undefined, undefined);
   expect(current.initialDraft).toBeUndefined();
 });
 

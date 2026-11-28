@@ -615,7 +615,8 @@ Default account. The picker recognizes these selections without changing their
 stored account or switching them to the conversation's current account.
 
 Host advisors and subagents appear in their parent's activity dock, including finished
-runs. Each dock row places a larger status mark beside its title: working bars,
+runs of the current turn and runs still working from earlier turns. Runs that finished in
+an earlier turn stay in the transcript cards and the subagent history menu. Each dock row places a larger status mark beside its title: working bars,
 a success check, a failure cross, a stop square or an interruption alert.
 They do not appear in conversation lists, search results or workspace tabs.
 Existing desktop conversations can delegate without moving the parent conversation

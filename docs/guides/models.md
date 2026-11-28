@@ -98,7 +98,7 @@ still bind fixed models without building a model order.
   - **Limits** holds concurrent tasks, daily agent minutes, the default maximum run time and
     token and cost caps. Choose **All providers** for a combined cap or pick a provider
     to edit its caps. When the Host can attribute usage, **Plan share by job** estimates how much of each account's 5-hour or
-    weekly window the biggest jobs used.
+    weekly window the biggest jobs used, from the quota readings that Host recorded.
 - **Defaults** manages what new conversations start with (provider, account, model,
   effort, permissions and provider extras) and, in **Helpers and delegation**, the
   subagents, advisor, subagent effort ceiling and image models. This is the only place
@@ -123,6 +123,18 @@ later follows them. A project's own value wins over its group's, and a group ins
 workspace group wins over the outer one. Saving All projects does not overwrite group or
 project exceptions or change existing conversations.
 The old Work and Models settings destinations and search links open Settings > Models.
+
+Each computer keeps its own conversation defaults: bycoda stores them on that computer's
+Host as well, so the computer, your other computers and the phone all start its
+conversations the same way. A new conversation on another computer (picked in the
+session's machine selector, or a project that lives there) starts with that computer's
+defaults: its project or group provider, model, account, effort and access mode, then
+your last choice on this device where the computer leaves one open, then the first
+provider the computer offers. A choice you make in the draft is kept. Saving the
+defaults of a project on another computer writes them to that computer, and opening
+them reads that computer's current values. Your last model choice, favorites and
+picker layout stay on each device. A computer whose Host is older keeps the earlier
+behavior: drafts aimed at it use this device's settings.
 
 Effort uses ascending bars, from Faster to Deeper. The selected level appears above
 the scale; hover or focus a bar for its full label. Provider effort retains its

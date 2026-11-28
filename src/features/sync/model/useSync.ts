@@ -20,6 +20,7 @@ import {
 import { completeNativeSyncCycle } from "./nativeSyncCompletion";
 import { setLocalHostEnvironmentId } from "./syncProjects";
 import { createSyncWindowOwner } from "./syncWindowOwner";
+import { forgetRemovedSyncMachines } from "./syncPeerState";
 import { setRemoteOpenTargets } from "./syncRemoteProjects";
 import {
   readRemoteConnection,
@@ -192,6 +193,12 @@ export function startAppSync(): () => void {
           if (stopped) return undefined;
           const all = Array.isArray(value) ? value : [];
           applyMachineRoles(all);
+          try {
+            forgetRemovedSyncMachines(all.map((machine) => machine.id));
+          } catch (error) {
+            // Cleanup only frees storage; sync goes on with the leftovers.
+            console.warn("Could not forget removed machines' sync state", error);
+          }
           return syncCapableMachines(all);
         })
         .then((value) => {

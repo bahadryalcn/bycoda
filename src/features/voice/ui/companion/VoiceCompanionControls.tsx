@@ -32,6 +32,7 @@ export function VoiceCompanionControls({
   chatPanelId,
   onToggleChat,
   chatHidden,
+  reconnect,
   onStart,
   onClose,
   onToggleMute,
@@ -52,6 +53,8 @@ export function VoiceCompanionControls({
   onToggleChat?: () => void;
   /** Keeps the toggle's slot while a question fills the stage, so the dock does not shift. */
   chatHidden?: boolean;
+  /** A failure stands and the call can start again: the primary button reads Reconnect. */
+  reconnect?: boolean;
   onStart: () => void;
   onClose: () => void;
   onToggleMute: () => void;
@@ -110,7 +113,7 @@ export function VoiceCompanionControls({
           onClick={onStart}
           startIcon={<Mic className="icon-sm" />}
         >
-          {status === "idle" ? t("Start voice") : t("Talk")}
+          {reconnect ? t("Reconnect") : status === "idle" ? t("Start voice") : t("Talk")}
         </Button>
         {status !== "idle" && (
           <Button

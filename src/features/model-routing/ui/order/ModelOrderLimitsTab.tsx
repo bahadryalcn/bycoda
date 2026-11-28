@@ -6,6 +6,7 @@ import {
   HOST_USAGE_PLAN_SHARE,
   type PlanShareWindow,
 } from "../../../../shared/model/host-contracts/usage-plan-share";
+import { HOST_USAGE_QUOTA_HISTORY } from "../../../../shared/model/host-contracts/usage-quota-history";
 import { SegmentedControl } from "../../../../shared/ui/SegmentedControl";
 import { Group } from "../../../../shared/ui/settings";
 import { machineCapabilities } from "../../../automations/public/hostMachines";
@@ -81,7 +82,14 @@ export function ModelOrderLimitsTab({
     : JSON.parse(localLabels);
   const capable = useQuery({
     queryKey: ["usage-plan-share-capability", machineId],
-    queryFn: async () => (await machineCapabilities(machine!)).includes(HOST_USAGE_PLAN_SHARE),
+    // The estimate needs the quota history the Host records; an older Host had the desktop send it.
+    queryFn: async () => {
+      const capabilities = await machineCapabilities(machine!);
+      return (
+        capabilities.includes(HOST_USAGE_PLAN_SHARE) &&
+        capabilities.includes(HOST_USAGE_QUOTA_HISTORY)
+      );
+    },
     enabled: machine !== undefined,
     retry: false,
   });

@@ -7,6 +7,8 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
             | "modelRouting.resolve"
             | "modelRouting.save"
             | "modelRouting.status"
+            | "providerDefaults.get"
+            | "providerDefaults.save"
             | "usage.planShare.read"
             | "usage.quota.read"
             | "usage.rows.read"

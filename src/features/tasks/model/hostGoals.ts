@@ -26,6 +26,8 @@ export const HOST_GOALS = "goals";
 export const HOST_DIRECT_GOALS = "goals.direct-checkout";
 /** Independent integrated acceptance after every planned task is delivered. */
 export const HOST_GOAL_FINAL_REVIEW = "goals.final-review";
+/** Approve and replan take the reviewed `expectedUpdatedAt` and refuse a changed goal. */
+export const HOST_GOAL_DECISION_GUARD = "goals.decision-guard";
 export const GOAL_FINAL_ACCEPTANCE_CRITERIA = [
   "The integrated result satisfies the complete original goal and its explicit acceptance requirements.",
   "The delivered tasks work together correctly in the required end-to-end workflow, with concrete verification evidence.",
@@ -211,6 +213,8 @@ export type HostGoal = HostGoalInput & {
   planError?: string;
   /** Why the goal is blocked once it has tasks, e.g. "1 of 3 tasks blocked: …". */
   error?: string;
+  /** Tasks of a cancelled goal that would not stop; cancelling again retries them. */
+  unstoppedTaskIds?: string[];
   /** Host-owned final acceptance; never accepted from a creation request. */
   finalAcceptance?: GoalFinalAcceptance;
   finalAcceptanceHistory?: GoalFinalAcceptance[];

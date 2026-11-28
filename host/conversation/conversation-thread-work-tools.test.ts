@@ -220,6 +220,24 @@ it("retains reviewed configuration through task and automation canonical saves",
     expect.objectContaining({ id: "new-auto", expectedAbsent: true }),
   );
 });
+it("creates chat automations with the editor defaults, enabled and weekday-9am unless the caller says otherwise", async () => {
+  const f = fixture();
+  f.automations.list.mockResolvedValue([]);
+  const create = (extra: object, id: string) =>
+    f.service().call(
+      "automations.create",
+      { automationId: id, execution: input.execution, name: "N", prompt: "P", ...extra },
+      f.principal,
+      f.authorized,
+      id,
+    );
+  await create({ scheduleKind: "daily" }, "a1");
+  expect(f.automations.save).toHaveBeenLastCalledWith(
+    expect.objectContaining({ enabled: true, minute: 0, time: "09:00", dayOfWeek: 1 }),
+  );
+  await create({ scheduleKind: "daily", enabled: false }, "a2");
+  expect(f.automations.save).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
+});
 it("passes the reviewed snapshot into execution admission and valid complete goal settings", async () => {
   const f = fixture();
   const task = { id: "task", projectId: "p", status: "todo", updatedAt: 1 };

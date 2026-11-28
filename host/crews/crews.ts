@@ -1087,6 +1087,10 @@ export class HostCrews {
         requestFingerprint: signature,
       };
       const helpers = await this.crewHelpers(run);
+      // Work an automation or steward started keeps that origin, so its finish triggers no automation.
+      const origin = run.sourceTaskId
+        ? (await this.tasks.get(run.sourceTaskId))?.source
+        : undefined;
       await this.store.transaction(async () => {
         const wait = run.messages.find((entry) => entry.id === waitId);
         if (wait) wait.resolvedAt = this.now();
@@ -1115,6 +1119,7 @@ export class HostCrews {
             modelSettings: withCrewTools(reviewChoice.candidate.modelSettings, reviewer),
             instructions: `${reviewer.instructions}\n\n${ask.CREW_TOOL_INSTRUCTIONS}`,
           },
+          ...(origin === "automation" || origin === "steward" ? { source: origin } : {}),
           crewRunId: run.id,
           crewScopes: files,
           runtimeMode: coordinator.session.runtimeMode,

@@ -111,9 +111,14 @@ export type VoiceWorkspaceActionsDeps = {
   listProjectActions?: (projectPath: string) => Promise<ProjectActionCatalog>;
   /** Creates a new folder (native file access consent applies) and adds it to the rail. */
   onCreateProject?: (request: VoiceProjectCreate) => Promise<string>;
-  onCreate?: (request: VoiceSessionCreate) => Promise<string>;
+  /** Resolves the new session id, or names a session that exists but refused the submitted work. */
+  onCreate?: (request: VoiceSessionCreate) => Promise<string | { notSubmitted: string }>;
   /** Asks the Host to follow a session voice just created with work, so the owner hears the outcome. */
-  onFollowCreated?: (request: { sessionId: string; projectPath: string }) => Promise<void>;
+  onFollowCreated?: (request: {
+    sessionId: string;
+    projectPath: string;
+    prompt: string;
+  }) => Promise<void>;
   onOpen?: (sessionId: string, workspaceRequestId?: string) => void | Promise<void>;
   /** Must delegate the existing close action, including dirty-file/terminal prompts. */
   onClose?: (sessionId: string) => void | boolean | Promise<void | boolean>;

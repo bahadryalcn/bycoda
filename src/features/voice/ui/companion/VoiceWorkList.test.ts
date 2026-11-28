@@ -57,7 +57,9 @@ it("lists title, project and status, and opens an entry's session", async () => 
   expect(container.textContent).toContain("Snake game");
   expect(container.textContent).toContain("games");
   expect(container.textContent).toContain("Working");
-  expect(container.textContent).toContain("sessions create");
+  // Never the raw action id: a title-less row shows what the owner asked.
+  expect(container.textContent).toContain("build a game");
+  expect(container.textContent).not.toMatch(/sessions[ .]create/u);
   const first = container.querySelector<HTMLButtonElement>('[data-voice-work-id="w1"]')!;
   await act(async () => first.click());
   expect(onOpenSession).toHaveBeenCalledWith(work);
@@ -71,4 +73,94 @@ it("maps dispatch and progress to one status", () => {
   expect(voiceWorkStatus(entry({ progress: "failed" }))[0]).toBe("failed");
   expect(voiceWorkStatus(entry({ progress: "finished" }))[1]).toBe("Finished");
   expect(voiceWorkStatus(entry({ progress: undefined }))[1]).toBe("Started");
+});
+
+const render = (entries: VoiceWorkEntry[], now?: () => number) =>
+  act(async () =>
+    root.render(createElement(VoiceWorkList, { entries, onOpenSession: vi.fn(), now })),
+  );
+
+it("groups rows under one header per project", async () => {
+  await render([
+    entry({ id: "a", projectPath: "C:/Projects/games", title: "Snake game" }),
+    entry({ id: "b", projectPath: "C:/Projects/site", title: "Landing page" }),
+    entry({ id: "c", projectPath: "C:/Projects/games", title: "Tetris" }),
+  ]);
+  const headings = [...container.querySelectorAll("h4")].map((node) => node.textContent);
+  expect(headings).toEqual(["games", "site"]);
+  const games = container.querySelector("h4")!.closest("[data-voice-work-group]")!;
+  expect(games.textContent).toContain("Snake game");
+  expect(games.textContent).toContain("Tetris");
+  expect(games.textContent).not.toContain("Landing page");
+});
+
+it("drops the harness prefix and badges the harness only when several are listed", async () => {
+  await render([entry({ title: "claude · Snake game" })]);
+  expect(container.textContent).toContain("Snake game");
+  expect(container.textContent).not.toContain("claude ·");
+  expect(container.textContent).not.toContain("Claude");
+  await render([
+    entry({ id: "a", title: "claude · Snake game" }),
+    entry({ id: "b", title: "codex · Tetris" }),
+  ]);
+  expect(container.textContent).not.toContain("claude ·");
+  expect(container.textContent).toContain("Claude");
+  expect(container.textContent).toContain("Codex");
+});
+
+it("names a created project and finishes it once its folder exists", async () => {
+  await render([
+    entry({
+      action: "workspace.projects.create",
+      projectPath: "C:/Projects/Atlas",
+      title: undefined,
+      sessionIds: [],
+      progress: "finished",
+    }),
+  ]);
+  expect(container.querySelector("h4")!.textContent).toBe("Atlas");
+  expect(container.textContent).toContain("Finished");
+});
+
+it("shows a stalled session as needing attention, and a created project with a fixed label", async () => {
+  expect(voiceWorkStatus(entry({ progress: "stalled" }))).toEqual(["needs-you", "Stalled"]);
+  await render([
+    entry({
+      action: "workspace.projects.create",
+      projectPath: "C:/Projects/Atlas",
+      sessionIds: [],
+      title: undefined,
+      progress: "finished",
+    }),
+  ]);
+  const row = container.querySelector("[data-voice-work-id]")!.closest("li")!;
+  expect(row.textContent).toContain("Project created");
+  expect(row.textContent).not.toContain("Atlas");
+});
+
+it("shows a waiting session as needing the owner", async () => {
+  expect(voiceWorkStatus(entry({ progress: "waiting" }))).toEqual(["needs-you", "Waiting on you"]);
+  await render([entry({ progress: "waiting" })]);
+  expect(container.textContent).toContain("Waiting on you");
+});
+
+it("moves finished work older than a day behind a toggle", async () => {
+  const now = Date.now();
+  await render(
+    [
+      entry({ id: "new", title: "Fresh", progress: "working" }),
+      entry({
+        id: "old",
+        title: "Stale",
+        progress: "finished",
+        startedAt: now - 30 * 3_600_000,
+        settledAt: now - 26 * 3_600_000,
+      }),
+    ],
+    () => now,
+  );
+  expect(container.textContent).toContain("Show older (1)");
+  const details = container.querySelector("details")!;
+  expect(details.contains(container.querySelector('[data-voice-work-id="old"]'))).toBe(true);
+  expect(details.contains(container.querySelector('[data-voice-work-id="new"]'))).toBe(false);
 });

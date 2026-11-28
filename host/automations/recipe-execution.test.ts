@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { cleanups, setup } from "../engine-support/engine.test-support";
 import { HostTasks } from "../tasks/service";
 import { HostAutomations } from "./automations";
@@ -214,6 +214,30 @@ it("keeps a running instance on the version it started with when the recipe is e
   expect(running.recipe?.version).toBe(1);
   expect(running.recipe?.steps).toHaveLength(3);
   expect(running.recipe?.steps[0]).toMatchObject({ request: "Write the plan" });
+  await automations.close();
+});
+
+it("fails an occurrence whose step task cannot be created instead of leaving it running", async () => {
+  const f = await setup();
+  const { tasks, automations } = boot(f);
+  await automations.save(recipeInput(f));
+  const save = tasks.save.bind(tasks);
+  vi.spyOn(tasks, "save").mockImplementation(async (input) => {
+    if (String((input as { id?: unknown }).id).startsWith("recipe-"))
+      throw new Error("Injected step failure");
+    return await save(input);
+  });
+  const run = await automations.runNow("recipe");
+  expect(run.status).toBe("failed");
+  expect((await instance(automations)).recipe?.stop).toMatchObject({
+    code: "step_not_created",
+    stepIndex: 0,
+    message: "Injected step failure",
+    nextAction: "run_again",
+  });
+  expect((await tasks.list()).filter((task) => task.id.startsWith("recipe-"))).toEqual([]);
+  await automations.tick();
+  expect((await instance(automations)).status).toBe("failed");
   await automations.close();
 });
 

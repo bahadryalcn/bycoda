@@ -19,6 +19,7 @@ import {
 import { layoutFromLeafIds } from "./layoutPresets";
 import { projectName } from "../../../shared/lib/paths";
 import { isRemoteProjectPath, sameProjectPath } from "../../projects/model/recents";
+import { areLinkedCopies } from "../../projects/public/linkedCopies";
 import { sessionWorkCwd, type Session } from "../../sessions/model/session";
 
 export function workspaceTabCwd(
@@ -245,7 +246,9 @@ export function planWorkspaceTabClose({
   const closingWorktree = worktreeOf?.(tabs[closingIndex]) ?? null;
   const sameScope = (tab: WorkspaceTab) => {
     const cwd = workspaceTabCwd(tab, sessions);
-    if (!cwd || !sameProjectPath(cwd, closingCwd)) return false;
+    if (!cwd) return false;
+    // Another machine's copy of the project shares its tab strip; its worktrees are its own.
+    if (!sameProjectPath(cwd, closingCwd)) return areLinkedCopies(cwd, closingCwd);
     const worktree = closingWorktree && worktreeOf?.(tab);
     return !worktree || sameProjectPath(worktree, closingWorktree);
   };

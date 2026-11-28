@@ -20,19 +20,26 @@ export function readHostAccountQuota(
   if (isTauri()) return readLocalHostQuota(provider, accountId, intent, maxAgeMs);
 }
 
+/** This computer's Host when it offers `capability`; undefined outside the desktop app. */
+export async function localHostWith(capability: string): Promise<RemoteMachine | undefined> {
+  if (!isTauri()) return undefined;
+  const machine = (await invoke<RemoteMachine[]>("remote_machines")).find(isLocalSyncMachine);
+  if (!machine) return undefined;
+  const cached = cachedRemoteCapabilities(machine.environmentId);
+  const capabilities = cached?.includes(capability)
+    ? cached
+    : await loadRemoteCapabilities(machine.environmentId);
+  return capabilities?.includes(capability) ? machine : undefined;
+}
+
 async function readLocalHostQuota(
   provider: QuotaSource,
   accountId: string,
   intent: "read" | "refresh" | "approved",
   maxAgeMs?: number,
 ): Promise<ProviderRateLimits | undefined> {
-  const machine = (await invoke<RemoteMachine[]>("remote_machines")).find(isLocalSyncMachine);
+  const machine = await localHostWith(method);
   if (!machine) return undefined;
-  const cached = cachedRemoteCapabilities(machine.environmentId);
-  const capabilities = cached?.includes(method)
-    ? cached
-    : await loadRemoteCapabilities(machine.environmentId);
-  if (!capabilities?.includes(method)) return undefined;
   // Once the Host claims quota ownership, a failed read must not launch a second
   // provider request through the desktop adapter.
   return remoteRequest<ProviderRateLimits>(

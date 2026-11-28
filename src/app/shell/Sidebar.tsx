@@ -498,6 +498,8 @@ type Props = {
   cwd: string;
   /** Working copy for Changes / explorer git. Falls back to `cwd`. */
   gitCwd?: string;
+  /** The active session's working copy; keeps the Changes worktree overview anchored to it. */
+  sessionGitCwd?: string;
   /** Branch identity shown for a worktree whose folder has a temporary name. */
   explorerRootLabel?: string;
   /** Open tabs per worktree path key, for the worktree switcher. */
@@ -656,6 +658,7 @@ function SidebarComponent({
   notificationTriggerRef,
   cwd,
   gitCwd,
+  sessionGitCwd,
   explorerRootLabel,
   worktreeTabStats,
   onSelectWorkspace,
@@ -1000,7 +1003,7 @@ function SidebarComponent({
   const workingAgentIds = lastSessionsOpen
     ? workingAgentIdsByProject(liveAgents, remoteBindings.sessionFor)
     : undefined;
-  const workingSessionCount = new Set(
+  const ownWorkingCount = new Set(
     (lastSessionsOpen
       ? (lastSessionsData?.rows ?? [])
       : [...projectSessions, ...(remoteProject ? [] : openSessions)]
@@ -1018,6 +1021,18 @@ function SidebarComponent({
       )
       .map((session) => `${session.cwd}\0${session.id}`),
   ).size;
+  // The other copies' rows sit in this list too, so their working sessions count as well.
+  const workingCopyCount = lastSessionsOpen
+    ? 0
+    : projectCopySessions.sessions.filter(
+        (session) =>
+          !sessionWaits?.has(session.id) &&
+          (projectCopySessions.busy.has(session.id) ||
+            (!isRemoteProjectPath(session.cwd) &&
+              busySessionIds.has(session.id) &&
+              !approvalSessionIds.has(session.id))),
+      ).length;
+  const workingSessionCount = ownWorkingCount + workingCopyCount;
   const workingSessionsBadge =
     workingSessionCount > 0 ? (
       // Shell totals use the compact accent count; the shared live mark preserves
@@ -1809,7 +1824,9 @@ function SidebarComponent({
       opening: false,
       done: unseenFinishedIds.has(session.id),
       draft:
-        !!session.draft || (!isGlobalSessionActive(session) && globalRank.draftIds.has(session.id)),
+        !!session.draft ||
+        (!isGlobalSessionActive(session) &&
+          (!!session.unsentDraft || globalRank.draftIds.has(session.id))),
     });
   const narrowedByClientFilters =
     globalSessionFilters.hiddenHarnesses.length > 0 ||
@@ -3844,11 +3861,13 @@ function SidebarComponent({
             session={session}
             isActive={false}
             isSelected={false}
-            busy={busySessionIds.has(session.id)}
+            busy={busySessionIds.has(session.id) || projectCopySessions.busy.has(session.id)}
             wait={sessionWaits?.get(session.id)}
             done={unseenFinishedIds.has(session.id)}
             linkedUpdate={linkedSessionUpdateIds.has(session.id)}
-            needsApproval={approvalSessionIds.has(session.id)}
+            needsApproval={
+              approvalSessionIds.has(session.id) || projectCopySessions.needsInput.has(session.id)
+            }
             startedAt={liveAgentsById.get(session.id)?.startedAt}
             inputKind={liveAgentsById.get(session.id)?.inputKind}
             groupDelayMs={listDisplay.groupDelayMs}
@@ -3976,7 +3995,10 @@ function SidebarComponent({
           deferredSearchQuery,
         ).filter((session) => sessionFilters.showSettled === isGlobalSessionSettled(session))
       : [];
-  const sessionRows = mergeCopyRows(flatSessionRows, copySessionRows);
+  const sessionRows = mergeCopyRows(flatSessionRows, copySessionRows, {
+    collapsed: pinnedSessionsCollapsed,
+    expandCollapsed: searchNarrowed,
+  });
   const onSessionFiltersChange = (next: SessionSidebarFilters) => {
     setSessionFilters(next);
     saveSessionSidebarFilters(next);
@@ -4055,11 +4077,7 @@ function SidebarComponent({
           hasPopup
           onClick={(event) => onSessionOptionsClick(event, "filter")}
         >
-          {lastSessionsOpen ? (
-            <SlidersHorizontal className="icon-xs" strokeWidth={1.75} />
-          ) : (
-            <ListFilter className="icon-xs" strokeWidth={1.75} />
-          )}
+          <ListFilter className="icon-xs" strokeWidth={1.75} />
         </SessionsHeaderButton>
       ) : null}
       {!sessionSearchExpanded ? (
@@ -4316,11 +4334,7 @@ function SidebarComponent({
             id: "filter",
             label: t("Filter sessions"),
             checked: filtersActive,
-            icon: lastSessionsOpen ? (
-              <SlidersHorizontal className="icon-sm" />
-            ) : (
-              <ListFilter className="icon-sm" />
-            ),
+            icon: <ListFilter className="icon-sm" />,
           },
           {
             kind: "item",
@@ -4364,7 +4378,7 @@ function SidebarComponent({
               switchError={workspaceSwitchError}
             />
           ) : lastSessionsOpen ? (
-            t("Last sessions")
+            t("All sessions")
           ) : projectless ? (
             t("No project")
           ) : (
@@ -4741,6 +4755,7 @@ function SidebarComponent({
                       busyIds={busySessionIds}
                       doneIds={unseenFinishedIds}
                       approvalIds={approvalSessionIds}
+                      stateOf={globalStateOf}
                       paging={globalPaging}
                       onlySettled={globalSessionFilters.showSettled}
                       onArchiveSettled={(settled) => archiveGlobalSessions(settled, true)}
@@ -4999,6 +5014,7 @@ function SidebarComponent({
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <SourceControl
               cwd={gitRoot}
+              sessionCwd={remoteProject ? undefined : sessionGitCwd}
               repositoryPaths={repositoryPaths}
               onOpenRepository={onOpenRepository}
               enabled={panelOpen}
@@ -6048,7 +6064,7 @@ function CompactProjectRail({
         ) : null}
         {onOpenLastSessions ? (
           <CompactRailAction
-            label={t("Last sessions")}
+            label={t("All sessions")}
             icon={Clock}
             active={lastSessionsOpen}
             onClick={onOpenLastSessions}
@@ -6185,7 +6201,7 @@ function WorkspaceNewSessionButton({
 }) {
   const t = useT();
   const shortcut = useKeybindingShortcut("Tab: New");
-  const label = onNew ? t("New session") : t("Choose project");
+  const label = t("New session");
   const actions = onChooseProject
     ? [{ id: "project", label: t("Choose project"), onSelect: onChooseProject }]
     : [];
@@ -6197,7 +6213,7 @@ function WorkspaceNewSessionButton({
         collapseLabel="container"
         tone="accent"
         motion="none"
-        variant="secondary"
+        variant="outline"
         size="sm"
         startIcon={<NewSession className="icon-sm" />}
         onClick={onNew}
@@ -6653,10 +6669,11 @@ const SessionCard = memo(function SessionCard({
     "aria-label": t("Subagents"),
   });
   const orchestration = session.orchestration;
-  // A saved draft, or text typed into this session's composer and left unsent.
-  // The session being typed in already shows its composer, so only other rows are marked.
+  // A saved draft, or text typed into this session's composer (here or, for another machine's
+  // row, on that machine) and left unsent. The session being typed in already shows its
+  // composer, so only other rows are marked.
   const unsentComposerDraft = useUnsentComposerDraft(session.id, !isActive);
-  const draft = !!session.draft || unsentComposerDraft;
+  const draft = !!session.draft || unsentComposerDraft || (!isActive && !!session.unsentDraft);
   const orchestrationExpanded = !!orchestration && (isActive || isSelected || busy);
   const orchestrationDone =
     orchestration?.tasks.filter((task) => task.status === "completed").length ?? 0;

@@ -46,6 +46,7 @@ vi.mock("../../../shared/ui/SearchableSelect", () => ({
 vi.mock("./GitChangesPanel", () => ({
   GitChangesPanel: (props: {
     cwd: string;
+    selectedPath?: string;
     repository?: {
       name: string;
       expanded?: boolean;
@@ -57,7 +58,7 @@ vi.mock("./GitChangesPanel", () => ({
   }) =>
     createElement(
       "section",
-      { "data-cwd": props.cwd },
+      { "data-cwd": props.cwd, "data-selected": props.selectedPath },
       createElement(
         "button",
         {
@@ -111,12 +112,17 @@ afterEach(async () => {
   container.remove();
   vi.unstubAllGlobals();
 });
-const render = (cwd = "/repo", repositoryPaths?: string[]) =>
+const render = (
+  cwd = "/repo",
+  repositoryPaths?: string[],
+  selection?: { sessionCwd: string; selectedPath?: string },
+) =>
   act(async () =>
     root.render(
       createElement(SourceControl, {
         cwd,
         repositoryPaths,
+        ...selection,
         enabled: true,
         onOpenRepository: opened,
         onOpenFile: directOpen,
@@ -170,6 +176,30 @@ it("opens the session checkout, lists others in the overview, and scopes diffs a
   await act(async () => setWorktreeFocus("/repo", { path: "/repo", branch: "main" }));
   expect(container.querySelectorAll("section")).toHaveLength(1);
   expect(container.querySelector("section")?.dataset.cwd).toBe("/repo");
+});
+it("keeps the overview anchored to the session while a file from another worktree is open", async () => {
+  state.snapshot = {
+    data: {
+      defaultRoot: "/trees",
+      worktrees: [tree("/repo", "main", true), tree("/trees/task", "mc/task")],
+    },
+  };
+  await render("/repo", undefined, { sessionCwd: "/repo" });
+  const rows = () =>
+    [...container.querySelectorAll("section")].map((row) => [row.dataset.cwd, row.dataset.selected]);
+  expect(rows()).toEqual([
+    ["/repo", undefined],
+    ["/trees/task", undefined],
+  ]);
+  const first = container.querySelector("section");
+  // Opening a file from the task worktree retargets the Changes cwd to it.
+  await render("/trees/task", undefined, { sessionCwd: "/repo", selectedPath: "a.ts" });
+  // The order stays, the panel is not remounted, and the selection marks the file's worktree.
+  expect(rows()).toEqual([
+    ["/repo", undefined],
+    ["/trees/task", "a.ts"],
+  ]);
+  expect(container.querySelector("section")).toBe(first);
 });
 it("focuses a remote worktree without changing machine identity and returns to all worktrees", async () => {
   const main = "remote://mac/Users/me/repo";

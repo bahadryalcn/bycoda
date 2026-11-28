@@ -552,7 +552,8 @@ export class ConversationThreadWorkTools {
             minute: 0,
             time: "09:00",
             dayOfWeek: 1,
-            enabled: false,
+            // Same defaults as the owner editor's new draft; `patch` overrides them.
+            enabled: true,
           }
         : automation),
       ...patch,

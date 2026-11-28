@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
 import { NoticeLink, type NoticeAction } from "../../../shared/ui/Notice";
 import { useFormat, useT } from "../../../shared/i18n";
 import { Gauge } from "../../../shared/ui/icons";
@@ -20,7 +19,7 @@ export function UsageLimitNotice({
   onSwitchAccount,
   onSwitchModel,
   onDismiss,
-  details,
+  title,
   providerSummary,
 }: {
   limit: UsageLimit;
@@ -34,7 +33,8 @@ export function UsageLimitNotice({
   /** Opens the composer's model picker to continue on another model. */
   onSwitchModel?: () => void;
   onDismiss?: () => void;
-  details?: ReactNode;
+  /** Names the limit when the provider said which one (weekly). */
+  title?: string;
   providerSummary?: string;
 }) {
   const t = useT();
@@ -91,22 +91,19 @@ export function UsageLimitNotice({
       data-usage-limit
       kind={ready ? "info" : "warning"}
       icon={ready ? undefined : <Gauge className="icon-md" aria-hidden />}
-      title={ready ? t("Ready to continue") : t("Usage limit reached")}
+      title={ready ? t("Ready to continue") : (title ?? t("Usage limit reached"))}
       detail={description || undefined}
       onDismiss={onDismiss}
       dismissLabel={t("Dismiss usage limit notice")}
       extra={
-        <>
-          {details}
-          {canChangeAutoResume ? (
-            <NoticeLink
-              action={{
-                label: limit.resumeAtReset ? t("Cancel auto-resume") : t("Resume at reset"),
-                onClick: () => canChangeAutoResume(!limit.resumeAtReset),
-              }}
-            />
-          ) : null}
-        </>
+        canChangeAutoResume ? (
+          <NoticeLink
+            action={{
+              label: limit.resumeAtReset ? t("Cancel auto-resume") : t("Resume at reset"),
+              onClick: () => canChangeAutoResume(!limit.resumeAtReset),
+            }}
+          />
+        ) : undefined
       }
       actions={
         <>

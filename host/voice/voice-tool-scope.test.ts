@@ -177,3 +177,8 @@ it("keeps request ids stable for status and cancel and Host-assigned for runs", 
       .requestId,
   ).toBe("room-0");
 });
+
+it("lists the read-only tools.selfCheck for a global and a project thread", () => {
+  for (const scope of [{ threadId: "thread" }, { projectId: "project", threadId: "thread" }])
+    expect(ids(voiceToolsForScope(scope))).toContain("conversation:tools.selfCheck");
+});

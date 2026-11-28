@@ -18,9 +18,16 @@ describe("remote activity notice", () => {
     noteRemoteActivity({ scope: app, kind: "stopped", device: "Phone" });
     noteRemoteActivity({ scope: "inbox", kind: "inbox" });
     expect(getRemoteActivityNotices()).toEqual([
-      { scope: app, kind: "deleted", done: 2, failed: 1, devices: ["Laptop", "Phone"] },
-      { scope: app, kind: "stopped", done: 1, failed: 0, devices: ["Phone"] },
-      { scope: "inbox", kind: "inbox", done: 1, failed: 0, devices: [] },
+      {
+        scope: app,
+        kind: "deleted",
+        done: 2,
+        failed: 1,
+        devices: ["Laptop", "Phone"],
+        failedDevices: ["Phone"],
+      },
+      { scope: app, kind: "stopped", done: 1, failed: 0, devices: ["Phone"], failedDevices: [] },
+      { scope: "inbox", kind: "inbox", done: 1, failed: 0, devices: [], failedDevices: [] },
     ]);
   });
 

@@ -5,6 +5,7 @@ import { pathKey } from "../../../shared/lib/paths";
 import { workingProjectPaths } from "../../sessions/model/liveAgents";
 import type { HostSessionSummary } from "./protocol";
 import {
+  listedTabState,
   nextRemoteUnseenFinished,
   railEntryAfterFailure,
   type RailListEntry,
@@ -28,6 +29,39 @@ const listed = (session: Partial<HostSessionSummary> & { id: string }): RemoteRa
     harness: "claude",
     ...session,
   },
+});
+
+it("takes an open tab's state from a fresh list only when it is newer than the snapshot", () => {
+  const row = (session: Partial<HostSessionSummary>) => ({
+    ...listed({ id: "s", status: "idle", updatedAt: 20, ...session }),
+    fresh: true,
+  });
+  const working = { busy: true, needsInput: false };
+  const idle = { busy: false, needsInput: false };
+  // A hidden tab kept the running snapshot of the turn that has since ended.
+  expect(listedTabState(row({}), { updatedAt: 10 }, working)).toEqual({ busy: false, read: true });
+  // A tab that never loaded its transcript follows the list too.
+  expect(listedTabState(row({ status: "running" }), undefined, idle)).toEqual({
+    busy: true,
+    read: true,
+  });
+  // Asking, failing and retrying are read from the transcript; the run state alone cannot show them.
+  expect(
+    listedTabState(row({ status: "running", needsInput: true }), { updatedAt: 10 }, working),
+  ).toEqual({ busy: true, read: true });
+  expect(listedTabState(row({ issue: "failed" }), { updatedAt: 10 }, idle)?.read).toBe(true);
+  expect(
+    listedTabState(row({ status: "running", issue: "retrying" }), { updatedAt: 10 }, working)?.read,
+  ).toBe(true);
+  // Nothing the tab shows changed: no read.
+  expect(listedTabState(row({ status: "running" }), { updatedAt: 10 }, working)).toEqual({
+    busy: true,
+    read: false,
+  });
+  // The snapshot is as new as the list, or the list is only cached: the tab keeps its own state.
+  expect(listedTabState(row({}), { updatedAt: 20 }, working)).toBeUndefined();
+  expect(listedTabState({ ...row({}), fresh: false }, { updatedAt: 10 }, working)).toBeUndefined();
+  expect(listedTabState(undefined, { updatedAt: 10 }, working)).toBeUndefined();
 });
 
 it("leaves out sessions an open tab has loaded, archived ones and drafts", () => {

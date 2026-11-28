@@ -76,24 +76,84 @@ function source(target: VoiceToolTarget): { sessionId?: string; threadId?: strin
   };
 }
 
+/** Most recently discovered tool ids per exact target; only used to reject ids that never existed. */
+const MAX_DISCOVERED_TARGETS = 20;
+const discoveredIds = new Map<string, string[]>();
+
+function targetKey(target: VoiceToolTarget): string {
+  return JSON.stringify([target.cwd, target.sessionId, target.threadId, target.environmentId]);
+}
+
+export function forgetDiscoveredVoiceTools() {
+  discoveredIds.clear();
+}
+
+function rememberCatalog(
+  target: VoiceToolTarget,
+  catalog: ReturnType<typeof readVoiceToolCatalog>,
+) {
+  const key = targetKey(target);
+  discoveredIds.delete(key);
+  discoveredIds.set(
+    key,
+    catalog.map((tool) => `${tool.family}:${tool.action}`),
+  );
+  if (discoveredIds.size > MAX_DISCOVERED_TARGETS)
+    discoveredIds.delete(discoveredIds.keys().next().value as string);
+}
+
+function editDistance(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++)
+      next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+
+/** Up to three catalog ids closest to the invented one (same-family prefix words rank first). */
+function nearestToolIds(ids: readonly string[], wanted: string): string[] {
+  const wantedParts = wanted.split(/[.:_]/);
+  return ids
+    .map((id, index) => ({
+      id,
+      index,
+      score:
+        editDistance(id, wanted) -
+        5 * id.split(/[.:_]/).filter((part) => wantedParts.includes(part)).length,
+    }))
+    .sort((a, b) => a.score - b.score || a.index - b.index)
+    .slice(0, 3)
+    .map((entry) => entry.id);
+}
+
 /** Never caches permission-sensitive catalogs across sessions, projects or reconnects. */
 export async function discoverVoiceTools(
   target: VoiceToolTarget,
   selection: VoiceToolSelection = {},
 ) {
-  const context = source(target);
-  if (!target.cwd.trim()) {
-    const host = await captureVoiceToolHost(target.environmentId);
-    const response = await host.request<unknown>("voice.tools.list", context);
-    return selectVoiceTools(readVoiceToolCatalog(response), selection);
+  try {
+    const context = source(target);
+    const response = !target.cwd.trim()
+      ? await (
+          await captureVoiceToolHost(target.environmentId)
+        ).request<unknown>("voice.tools.list", context)
+      : await hostFeatureRequest<unknown>(
+          target.cwd,
+          VOICE_TOOLS_CAPABILITY,
+          "voice.tools.list",
+          context,
+        );
+    const catalog = readVoiceToolCatalog(response);
+    rememberCatalog(target, catalog);
+    return selectVoiceTools(catalog, selection);
+  } catch (error) {
+    // A failed refresh must not leave an older catalog that could reject a now-valid tool.
+    discoveredIds.delete(targetKey(target));
+    throw error;
   }
-  const response = await hostFeatureRequest<unknown>(
-    target.cwd,
-    VOICE_TOOLS_CAPABILITY,
-    "voice.tools.list",
-    context,
-  );
-  return selectVoiceTools(readVoiceToolCatalog(response), selection);
 }
 
 /** No success conversion and no automatic retries: accepted/queued/uncertain remain distinct. */
@@ -128,6 +188,12 @@ export async function callVoiceTool(
       !call.accountId)
   )
     throw new Error("The voice tool request is invalid.");
+  const known = discoveredIds.get(targetKey(target));
+  if (known && !known.includes(`${call.family}:${call.action}`))
+    // Nothing is sent: an invented family/action pair never reaches the Host.
+    throw new Error(
+      `[VOICE_TOOL_UNKNOWN] Unknown voice tool ${call.family}:${call.action}. Nearest catalog ids: ${nearestToolIds(known, `${call.family}:${call.action}`).join(", ")}. Call app_tools_list again to refresh.`,
+    );
   const params = {
     ...context,
     family: call.family,

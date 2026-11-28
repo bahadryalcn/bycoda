@@ -73,6 +73,7 @@ export interface TaskContext {
   revisionCounter: HostTasks["revisionCounter"];
   onChange: HostTasks["onChange"];
   onDelete: HostTasks["onDelete"];
+  deletionHold: HostTasks["deletionHold"];
   listCache: HostTasks["listCache"];
   projectListCache: HostTasks["projectListCache"];
   assistantMetadataCache: HostTasks["assistantMetadataCache"];

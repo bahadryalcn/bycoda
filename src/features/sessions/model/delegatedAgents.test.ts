@@ -324,6 +324,26 @@ describe("merging with the parent's activity dock", () => {
     expect(dock.finished).toBe(2);
   });
 
+  it("leaves earlier turns' finished children out of a new turn's dock", () => {
+    const earlier: Block = { id: "u1", role: "user", text: "first", startedAt: 1_000 };
+    const latest: Block = { id: "u2", role: "user", text: "next", startedAt: 9_000 };
+    const old = finished("old", []); // its only round started at 2_100
+    const replied = finished("replied", [
+      { id: "again", role: "user", text: "One more check.", startedAt: 9_500 },
+    ]);
+    const stillRunning = child("old-run", { busy: true }, { startedAt: 500 });
+    const dock = deriveActivityDock({
+      blocks: [earlier, latest],
+      busy: true,
+      pendingQuestion: false,
+      unseenDone: false,
+      delegatedAgents: delegatedDockAgents([old, replied, stillRunning], 9_000),
+    });
+    expect(dock.agents.map((agent) => agent.sessionId)).toEqual(["replied", "old-run"]);
+    expect(dock.finished).toBe(1);
+    expect(dock.running).toBe(1);
+  });
+
   it("keeps the dock in the background after the parent turn while a child still runs", () => {
     const parentUser: Block = { id: "u", role: "user", text: "go", startedAt: 1_000 };
     const dock = deriveActivityDock({

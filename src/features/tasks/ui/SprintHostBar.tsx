@@ -36,7 +36,7 @@ export function SprintHostBar({
   board,
   error,
 }: {
-  board: Pick<SprintBoardController, "syncErrors">;
+  board: Pick<SprintBoardController, "syncErrors" | "refresh" | "loading">;
   error: string | null;
 }) {
   const t = useT();
@@ -44,7 +44,15 @@ export function SprintHostBar({
     <>
       {error ? <InlineError details={error} /> : null}
       {board.syncErrors.length ? (
-        <InlineError details={board.syncErrors.join("\n")}>
+        <InlineError
+          details={board.syncErrors.join("\n")}
+          action={{
+            label: t("Sync now"),
+            pending: board.loading,
+            // A failed sync reports itself through `syncErrors`; nothing more to show here.
+            onClick: () => board.refresh(true).catch(() => undefined),
+          }}
+        >
           {t("Some machines need synchronization")}
         </InlineError>
       ) : null}

@@ -43,7 +43,8 @@ import {
 import { taskClientErrors } from "../model/taskClientErrors";
 import type { TaskWorkspace } from "../model/taskWorkspace";
 import { taskColumn, type TaskColumn, type TaskStatus } from "../model/hostTasks";
-import { t, useLocale, useT } from "../../../shared/i18n";
+import { formatNumber, t, useLocale, useT } from "../../../shared/i18n";
+import { InlineMessage } from "../../../shared/ui/InlineError";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { DashboardSquare } from "../../../shared/ui/icons";
 import { unreadReviewNotes } from "../model/taskReviewNotes";
@@ -101,7 +102,13 @@ import { openCrewsPageAt } from "../../crews/public/crewsPage";
 import { RepeatRecipeDialog } from "../../automations/public/RepeatRecipeDialog";
 import { TasksViewDraftDialog } from "./TasksViewDraftDialog";
 import { TasksViewEmpty } from "./TasksViewEmpty";
-import { useFilteredTasks, type TaskCountFilter } from "./TasksViewFilter";
+import {
+  epicTasksOutsideSprint,
+  goalsInSprint,
+  sprintProjectRecents,
+  useFilteredTasks,
+  type TaskCountFilter,
+} from "./TasksViewFilter";
 import { crewAssignments } from "../model/taskRelatedWork";
 import { useBoardIndexes, useTaskContexts } from "./TasksViewIndexes";
 import { useTaskMutations } from "./TasksViewMutations";
@@ -544,11 +551,29 @@ function TasksContent({
   const dailyNotice =
     dailyLimitNotice(limits.filter((entry) => !entry.stale)) ??
     (board.limitErrors.length ? t("Daily agent time is unavailable.") : null);
+  // A sprint view lists only the epics that sprint holds.
+  const listedGoals = currentSprint
+    ? goalsInSprint(goalList, {
+        sprintId: currentSprint.id,
+        contexts: sprintBoard.contexts,
+        tasks: visibleTasks,
+        sprintBoard,
+        machines,
+      })
+    : goalList;
+  const outsideSprint = currentSprint
+    ? epicTasksOutsideSprint(currentSprint, listedGoals, visibleTasks, sprintBoard)
+    : 0;
   const goalTitles = useMemo(
     () => new Map(goalList.map((goal) => [goalKey(goal.machineId, goal.id), goal.title])),
     [goalList],
   );
+  const knownGoals = useMemo(
+    () => new Set(board.goals.map((goal) => goalKey(goal.machineId, goal.id))),
+    [board.goals],
+  );
   const { scoped, tasks } = useFilteredTasks({
+    goalKeys: knownGoals,
     visibleTasks,
     goalFilter,
     statusFilter,
@@ -1099,7 +1124,7 @@ function TasksContent({
         goals={goals}
         saving={saving}
         error={error}
-        recents={recents}
+        recents={sprintProjectRecents(recents, currentSprint)}
         capable={goalCapable}
         currentSprintName={currentSprint?.name}
         limits={limits}
@@ -1154,9 +1179,16 @@ function TasksContent({
           now={now}
         />
       ) : null}
-      {showTaskArea && goalList.length > 0 ? (
+      {currentSprint && outsideSprint > 0 ? (
+        <InlineMessage tone="warning">
+          {t("Epic tasks outside this sprint's projects stay in the backlog: {p0}", {
+            p0: formatNumber(outsideSprint),
+          })}
+        </InlineMessage>
+      ) : null}
+      {showTaskArea && listedGoals.length > 0 ? (
         <GoalList
-          goals={goals}
+          goals={listedGoals === goalList ? goals : { ...goals, goals: listedGoals }}
           filter={goalFilter}
           tasks={storedTasks}
           acting={acting}

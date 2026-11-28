@@ -80,32 +80,33 @@ async function setup() {
     modelSettings: {},
     runtimeMode: "auto",
     isolate: false,
-    scheduleKind: "daily",
+    scheduleKind: "once",
+    runAt: RUN_AT,
     minute: 0,
     time: "09:00",
-    dayOfWeek: 1,
+    dayOfWeek: 4,
     maxRunMinutes: 0,
     maxRunsPerDay: 0,
     enabled: true,
     ...overrides,
   });
-  return { automations, clock, input, sent, store };
+  return { automations, clock, input, sent, store, tasks };
 }
+/** Three days after the fixture's clock starts. */
+const RUN_AT = new Date("2026-10-08T09:00:00").getTime();
 
 it("runs a one-time automation once at its time and then turns itself off", async () => {
   const f = await setup();
   await f.automations.save(f.input());
-  const runAt = f.clock.now + 3 * DAY + 3_600_000;
-  await f.automations.scheduleOnce("once", runAt);
-  expect((await f.automations.list())[0].nextRunAt).toBe(runAt);
-  // The daily occurrence tomorrow must not fire it early.
+  expect((await f.automations.list())[0].nextRunAt).toBe(RUN_AT);
+  // A day later, at its daily time, it must not fire early.
   f.clock.now += DAY + 3_600_000;
   await f.automations.tick();
   expect(f.sent).toHaveLength(0);
-  f.clock.now = runAt + 1000;
+  f.clock.now = RUN_AT + 1000;
   await f.automations.tick();
   await vi.waitFor(() => expect(f.sent).toHaveLength(1));
-  expect((await f.automations.list())[0].enabled).toBe(false);
+  expect((await f.automations.list())[0]).toMatchObject({ enabled: false, scheduleKind: "once" });
   f.clock.now += 2 * DAY;
   await f.automations.tick();
   await f.automations.tick();
@@ -113,42 +114,135 @@ it("runs a one-time automation once at its time and then turns itself off", asyn
   expect(await f.automations.runs("once")).toHaveLength(1);
 });
 
-it("rejects a past or too-distant run time", async () => {
+it("rejects a past, too-distant or missing run time", async () => {
   const f = await setup();
-  await f.automations.save(f.input());
-  await expect(f.automations.scheduleOnce("once", f.clock.now - 1)).rejects.toThrow("future");
-  await expect(f.automations.scheduleOnce("once", f.clock.now + 400 * DAY)).rejects.toThrow(
+  await expect(f.automations.save(f.input({ runAt: f.clock.now - 1 }))).rejects.toThrow("future");
+  await expect(f.automations.save(f.input({ runAt: f.clock.now + 400 * DAY }))).rejects.toThrow(
     "one year",
   );
-  await expect(f.automations.scheduleOnce("missing", f.clock.now + DAY)).rejects.toThrow(
-    "not found",
+  await expect(f.automations.save(f.input({ runAt: undefined }))).rejects.toThrow("run time");
+  await expect(f.automations.save(f.input({ scheduleKind: "daily" }))).rejects.toThrow(
+    "run time",
   );
 });
 
-it("keeps an overdue one-time occurrence exact instead of treating it as a recurring schedule", async () => {
+it("keeps an overdue one-time occurrence exact and closes it as missed", async () => {
   const f = await setup();
-  await f.automations.save(f.input({ scheduleKind: "hourly", missedRunGraceMinutes: 10 }));
-  const runAt = new Date("2026-10-05T09:00:00").getTime();
-  await f.automations.scheduleOnce("once", runAt);
-  f.clock.now = new Date("2026-10-07T12:05:00").getTime();
+  await f.automations.save(f.input({ missedRunGraceMinutes: 10 }));
+  f.clock.now = RUN_AT + 2 * DAY;
   await f.automations.tick();
   expect(await f.automations.runs("once")).toMatchObject([
-    { scheduledFor: runAt, status: "skipped" },
+    { scheduledFor: RUN_AT, status: "skipped", error: "Skipped: missed while this machine was off." },
   ]);
-  expect((await f.automations.list())[0].enabled).toBe(false);
+  expect((await f.automations.list())[0]).toMatchObject({ enabled: false, scheduleKind: "once" });
+  await f.automations.tick();
+  expect(await f.automations.runs("once")).toHaveLength(1);
   expect(f.sent).toHaveLength(0);
 });
 
-it("keeps the arming through a pause edit but drops it when the schedule changes", async () => {
+it("keeps its time through a pause edit and never turns into a recurring schedule", async () => {
   const f = await setup();
   await f.automations.save(f.input());
-  const runAt = f.clock.now + 5 * DAY;
-  await f.automations.scheduleOnce("once", runAt);
   await f.automations.save(f.input({ enabled: false }));
   await f.automations.save(f.input({ enabled: true }));
-  expect((await f.automations.list())[0].nextRunAt).toBe(runAt);
-  await f.automations.save(f.input({ time: "10:30" }));
-  expect((await f.automations.list())[0].nextRunAt).toBeLessThan(runAt);
+  expect((await f.automations.list())[0].nextRunAt).toBe(RUN_AT);
+  await f.automations.save(f.input({ runAt: RUN_AT + DAY }));
+  expect((await f.automations.list())[0].nextRunAt).toBe(RUN_AT + DAY);
+  f.clock.now = RUN_AT + DAY + 1000;
+  await f.automations.tick();
+  await vi.waitFor(() => expect(f.sent).toHaveLength(1));
+  // Turning a finished one-time automation on again needs a new time; it stays one-time.
+  await expect(f.automations.save(f.input({ runAt: RUN_AT + DAY }))).rejects.toThrow("future");
+  await f.automations.save(f.input({ runAt: RUN_AT + DAY, enabled: false }));
+  expect((await f.automations.list())[0]).toMatchObject({ enabled: false, scheduleKind: "once" });
+});
+
+it("keeps the arming while the previous run is going, without a skipped row per tick", async () => {
+  const f = await setup();
+  await f.automations.save(f.input());
+  const manual = await f.automations.runNow("once");
+  f.clock.now = RUN_AT + 1000;
+  await f.automations.tick();
+  await f.automations.tick();
+  expect((await f.automations.runs("once")).map((run) => run.id)).toEqual([manual.id]);
+  expect((await f.automations.list())[0].enabled).toBe(true);
+  await f.automations.stopRun("once", manual.id);
+  // The stopped run settles over the next ticks; then the one-time occurrence starts.
+  await vi.waitFor(
+    async () => {
+      await f.automations.tick();
+      expect((await f.automations.runs("once"))[0]).toMatchObject({
+        trigger: "scheduled",
+        scheduledFor: RUN_AT,
+        taskId: expect.any(String),
+      });
+    },
+    { timeout: 20_000 },
+  );
+  expect(await f.automations.runs("once")).toHaveLength(2);
+  expect((await f.automations.list())[0].enabled).toBe(false);
+});
+
+it("does not leave a one-time occurrence pending when its task cannot be created", async () => {
+  const f = await setup();
+  await f.automations.save(f.input());
+  const save = f.tasks.save.bind(f.tasks);
+  const failing = vi.spyOn(f.tasks, "save").mockImplementation(async (input) => {
+    if (String((input as { id?: unknown }).id).startsWith("automation-"))
+      throw new Error("Injected task failure");
+    return await save(input);
+  });
+  f.clock.now = RUN_AT + 1000;
+  await f.automations.tick();
+  failing.mockRestore();
+  await f.automations.tick();
+  const runs = await f.automations.runs("once");
+  const started = runs.some((run) => run.taskId);
+  const failed = runs.some((run) => run.status === "failed" && run.error?.includes("Injected"));
+  expect(started || failed).toBe(true);
+  expect(runs.some((run) => run.status === "pending" && !run.taskId)).toBe(false);
+});
+
+it("closes a one-time occurrence skipped at the daily run limit", async () => {
+  const f = await setup();
+  await f.automations.save(f.input({ maxRunsPerDay: 1 }));
+  f.clock.now = RUN_AT - 3_600_000;
+  const manual = await f.automations.runNow("once");
+  await f.automations.stopRun("once", manual.id);
+  f.clock.now = RUN_AT + 1000;
+  await vi.waitFor(async () => {
+    await f.automations.tick();
+    expect((await f.automations.runs("once"))[0]).toMatchObject({
+      trigger: "scheduled",
+      status: "skipped",
+      error: expect.stringContaining("limit"),
+    });
+  });
+  expect((await f.automations.list())[0]).toMatchObject({ enabled: false, scheduleKind: "once" });
+});
+
+it("keeps the arming when the host is stopping and runs on the next tick", async () => {
+  const f = await setup();
+  await f.automations.save(f.input());
+  f.clock.now = RUN_AT + 1000;
+  const service = f.automations as unknown as { closing: boolean };
+  const dailyLimit = vi
+    .spyOn(f.automations as unknown as { dailyLimitSkip(): Promise<null> }, "dailyLimitSkip")
+    .mockImplementationOnce(async () => {
+      service.closing = true;
+      return null;
+    });
+  await f.automations.tick();
+  service.closing = false;
+  dailyLimit.mockRestore();
+  expect((await f.automations.runs("once"))[0]).toMatchObject({
+    status: "skipped",
+    error: "Skipped: the host is stopping.",
+  });
+  expect((await f.automations.list())[0]).toMatchObject({ enabled: true, nextRunAt: RUN_AT });
+  await f.automations.tick();
+  await vi.waitFor(() => expect(f.sent).toHaveLength(1));
+  expect((await f.automations.list())[0].enabled).toBe(false);
 });
 
 it("records an exhausted one-time run as skipped and rearms it at the quota reset", async () => {
@@ -159,8 +253,9 @@ it("records an exhausted one-time run as skipped and rearms it at the quota rese
     skipped: [{ entryId: "entry", reason: "belowLimit" }],
     nextResetAt: f.clock.now + 120_000,
   });
-  await f.automations.save(f.input({ modelChoice: { kind: "default" } }));
-  await f.automations.scheduleOnce("once", f.clock.now + 1000);
+  await f.automations.save(
+    f.input({ modelChoice: { kind: "default" }, runAt: f.clock.now + 1000 }),
+  );
   f.clock.now += 1000;
   await f.automations.tick();
   expect((await f.automations.runs("once"))[0]).toMatchObject({

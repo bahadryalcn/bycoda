@@ -60,6 +60,7 @@ export type GoalProjectionInput = {
   status: "planning" | "awaiting-approval" | "running" | "done" | "blocked" | "cancelled";
   error?: string;
   planError?: string;
+  unstoppedTaskIds?: readonly string[];
 };
 
 /** Phase of a goal from its own status and its tasks; a blocked goal shows its first blocked task's stop. */
@@ -71,7 +72,16 @@ export function projectGoal(
     case "done":
       return { phase: "done" };
     case "cancelled":
-      return { phase: "cancelled" };
+      if (!goal.unstoppedTaskIds?.length) return { phase: "cancelled" };
+      return {
+        phase: "stopped",
+        stop: {
+          code: "goal_cancel_partial",
+          title: t("Some tasks did not stop"),
+          action: t("Cancel again to stop them"),
+          tone: "danger",
+        },
+      };
     case "awaiting-approval":
       return { phase: "input" };
     case "planning":
@@ -187,9 +197,11 @@ export function automationRunStatusOf(
       return "cancelled";
     case "pending":
       return "pending";
+    // Review waits only on the owner, so a stop ends the run; the task keeps its result.
+    case "review":
+      return cancellationRequested ? "cancelled" : "running";
     case "running":
     case "input":
-    case "review":
       return "running";
   }
 }

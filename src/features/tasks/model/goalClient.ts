@@ -31,6 +31,7 @@ import {
 import { projectName } from "../../../shared/lib/paths";
 import {
   HOST_DIRECT_GOALS,
+  HOST_GOAL_DECISION_GUARD,
   HOST_GOAL_FINAL_REVIEW,
   HOST_GOALS,
   MAX_GOAL_PROJECTS,
@@ -53,6 +54,8 @@ export type BoardGoalProject = { id: string; cwd: string; name: string };
 
 /** A host goal as this desktop shows it: on its machine, with its projects. */
 export type BoardGoal = HostGoal & {
+  /** The Host refuses an approval or replan made on an older version of the goal. */
+  decisionGuardSupported?: boolean;
   finalReviewSupported?: boolean;
   machineId: string;
   machineName: string;
@@ -279,6 +282,7 @@ async function readBoardGoals(machine: RemoteMachine): Promise<BoardGoal[]> {
     ...goal,
     settingsSupported: capabilities.includes("goals.settings"),
     finalReviewSupported: capabilities.includes(HOST_GOAL_FINAL_REVIEW),
+    decisionGuardSupported: capabilities.includes(HOST_GOAL_DECISION_GUARD),
   }));
 }
 
@@ -428,12 +432,18 @@ async function updatedGoal(
     projects: goal.projects,
     settingsSupported: goal.settingsSupported,
     finalReviewSupported: goal.finalReviewSupported,
+    decisionGuardSupported: goal.decisionGuardSupported,
     stale: undefined,
   };
 }
 
+/** The version the owner decided on, for a Host that checks it; an older Host rejects the field. */
+function reviewedVersion(goal: BoardGoal): { expectedUpdatedAt?: number } {
+  return goal.decisionGuardSupported ? { expectedUpdatedAt: goal.updatedAt } : {};
+}
+
 export function approveGoal(goal: BoardGoal): Promise<BoardGoal> {
-  return updatedGoal(goal, "goals.approve");
+  return updatedGoal(goal, "goals.approve", reviewedVersion(goal));
 }
 
 export function recheckGoalFinalReview(goal: BoardGoal): Promise<BoardGoal> {
@@ -448,7 +458,10 @@ export function updateGoal(
 }
 
 export function replanGoal(goal: BoardGoal, feedback: string): Promise<BoardGoal> {
-  return updatedGoal(goal, "goals.replan", feedback.trim() ? { feedback: feedback.trim() } : {});
+  return updatedGoal(goal, "goals.replan", {
+    ...(feedback.trim() ? { feedback: feedback.trim() } : {}),
+    ...reviewedVersion(goal),
+  });
 }
 
 export function cancelGoal(goal: BoardGoal): Promise<BoardGoal> {

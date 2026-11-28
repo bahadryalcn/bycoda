@@ -68,6 +68,18 @@ function limitedToHostTriggers(draft: AutomationDraft): AutomationDraft {
   return draft.triggers.length === kept.length ? draft : applyTriggers(draft, kept);
 }
 
+/** The native local store has no team, helper or step fields; saving them there drops them silently. */
+export function localWorkUnsupported(
+  draft: Pick<AutomationDraft, "runInBackground" | "workExecutor" | "workHelpers" | "workRecipe">,
+): boolean {
+  return (
+    !draft.runInBackground &&
+    (draft.workExecutor !== undefined ||
+      draft.workHelpers !== undefined ||
+      draft.workRecipe !== undefined)
+  );
+}
+
 /** A background draft holds exactly one time trigger or one Host event. */
 export function backgroundTriggerReady(
   draft: Pick<AutomationDraft, "hostTrigger" | "triggers">,

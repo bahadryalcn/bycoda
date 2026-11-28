@@ -3,6 +3,7 @@ export {
   loadGlobalSessionDefaults,
   productSessionDefaults,
   globalProviderSessionDefaults,
+  applySessionDefaults,
   mergeProviderExtras,
   providerSessionDefaults,
   providerSessionDefaultsSnapshot,
