@@ -22,7 +22,7 @@ import { RecipeStepsEditor, recipeStepsValid } from "./RecipeStepsEditor";
 export type RepeatSource = HostTask & { machineId: string; cwd: string };
 
 /**
- * "Repeat this": a finished task becomes a recipe prefilled with its request, project, who ran it,
+ * "Make it repeat": a finished task becomes a recipe prefilled with its request, project, who ran it,
  * model and helpers. The recipe is saved paused under Automations; "Save and run" also starts one
  * occurrence. Its schedule is set where every automation's schedule is set.
  */
@@ -92,7 +92,7 @@ export function RepeatRecipeDialog({ task, onClose }: { task: RepeatSource; onCl
 
   return (
     <Modal
-      title={t("Repeat this")}
+      title={t("Make it repeat")}
       size="lg"
       onClose={() => {
         if (!saving) onClose();

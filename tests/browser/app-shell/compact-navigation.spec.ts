@@ -588,9 +588,8 @@ test("compact navigation keeps workspace tabs in place and stacks app tool short
     "Crews",
     "Servers",
     "Notes",
-    "Automations",
     "Social Media",
-    "Tasks",
+    "Work",
     "Assistant",
   ];
   const tabs = page.locator('aside [role="tablist"][aria-label="Workspace"]');
@@ -679,7 +678,7 @@ test("compact navigation keeps workspace tabs in place and stacks app tool short
       });
       await page.keyboard.press("Escape");
       await expect(projects).toBeFocused();
-      for (const name of ["Notes", "Servers", "Automations", "Tasks"]) {
+      for (const name of ["Notes", "Servers", "Work"]) {
         await rail.getByRole("button", { name, exact: true }).click();
         await expect(page.getByLabel("Selected action")).toHaveText(name);
       }

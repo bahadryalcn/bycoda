@@ -236,6 +236,7 @@ export async function createHostServer(
       automationsService: () => nativeRuntime.automationsService,
       devServersService: () => gitRuntime.devServersService,
       goalsService: () => gitRuntime.goalsService,
+      workService: () => gitRuntime.workService,
       stewardsService: () => nativeRuntime.stewardsService,
       tasksService: () => gitRuntime.tasksService,
       notesService: () => gitRuntime.notesService,

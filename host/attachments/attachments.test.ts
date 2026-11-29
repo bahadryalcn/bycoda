@@ -9,6 +9,8 @@ import {
   readAttachmentChunk,
   attachmentPath,
   ATTACHMENT_MISSING_MESSAGE,
+  FILE_NOT_IN_CONVERSATION_MESSAGE,
+  transcriptNamesPath,
   MAX_REMOTE_ATTACHMENT_BYTES,
   collectAttachmentGarbage,
   resolveAttachments,
@@ -178,24 +180,98 @@ it("loads the session once per download and again when a download restarts", asy
     ),
   ).rejects.toThrow("not found");
 });
-it("preserves generated-image ownership and metadata size bounds", async () => {
-  const { store, id } = fixture();
-  const image = {
-    path: join(store.attachmentDir, "..", id),
-    name: "generated.png",
-    mimeType: "image/png",
-    size: 0,
-  };
+it("reads a generated image from the path its session recorded, within metadata size bounds", async () => {
+  const { store } = fixture();
+  // The desktop app keeps its generated images outside this store; the session names the file.
+  const path = join(store.attachmentDir, "..", "generated-image.png");
+  writeFileSync(path, "png");
+  const image = { path, name: "generated.png", mimeType: "image/png", size: 3 };
   vi.spyOn(store, "session").mockReturnValue({
     session: { blocks: [{ id: "generated", image }] },
   } as ReturnType<HostStore["session"]>);
   await expect(
     readAttachmentChunk(store, { sessionId: "owner", id: "generated", offset: 0 }),
-  ).rejects.toThrow("generated image path");
+  ).resolves.toMatchObject({ data: Buffer.from("png").toString("base64") });
+  image.size = 4;
+  await expect(
+    readAttachmentChunk(store, { sessionId: "owner", id: "generated", offset: 0 }),
+  ).rejects.toThrow("incomplete");
   image.size = MAX_REMOTE_ATTACHMENT_BYTES + 1;
   await expect(
     readAttachmentChunk(store, { sessionId: "owner", id: "generated", offset: 0 }),
   ).rejects.toThrow("size");
+});
+it("reads a desktop attachment from its recorded path when the store holds no copy", async () => {
+  const { store } = fixture();
+  const path = join(store.attachmentDir, "..", "desktop-temp-image.png");
+  writeFileSync(path, "image");
+  const file = { id: randomUUID(), name: "image.png", kind: "image", mimeType: "image/png", size: 5, path };
+  vi.spyOn(store, "session").mockReturnValue({
+    session: { blocks: [{ attachments: [file] }] },
+  } as unknown as ReturnType<HostStore["session"]>);
+  await expect(readAttachmentChunk(store, { sessionId: "owner", id: file.id, offset: 0 })).resolves.toMatchObject({
+    data: Buffer.from("image").toString("base64"),
+  });
+  // A relative recorded path is never resolved against the host's working directory.
+  const relative = { ...file, id: randomUUID(), path: "desktop-temp-image.png" };
+  vi.spyOn(store, "session").mockReturnValue({
+    session: { blocks: [{ attachments: [relative] }] },
+  } as unknown as ReturnType<HostStore["session"]>);
+  await expect(
+    readAttachmentChunk(store, { sessionId: "owner", id: relative.id, offset: 0 }),
+  ).rejects.toThrow(ATTACHMENT_MISSING_MESSAGE);
+});
+it("reads a file outside every project only when the conversation names it", async () => {
+  const { store, directory } = fixture();
+  const path = join(directory, "report.html");
+  writeFileSync(path, "<p>report</p>");
+  const named = { id: "a", role: "assistant", text: `Saved the report to ${path}` };
+  vi.spyOn(store, "session").mockReturnValue({
+    session: { blocks: [named] },
+  } as unknown as ReturnType<HostStore["session"]>);
+  await expect(readAttachmentChunk(store, { sessionId: "owner", path, offset: 0 })).resolves.toEqual({
+    data: Buffer.from("<p>report</p>").toString("base64"),
+    offset: 13,
+    size: 13,
+  });
+  // Another file in the same folder is not named, so it is refused before anything is read.
+  const other = join(directory, "secret.txt");
+  writeFileSync(other, "secret");
+  await expect(readAttachmentChunk(store, { sessionId: "owner", path: other, offset: 0 })).rejects.toThrow(
+    FILE_NOT_IN_CONVERSATION_MESSAGE,
+  );
+  // Relative paths and folders are never served.
+  await expect(readAttachmentChunk(store, { sessionId: "owner", path: "report.html", offset: 0 })).rejects.toThrow(
+    "Invalid file path",
+  );
+  vi.spyOn(store, "session").mockReturnValue({
+    session: { blocks: [{ id: "b", role: "assistant", text: `Look in ${directory}` }] },
+  } as unknown as ReturnType<HostStore["session"]>);
+  await expect(readAttachmentChunk(store, { sessionId: "owner", path: directory, offset: 0 })).rejects.toThrow(
+    "Not a file",
+  );
+});
+it("matches a named Windows path whatever its separators", () => {
+  const blocks = [{ id: "t", role: "tool", text: "", tool: { detail: "Saved C:\\Users\\me\\shot.png\nDone" } }] as never;
+  expect(transcriptNamesPath(blocks, "C:\\Users\\me\\shot.png")).toBe(true);
+  expect(transcriptNamesPath(blocks, "C:/Users/me/shot.png")).toBe(true);
+  expect(transcriptNamesPath(blocks, "C:/Users/me/other.png")).toBe(false);
+  const linked = [{ id: "l", role: "assistant", text: "[shot](file:///C:/Users/me/My%20Shots/a.png#L1)" }] as never;
+  expect(transcriptNamesPath(linked, "C:/Users/me/My Shots/a.png")).toBe(true);
+});
+it("never treats part of a named path as naming another file", () => {
+  const blocks = [
+    { id: "a", role: "assistant", text: "Public key: /home/me/.ssh/id_rsa.pub, sample `/app/.env.example`." },
+    { id: "b", role: "assistant", text: "Copied to /home/me/backup/etc/shadow and see /srv/site/ for the rest." },
+  ] as never;
+  expect(transcriptNamesPath(blocks, "/home/me/.ssh/id_rsa")).toBe(false);
+  expect(transcriptNamesPath(blocks, "/app/.env")).toBe(false);
+  expect(transcriptNamesPath(blocks, "/etc/shadow")).toBe(false);
+  expect(transcriptNamesPath(blocks, "/srv/site")).toBe(false);
+  // The whole names still match, including before sentence punctuation.
+  expect(transcriptNamesPath(blocks, "/home/me/.ssh/id_rsa.pub")).toBe(true);
+  expect(transcriptNamesPath(blocks, "/app/.env.example")).toBe(true);
+  expect(transcriptNamesPath(blocks, "/home/me/backup/etc/shadow")).toBe(true);
 });
 it("refuses to read a session attachment whose file is absent instead of surfacing ENOENT", async () => {
   const { store, id } = fixture();

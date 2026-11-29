@@ -660,13 +660,9 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   ...[
     {
       id: "workspace-tasks",
-      label: () => t("Tasks"),
-      keywords: "tasks workspace navigation show hide görev",
-    },
-    {
-      id: "workspace-automations",
-      label: () => t("Automations"),
-      keywords: "automations workspace navigation show hide otomasyon",
+      label: () => t("Work"),
+      keywords:
+        "work tasks automations repeats sprints workspace navigation show hide görev otomasyon",
     },
     {
       id: "workspace-inbox",

@@ -4,7 +4,6 @@ import type { AssistantSnapshot } from "../../../../shared/model/host-contracts/
 import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { SearchInput } from "../../../../shared/ui/SearchInput";
-import { SearchableSelect } from "../../../../shared/ui/SearchableSelect";
 import { Select } from "../../../../shared/ui/Select";
 import { Popover } from "../../../../shared/ui/Popover";
 import { FilterTrigger } from "../../../../shared/ui/FilterTrigger";
@@ -20,7 +19,6 @@ export function CollectionToolbar({ snapshot }: { snapshot: AssistantSnapshot })
   const {
     environmentId,
     assistantRequest,
-    projects,
     privacy,
     visibility,
     view,
@@ -28,63 +26,40 @@ export function CollectionToolbar({ snapshot }: { snapshot: AssistantSnapshot })
     setQuery,
     filter,
     setFilter,
-    jobProjectFilter,
-    setJobProjectFilter,
-    jobDateFilter,
-    setJobDateFilter,
     setDailySummary,
     filterAnchor,
     setFilterAnchor,
     pending,
     setNoteEdit,
     run,
-    allJobs,
     clearHistory,
   } = room;
 
-  // Only the statuses this tab can show: Sessions lists jobs that started sessions, Jobs lists all.
+  // Only the statuses this tab can show: Sessions lists jobs that started sessions.
   const statusValues = [
     ...new Set(
       view === "History"
         ? snapshot.activity.map((item) => item.kind as string)
-        : (view === "Sessions"
-            ? snapshot.jobs.filter((job) => job.sessionIds.length)
-            : snapshot.jobs
-          ).map((job) => job.status as string),
+        : snapshot.jobs.filter((job) => job.sessionIds.length).map((job) => job.status as string),
     ),
   ];
-  if (
-    filter &&
-    !statusValues.includes(filter) &&
-    !(view === "Jobs" && (filter === "working" || filter === "doneToday"))
-  )
-    statusValues.push(filter);
-  const activeFilters =
-    (filter ? 1 : 0) +
-    (view === "Jobs" ? (jobProjectFilter ? 1 : 0) + (jobDateFilter !== "all" ? 1 : 0) : 0);
+  if (filter && !statusValues.includes(filter)) statusValues.push(filter);
+  const activeFilters = filter ? 1 : 0;
 
   // One title row for every collection tab: name and count left, tools right.
   const count =
     view === "Notes"
       ? snapshot.notes.filter((note) => matches(query, note.title, note.body)).length
-      : view === "Jobs"
-        ? allJobs.length
-        : view === "History"
-          ? snapshot.activity.length
-          : undefined;
+      : view === "History"
+        ? snapshot.activity.length
+        : undefined;
 
   return (
     <>
       {view !== "Today" && view !== "Memory" && view !== "Conversations" && (
         <div className={styles.collectionTools}>
           <Heading size="page" level={2} className={styles.pageTitle}>
-            {view === "History"
-              ? t("History")
-              : view === "Notes"
-                ? t("Notes")
-                : view === "Sessions"
-                  ? t("Sessions")
-                  : t("Jobs")}
+            {view === "History" ? t("History") : view === "Notes" ? t("Notes") : t("Sessions")}
             {count !== undefined && " "}
             {count !== undefined && (
               <span className={styles.collectionCount}>
@@ -173,19 +148,13 @@ export function CollectionToolbar({ snapshot }: { snapshot: AssistantSnapshot })
               <Trash2 className="icon-sm" />
             </Button>
           )}
-          {["Jobs", "History", "Sessions"].includes(view) && (
+          {(view === "History" || view === "Sessions") && (
             <FilterTrigger
               label={t("Filter")}
               activeCount={activeFilters}
               aria-haspopup="dialog"
               aria-expanded={Boolean(filterAnchor)}
-              onReset={() => {
-                setFilter("");
-                if (view === "Jobs") {
-                  setJobProjectFilter("");
-                  setJobDateFilter("all");
-                }
-              }}
+              onReset={() => setFilter("")}
               onClick={(event) => setFilterAnchor(event.currentTarget)}
             />
           )}
@@ -207,12 +176,6 @@ export function CollectionToolbar({ snapshot }: { snapshot: AssistantSnapshot })
                 value={filter}
                 options={[
                   { value: "", label: t("All") },
-                  ...(view === "Jobs"
-                    ? [
-                        { value: "working", label: t("Working") },
-                        { value: "doneToday", label: t("Done today") },
-                      ]
-                    : []),
                   ...statusValues.map((value) => ({
                     value,
                     label:
@@ -223,32 +186,6 @@ export function CollectionToolbar({ snapshot }: { snapshot: AssistantSnapshot })
                 ]}
                 onValueChange={setFilter}
               />
-              {view === "Jobs" && (
-                <>
-                  <SearchableSelect
-                    label={t("Project")}
-                    value={jobProjectFilter}
-                    options={[
-                      { value: "", label: t("All projects") },
-                      ...projects.map((project) => ({
-                        value: project.id ?? project.path,
-                        label: project.name,
-                      })),
-                    ]}
-                    onChange={setJobProjectFilter}
-                  />
-                  <Select
-                    label={t("Created")}
-                    value={jobDateFilter}
-                    options={[
-                      { value: "all", label: t("All dates") },
-                      { value: "today", label: t("Today") },
-                      { value: "week", label: t("Last 7 days") },
-                    ]}
-                    onValueChange={setJobDateFilter}
-                  />
-                </>
-              )}
             </div>
           </div>
         </Popover>

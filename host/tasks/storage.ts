@@ -88,7 +88,7 @@ export async function snapshotWithCursor(context: TaskContext): Promise<{
   return context.store.transaction(async () => {
     const rows = await context.store.db
       .prepare(
-        "SELECT id, json_extract(value,'$.projectId') AS projectId, json_extract(value,'$.title') AS title, json_extract(value,'$.status') AS status, json_extract(value,'$.updatedAt') AS updatedAt, json_extract(value,'$.goalId') AS goalId FROM tasks ORDER BY id",
+        "SELECT id, json_extract(value,'$.projectId') AS projectId, json_extract(value,'$.title') AS title, json_extract(value,'$.status') AS status, json_extract(value,'$.updatedAt') AS updatedAt, json_extract(value,'$.goalId') AS goalId, json_extract(value,'$.sprintIntent') AS sprintIntent FROM tasks ORDER BY id",
       )
       .all();
     const watermark = await context.store.db
@@ -98,9 +98,10 @@ export async function snapshotWithCursor(context: TaskContext): Promise<{
       .prepare("SELECT available_from FROM task_history_meta WHERE id=1")
       .get();
     return {
-      tasks: rows.map(({ goalId, ...task }) => ({
+      tasks: rows.map(({ goalId, sprintIntent, ...task }) => ({
         ...task,
         ...(typeof goalId === "string" ? { goalId } : {}),
+        ...(typeof sprintIntent === "string" ? { sprintIntent: JSON.parse(sprintIntent) } : {}),
       })) as SprintTaskSnapshot[],
       cursor: Number(watermark!.cursor),
       historyAvailableFrom: Number(meta!.available_from),
@@ -159,6 +160,7 @@ export async function events(
       task: (() => {
         const task = JSON.parse(String(row.task));
         if (task.goalId === null) delete task.goalId;
+        if (task.sprintIntent === null) delete task.sprintIntent;
         return task as SprintTaskSnapshot;
       })(),
     }));

@@ -288,6 +288,25 @@ fn classify(grant: &Grant, request: &Value) -> Option<bool> {
         ) {
             return Some(false);
         }
+        // A draft names its projects in a list; all of them must be the granted project.
+        if action == "work.compose"
+            && !operation["input"]["draft"]["projectIds"]
+                .as_array()
+                .is_some_and(|ids| {
+                    !ids.is_empty() && ids.iter().all(|id| id.as_str() == Some(project))
+                })
+        {
+            return Some(false);
+        }
+    }
+    // Work that starts spending (now, or any plan) asks under spend; a later or repeating task
+    // does not, as `tasks.create` and `automations.create` do not. A missing draft asks.
+    if action == "work.compose" && grant.critical_exclusions.iter().any(|item| item == "spend") {
+        let draft = &operation["input"]["draft"];
+        let waits = matches!(draft["when"]["kind"].as_str(), Some("later" | "repeat"));
+        if !(waits && draft["shape"].as_str() == Some("task")) {
+            return None;
+        }
     }
     if grant.critical_exclusions.iter().any(|item| item == "spend")
         && matches!(
@@ -415,6 +434,7 @@ fn classify(grant: &Grant, request: &Value) -> Option<bool> {
         "automations.delete",
         "automations.runNow",
         "automations.stopRun",
+        "work.compose",
     ]
     .contains(&action)
     {
@@ -557,6 +577,83 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn work_compose_needs_no_approval_on_full_access_and_keeps_selected_exclusions() {
+        let mut grant = Grant {
+            revision: 1,
+            environment_id: "host".into(),
+            permission_level: "everything".into(),
+            project_ids: vec!["p".into()],
+            critical_exclusions: vec![],
+            issuer: "i".into(),
+            principal: "p".into(),
+        };
+        let compose = |when: &str, shape: &str, projects: Value| {
+            json!({"projectId":"p","input":{"operation":{"action":"work.compose","input":{
+                "draft":{"shape":shape,"when":{"kind":when},"projectIds":projects}
+            }}}})
+        };
+        let one = || json!(["p"]);
+        let no_draft = json!({"projectId":"p","input":{"operation":{"action":"work.compose","input":{}}}});
+        for (when, shape) in [("now", "task"), ("later", "plan"), ("repeat", "plan")] {
+            assert_eq!(classify(&grant, &compose(when, shape, one())), Some(true));
+        }
+        // Spend asks only for work that starts spending: now, or any plan.
+        grant.critical_exclusions = vec!["spend".into()];
+        assert_eq!(classify(&grant, &compose("now", "task", one())), None);
+        assert_eq!(classify(&grant, &compose("later", "plan", one())), None);
+        assert_eq!(classify(&grant, &compose("repeat", "plan", one())), None);
+        assert_eq!(classify(&grant, &compose("later", "task", one())), Some(true));
+        assert_eq!(classify(&grant, &compose("repeat", "task", one())), Some(true));
+        assert_eq!(classify(&grant, &no_draft), None);
+        grant.critical_exclusions = vec!["sendMessages".into()];
+        assert_eq!(classify(&grant, &compose("now", "task", one())), Some(true));
+        // Projects: every project of the draft must be the granted request project.
+        grant.critical_exclusions.clear();
+        grant.permission_level = "projects".into();
+        assert_eq!(classify(&grant, &compose("now", "plan", one())), Some(true));
+        assert_eq!(
+            classify(&grant, &compose("now", "plan", json!(["p", "other"]))),
+            Some(false)
+        );
+        assert_eq!(classify(&grant, &compose("repeat", "task", json!([]))), Some(false));
+        assert_eq!(classify(&grant, &no_draft), Some(false));
+        grant.permission_level = "ask".into();
+        assert_eq!(classify(&grant, &compose("later", "task", one())), None);
+    }
+
+    #[test]
+    fn work_compose_from_voice_and_room_uses_the_host_review_shape() {
+        // The Host thread-work review adds projectId and current beside the assigned draft.
+        let mut grant = Grant {
+            revision: 1,
+            environment_id: "host".into(),
+            permission_level: "everything".into(),
+            project_ids: vec!["p".into()],
+            critical_exclusions: vec![],
+            issuer: "i".into(),
+            principal: "p".into(),
+        };
+        let review = |when: &str, shape: &str| {
+            json!({"projectId":"p","input":{"operation":{"action":"work.compose","operationHash":"h","input":{
+                "draft":{"requestId":"voice:x","request":"Fix it","shape":shape,"when":{"kind":when},
+                    "projectIds":["p"],"origin":{"kind":"voice","sessionId":"thread"},
+                    "execution":{"harness":"claude","model":"sonnet","runtimeMode":"auto"}},
+                "projectId":"p","current":null
+            }}}})
+        };
+        for (when, shape) in [("now", "task"), ("now", "plan"), ("later", "task")] {
+            assert_eq!(classify(&grant, &review(when, shape)), Some(true));
+        }
+        grant.critical_exclusions = vec!["spend".into()];
+        assert_eq!(classify(&grant, &review("now", "task")), None);
+        assert_eq!(classify(&grant, &review("later", "plan")), None);
+        assert_eq!(classify(&grant, &review("later", "task")), Some(true));
+        grant.critical_exclusions.clear();
+        grant.permission_level = "projects".into();
+        assert_eq!(classify(&grant, &review("now", "task")), Some(true));
     }
 
     #[test]

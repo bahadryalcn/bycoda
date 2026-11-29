@@ -2,7 +2,6 @@ import { t } from "../../../../shared/i18n";
 import { TabStrip } from "../../../../shared/ui/Tabs";
 import {
   CalendarDays,
-  Briefcase,
   MessageMultiple,
   File,
   Brain,
@@ -13,15 +12,7 @@ import styles from "./RoomTabs.module.css";
 import type { View } from "./assistantRoomHelpers";
 
 /** One strip for every Room destination; a view never needs a second tab row. */
-export function RoomNavigation({
-  view,
-  onChange,
-  activeJobs,
-}: {
-  view: View;
-  onChange: (view: View) => void;
-  activeJobs: number;
-}) {
+export function RoomNavigation({ view, onChange }: { view: View; onChange: (view: View) => void }) {
   return (
     <div className={styles.primary}>
       <TabStrip
@@ -33,7 +24,6 @@ export function RoomNavigation({
         scrollbar="hidden"
         items={[
           { value: "Today", label: t("Today"), icon: <CalendarDays /> },
-          { value: "Jobs", label: t("Jobs"), icon: <Briefcase />, count: activeJobs || null },
           { value: "Sessions", label: t("Sessions"), icon: <PanelTop /> },
           { value: "Conversations", label: t("Conversations"), icon: <MessageMultiple /> },
           { value: "Notes", label: t("Notes"), icon: <File /> },

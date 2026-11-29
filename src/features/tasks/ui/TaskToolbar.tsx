@@ -9,7 +9,6 @@ import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { TabStrip } from "../../../shared/ui/Tabs";
 import { TextField } from "../../../shared/ui/TextField";
 import {
-  Bot,
   ChartBreakoutSquare,
   CheckList,
   LayoutGrid,
@@ -23,9 +22,12 @@ import { sprintProjectKey } from "../model/hostSprints";
 import { TaskToolbarFilters, type TaskToolbarFilterProps } from "./TaskToolbarFilters";
 import { TaskBoardProblem, type TaskBoardProblemProps } from "./TasksViewDialogs";
 
-export type TaskSection = "backlog" | "sprints";
+/** The Work tool's tabs. Repeats follows the workspace route, so it is never retained here. */
+export type TaskSection = "backlog" | "repeats" | "sprints";
+/** The retained tab; "reports" is the former name of Sprints. */
+export type RetainedTaskSection = "backlog" | "sprints" | "reports";
 
-export function normalizeTaskSection(section: TaskSection | "reports"): TaskSection {
+export function normalizeTaskSection(section: RetainedTaskSection): "backlog" | "sprints" {
   return section === "reports" ? "sprints" : section;
 }
 
@@ -86,7 +88,7 @@ type TaskToolbarProps = {
   newReviewNotes: number;
   filters: TaskToolbarFilterProps & { visible: boolean };
   select: { visible: boolean; active: boolean; disabled: boolean; onToggle: () => void };
-  menu: { stewardsOpen: boolean; showStewards: boolean; onPick: (id: string) => void };
+  menu: { onPick: (id: string) => void };
   phase: string;
   problem: TaskBoardProblemProps | null;
   create: { visible: boolean; disabled: boolean; onCreate: () => void };
@@ -140,21 +142,22 @@ export function TaskToolbar({
       data-remote-data-state={phase}
     >
       <Heading size="page" className="sr-only">
-        {t("Tasks")}
+        {t("Work")}
       </Heading>
       <TabStrip
-        label={t("Task sections")}
+        label={t("Work sections")}
         value={section}
         items={[
           {
             value: "backlog",
-            label: t("Tasks"),
+            label: t("Work items"),
             count: newReviewNotes || undefined,
             countLabel:
               newReviewNotes === 1
                 ? t("{p0} new review note", { p0: newReviewNotes })
                 : t("{p0} new review notes", { p0: newReviewNotes }),
           },
+          { value: "repeats", label: t("Repeats") },
           { value: "sprints", label: t("Sprints") },
         ]}
         onValueChange={onSection}
@@ -194,18 +197,20 @@ export function TaskToolbar({
             onValueChange={(value) => view.onList(value === "list")}
           />
         ) : null}
-        <Button
-          variant="ghost"
-          size="sm"
-          iconOnly
-          label={t("More actions")}
-          aria-haspopup="menu"
-          aria-expanded={!!menuAnchor}
-          onClick={(event) => setMenuAnchor(event.currentTarget)}
-        >
-          <MoreHorizontal className="icon-sm" />
-        </Button>
-        {menuAnchor ? (
+        {section === "repeats" ? null : (
+          <Button
+            variant="ghost"
+            size="sm"
+            iconOnly
+            label={t("More actions")}
+            aria-haspopup="menu"
+            aria-expanded={!!menuAnchor}
+            onClick={(event) => setMenuAnchor(event.currentTarget)}
+          >
+            <MoreHorizontal className="icon-sm" />
+          </Button>
+        )}
+        {menuAnchor && section !== "repeats" ? (
           <DropdownMenu
             anchor={menuAnchor}
             label={t("More actions")}
@@ -228,17 +233,6 @@ export function TaskToolbar({
                 label: t("Compare accepted results"),
                 icon: <ChartBreakoutSquare className="icon-sm" />,
               },
-              ...(menu.showStewards
-                ? [
-                    {
-                      kind: "item" as const,
-                      id: "stewards",
-                      label: t("Stewards"),
-                      checked: menu.stewardsOpen,
-                      icon: <Bot className="icon-sm" />,
-                    },
-                  ]
-                : []),
             ]}
             onClose={() => setMenuAnchor(null)}
             onPick={(id) => (id === "select" ? select.onToggle() : menu.onPick(id))}

@@ -15,6 +15,14 @@ export type WorkspaceToolId = ToolId;
 export type AuxiliaryToolId = "conversation-tools" | "terminal" | "assistant";
 export type ToolWindow = { active: ToolId; cwd: string; grouped: boolean };
 
+/**
+ * The tool navigation shows for a route. `automations` stays a route (window links,
+ * `ui.tools.open`, notifications, history) for the Work tool's Repeats tab.
+ */
+export function workTool(tool: ToolId): ToolId {
+  return tool === "automations" ? "tasks" : tool;
+}
+
 export function readToolWindow(
   search = typeof window === "undefined" ? "" : window.location.search,
 ): ToolWindow | null {

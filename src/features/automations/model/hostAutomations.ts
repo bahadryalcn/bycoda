@@ -60,6 +60,10 @@ export type HostAutomationInput = HostAutomationSchedule & {
   enabled: boolean;
   /** Omitted inherits the execution Host project policy. */
   isolate?: boolean;
+  /** Each occurrence plans an epic first; absent makes one task. */
+  action?: "plan";
+  /** Absent follows the one work default (reviewed), whatever made the work. */
+  review?: boolean;
   /** Omitted preserves the legacy scheduled trigger. */
   trigger?:
     | { kind: "continuous"; minimumGapMinutes: number }
@@ -104,6 +108,8 @@ export type HostAutomationRun = {
   nativeRunId?: string;
   nativeSessionId?: string;
   taskId?: string;
+  /** The epic a plan automation's occurrence created. */
+  goalId?: string;
   /** A recipe occurrence: the version it started on, its step results and why it stopped. */
   recipe?: RecipeInstance;
   cancellationRequested?: boolean;
@@ -189,8 +195,16 @@ export function parseHostAutomation(input: unknown): HostAutomationInput {
     Object.values(settings as object).some((value) => typeof value !== "string")
   )
     throw new Error("Invalid model settings");
-  if (v.isolate !== undefined && typeof v.isolate !== "boolean")
+  if (
+    (v.isolate !== undefined && typeof v.isolate !== "boolean") ||
+    (v.review !== undefined && typeof v.review !== "boolean") ||
+    (v.action !== undefined && v.action !== "task" && v.action !== "plan")
+  )
     throw new Error("Invalid automation options");
+  const plan = v.action === "plan";
+  // K11: an automation holds one project, so a repeating plan runs in exactly one.
+  if (plan && (!v.projectId || recipe || v.template !== undefined))
+    throw new Error("A planning automation needs one project and plans its own steps.");
   const executor = parseWorkExecutor(v.executor);
   const helpers = parseWorkHelpers(v.helpers);
   // A General automation runs in a Room session, not a project task, so these would be dropped.
@@ -260,6 +274,8 @@ export function parseHostAutomation(input: unknown): HostAutomationInput {
     ...(v.template ? { template: v.template as HostAutomationInput["template"] } : {}),
     ...(trigger ? { trigger } : {}),
     ...(typeof v.isolate === "boolean" ? { isolate: v.isolate } : {}),
+    ...(plan ? { action: "plan" as const } : {}),
+    ...(typeof v.review === "boolean" ? { review: v.review } : {}),
     id: v.id,
     name: v.name.trim(),
     prompt,
@@ -283,7 +299,8 @@ export function parseHostAutomation(input: unknown): HostAutomationInput {
     time: v.time,
     dayOfWeek: whole(v.dayOfWeek, 0, 6, "time"),
     maxRunMinutes: whole(v.maxRunMinutes ?? 0, 0, 10_080, "run limit"),
-    maxRunsPerDay: whole(v.maxRunsPerDay ?? 0, 0, 1_000, "run limit"),
+    // K13: a repeating plan with no daily limit runs once a day; zero still means no limit.
+    maxRunsPerDay: whole(v.maxRunsPerDay ?? (plan ? 1 : 0), 0, 1_000, "run limit"),
     ...(v.missedRunGraceMinutes === undefined
       ? {}
       : { missedRunGraceMinutes: whole(v.missedRunGraceMinutes, 0, 43_200, "missed run grace") }),

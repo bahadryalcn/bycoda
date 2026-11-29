@@ -42,6 +42,45 @@ describe("explicit assistant authority", () => {
       ),
     ).toBe(false);
   });
+  it("asks for work.compose under spend only when the work starts spending", () => {
+    const compose = (kind: string, shape: string) => ({
+      action: "work.compose",
+      input: { draft: { shape, when: { kind }, projectIds: ["p"] }, projectId: "p" },
+    });
+    for (const [kind, shape] of [
+      ["now", "task"],
+      ["later", "plan"],
+      ["repeat", "plan"],
+    ]) {
+      expect(assistantCriticalApprovalRequired({ criticalExclusions: [] }, compose(kind, shape))).toBe(
+        false,
+      );
+      expect(
+        assistantCriticalApprovalRequired({ criticalExclusions: ["spend"] }, compose(kind, shape)),
+      ).toBe(true);
+    }
+    for (const kind of ["later", "repeat"])
+      expect(
+        assistantCriticalApprovalRequired({ criticalExclusions: ["spend"] }, compose(kind, "task")),
+      ).toBe(false);
+    // A missing draft asks, as native review does.
+    expect(
+      assistantCriticalApprovalRequired(
+        { criticalExclusions: ["spend"] },
+        { action: "work.compose", input: {} },
+      ),
+    ).toBe(true);
+  });
+  it("limits a projects grant to the draft's projects", () => {
+    const compose = (projectIds: string[]): RoomManagementCall => ({
+      ...call("work.compose", "p"),
+      input: { draft: { projectIds } },
+    });
+    const profile = { permissionLevel: "projects" as const, permissionProjectIds: ["p"] };
+    expect(assistantRoomMutationAllowed(profile, compose(["p"]))).toBe(true);
+    expect(assistantRoomMutationAllowed(profile, compose([]))).toBe(true);
+    expect(assistantRoomMutationAllowed(profile, compose(["p", "other"]))).toBe(false);
+  });
   it("gates a session created with submit like a submit", () => {
     const create = (submit?: boolean) => ({
       action: "workspace.sessions.create",

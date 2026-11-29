@@ -16,6 +16,7 @@ import {
 import { t, useLocale } from "../../../shared/i18n";
 import { type ReactNode, useState } from "react";
 import {
+  CalendarDays,
   Check,
   CheckList,
   ChevronDown,
@@ -69,6 +70,10 @@ export type TaskActionHandlers = {
   onFinishWithFindings?: () => void;
   /** Turns a finished task into a recipe; absent where the machine or task cannot. */
   onRepeat?: () => void;
+  /** Opens sprint planning for this task; absent while no sprint can hold it. */
+  onAddToSprint?: () => void;
+  /** Drafts a new epic from this task's request; absent for epic tasks and crew assignments. */
+  onPlan?: () => void;
 };
 
 type TaskAction = {
@@ -118,6 +123,8 @@ function useTaskActionPlan(
     onRecheckReview,
     onFinishWithFindings,
     onRepeat,
+    onAddToSprint,
+    onPlan,
   }: TaskActionHandlers,
 ): TaskActionPlan {
   const [reviewPending, setReviewPending] = useState(false);
@@ -268,12 +275,28 @@ function useTaskActionPlan(
       run: onLater,
       disabled: busy,
     });
+  if (onAddToSprint)
+    actions.push({
+      id: "add-to-sprint",
+      label: t("Add to sprint"),
+      icon: <CalendarDays className="icon-xs" />,
+      run: onAddToSprint,
+      disabled: busy,
+    });
   if (onRepeat && task.status === "done")
     actions.push({
       id: "repeat",
-      label: t("Repeat this"),
-      icon: <CheckList className="icon-xs" />,
+      label: t("Make it repeat"),
+      icon: <RefreshCw className="icon-xs" />,
       run: onRepeat,
+      disabled: busy,
+    });
+  if (onPlan)
+    actions.push({
+      id: "plan",
+      label: t("Plan this"),
+      icon: <CheckList className="icon-xs" />,
+      run: onPlan,
       disabled: busy,
     });
   if (can("todo"))

@@ -9,6 +9,8 @@ import { EmptyState } from "../../../../shared/ui/EmptyState";
 import { SectionLabel } from "../../../../shared/ui/SectionLabel";
 import { PromptField } from "../../../../shared/ui/PromptField";
 import { Disclosure } from "../../../../shared/ui/Disclosure";
+import { useState } from "react";
+import { openWorkBoardAt } from "../../../tasks/public/workBoard";
 import { JobDiscussion } from "./JobDiscussion";
 import { assistantJobProjectIds } from "../../model/assistantJobs";
 import styles from "./Jobs.module.css";
@@ -16,25 +18,21 @@ import { finished } from "./assistantRoomHelpers";
 import { useAssistantRoom } from "./assistantRoomContext";
 import { JobRow } from "./JobRow";
 
-/** Today shows this many active jobs; the full list lives on the Jobs tab. */
+/** Today shows this many active jobs; the full list lives on the Work board. */
 const TODAY_JOB_LIMIT = 3;
 
+/** Today's jobs: the active ones, the written brief and the job discussion. */
 export function JobsTab({ snapshot }: { snapshot: AssistantSnapshot }) {
   const room = useAssistantRoom();
+  const [discussing, setDiscussing] = useState(false);
   const {
     environmentId,
     privacy,
     identity,
-    view,
-    setView,
     query,
     setQuery,
     filter,
     setFilter,
-    jobProjectFilter,
-    setJobProjectFilter,
-    jobDateFilter,
-    setJobDateFilter,
     setJobEdit,
     pending,
     error,
@@ -83,8 +81,18 @@ export function JobsTab({ snapshot }: { snapshot: AssistantSnapshot }) {
         room.setError({ key: "jobs.create", text: errorText(error) }),
       );
   }
-  const todayJobs = view === "Today" ? allJobs.slice(0, TODAY_JOB_LIMIT) : allJobs;
-  const filtered = Boolean(query || filter || jobProjectFilter || jobDateFilter !== "all");
+  const todayJobs = allJobs.slice(0, TODAY_JOB_LIMIT);
+  const filtered = Boolean(query || filter);
+  const discuss = (
+    <Button
+      size="sm"
+      variant="primary"
+      aria-expanded={discussing}
+      onClick={() => setDiscussing((open) => !open)}
+    >
+      {t("Discuss a job")}
+    </Button>
+  );
 
   const brief = (
     <Disclosure summary={t("Use a written brief")}>
@@ -124,8 +132,6 @@ export function JobsTab({ snapshot }: { snapshot: AssistantSnapshot }) {
 
   return (
     <section className={styles.section}>
-      {view === "Jobs" && <JobDiscussion />}
-      {view === "Jobs" && brief}
       {!jobDraftVisible && (
         <Text as="p" size="caption" tone="secondary" leading="inherit" className={styles.notice}>
           {t("The selected project is no longer visible.")}
@@ -138,31 +144,25 @@ export function JobsTab({ snapshot }: { snapshot: AssistantSnapshot }) {
       )}
       {!jobReview && errorFor("jobs.create")}
       <div className={styles.listHead}>
-        {view === "Today" && (
-          <SectionLabel
-            as="h2"
-            actions={
-              <>
-                {active.length > TODAY_JOB_LIMIT && (
-                  <Button
-                    variant="link"
-                    startIcon={<ListBullet className="icon-sm" />}
-                    onClick={() => setView("Jobs")}
-                  >
-                    {t("View all")}
-                  </Button>
-                )}
-                {allJobs.length > 0 && (
-                  <Button size="sm" variant="primary" onClick={() => setView("Jobs")}>
-                    {t("Discuss a job")}
-                  </Button>
-                )}
-              </>
-            }
-          >
-            {t("Active jobs")}
-          </SectionLabel>
-        )}
+        <SectionLabel
+          as="h2"
+          actions={
+            <>
+              {active.length > TODAY_JOB_LIMIT && (
+                <Button
+                  variant="link"
+                  startIcon={<ListBullet className="icon-sm" />}
+                  onClick={() => openWorkBoardAt({ source: "assistant" })}
+                >
+                  {t("View all")}
+                </Button>
+              )}
+              {(allJobs.length > 0 || discussing) && discuss}
+            </>
+          }
+        >
+          {t("Active jobs")}
+        </SectionLabel>
         {visibleSelectedCount > 0 && (
           <div className={styles.bulk}>
             <Text size="caption" tone="secondary" leading="inherit">
@@ -190,7 +190,8 @@ export function JobsTab({ snapshot }: { snapshot: AssistantSnapshot }) {
           </div>
         )}
       </div>
-      {view === "Today" && brief}
+      {discussing && <JobDiscussion />}
+      {brief}
       {todayJobs.length ? (
         <div className={styles.list} data-selection={visibleSelectedCount > 0 || undefined}>
           {todayJobs.map((job) => (
@@ -239,14 +240,12 @@ export function JobsTab({ snapshot }: { snapshot: AssistantSnapshot }) {
               ? () => {
                   setQuery("");
                   setFilter("");
-                  setJobProjectFilter("");
-                  setJobDateFilter("all");
                 }
               : undefined
           }
           action={
-            view === "Today" && !filtered
-              ? { label: t("Discuss a job"), onClick: () => setView("Jobs") }
+            !filtered && !discussing
+              ? { label: t("Discuss a job"), onClick: () => setDiscussing(true) }
               : undefined
           }
         />

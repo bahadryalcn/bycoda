@@ -345,7 +345,6 @@ function Fixture() {
           onOpenNotes={noop}
           onOpenServers={noop}
           onOpenTasks={noop}
-          onOpenAutomations={noop}
           notesEnabled
           onOpenSettings={noop}
           onSelectSettingsSection={noop}

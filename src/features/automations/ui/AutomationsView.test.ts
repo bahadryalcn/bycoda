@@ -46,7 +46,6 @@ it("keeps an unfocused assistant reveal paused, then opens its exact Host row wh
   focusManager.setFocused(false);
   const props = {
     recents: [{ path: row.cwd }] as any,
-    onClose: vi.fn(),
     onLaunch: vi.fn(),
     onOpenSession: vi.fn(),
     onOpenBackgroundSession: vi.fn(),
@@ -108,7 +107,6 @@ it("retries the same reveal after refreshed rows arrive without selecting a same
   invoke.mockResolvedValue([]);
   const props = {
     recents: [{ path: row.cwd }] as any,
-    onClose: vi.fn(),
     onLaunch: vi.fn(),
     onOpenSession: vi.fn(),
     onOpenBackgroundSession: vi.fn(),
@@ -170,7 +168,6 @@ it("keeps creation available when one remote machine is offline and retries with
         createElement(AutomationsView, {
           cwd: "/work/project",
           recents: [],
-          onClose: vi.fn(),
           onLaunch: vi.fn(),
           onOpenSession: vi.fn(),
           onOpenBackgroundSession: vi.fn(),
@@ -216,7 +213,6 @@ it("shows an initial Host-read failure instead of claiming there are no automati
     root.render(
       createElement(AutomationsView, {
         recents: [],
-        onClose: vi.fn(),
         onLaunch: vi.fn(),
         onOpenSession: vi.fn(),
         onOpenBackgroundSession: vi.fn(),
@@ -259,7 +255,6 @@ it("parks assistant navigation behind an unsaved draft and owner filters, then r
   const props = {
     cwd: "/work/controls",
     recents: [{ path: "/work/controls" }] as any,
-    onClose: vi.fn(),
     onLaunch: vi.fn(),
     onOpenSession: vi.fn(),
     onOpenBackgroundSession: vi.fn(),
@@ -415,7 +410,6 @@ it("shows the cached automation list immediately and refreshes it without a load
       createElement(AutomationsView, {
         cwd: "/work/project",
         recents: [],
-        onClose: vi.fn(),
         onLaunch: vi.fn(),
         onOpenSession: vi.fn(),
       }),
@@ -436,7 +430,6 @@ it("reports an unreadable automation list as unavailable with a retry instead of
       createElement(AutomationsView, {
         cwd: "/work/project",
         recents: [],
-        onClose: vi.fn(),
         onLaunch: vi.fn(),
         onOpenSession: vi.fn(),
       }),
@@ -495,7 +488,6 @@ it("keeps an edited automation draft across host invalidation and saves the edit
       createElement(AutomationsView, {
         cwd: "/work/project",
         recents: [],
-        onClose: vi.fn(),
         onLaunch: vi.fn(),
         onOpenSession: vi.fn(),
         onOpenBackgroundSession: vi.fn(),
@@ -556,7 +548,6 @@ it("shows run-history read failures with retry instead of claiming the automatio
       createElement(AutomationsView, {
         cwd: "/work/history-project",
         recents: [],
-        onClose: vi.fn(),
         onLaunch: vi.fn(),
         onOpenSession: vi.fn(),
       }),
@@ -692,7 +683,6 @@ async function renderControlEditor(overrides: Partial<Automation> = {}, fillers 
       createElement(AutomationsView, {
         cwd: automation.cwd,
         recents: [],
-        onClose: vi.fn(),
         onLaunch: vi.fn(),
         onOpenSession: vi.fn(),
         onOpenBackgroundSession: vi.fn(),
@@ -763,7 +753,6 @@ it("restores unsaved automation work after returning to the tool without sharing
         createElement(AutomationsView, {
           cwd,
           recents: [],
-          onClose: vi.fn(),
           onLaunch: vi.fn(),
           onOpenSession: vi.fn(),
           onOpenBackgroundSession: vi.fn(),
@@ -1162,7 +1151,6 @@ it("keeps a failed run's full error outside its disabled session button", async 
       createElement(AutomationsView, {
         cwd: automation.cwd,
         recents: [],
-        onClose: vi.fn(),
         onLaunch: vi.fn(),
         onOpenSession: vi.fn(),
         onOpenBackgroundSession: vi.fn(),
@@ -1214,7 +1202,6 @@ it.each([
         createElement(AutomationsView, {
           cwd: automation.cwd,
           recents: [],
-          onClose: vi.fn(),
           onLaunch: vi.fn(),
           onOpenSession: vi.fn(),
           onOpenBackgroundSession: vi.fn(),

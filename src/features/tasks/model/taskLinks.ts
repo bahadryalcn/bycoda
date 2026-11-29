@@ -43,5 +43,6 @@ export function taskCrewRunTarget(
   const machine = machines.find((entry) => entry.id === task.machineId);
   if (!task.crewRunId || !machine || !isLocalSyncMachine(machine)) return undefined;
   const definitionId = workCrewId(task);
-  return { tab: "work", runId: task.crewRunId, ...(definitionId ? { definitionId } : {}) };
+  // A run request opens the run's work over the Crews page.
+  return { runId: task.crewRunId, ...(definitionId ? { definitionId } : {}) };
 }

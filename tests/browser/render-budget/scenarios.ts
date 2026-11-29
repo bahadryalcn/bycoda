@@ -149,8 +149,8 @@ export const scenarios: Record<string, Scenario> = {
   tasksBoard: {
     url: "/tests/browser/render-budget/tasks.html?sprintSeed",
     prepare: async (page) => {
-      // The populated board is the Tasks tab across all projects; the toolbar New task lives there only.
-      await page.getByRole("tab", { name: "Tasks", exact: true }).click({ timeout: 120_000 });
+      // The populated board is the Work items tab across all projects; the toolbar New task lives there only.
+      await page.getByRole("tab", { name: "Work items", exact: true }).click({ timeout: 120_000 });
       // Project scope lives in the toolbar's Filter popover.
       await page
         .locator("header.task-board-toolbar")

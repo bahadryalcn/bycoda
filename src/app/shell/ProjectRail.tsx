@@ -50,7 +50,6 @@ import {
   FileDiff,
   StickyNote,
   Sparkles,
-  Zap,
   DashboardSquare,
   Server,
 } from "../../shared/ui/icons";
@@ -249,9 +248,8 @@ type Props = {
   notesEnabled?: boolean;
   onOpenNotes?: () => void;
   notesActive?: boolean;
-  onOpenAutomations?: () => void;
   onOpenTasks?: () => void;
-  automationsActive?: boolean;
+  /** The Work tool is shown, on any of its tabs. */
   tasksActive?: boolean;
   socialActive?: boolean;
   assistantActive?: boolean;
@@ -315,9 +313,7 @@ export function ProjectRail({
   notesEnabled = true,
   onOpenNotes,
   notesActive = false,
-  onOpenAutomations,
   onOpenTasks,
-  automationsActive = false,
   tasksActive = false,
   socialActive = false,
   assistantActive = false,
@@ -360,7 +356,6 @@ export function ProjectRail({
   const workspaceFeatures = useWorkspaceFeatures();
   const inboxShortcut = useKeybindingShortcut("App: Open Inbox");
   const notesShortcut = useKeybindingShortcut("App: Open Notes");
-  const automationsShortcut = useKeybindingShortcut("App: Open Automations");
   const tasksShortcut = useKeybindingShortcut("App: Open Tasks");
   const assistantLabel = useAssistantRoomLabel();
   // Read once: the saved width is localStorage, which the compiler cannot see change.
@@ -469,7 +464,9 @@ export function ProjectRail({
       revealProject(added[added.length - 1]);
     })().catch((error: unknown) => setGroupMutationError({ groupId, details: errorText(error) }));
   };
-  const busy = new Set<string>(busyPaths ?? []);
+  // Keyed by `pathKey` once per render so each row's busy check is a Set lookup, not a scan.
+  const busy = new Set<string>();
+  for (const path of busyPaths ?? []) busy.add(pathKey(path));
   const allProjects = useMemo(() => collectRailProjects(recents, cwd), [cwd, recents]);
   const projectMenu = useProjectMenu({
     onRenameProjectFolder,
@@ -811,7 +808,6 @@ export function ProjectRail({
     searchActive ||
     inboxActive ||
     notesActive ||
-    automationsActive ||
     tasksActive ||
     socialActive ||
     assistantActive ||
@@ -1196,19 +1192,6 @@ export function ProjectRail({
                             },
                           ]
                         : []),
-                      ...(workspaceFeatures.automations || automationsActive
-                        ? [
-                            {
-                              id: "automations",
-                              label: t("Automations"),
-                              icon: <Zap className="icon-sm" />,
-                              active: automationsActive,
-                              shortcut: automationsShortcut,
-                              guide: "rail-automations",
-                              onSelect: onOpenAutomations,
-                            },
-                          ]
-                        : []),
                       ...(workspaceFeatures.social || socialActive
                         ? [
                             {
@@ -1230,7 +1213,7 @@ export function ProjectRail({
                         ? [
                             {
                               id: "tasks",
-                              label: t("Tasks"),
+                              label: t("Work"),
                               icon: <DashboardSquare className="icon-sm" />,
                               active: tasksActive,
                               shortcut: tasksShortcut,
@@ -2797,11 +2780,9 @@ function CompactLiveAgents({
   );
 }
 
-function isBusyPath(path: string, busy: Set<string>): boolean {
-  for (const other of busy) {
-    if (sameProjectPath(path, other)) return true;
-  }
-  return false;
+/** `busy` holds `pathKey`s, so this equals `sameProjectPath` against each busy path. */
+function isBusyPath(path: string, busy: ReadonlySet<string>): boolean {
+  return busy.has(pathKey(path));
 }
 
 /**

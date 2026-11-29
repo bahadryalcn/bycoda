@@ -60,7 +60,7 @@ export function TodayGlance({
 }: {
   jobs: ReadonlyArray<AssistantJob>;
   activity: ReadonlyArray<AssistantActivity>;
-  /** Opens exactly the jobs counted by the selected tile. */
+  /** Opens the jobs behind the selected tile. */
   onOpenJobs?: (status: AssistantJobListFilter) => void;
   onOpenHistory?: () => void;
 }) {

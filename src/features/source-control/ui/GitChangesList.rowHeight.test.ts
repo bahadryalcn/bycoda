@@ -74,51 +74,116 @@ it.each([
   },
 );
 
-it("probes the row height on mount and density changes, not on a plain resize", async () => {
-  const file: GitChangedFile = {
-    path: "/repo/a.ts",
-    relative: "a.ts",
-    status: "modified",
-    additions: 1,
-    deletions: 0,
-    staged: false,
-    unstaged: true,
-  } as GitChangedFile;
+const manyFiles = (count: number) =>
+  Array.from(
+    { length: count },
+    (_, index) =>
+      ({
+        path: `/repo/file-${index}.ts`,
+        relative: `file-${index}.ts`,
+        status: "modified",
+        additions: 1,
+        deletions: 0,
+        staged: false,
+        unstaged: true,
+      }) as GitChangedFile,
+  );
+
+/** Mounts the list inside a scroll container between two sibling sections. */
+async function mountScrolled(files: GitChangedFile[]) {
+  container.style.overflowY = "auto";
+  const before = document.createElement("section");
+  const after = document.createElement("section");
+  const list = document.createElement("ul");
+  container.append(before, list, after);
+  const listRoot = createRoot(list);
+  await act(async () =>
+    listRoot.render(
+      createElement(ChangeList, {
+        files,
+        view: "list",
+        kind: "unstaged",
+        busy: null,
+        onOpenFile: vi.fn(),
+        onAction: vi.fn(),
+        onFolderAction: vi.fn(),
+      }),
+    ),
+  );
+  return { before, after, list, unmount: () => act(async () => listRoot.unmount()) };
+}
+
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+it("probes the row height on mount and density changes, not on a plain resize or modality", async () => {
   const appended = vi.spyOn(HTMLElement.prototype, "appendChild");
   const probes = () =>
     appended.mock.calls.filter(
       ([node]) =>
         node instanceof HTMLElement && node.style.cssText.includes("--ui-control-height-compact"),
     ).length;
-  await act(async () =>
-    root.render(
-      createElement(
-        "ul",
-        null,
-        createElement(ChangeList, {
-          files: [file],
-          view: "list",
-          kind: "unstaged",
-          busy: null,
-          onOpenFile: vi.fn(),
-          onAction: vi.fn(),
-          onFolderAction: vi.fn(),
-        }),
-      ),
-    ),
-  );
-  const mounted = probes();
-  expect(mounted).toBeGreaterThan(0);
+  const mounted = await mountScrolled(manyFiles(100));
+  const atMount = probes();
+  expect(atMount).toBeGreaterThan(0);
 
   act(() => notify.forEach((callback) => callback()));
-  expect(probes()).toBe(mounted);
+  expect(probes()).toBe(atMount);
+
+  // Pointer and keyboard input flip this root attribute constantly; it never sizes a row.
+  await act(async () => {
+    document.documentElement.dataset.inputModality = "keyboard";
+    await settle();
+  });
+  expect(probes()).toBe(atMount);
 
   await act(async () => {
-    document.documentElement.dataset.density = "compact";
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    document.documentElement.dataset.controlDensity = "comfortable";
+    await settle();
   });
-  expect(probes()).toBeGreaterThan(mounted);
-  delete document.documentElement.dataset.density;
+  expect(probes()).toBeGreaterThan(atMount);
+  delete document.documentElement.dataset.controlDensity;
+  delete document.documentElement.dataset.inputModality;
+  await mounted.unmount();
+});
+
+it("measures nothing while every row is rendered", async () => {
+  const appended = vi.spyOn(HTMLElement.prototype, "appendChild");
+  const observed = vi.spyOn(MutationObserver.prototype, "observe");
+  const mounted = await mountScrolled(manyFiles(3));
+  expect(notify).toEqual([]);
+  expect(observed).not.toHaveBeenCalled();
+  expect(
+    appended.mock.calls.some(
+      ([node]) =>
+        node instanceof HTMLElement && node.style.cssText.includes("--ui-control-height-compact"),
+    ),
+  ).toBe(false);
+  await mounted.unmount();
+});
+
+it("observes only what can move a virtualized list inside its scroll container", async () => {
+  const observed: Element[] = [];
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe(element: Element) {
+        observed.push(element);
+      }
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  // A pane beside the scroll container cannot move the list inside it.
+  const beside = document.createElement("aside");
+  document.body.prepend(beside);
+  const mounted = await mountScrolled(manyFiles(100));
+  expect(observed).toContain(mounted.before);
+  expect(observed).toContain(mounted.list);
+  expect(observed).not.toContain(mounted.after);
+  expect(observed).not.toContain(beside);
+  expect(observed).not.toContain(document.body);
+  await mounted.unmount();
+  beside.remove();
 });
 
 it("keeps path range selection and focused-row keyboard admission through the list root", async () => {

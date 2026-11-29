@@ -8,10 +8,15 @@ import {
   useGitSubmodules,
 } from "./useGitSubmodules";
 
-const bridge = vi.hoisted(() => ({ invoke: vi.fn(), subscribe: vi.fn(() => () => {}) }));
+const bridge = vi.hoisted(() => ({
+  invoke: vi.fn(),
+  subscribe: vi.fn(() => () => {}),
+  watched: false,
+}));
 vi.mock("../../../platform/tauri/fs", () => ({
   invokeWorkspace: bridge.invoke,
   subscribeGitChanged: bridge.subscribe,
+  isGitWatched: () => bridge.watched,
 }));
 type Found = { paths: string[]; limit: string | null };
 const found = (paths: string[], limit: string | null = null): Found => ({ paths, limit });
@@ -35,6 +40,7 @@ function Harness({
 }
 beforeEach(() => {
   resetGitSubmoduleCache();
+  bridge.watched = false;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   bridge.invoke.mockReset();
   bridge.subscribe.mockClear();
@@ -280,4 +286,44 @@ it("waits out a doubling backoff after a failed discovery unless the owner refre
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("keeps the same modules and limits objects when a revalidation finds nothing new", async () => {
+  bridge.invoke.mockImplementation(async (_command: string, args: Record<string, unknown>) =>
+    args.includeRepositories ? found(["core", "standalone"], "entries") : ["core"],
+  );
+  await render("/repo", true, true);
+  const { modules, limits } = current!;
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  expect(bridge.invoke).toHaveBeenCalledTimes(3);
+  expect(current!.modules).toBe(modules);
+  expect(current!.limits).toBe(limits);
+});
+
+it("skips focus reloads of a watched checkout unless a Git change arrived while hidden", async () => {
+  let hidden = false;
+  vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
+  let changed: () => void = () => {};
+  bridge.subscribe.mockImplementation(((listener: () => void) => {
+    changed = listener;
+    return () => {};
+  }) as never);
+  bridge.invoke.mockResolvedValue(["core"]);
+  await render("/repo");
+  expect(bridge.invoke).toHaveBeenCalledTimes(1);
+  bridge.watched = true;
+  // The `.git` watcher reports gitlink changes itself.
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+  expect(bridge.invoke).toHaveBeenCalledTimes(1);
+  hidden = true;
+  changed();
+  hidden = false;
+  await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+  expect(bridge.invoke).toHaveBeenCalledTimes(2);
+  // The missed change is caught up once.
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  expect(bridge.invoke).toHaveBeenCalledTimes(2);
+  vi.restoreAllMocks();
 });

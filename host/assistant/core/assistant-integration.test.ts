@@ -709,7 +709,9 @@ it("reports away when the desktop presence has never been read", async () => {
 it("persists one return briefing and deferred notifications through restart, quiet hours and owner acknowledgement", async () => {
   const observation = { supported: true, locked: false, idleMs: 0 };
   const f = await fixture({ readPresence: async () => observation });
-  await f.seed("awaiting-approval");
+  const { task } = await f.seed("awaiting-approval");
+  // The briefing counts board work waiting for the owner, as the daily summary does (B53).
+  await f.saveTask({ ...task, status: "review" });
   await f.configure("jobs", { quietStart: 0, quietEnd: 0 });
   await f.service.tick();
   observation.locked = true;

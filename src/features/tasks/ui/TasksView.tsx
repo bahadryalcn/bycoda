@@ -8,11 +8,14 @@ import "./tasks.css";
 import "./tasks-shell.css";
 import { Alert } from "../../../shared/ui/Alert";
 import { ScrollArea } from "../../../shared/ui/ScrollArea";
-import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
 import { useTaskBoardQueries } from "../model/useTaskBoardQueries";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { projectDisplayNameFrom, useProjectLabels } from "../../projects/public/projectNames";
-import { ToolNavigation, ToolNavigationContext } from "../../../app/shell/ToolNavigation";
+import {
+  ToolNavigation,
+  ToolNavigationContext,
+  ToolPanel,
+} from "../../../app/shell/ToolNavigation";
 import { PaneHeader } from "../../../shared/ui/PaneHeader";
 import { WorkspaceReview } from "../../workspaces/ui/WorkspaceReview";
 import { workspaceRequest } from "../../workspaces/public/workspaceClient";
@@ -45,7 +48,15 @@ import type { TaskWorkspace } from "../model/taskWorkspace";
 import { taskColumn, type TaskColumn, type TaskStatus } from "../model/hostTasks";
 import { formatNumber, t, useLocale, useT } from "../../../shared/i18n";
 import { InlineMessage } from "../../../shared/ui/InlineError";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { DashboardSquare } from "../../../shared/ui/icons";
 import { unreadReviewNotes } from "../model/taskReviewNotes";
 import { OverlayNav } from "../../../app/shell/TitleBar";
@@ -69,7 +80,7 @@ import {
 import { projectKey } from "../../../shared/lib/paths";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { useRetainedScroll } from "../../../shared/hooks/useRetainedScroll";
-import { goalKey } from "../model/goalClient";
+import { goalKey, type BoardGoal } from "../model/goalClient";
 import { declineProposal } from "../model/stewardClient";
 import { dailyLimitNotice } from "../model/settingsClient";
 import {
@@ -89,6 +100,7 @@ import {
   TaskToolbar,
   normalizeTaskSection,
   projectScopeOptions,
+  type RetainedTaskSection,
   type TaskSection,
 } from "./TaskToolbar";
 import { TaskDeliveryDialog, TaskMetricsDialog } from "./TasksViewDialogs";
@@ -103,19 +115,26 @@ import { RepeatRecipeDialog } from "../../automations/public/RepeatRecipeDialog"
 import { TasksViewDraftDialog } from "./TasksViewDraftDialog";
 import { TasksViewEmpty } from "./TasksViewEmpty";
 import {
+  epicMatchesState,
   epicTasksOutsideSprint,
-  goalsInSprint,
+  scopeEpics,
   sprintProjectRecents,
   useFilteredTasks,
   type TaskCountFilter,
 } from "./TasksViewFilter";
-import { crewAssignments } from "../model/taskRelatedWork";
+import { crewAssignments, epicTasks } from "../model/taskRelatedWork";
+import { consumeWorkBoardRequest, usePendingWorkBoardRequest } from "../model/workBoardRequest";
+import { sprintIntentFailureText } from "../model/sprintIntent";
+import { useProjectCrews } from "../../crews/public/CrewTaskPicker";
+import { workCrewId } from "../../../shared/model/host-contracts/work-executor";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
+import { Modal } from "../../../shared/ui/Modal";
 import { useBoardIndexes, useTaskContexts } from "./TasksViewIndexes";
 import { useTaskMutations } from "./TasksViewMutations";
 import { TasksViewRecovery } from "./TasksViewRecovery";
 import {
   ALL_GOALS,
-  GoalList,
+  EpicItem,
   GoalSessionsDialog,
   GoalSettingsDialog,
   NewGoalDialog,
@@ -126,8 +145,13 @@ import { StewardsSection, useTaskStewards } from "./TaskStewards";
 import { TaskCountChips, useTaskCountsRequest } from "./TaskSummaryPanel";
 
 type Props = {
-  /** Reveals the automation that started a task; the workspace owns the Automations view. */
+  /** Reveals the automation that started a task on the Repeats tab. */
   onOpenAutomation?: (target: AutomationOpenTarget) => void;
+  /** The Repeats tab's automation list; the workspace owns its launch handlers. */
+  repeats?: ReactNode;
+  /** Whether Repeats is shown. The workspace routes it so links and Back reach it. */
+  repeatsOpen?: boolean;
+  onRepeatsChange?: (open: boolean) => void;
   taskReveal?: import("../model/taskReveal").TaskRevealTarget & { token: number };
   goalReveal?: { machineId: string; goalId: string; token: number };
   besideRail?: boolean;
@@ -151,6 +175,9 @@ export function TasksView({
   goalReveal,
   taskReveal,
   onOpenAutomation,
+  repeats,
+  repeatsOpen,
+  onRepeatsChange,
 }: Props) {
   "use memo";
   const t = useT();
@@ -163,7 +190,7 @@ export function TasksView({
       tone="neutral"
       size="inherit"
       role="region"
-      aria-label={t("Tasks")}
+      aria-label={t("Work")}
       data-app-tasks
       className="flex min-h-0 min-w-0 flex-1 flex-col"
     >
@@ -174,7 +201,7 @@ export function TasksView({
           besideRail ? null : <OverlayNav onBack={onClose} onToggleSidebar={onToggleSidebar} />
         }
         icon={navigating ? undefined : <DashboardSquare strokeWidth={1.75} />}
-        title={navigating ? undefined : t("Tasks")}
+        title={navigating ? undefined : t("Work")}
         trailing={IS_MAC ? null : <WindowControls />}
       >
         {navigating ? <ToolNavigation /> : null}
@@ -186,6 +213,9 @@ export function TasksView({
         goalReveal={goalReveal}
         taskReveal={taskReveal}
         onOpenAutomation={onOpenAutomation}
+        repeats={repeats}
+        repeatsOpen={repeatsOpen}
+        onRepeatsChange={onRepeatsChange}
       />
     </Text>
   );
@@ -198,9 +228,20 @@ function TasksContent({
   goalReveal,
   taskReveal,
   onOpenAutomation,
+  repeats,
+  repeatsOpen,
+  onRepeatsChange,
 }: Pick<
   Props,
-  "cwd" | "recents" | "onOpenBackgroundSession" | "goalReveal" | "taskReveal" | "onOpenAutomation"
+  | "cwd"
+  | "recents"
+  | "onOpenBackgroundSession"
+  | "goalReveal"
+  | "taskReveal"
+  | "onOpenAutomation"
+  | "repeats"
+  | "repeatsOpen"
+  | "onRepeatsChange"
 >) {
   useLocale();
   // Tasks for a project in a locked group are not shown.
@@ -290,16 +331,39 @@ function TasksContent({
     null,
   );
   const [machineFilter, setMachineFilter] = useRetainedState(`${viewStateKey}:machine`, "all");
-  const [retainedSection, setSection] = useRetainedState<TaskSection | "reports">(
+  const [retainedSection, setRetainedSection] = useRetainedState<RetainedTaskSection>(
     `${viewStateKey}:section`,
     "backlog",
   );
-  const section = normalizeTaskSection(retainedSection);
+  // Without a workspace route (tests, fixtures) the tab is local.
+  const [localRepeats, setLocalRepeats] = useState(false);
+  const repeatsActive = repeatsOpen ?? localRepeats;
+  const showRepeats = useStableCallback((open: boolean) =>
+    (onRepeatsChange ?? setLocalRepeats)(open),
+  );
+  // Every jump to a task or sprint tab leaves Repeats.
+  const setSection = useStableCallback((value: RetainedTaskSection) => {
+    if (repeatsActive) showRepeats(false);
+    setRetainedSection(value);
+  });
+  const section: TaskSection = repeatsActive ? "repeats" : normalizeTaskSection(retainedSection);
   const [sprintFilter, setSprintFilter] = useRetainedState(`${viewStateKey}:sprint`, "");
+  const [sourceFilter, setSourceFilter] = useRetainedState(`${viewStateKey}:source`, "all");
+  const [crewFilter, setCrewFilter] = useRetainedState(`${viewStateKey}:crew`, "all");
+  const boardRequest = usePendingWorkBoardRequest();
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Applies a Crews or assistant link (a source or crew filter) once per request; the filters live in retained stores, so they are set after commit.
+  useEffect(() => {
+    if (!boardRequest) return;
+    setSourceFilter(boardRequest.source ?? "all");
+    setCrewFilter(boardRequest.crewId ?? "all");
+    setRetainedSection("backlog");
+    consumeWorkBoardRequest(boardRequest);
+  }, [boardRequest, setSourceFilter, setCrewFilter, setRetainedSection]);
   const discoveredProjects = board.projects;
   const [draft, setDraft] = useState<TaskDraft | null>(null);
   const [deliveryTask, setDeliveryTask] = useState<BoardTask | null>(null);
   const [repeatTask, setRepeatTask] = useState<BoardTask | null>(null);
+  const [sprintTask, setSprintTask] = useState<BoardTask | null>(null);
   const [workspaceReview, setWorkspaceReview] = useState<{
     workspace: ManagedWorkspace;
     cwd: string;
@@ -465,6 +529,8 @@ function TasksContent({
     setCountFilter(null);
     setMachineFilter("all");
     setSprintFilter("");
+    setSourceFilter("all");
+    setCrewFilter("all");
     setSection("backlog");
     const task = findRevealedTask(taskReveal, machines, storedTasks);
     if (!task || isProjectLockedIn(lock, task.cwd)) return;
@@ -479,6 +545,8 @@ function TasksContent({
     setSearchQuery,
     setSection,
     setSprintFilter,
+    setSourceFilter,
+    setCrewFilter,
     setGoalFilter,
     setStatusFilter,
     setCountFilter,
@@ -510,10 +578,6 @@ function TasksContent({
     countsRef.current.focus();
     setFocusCounts(false);
   }, [focusCounts, section, loading]);
-  // Stewards are shown on the Tasks tab.
-  useEffect(() => {
-    if (stewards.open) showBacklog();
-  }, [stewards.open, showBacklog]);
   const planningFor = (task: BoardTask) => {
     const ref = sprintBoard.taskRef(task);
     return ref ? sprintBoard.planning.get(sprintTaskKey(ref)) : undefined;
@@ -521,6 +585,9 @@ function TasksContent({
   const planningLabel = (task: BoardTask) => {
     const plan = planningFor(task);
     const sprint = accessibleSprints.find((entry) => entry.id === plan?.sprintId);
+    // A board card names a failed sprint intent too; the list row adds its retry.
+    const failure = listView || selectMode ? undefined : intentFailure(task);
+    if (failure && !plan) return sprintIntentFailureText(failure.reason);
     return [
       sprint?.name,
       plan?.storyPoints != null ? t("{p0} points", { p0: plan.storyPoints }) : null,
@@ -546,21 +613,24 @@ function TasksContent({
         !sprint.projects.some((project) => sprintProjectKey(project) === selectedProject.key))
     )
       setProjectFilter("all");
-    setSection("sprints");
   };
   const dailyNotice =
     dailyLimitNotice(limits.filter((entry) => !entry.stale)) ??
     (board.limitErrors.length ? t("Daily agent time is unavailable.") : null);
-  // A sprint view lists only the epics that sprint holds.
-  const listedGoals = currentSprint
-    ? goalsInSprint(goalList, {
-        sprintId: currentSprint.id,
-        contexts: sprintBoard.contexts,
-        tasks: visibleTasks,
-        sprintBoard,
-        machines,
-      })
-    : goalList;
+  // The epics listed as parent rows: the board's scope, then its state filter and chips. Their
+  // tasks open under them; a task whose epic is not listed is a row of its own.
+  const listedGoals = scopeEpics(goalList, {
+    tasks: visibleTasks,
+    goalFilter,
+    sourceFilter,
+    crewFilter,
+    searchQuery,
+    contexts: sprintBoard.contexts,
+    machines,
+    sprintBoard,
+    accessibleSprints,
+    sprintFilter,
+  }).filter((goal) => epicMatchesState(goal, statusFilter, countFilter));
   const outsideSprint = currentSprint
     ? epicTasksOutsideSprint(currentSprint, listedGoals, visibleTasks, sprintBoard)
     : 0;
@@ -568,32 +638,90 @@ function TasksContent({
     () => new Map(goalList.map((goal) => [goalKey(goal.machineId, goal.id), goal.title])),
     [goalList],
   );
-  const knownGoals = useMemo(
-    () => new Set(board.goals.map((goal) => goalKey(goal.machineId, goal.id))),
-    [board.goals],
-  );
+  const listedKeys = JSON.stringify(listedGoals.map((goal) => goalKey(goal.machineId, goal.id)));
+  const rowGoals = useMemo(() => new Set(JSON.parse(listedKeys) as string[]), [listedKeys]);
   const { scoped, tasks } = useFilteredTasks({
-    goalKeys: knownGoals,
+    goalKeys: rowGoals,
     visibleTasks,
     goalFilter,
     statusFilter,
     countFilter,
     machineFilter,
     projectFilter,
+    sourceFilter,
+    crewFilter,
     searchQuery,
     machines,
     sprintBoard,
     accessibleSprints,
-    section,
     sprintFilter,
     now,
   });
+  // Bulk selection is for tasks; while it is on, epics step out of the list.
+  const listedEpics = useMemo(
+    () =>
+      selectMode ? [] : goalList.filter((goal) => rowGoals.has(goalKey(goal.machineId, goal.id))),
+    [selectMode, goalList, rowGoals],
+  );
+  // Stable, so a memoized board column re-renders for its own props only.
+  const renderEpicCard = useStableCallback((goal: BoardGoal) => (
+    <EpicItem
+      goal={goal}
+      goals={goals}
+      tasks={storedTasks}
+      acting={acting}
+      onOpenTask={(task) => openCard(`${task.machineId}:${task.id}`)}
+    />
+  ));
+  // A sprint the Host could not add a task to, on the task's row, until it lands or is planned.
+  const [retryingIntent, setRetryingIntent] = useState<string | null>(null);
+  const intentFailure = (task: BoardTask) => {
+    const ref = sprintBoard.taskRef(task);
+    return ref ? sprintBoard.intentFailures.get(sprintTaskKey(ref)) : undefined;
+  };
+  const sprintNotice = (task: BoardTask) => {
+    const failure = intentFailure(task);
+    if (!failure) return undefined;
+    const key = `${task.machineId}:${task.id}`;
+    return {
+      message: sprintIntentFailureText(failure.reason),
+      retrying: retryingIntent === key,
+      onRetry: () => {
+        if (retryingIntent) return;
+        setRetryingIntent(key);
+        sprintBoard
+          .plan(task, failure.sprintId)
+          .then(() => setError(null))
+          .catch((reason: unknown) => setError(presentRemoteError(reason, { explicit: true })))
+          .finally(() => setRetryingIntent(null));
+      },
+    };
+  };
+  // Team names for the filter: the project's crews, then any crew a listed task runs with.
+  const boardCrewIds = [
+    ...new Set(
+      [...visibleTasks, ...goalList].flatMap((work) => {
+        const id = workCrewId(work);
+        return id ? [id] : [];
+      }),
+    ),
+  ];
+  const crewNames = useProjectCrews(
+    scopedCwd ?? cwd ?? "",
+    boardCrewIds.length > 0 || crewFilter !== "all",
+  ).data?.definitions;
+  const crewOptions = boardCrewIds.map((id) => ({
+    id,
+    name: crewNames?.find((crew) => crew.id === id)?.name ?? id,
+  }));
   const activeFilterCount =
     Number(goalFilter !== ALL_GOALS) +
     Number(statusFilter !== "all") +
     Number(sprintFilter !== "") +
     Number(machineFilter !== "all") +
-    Number(projectFilter !== "all");
+    Number(projectFilter !== "all") +
+    Number(sourceFilter !== "all") +
+    Number(crewFilter !== "all");
   // Changing scope drops hidden selections; select-all never means hidden tasks.
   // Adjusted during render when the visible set changes (the list itself is rebuilt often).
   // Rebuilt only when the filtered list itself changes, not on every render or poll tick.
@@ -740,6 +868,27 @@ function TasksContent({
       onPauseMerge: () => void actOnTask(task, () => retargetTask(task, undefined, false)),
       onEdit: () => onEdit(task),
       onRepeat: task.status === "done" && !task.stale ? () => setRepeatTask(task) : undefined,
+      onAddToSprint:
+        !task.stale &&
+        sprintBoard.supported &&
+        sprintBoard.taskRef(task) &&
+        accessibleSprints.some((sprint) => sprint.state !== "completed")
+          ? () => setSprintTask(task)
+          : undefined,
+      // An epic's task and a crew assignment already belong to a plan.
+      onPlan:
+        !task.goalId &&
+        !task.crewRunId &&
+        !task.stale &&
+        goalCapable.some((machine) => machine.id === task.machineId)
+          ? () =>
+              goals.begin({
+                title: task.title,
+                prompt: task.request ?? task.prompt,
+                cwd: task.cwd,
+                machineId: task.machineId,
+              })
+          : undefined,
       onDelete: () => onDelete(task),
       onDecline: () =>
         void act(
@@ -824,6 +973,8 @@ function TasksContent({
   const narrowed = Boolean(searchQuery.trim()) || activeFilterCount > 0 || countFilter !== null;
   const resetPopoverFilters = () => {
     setSprintFilter("");
+    setSourceFilter("all");
+    setCrewFilter("all");
     setGoalFilter(ALL_GOALS);
     setStatusFilter("all");
     setMachineFilter("all");
@@ -936,8 +1087,8 @@ function TasksContent({
       <TaskToolbar
         section={section}
         onSection={(value) => {
+          if (value === "repeats") return showRepeats(true);
           setSection(value);
-          if (value === "backlog") setSprintFilter("");
         }}
         search={{
           visible: showTaskArea && (hasTasks || Boolean(searchQuery)),
@@ -952,19 +1103,25 @@ function TasksContent({
         newReviewNotes={newReviewNotes}
         filters={{
           visible:
-            activeFilterCount > 0 ||
-            goalList.length > 0 ||
-            hasTasks ||
-            projectScopes.length > 1 ||
-            machineOptions.length > 1 ||
-            accessibleSprints.length > 0,
+            section !== "repeats" &&
+            (activeFilterCount > 0 ||
+              goalList.length > 0 ||
+              hasTasks ||
+              projectScopes.length > 1 ||
+              machineOptions.length > 1 ||
+              accessibleSprints.length > 0),
           values: {
             project: projectFilter,
             status: statusFilter,
             machine: machineFilter,
             goal: goalFilter,
             sprint: sprintFilter,
+            source: sourceFilter,
+            crew: crewFilter,
           },
+          crews: crewOptions,
+          onSource: setSourceFilter,
+          onCrew: setCrewFilter,
           activeCount: activeFilterCount,
           machines: machineOptions,
           projects: projectScopeOptions({
@@ -1013,11 +1170,8 @@ function TasksContent({
           onToggle: toggleSelectMode,
         }}
         menu={{
-          stewardsOpen: stewards.open,
-          showStewards: stewardCapable.length > 0,
           onPick: (id) => {
             if (id === "metrics") setMetricsOpen(true);
-            if (id === "stewards") stewards.toggle();
           },
         }}
         phase={boardDataState.phase}
@@ -1144,6 +1298,11 @@ function TasksContent({
       {repeatTask ? (
         <RepeatRecipeDialog task={repeatTask} onClose={() => setRepeatTask(null)} />
       ) : null}
+      {sprintTask ? (
+        <Modal title={t("Add to sprint")} size="sm" onClose={() => setSprintTask(null)}>
+          <SprintPlanningControls board={accessibleSprintBoard} tasks={[sprintTask]} />
+        </Modal>
+      ) : null}
       {deliveryTask ? (
         <TaskDeliveryDialog
           task={deliveryTask}
@@ -1169,7 +1328,8 @@ function TasksContent({
           }
         />
       ) : null}
-      {section === "backlog" ? (
+      {/* Retained while hidden, so an open automation draft survives a tab switch. */}
+      <ToolPanel active={section === "repeats"}>
         <StewardsSection
           stewards={stewards}
           capable={stewardCapable}
@@ -1178,7 +1338,8 @@ function TasksContent({
           acting={acting}
           now={now}
         />
-      ) : null}
+        {repeats}
+      </ToolPanel>
       {currentSprint && outsideSprint > 0 ? (
         <InlineMessage tone="warning">
           {t("Epic tasks outside this sprint's projects stay in the backlog: {p0}", {
@@ -1186,26 +1347,15 @@ function TasksContent({
           })}
         </InlineMessage>
       ) : null}
-      {showTaskArea && listedGoals.length > 0 ? (
-        <GoalList
-          goals={listedGoals === goalList ? goals : { ...goals, goals: listedGoals }}
-          filter={goalFilter}
-          tasks={storedTasks}
-          acting={acting}
-          onOpenTask={(task) => openCard(`${task.machineId}:${task.id}`)}
-          revealKey={
-            goalReveal
-              ? `${goalReveal.machineId}:${goalReveal.goalId}:${goalReveal.token}`
-              : undefined
-          }
-        />
-      ) : null}
       {section === "sprints" ? (
         <SprintManagement
           board={accessibleSprintBoard}
           projects={sprintProjects}
           selectedId={sprintFilter}
-          onSelect={selectSprint}
+          onSelect={(id) => {
+            selectSprint(id);
+            setSection("sprints");
+          }}
           projectKey={selectedProject?.key}
           environmentId={
             machineOptions.find((machine) => machine.id === machineFilter)?.environmentId
@@ -1221,16 +1371,37 @@ function TasksContent({
             scrollbar="always"
             gutter="stable"
             className={`min-h-0 min-w-0 flex-1 overscroll-none p-4${selected ? " @max-[640px]/task-area:hidden" : ""}${
-              loading || tasks.length === 0 ? " flex flex-col" : ""
+              loading || (tasks.length === 0 && listedEpics.length === 0) ? " flex flex-col" : ""
             }`}
           >
             {loading ? (
-              <SurfaceLoading />
+              <SkeletonList
+                rows={6}
+                groups={2}
+                heading
+                leading="icon"
+                trailing="text"
+                label={t("Loading tasks")}
+              />
             ) : listView || selectMode ? (
-              tasks.length ? (
+              tasks.length || listedEpics.length ? (
                 <TaskList
                   stateKey={`${viewStateKey}:list:${projectFilter}:${sprintFilter}:${section}:${statusFilter}:${countFilter ?? ""}`}
                   tasks={tasks}
+                  epics={listedEpics}
+                  epicTasks={(goal) => epicTasks(goal, visibleTasks)}
+                  renderEpic={(goal, state) => (
+                    <EpicItem
+                      layout="row"
+                      {...state}
+                      goal={goal}
+                      goals={goals}
+                      tasks={storedTasks}
+                      acting={acting}
+                      onOpenTask={(task) => openCard(`${task.machineId}:${task.id}`)}
+                    />
+                  )}
+                  sprintNotice={sprintNotice}
                   selection={selectMode}
                   selected={bulkSelection}
                   activeKey={selectedKey}
@@ -1271,6 +1442,8 @@ function TasksContent({
                 onOpen={openCard}
                 onTaskDrop={onTaskDrop}
                 empty={emptyTasks}
+                epics={listedEpics}
+                renderEpic={renderEpicCard}
               />
             )}
           </ScrollArea>

@@ -221,6 +221,13 @@ it("creates exactly the explicitly reviewed real project automation in Report mo
   expect(created.nextRunAt).toBeGreaterThan(Date.now() - 1000);
   expect(created.lastSessionId).toBeUndefined();
   expect(save).toHaveBeenCalledTimes(1);
+  // The one creation call: the quick job holds a work.compose receipt for this repeat (B52).
+  const composed = await f.store.db
+    .prepare("SELECT value FROM metadata WHERE key LIKE 'work-compose:%'")
+    .all();
+  expect(composed.map((row) => JSON.parse(String(row.value)).result)).toEqual([
+    { kind: "automation", id: created.id },
+  ]);
   expect(await f.automations.runs(created.id)).toEqual([]);
   expect(await f.tasks.list()).toEqual([]);
   expect(await f.goals.list()).toEqual([]);

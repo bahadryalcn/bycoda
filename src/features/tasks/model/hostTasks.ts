@@ -6,6 +6,10 @@ import {
 import { NO_VERDICT } from "./taskRules";
 import type { TaskStop, TaskWait } from "../../../shared/model/host-contracts/task-stop";
 import {
+  TaskSprintIntentSchema,
+  type TaskSprintIntent,
+} from "../../../shared/model/host-contracts/tasks";
+import {
   crewIncompatibility,
   parseWorkExecutor,
   parseWorkHelpers,
@@ -136,6 +140,8 @@ export const WORK_ORIGIN_KINDS = [
   "steward",
   "goal",
   "mobile",
+  /** An Assistant job: its epic and the tasks it plans. */
+  "assistant",
 ] as const;
 export type WorkOrigin = {
   kind: (typeof WORK_ORIGIN_KINDS)[number];
@@ -210,6 +216,8 @@ export type HostTaskInput = {
   automationRunId?: string;
   /** Tasks that must be done (merged) before this one starts. */
   dependsOn?: string[];
+  /** The sprint this task was created for; kept until the sprint Host applies it. */
+  sprintIntent?: TaskSprintIntent;
 };
 
 /** Wire-only clear sentinel; persisted tasks keep a normalized optional profile. */
@@ -656,10 +664,13 @@ export function parseHostTask(input: unknown): HostTaskInput {
     ...(typeof v.automationId === "string" ? { automationId: v.automationId } : {}),
     ...(typeof v.automationRunId === "string" ? { automationRunId: v.automationRunId } : {}),
     ...(Array.isArray(v.dependsOn) ? { dependsOn: [...new Set(v.dependsOn as string[])] } : {}),
+    ...(v.sprintIntent === undefined
+      ? {}
+      : { sprintIntent: TaskSprintIntentSchema.parse(v.sprintIntent) }),
   };
 }
 
-function parseWorkOrigin(value: unknown): WorkOrigin {
+export function parseWorkOrigin(value: unknown): WorkOrigin {
   const v = value as Record<string, unknown> | null;
   if (!v || typeof v !== "object" || !WORK_ORIGIN_KINDS.some((kind) => kind === v.kind))
     throw new Error("Invalid task origin");

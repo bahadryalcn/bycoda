@@ -178,7 +178,17 @@ fn head(root: &Path) -> Option<String> {
     git_output(root, &["rev-parse", "--verify", "HEAD"])
         .map(|v| String::from_utf8_lossy(&v).trim().to_owned())
 }
+#[cfg(test)]
+thread_local! {
+    /// Git processes this module started on the current thread.
+    pub(super) static GIT_SPAWNS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+fn count_spawn() {
+    #[cfg(test)]
+    GIT_SPAWNS.with(|count| count.set(count.get() + 1));
+}
 fn output(root: &Path, args: &[&str], index: Option<&Path>) -> Result<Vec<u8>, String> {
+    count_spawn();
     let mut command = git_cmd();
     command.current_dir(root).args(args);
     command.env("GIT_LITERAL_PATHSPECS", "1");
@@ -190,6 +200,193 @@ fn output(root: &Path, args: &[&str], index: Option<&Path>) -> Result<Vec<u8>, S
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
     }
     Ok(out.stdout)
+}
+/// `ls-tree -l` headers (mode, type, object, size) of `paths` in `treeish`,
+/// keyed by their cwd-relative names: one `ls-tree` per argument-length chunk
+/// instead of one per path. `-t` keeps a directory's own entry when a deeper
+/// path is asked for too, as a per-path call would show it.
+fn tree_entries(
+    root: &Path,
+    treeish: &str,
+    paths: &[&str],
+) -> Result<HashMap<String, String>, String> {
+    let wanted: HashSet<&str> = paths.iter().copied().collect();
+    let mut entries = HashMap::new();
+    for chunk in path_chunks(paths) {
+        let mut args = vec!["ls-tree", "-t", "-l", "-z", treeish, "--"];
+        args.extend_from_slice(chunk);
+        for record in output(root, &args, None)?
+            .split(|b| *b == 0)
+            .filter(|r| !r.is_empty())
+        {
+            let Some(tab) = record.iter().position(|b| *b == b'\t') else {
+                continue;
+            };
+            if let Ok(name) = std::str::from_utf8(&record[tab + 1..]) {
+                if wanted.contains(name) {
+                    let header = String::from_utf8_lossy(&record[..tab]).into_owned();
+                    entries.insert(name.to_owned(), header);
+                }
+            }
+        }
+    }
+    Ok(entries)
+}
+/// Worktree-form blob contents (`cat-file --filters`) read through one
+/// `cat-file --batch --filters` process, started on first use.
+struct FilteredBlobs<'a> {
+    root: &'a Path,
+    batch: Option<BlobBatch>,
+}
+impl<'a> FilteredBlobs<'a> {
+    fn new(root: &'a Path) -> Self {
+        Self { root, batch: None }
+    }
+    /// `path` is the attribute path, as `cat-file --filters --path=<path>`.
+    fn read(&mut self, oid: &str, path: &str) -> Result<Vec<u8>, String> {
+        // Batch input is one line per request and Git trims the blanks that
+        // separate the path, so such names keep their own process.
+        if path.starts_with([' ', '\t']) || path.contains(['\n', '\r']) {
+            let path = format!("--path={path}");
+            return output(self.root, &["cat-file", "--filters", &path, oid], None);
+        }
+        let batch = match &mut self.batch {
+            Some(batch) => batch,
+            None => self.batch.insert(BlobBatch::start(self.root)?),
+        };
+        let result = batch.read(oid, path);
+        if result.is_err() {
+            self.batch = None;
+        }
+        result
+    }
+}
+/// The reply header carries the unfiltered size, so it cannot frame filtered
+/// contents. Each read is followed by a lookup of a name that cannot exist;
+/// its `<name> missing` line marks where the contents end.
+struct BlobBatch {
+    child: std::process::Child,
+    stdin: std::process::ChildStdin,
+    stdout: std::sync::mpsc::Receiver<Vec<u8>>,
+    stderr: std::sync::mpsc::Receiver<Vec<u8>>,
+    buffer: Vec<u8>,
+    marker: String,
+    end: Vec<u8>,
+    _reservation: crate::worktree_lifecycle::Reservation<'static>,
+}
+impl BlobBatch {
+    fn start(root: &Path) -> Result<Self, String> {
+        use std::io::Read;
+        use std::process::Stdio;
+        let reservation = crate::worktree_lifecycle::reserve_spawn(root)?;
+        count_spawn();
+        let mut child = git_cmd()
+            .current_dir(root)
+            .args(["cat-file", "--batch", "--filters"])
+            .env("GIT_LITERAL_PATHSPECS", "1")
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        let stdin = child.stdin.take();
+        let stdout = child.stdout.take();
+        let stderr = child.stderr.take();
+        let (Some(stdin), Some(mut stdout), Some(mut stderr)) = (stdin, stdout, stderr) else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("Missing Git pipes".into());
+        };
+        // Drained on their own threads so a reply never waits on a full pipe
+        // and a read can give up at its deadline.
+        let (out_sender, out_receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut chunk = vec![0; 64 * 1024];
+            while let Ok(read @ 1..) = stdout.read(&mut chunk) {
+                if out_sender.send(chunk[..read].to_vec()).is_err() {
+                    break;
+                }
+            }
+        });
+        let (err_sender, err_receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut text = Vec::new();
+            let _ = stderr.read_to_end(&mut text);
+            let _ = err_sender.send(text);
+        });
+        // Not hexadecimal and without `-g`, so Git cannot read it as an object.
+        let marker = format!("bycoda-checkpoint-end-{}", uuid::Uuid::new_v4().simple());
+        Ok(Self {
+            child,
+            stdin,
+            stdout: out_receiver,
+            stderr: err_receiver,
+            buffer: Vec::new(),
+            end: format!("\n{marker} missing\n").into_bytes(),
+            marker,
+            _reservation: reservation,
+        })
+    }
+    fn read(&mut self, oid: &str, path: &str) -> Result<Vec<u8>, String> {
+        use std::io::Write;
+        use std::sync::mpsc::RecvTimeoutError;
+        let request = format!("{oid} {path}\n{}\n", self.marker);
+        if let Err(error) = self
+            .stdin
+            .write_all(request.as_bytes())
+            .and_then(|()| self.stdin.flush())
+        {
+            return Err(self.failure(error.to_string()));
+        }
+        let deadline = Instant::now() + crate::fs::GIT_LOCAL_TIMEOUT;
+        // Git answers nothing past the marker before the next request.
+        while !self.buffer.ends_with(&self.end) {
+            match self
+                .stdout
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            {
+                Ok(chunk) => self.buffer.extend_from_slice(&chunk),
+                Err(RecvTimeoutError::Timeout) => {
+                    return Err(format!(
+                        "git did not finish within {} minutes and was stopped",
+                        crate::fs::GIT_LOCAL_TIMEOUT.as_secs() / 60
+                    ))
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err(self.failure("Git stopped reading checkpoint files".into()))
+                }
+            }
+        }
+        let mut reply = std::mem::take(&mut self.buffer);
+        reply.truncate(reply.len() - self.end.len());
+        match reply.iter().position(|b| *b == b'\n') {
+            Some(header) => Ok(reply.split_off(header + 1)),
+            // `<object> missing` or `ambiguous`: a single read fails as well.
+            None => Err(String::from_utf8_lossy(&reply).into_owned()),
+        }
+    }
+    fn failure(&mut self, fallback: String) -> String {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let stderr = self
+            .stderr
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .unwrap_or_default();
+        let stderr = String::from_utf8_lossy(&stderr).trim().to_owned();
+        if stderr.is_empty() {
+            fallback
+        } else {
+            stderr
+        }
+    }
+}
+impl Drop for BlobBatch {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
 }
 /// Starts the private snapshot index from a copy of the real one, so `add -A`
 /// trusts its stat cache and hashes only changed files instead of the whole
@@ -630,6 +827,17 @@ impl CheckpointStore {
                 }
             }
         }
+        let lookups: Vec<&str> = manifest
+            .touched
+            .iter()
+            .filter(|relative| {
+                manifest.after.contains_key(*relative)
+                    && resolve_repo_path(&root, relative).is_ok()
+            })
+            .map(String::as_str)
+            .collect();
+        let entries = tree_entries(&root, &current_head, &lookups)?;
+        let mut blobs = FilteredBlobs::new(&root);
         let mut resolved = Vec::new();
         for relative in &manifest.touched {
             let Some(kind) = manifest.after.get(relative).copied() else {
@@ -639,47 +847,29 @@ impl CheckpointStore {
             if result == FileState::Skipped || resolve_repo_path(&root, relative).is_err() {
                 continue;
             }
-            let entry = output(
-                &root,
-                &["ls-tree", "-z", &current_head, "--", relative],
-                None,
-            )?;
-            let matches = if entry.is_empty() {
-                result == FileState::Missing
-            } else {
-                let header = String::from_utf8_lossy(
-                    entry.split(|b| *b == b'\t').next().unwrap_or_default(),
-                );
+            let entry = entries.get(relative);
+            let matches = if let Some(header) = entry {
                 let fields: Vec<_> = header.split_whitespace().collect();
-                if fields.len() != 3 || !matches!(fields[0], "100644" | "100755") {
+                if fields.len() != 4 || !matches!(fields[0], "100644" | "100755") {
                     false
                 } else {
-                    let size = String::from_utf8_lossy(&output(
-                        &root,
-                        &["cat-file", "-s", fields[2]],
-                        None,
-                    )?)
-                    .trim()
-                    .parse::<u64>()
-                    .map_err(|e| e.to_string())?;
+                    let size = fields[3].parse::<u64>().map_err(|e| e.to_string())?;
                     if size > MAX_TEXT_FILE_BYTES {
                         continue;
                     }
-                    let filter_path = format!("--path={}{relative}", prefix.trim_end());
-                    let bytes = output(
-                        &root,
-                        &["cat-file", "--filters", &filter_path, fields[2]],
-                        None,
-                    )?;
+                    let filter_path = format!("{}{relative}", prefix.trim_end());
+                    let bytes = blobs.read(fields[2], &filter_path)?;
                     let mode_matches = cfg!(windows)
                         || snapshot_mode(&dir.join("after"), relative, kind)
                             .is_some_and(|mode| (mode & 0o111 != 0) == (fields[0] == "100755"));
                     mode_matches && result == FileState::Contents(bytes)
                 }
+            } else {
+                result == FileState::Missing
             };
             if matches
                 || (!pending.contains(relative)
-                    && (!entry.is_empty() || manifest.tracked.contains(relative)))
+                    && (entry.is_some() || manifest.tracked.contains(relative)))
             {
                 resolved.push(relative.clone());
             }
@@ -1017,11 +1207,21 @@ impl CheckpointStore {
             if paths.len() > MAX_SNAPSHOT_FILES {
                 return Err("Too many changed files for workspace checkpoint".into());
             }
+            let mut relatives = Vec::with_capacity(paths.len());
             for path in &paths {
                 let relative = resolve_repo_path(&root, path)?;
-                if path_contains_symlink(&root, &relative) {
-                    continue;
+                if !path_contains_symlink(&root, &relative) {
+                    relatives.push(relative);
                 }
+            }
+            let lookups: Vec<&str> = relatives
+                .iter()
+                .filter(|r| !(turn.captured.contains(*r) && manifest.prepared.contains(*r)))
+                .map(String::as_str)
+                .collect();
+            let entries = tree_entries(&root, before, &lookups)?;
+            let mut blobs = FilteredBlobs::new(&root);
+            for relative in relatives {
                 if turn.captured.contains(&relative) && manifest.prepared.contains(&relative) {
                     if manifest.after.get(&relative).is_some_and(|kind| {
                         read_after_snapshot(&dir, &relative, *kind)
@@ -1033,18 +1233,9 @@ impl CheckpointStore {
                     // missing before state. Later edits belong to their writer.
                     continue;
                 }
-                let blob = output(&root, &["ls-tree", "-z", before, "--", &relative], None)?;
                 let mut before_mode;
-                let state = if blob.is_empty() {
-                    before_mode = None;
-                    FileState::Missing
-                } else {
-                    let header = blob
-                        .split(|b| *b == b'\t')
-                        .next()
-                        .ok_or("Invalid checkpoint blob")?;
-                    let fields = String::from_utf8_lossy(header);
-                    let mut fields = fields.split_whitespace();
+                let state = if let Some(header) = entries.get(&relative) {
+                    let mut fields = header.split_whitespace();
                     let mode = fields.next().ok_or("Invalid checkpoint mode")?;
                     let _kind = fields.next();
                     let oid = fields.next().ok_or("Invalid checkpoint object")?;
@@ -1052,11 +1243,11 @@ impl CheckpointStore {
                         continue;
                     }
                     before_mode = Some(if mode == "100755" { 0o755 } else { 0o644 });
-                    let size =
-                        String::from_utf8_lossy(&output(&root, &["cat-file", "-s", oid], None)?)
-                            .trim()
-                            .parse::<u64>()
-                            .map_err(|e| e.to_string())?;
+                    let size = fields
+                        .next()
+                        .ok_or("Invalid checkpoint size")?
+                        .parse::<u64>()
+                        .map_err(|e| e.to_string())?;
                     if size > MAX_TEXT_FILE_BYTES {
                         return Err("Checkpoint file is too large".into());
                     }
@@ -1067,12 +1258,11 @@ impl CheckpointStore {
                             snapshot_mode(&dir.join("files"), &relative, manifest.files[&relative]);
                         read_snapshot(&dir, &relative, manifest.files[&relative])
                     } else {
-                        FileState::Contents(output(
-                            &root,
-                            &["cat-file", "--filters", &format!("--path={relative}"), oid],
-                            None,
-                        )?)
+                        FileState::Contents(blobs.read(oid, &relative)?)
                     }
+                } else {
+                    before_mode = None;
+                    FileState::Missing
                 };
                 let final_state = read_worktree(&root, &relative);
                 if turn.captured.contains(&relative)

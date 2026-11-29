@@ -7,7 +7,11 @@ const mocks = vi.hoisted(() => ({
   remoteRequest: vi.fn(),
 }));
 vi.mock("../../account", () => ({ accountApi: () => mocks }));
-vi.mock("./connections", () => ({ remoteRequest: mocks.remoteRequest }));
+vi.mock("./connections", () => ({
+  remoteRequest: mocks.remoteRequest,
+  describeRemoteHost: (machine: { id: string; environmentId: string }) =>
+    mocks.remoteRequest(machine.id, "environment.describe", {}, false, false, machine.environmentId),
+}));
 
 import { accountDeviceAccess, startAccountDeviceAccess } from "./accountDeviceAccess";
 

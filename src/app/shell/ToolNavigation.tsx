@@ -24,7 +24,7 @@ import {
   Terminal,
 } from "../../shared/ui/icons";
 import { useT } from "../../shared/i18n";
-import { TOOL_IDS, type WorkspaceToolId } from "../model/toolWindows";
+import { TOOL_IDS, workTool, type WorkspaceToolId } from "../model/toolWindows";
 import { routeWindowDestination } from "../model/windowNavigation";
 import { Button } from "../../shared/ui/Button";
 import { ErrorDetails } from "../../shared/ui/ErrorDetails";
@@ -141,8 +141,8 @@ export function ToolNavigation() {
   const labels: Record<WorkspaceToolId, string> = {
     servers: t("Servers"),
     social: t("Social Media"),
-    tasks: t("Tasks"),
-    automations: t("Automations"),
+    tasks: t("Work"),
+    automations: t("Work"),
     crews: t("Crews"),
     inbox: t("Inbox"),
     notes: t("Notes"),
@@ -166,14 +166,16 @@ export function ToolNavigation() {
     }
   }, [navigation?.active]);
   if (!navigation?.active) return null;
+  // Automations is the Work tool's Repeats tab, not a tool of its own.
+  const shown = workTool(navigation.active);
   const sshReviewCount = sshReviews.intents.length;
   const actionableSshReviews =
     navigation.active === "servers" && openSshReviews && sshReviewCount > 0;
   const tools: WorkspaceToolId[] =
     navigation.grouped === false
-      ? [navigation.active]
+      ? [shown]
       : TOOL_IDS.filter((id) =>
-          id === "terminal"
+          id === "terminal" || id === "automations"
             ? false
             : id === "notes"
               ? navigation.notesEnabled
@@ -210,7 +212,7 @@ export function ToolNavigation() {
           <SearchableSelect
             hideLabel
             label={t("Workspace tools")}
-            value={navigation.active}
+            value={shown}
             options={tools.map((tool) => ({
               value: tool,
               label: label(tool),
@@ -222,7 +224,7 @@ export function ToolNavigation() {
             triggerProps={{ ref: pickerRef }}
             onChange={(value) => {
               const tool = tools.find((id) => id === value);
-              if (!tool || tool === navigation.active) return;
+              if (!tool || tool === shown) return;
               requestKeyboardFocus(tool, true);
               navigation.onSelect(tool);
             }}
@@ -230,7 +232,7 @@ export function ToolNavigation() {
         </div>
       ) : null}
       <Tabs
-        value={navigation.active ?? ""}
+        value={shown}
         panels="none"
         onValueChange={(value) => {
           const tool = tools.find((id) => id === value);

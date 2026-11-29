@@ -344,6 +344,38 @@ it("takes row heights from the observer batch and reuses them when a filter remo
   expect(rowReads).toHaveBeenCalledTimes(1);
 });
 
+it("keeps row heights while another sidebar tab hides the list", async () => {
+  const observed = new Map<Element, (entry: ResizeObserverEntry) => void>();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private deliver: (entries: ResizeObserverEntry[]) => void) {}
+      observe(element: Element) {
+        if (element.hasAttribute("data-index"))
+          observed.set(element, (entry) => this.deliver([entry]));
+      }
+      unobserve(element: Element) {
+        observed.delete(element);
+      }
+      disconnect() {}
+    },
+  );
+  await act(async () => root.render(createElement(Window, { sessions })));
+  const row = (index: number) => container.querySelector<HTMLElement>(`li[data-index="${index}"]`)!;
+  const resize = async (index: number, height: number) =>
+    act(async () =>
+      observed.get(row(index))!({
+        target: row(index),
+        borderBoxSize: [{ blockSize: height, inlineSize: height ? 300 : 0 }],
+      } as unknown as ResizeObserverEntry),
+    );
+  await resize(0, 80);
+  expect(row(1).style.transform).toBe("translateY(88px)");
+  // display: none reports an empty border box for every row.
+  await resize(0, 0);
+  expect(row(1).style.transform).toBe("translateY(88px)");
+});
+
 it("measures the actual row on mount when ResizeObserver is unavailable", async () => {
   vi.stubGlobal("ResizeObserver", undefined);
   await act(async () => root.render(createElement(Window, { sessions })));

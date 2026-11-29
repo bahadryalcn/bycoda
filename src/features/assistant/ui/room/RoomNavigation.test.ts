@@ -17,14 +17,11 @@ it("shows every Room destination in one strip and keeps a deep link selected", a
   const change = vi.fn();
   try {
     await act(async () =>
-      root.render(
-        createElement(RoomNavigation, { view: "History", onChange: change, activeJobs: 2 }),
-      ),
+      root.render(createElement(RoomNavigation, { view: "History", onChange: change })),
     );
     const tabs = () => [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-    expect(tabs().map((item) => item.textContent?.replace(/\d+$/, ""))).toEqual([
+    expect(tabs().map((item) => item.textContent)).toEqual([
       "Today",
-      "Jobs",
       "Sessions",
       "Conversations",
       "Notes",

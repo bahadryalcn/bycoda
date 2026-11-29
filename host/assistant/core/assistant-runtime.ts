@@ -288,6 +288,7 @@ export function assistantExecutionPorts(
           },
         }
       : {}),
+    listBoardTasks: () => tasks.list(),
     listProjects: async () =>
       (await store.projects()).map((project) => ({
         id: project.id,
@@ -349,6 +350,8 @@ export function assistantExecutionPorts(
           autoMerge: false,
           continueUntilDone: true,
           finalReview: true,
+          // An ordinary epic on the board, filtered as Assistant work.
+          origin: { kind: "assistant" },
         }),
       );
       return {

@@ -36,7 +36,6 @@ it("shows crew and role, offers only Open in Crews and lands on that run", async
   expect(buttons).toHaveLength(1);
   await act(async () => buttons[0]!.click());
   expect(pendingCrewsPageRequest()).toMatchObject({
-    tab: "work",
     definitionId: "def-3",
     runId: "run-9",
   });

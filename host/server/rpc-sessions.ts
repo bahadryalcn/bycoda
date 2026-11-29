@@ -877,7 +877,12 @@ export async function handleSessionsRpc(
       break;
     }
     case "attachments.read":
-      request.result = await readAttachmentChunk(dependencies.engine.store, request.params);
+      // Resolve against the transcript a page reads (desktop-owned sessions included), with its authority checks.
+      request.result = await readAttachmentChunk(
+        dependencies.engine.store,
+        request.params,
+        (sessionId) => dependencies.sessionService.attachmentView(sessionId, request.domainContext),
+      );
       break;
     case "events.read": {
       if (!Number.isSafeInteger(request.params.after) || Number(request.params.after) < 0)

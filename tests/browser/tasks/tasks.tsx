@@ -148,6 +148,15 @@ if (sprintFixture) {
     ).join("\n\n");
   }
 }
+// ?intentFailure: a task created for a sprint that closed before the Host could add it.
+if (sprintFixture && query.has("intentFailure"))
+  sprintFixture.intentFailures.push({
+    environmentId: "env-remote",
+    projectId: "remote-api",
+    taskId: "task-idea",
+    sprintId: "closed-sprint",
+    reason: "sprint_closed",
+  });
 const trees = new Map<string, { path: string; branch: string }[]>();
 const managedWorkspace: ManagedWorkspace = {
   id: "managed-task-workspace",
@@ -1296,7 +1305,9 @@ void languageReady
     }
   })
   .then(() => setLanguagePreference(query.get("lang") === "tr" ? "tr" : "en"))
-  .then(() => document.documentElement.classList.toggle("theme-light", query.get("theme") === "light"))
+  .then(() =>
+    document.documentElement.classList.toggle("theme-light", query.get("theme") === "light"),
+  )
   .then(() =>
     createRoot(document.getElementById("root")!).render(
       <QueryClientProvider

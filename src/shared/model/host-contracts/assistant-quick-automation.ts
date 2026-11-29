@@ -8,8 +8,8 @@ import {
 
 const text = (max: number) => z.string().min(1).max(max);
 
-/** Largest distance a one-time automation may be scheduled ahead. */
-export const QUICK_AUTOMATION_MAX_AHEAD_MS = 366 * 24 * 60 * 60 * 1000;
+/** The automation schema's one-time window; quick jobs keep no rule of their own. */
+export { AUTOMATION_ONCE_MAX_AHEAD_MS as QUICK_AUTOMATION_MAX_AHEAD_MS } from "./automations";
 
 /** `once` carries an absolute `runAt` (epoch ms) and nothing else carries one. */
 export const quickAutomationActionSchema = z

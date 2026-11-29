@@ -22,6 +22,12 @@ import {
   type ModelPoolSource,
   type PoolExecution,
 } from "./conversation-model-pool-guard";
+import { composeWork, workKind, workRecordId } from "../work/compose";
+import {
+  parseWorkDraft,
+  type WorkComposeResult,
+  type WorkDraft,
+} from "../../src/shared/model/host-contracts/work-draft";
 
 /** The voice/Room model names a pool row; explicit fields are still parsed but must match one. */
 const executionSchema = z.strictObject({
@@ -78,7 +84,11 @@ export const THREAD_WORK_ACTIONS = new Set([
   "automations.runs",
   "automations.runNow",
   "automations.stopRun",
+  // The one creation call: a task, an epic or a repeat from one draft.
+  "work.compose",
 ]);
+const COMPOSE_FAMILY = { task: "tasks", goal: "goals", automation: "automations" } as const;
+type Composed = { draft: WorkDraft; execution: PoolExecution; kind: WorkComposeResult["kind"] };
 type Task = Awaited<ReturnType<HostTasks["list"]>>[number];
 function reorderSelection(rows: Task[], order: unknown) {
   if (!Array.isArray(order) || !order.length || order.length > 100) return undefined;
@@ -155,12 +165,17 @@ export class ConversationThreadWorkTools {
     id: string,
     current: unknown,
     input: Input,
+    composed?: Composed,
   ) {
     const row = current as { title?: string; goalId?: string; crewRunId?: string } | undefined;
     if (!this.trackWork || row?.goalId || row?.crewRunId) return;
-    const kind = (
-      { "tasks.create": "task", "tasks.start": "task", "goals.create": "goal" } as const
-    )[action as "tasks.create"];
+    const kind = composed
+      ? composed.kind === "automation"
+        ? undefined
+        : composed.kind
+      : ({ "tasks.create": "task", "tasks.start": "task", "goals.create": "goal" } as const)[
+          action as "tasks.create"
+        ];
     if (!kind) return;
     // Tracking is best effort: the owner-approved work already happened.
     await this.trackWork({
@@ -168,13 +183,45 @@ export class ConversationThreadWorkTools {
       id,
       projectId: principal.projectId,
       threadId: principal.threadId,
-      title: String(input.title ?? row?.title ?? id),
+      title: String(composed?.draft.title ?? input.title ?? row?.title ?? id),
     }).catch(() => undefined);
   }
 
   /** Every execution the thread principal creates must come from the owner's model pool. */
   private async resolveExecution(raw: unknown) {
     return assertPoolExecution(executionSchema.parse(raw), await this.pool());
+  }
+
+  /** The Host assigns the request identity, origin, project and pool model of a thread's draft,
+   * then parses it whole, so review shows exactly what `composeWork` will create. */
+  private async composeDraft(
+    input: Input,
+    principal: { threadId: string; projectId: string },
+    requestId: string | undefined,
+  ): Promise<Composed> {
+    const raw = input.draft;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw))
+      throw new Error("work.compose needs a draft.");
+    if (!requestId || requestId.length > 300)
+      throw new Error("Global work mutations require a stable requestId.");
+    const draft = raw as Input;
+    if (draft.requestId !== undefined || draft.origin !== undefined)
+      throw new Error("The Host assigns the draft's requestId and origin.");
+    if (draft.autoMerge || draft.continueUntilDone || draft.budget !== undefined)
+      throw new Error("Use the owner UI for work with delivery or continuous execution enabled.");
+    const projectIds = draft.projectIds ?? [principal.projectId];
+    if (!Array.isArray(projectIds) || projectIds.some((id) => id !== principal.projectId))
+      throw new Error("Voice and Room work stays in this thread's project.");
+    const execution = await this.resolveExecution(draft.execution);
+    const { providerAccountId, ...fields } = executionFields(execution);
+    const parsed = parseWorkDraft({
+      ...draft,
+      requestId: `voice:${hash([principal.threadId, principal.projectId, requestId])}`,
+      projectIds: [principal.projectId],
+      execution: { ...fields, ...(providerAccountId ? { providerAccountId } : {}) },
+      origin: { kind: "voice", sessionId: principal.threadId },
+    });
+    return { draft: parsed, execution, kind: workKind(parsed) };
   }
 
   /** Called only after exact native review and a retained delegated receipt/permit. */
@@ -226,7 +273,12 @@ export class ConversationThreadWorkTools {
     };
     await check();
     await this.store.project(principal.projectId);
-    const family = action.split(".")[0];
+    // Parsed before any read or review: an invalid draft never reaches the owner.
+    const composed =
+      action === "work.compose"
+        ? await this.composeDraft(input, principal, requestId)
+        : undefined;
+    const family = composed ? COMPOSE_FAMILY[composed.kind] : action.split(".")[0];
     const read = async () =>
       family === "tasks"
         ? (await this.tasks.list(principal.projectId)).filter(
@@ -245,7 +297,9 @@ export class ConversationThreadWorkTools {
     const reorder = action === "tasks.reorder";
     const id = reorder
       ? "reorder"
-      : String(input.taskId ?? input.goalId ?? input.automationId ?? "");
+      : composed
+        ? workRecordId(composed.draft.requestId)
+        : String(input.taskId ?? input.goalId ?? input.automationId ?? "");
     // A reorder reviews exactly the listed tasks, in the requested order.
     const lookup = (items: typeof rows) =>
       reorder
@@ -270,7 +324,7 @@ export class ConversationThreadWorkTools {
       };
     };
     if (action.endsWith(".list")) return page(rows);
-    const creating = action.endsWith(".create");
+    const creating = action.endsWith(".create") || !!composed;
     if (action.endsWith(".get")) {
       if (!current) throw new Error("Work is not wholly in this project.");
       return current;
@@ -289,7 +343,11 @@ export class ConversationThreadWorkTools {
     if (!requestId || requestId.length > 300)
       throw new Error("Global work mutations require a stable requestId.");
     // Validated before review so the owner sees the resolved pool model, and again at effect time.
-    const reviewedExecution = creating ? await this.resolveExecution(input.execution) : undefined;
+    const reviewedExecution = composed
+      ? composed.execution
+      : creating
+        ? await this.resolveExecution(input.execution)
+        : undefined;
     const fingerprint = hash([principal.threadId, principal.projectId, action, input]);
     const key = `voice-work:${hash([principal.threadId, principal.projectId, requestId])}`;
     const receipt = await this.store.db.prepare("SELECT value FROM metadata WHERE key=?").get(key);
@@ -319,11 +377,7 @@ export class ConversationThreadWorkTools {
     const ownership = creating
       ? {
           kind:
-            action.split(".")[0] === "automations"
-              ? "automation"
-              : action.split(".")[0] === "goals"
-                ? "goal"
-                : "task",
+            family === "automations" ? "automation" : family === "goals" ? "goal" : "task",
           id,
           projectId: principal.projectId,
           threadId: principal.threadId,
@@ -334,12 +388,15 @@ export class ConversationThreadWorkTools {
     const approved = await this.approve(
       {
         action,
-        input: {
-          ...input,
-          ...(reviewedExecution ? { execution: reviewedExecution } : {}),
-          projectId: principal.projectId,
-          current: current ?? null,
-        },
+        // Native review reads a compose request's `input.draft` (K9): the whole assigned draft.
+        input: composed
+          ? { draft: composed.draft, projectId: principal.projectId, current: null }
+          : {
+              ...input,
+              ...(reviewedExecution ? { execution: reviewedExecution } : {}),
+              projectId: principal.projectId,
+              current: current ?? null,
+            },
         operationHash,
       },
       principal,
@@ -370,16 +427,19 @@ export class ConversationThreadWorkTools {
     const result = await qualify(async () => {
       if (hash(lookup(await read()) ?? null) !== currentHash)
         throw new Error("Work changed during qualification. Read it again.");
-      const execution = creating ? await this.resolveExecution(input.execution) : undefined;
+      const execution = creating
+        ? await this.resolveExecution(composed ? (input.draft as Input).execution : input.execution)
+        : undefined;
       if (execution && execution.poolRowId !== reviewedExecution?.poolRowId)
         throw new Error("The assistant's model pool changed during approval. Review again.");
+      if (composed) return this.compose(composed.draft);
       return this.execute(action, input, principal.projectId, id, current, execution, {
         kind: "voice",
         sessionId: principal.threadId,
       });
     });
     await check();
-    await this.track(action, principal, id, current, input);
+    await this.track(action, principal, id, current, input, composed);
     const created = creating
       ? (lookup(await read()) as { id?: string; createdAt?: number } | undefined)
       : undefined;
@@ -397,6 +457,25 @@ export class ConversationThreadWorkTools {
       key,
     );
     return result ?? { status: "completed", action, targetId: id };
+  }
+
+  /** Routes the reviewed draft to the existing owners, as the `work.compose` RPC does. */
+  private compose(draft: WorkDraft) {
+    return composeWork(
+      {
+        store: this.store,
+        tasks: this.tasks,
+        goals: {
+          create: (raw) => this.goals.create(raw),
+          exists: async (id) => (await this.goals.list()).some((goal) => goal.id === id),
+        },
+        automations: {
+          save: (raw) => this.automations.save(raw),
+          exists: async (id) => (await this.automations.list()).some((item) => item.id === id),
+        },
+      },
+      draft,
+    );
   }
 
   private async execute(

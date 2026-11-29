@@ -2,9 +2,9 @@ import { AccountApiError, HostDeviceAccessSync } from "@bycoda/account-contracts
 import { accountApi } from "../../account";
 import { createStoredSetting } from "../../../shared/lib/storedSetting";
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
-import { remoteRequest } from "./connections";
+import { describeRemoteHost, remoteRequest } from "./connections";
 import { readPairedDevices } from "./pairedDevices";
-import type { HostDescriptor, RemoteMachine } from "./protocol";
+import type { RemoteMachine } from "./protocol";
 
 export const accountDeviceAccess = createStoredSetting<string>({
   key: "bycoda.connections.accountDeviceAccess",
@@ -40,14 +40,7 @@ export function startAccountDeviceAccess(
     const machine = await localMachine();
     if (!machine?.environmentId || !enabled()) return;
     const id = machine.environmentId;
-    const host = await remoteRequest<HostDescriptor>(
-      machine.id,
-      "environment.describe",
-      {},
-      false,
-      false,
-      id,
-    );
+    const host = await describeRemoteHost({ id: machine.id, environmentId: id });
     if (!host.capabilities?.includes("devices.applyRecovery")) return;
     const read = async () =>
       readPairedDevices(await remoteRequest(machine.id, "devices.paired", {}, false, false, id));

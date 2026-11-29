@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { SafeCounterSchema } from "./schemas";
-import { TaskStatusSchema } from "./tasks";
+import { TaskSprintIntentSchema, TaskStatusSchema } from "./tasks";
 
 // Portable structural inventory. HostSprints owns text/Unicode/point policy,
 // planning CAS, source cursors, lifecycle gates and immutable completed reports.
@@ -69,6 +69,12 @@ export const SprintTaskSnapshotSchema = z.strictObject({
   status: TaskStatusSchema,
   updatedAt: z.number(),
   goalId: z.string().optional(),
+  sprintIntent: TaskSprintIntentSchema.optional(),
+});
+/** A task's sprint intent that has not landed yet, with the coded reason. */
+export const SprintIntentFailureSchema = SprintTaskRefSchema.extend({
+  sprintId: z.string(),
+  reason: z.enum(["sprint_missing", "sprint_closed", "project_outside"]),
 });
 export const SprintGoalContextSchema = z.strictObject({
   environmentId: z.string(),
@@ -150,6 +156,7 @@ export const SprintBoardSchema = z.strictObject({
   planning: z.array(SprintPlanItemSchema),
   sources: z.array(SprintSourceStateSchema),
   contexts: z.array(SprintGoalContextSchema).optional(),
+  intentFailures: z.array(SprintIntentFailureSchema).optional(),
 });
 export const SprintsEmptyParamsSchema = z.strictObject({});
 export const SprintsIdParamsSchema = z.strictObject({ id: z.string() });

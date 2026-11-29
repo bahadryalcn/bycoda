@@ -1,5 +1,5 @@
 import { lstatSync, unlinkSync } from "node:fs";
-import { join, basename, dirname, resolve } from "node:path";
+import { join, basename, dirname, isAbsolute, resolve } from "node:path";
 import type { Attachment } from "../../src/features/sessions/model/session";
 import type { RemoteAttachment } from "../../src/features/connections/model/protocol";
 import type { HostStore } from "../store";
@@ -285,7 +285,7 @@ export async function resolveQuestionAttachments(
 /** Clients match this wording to stop asking for a file this machine does not hold. */
 export const ATTACHMENT_MISSING_MESSAGE = "Attachment file is missing on this machine.";
 type SessionAttachment = {
-  attachment: { id: string; size: number };
+  attachment: { id: string; size: number; path?: string };
   generated?: { path: string };
 };
 /** A download reads one file in many chunks; only the first chunk loads the session. */
@@ -331,13 +331,125 @@ async function resolveSessionAttachment(
   cache.set(key, { resolved, usedAt: now });
   return resolved;
 }
-/** Reads only an attachment already accepted into this session. Paths supplied
- * by the client are never used, and each response stays below the RPC cap. */
+/** An absolute path a session block recorded for its own file; anything else is ignored. */
+function sessionRecordedPath(value: string | undefined): string | undefined {
+  if (!value || value.includes("\0") || !isAbsolute(value)) return undefined;
+  return resolve(value);
+}
+
+/** The store copy first, then the session's recorded file; ENOENT when neither exists. */
+async function openAttachment(stored: string | undefined, recorded: string | undefined): Promise<FileHandle> {
+  let missing: unknown;
+  for (const path of [stored, recorded]) {
+    if (!path) continue;
+    try {
+      return await open(path, "r");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      missing = error;
+    }
+  }
+  throw missing ?? Object.assign(new Error("Attachment file is missing"), { code: "ENOENT" });
+}
+
+/** Clients match this wording: the conversation never named the file, so it is not served. */
+export const FILE_NOT_IN_CONVERSATION_MESSAGE = "This file is not named in the conversation.";
+type TranscriptBlock = Awaited<ReturnType<HostStore["session"]>>["session"]["blocks"][number];
+/** A block's string values with path separators and (on Windows) case folded; one per block object. */
+const blockPathText = new WeakMap<TranscriptBlock, string[]>();
+const foldPath = (value: string) => {
+  const slashes = value.replace(/\\+/g, "/");
+  return process.platform === "win32" ? slashes.toLowerCase() : slashes;
+};
+function namedTexts(block: TranscriptBlock): string[] {
+  let texts = blockPathText.get(block);
+  if (!texts) {
+    // Raw string values, never JSON: an escaped newline must not read as a path separator.
+    const found: string[] = [];
+    const visit = (value: unknown, depth: number) => {
+      if (typeof value === "string") found.push(foldPath(value));
+      else if (value && typeof value === "object" && depth < 16)
+        for (const item of Array.isArray(value) ? value : Object.values(value)) visit(item, depth + 1);
+    };
+    visit(block, 0);
+    blockPathText.set(block, (texts = found));
+  }
+  return texts;
+}
+/** Characters that continue a path name: a match next to one names a longer or different file. */
+const PATH_CHAR = /[\p{L}\p{N}_~$@%+-]/u;
+function namesAt(text: string, needle: string, at: number): boolean {
+  const before = text[at - 1];
+  // `/etc/shadow` inside `/backup/etc/shadow` is a different file; a drive path may follow `file:///`.
+  if (before !== undefined && (PATH_CHAR.test(before) || before === "." || (before === "/" && !/^[a-z]:/i.test(needle))))
+    return false;
+  const after = text[at + needle.length];
+  if (after === undefined) return true;
+  // `id_rsa` is not named by `id_rsa.pub`, nor `.env` by `.env.example`, nor a file by its folder.
+  if (PATH_CHAR.test(after) || after === "/") return false;
+  if (after === ".") return !PATH_CHAR.test(text[at + needle.length + 1] ?? "");
+  return true;
+}
+/** The transcript names this absolute file path as a whole: in a message, a tool call or result, or a file record. */
+export function transcriptNamesPath(blocks: readonly TranscriptBlock[], path: string): boolean {
+  const needles = [...new Set([foldPath(path), foldPath(encodeURI(path.replace(/\\/g, "/")))])].filter((needle) => needle.length > 3);
+  return blocks.some((block) =>
+    namedTexts(block).some((text) =>
+      needles.some((needle) => {
+        for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + 1))
+          if (namesAt(text, needle, at)) return true;
+        return false;
+      }),
+    ),
+  );
+}
+/**
+ * Reads a file outside every project that the conversation itself names, for the owner's phone to
+ * show what the agent pointed at (a screenshot, a report, an HTML page). The path must be absolute
+ * and appear in the transcript; a directory, a device or an oversized file is refused.
+ */
+async function readReferencedFile(input: Record<string, unknown>, sessionFor: HostStore["session"]) {
+  const sessionId = String(input.sessionId ?? "");
+  const raw = input.path;
+  if (typeof raw !== "string" || !raw || raw.length > 4096 || raw.includes("\0") || !isAbsolute(raw))
+    throw new Error("Invalid file path");
+  const offset = input.offset;
+  if (!Number.isSafeInteger(offset) || Number(offset) < 0) throw new Error("Invalid attachment offset");
+  // Every chunk re-reads the transcript through the caller's authority checks; the per-block text is cached.
+  const session = await sessionFor(sessionId);
+  if (!transcriptNamesPath(session.session.blocks, raw))
+    throw new HostDomainRefusalError("COMMAND_INVALID", "validation", false, FILE_NOT_IN_CONVERSATION_MESSAGE);
+  const path = resolve(raw);
+  return serializeAttachment(path, async () => {
+    let handle: FileHandle;
+    try {
+      handle = await open(path, "r");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      throw new HostDomainRefusalError("COMMAND_INVALID", "validation", false, ATTACHMENT_MISSING_MESSAGE, { cause: error });
+    }
+    try {
+      const info = await handle.stat();
+      if (!info.isFile()) throw new Error("Not a file");
+      if (info.size > MAX_REMOTE_ATTACHMENT_BYTES) throw new Error("File is too large to preview");
+      if (Number(offset) > info.size) throw new Error("Invalid attachment offset");
+      const bytes = Buffer.alloc(Math.min(3 * Math.floor(MAX_CHUNK_BYTES / 3), info.size - Number(offset)));
+      await readExactly(handle, bytes, Number(offset));
+      return { data: bytes.toString("base64"), offset: Number(offset) + bytes.length, size: info.size };
+    } finally {
+      await handle.close();
+    }
+  });
+}
+
+/** Reads only an attachment already accepted into this session, or (with `path`) a file its
+ * transcript names. Each response stays below the RPC cap. */
 export async function readAttachmentChunk(
   store: HostStore,
   input: Record<string, unknown>,
   sessionFor: HostStore["session"] = async (id) => await store.session(id),
 ) {
+  if (input.path !== undefined && input.id === undefined) return readReferencedFile(input, sessionFor);
   const { attachment, generated } = await resolveSessionAttachment(store, input, sessionFor);
   if (
     !Number.isSafeInteger(attachment.size) ||
@@ -348,14 +460,17 @@ export async function readAttachmentChunk(
   const offset = input.offset;
   if (!Number.isSafeInteger(offset) || Number(offset) < 0 || Number(offset) > attachment.size)
     throw new Error("Invalid attachment offset");
-  const path = attachmentPath(store, attachment.id);
-  if (generated && resolve(generated.path) !== resolve(path))
-    throw new Error("Invalid generated image path");
+  const stored = UUID.test(attachment.id) ? attachmentPath(store, attachment.id) : undefined;
+  // The file the session itself recorded: a desktop attachment or generated image stays where the
+  // desktop app saved it and never enters this store. Never a client-supplied path.
+  const recorded = sessionRecordedPath(generated?.path ?? attachment.path);
+  const path = stored ?? recorded;
+  if (!path) throw new Error("Invalid attachment ID");
   // Non-final chunks are divisible by three, so the client can join base64.
   return serializeAttachment(path, async () => {
     let handle: FileHandle;
     try {
-      handle = await open(path, "r");
+      handle = await openAttachment(stored, recorded);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       logMissingAttachment(

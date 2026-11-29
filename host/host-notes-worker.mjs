@@ -53,6 +53,7 @@ const methods = new Set([
   "save",
   "delete",
   "desktopList",
+  "desktopListMany",
   "desktopStampRows",
   "desktopMetadata",
   "desktopLocalSessionReference",
@@ -132,21 +133,12 @@ parentPort.on(
         try {
           if (method === "desktopList") {
             const [cwd, projectId, providers, , known] = args;
-            if (
-              typeof cwd !== "string" ||
-              typeof projectId !== "string" ||
-              !Array.isArray(providers) ||
-              providers.some((provider) => typeof provider !== "string")
-            )
-              throw new Error("Invalid desktop metadata read.");
-            value = desktop.readMetadataList(cwd, projectId, providers);
-            if (known === value.fingerprint)
-              value = {
-                key: value.key,
-                database: value.database,
-                fingerprint: value.fingerprint,
-                unchanged: true,
-              };
+            value = desktop.readMetadataLists([[cwd, projectId, providers, known]])[0];
+            if ("error" in value) throw new Error(value.error);
+          } else if (method === "desktopListMany") {
+            // One connection (one open and schema parse) serves every queued project.
+            if (!Array.isArray(args[0])) throw new Error("Invalid desktop metadata read.");
+            value = desktop.readMetadataLists(args[0]);
           } else {
             const id = args[0];
             if (typeof id !== "string") throw new Error("Invalid desktop session ID.");

@@ -47,7 +47,15 @@ export function GoalCard({
   onOpenFinal,
   onSessions,
   onOpenTask,
+  layout = "card",
+  open: rowOpen = false,
+  onToggle,
 }: {
+  /** `row`: a parent row of the task list; its tasks are the list's own rows under it. */
+  layout?: "card" | "row";
+  /** Row layout: whether the epic's details and tasks show, owned by the list. */
+  open?: boolean;
+  onToggle?: () => void;
   goal: BoardGoal;
   /** The tasks on the goal's machine. */
   tasks: readonly BoardTask[];
@@ -194,6 +202,120 @@ export function GoalCard({
         ]
       : []),
   ];
+  const actions = (
+    <div className="goal-card-actions">
+      {pending ? <Spinner size="xs" tone="secondary" delay className="mx-1.5" /> : null}
+      {onOpenPlanner ? (
+        <Button variant="secondary" size="sm" onClick={onOpenPlanner}>
+          {t("Open planner")}
+        </Button>
+      ) : null}
+      {menuItems.length > 0 ? (
+        <InlineMoreAction
+          reveal="always"
+          label={t("More actions")}
+          expanded={menuAnchor !== null}
+          onOpen={setMenuAnchor}
+        />
+      ) : null}
+      {menuAnchor ? (
+        <DropdownMenu
+          anchor={menuAnchor}
+          label={t("More actions")}
+          onClose={() => setMenuAnchor(null)}
+          items={menuItems}
+          onPick={(id) => {
+            if (id === "sessions") onSessions();
+            else if (busy) return;
+            else if (id === "edit") onEdit();
+            else if (id === "cancel") onCancel();
+            else if (id === "delete") onDelete();
+          }}
+        />
+      ) : null}
+    </div>
+  );
+  const ownDetails = (
+    <>
+      <GoalFinalReview
+        goal={goal}
+        busy={busy}
+        onRecheckFinal={onRecheckFinal}
+        onOpenFinal={onOpenFinal}
+      />
+      <TaskBudgetUsage usage={goal.budgetUsage} stop={goal.budgetStop} budget={goal.budget} />
+    </>
+  );
+  const planDetails = (
+    <>
+      <GoalPlanSteps goal={goal} />
+      <GoalApprovalBar
+        goal={goal}
+        busy={busy}
+        onApprove={onApprove}
+        onReplan={onReplan}
+        onError={onError}
+      />
+    </>
+  );
+  const blockedReason =
+    (goal.status === "blocked" || unstopped) && reason ? (
+      <InlineError className="goal-card-reason" details={reason} />
+    ) : null;
+  if (layout === "row")
+    return (
+      <div
+        role="group"
+        aria-label={goal.title}
+        data-goal-status={goal.status}
+        aria-busy={pending || undefined}
+        className="epic-row"
+      >
+        {/* Disclosure keeps its body mounted while closed, so a replan draft survives closing. */}
+        <Disclosure
+          variant="row"
+          open={rowOpen}
+          onOpenChange={(next) => {
+            if (next !== rowOpen) onToggle?.();
+          }}
+          summaryLabel={t("Epic: {p0}", { p0: goal.title })}
+          summary={
+            <span className="task-row-text">
+              <span className="goal-card-title-row">
+                <Text as="span" size="secondary" weight="medium" truncate>
+                  {goal.title}
+                </Text>
+                {goal.status === "running" || goal.status === "done" ? null : (
+                  <GoalStatusBadge status={goal.status} />
+                )}
+              </span>
+              <Text as="span" size="caption" tone="muted" truncate>
+                {/* One line like a task row; "Epic" names the kind (owner decision K1). */}
+                <MetaLine
+                  parts={[
+                    t("Epic"),
+                    progress.total > 0
+                      ? t("{p0}/{p1} done", { p0: progress.done, p1: progress.total })
+                      : "",
+                    projects,
+                    goal.machineName,
+                    goal.stale && !goal.pendingRefresh ? t("Offline") : "",
+                  ].filter(Boolean)}
+                />
+              </Text>
+            </span>
+          }
+          summaryActions={actions}
+        >
+          <div className="epic-row-body">
+            {ownDetails}
+            {planDetails}
+          </div>
+        </Disclosure>
+        {/* Why it stopped stays in view while the row is closed. */}
+        {blockedReason ? <div className="epic-row-reason">{blockedReason}</div> : null}
+      </div>
+    );
   return (
     <Surface
       as="article"
@@ -225,41 +347,9 @@ export function GoalCard({
             <MetaLine parts={meta} />
           </Text>
         </div>
-        <div className="goal-card-actions">
-          {pending ? <Spinner size="xs" tone="secondary" delay className="mx-1.5" /> : null}
-          {onOpenPlanner ? (
-            <Button variant="secondary" size="sm" onClick={onOpenPlanner}>
-              {t("Open planner")}
-            </Button>
-          ) : null}
-          {menuItems.length > 0 ? (
-            <InlineMoreAction
-              reveal="always"
-              label={t("More actions")}
-              expanded={menuAnchor !== null}
-              onOpen={setMenuAnchor}
-            />
-          ) : null}
-          {menuAnchor ? (
-            <DropdownMenu
-              anchor={menuAnchor}
-              label={t("More actions")}
-              onClose={() => setMenuAnchor(null)}
-              items={menuItems}
-              onPick={(id) => {
-                if (id === "sessions") onSessions();
-                else if (busy) return;
-                else if (id === "edit") onEdit();
-                else if (id === "cancel") onCancel();
-                else if (id === "delete") onDelete();
-              }}
-            />
-          ) : null}
-        </div>
+        {actions}
       </ActionHost>
-      {(goal.status === "blocked" || unstopped) && reason ? (
-        <InlineError className="goal-card-reason" details={reason} />
-      ) : null}
+      {blockedReason}
       {/* Disclosure keeps its body mounted while closed, so a replan draft survives collapsing. */}
       {hasDetails ? (
         <Disclosure
@@ -269,22 +359,9 @@ export function GoalCard({
           onOpenChange={setChosenOpen}
           className="goal-card-body"
         >
-          <GoalFinalReview
-            goal={goal}
-            busy={busy}
-            onRecheckFinal={onRecheckFinal}
-            onOpenFinal={onOpenFinal}
-          />
-          <TaskBudgetUsage usage={goal.budgetUsage} stop={goal.budgetStop} budget={goal.budget} />
+          {ownDetails}
           <RelatedTaskList label={t("Tasks")} tasks={planned} onOpen={onOpenTask} />
-          <GoalPlanSteps goal={goal} />
-          <GoalApprovalBar
-            goal={goal}
-            busy={busy}
-            onApprove={onApprove}
-            onReplan={onReplan}
-            onError={onError}
-          />
+          {planDetails}
         </Disclosure>
       ) : null}
     </Surface>

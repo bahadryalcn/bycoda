@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { HostStore } from "../store";
 import type { HostTasks } from "./tasks";
+import { workDefaults } from "../work/defaults";
 import type { HostTask, HostTaskInput, WorkOrigin } from "../../src/features/tasks/model/hostTasks";
 import type {
   WorkExecutor,
@@ -16,14 +17,25 @@ import type {
 export type WorkExecution = Pick<HostTaskInput, "harness" | "model" | "modelSettings"> &
   Pick<HostTaskInput, "runtimeMode" | "providerAccountId" | "modelChoice">;
 
-export type WorkOptions = Pick<HostTaskInput, "dependsOn" | "verifyCommand" | "isolate"> &
+export type WorkOptions = Pick<
+  HostTaskInput,
+  "dependsOn" | "verifyCommand" | "isolate" | "workspace" | "reviewerConfig" | "budget"
+> &
   Partial<Pick<HostTaskInput, "maxRunMinutes" | "source" | "stewardId" | "automationId">> & {
     /** Where the task starts. Defaults to the board's to-do column. */
     status?: "todo" | "queued";
     /** Defaults to on, except for work a crew runs, which the crew reviews itself. */
     review?: boolean;
     deliveryApprovalRequired?: boolean;
+    /** Kept only when the owner asked on their own form (board or mobile), as `tasks.save` does. */
+    continueUntilDone?: boolean;
+    /** A suspended preference: delivery still needs a fresh SHA-bound owner approval. */
+    autoMerge?: boolean;
+    sprintIntent?: HostTaskInput["sprintIntent"];
   };
+
+/** The surfaces where the owner fills in the form themselves. */
+const OWNER_FORMS: ReadonlySet<WorkOrigin["kind"]> = new Set(["board", "mobile"]);
 
 export type WorkRequest = {
   id: string;
@@ -55,9 +67,9 @@ export function workPrompt(request: string, context?: string): string {
 
 /**
  * The one place a task is created from a request, whichever surface asked.
- * Callers check their own permission and approval first; defaults live here:
- * the task is reviewed, never merges or continues unattended on its own, and
- * its run length is inherited from the Host.
+ * Callers check their own permission and approval first. Defaults come from `workDefaults`:
+ * the task is reviewed, never merges or continues unattended unless the owner's own form asked,
+ * and its run length is inherited from the Host.
  */
 export async function createWork(
   deps: { store: HostStore; tasks: Pick<HostTasks, "ready" | "get" | "save"> },
@@ -66,6 +78,12 @@ export async function createWork(
 ): Promise<HostTask> {
   const { options = {} } = work;
   const executor = work.executor ?? { kind: "agent" as const };
+  const defaults = workDefaults({
+    shape: "task",
+    when: options.status === "queued" ? "now" : "later",
+    executor,
+    review: options.review,
+  });
   const task = {
     ...work.execution,
     modelChoice: work.execution.modelChoice ?? { kind: "default" as const },
@@ -74,6 +92,10 @@ export async function createWork(
     ...(options.dependsOn ? { dependsOn: options.dependsOn } : {}),
     ...(options.verifyCommand === undefined ? {} : { verifyCommand: options.verifyCommand }),
     ...(options.isolate === undefined ? {} : { isolate: options.isolate }),
+    ...(options.workspace ? { workspace: options.workspace } : {}),
+    ...(options.reviewerConfig ? { reviewerConfig: options.reviewerConfig } : {}),
+    ...(options.budget ? { budget: options.budget } : {}),
+    ...(options.sprintIntent ? { sprintIntent: options.sprintIntent } : {}),
     ...(options.source ? { source: options.source } : {}),
     ...(options.stewardId ? { stewardId: options.stewardId } : {}),
     ...(options.automationId ? { automationId: options.automationId } : {}),
@@ -87,11 +109,11 @@ export async function createWork(
     origin: work.source,
     // shortcut: 0 inherits the Host's run length; budgets are owned by the runtime budget code.
     maxRunMinutes: options.maxRunMinutes ?? 0,
-    review: options.review ?? executor.kind !== "crew",
-    // Neither an agent nor an automation may enable delivery or open-ended retries.
-    autoMerge: false,
-    continueUntilDone: false,
-    status: options.status === "queued" ? ("queued" as const) : ("todo" as const),
+    review: defaults.review,
+    // An agent or automation never asks for delivery or open-ended retries; the owner's form may.
+    autoMerge: options.autoMerge === true && OWNER_FORMS.has(work.source.kind),
+    continueUntilDone: options.continueUntilDone === true && OWNER_FORMS.has(work.source.kind),
+    status: defaults.status,
   };
   const key = `work-request:${digest([work.projectId, receipt.requestId]).slice(0, 48)}`;
   const fingerprint = digest(task);

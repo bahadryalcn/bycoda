@@ -39,7 +39,7 @@ import { StewardRow } from "./TaskStewardRow";
 import "./task-ops.css";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 
-/** The stewards above the board: one row per project with its schedule and
+/** The stewards on the Repeats tab: one row per project with its schedule and
  * last run, and the form that adds or edits one. */
 function StewardsPanel({
   stewards,
@@ -231,7 +231,6 @@ export function useTaskStewards({
   const { saving, setSaving, setError, refresh, act, confirm } = ops;
   const { cwd, recents, projectFilter, lock, machines, selectedProject } = scope;
   const [draft, setDraft] = useState<StewardDraft | null>(null);
-  const [open, setOpen] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const stewards = stored.filter(
     (steward) =>
@@ -297,8 +296,6 @@ export function useTaskStewards({
     stewards,
     draft,
     saveError,
-    open,
-    toggle: () => setOpen((value) => !value),
     begin,
     save,
     actOn,
@@ -339,7 +336,7 @@ export function StewardsSection({
   acting: string | null;
   now: number;
 }) {
-  if (!stewards.open || capable.length === 0) return null;
+  if (capable.length === 0) return null;
   const draft = stewards.draft;
   return (
     <HostModelSource

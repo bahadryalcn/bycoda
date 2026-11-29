@@ -312,6 +312,7 @@ export interface ServerBindings {
   automationsService: ReturnType<typeof createNativeRuntime>["automationsService"];
   devServersService: ReturnType<typeof createGitRuntime>["devServersService"];
   goalsService: ReturnType<typeof createGitRuntime>["goalsService"];
+  workService: ReturnType<typeof createGitRuntime>["workService"];
   stewardsService: ReturnType<typeof createNativeRuntime>["stewardsService"];
   tasksService: ReturnType<typeof createGitRuntime>["tasksService"];
   notesService: ReturnType<typeof createGitRuntime>["notesService"];

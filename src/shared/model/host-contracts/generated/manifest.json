@@ -5975,6 +5975,7 @@
             "required": ["harness", "model", "modelSettings"],
             "type": "object"
           },
+          "goalId": { "type": "string" },
           "id": { "type": "string" },
           "maxRunMinutes": { "maximum": 10080, "minimum": 0, "type": "integer" },
           "nativeRunId": { "type": "string" },
@@ -6448,6 +6449,7 @@
         "items": {
           "additionalProperties": false,
           "properties": {
+            "action": { "enum": ["task", "plan"], "type": "string" },
             "createdAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
             "dayOfWeek": { "maximum": 6, "minimum": 0, "type": "integer" },
             "enabled": { "type": "boolean" },
@@ -6806,6 +6808,7 @@
               "required": ["version", "steps"],
               "type": "object"
             },
+            "review": { "type": "boolean" },
             "runAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
             "runtimeMode": {
               "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
@@ -7082,6 +7085,7 @@
             "required": ["harness", "model", "modelSettings"],
             "type": "object"
           },
+          "goalId": { "type": "string" },
           "id": { "type": "string" },
           "maxRunMinutes": { "maximum": 10080, "minimum": 0, "type": "integer" },
           "nativeRunId": { "type": "string" },
@@ -7568,6 +7572,7 @@
               "required": ["harness", "model", "modelSettings"],
               "type": "object"
             },
+            "goalId": { "type": "string" },
             "id": { "type": "string" },
             "maxRunMinutes": { "maximum": 10080, "minimum": 0, "type": "integer" },
             "nativeRunId": { "type": "string" },
@@ -8020,6 +8025,7 @@
           "automation": {
             "additionalProperties": false,
             "properties": {
+              "action": { "enum": ["task", "plan"], "type": "string" },
               "createdAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
               "dayOfWeek": { "maximum": 6, "minimum": 0, "type": "integer" },
               "enabled": { "type": "boolean" },
@@ -8052,6 +8058,7 @@
               "expectedConfiguration": {
                 "additionalProperties": false,
                 "properties": {
+                  "action": { "enum": ["task", "plan"], "type": "string" },
                   "createdAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                   "dayOfWeek": { "maximum": 6, "minimum": 0, "type": "integer" },
                   "enabled": { "type": "boolean" },
@@ -8439,6 +8446,7 @@
                     "required": ["version", "steps"],
                     "type": "object"
                   },
+                  "review": { "type": "boolean" },
                   "runAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                   "runtimeMode": {
                     "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
@@ -8854,6 +8862,7 @@
                 "required": ["version", "steps"],
                 "type": "object"
               },
+              "review": { "type": "boolean" },
               "runAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
               "runtimeMode": {
                 "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
@@ -8930,6 +8939,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "action": { "enum": ["task", "plan"], "type": "string" },
           "createdAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
           "dayOfWeek": { "maximum": 6, "minimum": 0, "type": "integer" },
           "enabled": { "type": "boolean" },
@@ -9284,6 +9294,7 @@
             "required": ["version", "steps"],
             "type": "object"
           },
+          "review": { "type": "boolean" },
           "runAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
           "runtimeMode": {
             "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
@@ -11965,7 +11976,8 @@
                   "automation",
                   "steward",
                   "goal",
-                  "mobile"
+                  "mobile",
+                  "assistant"
                 ],
                 "type": "string"
               },
@@ -12388,6 +12400,16 @@
           },
           "sessionId": { "type": "string" },
           "source": { "enum": ["manual", "goal", "steward", "automation"], "type": "string" },
+          "sprintIntent": {
+            "additionalProperties": false,
+            "properties": {
+              "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+            },
+            "required": ["environmentId", "sprintId"],
+            "type": "object"
+          },
           "startedAt": { "type": "number" },
           "status": {
             "enum": ["todo", "queued", "running", "verifying", "review", "done", "blocked"],
@@ -16041,7 +16063,8 @@
                         "automation",
                         "steward",
                         "goal",
-                        "mobile"
+                        "mobile",
+                        "assistant"
                       ],
                       "type": "string"
                     },
@@ -16490,6 +16513,16 @@
                 },
                 "sessionId": { "type": "string" },
                 "source": { "enum": ["manual", "goal", "steward", "automation"], "type": "string" },
+                "sprintIntent": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                    "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                    "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+                  },
+                  "required": ["environmentId", "sprintId"],
+                  "type": "object"
+                },
                 "startedAt": { "type": "number" },
                 "status": {
                   "enum": ["todo", "queued", "running", "verifying", "review", "done", "blocked"],
@@ -20887,7 +20920,8 @@
                               "automation",
                               "steward",
                               "goal",
-                              "mobile"
+                              "mobile",
+                              "assistant"
                             ],
                             "type": "string"
                           },
@@ -21378,6 +21412,16 @@
                       "source": {
                         "enum": ["manual", "goal", "steward", "automation"],
                         "type": "string"
+                      },
+                      "sprintIntent": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                          "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                          "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+                        },
+                        "required": ["environmentId", "sprintId"],
+                        "type": "object"
                       },
                       "startedAt": { "type": "number" },
                       "status": {
@@ -32532,6 +32576,8 @@
         "properties": {
           "approvePlan": { "type": "boolean" },
           "autoMerge": { "type": "boolean" },
+          "automationId": { "type": "string" },
+          "automationRunId": { "type": "string" },
           "awaitingOwnerRestart": { "type": "boolean" },
           "budget": {
             "additionalProperties": false,
@@ -32905,6 +32951,31 @@
             "propertyNames": { "type": "string" },
             "type": "object"
           },
+          "origin": {
+            "additionalProperties": false,
+            "properties": {
+              "automationRunId": { "type": "string" },
+              "kind": {
+                "enum": [
+                  "board",
+                  "session",
+                  "crew",
+                  "room",
+                  "voice",
+                  "automation",
+                  "steward",
+                  "goal",
+                  "mobile",
+                  "assistant"
+                ],
+                "type": "string"
+              },
+              "messageId": { "type": "string" },
+              "sessionId": { "type": "string" }
+            },
+            "required": ["kind"],
+            "type": "object"
+          },
           "plan": {
             "additionalProperties": false,
             "properties": {
@@ -33003,6 +33074,16 @@
           "runtimeMode": {
             "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
             "type": "string"
+          },
+          "sprintIntent": {
+            "additionalProperties": false,
+            "properties": {
+              "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+            },
+            "required": ["environmentId", "sprintId"],
+            "type": "object"
           },
           "status": {
             "enum": ["planning", "awaiting-approval", "running", "done", "blocked", "cancelled"],
@@ -33083,6 +33164,8 @@
         "properties": {
           "approvePlan": { "type": "boolean" },
           "autoMerge": { "type": "boolean" },
+          "automationId": { "type": "string" },
+          "automationRunId": { "type": "string" },
           "awaitingOwnerRestart": { "type": "boolean" },
           "budget": {
             "additionalProperties": false,
@@ -33456,6 +33539,31 @@
             "propertyNames": { "type": "string" },
             "type": "object"
           },
+          "origin": {
+            "additionalProperties": false,
+            "properties": {
+              "automationRunId": { "type": "string" },
+              "kind": {
+                "enum": [
+                  "board",
+                  "session",
+                  "crew",
+                  "room",
+                  "voice",
+                  "automation",
+                  "steward",
+                  "goal",
+                  "mobile",
+                  "assistant"
+                ],
+                "type": "string"
+              },
+              "messageId": { "type": "string" },
+              "sessionId": { "type": "string" }
+            },
+            "required": ["kind"],
+            "type": "object"
+          },
           "plan": {
             "additionalProperties": false,
             "properties": {
@@ -33555,6 +33663,16 @@
             "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
             "type": "string"
           },
+          "sprintIntent": {
+            "additionalProperties": false,
+            "properties": {
+              "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+            },
+            "required": ["environmentId", "sprintId"],
+            "type": "object"
+          },
           "status": {
             "enum": ["planning", "awaiting-approval", "running", "done", "blocked", "cancelled"],
             "type": "string"
@@ -33628,6 +33746,8 @@
             "properties": {
               "approvePlan": { "type": "boolean" },
               "autoMerge": { "type": "boolean" },
+              "automationId": { "type": "string" },
+              "automationRunId": { "type": "string" },
               "budget": {
                 "additionalProperties": false,
                 "properties": {
@@ -33792,6 +33912,31 @@
                 "propertyNames": { "type": "string" },
                 "type": "object"
               },
+              "origin": {
+                "additionalProperties": false,
+                "properties": {
+                  "automationRunId": { "type": "string" },
+                  "kind": {
+                    "enum": [
+                      "board",
+                      "session",
+                      "crew",
+                      "room",
+                      "voice",
+                      "automation",
+                      "steward",
+                      "goal",
+                      "mobile",
+                      "assistant"
+                    ],
+                    "type": "string"
+                  },
+                  "messageId": { "type": "string" },
+                  "sessionId": { "type": "string" }
+                },
+                "required": ["kind"],
+                "type": "object"
+              },
               "planApprovalPolicy": { "enum": ["always", "large", "never"], "type": "string" },
               "plannerExecution": {
                 "additionalProperties": false,
@@ -33829,6 +33974,16 @@
               "runtimeMode": {
                 "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
                 "type": "string"
+              },
+              "sprintIntent": {
+                "additionalProperties": false,
+                "properties": {
+                  "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                  "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                  "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+                },
+                "required": ["environmentId", "sprintId"],
+                "type": "object"
               },
               "title": { "type": "string" },
               "verifyDefaults": {
@@ -33881,6 +34036,8 @@
         "properties": {
           "approvePlan": { "type": "boolean" },
           "autoMerge": { "type": "boolean" },
+          "automationId": { "type": "string" },
+          "automationRunId": { "type": "string" },
           "awaitingOwnerRestart": { "type": "boolean" },
           "budget": {
             "additionalProperties": false,
@@ -34254,6 +34411,31 @@
             "propertyNames": { "type": "string" },
             "type": "object"
           },
+          "origin": {
+            "additionalProperties": false,
+            "properties": {
+              "automationRunId": { "type": "string" },
+              "kind": {
+                "enum": [
+                  "board",
+                  "session",
+                  "crew",
+                  "room",
+                  "voice",
+                  "automation",
+                  "steward",
+                  "goal",
+                  "mobile",
+                  "assistant"
+                ],
+                "type": "string"
+              },
+              "messageId": { "type": "string" },
+              "sessionId": { "type": "string" }
+            },
+            "required": ["kind"],
+            "type": "object"
+          },
           "plan": {
             "additionalProperties": false,
             "properties": {
@@ -34352,6 +34534,16 @@
           "runtimeMode": {
             "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
             "type": "string"
+          },
+          "sprintIntent": {
+            "additionalProperties": false,
+            "properties": {
+              "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+            },
+            "required": ["environmentId", "sprintId"],
+            "type": "object"
           },
           "status": {
             "enum": ["planning", "awaiting-approval", "running", "done", "blocked", "cancelled"],
@@ -34460,6 +34652,8 @@
         "properties": {
           "approvePlan": { "type": "boolean" },
           "autoMerge": { "type": "boolean" },
+          "automationId": { "type": "string" },
+          "automationRunId": { "type": "string" },
           "awaitingOwnerRestart": { "type": "boolean" },
           "budget": {
             "additionalProperties": false,
@@ -34833,6 +35027,31 @@
             "propertyNames": { "type": "string" },
             "type": "object"
           },
+          "origin": {
+            "additionalProperties": false,
+            "properties": {
+              "automationRunId": { "type": "string" },
+              "kind": {
+                "enum": [
+                  "board",
+                  "session",
+                  "crew",
+                  "room",
+                  "voice",
+                  "automation",
+                  "steward",
+                  "goal",
+                  "mobile",
+                  "assistant"
+                ],
+                "type": "string"
+              },
+              "messageId": { "type": "string" },
+              "sessionId": { "type": "string" }
+            },
+            "required": ["kind"],
+            "type": "object"
+          },
           "plan": {
             "additionalProperties": false,
             "properties": {
@@ -34932,6 +35151,16 @@
             "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
             "type": "string"
           },
+          "sprintIntent": {
+            "additionalProperties": false,
+            "properties": {
+              "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+            },
+            "required": ["environmentId", "sprintId"],
+            "type": "object"
+          },
           "status": {
             "enum": ["planning", "awaiting-approval", "running", "done", "blocked", "cancelled"],
             "type": "string"
@@ -35011,6 +35240,8 @@
           "properties": {
             "approvePlan": { "type": "boolean" },
             "autoMerge": { "type": "boolean" },
+            "automationId": { "type": "string" },
+            "automationRunId": { "type": "string" },
             "awaitingOwnerRestart": { "type": "boolean" },
             "budget": {
               "additionalProperties": false,
@@ -35390,6 +35621,31 @@
               "propertyNames": { "type": "string" },
               "type": "object"
             },
+            "origin": {
+              "additionalProperties": false,
+              "properties": {
+                "automationRunId": { "type": "string" },
+                "kind": {
+                  "enum": [
+                    "board",
+                    "session",
+                    "crew",
+                    "room",
+                    "voice",
+                    "automation",
+                    "steward",
+                    "goal",
+                    "mobile",
+                    "assistant"
+                  ],
+                  "type": "string"
+                },
+                "messageId": { "type": "string" },
+                "sessionId": { "type": "string" }
+              },
+              "required": ["kind"],
+              "type": "object"
+            },
             "plan": {
               "additionalProperties": false,
               "properties": {
@@ -35493,6 +35749,16 @@
               "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
               "type": "string"
             },
+            "sprintIntent": {
+              "additionalProperties": false,
+              "properties": {
+                "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+              },
+              "required": ["environmentId", "sprintId"],
+              "type": "object"
+            },
             "status": {
               "enum": ["planning", "awaiting-approval", "running", "done", "blocked", "cancelled"],
               "type": "string"
@@ -35578,6 +35844,8 @@
         "properties": {
           "approvePlan": { "type": "boolean" },
           "autoMerge": { "type": "boolean" },
+          "automationId": { "type": "string" },
+          "automationRunId": { "type": "string" },
           "awaitingOwnerRestart": { "type": "boolean" },
           "budget": {
             "additionalProperties": false,
@@ -35951,6 +36219,31 @@
             "propertyNames": { "type": "string" },
             "type": "object"
           },
+          "origin": {
+            "additionalProperties": false,
+            "properties": {
+              "automationRunId": { "type": "string" },
+              "kind": {
+                "enum": [
+                  "board",
+                  "session",
+                  "crew",
+                  "room",
+                  "voice",
+                  "automation",
+                  "steward",
+                  "goal",
+                  "mobile",
+                  "assistant"
+                ],
+                "type": "string"
+              },
+              "messageId": { "type": "string" },
+              "sessionId": { "type": "string" }
+            },
+            "required": ["kind"],
+            "type": "object"
+          },
           "plan": {
             "additionalProperties": false,
             "properties": {
@@ -36049,6 +36342,16 @@
           "runtimeMode": {
             "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
             "type": "string"
+          },
+          "sprintIntent": {
+            "additionalProperties": false,
+            "properties": {
+              "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+            },
+            "required": ["environmentId", "sprintId"],
+            "type": "object"
           },
           "status": {
             "enum": ["planning", "awaiting-approval", "running", "done", "blocked", "cancelled"],
@@ -36153,6 +36456,8 @@
         "properties": {
           "approvePlan": { "type": "boolean" },
           "autoMerge": { "type": "boolean" },
+          "automationId": { "type": "string" },
+          "automationRunId": { "type": "string" },
           "awaitingOwnerRestart": { "type": "boolean" },
           "budget": {
             "additionalProperties": false,
@@ -36526,6 +36831,31 @@
             "propertyNames": { "type": "string" },
             "type": "object"
           },
+          "origin": {
+            "additionalProperties": false,
+            "properties": {
+              "automationRunId": { "type": "string" },
+              "kind": {
+                "enum": [
+                  "board",
+                  "session",
+                  "crew",
+                  "room",
+                  "voice",
+                  "automation",
+                  "steward",
+                  "goal",
+                  "mobile",
+                  "assistant"
+                ],
+                "type": "string"
+              },
+              "messageId": { "type": "string" },
+              "sessionId": { "type": "string" }
+            },
+            "required": ["kind"],
+            "type": "object"
+          },
           "plan": {
             "additionalProperties": false,
             "properties": {
@@ -36624,6 +36954,16 @@
           "runtimeMode": {
             "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
             "type": "string"
+          },
+          "sprintIntent": {
+            "additionalProperties": false,
+            "properties": {
+              "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+            },
+            "required": ["environmentId", "sprintId"],
+            "type": "object"
           },
           "status": {
             "enum": ["planning", "awaiting-approval", "running", "done", "blocked", "cancelled"],
@@ -51999,6 +52339,16 @@
                         "goalId": { "type": "string" },
                         "id": { "type": "string" },
                         "projectId": { "type": "string" },
+                        "sprintIntent": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                            "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                            "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+                          },
+                          "required": ["environmentId", "sprintId"],
+                          "type": "object"
+                        },
                         "status": {
                           "enum": [
                             "todo",
@@ -52045,6 +52395,16 @@
                         "goalId": { "type": "string" },
                         "id": { "type": "string" },
                         "projectId": { "type": "string" },
+                        "sprintIntent": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                            "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                            "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+                          },
+                          "required": ["environmentId", "sprintId"],
+                          "type": "object"
+                        },
                         "status": {
                           "enum": [
                             "todo",
@@ -52125,6 +52485,24 @@
                 "sprintId": { "type": ["string", "null"] }
               },
               "required": ["environmentId", "goalId", "sprintId", "revision"],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "intentFailures": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "environmentId": { "type": "string" },
+                "projectId": { "type": "string" },
+                "reason": {
+                  "enum": ["sprint_missing", "sprint_closed", "project_outside"],
+                  "type": "string"
+                },
+                "sprintId": { "type": "string" },
+                "taskId": { "type": "string" }
+              },
+              "required": ["environmentId", "projectId", "taskId", "sprintId", "reason"],
               "type": "object"
             },
             "type": "array"
@@ -54051,7 +54429,8 @@
                   "automation",
                   "steward",
                   "goal",
-                  "mobile"
+                  "mobile",
+                  "assistant"
                 ],
                 "type": "string"
               },
@@ -54474,6 +54853,16 @@
           },
           "sessionId": { "type": "string" },
           "source": { "enum": ["manual", "goal", "steward", "automation"], "type": "string" },
+          "sprintIntent": {
+            "additionalProperties": false,
+            "properties": {
+              "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+            },
+            "required": ["environmentId", "sprintId"],
+            "type": "object"
+          },
           "startedAt": { "type": "number" },
           "status": {
             "enum": ["todo", "queued", "running", "verifying", "review", "done", "blocked"],
@@ -55216,7 +55605,8 @@
                   "automation",
                   "steward",
                   "goal",
-                  "mobile"
+                  "mobile",
+                  "assistant"
                 ],
                 "type": "string"
               },
@@ -55639,6 +56029,16 @@
           },
           "sessionId": { "type": "string" },
           "source": { "enum": ["manual", "goal", "steward", "automation"], "type": "string" },
+          "sprintIntent": {
+            "additionalProperties": false,
+            "properties": {
+              "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+            },
+            "required": ["environmentId", "sprintId"],
+            "type": "object"
+          },
           "startedAt": { "type": "number" },
           "status": {
             "enum": ["todo", "queued", "running", "verifying", "review", "done", "blocked"],
@@ -56359,7 +56759,8 @@
                     "automation",
                     "steward",
                     "goal",
-                    "mobile"
+                    "mobile",
+                    "assistant"
                   ],
                   "type": "string"
                 },
@@ -56789,6 +57190,16 @@
             },
             "sessionId": { "type": "string" },
             "source": { "enum": ["manual", "goal", "steward", "automation"], "type": "string" },
+            "sprintIntent": {
+              "additionalProperties": false,
+              "properties": {
+                "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+              },
+              "required": ["environmentId", "sprintId"],
+              "type": "object"
+            },
             "startedAt": { "type": "number" },
             "status": {
               "enum": ["todo", "queued", "running", "verifying", "review", "done", "blocked"],
@@ -57463,7 +57874,8 @@
                   "automation",
                   "steward",
                   "goal",
-                  "mobile"
+                  "mobile",
+                  "assistant"
                 ],
                 "type": "string"
               },
@@ -57886,6 +58298,16 @@
           },
           "sessionId": { "type": "string" },
           "source": { "enum": ["manual", "goal", "steward", "automation"], "type": "string" },
+          "sprintIntent": {
+            "additionalProperties": false,
+            "properties": {
+              "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+            },
+            "required": ["environmentId", "sprintId"],
+            "type": "object"
+          },
           "startedAt": { "type": "number" },
           "status": {
             "enum": ["todo", "queued", "running", "verifying", "review", "done", "blocked"],
@@ -58555,7 +58977,8 @@
                   "automation",
                   "steward",
                   "goal",
-                  "mobile"
+                  "mobile",
+                  "assistant"
                 ],
                 "type": "string"
               },
@@ -58978,6 +59401,16 @@
           },
           "sessionId": { "type": "string" },
           "source": { "enum": ["manual", "goal", "steward", "automation"], "type": "string" },
+          "sprintIntent": {
+            "additionalProperties": false,
+            "properties": {
+              "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+            },
+            "required": ["environmentId", "sprintId"],
+            "type": "object"
+          },
           "startedAt": { "type": "number" },
           "status": {
             "enum": ["todo", "queued", "running", "verifying", "review", "done", "blocked"],
@@ -59648,7 +60081,8 @@
                   "automation",
                   "steward",
                   "goal",
-                  "mobile"
+                  "mobile",
+                  "assistant"
                 ],
                 "type": "string"
               },
@@ -60071,6 +60505,16 @@
           },
           "sessionId": { "type": "string" },
           "source": { "enum": ["manual", "goal", "steward", "automation"], "type": "string" },
+          "sprintIntent": {
+            "additionalProperties": false,
+            "properties": {
+              "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+            },
+            "required": ["environmentId", "sprintId"],
+            "type": "object"
+          },
           "startedAt": { "type": "number" },
           "status": {
             "enum": ["todo", "queued", "running", "verifying", "review", "done", "blocked"],
@@ -61013,7 +61457,8 @@
                           "automation",
                           "steward",
                           "goal",
-                          "mobile"
+                          "mobile",
+                          "assistant"
                         ],
                         "type": "string"
                       },
@@ -61489,6 +61934,16 @@
                     "enum": ["manual", "goal", "steward", "automation"],
                     "type": "string"
                   },
+                  "sprintIntent": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                      "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                      "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+                    },
+                    "required": ["environmentId", "sprintId"],
+                    "type": "object"
+                  },
                   "startedAt": { "type": "number" },
                   "status": {
                     "enum": ["todo", "queued", "running", "verifying", "review", "done", "blocked"],
@@ -61888,7 +62343,8 @@
                       "automation",
                       "steward",
                       "goal",
-                      "mobile"
+                      "mobile",
+                      "assistant"
                     ],
                     "type": "string"
                   },
@@ -62330,6 +62786,16 @@
               },
               "sessionId": { "type": "string" },
               "source": { "enum": ["manual", "goal", "steward", "automation"], "type": "string" },
+              "sprintIntent": {
+                "additionalProperties": false,
+                "properties": {
+                  "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                  "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                  "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+                },
+                "required": ["environmentId", "sprintId"],
+                "type": "object"
+              },
               "startedAt": { "type": "number" },
               "status": {
                 "enum": ["todo", "queued", "running", "verifying", "review", "done", "blocked"],
@@ -63029,7 +63495,8 @@
                     "automation",
                     "steward",
                     "goal",
-                    "mobile"
+                    "mobile",
+                    "assistant"
                   ],
                   "type": "string"
                 },
@@ -63459,6 +63926,16 @@
             },
             "sessionId": { "type": "string" },
             "source": { "enum": ["manual", "goal", "steward", "automation"], "type": "string" },
+            "sprintIntent": {
+              "additionalProperties": false,
+              "properties": {
+                "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+              },
+              "required": ["environmentId", "sprintId"],
+              "type": "object"
+            },
             "startedAt": { "type": "number" },
             "status": {
               "enum": ["todo", "queued", "running", "verifying", "review", "done", "blocked"],
@@ -64139,7 +64616,8 @@
                   "automation",
                   "steward",
                   "goal",
-                  "mobile"
+                  "mobile",
+                  "assistant"
                 ],
                 "type": "string"
               },
@@ -64562,6 +65040,16 @@
           },
           "sessionId": { "type": "string" },
           "source": { "enum": ["manual", "goal", "steward", "automation"], "type": "string" },
+          "sprintIntent": {
+            "additionalProperties": false,
+            "properties": {
+              "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+            },
+            "required": ["environmentId", "sprintId"],
+            "type": "object"
+          },
           "startedAt": { "type": "number" },
           "status": {
             "enum": ["todo", "queued", "running", "verifying", "review", "done", "blocked"],
@@ -65228,7 +65716,8 @@
                   "automation",
                   "steward",
                   "goal",
-                  "mobile"
+                  "mobile",
+                  "assistant"
                 ],
                 "type": "string"
               },
@@ -65651,6 +66140,16 @@
           },
           "sessionId": { "type": "string" },
           "source": { "enum": ["manual", "goal", "steward", "automation"], "type": "string" },
+          "sprintIntent": {
+            "additionalProperties": false,
+            "properties": {
+              "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+            },
+            "required": ["environmentId", "sprintId"],
+            "type": "object"
+          },
           "startedAt": { "type": "number" },
           "status": {
             "enum": ["todo", "queued", "running", "verifying", "review", "done", "blocked"],
@@ -66593,7 +67092,8 @@
                           "automation",
                           "steward",
                           "goal",
-                          "mobile"
+                          "mobile",
+                          "assistant"
                         ],
                         "type": "string"
                       },
@@ -67069,6 +67569,16 @@
                     "enum": ["manual", "goal", "steward", "automation"],
                     "type": "string"
                   },
+                  "sprintIntent": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                      "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                      "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+                    },
+                    "required": ["environmentId", "sprintId"],
+                    "type": "object"
+                  },
                   "startedAt": { "type": "number" },
                   "status": {
                     "enum": ["todo", "queued", "running", "verifying", "review", "done", "blocked"],
@@ -67468,7 +67978,8 @@
                       "automation",
                       "steward",
                       "goal",
-                      "mobile"
+                      "mobile",
+                      "assistant"
                     ],
                     "type": "string"
                   },
@@ -67910,6 +68421,16 @@
               },
               "sessionId": { "type": "string" },
               "source": { "enum": ["manual", "goal", "steward", "automation"], "type": "string" },
+              "sprintIntent": {
+                "additionalProperties": false,
+                "properties": {
+                  "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                  "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                  "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+                },
+                "required": ["environmentId", "sprintId"],
+                "type": "object"
+              },
               "startedAt": { "type": "number" },
               "status": {
                 "enum": ["todo", "queued", "running", "verifying", "review", "done", "blocked"],
@@ -68551,7 +69072,8 @@
                   "automation",
                   "steward",
                   "goal",
-                  "mobile"
+                  "mobile",
+                  "assistant"
                 ],
                 "type": "string"
               },
@@ -68974,6 +69496,16 @@
           },
           "sessionId": { "type": "string" },
           "source": { "enum": ["manual", "goal", "steward", "automation"], "type": "string" },
+          "sprintIntent": {
+            "additionalProperties": false,
+            "properties": {
+              "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+            },
+            "required": ["environmentId", "sprintId"],
+            "type": "object"
+          },
           "startedAt": { "type": "number" },
           "status": {
             "enum": ["todo", "queued", "running", "verifying", "review", "done", "blocked"],
@@ -69686,7 +70218,8 @@
                   "automation",
                   "steward",
                   "goal",
-                  "mobile"
+                  "mobile",
+                  "assistant"
                 ],
                 "type": "string"
               },
@@ -70109,6 +70642,16 @@
           },
           "sessionId": { "type": "string" },
           "source": { "enum": ["manual", "goal", "steward", "automation"], "type": "string" },
+          "sprintIntent": {
+            "additionalProperties": false,
+            "properties": {
+              "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+            },
+            "required": ["environmentId", "sprintId"],
+            "type": "object"
+          },
           "startedAt": { "type": "number" },
           "status": {
             "enum": ["todo", "queued", "running", "verifying", "review", "done", "blocked"],
@@ -71324,6 +71867,424 @@
         "additionalProperties": false,
         "properties": { "queued": { "type": "boolean" } },
         "required": ["queued"],
+        "type": "object"
+      },
+      "retry": "never",
+      "scope": "device"
+    },
+    "work.compose": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "wait-only",
+      "controlTypes": [],
+      "cost": "read",
+      "kind": "control",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "draft": {
+            "additionalProperties": false,
+            "properties": {
+              "autoMerge": { "type": "boolean" },
+              "budget": {
+                "additionalProperties": false,
+                "properties": {
+                  "maxAgentMinutes": { "type": "number" },
+                  "maxAttempts": { "type": "number" },
+                  "maxTokens": { "type": "number" },
+                  "warningPercent": { "type": "number" }
+                },
+                "type": "object"
+              },
+              "continueUntilDone": { "type": "boolean" },
+              "execution": {
+                "additionalProperties": false,
+                "properties": {
+                  "harness": {
+                    "enum": [
+                      "codex",
+                      "claude",
+                      "cursor",
+                      "grok",
+                      "opencode",
+                      "pi",
+                      "omp",
+                      "fx",
+                      "hermes",
+                      "antigravity",
+                      "acp"
+                    ],
+                    "type": "string"
+                  },
+                  "model": { "maxLength": 200, "type": "string" },
+                  "modelChoice": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": { "kind": { "const": "default", "type": "string" } },
+                        "required": ["kind"],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": { "kind": { "const": "order", "type": "string" } },
+                        "required": ["kind"],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": { "const": "pool", "type": "string" },
+                          "poolId": { "maxLength": 200, "minLength": 1, "type": "string" }
+                        },
+                        "required": ["kind", "poolId"],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": { "kind": { "const": "fixed", "type": "string" } },
+                        "required": ["kind"],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "modelSettings": {
+                    "additionalProperties": { "type": "string" },
+                    "propertyNames": { "type": "string" },
+                    "type": "object"
+                  },
+                  "providerAccountId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                  "runtimeMode": {
+                    "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
+                    "type": "string"
+                  }
+                },
+                "required": ["harness", "model", "runtimeMode"],
+                "type": "object"
+              },
+              "executor": {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": { "kind": { "const": "agent", "type": "string" } },
+                    "required": ["kind"],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "crewDefinitionId": { "maxLength": 64, "minLength": 1, "type": "string" },
+                      "kind": { "const": "crew", "type": "string" }
+                    },
+                    "required": ["kind", "crewDefinitionId"],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": { "kind": { "const": "auto", "type": "string" } },
+                    "required": ["kind"],
+                    "type": "object"
+                  }
+                ]
+              },
+              "helpers": {
+                "additionalProperties": false,
+                "properties": {
+                  "advisor": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "harness": {
+                            "enum": [
+                              "codex",
+                              "claude",
+                              "cursor",
+                              "grok",
+                              "opencode",
+                              "pi",
+                              "omp",
+                              "fx",
+                              "hermes",
+                              "antigravity",
+                              "acp"
+                            ],
+                            "type": "string"
+                          },
+                          "model": { "maxLength": 200, "minLength": 1, "type": "string" },
+                          "providerAccountId": { "maxLength": 64, "minLength": 1, "type": "string" }
+                        },
+                        "required": ["harness", "model"],
+                        "type": "object"
+                      },
+                      { "type": "null" }
+                    ]
+                  },
+                  "maxEffort": { "maxLength": 40, "type": "string" },
+                  "mode": { "enum": ["settings", "off", "use"], "type": "string" },
+                  "models": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "harness": {
+                          "enum": [
+                            "codex",
+                            "claude",
+                            "cursor",
+                            "grok",
+                            "opencode",
+                            "pi",
+                            "omp",
+                            "fx",
+                            "hermes",
+                            "antigravity",
+                            "acp"
+                          ],
+                          "type": "string"
+                        },
+                        "model": { "maxLength": 200, "minLength": 1, "type": "string" },
+                        "providerAccountId": { "maxLength": 64, "minLength": 1, "type": "string" }
+                      },
+                      "required": ["harness", "model"],
+                      "type": "object"
+                    },
+                    "maxItems": 24,
+                    "type": "array"
+                  }
+                },
+                "required": ["mode"],
+                "type": "object"
+              },
+              "maxRunMinutes": { "maximum": 10080, "minimum": 1, "type": "integer" },
+              "origin": {
+                "additionalProperties": false,
+                "properties": {
+                  "automationRunId": { "type": "string" },
+                  "kind": {
+                    "enum": [
+                      "board",
+                      "session",
+                      "crew",
+                      "room",
+                      "voice",
+                      "automation",
+                      "steward",
+                      "goal",
+                      "mobile",
+                      "assistant"
+                    ],
+                    "type": "string"
+                  },
+                  "messageId": { "type": "string" },
+                  "sessionId": { "type": "string" }
+                },
+                "required": ["kind"],
+                "type": "object"
+              },
+              "plan": {
+                "additionalProperties": false,
+                "properties": {
+                  "approvePlan": { "type": "boolean" },
+                  "finalReview": { "type": "boolean" },
+                  "maxRunningTasks": { "maximum": 20, "minimum": 1, "type": "integer" }
+                },
+                "type": "object"
+              },
+              "projectIds": {
+                "items": { "maxLength": 200, "minLength": 1, "type": "string" },
+                "maxItems": 8,
+                "type": "array"
+              },
+              "request": { "maxLength": 256000, "minLength": 1, "type": "string" },
+              "requestId": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "review": {
+                "additionalProperties": false,
+                "properties": {
+                  "enabled": { "type": "boolean" },
+                  "reviewer": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "harness": {
+                            "enum": [
+                              "codex",
+                              "claude",
+                              "cursor",
+                              "grok",
+                              "opencode",
+                              "pi",
+                              "omp",
+                              "fx",
+                              "hermes",
+                              "antigravity",
+                              "acp"
+                            ],
+                            "type": "string"
+                          },
+                          "instructions": { "type": "string" },
+                          "model": { "type": "string" },
+                          "modelSettings": {
+                            "additionalProperties": { "type": "string" },
+                            "propertyNames": { "type": "string" },
+                            "type": "object"
+                          },
+                          "providerAccountId": { "minLength": 1, "type": "string" }
+                        },
+                        "required": ["harness", "model", "modelSettings", "instructions"],
+                        "type": "object"
+                      },
+                      { "type": "null" }
+                    ]
+                  },
+                  "verifyCommand": { "maxLength": 2000, "minLength": 1, "type": "string" }
+                },
+                "type": "object"
+              },
+              "shape": { "enum": ["task", "plan"], "type": "string" },
+              "sprintIntent": {
+                "additionalProperties": false,
+                "properties": {
+                  "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                  "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                  "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+                },
+                "required": ["environmentId", "sprintId"],
+                "type": "object"
+              },
+              "title": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "when": {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": { "kind": { "const": "now", "type": "string" } },
+                    "required": ["kind"],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": { "kind": { "const": "later", "type": "string" } },
+                    "required": ["kind"],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": { "const": "repeat", "type": "string" },
+                      "limits": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "maxRunsPerDay": { "maximum": 1000, "minimum": 1, "type": "integer" },
+                          "missedRunGraceMinutes": {
+                            "maximum": 43200,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "schedule": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "dayOfWeek": { "maximum": 6, "minimum": 0, "type": "integer" },
+                          "minute": { "maximum": 59, "minimum": 0, "type": "integer" },
+                          "runAt": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+                          "scheduleKind": {
+                            "enum": ["hourly", "daily", "weekdays", "weekly", "once"],
+                            "type": "string"
+                          },
+                          "time": { "maxLength": 5, "type": "string" }
+                        },
+                        "required": ["scheduleKind", "minute", "time", "dayOfWeek"],
+                        "type": "object"
+                      },
+                      "trigger": {
+                        "oneOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": { "const": "continuous", "type": "string" },
+                              "minimumGapMinutes": {
+                                "maximum": 10080,
+                                "minimum": 1,
+                                "type": "integer"
+                              }
+                            },
+                            "required": ["kind", "minimumGapMinutes"],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "event": {
+                                "enum": [
+                                  "task.finished",
+                                  "task.blocked",
+                                  "session.waiting",
+                                  "automation.failed"
+                                ],
+                                "type": "string"
+                              },
+                              "kind": { "const": "event", "type": "string" }
+                            },
+                            "required": ["kind", "event"],
+                            "type": "object"
+                          }
+                        ]
+                      }
+                    },
+                    "required": ["kind"],
+                    "type": "object"
+                  }
+                ]
+              },
+              "workspace": {
+                "additionalProperties": false,
+                "properties": {
+                  "isolate": { "type": "boolean" },
+                  "targets": {
+                    "additionalProperties": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "baseBranch": { "type": "string" },
+                        "branchName": { "type": "string" },
+                        "checkoutCwd": { "type": "string" }
+                      },
+                      "type": "object"
+                    },
+                    "propertyNames": { "maxLength": 200, "minLength": 1, "type": "string" },
+                    "type": "object"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "required": [
+              "requestId",
+              "request",
+              "projectIds",
+              "shape",
+              "when",
+              "execution",
+              "origin"
+            ],
+            "type": "object"
+          }
+        },
+        "required": ["draft"],
+        "type": "object"
+      },
+      "requiredCapability": "work.compose.v1",
+      "responseTimeoutMs": 12000,
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "id": { "maxLength": 200, "minLength": 1, "type": "string" },
+          "kind": { "enum": ["task", "goal", "automation"], "type": "string" },
+          "sprint": { "const": "pending", "type": "string" }
+        },
+        "required": ["kind", "id"],
         "type": "object"
       },
       "retry": "never",
@@ -84671,6 +85632,24 @@
                               "goalId": { "type": "string" },
                               "id": { "type": "string" },
                               "projectId": { "type": "string" },
+                              "sprintIntent": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "environmentId": {
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "sprintId": {
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+                                },
+                                "required": ["environmentId", "sprintId"],
+                                "type": "object"
+                              },
                               "status": {
                                 "enum": [
                                   "todo",
@@ -84717,6 +85696,24 @@
                               "goalId": { "type": "string" },
                               "id": { "type": "string" },
                               "projectId": { "type": "string" },
+                              "sprintIntent": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "environmentId": {
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "sprintId": {
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+                                },
+                                "required": ["environmentId", "sprintId"],
+                                "type": "object"
+                              },
                               "status": {
                                 "enum": [
                                   "todo",
@@ -84911,6 +85908,7 @@
                 "automation": {
                   "additionalProperties": false,
                   "properties": {
+                    "action": { "enum": ["task", "plan"], "type": "string" },
                     "createdAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                     "dayOfWeek": { "maximum": 6, "minimum": 0, "type": "integer" },
                     "enabled": { "type": "boolean" },
@@ -84947,6 +85945,7 @@
                     "expectedConfiguration": {
                       "additionalProperties": false,
                       "properties": {
+                        "action": { "enum": ["task", "plan"], "type": "string" },
                         "createdAt": {
                           "maximum": 9007199254740991,
                           "minimum": 0,
@@ -85381,6 +86380,7 @@
                           "required": ["version", "steps"],
                           "type": "object"
                         },
+                        "review": { "type": "boolean" },
                         "runAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                         "runtimeMode": {
                           "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
@@ -85835,6 +86835,7 @@
                       "required": ["version", "steps"],
                       "type": "object"
                     },
+                    "review": { "type": "boolean" },
                     "runAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                     "runtimeMode": {
                       "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
@@ -86373,6 +87374,8 @@
                   "properties": {
                     "approvePlan": { "type": "boolean" },
                     "autoMerge": { "type": "boolean" },
+                    "automationId": { "type": "string" },
+                    "automationRunId": { "type": "string" },
                     "budget": {
                       "additionalProperties": false,
                       "properties": {
@@ -86549,6 +87552,31 @@
                       "propertyNames": { "type": "string" },
                       "type": "object"
                     },
+                    "origin": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "automationRunId": { "type": "string" },
+                        "kind": {
+                          "enum": [
+                            "board",
+                            "session",
+                            "crew",
+                            "room",
+                            "voice",
+                            "automation",
+                            "steward",
+                            "goal",
+                            "mobile",
+                            "assistant"
+                          ],
+                          "type": "string"
+                        },
+                        "messageId": { "type": "string" },
+                        "sessionId": { "type": "string" }
+                      },
+                      "required": ["kind"],
+                      "type": "object"
+                    },
                     "planApprovalPolicy": {
                       "enum": ["always", "large", "never"],
                       "type": "string"
@@ -86589,6 +87617,16 @@
                     "runtimeMode": {
                       "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
                       "type": "string"
+                    },
+                    "sprintIntent": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                        "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                        "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+                      },
+                      "required": ["environmentId", "sprintId"],
+                      "type": "object"
                     },
                     "title": { "type": "string" },
                     "verifyDefaults": {
@@ -86800,6 +87838,434 @@
               "additionalProperties": false,
               "properties": { "goalId": { "type": "string" }, "withTasks": { "type": "boolean" } },
               "required": ["goalId"],
+              "type": "object"
+            }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "work.compose", "type": "string" },
+            "params": {
+              "additionalProperties": false,
+              "properties": {
+                "draft": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "autoMerge": { "type": "boolean" },
+                    "budget": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "maxAgentMinutes": { "type": "number" },
+                        "maxAttempts": { "type": "number" },
+                        "maxTokens": { "type": "number" },
+                        "warningPercent": { "type": "number" }
+                      },
+                      "type": "object"
+                    },
+                    "continueUntilDone": { "type": "boolean" },
+                    "execution": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "harness": {
+                          "enum": [
+                            "codex",
+                            "claude",
+                            "cursor",
+                            "grok",
+                            "opencode",
+                            "pi",
+                            "omp",
+                            "fx",
+                            "hermes",
+                            "antigravity",
+                            "acp"
+                          ],
+                          "type": "string"
+                        },
+                        "model": { "maxLength": 200, "type": "string" },
+                        "modelChoice": {
+                          "oneOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": { "kind": { "const": "default", "type": "string" } },
+                              "required": ["kind"],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": { "kind": { "const": "order", "type": "string" } },
+                              "required": ["kind"],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "kind": { "const": "pool", "type": "string" },
+                                "poolId": { "maxLength": 200, "minLength": 1, "type": "string" }
+                              },
+                              "required": ["kind", "poolId"],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": { "kind": { "const": "fixed", "type": "string" } },
+                              "required": ["kind"],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "modelSettings": {
+                          "additionalProperties": { "type": "string" },
+                          "propertyNames": { "type": "string" },
+                          "type": "object"
+                        },
+                        "providerAccountId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                        "runtimeMode": {
+                          "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
+                          "type": "string"
+                        }
+                      },
+                      "required": ["harness", "model", "runtimeMode"],
+                      "type": "object"
+                    },
+                    "executor": {
+                      "oneOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": { "kind": { "const": "agent", "type": "string" } },
+                          "required": ["kind"],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "crewDefinitionId": {
+                              "maxLength": 64,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "kind": { "const": "crew", "type": "string" }
+                          },
+                          "required": ["kind", "crewDefinitionId"],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": { "kind": { "const": "auto", "type": "string" } },
+                          "required": ["kind"],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "helpers": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "advisor": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "harness": {
+                                  "enum": [
+                                    "codex",
+                                    "claude",
+                                    "cursor",
+                                    "grok",
+                                    "opencode",
+                                    "pi",
+                                    "omp",
+                                    "fx",
+                                    "hermes",
+                                    "antigravity",
+                                    "acp"
+                                  ],
+                                  "type": "string"
+                                },
+                                "model": { "maxLength": 200, "minLength": 1, "type": "string" },
+                                "providerAccountId": {
+                                  "maxLength": 64,
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["harness", "model"],
+                              "type": "object"
+                            },
+                            { "type": "null" }
+                          ]
+                        },
+                        "maxEffort": { "maxLength": 40, "type": "string" },
+                        "mode": { "enum": ["settings", "off", "use"], "type": "string" },
+                        "models": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "harness": {
+                                "enum": [
+                                  "codex",
+                                  "claude",
+                                  "cursor",
+                                  "grok",
+                                  "opencode",
+                                  "pi",
+                                  "omp",
+                                  "fx",
+                                  "hermes",
+                                  "antigravity",
+                                  "acp"
+                                ],
+                                "type": "string"
+                              },
+                              "model": { "maxLength": 200, "minLength": 1, "type": "string" },
+                              "providerAccountId": {
+                                "maxLength": 64,
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": ["harness", "model"],
+                            "type": "object"
+                          },
+                          "maxItems": 24,
+                          "type": "array"
+                        }
+                      },
+                      "required": ["mode"],
+                      "type": "object"
+                    },
+                    "maxRunMinutes": { "maximum": 10080, "minimum": 1, "type": "integer" },
+                    "origin": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "automationRunId": { "type": "string" },
+                        "kind": {
+                          "enum": [
+                            "board",
+                            "session",
+                            "crew",
+                            "room",
+                            "voice",
+                            "automation",
+                            "steward",
+                            "goal",
+                            "mobile",
+                            "assistant"
+                          ],
+                          "type": "string"
+                        },
+                        "messageId": { "type": "string" },
+                        "sessionId": { "type": "string" }
+                      },
+                      "required": ["kind"],
+                      "type": "object"
+                    },
+                    "plan": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "approvePlan": { "type": "boolean" },
+                        "finalReview": { "type": "boolean" },
+                        "maxRunningTasks": { "maximum": 20, "minimum": 1, "type": "integer" }
+                      },
+                      "type": "object"
+                    },
+                    "projectIds": {
+                      "items": { "maxLength": 200, "minLength": 1, "type": "string" },
+                      "maxItems": 8,
+                      "type": "array"
+                    },
+                    "request": { "maxLength": 256000, "minLength": 1, "type": "string" },
+                    "requestId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                    "review": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "enabled": { "type": "boolean" },
+                        "reviewer": {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "harness": {
+                                  "enum": [
+                                    "codex",
+                                    "claude",
+                                    "cursor",
+                                    "grok",
+                                    "opencode",
+                                    "pi",
+                                    "omp",
+                                    "fx",
+                                    "hermes",
+                                    "antigravity",
+                                    "acp"
+                                  ],
+                                  "type": "string"
+                                },
+                                "instructions": { "type": "string" },
+                                "model": { "type": "string" },
+                                "modelSettings": {
+                                  "additionalProperties": { "type": "string" },
+                                  "propertyNames": { "type": "string" },
+                                  "type": "object"
+                                },
+                                "providerAccountId": { "minLength": 1, "type": "string" }
+                              },
+                              "required": ["harness", "model", "modelSettings", "instructions"],
+                              "type": "object"
+                            },
+                            { "type": "null" }
+                          ]
+                        },
+                        "verifyCommand": { "maxLength": 2000, "minLength": 1, "type": "string" }
+                      },
+                      "type": "object"
+                    },
+                    "shape": { "enum": ["task", "plan"], "type": "string" },
+                    "sprintIntent": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                        "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                        "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+                      },
+                      "required": ["environmentId", "sprintId"],
+                      "type": "object"
+                    },
+                    "title": { "maxLength": 200, "minLength": 1, "type": "string" },
+                    "when": {
+                      "oneOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": { "kind": { "const": "now", "type": "string" } },
+                          "required": ["kind"],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": { "kind": { "const": "later", "type": "string" } },
+                          "required": ["kind"],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": { "const": "repeat", "type": "string" },
+                            "limits": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "maxRunsPerDay": {
+                                  "maximum": 1000,
+                                  "minimum": 1,
+                                  "type": "integer"
+                                },
+                                "missedRunGraceMinutes": {
+                                  "maximum": 43200,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "schedule": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "dayOfWeek": { "maximum": 6, "minimum": 0, "type": "integer" },
+                                "minute": { "maximum": 59, "minimum": 0, "type": "integer" },
+                                "runAt": {
+                                  "maximum": 9007199254740991,
+                                  "minimum": 1,
+                                  "type": "integer"
+                                },
+                                "scheduleKind": {
+                                  "enum": ["hourly", "daily", "weekdays", "weekly", "once"],
+                                  "type": "string"
+                                },
+                                "time": { "maxLength": 5, "type": "string" }
+                              },
+                              "required": ["scheduleKind", "minute", "time", "dayOfWeek"],
+                              "type": "object"
+                            },
+                            "trigger": {
+                              "oneOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "kind": { "const": "continuous", "type": "string" },
+                                    "minimumGapMinutes": {
+                                      "maximum": 10080,
+                                      "minimum": 1,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": ["kind", "minimumGapMinutes"],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "event": {
+                                      "enum": [
+                                        "task.finished",
+                                        "task.blocked",
+                                        "session.waiting",
+                                        "automation.failed"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "kind": { "const": "event", "type": "string" }
+                                  },
+                                  "required": ["kind", "event"],
+                                  "type": "object"
+                                }
+                              ]
+                            }
+                          },
+                          "required": ["kind"],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "workspace": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "isolate": { "type": "boolean" },
+                        "targets": {
+                          "additionalProperties": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "baseBranch": { "type": "string" },
+                              "branchName": { "type": "string" },
+                              "checkoutCwd": { "type": "string" }
+                            },
+                            "type": "object"
+                          },
+                          "propertyNames": { "maxLength": 200, "minLength": 1, "type": "string" },
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "requestId",
+                    "request",
+                    "projectIds",
+                    "shape",
+                    "when",
+                    "execution",
+                    "origin"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": ["draft"],
               "type": "object"
             }
           },
@@ -87941,7 +89407,8 @@
                                 "automation",
                                 "steward",
                                 "goal",
-                                "mobile"
+                                "mobile",
+                                "assistant"
                               ],
                               "type": "string"
                             },
@@ -88437,6 +89904,16 @@
                           "enum": ["manual", "goal", "steward", "automation"],
                           "type": "string"
                         },
+                        "sprintIntent": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                            "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                            "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+                          },
+                          "required": ["environmentId", "sprintId"],
+                          "type": "object"
+                        },
                         "startedAt": { "type": "number" },
                         "status": {
                           "enum": [
@@ -88867,7 +90344,8 @@
                             "automation",
                             "steward",
                             "goal",
-                            "mobile"
+                            "mobile",
+                            "assistant"
                           ],
                           "type": "string"
                         },
@@ -89355,6 +90833,16 @@
                     "source": {
                       "enum": ["manual", "goal", "steward", "automation"],
                       "type": "string"
+                    },
+                    "sprintIntent": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                        "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                        "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+                      },
+                      "required": ["environmentId", "sprintId"],
+                      "type": "object"
                     },
                     "startedAt": { "type": "number" },
                     "status": {
@@ -90572,7 +92060,8 @@
                                 "automation",
                                 "steward",
                                 "goal",
-                                "mobile"
+                                "mobile",
+                                "assistant"
                               ],
                               "type": "string"
                             },
@@ -91068,6 +92557,16 @@
                           "enum": ["manual", "goal", "steward", "automation"],
                           "type": "string"
                         },
+                        "sprintIntent": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                            "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                            "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+                          },
+                          "required": ["environmentId", "sprintId"],
+                          "type": "object"
+                        },
                         "startedAt": { "type": "number" },
                         "status": {
                           "enum": [
@@ -91498,7 +92997,8 @@
                             "automation",
                             "steward",
                             "goal",
-                            "mobile"
+                            "mobile",
+                            "assistant"
                           ],
                           "type": "string"
                         },
@@ -91986,6 +93486,16 @@
                     "source": {
                       "enum": ["manual", "goal", "steward", "automation"],
                       "type": "string"
+                    },
+                    "sprintIntent": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "environmentId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                        "sprintId": { "maxLength": 200, "minLength": 1, "type": "string" },
+                        "storyPoints": { "maximum": 1000, "minimum": 0, "type": "number" }
+                      },
+                      "required": ["environmentId", "sprintId"],
+                      "type": "object"
                     },
                     "startedAt": { "type": "number" },
                     "status": {
@@ -97447,5 +98957,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "be5314b2551fe93556dae48e732d5381182e303cc2ec3468989ee0f595ef6068"
+  "schemaHash": "00e5f8f9b1cde52ac638dbdf193b682b5842987432df926e1c1933be4de407cd"
 }

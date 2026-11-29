@@ -1751,16 +1751,7 @@ fn paths_in_head(root: &Path, paths: &[String]) -> HashSet<String> {
     let mut unique: Vec<&str> = paths.iter().map(String::as_str).collect();
     unique.sort_unstable();
     unique.dedup();
-    let mut start = 0;
-    while start < unique.len() {
-        let mut end = start;
-        let mut chars = 0;
-        while end < unique.len()
-            && (end == start || chars + unique[end].len() < HEAD_LOOKUP_CHUNK_CHARS)
-        {
-            chars += unique[end].len() + 1;
-            end += 1;
-        }
+    for chunk in path_chunks(&unique) {
         // Not recursive: a directory path matches its own tree entry, as with
         // cat-file. `--full-tree` keeps paths repo-root relative like
         // `HEAD:<path>`; `-z` leaves names unquoted; matching below is exact.
@@ -1773,7 +1764,7 @@ fn paths_in_head(root: &Path, paths: &[String]) -> HashSet<String> {
             "HEAD",
             "--",
         ];
-        args.extend_from_slice(&unique[start..end]);
+        args.extend_from_slice(chunk);
         if let Some(out) = git_output(root, &args) {
             for name in out.split(|byte| *byte == 0).filter(|name| !name.is_empty()) {
                 if let Ok(name) = std::str::from_utf8(name) {
@@ -1781,9 +1772,27 @@ fn paths_in_head(root: &Path, paths: &[String]) -> HashSet<String> {
                 }
             }
         }
-        start = end;
     }
     found
+}
+
+/// Splits `paths` into runs that each fit one Git command line.
+fn path_chunks<'a, 'b>(paths: &'a [&'b str]) -> Vec<&'a [&'b str]> {
+    let mut chunks = Vec::new();
+    let mut start = 0;
+    while start < paths.len() {
+        let mut end = start;
+        let mut chars = 0;
+        while end < paths.len()
+            && (end == start || chars + paths[end].len() < HEAD_LOOKUP_CHUNK_CHARS)
+        {
+            chars += paths[end].len() + 1;
+            end += 1;
+        }
+        chunks.push(&paths[start..end]);
+        start = end;
+    }
+    chunks
 }
 
 fn snapshot_file(dir: &Path, root: &Path, relative: &str) -> Result<SnapshotKind, String> {

@@ -16,7 +16,7 @@ it("offers to synchronize the sprint machines now when a sync failed", async () 
       createElement(SprintHostBar, {
         board: { syncErrors: ["MacBook: offline"], refresh, loading: false },
         error: null,
-      } as { board: SprintBoardController; error: null }),
+      } as unknown as { board: SprintBoardController; error: null }),
     ),
   );
   await act(async () => button(container, "Sync now")!.click());

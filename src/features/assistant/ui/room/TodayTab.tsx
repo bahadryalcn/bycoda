@@ -3,6 +3,7 @@ import { errorText } from "../../../../shared/lib/errors";
 import type { AssistantSnapshot } from "../../../../shared/model/host-contracts/assistant";
 import { AssistantBriefingCard } from "../AssistantBriefingCard";
 import { assistantJobVisible } from "../../model/assistantJobs";
+import { openWorkBoardAt } from "../../../tasks/public/workBoard";
 import { AssistantOwnerQuestions } from "../AssistantOwnerQuestions";
 import { useAssistantRoom } from "./assistantRoomContext";
 import { TodayGlance } from "./TodayGlance";
@@ -19,7 +20,6 @@ export function TodayTab({ snapshot, jobs }: { snapshot: AssistantSnapshot; jobs
     canSeeProject,
     canReadBriefing,
     setView,
-    setFilter,
     setSetup,
     setSettings,
     canonicalSnapshot,
@@ -73,13 +73,7 @@ export function TodayTab({ snapshot, jobs }: { snapshot: AssistantSnapshot; jobs
             activity={snapshot.activity.filter(
               (entry) => !entry.jobId || !hiddenJobIds.has(entry.jobId),
             )}
-            onOpenJobs={(status) => {
-              room.setQuery("");
-              room.setJobProjectFilter("");
-              room.setJobDateFilter("all");
-              setFilter(status);
-              setView("Jobs");
-            }}
+            onOpenJobs={() => openWorkBoardAt({ source: "assistant" })}
             onOpenHistory={() => setView("History")}
           />
           <TodayNotes snapshot={snapshot} onOpenNotes={() => setView("Notes")} />

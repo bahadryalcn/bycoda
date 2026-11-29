@@ -185,7 +185,8 @@ it("discusses a job through the durable thread and reviews one multiline brief b
     return base(input);
   });
   await render();
-  await click("Jobs");
+  // The discussion opens inline on Today.
+  await click("Discuss a job");
   await flush();
   const composer = document.querySelector<HTMLTextAreaElement>(
     'textarea[placeholder="What should this job achieve?"]',
@@ -200,6 +201,7 @@ it("discusses a job through the durable thread and reviews one multiline brief b
   await flush();
   expect(mock.request.mock.calls.filter(([input]) => input.op === "threads.send")).toHaveLength(1);
   expect(mock.request.mock.calls.some(([input]) => input.op === "jobs.create")).toBe(false);
+  await click("Notes");
   await click("Today");
   await click("Discuss a job");
   await flush();

@@ -2,6 +2,7 @@ import { startTransition, useCallback, useEffect, type Dispatch, type SetStateAc
 import { loadNotesEnabled } from "../../../features/settings/model/settings";
 import { OPEN_NOTE_LIBRARY_EVENT } from "../../../features/notes/noteNavigation";
 import { OPEN_CREWS_PAGE_EVENT, setCrewsPageOpen } from "../../../features/crews/model/crewsPage";
+import { OPEN_WORK_BOARD_EVENT } from "../../../features/tasks/model/workBoardRequest";
 import { OPEN_USAGE_GUIDE_EVENT } from "../../../features/onboarding/model/usageGuide";
 import { START_TOUR_EVENT } from "../../../features/onboarding/model/tourState";
 import { subscribeInboxItemRequests } from "../../../features/inbox/public/workItemMentions";
@@ -172,6 +173,16 @@ export function useSurfaceOpeners({
       setServersViewOpen?.(false);
     });
   }, []);
+
+  // Crews and the assistant link to a filtered Work board; the board applies the filter.
+  useEffect(() => {
+    const open = () => {
+      setCrewsPageOpen(false);
+      void onOpenTasks(true);
+    };
+    window.addEventListener(OPEN_WORK_BOARD_EVENT, open);
+    return () => window.removeEventListener(OPEN_WORK_BOARD_EVENT, open);
+  }, [onOpenTasks]);
 
   const onLeaveAutomations = useCallback(() => {
     setAutomationsViewOpen(false);

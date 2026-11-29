@@ -38,8 +38,6 @@ export function useAssistantRoomJobs(core: AssistantRoomCore) {
     view,
     query,
     filter,
-    jobProjectFilter,
-    jobDateFilter,
     error,
     setConfirm,
     setUndo,
@@ -427,14 +425,7 @@ export function useAssistantRoomJobs(core: AssistantRoomCore) {
   const allJobs = (view === "Today" ? active : (snapshot?.jobs ?? [])).filter(
     (job) =>
       matches(query, job.title, job.request, job.summary) &&
-      matchesAssistantJobFilter(job, filter, new Date().setHours(0, 0, 0, 0)) &&
-      (view !== "Jobs" ||
-        ((!jobProjectFilter || assistantJobProjectIds(job).includes(jobProjectFilter)) &&
-          (jobDateFilter === "all" ||
-            job.createdAt >=
-              (jobDateFilter === "today"
-                ? new Date().setHours(0, 0, 0, 0)
-                : Date.now() - 7 * 86400000)))),
+      matchesAssistantJobFilter(job, filter, new Date().setHours(0, 0, 0, 0)),
   );
   const projectName = (id: string) =>
     projects.find((project) => (project.id ?? project.path) === id)?.name ??

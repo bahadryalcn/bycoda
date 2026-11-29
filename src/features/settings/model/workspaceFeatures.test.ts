@@ -24,7 +24,6 @@ it("preserves existing navigation by default and changes only the selected featu
   for (const id of WORKSPACE_FEATURE_IDS) expect(workspaceFeatureSettings[id].load()).toBe(true);
   workspaceFeatureSettings.tasks.save(false);
   expect(workspaceFeatureSettings.tasks.load()).toBe(false);
-  expect(workspaceFeatureSettings.automations.load()).toBe(true);
   expect(workspaceFeatureSettings.inbox.load()).toBe(true);
   workspaceFeatureSettings.notes.save(false);
   expect(localStorage.getItem("bycoda.notesEnabled")).toBe("0");

@@ -84,6 +84,7 @@ import { compareAssistantJobPriority } from "../../src/shared/model/assistantJob
 import { assistantRoleExecution } from "../../src/shared/model/assistantRoles";
 import { keepAwakeDemand, readKeepAwakeBriefing } from "./core/assistant-keep-awake-demand";
 import { assistantDetailedBriefingText, assistantUpdateFallback } from "./briefing";
+import { summaryPopulation } from "../../src/shared/model/workProjection";
 import { readBriefingApprovals, recentBriefingNotes, briefingNoteLines } from "./briefing-sources";
 import type { HostAssistantManualSessions } from "./sessions/assistant-manual-sessions";
 import type {
@@ -414,6 +415,8 @@ export interface AssistantPorts {
     signal: AbortSignal;
   }): Promise<{ text: string; tokens?: number }>;
   listNotes?(): Promise<AssistantNote[]>;
+  /** This Host's board tasks, read-only: the briefing counts the daily-summary population. */
+  listBoardTasks?(): Promise<readonly HostTask[]>;
   getNote?(id: string): Promise<AssistantNote | null>;
   quickNotes?(): Pick<AsyncHostNotes, "get" | "save">;
   quickAutomations?(): AssistantQuickAutomationService;
@@ -1244,8 +1247,15 @@ export class HostAssistant {
       notesAvailable = false;
       this.ports.onError?.(error);
     }
+    // Read before the critical write, like notes; unreadable falls back to job rows.
+    let board: readonly HostTask[] | undefined;
+    try {
+      board = await this.ports.listBoardTasks?.();
+    } catch (error) {
+      this.ports.onError?.(error);
+    }
     await this.store.transaction(
-      () => this.createBriefing(since, key, notes, notesAvailable, returnAt),
+      () => this.createBriefing(since, key, notes, notesAvailable, returnAt, board),
       "critical",
     );
   }
@@ -1255,6 +1265,7 @@ export class HostAssistant {
     notes: AssistantNote[],
     notesAvailable: boolean,
     returnAt?: number,
+    board?: readonly HostTask[],
   ) {
     if (key && (await this.runtime(`dailyBriefing:${key}`, false))) return;
     if (!key && (await this.runtime<number>("lastReturnBriefingAt", -1)) >= since) return;
@@ -1277,13 +1288,22 @@ export class HostAssistant {
           (question.status === "snoozed" && (question.snoozedUntil ?? 0) <= this.now()),
       ),
       approvals = await readBriefingApprovals(this.store, jobs);
-    const waiting = waitingJobs.length,
-      done = doneJobs.length;
+    // B53: the same population the daily summary counts (board tasks finished, blocked, in
+    // review or needing input); job rows only when this Host's tasks could not be read.
+    const population = board ? summaryPopulation(board, since, this.now()) : undefined;
+    const waitingTasks = population
+        ? [...new Set([...population.review, ...population.needsInput, ...population.blocked])]
+        : [],
+      doneTasks = population?.finished ?? [];
+    const waiting = population ? waitingTasks.length : waitingJobs.length,
+      done = population ? doneTasks.length : doneJobs.length;
     if (!key && !events.length && !waiting && !done && !decisions.length && !approvals.items.length)
       return;
-    const projectIds = new Set(
-      [...waitingJobs, ...doneJobs, ...runningJobs.slice(0, 4)].flatMap(assistantJobProjectIds),
-    );
+    const projectIds = new Set([
+      ...(population ? [] : [...waitingJobs, ...doneJobs]).flatMap(assistantJobProjectIds),
+      ...runningJobs.slice(0, 4).flatMap(assistantJobProjectIds),
+      ...[...waitingTasks, ...doneTasks].map((task) => task.projectId),
+    ]);
     let completeScope = true;
     const manualGrants =
       events.some((event) => event.supervisionId) || notes.length
@@ -1377,8 +1397,12 @@ export class HostAssistant {
             approvals: await safeDetails(
               approvals.items.map((approval) => `${approval.title} (${approval.count})`),
             ),
-            waiting: await safeDetails(waitingJobs.map(describe)),
-            done: await safeDetails(doneJobs.map(describe)),
+            waiting: await safeDetails(
+              population ? waitingTasks.map((task) => task.title) : waitingJobs.map(describe),
+            ),
+            done: await safeDetails(
+              population ? doneTasks.map((task) => task.title) : doneJobs.map(describe),
+            ),
             running: await safeDetails(runningJobs.map(describe)),
             notes: await safeDetails(noteDetails),
             notesUnavailable: notesIncomplete,

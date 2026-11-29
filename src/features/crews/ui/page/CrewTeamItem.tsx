@@ -4,7 +4,8 @@ import { t } from "../../../../shared/i18n";
 import { Badge } from "../../../../shared/ui/Badge";
 import { Button } from "../../../../shared/ui/Button";
 import { DropdownMenu } from "../../../../shared/ui/DropdownMenu";
-import { MoreHorizontal, Play } from "../../../../shared/ui/icons";
+import { ListBullet, MoreHorizontal, Play } from "../../../../shared/ui/icons";
+import { openWorkBoardAt } from "../../../tasks/public/workBoard";
 import { Surface } from "../../../../shared/ui/Surface";
 import { WorkingIndicator } from "../../../../shared/ui/WorkingIndicator";
 import type { CrewDefinition } from "../../model/crew";
@@ -144,8 +145,18 @@ export function CrewTeamItem({
           anchor={trigger}
           label={t("{p0} options", { p0: crew.name })}
           size="sm"
-          items={crewMenuItems(crew, { single, canOpenCoordinator, deleteSupported })}
-          onPick={(id) => onPick(id, single)}
+          items={[
+            {
+              kind: "item",
+              id: "work",
+              label: t("View team work"),
+              icon: <ListBullet className="icon-sm" />,
+            },
+            ...crewMenuItems(crew, { single, canOpenCoordinator, deleteSupported }),
+          ]}
+          onPick={(id) =>
+            id === "work" ? openWorkBoardAt({ crewId: crew.id }) : onPick(id, single)
+          }
           onClose={() => setMenuOpen(false)}
         />
       ) : null}

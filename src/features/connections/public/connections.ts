@@ -4,6 +4,7 @@ export {
   bindStoredAdoptedImageReaders,
   cachedRemoteCapabilities,
   cachedRemoteSessionSummaries,
+  describeRemoteHost,
   loadRemoteBlock,
   loadRemoteCapabilities,
   loadRemoteHistoryPage,

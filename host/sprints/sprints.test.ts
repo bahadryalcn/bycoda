@@ -656,4 +656,159 @@ describe("HostSprints", () => {
     ).toBe(2000);
     expect(report.tasks[0]).toMatchObject({ title: task("same", "a").title, deleted: true });
   });
+  const created = (
+    task: (id: string, projectId: string) => SprintTaskSnapshot,
+    id: string,
+    sprintIntent: SprintTaskSnapshot["sprintIntent"],
+    sequence = 1,
+  ) => ({
+    environmentId: "pc",
+    cursor: sequence,
+    events: [
+      {
+        sequence,
+        projectId: "a",
+        taskId: id,
+        status: "todo" as const,
+        deleted: false,
+        effectiveAt: 1100,
+        task: { ...task(id, "a"), sprintIntent },
+      },
+    ],
+  });
+  it("applies a created task's sprint intent on ingest, once", async () => {
+    const { store, sprints, input, task } = await setup();
+    await sprints.create(input);
+    await sprints.ingest(
+      created(task, "composed", { environmentId: store.environmentId, sprintId: "one", storyPoints: 3 }),
+    );
+    expect((await sprints.list()).planning).toMatchObject([
+      { taskId: "composed", sprintId: "one", storyPoints: 3, revision: 1 },
+    ]);
+    expect((await sprints.report("one")).tasks.map((item) => item.taskId)).toEqual(["composed"]);
+    // The owner's later decision wins over the intent the task still carries.
+    await sprints.plan({
+      environmentId: "pc",
+      projectId: "a",
+      taskId: "composed",
+      sprintId: null,
+      requestId: "owner-backlog",
+      expectedRevision: 1,
+    });
+    await sprints.ingest({
+      environmentId: "pc",
+      cursor: 1,
+      snapshot: {
+        cursor: 1,
+        tasks: [
+          task("same", "a"),
+          { ...task("composed", "a"), sprintIntent: { environmentId: store.environmentId, sprintId: "one" } },
+        ],
+      },
+    });
+    expect(
+      (await sprints.list()).planning.find((item) => item.taskId === "composed")?.sprintId,
+    ).toBeNull();
+    expect((await sprints.list()).intentFailures ?? []).toEqual([]);
+  });
+  it("keeps a failed sprint intent visible with its reason until it lands", async () => {
+    const { store, sprints, input, task } = await setup();
+    await sprints.create(input);
+    await sprints.ingest(created(task, "early", { environmentId: store.environmentId, sprintId: "two" }));
+    expect((await sprints.list()).planning).toEqual([]);
+    expect((await sprints.list()).intentFailures).toEqual([
+      {
+        environmentId: "pc",
+        projectId: "a",
+        taskId: "early",
+        sprintId: "two",
+        reason: "sprint_missing",
+      },
+    ]);
+    await sprints.create({ ...input, id: "two", requestId: "create-two" });
+    await sprints.ingest({
+      environmentId: "pc",
+      cursor: 1,
+      snapshot: {
+        cursor: 1,
+        tasks: [
+          task("same", "a"),
+          { ...task("early", "a"), sprintIntent: { environmentId: store.environmentId, sprintId: "two" } },
+        ],
+      },
+    });
+    expect((await sprints.list()).planning).toMatchObject([{ taskId: "early", sprintId: "two" }]);
+    expect((await sprints.list()).intentFailures).toEqual([]);
+  });
+  it("records a closed sprint or a project outside it as a visible intent failure", async () => {
+    const { store, sprints, input, task } = await setup();
+    // An intent addressed to another sprint Host is not this Host's to apply or report.
+    await sprints.ingest(created(task, "elsewhere", { environmentId: "other", sprintId: "one" }));
+    expect((await sprints.list()).intentFailures).toEqual([]);
+    await sprints.create({ ...input, projects: [input.projects[1]], projectCapacities: {} });
+    await sprints.ingest(created(task, "outside", { environmentId: store.environmentId, sprintId: "one" }, 2));
+    expect((await sprints.list()).intentFailures?.[0]?.reason).toBe("project_outside");
+    await sprints.create({ ...input, id: "done", requestId: "create-done" });
+    await sprints.start("done", { requestId: "start-done", expectedRevision: 1 });
+    await sprints.complete("done", { requestId: "complete-done", expectedRevision: 2 });
+    await sprints.ingest(created(task, "late", { environmentId: store.environmentId, sprintId: "done" }, 3));
+    expect(
+      (await sprints.list()).intentFailures?.find((item) => item.taskId === "late")?.reason,
+    ).toBe("sprint_closed");
+  });
+  it("moves an epic's settled unfinished tasks when its sprint context changes (B09)", async () => {
+    const { sprints, input, task } = await setup();
+    await sprints.create(input);
+    await sprints.create({ ...input, id: "two", requestId: "create-two" });
+    await sprints.setGoalContext({
+      environmentId: "pc",
+      goalId: "epic",
+      sprintId: "one",
+      requestId: "context-one",
+      expectedRevision: 0,
+    });
+    await sprints.ingest({
+      environmentId: "pc",
+      cursor: 2,
+      events: [
+        {
+          sequence: 1,
+          projectId: "a",
+          taskId: "open",
+          status: "todo",
+          deleted: false,
+          effectiveAt: 1100,
+          task: { ...task("open", "a"), goalId: "epic" },
+        },
+        {
+          sequence: 2,
+          projectId: "a",
+          taskId: "finished",
+          status: "done",
+          deleted: false,
+          effectiveAt: 1100,
+          task: { ...task("finished", "a", "done"), goalId: "epic" },
+        },
+      ],
+    });
+    await sprints.setGoalContext({
+      environmentId: "pc",
+      goalId: "epic",
+      sprintId: "two",
+      requestId: "context-two",
+      expectedRevision: 1,
+    });
+    const sprintOf = async (taskId: string) =>
+      (await sprints.list()).planning.find((item) => item.taskId === taskId)?.sprintId;
+    expect(await sprintOf("open")).toBe("two");
+    expect(await sprintOf("finished")).toBe("one");
+    await sprints.setGoalContext({
+      environmentId: "pc",
+      goalId: "epic",
+      sprintId: null,
+      requestId: "context-none",
+      expectedRevision: 2,
+    });
+    expect(await sprintOf("open")).toBeNull();
+  });
 });

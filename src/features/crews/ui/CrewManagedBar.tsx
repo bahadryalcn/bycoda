@@ -7,9 +7,9 @@ import { openCrewsPageAt } from "../model/crewsPage";
 import { roleLabel } from "./CrewMemberForm";
 import { CrewRoleIcon } from "./CrewRoleIcon";
 
-/** Where Crews shows this session's run: its Work tab, on that run. */
+/** Where Crews shows this session's run: the crew work dialog over the page, on that run. */
 export function openCrewManagedSessionInCrews(managed: CrewManagedSession) {
-  openCrewsPageAt({ tab: "work", definitionId: managed.definitionId, runId: managed.runId });
+  openCrewsPageAt({ definitionId: managed.definitionId, runId: managed.runId });
 }
 
 /**

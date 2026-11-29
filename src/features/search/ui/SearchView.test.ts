@@ -207,6 +207,33 @@ it("resets to the new query's first destination instead of retaining an old defe
   );
 });
 
+it("keeps the highlight when wheel scrolling slides rows under a resting pointer", async () => {
+  index.files.set("/repo", [file("needle-a.ts"), file("needle-b.ts"), file("needle-c.ts")]);
+  await render();
+  await typeQuery("needle");
+  const rows = () => [...host.querySelectorAll<HTMLElement>('[role="option"]')];
+  const selected = () => host.querySelector('[role="option"][aria-selected="true"]')?.textContent;
+  const move = (row: HTMLElement, clientY: number) => {
+    row.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 10, clientY }));
+    row.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 10, clientY }));
+  };
+  await act(async () => {
+    rows()[0].dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    move(rows()[0], 20);
+  });
+  expect(selected()).toContain("needle-a.ts");
+  // A wheel scroll slides the next row under the resting pointer: Chromium fires entry and move
+  // events at the unchanged coordinates.
+  await act(async () => {
+    rows()[0].dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 40 }));
+    rows()[1].dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    move(rows()[1], 20);
+  });
+  expect(selected()).toContain("needle-a.ts");
+  await act(async () => move(rows()[1], 24));
+  expect(selected()).toContain("needle-b.ts");
+});
+
 it("does not open a stale deferred result through pointer activation with a newer query", async () => {
   index.files.set("/repo", [file("needle.ts"), file("other.ts")]);
   const onOpenFile = vi.fn();

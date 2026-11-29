@@ -20,8 +20,9 @@ import type { TreeSelectionModifiers } from "../../files";
 import { useChangedFileMenu } from "../../files/public/useChangedFileMenu";
 import { basename, type GitChangedFile, type GitFileDiffKind } from "../../../platform/tauri/fs";
 
+/** Stable selection actions. Each row gets its own `selected` flag instead of the path set, so a
+ *  selection change re-renders only the rows whose state changed. */
 export type ChangeSelection = {
-  paths: Set<string>;
   select: (path: string, modifiers?: TreeSelectionModifiers, preserve?: boolean) => void;
   targets: (file: GitChangedFile) => GitChangedFile[];
   action: (file: GitChangedFile, action: "stage" | "unstage" | "discard") => void;
@@ -30,7 +31,7 @@ export const ChangeSelectionCtx = createContext<ChangeSelection | null>(null);
 
 export const ChangeRow = memo(function ChangeRow({
   file,
-  active,
+  selected,
   busy,
   kind,
   depth,
@@ -44,7 +45,8 @@ export const ChangeRow = memo(function ChangeRow({
 }: {
   file: GitChangedFile;
   onOpenInEditor?: (path: string, pin?: boolean) => void;
-  active: boolean;
+  /** In the multi-selection, or the open diff while nothing is selected. */
+  selected: boolean;
   busy: boolean;
   kind: GitFileDiffKind;
   /** Set in tree view: nesting level, and the folder path moves to the tree. */
@@ -63,7 +65,6 @@ export const ChangeRow = memo(function ChangeRow({
 }) {
   useLocale();
   const selection = useContext(ChangeSelectionCtx);
-  const selected = selection?.paths.size ? selection.paths.has(file.path) : active;
   const perform = (action: "stage" | "unstage" | "discard") =>
     selection ? selection.action(file, action) : onAction(file, action);
   const name = basename(file.relative);

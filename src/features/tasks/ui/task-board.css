@@ -123,6 +123,19 @@
   padding-inline: var(--ui-list-gutter);
   padding-block-start: 0.75rem;
 }
+/* An open epic's tasks sit one step in from its row. */
+.task-list-item[data-depth="1"] {
+  padding-inline-start: var(--ui-space-6);
+}
+/* A sprint the task could not join, under its row (in line with its title), with its retry. */
+.task-row-notice {
+  display: flex;
+  min-inline-size: 0;
+  align-items: center;
+  gap: var(--ui-space-2);
+  padding-inline: var(--ui-space-8) var(--ui-space-4);
+  padding-block-end: var(--ui-space-1);
+}
 
 /* The drag handle shows on hover and focus, only for cards that can move. */
 .task-drag-grip {

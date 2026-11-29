@@ -88,6 +88,14 @@ export type SprintTaskSnapshot = {
   status: TaskStatus;
   updatedAt: number;
   goalId?: string;
+  /** The sprint the task was created for; applied once when it has no planning yet. */
+  sprintIntent?: { environmentId: string; sprintId: string; storyPoints?: number };
+};
+/** Why a task's sprint intent could not land; it stays listed until it lands or is planned. */
+export type SprintIntentFailureReason = "sprint_missing" | "sprint_closed" | "project_outside";
+export type SprintIntentFailure = SprintTaskRef & {
+  sprintId: string;
+  reason: SprintIntentFailureReason;
 };
 export type SprintGoalContext = {
   environmentId: string;
@@ -161,4 +169,5 @@ export type SprintBoard = {
   planning: SprintPlanItem[];
   sources: SprintSourceState[];
   contexts?: SprintGoalContext[];
+  intentFailures?: SprintIntentFailure[];
 };

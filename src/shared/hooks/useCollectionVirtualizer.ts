@@ -15,6 +15,9 @@ export function useCollectionVirtualizer<TScroll extends Element, TItem extends 
     enabled: options.count > COLLECTION_WINDOW_THRESHOLD,
     initialRect: { width: 640, height: 480 },
     overscan: 6,
+    // TanStack's default flushes a full synchronous render inside every scroll event, which
+    // blocks scrolling on the main thread. Overscan covers the frame until React commits.
+    useFlushSync: false,
     ...options,
   });
 }

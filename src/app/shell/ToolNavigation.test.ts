@@ -124,7 +124,7 @@ it("preloads a tool on pointer and keyboard intent without navigating", async ()
 
 it("includes Servers in the main workspace and offers the combined tools window", async () => {
   const { container, onSelect } = await mount(true, true, "servers", true);
-  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(6);
+  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(5);
   const selected = container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!;
   expect(selected.textContent).toBe("Servers");
   expect(container.querySelector('[aria-label="Open in new window"]')).not.toBeNull();
@@ -186,24 +186,24 @@ it("hands keyboard focus to the header of the newly visible retained tool", asyn
 it("shows only the selected tool in an individual window and offers the combined window", async () => {
   const { container } = await mount(true, false);
   expect(container.querySelectorAll('[role="tab"]')).toHaveLength(1);
-  expect(container.querySelector('[role="tab"]')?.textContent).toBe("Tasks");
+  expect(container.querySelector('[role="tab"]')?.textContent).toBe("Work");
   expect(container.querySelector('[aria-label="Open all tools in one window"]')).not.toBeNull();
 });
 
-it("offers all five tools with keyboard navigation and respects disabled Notes", async () => {
+it("offers the tools with keyboard navigation and respects disabled Notes", async () => {
   const { container, onSelect } = await mount(false);
-  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(4);
+  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(3);
   const tab = container.querySelector<HTMLButtonElement>('[aria-selected="true"]')!;
   await act(() =>
     tab.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })),
   );
-  expect(onSelect).toHaveBeenCalledWith("automations" satisfies ToolId);
-  expect(document.activeElement?.textContent).toBe("Automations");
+  expect(onSelect).toHaveBeenCalledWith("inbox" satisfies ToolId);
+  expect(document.activeElement?.textContent).toBe("Inbox");
 });
 
 it("opens a separate tool or a combined tool window with the current project", async () => {
   const { container } = await mount();
-  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(5);
+  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(4);
   await act(() =>
     container.querySelector<HTMLButtonElement>('[aria-label="Open in new window"]')!.click(),
   );
@@ -317,7 +317,7 @@ it("retains edits between tool tabs and suspends hidden listeners", async () => 
 
 it("lists workspace tools without a standalone Terminal in a grouped window", async () => {
   const { container, onSelect } = await mount(true, true, "inbox", true, true);
-  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(8);
+  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(7);
   expect(container.textContent).not.toContain("Terminal");
   for (const label of ["Servers", "Conversation tools", "Arif's Room"]) {
     // Tabs are named by their visible label; the hint rides in the shared tooltip.
@@ -334,12 +334,21 @@ it("lists workspace tools without a standalone Terminal in a grouped window", as
   ]);
 });
 
-it("lists Crews after Automations and offers no separate window while Crews shows", async () => {
+it("shows the Automations route as Work, lists Crews after it and opens Repeats in a window", async () => {
   const { container, onSelect } = await mount(true, true, "automations", false, false, true);
   const tabs = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
   const names = tabs.map((tab) => tab.textContent);
-  expect(names.indexOf("Crews")).toBe(names.indexOf("Automations") + 1);
-  expect(container.querySelector('[aria-label="Open in new window"]')).not.toBeNull();
+  expect(names).not.toContain("Automations");
+  expect(container.querySelector('[aria-selected="true"]')!.textContent).toBe("Work");
+  expect(names.indexOf("Crews")).toBe(names.indexOf("Work") + 1);
+  await act(() =>
+    container.querySelector<HTMLButtonElement>('[aria-label="Open in new window"]')!.click(),
+  );
+  expect(invoke).toHaveBeenLastCalledWith("open_tool_window", {
+    tool: "automations",
+    cwd: "/repo",
+    grouped: false,
+  });
   await act(() => tabs[names.indexOf("Crews")]!.click());
   expect(onSelect).toHaveBeenCalledWith("crews");
 });

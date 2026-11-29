@@ -357,6 +357,7 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
             | "goals.replan"
             | "goals.cancel"
             | "goals.delete"
+            | "work.compose"
             | "stewards.list"
             | "stewards.save"
             | "stewards.delete"

@@ -607,3 +607,108 @@ describe("goals.create plan approval follows the assistant profile", () => {
     expect(f.goals.update).toHaveBeenCalledOnce();
   });
 });
+
+describe("work.compose from voice and Room", () => {
+  const draft = (over: Record<string, unknown> = {}) => ({
+    request: "Fix the login form",
+    shape: "task",
+    when: { kind: "now" },
+    execution: { poolRowId: "row-2" },
+    ...over,
+  });
+
+  it("reviews the exact draft, creates through compose and records ownership", async () => {
+    const f = fixture();
+    const track = vi.fn(async () => undefined);
+    const result = await f
+      .service(track)
+      .call("work.compose", { draft: draft() }, f.principal, f.authorized, "compose-1");
+    expect(result).toMatchObject({ kind: "task", id: expect.stringMatching(/^work-/) });
+    const [operation] = f.approve.mock.calls[0]!;
+    const reviewed = (operation as { action: string; input: Record<string, any> }).input;
+    expect((operation as { action: string }).action).toBe("work.compose");
+    // Native review reads `input.draft`; the Host assigned project, origin and pool model.
+    expect(reviewed.draft).toMatchObject({
+      projectIds: ["p"],
+      shape: "task",
+      when: { kind: "now" },
+      origin: { kind: "voice", sessionId: "thread" },
+      execution: { harness: "claude", model: "sonnet" },
+    });
+    expect(reviewed.projectId).toBe("p");
+    expect(f.tasks.save).toHaveBeenCalledOnce();
+    expect(f.tasks.save.mock.calls[0]![0]).toMatchObject({
+      projectId: "p",
+      status: "queued",
+      harness: "claude",
+      origin: { kind: "voice", sessionId: "thread" },
+    });
+    expect(track).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "task", projectId: "p", threadId: "thread" }),
+    );
+    const receipt = [...f.receipts.entries()].find(([key]) => key.startsWith("voice-work:"));
+    expect(JSON.parse(receipt![1]).ownership).toMatchObject({ kind: "task", projectId: "p" });
+    // The same request replays the first result without a second review or creation.
+    expect(
+      await f
+        .service(track)
+        .call("work.compose", { draft: draft() }, f.principal, f.authorized, "compose-1"),
+    ).toEqual(result);
+    expect(f.approve).toHaveBeenCalledOnce();
+    expect(f.tasks.save).toHaveBeenCalledOnce();
+  });
+
+  it("refuses another project, delivery settings and an invalid draft before review", async () => {
+    const f = fixture();
+    const call = (value: Record<string, unknown>, id: string) =>
+      f.service().call("work.compose", { draft: value }, f.principal, f.authorized, id);
+    await expect(call(draft({ projectIds: ["other"] }), "a")).rejects.toThrow("project");
+    await expect(call(draft({ autoMerge: true }), "b")).rejects.toThrow("owner UI");
+    await expect(call(draft({ shape: "task", plan: { approvePlan: true } }), "c")).rejects.toThrow(
+      "Plan options",
+    );
+    await expect(call(draft({ execution: { poolRowId: "missing" } }), "d")).rejects.toThrow();
+    expect(f.approve).not.toHaveBeenCalled();
+  });
+
+  it("routes a plan to goals and a repeat to automations", async () => {
+    const f = fixture();
+    f.goals.create.mockImplementation(async (goal: { id: string }) => goal);
+    f.automations.save.mockImplementation(async (automation: { id: string }) => automation);
+    const plan = await f
+      .service()
+      .call(
+        "work.compose",
+        { draft: draft({ shape: "plan", when: { kind: "later" } }) },
+        f.principal,
+        f.authorized,
+        "plan-1",
+      );
+    expect(plan).toMatchObject({ kind: "goal" });
+    expect(f.goals.create.mock.calls[0]![0]).toMatchObject({
+      projectIds: ["p"],
+      manualStart: true,
+      origin: { kind: "voice", sessionId: "thread" },
+    });
+    const repeat = await f.service().call(
+      "work.compose",
+      {
+        draft: draft({
+          when: {
+            kind: "repeat",
+            schedule: { scheduleKind: "daily", minute: 0, time: "09:00", dayOfWeek: 1 },
+          },
+        }),
+      },
+      f.principal,
+      f.authorized,
+      "repeat-1",
+    );
+    expect(repeat).toMatchObject({ kind: "automation" });
+    expect(f.automations.save.mock.calls[0]![0]).toMatchObject({
+      projectId: "p",
+      scheduleKind: "daily",
+      expectedAbsent: true,
+    });
+  });
+});

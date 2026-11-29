@@ -30,6 +30,15 @@ export function assistantCriticalApprovalRequired(
       ? "workspace.sessions.submit"
       : operation.action;
   const exclusions = assistantCriticalExclusions(profile);
+  // Work that starts spending (now, or any plan) asks under spend, as native review does; a later
+  // or repeating task does not, like `tasks.create`. A missing draft asks.
+  if (action === "work.compose" && exclusions.includes("spend")) {
+    const draft = operation.input?.draft as
+      | { shape?: unknown; when?: { kind?: unknown } }
+      | undefined;
+    const waits = draft?.when?.kind === "later" || draft?.when?.kind === "repeat";
+    if (!(waits && draft?.shape === "task")) return true;
+  }
   if (
     typeof action === "string" &&
     ((exclusions.includes("spend") &&
@@ -127,6 +136,12 @@ export function assistantRoomMutationAllowed(profile: Policy, call: RoomManageme
     ].includes(call.action)
   )
     return false;
+  // A draft names its projects in a list; every one must be the call's project.
+  if (call.action === "work.compose") {
+    const draft = call.input.draft as { projectIds?: unknown } | undefined;
+    const ids = Array.isArray(draft?.projectIds) ? draft.projectIds : [];
+    return ids.every((id) => id === call.projectId);
+  }
   const target = call.input.projectId;
   return target === undefined || target === call.projectId;
 }

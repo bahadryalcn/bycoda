@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useGitFileStatuses } from "./useGitFileStatuses";
 import { notifyDirsChanged } from "../../files/public/fileTree";
 import { resetGitIndexStore } from "../model/gitIndexStore";
+import { GIT_PANEL_FOCUS_FRESH_MS } from "../model/gitRefreshPolicy";
 
 const api = vi.hoisted(() => ({ read: vi.fn(), available: true }));
 vi.mock("../../../platform/tauri/fs", async (original) => ({
@@ -82,6 +83,27 @@ it.each(["local", "remote"])(
     expect(api.read.mock.calls.map(([cwd]) => cwd).sort()).toEqual([left, right].sort());
   },
 );
+
+it("answers repeated window focus from a recent read instead of rereading every checkout", async () => {
+  left = `/status-${serial}-left`;
+  right = `/status-${serial}-right`;
+  await mount();
+  api.read.mockClear();
+  const resume = () =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+  await resume();
+  expect(api.read).not.toHaveBeenCalled();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(GIT_PANEL_FOCUS_FRESH_MS);
+  });
+  await resume();
+  expect(api.read.mock.calls.map(([cwd]) => cwd).sort()).toEqual([left, right].sort());
+});
 
 it("keeps unreachable remote directory polling paused until its existing health gate permits it", async () => {
   left = `remote://host/status-${serial}-left`;

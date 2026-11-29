@@ -66,3 +66,37 @@ it("reuses a young describe answer and asks again after the TTL or an invalidati
     vi.useRealTimers();
   }
 });
+
+it("shares one describe between concurrent callers and reuses it within the TTL", async () => {
+  const { invoke } = await import("@tauri-apps/api/core");
+  const { describeRemoteHost, invalidateRemoteCapabilities, REMOTE_CAPABILITIES_TTL_MS } =
+    await import("./connections");
+  vi.useFakeTimers();
+  try {
+    let describes = 0;
+    vi.mocked(invoke).mockImplementation(async (command: string) => {
+      if (command === "remote_machines")
+        return [{ id: "m1", name: "Mac", endpoint: "", environmentId: "env-c" }];
+      if (command === "remote_request") {
+        describes++;
+        return { environmentId: "env-c", name: "Mac", capabilities: ["a"] };
+      }
+      throw new Error(command);
+    });
+    await remoteMachineFor("env-c");
+    invalidateRemoteCapabilities("env-c");
+    const machine = { id: "m1", environmentId: "env-c" };
+    const [one, two] = await Promise.all([describeRemoteHost(machine), describeRemoteHost(machine)]);
+    expect(one).toBe(two);
+    expect(describes).toBe(1);
+    await describeRemoteHost(machine);
+    expect(describes).toBe(1);
+    await describeRemoteHost(machine, { fresh: true });
+    expect(describes).toBe(2);
+    vi.advanceTimersByTime(REMOTE_CAPABILITIES_TTL_MS + 1);
+    await describeRemoteHost(machine);
+    expect(describes).toBe(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});

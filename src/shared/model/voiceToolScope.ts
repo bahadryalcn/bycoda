@@ -354,6 +354,7 @@ export function voiceThreadToolAllowed(family: string, action: string) {
       "automations.runs",
       "automations.runNow",
       "automations.stopRun",
+      "work.compose",
     ].includes(action) ||
     voiceDesktopInputAction(action) ||
     voiceDesktopObservation(action) ||

@@ -213,6 +213,30 @@ function observeListOffset(
   };
 }
 
+type RenderedRow<Row> = {
+  row: Row;
+  renderRow: (row: Row, props: SessionListVirtualProps) => ReactNode;
+  index: number;
+  start: number;
+  scrollMargin: number;
+  enabled: boolean;
+  sectionBreak: boolean;
+  node: ReactNode;
+};
+
+/** Whether a row would render the same element: same row, renderer and position. */
+function sameRenderedRow<Row>(a: RenderedRow<Row>, b: Omit<RenderedRow<Row>, "node">) {
+  return (
+    a.row === b.row &&
+    a.renderRow === b.renderRow &&
+    a.index === b.index &&
+    a.start === b.start &&
+    a.scrollMargin === b.scrollMargin &&
+    a.enabled === b.enabled &&
+    a.sectionBreak === b.sectionBreak
+  );
+}
+
 export function SessionListWindow<Row extends SessionListRow | { kind: "heading"; key: string }>({
   rows,
   scrollRef,
@@ -227,6 +251,7 @@ export function SessionListWindow<Row extends SessionListRow | { kind: "heading"
   renderRow: (row: Row, props: SessionListVirtualProps) => ReactNode;
 }) {
   const listRef = useRef<HTMLUListElement>(null);
+  const renderedRowCache = useRef(new Map<string, RenderedRow<Row>>());
   const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null);
   const [scrollMargin, setScrollMargin] = useState(0);
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
@@ -273,15 +298,19 @@ export function SessionListWindow<Row extends SessionListRow | { kind: "heading"
     getItemKey,
     estimateSize: (index) => (rows[index].kind === "session" ? 56 : 42),
     measureElement: (element, entry, instance) => {
+      const known = () => {
+        const index = instance.indexFromElement(element);
+        return (
+          instance.itemSizeCache.get(instance.options.getItemKey(index)) ??
+          instance.options.estimateSize(index)
+        );
+      };
       // Ref attachment runs during React's DOM writes. The observer delivers actual border boxes
       // together before paint, including when a previously measured row changes height.
-      if (entry || !element.ownerDocument.defaultView?.ResizeObserver)
-        return measureElement(element, entry, instance);
-      const index = instance.indexFromElement(element);
-      return (
-        instance.itemSizeCache.get(instance.options.getItemKey(index)) ??
-        instance.options.estimateSize(index)
-      );
+      if (!entry && element.ownerDocument.defaultView?.ResizeObserver) return known();
+      // Every row has content, so a zero box means the panel is hidden (another sidebar tab):
+      // caching it would stack all rows at the top when the Sessions tab shows again.
+      return measureElement(element, entry, instance) || known();
     },
     gap: 2,
     paddingStart: 6,
@@ -295,7 +324,7 @@ export function SessionListWindow<Row extends SessionListRow | { kind: "heading"
   if (enabled && !renderedRows.length) {
     // A restored or hidden sidebar can have a scroll offset before its viewport is measured.
     // The virtualizer already holds each row's estimated or measured start.
-    const first = virtualizer.getVirtualItemForOffset(scrollRef.current?.scrollTop ?? 0);
+    const first = virtualizer.getVirtualItemForOffset(scrollElement?.scrollTop ?? 0);
     const startIndex = Math.min(first?.index ?? 0, rows.length - INITIAL_WINDOW_ROWS);
     renderedRows = rangeExtractor({
       startIndex,
@@ -304,6 +333,11 @@ export function SessionListWindow<Row extends SessionListRow | { kind: "heading"
       count: rows.length,
     }).map((index) => virtualizer.measurementsCache[index]);
   }
+  // Scrolling re-renders this window on every range change. A row whose inputs are unchanged
+  // returns its previous element, so React skips it and only rows entering the range render.
+  const previousRows = renderedRowCache.current;
+  const nextRows = new Map<string, RenderedRow<Row>>();
+  renderedRowCache.current = nextRows;
   return (
     <ul
       ref={listRef}
@@ -314,7 +348,21 @@ export function SessionListWindow<Row extends SessionListRow | { kind: "heading"
       {renderedRows.map((item) => {
         const row = rows[item.index];
         const sectionBreak = startsSessionSection(rows, item.index);
-        return renderRow(row, {
+        const inputs = {
+          row,
+          renderRow,
+          index: item.index,
+          start: item.start,
+          scrollMargin,
+          enabled,
+          sectionBreak,
+        };
+        const previous = previousRows.get(row.key);
+        if (previous && sameRenderedRow(previous, inputs)) {
+          nextRows.set(row.key, previous);
+          return previous.node;
+        }
+        const node = renderRow(row, {
           ref: enabled ? virtualizer.measureElement : undefined,
           "data-index": enabled ? item.index : undefined,
           "data-section-break": sectionBreak ? "" : undefined,
@@ -330,6 +378,8 @@ export function SessionListWindow<Row extends SessionListRow | { kind: "heading"
               setFocusedKey(null);
           },
         });
+        nextRows.set(row.key, { ...inputs, node });
+        return node;
       })}
     </ul>
   );

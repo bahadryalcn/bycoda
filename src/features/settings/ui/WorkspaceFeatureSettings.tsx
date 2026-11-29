@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
-import { DashboardSquare, Zap, Inbox, StickyNote, Globe } from "../../../shared/ui/icons";
+import { DashboardSquare, Inbox, StickyNote, Globe } from "../../../shared/ui/icons";
 import {
   useWorkspaceFeatures,
   workspaceFeatureSettings,
@@ -14,15 +14,9 @@ export function workspaceFeatureChoices() {
   return [
     {
       id: "tasks",
-      label: t("Tasks"),
-      description: t("Plan work and follow your agents' progress."),
+      label: t("Work"),
+      description: t("Plan work, repeat it on a schedule and follow your agents' progress."),
       icon: DashboardSquare,
-    },
-    {
-      id: "automations",
-      label: t("Automations"),
-      description: t("Run recurring work on your schedule."),
-      icon: Zap,
     },
     {
       id: "inbox",

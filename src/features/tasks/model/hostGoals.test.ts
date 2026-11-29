@@ -170,6 +170,23 @@ describe("parseGoalPlan", () => {
 });
 
 describe("parseHostGoal", () => {
+  it("keeps where an epic came from, an assistant job included", () => {
+    const input = {
+      id: "assistant-job",
+      title: "Job",
+      prompt: "Work",
+      projectIds: ["one"],
+      leadProjectId: "one",
+      harness: "codex",
+      model: "model",
+      runtimeMode: "supervised",
+    };
+    expect(parseHostGoal({ ...input, origin: { kind: "assistant" } }).origin).toEqual({
+      kind: "assistant",
+    });
+    expect(parseHostGoal(input).origin).toBeUndefined();
+    expect(() => parseHostGoal({ ...input, origin: { kind: "elsewhere" } })).toThrow("origin");
+  });
   it("preserves a crew for a single-project epic and rejects ambiguous scope", () => {
     const input = {
       id: "epic",
@@ -182,15 +199,25 @@ describe("parseHostGoal", () => {
       runtimeMode: "supervised",
       executor: { kind: "crew", crewDefinitionId: "crew" },
     };
-    expect(parseHostGoal(input).executor).toEqual({ kind: "crew", crewDefinitionId: "crew" });
+    expect(parseHostGoal(input).executor).toEqual({
+      kind: "crew",
+      crewDefinitionId: "crew",
+    });
     expect(() => parseHostGoal({ ...input, projectIds: ["one", "two"] })).toThrow("one project");
     expect(() =>
-      parseHostGoal({ ...input, executor: { kind: "crew", crewDefinitionId: "bad id" } }),
+      parseHostGoal({
+        ...input,
+        executor: { kind: "crew", crewDefinitionId: "bad id" },
+      }),
     ).toThrow("Invalid executor");
     expect(() => parseHostGoal({ ...input, isolate: true })).toThrow(/^isolate: /);
     // Auto may span several projects; each task decides when it starts.
     expect(
-      parseHostGoal({ ...input, projectIds: ["one", "two"], executor: { kind: "auto" } }).executor,
+      parseHostGoal({
+        ...input,
+        projectIds: ["one", "two"],
+        executor: { kind: "auto" },
+      }).executor,
     ).toEqual({ kind: "auto" });
   });
   it("persists optional planner identity separately and rejects permission/lifecycle overrides", () => {
@@ -225,7 +252,10 @@ describe("parseHostGoal", () => {
       { modelSettings: { effort: 1 } },
     ])
       expect(() =>
-        parseHostGoal({ ...input, plannerExecution: { ...plannerExecution, ...override } }),
+        parseHostGoal({
+          ...input,
+          plannerExecution: { ...plannerExecution, ...override },
+        }),
       ).toThrow("planner execution");
   });
   it("validates and preserves continuous execution without changing legacy defaults", () => {
@@ -395,11 +425,17 @@ describe("goalPlanReviews", () => {
   });
 
   it("runs both reviews for a larger plan", () => {
-    expect(goalPlanReviews(goal(["a", "b"]))).toEqual({ task: true, final: true });
+    expect(goalPlanReviews(goal(["a", "b"]))).toEqual({
+      task: true,
+      final: true,
+    });
   });
 
   it("runs no reviewer for a simple plan", () => {
-    expect(goalPlanReviews(goal(["a", "b"], true))).toEqual({ task: false, final: false });
+    expect(goalPlanReviews(goal(["a", "b"], true))).toEqual({
+      task: false,
+      final: false,
+    });
   });
 
   it("never adds a review the owner turned off", () => {

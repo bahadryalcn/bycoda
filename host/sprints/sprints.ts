@@ -24,6 +24,9 @@ import {
   type SprintCompleteInput,
   type SprintGoalContext,
   type SprintGoalContextInput,
+  type SprintIntentFailure,
+  type SprintIntentFailureReason,
+  type SprintTaskRef,
 } from "../../src/features/tasks/model/hostSprints";
 
 const emptyTotals = (): SprintTotals => ({
@@ -128,6 +131,7 @@ export class HostSprints {
       CREATE INDEX IF NOT EXISTS sprint_ledger_sprint ON sprint_ledger(sprint_id,sequence);
       CREATE TABLE IF NOT EXISTS sprint_reports (id TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sprint_goal_contexts (id TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS sprint_intent_failures (id TEXT PRIMARY KEY, value TEXT NOT NULL);
     `);
   }
   /** One paired-owner operation, not a persisted scheduling credential. */
@@ -201,7 +205,51 @@ export class HostSprints {
       planning: await this.all<SprintPlanItem>("sprint_planning"),
       sources: await this.all<SprintSourceState>("sprint_sources"),
       contexts: await this.all<SprintGoalContext>("sprint_goal_contexts"),
+      intentFailures: await this.all<SprintIntentFailure>("sprint_intent_failures"),
     }));
+  }
+  private async clearIntentFailure(key: string) {
+    await this.store.db.checkAuthorization();
+    await this.store.db.prepare("DELETE FROM sprint_intent_failures WHERE id=?").run(key);
+  }
+  /** Plans a new task into the sprint it was created for, or keeps the coded reason it could not. */
+  private async applyIntent(
+    ref: SprintTaskRef,
+    key: string,
+    task: SprintTaskSnapshot,
+    record: (sprintId: string, key: string) => Promise<void>,
+  ): Promise<SprintPlanItem | undefined> {
+    const intent = task.sprintIntent!;
+    const sprint = await this.get(intent.sprintId);
+    const reason: SprintIntentFailureReason | undefined = !sprint
+      ? "sprint_missing"
+      : !["planned", "active"].includes(sprint.state)
+        ? "sprint_closed"
+        : !sprint.projects.some((project) => sprintProjectKey(project) === sprintProjectKey(ref))
+          ? "project_outside"
+          : undefined;
+    if (!sprint || reason) {
+      const failure: SprintIntentFailure = { ...ref, sprintId: intent.sprintId, reason: reason! };
+      await this.write("sprint_intent_failures", key, failure);
+      return undefined;
+    }
+    const storyPoints = (SPRINT_STORY_POINTS as readonly number[]).includes(intent.storyPoints ?? -1)
+      ? intent.storyPoints!
+      : null;
+    const plan: SprintPlanItem = { ...ref, sprintId: sprint.id, storyPoints, revision: 1 };
+    await this.write("sprint_planning", key, plan);
+    await this.clearIntentFailure(key);
+    await record(sprint.id, key);
+    // The epic's first placed task also gives the epic its sprint, so later tasks follow it.
+    const contextKey = JSON.stringify([ref.environmentId, task.goalId]);
+    if (task.goalId && !(await this.read<SprintGoalContext>("sprint_goal_contexts", contextKey)))
+      await this.write("sprint_goal_contexts", contextKey, {
+        environmentId: ref.environmentId,
+        goalId: task.goalId,
+        sprintId: sprint.id,
+        revision: 1,
+      } satisfies SprintGoalContext);
+    return plan;
   }
   async get(id: string): Promise<HostSprint | undefined> {
     await this.ready;
@@ -430,6 +478,8 @@ export class HostSprints {
         revision: (previous?.revision ?? 0) + 1,
       };
       await this.write("sprint_planning", key, next);
+      // The owner's own decision settles any intent that could not land.
+      await this.clearIntentFailure(key);
       for (const id of new Set([previous?.sprintId, next.sprintId]))
         if (id) {
           const sprint = await this.get(id);
@@ -466,6 +516,8 @@ export class HostSprints {
         revision: (previous?.revision ?? 0) + 1,
       };
       await this.write("sprint_goal_contexts", key, context);
+      if (previous?.sprintId && previous.sprintId !== context.sprintId)
+        await this.moveGoalTasks(previous.sprintId, context);
       if (context.sprintId) {
         const sprint = (await this.get(context.sprintId))!;
         for (const task of await this.all<Snapshot>("sprint_task_snapshots")) {
@@ -494,6 +546,42 @@ export class HostSprints {
       }
       return context;
     });
+  }
+  /**
+   * B09: an epic's unfinished tasks still in its previous open sprint follow the new context, to
+   * the new sprint when their project is in it, else to the backlog. Finished work stays where it
+   * was done, and a task the owner moved elsewhere keeps its place.
+   */
+  private async moveGoalTasks(fromSprintId: string, context: SprintGoalContext) {
+    const from = await this.get(fromSprintId);
+    if (!from || !["planned", "active"].includes(from.state)) return;
+    const target = context.sprintId ? await this.get(context.sprintId) : undefined;
+    for (const task of await this.all<Snapshot>("sprint_task_snapshots")) {
+      if (
+        task.environmentId !== context.environmentId ||
+        task.goalId !== context.goalId ||
+        task.deleted ||
+        task.status === "done"
+      )
+        continue;
+      const taskKey = sprintTaskKey({
+        environmentId: task.environmentId,
+        projectId: task.projectId,
+        taskId: task.id,
+      });
+      const item = await this.read<SprintPlanItem>("sprint_planning", taskKey);
+      if (item?.sprintId !== fromSprintId) continue;
+      const inTarget = target?.projects.some(
+        (project) => sprintProjectKey(project) === sprintProjectKey(task),
+      );
+      await this.write("sprint_planning", taskKey, {
+        ...item,
+        sprintId: inTarget ? target!.id : null,
+        revision: item.revision + 1,
+      } satisfies SprintPlanItem);
+      await this.record(fromSprintId, "scope", taskKey);
+      if (inTarget) await this.record(target!.id, "scope", taskKey);
+    }
   }
   /** Drops the planning context of epics this Host deletes, after any earlier hook. */
   bindGoals(goals: { onDelete?: (goal: { id: string }) => void }) {
@@ -666,6 +754,16 @@ export class HostSprints {
           deleted,
         });
         let plan = await this.read<SprintPlanItem>("sprint_planning", key);
+        const intent = task.sprintIntent;
+        if (intent !== undefined) {
+          text(intent.environmentId, "sprint intent", 200);
+          text(intent.sprintId, "sprint intent", 200);
+        }
+        // Only the sprint Host the intent names applies it; the owner's planning always wins.
+        if (!plan && !deleted && intent?.environmentId === this.store.environmentId)
+          plan = await this.applyIntent(ref, key, task, (id, taskKey) =>
+            sourceRecord(id, "scope", taskKey, at),
+          );
         if (!plan && !deleted && task.goalId) {
           const context = await this.read<SprintGoalContext>(
             "sprint_goal_contexts",
@@ -682,6 +780,8 @@ export class HostSprints {
             await sourceRecord(sprint.id, "scope", key, at);
           }
         }
+        // A failure stays listed until the task is planned or gone, never silently dropped.
+        if (plan || deleted) await this.clearIntentFailure(key);
         if (plan?.sprintId && (!old || old.status !== task.status || old.deleted !== deleted)) {
           const sprint = await this.get(plan.sprintId);
           if (sprint && ["planned", "active"].includes(sprint.state))

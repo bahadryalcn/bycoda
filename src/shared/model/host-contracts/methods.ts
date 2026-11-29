@@ -63,6 +63,7 @@ import * as projectsDto from "./projects";
 import * as groupLockDto from "./group-lock";
 import * as tasksDto from "./tasks";
 import * as goalsDto from "./goals";
+import * as workDraftDto from "./work-draft";
 import * as devDto from "./dev-servers";
 import * as sprintsDto from "./sprints";
 import * as automationsDto from "./automations";
@@ -893,6 +894,12 @@ export const HOST_RPC_METHODS = Object.freeze({
   "goals.replan": goalOperation(goalsDto.GoalsReplanParamsSchema, goalsDto.HostGoalSchema),
   "goals.cancel": goalOperation(goalsDto.GoalsIdParamsSchema, goalsDto.HostGoalSchema),
   "goals.delete": goalOperation(goalsDto.GoalsDeleteParamsSchema, goalsDto.GoalsDeleteResultSchema),
+  // One creation call for tasks, epics and repeats; the Host routes it to their owners.
+  "work.compose": workflowOperation(
+    workDraftDto.WORK_COMPOSE_CAPABILITY,
+    workDraftDto.WorkComposeParamsSchema,
+    workDraftDto.WorkComposeResultSchema,
+  ),
   "stewards.list": workflowOperation(
     "transport.ws.stewards.v2",
     stewardsDto.StewardsEmptyParamsSchema,

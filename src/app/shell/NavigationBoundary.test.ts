@@ -51,7 +51,7 @@ it.each([true, false])(
         createElement("button", { onClick: () => setTick(tick + 1) }, `Session update ${tick}`),
         open
           ? createElement(NavigationBoundary, {
-              name: "Tasks",
+              name: "Work",
               onBack: () => setOpen(false),
               children: createElement(Tasks),
             })
@@ -97,7 +97,7 @@ it("explains a slow load and clears its timer when the page arrives", async () =
   await act(async () =>
     root.render(
       createElement(NavigationBoundary, {
-        name: "Tasks",
+        name: "Work",
         onBack,
         children: createElement(Tasks),
       }),
@@ -124,7 +124,7 @@ it("localizes the route name in the loading header and copy", async () => {
     await act(async () =>
       root.render(
         createElement(NavigationBoundary, {
-          name: "Tasks",
+          name: "Work",
           onBack: vi.fn(),
           children: createElement(Tasks),
         }),
@@ -133,10 +133,10 @@ it("localizes the route name in the loading header and copy", async () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 550));
     });
-    expect(container.querySelector("h1")!.textContent).toBe("Görevler");
+    expect(container.querySelector("h1")!.textContent).toBe("İş");
     expect(container.textContent).toContain("Yükleniyor…");
     expect(container.textContent).not.toContain("Loading…");
-    expect(container.textContent).not.toContain("Tasks");
+    expect(container.textContent).not.toContain("Work");
   } finally {
     await setLanguagePreference("en");
   }
@@ -148,7 +148,7 @@ it("names the routed screen with its one h1 and keeps inner titles below it", as
   await act(async () =>
     root.render(
       createElement(NavigationBoundary, {
-        name: "Tasks",
+        name: "Work",
         onBack: vi.fn(),
         children: createElement(
           "main",
@@ -162,7 +162,7 @@ it("names the routed screen with its one h1 and keeps inner titles below it", as
     ),
   );
   expect(container.querySelectorAll("h1")).toHaveLength(1);
-  expect(container.querySelector("h1")!.textContent).toBe("Tasks");
+  expect(container.querySelector("h1")!.textContent).toBe("Work");
   expect([...container.querySelectorAll("h2,h3,h4")].map((node) => node.tagName)).toEqual([
     "H2",
     "H2",

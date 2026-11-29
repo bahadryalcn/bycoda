@@ -1,4 +1,5 @@
 import { errorText } from "../../../shared/lib/errors";
+import { SprintIntentSchema } from "../../../shared/model/host-contracts/goals";
 import {
   crewIncompatibility,
   parseWorkExecutor,
@@ -18,6 +19,7 @@ import { parseTaskWorkspace, type TaskWorkspace } from "./taskWorkspace";
 import { readTaskInstructions } from "./taskInstructions";
 import type { TaskAcceptanceReport } from "./taskAcceptance";
 import { parseTaskRunBudget, type TaskRunBudget, type TaskRunBudgetUsage } from "./taskBudget";
+import { parseWorkOrigin, type WorkOrigin } from "./hostTasks";
 
 /** One main job a machine's host breaks into tasks across several of its
  * projects and carries out. The host advertises this capability when it has
@@ -107,6 +109,13 @@ export type HostGoalInput = {
   /** New goals may require an independent final review of the original outcome. */
   finalReview?: boolean;
   budget?: TaskRunBudget;
+  /** The automation occurrence that planned this epic, as tasks record it. */
+  automationId?: string;
+  automationRunId?: string;
+  /** Copied to every planned task; the sprint Host applies it on ingest. */
+  sprintIntent?: { environmentId: string; sprintId: string };
+  /** Where the epic came from, as a task records it; an assistant job is `assistant`. */
+  origin?: WorkOrigin;
 };
 
 export type GoalFinalAcceptance = {
@@ -360,6 +369,9 @@ export function parseHostGoal(input: unknown): HostGoalInput {
     (v.finalReview !== undefined && typeof v.finalReview !== "boolean")
   )
     throw new Error("Invalid goal options");
+  for (const field of ["automationId", "automationRunId"])
+    if (v[field] !== undefined && (typeof v[field] !== "string" || !ID.test(v[field] as string)))
+      throw new Error("Invalid goal automation origin");
   const verify = v.verifyDefaults ?? {};
   if (typeof verify !== "object" || Array.isArray(verify)) throw new Error("Invalid goal checks");
   const { verifyCommand, review } = verify as Record<string, unknown>;
@@ -417,6 +429,16 @@ export function parseHostGoal(input: unknown): HostGoalInput {
     ...(v.continueUntilDone === true ? { continueUntilDone: true } : {}),
     ...(v.finalReview === true ? { finalReview: true } : {}),
     ...(v.budget === undefined ? {} : { budget: parseTaskRunBudget(v.budget) }),
+    ...(typeof v.automationId === "string" ? { automationId: v.automationId } : {}),
+    ...(typeof v.automationRunId === "string" ? { automationRunId: v.automationRunId } : {}),
+    ...(v.sprintIntent === undefined
+      ? {}
+      : {
+          sprintIntent: (({ environmentId, sprintId }) => ({ environmentId, sprintId }))(
+            SprintIntentSchema.parse(v.sprintIntent),
+          ),
+        }),
+    ...(v.origin === undefined ? {} : { origin: parseWorkOrigin(v.origin) }),
   };
 }
 

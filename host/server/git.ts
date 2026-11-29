@@ -8,6 +8,8 @@ import { createHostNotesService } from "../domains/notes/service";
 import { createHostSprintsService } from "../domains/sprints/service";
 import { createHostTasksService } from "../domains/tasks/service";
 import { createTerminalService } from "../domains/terminals/service";
+import { createHostWorkService } from "../domains/work/service";
+import { composeWork } from "../work/compose";
 import { createHostBranch, hostBranches, switchHostBranch } from "../git/git-branches";
 import { withHostGitMutation } from "../git/git-mutations";
 import { generateGitText } from "../git/git-text-generation";
@@ -50,6 +52,7 @@ export function createGitRuntime(
     | "hostNotes"
     | "tasks"
     | "goals"
+    | "automations"
     | "workspaceForOwnerRpc"
     | "managed"
     | "devServers"
@@ -165,6 +168,28 @@ export function createGitRuntime(
     },
   });
   const goalsService = createHostGoalsService({ goals: dependencies.goals });
+  // One creation call routed to the existing owners; each keeps its own checks and receipts.
+  const workService = createHostWorkService({
+    withAuthorization: (authorized, work) =>
+      dependencies.engine.store.db.withAuthorization(authorized, work),
+    compose: (draft) =>
+      composeWork(
+        {
+          store: dependencies.engine.store,
+          tasks: dependencies.tasks,
+          goals: {
+            create: (raw) => dependencies.goals.create(raw),
+            exists: async (id) => Boolean(await dependencies.goals.read(id)),
+          },
+          automations: {
+            save: (raw) => dependencies.automations.save(raw),
+            exists: async (id) =>
+              (await dependencies.automations.list()).some((automation) => automation.id === id),
+          },
+        },
+        draft,
+      ),
+  });
   const devServersService = createDevServersService({
     project: (id) => dependencies.engine.store.project(id),
     projects: () => dependencies.engine.store.projects(),
@@ -186,5 +211,6 @@ export function createGitRuntime(
     goalsService,
     devServersService,
     sprintsService,
+    workService,
   };
 }

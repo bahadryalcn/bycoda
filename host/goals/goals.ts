@@ -203,6 +203,11 @@ export class HostGoals {
       }));
     });
   }
+  /** One goal as stored, without usage; undefined when it does not exist. */
+  async read(id: string): Promise<HostGoal | undefined> {
+    await this.ready;
+    return this.find(id);
+  }
   /** Adds a goal and starts its planner. */
   async create(raw: unknown): Promise<HostGoal> {
     await this.ready;
@@ -1142,6 +1147,7 @@ export class HostGoals {
           ...(goal.continueUntilDone ? { continueUntilDone: true } : {}),
           goalId: goal.id,
           ...(dependsOn.length ? { dependsOn } : {}),
+          ...(goal.sprintIntent ? { sprintIntent: goal.sprintIntent } : {}),
         });
       }
       return await this.write({

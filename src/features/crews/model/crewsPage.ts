@@ -28,10 +28,10 @@ export function requestOpenCrewsPage() {
 
 /** Where the Crews page should land; every field is optional. */
 export type CrewsPageTarget = {
-  tab?: "teams" | "members" | "work";
-  /** Work tab: the crew whose work to list. */
+  tab?: "teams" | "members";
+  /** The crew of `runId`. A crew's whole work is on the Work board (`openWorkBoardAt`). */
   definitionId?: string;
-  /** Work tab: the run to show. */
+  /** A run to show in the crew work dialog over the page. */
   runId?: string;
 };
 export type CrewsPageRequest = CrewsPageTarget & { nonce: number };

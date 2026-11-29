@@ -265,6 +265,38 @@ export function useShellSessions(): Session[] {
   return useStoreValue(subscribeShell, getShell);
 }
 
+/**
+ * Session fields that nothing rendered by `Workspace` reads: the pane's context
+ * meter and cost line subscribe to their own session. Providers report them many
+ * times per turn, so `Workspace` skips frames that change nothing else.
+ */
+const PANE_ONLY_METERS = new Set<string>(["usage", "context"]);
+
+/** True when `next` differs from `previous` only in pane-only meter readings. */
+export function isMeterOnlyChange(previous: readonly Session[], next: readonly Session[]): boolean {
+  if (previous === next) return true;
+  if (previous.length !== next.length) return false;
+  for (let index = 0; index < next.length; index += 1) {
+    const a = previous[index];
+    const b = next[index];
+    if (a === b) continue;
+    for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      if (PANE_ONLY_METERS.has(key)) continue;
+      if (!Object.is(a[key as keyof Session], b[key as keyof Session])) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * What `Workspace` renders from: the shell, minus meter-only frames. The array it
+ * adopts on the next other change carries the accumulated readings. Code that
+ * reacts to every change (persistence) listens with `subscribeShell`.
+ */
+export function useWorkspaceSessions(): Session[] {
+  return useStoreValue<Session[]>(subscribeShell, getShell, undefined, isMeterOnlyChange);
+}
+
 /** `useSession` for a session pane. A hidden pane follows the shell instead of the
  * store: it skips streamed-text frames (its transcript is frozen while hidden) but
  * still receives status, approvals, tools and the accumulated text. */

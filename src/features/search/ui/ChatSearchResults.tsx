@@ -16,7 +16,14 @@ import { Select } from "../../../shared/ui/Select";
 import { ListRow } from "../../../shared/ui/ListRow";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { t, useLocale } from "../../../shared/i18n";
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
+import { usePointerMovement } from "../../../shared/ui/picker/usePointerMovement";
 import { Archive, Folder, MessageSquare, SlidersHorizontal } from "../../../shared/ui/icons";
 import { Popover } from "../../../shared/ui/Popover";
 import { DEFAULT_CHAT_FILTERS } from "../model/chatSearch";
@@ -213,29 +220,19 @@ export function ChatSearchResults({
 }) {
   useLocale();
   const activeRef = useRef<HTMLButtonElement>(null);
-  const pointer = useRef({ x: Number.NaN, y: Number.NaN, allow: false });
+  // Wheel, keyboard and new results slide rows under a resting pointer and fire move events at the
+  // same coordinates; only a changed position takes the highlight, so scrolling never re-renders it.
+  const pointerMoved = usePointerMovement();
   const fromPointer = useRef(false);
   const indexOf = new Map(entries.map((entry, index) => [entry.id, index]));
-
-  useEffect(() => {
-    pointer.current.allow = false;
-  }, [groups]);
 
   useEffect(() => {
     if (fromPointer.current) {
       fromPointer.current = false;
       return;
     }
-    pointer.current.allow = false;
     activeRef.current?.scrollIntoView({ block: "nearest" });
   }, [active]);
-
-  const onMouseMove = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (event.clientX === pointer.current.x && event.clientY === pointer.current.y) {
-      return;
-    }
-    pointer.current = { x: event.clientX, y: event.clientY, allow: true };
-  };
 
   const rowProps = (id: string) => {
     const index = indexOf.get(id) ?? -1;
@@ -250,8 +247,8 @@ export function ChatSearchResults({
         role: "option" as const,
         "aria-selected": highlighted,
         onMouseDown: (event: ReactMouseEvent) => event.preventDefault(),
-        onMouseEnter: () => {
-          if (!pointer.current.allow) return;
+        onPointerMove: (event: ReactPointerEvent) => {
+          if (!pointerMoved(event) || highlighted) return;
           fromPointer.current = true;
           onActive(index);
         },
@@ -263,7 +260,6 @@ export function ChatSearchResults({
     <PickerListRoot
       id={listId}
       label={t("Chat search results")}
-      onMouseMove={onMouseMove}
       className="pb-2"
     >
       {groups.map((group, groupIndex) => (

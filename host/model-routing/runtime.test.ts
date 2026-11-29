@@ -192,3 +192,45 @@ it("gives a store without a registered service a store-only one instead of faili
     { unknown: true },
   ]);
 });
+
+it("run-start signals reuse the last catalog and bound a slow first account probe", async () => {
+  vi.useFakeTimers();
+  try {
+    let slow = false;
+    const catalog = vi.fn(async () =>
+      slow ? new Promise<never>(() => {}) : { models: { codex: [{ id: "codex:x" }] } },
+    );
+    vi.mocked(providerAuthStatus).mockImplementation(() => new Promise<never>(() => {}));
+    createHostModelRoutingService({
+      store: {} as never,
+      catalog,
+      command: async () => "cli",
+      readLimits: vi.fn(),
+    });
+    const ports = vi.mocked(createModelRoutingService).mock.calls.at(-1)![0] as ModelRoutingPorts;
+    const entry = {
+      id: "a",
+      harness: "codex" as const,
+      providerAccountId: "work",
+      model: "codex:x",
+      modelSettings: {},
+      unknownLimit: "use" as const,
+    };
+    const state = { ...EMPTY_MODEL_ROUTING, entries: [entry] };
+    const first = ports.signals(state);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect((await first).available(entry)).toBe(true);
+    // Catalog now hangs: the next resolution still answers from the last known catalog.
+    slow = true;
+    await vi.advanceTimersByTimeAsync(120_000);
+    const second = ports.signals(state);
+    await vi.advanceTimersByTimeAsync(2_000);
+    const signals = await second;
+    expect(signals.available(entry)).toBe(true);
+    // An unprobed account is unknown, not signed out.
+    expect(signals.signedIn(entry)).toBe(true);
+  } finally {
+    vi.mocked(providerAuthStatus).mockResolvedValue("signedOut" as never);
+    vi.useRealTimers();
+  }
+});

@@ -2,7 +2,8 @@ import { useSyncExternalStore } from "react";
 import { storedFlag } from "../../../shared/lib/storedSetting";
 import { loadNotesEnabled, saveNotesEnabled, subscribeNotesEnabled } from "./settings";
 
-export const WORKSPACE_FEATURE_IDS = ["tasks", "automations", "inbox", "notes", "social"] as const;
+/** `tasks` is the Work tool; its Repeats tab (automations) has no separate switch. */
+export const WORKSPACE_FEATURE_IDS = ["tasks", "inbox", "notes", "social"] as const;
 export type WorkspaceFeatureId = (typeof WORKSPACE_FEATURE_IDS)[number];
 
 function navigationSetting(id: string) {
@@ -18,7 +19,6 @@ function navigationSetting(id: string) {
 /** Navigation preferences only: hiding a tool never stops work or changes its permissions. */
 export const workspaceFeatureSettings = {
   tasks: navigationSetting("tasks"),
-  automations: navigationSetting("automations"),
   inbox: navigationSetting("inbox"),
   notes: { load: loadNotesEnabled, save: saveNotesEnabled, subscribe: subscribeNotesEnabled },
   social: navigationSetting("social"),
@@ -32,7 +32,6 @@ export function useWorkspaceFeature(id: WorkspaceFeatureId): boolean {
 export function useWorkspaceFeatures(): Record<WorkspaceFeatureId, boolean> {
   return {
     tasks: useWorkspaceFeature("tasks"),
-    automations: useWorkspaceFeature("automations"),
     inbox: useWorkspaceFeature("inbox"),
     notes: useWorkspaceFeature("notes"),
     social: useWorkspaceFeature("social"),

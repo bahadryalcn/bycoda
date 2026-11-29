@@ -52,7 +52,7 @@ const submit = () =>
 it("keeps the dialog short: optional dates, closed capacity and no inline sentences", () => {
   render();
   const text = host.textContent ?? "";
-  expect(text).toContain("Goal (optional)");
+  expect(text).toContain("Focus (optional)");
   expect(text).toContain("Dates (optional)");
   expect(text).toContain("Capacity");
   expect(text).toContain("Create sprint");

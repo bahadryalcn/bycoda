@@ -177,4 +177,34 @@ describe("createWork executor, helpers and model choice", () => {
     );
     expect(task).toMatchObject({ executor: { kind: "auto" }, review: true, isolate: true });
   });
+
+  it("keeps a sprint intent on the task and in what the sprint Host reads", async () => {
+    const { tasks, work, deps } = await setup();
+    const sprintIntent = { environmentId: "env", sprintId: "sprint-a", storyPoints: 5 };
+    const task = await createWork(deps, work({ options: { sprintIntent } }), { requestId: "r1" });
+    expect(task.sprintIntent).toEqual(sprintIntent);
+    expect((await tasks.snapshotWithCursor()).tasks[0]?.sprintIntent).toEqual(sprintIntent);
+    expect((await tasks.events(0)).events[0]?.task?.sprintIntent).toEqual(sprintIntent);
+    // A task without an intent carries no empty field to the sprint Host.
+    await createWork(deps, work({ id: "task-b" }), { requestId: "r2" });
+    const plain = (await tasks.events(0)).events.find((event) => event.taskId === "task-b");
+    expect(plain?.task && "sprintIntent" in plain.task).toBe(false);
+  });
+
+  it("keeps the owner's own form choices as tasks.save does, not an agent's", async () => {
+    const { work, deps } = await setup();
+    const options = { continueUntilDone: true, autoMerge: true };
+    const owner = await createWork(deps, work({ source: { kind: "board" }, options }), {
+      requestId: "r1",
+    });
+    // A saved autoMerge stays a preference; delivery still needs a SHA-bound owner approval.
+    expect(owner).toMatchObject({ continueUntilDone: true, autoMerge: true });
+    const agent = await createWork(
+      deps,
+      work({ id: "task-b", source: { kind: "voice" }, options }),
+      { requestId: "r2" },
+    );
+    expect(agent.continueUntilDone).not.toBe(true);
+    expect(agent.autoMerge).not.toBe(true);
+  });
 });

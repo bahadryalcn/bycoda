@@ -44,7 +44,6 @@ describe("task links", () => {
       machineId: "local",
     };
     expect(taskCrewRunTarget(task, [local, remote])).toEqual({
-      tab: "work",
       runId: "run-1",
       definitionId: "crew-1",
     });

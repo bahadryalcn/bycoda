@@ -250,7 +250,7 @@ it("drains from change events and unsubscribes cleanly without periodic polling"
   const f = await fixture();
   let wake = () => {};
   const unsubscribe = vi.fn();
-  const resume = vi.fn(async () => {});
+  const resume = vi.fn(async (): Promise<number | undefined> => undefined);
   f.communication.start((listener) => {
     wake = listener;
     return unsubscribe;
@@ -270,6 +270,63 @@ it("drains from change events and unsubscribes cleanly without periodic polling"
   expect(unsubscribe).toHaveBeenCalledOnce();
   wake();
   expect(f.deliver).toHaveBeenCalledOnce();
+});
+
+it("delivers on every change but runs queued-launch recovery only throttled or when a retry is due", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  try {
+    const f = await fixture();
+    let wake = () => {};
+    const resume = vi.fn(async (): Promise<number | undefined> => 60_000);
+    f.communication.start((listener) => {
+      wake = listener;
+      return () => {};
+    }, resume);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(resume).toHaveBeenCalledOnce();
+    f.inspect.mockResolvedValue({ projectId: "p", runtimeMode: "supervised", status: "running" });
+    await f.communication.send(
+      { requestId: "storm", runId: "b", message: "Question", mode: "queue" },
+      { sessionId: "child-a", projectId: "p" },
+    );
+    f.inspect.mockResolvedValue({ projectId: "p", runtimeMode: "supervised", status: "idle" });
+    for (let index = 0; index < 50; index++) wake();
+    await vi.advanceTimersByTimeAsync(0);
+    // The tick still drains on a change (its outbox file I/O is real), without recovery.
+    await vi.waitFor(() => expect(f.deliver).toHaveBeenCalledOnce());
+    expect(resume).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(resume).toHaveBeenCalledTimes(2);
+    // No change: recovery waits for its next due retry, not for a poll.
+    resume.mockResolvedValue(undefined);
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(resume).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(resume).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(resume).toHaveBeenCalledTimes(3);
+    await f.communication.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("logs a content-free cause when delivery fails", async () => {
+  const f = await fixture();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const file = join(f.directory, "delegation", "messages.json");
+  await writeFileAtomic(file, "corrupt");
+  f.communication.start(
+    () => () => {},
+    async () => undefined,
+  );
+  await vi.waitFor(() =>
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringMatching(/^Agent communication delivery needs attention: error=\w+/),
+    ),
+  );
+  await f.communication.close();
+  warn.mockRestore();
 });
 
 it("does not wake a finished sibling: only the parent restarts a finished child", async () => {

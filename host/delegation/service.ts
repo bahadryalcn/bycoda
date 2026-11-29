@@ -59,7 +59,11 @@ import { delegationBudgetScope, delegationWorkRoot } from "./work-root";
 import { cancelSessionWorkOccurrence } from "../work/session-adapter";
 import { refuseSingleSlotChild } from "./capacity";
 import type { AgentRole } from "./tools";
-import { AgentCommunication, delegationReplyCommandId } from "./communication";
+import {
+  AgentCommunication,
+  delegationErrorCause,
+  delegationReplyCommandId,
+} from "./communication";
 import { agentMessageDelivery, inspectAgentSession } from "./message-delivery";
 import { limitedDelegates, usageLimitMessage, type DelegationQuota } from "./usage-limits";
 
@@ -115,6 +119,11 @@ const WAIT_CHANGE_RECHECK_MS = 1000;
 /** Re-reads children this often even without a change signal (missed-wakeup safety net). */
 const WAIT_SAFETY_RECHECK_MS = 5000;
 
+/** First retry delay for a queued launch whose start threw; it doubles per attempt. */
+const RESUME_RETRY_MS = 30_000;
+/** Start attempts after which a queued launch that keeps failing is closed as failed. */
+const RESUME_ATTEMPTS = 5;
+
 /** Subagents one caller may run at once: fewer for a subagent's own (grandchildren). */
 const subagentLimit = (depth: 0 | 1) =>
   depth === 1 ? DELEGATION_LIMITS.runningNestedSubagents : DELEGATION_LIMITS.runningSubagents;
@@ -128,6 +137,8 @@ export class ConversationDelegation {
   readonly communication: AgentCommunication;
   private chain: Promise<unknown> = Promise.resolve();
   private readonly continuations = new Map<string, Promise<void>>();
+  /** Failed queued-launch starts since this Host started; a restart grants a fresh budget. */
+  private readonly resumeFailures = new Map<string, { attempts: number; retryAt: number }>();
 
   constructor(private readonly deps: DelegationDependencies) {
     this.store = new DelegationStore(deps.directory);
@@ -173,15 +184,29 @@ export class ConversationDelegation {
     throw new Error("Unsupported agents tool.");
   }
 
-  async resumePending(): Promise<void> {
-    for (const record of await this.store.list())
+  /**
+   * Starts queued background children (`notifyOnCompletion`) once capacity clears. A start that
+   * throws (for example, session creation failed) is retried only after a backoff, not on every
+   * store change, and after RESUME_ATTEMPTS the row is closed as failed. Returns the delay until
+   * the next due retry, if any.
+   */
+  async resumePending(now = monotonicNow()): Promise<number | undefined> {
+    let next: number | undefined;
+    for (const record of await this.store.list()) {
       if (
-        record.notifyOnCompletion &&
-        record.pending &&
-        !record.childSessionId &&
-        !record.communicationClosed &&
-        record.finishedAt === undefined
+        !record.notifyOnCompletion ||
+        !record.pending ||
+        record.childSessionId ||
+        record.communicationClosed ||
+        record.finishedAt !== undefined
       )
+        continue;
+      const failure = this.resumeFailures.get(record.runId);
+      if (failure && failure.retryAt > now) {
+        next = Math.min(next ?? Infinity, failure.retryAt - now);
+        continue;
+      }
+      try {
         await this.start(
           record.kind,
           record.pending.args,
@@ -191,6 +216,31 @@ export class ConversationDelegation {
           },
           async () => undefined,
         );
+        this.resumeFailures.delete(record.runId);
+      } catch (error) {
+        const attempts = (failure?.attempts ?? 0) + 1;
+        console.warn(
+          `Queued ${record.kind} could not start (attempt ${attempts} of ${RESUME_ATTEMPTS}): ${delegationErrorCause(error)}`,
+        );
+        if (attempts < RESUME_ATTEMPTS) {
+          const delay = RESUME_RETRY_MS * 2 ** (attempts - 1);
+          this.resumeFailures.set(record.runId, { attempts, retryAt: now + delay });
+          next = Math.min(next ?? Infinity, delay);
+          continue;
+        }
+        this.resumeFailures.delete(record.runId);
+        // Serialized and re-read: an agents.wait may have started the row meanwhile.
+        await this.serial(async () => {
+          const current = await this.store.find(record.runId);
+          if (current?.pending && !current.childSessionId && current.finishedAt === undefined)
+            await this.cancelPending(current, {
+              status: "failed",
+              error: `The queued ${record.kind} could not start: ${errorMessage(error)}`,
+            });
+        });
+      }
+    }
+    return next;
   }
 
   /** Internal task recovery entry. A model-facing agents call cannot invoke this path. */
@@ -1002,14 +1052,17 @@ export class ConversationDelegation {
     return await this.describe(await this.owned(args.runId, caller), locate);
   }
 
-  private async cancelPending(record: DelegationRecord) {
+  private async cancelPending(
+    record: DelegationRecord,
+    outcome: Pick<DelegationRecord, "status" | "error"> = { status: "cancelled" },
+  ) {
     if (record.rootWorkId)
       await cancelSessionWorkOccurrence(this.deps.engine.store, {
         kind: `delegation.${record.kind}` as const,
         id: record.runId,
         occurrence: record.requestKey,
       });
-    await this.store.patch(record.runId, { finishedAt: Date.now(), status: "cancelled" });
+    await this.store.patch(record.runId, { finishedAt: Date.now(), ...outcome });
   }
 
   private async owned(runId: unknown, caller: AgentsCaller): Promise<DelegationRecord> {

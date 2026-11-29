@@ -255,7 +255,7 @@ import { useRemoteUnseenFinished } from "../features/connections/model/useRemote
 import {
   sessionsRef,
   setSessions,
-  useShellSessions,
+  useWorkspaceSessions,
 } from "../features/sessions/model/sessionsStore";
 import { loadNotesEnabled } from "../features/settings/model/settings";
 
@@ -393,11 +393,12 @@ function Workspace({
   useBootWatchers({ setRecents });
   const seed = useWorkspaceSeed({ toolWindow });
   // The sessions live in a store so a streamed token re-renders only the pane
-  // showing it. `sessions` here lags behind by streamed text alone; code that
-  // needs the live text reads `sessionsRef.current` at event time.
+  // showing it. `sessions` here lags behind by streamed text and by usage/context
+  // meter readings alone; code that needs those reads `sessionsRef.current` at
+  // event time.
   const deferWorkspaceWork = useOwnedTimeout();
   useInitializeSessions(windowTransfer?.sessions ?? resumed?.sessions ?? [seed.session]);
-  const sessions = useShellSessions();
+  const sessions = useWorkspaceSessions();
   const {
     sessionRecovery,
     updateSessionRecovery,
@@ -3493,7 +3494,6 @@ function Workspace({
                       onOpenServers={onOpenServers}
                       serversActive={serversViewOpen}
                       onOpenNotes={sidebarActions.onOpenNotes}
-                      onOpenAutomations={sidebarActions.onOpenAutomations}
                       onOpenTasks={sidebarActions.onOpenTasks}
                       onGoToFile={sidebarActions.onGoToFile}
                       searchActive={searchViewOpen}

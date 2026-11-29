@@ -474,18 +474,27 @@ function SearchableSelectMenu({
         : options,
     [groupSegments, options, groupKey],
   );
+  // Folded once per option list, so a keystroke only runs `includes` over long lists.
+  const searchTexts = useMemo(
+    () =>
+      new Map(
+        options.map((option) => [
+          option,
+          `${option.label}\n${option.description ?? ""}\n${option.keywords ?? ""}\n${typeof option.meta === "string" ? option.meta : ""}\n${option.group ?? ""}`.toLocaleLowerCase(
+            searchLocale,
+          ),
+        ]),
+      ),
+    [options, searchLocale],
+  );
   const filtered = useMemo(
     () =>
       normalizedQuery
         ? scoped.filter(
-            (option) =>
-              option.pinned ||
-              `${option.label}\n${option.description ?? ""}\n${option.keywords ?? ""}\n${typeof option.meta === "string" ? option.meta : ""}\n${option.group ?? ""}`
-                .toLocaleLowerCase(searchLocale)
-                .includes(normalizedQuery),
+            (option) => option.pinned || searchTexts.get(option)?.includes(normalizedQuery),
           )
         : [...scoped],
-    [normalizedQuery, scoped, searchLocale],
+    [normalizedQuery, scoped, searchTexts],
   );
   const firstInspectable = filtered.findIndex(canInspectPickerOption);
   const activeIndex = canInspectPickerOption(filtered[active]) ? active : firstInspectable;
