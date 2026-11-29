@@ -300,8 +300,7 @@ function Fixture() {
           onGoBack={() => setView("workspace")}
           onOpenNotes={() => setSelected("Notes")}
           onOpenServers={() => setSelected("Servers")}
-          onOpenTasks={() => setSelected("Tasks")}
-          onOpenAutomations={() => setSelected("Automations")}
+          onOpenTasks={() => setSelected("Work")}
           notesEnabled
           onOpenSettings={() => setSelected("Settings")}
           onSelectSettingsSection={(section) => setSelected(section)}

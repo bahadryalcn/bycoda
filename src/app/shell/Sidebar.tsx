@@ -600,14 +600,12 @@ type Props = {
   onOpenInboxItem?: (item: LinkedWorkItem, sessionId: string) => void;
   onOpenNotes?: () => void;
   onOpenServers?: () => void;
-  onOpenAutomations?: () => void;
   onOpenTasks?: () => void;
   onGoToFile?: () => void;
   searchActive?: boolean;
   inboxActive?: boolean;
   notesActive?: boolean;
   serversActive?: boolean;
-  automationsActive?: boolean;
   tasksActive?: boolean;
   socialActive?: boolean;
   assistantActive?: boolean;
@@ -734,13 +732,11 @@ function SidebarComponent({
   onOpenInboxItem,
   onOpenNotes,
   onOpenServers,
-  onOpenAutomations,
   onOpenTasks,
   searchActive = false,
   inboxActive = false,
   notesActive = false,
   serversActive = false,
-  automationsActive = false,
   tasksActive = false,
   socialActive = false,
   assistantActive = false,
@@ -1362,16 +1358,26 @@ function SidebarComponent({
     !session.draft &&
     !session.archived &&
     !crewManagedIndex.has(session.id);
+  // A remote row keeps one command object while its state and label hold, so the memoized card
+  // does not re-render on every sidebar render; `run` reaches the latest settle runner.
+  const latestProjectSettle = useRef(runProjectSettle);
+  latestProjectSettle.current = runProjectSettle;
+  const projectSettleCommands = useRef(new WeakMap<SessionSummary, SessionSettleCommand>());
   const projectSettleCommand = (session: SessionSummary): SessionSettleCommand | undefined => {
     if (!canSettleProjectSession(session)) return undefined;
     const view = lifecycleViews?.get(session.id);
     const settled = view?.state === "settling" || isSettledSession(view, session.lastActivityAt);
-    return {
+    const label =
+      view?.state === "settling" ? t("Cancel settle") : settled ? t("Un-settle") : t("Settle");
+    const known = projectSettleCommands.current.get(session);
+    if (known?.settled === settled && known.label === label) return known;
+    const command = {
       settled,
-      label:
-        view?.state === "settling" ? t("Cancel settle") : settled ? t("Un-settle") : t("Settle"),
-      run: () => runProjectSettle([session], settled),
+      label,
+      run: () => latestProjectSettle.current([session], settled),
     };
+    projectSettleCommands.current.set(session, command);
+    return command;
   };
   const globalRemoteView = (session: SessionSummary) => {
     const environmentId = parseRemotePath(session.cwd)?.environmentId;
@@ -2000,7 +2006,6 @@ function SidebarComponent({
     !inboxActive &&
     !notesActive &&
     !serversActive &&
-    !automationsActive &&
     !tasksActive &&
     !socialActive &&
     !settingsOpen &&
@@ -4481,11 +4486,9 @@ function SidebarComponent({
               onOpenNotes={notesEnabled ? onOpenNotes : undefined}
               onOpenServers={onOpenServers}
               serversActive={serversActive}
-              onOpenAutomations={onOpenAutomations}
               onOpenTasks={onOpenTasks}
               inboxActive={inboxActive}
               notesActive={notesActive}
-              automationsActive={automationsActive}
               tasksActive={tasksActive}
               socialActive={socialActive}
               assistantActive={assistantActive}
@@ -5414,9 +5417,7 @@ function SidebarComponent({
           onOpenServers={onOpenServers}
           serversActive={serversActive}
           notesActive={notesActive}
-          onOpenAutomations={onOpenAutomations}
           onOpenTasks={onOpenTasks}
-          automationsActive={automationsActive}
           tasksActive={tasksActive}
           socialActive={socialActive}
           assistantActive={assistantActive}
@@ -5457,9 +5458,7 @@ function SidebarComponent({
           onOpenServers={onOpenServers}
           serversActive={serversActive}
           notesActive={notesActive}
-          onOpenAutomations={onOpenAutomations}
           onOpenTasks={onOpenTasks}
-          automationsActive={automationsActive}
           tasksActive={tasksActive}
           socialActive={socialActive}
           assistantActive={assistantActive}
@@ -5570,7 +5569,6 @@ function SidebarComponent({
                 onOpenInbox={closeProjectNavigationThen(onOpenInbox)}
                 onOpenNotes={closeProjectNavigationThen(onOpenNotes)}
                 onOpenServers={closeProjectNavigationThen(onOpenServers)}
-                onOpenAutomations={closeProjectNavigationThen(onOpenAutomations)}
                 onOpenTasks={closeProjectNavigationThen(onOpenTasks)}
               />
             )}
@@ -5719,12 +5717,10 @@ function SidebarProjectPicker({
   onOpenNotificationSettings,
   onOpenNotes,
   onOpenServers,
-  onOpenAutomations,
   onOpenTasks,
   inboxActive = false,
   notesActive = false,
   serversActive = false,
-  automationsActive = false,
   tasksActive = false,
   socialActive = false,
   assistantActive = false,
@@ -5747,12 +5743,10 @@ function SidebarProjectPicker({
   onOpenNotificationSettings?: (projectPath?: string) => void;
   onOpenNotes?: () => void;
   onOpenServers?: () => void;
-  onOpenAutomations?: () => void;
   onOpenTasks?: () => void;
   inboxActive?: boolean;
   notesActive?: boolean;
   serversActive?: boolean;
-  automationsActive?: boolean;
   tasksActive?: boolean;
   socialActive?: boolean;
   assistantActive?: boolean;
@@ -5817,26 +5811,12 @@ function SidebarProjectPicker({
               </IconButton>
             </span>
           ) : null}
-          {onOpenAutomations ? (
-            <span className="contents @max-[260px]/picker:hidden">
-              <WorkspaceFeatureGate id="automations" active={automationsActive}>
-                <IconButton
-                  label={t("Automations")}
-                  command="App: Open Automations"
-                  active={automationsActive}
-                  onClick={onOpenAutomations}
-                >
-                  <Zap className="icon-sm" strokeWidth={1.75} />
-                </IconButton>
-              </WorkspaceFeatureGate>
-            </span>
-          ) : null}
           <SocialShortcut active={socialActive} cwd={cwd} compact />
           {onOpenTasks ? (
             <span className="contents @max-[290px]/picker:hidden">
               <WorkspaceFeatureGate id="tasks" active={tasksActive}>
                 <IconButton
-                  label={t("Tasks")}
+                  label={t("Work")}
                   command="App: Open Tasks"
                   active={tasksActive}
                   onClick={onOpenTasks}
@@ -5912,9 +5892,7 @@ function CompactProjectRail({
   onOpenServers,
   notesActive,
   serversActive = false,
-  onOpenAutomations,
   onOpenTasks,
-  automationsActive,
   tasksActive,
   socialActive,
   assistantActive = false,
@@ -5944,9 +5922,7 @@ function CompactProjectRail({
   onOpenServers?: () => void;
   notesActive: boolean;
   serversActive?: boolean;
-  onOpenAutomations?: () => void;
   onOpenTasks?: () => void;
-  automationsActive: boolean;
   tasksActive: boolean;
   socialActive: boolean;
   assistantActive?: boolean;
@@ -5969,7 +5945,6 @@ function CompactProjectRail({
     !inboxActive &&
     !notesActive &&
     !serversActive &&
-    !automationsActive &&
     !tasksActive &&
     !socialActive &&
     !assistantActive;
@@ -6026,19 +6001,10 @@ function CompactProjectRail({
             onClick={action(notesActive, onOpenNotes)}
           />
         ) : null}
-        <WorkspaceFeatureGate id="automations" active={automationsActive}>
-          <CompactRailAction
-            label={t("Automations")}
-            command="App: Open Automations"
-            icon={Zap}
-            active={automationsActive}
-            onClick={action(automationsActive, onOpenAutomations)}
-          />
-        </WorkspaceFeatureGate>
         <SocialShortcut active={socialActive} cwd={cwd} rail />
         <WorkspaceFeatureGate id="tasks" active={tasksActive}>
           <CompactRailAction
-            label={t("Tasks")}
+            label={t("Work")}
             command="App: Open Tasks"
             icon={DashboardSquare}
             active={tasksActive}

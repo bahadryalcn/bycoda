@@ -7,6 +7,8 @@ import { type ComponentProps, type ReactNode, useMemo, useState } from "react";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import type { TaskCard } from "./TaskBoardCard";
 import { TaskBoardColumn } from "./TaskBoardColumn";
+import type { BoardGoal } from "../model/goalClient";
+import { epicColumn } from "../model/taskGroups";
 import { columnLabel } from "../model/taskColumnLabel";
 import { createTaskBoardDrag, taskCardKey, useTaskBoardDrag } from "./taskBoardDrag";
 import "./task-board.css";
@@ -33,7 +35,12 @@ export function TaskBoardColumns({
   onOpen,
   onTaskDrop,
   empty,
+  epics = [],
+  renderEpic,
 }: {
+  /** Epics listed on the board, each as a card in the column of its own state. */
+  epics?: readonly BoardGoal[];
+  renderEpic?: (goal: BoardGoal) => ReactNode;
   tasks: BoardTask[];
   visibleTasks: BoardTask[];
   columns: ReadonlyMap<TaskColumn, BoardTask[]>;
@@ -75,6 +82,15 @@ export function TaskBoardColumns({
     void onTaskDrop(task, column, before);
   });
   const draggedTask = findTask(draggedKey);
+  // Grouped once per epic list change, so a memoized column re-renders only for its own epics.
+  const epicColumns = useMemo(
+    () =>
+      new Map(
+        TASK_COLUMNS.map((status) => [status, epics.filter((goal) => epicColumn(goal) === status)]),
+      ),
+    [epics],
+  );
+  const hasItems = tasks.length > 0 || (renderEpic !== undefined && epics.length > 0);
   return (
     <>
       <LiveText
@@ -87,7 +103,7 @@ export function TaskBoardColumns({
             : ""
         }
       />
-      {tasks.length > 0 ? (
+      {hasItems ? (
         <div className="task-board-column-picker">
           <SearchableSelect
             hideLabel
@@ -98,15 +114,15 @@ export function TaskBoardColumns({
               { value: "all", label: t("All") },
               ...TASK_COLUMNS.map((status) => ({
                 value: status,
-                label: `${columnLabel(status)} · ${columns.get(status)!.length}`,
+                label: `${columnLabel(status)} · ${columns.get(status)!.length + (renderEpic ? epicColumns.get(status)!.length : 0)}`,
               })),
             ]}
             onChange={(value) => onCompactColumnChange(value as TaskColumn | "all")}
           />
         </div>
       ) : null}
-      {tasks.length === 0 ? empty : null}
-      {tasks.length > 0 ? (
+      {hasItems ? null : empty}
+      {hasItems ? (
         <div
           className="task-board-columns"
           data-single-column={compactColumn !== "all" || undefined}
@@ -131,6 +147,8 @@ export function TaskBoardColumns({
               planningLabel={planningLabel}
               actionsFor={actionsFor}
               onOpen={onOpen}
+              epics={renderEpic ? epicColumns.get(status) : undefined}
+              renderEpic={renderEpic}
             />
           ))}
         </div>

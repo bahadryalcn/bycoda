@@ -569,6 +569,57 @@ describe("agents.delegate model selection", () => {
     );
   });
 
+  it("retries a background launch that cannot start with backoff, then closes it", async () => {
+    setup({ subagents: [codexFive] });
+    const create = vi.fn(async () => {
+      throw new Error("Private provider detail");
+    });
+    host.engine.command = create;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await expect(delegate("bg", { notifyOnCompletion: true })).rejects.toThrow(
+      "Private provider detail",
+    );
+    create.mockClear();
+    const retry = await delegation.resumePending(0);
+    expect(create).toHaveBeenCalledOnce();
+    expect(retry).toBeGreaterThan(0);
+    // An unrelated store change during backoff does not start the launch again.
+    expect(await delegation.resumePending(1)).toBe(retry! - 1);
+    expect(create).toHaveBeenCalledOnce();
+    let now = 0;
+    for (let attempt = 0; attempt < 10 && (await delegation.store.list())[0]!.pending; attempt++) {
+      const delay = await delegation.resumePending(now);
+      if (delay === undefined) break;
+      now += delay;
+    }
+    // Attempts are capped and the row is closed with the start error the caller already saw.
+    const attempts = create.mock.calls.length;
+    expect(attempts).toBeGreaterThan(1);
+    expect(attempts).toBeLessThanOrEqual(5);
+    const [record] = await delegation.store.list();
+    expect(record).toMatchObject({ status: "failed", finishedAt: expect.any(Number) });
+    expect(record!.error).toContain("Private provider detail");
+    expect(await delegation.resumePending(now + 3_600_000)).toBeUndefined();
+    expect(create).toHaveBeenCalledTimes(attempts);
+    // The Host log names the cause without the message text.
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/error=Error fingerprint=[0-9a-f]{12}/));
+    expect(warn.mock.calls.flat().join("\n")).not.toContain("Private provider detail");
+    warn.mockRestore();
+  });
+
+  it("starts a queued background launch on a later pass after capacity clears", async () => {
+    setup({ subagents: [codexFive] });
+    const running = [];
+    for (let index = 0; index < DELEGATION_LIMITS.runningSubagents; index++)
+      running.push(await delegate(`busy-${index}`));
+    const queued = await delegate("bg-queued", { notifyOnCompletion: true });
+    expect(queued).toMatchObject({ status: "queued" });
+    expect(await delegation.resumePending(0)).toBeUndefined();
+    host.finish(String(running[0]!.sessionId), "Done");
+    await delegation.resumePending(1);
+    expect((await delegation.store.find(String(queued.runId)))!.childSessionId).not.toBe("");
+  });
+
   it("requires a model field when more than one subagent model is selected", async () => {
     setup({ subagents: [claudeSonnet, codexFive] });
     await expect(delegate("req-1")).rejects.toThrow(

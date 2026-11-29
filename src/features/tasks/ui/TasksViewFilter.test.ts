@@ -6,8 +6,11 @@ import type { SprintBoardController } from "../model/sprintClient";
 import type { BoardTask } from "../model/taskClient";
 import { ALL_GOALS } from "./TaskGoals";
 import {
+  NO_SPRINT,
+  epicMatchesState,
   epicTasksOutsideSprint,
   goalsInSprint,
+  scopeEpics,
   scopeTasks,
   sprintProjectRecents,
 } from "./TasksViewFilter";
@@ -28,14 +31,16 @@ const board = (planned: Record<string, string>) =>
 const scope = (
   tasks: BoardTask[],
   planned: Record<string, string>,
-  section: "backlog" | "sprints",
   sprintFilter = "",
+  extra: Partial<Parameters<typeof scopeTasks>[0]> = {},
 ) =>
   scopeTasks({
     visibleTasks: tasks,
     goalFilter: ALL_GOALS,
     machineFilter: "all",
     projectFilter: "all",
+    sourceFilter: "all",
+    crewFilter: "all",
     searchQuery: "",
     machines: [],
     sprintBoard: board(planned),
@@ -43,33 +48,108 @@ const scope = (
       { id: "active", state: "active" },
       { id: "closed", state: "completed" },
     ],
-    section,
     sprintFilter,
+    ...extra,
   }).map((item) => item.id);
 
-it("keeps work left in a completed sprint out of the backlog", () => {
+it("lists work in a sprint with every other task; No sprint is the old backlog", () => {
   const tasks = [task("free"), task("current"), task("left"), task("elsewhere")];
-  expect(
-    scope(tasks, { current: "active", left: "closed", elsewhere: "hidden-sprint" }, "backlog"),
-  ).toEqual(["free", "elsewhere"]);
+  const planned = {
+    current: "active",
+    left: "closed",
+    elsewhere: "hidden-sprint",
+  };
+  expect(scope(tasks, planned)).toEqual(["free", "current", "left", "elsewhere"]);
+  expect(scope(tasks, planned, NO_SPRINT)).toEqual(["free", "elsewhere"]);
+  expect(scope(tasks, planned, "active")).toEqual(["current"]);
+});
+
+it("narrows rows by source and crew", () => {
+  const tasks = [
+    task("mine"),
+    task("asked", { origin: { kind: "room" } }),
+    task("crewed", { executor: { kind: "crew", crewDefinitionId: "c1" } }),
+    task("other-crew", { executor: { kind: "crew", crewDefinitionId: "c2" } }),
+  ];
+  expect(scope(tasks, {}, "", { sourceFilter: "me" })).toEqual(["mine"]);
+  expect(scope(tasks, {}, "", { sourceFilter: "assistant" })).toEqual(["asked"]);
+  expect(scope(tasks, {}, "", { sourceFilter: "crew" })).toEqual(["crewed", "other-crew"]);
+  expect(scope(tasks, {}, "", { crewFilter: "c1" })).toEqual(["crewed"]);
+});
+
+it("lists an epic when it, or one of its tasks, matches the board's scope", () => {
+  const goals = [
+    {
+      id: "assistant-j",
+      machineId: "m",
+      title: "Job",
+      prompt: "",
+      taskIds: [],
+    },
+    {
+      id: "mine",
+      machineId: "m",
+      title: "Refactor",
+      prompt: "split it",
+      taskIds: ["t1"],
+    },
+    {
+      id: "crewed",
+      machineId: "m",
+      title: "Team",
+      prompt: "",
+      taskIds: ["t2"],
+    },
+  ] as unknown as BoardGoal[];
+  const tasks = [
+    task("t1", { goalId: "mine" }),
+    task("t2", {
+      goalId: "crewed",
+      executor: { kind: "crew", crewDefinitionId: "c1" },
+    }),
+  ];
+  const epics = (extra: Partial<Parameters<typeof scopeEpics>[1]>) =>
+    scopeEpics(goals, {
+      tasks,
+      goalFilter: ALL_GOALS,
+      sourceFilter: "all",
+      crewFilter: "all",
+      searchQuery: "",
+      sprintFilter: "",
+      contexts: [],
+      sprintBoard: board({ t1: "active" }),
+      accessibleSprints: [{ id: "active", state: "active" }],
+      machines: [{ id: "m", environmentId: "pc" } as RemoteMachine],
+      ...extra,
+    }).map((goal) => goal.id);
+  expect(epics({})).toEqual(["assistant-j", "mine", "crewed"]);
+  expect(epics({ sourceFilter: "assistant" })).toEqual(["assistant-j"]);
+  expect(epics({ sourceFilter: "me" })).toEqual(["mine"]);
+  expect(epics({ crewFilter: "c1" })).toEqual(["crewed"]);
+  expect(epics({ searchQuery: "SPLIT" })).toEqual(["mine"]);
+  expect(epics({ sprintFilter: "active" })).toEqual(["mine"]);
+  expect(epics({ sprintFilter: NO_SPRINT })).toEqual(["assistant-j", "crewed"]);
+  expect(epics({ goalFilter: goalKey("m", "crewed") })).toEqual(["crewed"]);
+});
+
+it("filters epics by the state filter and the count chips through their own state", () => {
+  const goals = [
+    { id: "a", machineId: "m", status: "awaiting-approval" },
+    { id: "b", machineId: "m", status: "running" },
+    { id: "c", machineId: "m", status: "done" },
+  ] as unknown as BoardGoal[];
+  const ids = (status: string, count: Parameters<typeof epicMatchesState>[2]) =>
+    goals.filter((goal) => epicMatchesState(goal, status, count)).map((goal) => goal.id);
+  expect(ids("all", null)).toEqual(["a", "b", "c"]);
+  expect(ids("review", null)).toEqual(["a"]);
+  expect(ids("running", null)).toEqual(["b"]);
+  expect(ids("all", "needsYou")).toEqual(["a"]);
+  expect(ids("all", "doneToday")).toEqual([]);
 });
 
 it("keeps a task whose epic the board no longer knows as its own backlog row", () => {
   const tasks = [task("kept", { goalId: "live" }), task("orphan", { goalId: "deleted" })];
-  const shown = scopeTasks({
-    visibleTasks: tasks,
-    goalFilter: ALL_GOALS,
-    machineFilter: "all",
-    projectFilter: "all",
-    searchQuery: "",
-    machines: [],
-    sprintBoard: board({}),
-    accessibleSprints: [],
-    section: "backlog",
-    sprintFilter: "",
-    goalKeys: new Set([goalKey("m", "live")]),
-  });
-  expect(shown.map((item) => item.id)).toEqual(["orphan"]);
+  expect(scope(tasks, {}, "", { goalKeys: new Set([goalKey("m", "live")]) })).toEqual(["orphan"]);
 });
 
 it("shows only the epics the selected sprint holds by context or planned tasks", () => {
@@ -126,11 +206,10 @@ it("counts a listed epic's tasks the sprint cannot hold", () => {
   ).toBe(1);
 });
 
-it("lists an epic's tasks in the sprint that plans them", () => {
+it("lists an epic's tasks as rows only when their epic is not a listed row", () => {
   const tasks = [task("epic-task", { goalId: "g" }), task("other", { goalId: "g" })];
-  expect(scope(tasks, { "epic-task": "active", other: "closed" }, "sprints", "active")).toEqual([
-    "epic-task",
-  ]);
-  // The backlog still opens epic tasks inside their epic.
-  expect(scope(tasks, {}, "backlog")).toEqual([]);
+  const planned = { "epic-task": "active", other: "closed" };
+  expect(scope(tasks, planned, "active", { goalKeys: new Set() })).toEqual(["epic-task"]);
+  // A listed epic opens its tasks under its own row.
+  expect(scope(tasks, {}, "", { goalKeys: new Set([goalKey("m", "g")]) })).toEqual([]);
 });

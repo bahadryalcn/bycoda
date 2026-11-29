@@ -346,6 +346,18 @@ export const CONVERSATION_TOOLS = {
   "tools.selfCheck": object({
     cursor: { type: "string", minLength: 1, maxLength: 200 },
   }),
+  "work.compose": object(
+    {
+      draft: {
+        type: "object",
+        // The Host parses the whole draft (`parseWorkDraft`); this validator has no unions.
+        maxJsonLength: 64000,
+        description:
+          'One piece of work. Fields: request (the owner\'s words, required), title, shape ("task" or "plan": plan it first as an epic), when ({kind:"now"} starts it, {kind:"later"} saves it as To do or an unstarted epic, {kind:"repeat",schedule:{scheduleKind:hourly|daily|weekdays|weekly|once,minute,time:"HH:mm",dayOfWeek,runAt (epoch ms, only for once)}} or {kind:"repeat",trigger:{...}} with optional limits:{maxRunsPerDay,missedRunGraceMinutes}), execution ({poolRowId} from models.pool.list; omit poolRowId for the first entry), executor ({kind:"agent"|"auto"} or {kind:"crew",crewDefinitionId}), helpers, workspace ({isolate}), review ({enabled,verifyCommand}), maxRunMinutes, plan ({approvePlan,maxRunningTasks,finalReview}, plans only), sprintIntent ({environmentId,sprintId,storyPoints}). The Host assigns requestId, origin and this project; delivery settings stay in the owner UI.',
+      },
+    },
+    ["draft"],
+  ),
   "tasks.create": object(
     {
       execution: THREAD_WORK_EXECUTION_SCHEMA,
@@ -831,6 +843,8 @@ const ROOM_ONLY_ACTIONS = new Set<string>([
   "devServers.operation.status",
   "browser.operation.status",
   "tools.selfCheck",
+  // Voice and Room only for now; coding sessions keep tasks.create (Faz 6 decides).
+  "work.compose",
 ]);
 export function isRoomOnlyConversationAction(action: string): boolean {
   return ROOM_ONLY_ACTIONS.has(action);
@@ -922,6 +936,8 @@ function conversationToolDescription(action: string) {
   if (action.startsWith("devices."))
     return "Use machines.list and an explicit machineId for a connected Mac/iOS target; omitted machineId means this host. Capture returns an image.";
   if (action.startsWith("agents.")) return describeAgentTool(action);
+  if (action === "work.compose")
+    return "Room and voice: the preferred way to create board work. One draft becomes a task (shape task), an epic planned first (shape plan) or a repeat (when repeat), started now or saved for later, in this project. Use tasks.create, goals.create or automations.create only for what a draft cannot say. The Host assigns requestId, origin and project and checks the draft; review shows the exact draft. Reuse the call requestId only for the identical draft; it returns the first result. Returns kind and id; read the task, goal or automation back. Delivery settings, merge and publication stay with the owner.";
   if (action.startsWith("tasks."))
     return "Create, inspect and recover this project's tasks using existing scheduler and review gates. Create uses Settings > Models for the model (useSessionModel runs it with this session's model) and inherits this session's permission mode. Write a concise prompt (goal, scope, acceptance; about 1500 characters or less). Tasks run unattended, correct review findings automatically and report anything left for the owner when they finish. Choose executor crew with crewDefinitionId to run the task with a reusable team, or auto to let the host choose; helpers off runs it without subagents. dependsOn references existing tasks in this project; an empty list clears dependencies. verifyCommand configures the existing local check. Artifacts are metadata only. Reuse taskId only for the identical create payload. Retry only blocked tasks and inspect the result. delete/transfer/notes.resolve require expectedUpdatedAt and exact in-app owner approval. Delete never discards an unmerged branch. Transfer moves only unstarted independent to-do work to an existing project; it cannot move goals, dependencies, branches or active work. Note resolution changes the selected note only, never verification or task status. An agent cannot modify its own task. No merge or permission changes.";
   if (action.startsWith("crews."))

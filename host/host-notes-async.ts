@@ -3,6 +3,7 @@ import { Worker } from "node:worker_threads";
 import { AsyncResource } from "node:async_hooks";
 import {
   cachedDesktopDatabasePaths,
+  type DesktopMetadataBatchReply,
   type DesktopMetadataReply,
   type DesktopMetadataRecord,
   type DesktopSnapshotMetaRecord,
@@ -20,6 +21,7 @@ import {
 type NoteMethod = "list" | "get" | "save" | "delete";
 type Results = { [M in NoteMethod]: ReturnType<HostNotes[M]> } & {
   desktopList: DesktopMetadataReply;
+  desktopListMany: DesktopMetadataBatchReply[];
   desktopStampRows: DesktopStampRow[];
   desktopMetadata: DesktopMetadataRecord | undefined;
   desktopLocalSessionReference: LocalSessionLocator | undefined;
@@ -343,6 +345,14 @@ export class AsyncHostNotes implements HostNotesAccess {
     known?: string,
   ) {
     return this.call("desktopList", [projectCwd, projectId, providers, platform, known]);
+  }
+  /** Several `desktopList` reads in one job: `[projectCwd, projectId, providers, known]`
+   * each, answered in order; a project's own failure is its `{ error }` entry. */
+  desktopListMany(
+    requests: readonly (readonly [string, string, readonly string[], string | undefined])[],
+    platform: NodeJS.Platform,
+  ) {
+    return this.call("desktopListMany", [requests, platform]);
   }
   desktopStampRows(id: string, platform: NodeJS.Platform) {
     return this.call("desktopStampRows", [id, platform]);

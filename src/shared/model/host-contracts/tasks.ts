@@ -9,6 +9,8 @@ import {
   GoalBudgetUsageSchema,
   GoalWorkspaceSchema,
   GoalAcceptanceReportSchema,
+  SprintIntentSchema,
+  WorkOriginSchema,
 } from "./goals";
 export const TaskStatusSchema = z.enum([
   "todo",
@@ -53,6 +55,8 @@ const reviewerConfig = z.strictObject({
   modelSettings: textMap,
   instructions: z.string(),
 });
+export const TaskSprintIntentSchema = SprintIntentSchema;
+export type TaskSprintIntent = z.infer<typeof TaskSprintIntentSchema>;
 const inputFields = {
   id: z.string(),
   title: z.string(),
@@ -86,28 +90,12 @@ const inputFields = {
   goalId: z.string().optional(),
   source: z.enum(["manual", "goal", "steward", "automation"]).optional(),
   request: z.string().optional(),
-  origin: z
-    .strictObject({
-      kind: z.enum([
-        "board",
-        "session",
-        "crew",
-        "room",
-        "voice",
-        "automation",
-        "steward",
-        "goal",
-        "mobile",
-      ]),
-      sessionId: z.string().optional(),
-      messageId: z.string().optional(),
-      automationRunId: z.string().optional(),
-    })
-    .optional(),
+  origin: WorkOriginSchema.optional(),
   stewardId: z.string().optional(),
   automationId: z.string().optional(),
   automationRunId: z.string().optional(),
   dependsOn: z.array(z.string()).optional(),
+  sprintIntent: TaskSprintIntentSchema.optional(),
 };
 export const TaskReviewNoteSchema = z.strictObject({
   id: z.string(),

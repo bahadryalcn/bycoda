@@ -22,9 +22,7 @@ it.each(["working", "doneToday"])("opens exactly the %s counter's jobs", async (
     selected: new Set(),
     query: "",
     filter,
-    view: "Jobs",
-    jobProjectFilter: "",
-    jobDateFilter: "all",
+    view: "Sessions",
     jobReview: null,
   } as unknown as AssistantRoomCore;
   function Harness() {

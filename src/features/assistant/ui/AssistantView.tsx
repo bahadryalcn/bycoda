@@ -443,7 +443,6 @@ export function AssistantView(props: AssistantViewProps) {
             <div {...surfaceAttributes({ frame: "pane", edge: "block-end" }, shell.tabRow)}>
               <RoomNavigation
                 view={view}
-                activeJobs={active.length}
                 onChange={(value) => {
                   setView(value);
                   setQuery("");
@@ -457,7 +456,7 @@ export function AssistantView(props: AssistantViewProps) {
               data-view={view}
               aria-label={viewLabel(view)}
             >
-              {(view === "Today" || view === "Jobs") && snapshot.workHoursActive === false && (
+              {view === "Today" && snapshot.workHoursActive === false && (
                 <Text
                   as="p"
                   size="micro"
@@ -472,7 +471,6 @@ export function AssistantView(props: AssistantViewProps) {
               {view === "Today" && (
                 <TodayTab snapshot={snapshot} jobs={<JobsTab snapshot={snapshot} />} />
               )}
-              {view === "Jobs" && <JobsTab snapshot={snapshot} />}
               {view === "Conversations" && (
                 <ConversationPanel
                   key={privacy.key}

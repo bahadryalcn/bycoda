@@ -129,7 +129,7 @@ export function initialize(context: TaskContext, store: HostStore): Promise<void
       // An update is journaled only when the status, a code or the listed identity changes, so a
       // budget or activity refresh in the same state is not a new stop.
       const projection = (row: "NEW" | "OLD") =>
-        `json_object('id',${row}.id,'projectId',json_extract(${row}.value,'$.projectId'),'title',json_extract(${row}.value,'$.title'),'status',json_extract(${row}.value,'$.status'),'updatedAt',json_extract(${row}.value,'$.updatedAt'),'goalId',json_extract(${row}.value,'$.goalId'))`;
+        `json_object('id',${row}.id,'projectId',json_extract(${row}.value,'$.projectId'),'title',json_extract(${row}.value,'$.title'),'status',json_extract(${row}.value,'$.status'),'updatedAt',json_extract(${row}.value,'$.updatedAt'),'goalId',json_extract(${row}.value,'$.goalId'),'sprintIntent',json_extract(${row}.value,'$.sprintIntent'))`;
       const codes = (row: "NEW" | "OLD") =>
         `json_extract(${row}.value,'$.stop.code'),json_extract(${row}.value,'$.wait.code')`;
       await store.db.exec(`
@@ -148,6 +148,7 @@ export function initialize(context: TaskContext, store: HostStore): Promise<void
             OR json_extract(OLD.value,'$.wait.code') IS NOT json_extract(NEW.value,'$.wait.code')
             OR json_extract(OLD.value,'$.title') IS NOT json_extract(NEW.value,'$.title')
             OR json_extract(OLD.value,'$.goalId') IS NOT json_extract(NEW.value,'$.goalId')
+            OR json_extract(OLD.value,'$.sprintIntent') IS NOT json_extract(NEW.value,'$.sprintIntent')
             OR json_extract(OLD.value,'$.projectId') IS NOT json_extract(NEW.value,'$.projectId') BEGIN
             INSERT INTO task_history(project_id,task_id,status,effective_at,deleted,task,stop_code,wait_code) VALUES (
               json_extract(NEW.value,'$.projectId'),NEW.id,json_extract(NEW.value,'$.status'),json_extract(NEW.value,'$.updatedAt'),0,

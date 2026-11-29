@@ -1,21 +1,24 @@
-/* Goals: the epics section, compact epic cards, plan steps and the goal dialogs. */
-.task-goals-section {
+/* Goals: epic rows of the task list, epic cards of the board, plan steps and the goal dialogs. */
+.epic-row {
   display: grid;
   min-inline-size: 0;
-  gap: 0.125rem;
-  padding: 0.5rem 1rem;
 }
-.goal-list {
-  display: flex;
-  /* Capped by the window too: the epics cannot crowd the task list out of a short window. */
-  max-block-size: min(18rem, 30dvh);
+.epic-row-reason {
+  padding-inline: var(--ui-space-8) var(--ui-space-4);
+}
+/* An open epic's own details (final review, budget, plan, approval) above its task rows. */
+.epic-row-body {
+  display: grid;
   min-inline-size: 0;
-  flex-direction: column;
-  gap: 0.5rem;
-  overflow-y: auto;
-  padding-block: 0.25rem 0;
+  gap: var(--ui-space-2);
+  padding-block: var(--ui-space-1) var(--ui-space-2);
+  padding-inline: var(--ui-space-8) var(--ui-space-4);
+}
+.epic-row-body p {
   margin: 0;
-  list-style: none;
+}
+.epic-row-body:empty {
+  display: none;
 }
 .goal-card {
   container-type: inline-size;

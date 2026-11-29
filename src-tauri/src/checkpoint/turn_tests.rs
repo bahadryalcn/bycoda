@@ -775,6 +775,80 @@ fn finalization_filters_unrelated_non_utf8_paths_before_decoding() {
     assert_eq!(std::fs::read(&invalid).unwrap(), b"external");
 }
 
+fn turn_git_spawns_during(run: impl FnOnce()) -> usize {
+    turn::GIT_SPAWNS.with(|count| count.set(0));
+    run();
+    turn::GIT_SPAWNS.with(|count| count.get())
+}
+
+/// Finalization and retirement look paths up in batches: the number of Git
+/// processes stays constant however many files the turn changed.
+fn assert_turn_git_lookups_are_batched(label: &str, sub: &str) {
+    let repo = tmp(label);
+    let names: Vec<String> = (0..12).map(|i| format!("{sub}f{i}.txt")).collect();
+    let mut files: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "base\n")).collect();
+    let crlf = format!("{sub}crlf.txt");
+    let gone = format!("{sub}gone.txt");
+    files.extend([
+        (".gitattributes", "crlf.txt text eol=crlf\n"),
+        (crlf.as_str(), "base\n"),
+        (gone.as_str(), "base\n"),
+    ]);
+    assert!(init_git_commit(&repo.0, &files));
+    let cwd = repo.0.join(sub).to_string_lossy().into_owned();
+    let (_tmp, store) = store();
+
+    store.begin_turn("session", &cwd, "turn").unwrap();
+    for name in &names {
+        std::fs::write(repo.0.join(name), "agent\n").unwrap();
+    }
+    std::fs::write(repo.0.join(&crlf), "agent\r\n").unwrap();
+    std::fs::remove_file(repo.0.join(&gone)).unwrap();
+    std::fs::write(repo.0.join(format!("{sub}new.txt")), "new\n").unwrap();
+    let finish = turn_git_spawns_during(|| {
+        store.finish_turn("session", &cwd, "turn", false).unwrap();
+    });
+    assert!(finish <= 10, "finish_turn started {finish} Git processes");
+    let mut expected: Vec<String> = ["crlf.txt", "f0.txt", "f1.txt", "f10.txt", "f11.txt"]
+        .into_iter()
+        .chain(["f2.txt", "f3.txt", "f4.txt", "f5.txt", "f6.txt", "f7.txt"])
+        .chain(["f8.txt", "f9.txt", "gone.txt", "new.txt"])
+        .map(String::from)
+        .collect();
+    let status = store.status("session", &cwd).unwrap();
+    assert_eq!(relatives(&status), expected);
+    // Before states come from the filtered HEAD blobs.
+    let crlf_diff = store.file_diff("session", &cwd, "crlf.txt").unwrap();
+    assert_eq!(crlf_diff.original, "base\r\n");
+    assert_eq!(store.file_diff("session", &cwd, "f3.txt").unwrap().original, "base\n");
+    assert_eq!(store.file_diff("session", &cwd, "new.txt").unwrap().original, "");
+
+    // The owner commits the agent's result with one own change, then edits
+    // two files again.
+    std::fs::write(repo.0.join(&names[0]), "owner\n").unwrap();
+    assert!(git(&repo.0, &["add", "-A"]));
+    assert!(git(&repo.0, &["commit", "-m", "accept"]));
+    std::fs::write(repo.0.join(&names[0]), "owner again\n").unwrap();
+    // HEAD holds `agent\n`, which checks out as the snapshot's `agent\r\n`.
+    std::fs::write(repo.0.join(&crlf), "owner\r\n").unwrap();
+    let retire = turn_git_spawns_during(|| {
+        store.retire_resolved_paths("session", &cwd).unwrap();
+    });
+    assert!(retire <= 6, "retire_resolved_paths started {retire} Git processes");
+    expected = vec!["f0.txt".into()];
+    assert_eq!(relatives(&store.status("session", &cwd).unwrap()), expected);
+}
+
+#[test]
+fn turn_git_lookups_are_batched_at_the_repository_root() {
+    assert_turn_git_lookups_are_batched("turn-batched-root", "");
+}
+
+#[test]
+fn turn_git_lookups_are_batched_from_a_subdirectory() {
+    assert_turn_git_lookups_are_batched("turn-batched-sub", "pkg/");
+}
+
 #[test]
 fn turn_review_errors_carry_typed_codes_after_the_legacy_text() {
     let repo = tmp("turn-review-codes");

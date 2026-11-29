@@ -351,13 +351,18 @@ it("uses actual today/yesterday Notes through AsyncHostNotes outside Host SQL, b
     title: "Briefing fixture · 2026-10-30",
     body: "OLD NOTE MUST NOT APPEAR",
   });
+  // The blocked board task stopped in the period; the waiting job row itself is not counted (B53).
+  await f.store.db
+    .prepare("UPDATE tasks SET value=json_set(value,'$.updatedAt',?) WHERE id='approval-child'")
+    .run(new Date(2026, 10, 2, 9).getTime());
   f.time(10);
   await f.owner({ op: "briefing.daily", day: "2026-11-02" });
   const snapshot = await f.snapshot(),
     text = snapshot.briefing!.text;
   expect(text).toContain("Approvals:");
   expect(text).toContain("Permission for form validation");
-  expect(text).toContain("Approval task: Permission is required");
+  expect(text).toContain("1 jobs need your attention");
+  expect(text).not.toContain("Approval task: Permission is required");
   expect(text).toContain("Verified today note");
   expect(text).toContain("Verified yesterday note");
   expect(text).not.toContain("OLD NOTE MUST NOT APPEAR");
@@ -485,6 +490,8 @@ it("does not claim an old completed job finished during absence merely because l
 
 it("retains actual completion evidence beyond the latest hundred activity entries", async () => {
   const f = await fixture();
+  // Job rows count only when this Host's board tasks cannot be read.
+  f.ports.listBoardTasks = undefined;
   await f.store.db
     .prepare(
       "UPDATE assistant_jobs SET value=json_set(value,'$.status','done','$.updatedAt',?) WHERE id=?",
@@ -537,6 +544,44 @@ it.each(["tr-TR", "en-US", "de-DE", "fr-FR", "es-ES", "pt-PT", "zh-CN", "ja-JP"]
     expect(text.length).toBeLessThanOrEqual(6000);
   },
 );
+
+it("counts the daily summary population of board tasks, not assistant job rows (B53)", async () => {
+  const f = await fixture();
+  const at = new Date(2026, 10, 2, 9).getTime();
+  for (const id of ["finished-task", "review-task", "old-done-task"])
+    await f.tasks.save({
+      id,
+      projectId: f.project.id,
+      title: id === "finished-task" ? "FINISHED TITLE" : "REVIEW TITLE",
+      prompt: "Keep existing scope",
+      ...execution,
+      maxRunMinutes: 0,
+      isolate: false,
+      review: false,
+    });
+  const set = (id: string, status: string, updatedAt: number) =>
+    f.store.db
+      .prepare(
+        "UPDATE tasks SET value=json_set(value,'$.status',?,'$.updatedAt',?,'$.completedAt',?) WHERE id=?",
+      )
+      .run(status, updatedAt, updatedAt, id);
+  await set("finished-task", "done", at);
+  await set("review-task", "review", at);
+  await set("approval-child", "blocked", at);
+  // Finished before the period: not news.
+  await set("old-done-task", "done", new Date(2026, 9, 20).getTime());
+  // A failed job with no board work has no counterpart in the daily summary.
+  await f.store.db
+    .prepare("UPDATE assistant_jobs SET value=json_set(value,'$.status','failed') WHERE id=?")
+    .run(f.job.id);
+  f.time(10);
+  await f.owner({ op: "briefing.daily", day: "2026-11-02" });
+  const text = (await f.snapshot()).briefing!.text;
+  // Waiting is review or needs input, plus blocked in the period; done is finished in it.
+  expect(text).toContain("2 jobs need your attention");
+  expect(text).toContain("1 jobs finished while you were away");
+  expect(text).toContain("FINISHED TITLE");
+});
 
 it("classifies a real return with a waiting approval and validates its receipt", async () => {
   const f = await fixture();

@@ -211,8 +211,6 @@ export function useAssistantRoomState(props: AssistantViewProps, lock: Assistant
   const [healthAnchor, setHealthAnchor] = useState<HTMLElement | null>(null);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("");
-  const [jobProjectFilter, setJobProjectFilter] = useState("");
-  const [jobDateFilter, setJobDateFilter] = useState("all");
   const [jobEdit, setJobEdit] = useState<{
     job: AssistantJob;
     mode: "priority" | "replan";
@@ -551,10 +549,6 @@ export function useAssistantRoomState(props: AssistantViewProps, lock: Assistant
     setQuery,
     filter,
     setFilter,
-    jobProjectFilter,
-    setJobProjectFilter,
-    jobDateFilter,
-    setJobDateFilter,
     jobEdit,
     setJobEdit,
     dailySummary,

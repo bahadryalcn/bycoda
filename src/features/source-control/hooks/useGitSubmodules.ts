@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { invokeWorkspace, subscribeGitChanged } from "../../../platform/tauri/fs";
+import { invokeWorkspace, isGitWatched, subscribeGitChanged } from "../../../platform/tauri/fs";
 import { joinPath, pathKey } from "../../../shared/lib/paths";
 import { monotonicNow } from "../../../shared/lib/time/timestamps";
 import { useMachineAvailability } from "../../connections/public/machineAvailability";
@@ -20,6 +20,21 @@ const cached = new Map<string, Discovery>();
 export const FAILED_DISCOVERY_BACKOFF_MS = 30_000;
 const MAX_FAILED_DISCOVERY_BACKOFF_MS = 10 * 60_000;
 const failures = new Map<string, { until: number; delayMs: number; reason: unknown }>();
+
+const sameList = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((path, index) => path === b[index]);
+
+function sameRecord<T>(
+  a: Readonly<Record<string, T>>,
+  b: Readonly<Record<string, T>>,
+  same: (left: T, right: T) => boolean,
+) {
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((key) => key in b && same(a[key], b[key]))
+  );
+}
 
 export function resetGitSubmoduleCache() {
   cached.clear();
@@ -161,6 +176,14 @@ export function useGitSubmodules(
               console.warn("[source-control] repository discovery failed", root, error);
             }
           });
+          // A revalidation that found the same inventory keeps every consumer's references.
+          if (
+            previous.key === key &&
+            previous.error === error &&
+            sameRecord(previous.modules, modules, sameList) &&
+            sameRecord(previous.limits, limits, Object.is)
+          )
+            return previous;
           return { key, modules, limits, error };
         });
       },
@@ -175,14 +198,33 @@ export function useGitSubmodules(
     const roots: string[] = JSON.parse(rootsKey);
     if (!roots.length) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let missed = false;
     const schedule = (delayMs: number) => {
       clearTimeout(timer);
-      if (document.hidden) return;
+      timer = undefined;
+      if (document.hidden) {
+        missed = true;
+        return;
+      }
+      missed = false;
       if (delayMs <= 0) reload();
-      else timer = setTimeout(reload, delayMs);
+      else
+        timer = setTimeout(() => {
+          timer = undefined;
+          reload();
+        }, delayMs);
     };
     const changed = () => schedule(250);
-    const resume = () => schedule(0);
+    // Gitlinks live in the index, which a watched checkout reports itself; focus only
+    // catches up on a change that arrived while hidden (or was still debouncing then).
+    const resume = () => {
+      if (document.hidden) {
+        if (timer !== undefined) schedule(0);
+        return;
+      }
+      if (!missed && roots.every(isGitWatched)) return;
+      schedule(0);
+    };
     const stops = roots.map((cwd) => subscribeGitChanged(changed, { cwd }));
     window.addEventListener("focus", resume);
     document.addEventListener("visibilitychange", resume);

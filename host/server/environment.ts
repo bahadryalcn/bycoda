@@ -20,6 +20,7 @@ import { DELEGATION_MESSAGES_STREAM } from "../../src/shared/model/host-contract
 import { HOST_USAGE_ROWS } from "../../src/shared/model/host-contracts/usage-rows";
 import { HOST_ADDITIONAL_DIRS_CAPABILITY } from "../../src/shared/model/host-contracts/session-additional-dirs";
 import { GITHUB_WORK_ITEMS } from "../../src/shared/model/host-contracts/work-items";
+import { WORK_COMPOSE_CAPABILITY } from "../../src/shared/model/host-contracts/work-draft";
 export function createEnvironmentRuntime(
   dependencies: Pick<
     ServerBindings,
@@ -297,6 +298,7 @@ export function createEnvironmentRuntime(
         "goals.settings",
         "goals.final-review",
         "goals.decision-guard",
+        WORK_COMPOSE_CAPABILITY,
         "tasks.run-budget",
         "tasks.preflight",
         "tasks.helpers.v1",

@@ -6,15 +6,7 @@ import { type AssistantJobDraft } from "../../model/assistantJobs";
 import { type AssistantJobTasksTarget } from "../../model/assistantJobDeletion";
 import type { AssistantAutomationTarget } from "../../model/assistantAutomationReveal";
 
-export const tabs = [
-  "Today",
-  "Conversations",
-  "Jobs",
-  "Sessions",
-  "Notes",
-  "History",
-  "Memory",
-] as const;
+export const tabs = ["Today", "Conversations", "Sessions", "Notes", "History", "Memory"] as const;
 export type View = (typeof tabs)[number];
 export type OwnerRequest = typeof ownerRequest;
 export type Project = { id?: string; path: string; name: string };
@@ -64,8 +56,6 @@ export function viewLabel(view: View) {
       return t("Today");
     case "Conversations":
       return t("Conversations");
-    case "Jobs":
-      return t("Jobs");
     case "Sessions":
       return t("Sessions");
     case "Notes":

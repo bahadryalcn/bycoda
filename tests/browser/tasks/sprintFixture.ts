@@ -18,6 +18,7 @@ import {
   type SprintReportTask,
   type SprintTotals,
   type SprintLedgerEntry,
+  type SprintIntentFailure,
 } from "../../../src/features/tasks/model/hostSprints";
 
 /** Fictitious paired Hosts for browser acceptance. No user data, SQLite or provider calls. */
@@ -31,6 +32,8 @@ export class SprintFixture {
   private ledger: SprintLedgerEntry[] = [];
   private frozen = new Map<string, SprintReport>();
   private receipts = new Map<string, { payload: string; value: unknown }>();
+  /** Sprint intents the fixture Host could not apply; planning the task clears its row. */
+  intentFailures: SprintIntentFailure[] = [];
   constructor(
     private machines: RemoteMachine[],
     private taskRows: () => Record<string, HostTask[]>,
@@ -183,6 +186,9 @@ export class SprintFixture {
         sprints: [...this.sprints.values()],
         planning: [...this.planning.values()],
         sources: [...this.sources.values()],
+        intentFailures: this.intentFailures.filter(
+          (item) => !this.planning.has(sprintTaskKey(item)),
+        ),
       });
     if (method === "sprints.get") return structuredClone(this.sprints.get(String(params.id)));
     if (method === "sprints.report") return this.report(String(params.id));

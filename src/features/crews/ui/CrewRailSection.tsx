@@ -22,6 +22,7 @@ import { activeMemberIds } from "../model/crewTableLayout";
 import { CrewAvatar } from "./CrewAvatar";
 import { CrewFaces } from "./CrewFaces";
 import { openCrewsPageAt } from "../model/crewsPage";
+import { openWorkBoardAt } from "../../tasks/public/workBoard";
 import { CrewDialogHost } from "./CrewDialogHost";
 import { crewMenuDialog, crewMenuItems, type CrewDialog } from "./crewMenuItems";
 import { CREW_ATTENTION_TONE, crewSignal } from "../model/crewSignal";
@@ -92,7 +93,7 @@ export function CrewRailSection({
     );
   };
   const openCrew = (crew: CrewDefinition) => {
-    openCrewsPageAt({ tab: "work", definitionId: crew.id });
+    openWorkBoardAt({ crewId: crew.id });
   };
   const menuCrew = menu ? data.definitions.find((d) => d.id === menu.crewId) : undefined;
   const menuRuns = menuCrew ? activeCrewRuns(data.runs, menuCrew.id) : [];

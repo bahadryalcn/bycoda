@@ -2,6 +2,7 @@ import sessionStyles from "../AssistantSessions.module.css";
 import type { AssistantSnapshot } from "../../../../shared/model/host-contracts/assistant";
 import { AssistantSessions } from "../AssistantSessions";
 import { ManualSessionSupervision } from "../ManualSessionSupervision";
+import { openWorkBoardAt } from "../../../tasks/public/workBoard";
 import { useAssistantRoom } from "./assistantRoomContext";
 
 export function SessionsTab({ snapshot }: { snapshot: AssistantSnapshot }) {
@@ -10,7 +11,6 @@ export function SessionsTab({ snapshot }: { snapshot: AssistantSnapshot }) {
     environmentId,
     projects,
     view,
-    setView,
     setSettings,
     query,
     setQuery,
@@ -43,11 +43,7 @@ export function SessionsTab({ snapshot }: { snapshot: AssistantSnapshot }) {
             contextSettings={snapshot.profile}
             projectName={projectName}
             onOpenSession={onOpenSession}
-            onJobs={() => {
-              setView("Jobs");
-              setQuery("");
-              setFilter("");
-            }}
+            onJobs={() => openWorkBoardAt({ source: "assistant" })}
             onReset={() => {
               setQuery("");
               setFilter("");

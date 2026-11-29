@@ -218,6 +218,37 @@ function indexGoalTasks<T extends { id: string }>(ids: readonly string[], all: r
   return byId;
 }
 
+/** The fields the daily population reads; a Host task and a board task both have them. */
+export type SummaryPopulationTask = {
+  status: string;
+  updatedAt: number;
+  completedAt?: number;
+  stop?: { nextAction: string };
+};
+
+/** Which tasks the daily summary and the Assistant briefing count, one rule for both (B53).
+ * A task record carries no history: a finished task is dated by `completedAt` (falling back
+ * to `updatedAt`), a blocked one by `updatedAt`. The period is `since` (exclusive) to `now`.
+ * Waiting is everything in review, or running and needing the owner's input. */
+export function summaryPopulation<T extends SummaryPopulationTask>(
+  tasks: readonly T[],
+  since: number,
+  now: number,
+): { finished: T[]; blocked: T[]; review: T[]; needsInput: T[] } {
+  const inPeriod = (at: number) => at > since && at <= now;
+  return {
+    finished: tasks.filter(
+      (task) => task.status === "done" && inPeriod(task.completedAt ?? task.updatedAt),
+    ),
+    blocked: tasks.filter((task) => task.status === "blocked" && inPeriod(task.updatedAt)),
+    review: tasks.filter((task) => task.status === "review"),
+    needsInput: tasks.filter(
+      (task) =>
+        taskNeedsInput(task) && (task.status === "running" || task.status === "verifying"),
+    ),
+  };
+}
+
 /** How far a goal's tasks have got. */
 export function goalProgress(
   goal: { taskIds: readonly string[] },

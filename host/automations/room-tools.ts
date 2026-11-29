@@ -31,6 +31,7 @@ const detachedWork = new Set([
   "automations.update",
   "automations.resume",
   "automations.runNow",
+  "work.compose",
   "crews.start",
   "crews.assign",
   "crews.request",

@@ -96,9 +96,8 @@ it.each([false, true])(
       ).toBe("/repo");
       for (const label of [
         "Notes",
-        "Tasks",
+        "Work",
         "Social Media",
-        "Automations",
         "Room · Arif",
         "Inbox",
         "Servers",

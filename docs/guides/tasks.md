@@ -1,19 +1,37 @@
 # Tasks: progress and recovery
 
+Tasks live in the **Work** tool (rail and tool tabs), which has three tabs: **Work items**
+(tasks and epics), **Repeats** (automations, recipes and the stewards that scan a project
+and suggest work) and **Sprints**. The Automations shortcut, links from a task to its
+automation and automation notifications open **Repeats**. Settings → Workspace has one
+**Work** switch for all three tabs.
+
 List view scrolls through all loaded tasks without numbered pages. Bulk selection
 and the open task remain selected while offscreen rows are recycled. Search and
 project, sprint and status filters retain their own list position.
 
-Tasks and a selected sprint both offer List and Board views. The first visit uses
+Work items and a selected sprint both offer List and Board views. The first visit uses
 the list; the chosen view is retained. The list groups tasks under Needs you, Blocked,
 Running, To do and Done. The counts above it filter the list when clicked; a count of
-zero is hidden. Empty board lanes stay compact, and narrower work areas stack lanes
+zero is hidden. While the board loads, placeholder rows hold its place; an empty board
+offers **New task**, a filtered one **Reset**, and an unreadable one **Retry**.
+
+An epic is a parent row (marked **Epic**) in the group of its own state: a plan waiting
+for approval sits under Needs you. It shows its progress (for example "3/7 done") and
+opens to its plan, approval and final review, then its tasks as indented rows with their
+own actions. An epic is closed until you open it, except while it waits for you. On the
+board an epic is a card in its state's column, with its tasks under **Details**.
+
+Every task stays on Work items when it is planned into a sprint; its row names the sprint.
+**Filter** narrows by server, project, status, sprint (**No sprint** lists work no sprint
+holds), **Source** (Me, Assistant, Repeat, Crew, Steward), **Team** and epic. A task created
+for a sprint it could not join says **Couldn't add to sprint** with the reason and **Retry**. Empty board lanes stay compact, and narrower work areas stack lanes
 with a status picker. Crew role instructions remain in the task detail and editor
 rather than repeating as list and card previews.
 
 Sprints shows sprint collections until a sprint is selected. Selecting a sprint opens
 its scoped tasks, with its report (completed tasks and points, capacity and burndown)
-under **Report**. The board refreshes on its own. Sprint capacity and project budgets
+under **Report**. A sprint's optional **Focus** says what it is for. The board refreshes on its own. Sprint capacity and project budgets
 are optional; expand Capacity in the sprint editor to change them.
 
 Bulk actions show the number of eligible selected tasks before execution. An action
@@ -24,7 +42,7 @@ revisions and unmerged branches retain their Host protections. Successful deleti
 leave the selection; failures remain available for Retry failed tasks. Identical
 failure reasons share one explanation with the affected task names.
 
-Tasks opens on the current project's Host. Select All projects under **Filter** to include other machines. During a brief interruption, the board keeps loaded data and retries in the background. For a sustained interruption or a failure that needs attention, a status chip appears in the toolbar; it names the affected machine, offers **Retry** (which refreshes the selected scope) and keeps the original error under **Technical details**.
+Work opens on the current project's Host. Select All projects under **Filter** to include other machines. During a brief interruption, the board keeps loaded data and retries in the background. For a sustained interruption or a failure that needs attention, a status chip appears in the toolbar; it names the affected machine, offers **Retry** (which refreshes the selected scope) and keeps the original error under **Technical details**.
 
 Local project options can appear while other sources are still loading. Sprint data appears as soon as its planning Host answers; source history synchronization can continue afterward. Actions that require current history still wait for that synchronization. Repeated refresh ticks do not accumulate an unlimited queue.
 
@@ -72,7 +90,7 @@ choose helper models and an effort cap. A task may narrow, but never widen, the 
 effort cap the settings allow, whichever model it runs on. The worker, its reviewer and a crew's
 coordinator and members follow the same helper policy.
 
-A finished task offers **Repeat this**, which saves its request and run choices as a recipe under Automations.
+A task's menu offers **Add to sprint** (when a sprint can hold it) and **Plan this**, which opens a new epic draft with the task's request and project. A finished task also offers **Make it repeat**, which saves its request and run choices as a recipe under Work › Repeats.
 
 ## Understanding progress
 
@@ -98,7 +116,7 @@ Open **Goal** beside the current work above the message input to see the provide
 
 ## One row per piece of work
 
-The task list shows each independent piece of work once. The tasks an epic planned open from the epic card (**Details > Tasks**), and a crew's assignments open from the crew task's detail (**Assignments**); both show the work, model, status and reported cost, and each opens its own detail. Searching still finds them, and choosing an epic in the epic filter lists its tasks. An assignment whose crew task is not on the board stays a row. A task an automation created is the one record of that occurrence; the automation's history links to it. The task detail's **Run with** line says whether one agent or a crew ran it and which helpers were allowed, and its tooltip gives the reason the Host chose that.
+The task list shows each independent piece of work once. The tasks an epic planned open under its row (on the board, from the card's **Details > Tasks**), and a crew's assignments open from the crew task's detail (**Assignments**); both show the work, model, status and reported cost, and each opens its own detail. Searching still finds them, and choosing an epic in the epic filter lists its tasks. An assignment whose crew task is not on the board stays a row. A task an automation created is the one record of that occurrence; the automation's history links to it. The task detail's **Run with** line says whether one agent or a crew ran it and which helpers were allowed, and its tooltip gives the reason the Host chose that.
 
 The task detail lists the **Helpers** (subagents and advisors) its worker and reviewer started, with their model and the state the Host recorded; a helper has no result or cost of its own to show. When a helper failed, the task's card carries a small warning icon whose tooltip gives the helper's error. A task an automation started has **Open automation**, and a crew task has **Open crew run**, which open that automation or that run on the Crews page. The crew link appears for tasks this computer ran.
 

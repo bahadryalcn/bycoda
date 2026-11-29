@@ -86,3 +86,61 @@ it("still re-renders an overflow anchor when a descendant's class or hidden attr
   await flushMutations();
   expect(onRender).toHaveBeenCalled();
 });
+
+it("reads overflow layout only when the pointer has rested, never as rows pass under it", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  try {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    roots.push(root);
+    const onRender = vi.fn();
+    await act(async () => root.render(createElement(Anchor, { onRender })));
+    const anchor = host.querySelector<HTMLElement>("#anchor")!;
+    anchor.style.overflow = "hidden";
+    Object.defineProperty(anchor, "clientWidth", { configurable: true, value: 100 });
+    Object.defineProperty(anchor, "scrollWidth", { configurable: true, value: 200 });
+    const styles = vi.spyOn(window, "getComputedStyle");
+    const pointer = (type: string) =>
+      anchor.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: "mouse" }));
+    // A scroll slides the row under the resting pointer and away again before the open delay.
+    act(() => {
+      pointer("pointerover");
+      pointer("pointerout");
+    });
+    expect(styles).not.toHaveBeenCalled();
+    act(() => pointer("pointerover"));
+    expect(styles).not.toHaveBeenCalled();
+    onRender.mockClear();
+    act(() => vi.advanceTimersByTime(1000));
+    expect(styles).toHaveBeenCalled();
+    // The clipped anchor opens its hint.
+    expect(onRender).toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("does not open an overflow hint whose label is fully visible when the delay ends", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  try {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    roots.push(root);
+    const onRender = vi.fn();
+    await act(async () => root.render(createElement(Anchor, { onRender })));
+    const anchor = host.querySelector<HTMLElement>("#anchor")!;
+    act(() =>
+      anchor.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" })),
+    );
+    onRender.mockClear();
+    act(() => vi.advanceTimersByTime(1000));
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    expect(onRender).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});

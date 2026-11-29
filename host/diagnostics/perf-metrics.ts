@@ -710,6 +710,7 @@ const RPC_METHOD_NAMES: readonly string[] = [
   "workspaces.renameBranch",
   "workspaces.resume",
   "workspaces.storage.status",
+  "work.compose",
 ];
 // The parts of one `sessions.desktopLive` heartbeat, so a slow part is visible on its own.
 const DESKTOP_LIVE_PART_NAMES: readonly string[] = [

@@ -11,7 +11,6 @@ export type GuideNeed =
   | "files"
   | "terminal"
   | "tasks"
-  | "automations"
   | "notes"
   | "inbox"
   | "settings";
@@ -89,12 +88,7 @@ export function guideMissingHelp(need: GuideNeed, context: GuideContext): GuideM
       label: t("Open the terminal"),
     },
     tasks: {
-      reason: t("Tasks is hidden. Turn it on in Settings → Workspace."),
-      action: "workspace-settings",
-      label: t("Open Settings"),
-    },
-    automations: {
-      reason: t("Automations is hidden. Turn it on in Settings → Workspace."),
+      reason: t("Work is hidden. Turn it on in Settings → Workspace."),
       action: "workspace-settings",
       label: t("Open Settings"),
     },
@@ -396,7 +390,7 @@ export function guideTopics(): GuideTopic[] {
           title: t("Add a task"),
           text: t("Add a task that states the result you expect."),
           show: { targets: ["rail-tasks"], need: "tasks" },
-          shortcuts: [{ command: "App: Open Tasks", label: t("Open tasks") }],
+          shortcuts: [{ command: "App: Open Tasks", label: t("Open work") }],
         },
         {
           id: "tasks.goal",
@@ -417,10 +411,10 @@ export function guideTopics(): GuideTopic[] {
         ),
         t("Subagents appear in the transcript. Open one to follow or stop it."),
         t("Blocked tasks show why. Retry them once the cause is fixed."),
-        t("Stewards and the daily summary are on the Tasks board."),
+        t("The daily summary is on Work items; stewards are on the Repeats tab."),
       ],
-      shortcuts: [{ command: "App: Open Tasks", label: t("Open tasks") }],
-      action: { id: "tasks", label: t("Open Tasks"), step: "tasks.add" },
+      shortcuts: [{ command: "App: Open Tasks", label: t("Open work") }],
+      action: { id: "tasks", label: t("Open Work"), step: "tasks.add" },
       tour: true,
     },
     {
@@ -432,8 +426,8 @@ export function guideTopics(): GuideTopic[] {
         {
           id: "automations.create",
           title: t("Create an automation"),
-          text: t("Create an automation with a prompt and a schedule."),
-          show: { targets: ["rail-automations"], need: "automations" },
+          text: t("On Work › Repeats, create an automation with a prompt and a schedule."),
+          show: { targets: ["rail-tasks"], need: "tasks" },
         },
         {
           id: "automations.control",
@@ -452,8 +446,8 @@ export function guideTopics(): GuideTopic[] {
         ),
         t("Clicking a completion notification opens the automation."),
       ],
-      shortcuts: [{ command: "App: Open Automations", label: t("Open automations") }],
-      action: { id: "automations", label: t("Open Automations"), step: "automations.create" },
+      shortcuts: [{ command: "App: Open Automations", label: t("Open repeats") }],
+      action: { id: "automations", label: t("Open Repeats"), step: "automations.create" },
     },
     {
       id: "notes",

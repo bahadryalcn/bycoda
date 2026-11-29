@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   createTransferQueue,
   jsonSharingFile,
+  RECEIPT_NOTICE_MS,
   type SharingDetails,
   type SharingMode,
   type SharingPermission,
@@ -45,6 +46,17 @@ it("sends every time without asking again and still leaves a receipt", async () 
   }
   expect(send).toHaveBeenCalledTimes(3);
   expect(queue.receipts()).toHaveLength(3);
+});
+
+it("expires a receipt notice on the wall clock and keeps its details", async () => {
+  vi.useFakeTimers();
+  const queue = createTransferQueue(() => true);
+  await queue.run(details, fixed("auto"), async () => undefined);
+  expect(queue.receipts()[0]?.expired).toBeUndefined();
+  vi.advanceTimersByTime(RECEIPT_NOTICE_MS - 1);
+  expect(queue.receipts()[0]?.expired).toBeUndefined();
+  vi.advanceTimersByTime(1);
+  expect(queue.receipts()[0]).toMatchObject({ ...details, expired: true });
 });
 
 it("does not send canceled requests or show receipts for hidden or failed uploads", async () => {

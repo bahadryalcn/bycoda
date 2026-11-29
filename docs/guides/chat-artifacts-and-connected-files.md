@@ -290,6 +290,8 @@ Every connected path retains its owning machine. Windows drive paths, macOS/Linu
 
 Only folders and files inside projects/worktrees already authorized on the owning host can be read through bycoda. Browsing metadata outside those roots does not grant file access. Temporary native-folder access is private to loopback, expires, and does not publish a share or change OS services.
 
+One exception serves what a conversation already shows: on your phone, an image, document or file link outside the project opens when that conversation names its absolute path as a whole (a screenshot, a report, a generated page). The computer checks the transcript on every read. A folder, a path the conversation never names, or part of a longer named path is refused. Files attached on the computer are read from where the desktop app saved them. Relative images and styles inside such a page do not load.
+
 If another Git client moves a linked worktree or replaces it with a separate repository, the Host checks its current Git registration before opening or saving files at the old path.
 
 Local downloads are limited to 1 GiB per file and four simultaneous transfers. The cache is bounded to 4 GiB. Unchanged cached snapshots can be reused; edited copies are preserved. A file changing during transfer causes a retryable failure rather than opening inconsistent bytes.

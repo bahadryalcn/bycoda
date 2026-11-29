@@ -147,7 +147,7 @@ export function SprintEditor({
           autoFocus
         />
         <TextareaField
-          label={t("Goal (optional)")}
+          label={t("Focus (optional)")}
           value={goal}
           onChange={(event) => setGoal(event.currentTarget.value)}
           disabled={busy}

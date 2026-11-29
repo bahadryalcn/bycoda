@@ -5,6 +5,7 @@ import {
   actionContentScopeAttributes,
 } from "../../../shared/ui/ActionHost";
 import { PickerListRoot } from "../../../shared/ui/picker/PickerList";
+import { usePointerMovement } from "../../../shared/ui/picker/usePointerMovement";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Text } from "../../../shared/ui/Text";
@@ -33,7 +34,6 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
 } from "react";
 import { rowCopy } from "./searchRowCopy";
 import { OverlayNav } from "../../../app/shell/TitleBar";
@@ -786,37 +786,27 @@ function ResultList({
   "use memo";
   useLocale();
   const activeRef = useRef<HTMLButtonElement>(null);
-  const pointer = useRef({ x: Number.NaN, y: Number.NaN, allow: false });
+  // Wheel, keyboard and new results slide rows under a resting pointer and fire move events at the
+  // same coordinates; only a changed position takes the highlight, so scrolling never re-renders it.
+  const pointerMoved = usePointerMovement();
   const fromPointer = useRef(false);
-
-  useEffect(() => {
-    pointer.current.allow = false;
-  }, [hits]);
 
   useEffect(() => {
     if (fromPointer.current) {
       fromPointer.current = false;
       return;
     }
-    pointer.current.allow = false;
     activeRef.current?.scrollIntoView({ block: "nearest" });
   }, [active]);
 
-  const onListMouseMove = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (event.clientX === pointer.current.x && event.clientY === pointer.current.y) {
-      return;
-    }
-    pointer.current = { x: event.clientX, y: event.clientY, allow: true };
-  };
-
-  const onRowEnter = (index: number) => {
-    if (!pointer.current.allow) return;
+  const onRowPointerMove = (index: number, event: { clientX: number; clientY: number }) => {
+    if (!pointerMoved(event) || index === active) return;
     fromPointer.current = true;
     onActive(index);
   };
 
   return (
-    <PickerListRoot id={listId} label={t("Search results")} onMouseMove={onListMouseMove}>
+    <PickerListRoot id={listId} label={t("Search results")}>
       {hits.map((hit, index) => {
         const highlighted = index === active;
         const row = rowCopy(hit, query, projectLabels);
@@ -863,7 +853,7 @@ function ResultList({
                 role="option"
                 tabIndex={-1}
                 onMouseDown={(event) => event.preventDefault()}
-                onMouseEnter={() => onRowEnter(index)}
+                onPointerMove={(event) => onRowPointerMove(index, event)}
                 onClick={() => onOpen(hit)}
               >
                 <span className="grid size-4 shrink-0 place-items-center" aria-hidden="true">

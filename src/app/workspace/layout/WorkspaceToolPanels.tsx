@@ -123,7 +123,7 @@ export interface WorkspaceToolPanelsProps {
   // Notes, social, tasks, automations
   onLeaveNotes: NotesProps["onClose"];
   onLeaveServers: () => void;
-  onLeaveAutomations: AutomationsProps["onClose"];
+  onLeaveAutomations: () => void;
   onOpenBackgroundSession: AutomationsProps["onOpenBackgroundSession"];
   onOpenAutomationSession: AutomationsProps["onOpenSession"];
   onLaunchAutomationAssistant?: AutomationsProps["onLaunchAssistant"];
@@ -633,8 +633,9 @@ function WorkspaceToolPanelsComponent({
           />
         </NavigationBoundary>
       </ToolPanel>
-      <ToolPanel active={automationsViewOpen && taskBoardShown && !socialBoardShown}>
-        <NavigationBoundary name="Tasks" onBack={onLeaveAutomations}>
+      {/* Work: the "tasks" route shows its work items and sprints, "automations" its Repeats tab. */}
+      <ToolPanel active={automationsViewOpen && !auxiliaryTool && !socialBoardShown}>
+        <NavigationBoundary name="Work" onBack={onLeaveAutomations}>
           <TasksView
             goalReveal={goalReveal}
             taskReveal={taskReveal}
@@ -647,28 +648,24 @@ function WorkspaceToolPanelsComponent({
               setAutomationReveal({ ...target, token: Date.now() });
               onSelectTool("automations");
             }}
-          />
-        </NavigationBoundary>
-      </ToolPanel>
-      <ToolPanel
-        active={automationsViewOpen && !auxiliaryTool && !taskBoardShown && !socialBoardShown}
-      >
-        <NavigationBoundary name="Automations" onBack={onLeaveAutomations}>
-          <AutomationsView
-            revealAutomation={automationReveal}
-            onOpenTask={(target) => {
-              if (isProjectLocked(target.cwd)) throw new LinkedTargetUnavailable("target");
-              setTaskReveal({ ...target, token: Date.now() });
-              onSelectTool("tasks");
-            }}
-            {...toolRail}
-            cwd={projectCwd}
-            recents={visibleRecents}
-            onClose={onLeaveAutomations}
-            onLaunchAssistant={onLaunchAutomationAssistant}
-            onLaunch={(automation, run) => launchAutomation(automation, run, true)}
-            onOpenSession={onOpenAutomationSession}
-            onOpenBackgroundSession={onOpenBackgroundSession}
+            repeatsOpen={!taskBoardShown}
+            onRepeatsChange={(open) => onSelectTool(open ? "automations" : "tasks")}
+            repeats={
+              <AutomationsView
+                revealAutomation={automationReveal}
+                onOpenTask={(target) => {
+                  if (isProjectLocked(target.cwd)) throw new LinkedTargetUnavailable("target");
+                  setTaskReveal({ ...target, token: Date.now() });
+                  onSelectTool("tasks");
+                }}
+                cwd={projectCwd}
+                recents={visibleRecents}
+                onLaunchAssistant={onLaunchAutomationAssistant}
+                onLaunch={(automation, run) => launchAutomation(automation, run, true)}
+                onOpenSession={onOpenAutomationSession}
+                onOpenBackgroundSession={onOpenBackgroundSession}
+              />
+            }
           />
         </NavigationBoundary>
       </ToolPanel>

@@ -85,6 +85,25 @@ it("filters in the read worker and reapplies current heartbeat authority without
   expect(desktop.opened).toBe(0);
 });
 
+it("reads a project fan-out after a desktop commit in shared worker jobs", async () => {
+  const { db, desktop, cwd } = fixture();
+  const projects = Array.from({ length: 8 }, (_, index) => `P${index}`);
+  await Promise.all(projects.map((id) => desktop.listSnapshotAsync(cwd, id, ["codex"])));
+  // Any commit moves the database files, so every project must be checked again.
+  db.prepare("UPDATE sessions SET title='visible change',updated_at=2 WHERE id='visible'").run();
+  const reader = (desktop as unknown as { metadataReader: AsyncHostNotes }).metadataReader;
+  // Each worker job reopens the database and parses its schema, then closes it.
+  const jobs = vi.spyOn(reader as unknown as { call: () => unknown }, "call");
+  const lists = await Promise.all(
+    projects.map((id) => desktop.listSnapshotAsync(cwd, id, ["codex"])),
+  );
+  expect(lists.map((list) => list.sessions[0]?.title)).toEqual(
+    projects.map(() => "visible change"),
+  );
+  expect(jobs.mock.calls.length).toBeLessThanOrEqual(3);
+  expect(desktop.opened).toBe(0);
+});
+
 it("lists unsent composer drafts and keeps an interrupted turn across the heartbeat overlay", async () => {
   const { db, live, desktop, cwd } = fixture();
   db.exec(

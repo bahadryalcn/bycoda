@@ -218,6 +218,17 @@ it("runs the same guarded storage API from the production JavaScript worker bund
   );
   expect("unchanged" in unchanged && unchanged.unchanged).toBe(true);
   expect(Object.hasOwn(unchanged, "sessions")).toBe(false);
+  const [same, other, invalid] = await notes.desktopListMany(
+    [
+      ["/project", "P", ["codex"], metadata.fingerprint],
+      ["/other", "Q", ["codex"], undefined],
+      ["/project", 1 as unknown as string, ["codex"], undefined],
+    ],
+    process.platform,
+  );
+  expect("unchanged" in same && same.unchanged).toBe(true);
+  expect("sessions" in other && other.sessions).toEqual([]);
+  expect(invalid).toEqual({ error: "Invalid desktop metadata read." });
 });
 
 it("drains an accepted mutation on close and refuses new operations", async () => {

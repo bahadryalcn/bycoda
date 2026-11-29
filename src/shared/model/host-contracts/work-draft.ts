@@ -8,17 +8,17 @@ import {
   SessionProviderSchema,
   SessionRuntimeModeSchema,
 } from "./session-commands";
-import { TaskConfigurationSchema } from "./tasks";
+import { TaskConfigurationSchema, TaskSprintIntentSchema } from "./tasks";
 import {
   crewIncompatibility,
   WorkExecutorSchema,
   WorkHelpersSchema,
+  type WorkExecutor,
   type WorkIncompatibilityField,
 } from "./work-executor";
 
-// Draft for owner review: not registered in methods.ts and not used yet. `work.compose` will
-// parse this once on the Host and route it to the existing owners (createWork, goals,
-// automations); semantic checks that need state (project ownership, sprint status, crew
+// `work.compose` parses this once on the Host and routes it to the existing owners (createWork,
+// goals, automations); semantic checks that need state (project ownership, sprint status, crew
 // definition, runAt distance) stay with those owners.
 
 const id = z.string().min(1).max(200);
@@ -31,7 +31,8 @@ const RepeatTriggerSchema = editable.trigger.unwrap();
 /** The automation schedule, with `once` and its absolute `runAt` (epoch ms). */
 const RepeatScheduleSchema = AutomationScheduleSchema.extend({
   scheduleKind: editable.scheduleKind,
-  time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  // HH:mm, checked with the cross-field rules so the wire inventory stays structural.
+  time: z.string().max(5),
   runAt: SafeCounterSchema.min(1).optional(),
 });
 const RepeatLimitsSchema = z.strictObject({
@@ -82,11 +83,7 @@ export const WorkDraftPlanSchema = z.strictObject({
 });
 
 /** Applied by the sprint Host on its next ingest; kept and shown until it lands (B01, B02). */
-export const WorkDraftSprintIntentSchema = z.strictObject({
-  environmentId: id,
-  sprintId: id,
-  storyPoints: z.number().nonnegative().max(1_000).optional(),
-});
+export const WorkDraftSprintIntentSchema = TaskSprintIntentSchema;
 
 /** Where the request came from; the same values a task's `origin` records. */
 const WorkDraftOriginSchema = TaskConfigurationSchema.shape.origin.unwrap();
@@ -102,7 +99,8 @@ const draftObject = z.strictObject({
   projectIds: z.array(id).max(WORK_DRAFT_MAX_PROJECTS),
   shape: z.enum(["task", "plan"]),
   when: WorkDraftWhenSchema,
-  executor: WorkExecutorSchema,
+  /** Absent is one agent, as for tasks and automations. */
+  executor: WorkExecutorSchema.optional(),
   helpers: WorkHelpersSchema.optional(),
   execution: WorkDraftExecutionSchema,
   workspace: WorkDraftWorkspaceSchema.optional(),
@@ -141,6 +139,9 @@ export const WorkDraftSchema = draftObject.superRefine((draft, ctx) => {
     issue(["projectIds"], "A repeating task runs in at most one project.");
   if (draft.shape === "plan" && projects < 1)
     issue(["projectIds"], "A plan needs at least one project.");
+  // K11: an automation holds one project, so a repeating plan runs in exactly one.
+  if (draft.shape === "plan" && repeat && projects !== 1)
+    issue(["projectIds"], "A repeating plan runs in exactly one project.");
   if (draft.shape === "task" && draft.plan)
     issue(["plan"], "Plan options apply only when the work is planned first.");
 
@@ -148,6 +149,8 @@ export const WorkDraftSchema = draftObject.superRefine((draft, ctx) => {
     if (!repeat.schedule === !repeat.trigger)
       issue(["when"], "A repeat needs either a schedule or a trigger.");
     const schedule = repeat.schedule;
+    if (schedule && !/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule.time))
+      issue(["when", "schedule", "time"], "Choose a time as HH:mm.");
     if (schedule && (schedule.scheduleKind === "once") !== (schedule.runAt !== undefined))
       issue(["when", "schedule", "runAt"], "A one-time repeat needs runAt, and only it.");
     if (repeat.trigger?.kind === "event" && projects === 0)
@@ -160,7 +163,7 @@ export const WorkDraftSchema = draftObject.superRefine((draft, ctx) => {
   if (targets.some((projectId) => !draft.projectIds.includes(projectId)))
     issue(["workspace", "targets"], "A working branch must belong to one of the projects.");
 
-  if (draft.executor.kind === "crew") {
+  if (draft.executor?.kind === "crew") {
     const blocked = crewIncompatibility({
       isolate: draft.workspace?.isolate,
       workspace: targets.length > 0 ? draft.workspace?.targets : undefined,
@@ -173,12 +176,28 @@ export const WorkDraftSchema = draftObject.superRefine((draft, ctx) => {
   }
 });
 
-export type WorkDraft = z.infer<typeof WorkDraftSchema>;
+/** A parsed draft; `executor` is always set (one agent when the wire left it out). */
+export type WorkDraft = Omit<z.infer<typeof WorkDraftSchema>, "executor"> & {
+  executor: WorkExecutor;
+};
 export type WorkDraftWhen = z.infer<typeof WorkDraftWhenSchema>;
+
+/** The `work.compose` RPC: one draft in, the one record it became out. The wire inventory is
+ * structural; the Host applies `parseWorkDraft` for the cross-field rules. */
+export const WorkComposeParamsSchema = z.strictObject({ draft: draftObject });
+export const WorkComposeResultSchema = z.strictObject({
+  kind: z.enum(["task", "goal", "automation"]),
+  id,
+  /** The sprint intent is kept on the work and lands on the sprint Host's next ingest. */
+  sprint: z.literal("pending").optional(),
+});
+export type WorkComposeResult = z.infer<typeof WorkComposeResultSchema>;
+export const WORK_COMPOSE_CAPABILITY = "work.compose.v1";
 
 /** Validates a draft from the wire. Throws with the first reason; never trusts the client. */
 export function parseWorkDraft(value: unknown): WorkDraft {
   const parsed = WorkDraftSchema.safeParse(value);
   if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid work draft");
-  return parsed.data;
+  // Absent is one agent, as for tasks and automations.
+  return { ...parsed.data, executor: parsed.data.executor ?? { kind: "agent" } };
 }

@@ -652,6 +652,28 @@ it("windows large menus while keeping the selected, pinned and last choosable op
   ).toBe(activeOption()!.id);
 });
 
+it("folds each option's search text once per option list, not on every keystroke", async () => {
+  mockMenuViewport();
+  const options = Array.from({ length: 96 }, (_, index) => ({
+    label: `Option ${index}`,
+    value: String(index),
+  }));
+  await act(async () =>
+    root.render(
+      createElement(SearchableSelect, { label: "Project", options, value: "", onChange: vi.fn() }),
+    ),
+  );
+  await openMenu();
+  await search("opt");
+  const fold = vi.spyOn(String.prototype, "toLocaleLowerCase");
+  await search("opti");
+  await search("option 9");
+  const folded = fold.mock.contexts.filter((text) => String(text).includes("Option")).length;
+  fold.mockRestore();
+  expect(folded).toBe(0);
+  expect(document.body.querySelector('[role="option"]')?.getAttribute("aria-setsize")).toBe("7");
+});
+
 it("keeps large menus windowed after narrowing, clearing and restoring their matches", async () => {
   mockMenuViewport();
   const options = Array.from({ length: 96 }, (_, index) => ({

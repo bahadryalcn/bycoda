@@ -2165,7 +2165,6 @@ describe("collapsed rail Inbox actions", () => {
     props.onSearch = vi.fn();
     props.onOpenInbox = vi.fn();
     props.onOpenNotes = vi.fn();
-    props.onOpenAutomations = vi.fn();
     props.onOpenSettings = vi.fn();
     props.onToggleProjectRail = vi.fn();
     await act(async () => render());
@@ -2222,7 +2221,6 @@ describe("collapsed rail Inbox actions", () => {
     props.onSearch = vi.fn();
     props.onOpenInbox = vi.fn();
     props.onOpenNotes = vi.fn();
-    props.onOpenAutomations = vi.fn();
     props.onOpenSettings = vi.fn();
     props.onToggleProjectRail = vi.fn();
     await act(async () => render());
@@ -2240,9 +2238,8 @@ describe("collapsed rail Inbox actions", () => {
       "Inbox",
       "Crews",
       "Notes",
-      "Automations",
       "Social Media",
-      "Tasks",
+      "Work",
       "Assistant",
       "Projects and groups",
       "Workspace",
@@ -2270,7 +2267,7 @@ describe("collapsed rail Inbox actions", () => {
 
     expect(rail.querySelector('button[aria-label="Tools"]')).toBeNull();
     expect(rail.querySelector('button[aria-label="Notes"]')).not.toBeNull();
-    for (const label of ["Crews", "Notes", "Automations", "Social Media", "Tasks", "Assistant"]) {
+    for (const label of ["Crews", "Notes", "Social Media", "Work", "Assistant"]) {
       expect(rail.querySelector(`button[aria-label="${label}"]`)?.textContent).toBe("");
     }
     // The Projects flyout searches its own list; it never opens a second project picker.

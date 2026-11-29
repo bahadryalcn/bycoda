@@ -8,6 +8,9 @@ import {
   SessionRuntimeModeSchema,
 } from "./session-commands";
 
+/** Largest distance a one-time (`once`) automation may be scheduled ahead. */
+export const AUTOMATION_ONCE_MAX_AHEAD_MS = 366 * 24 * 60 * 60 * 1000;
+
 // Schedule arithmetic, text limits and local timezone semantics stay with the
 // existing automation parser/scheduler. These are the paired Host's six RPCs.
 export const AutomationScheduleSchema = z.strictObject({
@@ -138,6 +141,10 @@ const editable = {
   missedRunGraceMinutes: SafeCounterSchema.max(43_200).optional(),
   enabled: z.boolean().optional(),
   isolate: z.boolean().optional(),
+  /** What each occurrence makes: a task (absent) or an epic that plans first. */
+  action: z.enum(["task", "plan"]).optional(),
+  /** Absent follows the one work default (reviewed), whatever made the work (K6, B34). */
+  review: z.boolean().optional(),
 };
 /** UI read-back compares editable values without scheduler metadata. */
 export const AutomationEditableConfigurationSchema = z.object(editable);
@@ -199,6 +206,8 @@ export const HostAutomationRunSchema = z.strictObject({
   nativeRunId: z.string().optional(),
   nativeSessionId: z.string().optional(),
   taskId: z.string().optional(),
+  /** The epic a plan automation's occurrence created. */
+  goalId: z.string().optional(),
   cancellationRequested: z.boolean().optional(),
   sessionId: z.string().optional(),
   runId: z.string().optional(),

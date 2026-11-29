@@ -1,7 +1,7 @@
 import { StatusDot } from "../../../shared/ui/StatusDot";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { Text } from "../../../shared/ui/Text";
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useVirtualizer, defaultRangeExtractor } from "@tanstack/react-virtual";
 import { ActionHost, InlineAction } from "../../../shared/ui/ActionHost";
 import { Button } from "../../../shared/ui/Button";
@@ -132,16 +132,21 @@ export function ChangeList({ files, view, ...rest }: ChangeRowProps) {
   useLayoutEffect(() => {
     virtual.measure();
   }, [rowHeight]);
+  // Reason: the virtualizer needs the scroll container, the list's offset in it and the density's
+  // row height. A list that renders every row uses none of them, so it measures and observes nothing.
   useLayoutEffect(() => {
     const list = listRef.current;
-    if (!list) return;
+    if (!list || !virtualized) return;
     let parent = list.parentElement;
     while (parent && !/(auto|scroll)/.test(getComputedStyle(parent).overflowY))
       parent = parent.parentElement;
     setScrollElement(parent);
+    if (!parent) return;
+    const scroller = parent;
     // The probe forces a layout, and the row height follows the density token and zoom, not the
-    // list size: read it on mount, when the root's attributes change (density, theme) and when the
-    // window is resized (zoom), never from the size observer below.
+    // list size: read it on mount, when the root's density, class or style changes (the
+    // attributes that set the token and the root font) and when the window is resized (zoom),
+    // never from the size observer below. A hidden list probes 0 and keeps the fallback.
     const measureRowHeight = () => {
       setRowHeight((previous) => {
         const next = readRowHeight(list);
@@ -150,27 +155,32 @@ export function ChangeList({ files, view, ...rest }: ChangeRowProps) {
     };
     const measureRowHeightSettled = deferDuringResize(measureRowHeight);
     const measure = () => {
-      if (!parent) return;
       const margin =
-        list.getBoundingClientRect().top - parent.getBoundingClientRect().top + parent.scrollTop;
+        list.getBoundingClientRect().top -
+        scroller.getBoundingClientRect().top +
+        scroller.scrollTop;
       setScrollMargin((previous) => (Math.abs(previous - margin) < 0.5 ? previous : margin));
     };
     measureRowHeight();
     measure();
     const rootObserver =
       typeof MutationObserver === "undefined" ? null : new MutationObserver(measureRowHeight);
-    rootObserver?.observe(document.documentElement, { attributes: true });
+    rootObserver?.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["class", "style", "data-control-density"],
+    });
     window.addEventListener("resize", measureRowHeightSettled);
-    // Preceding sections and container resizes can move the list without a
-    // React render. Observe their sizes instead of forcing layout every render.
+    // Only content above the list inside its scroll container moves it: the list and its
+    // ancestors there (a resize includes content inserted later) and their preceding siblings.
+    // Observe those sizes instead of forcing layout every render.
     const observer = new ResizeObserver(measure);
-    for (let element: HTMLElement | null = list; element; element = element.parentElement) {
+    for (let element: Element | null = list; element && element !== scroller; ) {
       observer.observe(element);
-      const owner: HTMLElement | null = element.parentElement;
-      if (owner)
-        for (const sibling of owner.children)
-          if (sibling instanceof HTMLElement && sibling !== element) observer.observe(sibling);
-      if (element === parent) break;
+      for (let sibling = element.previousElementSibling; sibling; ) {
+        observer.observe(sibling);
+        sibling = sibling.previousElementSibling;
+      }
+      element = element.parentElement;
     }
     return () => {
       observer.disconnect();
@@ -224,14 +234,18 @@ export function ChangeList({ files, view, ...rest }: ChangeRowProps) {
       else for (const target of chosen) rest.onAction(target, kind);
     },
   );
+  const folderAction = useStableCallback(rest.onFolderAction);
   const renderRow = (index: number, start?: number) => {
     const row = visibleRows[index];
-    const style = start === undefined ? undefined : virtualRowStyle(start, rowHeight);
     return row.file ? (
       <ChangeRow
         key={`${rest.kind}:${row.file.path}`}
         file={row.file}
-        active={isActive(row.file, rest.selected, rest.selectedKind, rest.kind)}
+        selected={
+          paths.size
+            ? paths.has(row.file.path)
+            : isActive(row.file, rest.selected, rest.selectedKind, rest.kind)
+        }
         busy={rest.busy === row.file.relative || !!rest.busy?.startsWith("folder:")}
         kind={rest.kind}
         depth={row.depth}
@@ -246,24 +260,26 @@ export function ChangeList({ files, view, ...rest }: ChangeRowProps) {
     ) : (
       <ChangeDirRow
         key={`dir:${row.dir!.path}`}
-        dir={row.dir!}
+        name={row.dir!.name}
+        path={row.dir!.path}
+        status={row.dir!.status}
         depth={row.depth!}
-        {...rest}
-        style={style}
+        kind={rest.kind}
+        busy={!!rest.busy}
+        virtualStart={start}
+        virtualHeight={start === undefined ? undefined : rowHeight}
         position={index + 1}
         tabStop={visibleKeys[index] === tabKey}
         open={!collapsedDirs.has(`${rest.kind}:${row.dir!.path}`)}
         onToggle={toggleDir}
+        onFolderAction={folderAction}
       />
     );
   };
   const content = virtualized
     ? virtual.getVirtualItems().map((item) => renderRow(item.index, item.start - scrollMargin))
     : visibleRows.map((_, index) => renderRow(index));
-  const context = useMemo(
-    () => ({ paths, select, targets, action }),
-    [paths, select, targets, action],
-  );
+  const context = useMemo(() => ({ select, targets, action }), [select, targets, action]);
   return (
     <ChangeSelectionCtx.Provider value={context}>
       <li className="list-none">
@@ -371,22 +387,34 @@ export function ChangeList({ files, view, ...rest }: ChangeRowProps) {
   );
 }
 
-function ChangeDirRow({
-  dir,
+/** Plain values and stable callbacks only, like `ChangeRow`, so the memo holds when the panel
+ *  re-renders or a refresh rebuilds the tree's folder objects. */
+const ChangeDirRow = memo(function ChangeDirRow({
+  name,
+  path,
+  status,
   depth,
   kind,
+  busy,
   open,
   onToggle,
-  style,
+  onFolderAction,
+  virtualStart,
+  virtualHeight,
   position,
   tabStop,
-  ...rest
-}: Omit<ChangeRowProps, "files" | "view"> & {
-  dir: ChangeDir;
+}: {
+  name: string;
+  path: string;
+  status: string | null;
   depth: number;
+  kind: GitFileDiffKind;
+  busy: boolean;
   open: boolean;
   onToggle: (path: string) => void;
-  style?: CSSProperties;
+  onFolderAction: (relative: string, action: "stage" | "unstage") => void;
+  virtualStart?: number;
+  virtualHeight?: number;
   position: number;
   tabStop: boolean;
 }) {
@@ -394,11 +422,13 @@ function ChangeDirRow({
   return (
     <div
       role="row"
-      data-git-row={dirRowKey(dir.path)}
+      data-git-row={dirRowKey(path)}
       aria-rowindex={position}
       style={
         {
-          ...style,
+          ...(virtualStart === undefined
+            ? undefined
+            : virtualRowStyle(virtualStart, virtualHeight)),
           "--control-padding-start": `calc(0.5rem + ${depth} * 0.75rem)`,
         } as CSSProperties
       }
@@ -411,16 +441,16 @@ function ChangeDirRow({
             variant="ghost"
             motion="none"
             type="button"
-            tooltip={dir.path}
+            tooltip={path}
             expanded={open}
             chevron="start"
             data-action-primary=""
             tabIndex={tabStop ? 0 : -1}
-            onClick={() => onToggle(dir.path)}
+            onClick={() => onToggle(path)}
             align="start"
             className="min-w-0 flex-1"
           >
-            <FileTypeIcon name={dir.name} isDir isOpen={open} />
+            <FileTypeIcon name={name} isDir isOpen={open} />
             <Text
               as="span"
               size="inherit"
@@ -429,7 +459,7 @@ function ChangeDirRow({
               className="flex min-w-0 flex-1"
             >
               <MiddleTruncate mode="path" size="body" tone="primary" className="min-w-0 flex-1">
-                {dir.name}
+                {name}
               </MiddleTruncate>
             </Text>
           </Button>
@@ -438,12 +468,12 @@ function ChangeDirRow({
           <InlineAction
             label={
               kind === "staged"
-                ? t("Unstage Changes in {p1}", { p1: dir.path })
-                : t("Stage Changes in {p1}", { p1: dir.path })
+                ? t("Unstage Changes in {p1}", { p1: path })
+                : t("Stage Changes in {p1}", { p1: path })
             }
             tabIndex={-1}
-            disabled={!!rest.busy}
-            onClick={() => rest.onFolderAction(dir.path, kind === "staged" ? "unstage" : "stage")}
+            disabled={busy}
+            onClick={() => onFolderAction(path, kind === "staged" ? "unstage" : "stage")}
           >
             {kind === "staged" ? (
               <Minus className="icon-sm" strokeWidth={1.75} />
@@ -455,16 +485,16 @@ function ChangeDirRow({
         <Text
           role="gridcell"
           size="inherit"
-          tone={dir.status ? statusTone(dir.status) : "muted"}
+          tone={status ? statusTone(status) : "muted"}
           className="grid w-3.5 shrink-0 place-items-center"
           aria-hidden
         >
-          <StatusDot tone={dir.status ? statusTone(dir.status) : "secondary"} />
+          <StatusDot tone={status ? statusTone(status) : "secondary"} />
         </Text>
       </ActionHost>
     </div>
   );
-}
+});
 
 function isActive(
   file: GitChangedFile,

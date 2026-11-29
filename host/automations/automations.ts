@@ -2,8 +2,11 @@ import { importNativeAutomation } from "./native-migration";
 import { AutomationEventOutbox } from "./event-outbox";
 import type { HostTasks } from "../tasks/service";
 import {
+  createAutomationGoal,
   createAutomationTask,
+  automationGoalProjection,
   automationTaskProjection,
+  type AutomationGoals,
   assertAutomationTaskOwnership,
   assertUnstartedAutomationTaskRetired,
   stopAutomationTask,
@@ -30,7 +33,7 @@ import { resolveModelChoice } from "../model-routing/service";
 import { projectRoutingCwd } from "../tasks/model-routing";
 import { ownerDayBounds } from "../../src/shared/lib/time/ownerDay";
 import { randomUUID } from "node:crypto";
-import { QUICK_AUTOMATION_MAX_AHEAD_MS } from "../../src/shared/model/host-contracts/assistant-quick-automation";
+import { AUTOMATION_ONCE_MAX_AHEAD_MS } from "../../src/shared/model/host-contracts/automations";
 import { assertExpectedConfiguration } from "../configurationConflict";
 import { automationLimits } from "../../src/features/automations/model/automationLimits";
 import {
@@ -134,6 +137,11 @@ export class HostAutomations {
     /** Its automation was deleted; remove the steward definition with it. */
     deleted(stewardId: string): Promise<void>;
   };
+  private goals?: AutomationGoals;
+  /** The goals service that plan automations create their epics through. */
+  bindGoals(goals: AutomationGoals): void {
+    this.goals = goals;
+  }
   /** Canonical Task service, shared with project boards and delivery review. */
   bindTasks(tasks: HostTasks): void {
     this.tasks = tasks;
@@ -290,7 +298,7 @@ export class HostAutomations {
       if (
         input.scheduleKind === "once" &&
         input.enabled &&
-        (!input.runAt || input.runAt <= now || input.runAt > now + QUICK_AUTOMATION_MAX_AHEAD_MS)
+        (!input.runAt || input.runAt <= now || input.runAt > now + AUTOMATION_ONCE_MAX_AHEAD_MS)
       )
         throw new Error("A one-time automation must run at a future time within one year.");
       const previous = await this.find(input.id);
@@ -309,6 +317,12 @@ export class HostAutomations {
       }
       if (previous?.nativeMigrationState?.phase === "prepared")
         throw new Error("Finish native migration before editing this automation.");
+      // An editor that does not send these keeps what the automation makes and its review.
+      const sent = raw as Record<string, unknown>;
+      if (previous && !("action" in sent) && previous.action)
+        input = parseHostAutomation({ ...sent, action: previous.action });
+      if (previous && !("review" in sent) && previous.review !== undefined)
+        input = { ...input, review: previous.review };
       if ((raw as { expectedAbsent?: unknown }).expectedAbsent === true && previous)
         throw new Error("Automation ID already exists. Choose a new ID.");
       assertExpectedConfiguration(raw, previous, parseHostAutomation);
@@ -503,6 +517,25 @@ export class HostAutomations {
           "cancelled",
           undefined,
           now,
+        );
+      });
+      return { requested: true, run: stopped };
+    }
+    if (run.goalId) {
+      if (!this.goals) throw new Error("Epic service is unavailable.");
+      // The epic's own cancel stops its planner and tasks, and reports any it could not stop.
+      await this.goals.cancel(run.goalId);
+      const stopped = await this.store.transaction(async () => {
+        const row = await this.store.db
+          .prepare("SELECT value FROM automation_runs WHERE id=? AND automation_id=?")
+          .get(runId, automationId);
+        const latest = row ? (JSON.parse(String(row.value)) as HostAutomationRun) : undefined;
+        if (!latest || !["pending", "running"].includes(latest.status)) return latest ?? run;
+        return this.finish(
+          { ...latest, cancellationRequested: true },
+          "cancelled",
+          undefined,
+          this.now(),
         );
       });
       return { requested: true, run: stopped };
@@ -947,6 +980,10 @@ export class HostAutomations {
           "This run started before automations ran as tasks and cannot be resumed.",
           now,
         );
+      if (automation.action === "plan") {
+        if (!this.goals) throw new Error("Epic service is unavailable.");
+        return await createAutomationGoal(this.store, this.goals, automation, run, now);
+      }
       if (!this.tasks) throw new Error("Canonical Task service is unavailable.");
       if (automation.template?.kind === "project-scan") {
         if (!this.projectScan) throw new Error("Project scan migration service is unavailable.");
@@ -1016,6 +1053,31 @@ export class HostAutomations {
     const automation = await this.find(run.automationId);
     if (run.recipe) {
       await this.settleRecipe(run, now);
+      return;
+    }
+    if (run.goalId) {
+      if (!this.goals) throw new Error("Epic service is unavailable.");
+      const goal = await this.goals.read(run.goalId);
+      await this.store.transaction(async () => {
+        const row = await this.store.db
+          .prepare("SELECT value FROM automation_runs WHERE id=? AND automation_id=?")
+          .get(run.id, run.automationId);
+        if (!row) return;
+        const current = JSON.parse(String(row.value)) as HostAutomationRun;
+        if (!["pending", "running"].includes(current.status)) return;
+        if (!goal) {
+          await this.finish(current, "failed", "Automation epic is missing; refusing to recreate it.", now);
+          return;
+        }
+        const projection = automationGoalProjection(goal);
+        if (projection.status === "running") {
+          if (projection.needsInput !== current.needsInput)
+            await this.writeRun({ ...current, needsInput: projection.needsInput });
+          const latest = await this.find(run.automationId);
+          if (latest && latest.needsInput !== projection.needsInput)
+            await this.write({ ...latest, needsInput: projection.needsInput });
+        } else await this.finish(current, projection.status, projection.error, now);
+      });
       return;
     }
     if (run.taskId) {

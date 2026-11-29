@@ -4,6 +4,32 @@ import { SafeCounterSchema } from "./schemas";
 import { WorkExecutorSchema, WorkHelpersSchema } from "./work-executor";
 import { SessionProviderSchema, SessionRuntimeModeSchema } from "./session-commands";
 
+/** A sprint new work should join; the sprint Host applies it on its next ingest (B01, B02). */
+export const SprintIntentSchema = z.strictObject({
+  environmentId: z.string().min(1).max(200),
+  sprintId: z.string().min(1).max(200),
+  storyPoints: z.number().nonnegative().max(1_000).optional(),
+});
+
+/** Where a task or epic came from; `assistant` is an Assistant job. */
+export const WorkOriginSchema = z.strictObject({
+  kind: z.enum([
+    "board",
+    "session",
+    "crew",
+    "room",
+    "voice",
+    "automation",
+    "steward",
+    "goal",
+    "mobile",
+    "assistant",
+  ]),
+  sessionId: z.string().optional(),
+  messageId: z.string().optional(),
+  automationRunId: z.string().optional(),
+});
+
 // Structural wire inventory only. HostGoals retains semantic validation,
 // Unicode/length policy, defaults, project ownership, budgets and lifecycle.
 export const GoalBudgetSchema = z.strictObject({
@@ -68,6 +94,12 @@ export const HostGoalInputSchema = z.strictObject({
   continueUntilDone: z.boolean().optional(),
   finalReview: z.boolean().optional(),
   budget: GoalBudgetSchema.optional(),
+  /** The automation occurrence that planned this epic, as tasks record it. */
+  automationId: z.string().optional(),
+  automationRunId: z.string().optional(),
+  /** Copied to every planned task; the sprint Host applies it on ingest. */
+  sprintIntent: SprintIntentSchema.optional(),
+  origin: WorkOriginSchema.optional(),
 });
 export const GoalSettingsSchema = z.strictObject({
   autoMerge: z.boolean(),

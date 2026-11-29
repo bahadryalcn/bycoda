@@ -17,6 +17,12 @@ export class EngineOperations {
     return this.enqueue(key, work);
   }
 
+  /** Whether `run(key, ...)` would start synchronously: nothing queued, or the caller owns it. */
+  idle(key: string): boolean {
+    const owner = this.owners.getStore();
+    return (owner?.active === true && owner.key === key) || !this.tails.has(key);
+  }
+
   enqueue<T>(key: string, work: () => T | Promise<T>): Promise<T> {
     const owner = { key, active: true };
     const previous = this.tails.get(key);

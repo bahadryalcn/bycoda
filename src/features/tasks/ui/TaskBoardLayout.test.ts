@@ -2,7 +2,6 @@ import { expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8");
-const goalsCss = read("./task-goals.css");
 const opsCss = read("./task-ops.css");
 const shellCss = read("./tasks-shell.css");
 const boardCss = read("./task-board.css");
@@ -31,12 +30,6 @@ it("lets the Stewards panel shrink while it keeps scrolling its own content", ()
   expect(panel).not.toMatch(/flex-shrink:\s*0/);
   expect(panel).toMatch(/min-block-size:/);
   expect(panel).toMatch(/overflow-y:\s*auto/);
-});
-
-it("caps the open goals list by the window height as well as by 18rem", () => {
-  const list = rule(goalsCss, ".goal-list");
-  expect(list).toMatch(/max-block-size:\s*min\(18rem,\s*\d+dvh\)/);
-  expect(list).toMatch(/overflow-y:\s*auto/);
 });
 
 it("gives the board area a floor so the panels above it shrink first", () => {

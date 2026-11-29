@@ -255,6 +255,8 @@ const LIST_CACHE_BYTES = 32 * 1024 * 1024;
 /** Project-list jobs queued behind the metadata worker at once; a fan-out over
  * every project waits here instead of piling into the worker queue. */
 const LIST_JOB_LIMIT = 2;
+/** Projects one list job reads; bounds the reply and the wait behind it. */
+const LIST_BATCH_LIMIT = 32;
 
 type Row = Record<string, unknown>;
 /** `stored`: the database's in-flight mark; `inFlight` also weighs the heartbeat. */
@@ -275,6 +277,15 @@ export type DesktopMetadataReply =
       fingerprint: string;
       unchanged: true;
     };
+export type DesktopMetadataBatchReply = DesktopMetadataReply | { error: string };
+/** `[projectCwd, projectId, providers, known content fingerprint]`. */
+type ListRequest = [string, string, readonly string[], string | undefined];
+type QueuedListRead = {
+  request: ListRequest;
+  generation: number;
+  resolve: (value: DesktopMetadataReply) => void;
+  reject: (error: unknown) => void;
+};
 type Handle = {
   db: DatabaseSync;
   /** File identity; a replaced database is a different file. */
@@ -600,6 +611,8 @@ export class DesktopSessions {
       this.transcriptReader?.close(),
       this.pointReader?.close(),
     ]);
+    for (const entry of this.listQueue.splice(0))
+      entry.reject(new Error("Desktop session metadata reader closed."));
     this.metadataFlights.clear();
     this.metadataKeys.clear();
     this.listMetadataCache.clear();
@@ -1011,6 +1024,49 @@ export class DesktopSessions {
     return this.listSnapshot(projectCwd, projectId, providers).sessions;
   }
 
+  /** Within one worker job: the database stat and each connection's folder list,
+   * shared by every project the job reads. The stat is taken before the first read,
+   * so a commit during the job moves the next job's fingerprint and is read then. */
+  private listBatch?: { database?: string; cwds: WeakMap<DatabaseSync, string[]> };
+
+  /** The storage worker's project-list job: validates each queued request (worker
+   * input) and reads them all over the same connections. A project's own failure
+   * is its answer; a connection fault fails the job. */
+  readMetadataLists(requests: readonly unknown[]): DesktopMetadataBatchReply[] {
+    this.listBatch = { cwds: new WeakMap() };
+    try {
+      return requests.map((request) => {
+        const [cwd, projectId, providers, known] = Array.isArray(request) ? request : [];
+        if (
+          typeof cwd !== "string" ||
+          typeof projectId !== "string" ||
+          !Array.isArray(providers) ||
+          providers.some((provider) => typeof provider !== "string") ||
+          (known !== undefined && typeof known !== "string")
+        )
+          return { error: "Invalid desktop metadata read." };
+        try {
+          const value = this.readMetadataList(cwd, projectId, providers);
+          return known === value.fingerprint
+            ? {
+                key: value.key,
+                database: value.database,
+                fingerprint: value.fingerprint,
+                unchanged: true as const,
+              }
+            : value;
+        } catch (error) {
+          if (isHostNotesAdmissionFault(error)) throw error;
+          return {
+            error: error instanceof Error ? error.message : "Desktop metadata read failed.",
+          };
+        }
+      });
+    } finally {
+      this.listBatch = undefined;
+    }
+  }
+
   /** Read-only metadata owner entry. Used by the storage worker, never IPC input. */
   readMetadataList(
     projectCwd: string,
@@ -1022,7 +1078,9 @@ export class DesktopSessions {
       projectId,
       providers,
     ]);
-    const database = this.fingerprint(),
+    const database = this.listBatch
+        ? (this.listBatch.database ??= this.fingerprint())
+        : this.fingerprint(),
       previous = this.listMetadataCache.get(key);
     if (previous && previous.value.database === database && Date.now() - previous.at < 30_000)
       return previous.value;
@@ -1080,9 +1138,7 @@ export class DesktopSessions {
     }
     let flight = this.metadataFlights.get(requestKey);
     if (!flight) {
-      flight = this.limitListJobs(generation, (reader) =>
-        reader.desktopList(projectCwd, projectId, providers, this.platform, knownEntry?.content),
-      );
+      flight = this.readList(generation, [projectCwd, projectId, providers, knownEntry?.content]);
       this.metadataFlights.set(requestKey, flight);
       const current = flight;
       void flight
@@ -1105,9 +1161,7 @@ export class DesktopSessions {
       // request was sent with is still the content the worker confirmed.
       if (knownEntry?.content === result.fingerprint) previous = knownEntry;
       else {
-        result = await this.limitListJobs(generation, (reader) =>
-          reader.desktopList(projectCwd, projectId, providers, this.platform),
-        );
+        result = await this.readList(generation, [projectCwd, projectId, providers, undefined]);
         if (generation !== this.metadataGeneration)
           throw new Error("Desktop session metadata reader closed.");
         previous = this.listSnapshots.get(result.key);
@@ -1167,23 +1221,49 @@ export class DesktopSessions {
   }
 
   private listJobs = 0;
-  private listWaiters: Array<() => void> = [];
+  private listQueue: QueuedListRead[] = [];
   /** At most LIST_JOB_LIMIT project-list jobs wait in the metadata worker; the
-   * rest of a fan-out waits here, so they cannot fill its queue. */
-  private async limitListJobs<T>(
-    generation: number,
-    run: (reader: AsyncHostNotes) => Promise<T>,
-  ): Promise<T> {
-    while (this.listJobs >= LIST_JOB_LIMIT)
-      await new Promise<void>((resolve) => this.listWaiters.push(resolve));
-    this.listJobs++;
+   * rest of a fan-out queues here and leaves as one job of up to LIST_BATCH_LIMIT
+   * projects. Every worker job reopens the database and parses its schema (it
+   * releases its handles before replying), so a fan-out after a commit pays that
+   * once per job instead of once per project. */
+  private readList(generation: number, request: ListRequest): Promise<DesktopMetadataReply> {
+    return new Promise((resolve, reject) => {
+      this.listQueue.push({ request, generation, resolve, reject });
+      this.pumpListReads();
+    });
+  }
+  private pumpListReads(): void {
+    while (this.listJobs < LIST_JOB_LIMIT && this.listQueue.length) {
+      const batch = this.listQueue.splice(0, LIST_BATCH_LIMIT);
+      this.listJobs++;
+      void this.runListBatch(batch).finally(() => {
+        this.listJobs--;
+        this.pumpListReads();
+      });
+    }
+  }
+  private async runListBatch(batch: QueuedListRead[]): Promise<void> {
+    const current = batch.filter((entry) => {
+      if (entry.generation === this.metadataGeneration) return true;
+      entry.reject(new Error("Desktop session metadata reader closed."));
+      return false;
+    });
+    if (!current.length) return;
     try {
-      this.assertReadGeneration(generation);
       this.metadataReader ??= new AsyncHostNotes(this.paths);
-      return await run(this.metadataReader);
-    } finally {
-      this.listJobs--;
-      this.listWaiters.shift()?.();
+      const replies = await this.metadataReader.desktopListMany(
+        current.map((entry) => entry.request),
+        this.platform,
+      );
+      current.forEach((entry, index) => {
+        const reply = replies[index];
+        if (!reply) entry.reject(new Error("Desktop metadata read failed."));
+        else if ("error" in reply) entry.reject(new Error(reply.error));
+        else entry.resolve(reply);
+      });
+    } catch (error) {
+      for (const entry of current) entry.reject(error);
     }
   }
 
@@ -1197,11 +1277,15 @@ export class DesktopSessions {
     return this.collect(
       (db, columns) => {
         if (!columns.has("cwd") || !columns.has("id")) return undefined;
-        const cwds = db
-          .prepare("SELECT DISTINCT cwd FROM sessions WHERE cwd IS NOT NULL")
-          .all()
-          .map((row) => String(row.cwd))
-          .filter((cwd) => normalizeProjectPath(cwd, this.platform) === target);
+        let all = this.listBatch?.cwds.get(db);
+        if (!all) {
+          all = db
+            .prepare("SELECT DISTINCT cwd FROM sessions WHERE cwd IS NOT NULL")
+            .all()
+            .map((row) => String(row.cwd));
+          this.listBatch?.cwds.set(db, all);
+        }
+        const cwds = all.filter((cwd) => normalizeProjectPath(cwd, this.platform) === target);
         if (cwds.length === 0) return undefined;
         const marks = (n: number) => Array(n).fill("?").join(",");
         return [

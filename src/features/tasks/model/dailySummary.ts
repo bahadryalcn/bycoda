@@ -1,10 +1,9 @@
 import { t } from "../../../shared/i18n";
 import { projectDisplayName } from "../../projects/model/projectNames";
 
-import { taskNeedsInput } from "../../../shared/model/host-contracts/task-stop";
 import { taskStopText } from "../../../shared/model/taskStopSummary";
 import type { BoardGoal } from "./goalClient";
-import { goalProgress } from "../../../shared/model/workProjection";
+import { goalProgress, summaryPopulation } from "../../../shared/model/workProjection";
 import type { BoardTask } from "./taskClient";
 
 /** A task as the summary lists it. `key` opens it on the board. */
@@ -84,14 +83,15 @@ export function buildDailySummary(input: DailySummaryInput): DailySummary {
   const { since, now } = input;
   // Tasks of a machine that did not answer are last-known, not news.
   const tasks = input.tasks.filter((task) => !task.stale);
-  const finishedTasks = tasks.filter(
-    (task) => task.status === "done" && inPeriod(task.completedAt ?? task.updatedAt, since, now),
-  );
+  // The same population the Assistant briefing counts on each Host.
+  const population = summaryPopulation(tasks, since, now);
+  const finishedTasks = population.finished;
+  const review = new Set(population.review),
+    needsInput = new Set(population.needsInput);
   const waiting = new Map<string, SummaryTask>();
   for (const task of tasks) {
-    if (task.status === "review")
-      waiting.set(summaryTaskKey(task), entry(task, t("Ready for review")));
-    else if (taskNeedsInput(task) && (task.status === "running" || task.status === "verifying"))
+    if (review.has(task)) waiting.set(summaryTaskKey(task), entry(task, t("Ready for review")));
+    else if (needsInput.has(task))
       waiting.set(summaryTaskKey(task), entry(task, t("Needs your input")));
   }
   const goals = input.goals.filter((goal) => !goal.stale);
@@ -108,9 +108,7 @@ export function buildDailySummary(input: DailySummaryInput): DailySummary {
     until: now,
     finished: finishedTasks.map((task) => entry(task)),
     autoMerged: finishedTasks.filter((task) => task.autoMerged).length,
-    blocked: tasks
-      .filter((task) => task.status === "blocked" && inPeriod(task.updatedAt, since, now))
-      .map((task) => entry(task, taskStopText(task))),
+    blocked: population.blocked.map((task) => entry(task, taskStopText(task))),
     waiting: [...waiting.values()],
     suggestions: tasks
       .filter(

@@ -21,7 +21,6 @@ type GlobalTarget =
   | "terminal-toggle"
   | "rail-inbox"
   | "rail-notes"
-  | "rail-automations"
   | "rail-tasks"
   | "rail-tools"
   | "rail-settings";
@@ -39,7 +38,6 @@ const GLOBAL_TARGETS: ReadonlySet<string> = new Set<GlobalTarget>([
   "terminal-toggle",
   "rail-inbox",
   "rail-notes",
-  "rail-automations",
   "rail-tasks",
   "rail-tools",
   "rail-settings",

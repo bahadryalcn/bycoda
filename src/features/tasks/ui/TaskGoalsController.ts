@@ -96,16 +96,18 @@ export function useTaskGoals({
     [lock, stored, projectFilter, machines, machineId],
   );
 
-  const begin = () => {
+  /** Opens a new epic draft; "Plan this" seeds it with a task's words, project and machine. */
+  const begin = (seed?: { title: string; prompt: string; cwd: string; machineId: string }) => {
     if (draft?.creation?.pending || draft?.creation?.busy) {
       setError("Check the previous epic creation before opening another draft.");
       return;
     }
-    if (projectFilter !== "all" && (!scopedCwd || isProjectLockedIn(lock, scopedCwd))) {
+    if (!seed && projectFilter !== "all" && (!scopedCwd || isProjectLockedIn(lock, scopedCwd))) {
       setError(taskClientErrors.machine());
       return;
     }
     const project =
+      seed?.cwd ??
       scopedCwd ??
       (currentSprint
         ? ""
@@ -124,13 +126,19 @@ export function useTaskGoals({
       modelsFor(harness)[0]?.id ??
       preferredModelId(harness);
     setError(null);
-    const next = newGoalDraft(project, harness, model);
+    const next = {
+      ...newGoalDraft(project, harness, model),
+      ...(seed ? { title: seed.title, prompt: seed.prompt } : {}),
+    };
     setDraft(
       looksLikeProject(project)
         ? {
             ...next,
             machineId:
-              selectedProject?.machineId ?? machineId ?? backgroundMachineFor(capable, project)?.id,
+              seed?.machineId ??
+              selectedProject?.machineId ??
+              machineId ??
+              backgroundMachineFor(capable, project)?.id,
           }
         : { ...next, cwds: [], leadCwd: "", machineId },
     );

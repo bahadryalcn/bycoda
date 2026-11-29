@@ -10,10 +10,15 @@ import {
   type HostAutomation,
 } from "../../../src/features/automations/model/hostAutomations";
 import type { AssistantQuickAutomationJob } from "../../../src/shared/model/host-contracts/assistant";
-import { QUICK_AUTOMATION_MAX_AHEAD_MS } from "../../../src/shared/model/host-contracts/assistant-quick-automation";
+import { AUTOMATION_ONCE_MAX_AHEAD_MS } from "../../../src/shared/model/host-contracts/automations";
 import { normalizeAssistantQuickAutomationAction } from "../../../src/shared/model/assistantQuickAutomation";
 import type { ModelPoolSource } from "../../conversation/conversation-model-pool-guard";
 import type { QuickAutomationRoutingFields } from "../../../src/shared/model/host-contracts/assistant-quick-automation";
+import { composeWork, workRecordId, type WorkComposePorts } from "../../work/compose";
+import {
+  parseWorkDraft,
+  type WorkDraft,
+} from "../../../src/shared/model/host-contracts/work-draft";
 
 /** Compatibility with server composition; quick automations no longer read the assistant pool. */
 export function setQuickAutomationModelPool(_next: ModelPoolSource | undefined) {}
@@ -69,13 +74,56 @@ export type AssistantQuickAutomationService = Pick<
 >;
 const ONCE_WINDOW = "A one-time automation must run at a future time within one year.";
 const quickAutomationRunAtValid = (runAt: number | undefined, now: number) =>
-  runAt === undefined || (runAt > now && runAt <= now + QUICK_AUTOMATION_MAX_AHEAD_MS);
+  runAt === undefined || (runAt > now && runAt <= now + AUTOMATION_ONCE_MAX_AHEAD_MS);
 /** Rejects a one-time automation whose run time is not in the future or is more than a year away. */
 export function assertQuickAutomationSchedule(action: { runAt?: number }, now: number) {
   if (!quickAutomationRunAtValid(action.runAt, now)) throw new Error(ONCE_WINDOW);
 }
-export const assistantQuickAutomationId = (jobId: string) =>
-  `assistant-quick-${createHash("sha256").update(jobId).digest("hex").slice(0, 40)}`;
+/** The request a quick job sends to `work.compose`; its automation id derives from it. */
+const quickRequestId = (jobId: string) => `assistant-quick:${jobId}`;
+export const assistantQuickAutomationId = (jobId: string) => workRecordId(quickRequestId(jobId));
+/** The quick action as one repeating task draft in the main automation schema, `once` included. */
+export function assistantQuickAutomationDraft(job: AssistantQuickAutomationJob): WorkDraft {
+  const action = normalizedQuickAutomationAction(job.quickAction);
+  if (!action.enabled) throw new Error("A repeat starts enabled; pause it after it is created.");
+  return parseWorkDraft({
+    requestId: quickRequestId(job.id),
+    request: action.prompt,
+    title: action.name,
+    projectIds: [action.projectId],
+    shape: "task",
+    when: {
+      kind: "repeat",
+      schedule: {
+        scheduleKind: action.scheduleKind,
+        minute: action.minute,
+        time: action.time,
+        dayOfWeek: action.dayOfWeek,
+        ...(action.runAt === undefined ? {} : { runAt: action.runAt }),
+      },
+      ...(action.maxRunsPerDay ? { limits: { maxRunsPerDay: action.maxRunsPerDay } } : {}),
+    },
+    execution: {
+      harness: action.harness,
+      model: action.model,
+      modelSettings: action.modelSettings,
+      runtimeMode: action.runtimeMode,
+      ...(action.providerAccountId ? { providerAccountId: action.providerAccountId } : {}),
+      ...(action.modelChoice ? { modelChoice: action.modelChoice } : {}),
+    },
+    workspace: { isolate: action.isolate },
+    ...(action.maxRunMinutes ? { maxRunMinutes: action.maxRunMinutes } : {}),
+    origin: { kind: "assistant" },
+  });
+}
+/** A repeat creates no task now; `composeWork` never reaches this port for it. */
+const NO_TASKS = {
+  ready: Promise.resolve(),
+  get: async () => undefined,
+  save: async () => {
+    throw new Error("A quick automation creates no task.");
+  },
+} as unknown as WorkComposePorts["tasks"];
 function normalizedQuickAutomationAction(
   action: AssistantQuickAutomationJob["quickAction"] & QuickAutomationRoutingFields,
 ) {
@@ -165,6 +213,7 @@ export class HostAssistantQuickAutomations {
     const automationId = assistantQuickAutomationId(job.id),
       fingerprint = assistantQuickAutomationFingerprint(job);
     let expected: ReturnType<typeof assistantQuickAutomationConfiguration>;
+    let draft: WorkDraft;
     try {
       let fallback: ModelRoutingTarget | undefined;
       if (!job.quickAction.model) {
@@ -176,9 +225,9 @@ export class HostAssistantQuickAutomations {
           if (execution) fallback = execution;
         }
       }
-      expected = assistantQuickAutomationConfiguration(
-        await assistantQuickAutomationPoolJob(job, fallback),
-      );
+      const resolved = await assistantQuickAutomationPoolJob(job, fallback);
+      expected = assistantQuickAutomationConfiguration(resolved);
+      draft = assistantQuickAutomationDraft(resolved);
     } catch (error) {
       return {
         state: "waiting",
@@ -266,7 +315,29 @@ export class HostAssistantQuickAutomations {
             throw new QuickAutomationConflictError(
               "The deterministic automation ID already exists and will not be overwritten.",
             );
-          const created = await automations.save(expected);
+          // The one creation call: `work.compose` routes the repeat to the automation owner.
+          let created: HostAutomation | undefined;
+          await composeWork(
+            {
+              store: this.store,
+              tasks: NO_TASKS,
+              goals: {
+                create: async () => {
+                  throw new Error("A quick automation creates no epic.");
+                },
+                exists: async () => false,
+              },
+              automations: {
+                save: async (raw) => (created = await automations.save(raw)),
+                exists: async (id) => (await automations.list()).some((item) => item.id === id),
+              },
+            },
+            draft,
+          );
+          if (!created)
+            throw new QuickAutomationConflictError(
+              "The automation already existed when work.compose ran; it was not adopted.",
+            );
           if (
             JSON.stringify(configuration(created)) !==
             JSON.stringify(configuration({ ...expected, nextRunAt: 0, createdAt: 0, updatedAt: 0 }))

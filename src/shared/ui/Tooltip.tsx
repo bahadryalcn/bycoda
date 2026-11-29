@@ -74,21 +74,24 @@ export function useHoverIntent<T = HTMLElement>({
     opened.current = target;
     setAnchor(target);
   };
-  /** Opens after a full dwell. Keyboard focus can open immediately with a delay of 0. */
-  const scheduleOpen = (target: T, delay = openDelay) => {
+  /**
+   * Opens after a full dwell. Keyboard focus can open immediately with a delay of 0. `accept`
+   * runs when the dwell ends, so costly checks (layout reads) skip targets that only pass by.
+   */
+  const scheduleOpen = (target: T, delay = openDelay, accept?: (target: T) => boolean) => {
     if (opened.current === target) {
       cancel();
       return;
     }
     if (delay <= 0) {
-      show(target);
+      if (!accept || accept(target)) show(target);
       return;
     }
     if (timer.current?.kind === "open" && timer.current.target === target) return;
     close();
     const id = window.setTimeout(() => {
       timer.current = null;
-      show(target);
+      if (!accept || accept(target)) show(target);
     }, delay);
     timer.current = { id, kind: "open", target };
   };
@@ -321,8 +324,8 @@ export function useTooltip({
           !event.currentTarget.contains(event.target as Node)
         )
           return;
-        const target = tooltipAnchor(event.currentTarget);
-        if (eligible(target)) intent.scheduleOpen(target);
+        // Overflow is measured when the dwell ends: rows scrolled under a resting pointer read no layout.
+        intent.scheduleOpen(tooltipAnchor(event.currentTarget), delay, eligible);
       },
       onPointerLeave: hide,
       onPointerDown: hide,

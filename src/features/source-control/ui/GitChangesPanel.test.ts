@@ -990,6 +990,31 @@ describe("GitChangesPanel action feedback", () => {
     });
   });
 
+  it("announces refs after an automatic fetch only when the sync state changed", async () => {
+    localStorage.setItem("bycoda.gitAutoFetch", "1");
+    const cwd = "/repo-quiet-fetch";
+    const tracked = { remote: "origin", upstream: "origin/feature/pull" };
+    vi.mocked(gitDiffIndex).mockResolvedValue(index(tracked));
+    await renderPanel(cwd);
+    const refsAnnounced = () =>
+      vi.mocked(notifyGitChanged).mock.calls.filter(([, scope]) => scope === "refs").length;
+    const reads = vi.mocked(gitDiffIndex).mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+    });
+    expect(gitFetch).toHaveBeenCalledTimes(1);
+    // The fetch is followed by a fresh read of this checkout...
+    expect(vi.mocked(gitDiffIndex).mock.calls.length).toBeGreaterThan(reads);
+    // ...but a fetch that brought nothing does not clear every checkout's Git state.
+    expect(refsAnnounced()).toBe(0);
+    vi.mocked(gitDiffIndex).mockResolvedValue(index({ ...tracked, behind: 3 }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+    });
+    expect(gitFetch).toHaveBeenCalledTimes(2);
+    expect(refsAnnounced()).toBe(1);
+  });
+
   it("keeps commit-only and push-only one click each while changes are pending", async () => {
     const cwd = "/repo-commit-or-push";
     vi.mocked(gitDiffIndex).mockResolvedValue(

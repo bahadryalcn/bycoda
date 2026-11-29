@@ -11,9 +11,9 @@ const crews = vi.hoisted(() => ({
   definitions: [{ id: "d1", name: "Crew One" }] as unknown[],
   runs: [] as unknown[],
 }));
-const worked = vi.hoisted(() => vi.fn());
+const managed = vi.hoisted(() => vi.fn());
 const library = vi.hoisted(() => vi.fn());
-const dialogs = vi.hoisted(() => vi.fn());
+const board = vi.hoisted(() => vi.fn());
 
 vi.mock("../../model/crewClient", () => ({
   useProjectCrews: () => ({
@@ -28,32 +28,28 @@ vi.mock("../../model/crewClient", () => ({
     },
   }),
 }));
-vi.mock("../CrewDialogHost", () => ({
-  CrewDialogHost: (props: { dialog: unknown }) => {
-    dialogs(props.dialog);
-    return null;
-  },
-}));
+vi.mock("../../../tasks/public/workBoard", () => ({ openWorkBoardAt: board }));
+vi.mock("../CrewDialogHost", () => ({ CrewDialogHost: () => null }));
 vi.mock("../CrewLibrary", () => ({
   CrewLibrary: (props: { newMemberOpen: boolean }) => {
     library(props.newMemberOpen);
     return createElement("div", null, "members-body");
   },
 }));
+vi.mock("../CrewSessions", () => ({
+  CrewManagementDialog: (props: {
+    definitionId?: string;
+    initialRunId?: string;
+    onClose: () => void;
+  }) => {
+    managed(props);
+    return createElement("button", { "data-close": "", onClick: props.onClose }, "work-dialog");
+  },
+}));
 vi.mock("./CrewsActive", () => ({
   CrewsActive: () => createElement("div", null, "elsewhere-body"),
 }));
 vi.mock("./CrewsTeams", () => ({ CrewsTeams: () => createElement("div", null, "teams-body") }));
-vi.mock("./CrewsWork", () => ({
-  CrewsWork: (props: {
-    definitionId?: string;
-    initialRunId?: string;
-    onCrewChange?: (id: string) => void;
-  }) => {
-    worked(props);
-    return createElement("div", null, "work-body");
-  },
-}));
 
 let root: ReturnType<typeof createRoot> | undefined;
 let host: HTMLElement | undefined;
@@ -65,9 +61,11 @@ function mount() {
   return host;
 }
 const tabs = () => [...document.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent);
+const button = (page: HTMLElement, label: string) =>
+  [...page.querySelectorAll("button")].find((item) => item.textContent === label);
 const headerAction = (page: HTMLElement) =>
-  [...page.querySelectorAll("button")].find((button) =>
-    ["New crew", "New member", "New work"].includes(button.textContent ?? ""),
+  [...page.querySelectorAll("button")].find((item) =>
+    ["New crew", "New member"].includes(item.textContent ?? ""),
   )!;
 
 afterEach(() => {
@@ -78,17 +76,12 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-it("has three tabs and no Active or Models tab", () => {
+it("has Teams and Members tabs and no Work tab", () => {
   mount();
-  expect(tabs()).toEqual(["Teams", "Members", "Work"]);
+  expect(tabs()).toEqual(["Teams", "Members"]);
 });
 
-it("lands on Teams when nothing needs the owner", () => {
-  const page = mount();
-  expect(page.textContent).toContain("teams-body");
-});
-
-it("lands on Work when a run needs the owner", () => {
+it("lands on Teams even when a run needs the owner", () => {
   crews.runs = [
     {
       id: "r1",
@@ -100,7 +93,7 @@ it("lands on Work when a run needs the owner", () => {
     },
   ];
   const page = mount();
-  expect(page.textContent).toContain("work-body");
+  expect(page.textContent).toContain("teams-body");
 });
 
 it("offers one primary header action that follows the tab", () => {
@@ -109,8 +102,6 @@ it("offers one primary header action that follows the tab", () => {
   expect(headerAction(page).getAttribute("data-button-variant")).toBe("primary");
   act(() => openCrewsPageAt({ tab: "members" }));
   expect(headerAction(page).textContent).toBe("New member");
-  act(() => openCrewsPageAt({ tab: "work" }));
-  expect(headerAction(page).textContent).toBe("New work");
   expect(page.querySelectorAll('button[data-button-variant="primary"]')).toHaveLength(1);
 });
 
@@ -122,45 +113,26 @@ it("asks the Members tab for its new-member dialog from the header", () => {
   expect(library).toHaveBeenLastCalledWith(true);
 });
 
-it("starts work for the crew the Work tab shows", () => {
-  crews.definitions = [
-    { id: "d1", name: "One" },
-    { id: "d2", name: "Two" },
-  ];
+it("opens all crew work on the Work board from the header", () => {
   const page = mount();
-  act(() => openCrewsPageAt({ tab: "work" }));
-  act(() => worked.mock.lastCall![0].onCrewChange("d2"));
-  act(() => headerAction(page).click());
-  expect(dialogs).toHaveBeenLastCalledWith({ kind: "start", definitionId: "d2" });
+  act(() => button(page, "View team work")!.click());
+  expect(board).toHaveBeenCalledWith({ source: "crew" });
 });
 
-it("does not start work for a crew that was deleted", () => {
+it("opens a requested run in the crew work dialog over the page", () => {
   const page = mount();
-  act(() => openCrewsPageAt({ tab: "work" }));
-  act(() => worked.mock.lastCall![0].onCrewChange("gone"));
-  act(() => headerAction(page).click());
-  expect(dialogs).toHaveBeenLastCalledWith({ kind: "start", definitionId: undefined });
-});
-
-it("disables New work while no crew exists", () => {
-  crews.definitions = [];
-  const page = mount();
-  act(() => openCrewsPageAt({ tab: "work" }));
-  expect(headerAction(page).getAttribute("aria-disabled")).toBe("true");
-});
-
-it("honors a landing request for the Work tab of one crew", () => {
-  const page = mount();
-  act(() => openCrewsPageAt({ tab: "work", definitionId: "d9", runId: "r9" }));
-  expect(page.textContent).toContain("work-body");
-  expect(worked).toHaveBeenLastCalledWith(
+  act(() => openCrewsPageAt({ definitionId: "d9", runId: "r9" }));
+  expect(page.textContent).toContain("teams-body");
+  expect(managed).toHaveBeenLastCalledWith(
     expect.objectContaining({ definitionId: "d9", initialRunId: "r9" }),
   );
+  act(() => button(page, "work-dialog")!.click());
+  expect(page.textContent).not.toContain("work-dialog");
 });
 
-it("keeps work in other projects on the Work tab only", () => {
+it("shows work in other projects on the Teams tab", () => {
   const page = mount();
-  expect(page.textContent).not.toContain("elsewhere-body");
-  act(() => openCrewsPageAt({ tab: "work" }));
   expect(page.textContent).toContain("elsewhere-body");
+  act(() => openCrewsPageAt({ tab: "members" }));
+  expect(page.textContent).not.toContain("elsewhere-body");
 });

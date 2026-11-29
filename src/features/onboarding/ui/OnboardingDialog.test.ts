@@ -306,14 +306,14 @@ describe("onboarding workflow", () => {
     await render();
     const checkbox = [
       ...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
-    ].find((input) => input.closest("label")?.textContent?.includes("Tasks"))!;
+    ].find((input) => input.closest("label")?.textContent?.includes("Work"))!;
     await act(async () => checkbox.click());
     expect(workspaceFeatureSettings.tasks.load()).toBe(false);
     await act(async () => root.render(null));
     await render();
     const restored = [
       ...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
-    ].find((input) => input.closest("label")?.textContent?.includes("Tasks"))!;
+    ].find((input) => input.closest("label")?.textContent?.includes("Work"))!;
     expect(restored.checked).toBe(false);
   });
   it("applies light and dark modes immediately and preserves crew selection while disabled", async () => {

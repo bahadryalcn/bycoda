@@ -19,7 +19,7 @@ for (const theme of ["light", "dark"])
           path: join(output, `${theme}-${width}-${slug}.png`),
         });
       };
-      await page.getByRole("tab", { name: /^Jobs(?:\s|$)/ }).click();
+      await page.getByRole("tab", { name: /^Today(?:\s|$)/ }).click();
       await page.getByRole("button", { name: "Job actions", exact: true }).first().click();
       await capture("job-actions");
       await page.getByRole("menuitem", { name: "Priority", exact: true }).click();

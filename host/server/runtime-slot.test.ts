@@ -16,6 +16,7 @@ vi.mock("../goals/goals", () => ({ HostGoals: class {} }));
 vi.mock("../sprints/sprints", () => ({
   HostSprints: class {
     ready = controls.sprintsReady;
+    bindGoals = vi.fn();
   },
 }));
 
@@ -25,6 +26,7 @@ it("publishes original task locals before each readiness wait", async () => {
   let releaseGoals!: () => void;
   const automations = {
     bindTasks: vi.fn(),
+    bindGoals: vi.fn(),
     ready: new Promise<void>((resolve) => {
       releaseAutomations = resolve;
     }),

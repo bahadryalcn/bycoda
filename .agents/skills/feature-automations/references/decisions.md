@@ -27,3 +27,11 @@ Owner decision K7, 2026-11-28, work hub plan, source: owner chat (translated):
 > "Görev bitti/bloke" tetikleyicisi yalnız elle veya asistanla açılan görevleri dinler; hiçbir otomasyonun görevi tetiklemez. Projesiz otomasyon olay tetikleyicisi alamaz.
 
 Recorded decision: a `task.finished` or `task.blocked` event comes only from a task whose `source` is not `automation` or `steward`; work derived from such a task (conflict-recovery child, crew assignment) keeps that `source`. The filter lives in the outbox trigger, which is replaced once per process. An automation without a project cannot have an event trigger; the parser rejects it and the editor does not offer one.
+
+## Repeats in the shared work draft
+
+Owner decisions K10-K13, 2026-11-29, work hub plan, source: owner chat (translated):
+
+> K10 "Keep it, task only." K11 "Limit to one project." K12 "Not for now." K13 "1."
+
+Recorded decision: a repeat without a project stays allowed only for a task (General/Room). A repeating plan (`action: "plan"`) runs in exactly one project, because an automation holds one `projectId`. A repeat never targets a fixed sprint. A repeating plan without `maxRunsPerDay` runs at most once a day; the Host applies that default.

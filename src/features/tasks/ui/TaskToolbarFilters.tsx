@@ -8,16 +8,30 @@ import { goalKey } from "../model/goalClient";
 import { TASK_COLUMNS } from "../model/hostTasks";
 import { ALL_GOALS } from "./TaskGoals";
 import { columnLabel } from "../model/taskColumnLabel";
+import { WORK_SOURCES, workSourceLabel } from "../model/workSource";
+import { NO_SPRINT } from "./TasksViewFilter";
 
 type Option = { value: string; label: string; description?: string; pinned?: boolean };
 
 export type TaskToolbarFilterProps = {
-  values: { project: string; status: string; machine: string; goal: string; sprint: string };
+  values: {
+    project: string;
+    status: string;
+    machine: string;
+    goal: string;
+    sprint: string;
+    source: string;
+    crew: string;
+  };
   activeCount: number;
   machines: readonly { id: string; name: string }[];
   projects: Option[];
   goals: readonly { machineId: string; id: string; title: string }[];
   sprints: readonly { id: string; name: string }[];
+  /** Crew definitions work on the board runs with. */
+  crews: readonly { id: string; name: string }[];
+  onSource: (value: string) => void;
+  onCrew: (value: string) => void;
   onProject: (value: string) => void;
   onMachine: (value: string) => void;
   onStatus: (value: string) => void;
@@ -34,6 +48,9 @@ export function TaskToolbarFilters({
   projects,
   goals,
   sprints,
+  crews,
+  onSource,
+  onCrew,
   onProject,
   onMachine,
   onStatus,
@@ -109,10 +126,40 @@ export function TaskToolbarFilters({
                 layer={LAYER.submenu}
                 value={values.sprint}
                 options={[
-                  { value: "", label: t("All sprints") },
+                  { value: "", label: t("All sprints"), pinned: true },
+                  { value: NO_SPRINT, label: t("No sprint"), pinned: true },
                   ...sprints.map((sprint) => ({ value: sprint.id, label: sprint.name })),
                 ]}
                 onChange={onSprint}
+              />
+            ) : null}
+            <SearchableSelect
+              label={t("Source")}
+              layer={LAYER.submenu}
+              searchable={false}
+              value={values.source}
+              options={[
+                { value: "all", label: t("All sources") },
+                ...WORK_SOURCES.map((source) => ({
+                  value: source,
+                  label: workSourceLabel(source),
+                })),
+              ]}
+              onChange={onSource}
+            />
+            {crews.length > 0 || values.crew !== "all" ? (
+              <SearchableSelect
+                label={t("Team")}
+                layer={LAYER.submenu}
+                value={values.crew}
+                options={[
+                  { value: "all", label: t("All teams"), pinned: true },
+                  ...crews.map((crew) => ({ value: crew.id, label: crew.name })),
+                  ...(values.crew !== "all" && !crews.some((crew) => crew.id === values.crew)
+                    ? [{ value: values.crew, label: values.crew }]
+                    : []),
+                ]}
+                onChange={onCrew}
               />
             ) : null}
             <SearchableSelect

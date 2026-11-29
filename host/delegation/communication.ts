@@ -10,6 +10,24 @@ import {
 import type { AgentsCaller } from "./service";
 import type { DelegationRecord, DelegationStore } from "./store";
 import { AgentMessageStore, type AgentMessage } from "./communication-store";
+import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
+import { monotonicNow } from "../../src/shared/lib/time/timestamps";
+
+/** A committed store change re-runs queued-launch recovery at most this often. */
+const RESUME_CHANGE_DELAY_MS = 1000;
+
+/** A content-free log cause: error class, code and a message hash, never the message text. */
+export function delegationErrorCause(error: unknown): string {
+  const code = (error as { code?: unknown } | null | undefined)?.code;
+  const text = error instanceof Error ? error.message : undefined;
+  return [
+    `error=${truncateGraphemes(error instanceof Error ? error.name : "UnknownError", 60)}`,
+    ...(typeof code === "string" || typeof code === "number"
+      ? [`code=${truncateGraphemes(String(code), 60)}`]
+      : []),
+    ...(text ? [`fingerprint=${createHash("sha256").update(text).digest("hex").slice(0, 12)}`] : []),
+  ].join(" ");
+}
 
 export type AgentDelivery = {
   source?: DelegationRecord;
@@ -140,43 +158,100 @@ export class AgentCommunication {
   private running?: Promise<void>;
   private dirty = false;
   private closed = false;
+  private resume?: () => Promise<number | undefined>;
+  private resumeTimer?: ReturnType<typeof setTimeout>;
+  private resumeDue = 0;
+  private resuming?: Promise<void>;
+  private resumeAgain = false;
   private readonly listeners = new Set<(sessionId: string) => void>();
   constructor(private readonly deps: Dependencies) {
     this.messages = new AgentMessageStore(deps.directory);
   }
 
-  start(subscribe: (wake: () => void) => () => void, resume: () => Promise<void>) {
+  /**
+   * Every store change drains the outbox. Queued-launch recovery (`resume`) is not run per
+   * change: at most once per RESUME_CHANGE_DELAY_MS after one, or when the delay it returns
+   * for its next due retry elapses.
+   */
+  start(
+    subscribe: (wake: () => void) => () => void,
+    resume: () => Promise<number | undefined>,
+  ) {
     if (this.unsubscribe || this.closed) return;
-    const wake = () => {
-      if (this.closed) return;
-      this.dirty = true;
-      if (this.timer || this.running) return;
-      this.timer = setTimeout(() => {
-        this.timer = undefined;
-        this.running = (async () => {
-          while (this.dirty && !this.closed) {
-            this.dirty = false;
-            await resume();
-            await this.tick();
-          }
-        })()
-          .catch(() => console.warn("Agent communication delivery needs attention."))
-          .finally(() => {
-            this.running = undefined;
-            if (this.dirty && !this.closed) wake();
-          });
-      }, 0);
-      this.timer.unref();
-    };
-    this.unsubscribe = subscribe(wake);
-    wake();
+    this.resume = resume;
+    this.unsubscribe = subscribe(() => {
+      this.wakeTick();
+      this.scheduleResume(RESUME_CHANGE_DELAY_MS);
+    });
+    this.wakeTick();
+    this.scheduleResume(0);
+  }
+
+  private wakeTick() {
+    if (this.closed) return;
+    this.dirty = true;
+    if (this.timer || this.running) return;
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      this.running = (async () => {
+        while (this.dirty && !this.closed) {
+          this.dirty = false;
+          await this.tick();
+        }
+      })()
+        .catch((error) =>
+          console.warn(
+            `Agent communication delivery needs attention: ${delegationErrorCause(error)}`,
+          ),
+        )
+        .finally(() => {
+          this.running = undefined;
+          if (this.dirty && !this.closed) this.wakeTick();
+        });
+    }, 0);
+    this.timer.unref();
+  }
+
+  /** Keeps the earliest requested run; a run already in progress is followed by one more. */
+  private scheduleResume(delay: number) {
+    const resume = this.resume;
+    if (this.closed || !resume) return;
+    const due = monotonicNow() + delay;
+    if (this.resumeTimer) {
+      if (this.resumeDue <= due) return;
+      clearTimeout(this.resumeTimer);
+    }
+    this.resumeDue = due;
+    this.resumeTimer = setTimeout(() => {
+      this.resumeTimer = undefined;
+      if (this.resuming) {
+        this.resumeAgain = true;
+        return;
+      }
+      this.resuming = resume()
+        .then((retry) => {
+          if (retry !== undefined) this.scheduleResume(retry);
+        })
+        .catch((error) =>
+          console.warn(`Queued delegation recovery needs attention: ${delegationErrorCause(error)}`),
+        )
+        .finally(() => {
+          this.resuming = undefined;
+          if (!this.resumeAgain) return;
+          this.resumeAgain = false;
+          this.scheduleResume(RESUME_CHANGE_DELAY_MS);
+        });
+    }, delay);
+    this.resumeTimer.unref();
   }
 
   async close() {
     this.closed = true;
     this.unsubscribe?.();
     if (this.timer) clearTimeout(this.timer);
+    if (this.resumeTimer) clearTimeout(this.resumeTimer);
     await this.running;
+    await this.resuming;
     await this.chain;
   }
 

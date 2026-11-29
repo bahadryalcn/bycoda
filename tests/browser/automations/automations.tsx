@@ -369,10 +369,8 @@ void languageReady
               </div>
             ) : (
               <AutomationsView
-                besideRail
                 cwd={roomWork ? undefined : "C:/fixture/project"}
                 recents={[]}
-                onClose={() => {}}
                 onLaunch={() => {}}
                 onLaunchAssistant={async (launch) => {
                   (window as unknown as { assistantLaunch: unknown }).assistantLaunch = launch;

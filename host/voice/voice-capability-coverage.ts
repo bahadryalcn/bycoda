@@ -313,9 +313,11 @@ export const VOICE_CAPABILITY_COVERAGE: Record<
       "tasks.queue.pause",
       "tasks.review.recheck",
       "tasks.reorder",
+      // The one create call for a task, an epic or a repeat (project threads only).
+      "work.compose",
     ],
     remaining:
-      "No auto-merge or publication; exact reviewed global execution settings. Deletion, transfer, queue changes and review recheck use the same native review, task versions and durable receipts as other Room work writes.",
+      "No auto-merge or publication; exact reviewed global execution settings. work.compose stays in the thread's project with a pool model and native review of the exact draft; a scheduled Room run cannot compose work yet. Deletion, transfer, queue changes and review recheck use the same native review, task versions and durable receipts as other Room work writes.",
   },
   terminals: {
     tools: ["terminals.list", "terminals.write"],

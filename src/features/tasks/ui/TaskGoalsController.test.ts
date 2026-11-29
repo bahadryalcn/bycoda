@@ -82,3 +82,53 @@ it("retains epic and filter after a rejected deletion, then commits only a confi
     vi.unstubAllGlobals();
   }
 });
+
+it("seeds a Plan this draft with the task's words, project and machine", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  let current!: ReturnType<typeof useTaskGoals>;
+  const scope = {
+    recents: [],
+    machines: [],
+    // A project filter without a resolved project still lets a seeded draft open.
+    projectFilter: "path:/elsewhere",
+    lock: { lockedGroupIds: new Set<string>(), lockedProjectKeys: new Set<string>() },
+    sprintBoard: { supported: false, setGoalContext: vi.fn() },
+  } as Parameters<typeof useTaskGoals>[0]["scope"];
+  function Probe() {
+    const ops = useTaskBoardOperations(async () => {});
+    const goals = useTaskGoals({
+      ops,
+      scope,
+      stored: [],
+      capable: [],
+      putGoal: vi.fn(),
+      removeGoal: vi.fn(),
+      filter: "all",
+      setFilter: vi.fn(),
+      addRecovery: vi.fn(),
+      openSession: vi.fn(),
+    });
+    useLayoutEffect(() => {
+      current = goals;
+    });
+    return null;
+  }
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(Probe)));
+    await act(async () =>
+      current.begin({ title: "Ship", prompt: "Ship it all", cwd: "/repo", machineId: "m1" }),
+    );
+    expect(current.draft).toMatchObject({
+      title: "Ship",
+      prompt: "Ship it all",
+      cwds: ["/repo"],
+      leadCwd: "/repo",
+      machineId: "m1",
+    });
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});

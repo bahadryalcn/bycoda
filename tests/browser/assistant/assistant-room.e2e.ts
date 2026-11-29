@@ -8,7 +8,7 @@ async function openRoomSection(page: Page, section: string) {
 }
 
 async function openWrittenBrief(page: Page) {
-  await openRoomSection(page, "Jobs");
+  await openRoomSection(page, "Today");
   const disclosure = page
     .locator("details")
     .filter({ has: page.locator("summary").filter({ hasText: "Use a written brief" }) })
@@ -567,7 +567,7 @@ for (const theme of ["light", "dark"])
       await page.keyboard.press("Escape");
       await page.keyboard.press("Escape");
       await expect(health).toHaveCount(0);
-      for (const tab of ["Conversations", "Jobs", "Sessions", "Notes", "History", "Memory"]) {
+      for (const tab of ["Conversations", "Sessions", "Notes", "History", "Memory"]) {
         await openRoomSection(page, tab);
         await capture(tab.toLowerCase());
       }
@@ -585,7 +585,7 @@ for (const theme of ["light", "dark"])
         .fill("Retained owner draft");
       await capture("note-editor");
       await note.getByRole("button", { name: "Close", exact: true }).click();
-      await openRoomSection(page, "Jobs");
+      await openRoomSection(page, "Today");
       await room.getByRole("button", { name: "Improve session recovery", exact: true }).click();
       await capture("job-detail");
       await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
@@ -599,7 +599,6 @@ for (const theme of ["light", "dark"])
         .getByRole("button", { name: "Cancel", exact: true })
         .click();
       await openRoomSection(page, "Notes");
-      await openRoomSection(page, "Jobs");
       await openWrittenBrief(page);
       await expect(draft).toHaveValue("Review the saved release draft");
       await room.getByRole("button", { name: "Settings", exact: true }).click();
@@ -627,15 +626,7 @@ for (const theme of ["light", "dark"])
         .click();
       await page.evaluate(() => localStorage.clear());
       await page.goto(`/tests/browser/assistant/assistant-room.html?theme=${theme}&redesign-empty`);
-      for (const tab of [
-        "Today",
-        "Conversations",
-        "Jobs",
-        "Sessions",
-        "Notes",
-        "History",
-        "Memory",
-      ]) {
+      for (const tab of ["Today", "Conversations", "Sessions", "Notes", "History", "Memory"]) {
         await openRoomSection(page, tab);
         await capture(`empty-${tab.toLowerCase()}`);
       }
@@ -847,7 +838,7 @@ for (const theme of ["light", "dark"])
       await page.goto(
         `/tests/browser/assistant/assistant-room.html?theme=${theme}&delete-bundle=1`,
       );
-      await openRoomSection(page, "Jobs");
+      await openRoomSection(page, "Today");
       await page.getByRole("button", { name: "Job actions", exact: true }).click();
       await page.getByRole("menuitem", { name: "Delete…", exact: true }).click();
       const review = page.getByRole("dialog", { name: "Delete job?", exact: true });
@@ -895,7 +886,7 @@ for (const theme of ["light", "dark"])
       await page.goto(
         `/tests/browser/assistant/assistant-room.html?theme=${theme}&delete-bundle=1&delete-success=1`,
       );
-      await openRoomSection(page, "Jobs");
+      await openRoomSection(page, "Today");
       await page.getByRole("button", { name: "Job actions", exact: true }).click();
       await page.getByRole("menuitem", { name: "Delete…", exact: true }).click();
       const review = page.getByRole("dialog", { name: "Delete job?", exact: true });
@@ -1002,9 +993,11 @@ for (const theme of ["light", "dark"])
       await review.getByRole("button", { name: "Check and retry", exact: true }).click();
       await expect(review).toHaveCount(0);
       await expect(page.locator("body")).toHaveAttribute("data-automation-creates", "1");
-      await openRoomSection(page, "Jobs");
+      await openRoomSection(page, "History");
       await page
-        .getByRole("button", { name: "Create a scheduled morning review", exact: true })
+        .getByRole("listitem")
+        .filter({ hasText: "The reviewed scheduled automation was created" })
+        .getByRole("button", { name: "Job", exact: true })
         .click();
       const detail = page.getByRole("dialog", {
         name: "Create a scheduled morning review",
@@ -1202,7 +1195,6 @@ for (const theme of ["light", "dark"])
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/assistant/assistant-room.html?theme=${theme}&multi=1`);
-      await openRoomSection(page, "Jobs");
       await openWrittenBrief(page);
       await page
         .getByRole("textbox", { name: "Give Arif a job", exact: true })
@@ -1281,7 +1273,7 @@ for (const theme of ["light", "dark"])
       await mkdir(output, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/assistant/assistant-room.html?theme=${theme}&privacy=1`);
-      await openRoomSection(page, "Jobs");
+      await openRoomSection(page, "Today");
       await page
         .getByRole("checkbox", { name: "Select Secret project request", exact: true })
         .check();
@@ -1667,15 +1659,7 @@ for (const theme of ["light", "dark"] as const)
       await page.goto(`/tests/browser/assistant/assistant-room.html?theme=${theme}`);
       const room = page.getByRole("main");
       await expect(room.getByRole("heading", { name: "Arif", exact: true })).toBeVisible();
-      for (const tab of [
-        "Today",
-        "Conversations",
-        "Jobs",
-        "Sessions",
-        "Notes",
-        "History",
-        "Memory",
-      ]) {
+      for (const tab of ["Today", "Conversations", "Sessions", "Notes", "History", "Memory"]) {
         await openRoomSection(page, tab);
         await expect(page.locator("#assistant-content")).toHaveAttribute("aria-label", tab);
         if (tab === "Sessions") {
@@ -1739,7 +1723,7 @@ for (const theme of ["light", "dark"] as const)
         path: join(output, `${theme}-${width}-recently-deleted.png`),
       });
       await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
-      await openRoomSection(page, "Jobs");
+      await openRoomSection(page, "Today");
       await page.getByRole("button", { name: "Improve session recovery", exact: true }).click();
       await expect(page.getByRole("dialog")).toBeVisible();
       await page.screenshot({
@@ -1934,7 +1918,7 @@ for (const theme of ["light", "dark"])
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(`/tests/browser/assistant/assistant-room.html?theme=${theme}&completion=1`);
-      await openRoomSection(page, "Jobs");
+      await openRoomSection(page, "Today");
       await page.getByRole("button", { name: "Job actions", exact: true }).click();
       await page.getByRole("menuitem", { name: "Priority", exact: true }).click();
       await page.getByRole("button", { name: "Priority: Normal", exact: true }).click();

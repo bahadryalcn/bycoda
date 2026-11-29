@@ -223,6 +223,7 @@ export function GitChangesPanel({
   const {
     index,
     reload,
+    recheck,
     showOptimistic,
     error: reportedError,
     loading,
@@ -322,8 +323,9 @@ export function GitChangesPanel({
           // Ignore results that settle after cleanup (repository or setting changed).
           if (cancelled) return;
           setFetchError(null);
-          reload();
-          announceGitChange(cwd, "refs");
+          // Most fetches bring nothing: a "refs" broadcast here dropped every checkout's
+          // Git state each interval. The fresh read announces a sync change it finds.
+          recheck();
         },
         (error) => {
           if (cancelled) return;
@@ -336,7 +338,7 @@ export function GitChangesPanel({
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [autoFetch, canFetch, cwd, detailsOpen, enabled, reload]);
+  }, [autoFetch, canFetch, cwd, detailsOpen, enabled, recheck]);
 
   if (!cwd || cwd === "~") {
     return (

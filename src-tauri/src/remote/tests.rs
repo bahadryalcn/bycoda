@@ -1180,6 +1180,7 @@ fn sprint_methods_are_bounded_and_preserve_existing_request_routing() {
         "sprints.report",
         "sprints.ingest",
         "sprints.goalContext",
+        "work.compose",
     ] {
         assert!(supported_remote_method(method), "{method}");
         assert!(!shareable_remote_read(method, &json!({})), "{method}");

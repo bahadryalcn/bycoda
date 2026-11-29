@@ -591,6 +591,11 @@ export function useSprintBoard(
     () => new Map(data.planning.map((item) => [sprintTaskKey(item), item])),
     [data.planning],
   );
+  // A sprint the task was created for but could not join, by task; kept until it lands.
+  const intentFailures = useMemo(
+    () => new Map((data.intentFailures ?? []).map((item) => [sprintTaskKey(item), item])),
+    [data.intentFailures],
+  );
   const requireCoordinator = () => {
     if (!coordinatorId || !supported)
       throw new Error("Reconnect or update the selected planning Host.");
@@ -777,6 +782,8 @@ export function useSprintBoard(
     sources: data.sources,
     /** Epic planning contexts; an older planning Host sends none. */
     contexts: data.contexts ?? NO_CONTEXTS,
+    /** Sprint intents that could not land, by `sprintTaskKey`; an older planning Host sends none. */
+    intentFailures,
     loading,
     error,
     syncErrors,

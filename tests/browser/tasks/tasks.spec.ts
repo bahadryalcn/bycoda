@@ -81,7 +81,7 @@ for (const width of [1280, 800])
       await sprint.getByLabel("Sprint capacity (points)", { exact: true }).fill("13");
       await capture("sprint-capacity");
       await sprint.getByRole("button", { name: "Cancel", exact: true }).click();
-      await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+      await page.getByRole("tab", { name: "Work items", exact: true }).click();
       await openFilter(page);
       await page.getByRole("button", { name: /^Project:/ }).click();
       await page.getByRole("option", { name: /^local-project / }).click();
@@ -530,8 +530,7 @@ for (const width of [1280, 800])
       });
       await page.keyboard.press("Escape");
       await settings.getByRole("button", { name: "Cancel", exact: true }).click();
-      await page.getByRole("button", { name: "More actions", exact: true }).first().click();
-      await page.getByRole("menuitemcheckbox", { name: "Stewards", exact: true }).click();
+      await page.getByRole("tab", { name: "Repeats", exact: true }).click();
       await page.getByRole("button", { name: "Add steward", exact: true }).click();
       const steward = formDialog(page, "New steward");
       await openOptions(steward);
@@ -631,8 +630,7 @@ for (const width of [800, 1280])
         theme === "light",
       );
       await mkdir("temp/verification/task-ops-visual", { recursive: true });
-      await page.getByRole("button", { name: "More actions", exact: true }).first().click();
-      await page.getByRole("menuitemcheckbox", { name: "Stewards", exact: true }).click();
+      await page.getByRole("tab", { name: "Repeats", exact: true }).click();
       const stewards = page.getByRole("region", { name: "Stewards", exact: true });
       await expect(stewards.getByRole("article")).toBeVisible();
       await stewards.screenshot({
@@ -665,8 +663,9 @@ async function openTasks(page: Page, url: string) {
   if (new URLSearchParams(url.split("?")[1]).has("boardControls")) await openGoals(page);
 }
 
+/** Epics are board cards or list parent rows; wait for the first one. */
 async function openGoals(page: Page) {
-  await expect(page.getByRole("region", { name: "Epics", exact: true })).toBeVisible();
+  await expect(page.locator("[data-goal-status]").first()).toBeVisible();
 }
 test("worktree creation keeps the active button visible and focused", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 950 });
@@ -1553,7 +1552,7 @@ async function openCreate(page: Page, kind: "task" | "goal") {
 }
 async function start(page: Page, kind: "task" | "goal", query = "") {
   await openTasks(page, fixture + query);
-  await expect(page.getByRole("region", { name: "Tasks", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Work", exact: true })).toBeVisible();
   await openCreate(page, kind);
   return formDialog(page, `New ${kind === "goal" ? "epic" : "task"}`);
 }
@@ -1720,7 +1719,7 @@ test("task and goal controls stay inside a narrow viewport", async ({ page }, te
     await page.setViewportSize({ width, height: 900 });
     for (const kind of ["task", "goal"] as const) {
       await openTasks(page, fixture);
-      await expect(page.getByRole("region", { name: "Tasks", exact: true })).toBeVisible();
+      await expect(page.getByRole("region", { name: "Work", exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Filter", exact: true })).toBeEnabled();
       await expect(page.getByText("No task board", { exact: true })).toHaveCount(0);
       for (const label of ["More actions", "New task", "More creation options"]) {
@@ -1851,7 +1850,7 @@ for (const method of ["environment.describe", "goals.list"]) {
     page.on("dialog", (dialog) => dialog.accept());
     await openTasks(page, `${fixture}?slowRemote=${method}&changes`);
     await expect(page.locator('[data-remote-data-state="refreshing"]')).toBeVisible();
-    await expect(page.getByRole("tab", { name: "Tasks", exact: true })).toHaveAttribute(
+    await expect(page.getByRole("tab", { name: "Work items", exact: true })).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -2137,7 +2136,7 @@ for (const width of [800, 1280])
         theme === "light",
       );
       await mkdir("temp/verification/task-goal-empty-visual", { recursive: true });
-      await expect(page.getByRole("region", { name: "Epics", exact: true })).toBeVisible();
+      await openGoals(page);
       await page.screenshot({
         path: `temp/verification/task-goal-empty-visual/${theme}-${width}-goal.png`,
         animations: "disabled",
@@ -2254,5 +2253,64 @@ for (const width of [800, 1280])
       await page.screenshot({
         path: `temp/verification/task-surfaces/goal-sessions-${theme}-${width}.png`,
       });
+    });
+  }
+
+// Work hub Faz 2: one board. Epics are parent rows, sprint work stays listed with its label,
+// and a sprint intent the Host could not apply shows on its row with a retry.
+for (const width of [1280, 800])
+  for (const theme of ["light", "dark"]) {
+    test(`single work board ${width} ${theme}`, async ({ page }) => {
+      const out = "temp/verification/work-hub-plan/2";
+      await mkdir(out, { recursive: true });
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const listAllProjects = async (query: string) => {
+        await page.goto(`${fixture}?${query}&theme=${theme}`);
+        await openFilter(page);
+        await page.getByRole("button", { name: /^Project:/ }).click();
+        await page.getByRole("option", { name: "All projects", exact: true }).click();
+        await page.keyboard.press("Escape");
+        const listView = page.getByRole("radio", { name: "List view", exact: true });
+        if (await listView.count()) await listView.check();
+      };
+      // Sprint work stays on Work items with its label; No sprint is the former backlog.
+      await listAllProjects("sprintSeed&intentFailure");
+      const sprinted = page.getByRole("button", { name: "Settings migration", exact: true });
+      await expect(sprinted).toBeVisible();
+      await expect(
+        page.getByText("Couldn't add to sprint: The sprint is closed", { exact: true }),
+      ).toBeVisible();
+      await page.screenshot({
+        path: `${out}/${theme}-${width}-sprints.png`,
+        animations: "disabled",
+      });
+      await openFilter(page);
+      await page.getByRole("button", { name: /^Sprint:/ }).click();
+      await page.getByRole("option", { name: "No sprint", exact: true }).click();
+      await page.keyboard.press("Escape");
+      await expect(sprinted).toHaveCount(0);
+      await page.screenshot({
+        path: `${out}/${theme}-${width}-no-sprint.png`,
+        animations: "disabled",
+      });
+      // An epic is a parent row; open, its tasks are indented rows.
+      await listAllProjects("boardControls&uiFilters&goalTasks");
+      const epic = page.locator(".epic-row").first();
+      await expect(epic).toBeVisible();
+      await expect(epic).toContainText("Epic");
+      const details = epic.locator("details").first();
+      if (!(await details.evaluate((node) => (node as HTMLDetailsElement).open)))
+        await details.locator("summary").first().click();
+      await expect(
+        page.locator('.task-list-item[data-depth="1"]', { hasText: "Epic planned task" }),
+      ).toBeVisible();
+      await page.screenshot({ path: `${out}/${theme}-${width}-epic.png`, animations: "disabled" });
+      await page.getByRole("radio", { name: "Board view", exact: true }).check();
+      await expect(page.locator("[data-epic-card]").first()).toBeVisible();
+      await page.screenshot({ path: `${out}/${theme}-${width}-board.png`, animations: "disabled" });
+      await page.getByRole("searchbox", { name: "Search tasks" }).fill("fixture-no-such-task-3927");
+      await expect(page.getByText("No tasks match your search or filters.")).toBeVisible();
+      await page.screenshot({ path: `${out}/${theme}-${width}-empty.png`, animations: "disabled" });
     });
   }

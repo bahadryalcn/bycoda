@@ -7,7 +7,8 @@ import { StatusDot } from "../../../shared/ui/StatusDot";
 import { type BoardTask, taskTimeLabel } from "../model/taskClient";
 import { taskColumn, type TaskColumn } from "../model/hostTasks";
 import { columnLabel } from "../model/taskColumnLabel";
-import { type ComponentProps, memo, useEffect, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, memo, useEffect, useRef, useState } from "react";
+import type { BoardGoal } from "../model/goalClient";
 import { taskSessionIds } from "../model/backgroundSession";
 import { TaskCard } from "./TaskBoardCard";
 import {
@@ -28,6 +29,8 @@ const COLUMN_TONES: Partial<Record<TaskColumn, BadgeTone>> = {
   done: "success",
   blocked: "danger",
 };
+
+const NO_EPICS: readonly BoardGoal[] = [];
 
 type TaskContext = {
   project: string;
@@ -55,9 +58,14 @@ export const TaskBoardColumn = memo(function TaskBoardColumn({
   planningLabel,
   actionsFor,
   onOpen,
+  epics = NO_EPICS,
+  renderEpic,
 }: {
   status: TaskColumn;
   column: readonly BoardTask[];
+  /** Epics whose own state belongs to this column, as cards above its tasks. */
+  epics?: readonly BoardGoal[];
+  renderEpic?: (goal: BoardGoal) => ReactNode;
   compactSelected: boolean;
   drag: TaskBoardDrag;
   findTask: (key: string | null) => BoardTask | undefined;
@@ -90,7 +98,9 @@ export const TaskBoardColumn = memo(function TaskBoardColumn({
     const from = revealFrom.current;
     if (from === null) return;
     revealFrom.current = null;
-    list.current?.querySelectorAll<HTMLElement>(":scope > li > article")[from]?.focus();
+    list.current
+      ?.querySelectorAll<HTMLElement>(":scope > li[data-task-key] > article")
+      [from]?.focus();
   }, [size]);
   const frame = surfaceAttributes(
     { variant: "card", frame: "card", radius: "card" },
@@ -101,7 +111,7 @@ export const TaskBoardColumn = memo(function TaskBoardColumn({
     <section
       aria-label={columnLabel(status)}
       data-task-column={status}
-      data-empty={column.length === 0 || undefined}
+      data-empty={column.length + epics.length === 0 || undefined}
       data-compact-selected={compactSelected || undefined}
       data-drop-active={dropActive || undefined}
       onDragOver={(event) => {
@@ -128,7 +138,7 @@ export const TaskBoardColumn = memo(function TaskBoardColumn({
       <SectionLabel
         as="h2"
         {...surfaceAttributes({ frame: "none" }, "shrink-0 px-3")}
-        count={column.length}
+        count={column.length + epics.length}
         icon={
           COLUMN_TONES[status] ? (
             <StatusDot tone={COLUMN_TONES[status]} label={columnLabel(status)} aria-hidden />
@@ -149,6 +159,13 @@ export const TaskBoardColumn = memo(function TaskBoardColumn({
           if (!event.currentTarget.contains(event.relatedTarget as Node)) focusedKey.current = null;
         }}
       >
+        {renderEpic
+          ? epics.map((goal) => (
+              <li key={`epic:${goal.machineId}:${goal.id}`} data-epic-card="">
+                {renderEpic(goal)}
+              </li>
+            ))
+          : null}
         {shown.map((task) => {
           const key = taskCardKey(task);
           const context = taskContext(task);

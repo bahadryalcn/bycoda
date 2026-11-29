@@ -1,0 +1,44 @@
+import {
+  parseWorkDraft,
+  WorkComposeParamsSchema,
+} from "../../../src/shared/model/host-contracts/work-draft";
+import type { WorkComposeResult, WorkDraft } from "../../../src/shared/model/host-contracts/work-draft";
+import { assertDomainAuthority, type HostDomainContext } from "../context";
+
+export interface HostWorkServicePorts {
+  withAuthorization<T>(authorized: () => Promise<boolean>, work: () => Promise<T>): Promise<T>;
+  compose(draft: WorkDraft): Promise<WorkComposeResult>;
+}
+
+/** Thin wire layer: the draft is parsed here, never trusted from the client, and routed by
+ * `composeWork` to the existing owners, which keep their own semantic checks. */
+export function createHostWorkService(ports: HostWorkServicePorts) {
+  return {
+    compose: async (raw: unknown, context: HostDomainContext): Promise<WorkComposeResult> => {
+      await assertDomainAuthority(context);
+      const parsed = WorkComposeParamsSchema.safeParse(raw);
+      // The first reason, as the form shows it next to the field the issue path names.
+      if (!parsed.success)
+        throw new Error(parsed.error.issues[0]?.message ?? "Invalid work draft");
+      // The cross-field rules (projects per shape, repeat, crew) on top of the structure.
+      const draft = parseWorkDraft(parsed.data.draft);
+      // An accepted creation outlives a cancelled waiter; the live grant guards every write.
+      const accepted: HostDomainContext = {
+        authorized: () => context.authorized(),
+        principalId: context.principalId,
+      };
+      const result = await ports.withAuthorization(
+        async () => {
+          await assertDomainAuthority(accepted);
+          return true;
+        },
+        async () => {
+          await assertDomainAuthority(accepted);
+          return ports.compose(draft);
+        },
+      );
+      await assertDomainAuthority(accepted);
+      return result;
+    },
+  };
+}

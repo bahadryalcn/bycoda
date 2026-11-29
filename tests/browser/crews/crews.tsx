@@ -6,7 +6,12 @@ import { useEffect, useState } from "react";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { QueryProvider } from "../../../src/app/QueryProvider";
 import { CrewsPage } from "../../../src/features/crews/ui/page/CrewsPage";
-import { CrewSidebar } from "../../../src/features/crews/ui/CrewSessions";
+import { CrewManagementDialog, CrewSidebar } from "../../../src/features/crews/ui/CrewSessions";
+import { useProjectCrews } from "../../../src/features/crews/model/crewClient";
+import {
+  OPEN_WORK_BOARD_EVENT,
+  pendingWorkBoardRequest,
+} from "../../../src/features/tasks/model/workBoardRequest";
 import { CrewRailSection } from "../../../src/features/crews/ui/CrewRailSection";
 import { OPEN_CREWS_PAGE_EVENT } from "../../../src/features/crews/model/crewsPage";
 import { CrewTaskPicker } from "../../../src/features/crews/ui/CrewTaskPicker";
@@ -580,8 +585,8 @@ mockIPC(async (command, args) => {
           extra: Record<string, unknown>,
         ) => ({
           runId: "run",
-          // `activeElsewhere`: the working members belong to another project, which the Work tab
-          // lists above this project's own work.
+          // `activeElsewhere`: the working members belong to another project, which the Teams tab
+          // lists above this project's crews.
           projectId: params.has("activeElsewhere") ? "elsewhere" : "project",
           projectName: params.has("activeElsewhere") ? "Elsewhere" : "Fixture",
           definitionId: "crew",
@@ -917,13 +922,49 @@ const drag = {
   },
   openMenu: () => {},
 };
+/** The crew work dialog the Crews page opens for a run; the fixture opens it on any crew's work. */
+function CrewWorkFixture({
+  cwd,
+  onOpen,
+  onClose,
+}: {
+  cwd: string;
+  onOpen: (target: { sessionId: string }) => void;
+  onClose: () => void;
+}) {
+  const state = useProjectCrews(cwd);
+  return (
+    <CrewManagementDialog
+      cwd={cwd}
+      state={state}
+      onOpen={onOpen}
+      onClose={onClose}
+      renderCoordinator={
+        params.has("work-model")
+          ? (target) => <CrewCoordinatorFixture key={target.sessionId} target={target} />
+          : undefined
+      }
+    />
+  );
+}
 function Fixture() {
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [view, setView] = useState(params.has("work-model") ? "page" : "sessions");
+  const [workOpen, setWorkOpen] = useState(false);
+  // The Work board is not in this fixture; it records what the board was asked to show.
+  const [board, setBoard] = useState("");
   useEffect(() => {
     const open = () => setView("page");
+    const openBoard = () => {
+      const request = pendingWorkBoardRequest();
+      setBoard(request?.crewId ? `crew:${request.crewId}` : `source:${request?.source ?? ""}`);
+    };
     window.addEventListener(OPEN_CREWS_PAGE_EVENT, open);
-    return () => window.removeEventListener(OPEN_CREWS_PAGE_EVENT, open);
+    window.addEventListener(OPEN_WORK_BOARD_EVENT, openBoard);
+    return () => {
+      window.removeEventListener(OPEN_CREWS_PAGE_EVENT, open);
+      window.removeEventListener(OPEN_WORK_BOARD_EVENT, openBoard);
+    };
   }, []);
   const [opened, setOpened] = useState("");
   const [crew, setCrew] = useState<string | undefined>();
@@ -966,7 +1007,14 @@ function Fixture() {
           <Button variant="ghost" onClick={() => setView("task")}>
             Task crew selection
           </Button>
+          <Button variant="ghost" onClick={() => setWorkOpen(true)}>
+            Crew work fixture
+          </Button>
+          <output aria-label="Work board">{board}</output>
           <output aria-label="Opened session">{opened}</output>
+          {workOpen ? (
+            <CrewWorkFixture cwd={cwd} onOpen={openSession} onClose={() => setWorkOpen(false)} />
+          ) : null}
           <output aria-label="Started work">0</output>
           {view === "task" ? (
             <div>

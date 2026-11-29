@@ -97,5 +97,7 @@ export async function createTasksRuntime(
   await goals.ready;
   // A deleted epic leaves no sprint context behind.
   sprints.bindGoals(goals);
+  // A plan automation's occurrences become epics.
+  automations.bindGoals(goals);
   return { automations, tasks, sprints, goals };
 }

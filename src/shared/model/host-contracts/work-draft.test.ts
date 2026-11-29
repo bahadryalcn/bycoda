@@ -103,6 +103,17 @@ describe("WorkDraftSchema", () => {
     expect(
       rejection(draft({ shape: "plan", projectIds: Array.from({ length: 9 }, (_, i) => `p${i}`) })),
     ).toBeDefined();
+    // K11: a repeating plan runs in exactly one project.
+    const repeat = { kind: "repeat", schedule: daily };
+    expect(
+      rejection(draft({ shape: "plan", when: repeat, projectIds: ["p1", "p2"] }))?.message,
+    ).toMatch(/exactly one project/);
+    expect(parseWorkDraft(draft({ shape: "plan", when: repeat })).shape).toBe("plan");
+  });
+
+  it("runs one agent when no executor is given", () => {
+    const { executor: _, ...withoutExecutor } = base;
+    expect(parseWorkDraft(withoutExecutor).executor).toEqual({ kind: "agent" });
   });
 
   it("rejects plan options on a task and a sprint on a repeat", () => {

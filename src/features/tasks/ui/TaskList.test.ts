@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
+import { act, createElement, type ComponentProps } from "react";
+import type { BoardGoal } from "../model/goalClient";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TaskList } from "./TaskList";
@@ -207,4 +208,97 @@ it("offers one lead action per row and moves the rest into the overflow", async 
   const start = [...row.querySelectorAll("button")].find((b) => b.textContent === "Start")!;
   await act(async () => start.click());
   expect(onMove).toHaveBeenCalledWith("queued");
+});
+
+it("offers Add to sprint, Make it repeat and Plan this in a row's menu", async () => {
+  const done = { ...base, id: "d", projectId: "p", title: "Shipped", status: "done" } as BoardTask;
+  const onAddToSprint = vi.fn();
+  const onPlan = vi.fn();
+  const handlers = {
+    busy: false,
+    onStart: vi.fn(),
+    onDelivery: vi.fn(),
+    onPauseMerge: vi.fn(),
+    onMove: vi.fn(),
+    onReviewWorkspace: async () => {},
+    onEdit: vi.fn(),
+    onDelete: vi.fn(),
+    onDecline: vi.fn(),
+    openingWorkerSession: false,
+    openingReviewSession: false,
+    isOpeningSession: () => false,
+    onReadNotes: vi.fn(),
+    onResolveNote: vi.fn(),
+    onOpenReview: vi.fn(),
+    onRecheckReview: vi.fn(),
+    onRepeat: vi.fn(),
+    onAddToSprint,
+    onPlan,
+  } satisfies TaskActionHandlers;
+  await draw([done], { actionsFor: () => handlers });
+  const more = container.querySelector<HTMLButtonElement>('[aria-label="More actions"]')!;
+  await act(async () => more.click());
+  const items = [...document.querySelectorAll('[role="menuitem"]')];
+  const labels = items.map((item) => item.textContent);
+  expect(labels).toEqual(expect.arrayContaining(["Add to sprint", "Make it repeat", "Plan this"]));
+  await act(async () =>
+    (items.find((item) => item.textContent === "Plan this") as HTMLElement).click(),
+  );
+  expect(onPlan).toHaveBeenCalledOnce();
+});
+
+const epic = (id: string, status: string, taskIds: string[]) =>
+  ({ id, machineId: "a", title: `Epic ${id}`, status, taskIds }) as unknown as BoardGoal;
+const epicTask = (id: string, goalId: string) =>
+  ({ ...base, id, projectId: "p", title: `Child ${id}`, status: "todo", goalId }) as BoardTask;
+const renderEpic: ComponentProps<typeof TaskList>["renderEpic"] = (goal, { open, onToggle }) =>
+  createElement(
+    "button",
+    { type: "button", "aria-expanded": open, "data-epic": goal.id, onClick: onToggle },
+    goal.title,
+  );
+
+it("lists an epic as a parent row in its own state's section, its tasks under it when open", async () => {
+  const children = [epicTask("c1", "e1"), epicTask("c2", "e1")];
+  const plain = { ...base, id: "t", projectId: "p", title: "Plain", status: "todo" } as BoardTask;
+  await draw([plain], {
+    epics: [epic("e1", "running", ["c1", "c2"])],
+    epicTasks: () => children,
+    renderEpic,
+  });
+  const headings = [...container.querySelectorAll("[data-task-group]")].map((node) =>
+    node.getAttribute("data-task-group"),
+  );
+  expect(headings).toEqual(["running", "todo"]);
+  const toggle = container.querySelector<HTMLButtonElement>('[data-epic="e1"]')!;
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(container.textContent).not.toContain("Child c1");
+  await act(async () => toggle.click());
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  const nested = [...container.querySelectorAll('[data-depth="1"]')].map((row) => row.textContent);
+  expect(nested.join(" ")).toContain("Child c1");
+  expect(nested.join(" ")).toContain("Child c2");
+});
+
+it("opens an epic that waits for the owner by itself", async () => {
+  await draw([], {
+    epics: [epic("e2", "awaiting-approval", [])],
+    epicTasks: () => [],
+    renderEpic,
+  });
+  expect(container.querySelector('[data-task-group="needsYou"]')).not.toBeNull();
+  expect(container.querySelector('[data-epic="e2"]')?.getAttribute("aria-expanded")).toBe("true");
+});
+
+it("names a sprint the task could not join on its row, with a retry", async () => {
+  const task = { ...base, id: "t", projectId: "p", title: "Late", status: "todo" } as BoardTask;
+  const onRetry = vi.fn();
+  await draw([task], {
+    sprintNotice: () => ({ message: "Couldn't add to sprint: The sprint is closed", onRetry }),
+  });
+  const row = container.querySelector(".task-management-row")!.parentElement!;
+  expect(row.textContent).toContain("Couldn't add to sprint: The sprint is closed");
+  const retry = [...row.querySelectorAll("button")].find((b) => b.textContent === "Retry")!;
+  await act(async () => retry.click());
+  expect(onRetry).toHaveBeenCalledOnce();
 });

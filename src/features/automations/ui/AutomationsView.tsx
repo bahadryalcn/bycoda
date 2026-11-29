@@ -1,8 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useContext, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { OverlayNav } from "../../../app/shell/TitleBar";
-import { ToolNavigation, ToolNavigationContext } from "../../../app/shell/ToolNavigation";
-import { WindowControls } from "../../../app/shell/WindowControls";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryVisible } from "../../../shared/hooks/useQueryVisible";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { t, useLocale } from "../../../shared/i18n";
@@ -14,13 +11,11 @@ import { EmptyState } from "../../../shared/ui/EmptyState";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { FailureState } from "../../../shared/ui/FailureState";
 import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionErrorGate";
-import { Sparkles, Plus, Zap } from "../../../shared/ui/icons";
+import { Sparkles, Plus } from "../../../shared/ui/icons";
 import { LoadingText } from "../../../shared/ui/LoadingText";
-import { PaneHeader } from "../../../shared/ui/PaneHeader";
 import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
 import { Text } from "../../../shared/ui/Text";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
-import { IS_MAC } from "../../../platform/tauri/platform";
 import type { RemoteMachine } from "../../connections/model/protocol";
 import { HostModelSource } from "../../connections/ui/HostModelSource";
 import { UnreachableMachinesNotice } from "../../connections/public/UnreachableMachinesNotice";
@@ -60,12 +55,8 @@ const FILTER_MIN_AUTOMATIONS = 8;
 
 type Props = {
   revealAutomation?: import("../../assistant/model/assistantAutomationReveal").AssistantAutomationReveal;
-  besideRail?: boolean;
-  compactRail?: boolean;
   cwd?: string;
   recents: RecentProject[];
-  onClose: () => void;
-  onToggleSidebar?: () => void;
   onLaunchAssistant?: (launch: QuickLaunch, deliveryId: string) => Promise<unknown>;
   onLaunch: (automation: Automation, run: AutomationRun) => void | Promise<void>;
   onOpenTask?: (
@@ -76,14 +67,11 @@ type Props = {
   onOpenBackgroundSession: (target: BackgroundSessionTarget) => void | Promise<void>;
 };
 
+/** The automation list and editor; the Work tool shows it on its Repeats tab. */
 export function AutomationsView({
   revealAutomation,
-  besideRail = false,
-  compactRail = false,
   cwd,
   recents,
-  onClose,
-  onToggleSidebar,
   onLaunchAssistant,
   onLaunch,
   onOpenSession,
@@ -91,8 +79,6 @@ export function AutomationsView({
   onOpenTask,
 }: Props) {
   useLocale();
-  // Inside the workspace the tool switcher takes the title's place.
-  const toolNavigation = useContext(ToolNavigationContext)?.active != null;
   return (
     <Text
       as="div"
@@ -103,19 +89,6 @@ export function AutomationsView({
       data-app-automations
       className="flex min-h-0 min-w-0 flex-1 flex-col [container-type:inline-size] [container-name:automations]"
     >
-      <PaneHeader
-        chromeInset={besideRail ? (compactRail ? "compact" : false) : true}
-        dragRegion
-        leading={
-          besideRail ? null : <OverlayNav onBack={onClose} onToggleSidebar={onToggleSidebar} />
-        }
-        icon={toolNavigation ? undefined : <Zap strokeWidth={1.75} />}
-        title={toolNavigation ? undefined : t("Automations")}
-        trailing={IS_MAC ? null : <WindowControls />}
-        className={toolNavigation ? "items-stretch" : undefined}
-      >
-        {toolNavigation ? <ToolNavigation /> : null}
-      </PaneHeader>
       <AutomationsContent
         revealAutomation={revealAutomation}
         cwd={cwd}

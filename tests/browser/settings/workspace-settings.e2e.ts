@@ -76,8 +76,7 @@ for (const theme of ["light", "dark"]) {
 
       // These switches must remain immediately reachable and independently persisted.
       for (const name of [
-        "Tasks",
-        "Automations",
+        "Work",
         "Inbox",
         "Notes",
         "Social Media",

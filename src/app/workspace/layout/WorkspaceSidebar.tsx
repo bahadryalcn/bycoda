@@ -24,7 +24,6 @@ type DerivedSidebarProp =
   | "selectedCommitSha"
   | "textHarness"
   | "onOpenNotes"
-  | "automationsActive"
   | "tasksActive"
   | "socialActive"
   | "assistantActive";
@@ -60,7 +59,7 @@ export const WorkspaceSidebar = memo(
     notesViewOpen: _notesViewOpen,
     serversViewOpen: _serversViewOpen,
     automationsViewOpen,
-    taskBoardShown,
+    taskBoardShown: _taskBoardShown,
     socialBoardShown,
     auxiliaryTool,
     activeTab,
@@ -88,10 +87,8 @@ export const WorkspaceSidebar = memo(
         selectedCommitSha={activeTab ? selectedCommitSha(activeTab) : undefined}
         textHarness={pickTextHarness(activeHarness)}
         onOpenNotes={props.notesEnabled ? onOpenNotes : undefined}
-        automationsActive={
-          automationsViewOpen && !taskBoardShown && !socialBoardShown && !auxiliaryTool
-        }
-        tasksActive={automationsViewOpen && taskBoardShown && !auxiliaryTool}
+        // Work covers both of its routes: work items/sprints and Repeats.
+        tasksActive={automationsViewOpen && !socialBoardShown && !auxiliaryTool}
         socialActive={automationsViewOpen && socialBoardShown && !auxiliaryTool}
         assistantActive={assistantRoomOpen}
       />

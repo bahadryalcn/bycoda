@@ -2,7 +2,8 @@ import { CheckoutCache } from "../model/checkoutCache";
 import { useCallback, useSyncExternalStore } from "react";
 import { createStore } from "../../../shared/lib/store";
 import { subscribeGitChanged, type GitDiffIndex } from "../../../platform/tauri/fs";
-import { fetchGitIndex } from "../model/gitIndexStore";
+import { fetchGitIndex, GIT_INDEX_FRESH_MS } from "../model/gitIndexStore";
+import { GIT_PANEL_FOCUS_FRESH_MS } from "../model/gitRefreshPolicy";
 import { subscribeDirsChanged } from "../../files/public/fileTree";
 import { parentPath } from "../../../shared/lib/paths";
 import { remotePollDue, reportRemoteLoad } from "../../connections/public/remoteHealth";
@@ -50,7 +51,8 @@ type Entry = {
   data: GitStatusMap;
   listeners: ReturnType<typeof createStore<[]>>;
   inFlight: boolean;
-  pending: boolean;
+  /** Oldest acceptable result age for a read queued behind the running one. */
+  pending: number | null;
   unsubscribeGit: (() => void) | null;
   unsubscribeDirs: (() => void) | null;
   onResume: (() => void) | null;
@@ -69,7 +71,7 @@ function entryFor(cwd: string): Entry {
     data: EMPTY,
     listeners: createStore(),
     inFlight: false,
-    pending: false,
+    pending: null,
     unsubscribeGit: null,
     unsubscribeDirs: null,
     onResume: null,
@@ -119,16 +121,17 @@ function publish(entry: Entry, data: GitStatusMap) {
   entry.listeners.notify();
 }
 
-async function load(entry: Entry, force = false) {
+async function load(entry: Entry, force = false, maxAgeMs = GIT_INDEX_FRESH_MS) {
   if (entries.get(entry.cwd) !== entry) return;
   if (entry.inFlight) {
-    entry.pending = true;
+    // The queued read satisfies the strictest age any caller asked for.
+    entry.pending = Math.min(entry.pending ?? maxAgeMs, maxAgeMs);
     return;
   }
   if (!force && document.hidden) return;
   entry.inFlight = true;
   try {
-    const index = await fetchGitIndex(entry.cwd);
+    const index = await fetchGitIndex(entry.cwd, { since: Date.now() - maxAgeMs });
     publish(entry, buildStatusMaps(index, entry.cwd));
     if (isRemoteProjectPath(entry.cwd)) reportRemoteLoad(entry.cwd, "statuses");
   } catch (error) {
@@ -138,9 +141,10 @@ async function load(entry: Entry, force = false) {
     else reportRemoteLoad(entry.cwd, "statuses", error);
   } finally {
     entry.inFlight = false;
-    if (entry.pending) {
-      entry.pending = false;
-      void load(entry, true);
+    const pending = entry.pending;
+    if (pending !== null) {
+      entry.pending = null;
+      void load(entry, true, pending);
     }
     entries.prune();
   }
@@ -149,16 +153,22 @@ async function load(entry: Entry, force = false) {
 function start(entry: Entry) {
   if (entry.onResume) return;
   void load(entry, true);
-  entry.onResume = () => {
+  const changed = () => {
     if (!document.hidden) void load(entry, true);
+  };
+  // Returning to the window looks for edits made in other apps, which no `.git` watcher
+  // sees; a read of this checkout within the last few seconds already answers that. A Git
+  // change while hidden dropped the shared result, so it is still reread.
+  entry.onResume = () => {
+    if (!document.hidden) void load(entry, true, GIT_PANEL_FOCUS_FRESH_MS);
   };
   window.addEventListener("focus", entry.onResume);
   document.addEventListener("visibilitychange", entry.onResume);
-  entry.unsubscribeGit = subscribeGitChanged(entry.onResume, { cwd: entry.cwd });
+  entry.unsubscribeGit = subscribeGitChanged(changed, { cwd: entry.cwd });
   // The explorer's own remote refresh fires this every few seconds; skip it
   // while the machine is unreachable.
   entry.unsubscribeDirs = subscribeDirsChanged(() => {
-    if (remotePollDue(entry.cwd)) entry.onResume?.();
+    if (remotePollDue(entry.cwd)) changed();
   }, entry.cwd);
 }
 

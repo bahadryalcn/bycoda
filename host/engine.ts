@@ -2644,10 +2644,20 @@ export class HostEngine {
     // Internal guarded work waits outside SQLite admission so an owner can
     // revoke its durable grant while an earlier session operation is pending.
     // Nested same-session calls remain reentrant inside their existing owner.
-    const admittedScope = (work: () => Promise<CommandReceipt>) =>
-      admission
-        ? this.operations.run(operationKey, () => this.store.db.scope(work))
-        : this.store.db.scope(work);
+    // Other commands keep the engine's writer-then-session lock order (events take
+    // both the same way), but never wait for a busy session while owning the writer:
+    // a busy session releases the untouched scope, waits, and admits again.
+    // `work` enters the session operation first, so it starts at once when idle.
+    const admittedScope = async (work: () => Promise<CommandReceipt>) => {
+      if (admission) return this.operations.run(operationKey, () => this.store.db.scope(work));
+      for (;;) {
+        const admitted = await this.store.db.scope(() =>
+          this.operations.idle(operationKey) ? work().then((receipt) => ({ receipt })) : undefined,
+        );
+        if (admitted) return admitted.receipt;
+        await this.operations.drain(operationKey);
+      }
+    };
     return admittedScope(() =>
       this.operations.run(operationKey, async () => {
         if (admission && !stopping)

@@ -94,7 +94,8 @@ export function DataSharingNotices() {
     }
     answer(() => openPending.decide(mode === "auto"));
   };
-  const latestReceipt = showReceipts ? receipts[receipts.length - 1] : undefined;
+  const lastReceipt = showReceipts ? receipts[receipts.length - 1] : undefined;
+  const latestReceipt = lastReceipt?.expired ? undefined : lastReceipt;
   return (
     <>
       {pending && (

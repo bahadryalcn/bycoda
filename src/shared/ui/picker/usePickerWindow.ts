@@ -1,8 +1,14 @@
 import type { VirtualItem } from "@tanstack/react-virtual";
-import { useCollectionWindow } from "../../hooks/useCollectionVirtualizer";
+import {
+  COLLECTION_WINDOW_THRESHOLD,
+  useCollectionWindow,
+} from "../../hooks/useCollectionVirtualizer";
 
-/** Lists longer than this render only the rows near the viewport; shorter ones mount every row. */
-export const PICKER_WINDOW_THRESHOLD = 120;
+/**
+ * Lists longer than this render only the rows near the viewport; shorter ones mount every row.
+ * Same cut as every other collection, so a mid-sized picker never mounts dozens of offscreen rows.
+ */
+export const PICKER_WINDOW_THRESHOLD = COLLECTION_WINDOW_THRESHOLD;
 
 const OPTION_HEIGHT = 32;
 const HEADING_HEIGHT = 24;

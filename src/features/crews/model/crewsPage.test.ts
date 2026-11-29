@@ -33,17 +33,17 @@ describe("crews page landing request", () => {
   it("keeps the target until the page consumes it", () => {
     const listener = vi.fn();
     window.addEventListener(OPEN_CREWS_PAGE_EVENT, listener);
-    openCrewsPageAt({ tab: "work", definitionId: "d", runId: "r" });
+    openCrewsPageAt({ definitionId: "d", runId: "r" });
     window.removeEventListener(OPEN_CREWS_PAGE_EVENT, listener);
     const pending = pendingCrewsPageRequest();
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(pending).toMatchObject({ tab: "work", definitionId: "d", runId: "r" });
+    expect(pending).toMatchObject({ definitionId: "d", runId: "r" });
     consumeCrewsPageRequest(pending!);
     expect(pendingCrewsPageRequest()).toBeNull();
   });
 
   it("does not drop a newer request when an older one is consumed", () => {
-    openCrewsPageAt({ tab: "work" });
+    openCrewsPageAt({ tab: "members" });
     const first = pendingCrewsPageRequest()!;
     openCrewsPageAt({ tab: "teams" });
     consumeCrewsPageRequest(first);

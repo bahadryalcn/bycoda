@@ -232,6 +232,8 @@ async function setup(start = at("2026-10-05T08:00:00"), linkedAncestor = false) 
     maxRunMinutes: 0,
     maxRunsPerDay: 0,
     enabled: true,
+    // These cases test scheduling, not review; the review default is covered with task execution.
+    review: false,
     ...overrides,
   });
   const settled = async (sessionId: string) => {

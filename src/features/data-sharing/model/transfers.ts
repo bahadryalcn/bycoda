@@ -22,7 +22,10 @@ type Transfer = SharingDetails & {
   inspect(open: boolean): void;
   decide(send: boolean, source?: "user"): void;
 };
-type Receipt = SharingDetails & { id: number; sentAt: number };
+/** `expired` hides the notice but keeps its details open-able until dismissed or replaced. */
+type Receipt = SharingDetails & { id: number; sentAt: number; expired?: boolean };
+/** A receipt notice leaves this long after the send, even while the window is unfocused. */
+export const RECEIPT_NOTICE_MS = 15_000;
 
 export function sharingMode(kind: SharingKind, fallback: SharingMode) {
   return createStoredSetting<SharingMode>({
@@ -190,8 +193,18 @@ export function createTransferQueue(receiptsEnabled: () => boolean) {
           activityReceiptDay.save(day);
           receipts = receipts.filter((receipt) => receipt.kind !== "activity");
         }
-        if (!answeredInDetails)
+        if (!answeredInDetails) {
           receipts = [...receipts.slice(-4), { ...details, id, sentAt: sentAt.getTime() }];
+          // A background send should not wait for the owner to return: the notice expires on the
+          // wall clock instead of the toast's focused-time budget.
+          setTimeout(() => {
+            if (!receipts.some((receipt) => receipt.id === id && !receipt.expired)) return;
+            receipts = receipts.map((receipt) =>
+              receipt.id === id ? { ...receipt, expired: true } : receipt,
+            );
+            notify();
+          }, RECEIPT_NOTICE_MS);
+        }
         notify();
       }
       return true;

@@ -30,7 +30,7 @@ export type OpenCrewSession = (target: BackgroundSessionTarget) => void | Promis
 const WORK_SEARCH_MIN = 7;
 
 /**
- * The Work tab: choose a crew, select its work and open any related session. Starting work,
+ * The crew work dialog: choose a crew, select its work and open any related session. Starting work,
  * editing and creating crews belong to the page header and the Teams menu, not to this view.
  */
 export function CrewWorkManager({

@@ -1075,6 +1075,16 @@ export async function hostToolRequest(
           updatedAt: now,
         };
         snapshot.jobs.push(job);
+        // A finished job is reached from History; Today lists only active jobs.
+        snapshot.activity.push({
+          id: `act-${job.id}`,
+          version: 1,
+          createdAt: now,
+          updatedAt: now,
+          kind: "job.done",
+          summary: job.summary,
+          jobId: job.id,
+        });
         fixtureAutomations.push({ id, projectId: input.quickAction.projectId });
         if (new URLSearchParams(location.search).has("quick-automation") && !uncertainQuickSaved) {
           uncertainQuickSaved = true;

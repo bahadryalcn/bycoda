@@ -21,7 +21,13 @@ import {
   pendingSessionOutputSnapshots,
   subscribePendingSessionOutput,
 } from "../../../features/sessions/data/sessionOutputProjection";
-import { getSessionsRevision, sessionsRef } from "../../../features/sessions/model/sessionsStore";
+import {
+  getSessionsRevision,
+  getShellSessions,
+  isMeterOnlyChange,
+  sessionsRef,
+  subscribeShell,
+} from "../../../features/sessions/model/sessionsStore";
 import type { WorkspaceTab } from "../../../features/workspace/model/layout";
 import { takePendingSessionWrites } from "../../model/pendingSessionWrites";
 import { lastUserBlockId, openSessionIds } from "../helpers/sessionHelpers";
@@ -164,7 +170,12 @@ export function useSessionPersistence({
     [persistSession],
   );
 
-  useEffect(() => {
+  const flushTimer = useRef<number | undefined>(undefined);
+  const observed = useRef<readonly Session[] | null>(null);
+  const observe = (sessions: readonly Session[]) => {
+    observed.current = sessions;
+    window.clearTimeout(flushTimer.current);
+    flushTimer.current = undefined;
     const liveIds = new Set(sessions.map((session) => session.id));
     const visibleIds = openSessionIds(tabsRef.current);
     for (const session of sessions) {
@@ -206,7 +217,8 @@ export function useSessionPersistence({
     }
     if (pendingPersist.current.size === 0) return;
 
-    const timer = window.setTimeout(() => {
+    flushTimer.current = window.setTimeout(() => {
+      flushTimer.current = undefined;
       const dirty = takePendingSessionWrites(pendingPersist.current, sessionsRef.current);
       void Promise.all(
         dirty.map(async (session) => {
@@ -245,8 +257,26 @@ export function useSessionPersistence({
         }),
       );
     }, 650);
-    return () => window.clearTimeout(timer);
+  };
+
+  // Schedules writes for every session change `Workspace` renders.
+  useEffect(() => {
+    observe(sessions);
   }, [persistSession, sessions]);
+
+  // `Workspace` skips meter-only frames (usage, context), so an idle session's
+  // new context reading is observed here to stay saved. Unmount drops the flush.
+  useEffect(() => {
+    const release = subscribeShell(() => {
+      const shell = getShellSessions();
+      const seen = observed.current;
+      if (seen && shell !== seen && isMeterOnlyChange(seen, shell)) observe(shell);
+    });
+    return () => {
+      release();
+      window.clearTimeout(flushTimer.current);
+    };
+  }, []);
 
   // Keep running transcripts durable even without a host. The shell skips
   // text-only frames, so its delayed snapshots cannot protect live replies.

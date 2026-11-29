@@ -3,7 +3,12 @@ import { afterEach, expect, it } from "vitest";
 import { cleanups, setup } from "../engine-support/engine.test-support";
 import { HostTasks } from "../tasks/service";
 import { HostAutomations } from "./automations";
-import { createAutomationTask, automationTaskProjection } from "./task-execution";
+import { HostGoals } from "../goals/goals";
+import {
+  createAutomationGoal,
+  createAutomationTask,
+  automationTaskProjection,
+} from "./task-execution";
 
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -35,7 +40,8 @@ it("creates one canonical Task per occurrence and replays without editing owner 
   expect(run.taskId).toBeTruthy();
   expect(f.turns).toHaveLength(0);
   const task = (await tasks.get(run.taskId!))!;
-  expect(task).toMatchObject({ prompt: definition.prompt, status: "queued", review: false });
+  // The one defaults table: reviewed like any task unless the automation turns review off.
+  expect(task).toMatchObject({ prompt: definition.prompt, status: "queued", review: true });
   await tasks.save({ ...task, title: "Owner title" });
   const replayed = await createAutomationTask(f.store, tasks, definition, run);
   expect(replayed.taskId).toBe(run.taskId);
@@ -256,5 +262,70 @@ it("Stop rejects a foreign Task link before mutating either Task", async () => {
   expect(await f.tasks.get(foreign.id)).toEqual(foreign);
   expect((await f.tasks.get(f.task.id))?.status).toBe("todo");
   expect((await f.automations.runs(f.definition.id))[0].cancellationRequested).toBeUndefined();
+  await f.automations.close();
+});
+
+async function planAutomation(review?: boolean) {
+  const f = await setup();
+  const tasks = new HostTasks(f.store, f.engine);
+  const goals = new HostGoals(f.store, f.engine, tasks);
+  const automations = new HostAutomations(f.store, f.engine);
+  automations.bindTasks(tasks);
+  automations.bindGoals(goals);
+  const definition = await automations.save({
+    id: "plan-audit",
+    name: "Plan audit",
+    projectId: f.project.id,
+    prompt: "Plan the source audit",
+    action: "plan",
+    ...(review === undefined ? {} : { review }),
+    harness: "codex",
+    model: "codex:test",
+    modelSettings: {},
+    runtimeMode: "supervised",
+    scheduleKind: "daily",
+    minute: 0,
+    time: "09:00",
+    dayOfWeek: 1,
+    enabled: false,
+  });
+  return { ...f, tasks, goals, automations, definition };
+}
+
+it("a plan automation runs one epic per occurrence and a re-claim finds it", async () => {
+  const f = await planAutomation();
+  // K13: a repeating plan with no daily limit runs once a day.
+  expect(f.definition).toMatchObject({ action: "plan", maxRunsPerDay: 1 });
+  const run = await f.automations.runNow(f.definition.id);
+  expect(run).toMatchObject({ goalId: `automation-${run.id}`, status: "running" });
+  expect(run.taskId).toBeUndefined();
+  expect(await f.goals.read(run.goalId!)).toMatchObject({
+    automationId: f.definition.id,
+    automationRunId: run.id,
+    prompt: f.definition.prompt,
+    title: f.definition.name,
+    verifyDefaults: { review: true },
+  });
+  const replayed = await createAutomationGoal(f.store, f.goals, f.definition, run);
+  expect(replayed.goalId).toBe(run.goalId);
+  expect(await f.goals.list()).toHaveLength(1);
+  await f.automations.close();
+});
+
+it("a blocked epic fails its occurrence and a finished one succeeds", async () => {
+  const f = await planAutomation(false);
+  const run = await f.automations.runNow(f.definition.id);
+  expect((await f.goals.read(run.goalId!))?.verifyDefaults.review).toBe(false);
+  await f.store.db
+    .prepare(
+      "UPDATE goals SET value=json_set(value,'$.status','blocked','$.planError','Planner failed') WHERE id=?",
+    )
+    .run(run.goalId!);
+  await f.automations.tick();
+  expect((await f.automations.runs(f.definition.id))[0]).toMatchObject({
+    goalId: run.goalId,
+    status: "failed",
+    error: "Planner failed",
+  });
   await f.automations.close();
 });

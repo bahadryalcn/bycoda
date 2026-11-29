@@ -17,6 +17,10 @@ import { createModelRoutingService, type ModelRoutingService } from "./service";
 import type { ModelRoutingStore } from "./storage";
 import type { ModelRoutingCatalog } from "./validation";
 
+const RUN_START_PROBE_WAIT_MS = 1_000;
+const RUN_START_CATALOG_WAIT_MS = 2_000;
+const CATALOG_FRESH_MS = 30_000;
+
 const services = new WeakMap<ModelRoutingStore, ModelRoutingService>();
 /**
  * Same store-owned service for owner RPC and in-process run-start callers. A store whose Host
@@ -58,14 +62,47 @@ export function createHostModelRoutingService(ports: {
       .command(provider)
       .then((command) => providerAuthStatus(provider, command, id))
       .catch(() => "unknown" as const);
-  const accountStatuses = createProviderAccountStatusCache({ probe: probeAuth });
+  // Run start waits at most this long for a first sign-in probe; a slow one reads as unknown.
+  const accountStatuses = createProviderAccountStatusCache({
+    probe: probeAuth,
+    firstReadWaitMs: RUN_START_PROBE_WAIT_MS,
+  });
+  // Stale-while-revalidate for run start: the last catalog answers at once while one refresh
+  // runs behind it. Only the very first read (nothing known yet) waits, with a deadline.
+  const lastKnown: { value?: ModelRoutingCatalog; at?: number } = {};
+  let refreshing: Promise<void> | undefined;
+  const refreshCatalog = () =>
+    (refreshing ??= catalog()
+      .then((value) => {
+        // A failed read (undefined) never replaces a known catalog.
+        if (value) Object.assign(lastKnown, { value, at: monotonicNow() });
+      })
+      .finally(() => {
+        refreshing = undefined;
+      }));
+  const runStartCatalog = async () => {
+    if (lastKnown.at !== undefined && elapsedSince(lastKnown.at) < CATALOG_FRESH_MS)
+      return lastKnown.value;
+    const pending = refreshCatalog();
+    // The refresh maps failures to undefined, so the discarded promise cannot reject.
+    if (lastKnown.value) return lastKnown.value;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      pending,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, RUN_START_CATALOG_WAIT_MS);
+      }),
+    ]);
+    clearTimeout(timer);
+    return lastKnown.value;
+  };
   const service = createModelRoutingService({
     store: ports.store,
     accounts: () => hostProviderAccounts(),
     catalog,
     async signals(state, options) {
       const [models, disabled, accounts, providersOff] = await Promise.all([
-        catalog(),
+        options?.awaitQuota ? catalog() : runStartCatalog(),
         readDisabledModels(ports.store),
         hostProviderAccounts(),
         // An unreadable list must not stop routing; every provider then stays usable.

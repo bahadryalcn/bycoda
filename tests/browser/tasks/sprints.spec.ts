@@ -24,7 +24,7 @@ async function choose(page: Page, label: string, option: string | RegExp, scope?
 async function open(page: Page) {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(fixture);
-  await expect(page.getByRole("tab", { name: "Tasks", exact: true })).toHaveAttribute(
+  await expect(page.getByRole("tab", { name: "Work items", exact: true })).toHaveAttribute(
     "aria-selected",
     "true",
   );
@@ -81,7 +81,7 @@ async function createSprint(
   await expect(page.getByRole("button", { name: "Start sprint", exact: true })).toBeVisible();
 }
 async function assignTasks(page: Page) {
-  await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+  await page.getByRole("tab", { name: "Work items", exact: true }).click();
   await page.getByRole("button", { name: "More actions", exact: true }).first().click();
   await page.getByRole("menuitemcheckbox", { name: "Select tasks", exact: true }).click();
   await page.getByRole("checkbox", { name: "Select task: PC onboarding", exact: true }).check();

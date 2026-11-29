@@ -2,6 +2,7 @@ import { CheckoutCache } from "../model/checkoutCache";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import {
   subscribeGitChanged,
+  type GitChangedFile,
   type GitChangeScope,
   type GitDiffIndex,
 } from "../../../platform/tauri/fs";
@@ -47,6 +48,8 @@ export function useDiffIndex(
 ): {
   index: GitDiffIndex | null;
   reload: () => void;
+  /** Rereads fresh and announces only a change it finds. */
+  recheck: () => void;
   showOptimistic: (next: GitDiffIndex, options?: { publishStats: boolean }) => void;
   error: string | null;
   loading: boolean;
@@ -85,9 +88,17 @@ export function useDiffIndex(
     announcedRef.current = true;
     setNonce((value) => value + 1);
   }, []);
+  // A fresh read after work that may have changed nothing (a background fetch): the read
+  // announces only what it actually finds changed, as a poll does.
+  const recheck = useCallback(() => {
+    predictedRef.current = false;
+    announcedRef.current = false;
+    setNonce((value) => value + 1);
+  }, []);
   const showOptimistic = useCallback(
-    (next: GitDiffIndex, options?: { publishStats: boolean }) => {
+    (predicted: GitDiffIndex, options?: { publishStats: boolean }) => {
       holdRef.current = true;
+      const next = reuseFiles(indexRef.current, predicted);
       indexByCwd.set(cwd, next);
       indexRef.current = next;
       setIndex(next);
@@ -129,7 +140,7 @@ export function useDiffIndex(
       try {
         // Reopening may reuse a recent full index; explicit refresh and known
         // changes always read beyond the shared cache.
-        const next = await fetchGitIndex(cwd, {
+        const read = await fetchGitIndex(cwd, {
           full: true,
           since: fresh ? Date.now() : Date.now() - maxAgeMs + 1,
         });
@@ -140,8 +151,9 @@ export function useDiffIndex(
         const prev = indexRef.current;
         const announced = announcedRef.current;
         announcedRef.current = false;
-        applyProjectIndexStats(cwd, next, peekFullGitIndex(cwd)?.at);
-        if (sameIndex(prev, next)) return;
+        applyProjectIndexStats(cwd, read, peekFullGitIndex(cwd)?.at);
+        if (sameIndex(prev, read)) return;
+        const next = reuseFiles(prev, read);
         indexByCwd.set(cwd, next);
         indexRef.current = next;
         setIndex(next);
@@ -243,6 +255,7 @@ export function useDiffIndex(
   return {
     index,
     reload,
+    recheck,
     showOptimistic,
     error: visibleError ?? null,
     loading: loading || (pending && !index),
@@ -276,14 +289,7 @@ function changedFilePaths(prev: GitDiffIndex, next: GitDiffIndex): string[] {
   const current = new Set(next.files.map((file) => file.relative));
   for (const file of next.files) {
     const before = previous.get(file.relative);
-    if (
-      !before ||
-      before.status !== file.status ||
-      before.additions !== file.additions ||
-      before.deletions !== file.deletions ||
-      before.staged !== file.staged ||
-      before.unstaged !== file.unstaged
-    ) {
+    if (!before || !sameFile(before, file)) {
       paths.push(file.path);
       seen.add(file.path);
     }
@@ -326,14 +332,35 @@ function sameIndex(prev: GitDiffIndex | null, next: GitDiffIndex): boolean {
   }
   return prev.files.every((file, i) => {
     const other = next.files[i];
-    return (
-      other &&
-      file.relative === other.relative &&
-      file.status === other.status &&
-      file.additions === other.additions &&
-      file.deletions === other.deletions &&
-      file.staged === other.staged &&
-      file.unstaged === other.unstaged
-    );
+    return other && file.relative === other.relative && sameFile(file, other);
   });
+}
+
+function sameFile(prev: GitChangedFile, next: GitChangedFile): boolean {
+  return (
+    prev.path === next.path &&
+    prev.status === next.status &&
+    prev.additions === next.additions &&
+    prev.deletions === next.deletions &&
+    prev.staged === next.staged &&
+    prev.unstaged === next.unstaged
+  );
+}
+
+/** `next` holding the file objects of `prev` that did not change (and its list when none did),
+ *  so memoized rows and the derived folder tree survive a refresh that moved one file. */
+function reuseFiles(prev: GitDiffIndex | null, next: GitDiffIndex): GitDiffIndex {
+  if (!prev) return next;
+  const previous = new Map(prev.files.map((file) => [file.relative, file]));
+  let reused = 0;
+  const files = next.files.map((file) => {
+    const before = previous.get(file.relative);
+    if (!before || !sameFile(before, file)) return file;
+    reused += 1;
+    return before;
+  });
+  if (reused === 0) return next;
+  const unchanged =
+    files.length === prev.files.length && files.every((file, i) => file === prev.files[i]);
+  return { ...next, files: unchanged ? prev.files : files };
 }

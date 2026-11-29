@@ -103,6 +103,7 @@ for (const action of [
   "files.operation.status",
   "devServers.operation.status",
   "browser.operation.status",
+  "work.compose",
 ])
   CONVERSATION_ACTIONS.add(action);
 CONVERSATION_ACTIONS.add("browser.resize");
@@ -178,6 +179,7 @@ const CANCELLATIONS: Record<string, string[]> = {
   "devServers.start": ["devServers.stop"],
   "devServers.restart": ["devServers.stop"],
   "tasks.create": ["tasks.stop"],
+  "work.compose": ["tasks.stop", "goals.cancel", "automations.pause"],
   "tasks.start": ["tasks.stop"],
   "tasks.retry": ["tasks.stop"],
   "tasks.review.recheck": ["tasks.stop"],

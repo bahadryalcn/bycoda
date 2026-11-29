@@ -80,4 +80,12 @@ Owner decision, 2026-11-23, Crews, Automations and Voice simplification, source:
 
 > We did Tasks. Let's also do Crews and simplify them, Automation and the voice assistant too. You need to edit every setting, every dialog, settings etc. I do not want anything unnecessary.
 
-Recorded decision: the Crews page has three tabs, Teams, Members and Work. The Work tab is the one work manager; there is no modal work manager or separate Active tab. Each form keeps its common controls visible and puts the rare ones behind one More options disclosure, never nested.
+Recorded decision: the Crews page has three tabs, Teams, Members and Work. The Work tab is the one work manager; there is no modal work manager or separate Active tab. Each form keeps its common controls visible and puts the rare ones behind one More options disclosure, never nested. Superseded for the Work tab by the decision below.
+
+## Crews keeps team definitions; crew work is on the Work board
+
+Owner decision K4, 2026-11-28, work hub plan, source: owner chat (translated):
+
+> Crews is a separate tool, only team definitions (Teams, Members); the Work tab goes.
+
+Recorded decision: the Crews page has Teams and Members. Crew work is listed on the Work board (Source: Crew, Team filter, `openWorkBoardAt`); a run request opens the crew work dialog (`CrewManagementDialog`) over the page.

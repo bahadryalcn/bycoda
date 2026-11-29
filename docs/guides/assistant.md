@@ -2,7 +2,8 @@
 
 ## Automations
 
-Automations lists your automations; the filter appears once there are eight or more.
+The **Repeats** tab of the Work tool lists your automations and, on machines with stewards,
+the stewards above them; the filter appears once there are eight or more automations.
 **New automation** (or the first-use button) opens one editor page: an optional
 name, **Instructions**, chips for project (and machine when several are connected),
 model, **Access** and, for app runs in a project, the working copy, then
@@ -28,7 +29,9 @@ prepares an automation from a request.
 ## The Room
 
 The Room opens on **Today**, with owner questions and current work before activity
-charts. **Work** contains Jobs and Sessions. **Conversations** keeps the typed
+charts. Today lists the active jobs; **View all** opens the Work board filtered to
+**Source: Assistant**, where every job's epic and tasks are rows. **Sessions** lists job
+sessions. **Conversations** keeps the typed
 history available alongside the voice assistant. **Records** contains Notes,
 Memory and History. Existing links to those destinations still open the right view.
 Background privacy checks appear in **Assistant status** without moving the page;
@@ -117,9 +120,9 @@ source gap require a verified, fully delivered metadata baseline. Pending or
 uncertain completion remains incomplete. Observation never opens the microphone
 or approves a new action.
 
-**Room > Work > Sessions** separates job-created sessions from manual conversation
+**Room > Sessions** separates job-created sessions from manual conversation
 supervision. Search narrows both lists; the status filter applies to job sessions.
-Clear filters when no sessions match, or choose **View jobs** when no job sessions
+Clear filters when no sessions match, or choose **View jobs** (the Work board's assistant work) when no job sessions
 exist yet. The supervision panel keeps its current state, project settings and
 refresh action together. An unavailable policy shows **Unknown** until refreshed;
 only a confirmed disabled policy shows **Off**. Supervision still requires explicit
@@ -129,14 +132,12 @@ The Room's **Records > History** view groups activity by day, newest first. Each
 its time, event type and available job/session links together. Search and the
 type filter narrow the visible entries; **Clear history** still requires confirmation.
 
-In the Room's **Jobs** tab, discuss the desired outcome before starting work.
-The planning conversation retains its own history and drafts. Its replies can
+On **Today**, **Discuss a job** opens a planning conversation to settle the desired outcome
+before starting work. It retains its own history and drafts. Its replies can
 clarify and refine a brief but cannot run tools or start work. Choose **Review brief**
 to edit the final job and project, then explicitly start it. **Use a written brief**
 keeps the direct entry flow, one request per line; its saved confirmation setting
-still applies. The heading shows
-the number of matching jobs. Search and filters narrow the list; **Reset** in an empty search
-result clears them without changing your draft.
+still applies. Finished jobs stay on the Work board and in **Records > History**.
 
 Open **Set up** in the tool navigation to choose the assistant's name, language,
 execution provider, working permissions and daily token budget. The chosen name
@@ -331,13 +332,15 @@ second note.
 
 Choose **Scheduled automation** for recurring work. Review the project, schedule,
 model choice and run limits before saving. This quick form has no **Run with** or **Helpers**:
-the automation runs one agent. Open it in Automations to set **Run with** (Agent, Crew or Auto)
+the automation runs one agent. Open it in Work › Repeats to set **Run with** (Agent, Crew or Auto)
 and **Helpers** on a background automation; each occurrence resolves them again when it starts,
 while a fixed model is never replaced by another. **Use settings** follows the automation
 role, **Any model** uses the shared order or a group, and **Fixed** uses the chosen model.
 **Manage in Models** opens shared priority and limits. The model resolves when
 each run starts; running sessions keep their model. Creation saves the schedule without
-starting a run. Open its confirmed result in Automations to inspect or change it.
+starting a run, through the same creation call as **New work**, so it starts enabled with the
+same defaults as a repeat made on the board. Open its confirmed result in Work › Repeats to
+inspect or change it.
 An unconfirmed result keeps its original identity for reconciliation.
 
 After the computer running a schedule has been offline, both desktop and Host
@@ -359,7 +362,7 @@ restart, and a step whose outcome cannot be read is not repeated either: the run
 the step. A step whose task cannot be created stops the run as failed with the reason; nothing
 was started, so running it again is safe. A step run by a crew cannot use an isolated
 checkout: the step shows why, and the recipe is not saved until it is fixed. A recipe runs by
-hand or on a schedule; open a run in Automations to see its steps and open their tasks.
+hand or on a schedule; open a run in Work › Repeats to see its steps and open their tasks.
 
 Plan approval can be required always, only for big jobs, or never. Big jobs have
 four or more planned tasks or span multiple projects. The selected policy is
@@ -465,7 +468,7 @@ An automation created from a quick job can run **once** at an exact date and tim
 (up to a year ahead) instead of repeating. The Host stores it as a one-time
 automation; it turns itself off once its run starts. If the previous run is still
 going, the Host is stopping or no model is available, it waits and runs on a later
-check instead. Automations shows it as **Once** with its time; removing that trigger
+check instead. Repeats shows it as **Once** with its time; removing that trigger
 and adding a time trigger makes it repeat. Turning it on again after its time has
 passed is refused. A run missed while the computer was off for more than twelve
 hours, or past the daily run limit, is recorded as skipped and the automation turns
@@ -624,7 +627,9 @@ output only, with Stop and playback errors visible. An explicit assistant langua
 wins; Auto follows the last confidently recognized owner language. If no language
 is known yet, choose one or complete a recognized voice turn before listening.
 The Host prepares the daily briefing at the existing notification summary time
-even when the Room is closed, and retains it for later eligible delivery.
+even when the Room is closed, and retains it for later eligible delivery. Its counts
+are the Work board's daily summary for that computer: work finished in the period,
+and work waiting for you (in review, needing your input, or stopped in the period).
 
 Choose **Keep the computer awake while working** only if desired. The Host can
 request system wakefulness while children are actually running; it does not keep

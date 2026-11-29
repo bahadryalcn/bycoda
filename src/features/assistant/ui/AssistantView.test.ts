@@ -16,7 +16,9 @@ const mock = vi.hoisted(() => ({
   refresh: vi.fn(async () => {}),
   close: vi.fn(),
   roomPrivacy: { pending: false, error: null as string | null },
+  board: vi.fn(),
 }));
+vi.mock("../../tasks/public/workBoard", () => ({ openWorkBoardAt: mock.board }));
 vi.mock("../../group-lock/model/roomPrivacyProjection", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getRoomPrivacyStatus: () => mock.roomPrivacy,
@@ -82,6 +84,16 @@ import { AssistantView } from "./AssistantView";
 import * as privacyModel from "../model/assistantPrivacy";
 import { AssistantSetup } from "./AssistantSetup";
 import { click, job, snapshot, stubNavigatorLocks } from "./AssistantView.testSupport";
+/** A History entry linking to a job: finished jobs are reached from History, not from Today. */
+const finishedActivity = (jobId: string) => ({
+  id: `activity-${jobId}`,
+  version: 1,
+  kind: "job.done" as const,
+  jobId,
+  summary: "Job finished",
+  createdAt: Date.now(),
+  updatedAt: Date.now(),
+});
 let root: Root | undefined, container: HTMLDivElement;
 let queryClient: QueryClient;
 beforeEach(() => {
@@ -414,14 +426,14 @@ it("removes hidden jobs, selected counts, details, history and trash after live 
         })
       : base(input),
   );
-  await render({ initialTab: "jobs", visibleProjectPaths: ["/one", "/secret"] });
+  await render({ initialTab: "today", visibleProjectPaths: ["/one", "/secret"] });
   const secretCheckbox = [
     ...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
   ].find((input) => input.getAttribute("aria-label")?.includes(secret.title));
   if (secretCheckbox) await act(async () => secretCheckbox.click());
   await click(secret.title);
   expect(document.body.textContent).toContain("Secret request");
-  await render({ initialTab: "jobs", visibleProjectPaths: ["/one"] });
+  await render({ initialTab: "today", visibleProjectPaths: ["/one"] });
   expect(document.body.textContent).not.toContain("Secret");
   expect(document.body.textContent).not.toContain("secret-session");
   expect(container.textContent).not.toContain("1 selected");
@@ -815,7 +827,7 @@ it("defaults to job-only deletion while showing every canonical task beyond the 
   mock.request.mockImplementation(async (input) =>
     input.op === "jobs.deleteReview" ? { deleteReview: review } : base(input),
   );
-  await render({ initialTab: "jobs" });
+  await render({ initialTab: "today" });
   await click("Job actions");
   await click("Delete…");
   expect(document.body.textContent).toContain("Another canonical task");
@@ -867,7 +879,7 @@ it("freezes selected task scope after an uncertain deletion and Keeps the actual
     }
     return base(input);
   });
-  await render({ initialTab: "jobs" });
+  await render({ initialTab: "today" });
   await click("Job actions");
   await click("Delete…");
   const check = document.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')!;
@@ -882,7 +894,7 @@ it("freezes selected task scope after an uncertain deletion and Keeps the actual
   expect(document.body.textContent).toContain("Keep its original task selection");
   expect(mock.request.mock.calls.filter(([input]) => input.op === "jobs.control")).toHaveLength(1);
   await click("Cancel");
-  await render({ initialTab: "jobs" });
+  await render({ initialTab: "today" });
   await click("Job actions");
   await click("Keep job and tasks");
   expect(mock.request).toHaveBeenCalledWith(
@@ -916,7 +928,7 @@ it("keeps failed conversation drafts across tabs and reuses the accepted send id
   await click("Send");
   const first = mock.request.mock.calls.find(([input]) => input.op === "threads.send")![0];
   expect(document.body.textContent).toContain("Reply outcome unknown");
-  await click("Jobs");
+  await click("Notes");
   await click("Conversations");
   expect(document.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe(
     "Plan the next release",
@@ -991,7 +1003,7 @@ it("coalesces conversation draft writes while keeping current input", async () =
   expect(project).toHaveBeenCalledTimes(0);
   expect(messages).toHaveBeenCalledTimes(0);
   expect(formatDates).toHaveBeenCalledTimes(0);
-  await click("Jobs");
+  await click("Notes");
   expect(
     writes.mock.calls.filter(([key]) => key === "bycoda.assistant.thread-drafts"),
   ).toHaveLength(1);
@@ -1020,7 +1032,7 @@ it("retains an unsaved conversation draft across tab changes and retries storage
     window.dispatchEvent(new Event("pagehide"));
   });
   expect(document.body.textContent).toContain("Could not save this draft");
-  await click("Jobs");
+  await click("Notes");
   await click("Conversations");
   expect(container.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("Unsaved reply");
   denied.mockRestore();
@@ -1171,7 +1183,7 @@ it("does not send from Enter when this Host has no conversation capability", asy
 it("applies repeated external navigation without remounting the room", async () => {
   await render({ initialTab: "memory", navigationToken: 1 });
   expect(container.querySelector('[aria-label="Memory"]')).not.toBeNull();
-  await click("Jobs");
+  await click("Notes");
   await render({ initialTab: "memory", navigationToken: 2 });
   expect(container.querySelector("#assistant-content")?.getAttribute("aria-label")).toBe("Memory");
 });
@@ -1468,6 +1480,7 @@ it("creates an explicitly reviewed global quick note in Report mode and opens on
         quickResult: { noteId: savedNote.id },
       };
       mock.snapshot!.jobs = [accepted as any];
+      mock.snapshot!.activity = [finishedActivity(accepted.id)];
       return { job: accepted };
     }
     if (input.op === "notes.get") return { note: savedNote };
@@ -1486,8 +1499,9 @@ it("creates an explicitly reviewed global quick note in Report mode and opens on
   await click("Save notes");
   expect(mock.request.mock.calls.filter(([input]) => input.op === "jobs.create")).toHaveLength(1);
   await render();
-  await click("Jobs");
-  await click(text);
+  // A finished job is no longer on Today; History links to its details.
+  await click("History");
+  await click("Job");
   await click("Open saved note");
   expect(mock.request).toHaveBeenCalledWith({ op: "notes.get", id: "quick-note" }, "room-fixture");
   expect(document.querySelector('section[aria-label="Edit note"]')).not.toBeNull();
@@ -1779,6 +1793,7 @@ it("reviews a project-scoped automation with an explicit model, then opens only 
         quickResult: { automationId: "actual-automation" },
       };
       mock.snapshot!.jobs = [accepted as any];
+      mock.snapshot!.activity = [finishedActivity(accepted.id)];
       return { job: accepted };
     }
     return base(input);
@@ -1811,8 +1826,8 @@ it("reviews a project-scoped automation with an explicit model, then opens only 
       enabled: false,
     },
   });
-  await click("Jobs");
-  await click(text);
+  await click("History");
+  await click("Job");
   expect(document.body.textContent).toContain("Automation created");
   await click("Open automation");
   expect(open).not.toHaveBeenCalled();
@@ -1842,6 +1857,7 @@ it.each(["failed", "old-Host"] as const)(
       quickResult: { automationId: "actual-automation" },
     };
     mock.snapshot!.jobs = [quick] as any;
+    mock.snapshot!.activity = [finishedActivity(quick.id)];
     mock.automations = [{ id: "actual-automation", projectId: "project-one" }];
     let finish!: () => void;
     const held = new Promise<void>((resolve) => (finish = resolve));
@@ -1850,8 +1866,8 @@ it.each(["failed", "old-Host"] as const)(
       if (outcome === "failed") throw new Error("Navigation unavailable");
     });
     await render({ onOpenAutomation: open });
-    await click("Jobs");
-    await click(quick.title);
+    await click("History");
+    await click("Job");
     await click("Open automation");
     expect(open).toHaveBeenCalledOnce();
     expect(document.body.textContent).toContain("Job details");
@@ -2147,7 +2163,7 @@ it("saves project priority through its captured Host and preserves exact uncerta
     "bycoda.assistant.job-edit:room-fixture:job-one:priority",
     JSON.stringify({ feedback: "", priority: "high" }),
   );
-  await render({ initialTab: "jobs" });
+  await render({ initialTab: "today" });
   await click("Job actions");
   await click("Priority");
   await click("Save");
@@ -2183,7 +2199,7 @@ it("saves project priority through its captured Host and preserves exact uncerta
   expect(mock.request).toHaveBeenCalledWith({ op: "jobs.get", id: original.id }, "room-fixture");
   expect(document.body.textContent).toContain("Review the epic before starting another replan");
   mock.environmentId = "other-host";
-  await render({ initialTab: "jobs" });
+  await render({ initialTab: "today" });
   expect(document.body.textContent).not.toContain(frozen.feedback);
   expect(localStorage.getItem("bycoda.assistant.job-edit:room-fixture:job-one:replan")).toContain(
     frozen.feedback,
@@ -2192,7 +2208,7 @@ it("saves project priority through its captured Host and preserves exact uncerta
 
 it("keeps replan input editable and blocks dispatch while local storage is unavailable", async () => {
   mock.snapshot!.jobs = [job()];
-  await render({ initialTab: "jobs" });
+  await render({ initialTab: "today" });
   await click("Job actions");
   await click("Replan");
   const originalSet = localStorage.setItem.bind(localStorage);
@@ -2233,7 +2249,7 @@ it("keeps replan input editable and blocks dispatch while local storage is unava
 
 it("keeps priority selection and blocks dispatch until its intent can be saved", async () => {
   mock.snapshot!.jobs = [job()];
-  await render({ initialTab: "jobs" });
+  await render({ initialTab: "today" });
   await click("Job actions");
   await click("Priority");
   const originalSet = localStorage.setItem.bind(localStorage);
@@ -2269,7 +2285,7 @@ it("opens project goal and task links through the canonical job source and exclu
   const original = job();
   mock.snapshot!.jobs = [original];
   const review = vi.fn(async () => {});
-  await render({ initialTab: "jobs", onReviewJobTasks: review });
+  await render({ initialTab: "today", onReviewJobTasks: review });
   await click(original.title);
   await click(`Epic: ${original.title}`);
   await click("Review tasks");
@@ -2294,7 +2310,7 @@ it("opens project goal and task links through the canonical job source and exclu
       quickAction: { kind: "note", title: "Note", body: "Body" },
     } as any,
   ];
-  await render({ initialTab: "jobs" });
+  await render({ initialTab: "today" });
   await click("Job actions");
   expect(document.querySelector('[role="menu"]')?.textContent).not.toContain("Priority");
   expect(document.querySelector('[role="menu"]')?.textContent).not.toContain("Replan");
@@ -2362,46 +2378,26 @@ it("shows only measured worker cache counters and percentage coverage", async ()
   expect(document.body.textContent).toContain("2 of 4 worker turns measured");
   expect(document.body.textContent).toContain("Average of 1 provider-reported worker percentages");
 });
-it("filters Jobs by visible project and creation date without changing the canonical collection", async () => {
-  const now = Date.now();
-  mock.snapshot!.jobs = [
-    { ...job("recent"), title: "Recent first project", createdAt: now },
-    { ...job("old"), title: "Older first project", createdAt: now - 10 * 86400000 },
-    { ...job("second"), title: "Second project", projectId: "project-two", createdAt: now },
-  ];
-  const base = mock.request.getMockImplementation()!;
-  mock.request.mockImplementation(async (input, env) =>
-    input.op === "projects.list"
-      ? {
-          projects: [
-            { id: "project-one", path: "/one", name: "One" },
-            { id: "project-two", path: "/two", name: "Two" },
-          ],
-        }
-      : base(input, env),
-  );
-  await render({ initialTab: "jobs", visibleProjectPaths: ["/one", "/two"] });
-  await click("Filter");
-  await click("Created: All dates");
-  const today = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-    (e) => e.textContent?.trim() === "Today",
-  )!;
-  expect(today).toBeDefined();
-  await act(async () => today.click());
-  expect(container.textContent).not.toContain("Older first project");
-  expect(container.textContent).toContain("Recent first project");
-  await click("Project: All projects");
-  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-    (e) => e.textContent?.trim() === "Two",
-  )!;
-  expect(option).toBeDefined();
-  await act(async () => option.click());
-  expect(container.textContent).not.toContain("Recent first project");
-  expect(container.textContent).toContain("Second project");
-  expect(mock.snapshot!.jobs).toHaveLength(3);
-  await render({ initialTab: "jobs", visibleProjectPaths: ["/one"] });
-  expect(document.body.textContent).not.toContain("Second project");
-  expect(document.body.textContent).not.toContain("Two");
+it("has no Jobs tab and opens every assistant job on the Work board", async () => {
+  mock.snapshot!.jobs = ["a", "b", "c", "d"].map((id) => ({ ...job(id), title: `Job ${id}` }));
+  await render();
+  const tabs = [...container.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent);
+  expect(tabs).not.toContain("Jobs");
+  expect(container.textContent).toContain("Job a");
+  expect(container.textContent).not.toContain("Job d");
+  await click("View all");
+  expect(mock.board).toHaveBeenCalledWith({ source: "assistant" });
+});
+it("toggles the job discussion inline on Today", async () => {
+  mock.snapshot!.jobs = [job()];
+  await render();
+  // This fixture has no planning thread, so the opened discussion shows its load error.
+  const discussion = () => /job discussion/i.test(container.textContent ?? "");
+  expect(discussion()).toBe(false);
+  await click("Discuss a job");
+  expect(discussion()).toBe(true);
+  await click("Discuss a job");
+  expect(discussion()).toBe(false);
 });
 it("keeps a daily summary request bound to its source after a Host change", async () => {
   let finish!: (value: any) => void;
@@ -2450,7 +2446,7 @@ it("does not let a late closed priority dialog erase a newer retained replan dra
     "bycoda.assistant.job-edit:room-fixture:job-one:replan",
     JSON.stringify({ feedback: "Keep this newer replan draft", priority: "normal" }),
   );
-  await render({ initialTab: "jobs" });
+  await render({ initialTab: "today" });
   await click("Job actions");
   await click("Priority");
   await click("Save");

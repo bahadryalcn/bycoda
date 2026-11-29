@@ -12,6 +12,7 @@ import { buildTaskStop, type TaskStopInput } from "../../../shared/model/host-co
 import { readTaskInstructions } from "../model/taskInstructions";
 import { invalidateMachineSnapshot } from "../../automations/model/machineSnapshot";
 import { requestSummaryPanel } from "../model/dailySummaryClient";
+import { openWorkBoardAt } from "../model/workBoardRequest";
 import { TasksView as RawTasksView } from "./TasksView";
 import { withQueryClient } from "../../../../tests/browser/support/queryTest";
 import {
@@ -375,6 +376,25 @@ it("defers hidden board reads, resumes on focus and pauses interval requests whi
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("applies a Crews or assistant link as the board's source filter", async () => {
+  host([
+    task({ id: "mine", title: "My own task", status: "todo" }),
+    task({
+      id: "asked",
+      title: "Asked by the assistant",
+      status: "todo",
+      origin: { kind: "room" },
+    }),
+  ]);
+  await render();
+  expect(card("My own task")).toBeTruthy();
+  await act(async () => openWorkBoardAt({ source: "assistant" }));
+  await act(async () => {});
+  expect(card("Asked by the assistant")).toBeTruthy();
+  expect(card("My own task")).toBeFalsy();
+  expect(button(container, "Filter")?.textContent).toContain("1");
 });
 
 it("opens task and goal creation in dialogs with workspace and start choices", async () => {
@@ -1502,9 +1522,9 @@ it("reveals an explicitly requested goal without issuing an approval", async () 
     ),
   );
   await vi.waitFor(() => {
-    const list = container.querySelector('ul[aria-label="Epics"]')!;
-    expect(list.textContent).toContain("Launch the beta");
-    expect(list.textContent).not.toContain("Other goal");
+    const epics = [...container.querySelectorAll(".epic-row")].map((row) => row.textContent);
+    expect(epics.join(" ")).toContain("Launch the beta");
+    expect(epics.join(" ")).not.toContain("Other goal");
   });
   expect(requests.some((value) => value.method === "goals.approve")).toBe(false);
 });
@@ -1540,7 +1560,10 @@ it("shows a plan waiting for approval and asks the goal's machine to approve it"
     ],
   );
   await render();
-  const card = container.querySelector<HTMLElement>('article[aria-label="Launch the beta"]')!;
+  // On the board the epic is a card in the column of its state: a plan to approve needs you.
+  const card = column("review").querySelector<HTMLElement>(
+    'article[aria-label="Launch the beta"]',
+  )!;
   expect(card.textContent).toContain("Plan ready");
   expect(card.querySelector('[aria-label="Plan"]')!.textContent).toContain(
     "Call the endpointin projectAfterAdd the endpoint",
@@ -1565,7 +1588,12 @@ it("shows a plan waiting for approval and asks the goal's machine to approve it"
     method: "goals.approve",
     params: { goalId: "launch" },
   });
-  expect(card.getAttribute("data-goal-status")).toBe("running");
+  // An approved epic moves to the column of its new state.
+  expect(
+    column("running")
+      .querySelector('article[aria-label="Launch the beta"]')
+      ?.getAttribute("data-goal-status"),
+  ).toBe("running");
 });
 
 it("keeps goal and dependency details reachable from a compact task card", async () => {
@@ -2275,7 +2303,7 @@ it("lists stewards in a panel with their schedule and last run", async () => {
   await render();
   // Hidden until asked for.
   expect(stewardCard()).toBeNull();
-  await pickAction(container, "Stewards");
+  await pickAction(container, "Repeats");
   const card = stewardCard();
   expect(card.textContent).toContain("on this computer");
   expect(card.textContent).toContain("Daily at");
@@ -2308,17 +2336,55 @@ it("lists stewards in a panel with their schedule and last run", async () => {
   });
 });
 
-it("has no Stewards button on a machine without stewards", async () => {
+it("shows no steward panel on a machine without stewards", async () => {
   host([], ["tasks", "tasks.todo"]);
   await render();
   await act(async () => button(container, "More actions")!.click());
   expect(button(document.querySelector('[role="menu"]')!, "Stewards")).toBeUndefined();
+  await pickAction(container, "Repeats");
+  expect(container.querySelector('section[aria-label="Stewards"]')).toBeNull();
+});
+
+it("switches between Work items, Repeats and Sprints and shows the Repeats content", async () => {
+  host([], CAPABILITIES, [], [steward()]);
+  const changes: boolean[] = [];
+  const view = (repeatsOpen: boolean) =>
+    act(async () =>
+      root.render(
+        createElement(TasksView, {
+          cwd: "/work/project",
+          recents: [],
+          onClose: vi.fn(),
+          onOpenBackgroundSession: vi.fn(),
+          repeatsOpen,
+          onRepeatsChange: (open: boolean) => changes.push(open),
+          repeats: createElement("p", { "data-repeats-slot": "" }, "Automation list"),
+        }),
+      ),
+    );
+  await view(false);
+  const tabs = () =>
+    Array.from(container.querySelectorAll('[role="tab"]'), (tab) => tab.textContent?.trim());
+  expect(tabs()).toEqual(["Work items", "Repeats", "Sprints"]);
+  expect(container.querySelector("[data-repeats-slot]")).toBeNull();
+  await pickAction(container, "Repeats");
+  // The workspace owns the route; the view asks for it and waits.
+  expect(changes).toEqual([true]);
+  await view(true);
+  expect(container.querySelector("[data-repeats-slot]")?.textContent).toBe("Automation list");
+  expect(stewardCard()).toBeTruthy();
+  // The toolbar's task actions belong to the other tabs.
+  expect(button(container.querySelector("header.task-board-toolbar")!, "More actions")).toBe(
+    undefined,
+  );
+  await pickAction(container, "Sprints");
+  expect(changes).toEqual([true, false]);
 });
 
 it("opens a steward form with auto-start off and warns when it is turned on", async () => {
   host([], CAPABILITIES);
   await render();
-  await pickAction(container, "Stewards");
+  await pickAction(container, "Repeats");
   await act(async () => button(container, "Add steward")!.click());
   const form = document.querySelector('form[aria-label="New steward"]')!;
   const auto = taskSwitch(form, "Start suggestions automatically");
@@ -2445,7 +2511,7 @@ it("does not enable automatic delivery from goal or steward preferences", async 
   const created = requests.find((request) => request.method === "goals.create")!;
   expect((created.params as any).goal.autoMerge).not.toBe(true);
 
-  await pickAction(container, "Stewards");
+  await pickAction(container, "Repeats");
   await act(async () => button(container, "Add steward")!.click());
   const stewardForm = document.querySelector('form[aria-label="New steward"]')!;
   await openAgentSettings(stewardForm);
@@ -2523,7 +2589,7 @@ it.each([
     method: "goals.create",
   },
   {
-    action: "Stewards",
+    action: "Repeats",
     form: "New steward",
     title: undefined,
     body: "Focus",
@@ -2545,7 +2611,7 @@ it.each([
     });
     await render();
     await pickAction(container, action);
-    if (action === "Stewards") await act(async () => button(container, "Add steward")!.click());
+    if (action === "Repeats") await act(async () => button(container, "Add steward")!.click());
     const form = document.querySelector<HTMLFormElement>(`form[aria-label="${label}"]`)!;
     if (title)
       await act(async () =>
@@ -2729,7 +2795,6 @@ it("disables unrelated task, goal, steward and note mutations while a board acti
     return original(command, args);
   });
   await render();
-  await pickAction(container, "Stewards");
   await act(async () => button(card("Running A"), "Stop")!.click());
   expect(stops).toEqual(["a"]);
   await act(async () => card("Running B").click());
@@ -2740,14 +2805,15 @@ it("disables unrelated task, goal, steward and note mutations while a board acti
   expect(button(notes, "Mark fixed")!.getAttribute("aria-disabled")).toBe("true");
   const goalCard = container.querySelector('article[aria-label="Launch the beta"]')!;
   expect(button(goalCard, "Approve")!.disabled).toBe(true);
-  await act(async () =>
-    container.querySelector<HTMLButtonElement>('[role="tab"][data-tab-value="backlog"]')!.click(),
-  );
+  await pickAction(container, "Repeats");
   const stewardRow = stewardCard()!;
   expect(button(stewardRow, "Run now")!.disabled).toBe(true);
   expect(
     stewardRow.querySelector<HTMLButtonElement>('button[aria-label="Enabled"]')!.disabled,
   ).toBe(true);
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('[role="tab"][data-tab-value="backlog"]')!.click(),
+  );
   await act(async () => button(panel()!, "Stop")!.click());
   expect(stops).toEqual(["a"]);
   await act(async () => release(task({ id: "a", title: "Running A", status: "blocked" })));

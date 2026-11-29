@@ -61,6 +61,7 @@ export function createRegistryRuntime(
     | "automationsService"
     | "devServersService"
     | "goalsService"
+    | "workService"
     | "stewardsService"
     | "tasksService"
     | "notesService"
@@ -270,6 +271,7 @@ export function createRegistryRuntime(
       "goals.replan": dependencies.goalsService.replan,
       "goals.cancel": dependencies.goalsService.cancel,
       "goals.delete": dependencies.goalsService.delete,
+      "work.compose": dependencies.workService.compose,
       "stewards.list": dependencies.stewardsService.list,
       "stewards.save": dependencies.stewardsService.save,
       "stewards.delete": dependencies.stewardsService.delete,

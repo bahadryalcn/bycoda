@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import type { RemoteDataState } from "./remoteDataState";
 import {
   applySessionSync,
+  type HostDescriptor,
   type HostSession,
   type HostSessionSummary,
   type RemoteMachine,
@@ -205,6 +206,63 @@ const CONNECTING_RETRY_MS = [250, 500, 1_000, 2_000, 4_000, 4_000, 4_000, 4_000]
  * readable through `cachedRemoteCapabilities`. */
 export function invalidateRemoteCapabilities(environmentId: string) {
   capabilityFetchedAt.delete(environmentId);
+  descriptorsByEnvironment.delete(environmentId);
+}
+
+const descriptorsByEnvironment = new Map<
+  string,
+  { machineId: string; at: number; descriptor: HostDescriptor }
+>();
+const descriptorLookups = new Map<string, Promise<HostDescriptor>>();
+
+/** The machine's `environment.describe` answer, shared: the status poll fills it every 15 s, a
+ * young answer is reused within `REMOTE_CAPABILITIES_TTL_MS`, and concurrent callers share one
+ * request. For callers that read the name, identity or capabilities; `fresh` forces a new ask
+ * (reconnect after a failure). The answer carries no provider filter. */
+export function describeRemoteHost(
+  machine: { id: string; environmentId: string },
+  options: { fresh?: boolean; userInitiated?: boolean } = {},
+): Promise<HostDescriptor> {
+  const { id, environmentId } = machine;
+  const known = descriptorsByEnvironment.get(environmentId);
+  if (
+    !options.fresh &&
+    known?.machineId === id &&
+    known.descriptor.environmentId === environmentId &&
+    Date.now() - known.at < REMOTE_CAPABILITIES_TTL_MS
+  )
+    return Promise.resolve(known.descriptor);
+  const key = `${id}\n${environmentId}`;
+  const pending = !options.fresh ? descriptorLookups.get(key) : undefined;
+  if (pending) return pending;
+  const lookup = remoteRequest<HostDescriptor>(
+    id,
+    "environment.describe",
+    {},
+    options.fresh === true,
+    options.userInitiated === true,
+    environmentId,
+  )
+    .then((descriptor) => {
+      recordRemoteDescriptor(id, descriptor);
+      return descriptor;
+    })
+    .finally(() => {
+      if (descriptorLookups.get(key) === lookup) descriptorLookups.delete(key);
+    });
+  descriptorLookups.set(key, lookup);
+  return lookup;
+}
+
+/** Keeps an `environment.describe` answer the caller just received for `describeRemoteHost`. */
+export function recordRemoteDescriptor(machineId: string, descriptor: HostDescriptor) {
+  if (!descriptor?.environmentId) return;
+  descriptorsByEnvironment.set(descriptor.environmentId, {
+    machineId,
+    at: Date.now(),
+    descriptor,
+  });
+  recordRemoteCapabilities(descriptor.environmentId, descriptor.capabilities);
 }
 
 /** What a machine's host last advertised in `environment.describe`. */
@@ -248,10 +306,7 @@ export function loadRemoteCapabilities(environmentId: string): Promise<string[] 
   const lookup = (async () => {
     const machine = await remoteMachineFor(environmentId);
     if (!machine) return undefined;
-    const host = await remoteRequest<{ capabilities?: unknown }>(
-      machine.id,
-      "environment.describe",
-    );
+    const host = await describeRemoteHost(machine);
     recordRemoteCapabilities(environmentId, host.capabilities);
     return cachedRemoteCapabilities(environmentId);
   })().finally(() => capabilityLookups.delete(environmentId));
@@ -1404,12 +1459,9 @@ function watchMachineStatus(machineId: string): () => void {
           ) &&
             readRemoteLifecycle(machine.environmentId).generation === generation));
       try {
-        const host = await remoteRequest<{
-          environmentId?: string;
-          capabilities?: unknown;
-        }>(machineId, "environment.describe");
+        const host = await remoteRequest<HostDescriptor>(machineId, "environment.describe");
         if (current()) {
-          if (host?.environmentId) recordRemoteCapabilities(host.environmentId, host.capabilities);
+          if (host?.environmentId) recordRemoteDescriptor(machineId, host);
           failures = 0;
           reportRemoteMachineStatus(machineId, true);
         }

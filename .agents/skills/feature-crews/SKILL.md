@@ -9,7 +9,7 @@ Keep saved teams, reusable member profiles and executing run snapshots distinct.
 
 ## Source starts
 
-- `src/features/crews/ui/page/CrewsPage.tsx`: the three tabs (Teams, Members, Work); the Work tab (`CrewWorkManager.tsx`) is the one work manager.
+- `src/features/crews/ui/page/CrewsPage.tsx`: Teams, Members; work is on the Work board, a run opens `CrewWorkManager.tsx` in a dialog.
 - `src/features/crews/ui/CrewEditor.tsx`: definition editor UI.
 - `src/features/crews/model/crewClient.ts`: client calls to the Host.
 - `host/crews/crews.ts`: Host service for definitions and runs.

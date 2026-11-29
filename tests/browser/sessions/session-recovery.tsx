@@ -97,7 +97,6 @@ function RailFixture() {
         onOpenServers={() => setSettings("servers")}
         onOpenInbox={() => setSettings("inbox")}
         onOpenNotes={() => setSettings("notes")}
-        onOpenAutomations={() => setSettings("automations")}
         onOpenTasks={() => setSettings("tasks")}
         tasksActive={settings === "tasks"}
         recoveryControl={

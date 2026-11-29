@@ -92,7 +92,7 @@ test("project creation is not offered from the crew work view", async ({ page })
   ).toBe(0);
 });
 
-type CrewsTab = "Teams" | "Members" | "Work";
+type CrewsTab = "Teams" | "Members";
 
 for (const theme of ["light", "dark"] as const)
   for (const width of [800, 1280]) {
@@ -110,8 +110,9 @@ for (const theme of ["light", "dark"] as const)
         });
       };
       await page.goto(`/tests/browser/crews/crews.html?rich&work-model&theme=${theme}`);
-      await openCrewsTab(page, "Work");
-      await capture("work-tab");
+      await openCrewWork(page);
+      await capture("work-dialog");
+      await page.keyboard.press("Escape");
       const content = await openCrewsTab(page, "Teams");
       await capture("teams");
       await content.getByRole("button", { name: "New work", exact: true }).first().click();
@@ -175,7 +176,7 @@ for (const theme of ["light", "dark"] as const)
       await member.getByRole("radio", { name: "Full access", exact: true }).press("Space");
       await expect(member.getByRole("button", { name: /^Host tools:/ })).toHaveCount(0);
       await page.goto(`/tests/browser/crews/crews.html?rich&multiple&theme=${theme}`);
-      await openCrewsTab(page, "Work");
+      await openCrewWork(page);
       await capture("work");
     });
   }
@@ -196,6 +197,17 @@ async function openCrewsTab(page: Page, tab: CrewsTab) {
   await target.click();
   await expect(content.getByRole("tabpanel")).toBeVisible();
   return content;
+}
+
+/**
+ * Opens the crew work dialog, which the Crews page shows for a requested run; the crews' full
+ * work lives on the Work board, which this fixture does not mount.
+ */
+async function openCrewWork(page: Page) {
+  await page.getByRole("button", { name: "Crew work fixture", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Crew work", exact: true });
+  await expect(dialog).toBeVisible();
+  return dialog;
 }
 
 /** Opens a saved crew's editor from its card on the Teams tab. */
@@ -219,7 +231,7 @@ async function openCrewEditorFromTeam(page: Page, name: string) {
 }
 
 async function openStart(page: Page) {
-  // The rail row's play icon; the Teams card and the Work tab header start work too.
+  // The rail row's play icon; the Teams card starts work too.
   const row = page
     .locator("aside")
     .first()
@@ -405,13 +417,13 @@ test("uncertain start keeps its receipt when closed and reopened", async ({ page
   expect(ids).toHaveLength(1);
 });
 
-test("the tab the page landed on stays after the work that needed a decision finishes", async ({
+test("the page lands on Teams and stays there after the work that needed a decision finishes", async ({
   page,
 }) => {
   await page.goto("/tests/browser/crews/crews.html?multiple");
   await page.getByRole("button", { name: "Crews page", exact: true }).click();
   const content = page.locator("[data-app-crews]");
-  await expect(content.getByRole("tab", { name: "Work", exact: true })).toHaveAttribute(
+  await expect(content.getByRole("tab", { name: "Teams", exact: true })).toHaveAttribute(
     "aria-selected",
     "true",
   );
@@ -425,7 +437,7 @@ test("the tab the page landed on stays after the work that needed a decision fin
       .first()
       .getByRole("button", { name: /^Website Crew, Needs decision/ }),
   ).toHaveCount(0, { timeout: 12000 });
-  await expect(content.getByRole("tab", { name: "Work", exact: true })).toHaveAttribute(
+  await expect(content.getByRole("tab", { name: "Teams", exact: true })).toHaveAttribute(
     "aria-selected",
     "true",
   );
@@ -684,9 +696,9 @@ for (const theme of ["light", "dark"] as const) {
     ).toBeEnabled();
   });
 }
-/** Opens the Work tab with one run selected; a crew with a single run has no list to choose from. */
+/** Opens the crew work dialog with one run selected; a crew with a single run has no list to choose from. */
 async function openWork(page: Page, runId = "run") {
-  const content = await openCrewsTab(page, "Work");
+  const content = await openCrewWork(page);
   const choice = content.locator(`[data-crew-work-choice="${runId}"]`);
   const run = content.locator(`[data-crew-run="${runId}"]`);
   await expect(choice.or(run).first()).toBeVisible();
@@ -864,19 +876,17 @@ test("opens ongoing work from the rail and starts new work once from the same cr
     .first()
     .getByRole("listitem")
     .filter({ hasText: "Website Crew" });
-  // A rail row opens the Work tab with that crew's work.
+  // A rail row opens the Work board filtered to that crew.
   await row.getByRole("button", { name: /Website Crew, Needs decision/ }).click();
-  const workTab = page.locator("[data-app-crews]");
-  await expect(workTab.getByRole("tab", { name: "Work", exact: true })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
-  await expect(workTab.locator('[data-crew-run="run"]')).toBeVisible();
-  await workTab
+  await expect(page.getByLabel("Work board")).toHaveText("crew:crew");
+  const work = await openCrewWork(page);
+  await expect(work.locator('[data-crew-run="run"]')).toBeVisible();
+  await work
     .getByRole("list", { name: "Sessions", exact: true })
     .getByRole("button", { name: /Coordinator/ })
     .click();
   await expect(page.getByLabel("Opened session")).toHaveText("lead-session");
+  await page.keyboard.press("Escape");
   await row.hover();
   await row.getByRole("button", { name: "New work with Website Crew" }).click();
   const start = page.getByRole("dialog", { name: "New task" });
@@ -940,7 +950,7 @@ test("the crew menu offers the coordinator, edit, copy and delete, and no work c
     "Delete crew",
   ])
     await expect(menu.getByRole("menuitem", { name: new RegExp(name) })).toBeVisible();
-  // Starting work is the play icon; the other work controls live in the Work tab.
+  // Starting work is the play icon; the other work controls live in the crew work view.
   await expect(
     menu.getByRole("menuitem", {
       name: /New work|Add members|Crew work|Stop work|Pause new assignments/,
@@ -951,6 +961,7 @@ test("the crew menu offers the coordinator, edit, copy and delete, and no work c
   const work = management.locator('[data-crew-run="run"]');
   await work.getByRole("button", { name: "Pause new assignments" }).click();
   await expect(work.getByRole("button", { name: "Resume work" })).toBeVisible();
+  await page.keyboard.press("Escape");
   await row.hover();
   await row.getByRole("button", { name: "Website Crew options" }).click();
   await page.getByRole("menuitem", { name: /Delete crew/ }).click();
@@ -978,7 +989,7 @@ test("work detail opens selected work with visible conversations", async ({ page
   });
   await work.getByRole("button", { name: /UI.*Awaiting acceptance/ }).click();
   await expect(page.getByLabel("Opened session")).toHaveText("ui-session");
-  // The Work tab stays where it is; another conversation opens from the same place.
+  // The work view stays where it is; another conversation opens from the same place.
   await expect(work).toBeVisible();
   await work.getByRole("button", { name: /Reviewer.*Build settings/ }).click();
   await expect(page.getByLabel("Opened session")).toHaveText("review-session");
@@ -1210,7 +1221,7 @@ test("polling keeps the selected work when another delivery becomes newest", asy
   // Wide enough that the list and the selected work sit side by side.
   await page.setViewportSize({ width: 1500, height: 900 });
   await page.goto("/tests/browser/crews/crews.html?multiple");
-  const management = await openCrewsTab(page, "Work");
+  const management = await openCrewWork(page);
   await expect(management.locator('[data-crew-run="second-run"]')).toBeVisible();
   await page.evaluate(() =>
     (window as unknown as { simulateRunUpdate: (id: string) => void }).simulateRunUpdate("run"),
@@ -1242,7 +1253,7 @@ test("narrow windows show the work list or one work at a time", async ({ page })
   await page.setViewportSize({ width: 520, height: 800 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/tests/browser/crews/crews.html?manyRuns");
-  const management = await openCrewsTab(page, "Work");
+  const management = await openCrewWork(page);
   const list = management.getByRole("list", { name: "Work list", exact: true });
   // Opened without a chosen work: the list leads and no detail column is squeezed beside it.
   await expect(list).toBeVisible();
@@ -1453,7 +1464,7 @@ for (const theme of ["light", "dark"] as const) {
       await page.getByRole("button", { name: "Crews page", exact: true }).click();
       const content = page.locator("[data-app-crews]");
       await expect(content.getByRole("heading", { name: "Crews", exact: true })).toBeVisible();
-      await expect(content.getByRole("tab")).toHaveText(["Teams", "Members", "Work"]);
+      await expect(content.getByRole("tab")).toHaveText(["Teams", "Members"]);
       await content.getByRole("tab", { name: "Teams", exact: true }).click();
       const teams = content.getByRole("list", { name: "Crews", exact: true });
       await expect(teams.getByRole("listitem").first()).toBeVisible();
@@ -1467,8 +1478,9 @@ for (const theme of ["light", "dark"] as const) {
       await expect(teams.getByRole("listitem").first()).toBeVisible();
       await content.getByRole("tab", { name: "Members", exact: true }).click();
       await expect(content.getByRole("region", { name: "Member library" })).toBeVisible();
-      await content.getByRole("tab", { name: "Work", exact: true }).click();
-      await expect(content.getByRole("tabpanel")).toBeVisible();
+      // The crews' work is on the Work board, one click from the header.
+      await content.getByRole("button", { name: "View team work", exact: true }).click();
+      await expect(page.getByLabel("Work board")).toHaveText("source:crew");
     });
   }
 }
@@ -1479,7 +1491,7 @@ test("crews are managed on the Crews page; settings no longer hold a sidebar tog
   await page.goto("/tests/browser/crews/crews.html");
   await page.getByRole("button", { name: "Crews page", exact: true }).click();
   const content = page.locator("[data-app-crews]");
-  await expect(content.getByRole("tab")).toHaveText(["Teams", "Members", "Work"]);
+  await expect(content.getByRole("tab")).toHaveText(["Teams", "Members"]);
   await expect(page.getByRole("switch", { name: "Show crews", exact: true })).toHaveCount(0);
 });
 
@@ -1493,20 +1505,20 @@ test("the Members tab changes a member's teams from its Teams menu", async ({ pa
   await expect(row.getByRole("group", { name: "Teams" })).toContainText("Website Crew");
 });
 
-test("the Work tab lists members working in another project and opens their conversation", async ({
+test("the Teams tab lists members working in another project and opens their conversation", async ({
   page,
 }) => {
   await page.goto("/tests/browser/crews/crews.html?rich&activeElsewhere");
-  const content = await openCrewsTab(page, "Work");
+  const content = await openCrewsTab(page, "Teams");
   const rows = content.getByRole("region", { name: "Elsewhere" }).getByRole("listitem");
   await expect(rows).toHaveCount(3);
   await rows.filter({ hasText: "API engineer" }).getByRole("button").first().click();
   await expect(page.getByLabel("Opened session")).toHaveText("api-session");
 });
 
-test("this project's working members are left to the Work list", async ({ page }) => {
+test("this project's working members are left to the Work board", async ({ page }) => {
   await page.goto("/tests/browser/crews/crews.html?rich");
-  const content = await openCrewsTab(page, "Work");
+  const content = await openCrewsTab(page, "Teams");
   await expect(content.getByRole("region", { name: "Fixture" })).toHaveCount(0);
 });
 
@@ -1539,13 +1551,12 @@ for (const theme of ["light", "dark"] as const) {
           path: `${evidence}/r2-rail-${theme}-${width}-${testInfo.project.name}.png`,
           animations: "disabled",
         });
-      const content = await openCrewsTab(page, "Work");
+      const content = await openCrewsTab(page, "Teams");
       await expect(
         content.getByRole("region", { name: "Elsewhere" }).getByRole("listitem"),
       ).toHaveCount(3);
       await shot("work-elsewhere");
       await noOverflow();
-      await content.getByRole("tab", { name: "Teams", exact: true }).click();
       await expect(content.getByRole("list", { name: "Crews" }).getByRole("listitem")).toHaveCount(
         2,
       );
@@ -1561,15 +1572,16 @@ for (const theme of ["light", "dark"] as const) {
       await shot("members-teams-menu");
       await page.keyboard.press("Escape");
       await noOverflow();
-      await content.getByRole("tab", { name: "Work", exact: true }).click();
-      await content.getByRole("radio", { name: "Finished", exact: true }).click();
-      await content.getByRole("button", { name: /^Audit landing page/ }).click();
-      const run = content.locator('[data-crew-run="old-run"]');
+      const work = await openCrewWork(page);
+      await work.getByRole("radio", { name: "Finished", exact: true }).click();
+      await work.getByRole("button", { name: /^Audit landing page/ }).click();
+      const run = work.locator('[data-crew-run="old-run"]');
       await expect(run.getByRole("region", { name: "Work summary" })).toBeVisible();
       const history = run.locator("summary").filter({ hasText: /^History/ });
       await history.evaluate((node) => node.scrollIntoView({ block: "start" }));
       await shot("work-finished");
       await noOverflow();
+      await page.keyboard.press("Escape");
       await content.getByRole("tab", { name: "Teams", exact: true }).click();
       await openCrewEditorFromTeam(page, "Website Crew");
       const dialog = crewEditor(page);
@@ -1747,7 +1759,7 @@ for (const theme of ["light", "dark"] as const) {
       await composer.scrollIntoViewIfNeeded();
       await shot("owner-actions");
       await page.goto(`/tests/browser/crews/crews.html?rich&multiple&theme=${theme}`);
-      const content = await openCrewsTab(page, "Work");
+      const content = await openCrewWork(page);
       await content.getByRole("radio", { name: "Finished", exact: true }).click();
       await content.getByRole("button", { name: /^Audit landing page/ }).click();
       const summary = content.getByRole("region", { name: "Work summary", exact: true });
@@ -1860,7 +1872,7 @@ for (const theme of ["light", "dark"])
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(`/tests/browser/crews/crews.html?manyRuns&theme=${theme}`);
-      const dialog = await openCrewsTab(page, "Work");
+      const dialog = await openCrewWork(page);
       const list = dialog.getByRole("list", { name: "Work list", exact: true });
       await expect(list).toBeVisible();
       await expect(dialog.getByRole("navigation", { name: "Crew work", exact: true })).toHaveCount(

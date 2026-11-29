@@ -173,9 +173,10 @@ guidance, adapted to this application's scheduler and owner-approval contracts:
 ## Find, edit and start a crew
 
 Open **Crews** from the compact rail, the command palette (**Open Crews**) or
-Ctrl/Cmd+Shift+E. The page has **Teams**, **Members** and **Work** tabs and one
-header button that follows the tab: **New crew**, **New member** or **New work**.
-It opens on **Work** when something needs a decision, otherwise on **Teams**.
+Ctrl/Cmd+Shift+E. The page has **Teams** and **Members** tabs and one header button
+that follows the tab: **New crew** or **New member**. It opens on **Teams**, which also
+lists members working elsewhere. Crew work lives on the Work board: **View team work**
+opens it filtered to crew work, and a team's menu opens it filtered to that team.
 
 **Teams** lists saved crews as cards. A card shows the crew seated around a table;
 the props on the table show whether the crew is idle, working, needs a decision or
@@ -188,7 +189,7 @@ compatible host, **Delete crew**. Deleting asks for confirmation and is blocked
 while the crew has running work.
 
 The project rail lists the same crews with overlapping member faces. A row opens
-that crew's work on the **Work** tab, the play icon starts new work, **New crew**
+that crew's work on the Work board (**Team** filter), the play icon starts new work, **New crew**
 (+) creates a crew and the options menu matches the Teams menu. The **Crews**
 heading opens the page; its separate chevron collapses or expands the list.
 
@@ -254,10 +255,11 @@ editor within the same desktop window. If another session changes the
 definition, choose **Keep edits as new crew** or **Discard edits and load
 latest**. Work already started keeps its own team snapshot and access mode.
 
-To launch, choose **New work** on a team card, the rail or the **Work** tab. The
+To launch, choose **New work** on a team card or the rail. The
 task form opens titled with the crew. Fill the work, check the project and machine,
 and start it. The first non-empty line becomes the work title. A successful launch
-starts the coordinator; select the run in **Work** to read its conversation inline.
+starts the coordinator; a task's **Open crew run** opens the run's conversation in the
+crew work dialog.
 If starting fails after the task was created, the dialog offers **Retry** for the
 created task rather than creating another.
 
@@ -321,8 +323,8 @@ tasks and conversations remain available.
 ## Crew work and conversations
 
 Open **Crew work** from the rail. In the Sessions sidebar, **Crew work** and
-**Manage** appear while the project has ongoing or paused crew work. Visit the
-**Work** tab on the Crews page for finished work.
+**Manage** appear while the project has ongoing or paused crew work. Finished crew
+work stays on the Work board under **Source: Crew**.
 
 The management dialog has a crew selector, **Ongoing** and **Finished** views,
 a search over the loaded work (shown once a view holds seven or more works) and a
