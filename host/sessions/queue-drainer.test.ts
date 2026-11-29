@@ -46,6 +46,18 @@ const timerCount = async (queues: SessionQueues) => {
   return vi.getTimerCount();
 };
 
+/**
+ * Advances in slices and lets the database answer in between. The database's boundary deadline
+ * is faked too, so one long jump over a pending real reply would read as a dead worker.
+ */
+const advance = async (queues: SessionQueues, ms: number) => {
+  for (let left = ms; left > 0; left -= 1_000) {
+    await vi.advanceTimersByTimeAsync(Math.min(left, 1_000));
+    await settle();
+    await queues.get("chat");
+  }
+};
+
 it("drains immediately when a mobile client returns its own legacy lease on resume", async () => {
   const { queues, world, enqueue } = setup();
   const before = await enqueue("chat", "mobile:one", "paused");
@@ -135,13 +147,13 @@ it("leaves a queue with a live lease to its holder and takes over once the lease
   await settle();
   expect(world.sent).toEqual([]);
   expect(await timerCount(queues)).toBe(1);
-  await vi.advanceTimersByTimeAsync(QUEUE_LEASE_TTL_MS - 1_000);
+  await advance(queues, QUEUE_LEASE_TTL_MS - 1_000);
   expect(world.sent).toEqual([]);
   // The holder keeps it alive on its heartbeat: the timer moves, nothing is sent.
   expect(await queues.renew("chat", "desktop:a", 1)).not.toBeNull();
-  await vi.advanceTimersByTimeAsync(QUEUE_LEASE_TTL_MS - 1_000);
+  await advance(queues, QUEUE_LEASE_TTL_MS - 1_000);
   expect(world.sent).toEqual([]);
-  await vi.advanceTimersByTimeAsync(2_000);
+  await advance(queues, 2_000);
   await settle();
   expect(world.sent).toEqual(["a"]);
   expect(await timerCount(queues)).toBe(0);
