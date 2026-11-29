@@ -41,9 +41,7 @@ export function SkillGroupNavList({
     );
   return (
     <>
-      {action ? (
-        <div className="flex flex-wrap items-center gap-1 px-2 pb-2">{action}</div>
-      ) : null}
+      {action ? <div className="flex flex-wrap items-center gap-1 px-2 pb-2">{action}</div> : null}
       <ul aria-label={t("Skill groups")} className="m-0 list-none p-0">
         {shown.map((group) => (
           <CollectionRow

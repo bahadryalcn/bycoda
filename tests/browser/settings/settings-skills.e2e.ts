@@ -87,6 +87,8 @@ for (const theme of ["dark", "light"]) {
         `/tests/browser/settings/settings.html?section=skills&skills=1&theme=${theme}`,
       );
       await page.getByRole("button", { name: "arc", exact: true }).click();
+      // The preview opens read-only; the Edit mode exposes the instructions editor.
+      await page.getByRole("radio", { name: "Edit", exact: true }).click();
       const editor = page.getByRole("textbox", { name: "Skill instructions", exact: true });
       await expect(editor).toBeVisible();
       await editor.fill("---\nname: arc\n---\n\n# Edited instructions\n");
@@ -125,9 +127,7 @@ for (const theme of ["dark", "light"]) {
         await page.keyboard.press("End");
         await expect(menu).toHaveAttribute(
           "aria-activedescendant",
-          (await menu
-            .getByRole("menuitem", { name: "Delete arc", exact: true })
-            .getAttribute("id"))!,
+          (await menu.getByRole("menuitem", { name: "Delete", exact: true }).getAttribute("id"))!,
         );
         await page.keyboard.press("Escape");
         await expect(menu).toBeHidden();
@@ -153,6 +153,7 @@ for (const theme of ["light", "dark"])
         `/tests/browser/settings/settings.html?section=skills&skills=1&theme=${theme}`,
       );
       await page.getByRole("button", { name: "arc", exact: true }).click();
+      await page.getByRole("radio", { name: "Edit", exact: true }).click();
       const editor = page.getByRole("textbox", { name: "Skill instructions", exact: true });
       await expect(editor).toBeVisible();
       await editor.fill("---\nname: arc\n---\n\n# Updated instructions\n");

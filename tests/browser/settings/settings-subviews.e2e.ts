@@ -160,7 +160,7 @@ for (const theme of ["light", "dark"])
       );
       await expect(page.locator(".settings-page-title")).toHaveText("Accounts and defaults");
       const tabs = page.getByRole("tablist", { name: "Models", exact: true });
-      await expect(tabs.getByRole("tab")).toHaveText(["Providers", "Background work", "Defaults"]);
+      await expect(tabs.getByRole("tab")).toHaveText(["Providers", "Defaults", "Automatic models"]);
       await tabs.getByRole("tab", { name: "Defaults", exact: true }).click();
       await expect(tabs.getByRole("tab", { name: "Defaults", exact: true })).toHaveAttribute(
         "aria-selected",
@@ -169,7 +169,7 @@ for (const theme of ["light", "dark"])
       await expect(
         page
           .getByRole("tablist", { name: "Settings categories", exact: true })
-          .getByRole("tab", { name: "Background work", exact: true }),
+          .getByRole("tab", { name: "Automatic models", exact: true }),
       ).toHaveCount(0);
       await expect(
         page
@@ -182,7 +182,7 @@ for (const theme of ["light", "dark"])
         exact: true,
       });
       const allProjects = scope.getByRole("radio", { name: "All projects", exact: true });
-      const oneProject = scope.getByRole("radio", { name: "One project", exact: true });
+      const oneProject = scope.getByRole("radio", { name: "Groups and projects", exact: true });
       await expect(allProjects).toBeChecked();
       await expect(scope).toBeInViewport();
       const capture = async (state: string) => {
@@ -195,13 +195,18 @@ for (const theme of ["light", "dark"])
       };
       await capture("defaults");
       await oneProject.click();
-      // Choosing One project opens the shared project picker.
+      // Choosing Groups and projects opens the multi-select picker, which stays open until Done.
       const projects = page.getByRole("option");
       await expect(projects.first()).toBeVisible();
       await capture("default-scope");
       await projects.first().click();
+      await expect(projects.first()).toHaveAttribute("aria-selected", "true");
+      await page.getByRole("button", { name: "Done", exact: true }).click();
       await expect(oneProject).toBeChecked();
-      await expect(page.getByRole("button", { name: /^Switch project/ })).toBeVisible();
+      // The trigger now names the chosen target and reopens the picker.
+      await expect(
+        scope.locator("xpath=..").locator('button[aria-haspopup="dialog"]'),
+      ).toBeVisible();
       await capture("project-scope");
       await allProjects.click();
       await expect(allProjects).toBeChecked();

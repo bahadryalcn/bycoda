@@ -6,6 +6,7 @@ import type {
 import { assistantJobProjectIds, assistantJobVisible } from "../../assistant/model/assistantJobs";
 import { classifyCommandFailure } from "../../connections/public/connections";
 import { withTimeout } from "../../../shared/lib/withTimeout";
+import { errorText } from "../../../shared/lib/errors";
 import { formatVoiceOpenWork } from "./voiceOpenWork";
 import { verifiedAssistantJobDeleteReview } from "../../assistant/model/assistantJobDeletion";
 import type { AssistantJobDeleteReview } from "../../../shared/model/host-contracts/assistant";
@@ -501,9 +502,7 @@ export class VoiceAssistantControls {
           // A refusal changed nothing: say why, and let the owner retry the same words.
           if (classifyCommandFailure(error) === "uncertain") throw error;
           attempted = false;
-          throw new Error(
-            `Bu iş yapılamadı: ${error instanceof Error ? error.message : String(error)}`,
-          );
+          throw new Error(`The job could not be changed: ${errorText(error)}`);
         });
         if (
           !response.job ||

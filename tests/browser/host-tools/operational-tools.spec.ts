@@ -144,9 +144,11 @@ test("long translated controls fit a narrow panel at increased text scale", asyn
     document.documentElement.style.fontSize = "125%";
   });
   await page.getByRole("button", { name: "Geräteoptionen", exact: true }).click();
+  // The longest translated control left in the options menu (the accessibility snapshot button
+  // moved out of it when DeviceRail was reworked).
   await expect(
-    page.getByRole("button", { name: "Schnappschuss der Barrierefreiheit" }),
-  ).toBeVisible();
+    page.getByRole("button", { name: "Gerät zur Unterhaltung hinzufügen", exact: true }),
+  ).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await mkdir(evidence, { recursive: true });
   await page.screenshot({ path: `${evidence}/devices-de-390-large-text.png`, fullPage: true });

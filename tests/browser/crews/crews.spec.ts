@@ -68,6 +68,9 @@ for (const theme of ["light", "dark"] as const) {
       await page.screenshot({
         path: `temp/verification/2026-11-11-crew-pickers/picker-${theme}-${width}.png`,
       });
+      // The work view is a dialog now; close it so the rail row behind it can start new work.
+      await page.keyboard.press("Escape");
+      await expect(management).toHaveCount(0);
       const start = await openStart(page);
       await expect(project(start)).toHaveCount(0);
       await expect(page.getByRole("button", { name: "New project…", exact: true })).toHaveCount(0);
@@ -116,7 +119,8 @@ for (const theme of ["light", "dark"] as const)
       const content = await openCrewsTab(page, "Teams");
       await capture("teams");
       await content.getByRole("button", { name: "New work", exact: true }).first().click();
-      const task = page.getByRole("dialog", { name: "New task", exact: true });
+      const task = page.getByRole("dialog", { name: "New work", exact: true });
+      await expect(task.getByRole("form", { name: "New task", exact: true })).toBeVisible();
       await expect(task.getByRole("textbox", { name: "Task title", exact: true })).toBeVisible();
       await expect(task.locator(".task-form-body")).toHaveCSS("padding-left", "16px");
       await expect(task.locator("[data-modal-actions]")).toBeVisible();
@@ -238,7 +242,8 @@ async function openStart(page: Page) {
     .getByRole("listitem")
     .filter({ hasText: "Website Crew" });
   await row.getByRole("button", { name: "New work with Website Crew" }).click();
-  return page.getByRole("dialog", { name: "New task", exact: true });
+  // The shared work composer's dialog is titled "New work"; its form names the record "New task".
+  return page.getByRole("dialog", { name: "New work", exact: true });
 }
 
 test("a new review shows current activity and opens the current reviewer", async ({ page }) => {
@@ -889,7 +894,7 @@ test("opens ongoing work from the rail and starts new work once from the same cr
   await page.keyboard.press("Escape");
   await row.hover();
   await row.getByRole("button", { name: "New work with Website Crew" }).click();
-  const start = page.getByRole("dialog", { name: "New task" });
+  const start = page.getByRole("dialog", { name: "New work", exact: true });
   // The crew is known, so the form names it in its context and offers no crew or Access row; the roster lives in the crew editor.
   await start
     .locator("summary")

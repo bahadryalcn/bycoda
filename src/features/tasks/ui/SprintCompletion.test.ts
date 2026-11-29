@@ -89,7 +89,9 @@ it("moves preselected work to the backlog without a planned sprint", async () =>
 
 it("sends an explicit empty selection when the owner keeps all work in the sprint", async () => {
   const { onComplete, submit } = await open([sprint("one", "active"), sprint("next", "planned")]);
-  await act(async () => document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+  await act(async () =>
+    document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(),
+  );
   await submit();
   expect(onComplete).toHaveBeenCalledWith({ rollover: { taskKeys: [], targetSprintId: null } });
 });

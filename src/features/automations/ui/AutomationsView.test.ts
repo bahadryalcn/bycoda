@@ -64,9 +64,7 @@ it("keeps an unfocused assistant reveal paused, then opens its exact Host row wh
     expect(lists).not.toHaveBeenCalled();
     expect(invoke).not.toHaveBeenCalled();
     await act(async () => focusManager.setFocused(true));
-    await vi.waitFor(() =>
-      expect(shownName()).toBe(row.name),
-    );
+    await vi.waitFor(() => expect(shownName()).toBe(row.name));
     expect(props.onLaunch).not.toHaveBeenCalled();
     expect(
       invoke.mock.calls.some(
@@ -1110,7 +1108,10 @@ it("keeps same-ID local and host automations independent and preserves the host 
     expect(composer).not.toBeNull();
     // It keeps its project: the chip is text, not a picker.
     expect(composer.querySelector('button[aria-label^="Project"]')).toBeNull();
-    await changeInput(composer.querySelector<HTMLInputElement>('input[aria-label="Title"]')!, "Edited host A");
+    await changeInput(
+      composer.querySelector<HTMLInputElement>('input[aria-label="Title"]')!,
+      "Edited host A",
+    );
     await act(async () =>
       composer.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
     );

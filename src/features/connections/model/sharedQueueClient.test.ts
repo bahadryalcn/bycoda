@@ -5,11 +5,7 @@ import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import { SessionQueues } from "../../../../host/sessions/session-queue";
 import { invoke } from "@tauri-apps/api/core";
-import {
-  pruneDeadWindowQueues,
-  SharedQueueClient,
-  type QueueTransport,
-} from "./sharedQueueClient";
+import { pruneDeadWindowQueues, SharedQueueClient, type QueueTransport } from "./sharedQueueClient";
 import type { Attachment } from "../../sessions/model/session";
 import {
   queuePayloads,
@@ -17,10 +13,7 @@ import {
   sweepOrphanQueuePayloads,
   type QueuePayloadStore,
 } from "./sharedQueuePayloads";
-import {
-  createMemoryDurableStore,
-  type DurableClientStore,
-} from "./durableClientStore";
+import { createMemoryDurableStore, type DurableClientStore } from "./durableClientStore";
 const durable = vi.hoisted(() => ({ store: undefined as unknown as DurableClientStore }));
 vi.mock("./durableClientStore", async (original) => ({
   ...(await original<typeof import("./durableClientStore")>()),
@@ -589,8 +582,7 @@ it("adopts only the global references a retired closed-window owner actually hel
     // The Host also holds a claim the closed window's ledger never recorded.
     if (method === "attachments.claims")
       return {
-        claims:
-          params.ownerId === oldOwner ? [{ id: "host-only-file", claimId: "lost-save" }] : [],
+        claims: params.ownerId === oldOwner ? [{ id: "host-only-file", claimId: "lost-save" }] : [],
       } as never;
     return { messages: [], revision: 0 } as never;
   };
@@ -1502,7 +1494,11 @@ describe("pasted images of queued messages", () => {
   const owner = (id: string) => `bycoda:shared-queue:v2:${JSON.stringify(["host", "chat", id])}`;
   /** The saved record of a window, as the durable store holds it. */
   const savedRecord = async (id: string) =>
-    (await durable.store.read<{ desired: { messages: { attachments: object[] }[] } }>(JSON.stringify(["host", "chat", id])))?.value;
+    (
+      await durable.store.read<{ desired: { messages: { attachments: object[] }[] } }>(
+        JSON.stringify(["host", "chat", id]),
+      )
+    )?.value;
   const paste = (id: string, data: string) => ({
     id,
     name: `${id}.png`,

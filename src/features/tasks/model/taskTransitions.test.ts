@@ -163,7 +163,11 @@ describe("background transitions", () => {
   it("translates the notification text", async () => {
     await setLanguagePreference("tr");
     try {
-      const failed = automation({ lastRunStatus: "failed", lastRunError: "Timed out", lastRunAt: 20 });
+      const failed = automation({
+        lastRunStatus: "failed",
+        lastRunError: "Timed out",
+        lastRunAt: 20,
+      });
       expect(messages({ automations: [automation()] }, { automations: [failed] })).toEqual([
         "automations/failed: Otomasyon başarısız oldu: Nightly audit — Timed out",
       ]);

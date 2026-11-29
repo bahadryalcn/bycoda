@@ -352,7 +352,7 @@ it("classifies Epic/Automation item copies separately from unrelated items and r
   const pool = new HostBulkTransfers({ environmentId: "fixture" });
   try {
     for (const [method, field, prefix, deleteKeys] of [
-      ["epics.create", "goal", "goal", epicBulkDeleteKeys],
+      ["epics.create", "epic", "goal", epicBulkDeleteKeys],
       ["automations.save", "automation", "automation", automationBulkDeleteKeys],
     ] as const) {
       const affected = pool.begin(

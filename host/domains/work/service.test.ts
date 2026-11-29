@@ -14,7 +14,7 @@ const draft = {
 };
 
 function service(authorized = true) {
-  const compose = vi.fn(async () => ({ kind: "task" as const, id: "work-a" }));
+  const compose = vi.fn(async (_draft: unknown) => ({ kind: "task" as const, id: "work-a" }));
   const work = createHostWorkService({
     withAuthorization: async (check, run) => {
       if (!(await check())) throw new Error("denied");

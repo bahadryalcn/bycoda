@@ -402,15 +402,17 @@ function MessageBubblesFixture() {
   );
 }
 
+// A usage limit no longer offers Details (its title and reset line say it all), so the long
+// diagnostic payload rides on a non-limit provider failure that still does.
 const technicalError = JSON.stringify({
   error: {
-    type: "rate_limit_error",
-    message: "Weekly usage limit reached. Choose another account.",
+    type: "api_error",
+    message: "Provider quota check failed. Choose another account.",
   },
   request_id: "req_weekly_42",
   diagnostic: "Aleksandra Wiśniewska-Kowalczyk / çalışma alanı / الحساب 👩🏽‍💻\n".repeat(80),
 });
-const rawTechnicalError = `API Error: HTTP 429 ${technicalError}`;
+const rawTechnicalError = `API Error: HTTP 502 ${technicalError}`;
 Object.assign(window, { fixtureTechnicalError: rawTechnicalError });
 
 function TechnicalErrorsFixture() {
@@ -420,6 +422,12 @@ function TechnicalErrorsFixture() {
         blocks={[
           { id: "technical-prompt", role: "user", text: "Continue the project review" },
           { id: "technical-error", role: "system", notice: "error", text: rawTechnicalError },
+          {
+            id: "usage-limit-error",
+            role: "system",
+            notice: "error",
+            text: 'API Error: HTTP 429 {"error":{"type":"rate_limit_error","message":"Weekly usage limit reached. Choose another account."}}',
+          },
           {
             id: "provider-error",
             role: "system",

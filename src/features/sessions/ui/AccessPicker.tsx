@@ -64,13 +64,12 @@ export function AccessPicker({
                   size="sm"
                   iconOnly
                   label={current.label}
+                  startIcon={selected[0]?.icon}
                   selected={open}
                   data-access-picker-trigger=""
                   data-access-picker-compact=""
                   onMouseDown={(event) => event.preventDefault()}
-                >
-                  {selected[0]?.icon}
-                </Button>
+                />
               )
             : undefined
         }

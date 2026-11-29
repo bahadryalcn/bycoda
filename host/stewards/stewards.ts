@@ -1,5 +1,8 @@
 import { AutomationSkipError, type HostAutomations } from "../automations/automations";
-import { migrateSteward, type StoredSteward as StoredDefinition } from "../automations/steward-migration";
+import {
+  migrateSteward,
+  type StoredSteward as StoredDefinition,
+} from "../automations/steward-migration";
 import { routingRun, type RoutedRun } from "../tasks/model-routing";
 import { bindSessionWork } from "../work/session-adapter";
 import { parseHostSteward } from "./routing-input";

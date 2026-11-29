@@ -2,7 +2,10 @@ import {
   parseWorkDraft,
   WorkComposeParamsSchema,
 } from "../../../src/shared/model/host-contracts/work-draft";
-import type { WorkComposeResult, WorkDraft } from "../../../src/shared/model/host-contracts/work-draft";
+import type {
+  WorkComposeResult,
+  WorkDraft,
+} from "../../../src/shared/model/host-contracts/work-draft";
 import { assertDomainAuthority, type HostDomainContext } from "../context";
 
 export interface HostWorkServicePorts {
@@ -18,8 +21,7 @@ export function createHostWorkService(ports: HostWorkServicePorts) {
       await assertDomainAuthority(context);
       const parsed = WorkComposeParamsSchema.safeParse(raw);
       // The first reason, as the form shows it next to the field the issue path names.
-      if (!parsed.success)
-        throw new Error(parsed.error.issues[0]?.message ?? "Invalid work draft");
+      if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid work draft");
       // The cross-field rules (projects per shape, repeat, crew) on top of the structure.
       const draft = parseWorkDraft(parsed.data.draft);
       // An accepted creation outlives a cancelled waiter; the live grant guards every write.

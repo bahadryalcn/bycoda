@@ -13,6 +13,8 @@ const options = {
   loader: { ".ps1": "text", ".md": "text" },
   define: { "import.meta.hot": "undefined" },
   sourcemap: true,
+  // Optional in `debug`; without this a node_modules folder above the checkout gets bundled.
+  external: ["supports-color"],
 };
 await build({
   ...options,

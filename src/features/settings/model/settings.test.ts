@@ -881,6 +881,7 @@ describe("settings search", () => {
       ...(IS_LINUX ? [] : ["Window glass"]),
       "Blur radius",
       "Main pane opacity",
+      "Panel and menu blur",
       "Reading look",
       "Sidebar opacity",
       "Your message opacity",

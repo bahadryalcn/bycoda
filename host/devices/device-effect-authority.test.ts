@@ -532,13 +532,17 @@ it.each(["ios", "android"] as const)(
     discovery.mockImplementation(async (id) => device(id, platform));
     const output = JSON.stringify({ success: true });
     const command = vi.spyOn(processes, "deviceCommand").mockResolvedValue(output);
-    const track = vi.fn(<T>(work: Promise<T>) => work);
+    const track = vi.fn((work: unknown) => work);
     try {
       await expect(
-        host.action("target", { type: "appearance", mode: "dark" }, {
-          authorized: () => true,
-          track,
-        }),
+        host.action(
+          "target",
+          { type: "appearance", mode: "dark" },
+          {
+            authorized: () => true,
+            track: track as unknown as <T>(work: Promise<T>) => Promise<T>,
+          },
+        ),
       ).resolves.toBe(output);
       await expect(
         host.action("target", { type: "textSize", size: "default" }, { authorized: () => true }),

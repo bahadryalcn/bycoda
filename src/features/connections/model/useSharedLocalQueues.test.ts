@@ -181,11 +181,13 @@ it("drains a restored inline image without copying its bytes into a full WebView
   ];
   // The saved record never holds image bytes: a write that carries them is refused.
   const save = durable.store.write.bind(durable.store);
-  const storage = vi.spyOn(durable.store, "write").mockImplementation(async (key, value, version) => {
-    if (JSON.stringify(value).includes('"data":"YWJj"'))
-      throw new DOMException("Storage quota exceeded", "QuotaExceededError");
-    return save(key, value, version);
-  });
+  const storage = vi
+    .spyOn(durable.store, "write")
+    .mockImplementation(async (key, value, version) => {
+      if (JSON.stringify(value).includes('"data":"YWJj"'))
+        throw new DOMException("Storage quota exceeded", "QuotaExceededError");
+      return save(key, value, version);
+    });
   try {
     await mount();
     expect(sharedLocalQueueReady("chat")).toBe(true);

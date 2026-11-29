@@ -58,8 +58,7 @@ export function defaultsTargetOptions(
   machineName: (environmentId: string) => string | undefined,
 ): PickerOption[] {
   const members = new Map<string, number>();
-  for (const owner of Object.values(assignments))
-    members.set(owner, (members.get(owner) ?? 0) + 1);
+  for (const owner of Object.values(assignments)) members.set(owner, (members.get(owner) ?? 0) + 1);
   const options: PickerOption[] = groups.map((group) => {
     const count = members.get(group.id) ?? 0;
     return {

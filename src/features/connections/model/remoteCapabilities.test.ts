@@ -86,7 +86,10 @@ it("shares one describe between concurrent callers and reuses it within the TTL"
     await remoteMachineFor("env-c");
     invalidateRemoteCapabilities("env-c");
     const machine = { id: "m1", environmentId: "env-c" };
-    const [one, two] = await Promise.all([describeRemoteHost(machine), describeRemoteHost(machine)]);
+    const [one, two] = await Promise.all([
+      describeRemoteHost(machine),
+      describeRemoteHost(machine),
+    ]);
     expect(one).toBe(two);
     expect(describes).toBe(1);
     await describeRemoteHost(machine);

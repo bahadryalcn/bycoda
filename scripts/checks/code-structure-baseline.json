@@ -305,7 +305,6 @@
       "cross-feature-deep-import": 1
     },
     "src/features/crews/ui/CrewRailSection.tsx": {
-      "cross-feature-deep-import": 1,
       "feature-imports-app": 1
     },
     "src/features/crews/ui/CrewSessions.tsx": {

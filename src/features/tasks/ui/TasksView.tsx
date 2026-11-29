@@ -724,15 +724,11 @@ function TasksContent({
 
   /** Opens "New work"; `plan` opens it on Plan first, seeded by "Plan this" with a task's words,
    * project and machine. */
-  const beginCreate = (
-    plan?: { seed?: { title: string; prompt: string; cwd: string; machineId: string } },
-  ) => {
+  const beginCreate = (plan?: {
+    seed?: { title: string; prompt: string; cwd: string; machineId: string };
+  }) => {
     const seed = plan?.seed;
-    if (
-      !seed &&
-      projectFilter !== "all" &&
-      (!scopedCwd || isProjectLockedIn(lock, scopedCwd))
-    ) {
+    if (!seed && projectFilter !== "all" && (!scopedCwd || isProjectLockedIn(lock, scopedCwd))) {
       setError(taskClientErrors.machine());
       return;
     }

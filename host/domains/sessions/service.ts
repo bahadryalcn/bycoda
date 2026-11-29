@@ -407,7 +407,9 @@ export function createSessionReadService<
      * so a desktop-owned session (not in the host store) serves its files too.
      */
     attachmentView(sessionId: string, context: SessionDomainContext) {
-      return read(context, async () => load(sessionId, await ports.nativeProjection.watch(sessionId)));
+      return read(context, async () =>
+        load(sessionId, await ports.nativeProjection.watch(sessionId)),
+      );
     },
     inlineVisual(params: LegacyParams, context: SessionDomainContext) {
       return read(context, async () => {

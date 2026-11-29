@@ -282,9 +282,15 @@ export function TranslationResultDialog({
                   {pending ? (reprompt ? t("Rewriting…") : t("Translating…")) : null}
                   {/* The count appears once a wait is noticeable; "0s" beside the spinner is noise. */}
                   {pending && elapsed >= 2 ? (
-                    <span aria-hidden="true" className={styles.elapsed}>
+                    <Text
+                      as="span"
+                      size="inherit"
+                      tone="muted"
+                      aria-hidden="true"
+                      className="tabular-nums"
+                    >
                       {elapsed}s
-                    </span>
+                    </Text>
                   ) : null}
                 </span>
               </Text>

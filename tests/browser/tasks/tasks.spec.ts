@@ -157,7 +157,7 @@ for (const width of [1280, 800])
       ).toBe(0);
       await bulk.getByRole("button", { name: "Finish selection", exact: true }).click();
       await page.getByRole("button", { name: "New task", exact: true }).click();
-      const form = page.getByRole("dialog", { name: "New task", exact: true });
+      const form = page.getByRole("dialog", { name: "New work", exact: true });
       await form.getByLabel("Task title", { exact: true }).fill("Verify release packaging");
       await form
         .getByLabel("Description", { exact: true })
@@ -362,6 +362,8 @@ for (const width of [1280, 800])
       await capture("projects-scrolled");
       await allProjects.click();
       await page.keyboard.press("Escape");
+      // The list shows an epic as a parent row; the board keeps its full card.
+      await page.getByRole("radio", { name: "Board view", exact: true }).check();
       await openEpics(page);
       const epic = page.getByRole("article", { name: "Mobile workspace refresh", exact: true });
       await expect(epic).toBeVisible();
@@ -637,6 +639,8 @@ for (const width of [800, 1280])
         path: `temp/verification/task-ops-visual/${theme}-${width}-stewards.png`,
         animations: "disabled",
       });
+      // Stewards live on Repeats; the count chips belong to Work items.
+      await page.getByRole("tab", { name: "Work items", exact: true }).click();
       const counts = page.getByRole("region", { name: "Task counts", exact: true });
       await expect(counts).toBeVisible();
       await counts.getByRole("button", { name: /^Agent time today ·/ }).click();
@@ -848,6 +852,7 @@ for (const { width, theme } of [
       ),
       animations: "disabled",
     });
+    await form.getByRole("radio", { name: "Later", exact: true }).click();
     await form.getByRole("button", { name: "Add to To do", exact: true }).click();
     await expect.poll(() => mutations(page)).toHaveLength(1);
     const input = (await mutations(page))[0].args.params!.task!;
@@ -1540,8 +1545,8 @@ async function taskMenuAction(page: Page, card: Locator, name: string) {
 }
 async function mutations(page: Page) {
   return page.evaluate(() =>
-    (window as unknown as { taskFixtureCalls: HostCall[] }).taskFixtureCalls.filter(
-      (call) => ["tasks.save", "epics.create", "work.compose"].includes(String(call.args.method)),
+    (window as unknown as { taskFixtureCalls: HostCall[] }).taskFixtureCalls.filter((call) =>
+      ["tasks.save", "epics.create", "work.compose"].includes(String(call.args.method)),
     ),
   );
 }
@@ -1568,7 +1573,9 @@ async function fillTask(form: Locator) {
     .fill("Finish the fixture task without stopping.");
 }
 async function fillEpic(form: Locator) {
-  await form.getByRole("textbox", { name: "Title", exact: true }).fill("Finish the selected projects");
+  await form
+    .getByRole("textbox", { name: "Title", exact: true })
+    .fill("Finish the selected projects");
   await form
     .getByRole("combobox", { name: "Description", exact: true })
     .fill("Plan and complete the selected projects on this machine.");
@@ -1652,7 +1659,10 @@ test("an unavailable local host does not silently start a task remotely", async 
   const form = await start(page, "task", "?noLocal");
   await fillTask(form);
   await expect(form.getByRole("button", { name: "Start", exact: true })).toBeDisabled();
+  // One primary action: Later renames it "Add to To do", still blocked without a host.
+  await form.getByRole("radio", { name: "Later", exact: true }).click();
   await expect(form.getByRole("button", { name: "Add to To do", exact: true })).toBeDisabled();
+  await form.getByRole("radio", { name: "Now", exact: true }).click();
   expect(await mutations(page)).toEqual([]);
   await choose(page, machine(form), "Demo MacBook");
   await choose(page, project(form), "remote-api");
@@ -1695,7 +1705,7 @@ test("project discovery errors have an in-form retry", async ({ page }) => {
   await form.getByRole("button", { name: "Try again", exact: true }).click();
   await expect(form.getByRole("alert")).toHaveCount(0);
   await choose(page, project(form), "remote-api");
-  await expect(form.locator("[data-epic-project]")).toHaveCount(1);
+  await expect(project(form)).toHaveAccessibleName("Project: remote-api");
 });
 
 test("task and epic controls stay inside a narrow viewport", async ({ page }, testInfo) => {
@@ -2055,7 +2065,7 @@ test("compact task form keeps advanced choices and long instructions manageable"
     .getByRole("combobox", { name: "Description", exact: true })
     .boundingBox())!;
   expect(prompt.height).toBeLessThanOrEqual(225);
-  await expect(form.getByRole("button", { name: "Add to To do", exact: true })).toBeVisible();
+  await expect(form.getByRole("button", { name: "Start", exact: true })).toBeVisible();
   await page.screenshot({
     path: resolve("temp/verification/2026-10-18-tasks-redesign/form-390-dark.png"),
     animations: "disabled",

@@ -69,3 +69,14 @@ export async function saveProviderDefaults(
     return state;
   }, "critical");
 }
+
+/** The persistence port of the provider-defaults domain service. */
+export const providerDefaultsPorts = (store: ProviderDefaultsStore) => ({
+  read: () => readProviderDefaults(store),
+  save: (
+    document: MachineProviderDefaults,
+    expectedVersion: number,
+    savedBy: string,
+    authorize: () => Promise<void>,
+  ) => saveProviderDefaults(store, document, expectedVersion, savedBy, authorize),
+});

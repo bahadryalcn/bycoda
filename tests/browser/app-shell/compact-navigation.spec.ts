@@ -584,14 +584,7 @@ test("compact navigation keeps workspace tabs in place and stacks app tool short
     name: "Projects and groups",
     exact: true,
   });
-  const toolNames = [
-    "Crews",
-    "Servers",
-    "Notes",
-    "Social Media",
-    "Work",
-    "Assistant",
-  ];
+  const toolNames = ["Crews", "Servers", "Notes", "Social Media", "Work", "Assistant"];
   const tabs = page.locator('aside [role="tablist"][aria-label="Workspace"]');
   // A tab keeps its caption first; Sessions appends its working count.
   const tabNamed = (label: string) =>
@@ -622,7 +615,7 @@ test("compact navigation keeps workspace tabs in place and stacks app tool short
         previousBottom = bounds.y + bounds.height;
       }
       const recovery = rail.getByRole("button", { name: "Recovered sessions (8)", exact: true });
-      const recent = rail.getByRole("button", { name: "Last sessions", exact: true });
+      const recent = rail.getByRole("button", { name: "All sessions", exact: true });
       await expect(recovery).toBeInViewport();
       await expect(recent).toBeInViewport();
       expect(await recovery.locator("svg").innerHTML()).not.toBe(
@@ -691,8 +684,8 @@ test("compact navigation keeps workspace tabs in place and stacks app tool short
   );
   const settings = rail.getByRole("button", { name: "Settings", exact: true });
   await expect(settings).toBeInViewport();
-  await rail.getByRole("button", { name: "Last sessions", exact: true }).scrollIntoViewIfNeeded();
-  await expect(rail.getByRole("button", { name: "Last sessions", exact: true })).toBeInViewport();
+  await rail.getByRole("button", { name: "All sessions", exact: true }).scrollIntoViewIfNeeded();
+  await expect(rail.getByRole("button", { name: "All sessions", exact: true })).toBeInViewport();
   await expect(settings).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath("navigation-light-800-short.png") });
   await page.setViewportSize({ width: 1000, height: 800 });
@@ -761,7 +754,7 @@ test("workspace header keeps location before session tools and holds no window n
       ? header
           .getByRole("button", { name: "Switch worktree", exact: true })
           .getByText("bycoda", { exact: true })
-      : header.getByText("Last sessions", { exact: true });
+      : header.getByText("All sessions", { exact: true });
     // Back, Forward and the sidebar toggle live in the window title bar, not the pane or rail.
     const windowControls = ["Back", "Forward", "Toggle sidebar"];
     for (const name of windowControls) {

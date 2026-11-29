@@ -178,9 +178,6 @@
     "src/features/sessions/ui/ToolInspectionSplitDiff.module.css": {
       "feature-typography": 1
     },
-    "src/features/sessions/ui/TranslationResultDialog.module.css": {
-      "feature-typography": 1
-    },
     "src/features/sessions/ui/UserLinkPreview.tsx": {
       "aria-label-without-role": 1,
       "surface-style": 1
@@ -348,12 +345,12 @@
     "src/features/tasks/ui/task-detail.css": {
       "shared-internal-selector": 5
     },
-    "src/features/tasks/ui/task-form.css": {
-      "shared-internal-selector": 2
-    },
     "src/features/tasks/ui/task-epics.css": {
       "feature-typography": 1,
       "shared-internal-selector": 7
+    },
+    "src/features/tasks/ui/task-form.css": {
+      "shared-internal-selector": 2
     },
     "src/features/tasks/ui/task-ops.css": {
       "shared-internal-selector": 2

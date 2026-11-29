@@ -52,7 +52,8 @@ for (const [theme, width] of ["dark", "light"].flatMap((theme) =>
 
     await session.hover();
     // The detail card puts the last-activity age beside the status instead of labelling it.
-    await expect(tooltip).toContainText(/StatusInterrupted\s*2m/);
+    // Ages come from a shared minute clock, so three minutes reads 2m, or 3m once it has ticked.
+    await expect(tooltip).toContainText(/StatusInterrupted\s*[23]m/);
     await page.screenshot({ path: path.join(directory, `${theme}-${width}-session.png`) });
 
     await page.locator('[data-project-path="/fixture/demo-repo"] [data-project-primary]').hover();
@@ -691,7 +692,7 @@ test("compact Last Sessions button opens workspace", async ({ page }) => {
   await page.goto("/tests/browser/sessions/session-row-layout.html", {
     waitUntil: "domcontentloaded",
   });
-  await page.getByRole("button", { name: "Last sessions", exact: true }).click();
+  await page.getByRole("button", { name: "All sessions", exact: true }).click();
   await expect(page.locator('[data-session-card="row-demo"]')).toBeVisible();
   await expect(page.getByRole("status", { name: "Last Sessions mode" })).toHaveText("true");
 });
@@ -831,7 +832,7 @@ for (const light of [false, true]) {
         { waitUntil: "domcontentloaded" },
       );
       // Last Sessions has no current project, so its new-session action is the project choice.
-      const create = page.getByRole("button", { name: "Choose project", exact: true });
+      const create = page.getByRole("button", { name: "New session", exact: true });
       await create.click();
       const dialog = page.getByRole("dialog", { name: "New session in" });
       const search = dialog.getByRole("combobox", { name: "Search projects" });
@@ -954,7 +955,7 @@ test("new session accepts explicit current project and preserves project-local d
   await page.goto("/tests/browser/sessions/session-row-layout.html?global", {
     waitUntil: "domcontentloaded",
   });
-  await page.getByRole("button", { name: "Choose project", exact: true }).click();
+  await page.getByRole("button", { name: "New session", exact: true }).click();
   await page.getByRole("option", { name: /^bycoda/ }).click();
   await expect(page.getByRole("status", { name: "Created sessions" })).toHaveText("1");
   await expect(page.getByRole("status", { name: "Created project" })).toHaveText("/fixture/bycoda");
@@ -973,7 +974,7 @@ test("new session retains selector and error when selected project becomes unava
   await page.goto("/tests/browser/sessions/session-row-layout.html?global&create-error", {
     waitUntil: "domcontentloaded",
   });
-  await page.getByRole("button", { name: "Choose project", exact: true }).click();
+  await page.getByRole("button", { name: "New session", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "New session in" });
   await dialog.getByRole("option", { name: /^demo-repo/ }).click();
   await expect(dialog.getByText("Could not create session.", { exact: true })).toBeVisible();
@@ -1477,7 +1478,7 @@ for (const theme of ["light", "dark"]) {
       await expect(list.getByRole("heading")).toHaveCount(0);
       await expect(rows.first()).toHaveAttribute("data-session-card", "row-long");
       await expect(rows.last()).toHaveAttribute("data-session-card", "row-demo");
-      await page.getByRole("heading", { name: "Last sessions", exact: true }).click();
+      await page.getByRole("heading", { name: "All sessions", exact: true }).click();
       await expect(menu).toBeHidden();
       await rows.last().locator("[data-session-select]").click();
       await expect(page.getByRole("status", { name: "Selected session" })).toHaveText("row-demo");
@@ -1655,8 +1656,9 @@ for (const theme of ["light", "dark"]) {
           animations: "disabled",
         });
 
-      // Headers show each project's full size before any of its rows are loaded.
-      await expect(headers.first()).toContainText("75");
+      // Headers carry status marks only; a project total next to the spinner read as a working count.
+      await expect(headers.first()).toContainText("p01");
+      await expect(headers.first()).not.toContainText("75");
       await expect.poll(loadedCount).toBeGreaterThan(0);
       await page.waitForTimeout(500);
       const initial = await loadedCount();

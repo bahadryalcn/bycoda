@@ -15,7 +15,9 @@ export function InterfaceSection({ appearance }: { appearance: AppearanceSetting
       <InterfaceReadabilityGroup appearance={appearance} />
       <InterfaceBehaviorGroup appearance={appearance} />
       <ScrollbarGroup />
-      <AppearanceSaveFeedback settingIds={["ui-scale", "diff-palette", "scrollbar-style", "glass-blur"]} />
+      <AppearanceSaveFeedback
+        settingIds={["ui-scale", "diff-palette", "scrollbar-style", "glass-blur"]}
+      />
     </AppearanceSection>
   );
 }

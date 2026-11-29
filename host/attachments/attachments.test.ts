@@ -205,11 +205,20 @@ it("reads a desktop attachment from its recorded path when the store holds no co
   const { store } = fixture();
   const path = join(store.attachmentDir, "..", "desktop-temp-image.png");
   writeFileSync(path, "image");
-  const file = { id: randomUUID(), name: "image.png", kind: "image", mimeType: "image/png", size: 5, path };
+  const file = {
+    id: randomUUID(),
+    name: "image.png",
+    kind: "image",
+    mimeType: "image/png",
+    size: 5,
+    path,
+  };
   vi.spyOn(store, "session").mockReturnValue({
     session: { blocks: [{ attachments: [file] }] },
   } as unknown as ReturnType<HostStore["session"]>);
-  await expect(readAttachmentChunk(store, { sessionId: "owner", id: file.id, offset: 0 })).resolves.toMatchObject({
+  await expect(
+    readAttachmentChunk(store, { sessionId: "owner", id: file.id, offset: 0 }),
+  ).resolves.toMatchObject({
     data: Buffer.from("image").toString("base64"),
   });
   // A relative recorded path is never resolved against the host's working directory.
@@ -229,7 +238,9 @@ it("reads a file outside every project only when the conversation names it", asy
   vi.spyOn(store, "session").mockReturnValue({
     session: { blocks: [named] },
   } as unknown as ReturnType<HostStore["session"]>);
-  await expect(readAttachmentChunk(store, { sessionId: "owner", path, offset: 0 })).resolves.toEqual({
+  await expect(
+    readAttachmentChunk(store, { sessionId: "owner", path, offset: 0 }),
+  ).resolves.toEqual({
     data: Buffer.from("<p>report</p>").toString("base64"),
     offset: 13,
     size: 13,
@@ -237,32 +248,44 @@ it("reads a file outside every project only when the conversation names it", asy
   // Another file in the same folder is not named, so it is refused before anything is read.
   const other = join(directory, "secret.txt");
   writeFileSync(other, "secret");
-  await expect(readAttachmentChunk(store, { sessionId: "owner", path: other, offset: 0 })).rejects.toThrow(
-    FILE_NOT_IN_CONVERSATION_MESSAGE,
-  );
+  await expect(
+    readAttachmentChunk(store, { sessionId: "owner", path: other, offset: 0 }),
+  ).rejects.toThrow(FILE_NOT_IN_CONVERSATION_MESSAGE);
   // Relative paths and folders are never served.
-  await expect(readAttachmentChunk(store, { sessionId: "owner", path: "report.html", offset: 0 })).rejects.toThrow(
-    "Invalid file path",
-  );
+  await expect(
+    readAttachmentChunk(store, { sessionId: "owner", path: "report.html", offset: 0 }),
+  ).rejects.toThrow("Invalid file path");
   vi.spyOn(store, "session").mockReturnValue({
     session: { blocks: [{ id: "b", role: "assistant", text: `Look in ${directory}` }] },
   } as unknown as ReturnType<HostStore["session"]>);
-  await expect(readAttachmentChunk(store, { sessionId: "owner", path: directory, offset: 0 })).rejects.toThrow(
-    "Not a file",
-  );
+  await expect(
+    readAttachmentChunk(store, { sessionId: "owner", path: directory, offset: 0 }),
+  ).rejects.toThrow("Not a file");
 });
 it("matches a named Windows path whatever its separators", () => {
-  const blocks = [{ id: "t", role: "tool", text: "", tool: { detail: "Saved C:\\Users\\me\\shot.png\nDone" } }] as never;
+  const blocks = [
+    { id: "t", role: "tool", text: "", tool: { detail: "Saved C:\\Users\\me\\shot.png\nDone" } },
+  ] as never;
   expect(transcriptNamesPath(blocks, "C:\\Users\\me\\shot.png")).toBe(true);
   expect(transcriptNamesPath(blocks, "C:/Users/me/shot.png")).toBe(true);
   expect(transcriptNamesPath(blocks, "C:/Users/me/other.png")).toBe(false);
-  const linked = [{ id: "l", role: "assistant", text: "[shot](file:///C:/Users/me/My%20Shots/a.png#L1)" }] as never;
+  const linked = [
+    { id: "l", role: "assistant", text: "[shot](file:///C:/Users/me/My%20Shots/a.png#L1)" },
+  ] as never;
   expect(transcriptNamesPath(linked, "C:/Users/me/My Shots/a.png")).toBe(true);
 });
 it("never treats part of a named path as naming another file", () => {
   const blocks = [
-    { id: "a", role: "assistant", text: "Public key: /home/me/.ssh/id_rsa.pub, sample `/app/.env.example`." },
-    { id: "b", role: "assistant", text: "Copied to /home/me/backup/etc/shadow and see /srv/site/ for the rest." },
+    {
+      id: "a",
+      role: "assistant",
+      text: "Public key: /home/me/.ssh/id_rsa.pub, sample `/app/.env.example`.",
+    },
+    {
+      id: "b",
+      role: "assistant",
+      text: "Copied to /home/me/backup/etc/shadow and see /srv/site/ for the rest.",
+    },
   ] as never;
   expect(transcriptNamesPath(blocks, "/home/me/.ssh/id_rsa")).toBe(false);
   expect(transcriptNamesPath(blocks, "/app/.env")).toBe(false);

@@ -85,8 +85,7 @@ export class QuotaHistoryStore {
     if (drop > 0) {
       for (const removed of samples.splice(0, drop)) {
         this.known.delete(identity(removed));
-        if (this.latest.get(seriesKey(removed)) === removed)
-          this.latest.delete(seriesKey(removed));
+        if (this.latest.get(seriesKey(removed)) === removed) this.latest.delete(seriesKey(removed));
       }
     }
     return added;

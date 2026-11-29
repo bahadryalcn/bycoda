@@ -290,12 +290,17 @@ describe("Windows Android SDK controls", () => {
         androidDeviceControl("adb.exe", "emulator-5554", action as never, { command }),
       ).rejects.toThrow("Invalid device");
     await expect(
-      androidDeviceControl("adb.exe", "emulator-5554", { type: "appearance", mode: "dark" }, {
-        command,
-        authorize: async () => {
-          throw new Error("DEVICE_AUTHORITY_REVOKED");
+      androidDeviceControl(
+        "adb.exe",
+        "emulator-5554",
+        { type: "appearance", mode: "dark" },
+        {
+          command,
+          authorize: async () => {
+            throw new Error("DEVICE_AUTHORITY_REVOKED");
+          },
         },
-      }),
+      ),
     ).rejects.toThrow("DEVICE_AUTHORITY_REVOKED");
     expect(command).not.toHaveBeenCalled();
   });

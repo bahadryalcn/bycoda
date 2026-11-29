@@ -596,7 +596,8 @@ mod tests {
             }}}})
         };
         let one = || json!(["p"]);
-        let no_draft = json!({"projectId":"p","input":{"operation":{"action":"work.compose","input":{}}}});
+        let no_draft =
+            json!({"projectId":"p","input":{"operation":{"action":"work.compose","input":{}}}});
         for (when, shape) in [("now", "task"), ("later", "plan"), ("repeat", "plan")] {
             assert_eq!(classify(&grant, &compose(when, shape, one())), Some(true));
         }
@@ -605,8 +606,14 @@ mod tests {
         assert_eq!(classify(&grant, &compose("now", "task", one())), None);
         assert_eq!(classify(&grant, &compose("later", "plan", one())), None);
         assert_eq!(classify(&grant, &compose("repeat", "plan", one())), None);
-        assert_eq!(classify(&grant, &compose("later", "task", one())), Some(true));
-        assert_eq!(classify(&grant, &compose("repeat", "task", one())), Some(true));
+        assert_eq!(
+            classify(&grant, &compose("later", "task", one())),
+            Some(true)
+        );
+        assert_eq!(
+            classify(&grant, &compose("repeat", "task", one())),
+            Some(true)
+        );
         assert_eq!(classify(&grant, &no_draft), None);
         grant.critical_exclusions = vec!["sendMessages".into()];
         assert_eq!(classify(&grant, &compose("now", "task", one())), Some(true));
@@ -618,7 +625,10 @@ mod tests {
             classify(&grant, &compose("now", "plan", json!(["p", "other"]))),
             Some(false)
         );
-        assert_eq!(classify(&grant, &compose("repeat", "task", json!([]))), Some(false));
+        assert_eq!(
+            classify(&grant, &compose("repeat", "task", json!([]))),
+            Some(false)
+        );
         assert_eq!(classify(&grant, &no_draft), Some(false));
         grant.permission_level = "ask".into();
         assert_eq!(classify(&grant, &compose("later", "task", one())), None);
@@ -720,9 +730,7 @@ mod tests {
                 issuer: "i".into(),
                 principal: "p".into(),
             };
-            let create = |submit: bool| {
-                json!({"input":{"operation":{"action":"workspace.sessions.create", "input":{"prompt":"Build it", "submit":submit}}}})
-            };
+            let create = |submit: bool| json!({"input":{"operation":{"action":"workspace.sessions.create", "input":{"prompt":"Build it", "submit":submit}}}});
             assert_eq!(classify(&grant, &create(true)), None);
             assert_eq!(classify(&grant, &create(false)), Some(true));
         }
