@@ -4,7 +4,7 @@ Read only the section needed for the change. Source owners remain in [the surfac
 
 ## Identity and lifecycle
 
-- Project identity, selected session and execution workspace are distinct. Use existing adoption/navigation routing for remote records; never fabricate IDs.
+- Project identity, selected session and execution workspace are distinct. Use the existing remote navigation routing for remote records; never fabricate IDs.
 
 - Archive, delete, stop, close and dismiss recovery are different operations. Recheck locks/permissions and use existing confirmation and recovery owners.
 
@@ -22,7 +22,7 @@ Read only the section needed for the change. Source owners remain in [the surfac
 
 - Standard/detailed rows show saved project identity above the title, status at the top right, and branch/provider history below. Reuse the rail label, logo or mascot. Local rows keep neutral grounds; branch omits repo prefix equal to project. Noncompact rows keep pin/archive/delete in the project header and reclaim their hidden space through shared ActionHost slots. Pin replaces the project mark in the same leading slot on interaction; pinned rows keep the pin visible. Footer uses plain branch text and 16px provider icons; title and footer do not shift on hover. Hover/focus collapses status words to icons, preserving accessible names and Working elapsed time. Resting rows retain their normal status labels. Last Sessions combines the last seven days across allowed projects; only that list applies project colors/grounds, preserving ActionHost interaction states. Global New first requires an explicit visible project choice; cancellation must create nothing. Recheck the chosen project’s current visibility/lock gate and create with that project’s defaults/checkout, never a stale active-project closure. Selecting a global row keeps the list open and routes by exact project/session identity; Explorer/Git follow its execution checkout, not a virtual path. Keep direct pin actions outside the selection button and routed through existing local/remote pin owners. Compact density retains its one-line layout.
 
-- Provider history comes from submitted turn provenance, not the next composer choice. Preserve optional summary metadata through native, Host and remote lists; previous providers are muted and only the last active provider retains its color.
+- Provider history comes from submitted turn provenance, not the next composer choice. Preserve optional summary metadata through Host and remote lists; previous providers are muted and only the last active provider retains its color.
 
 - Inline rename occupies the existing card title slot, retaining project/status and footer context. Regenerate title follows Rename in the single-row menu; keep pending/error/retry on that row and prevent duplicate generation.
 
@@ -36,7 +36,7 @@ Read only the section needed for the change. Source owners remain in [the surfac
 
 - Unsent text or attachments use the existing composer-draft subscription, including disk-restored drafts. Do not mark the session currently being typed in as an inactive draft; retain existing saved-draft/status precedence.
 
-- Another machine's rows (remote lists and linked-copy rows) mark Draft from the Host summary's `unsentDraft`. The Host sets it from the desktop projection (a `composer_drafts` row) and from `drafts.presence.report` snapshots of any paired device; each desktop also reports the Host session ids behind its tabs of other machines' conversations to those Hosts (`drafts.presence.list.v1`). Only ids travel; the text never leaves its machine. `unsentDraft` is separate from `draft` (a saved draft turn), which still hides rows and blocks settling.
+- Another machine's rows (remote lists and linked-copy rows) mark Draft from the Host summary's `unsentDraft`. The Host sets it from its own `composer_drafts` rows (`host/drafts/composer-drafts.ts`) and from `drafts.presence.report` snapshots of any paired device; each desktop also reports the Host session ids behind its tabs of other machines' conversations to those Hosts (`drafts.presence.list.v1`). Only ids travel; the text never leaves its machine. `unsentDraft` is separate from `draft` (a saved draft turn), which still hides rows and blocks settling.
 
 - Host-run session summaries carry `lastActivityAt` from the end of the last sent turn (its user block's start plus duration) or run activity, capped at `updatedAt`; metadata saves never advance it. It is excluded from the list-visible change key, so streaming saves do not rebuild project lists. Stored summaries gain it when next saved.
 
@@ -46,9 +46,9 @@ Read only the section needed for the change. Source owners remain in [the surfac
 
 - Keep interrupted warnings in local/global/recent lists through partial history loading until continuation. Order/time filters use `lastActivityAt`, falling back to `updatedAt` for old summaries. Quit/recovery preserves activity while `updatedAt` still advances for Host synchronization and conflict checks.
 
-- Last Sessions reads seven-day Native history in bounded revision-fenced pages. Keep the previous complete result during refresh, retry a changed snapshot, and recheck Host ownership before publishing the assembled list. Metadata-only updates keep the active history stream.
+- Last Sessions reads seven-day history from the Host session index in bounded revision-fenced pages. Keep the previous complete result during refresh, retry a changed snapshot, and recheck Host ownership before publishing the assembled list. Metadata-only updates keep the active history stream.
 
-- Owner Stop is not interruption: `Stopped by you.` notices retain their transcript bytes but do not set the list interruption flag. Keep the TypeScript classifier and native summary projection consistent.
+- Owner Stop is not interruption: `Stopped by you.` notices retain their transcript bytes but do not set the list interruption flag. Keep the TypeScript classifier and the Host summary projection consistent.
 
 ## Footer state
 

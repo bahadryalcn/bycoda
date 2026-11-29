@@ -619,9 +619,8 @@ runs of the current turn and runs still working from earlier turns. Runs that fi
 an earlier turn stay in the transcript cards and the subagent history menu. Each dock row places a larger status mark beside its title: working bars,
 a success check, a failure cross, a stop square or an interruption alert.
 They do not appear in conversation lists, search results or workspace tabs.
-Existing desktop conversations can delegate without moving the parent conversation
-to Host execution. Child runs keep their own Host history; the parent's drafts and
-execution owner stay with the desktop.
+Every conversation, parent and child, runs on its Host, and child runs keep their
+own Host history.
 Opening an old child link returns to its parent and opens that child's panel.
 While the parent is open or running, completed children remain available in its
 transcript cards and subagent history menu. Finishing a child does not close its
@@ -791,8 +790,8 @@ same input returns the earlier result.
 
 ## Secret requests
 
-Secret tools work in both Host-managed and local desktop conversations of the project;
-the desktop conversation does not need to be adopted into the Host store.
+Secret tools work in every conversation of the project; every local conversation
+already lives on this computer's Host.
 
 An agent that needs a credential calls `secrets.request` with a `requestId`, a `name`
 such as `NPM_TOKEN`, and a `purpose`. bycoda shows a masked dialog in the source

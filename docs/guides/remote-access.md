@@ -31,8 +31,8 @@ update confirmation warns that work could be interrupted. Counts refresh while
 the confirmation stays open. The app checks for releases every five minutes while
 the update feed is reachable and backs off after failures.
 
-An app update installs only on this computer. Desktop-owned or legacy work may
-stop; Host-owned work continues while its Host remains running. A Host update
+An app update installs only on this computer. Every conversation runs on a Host,
+so work continues while its Host remains running. A Host update
 interrupts sessions and shells on that Host. History is retained, but interrupted
 work may need resuming. Other computers are not silently updated, and cancelling
 the confirmation does not start an installation.
@@ -237,35 +237,28 @@ another click retains that failure instead of silently starting a second stop
 against whichever process is now current. The conversation can remain blocked
 until its original cleanup is confirmed; unrelated conversations remain usable.
 
-Matching development desktop and Native builds can keep a provider process warm
+A Host can keep a provider process warm
 between messages while retaining each message's original input writer. A new
 message can wait for accepted earlier writes to finish. Uncertain original input
 can keep that conversation held for recovery; retry does not transfer it to a
 newer message. This input layer does not complete app-tool or device migration.
 
-Existing Native conversations are not automatically moved to the Host. Draft
-checkpoint retention and a successful remote action are separate outcomes: a
+Conversations kept in an earlier version's desktop database are copied once into
+this computer's Host when it starts; a newer Host copy is never overwritten, and a
+conversation whose desktop copy holds blocks the Host copy lacks is reported as
+diverged. Draft checkpoint retention and a successful remote action are separate outcomes: a
 retained draft does not mean that a message was sent or applied. If an operation's
 outcome is uncertain, bycoda keeps it unresolved rather than sending it again.
 
-Remote Stop, approval and question answers for an active desktop conversation
-require matching Host and desktop protocol support. A saved command receipt
-confirms acceptance, not that the provider finished the action. If the reply is
-lost or the owning app restarts, the original command stays held rather than
+A saved command receipt for Stop, approval and question answers confirms
+acceptance, not that the provider finished the action. If the reply is
+lost or the Host restarts, the original command stays held rather than
 running against a replacement turn. Check the original conversation's state
-before issuing another action. An update-required message means the owning
-desktop cannot supply the required control identity.
+before issuing another action.
 
-Private Native checkpoints can retain unsent question answers, queue edits and
-source/merge editor drafts as recovery data. They do not submit those inputs.
-The regular question draft still clears when discarded; earlier private
-checkpoint snapshots are separate retained data with no permission to restore
-or answer the question. Editor checkpoint retention also does not report a
+Retained question answers, queue edits and source/merge editor drafts are recovery
+data. They never submit those inputs, and editor draft retention does not report a
 successful save to the file on disk.
-
-While a Native checkpoint is preparing, affected inputs can temporarily become
-read-only. Work already accepted can finish; preparation does not send a new
-message, save a file or commit an unfinished IME composition on your behalf.
 Cancellation waits for the Native preparation to release its input gates.
 
 Pending local file, attachment or Notes operations can prevent preparation from
@@ -592,12 +585,10 @@ Under **Settings → Machines → Advanced: add manually**, choose **Host URL** 
 
 When the laptop wakes, restore the SSH tunnel. The remote view reconnects automatically and loads the host's latest persisted snapshot. An uncertain request retains its original command ID, including creation of a new session and its first message. **Retry** asks the host for that same command’s receipt, so a lost response does not create another conversation or submit the prompt again. Pending requests survive restarting the desktop and belong to the tab that created them.
 
-The desktop-to-Host migration is still under development. Its internal preparation
-check refuses a running or uncertain Native session and leaves the provider
-working. An idle preparation may briefly hold new input while windows save their
-state; cancellation releases it after accepted storage work finishes. This check
-does not move an existing conversation to another computer or enable a new
-execution default. Installed multi-device migration still requires acceptance.
+Every conversation of a project on this computer runs on this computer's Host, which
+also keeps its notes, drafts, reminders, automations and usage. The desktop app
+holds no conversation database and runs no provider turn itself. Moving a
+conversation to another computer is not part of this.
 
 HTTPS endpoints can also be entered if you operate a reverse proxy to the loopback host. Plain HTTP is accepted only for loopback endpoints. Native desktop HTTP carries the saved credential. The native connection store is `remote-machines.json` in the desktop app's data directory, with mode 0600 on Unix. Device credentials in this file are encrypted with a key held by the operating system's credential store. Existing plaintext entries migrate when the desktop loads its saved connections. Backups made before migration can still contain the original keys.
 
@@ -680,23 +671,16 @@ Previously loaded remote records remain marked as out of date. **Retry** in the
 warning requests a fresh connection check, including recovery of a dropped SSH
 tunnel. Retrying preserves the open draft and does not save or run an automation.
 
-## Interrupted Native helper requests
+## Interrupted helper requests
 
-Local reminder and SSH setting changes can also be temporarily refused during
-workspace capture. Refused changes leave their saved values intact. Reminders
-that become due while new work is closed remain pending for a later timer tick.
-An already claimed reminder is not sent again merely because a notification or
-reply failed. Notes images return a usable path only after their file bytes are
-written and synchronized; a failed or uncertain outcome keeps its original
-status and should be checked before inserting the image again.
+Reminders are kept and delivered by this computer's Host. A reminder that becomes
+due while the app is closed remains pending, and an already claimed reminder is not
+sent again merely because a notification or reply failed. Notes images return a
+usable path only after their file bytes are written and synchronized; a failed or
+uncertain outcome keeps its original status and should be checked before inserting
+the image again.
 
-When a local workspace capture temporarily refuses a local automation change,
-the refused request leaves saved rows unchanged. A failed save keeps its editor
-draft; retry after capture finishes. Time-based scheduling and startup recovery
-retry on their normal next evaluation. An accepted local write finishes before
-capture proceeds.
-
-Workspace capture can also temporarily refuse SSH runbook changes, new runs,
+Workspace capture can temporarily refuse SSH setting changes, SSH runbook changes, new runs,
 scheduled review refreshes and recovery from saved run records. A refused change
 leaves the saved records unchanged; retry after capture finishes. An already
 accepted run keeps its original permission through its last local status write
@@ -744,7 +728,7 @@ This remains development-source behavior pending installed-platform acceptance.
 
 Supported: persistent remote text conversations with all ten local provider adapters, follow-up turns, approvals, questions where the provider offers them, cancellation, per-device revocation, reconnect, remote file browsing and text editing, Git status, file diffs, and history, staging and commits, branch selection and creation, worktree selection and creation, and a tracked Git diff against HEAD. OpenCode's server and event stream stay on the host's loopback interface. Cursor's optional enrichment from its native session database is not available on the headless host; basic transcript and subagent events still work. The desktop polls the host and downloads only transcript blocks that changed since its last update (every 0.75 s while a session runs, 3 s otherwise). The desktop rejects any single host response over 16 MiB. A sync above 4 MiB, such as reopening a very long transcript or one very large tool output, is sent as a series of bounded pieces of one consistent revision. Transcript size is therefore not limited by the response cap. The host writes streamed output in 120 ms batches and keeps a bounded event journal.
 
-Remote history appears in the Sessions sidebar of each project on a machine. Host snapshots also populate the app's normal session state while the tab is open; they are not written to the local session store. Remote `/compact` uses the provider's context compaction, and `/plan` selects the host provider's plan mode. Queued follow-ups and editing the last message still need host commands. Other local slash commands and skill expansion are not yet available remotely. For interactive terminals, see [remote project terminals](terminal.md#open-a-remote-project-terminal). Worktree deletion, generated image output, `/operator`, automations, and orchestration are not implemented yet. Other remote prompts are sent directly to the provider.
+Remote history appears in the Sessions sidebar of each project on a machine. Host snapshots also populate the app's normal session state while the tab is open; the app keeps no local session store. Remote `/compact` uses the provider's context compaction, and `/plan` selects the host provider's plan mode. Queued follow-ups and editing the last message still need host commands. Other local slash commands and skill expansion are not yet available remotely. For interactive terminals, see [remote project terminals](terminal.md#open-a-remote-project-terminal). Worktree deletion, generated image output, `/operator`, automations, and orchestration are not implemented yet. Other remote prompts are sent directly to the provider.
 
 The headless host runs the reused TypeScript adapters with a Node process backend. It proves the execution boundary without introducing the planned Rust daemon/worker IPC yet. Node is included in host release archives, separately from the desktop application.
 
@@ -752,7 +736,7 @@ The headless host runs the reused TypeScript adapters with a Node process backen
 
 ### Conversation read failures
 
-Saving a running desktop conversation while another device reads it does not
+Saving a running conversation while another device reads it does not
 invalidate an already coherent snapshot. The Host still verifies the physical
 database, project and conversation owner before returning it. Replacement,
 deletion or a backwards revision requires a fresh read.

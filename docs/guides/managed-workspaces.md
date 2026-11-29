@@ -317,11 +317,9 @@ block further writes until reconciled. Neither rewind nor Undo rewinds an alread
 merged integration branch or force-pushes published history.
 
 Managed Host sessions use the bycoda-owned Git transaction when
-`sessions.git-rewind.v1` is advertised. Native sessions additionally require
-`sessions.native-rewind.v1` and durable native transcript acknowledgement;
-missing support leaves the operation unavailable. The integrated Host supplies
-the trusted native protocol, while complete live native execution and crash
-recovery remain separate acceptance checks. Reload discovers authoritative
+`sessions.git-rewind.v1` is advertised; missing support leaves the operation
+unavailable. Complete live execution and crash recovery remain separate
+acceptance checks. Reload discovers authoritative
 operation state before recovering Undo. A timeout retains the existing operation
 and write fence; it does not authorize retrying Git restoration blindly.
 Native intent is saved before Host preparation. Restart reconciliation looks up

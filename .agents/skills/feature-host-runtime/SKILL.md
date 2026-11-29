@@ -19,7 +19,7 @@ installed acceptance remain separate; a successful slice grants no migration/def
 - Desktop: `src/features/connections/model/` and `src/shared/lib/host-runtime/`; schemas are under `src/shared/model/host-contracts/`.
 - Providers: `src/integrations/harness/core/` and `src/integrations/harness/providers/`.
 - Agent groups/messages: `host/delegation/`; Work-scoped continuations and opt-in parent queue wakes.
-- Native: `src-tauri/src/host_ws/`, `src-tauri/src/session_store/` and sibling authority/control modules. Mobile transport follows nested `mobile/` rules.
+- Native: `src-tauri/src/host_ws/`, `src-tauri/src/host_lifecycle/`, `src-tauri/src/remote/`. No desktop session database; the one-time import of the old one is `host/storage/desktop-import/`. Mobile transport follows nested `mobile/` rules.
 
 ## Workflow
 
@@ -31,7 +31,7 @@ installed acceptance remain separate; a successful slice grants no migration/def
 
 ## Preserve
 
-- One execution/history authority per environment/session. Authentication and sockets grant no new scope; credentials remain with their existing native/Host owners.
+- One execution/history authority per environment/session: this computer's Host for every local project. No second desktop copy. Authentication and sockets grant no new scope; credentials remain with their existing native/Host owners.
 - Original construction, turn, approval and request identities survive waits, retries and route replacement. Ambiguity never falls back to PID/current writer.
 - Admission, physical I/O lifetime, revocation, retirement and provider ACK are separate. Observer timeout/cancellation proves neither settlement nor cleanup.
 - Settled warm providers retain writers until exact retirement. Failed retirement preserves unsent input; it cannot trigger an offline execution fallback.
@@ -41,7 +41,6 @@ installed acceptance remain separate; a successful slice grants no migration/def
 - Desktop window liveness, the subscription control lane (`host/transport/ws/control-lane.ts`) and `sessions.queue.claimDispatch` rules: [contracts](references/contracts.md).
 - Authentication/heartbeat admission stays separate from controls. Original monotonic deadlines and physical slot accounting survive queue waits and observer cancellation.
 - Subscription resume needs committed cursor proof for the exact live page, owner, target and resource; changed/unproven membership requires a fresh snapshot.
-- Desktop effects persist original receipts before offer; unknown/offered work cannot be reoffered. Page tokens route existing scope; ACK proves handling only.
 - Fence original authority/request identity before retiring proven settled receipts. Pending effects, failed cleanup, warm/unknown owners and physical completion need their own retained proof; preview settlement includes requested presentation.
 - Preserve drafts, queues, approvals and attachments. Detach does not Stop; migration needs its full admission contract.
 
@@ -58,7 +57,7 @@ Evidence limits are in the [contract reference](references/contracts.md).
 
 - [Surface owners](references/surfaces.md): locate current services, adapters and tests.
 - [Authority and recovery](references/contracts.md): detailed publication, outbox, receipt retirement and browser-presentation boundaries.
-- [Native storage epoch](references/storage-epoch.md): migration, source preservation and exact native owner retirement, including linked conditional owner decisions.
+- [Single owner and desktop import](references/desktop-import.md): the Host owns all data and execution; the one-time, read-only import of the old desktop database.
 - [Host architecture](../../../docs/reference/host-runtime.md): transport and storage design.
 - [Native admission](../../../docs/reference/assistant-native-admission.md): WindowIssuer provisioning, exact signed scope and revocation; pairing alone grants no proof.
 - [Workspace/delivery](../../../docs/reference/managed-workspaces.md): workspace authority.

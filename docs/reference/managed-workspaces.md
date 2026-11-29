@@ -20,10 +20,10 @@ blocked instead of expiring by age.
 
 The desktop includes current-checkout creation by default, opt-in worktrees,
 policy/retention/storage settings, managed directory review and removal, task delivery state and artifact
-previews, rewind/Undo previews, and General build details. Native session storage
-preserves workspace identity through full and incremental reloads. Native turn,
-activity and rewind adapters use native-kept paired Host credentials and durable
-SQLite fences; missing capabilities keep these operations unavailable.
+previews, rewind/Undo previews, and General build details. The Host stores
+every session and its workspace identity and runs its turns, activity and rewind;
+the desktop keeps no session storage of its own, and missing Host capabilities keep
+these operations unavailable.
 The integrated Host implements and advertises managed creation, native turn
 capture, native process admission and native rewind coordination through
 the trusted transports below. Isolated native acceptance is described below;
@@ -80,8 +80,8 @@ changes uncommitted unless directed otherwise and preserve other sessions' work.
 Quick composer uses the same resolved policy for its display and admission, while
 keeping explicit current/worktree choices through the native popup and launch.
 
-Desktop automation definitions preserve an omitted workspace mode through native
-JSON persistence so execution can inherit Host policy. Explicit `current`,
+Automation definitions (stored on the Host) preserve an omitted workspace mode
+so execution can inherit Host policy. Explicit `current`,
 `worktree` and `existing` modes keep their values; `existing` still requires its
 selected worktree path. The GitHub issue auto-fix template requires a clean,
 owned managed worktree and returns `SKIPPED` before any branch or publication

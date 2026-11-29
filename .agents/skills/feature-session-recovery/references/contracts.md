@@ -6,7 +6,7 @@ Read only the section needed for the change. Source owners remain in [the surfac
 
 - Scope: boot captures only sessions named by the in-flight list (`interrupted` in `src/app/model/appLifecycle.ts`), minus inbox asks, orchestration leads and unsent remote chats. Remote chats keep running on their Host and enter only when listed in flight. Never re-add "every open chat with a user message".
 
-- Native in-flight ownership aggregates contributions by exact page and window; clearing one contribution cannot clear another. The canonical aggregate remains visible to Host and worktree consumers. Prior-process recovery requires an unlocked kernel lease; same-process recovery requires confirmed retirement of the exact page. Live, pending and unknown owners remain protected, and late confirmed retirements enter the journal without automatic continuation. A native receipt binds exact recovered occurrences to the saved journal; acknowledge only covered, still-retired rows in the same transaction. Remote Host activity is not inferred from local page retirement.
+- The desktop keeps no in-flight ownership table: the Host owns provider processes and recovers its own turns, and the desktop derives interrupted entries from the saved layout and live Host status. Live, pending and unknown owners remain protected, and late confirmed retirements enter the journal without automatic continuation. Acknowledge only covered, still-retired rows. Host activity is not inferred from local page state.
 
 - Closing an SSE reader does not prove its provider turn ended. A page with unproven external-stream retirement remains unknown; never turn transport teardown into local interruption or automatic continuation.
 
@@ -20,7 +20,7 @@ Read only the section needed for the change. Source owners remain in [the surfac
 
 - Attention includes non-Done/non-Idle states, including unknown/unavailable. A failed read is not a confirmed missing session.
 
-- Stale in-flight references cannot override owner Stop. An existing adjacent Stop + exact app-quit notice also remains stopped without erasing history; native summaries and recovery/list classifiers must agree. Unsent-draft disposal retains its guarded same-ID editing flow.
+- Stale in-flight references cannot override owner Stop. An existing adjacent Stop + exact app-quit notice also remains stopped without erasing history; Host summaries and recovery/list classifiers must agree. Unsent-draft disposal retains its guarded same-ID editing flow.
 
 ## Selection and restoration
 
@@ -32,12 +32,12 @@ Read only the section needed for the change. Source owners remain in [the surfac
 
 ## Durability and file copies
 
-- Explicit conversation deletion is durable across restart. Native and Host deletion markers reject late saves/adoption; boot removes confirmed deleted IDs from saved layouts, in-flight references and recovery entries before claiming them. A failed deletion lookup remains unknown and retains the restore retry. Never expire renderer deletion guards on a timer.
+- Explicit conversation deletion is durable across restart. The Host's deletion markers reject late saves and desktop imports; boot removes confirmed deleted IDs from saved layouts, in-flight references and recovery entries before claiming them. A failed deletion lookup remains unknown and retains the restore retry. Never expire renderer deletion guards on a timer.
 
 - Retain serialized journal writes/rollback, pending duplicate guards and lock/privacy rechecks. Conversation maintenance cannot clear original file copies; unknown file-open/save outcomes retain their original identity.
-- Hiding a file copy requires confirmation and a Native match on the exact owner, document, revision and digest. Store visibility independently of the recovery payload and apply it before inventory pagination. New revisions can appear again.
+- Hiding a file copy requires confirmation and a Host match on the exact owner, document, revision and digest. Store visibility independently of the recovery payload and apply it before inventory pagination. New revisions can appear again.
 
-- Native editor copies may carry exact `serializedText` for mixed line endings. Validate its normalized text, digest and byte charge through capture, recovery and checkpoint proof; missing legacy values retain their original uniform-EOL interpretation. Existing record limits still apply, and rejected captures cannot claim durable recovery or a completed save.
+- Editor copies (Host `editorDrafts.*`) may carry exact `serializedText` for mixed line endings. Validate its normalized text, digest and byte charge through capture, recovery and checkpoint proof; missing legacy values retain their original uniform-EOL interpretation. Existing record limits still apply, and rejected captures cannot claim durable recovery or a completed save.
 
 ## Presentation
 

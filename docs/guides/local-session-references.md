@@ -31,16 +31,17 @@ when earlier history must be loaded first.
 References to a subagent or advisor open its details panel in the owning
 conversation. Agent references show their role and offer one **Open** action.
 
-Links identify the owning local Host environment or Native store and profile,
-plus the saved conversation ID. Titles, file paths, provider session IDs and
-temporary process identities are not used as the target. Renaming and restarting
-therefore preserve the reference. A Native reference can follow an existing
-verified migration receipt, but activating a link never starts migration.
+Links identify the owning Host environment plus the saved conversation ID.
+Titles, file paths, provider session IDs and temporary process identities are not
+used as the target. Renaming and restarting therefore preserve the reference.
+Links made by older versions name a desktop store and profile instead; they open
+only when exactly one of your paired Hosts proves it holds that conversation, and
+activating a link never imports or migrates anything.
 
 Wrong-profile, missing, disconnected, locked and hidden targets are unavailable;
 bycoda does not substitute a similarly named conversation. Retry after restoring
 the relevant access. If a cited turn has been removed, **Open conversation** opens
-the conversation without that turn reference. Native sessions display an unknown
+the conversation without that turn reference. A conversation displays an unknown
 status when the read-only metadata source supplies no live status.
 
 References can open inside the desktop application or through the HTTPS handoff
@@ -80,11 +81,10 @@ If a paired computer is unreachable, open **Manage connections** from the link
 screen. Go back to return to the same link. You can open **Manage connections**
 again while the computer is still unreachable.
 The authenticated Host must advertise `sessions.references.v1` and validate the
-complete environment or Native store/profile/session locator before disclosure
-and after history loading. A Native address follows an existing verified
-migration receipt only; a link never initiates migration. Matching bare session
+complete environment or legacy store/profile/session locator before disclosure
+and after history loading. A link never initiates an import or migration. Matching bare session
 IDs is insufficient. Mobile asks the user to choose the paired owning computer
-when the Native locator has no Host environment identity. A cited-turn link on
+when the legacy locator has no Host environment identity. A cited-turn link on
 mobile explicitly offers opening the conversation when exact-turn navigation is
 unavailable.
 
