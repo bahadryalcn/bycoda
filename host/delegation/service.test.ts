@@ -620,6 +620,29 @@ describe("agents.delegate model selection", () => {
     expect((await delegation.store.find(String(queued.runId)))!.childSessionId).not.toBe("");
   });
 
+  it("records why a queued background launch was closed unstarted, for the parent's notice", async () => {
+    setup({ subagents: [codexFive] });
+    for (let index = 0; index < DELEGATION_LIMITS.runningSubagents; index++)
+      await delegate(`busy-${index}`);
+    const queued = await delegate("bg-closed", { notifyOnCompletion: true });
+    expect(queued).toMatchObject({ status: "queued" });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // The parent changed since it queued the launch: the start closes the row and refuses.
+    host.entries.get("parent")!.session.cwd = "/elsewhere";
+    expect(await delegation.resumePending(0)).toBeUndefined();
+    expect(await delegation.store.find(String(queued.runId))).toMatchObject({
+      childSessionId: "",
+      finishedAt: expect.any(Number),
+      status: "failed",
+      error: expect.stringContaining("caller configuration changed"),
+    });
+    // Closed for good: no retry is scheduled and no later pass starts it.
+    const creates = host.commandsOf("create").length;
+    expect(await delegation.resumePending(3_600_000)).toBeUndefined();
+    expect(host.commandsOf("create")).toHaveLength(creates);
+    warn.mockRestore();
+  });
+
   it("requires a model field when more than one subagent model is selected", async () => {
     setup({ subagents: [claudeSonnet, codexFive] });
     await expect(delegate("req-1")).rejects.toThrow(

@@ -145,6 +145,43 @@ export async function noticeUndelivered(queues: SessionQueues, sessionId: string
   );
 }
 
+/**
+ * Watches a parent's queued notice, one watch per parent. A notice that waits behind the
+ * parent's own turn or a child that still runs is held on purpose and is looked at again;
+ * the warning names only a notice nothing holds and no consumer took.
+ */
+export function noticeWatch(deps: {
+  undelivered: (sessionId: string) => Promise<boolean>;
+  held: (sessionId: string) => Promise<boolean>;
+  warn: (text: string) => void;
+}): (sessionId: string) => void {
+  const watched = new Set<string>();
+  const look = async (sessionId: string) => {
+    if (!(await deps.undelivered(sessionId))) return false;
+    if (await deps.held(sessionId)) return true;
+    deps.warn(
+      `Subagent notice for ${sessionId} is still undelivered after ${NOTICE_WATCH_MS / 60_000} min with nothing left to wait for`,
+    );
+    return false;
+  };
+  const arm = (sessionId: string) => {
+    setTimeout(() => {
+      look(sessionId).then(
+        (again) => {
+          if (again) arm(sessionId);
+          else watched.delete(sessionId);
+        },
+        () => watched.delete(sessionId), // -- a diagnostic read; the Host may be closing.
+      );
+    }, NOTICE_WATCH_MS).unref();
+  };
+  return (sessionId) => {
+    if (watched.has(sessionId)) return;
+    watched.add(sessionId);
+    arm(sessionId);
+  };
+}
+
 export async function inspectAgentSession(deps: DelegationDependencies, id: string) {
   const snapshot: Pick<HostSession, "projectId" | "session"> & { status?: string } =
     await deps.engine.store.session(id).catch((error) => {

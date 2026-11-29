@@ -16,8 +16,8 @@ import { ConversationDelegation } from "../delegation/service";
 import { hostWarnDeduped } from "../diagnostics/log-dedupe";
 import {
   enqueueAgentParentMessage,
-  NOTICE_WATCH_MS,
   noticeUndelivered,
+  noticeWatch,
 } from "../delegation/message-delivery";
 import { ConversationGoalTools } from "../conversation/conversation-goal-tools";
 import { ConversationSecretTools } from "../secrets/conversation-secret-tools";
@@ -239,17 +239,7 @@ export function createProjectsRuntime(
       // The trail for a parent that never continues: when the notice was queued, and
       // whether its consumer (the desktop for a Native parent) had taken it minutes later.
       console.info(`Subagent notice queued for ${sessionId} (${author.reason})`);
-      setTimeout(() => {
-        noticeUndelivered(dependencies.sessionQueues, sessionId).then(
-          (waiting) => {
-            if (waiting)
-              hostWarnDeduped(
-                `Subagent notice for ${sessionId} is still undelivered after ${NOTICE_WATCH_MS / 60_000} min`,
-              );
-          },
-          () => {}, // -- a diagnostic read; the Host may be closing.
-        );
-      }, NOTICE_WATCH_MS).unref();
+      watchNotice(sessionId);
     },
     models: async (projectId) => ({
       ...applyDisabledModels(
@@ -270,6 +260,11 @@ export function createProjectsRuntime(
     }),
     defaultAccounts: async () =>
       providerDefaultAccounts(await readProviderAccountStyles(dependencies.engine.store)),
+  });
+  const watchNotice = noticeWatch({
+    undelivered: (sessionId) => noticeUndelivered(dependencies.sessionQueues, sessionId),
+    held: (sessionId) => conversationDelegation.noticeHeld(sessionId),
+    warn: hostWarnDeduped,
   });
   dependencies.tasks.repairDelegation = conversationDelegation;
   dependencies.engine.onParentStopped = async (sessionId, options) =>
