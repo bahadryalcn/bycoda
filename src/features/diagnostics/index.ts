@@ -5,6 +5,7 @@ export { diagnosticResultText } from "./ui/diagnosticsCopy";
 export { recordHostConnection, recordNavigation, traceHostRpc } from "./model/breadcrumbs";
 export { recordUiLog } from "./public/uiLog";
 export type * as uiLogApi from "./public/uiLog";
+export type * as breadcrumbsApi from "./public/breadcrumbs";
 export type { EnvironmentFacts } from "./model/diagnosticsEnvironment";
 export { sendDiagnosticLogs } from "./model/diagnosticsService";
 export {

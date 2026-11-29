@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { traceHostRpc } from "../../diagnostics";
+import { traceHostRpc } from "../../diagnostics/public/breadcrumbs";
 
 /** Methods whose fixed sub-operation name is needed to attribute a failure. */
 const SUB_OPERATION: Readonly<Record<string, string>> = {
