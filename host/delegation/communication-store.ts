@@ -9,6 +9,8 @@ const MessageSchema = z.object({
   parentSessionId: z.string(),
   projectId: z.string(),
   senderSessionId: z.string(),
+  /** The run a Host notice reports when that run never got a child session to send from. */
+  sourceRunId: z.string().optional(),
   targetSessionId: z.string(),
   targetRunId: z.string().optional(),
   text: z.string().max(20_000),

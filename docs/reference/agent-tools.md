@@ -304,7 +304,12 @@ Work-owned parents retain explicit waiting and cannot opt into generic backgroun
 wakes; parent messages cannot manufacture an unbudgeted owner queue turn.
 
 `notifyOnCompletion: true` on delegate/consult opts into one parent queue notice
-per completed child turn; the default retains explicit waiting. Host change events
+per completed child turn; the default retains explicit waiting. A queued launch the
+Host closes before it starts (its start kept failing, or the caller's configuration,
+model selection or account limit changed) is recorded as failed with the reason and
+gets the same notice; a launch the parent cancelled gets none. The desktop sends a
+Native parent's queue after its own turn and every child it delegated to has ended,
+so the Host warns about an undelivered notice only once neither holds it. Host change events
 drain queued child messages and resume background admission. Durable message
 receipts bind caller/request/payload. Restarted dispatches with no acknowledgement
 become unknown and are not replayed. Parent Stop closes the group's queued sends.

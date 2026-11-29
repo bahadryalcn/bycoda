@@ -362,6 +362,52 @@ it("flags completion and peer messages to the parent as delegation notices", asy
   );
 });
 
+it("tells the parent once about a background launch the Host closed before it started", async () => {
+  const f = await fixture();
+  await f.records.add({
+    runId: "queued",
+    childSessionId: "",
+    parentSessionId: "parent",
+    kind: "subagent",
+    model: { harness: "codex", model: "codex:fixture" },
+    title: "Queued work",
+    requestKey: "queued",
+    payloadHash: "queued",
+    startedAt: 1,
+    notifyOnCompletion: true,
+    pending: { args: {}, callerFingerprint: "caller" },
+  });
+  f.result.mockImplementation(async (record) =>
+    record.runId === "queued"
+      ? record.finishedAt === undefined
+        ? { status: "queued", result: "" }
+        : { status: record.status!, result: record.error ?? "" }
+      : { status: "running", result: "" },
+  );
+  // Still queued, or cancelled by its parent: nothing to report.
+  await f.communication.tick();
+  await f.records.patch("queued", { finishedAt: 2, status: "cancelled" });
+  await f.communication.tick();
+  expect(f.deliver).not.toHaveBeenCalled();
+  await f.records.patch("queued", { status: "failed", error: "The queued subagent could not start." });
+  await f.communication.tick();
+  await f.create().tick();
+  expect(f.deliver).toHaveBeenCalledOnce();
+  expect(f.deliver).toHaveBeenCalledWith(
+    expect.objectContaining({
+      targetSessionId: "parent",
+      mode: "queue",
+      notice: { kind: "delegation", runId: "queued", title: "Queued work", reason: "completion" },
+      text: expect.stringContaining("The queued subagent could not start."),
+    }),
+  );
+  // No child session exists to send from, so none is inspected; a stopped group stays silent.
+  expect(f.inspect).not.toHaveBeenCalledWith("");
+  await f.records.patch("queued", { communicationClosed: true });
+  await f.create().tick();
+  expect(f.deliver).toHaveBeenCalledOnce();
+});
+
 it("leaves a completion undecided when its result cannot be read, and reports not-offered failures as failed", async () => {
   const f = await fixture();
   await f.records.patch("a", { notifyOnCompletion: true, childRunId: "turn-a" });

@@ -8,7 +8,9 @@ import { SessionQueues } from "../sessions/session-queue";
 import {
   agentMessageDelivery,
   enqueueAgentParentMessage,
+  NOTICE_WATCH_MS,
   noticeUndelivered,
+  noticeWatch,
 } from "./message-delivery";
 import type { DelegationDependencies } from "./service";
 import type { AgentDelivery } from "./communication";
@@ -206,4 +208,29 @@ it("reports a notice as undelivered only while it heads an active queue nobody c
   await enqueueAgentParentMessage(queues, "owner-first", "owner", "Draft");
   await enqueueAgentParentMessage(queues, "owner-first", "agent_message_2", "Done", notice("b"));
   expect(await noticeUndelivered(queues, "owner-first")).toBe(false);
+});
+
+it("warns about a waiting notice only once nothing holds it, with one watch per parent", async () => {
+  vi.useFakeTimers();
+  cleanup.push(async () => void vi.useRealTimers());
+  const undelivered = vi.fn(async () => true);
+  const held = vi.fn(async () => true);
+  const warn = vi.fn();
+  const watch = noticeWatch({ undelivered, held, warn });
+  watch("parent");
+  watch("parent");
+  // A sibling still runs: the desktop holds the queue on purpose, so the watch looks again.
+  await vi.advanceTimersByTimeAsync(NOTICE_WATCH_MS);
+  expect(held).toHaveBeenCalledOnce();
+  expect(warn).not.toHaveBeenCalled();
+  held.mockResolvedValue(false);
+  await vi.advanceTimersByTimeAsync(NOTICE_WATCH_MS);
+  expect(warn).toHaveBeenCalledOnce();
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining("parent is still undelivered"));
+  // The watch ended with its warning; a delivered notice ends the next one silently.
+  undelivered.mockResolvedValue(false);
+  watch("parent");
+  await vi.advanceTimersByTimeAsync(NOTICE_WATCH_MS * 2);
+  expect(undelivered).toHaveBeenCalledTimes(3);
+  expect(warn).toHaveBeenCalledOnce();
 });

@@ -218,6 +218,18 @@ export class ConversationDelegation {
         );
         this.resumeFailures.delete(record.runId);
       } catch (error) {
+        const failed = {
+          status: "failed" as const,
+          error: `The queued ${record.kind} could not start: ${errorMessage(error)}`,
+        };
+        if ((error as { closedQueued?: true } | undefined)?.closedQueued) {
+          // The start already closed the row for good. Nobody was there to hear why, so the
+          // row records it and the parent's completion notice reports it.
+          console.warn(`Queued ${record.kind} was closed unstarted: ${delegationErrorCause(error)}`);
+          this.resumeFailures.delete(record.runId);
+          await this.store.patch(record.runId, failed);
+          continue;
+        }
         const attempts = (failure?.attempts ?? 0) + 1;
         console.warn(
           `Queued ${record.kind} could not start (attempt ${attempts} of ${RESUME_ATTEMPTS}): ${delegationErrorCause(error)}`,
@@ -233,14 +245,21 @@ export class ConversationDelegation {
         await this.serial(async () => {
           const current = await this.store.find(record.runId);
           if (current?.pending && !current.childSessionId && current.finishedAt === undefined)
-            await this.cancelPending(current, {
-              status: "failed",
-              error: `The queued ${record.kind} could not start: ${errorMessage(error)}`,
-            });
+            await this.cancelPending(current, failed);
         });
       }
     }
     return next;
+  }
+
+  /**
+   * Whether a notice queued for this parent still has something to wait for: the desktop
+   * sends a parent's queue only after its own turn and every child it delegated to has ended.
+   */
+  async noticeHeld(parentSessionId: string): Promise<boolean> {
+    if ((await inspectAgentSession(this.deps, parentSessionId)).status === "running") return true;
+    const running = await this.runningCounts(parentSessionId);
+    return running.subagent + running.advisor > 0;
   }
 
   /** Internal task recovery entry. A model-facing agents call cannot invoke this path. */
@@ -537,10 +556,11 @@ export class ConversationDelegation {
         own.session.worktreeCwd,
         own.session.modelSettings,
       ]);
-      if (existing?.pending && existing.pending.callerFingerprint !== callerFingerprint) {
-        await this.cancelPending(existing);
-        throw new Error("Queued delegation caller configuration changed. Submit a new request.");
-      }
+      if (existing?.pending && existing.pending.callerFingerprint !== callerFingerprint)
+        await this.closeQueued(
+          existing,
+          "Queued delegation caller configuration changed. Submit a new request.",
+        );
       const catalog = await this.deps.models(caller.projectId);
       const { subagents, advisor, limitedSubagents, limitedAdvisor } = await this.selected(
         own.session,
@@ -553,10 +573,7 @@ export class ConversationDelegation {
       const queuedLimit = existing?.pending
         ? limited.find((entry) => delegateRefKey(entry.ref) === delegateRefKey(existing.model))
         : undefined;
-      if (queuedLimit) {
-        await this.cancelPending(existing!);
-        throw new Error(usageLimitMessage(queuedLimit));
-      }
+      if (queuedLimit) await this.closeQueued(existing!, usageLimitMessage(queuedLimit));
       const requestedLimit =
         args.model === undefined
           ? undefined
@@ -570,10 +587,11 @@ export class ConversationDelegation {
       if (
         existing?.pending &&
         !candidates.some((candidate) => delegateRefKey(candidate) === delegateRefKey(ref))
-      ) {
-        await this.cancelPending(existing);
-        throw new Error("Queued delegation model selection changed. Submit a new request.");
-      }
+      )
+        await this.closeQueued(
+          existing,
+          "Queued delegation model selection changed. Submit a new request.",
+        );
       if (kind === "subagent" && (candidates.length > 1 || args.model !== undefined)) {
         const choices = `Use one of: ${candidates.map(delegateRefKey).join(", ")}.`;
         if (typeof args.model !== "string")
@@ -607,10 +625,11 @@ export class ConversationDelegation {
         existing?.pending &&
         existing.rootWorkId !==
           (await delegationWorkRoot(this.deps.engine.store, caller.sessionId, own.runId))
-      ) {
-        await this.cancelPending(existing);
-        throw new Error("Queued delegation caller work root changed. Submit a new request.");
-      }
+      )
+        await this.closeQueued(
+          existing,
+          "Queued delegation caller work root changed. Submit a new request.",
+        );
       const budgetScope =
         existing?.budgetScope ??
         (await delegationBudgetScope(this.deps.engine.store, caller.sessionId, own.runId));
@@ -1050,6 +1069,15 @@ export class ConversationDelegation {
       });
     }
     return await this.describe(await this.owned(args.runId, caller), locate);
+  }
+
+  /**
+   * Closes a queued launch that can never run as requested and refuses the call. The error
+   * is flagged so background recovery, which has no caller to refuse, records why instead.
+   */
+  private async closeQueued(record: DelegationRecord, message: string): Promise<never> {
+    await this.cancelPending(record);
+    throw Object.assign(new Error(message), { closedQueued: true as const });
   }
 
   private async cancelPending(
