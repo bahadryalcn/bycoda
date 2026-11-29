@@ -2145,6 +2145,40 @@ describe("epic tasks", () => {
     expect((await tasks.get(running.id))?.status).toBe("blocked");
     expect(turns).toHaveLength(2);
   });
+  it("keeps a Stop that lands while the verification saves its branch finalization", async () => {
+    const { epics, tasks, lead, plan, planned, turnOf, settled, store } = await setup();
+    await plan(planReply([{ key: "a", project: lead.cwd }]));
+    const running = (await planned()).a;
+    const internals = tasks as unknown as {
+      requireFinalized(task: unknown, cwd: string): Promise<void>;
+      find(id: string): Promise<unknown>;
+    };
+    const finalize = internals.requireFinalized.bind(tasks);
+    const find = internals.find.bind(tasks);
+    let stop: Promise<unknown> | undefined;
+    vi.spyOn(internals, "requireFinalized").mockImplementation(async (task, cwd) => {
+      vi.spyOn(internals, "find").mockImplementation(async (id) => {
+        const row = await find(id);
+        if (!stop) {
+          // The Stop starts between the finalization's read of the task and its write.
+          stop = store.db.outsideScope(() => epics.cancel("goal"));
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+        return row;
+      });
+      await finalize(task, cwd);
+    });
+    turnOf(running.sessionId!).finish();
+    await settled(running.sessionId!);
+    await tasks.tick();
+    await vi.waitFor(() => expect(stop).toBeDefined(), { timeout: 10_000 });
+    await stop;
+    await tasks.idle();
+    expect(await tasks.get(running.id)).toMatchObject({
+      status: "blocked",
+      error: "Stopped by you.",
+    });
+  });
   it("deletes an epic with nothing running, leaving its tasks unless told", async () => {
     const { epics, lead, plan, planned, tasks } = await setup();
     await plan(planReply([{ key: "a", project: lead.cwd }]), {

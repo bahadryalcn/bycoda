@@ -152,10 +152,14 @@ export async function requireFinalized(
   cwd: string,
 ): Promise<void> {
   const preview = await previewTaskFinalization(cwd, task.branch!);
-  const latest = await context.find(task.id);
-  if (!latest || latest.updatedAt !== task.updatedAt)
-    throw new Error("Task changed during finalization.");
-  await context.write({ ...latest, finalization: preview });
+  // One transaction: a Stop between the read and the write would be overwritten and the task
+  // would stay verifying with nothing left to run it.
+  await context.transaction(async () => {
+    const latest = await context.find(task.id);
+    if (!latest || latest.updatedAt !== task.updatedAt || latest.status !== task.status)
+      throw new Error("Task changed during finalization.");
+    await context.write({ ...latest, finalization: preview });
+  });
   if (!preview.clean)
     throw new Error(
       "Finalization requires review: uncommitted task changes remain. Inspect the finalization preview, commit only the intended files on the assigned branch, and retry. The Host did not stage or commit any files.",

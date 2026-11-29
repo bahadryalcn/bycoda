@@ -82,10 +82,17 @@ test("a file comment chip cuts, pastes and deletes with its comment in the inlin
 
   // Backspace from the end reaches the chip, whichever field (inline editor or
   // native textarea) holds the restored draft.
-  await page.keyboard.press("Control+End");
-  for (let press = 0; press < 4 && (await row.count()) > 0; press++)
-    await page.keyboard.press("Backspace");
-  await expect(row).toHaveCount(0);
+  // The draft moves between the two fields, and a key pressed meanwhile is lost: press, then look.
+  await expect
+    .poll(
+      async () => {
+        await page.keyboard.press("Control+End");
+        await page.keyboard.press("Backspace");
+        return row.count();
+      },
+      { intervals: [250] },
+    )
+    .toBe(0);
   await expect(pill).toHaveCount(0);
   // The draft's own field keeps the prose and no dangling token.
   await expect(composer.locator("textarea.composer-field")).toHaveValue(
