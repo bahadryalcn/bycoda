@@ -61,12 +61,9 @@ import {
 } from "../../../features/sessions/model/deliveryProgress";
 import { steerAppliesModelSettings, type HarnessEvent } from "../../../integrations/harness";
 import { type Submit } from "../helpers/types";
-import { isSendStarting } from "./submit/submitStarting";
-import { takeRequeuedHeadSignal } from "./submit/submitBusySteer";
 import { t } from "../../../shared/i18n";
 
 export interface QueuedMessageActionDeps {
-  ensureSessionHistoryForExecution?: (sessionId: string) => Promise<boolean>;
   sessions: Session[];
   movingWindows: Set<string>;
   windowTransferPending: boolean;
@@ -250,8 +247,6 @@ export function useQueuedMessageActions(deps: QueuedMessageActionDeps) {
         refusedDrains.current.delete(session.id);
         retryAttempts.current.delete(session.id);
         retryAfter.current.delete(session.id);
-        // A paused queue waits for an explicit resume, not for a refusal's backoff.
-        takeRequeuedHeadSignal(session.id);
       }
 
       if (session.queueStatus === "resuming") {
@@ -312,12 +307,6 @@ export function useQueuedMessageActions(deps: QueuedMessageActionDeps) {
 
       const next = queued[0];
       if (!next) continue;
-      // The provider refused this head after it was accepted and put it back: it waits
-      // with the same capped backoff as a deferral before it is offered again.
-      if (takeRequeuedHeadSignal(session.id)) {
-        scheduleRetry(session.id);
-        continue;
-      }
       queueDispatchingRef.current.add(session.id);
       scheduled.add(session.id);
       timers.push(
@@ -610,7 +599,7 @@ export function useQueuedMessageActions(deps: QueuedMessageActionDeps) {
         );
       }
       const cleaning = retiringTurns.current.has(sessionId);
-      if (cleaning || isSendStarting(sessionId) || isPreparingHandoff(session))
+      if (cleaning || isPreparingHandoff(session))
         return waitsForFreeConversation(session, cleaning);
       if (message.intent === "orchestrate" && session.busy) {
         enqueueHarnessEvent(sessionId, {
@@ -687,8 +676,6 @@ export function useQueuedMessageActions(deps: QueuedMessageActionDeps) {
       try {
         const original = sessionsRef.current.find((entry) => entry.id === sessionId);
         if (!original?.queuedMessages?.length) return false;
-        if (original.storedHistory && !(await deps.ensureSessionHistoryForExecution?.(sessionId)))
-          throw new Error(t("Earlier messages could not be loaded."));
         const session = sessionsRef.current.find((entry) => entry.id === sessionId);
         if (!session?.queuedMessages?.length) return false;
         // A send still waiting for the provider is answered before anything else

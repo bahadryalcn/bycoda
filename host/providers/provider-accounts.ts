@@ -1,7 +1,7 @@
 import { readFile, readdir, realpath, stat, symlink, lstat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
-import { desktopDatabasePathsFresh } from "../desktop/desktopSessions";
+import { join } from "node:path";
+import { desktopDataDirs } from "./desktop-data-dirs";
 import { providerAccountColorValue } from "../../src/features/providers/model/providerAccounts";
 
 // Mirrors the desktop app's account profiles (src-tauri/src/harness.rs
@@ -70,7 +70,7 @@ function accountColor(provider: ProfileProvider, id: string): string {
 export async function hostProviderAccounts(
   givenRoots?: string[],
 ): Promise<HostProviderAccountCatalog> {
-  const roots = givenRoots ?? (await desktopDatabasePathsFresh()).map(dirname);
+  const roots = givenRoots ?? (await desktopDataDirs());
   const catalog: HostProviderAccountCatalog = {};
   for (const provider of PROFILE_PROVIDERS) {
     const ids = new Set<string>();
@@ -203,7 +203,7 @@ export async function providerAccountDir(
   accountId: string,
   givenRoots?: string[],
 ): Promise<string | null> {
-  const roots = givenRoots ?? (await desktopDatabasePathsFresh()).map(dirname);
+  const roots = givenRoots ?? (await desktopDataDirs());
   for (const root of roots) {
     const dir = accountId.startsWith(TERMINAL_PREFIX)
       ? await terminalProfile(root, provider, accountId)

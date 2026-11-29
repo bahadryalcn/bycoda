@@ -20,7 +20,6 @@ import { isBlankSession } from "../../../features/projects/model/projectReturn";
 import { hasActiveSubmit } from "../../../features/sessions/model/activeSubmits";
 import { newDefaultSession, type Session } from "../../../features/sessions/model/session";
 import { setSessions } from "../../../features/sessions/model/sessionsStore";
-import { isSendStarting } from "../sessions/submit/submitStarting";
 import type { useWorkspaceDirectoryActions } from "./useWorkspaceDirectoryActions";
 
 function canRetarget(session: Session): boolean {
@@ -35,8 +34,7 @@ function canRetarget(session: Session): boolean {
     !hostSessionBinding(session) &&
     !remoteSessionFor(session.id) &&
     !remoteCreateIntent(session.id) &&
-    !hasActiveSubmit(session.id) &&
-    !isSendStarting(session.id)
+    !hasActiveSubmit(session.id)
   );
 }
 

@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
 use crate::fs::{expand_home, git_checked, git_diff_files_for, path_to_js, resolve_repo_path};
-use crate::session_store::SessionStore;
 
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -151,58 +150,6 @@ pub(crate) fn contains_working_dir(root: &Path, cwd: &Path) -> bool {
     WorkingDirKey::new(root).contains(&WorkingDirKey::new(cwd))
 }
 
-/// Raw `(session id, working directory)` of every session that still owns its
-/// directory. Only this query runs against the connection; path resolution
-/// happens afterwards so no store connection waits on the filesystem.
-fn session_working_dirs(conn: &rusqlite::Connection) -> Result<Vec<(String, String)>, String> {
-    let mut query = conn
-        .prepare("SELECT id, COALESCE(NULLIF(worktree_cwd, ''), cwd) FROM sessions WHERE worktree_removed = 0")
-        .map_err(|e| e.to_string())?;
-    let rows = query
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })
-        .map_err(|e| e.to_string())?;
-    rows.collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(|e| e.to_string())
-}
-
-/// Session directories resolved once each, grouped so every worktree is matched
-/// with comparisons only (sessions sharing a directory are resolved together).
-struct SessionDirs {
-    keys: Vec<WorkingDirKey>,
-    sessions: Vec<(String, usize)>,
-}
-
-impl SessionDirs {
-    fn new(rows: Vec<(String, String)>) -> Self {
-        let mut indexes: std::collections::HashMap<String, usize> = Default::default();
-        let mut keys = Vec::new();
-        let mut sessions = Vec::with_capacity(rows.len());
-        for (id, cwd) in rows {
-            let index = *indexes.entry(cwd).or_insert_with_key(|cwd| {
-                keys.push(WorkingDirKey::new(&expand_home(cwd)));
-                keys.len() - 1
-            });
-            sessions.push((id, index));
-        }
-        Self { keys, sessions }
-    }
-
-    /// Ids in store row order, as the per-worktree query returned them.
-    fn ids_under(&self, root: &WorkingDirKey) -> Vec<String> {
-        self.sessions
-            .iter()
-            .filter(|(_, index)| root.contains(&self.keys[*index]))
-            .map(|(id, _)| id.clone())
-            .collect()
-    }
-}
-
-fn session_ids(conn: &rusqlite::Connection, path: &Path) -> Result<Vec<String>, String> {
-    Ok(SessionDirs::new(session_working_dirs(conn)?).ids_under(&WorkingDirKey::new(path)))
-}
-
 /// Git status scans are disk-bound; a few at a time keep a repository with many
 /// working copies responsive without starting one process per worktree at once.
 const STATUS_PARALLELISM: usize = 4;
@@ -301,14 +248,11 @@ pub async fn git_worktrees(
     light: Option<bool>,
 ) -> Result<Worktrees, String> {
     let light = light.unwrap_or(false);
+    let _ = app;
     crate::harness::run_blocking("git_worktrees", move || {
-        let store = app.state::<SessionStore>();
         let mut worktrees = list(&expand_home(&cwd))?;
         let main = worktrees.first().ok_or("No working copies found")?;
         let default_root = path_to_js(&default_root(Path::new(&main.path)));
-        // One short query on the WAL reader; this listing never writes, so it
-        // must not queue behind or block the writer connection.
-        let sessions = SessionDirs::new(store.with_read_conn(session_working_dirs)?);
         let paths: Vec<PathBuf> = worktrees
             .iter()
             .map(|tree| PathBuf::from(&tree.path))
@@ -321,7 +265,6 @@ pub async fn git_worktrees(
             }
         })?;
         for (tree, probe) in worktrees.iter_mut().zip(probes) {
-            tree.session_ids = sessions.ids_under(&WorkingDirKey::new(Path::new(&tree.path)));
             tree.missing = probe.missing;
             tree.dirty = probe.dirty;
             tree.unpushed = probe.unpushed;
@@ -659,22 +602,6 @@ fn removal_target(root: &Path, path: &Path) -> Result<Worktree, String> {
     Ok(tree)
 }
 
-fn assert_legacy_workspace(conn: &rusqlite::Connection, path: &Path) -> Result<(), String> {
-    let mut statement = conn.prepare("SELECT COALESCE(NULLIF(worktree_cwd,''),cwd) FROM sessions WHERE workspace_id IS NOT NULL").map_err(|e|e.to_string())?;
-    let rows = statement
-        .query_map([], |row| row.get::<_, String>(0))
-        .map_err(|e| e.to_string())?;
-    for row in rows {
-        if same_path(Path::new(&row.map_err(|e| e.to_string())?), path) {
-            return Err(
-                "Managed workspaces must be removed through Host workspace cleanup plan/apply."
-                    .into(),
-            );
-        }
-    }
-    Ok(())
-}
-
 #[tauri::command]
 pub async fn git_worktree_check_remove(
     app: tauri::AppHandle,
@@ -683,10 +610,8 @@ pub async fn git_worktree_check_remove(
     force: bool,
 ) -> Result<(), String> {
     crate::harness::run_blocking("git_worktree_check_remove", move || {
-        let store = app.state::<SessionStore>();
         let terminals = app.state::<crate::pty::PtyHost>();
         let path = expand_home(&path);
-        assert_legacy_workspace(&*store.lock_conn()?, &path)?;
         check_removal(
             &expand_home(&cwd),
             &path,
@@ -702,8 +627,6 @@ fn check_removal(root: &Path, path: &Path, force: bool, has_terminals: bool) -> 
     if has_terminals {
         return Err("Close the terminals using this worktree first.".into());
     }
-    // Sessions and their agents still exist during preflight. The actual
-    // removal below checks them again after the session deletion lifecycle.
     if !force
         && !git(
             Path::new(&tree.path),
@@ -734,19 +657,18 @@ pub struct WorktreeRemovalReview {
     head: String,
     status: String,
     unpushed: u64,
+    /// Always empty: the Host owns sessions. Kept so the review payload keeps its shape.
     session_ids: Vec<String>,
     has_terminals: bool,
+    /// Always false: agents run on the Host.
     has_agents: bool,
 }
 
 fn removal_review(
-    conn: &rusqlite::Connection,
     root: &Path,
     path: &Path,
     has_terminals: bool,
-    has_agents: bool,
 ) -> Result<WorktreeRemovalReview, String> {
-    assert_legacy_workspace(conn, path)?;
     let tree = removal_target(root, path)?;
     let trees = list(root)?;
     let main = trees.first().ok_or("No working copies found")?;
@@ -758,11 +680,6 @@ fn removal_review(
         .trim()
         .parse::<u64>()
         .map_err(|_| "Cannot verify unpublished commits")?;
-    let mut session_ids = session_ids(conn, path)?;
-    session_ids.sort();
-    if session_ids.len() > 500 {
-        return Err("Too many linked sessions to review".into());
-    }
     Ok(WorktreeRemovalReview {
         project_cwd: path_to_js(
             &expand_home(&main.path)
@@ -778,9 +695,9 @@ fn removal_review(
         head: tree.head,
         status,
         unpushed,
-        session_ids,
+        session_ids: Vec::new(),
         has_terminals,
-        has_agents,
+        has_agents: false,
     })
 }
 
@@ -808,18 +725,9 @@ pub async fn git_worktree_removal_review(
     path: String,
 ) -> Result<WorktreeRemovalReview, String> {
     crate::harness::run_blocking("git_worktree_removal_review", move || {
-        let store = app.state::<SessionStore>();
         let terminals = app.state::<crate::pty::PtyHost>();
-        let agents = app.state::<crate::harness::HarnessHost>();
         let path = expand_home(&path);
-        let conn = store.lock_conn()?;
-        removal_review(
-            &conn,
-            &expand_home(&cwd),
-            &path,
-            terminals.has_working_dir(&path),
-            agents.has_working_dir(&path),
-        )
+        removal_review(&expand_home(&cwd), &path, terminals.has_working_dir(&path))
     })
     .await
 }
@@ -1236,6 +1144,8 @@ fn remove_remnants_below(root: &Path, path: &Path) -> Result<(), String> {
         .map_err(|e| format!("Cleanup pending; release locked handles and retry: {e}"))
 }
 
+/// Result of a removal. `session_ids` is always empty: the Host owns sessions and
+/// detaches the ones that used the folder.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeRemoval {
@@ -1246,215 +1156,73 @@ pub struct WorktreeRemoval {
     branch_notice: Option<String>,
 }
 
-struct StoreConn<'a>(std::sync::MutexGuard<'a, crate::session_store::cohort::RegisteredConnection>);
-
-impl std::ops::Deref for StoreConn<'_> {
-    type Target = rusqlite::Connection;
-    fn deref(&self) -> &rusqlite::Connection {
-        &self.0
-    }
+/// Pending removals: worktree path to its project folder, in `worktree-removals.json`.
+/// An entry is written before Git runs so an interrupted removal is finished on the next
+/// launch, and the folder refuses new processes until then.
+#[derive(Default, Serialize, Deserialize)]
+struct RemovalJournal {
+    removals: std::collections::BTreeMap<String, String>,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
-struct SessionBeforeRemoval {
-    id: String,
-    cwd: String,
-    worktree_cwd: Option<String>,
-    branch: Option<String>,
-    provider_session_id: Option<String>,
-    context_used: Option<i64>,
-    context_window: Option<i64>,
-    in_flight_cwd: Option<String>,
-    in_flight_sort_index: Option<i64>,
-    detached_cwd: String,
+static JOURNAL_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn journal_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    crate::json_store::state_path(app, "worktree-removals.json")
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(untagged)]
-enum SessionRemovalJournal {
-    Current {
-        project_cwd: String,
-        sessions: Vec<SessionBeforeRemoval>,
-    },
-    Legacy(Vec<SessionBeforeRemoval>),
-}
-
-impl SessionRemovalJournal {
-    fn into_parts(self) -> (Option<String>, Vec<SessionBeforeRemoval>) {
-        match self {
-            Self::Current {
-                project_cwd,
-                sessions,
-            } => (Some(project_cwd), sessions),
-            Self::Legacy(sessions) => (None, sessions),
-        }
-    }
-}
-
-/// Make sessions safe to reopen *before* touching Git. A small metadata journal
-/// lets a failed/interrupted deletion restore their original working context.
-fn prepare_removal(
-    conn: &rusqlite::Connection,
-    path: &Path,
-    project_cwd: &str,
-    ids: &[String],
-) -> Result<Vec<SessionBeforeRemoval>, String> {
-    use rusqlite::OptionalExtension;
-    let pending: Option<String> = conn
-        .query_row(
-            "SELECT sessions_json FROM worktree_removals WHERE path = ?1",
-            [path_to_js(path)],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(|e| e.to_string())?;
-    if let Some(json) = pending {
-        return Ok(serde_json::from_str::<SessionRemovalJournal>(&json)
-            .map_err(|e| e.to_string())?
-            .into_parts()
-            .1);
-    }
-    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-    let mut saved = Vec::new();
-    for id in ids {
-        let mut session = tx
-            .query_row(
-                "SELECT s.cwd, s.worktree_cwd, s.branch, s.provider_session_id,
-                    s.context_used, s.context_window, f.cwd, f.sort_index
-             FROM sessions s LEFT JOIN in_flight_sessions f ON f.session_id = s.id
-             WHERE s.id = ?1",
-                [id],
-                |row| {
-                    Ok(SessionBeforeRemoval {
-                        id: id.clone(),
-                        cwd: row.get(0)?,
-                        worktree_cwd: row.get(1)?,
-                        branch: row.get(2)?,
-                        provider_session_id: row.get(3)?,
-                        context_used: row.get(4)?,
-                        context_window: row.get(5)?,
-                        in_flight_cwd: row.get(6)?,
-                        in_flight_sort_index: row.get(7)?,
-                        detached_cwd: String::new(),
-                    })
-                },
-            )
-            .map_err(|e| e.to_string())?;
-        session.detached_cwd = if contains_working_dir(path, &expand_home(&session.cwd)) {
-            project_cwd.to_owned()
-        } else {
-            session.cwd.clone()
-        };
-        tx.execute(
-            "UPDATE sessions SET worktree_removed = 1,
-               worktree_cwd = COALESCE(NULLIF(worktree_cwd, ''), cwd),
-               cwd = ?2, branch = NULL, provider_session_id = NULL,
-               context_used = NULL, context_window = NULL WHERE id = ?1",
-            rusqlite::params![id, session.detached_cwd],
-        )
-        .map_err(|e| e.to_string())?;
-        tx.execute("DELETE FROM in_flight_sessions WHERE session_id = ?1", [id])
-            .map_err(|e| e.to_string())?;
-        saved.push(session);
-    }
-    tx.execute(
-        "INSERT INTO worktree_removals (path, sessions_json) VALUES (?1, ?2)",
-        rusqlite::params![
-            path_to_js(path),
-            serde_json::to_string(&SessionRemovalJournal::Current {
-                project_cwd: project_cwd.to_owned(),
-                sessions: saved.clone(),
-            })
-            .map_err(|e| e.to_string())?
-        ],
-    )
-    .map_err(|e| e.to_string())?;
-    tx.commit().map_err(|e| e.to_string())?;
-    Ok(saved)
-}
-
-fn finish_removal(
-    conn: &rusqlite::Connection,
-    path: &str,
-    restore: &[SessionBeforeRemoval],
+fn change_journal(
+    file: &Path,
+    change: impl FnOnce(&mut std::collections::BTreeMap<String, String>),
 ) -> Result<(), String> {
-    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-    for session in restore {
-        // A cleanup failure can leave a journal until the next launch. Do not
-        // overwrite sessions which the user has since reattached or deleted.
-        let changed = tx
-            .execute(
-                "UPDATE sessions SET cwd = ?2, worktree_cwd = ?3, branch = ?4,
-               provider_session_id = ?5, context_used = ?6, context_window = ?7,
-               worktree_removed = 0
-             WHERE id = ?1 AND worktree_removed = 1 AND cwd = ?8 AND worktree_cwd = ?9",
-                rusqlite::params![
-                    session.id,
-                    session.cwd,
-                    session.worktree_cwd,
-                    session.branch,
-                    session.provider_session_id,
-                    session.context_used,
-                    session.context_window,
-                    session.detached_cwd,
-                    session
-                        .worktree_cwd
-                        .as_deref()
-                        .filter(|cwd| !cwd.is_empty())
-                        .unwrap_or(&session.cwd)
-                ],
-            )
-            .map_err(|e| e.to_string())?;
-        if changed > 0 {
-            if let (Some(cwd), Some(index)) = (&session.in_flight_cwd, session.in_flight_sort_index)
-            {
-                tx.execute(
-                    "INSERT OR REPLACE INTO in_flight_sessions (session_id, cwd, sort_index) VALUES (?1, ?2, ?3)",
-                    rusqlite::params![session.id, cwd, index],
-                ).map_err(|e| e.to_string())?;
-            }
-        }
-    }
-    tx.execute("DELETE FROM worktree_removals WHERE path = ?1", [path])
-        .map_err(|e| e.to_string())?;
-    tx.commit().map_err(|e| e.to_string())
+    let _guard = JOURNAL_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut journal: RemovalJournal = crate::json_store::read(file)?.unwrap_or_default();
+    change(&mut journal.removals);
+    crate::json_store::write(file, &journal)
 }
 
-fn pending_removals(conn: &rusqlite::Connection) -> Result<Vec<(String, String)>, String> {
-    conn.prepare("SELECT path, sessions_json FROM worktree_removals")
-        .map_err(|e| e.to_string())?
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })
-        .map_err(|e| e.to_string())?
-        .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(|e| e.to_string())
+fn pending_removals(file: &Path) -> Result<Vec<(String, String)>, String> {
+    let _guard = JOURNAL_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let journal: RemovalJournal = crate::json_store::read(file)?.unwrap_or_default();
+    Ok(journal.removals.into_iter().collect())
 }
 
-/// Startup half of removal recovery: only a database read. Every pending
-/// project worktree refuses new processes until the background pass decides it.
-pub(crate) fn block_pending_removals(conn: &rusqlite::Connection) -> Result<(), String> {
-    for (path, json) in pending_removals(conn)? {
-        // An unreadable journal stays blocked; a project-less one never touches Git.
-        let blocked = serde_json::from_str::<SessionRemovalJournal>(&json)
-            .map_or(true, |journal| journal.into_parts().0.is_some());
-        if blocked {
-            crate::worktree_lifecycle::block_removal_recovery(Path::new(&path));
-        }
+/// Records the removal before Git is touched. An existing entry stays as it is.
+fn prepare_removal(file: &Path, path: &Path, project_cwd: &str) -> Result<(), String> {
+    change_journal(file, |removals| {
+        removals
+            .entry(path_to_js(path))
+            .or_insert_with(|| project_cwd.to_owned());
+    })
+}
+
+fn finish_removal(file: &Path, path: &str) -> Result<(), String> {
+    change_journal(file, |removals| {
+        removals.remove(path);
+    })
+}
+
+/// Startup half of removal recovery: only a file read. Every pending worktree
+/// refuses new processes until the background pass decides it.
+pub(crate) fn block_pending_removals(app: &tauri::AppHandle) -> Result<(), String> {
+    for (path, _) in pending_removals(&journal_path(app)?)? {
+        crate::worktree_lifecycle::block_removal_recovery(Path::new(&path));
     }
     Ok(())
 }
 
-/// Finishes interrupted removals off the launch path. Git and filesystem work
-/// runs without the session store lock, and a row that cannot be decided now
-/// (missing project, Git failure, busy worktree) stays pending for a later launch.
+/// Finishes interrupted removals off the launch path. A row that cannot be decided
+/// now (missing project, Git failure, busy worktree) stays pending for a later launch.
 pub(crate) fn start_removal_recovery(app: &tauri::AppHandle) {
     let app = app.clone();
     let spawned = std::thread::Builder::new()
         .name("worktree-removal-recovery".into())
         .spawn(move || {
-            let store = app.state::<SessionStore>();
-            if let Err(error) = reconcile_removals_with(|| store.lock_conn().map(StoreConn)) {
+            let result = journal_path(&app).and_then(|file| reconcile_removals(&file));
+            if let Err(error) = result {
                 log::warn!("Worktree cleanup recovery failed: {error}");
             }
         });
@@ -1463,36 +1231,18 @@ pub(crate) fn start_removal_recovery(app: &tauri::AppHandle) {
     }
 }
 
-#[cfg(test)]
-pub(crate) fn reconcile_removals(conn: &rusqlite::Connection) -> Result<(), String> {
-    reconcile_removals_with(|| Ok(conn))
-}
-
-fn reconcile_removals_with<G: std::ops::Deref<Target = rusqlite::Connection>>(
-    db: impl Fn() -> Result<G, String>,
-) -> Result<(), String> {
-    let pending = pending_removals(&*db()?)?;
-    for (path, json) in pending {
-        if let Err(error) = reconcile_removal(&db, &path, &json) {
+fn reconcile_removals(file: &Path) -> Result<(), String> {
+    for (path, project) in pending_removals(file)? {
+        if let Err(error) = reconcile_removal(file, &path, &project) {
             log::warn!("Worktree cleanup remains pending: {error}");
         }
     }
     Ok(())
 }
 
-fn reconcile_removal<G: std::ops::Deref<Target = rusqlite::Connection>>(
-    db: &impl Fn() -> Result<G, String>,
-    path: &str,
-    json: &str,
-) -> Result<(), String> {
+fn reconcile_removal(file: &Path, path: &str, project: &str) -> Result<(), String> {
     let worktree = Path::new(path);
-    let (project, saved) = serde_json::from_str::<SessionRemovalJournal>(json)
-        .map_err(|e| e.to_string())?
-        .into_parts();
-    let Some(project) = project else {
-        return finish_detached_removal(&*db()?, path, saved);
-    };
-    let root = Path::new(&project);
+    let root = Path::new(project);
     // A user removal of the same folder owns it meanwhile; retry next launch.
     let _reservation = crate::worktree_lifecycle::reserve_removal(worktree)?;
     crate::fs::with_git_mutation(root, || {
@@ -1514,39 +1264,19 @@ fn reconcile_removal<G: std::ops::Deref<Target = rusqlite::Connection>>(
                 ))
             }
         }
-        finish_detached_removal(&*db()?, path, saved)
+        finish_removal(file, path)
     })
 }
 
-fn finish_detached_removal(
-    conn: &rusqlite::Connection,
-    path: &str,
-    saved: Vec<SessionBeforeRemoval>,
-) -> Result<(), String> {
-    // A surviving Git link means removal did not finish. If the link/folder
-    // is gone, the already-persisted detached sessions are the final state.
-    let restore = if Path::new(path)
-        .join(".git")
-        .try_exists()
-        .map_err(|e| e.to_string())?
-    {
-        saved
-    } else {
-        Vec::new()
-    };
-    finish_removal(conn, path, &restore)
-}
-
-/// Each database phase takes its own short lock: Git and filesystem removal can take
-/// minutes on Windows and must never block the session store meanwhile.
-fn remove_with_sessions<G: std::ops::Deref<Target = rusqlite::Connection>>(
-    db: impl Fn() -> Result<G, String>,
+/// Removes a registered worktree through the main copy. The journal entry and the
+/// process-start fence survive partial failures; startup recovery or an explicit
+/// cleanup retry settles them.
+fn remove_tracked(
+    journal: &Path,
     root: &Path,
     path: &Path,
     force: bool,
-    keep_sessions: bool,
 ) -> Result<WorktreeRemoval, String> {
-    assert_legacy_workspace(&*db()?, path)?;
     let tree = match removal_target(root, path) {
         Ok(tree) => tree,
         Err(error) => {
@@ -1558,7 +1288,7 @@ fn remove_with_sessions<G: std::ops::Deref<Target = rusqlite::Connection>>(
                 return Err(error);
             }
             remove(root, path, force)?;
-            finish_removal(&*db()?, &path_to_js(path), &[])?;
+            finish_removal(journal, &path_to_js(path))?;
             let main = list(root)?
                 .into_iter()
                 .find(|entry| entry.is_main)
@@ -1575,46 +1305,23 @@ fn remove_with_sessions<G: std::ops::Deref<Target = rusqlite::Connection>>(
         .iter()
         .find(|tree| tree.is_main)
         .ok_or("No main working copy found")?;
-    let (ids, saved) = {
-        let guard = db()?;
-        let conn: &rusqlite::Connection = &guard;
-        let ids = session_ids(conn, path)?;
-        if !keep_sessions && !ids.is_empty() {
-            return Err("Sessions still use this worktree. Move or delete those sessions first (including archived sessions).".into());
-        }
-        let saved = prepare_removal(conn, Path::new(&tree.path), &main.path, &ids)?;
-        (ids, saved)
-    };
+    prepare_removal(journal, Path::new(&tree.path), &main.path)?;
     // Use the main copy even if Settings was opened directly on the target.
     if let Err(error) = remove(Path::new(&main.path), path, force) {
         if !native_removal_receipts(Path::new(&main.path), path)?.is_empty() {
-            // Keep the durable DB journal and process-start fence through partial
-            // failures; startup recovery or an explicit cleanup retry settles it.
+            // Keep the journal and process-start fence through partial failures.
             return Err(error);
         }
-        // A partial Windows deletion may already have removed .git/registration.
-        // Keep sessions detached in that case; restoring them would resume into
-        // a broken directory. The filesystem receipt retains retry authority.
-        let still_registered = list(Path::new(&main.path))?
-            .iter()
-            .any(|entry| entry.path == tree.path);
-        let restore = if still_registered {
-            saved.as_slice()
-        } else {
-            &[]
-        };
-        finish_removal(&*db()?, &tree.path, restore).map_err(|restore| {
-            format!("{error}. Sessions remain detached until recovery on restart: {restore}")
+        finish_removal(journal, &tree.path).map_err(|cleanup| {
+            format!("{error}. The cleanup journal stays until recovery on restart: {cleanup}")
         })?;
         return Err(error);
     }
-    // Git has succeeded and the sessions are already durably detached. A
-    // cleanup failure must not tell the UI to resume them in the deleted path.
-    if let Err(error) = db().and_then(|conn| finish_removal(&conn, &tree.path, &[])) {
+    if let Err(error) = finish_removal(journal, &tree.path) {
         log::warn!("Worktree removed; recovery journal cleanup will retry on restart: {error}");
     }
     Ok(WorktreeRemoval {
-        session_ids: ids,
+        session_ids: Vec::new(),
         branch_notice: None,
         project_cwd: main.path.clone(),
     })
@@ -1622,12 +1329,11 @@ fn remove_with_sessions<G: std::ops::Deref<Target = rusqlite::Connection>>(
 
 /// Removes the worktree, then optionally deletes its branch with a safe delete (`-d`, never `-D`).
 /// A refused delete leaves the branch and reports why; it never fails the removal.
-fn remove_with_branch<G: std::ops::Deref<Target = rusqlite::Connection>>(
-    db: impl Fn() -> Result<G, String>,
+fn remove_with_branch(
+    journal: &Path,
     root: &Path,
     path: &Path,
     force: bool,
-    keep_sessions: bool,
     delete_branch: bool,
 ) -> Result<WorktreeRemoval, String> {
     let branch = if delete_branch {
@@ -1638,7 +1344,7 @@ fn remove_with_branch<G: std::ops::Deref<Target = rusqlite::Connection>>(
     } else {
         None
     };
-    let mut removed = remove_with_sessions(db, root, path, force, keep_sessions)?;
+    let mut removed = remove_tracked(journal, root, path, force)?;
     if let Some(branch) = branch {
         let main = Path::new(&removed.project_cwd);
         if let Err(error) = git(main, &["branch", "-d", "--", &branch]) {
@@ -1652,148 +1358,6 @@ fn remove_with_branch<G: std::ops::Deref<Target = rusqlite::Connection>>(
     Ok(removed)
 }
 
-fn managed_cleanup_local_check(
-    store: &SessionStore,
-    terminals: &crate::pty::PtyHost,
-    agents: &crate::harness::HarnessHost,
-    buffers: &crate::native_workspace::editor_buffers::EditorBuffers,
-    workspace_id: &str,
-    path: &Path,
-) -> Result<(), String> {
-    if terminals.has_working_dir(path) || agents.has_working_dir(path) {
-        return Err("Close the terminals and agent processes using this worktree first.".into());
-    }
-    if !buffers.dirty_under(&path_to_js(path)).is_empty() {
-        return Err("Save or close unsaved workspace files before removing this worktree.".into());
-    }
-    let sessions = {
-        let conn = store.lock_conn()?;
-        let mut statement = conn
-            .prepare("SELECT id FROM sessions WHERE workspace_id=?1")
-            .map_err(|e| e.to_string())?;
-        let rows = statement
-            .query_map([workspace_id], |row| row.get::<_, String>(0))
-            .map_err(|e| e.to_string())?;
-        rows.collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(|e| e.to_string())?
-    };
-    for session in sessions {
-        crate::session_store::rewind::assert_writable(store, &session)?;
-    }
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn managed_worktree_removal_plan(
-    app: tauri::AppHandle,
-    request: serde_json::Value,
-) -> Result<serde_json::Value, String> {
-    crate::harness::run_blocking("managed_worktree_removal_plan", move || {
-        let store = app.state::<SessionStore>();
-        let terminals = app.state::<crate::pty::PtyHost>();
-        let agents = app.state::<crate::harness::HarnessHost>();
-        let buffers = app.state::<crate::native_workspace::editor_buffers::EditorBuffers>();
-        let workspace_id = request["workspaceId"]
-            .as_str()
-            .ok_or("Workspace ID is required")?;
-        let host = crate::remote::NativeWorkspaceTransport::connect(&app, "workspaces.lifecycle.v1")?;
-        host.project("workspaces.cleanup.plan", request.clone(), |plan, projection| {
-            let token = plan["token"]
-                .as_str()
-                .ok_or("Host returned no cleanup preview token")?;
-            let path = Path::new(
-                plan["path"]
-                    .as_str()
-                    .ok_or("Host returned no cleanup path")?,
-            );
-            crate::worktree_lifecycle::validate_removal_path(path)?;
-            if plan["workspaceId"] != workspace_id
-                || plan["expectedRevision"] != request["expectedRevision"]
-            {
-                return Err("Workspace cleanup identity or revision changed; preview again".into());
-            }
-            managed_cleanup_local_check(&store, &terminals, &agents, &buffers, workspace_id, path)?;
-            let raw = serde_json::to_string(plan).map_err(|e| e.to_string())?;
-            crate::remote::NativeProjection::commit(&[projection], || {
-                store.lock_conn()?.execute("INSERT INTO native_cleanup_plans(token,workspace_id,plan_json) VALUES(?1,?2,?3)
-            ON CONFLICT(token) DO UPDATE SET plan_json=excluded.plan_json WHERE native_cleanup_plans.workspace_id=excluded.workspace_id",
-                rusqlite::params![token,workspace_id,raw]).map_err(|e|e.to_string())?;
-                Ok(())
-            })?;
-            Ok(plan.clone())
-        })
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn managed_worktree_removal_apply(
-    app: tauri::AppHandle,
-    request: serde_json::Value,
-) -> Result<serde_json::Value, String> {
-    crate::harness::run_blocking("managed_worktree_removal_apply", move || {
-        let store = app.state::<SessionStore>();
-        let terminals = app.state::<crate::pty::PtyHost>();
-        let agents = app.state::<crate::harness::HarnessHost>();
-        let buffers = app.state::<crate::native_workspace::editor_buffers::EditorBuffers>();
-        let workspace_id = request["workspaceId"]
-            .as_str()
-            .ok_or("Workspace ID is required")?;
-        let token = request["planToken"]
-            .as_str()
-            .ok_or("Cleanup preview token is required")?;
-        let raw: String = store
-            .lock_conn()?
-            .query_row(
-                "SELECT plan_json FROM native_cleanup_plans WHERE token=?1 AND workspace_id=?2",
-                rusqlite::params![token, workspace_id],
-                |row| row.get(0),
-            )
-            .map_err(|_| "Open a fresh cleanup preview on this computer before applying".to_string())?;
-        let plan: serde_json::Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
-        if plan["expectedRevision"] != request["expectedRevision"] {
-            return Err("Workspace cleanup revision changed; preview again".into());
-        }
-        let path = Path::new(
-            plan["path"]
-                .as_str()
-                .ok_or("Host returned no cleanup path")?,
-        );
-        let _reservation = crate::worktree_lifecycle::reserve_removal(path)?;
-        managed_cleanup_local_check(&store, &terminals, &agents, &buffers, workspace_id, path)?;
-        let host = crate::remote::NativeWorkspaceTransport::connect(&app, "workspaces.lifecycle.v1")?;
-        // No native force-removal fallback. An unknown response remains the same Host operation.
-        host.project("workspaces.cleanup.apply", request.clone(), |receipt, projection| {
-            if receipt["workspaceId"] != workspace_id
-                || receipt["retainedBranchRef"] != plan["branchRef"]
-                || !receipt["workspaceRevision"]
-                    .as_i64()
-                    .is_some_and(|revision| revision > 0)
-                || !receipt["operationId"]
-                    .as_str()
-                    .is_some_and(|id| !id.is_empty())
-                || !matches!(
-                    receipt["directoryState"].as_str(),
-                    Some("present" | "pendingRemoval" | "removing" | "removed" | "blocked")
-                )
-            {
-                return Err(
-                    "Host returned a different cleanup receipt; reconnect and inspect status".into(),
-                );
-            }
-            if receipt["directoryState"] == "removed" {
-                crate::remote::NativeProjection::commit(&[projection], || {
-                    store.lock_conn()?.execute("UPDATE sessions SET worktree_removed=1,workspace_revision=?2,provider_session_id=NULL,context_used=NULL,context_window=NULL WHERE workspace_id=?1",
-                rusqlite::params![workspace_id,receipt["workspaceRevision"].as_i64()]).map_err(|e|e.to_string())?;
-                    Ok(())
-                })?;
-            }
-            Ok(receipt.clone())
-        })
-    })
-    .await
-}
-
 #[tauri::command]
 pub async fn git_worktree_remove(
     app: tauri::AppHandle,
@@ -1804,57 +1368,35 @@ pub async fn git_worktree_remove(
     expected_review: Option<WorktreeRemovalReview>,
     delete_branch: Option<bool>,
 ) -> Result<WorktreeRemoval, String> {
+    // The Host owns sessions; it decides whether sessions may keep using the folder.
+    let _ = keep_sessions;
     crate::harness::run_blocking("git_worktree_remove", move || {
-        let store = app.state::<SessionStore>();
         let terminals = app.state::<crate::pty::PtyHost>();
-        let agents = app.state::<crate::harness::HarnessHost>();
-        let editors = app.state::<crate::native_workspace::editor_buffers::EditorBuffers>();
+        let journal = journal_path(&app)?;
         let root = expand_home(&cwd);
         crate::fs::with_git_mutation(&root, || {
             let path = expand_home(&path);
             let _reservation = crate::worktree_lifecycle::reserve_removal(&path)?;
-            if terminals.has_working_dir(&path) || agents.has_working_dir(&path) {
-                return Err(
-                    "Close the terminals and agent processes using this worktree first.".into(),
-                );
+            if terminals.has_working_dir(&path) {
+                return Err("Close the terminals using this worktree first.".into());
             }
-            refuse_unsaved_editors(&editors, &path)?;
             if let Some(expected) = expected_review.as_ref() {
                 if force {
                     return Err("Reviewed removal cannot use force".into());
                 }
-                let current = removal_review(
-                    &*store.lock_conn()?,
-                    &root,
-                    &path,
-                    terminals.has_working_dir(&path),
-                    agents.has_working_dir(&path),
-                )?;
+                let current = removal_review(&root, &path, terminals.has_working_dir(&path))?;
                 assert_removal_review(expected, &current)?;
             }
             remove_with_branch(
-                || store.lock_conn().map(StoreConn),
+                &journal,
                 &root,
                 &path,
                 force,
-                keep_sessions.unwrap_or(false),
                 delete_branch.unwrap_or(false),
             )
         })
     })
     .await
-}
-
-/// A window of this desktop may hold unsaved edits under the worktree; its own tab check only
-/// covers the window that asked, so the app-wide registry decides for every window.
-pub(crate) fn refuse_unsaved_editors(
-    editors: &crate::native_workspace::editor_buffers::EditorBuffers,
-    path: &std::path::Path,
-) -> Result<(), String> {
-    if editors.dirty_under(&path.to_string_lossy()).is_empty() {
-        return Ok(());
-    }
-    Err("Save or close unsaved files under this worktree before removing it.".into())
 }
 
 #[tauri::command]
@@ -1864,28 +1406,17 @@ pub async fn git_orchestration_worktree_remove(
     path: String,
 ) -> Result<WorktreeRemoval, String> {
     crate::harness::run_blocking("git_orchestration_worktree_remove", move || {
-        let store = app.state::<SessionStore>();
         let terminals = app.state::<crate::pty::PtyHost>();
-        let agents = app.state::<crate::harness::HarnessHost>();
-        let editors = app.state::<crate::native_workspace::editor_buffers::EditorBuffers>();
+        let journal = journal_path(&app)?;
         let root = expand_home(&cwd);
         crate::fs::with_git_mutation(&root, || {
             let path = expand_home(&path);
             let _reservation = crate::worktree_lifecycle::reserve_removal(&path)?;
-            if terminals.has_working_dir(&path) || agents.has_working_dir(&path) {
-                return Err(
-                    "Close the terminals and agent processes using this worktree first.".into(),
-                );
+            if terminals.has_working_dir(&path) {
+                return Err("Close the terminals using this worktree first.".into());
             }
-            refuse_unsaved_editors(&editors, &path)?;
             // Directory retirement must retain the local branch and rescue refs.
-            remove_with_sessions(
-                || store.lock_conn().map(StoreConn),
-                &root,
-                &path,
-                true,
-                true,
-            )
+            remove_tracked(&journal, &root, &path, true)
         })
     })
     .await

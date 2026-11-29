@@ -11,7 +11,7 @@ import { assertNativeDeliveryEffect } from "../native-delivery/native-delivery-e
 import { bindNativeWorkspaceOwner } from "../ports/native-workspaces";
 import type { ServerBindings } from "./bindings";
 export function createWorkspacesRuntime(
-  dependencies: Pick<ServerBindings, "engine" | "desktop" | "runLeases" | "terminals" | "tasks">,
+  dependencies: Pick<ServerBindings, "engine" | "desktop" | "terminals" | "tasks">,
 ) {
   const inWorkspace = inManagedWorkspace;
   const pendingRemovalRecovery = new Set<string>();
@@ -41,12 +41,6 @@ export function createWorkspacesRuntime(
           ownerId,
           startedAt: Date.now(),
         });
-      if (
-        workspace.owner.kind === "session" &&
-        (dependencies.desktop.live.busyClient(workspace.owner.id) ||
-          dependencies.runLeases.holder(workspace.owner.id))
-      )
-        add("provider", workspace.owner.id);
       for (const terminal of dependencies.terminals.runningInWorkspace(workspace.path))
         add("shell", terminal.id);
       for (const summary of await dependencies.engine.store.startupStates(
@@ -58,12 +52,7 @@ export function createWorkspacesRuntime(
           !(summary.worktreeCwd && inWorkspace(summary.worktreeCwd, workspace.path))
         )
           continue;
-        if (
-          summary.running ||
-          dependencies.desktop.live.busyClient(summary.id) ||
-          dependencies.runLeases.holder(summary.id)
-        )
-          add("provider", summary.id);
+        if (summary.running) add("provider", summary.id);
         if (summary.shellRunning) add("shell", summary.id);
       }
       return activities;
@@ -80,13 +69,7 @@ export function createWorkspacesRuntime(
         return false;
       // Only rows from a previous Host process reach here; the workspace probe
       // still refuses while a real process uses the directory.
-      if (
-        !["provider", "shell", "devServer"].includes(entry.kind) ||
-        dependencies.engine.desktopRefreshBlocked(entry.ownerId) ||
-        dependencies.desktop.live.busyClient(entry.ownerId) ||
-        dependencies.runLeases.holder(entry.ownerId)
-      )
-        return false;
+      if (!["provider", "shell", "devServer"].includes(entry.kind)) return false;
       const summary = (await dependencies.engine.store.startupStates()).find(
         (value) => value.id === entry.ownerId,
       );

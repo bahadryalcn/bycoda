@@ -84,7 +84,7 @@ function retainNewest(events: QueuedEvent[]): QueuedEvent[] {
 type Dependencies = {
   store: PushDeviceStore;
   environmentId: string;
-  /** Every top-level conversation on this Host, desktop-owned ones included. */
+  /** Every top-level conversation on this Host. */
   sessions: () => Promise<HostSessionSummary[]>;
   /** Pending Assistant notifications with the Host's own delivery verdicts; absent disables that channel. */
   assistant?: AssistantPushSource;
@@ -500,6 +500,37 @@ export class PushNotifications {
     );
     this.ownedCache = { key, kinds };
     return kinds;
+  }
+
+  /**
+   * Conversation reminders that fell due: every phone that takes conversation events hears about
+   * them while nobody uses the desktop (a used desktop shows its own banner). The reminder row is
+   * already marked fired, so a push Expo refuses is not retried. At most MAX_PER_TICK go out.
+   */
+  async remind(
+    reminders: readonly { sessionId: string; projectId: string; title: string }[],
+  ): Promise<void> {
+    if (reminders.length === 0 || this.desktopActive()) return;
+    const recipients = (await this.deps.store.recipients()).filter(
+      (recipient) => recipient.events.finished || recipient.events.input || recipient.events.failed,
+    );
+    const messages = recipients.flatMap((recipient) =>
+      reminders.slice(0, MAX_PER_TICK).map((item): ExpoPushMessage => ({
+        to: recipient.pushToken,
+        title: recipient.title,
+        body: item.title,
+        data: {
+          kind: "reminder",
+          sessionId: item.sessionId,
+          projectId: item.projectId,
+          environmentId: this.deps.environmentId,
+        },
+        sound: "default",
+        channelId: "bycoda",
+        priority: "high",
+      })),
+    );
+    await this.attempt(messages);
   }
 
   /** Sends a sample to the calling phone, bypassing presence and event choices. */

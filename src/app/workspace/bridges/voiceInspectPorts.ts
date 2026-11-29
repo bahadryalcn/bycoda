@@ -5,7 +5,7 @@ import {
   searchRecentProjects,
   type AppSearchHit,
 } from "../../../features/search/model/appSearch";
-import { cancelSessionSearch, searchSessions } from "../../../features/sessions/data/sessionStore";
+import { searchSessions } from "../../../features/sessions/data/sessionStore";
 import type { Session } from "../../../features/sessions/model/session";
 import { fetchTodaySources, summarizeTodaySources } from "../../../features/today";
 import { getGroupLockView } from "../../../features/group-lock/model/groupLock";
@@ -28,8 +28,6 @@ import {
   usageIntentForRequest,
 } from "../../../features/usage/public/usageReport";
 import { requestAppUi, type AppUiInput, type AppUiRequestContext } from "../../model/appUiControl";
-
-const SEARCH_OWNER = "voice-workspace-search";
 
 type Latest = () => {
   projects: readonly { path: string }[];
@@ -127,17 +125,13 @@ export function createVoiceInspectPorts(latest: Latest): VoiceWorkspaceInspectDe
       let partial = false;
       let stored: AppSearchHit[] = [];
       try {
-        const result = await voiceInspectDeadline(
-          searchSessions({ query, searchOwner: SEARCH_OWNER }),
-          6000,
-        );
+        const result = await voiceInspectDeadline(searchSessions({ query }), 6000);
         if (result) {
           stored = hitsFromSessionSearch(result.hits);
           partial = result.truncated;
         } else {
           // Abandon the stored-history search and answer from loaded sessions and projects.
           partial = true;
-          cancelSessionSearch(SEARCH_OWNER).catch(() => undefined);
         }
       } catch {
         partial = true;

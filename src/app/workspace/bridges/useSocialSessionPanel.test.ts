@@ -3,9 +3,8 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import type { Session } from "../../../features/sessions/model/session";
-const state = vi.hoisted(() => ({ sessions: [] as Session[], persist: vi.fn(), load: vi.fn() }));
+const state = vi.hoisted(() => ({ sessions: [] as Session[], load: vi.fn() }));
 vi.mock("../../../features/sessions/data/sessionStore", () => ({
-  createRoomSession: state.persist,
   getSession: state.load,
   isSessionDeleted: () => false,
 }));
@@ -42,7 +41,6 @@ it.each([false, true])(
       removeEventListener() {},
     }));
     state.sessions = [];
-    state.persist.mockReset().mockResolvedValue({ id: "created-social-session" });
     localStorage.clear();
     const container = document.createElement("div");
     document.body.append(container);
@@ -90,7 +88,6 @@ it.each([false, true])(
       expect(document.querySelector("textarea")).toBe(draft);
       expect(draft?.value).toBe("Keep this draft");
       expect(close).not.toHaveBeenCalled();
-      expect(state.persist).toHaveBeenCalledTimes(1);
     } finally {
       await act(async () => root.unmount());
       container.remove();
@@ -134,7 +131,6 @@ it("keeps the newest workspace target when an older registration releases the sa
 
 it("recovers an unbound remote shell from its scoped ID when no workspace tab was restored", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  state.persist.mockReset();
   state.load.mockReset().mockResolvedValue(null);
   state.sessions = [];
   const scope = { key: "test:remote-no-tabs", cwd: "remote://host/project", title: "Social Media" };
@@ -153,7 +149,6 @@ it("recovers an unbound remote shell from its scoped ID when no workspace tab wa
       expect(await panel.open(scope)).toBe("unbound-remote");
     });
     expect(state.load).toHaveBeenCalledWith("unbound-remote");
-    expect(state.persist).not.toHaveBeenCalled();
     expect(state.sessions[0]).toMatchObject({ id: "unbound-remote", cwd: scope.cwd });
     expect(state.sessions[0]?.pendingContextReplay).toContain("bycoda-social");
   } finally {
@@ -165,7 +160,6 @@ it("recovers an unbound remote shell from its scoped ID when no workspace tab wa
 
 it("reopens a restored empty remote shell without creating a local Host session", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  state.persist.mockReset();
   const scope = {
     key: "test:restored-remote-social",
     cwd: "remote://host/project",
@@ -186,7 +180,6 @@ it("reopens a restored empty remote shell without creating a local Host session"
     await act(async () => {
       expect(await panel.open(scope)).toBe("restored-remote");
     });
-    expect(state.persist).not.toHaveBeenCalled();
     expect(state.sessions).toHaveLength(1);
     expect(state.sessions[0]?.pendingContextReplay).toContain("bycoda-social");
     expect(panel.sessionIds).toEqual(["restored-remote"]);
@@ -197,11 +190,10 @@ it("reopens a restored empty remote shell without creating a local Host session"
   }
 });
 
-it("durably creates one real local session and reuses it on reopen", async () => {
+it("creates one local session shell and reuses it on reopen", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
   state.sessions = [];
-  state.persist.mockReset().mockResolvedValue({ id: "created-social-session" });
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -216,8 +208,6 @@ it("durably creates one real local session and reuses it on reopen", async () =>
     await act(async () => {
       await panel.open(scope);
     });
-    expect(state.persist).toHaveBeenCalledTimes(1);
-    expect(state.persist.mock.calls[0]?.[0].pendingContextReplay).toBeUndefined();
     expect(state.sessions[0]).toMatchObject({
       cwd: "/project",
       title: "Social Media",
@@ -227,7 +217,6 @@ it("durably creates one real local session and reuses it on reopen", async () =>
     await act(async () => {
       await panel.open(scope);
     });
-    expect(state.persist).toHaveBeenCalledTimes(1);
     expect(panel.sessionIds).toEqual(["created-social-session"]);
     expect(state.sessions).toHaveLength(1);
   } finally {

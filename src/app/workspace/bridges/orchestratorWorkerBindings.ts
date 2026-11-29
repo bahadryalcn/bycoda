@@ -4,13 +4,7 @@ import {
   workspaceRequest,
 } from "../../../features/workspaces/model/workspaceClient";
 import type { Dispatch, SetStateAction } from "react";
-import {
-  type SessionSummary,
-  upsertSession,
-  getSession,
-  flushSessionWrites,
-  shouldPersistSession,
-} from "../../../features/sessions/data/sessionStore";
+import { type SessionSummary, getSession } from "../../../features/sessions/data/sessionStore";
 import {
   orchestrator,
   orchestrationProjectCwd,
@@ -45,9 +39,8 @@ import {
 import { sessionChildHarnesses } from "../../../features/sessions/model/handoff";
 import {
   flushSessionCheckpoint,
-  sessionCheckpointCleanupSafe,
-  forgetSessionCheckpoint,
   notifyReviewChanged,
+  sessionCheckpointCleanupSafe,
 } from "../../../features/sessions/model/checkpoint";
 import {
   captureChildProcess,
@@ -275,7 +268,6 @@ export function createOrchestratorWorkerBindings({
           runtimeMode: lead.runtimeMode,
           orchestrationLeadId: run.leadId,
         };
-        await upsertSession(synced);
         const next = sessionsRef.current.map((session) =>
           session.id === synced.id ? synced : session,
         );
@@ -332,7 +324,6 @@ export function createOrchestratorWorkerBindings({
           worker.providerAccountId,
           worker.blocks,
         );
-      await upsertSession(worker);
       const next = [...sessionsRef.current, worker];
       sessionsRef.current = next;
       setSessions(next);
@@ -458,9 +449,6 @@ export function createOrchestratorWorkerBindings({
         setSessions(sessionsRef.current);
         setHistory((sessions) => sessions.map(detach));
         setStoredLinkedSessions((sessions) => sessions.map(detach));
-        const retained = sessionsRef.current.find((session) => session.id === task.sessionId);
-        if (retained && shouldPersistSession(retained)) await upsertSession(retained);
-        await forgetSessionCheckpoint(task.sessionId);
         notifyReviewChanged(task.sessionId);
         return true;
       }
@@ -496,7 +484,6 @@ export function createOrchestratorWorkerBindings({
         const session = sessionsRef.current.find((entry) => entry.id === task.sessionId);
         if (session) await stopOriginalWorkerHarnesses(session);
         await finishOriginalWorkerProcess(task.sessionId, originalProcess, originalControl);
-        await flushSessionWrites();
         checkOpenWorktreeFiles(path);
         const removed = await removeOrchestrationWorktree(orchestrationCheckoutCwd(run), path);
         const affected = new Set([task.sessionId, ...removed.sessionIds]);
@@ -524,11 +511,9 @@ export function createOrchestratorWorkerBindings({
             entry.id === task.sessionId ? next : entry,
           );
           setSessions(sessionsRef.current);
-          if (shouldPersistSession(next)) await upsertSession(next);
         }
       }
       // Directory cleanup always retains the branch, including absent-directory retries.
-      await forgetSessionCheckpoint(task.sessionId);
       notifyReviewChanged(task.sessionId);
       return true;
     },

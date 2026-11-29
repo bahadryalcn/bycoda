@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const mock = vi.hoisted(() => ({ invoke: vi.fn() }));
-vi.mock("./child", () => ({ invokeProviderCommand: mock.invoke }));
+vi.mock("./child", () => ({
+  runProviderCommand: (backend: { command: string; args?: Record<string, unknown> }) =>
+    mock.invoke(backend.command, backend.args),
+}));
 import { readHarnessAuthStatus } from "./authStatus";
 
 beforeEach(() => mock.invoke.mockReset());

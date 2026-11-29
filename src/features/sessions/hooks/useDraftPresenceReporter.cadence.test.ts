@@ -14,6 +14,9 @@ const env = vi.hoisted(() => ({
 vi.mock("@tauri-apps/api/core", () => ({ invoke: env.invoke, isTauri: () => true }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ label: "main" }) }));
 vi.mock("../../connections/public/connections", () => ({ remoteRequest: env.remoteRequest }));
+vi.mock("../../connections/public/localHost", () => ({
+  localHostRequest: vi.fn(async () => ({ drafts: [] })),
+}));
 vi.mock("../../connections/public/useReloadOnReconnect", () => ({
   useReloadOnMachineReconnect: vi.fn(),
 }));

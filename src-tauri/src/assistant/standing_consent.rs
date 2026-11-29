@@ -100,11 +100,10 @@ fn selection(
 #[tauri::command]
 pub async fn assistant_consent_get(
     app: AppHandle,
-    window: Window,
+    _window: Window,
     environment_id: String,
 ) -> Result<Option<ConsentStatus>, String> {
     crate::harness::run_blocking("assistant_consent_get", move || {
-        crate::session_store::canonical_store::page(&window)?;
         let channel = selection(&app, &environment_id)?;
         let result = read(&database(&app)?, &environment_id)?;
         channel.check()?;
@@ -129,7 +128,6 @@ pub async fn assistant_consent_set(
     critical_exclusions: Vec<String>,
 ) -> Result<Grant, String> {
     crate::harness::run_blocking("assistant_consent_set", move || {
-        let page = crate::session_store::canonical_store::page(&window)?;
         if !valid_fields(&permission_level, &project_ids, &critical_exclusions) {
             return Err("Invalid assistant consent".into());
         }
@@ -155,9 +153,6 @@ pub async fn assistant_consent_set(
             issuer: issuer.identity().to_owned(),
             principal: channel.consent_principal(),
         };
-        if crate::session_store::canonical_store::page(&window)? != page {
-            return Err("Workspace changed".into());
-        }
         let stored_revision = i64::try_from(grant.revision)
             .map_err(|_| "Native consent revision exhausted".to_owned())?;
         issuer.with_live(|| channel.admit(|| {
@@ -596,7 +591,8 @@ mod tests {
             }}}})
         };
         let one = || json!(["p"]);
-        let no_draft = json!({"projectId":"p","input":{"operation":{"action":"work.compose","input":{}}}});
+        let no_draft =
+            json!({"projectId":"p","input":{"operation":{"action":"work.compose","input":{}}}});
         for (when, shape) in [("now", "task"), ("later", "plan"), ("repeat", "plan")] {
             assert_eq!(classify(&grant, &compose(when, shape, one())), Some(true));
         }
@@ -605,8 +601,14 @@ mod tests {
         assert_eq!(classify(&grant, &compose("now", "task", one())), None);
         assert_eq!(classify(&grant, &compose("later", "plan", one())), None);
         assert_eq!(classify(&grant, &compose("repeat", "plan", one())), None);
-        assert_eq!(classify(&grant, &compose("later", "task", one())), Some(true));
-        assert_eq!(classify(&grant, &compose("repeat", "task", one())), Some(true));
+        assert_eq!(
+            classify(&grant, &compose("later", "task", one())),
+            Some(true)
+        );
+        assert_eq!(
+            classify(&grant, &compose("repeat", "task", one())),
+            Some(true)
+        );
         assert_eq!(classify(&grant, &no_draft), None);
         grant.critical_exclusions = vec!["sendMessages".into()];
         assert_eq!(classify(&grant, &compose("now", "task", one())), Some(true));
@@ -618,7 +620,10 @@ mod tests {
             classify(&grant, &compose("now", "plan", json!(["p", "other"]))),
             Some(false)
         );
-        assert_eq!(classify(&grant, &compose("repeat", "task", json!([]))), Some(false));
+        assert_eq!(
+            classify(&grant, &compose("repeat", "task", json!([]))),
+            Some(false)
+        );
         assert_eq!(classify(&grant, &no_draft), Some(false));
         grant.permission_level = "ask".into();
         assert_eq!(classify(&grant, &compose("later", "task", one())), None);
@@ -720,9 +725,7 @@ mod tests {
                 issuer: "i".into(),
                 principal: "p".into(),
             };
-            let create = |submit: bool| {
-                json!({"input":{"operation":{"action":"workspace.sessions.create", "input":{"prompt":"Build it", "submit":submit}}}})
-            };
+            let create = |submit: bool| json!({"input":{"operation":{"action":"workspace.sessions.create", "input":{"prompt":"Build it", "submit":submit}}}});
             assert_eq!(classify(&grant, &create(true)), None);
             assert_eq!(classify(&grant, &create(false)), Some(true));
         }

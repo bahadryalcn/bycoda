@@ -80,7 +80,6 @@ beforeEach(async () => {
     },
     activeTabId: "project",
     invalidateLoadedSession: vi.fn(),
-    persistSession: vi.fn(),
     onSelectProject: vi.fn(),
     setRecents: vi.fn(),
     setSidebarTabSelection: vi.fn(),

@@ -13,8 +13,6 @@ export interface BranchSessionDeps {
   setProjectTerminalFocused: Dispatch<SetStateAction<boolean>>;
   setComposerFocused: Dispatch<SetStateAction<boolean>>;
   appendTab: (tab: WorkspaceTab, cwd?: string) => void;
-  persistSession: (session: Session | undefined) => void;
-  ensureSessionHistoryForExecution: (sessionId: string) => Promise<boolean>;
   /** Shows a session that is already open or stored, without changing it. */
   openSession: (sessionId: string) => void;
 }
@@ -30,23 +28,14 @@ export function useBranchSession({
   setProjectTerminalFocused,
   setComposerFocused,
   appendTab,
-  persistSession,
-  ensureSessionHistoryForExecution,
   openSession,
 }: BranchSessionDeps) {
   const onBranchFromReply = useCallback(
     async (sourceId: string, turn: Block[]) => {
       const find = () => sessionsRef.current.find((session) => session.id === sourceId);
       const failed = (message: string) => toast.show({ tone: "warning", message });
-      let source = find();
+      const source = find();
       if (!source) return;
-      if (source.storedHistory) {
-        // Only a tail page is loaded; a branch needs the whole kept transcript.
-        const ready = await ensureSessionHistoryForExecution(sourceId).catch(() => false);
-        if (!ready) return failed(t("Earlier messages could not be loaded."));
-        source = find();
-        if (!source) return;
-      }
       const branch = branchSessionFromReply(source, turn);
       if (!branch) return failed(t("This reply cannot be branched."));
       const next = [...sessionsRef.current, branch];
@@ -57,12 +46,9 @@ export function useBranchSession({
       setActiveTabId(tab.id);
       setProjectTerminalFocused(false);
       setComposerFocused(true);
-      persistSession(branch);
     },
     [
       appendTab,
-      ensureSessionHistoryForExecution,
-      persistSession,
       sessionsRef,
       setActiveTabId,
       setComposerFocused,

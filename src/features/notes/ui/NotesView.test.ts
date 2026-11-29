@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { resetRetainedState } from "../../../shared/hooks/useRetainedState";
 import {
   invalidateNotes,
+  getNote,
   loadNotes,
   NOTES_CHANGED_EVENT,
   summarizeNote,
@@ -28,6 +29,22 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ open: openDialog }));
 vi.mock("@tauri-apps/api/core", async (original) => ({
   ...(await original<typeof import("@tauri-apps/api/core")>()),
   invoke,
+}));
+// The fake answers with bare rows; the Host wraps them and cuts each body to a preview.
+vi.mock("../../connections/public/localHost", async (original) => ({
+  ...(await original<typeof import("../../connections/public/localHost")>()),
+  localHostRequest: async (method: string, params: unknown) => {
+    const result = await invoke(method, params);
+    if (method === "notes.list")
+      return {
+        notes: (result as { body?: string; preview?: string }[]).map((row) => ({
+          ...row,
+          body: row.body ?? row.preview ?? "",
+        })),
+      };
+    if (method === "notes.search") return { ids: result };
+    return result;
+  },
 }));
 vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
@@ -87,13 +104,13 @@ beforeEach(() => {
   openDialog.mockReset().mockResolvedValue(null);
   invoke.mockImplementation(
     async (command: string, args?: { note: NoteUpsert; id?: string; query?: string }) => {
-      if (command === "notes_list" || command === "notes_list_summaries") return [{ ...stored }];
-      if (command === "notes_get") return args?.id === stored.id ? { ...stored } : null;
-      if (command === "notes_search")
+      if (command === "notes.list") return [{ ...stored }];
+      if (command === "notes.get") return args?.id === stored.id ? { ...stored } : null;
+      if (command === "notes.search")
         return stored.body.toLocaleLowerCase().includes(args?.query?.toLocaleLowerCase() ?? "")
           ? [stored.id]
           : [];
-      if (command === "notes_upsert") {
+      if (command === "notes.upsert") {
         stored = { ...stored, ...args!.note, updatedAt: stored.updatedAt + 1 };
         return { ...stored };
       }
@@ -135,8 +152,8 @@ it("loads only the selected summary's full body and ignores a late previous sele
   };
   let finish!: (value: Note) => void;
   invoke.mockImplementation(async (command: string, args?: { id: string }) => {
-    if (command === "notes_list_summaries") return [summarizeNote(stored), summarizeNote(other)];
-    if (command === "notes_get") {
+    if (command === "notes.list") return [summarizeNote(stored), summarizeNote(other)];
+    if (command === "notes.get") {
       if (args?.id === stored.id)
         return new Promise<Note>((resolve) => {
           finish = resolve;
@@ -150,7 +167,7 @@ it("loads only the selected summary's full body and ignores a late previous sele
     expect(container.querySelectorAll("button[data-note-id]").length).toBeGreaterThan(0),
   );
   expect(container.querySelector('[aria-label="Note title"]')).toBeNull();
-  expect(invoke.mock.calls.filter(([command]) => command === "notes_upsert")).toHaveLength(0);
+  expect(invoke.mock.calls.filter(([command]) => command === "notes.upsert")).toHaveLength(0);
   const otherCard = [...container.querySelectorAll<HTMLButtonElement>("button[data-note-id]")].find(
     (node) => node.textContent?.includes("Other note"),
   )!;
@@ -163,15 +180,15 @@ it("loads only the selected summary's full body and ignores a late previous sele
   expect(container.querySelector<HTMLInputElement>('[aria-label="Note title"]')?.value).toBe(
     "Other note",
   );
-  expect(invoke.mock.calls.filter(([command]) => command === "notes_get")).toHaveLength(2);
+  expect(invoke.mock.calls.filter(([command]) => command === "notes.get")).toHaveLength(2);
 });
 
 it("keeps detail retry focused with local pending feedback and ignores duplicate requests", async () => {
   let finish!: (value: Note) => void;
   let attempts = 0;
   invoke.mockImplementation(async (command: string) => {
-    if (command === "notes_list_summaries") return [summarizeNote(stored)];
-    if (command === "notes_get") {
+    if (command === "notes.list") return [summarizeNote(stored)];
+    if (command === "notes.get") {
       attempts += 1;
       if (attempts === 1) throw new Error("Detail temporarily unavailable");
       return new Promise<Note>((resolve) => {
@@ -218,9 +235,9 @@ it("bounds a thousand-note library and preserves focus and selected identity wit
     JSON.stringify({ grouping: "none", sort: "updated" }),
   );
   invoke.mockImplementation(async (command: string, args?: { id: string; query: string }) => {
-    if (command === "notes_list_summaries") return all.map(summarizeNote);
-    if (command === "notes_get") return all.find((note) => note.id === args?.id) ?? null;
-    if (command === "notes_search") return [];
+    if (command === "notes.list") return all.map(summarizeNote);
+    if (command === "notes.get") return all.find((note) => note.id === args?.id) ?? null;
+    if (command === "notes.search") return [];
     throw new Error(command);
   });
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (
@@ -284,10 +301,9 @@ it("finds text beyond summaries with native search and retains the full selected
   vi.useFakeTimers();
   stored = { ...stored, body: "Intro preview.\n" + "x".repeat(3_000) + "\nNeedle beyond preview" };
   invoke.mockImplementation(async (command: string, args?: { id: string; query: string }) => {
-    if (command === "notes_list_summaries")
-      return [{ ...summarizeNote(stored), preview: "Intro preview." }];
-    if (command === "notes_get") return stored;
-    if (command === "notes_search")
+    if (command === "notes.list") return [{ ...summarizeNote(stored), preview: "Intro preview." }];
+    if (command === "notes.get") return stored;
+    if (command === "notes.search")
       return args?.query === "Needle beyond preview" ? [stored.id] : [];
     throw new Error(command);
   });
@@ -301,19 +317,19 @@ it("finds text beyond summaries with native search and retains the full selected
     filter.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await act(async () => vi.advanceTimersByTimeAsync(150));
-  expect(invoke).toHaveBeenCalledWith("notes_search", { query: "Needle beyond preview" });
+  expect(invoke).toHaveBeenCalledWith("notes.search", { query: "Needle beyond preview" });
   expect(container.querySelectorAll("button[data-note-id]")).toHaveLength(1);
   expect(container.textContent).toContain("Needle beyond preview");
-  expect(invoke.mock.calls.some(([command]) => command === "notes_list")).toBe(false);
+  expect(invoke.mock.calls.filter(([command]) => command === "notes.list")).toHaveLength(1);
 });
 
 it("does not rerun native body search when a list refresh brings the same notes", async () => {
   vi.useFakeTimers();
   stored = { ...stored, body: "Needle in body" };
   invoke.mockImplementation(async (command: string, args?: { query: string }) => {
-    if (command === "notes_list_summaries") return [summarizeNote(stored)];
-    if (command === "notes_get") return stored;
-    if (command === "notes_search") return args?.query === "Needle" ? [stored.id] : [];
+    if (command === "notes.list") return [summarizeNote(stored)];
+    if (command === "notes.get") return stored;
+    if (command === "notes.search") return args?.query === "Needle" ? [stored.id] : [];
     throw new Error(command);
   });
   await render();
@@ -327,7 +343,7 @@ it("does not rerun native body search when a list refresh brings the same notes"
   });
   await act(async () => vi.advanceTimersByTimeAsync(150));
   const searchCount = () =>
-    invoke.mock.calls.filter(([command]) => command === "notes_search").length;
+    invoke.mock.calls.filter(([command]) => command === "notes.search").length;
   const before = searchCount();
   await act(async () => window.dispatchEvent(new Event(NOTES_CHANGED_EVENT)));
   await act(async () => vi.advanceTimersByTimeAsync(150));
@@ -342,7 +358,9 @@ it("does not rerun native body search when a list refresh brings the same notes"
 });
 
 it("shows a preloaded note immediately while refreshing in the background", async () => {
+  // The list only carries previews, so the selected note's body is preloaded through its detail read.
   await loadNotes();
+  await getNote(stored.id);
   let finish!: (notes: Note[]) => void;
   const refresh = new Promise<Note[]>((resolve) => {
     finish = resolve;
@@ -649,18 +667,15 @@ it("keeps image picker progress local and cancellation leaves the note unchanged
   expect(container.textContent).toContain(stored.body);
   await act(async () => finish(null));
   expect(image.getAttribute("aria-busy")).not.toBe("true");
-  expect(invoke.mock.calls.filter(([command]) => command === "notes_upsert")).toHaveLength(0);
+  expect(invoke.mock.calls.filter(([command]) => command === "notes.upsert")).toHaveLength(0);
 });
 
 it("adds a pasted image to the note at the caret", async () => {
   const save = invoke.getMockImplementation()!;
   invoke.mockImplementation(async (command, args) => {
-    if (command === "write_attachment") return "/tmp/pasted.png";
-    if (command === "notes_save_image") {
+    if (command === "notes.images.save")
       return { name: "shot.png", markdownPath: "/note-assets/n/1-shot.png" };
-    }
-    if (command === "notes_image_path") return "/isolated/n/1-shot.png";
-    if (command === "delete_path") return undefined;
+    if (command === "notes.images.read") return { mimeType: "image/png", dataBase64: "aW1hZ2U=" };
     return save(command, args);
   });
   await render();
@@ -684,8 +699,8 @@ it("adds a pasted image to the note at the caret", async () => {
       "Keep\n\n![shot.png](/note-assets/n/1-shot.png)\n\n this text.",
     ),
   );
-  expect(invoke.mock.calls.filter(([command]) => command === "notes_save_image")).toHaveLength(1);
-  expect(invoke.mock.calls.filter(([command]) => command === "notes_image_path")).toHaveLength(1);
+  expect(invoke.mock.calls.filter(([command]) => command === "notes.images.save")).toHaveLength(1);
+  expect(invoke.mock.calls.filter(([command]) => command === "notes.images.read")).toHaveLength(1);
 });
 
 it("builds the Source editor on first reveal and keeps it, with its draft and undo, afterwards", async () => {
@@ -813,9 +828,7 @@ it("filters and collapses project groups while retaining an edited note outside 
   };
   const original = invoke.getMockImplementation()!;
   invoke.mockImplementation(async (command, args) =>
-    command === "notes_list" || command === "notes_list_summaries"
-      ? [{ ...stored }, other]
-      : original(command, args),
+    command === "notes.list" ? [{ ...stored }, other] : original(command, args),
   );
   await render();
   expect(container.querySelectorAll(".note-group-heading")).toHaveLength(2);
@@ -910,7 +923,7 @@ it("serializes title edits behind an in-flight project change", async () => {
   let inFlight = 0;
   let maximumInFlight = 0;
   invoke.mockImplementation(async (command, args) => {
-    if (command !== "notes_upsert") return save(command, args);
+    if (command !== "notes.upsert") return save(command, args);
     inFlight += 1;
     maximumInFlight = Math.max(maximumInFlight, inFlight);
     if (args.note.title === "Plan") await moving;
@@ -950,9 +963,8 @@ it("keeps newer edits after reopening a note during a project move", async () =>
   let inFlight = 0;
   let maximumInFlight = 0;
   invoke.mockImplementation(async (command, args) => {
-    if (command === "notes_list" || command === "notes_list_summaries")
-      return [{ ...stored }, { ...second }];
-    if (command !== "notes_upsert") return save(command, args);
+    if (command === "notes.list") return [{ ...stored }, { ...second }];
+    if (command !== "notes.upsert") return save(command, args);
     inFlight += 1;
     maximumInFlight = Math.max(maximumInFlight, inFlight);
     if (args.note.sourceCwd === "/work/portognjeeen") await moving;
@@ -1006,9 +1018,8 @@ it.each(["title", "body", "tags"] as const)(
       finishMove = resolve;
     });
     invoke.mockImplementation(async (command, args) => {
-      if (command === "notes_list" || command === "notes_list_summaries")
-        return [{ ...stored }, { ...second }];
-      if (command === "notes_upsert" && args.note.sourceCwd === "/work/portognjeeen") await moving;
+      if (command === "notes.list") return [{ ...stored }, { ...second }];
+      if (command === "notes.upsert" && args.note.sourceCwd === "/work/portognjeeen") await moving;
       return save(command, args);
     });
     const selectNote = async (title: string) => {
@@ -1128,9 +1139,8 @@ it("keeps a completed move after returning to the note while it saves", async ()
     finishMove = resolve;
   });
   invoke.mockImplementation(async (command, args) => {
-    if (command === "notes_list" || command === "notes_list_summaries")
-      return [{ ...stored }, { ...second }];
-    if (command === "notes_upsert" && args.note.sourceCwd === "/work/portognjeeen") await moving;
+    if (command === "notes.list") return [{ ...stored }, { ...second }];
+    if (command === "notes.upsert" && args.note.sourceCwd === "/work/portognjeeen") await moving;
     return save(command, args);
   });
   const selectNote = async (title: string) => {
@@ -1199,7 +1209,7 @@ it("preserves and explains over-limit title drafts without sending truncating wr
   expect(title.value).toBe(invalid);
   expect(title.getAttribute("aria-invalid")).toBe("true");
   expect(container.textContent).toContain("at most 200 characters");
-  expect(invoke.mock.calls.filter(([command]) => command === "notes_upsert")).toHaveLength(0);
+  expect(invoke.mock.calls.filter(([command]) => command === "notes.upsert")).toHaveLength(0);
   const valid = "😀".repeat(200);
   await editTitle(valid);
   await act(async () => vi.advanceTimersByTime(450));
@@ -1212,7 +1222,7 @@ it("keeps a conflicting draft on its original version and offers creation as a n
   const original = invoke.getMockImplementation()!;
   invoke.mockImplementation((command, args) => {
     if (
-      command === "notes_upsert" &&
+      command === "notes.upsert" &&
       args.note.expectedUpdatedAt !== 0 &&
       args.note.expectedUpdatedAt !== stored.updatedAt
     )
@@ -1233,7 +1243,7 @@ it("keeps a conflicting draft on its original version and offers creation as a n
   expect(container.textContent).toContain("Could not save note");
   await act(async () => button("Save as new note").click());
   expect(
-    invoke.mock.calls.filter(([command]) => command === "notes_upsert").at(-1)?.[1].note,
+    invoke.mock.calls.filter(([command]) => command === "notes.upsert").at(-1)?.[1].note,
   ).toMatchObject({ title: "My preserved title", expectedUpdatedAt: 0 });
 });
 
@@ -1258,7 +1268,7 @@ it("finalizes only a pending slug after title blur", async () => {
   await act(async () => title.focus());
   await editTitle("Completed report");
   await act(async () => vi.advanceTimersByTime(450));
-  const saves = () => invoke.mock.calls.filter(([command]) => command === "notes_upsert");
+  const saves = () => invoke.mock.calls.filter(([command]) => command === "notes.upsert");
   expect(saves().some(([, args]) => args.note.finalizeSlug)).toBe(false);
   await act(async () => title.blur());
   expect(
@@ -1364,9 +1374,8 @@ it("restores failed edits when switching away and returning to the note", async 
   const save = invoke.getMockImplementation()!;
   let fail = true;
   invoke.mockImplementation((command, args) => {
-    if (command === "notes_list" || command === "notes_list_summaries")
-      return Promise.resolve([{ ...stored }, second]);
-    if (command === "notes_upsert" && fail) return Promise.reject(new Error("Unavailable storage"));
+    if (command === "notes.list") return Promise.resolve([{ ...stored }, second]);
+    if (command === "notes.upsert" && fail) return Promise.reject(new Error("Unavailable storage"));
     return save(command, args);
   });
   const select = async (title: string) => {
@@ -1427,8 +1436,8 @@ it("releases successfully saved drafts after the editor unmounts", async () => {
 it("opens the requested project and note from the session panel", async () => {
   const other = { ...stored, id: "requested", title: "Requested note", sourceCwd: "/work/other" };
   invoke.mockImplementation(async (command, args) => {
-    if (command === "notes_list_summaries") return [summarizeNote(stored), summarizeNote(other)];
-    if (command === "notes_get") return args.id === other.id ? other : stored;
+    if (command === "notes.list") return [summarizeNote(stored), summarizeNote(other)];
+    if (command === "notes.get") return args.id === other.id ? other : stored;
     throw new Error(`Unexpected command: ${command}`);
   });
   requestOpenNoteLibrary({ id: other.id, cwd: other.sourceCwd });
@@ -1448,15 +1457,15 @@ it("keeps failed bulk deletions selected, preserves their drafts and never recre
   ];
   const deleted = new Set<string>();
   invoke.mockImplementation(async (command, args) => {
-    if (command === "notes_list_summaries") return all.map(summarizeNote);
-    if (command === "notes_get") return all.find((note) => note.id === args.id) ?? null;
-    if (command === "notes_delete") {
+    if (command === "notes.list") return all.map(summarizeNote);
+    if (command === "notes.get") return all.find((note) => note.id === args.id) ?? null;
+    if (command === "notes.delete") {
       if (args.id === "bulk-b") throw new Error("Delete denied");
       deleted.add(args.id);
       all = all.filter((note) => note.id !== args.id);
       return;
     }
-    if (command === "notes_upsert") {
+    if (command === "notes.upsert") {
       if (deleted.has(args.note.id)) throw new Error("Recreated deleted document");
       const saved = {
         ...all.find((note) => note.id === args.note.id)!,
@@ -1500,7 +1509,7 @@ it("keeps failed bulk deletions selected, preserves their drafts and never recre
   ).not.toBeNull();
   expect(
     invoke.mock.calls.filter(
-      ([command, args]) => command === "notes_upsert" && args.note.id === "bulk-a",
+      ([command, args]) => command === "notes.upsert" && args.note.id === "bulk-a",
     ),
   ).toHaveLength(0);
 });
@@ -1510,7 +1519,7 @@ it("keeps a failed create apart from list refreshes and retries the create itsel
   const save = invoke.getMockImplementation()!;
   let createAttempts = 0;
   invoke.mockImplementation((command, args) => {
-    if (command === "notes_upsert" && args?.note.expectedUpdatedAt === 0) {
+    if (command === "notes.upsert" && args?.note.expectedUpdatedAt === 0) {
       createAttempts += 1;
       if (createAttempts === 1) return Promise.reject(new Error("Create denied"));
     }
@@ -1565,8 +1574,8 @@ const pressOnRow = (id: string, init: KeyboardEventInit) =>
 it("selects notes with Ctrl and Shift clicks, Ctrl+A and Escape while a plain click only opens", async () => {
   const all = libraryNotes();
   invoke.mockImplementation(async (command: string, args?: { id?: string }) => {
-    if (command === "notes_list_summaries") return all.map(summarizeNote);
-    if (command === "notes_get") return all.find((note) => note.id === args?.id) ?? null;
+    if (command === "notes.list") return all.map(summarizeNote);
+    if (command === "notes.get") return all.find((note) => note.id === args?.id) ?? null;
     throw new Error(`Unexpected command: ${command}`);
   });
   await render();
@@ -1599,8 +1608,8 @@ it("selects notes with Ctrl and Shift clicks, Ctrl+A and Escape while a plain cl
 it("limits the selection, its count and select-all to the notes that are still visible", async () => {
   const all = libraryNotes();
   invoke.mockImplementation(async (command: string, args?: { id?: string }) => {
-    if (command === "notes_list_summaries") return all.map(summarizeNote);
-    if (command === "notes_get") return all.find((note) => note.id === args?.id) ?? null;
+    if (command === "notes.list") return all.map(summarizeNote);
+    if (command === "notes.get") return all.find((note) => note.id === args?.id) ?? null;
     throw new Error(`Unexpected command: ${command}`);
   });
   await render();
@@ -1622,14 +1631,14 @@ it("limits the selection, its count and select-all to the notes that are still v
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
     "Delete note permanently?",
   );
-  expect(invoke.mock.calls.some(([command]) => command === "notes_delete")).toBe(false);
+  expect(invoke.mock.calls.some(([command]) => command === "notes.delete")).toBe(false);
 });
 
 it("does not delete the selection with Backspace", async () => {
   const all = libraryNotes();
   invoke.mockImplementation(async (command: string, args?: { id?: string }) => {
-    if (command === "notes_list_summaries") return all.map(summarizeNote);
-    if (command === "notes_get") return all.find((note) => note.id === args?.id) ?? null;
+    if (command === "notes.list") return all.map(summarizeNote);
+    if (command === "notes.get") return all.find((note) => note.id === args?.id) ?? null;
     throw new Error(`Unexpected command: ${command}`);
   });
   await render();
@@ -1642,9 +1651,9 @@ it("deletes the selection with the Delete key after confirming", async () => {
   let all = libraryNotes();
   const deleted: string[] = [];
   invoke.mockImplementation(async (command: string, args?: { id?: string }) => {
-    if (command === "notes_list_summaries") return all.map(summarizeNote);
-    if (command === "notes_get") return all.find((note) => note.id === args?.id) ?? null;
-    if (command === "notes_delete") {
+    if (command === "notes.list") return all.map(summarizeNote);
+    if (command === "notes.get") return all.find((note) => note.id === args?.id) ?? null;
+    if (command === "notes.delete") {
       deleted.push(args!.id!);
       all = all.filter((note) => note.id !== args!.id);
       return;
@@ -1681,15 +1690,15 @@ it("keeps a blank note this view did not create when the user opens another one"
   const written = { ...stored, id: "written", slug: "written", title: "Written", body: "Words" };
   const all = [blank, written];
   invoke.mockImplementation(async (command: string, args?: { id?: string }) => {
-    if (command === "notes_list_summaries") return all.map(summarizeNote);
-    if (command === "notes_get") return all.find((note) => note.id === args?.id) ?? null;
+    if (command === "notes.list") return all.map(summarizeNote);
+    if (command === "notes.get") return all.find((note) => note.id === args?.id) ?? null;
     throw new Error(`Unexpected command: ${command}`);
   });
   await render();
   await clickRow("foreign-blank");
   await clickRow("written");
   await act(async () => {});
-  expect(invoke.mock.calls.some(([command]) => command === "notes_delete")).toBe(false);
+  expect(invoke.mock.calls.some(([command]) => command === "notes.delete")).toBe(false);
 });
 
 it("removes a blank note created here when the user opens another one, and keeps one with content", async () => {
@@ -1718,13 +1727,13 @@ it("removes a blank note created here when the user opens another one, and keeps
     "blank" as `${string}-${string}-${string}-${string}-${string}`,
   );
   invoke.mockImplementation(async (command: string, args?: { id?: string }) => {
-    if (command === "notes_list_summaries") return all.map(summarizeNote);
-    if (command === "notes_get") return all.find((note) => note.id === args?.id) ?? null;
-    if (command === "notes_upsert") {
+    if (command === "notes.list") return all.map(summarizeNote);
+    if (command === "notes.get") return all.find((note) => note.id === args?.id) ?? null;
+    if (command === "notes.upsert") {
       all = [blank, ...all];
       return blank;
     }
-    if (command === "notes_delete") {
+    if (command === "notes.delete") {
       all = all.filter((note) => note.id !== args!.id);
       return;
     }
@@ -1735,8 +1744,8 @@ it("removes a blank note created here when the user opens another one, and keeps
   await vi.waitFor(() => expect(row("blank")).toBeTruthy());
   await clickRow("written");
   await vi.waitFor(() =>
-    expect(invoke.mock.calls.filter(([command]) => command === "notes_delete")).toEqual([
-      ["notes_delete", { id: "blank", expectedUpdatedAt: 20 }],
+    expect(invoke.mock.calls.filter(([command]) => command === "notes.delete")).toEqual([
+      ["notes.delete", { id: "blank", expectedUpdatedAt: 20 }],
     ]),
   );
   // Leaving the note that has content never deletes it.
@@ -1748,5 +1757,5 @@ it("removes a blank note created here when the user opens another one, and keeps
   await vi.waitFor(() => expect(row("other")).toBeTruthy());
   await clickRow("other");
   await act(async () => {});
-  expect(invoke.mock.calls.filter(([command]) => command === "notes_delete")).toHaveLength(1);
+  expect(invoke.mock.calls.filter(([command]) => command === "notes.delete")).toHaveLength(1);
 });

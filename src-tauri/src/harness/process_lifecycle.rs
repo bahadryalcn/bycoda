@@ -169,16 +169,7 @@ impl ProcessOwner {
             owner: self.clone(),
         }
     }
-    #[cfg(test)]
-    pub(crate) fn signals_closed(&self) -> bool {
-        self.state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .stop
-            .as_ref()
-            .is_some_and(|s| s.killed)
-    }
-    #[cfg(test)]
+    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
     pub(crate) fn exit_observed(&self) -> bool {
         self.state
             .lock()
@@ -186,7 +177,7 @@ impl ProcessOwner {
             .exit_seen
             .is_some()
     }
-    #[cfg(test)]
+    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
     pub(crate) fn try_result(&self) -> io::Result<Option<ExitStatus>> {
         let state = self
             .state
@@ -214,10 +205,6 @@ impl ProcessOwner {
             }),
             changed: Condvar::new(),
         }
-    }
-    /// Live pins; an unreadable owner reports the maximum so callers keep it running.
-    pub(crate) fn pin_count(&self) -> usize {
-        self.state.lock().map_or(usize::MAX, |state| state.pins)
     }
     pub(crate) fn pin(self: &Arc<Self>) -> io::Result<ProcessPin> {
         let mut state = self
@@ -519,81 +506,6 @@ fn no_live_target(state: &State, error: &io::Error) -> bool {
         #[cfg(target_os = "macos")]
         Some(libc::EPERM) => exited_unreaped(state.child.id()).unwrap_or(false),
         _ => false,
-    }
-}
-
-#[derive(Default)]
-struct Writes {
-    closing: bool,
-    active: usize,
-    failure: Option<String>,
-}
-#[derive(Default)]
-pub(crate) struct WriteGate {
-    state: Mutex<Writes>,
-    changed: Condvar,
-}
-pub(crate) struct WritePermit {
-    gate: Arc<WriteGate>,
-}
-impl WriteGate {
-    pub(crate) fn is_closing(&self) -> bool {
-        self.state.lock().unwrap_or_else(|e| e.into_inner()).closing
-    }
-    pub(crate) fn new() -> Arc<Self> {
-        Arc::new(Self::default())
-    }
-    pub(crate) fn admit(self: &Arc<Self>) -> Result<WritePermit, String> {
-        let mut state = self
-            .state
-            .lock()
-            .map_err(|_| "Original writer owner unavailable")?;
-        if state.closing {
-            return Err("Original process is closing".into());
-        }
-        state.active = state
-            .active
-            .checked_add(1)
-            .ok_or("Original writer capacity")?;
-        Ok(WritePermit { gate: self.clone() })
-    }
-    pub(crate) fn close(&self) {
-        self.state.lock().unwrap_or_else(|e| e.into_inner()).closing = true;
-        self.changed.notify_all();
-    }
-    pub(crate) fn record_failure(&self, reason: String) {
-        self.state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .failure
-            .get_or_insert(reason);
-    }
-    /// `None` means active writers did not finish before the timeout.
-    pub(crate) fn drain_timeout(&self, timeout: Duration) -> Option<Result<(), String>> {
-        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let (state, _) = self
-            .changed
-            .wait_timeout_while(state, timeout, |s| s.active != 0)
-            .unwrap_or_else(|e| e.into_inner());
-        (state.active == 0).then(|| state.failure.clone().map_or(Ok(()), Err))
-    }
-    pub(crate) fn drain(&self) -> Result<(), String> {
-        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let state = self
-            .changed
-            .wait_while(state, |s| s.active != 0)
-            .unwrap_or_else(|e| e.into_inner());
-        state.failure.clone().map_or(Ok(()), Err)
-    }
-}
-impl Drop for WritePermit {
-    fn drop(&mut self) {
-        self.gate
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .active -= 1;
-        self.gate.changed.notify_all();
     }
 }
 

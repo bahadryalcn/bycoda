@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invalidateNotes, noteHeading, upsertNote, withNoteHeading, type Note } from "./notes";
 
-const invoke = vi.hoisted(() => vi.fn());
-vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+const request = vi.hoisted(() => vi.fn());
+vi.mock("../connections/public/localHost", () => ({ localHostRequest: request }));
 
 describe("noteHeading", () => {
   it("returns the first level-one heading, unwrapped", () => {
@@ -27,7 +27,7 @@ describe("withNoteHeading", () => {
 
 describe("saved note name", () => {
   beforeEach(() => {
-    invoke.mockReset();
+    request.mockReset();
     invalidateNotes();
   });
   const saved = (title: string): Note => ({
@@ -40,7 +40,7 @@ describe("saved note name", () => {
     updatedAt: 2,
   });
   it("stores the first heading as the name so the two never differ", async () => {
-    invoke.mockResolvedValueOnce(saved("Release checklist"));
+    request.mockResolvedValueOnce(saved("Release checklist"));
     await upsertNote({
       id: "n1",
       expectedUpdatedAt: 1,
@@ -48,12 +48,16 @@ describe("saved note name", () => {
       body: "# Release checklist\n\nitems",
       tags: [],
     });
-    expect(invoke).toHaveBeenCalledWith("notes_upsert", {
-      note: expect.objectContaining({ title: "Release checklist" }),
-    });
+    expect(request).toHaveBeenCalledWith(
+      "notes.upsert",
+      {
+        note: expect.objectContaining({ title: "Release checklist" }),
+      },
+      true,
+    );
   });
   it("keeps the saved name of a note without a heading", async () => {
-    invoke.mockResolvedValueOnce(saved("Legacy name"));
+    request.mockResolvedValueOnce(saved("Legacy name"));
     await upsertNote({
       id: "n1",
       expectedUpdatedAt: 1,
@@ -61,8 +65,12 @@ describe("saved note name", () => {
       body: "no heading here",
       tags: [],
     });
-    expect(invoke).toHaveBeenCalledWith("notes_upsert", {
-      note: expect.objectContaining({ title: "Legacy name" }),
-    });
+    expect(request).toHaveBeenCalledWith(
+      "notes.upsert",
+      {
+        note: expect.objectContaining({ title: "Legacy name" }),
+      },
+      true,
+    );
   });
 });

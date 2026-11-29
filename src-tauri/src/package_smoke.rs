@@ -179,7 +179,7 @@ pub fn context(
     Ok(context)
 }
 
-/// Runs before the normal production SessionStore initialization/migrations.
+/// Runs before the normal production setup; verifies the isolated profile.
 pub fn prepare(app: &tauri::AppHandle) -> Result<(), String> {
     let Some(Some(request)) = MODE.get() else {
         return Ok(());
@@ -190,21 +190,15 @@ pub fn prepare(app: &tauri::AppHandle) -> Result<(), String> {
     }
     let marker =
         std::fs::read_to_string(actual.join("package-smoke-owner")).map_err(|e| e.to_string())?;
-    if marker != request.nonce || actual.join("bycoda.db").exists() {
-        return Err("Smoke profile ownership changed or DB already exists".into());
+    if marker != request.nonce {
+        return Err("Smoke profile ownership changed".into());
     }
-    std::fs::copy(&request.seed_db, actual.join("bycoda.db")).map_err(|e| e.to_string())?;
     Ok(())
 }
 
-pub fn start(app: &tauri::AppHandle) -> Result<(), String> {
-    if active()
-        && app
-            .try_state::<crate::session_store::SessionStore>()
-            .is_none()
-    {
-        return Err("Smoke requires the normal migrated native session store".into());
-    }
+/// The desktop keeps no database of its own; the Host owns the data, so there is
+/// nothing to verify here beyond the isolated profile checked in `prepare`.
+pub fn start(_app: &tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
@@ -229,7 +223,6 @@ pub fn on_page_load(webview: &tauri::Webview, payload: &tauri::webview::PageLoad
 /// This callback has no authority outside an explicit valid isolated smoke run.
 #[tauri::command]
 pub fn package_smoke_dom_proof(
-    app: tauri::AppHandle,
     window: WebviewWindow,
     nonce: String,
     session_read: bool,
@@ -247,30 +240,7 @@ pub fn package_smoke_dom_proof(
     {
         return Err("Native smoke DOM proof failed".into());
     }
-    let store = app.state::<crate::session_store::SessionStore>();
-    let connection = store.lock_conn()?;
-    let (title, blocks): (String, String) = connection
-        .query_row(
-            "SELECT title, blocks_json FROM session_transcripts WHERE id=?1",
-            [&request.session_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .map_err(|e| e.to_string())?;
-    let version: i64 = connection
-        .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
-            row.get(0)
-        })
-        .map_err(|e| e.to_string())?;
-    let parsed: Value = serde_json::from_str(&blocks).map_err(|e| e.to_string())?;
-    if version <= 1
-        || title != request.title
-        || !parsed
-            .as_array()
-            .is_some_and(|blocks| blocks.iter().any(|block| block["text"] == request.history))
-    {
-        return Err("Migrated native session differs from the old DB seed".into());
-    }
-    let proof = json!({"schemaVersion":1,"evidence":"native-webview-proof","nonce":nonce,"pid":std::process::id(),"sourceSha":request.source_sha,"artifactDigest":request.artifact_digest,"buildIdentity":crate::build_info::build_identity(),"desktopDataDir":request.desktop_data_dir,"migrationVersion":version,"sessionId":request.session_id,"sessionRead":session_read,"titleVisible":title_visible,"historyVisible":history_visible});
+    let proof = json!({"schemaVersion":1,"evidence":"native-webview-proof","nonce":nonce,"pid":std::process::id(),"sourceSha":request.source_sha,"artifactDigest":request.artifact_digest,"buildIdentity":crate::build_info::build_identity(),"desktopDataDir":request.desktop_data_dir,"sessionId":request.session_id,"sessionRead":session_read,"titleVisible":title_visible,"historyVisible":history_visible});
     use std::io::Write;
     let mut file = std::fs::OpenOptions::new()
         .write(true)

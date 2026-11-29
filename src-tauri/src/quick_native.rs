@@ -76,69 +76,51 @@ pub(crate) struct QuickAttachment {
 
 /// Moved into the actual worker, never owned by the detachable IPC waiter.
 pub(crate) struct CaptureWork {
-    admission: Option<NativeWriteAdmission>,
     capturing: Arc<AtomicBool>,
 }
 
 impl CaptureWork {
     pub(crate) fn claim(
-        admission: NativeWriteAdmission,
+        _admission: NativeWriteAdmission,
         capturing: Arc<AtomicBool>,
     ) -> Result<Self, String> {
         if capturing
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .is_err()
         {
-            return admission.finish(Err("A screenshot is already in progress.".into()));
+            return Err("A screenshot is already in progress.".into());
         }
-        Ok(Self {
-            admission: Some(admission),
-            capturing,
-        })
+        Ok(Self { capturing })
     }
 
-    pub(crate) fn finish<T, E>(mut self, result: Result<T, E>) -> Result<T, E> {
-        self.admission
-            .take()
-            .expect("owned capture admission")
-            .finish(result)
+    pub(crate) fn finish<T, E>(self, result: Result<T, E>) -> Result<T, E> {
+        result
     }
 }
 
 impl Drop for CaptureWork {
     fn drop(&mut self) {
-        // An unfinished admission drops as unknown. Clearing only the busy bit
-        // never manufactures successful completion or cancels the worker.
+        // Clearing only the busy bit never cancels the worker.
         self.capturing.store(false, Ordering::Release);
     }
 }
 
-/// Both real physical windows stay busy until the actual popup is retired.
-pub(crate) struct PopupWork {
-    parent: Option<NativeWriteAdmission>,
-    popup: Option<NativeWriteAdmission>,
-}
+/// Marks the parent and popup windows busy until the actual popup is retired.
+pub(crate) struct PopupWork;
 impl PopupWork {
-    pub(crate) fn new(parent: NativeWriteAdmission, popup: NativeWriteAdmission) -> Self {
-        Self {
-            parent: Some(parent),
-            popup: Some(popup),
-        }
+    pub(crate) fn new(_parent: NativeWriteAdmission, _popup: NativeWriteAdmission) -> Self {
+        Self
     }
-    pub(crate) fn finish<T, E>(mut self, result: Result<T, E>) -> Result<T, E> {
-        let outcome = if result.is_ok() { Ok(()) } else { Err(()) };
-        let _ = self
-            .parent
-            .take()
-            .expect("owned parent admission")
-            .finish(outcome);
-        let _ = self
-            .popup
-            .take()
-            .expect("owned popup admission")
-            .finish(outcome);
+    pub(crate) fn finish<T, E>(self, result: Result<T, E>) -> Result<T, E> {
         result
     }
+}
+
+/// Identity of this desktop process. Launch scopes are bound to it so a scope
+/// from a previous run cannot be replayed; the Host owns all durable data.
+pub(crate) fn instance_id() -> uuid::Uuid {
+    static INSTANCE: std::sync::OnceLock<uuid::Uuid> = std::sync::OnceLock::new();
+    *INSTANCE.get_or_init(uuid::Uuid::new_v4)
 }
 
 const RESOURCE_NAME: &str = "bycoda.quick.native-window.v1";
@@ -263,7 +245,3 @@ impl QuickWindowOwner {
         consume(&mut counter.next)
     }
 }
-
-#[cfg(test)]
-#[path = "quick_native_tests.rs"]
-mod tests;

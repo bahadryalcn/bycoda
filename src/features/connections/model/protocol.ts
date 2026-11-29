@@ -238,8 +238,6 @@ export type HostSession = {
   revision: number;
   runId?: string;
   status: "idle" | "running" | "interrupted";
-  /** Current turn executor, projected by the home host; unrelated to desktop sync provenance. */
-  executionOwner?: "host" | "desktop";
   /** Missing from snapshots written before creation time was stored. */
   createdAt?: number;
   updatedAt: number;
@@ -260,18 +258,8 @@ export type HostSession = {
   head?: import("../../sync/model/conversationHead").ConversationHead;
   /** Host-only: the revision at which each block last changed. */
   blockRevisions?: Record<string, number>;
-  /** Shared with this machine's desktop app, whichever side started it: the
-   * desktop copy's last `updated_at` the host has caught up with (0 before
-   * the desktop has a copy). `revision` is this session's revision when it
-   * last matched the desktop copy; absent while the host has its own turns. */
-  desktop?: {
-    updatedAt: number;
-    revision?: number;
-    /** The transcript both last agreed on; which side changed since is judged against it. */
-    base?: import("../../sync/model/conversationHead").ConversationHead;
-  };
 };
-export type HostSessionSummary = Omit<HostSession, "session" | "blockRevisions" | "desktop"> & {
+export type HostSessionSummary = Omit<HostSession, "session" | "blockRevisions"> & {
   providerHistory?: import("../../sessions").SessionProviderHistory;
   /** Validated parent link; null marks an ordinary conversation. */
   delegationParent?:
@@ -312,8 +300,6 @@ export type HostSessionSummary = Omit<HostSession, "session" | "blockRevisions" 
   draft?: boolean;
   /** The machine's composer holds text or attachments typed into it and not sent yet. */
   unsentDraft?: boolean;
-  /** Set when the session lives in the bycoda app on the host machine, not yet adopted by the host. */
-  origin?: "desktop";
   /** Internal orchestration worker: the lead conversation that owns it. Lists hide it. */
   orchestrationLeadId?: string;
   /** Crew run that owns this conversation. Lists hide it; it is managed from Crews. */

@@ -73,7 +73,6 @@ export interface NativeServicesAdapters {
   setAssistantPresence?(state: "present" | "away" | "dnd"): Promise<void>;
   workspace: WorkspaceCommands;
   inHost(sessionId: string): Promise<boolean>;
-  desktopProjectCwd(sessionId: string): Promise<string | null | undefined>;
   describe(kind: NativeServiceKind): Promise<unknown>;
 }
 
@@ -91,12 +90,6 @@ export function bindNativeServicesOwner(
       if (!(await authorized())) throw new HostDomainAuthorizationError();
       return value;
     });
-  const sessionProject = async (sessionId: string) => {
-    if (!(await adapters.inHost(sessionId))) {
-      const cwd = await adapters.desktopProjectCwd(sessionId);
-      if (cwd) await adapters.store.addProject(cwd, basename(cwd));
-    }
-  };
   const presence = async () => {
     if (!adapters.assistantPresence) throw new Error("Native assistant presence is unavailable.");
     const { state, choice, setupComplete, assistantName } = await adapters.assistantPresence();
@@ -179,7 +172,6 @@ export function bindNativeServicesOwner(
           (await adapters.social.isDelegated?.())
         )
           throw new Error("Delegated social grants require an explicit reconnect.");
-        await sessionProject(sessionId);
         const delegated =
           kind === "social" ? await adapters.social.remoteAccess?.(sessionId) : undefined;
         const access = delegated ?? {

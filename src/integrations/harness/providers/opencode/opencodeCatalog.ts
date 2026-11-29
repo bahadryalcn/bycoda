@@ -6,14 +6,9 @@ import {
   type ModelSetting,
   type ModelSettingChoice,
 } from "../../../../features/sessions/model/models";
-import { execChild, hasHeadlessChildBackend, resolveOpenCodeBinary } from "../../core/child";
+import { execChild, resolveOpenCodeBinary } from "../../core/child";
 import { OpenCodeClient } from "./opencodeClient";
-import {
-  resolveOpenCodeV2Service,
-  withOwnedOpenCodeCatalog,
-  type OpenCodeV2Service,
-} from "./opencodeService";
-import { isTauri } from "@tauri-apps/api/core";
+import { resolveOpenCodeV2Service, type OpenCodeV2Service } from "./opencodeService";
 import {
   asRecord,
   assertSupportedOpenCodeVersion,
@@ -130,9 +125,7 @@ async function discoverOpenCodeV2Models(path: string, cwd: string): Promise<Agen
     ]);
     return flattenOpenCodeModels(parseV2Catalog(rawModels, rawProviders), parseV2Agents(rawAgents));
   };
-  return typeof isTauri === "function" && isTauri() && !hasHeadlessChildBackend()
-    ? withOwnedOpenCodeCatalog(path, cwd, read)
-    : read(await resolveOpenCodeV2Service(path, cwd));
+  return read(await resolveOpenCodeV2Service(path, cwd));
 }
 
 export function parseV2Catalog(

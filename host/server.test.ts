@@ -27,10 +27,9 @@ import { RuntimeLogsService } from "./execution/runtime-logs";
 import { HostChildBackend } from "./child-backend";
 import { HostTasks } from "./tasks/tasks";
 import { HostCrews } from "./crews/crews";
-import { HostEpics } from "./epics/epics";
 import { DesktopSessions } from "./desktop/desktopSessions";
 import { mockWorkspaceTerminal } from "./workspaces/terminal-test-fixture";
-import { AsyncHostNotes } from "./host-notes-async";
+import { HostNotes } from "./notes/host-notes";
 import { GenericAcpService } from "./providers/generic-acp";
 import * as accessCenter from "./security/access/access-center";
 import { ConversationDesktopRelay } from "./conversation/conversation-tools";
@@ -44,7 +43,6 @@ import type { SendTurnInput } from "../src/integrations/harness/core/types";
 import type { RemoteProvider } from "../src/features/connections/model/protocol";
 import { requireWorkspaceCapability } from "../src/features/connections/model/protocol";
 import { QUEUE_LEASE_TTL_MS } from "../src/features/connections/model/sharedQueue";
-import { RUN_LEASE_TTL_MS } from "../src/features/sync/model/runLease";
 import { CLAIM_GRACE_MS, SessionQueues } from "./sessions/session-queue";
 import { AttachmentOwnership } from "./attachments/attachment-ownership";
 import { SocialService } from "./social/social";
@@ -71,88 +69,6 @@ const binaries: { codex?: string } = {};
 configureChildBackend(new HostChildBackend(binaries));
 
 const cleanups: Array<() => Promise<void>> = [];
-
-it("resolves uploaded question files before forwarding answers to the owning desktop", async () => {
-  const s = await setup();
-  const created = await s.engine.command({
-    type: "create",
-    workspaceMode: "current",
-    commandId: "desktop-file-create",
-    projectId: s.project.id,
-    harness: "codex",
-    model: "gpt",
-    runtimeMode: "supervised",
-  });
-  const sessionId = created.sessionId;
-  const saved = await s.store.session(sessionId);
-  await s.store.save(
-    { ...saved, desktop: { updatedAt: 1 }, revision: saved.revision + 1 },
-    { type: "desktop-fixture" },
-  );
-  const stamp = vi
-    .spyOn(DesktopSessions.prototype, "stampAsync")
-    .mockResolvedValue({ updatedAt: 1, running: true });
-  cleanups.push(async () => {
-    stamp.mockRestore();
-  });
-  const question = {
-    requestId: 7,
-    occurrenceId: "7e1c4dc0-6f53-4a8c-b8d8-000000000001",
-    questions: [
-      { id: "q", prompt: "Attach report", allowCustom: true, multiSelect: false, options: [] },
-    ],
-  };
-  const beat = () =>
-    s.call("sessions.desktopLive", {
-      clientId: "desktop-file-owner",
-      pageToken: "7e1c4dc0-6f53-4a8c-b8d8-000000000010",
-      sessions: [
-        {
-          id: sessionId,
-          turnReceipt: { version: 1, sessionId, turnId: "7e1c4dc0-6f53-4a8c-b8d8-000000000011" },
-          busy: true,
-          patch: { pendingQuestion: question },
-        },
-      ],
-    });
-  await beat();
-  const file = {
-    id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
-    name: "report.txt",
-    mimeType: "text/plain",
-    kind: "file",
-    size: 3,
-  };
-  await s.call("attachments.upload", {
-    id: file.id,
-    size: 3,
-    offset: 0,
-    data: "YWJj",
-    questionSessionId: sessionId,
-    questionRunId: "desktop",
-    questionRequestId: 7,
-  });
-  const dispatched = await s.call("commands.dispatch", {
-    type: "answer",
-    commandId: "desktop-file-answer",
-    sessionId,
-    runId: "desktop",
-    requestId: 7,
-    reply: {
-      kind: "answered",
-      answers: {},
-      attachments: { q: [file] },
-    },
-  });
-  expect(dispatched.value.error).toBeUndefined();
-  const response = (await beat()).value.result;
-  const command = response.commands.find(
-    (item: { id: string }) => item.id === "desktop-file-answer",
-  );
-  expect(command.reply.attachments.q[0]).toMatchObject(file);
-  expect(command.reply.attachments.q[0].path).toContain(file.id);
-  expect(command.reply.attachments.q[0].path).not.toContain("wrong-machine");
-});
 
 it("exposes safe Host account catalog only to owner model discovery, preserving scoped tool inventory", async () => {
   const actual = accountCatalog.hostProviderAccounts;
@@ -434,51 +350,8 @@ describe("managed workspace owner RPCs", () => {
     expect(
       (await s.call("workspaces.list", { ...project, environmentId: "another-host" })).value.error,
     ).toMatch(/another execution host/);
-    expect(
-      (
-        await s.call("sessions.desktopLive", {
-          clientId: "workspace-owner",
-          sessions: [{ id: "session-one", busy: true }],
-        })
-      ).value.error,
-    ).toBeUndefined();
-    // Heartbeats can respond before their workspace bookkeeping finishes.
-    const busy = await vi.waitFor(
-      async () => {
-        const current = (await s.call("workspaces.get", { workspaceId: workspace.id })).value
-          .result;
-        expect(current.state).toBe("active");
-        return current;
-      },
-      { timeout: 10_000 },
-    );
-    expect(busy.lastActivityAt).toBeGreaterThanOrEqual(workspace.lastActivityAt);
-    expect(
-      (
-        await s.call("workspaces.finish", {
-          workspaceId: workspace.id,
-          expectedRevision: busy.revision,
-          idempotencyKey: "rpc-finish-busy",
-        })
-      ).value.error,
-    ).toMatch(/active|running|use|busy|idle/i);
-    expect(
-      (
-        await s.call("sessions.desktopLive", {
-          clientId: "workspace-owner",
-          sessions: [{ id: "session-one", busy: false }],
-        })
-      ).value.error,
-    ).toBeUndefined();
-    const idle = await vi.waitFor(
-      async () => {
-        const current = (await s.call("workspaces.get", { workspaceId: workspace.id })).value
-          .result;
-        expect(current.state).toBe("idle");
-        return current;
-      },
-      { timeout: 10_000 },
-    );
+    const idle = (await s.call("workspaces.get", { workspaceId: workspace.id })).value.result;
+    expect(idle.state).toBe("idle");
     const alias = await s.engine.openProject(workspace.path);
     const terminal = {
       id: "workspace-terminal",
@@ -1799,7 +1672,7 @@ it("cleans partial resources when durable initialization rejects before listenin
   const directory = mkdtempSync(join(tmpdir(), "bycoda-server-init-failure-"));
   const store = new HostStore(join(directory, "host.db"));
   const engine = new HostEngine(store, {});
-  const desktop = new DesktopSessions(() => []);
+  const desktop = new DesktopSessions();
   const closeDesktop = vi.spyOn(desktop, "closeAsync");
   const initialize = vi
     .spyOn(
@@ -1867,39 +1740,27 @@ it("retains owner authority across domain preparation without holding SQL admiss
   }
 });
 
-function pauseDesktopMetadata(projectId: string) {
-  type Snapshot = Awaited<ReturnType<DesktopSessions["listSnapshotAsync"]>>;
-  let resume!: (value: Snapshot) => void;
+// Pauses the session summary read that a project list waits on, so a test can change the
+// owner or the project while the list is in flight.
+function pauseDesktopMetadata(_projectId: string) {
+  let resume!: () => void;
   let entered!: () => void;
   const started = new Promise<void>((resolve) => {
     entered = resolve;
   });
-  const result = new Promise<Snapshot>((resolve) => {
+  const gate = new Promise<void>((resolve) => {
     resume = resolve;
   });
-  const read = vi.spyOn(DesktopSessions.prototype, "listSnapshotAsync").mockImplementation(() => {
+  const original = HostStore.prototype.summaries;
+  const read = vi.spyOn(HostStore.prototype, "summaries").mockImplementation(async function (
+    this: HostStore,
+    ...args: Parameters<HostStore["summaries"]>
+  ) {
     entered();
-    return result;
+    await gate;
+    return original.apply(this, args);
   });
-  return {
-    read,
-    started,
-    release: () =>
-      resume({
-        sessions: [
-          {
-            projectId,
-            revision: 1,
-            status: "idle",
-            updatedAt: 1,
-            id: "paused-desktop-row",
-            title: "Private metadata",
-            harness: "codex",
-          },
-        ],
-        fingerprint: "paused-desktop-metadata",
-      }),
-  };
+  return { read, started, release: () => resume() };
 }
 
 it("joins accepted asynchronous request handlers during resource shutdown", async () => {
@@ -1947,65 +1808,6 @@ it("aborts an in-flight request that never settles when resource shutdown begins
     await request.catch(() => {});
   }
 });
-
-it.each(["sessions.update", "commands.dispatch"])(
-  "does not adopt or mutate after owner revocation during desktop preparation for %s",
-  async (method) => {
-    const s = await setup();
-    const created = await s.engine.command({
-      type: "create",
-      workspaceMode: "current",
-      commandId: crypto.randomUUID(),
-      projectId: s.project.id,
-      harness: "codex",
-      model: "gpt",
-      runtimeMode: "supervised",
-    });
-    const source = await s.store.session(created.sessionId);
-    const id = "desktop-revoked-before-adoption";
-    let release!: () => void;
-    let entered!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const started = new Promise<void>((resolve) => {
-      entered = resolve;
-    });
-    const cwd = vi
-      .spyOn(DesktopSessions.prototype, "projectCwdAsync")
-      .mockImplementation(async (target) => (target === id ? s.project.cwd : undefined));
-    const read = vi
-      .spyOn(DesktopSessions.prototype, "snapshotAsync")
-      .mockImplementation(async (target) => {
-        if (target !== id) return undefined;
-        entered();
-        await gate;
-        return { ...source, desktop: { updatedAt: 1 }, session: { ...source.session, id } };
-      });
-    const pending = s.call(method, {
-      type: "send",
-      commandId: crypto.randomUUID(),
-      sessionId: id,
-      projectId: s.project.id,
-      title: "Revoked rename",
-      text: "must not send",
-      attachments: [],
-    });
-    try {
-      await started;
-      await s.store.revokeToken(s.first.token);
-      release();
-      expect((await pending).value.error).toMatch(/revoked/i);
-      await expect(s.store.session(id)).rejects.toThrow("Session not found");
-      expect(s.send).not.toHaveBeenCalled();
-    } finally {
-      release();
-      await pending;
-      cwd.mockRestore();
-      read.mockRestore();
-    }
-  },
-);
 
 it.each(["sessions.list", "inbox.list"])(
   "rejects an owner revoked during paused desktop metadata for %s",
@@ -2059,10 +1861,8 @@ it("scopes note reads to the authoritative session before accessing notes", asyn
     model: "gpt",
     runtimeMode: "supervised",
   });
-  const list = vi
-    .spyOn(AsyncHostNotes.prototype, "list")
-    .mockResolvedValue({ notes: [], total: 0 });
-  const get = vi.spyOn(AsyncHostNotes.prototype, "get").mockResolvedValue({
+  const list = vi.spyOn(HostNotes.prototype, "list").mockResolvedValue({ notes: [], total: 0 });
+  const get = vi.spyOn(HostNotes.prototype, "get").mockResolvedValue({
     id: "foreign",
     slug: "foreign",
     title: "Foreign",
@@ -2350,69 +2150,6 @@ describe("scoped Conversation Tools RPC", () => {
       paused.read.mockRestore();
     }
   });
-  it("creates epic plans from a desktop-only conversation without adopting it", async () => {
-    const s = await sessionTools();
-    const source = await s.store.session(s.created.sessionId);
-    const id = "desktop-only-epic-caller";
-    const snapshot = { ...source, session: { ...source.session, id } };
-    const cwd = vi
-      .spyOn(DesktopSessions.prototype, "projectCwdAsync")
-      .mockImplementation(async (sessionId) => (sessionId === id ? s.project.cwd : undefined));
-    const read = vi
-      .spyOn(DesktopSessions.prototype, "snapshotAsync")
-      .mockImplementation(async (sessionId) => (sessionId === id ? snapshot : undefined));
-    const metadata = vi
-      .spyOn(DesktopSessions.prototype, "metadataAsync")
-      .mockImplementation(async (sessionId) =>
-        sessionId === id
-          ? { cwd: s.project.cwd, harness: source.session.harness, running: false }
-          : undefined,
-      );
-    const create = vi.spyOn(HostEpics.prototype, "create").mockImplementation((raw) => ({
-      ...(raw as ReturnType<HostEpics["create"]>),
-      status: "planning",
-      taskIds: [],
-      createdAt: 1,
-      updatedAt: 1,
-    }));
-    try {
-      await expect((async () => await s.store.session(id))()).rejects.toThrow(
-        "Session not found on this machine",
-      );
-      const issued = await s.call("conversation.access.issue", { sessionId: id });
-      expect(issued.value.error).toBeUndefined();
-      const result = await s.call(
-        "conversation.tools.call",
-        {
-          action: "epics.create",
-          input: { epicId: "desktop-plan", title: "Plan", prompt: "Implement safely" },
-        },
-        issued.value.result.token,
-      );
-      expect(result.value.error).toBeUndefined();
-      expect(result.value.result).toMatchObject({
-        id: "desktop-plan",
-        projectIds: [s.project.id],
-        harness: source.session.harness,
-        model: source.session.model,
-        runtimeMode: source.session.runtimeMode,
-        approvePlan: true,
-        manualStart: true,
-        autoMerge: false,
-      });
-      expect(result.value.result.isolate).toBeUndefined();
-      expect(create).toHaveBeenCalledOnce();
-      await expect((async () => await s.store.session(id))()).rejects.toThrow(
-        "Session not found on this machine",
-      );
-      expect(s.send).not.toHaveBeenCalled();
-    } finally {
-      create.mockRestore();
-      metadata.mockRestore();
-      read.mockRestore();
-      cwd.mockRestore();
-    }
-  });
   it("routes the expanded project catalog through scoped RPC", async () => {
     const s = await sessionTools();
     writeFileSync(join(s.project.cwd, "mcp-parity.txt"), "api_key=private-value\nhello");
@@ -2452,109 +2189,6 @@ describe("scoped Conversation Tools RPC", () => {
       (await s.tool("devServers.openExternal", { id: "foreign", port: 5173 })).value.error,
     ).toBeTruthy();
     expect(s.send).not.toHaveBeenCalled();
-  });
-  it("reads desktop-only checkpoints and attachments without adopting the conversation", async () => {
-    const s = await sessionTools();
-    const source = await s.store.session(s.created.sessionId);
-    const id = "desktop-only-tool-caller";
-    const attachmentId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
-    mkdirSync(s.store.attachmentDir, { recursive: true });
-    writeFileSync(join(s.store.attachmentDir, attachmentId), "desktop bytes");
-    const snapshot: typeof source = {
-      ...source,
-      session: {
-        ...source.session,
-        id,
-        blocks: [
-          {
-            id: "accepted",
-            role: "user",
-            text: "",
-            attachments: [
-              {
-                id: attachmentId,
-                name: "accepted.txt",
-                kind: "file",
-                mimeType: "text/plain",
-                size: 13,
-              },
-            ],
-          },
-        ],
-      },
-    };
-    const cwd = vi
-      .spyOn(DesktopSessions.prototype, "projectCwdAsync")
-      .mockImplementation(async (target) => (target === id ? s.project.cwd : undefined));
-    const read = vi
-      .spyOn(DesktopSessions.prototype, "snapshotAsync")
-      .mockImplementation(async (target) => (target === id ? snapshot : undefined));
-    const metadata = vi
-      .spyOn(DesktopSessions.prototype, "metadataAsync")
-      .mockImplementation(async (target) =>
-        target === id
-          ? { cwd: s.project.cwd, harness: snapshot.session.harness, running: false }
-          : undefined,
-      );
-    const relay = vi
-      .spyOn(ConversationDesktopRelay.prototype, "call")
-      .mockImplementation(async (action) => {
-        if (action === "checkpoints.status") return { files: [{ relative: "desktop.txt" }] };
-        if (action === "checkpoints.diff")
-          return {
-            relative: "desktop.txt",
-            original: "before",
-            current: "after",
-            binary: false,
-            tooLarge: false,
-          };
-        throw new Error("Unexpected desktop action");
-      });
-    try {
-      const issued = await s.call("conversation.access.issue", { sessionId: id });
-      expect(issued.value.error).toBeUndefined();
-      const tool = async (action: string, input = {}) =>
-        await s.call("conversation.tools.call", { action, input }, issued.value.result.token);
-      expect((await tool("checkpoints.status")).value.result).toMatchObject({
-        total: 1,
-        items: [{ relative: "desktop.txt" }],
-      });
-      expect(
-        (await tool("checkpoints.diff", { relative: "desktop.txt" })).value.result,
-      ).toMatchObject({ original: "before", current: "after" });
-      expect(relay).toHaveBeenCalledWith(
-        "checkpoints.diff",
-        { sessionId: id, relative: "desktop.txt" },
-        s.project.cwd,
-        expect.objectContaining({ sessionId: id, projectId: s.project.id }),
-        expect.any(Function),
-      );
-      expect((await tool("attachments.list")).value.result).toMatchObject({
-        total: 1,
-        items: [{ id: attachmentId, readable: true }],
-      });
-      expect((await tool("attachments.read", { id: attachmentId })).value.result).toMatchObject({
-        data: Buffer.from("desktop bytes").toString("base64"),
-        nextOffset: null,
-      });
-      expect(
-        (await tool("attachments.read", { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" })).value
-          .error,
-      ).toMatch(/not found/);
-      const count = relay.mock.calls.length;
-      expect((await tool("checkpoints.status", { sessionId: "foreign" })).value.error).toBeTruthy();
-      expect(relay).toHaveBeenCalledTimes(count);
-      relay.mockRejectedValueOnce(new Error("Desktop unavailable"));
-      expect((await tool("checkpoints.status")).value.error).toMatch(/Desktop unavailable/);
-      await expect((async () => await s.store.session(id))()).rejects.toThrow(
-        "Session not found on this machine",
-      );
-    } finally {
-      relay.mockRestore();
-      metadata.mockRestore();
-      read.mockRestore();
-      cwd.mockRestore();
-    }
   });
   it("routes task dependencies, evidence and queue ordering without starting work", async () => {
     const s = await sessionTools();
@@ -2918,7 +2552,7 @@ describe("scoped Conversation Tools RPC", () => {
   });
   it("routes Notes, Automations and Inbox through the scoped application APIs", async () => {
     const s = await sessionTools();
-    const noteRead = vi.spyOn(AsyncHostNotes.prototype, "get").mockResolvedValue({
+    const noteRead = vi.spyOn(HostNotes.prototype, "get").mockResolvedValue({
       id: "note",
       slug: "note",
       title: "Plan",
@@ -3784,56 +3418,6 @@ describe("shared queued messages", () => {
       s.finish();
     });
 
-    it("keeps a desktop's leases alive on its heartbeat and tells it which one it lost", async () => {
-      vi.useFakeTimers({ toFake: ["Date"] });
-      try {
-        const s = await setup();
-        const sessionId = await create(s, "lease-beat");
-        await s.engine.command({
-          type: "send",
-          commandId: "lease-beat-turn",
-          sessionId,
-          text: "busy",
-        });
-        await s.call("sessions.queue.change", {
-          sessionId,
-          clientId: "desktop:win1",
-          ...aware,
-          before: { messages: [] },
-          after: { messages: rows("a"), status: "active" },
-        });
-        const first = (
-          await s.call("sessions.queue.lease", { sessionId, clientId: "desktop:win1", ...aware })
-        ).value.result.drain;
-        const beat = async (clientId: string, epoch: number) =>
-          (
-            await s.call("sessions.desktopLive", {
-              clientId,
-              sessions: [],
-              queueLeases: [{ sessionId, epoch }],
-            })
-          ).value.result.queueLeases;
-        // Early in the lease nothing needs to be written, the lease is simply confirmed.
-        vi.setSystemTime(Date.now() + QUEUE_LEASE_TTL_MS * 0.15);
-        expect((await beat("win1", 1))[sessionId]).toEqual(first);
-        // Past half of the lease the beat extends it.
-        vi.setSystemTime(Date.now() + QUEUE_LEASE_TTL_MS * 0.4);
-        const renewed = (await beat("win1", 1))[sessionId];
-        expect(renewed.expiresAt).toBeGreaterThan(first.expiresAt);
-        // A wrong epoch or another window's beat renews nothing.
-        expect((await beat("win1", 5))[sessionId]).toBeNull();
-        expect((await beat("win2", 1))[sessionId]).toBeNull();
-        const read = (
-          await s.call("sessions.queue.get", { sessionId, clientId: "desktop:win1", ...aware })
-        ).value.result;
-        expect(read.drain.expiresAt).toBe(renewed.expiresAt);
-        expect(read.revision).toBeGreaterThan(0);
-        s.finish();
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
     it("sends the queue itself once the holder's lease ran out, and not while it is alive", async () => {
       const realSetTimeout = globalThis.setTimeout;
       vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
@@ -3970,188 +3554,6 @@ describe("shared queued messages", () => {
         })
       ).sessionId;
     const aware = { leaseAware: true };
-    const acquire = async (
-      s: Awaited<ReturnType<typeof setup>>,
-      sessionId: string,
-      clientId: string,
-    ) => await s.call("sessions.runLease", { sessionId, clientId, action: "acquire" });
-    const beat = async (
-      s: Awaited<ReturnType<typeof setup>>,
-      sessionId: string,
-      instance: string,
-      epoch: number,
-    ) =>
-      (
-        await s.call("sessions.desktopLive", {
-          clientId: instance,
-          sessions: [{ id: sessionId, busy: true }],
-          runLeases: [{ sessionId, epoch }],
-        })
-      ).value.result.runLeases;
-
-    it("asks for a conversation the host knows, like the queue calls", async () => {
-      const s = await setup();
-      expect((await acquire(s, "no-such-session", "desktop:win1")).value.error).toBeTruthy();
-      expect((await acquire(s, "", "desktop:win1")).value.error).toBeTruthy();
-      const sessionId = await create(s, "run-lease-known");
-      expect((await acquire(s, sessionId, "desktop:win1")).value.result.lease).toMatchObject({
-        holder: "desktop:win1",
-      });
-    });
-
-    it("retires a settled review writer before owner follow-up lease admission", async () => {
-      const s = await setup();
-      const observe = vi.spyOn(HostTasks.prototype, "tick");
-      try {
-        const saved = await s.call("tasks.save", {
-          task: {
-            id: "blocked-review-continuation",
-            title: "Review continuation",
-            prompt: "Prepare report",
-            projectId: s.project.id,
-            harness: "codex",
-            model: "codex:test",
-            modelSettings: {},
-            runtimeMode: "supervised",
-            maxRunMinutes: 0,
-            isolate: false,
-            review: true,
-            status: "todo",
-          },
-        });
-        expect(saved.value.error).toBeUndefined();
-        const started = await s.call("tasks.start", { taskId: "blocked-review-continuation" });
-        expect(started.value.error).toBeUndefined();
-        const scheduler = observe.mock.contexts.at(-1)!;
-        await s.started;
-        const worker = await s.store.session(s.turn().sessionId);
-        s.finish();
-        await s.engine.waitForRun(worker.session.id, worker.runId);
-        await scheduler.tick();
-        await scheduler.idle();
-        expect(await scheduler.get("blocked-review-continuation")).toMatchObject({
-          status: "verifying",
-        });
-        // The review is already admitted. Provider dispatch follows asynchronous Host setup.
-        await vi.waitFor(() => expect(s.send).toHaveBeenCalledTimes(2), { timeout: 10_000 });
-        const reviewing = (await scheduler.get("blocked-review-continuation"))!;
-        const sessionId = reviewing.reviewer!.sessionId!;
-        s.turn().onEvent({
-          type: "session.providerBound",
-          providerSessionId: "original-review-thread",
-        });
-        s.turn().onEvent({
-          type: "message.delta",
-          text: "Report is incomplete.\nVERDICT: FAIL - Report is incomplete.",
-        });
-        s.turn().onEvent({ type: "message.completed" });
-        s.finish();
-        await s.engine.waitForRun(sessionId, reviewing.reviewer!.runId);
-        // Ordinary failed reviews now start correction. Owner stop establishes
-        // the blocked continuation case without changing that repair policy.
-        await scheduler.move("blocked-review-continuation", "blocked");
-        await scheduler.idle();
-        expect(await scheduler.get("blocked-review-continuation")).toMatchObject({
-          status: "blocked",
-        });
-        expect(s.engine.hasRetainedProviderWriter(sessionId)).toBe(true);
-        // A lapsed desktop heartbeat is observation, never takeover authority.
-        expect((await beat(s, sessionId, "win1", 1))[sessionId]).toBeNull();
-        const transfer = vi.spyOn(s.engine, "withRetiredProviderWriter");
-        const lease = await acquire(s, sessionId, "desktop:win1");
-        expect(lease.value.error).toBeUndefined();
-        expect(lease.value.result.lease.holder).toBe("desktop:win1");
-        expect(transfer).toHaveBeenCalledWith(sessionId, expect.any(Function));
-        expect(s.engine.hasRetainedProviderWriter(sessionId)).toBe(false);
-        expect((await s.store.session(sessionId)).session.providerSessionId).toBe(
-          "original-review-thread",
-        );
-      } finally {
-        observe.mockRestore();
-      }
-    });
-
-    it("keeps a throttled hidden window's lease across its longest gap between beats", async () => {
-      vi.useFakeTimers({ toFake: ["Date"] });
-      try {
-        const s = await setup();
-        const sessionId = await create(s, "run-lease-gap");
-        const lease = (await acquire(s, sessionId, "desktop:win1")).value.result.lease;
-        // A hidden window beats about once a minute: the lease outlives the gap.
-        vi.setSystemTime(Date.now() + 60_000);
-        const refused = await s.call("commands.dispatch", {
-          type: "send",
-          commandId: "run-lease-gap-send",
-          sessionId,
-          text: "from the other computer",
-        });
-        expect(refused.value.error).toMatch(/LEASE_HELD/);
-        expect((await beat(s, sessionId, "win1", lease.epoch))[sessionId]).toMatchObject({
-          holder: "desktop:win1",
-          epoch: lease.epoch,
-        });
-        s.finish();
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it("tells a window its run lease is lost when another side runs the conversation", async () => {
-      vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
-      try {
-        const s = await setup();
-        const sessionId = await create(s, "run-lease-lost");
-        const mine = (await acquire(s, sessionId, "desktop:win1")).value.result.lease;
-        expect((await beat(s, sessionId, "win1", mine.epoch))[sessionId]).toMatchObject({
-          epoch: mine.epoch,
-        });
-        // #1314: a suspend gap alone leaves the original window's activity live.
-        vi.setSystemTime(Date.now() + RUN_LEASE_TTL_MS + 30_000);
-        expect((await acquire(s, sessionId, "desktop:win2")).value.error).toMatch(/LEASE_HELD/);
-
-        // The window then stays silent while the Host is awake.
-        await vi.advanceTimersByTimeAsync(RUN_LEASE_TTL_MS + 30_000);
-        const acquired = await acquire(s, sessionId, "desktop:win2");
-        expect(acquired.value.error).toBeUndefined();
-        const other = acquired.value.result.lease;
-        expect(other.holder).toBe("desktop:win2");
-        expect((await beat(s, sessionId, "win1", mine.epoch))[sessionId]).toBeNull();
-        expect((await beat(s, sessionId, "win2", other.epoch))[sessionId]).toMatchObject({
-          holder: "desktop:win2",
-        });
-        s.finish();
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it("grants a lapsed lease again when nobody took the conversation, and refuses it while the host runs a turn", async () => {
-      vi.useFakeTimers({ toFake: ["Date"] });
-      try {
-        const s = await setup();
-        const sessionId = await create(s, "run-lease-regrant");
-        const first = (await acquire(s, sessionId, "desktop:win1")).value.result.lease;
-        vi.setSystemTime(Date.now() + RUN_LEASE_TTL_MS + 30_000);
-        const again = (await beat(s, sessionId, "win1", first.epoch))[sessionId];
-        expect(again).toMatchObject({ holder: "desktop:win1" });
-        expect(again.epoch).toBeGreaterThan(first.epoch);
-        // The lease lapses again and the host starts a turn of its own meanwhile.
-        vi.setSystemTime(Date.now() + RUN_LEASE_TTL_MS + 30_000);
-        await s.engine.command({
-          type: "send",
-          commandId: "run-lease-host-turn",
-          sessionId,
-          text: "go",
-        });
-        await vi.waitFor(async () =>
-          expect(await s.store.sessionStatus(sessionId)).toBe("running"),
-        );
-        expect((await beat(s, sessionId, "win1", again.epoch))[sessionId]).toBeNull();
-        s.finish();
-      } finally {
-        vi.useRealTimers();
-      }
-    });
 
     it("lets a send through once the claim of a queue send that never settled is past its grace", async () => {
       vi.useFakeTimers({ toFake: ["Date"] });
@@ -4257,25 +3659,6 @@ describe("shared queued messages", () => {
         );
       });
       expect(s.send).toHaveBeenCalledOnce();
-    });
-
-    it("answers the queue and adopted cursors with the host's boot, so a restart resets a client", async () => {
-      const first = await setup();
-      const second = await setup();
-      const beatOf = async (s: Awaited<ReturnType<typeof setup>>, cursors: object = {}) =>
-        (await s.call("sessions.desktopLive", { clientId: "win1", sessions: [], ...cursors })).value
-          .result;
-      const one = await beatOf(first);
-      const two = await beatOf(second);
-      expect(one.queues.boot).not.toBe(two.queues.boot);
-      expect(one.adopted.boot).not.toBe(two.adopted.boot);
-      // The cursor one host run issued means nothing to another.
-      const stale = await beatOf(second, { queueSeq: one.queues.seq, adoptedSeq: one.adopted.seq });
-      expect(stale.queues.reset).toBe(true);
-      expect(stale.adopted.reset).toBe(true);
-      const own = await beatOf(second, { queueSeq: two.queues.seq, adoptedSeq: two.adopted.seq });
-      expect(own.queues.reset).toBeUndefined();
-      expect(own.adopted.reset).toBeUndefined();
     });
   });
 });
@@ -6358,333 +5741,8 @@ it("claims host queue attachment exports before returning an offline-editable sn
   ).toBe(1);
 });
 
-describe("host turns in an adopted conversation and desktop-only queue blocks", () => {
-  /** A host whose desktop database knows every conversation (adopted): the queue status then follows the desktop's flag, not the host's run. */
-  async function adopted() {
-    const directory = mkdtempSync(join(tmpdir(), "bycoda-adopted-queue-"));
-    const store = new HostStore(join(directory, "host.db"));
-    let finish = () => {};
-    const send = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          finish = resolve;
-        }),
-    );
-    const engine = new HostEngine(store, {
-      codex: {
-        send,
-        stop: async () => finish(),
-        cancel: async () => finish(),
-        bind: () => {},
-        approve: () => {},
-        answer: () => {},
-      },
-    } as never);
-    const project = await engine.openProject(directory);
-    const desktop = new DesktopSessions();
-    vi.spyOn(desktop, "metadataAsync").mockImplementation(
-      async () => ({ cwd: project.cwd, harness: "codex", running: false }) as never,
-    );
-    const server = await createHostServer(
-      engine,
-      ["codex"],
-      undefined,
-      undefined,
-      undefined,
-      desktop,
-    );
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/rpc`;
-    const device = await store.issueDevice("Laptop");
-    const call = async (method: string, params: unknown = {}) => {
-      const response = await fetch(url, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${device.token}` },
-        body: JSON.stringify({ version: 1, environmentId: store.environmentId, method, params }),
-      });
-      return (await response.json()) as { result?: any; error?: string };
-    };
-    cleanups.push(async () => {
-      server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-      await server.closeResources();
-      await engine.close();
-      await store.close();
-      rmSync(directory, { recursive: true, force: true, maxRetries: 5 });
-    });
-    const sessionId = (
-      await engine.command({
-        type: "create",
-        workspaceMode: "current",
-        commandId: "adopted-create",
-        projectId: project.id,
-        harness: "codex",
-        model: "gpt",
-        runtimeMode: "supervised",
-      } as never)
-    ).sessionId;
-    return { engine, store, call, send, sessionId, finish: () => finish(), desktop };
-  }
-  const aware = { leaseAware: true };
+describe("queued messages across a host restart", () => {
   const row = (id: string, extra: object = {}) => ({ id, text: id, attachments: [], ...extra });
-
-  it("automatically takes over and drains a stalled desktop-only queue", async () => {
-    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-    try {
-      const s = await adopted();
-      const sessionId = "desktop-only-queue";
-      const source = await s.store.session(s.sessionId);
-      const snapshot = { ...source, session: { ...source.session, id: sessionId } };
-      vi.spyOn(s.desktop, "projectCwdAsync").mockResolvedValue(snapshot.session.cwd);
-      vi.spyOn(s.desktop, "stampAsync").mockResolvedValue({
-        updatedAt: snapshot.updatedAt,
-        running: false,
-      });
-      vi.spyOn(s.desktop, "snapshotMetaAsync").mockResolvedValue({ ...snapshot, lastUserText: "" });
-      vi.spyOn(s.desktop, "snapshotAsync").mockResolvedValue(snapshot);
-      const params = { sessionId, clientId: "desktop:win1", ...aware };
-      const changed = await s.call("sessions.queue.change", {
-        ...params,
-        before: { messages: [] },
-        after: { messages: [row("queued")], status: "paused" },
-      });
-      expect(changed.error).toBeUndefined();
-      const owned = (await s.call("sessions.queue.lease", params)).result;
-      const activated = await s.call("sessions.queue.change", {
-        ...params,
-        before: { messages: owned.messages, status: "paused" },
-        after: { messages: owned.messages, status: "active" },
-      });
-      expect(activated.result.status).toBe("active");
-      expect(await s.store.sessionAuthority(sessionId)).toBeUndefined();
-      let released = false;
-      for (let waited = 0; waited < 90_000 && !released; waited += 5_000) {
-        await vi.advanceTimersByTimeAsync(5_000);
-        const beat = await s.call("sessions.desktopLive", {
-          clientId: "win1",
-          sessions: [],
-          queueLeases: [{ sessionId, epoch: owned.drain.epoch }],
-        });
-        released = beat.result.queueLeases?.[sessionId] === null;
-      }
-      expect(released).toBe(true);
-      await vi.waitFor(
-        async () => {
-          await vi.advanceTimersByTimeAsync(100);
-          expect(s.send).toHaveBeenCalledOnce();
-        },
-        { timeout: 10_000 },
-      );
-      s.finish();
-      await vi.waitFor(async () => {
-        expect((await s.call("sessions.queue.get", params)).result.messages).toEqual([]);
-        expect(await s.store.sessionStatus(sessionId)).toBe("idle");
-      });
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("leaves a queued row that needs a configure alone while the host runs a turn of the adopted conversation", async () => {
-    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-    try {
-      const s = await adopted();
-      await s.engine.command({
-        type: "send",
-        commandId: "mac-turn",
-        sessionId: s.sessionId,
-        text: "mac turn",
-      } as never);
-      await vi.waitFor(() => expect(s.send).toHaveBeenCalledOnce(), { timeout: 10_000 });
-      await s.call("sessions.queue.change", {
-        sessionId: s.sessionId,
-        clientId: "remote:mac",
-        ...aware,
-        before: { messages: [] },
-        after: {
-          messages: [
-            row("a", {
-              modelTarget: { harness: "codex", model: "other-model", modelSettings: {} },
-            }),
-          ],
-          status: "active",
-        },
-      });
-      await vi.advanceTimersByTimeAsync(50);
-      // Not held for "Wait for the current turn before changing settings": it just waits.
-      const waiting = (
-        await s.call("sessions.queue.get", {
-          sessionId: s.sessionId,
-          clientId: "remote:mac",
-          ...aware,
-        })
-      ).result;
-      expect(waiting).toMatchObject({ status: "active" });
-      expect(waiting.holdReason).toBeUndefined();
-      expect(waiting.messages).toHaveLength(1);
-      s.finish();
-      // Dispatch also waits on real store I/O, which is slow on busy Windows runners.
-      await vi.waitFor(
-        async () => {
-          await vi.advanceTimersByTimeAsync(100);
-          expect(s.send).toHaveBeenCalledTimes(2);
-        },
-        { timeout: 10_000 },
-      );
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("does not take the lease from a holder that waits for a host turn of the adopted conversation", async () => {
-    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-    try {
-      const s = await adopted();
-      await s.engine.command({
-        type: "send",
-        commandId: "mac-turn",
-        sessionId: s.sessionId,
-        text: "mac turn",
-      } as never);
-      await vi.waitFor(() => expect(s.send).toHaveBeenCalledOnce(), { timeout: 10_000 });
-      await s.call("sessions.queue.change", {
-        sessionId: s.sessionId,
-        clientId: "desktop:win1",
-        ...aware,
-        before: { messages: [] },
-        after: { messages: [row("a")], status: "active" },
-      });
-      const lease = (
-        await s.call("sessions.queue.lease", {
-          sessionId: s.sessionId,
-          clientId: "desktop:win1",
-          ...aware,
-        })
-      ).result.drain;
-      let lost = 0;
-      for (let waited = 0; waited < 100_000; waited += 1_500) {
-        await vi.advanceTimersByTimeAsync(1_500);
-        const beat = (
-          await s.call("sessions.desktopLive", {
-            clientId: "win1",
-            sessions: [],
-            queueLeases: [{ sessionId: s.sessionId, epoch: lease.epoch }],
-          })
-        ).result;
-        if (beat.queueLeases?.[s.sessionId] === null) lost++;
-      }
-      expect(lost).toBe(0);
-      expect(s.send).toHaveBeenCalledOnce();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("neither replaces a holder that reports it cannot send nor sends on the host's own copy meanwhile", async () => {
-    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-    try {
-      const s = await adopted();
-      await s.engine.command({
-        type: "send",
-        commandId: "mac-turn",
-        sessionId: s.sessionId,
-        text: "mac turn",
-      } as never);
-      await vi.waitFor(() => expect(s.send).toHaveBeenCalledOnce(), { timeout: 10_000 });
-      await s.call("sessions.queue.change", {
-        sessionId: s.sessionId,
-        clientId: "desktop:win1",
-        ...aware,
-        before: { messages: [] },
-        after: { messages: [row("a")], status: "active" },
-      });
-      const lease = (
-        await s.call("sessions.queue.lease", {
-          sessionId: s.sessionId,
-          clientId: "desktop:win1",
-          ...aware,
-        })
-      ).result.drain;
-      s.finish();
-      await vi.waitFor(
-        async () => {
-          await vi.advanceTimersByTimeAsync(100);
-          expect(await s.store.sessionStatus(s.sessionId)).toBe("idle");
-        },
-        { timeout: 10_000 },
-      );
-      s.send.mockClear();
-      const idle = await s.store.session(s.sessionId);
-      const desktopUpdatedAt = idle.updatedAt - 1;
-      const desktopCopy = vi.spyOn(s.desktop, "snapshotAsync").mockResolvedValue({
-        ...idle,
-        updatedAt: desktopUpdatedAt,
-        session: { ...idle.session, blocks: idle.session.blocks.slice(0, 1) },
-      });
-      await s.store.save(
-        {
-          ...idle,
-          revision: idle.revision + 1,
-          desktop: { updatedAt: desktopUpdatedAt, revision: idle.revision },
-        },
-        { type: "desktopSeen" },
-      );
-      const stamp = vi.spyOn(s.desktop, "stampAsync").mockResolvedValue({
-        updatedAt: desktopUpdatedAt + 1,
-        running: false,
-      });
-      const beat = async (syncPending?: boolean) =>
-        (
-          await s.call("sessions.desktopLive", {
-            clientId: "win1",
-            sessions: [],
-            queueLeases: [
-              { sessionId: s.sessionId, epoch: lease.epoch, blocked: true, syncPending },
-            ],
-          })
-        ).result.queueLeases?.[s.sessionId];
-      // Both a hard block and unseen desktop work keep ownership on the desktop.
-      for (const syncPending of [undefined, true]) {
-        for (let waited = 0; waited < 70_000; waited += 5_000) {
-          await vi.advanceTimersByTimeAsync(5_000);
-          expect(await beat(syncPending)).toMatchObject({
-            holder: "desktop:win1",
-            epoch: lease.epoch,
-          });
-        }
-      }
-      expect(s.send).not.toHaveBeenCalled();
-      // The mirror is waiting on history already stored on the Host. The Host
-      // can send when the desktop's lease stalls.
-      stamp.mockResolvedValue({ updatedAt: desktopUpdatedAt, running: false });
-      const verified = await s.store.session(s.sessionId);
-      desktopCopy.mockResolvedValueOnce({
-        ...verified,
-        updatedAt: desktopUpdatedAt,
-        session: {
-          ...verified.session,
-          blocks: [{ id: "diverged", role: "user", text: "different" }],
-        },
-      });
-      await vi.advanceTimersByTimeAsync(5_000);
-      expect(await beat(true)).toMatchObject({ holder: "desktop:win1", epoch: lease.epoch });
-      let released = false;
-      for (let waited = 0; waited < 90_000 && !released; waited += 5_000) {
-        await vi.advanceTimersByTimeAsync(5_000);
-        released = (await beat(true)) === null;
-      }
-      expect(released).toBe(true);
-      await vi.waitFor(
-        async () => {
-          await vi.advanceTimersByTimeAsync(100);
-          expect(s.send).toHaveBeenCalledOnce();
-        },
-        { timeout: 10_000 },
-      );
-    } finally {
-      vi.useRealTimers();
-    }
-  });
 
   it("holds a queue behind a turn the host restart cut short instead of sending its next row", async () => {
     const directory = mkdtempSync(join(tmpdir(), "bycoda-restart-queue-"));

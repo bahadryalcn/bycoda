@@ -14,7 +14,7 @@ import {
 } from "./assistant-chief-reads";
 import type { HostSession } from "../../../src/features/connections/model/protocol";
 import type { AssistantJob } from "../../../src/shared/model/host-contracts/assistant";
-import type { AsyncHostNotes } from "../../host-notes-async";
+import type { HostNotes } from "../../notes/host-notes";
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of cleanups.splice(0).reverse()) await close();
@@ -108,7 +108,7 @@ async function fixture() {
     list: vi.fn(async () => ({ notes: [note] })),
     get: vi.fn(async (id: string) => (id === note.id ? note : null)),
   };
-  const reads = new AssistantChiefReads(store, () => notes as unknown as AsyncHostNotes);
+  const reads = new AssistantChiefReads(store, () => notes as unknown as HostNotes);
   await reads.ready;
   cleanups.push(async () => {
     await store.close();

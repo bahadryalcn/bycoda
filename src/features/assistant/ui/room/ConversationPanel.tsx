@@ -2,7 +2,6 @@ import { presentRemoteError } from "../../../connections/public/remoteFailure";
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import { Text } from "../../../../shared/ui/Text";
 import { useState } from "react";
-import { isTauri } from "@tauri-apps/api/core";
 import { t } from "../../../../shared/i18n";
 import { CollectionFooter } from "../../../../shared/ui/ContinuousList";
 import { ConfirmDialog } from "../../../../shared/ui/ConfirmDialog";
@@ -13,7 +12,6 @@ import { LiveText } from "../../../../shared/ui/LiveText";
 import { MessageTimeline } from "../../../../shared/ui/MessageTimeline";
 import styles from "./Conversation.module.css";
 import { ConversationComposer } from "./ConversationComposer";
-import { ConversationDraftRecovery } from "./ConversationDraftRecovery";
 import { ConversationHeader } from "./ConversationHeader";
 import { conversationTranscriptState } from "./ConversationTranscriptState";
 import { ConversationThreadList } from "./ConversationThreadList";
@@ -54,8 +52,6 @@ export function ConversationPanel(props: ConversationPanelProps) {
   const c: ConversationContext = all;
   const {
     threadId,
-    currentScope,
-    threadVisible,
     messages,
     draftSaveError,
     pending,
@@ -66,15 +62,9 @@ export function ConversationPanel(props: ConversationPanelProps) {
     setConfirm,
     setError,
     hasMore,
-    selected,
-    nativeDraftReady,
-    nativeDraftKey,
-    setNativeDraftReload,
-    draftRecovery,
     flushDrafts,
     privacy,
     load,
-    openDraftRecovery,
     checkConversation,
     searching,
     searchError,
@@ -193,15 +183,8 @@ export function ConversationPanel(props: ConversationPanelProps) {
             <InlineError
               retry={{
                 label: t("Retry saving"),
-                onRetry: () => {
-                  if (isTauri() && nativeDraftReady !== nativeDraftKey)
-                    setNativeDraftReload((value) => value + 1);
-                  else flushDrafts();
-                },
+                onRetry: () => flushDrafts(),
               }}
-              secondaryAction={
-                isTauri() ? { label: t("Recover draft"), onClick: openDraftRecovery } : undefined
-              }
             >
               {t("Could not save this draft. It is kept in this window.")}
             </InlineError>
@@ -215,10 +198,6 @@ export function ConversationPanel(props: ConversationPanelProps) {
             </Text>
           </div>
         )}
-        {draftRecovery &&
-          selected.current === draftRecovery.threadId &&
-          currentScope.current.environmentId === draftRecovery.environmentId &&
-          threadVisible(draftRecovery.threadId) && <ConversationDraftRecovery c={c} />}
         {confirm && confirmScope.current === privacy.key && (
           <ConfirmDialog request={confirm} onSettle={() => setConfirm(null)} />
         )}

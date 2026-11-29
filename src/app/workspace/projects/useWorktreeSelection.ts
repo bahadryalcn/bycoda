@@ -16,7 +16,6 @@ import {
 } from "../../../features/sessions/model/checkpoint";
 import { sessionChildHarnesses } from "../../../features/sessions/model/handoff";
 import { forgetHarnessSession } from "../../../integrations/harness";
-import { shouldPersistSession, upsertSession } from "../../../features/sessions/data/sessionStore";
 import { notifyGitChanged } from "../../../platform/tauri/fs";
 import { orchestrator } from "../../../features/orchestration/model/orchestration";
 import { currentWorkspace } from "../helpers/appHelpers";
@@ -145,7 +144,6 @@ export function useWorktreeSelection({
         else workspacePins.current.delete(sessionId);
         if (latest.worktreeRemoved) await keepSessionChanges(sessionId, target.path);
         pendingPersist.current.delete(sessionId);
-        if (shouldPersistSession(next)) await upsertSession(next);
         if (!isCurrent()) return;
         invalidateLoadedSession(sessionId);
         sessionsRef.current = sessionsRef.current.map((s) => (s.id === sessionId ? next : s));

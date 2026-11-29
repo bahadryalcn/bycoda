@@ -10,13 +10,7 @@ import type { ServerBindings } from "./bindings";
 export function createCrewsRuntime(
   dependencies: Pick<
     ServerBindings,
-    | "featureDirectory"
-    | "engine"
-    | "tasks"
-    | "models"
-    | "featureMeta"
-    | "desktopWatch"
-    | "commandService"
+    "featureDirectory" | "engine" | "tasks" | "models" | "featureMeta" | "commandService"
   >,
 ) {
   const imageCapability = createCrewImageCapabilityProbe({
@@ -37,11 +31,7 @@ export function createCrewsRuntime(
     Date.now,
     imageCapability,
     {
-      session: async (id) => {
-        const value = await dependencies.featureMeta(id);
-        const native = await dependencies.desktopWatch(id);
-        return native?.running ? { ...value, status: "running", runId: "desktop" } : value;
-      },
+      session: async (id) => await dependencies.featureMeta(id),
       command: (command, context) => dependencies.commandService.dispatch(command, context),
     },
   );

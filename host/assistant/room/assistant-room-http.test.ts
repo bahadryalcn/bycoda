@@ -13,6 +13,7 @@ vi.mock("../core/assistant-text", async (original) => ({
   }),
 }));
 import { HostStore } from "../../store";
+import { HostNotes } from "../../notes/host-notes";
 import { HostEngine } from "../../engine";
 import { createHostServer } from "../../server";
 
@@ -123,16 +124,7 @@ it("executes a Room text turn through native review and retains its result witho
 }, 15000);
 
 it("writes the real notebook and fails closed on unqualified native workspace submission", async () => {
-  const { DatabaseSync } = await import("node:sqlite");
   const directory = mkdtempSync(join(tmpdir(), "bycoda-room-ops-"));
-  const desktopPath = join(directory, "desktop.db");
-  const desktopDb = new DatabaseSync(desktopPath);
-  desktopDb.exec(
-    "CREATE TABLE notes(id TEXT PRIMARY KEY,slug TEXT NOT NULL UNIQUE,title TEXT NOT NULL,body TEXT NOT NULL DEFAULT '',tags_json TEXT NOT NULL DEFAULT '[]',source_session_id TEXT,source_cwd TEXT,slug_pending INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,content_updated_at INTEGER NOT NULL DEFAULT 0)",
-  );
-  desktopDb.close();
-  const previousPath = process.env.BYCODA_DESKTOP_DB;
-  process.env.BYCODA_DESKTOP_DB = desktopPath;
   const store = new HostStore(join(directory, "host.db"));
   const engine = new HostEngine(store, {
     codex: {
@@ -244,13 +236,11 @@ it("writes the real notebook and fails closed on unqualified native workspace su
     const result = await pending;
     expect(result.error).toBeTruthy();
     expect({ approvals, submissions }).toEqual({ approvals: 2, submissions: 0 });
-    const notes = new DatabaseSync(desktopPath, { readOnly: true });
     expect(
-      notes.prepare("SELECT title,body,source_cwd,source_session_id FROM notes").all(),
+      await store.db.prepare("SELECT title,body,source_cwd,source_session_id FROM notes").all(),
     ).toMatchObject([
       { title: "Fixture note", body: "Private fixture", source_cwd: null, source_session_id: null },
     ]);
-    notes.close();
     const replay = await call("assistant.request", params);
     expect(replay.error).toContain("uncertain outcome");
     expect((await call("conversation.desktop.take", {})).result ?? []).toHaveLength(0);
@@ -261,8 +251,6 @@ it("writes the real notebook and fails closed on unqualified native workspace su
     await server.closeResources();
     await engine.close();
     await store.close();
-    if (previousPath === undefined) delete process.env.BYCODA_DESKTOP_DB;
-    else process.env.BYCODA_DESKTOP_DB = previousPath;
     rmSync(directory, { recursive: true, force: true });
   }
 }, 30000);
@@ -303,28 +291,16 @@ it("qualifies real Host session create, submit and status over Room HTTP", async
     }),
   );
   const previous = process.env.BYCODA_NATIVE_ADMISSION_REGISTRY;
-  const previousDesktop = process.env.BYCODA_DESKTOP_DB;
-  const desktopPath = join(directory, "fixture-desktop.db");
-  const { DatabaseSync } = await import("node:sqlite");
-  const desktopDb = new DatabaseSync(desktopPath);
-  desktopDb.exec(
-    "CREATE TABLE notes(id TEXT PRIMARY KEY,slug TEXT NOT NULL UNIQUE,title TEXT NOT NULL,body TEXT NOT NULL DEFAULT '',tags_json TEXT NOT NULL DEFAULT '[]',source_session_id TEXT,source_cwd TEXT,slug_pending INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,content_updated_at INTEGER NOT NULL DEFAULT 0)",
+  await new HostNotes(store).save(
+    {
+      id: "fixture-note",
+      title: "Project fixture note",
+      body: "Private fixture body",
+      tags: [],
+      sourceCwd: project.cwd,
+    },
+    0,
   );
-  desktopDb
-    .prepare(
-      "INSERT INTO notes(id,slug,title,body,source_cwd,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
-    )
-    .run(
-      "fixture-note",
-      "fixture-note",
-      "Project fixture note",
-      "Private fixture body",
-      project.cwd,
-      1,
-      1,
-    );
-  desktopDb.close();
-  process.env.BYCODA_DESKTOP_DB = desktopPath;
   process.env.BYCODA_NATIVE_ADMISSION_REGISTRY = registry;
   let finishProvider!: () => void;
   const providerDone = new Promise<void>((resolve) => {
@@ -1013,8 +989,6 @@ it("qualifies real Host session create, submit and status over Room HTTP", async
     await store.close();
     if (previous === undefined) delete process.env.BYCODA_NATIVE_ADMISSION_REGISTRY;
     else process.env.BYCODA_NATIVE_ADMISSION_REGISTRY = previous;
-    if (previousDesktop === undefined) delete process.env.BYCODA_DESKTOP_DB;
-    else process.env.BYCODA_DESKTOP_DB = previousDesktop;
     rmSync(directory, { recursive: true, force: true, maxRetries: 5 });
   }
 }, 45000);

@@ -1,9 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
 import { formatDate } from "../../../shared/i18n";
+import { localHostRequest, localHostSessionRow } from "../../connections/public/localHost";
 import type { HarnessId } from "./session";
-
-export const REMINDERS_CHANGED = "bycoda:reminders-changed";
-export const REMINDER_OPEN = "bycoda:reminder-open";
 
 export type SessionReminder = {
   sessionId: string;
@@ -51,20 +48,40 @@ export function formatReminderTimeWith(
   });
 }
 
-export function listReminders(): Promise<SessionReminder[]> {
-  return invoke("reminder_list");
+type HostReminder = { sessionId: string; dueAt: number; firedAt?: number };
+
+/** The Host's reminders, labelled from its session index; a reminder whose conversation is gone is dropped. */
+export async function listReminders(): Promise<SessionReminder[]> {
+  const { reminders } = await localHostRequest<{ reminders: HostReminder[] }>(
+    "sessionReminders.list",
+  );
+  return reminders.flatMap((reminder) => {
+    const row = localHostSessionRow(reminder.sessionId);
+    if (!row) return [];
+    return [
+      {
+        sessionId: reminder.sessionId,
+        dueAt: reminder.dueAt,
+        firedAt: reminder.firedAt ?? null,
+        title: row.summary.title,
+        harness: row.summary.harness as HarnessId,
+        cwd: row.cwd,
+      },
+    ];
+  });
 }
 
-export function setReminders(sessionIds: readonly string[], dueAt: number): Promise<void> {
-  return invoke("reminder_set", { sessionIds, dueAt });
+export async function setReminders(sessionIds: readonly string[], dueAt: number): Promise<void> {
+  await localHostRequest("sessionReminders.set", { sessionIds, dueAt }, true);
 }
 
-export function clearReminders(
+export async function clearReminders(
   sessionIds: readonly string[],
   expectedDueAt?: number,
 ): Promise<void> {
-  return invoke("reminder_clear", {
-    sessionIds,
-    expectedDueAt: expectedDueAt ?? null,
-  });
+  await localHostRequest(
+    "sessionReminders.clear",
+    { sessionIds, ...(expectedDueAt === undefined ? {} : { expectedDueAt }) },
+    true,
+  );
 }

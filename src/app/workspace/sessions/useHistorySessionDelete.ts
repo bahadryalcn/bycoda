@@ -18,15 +18,11 @@ import {
 } from "../../../features/sessions/model/sessionDeletionStatus";
 import { type SessionDeleteChoice } from "../../../features/sessions/ui/DeleteSessionDialog";
 import { type Session, sessionDisplayTitle } from "../../../features/sessions/model/session";
-import { rememberLoadedSession } from "../../../features/sessions/data/sessionCache";
 import {
   mergeHistorySummary,
   summaryFromSession,
 } from "../../../features/sessions/data/sessionHistory";
-import {
-  shouldPersistSession,
-  type SessionSummary,
-} from "../../../features/sessions/data/sessionStore";
+import { type SessionSummary } from "../../../features/sessions/data/sessionStore";
 import { releaseOrchestrationWorker } from "../../../features/orchestration/model/orchestrationWorkspace";
 import { isRemoteProjectPath, sameProjectPath } from "../../../features/projects/model/recents";
 import {
@@ -344,13 +340,7 @@ export function useHistorySessionDelete(deps: HistorySessionDeleteDeps) {
                 removal.sessions.some((session) => session.id === activeTab?.focusedId),
               );
               if (change.mode === "archive") {
-                if (change.session && shouldPersistSession(change.session)) {
-                  rememberLoadedSession(loadedSessionCache.current, change.session);
-                }
-                const archived =
-                  change.savedSummary ??
-                  summary ??
-                  (change.session && summaryFromSession(change.session));
+                const archived = summary ?? (change.session && summaryFromSession(change.session));
                 if (archived) {
                   setHistory((current) =>
                     mergeHistorySummary(current, {

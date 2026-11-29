@@ -12,15 +12,12 @@ const effects = vi.hoisted(() => ({
   stop: vi.fn(),
   plan: vi.fn(),
   apply: vi.fn(),
-  save: vi.fn(),
   reviewChanged: vi.fn(),
-  retireFiles: vi.fn(),
   preview: vi.fn(),
   registerUndo: vi.fn(),
   compact: vi.fn(),
   canCompact: vi.fn(() => false),
 }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: effects.retireFiles }));
 
 vi.mock("../../../shared/i18n", () => ({ t: (value: string) => value }));
 vi.mock("../../../integrations/harness", () => ({
@@ -44,10 +41,6 @@ vi.mock("../../../features/notifications/model/dockBadge", () => ({
 vi.mock("../../../features/providers/model/providerAccounts", () => ({
   sessionProviderAccountId: () => undefined,
   supportsProviderAccounts: () => false,
-}));
-vi.mock("../../../features/sessions/data/sessionStore", () => ({
-  shouldPersistSession: () => true,
-  upsertSession: effects.save,
 }));
 vi.mock("../../../features/sessions/model/checkpoint", () => ({
   notifyReviewChanged: effects.reviewChanged,
@@ -100,8 +93,6 @@ beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.clearAllMocks();
   effects.forget.mockReset().mockResolvedValue(undefined);
-  effects.save.mockReset().mockResolvedValue(undefined);
-  effects.retireFiles.mockReset().mockResolvedValue(undefined);
   effects.compact.mockReset().mockResolvedValue(undefined);
   effects.canCompact.mockReset().mockReturnValue(false);
   deps = {
@@ -123,8 +114,6 @@ beforeEach(async () => {
     } as unknown as CompactAndRewindDeps["orchestrator"],
     lastBoundProvider: { current: new Map([["session", "provider-before-rewind"]]) },
     lastPersistedUserBlock: { current: new Map([["session", "selected-user"]]) },
-    persistSession: vi.fn(),
-    ensureSessionHistoryForExecution: vi.fn(async () => true),
   };
   function Harness() {
     actions = useCompactAndRewind(deps);
@@ -178,7 +167,6 @@ it("keeps local Host compact and rewind out of Native when its owner client is d
   expect(await actions.onRewindMessage(session.id, "selected-user")).toBe(false);
   expect(effects.providerRewind).not.toHaveBeenCalled();
   expect(effects.apply).not.toHaveBeenCalled();
-  expect(effects.save).not.toHaveBeenCalled();
 });
 
 it("keeps a managed Undo review's original authority when it changes during preparation", async () => {
@@ -240,19 +228,10 @@ it.each([false, true])(
     expect(rewound.pendingContextReplay).not.toContain("Edit selected prompt");
     expect(rewound.pendingContextReplay).not.toContain("Remove answer after selection");
     expect(effects.forget).toHaveBeenCalledWith("codex", "session");
-    expect(effects.retireFiles).toHaveBeenCalledWith("session_files_forget_from_message", {
-      sessionId: "session",
-      userBlockId: "selected-user",
-    });
-    expect(effects.save.mock.invocationCallOrder[0]).toBeLessThan(
-      effects.retireFiles.mock.invocationCallOrder[0],
-    );
     expect(effects.providerRewind).not.toHaveBeenCalled();
     expect(effects.stop).not.toHaveBeenCalled();
     expect(effects.plan).not.toHaveBeenCalled();
     expect(effects.apply).not.toHaveBeenCalled();
-    expect(effects.save).toHaveBeenCalledWith(rewound);
-    expect(deps.persistSession).toHaveBeenCalledWith(rewound);
     expect(effects.reviewChanged).toHaveBeenCalledWith("session");
     expect(deps.turnGen.current.get("session")).toBe(5);
     expect(deps.lastBoundProvider.current.has("session")).toBe(false);
@@ -268,8 +247,6 @@ it("rejects a busy conversation before provider or persistence work", async () =
   await expect(actions.onRewindMessage("session", "selected-user")).resolves.toBe(false);
   expect(deps.sessionsRef.current[0]).toBe(original);
   expect(effects.forget).not.toHaveBeenCalled();
-  expect(effects.save).not.toHaveBeenCalled();
-  expect(deps.persistSession).not.toHaveBeenCalled();
 });
 
 it("preserves a newer conversation when state changes during provider reset", async () => {
@@ -287,38 +264,5 @@ it("preserves a newer conversation when state changes during provider reset", as
   );
   expect(deps.sessionsRef.current[0].blocks).toBe(newer.blocks);
   expect(deps.sessionsRef.current[0].pendingContextReplay).toContain("Newer work");
-  expect(effects.save).not.toHaveBeenCalled();
-  expect(deps.editedResends.isActive("session")).toBe(false);
-});
-
-it("preserves visible history when durable rewind persistence fails", async () => {
-  const original = chat(true);
-  deps.sessionsRef.current = [original];
-  effects.save.mockRejectedValueOnce(new Error("Storage unavailable"));
-  await expect(actions.onRewindMessage("session", "selected-user")).rejects.toThrow(
-    "Storage unavailable",
-  );
-  expect(deps.sessionsRef.current[0].blocks).toBe(original.blocks);
-  expect(deps.sessionsRef.current[0].providerSessionId).toBeUndefined();
-  expect(deps.sessionsRef.current[0].pendingContextReplay).toContain("Edit selected prompt");
-  expect(effects.reviewChanged).not.toHaveBeenCalled();
-  expect(deps.editedResends.isActive("session")).toBe(false);
-});
-
-it("preserves a newer conversation when state changes during durable persistence", async () => {
-  const original = chat();
-  const newer = {
-    ...original,
-    blocks: [...original.blocks, { id: "new-message", role: "user" as const, text: "Newer work" }],
-  };
-  deps.sessionsRef.current = [original];
-  effects.save.mockImplementationOnce(async () => {
-    deps.sessionsRef.current = [newer];
-  });
-  await expect(actions.onRewindMessage("session", "selected-user")).rejects.toThrow(
-    "conversation changed",
-  );
-  expect(deps.sessionsRef.current[0].blocks).toBe(newer.blocks);
-  expect(effects.reviewChanged).not.toHaveBeenCalled();
   expect(deps.editedResends.isActive("session")).toBe(false);
 });

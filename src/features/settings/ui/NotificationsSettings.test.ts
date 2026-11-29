@@ -26,7 +26,8 @@ vi.mock("../../../platform/tauri/systemPermissions", () => ({
     };
   },
 }));
-vi.mock("../../../platform/tauri/platform", () => ({
+vi.mock("../../../platform/tauri/platform", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../platform/tauri/platform")>()),
   get IS_WIN() {
     return permission.windows;
   },

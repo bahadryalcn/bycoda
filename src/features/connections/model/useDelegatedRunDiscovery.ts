@@ -1,6 +1,7 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { featureHost } from "./hostFeatureClient";
+import { DESKTOP_LIVE_CAPABILITY } from "./desktopLive";
 import { loadRemoteSession, remoteRequest } from "./connections";
 import { getSessions, setSessions, useSession } from "../../sessions/public/sessionsStore";
 import { looksLikeProject } from "../../projects/public/recents";
@@ -49,7 +50,7 @@ export async function listDelegatedRunSummaries(
 }
 
 const port: DelegatedDiscoveryPort = {
-  host: (cwd) => featureHost(cwd, "sessions.desktop"),
+  host: (cwd) => featureHost(cwd, DESKTOP_LIVE_CAPABILITY),
   list: listDelegatedRunSummaries,
   read: (machineId, id, known) => loadRemoteSession(machineId, id, known, { deferPreviews: true }),
 };

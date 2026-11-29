@@ -1,6 +1,5 @@
 import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { type LinkedWorkItemUpdateCard } from "../../../features/inbox/model/linkedWorkItemActivity";
-import { markLinkedSessionUpdateSeen } from "../../../features/inbox/model/linkedSessionSeen";
 import type { Session } from "../../../features/sessions/model/session";
 
 export type SetLinkedWorkItemUpdateCard = (
@@ -48,33 +47,4 @@ export function useLinkedCardActions(deps: LinkedCardActionsDeps): {
   );
 
   return { setLinkedWorkItemUpdateCard, onLinkedWorkItemUpdateCardDismiss };
-}
-
-export interface ContinuedSessionNoticeDeps {
-  sessionsRef: MutableRefObject<Session[]>;
-  sessionReminders: { dismissDue: (sessionId: string) => unknown };
-  setLinkedWorkItemUpdateCard: SetLinkedWorkItemUpdateCard;
-}
-
-/** Clears reminder and linked-update notices once the user continues a session. */
-export function useContinuedSessionNotices(deps: ContinuedSessionNoticeDeps): {
-  dismissNoticesForContinuedSession: (sessionId: string) => void;
-} {
-  const { sessionsRef, sessionReminders, setLinkedWorkItemUpdateCard } = deps;
-
-  const dismissNoticesForContinuedSession = useCallback(
-    (sessionId: string) => {
-      void sessionReminders.dismissDue(sessionId);
-      const updatedAt = sessionsRef.current.find((session) => session.id === sessionId)
-        ?.linkedWorkItemUpdateCard?.updatedAt;
-      if (updatedAt == null) return;
-      markLinkedSessionUpdateSeen(sessionId, updatedAt);
-      setLinkedWorkItemUpdateCard(sessionId, (card) =>
-        card?.updatedAt === updatedAt ? undefined : card,
-      );
-    },
-    [sessionReminders.dismissDue, setLinkedWorkItemUpdateCard],
-  );
-
-  return { dismissNoticesForContinuedSession };
 }

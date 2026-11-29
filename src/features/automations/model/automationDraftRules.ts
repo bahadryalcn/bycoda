@@ -45,20 +45,12 @@ export function resolveRunMode(
   previous: Pick<AutomationDraft, "id" | "runInBackground">,
   next: AutomationDraft,
 ): AutomationDraft {
-  const runInBackground = next.id
-    ? previous.runInBackground
-    : backgroundRequired(next) || next.backgroundChosen === true;
+  // The Host runs every automation, so every draft runs in the background.
+  const runInBackground = true;
+  void previous;
   return limitedToHostTriggers(
     runInBackground === next.runInBackground ? next : { ...next, runInBackground },
   );
-}
-
-/** The owner's own choice to keep running when the app is closed. */
-export function withBackgroundChoice(
-  draft: AutomationDraft,
-  runInBackground: boolean,
-): AutomationDraft {
-  return limitedToHostTriggers({ ...draft, runInBackground, backgroundChosen: runInBackground });
 }
 
 function limitedToHostTriggers(draft: AutomationDraft): AutomationDraft {

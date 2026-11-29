@@ -12,14 +12,10 @@ struct Claim {
     issuer: Arc<WindowIssuer>,
     label: String,
     token: String,
-    spawn_only: bool,
-    release_requested: bool,
 }
 #[derive(Default)]
 struct Registry {
     claims: HashMap<String, Claim>,
-    pending: HashMap<String, usize>,
-    active: HashMap<String, std::collections::HashSet<String>>,
 }
 static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();
 fn registry() -> &'static Mutex<Registry> {
@@ -71,11 +67,7 @@ impl Registry {
                 issuer: issuer.clone(),
                 label: label.to_owned(),
                 token: uuid::Uuid::new_v4().to_string(),
-                spawn_only: false,
-                release_requested: false,
             });
-            claim.spawn_only = false;
-            claim.release_requested = false;
             tokens.insert(id.clone(), claim.token.clone());
         }
         Ok(ClaimResult::Owned { tokens })
@@ -91,9 +83,6 @@ impl Registry {
             return Err("Conversation transfer owner is unavailable".into());
         }
         for (id, token) in tokens {
-            if self.pending.get(id).copied().unwrap_or(0) > 0 {
-                return Err("Conversation is starting; retry the transfer".into());
-            }
             if !self
                 .claims
                 .get(id)
@@ -111,8 +100,6 @@ impl Registry {
                     issuer: destination.clone(),
                     label: label.to_owned(),
                     token: token.clone(),
-                    spawn_only: false,
-                    release_requested: false,
                 },
             );
             new_tokens.insert(id.clone(), token);
@@ -125,16 +112,12 @@ impl Registry {
         tokens: &HashMap<String, String>,
     ) -> Result<(), String> {
         for (id, token) in tokens {
-            let busy = self.pending.get(id).copied().unwrap_or(0) > 0
-                || self.active.get(id).is_some_and(|active| !active.is_empty());
-            if let Some(claim) = self.claims.get_mut(id) {
-                if Arc::ptr_eq(&claim.issuer, issuer) && claim.token == *token {
-                    if busy {
-                        claim.release_requested = true;
-                    } else {
-                        self.claims.remove(id);
-                    }
-                }
+            if self
+                .claims
+                .get(id)
+                .is_some_and(|claim| Arc::ptr_eq(&claim.issuer, issuer) && claim.token == *token)
+            {
+                self.claims.remove(id);
             }
         }
         Ok(())
@@ -296,8 +279,6 @@ pub(crate) fn rollback_transfer(
                 issuer: source.clone(),
                 label: label.to_string(),
                 token: token.clone(),
-                spawn_only: false,
-                release_requested: false,
             },
         );
     }
@@ -306,211 +287,25 @@ pub(crate) fn rollback_transfer(
 
 pub(crate) fn release_issuer(issuer: &Arc<WindowIssuer>) {
     if let Ok(mut registry) = registry().lock() {
-        let ids: Vec<_> = registry
-            .claims
-            .iter()
-            .filter_map(|(id, claim)| Arc::ptr_eq(&claim.issuer, issuer).then_some(id.clone()))
-            .collect();
-        for id in ids {
-            let busy = registry.pending.get(&id).copied().unwrap_or(0) > 0
-                || registry
-                    .active
-                    .get(&id)
-                    .is_some_and(|active| !active.is_empty());
-            if busy {
-                if let Some(claim) = registry.claims.get_mut(&id) {
-                    claim.release_requested = true;
-                }
-            } else {
-                registry.claims.remove(&id);
-            }
-        }
-    }
-}
-/// Keeps ownership reserved throughout a native process start.
-pub(crate) struct SpawnReservation {
-    session_id: String,
-    token: String,
-    committed: bool,
-}
-pub(crate) struct SpawnLifetime {
-    session_id: String,
-    token: String,
-    generation: String,
-}
-impl SpawnLifetime {
-    /// Call only once native process exit is confirmed.
-    pub(crate) fn finish(self) {
-        if let Ok(mut registry) = registry().lock() {
-            if let Some(active) = registry.active.get_mut(&self.session_id) {
-                active.remove(&self.generation);
-                if active.is_empty() {
-                    registry.active.remove(&self.session_id);
-                }
-            }
-            if !registry.pending.contains_key(&self.session_id)
-                && !registry.active.contains_key(&self.session_id)
-                && registry.claims.get(&self.session_id).is_some_and(|claim| {
-                    (claim.spawn_only || claim.release_requested) && claim.token == self.token
-                })
-            {
-                registry.claims.remove(&self.session_id);
-            }
-        }
-    }
-}
-impl SpawnReservation {
-    pub(crate) fn commit(&mut self) -> Result<SpawnLifetime, String> {
-        let generation = uuid::Uuid::new_v4().to_string();
-        let mut registry = registry()
-            .lock()
-            .map_err(|_| "Conversation ownership unavailable".to_string())?;
         registry
-            .active
-            .entry(self.session_id.clone())
-            .or_default()
-            .insert(generation.clone());
-        self.committed = true;
-        Ok(SpawnLifetime {
-            session_id: self.session_id.clone(),
-            token: self.token.clone(),
-            generation,
-        })
+            .claims
+            .retain(|_, claim| !Arc::ptr_eq(&claim.issuer, issuer));
     }
-}
-impl Drop for SpawnReservation {
-    fn drop(&mut self) {
-        if let Ok(mut registry) = registry().lock() {
-            if let Some(count) = registry.pending.get_mut(&self.session_id) {
-                *count -= 1;
-                if *count == 0 {
-                    registry.pending.remove(&self.session_id);
-                }
-            }
-            if !registry.pending.contains_key(&self.session_id)
-                && !registry.active.contains_key(&self.session_id)
-                && registry.claims.get(&self.session_id).is_some_and(|claim| {
-                    ((!self.committed && claim.spawn_only) || claim.release_requested)
-                        && claim.token == self.token
-                })
-            {
-                registry.claims.remove(&self.session_id);
-            }
-        }
-    }
-}
-pub(crate) fn reserve_spawn(
-    session_id: &str,
-    issuer: &Arc<WindowIssuer>,
-    label: &str,
-) -> Result<SpawnReservation, String> {
-    if session_id.is_empty() || session_id.len() > 512 {
-        return Err("Invalid conversation ownership request".into());
-    }
-    let mut registry = registry()
-        .lock()
-        .map_err(|_| "Conversation ownership unavailable".to_string())?;
-    if let Some(claim) = registry.claims.get(session_id) {
-        if !claim.issuer.is_live() {
-            return Err("Conversation owner is unavailable. Retry after recovery.".into());
-        }
-        if !Arc::ptr_eq(&claim.issuer, issuer) {
-            return Err("Conversation is owned by another window".into());
-        }
-    }
-    let claim = registry
-        .claims
-        .entry(session_id.to_string())
-        .or_insert_with(|| Claim {
-            issuer: issuer.clone(),
-            label: label.to_string(),
-            token: uuid::Uuid::new_v4().to_string(),
-            spawn_only: true,
-            release_requested: false,
-        });
-    let token = claim.token.clone();
-    *registry.pending.entry(session_id.to_string()).or_default() += 1;
-    Ok(SpawnReservation {
-        session_id: session_id.to_string(),
-        token,
-        committed: false,
-    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn confirmed_exit_releases_only_unadopted_current_generations() {
-        let owner = Arc::new(WindowIssuer::default());
-        let id = uuid::Uuid::new_v4().to_string();
-        let mut first = reserve_spawn(&id, &owner, "owner").unwrap();
-        let first_lifetime = first.commit().unwrap();
-        drop(first);
-        let mut second = reserve_spawn(&id, &owner, "owner").unwrap();
-        let second_lifetime = second.commit().unwrap();
-        drop(second);
-        first_lifetime.finish();
-        assert!(registry().lock().unwrap().claims.contains_key(&id));
-        second_lifetime.finish();
-        assert!(!registry().lock().unwrap().claims.contains_key(&id));
-
-        let mut adopted = reserve_spawn(&id, &owner, "owner").unwrap();
-        let lifetime = adopted.commit().unwrap();
-        registry()
-            .lock()
-            .unwrap()
-            .claim(&owner, "owner", std::slice::from_ref(&id))
-            .unwrap();
-        drop(adopted);
-        lifetime.finish();
-        assert!(registry().lock().unwrap().claims.contains_key(&id));
-        release_issuer(&owner);
-    }
-
-    #[test]
-    fn closing_active_tab_defers_release_and_reopen_cancels_it() {
-        let owner = Arc::new(WindowIssuer::default());
-        let id = uuid::Uuid::new_v4().to_string();
-        let tokens = match registry()
-            .lock()
-            .unwrap()
-            .claim(&owner, "owner", std::slice::from_ref(&id))
-            .unwrap()
-        {
-            ClaimResult::Owned { tokens } => tokens,
-            _ => panic!(),
-        };
-        let mut reservation = reserve_spawn(&id, &owner, "owner").unwrap();
-        let lifetime = reservation.commit().unwrap();
-        drop(reservation);
-        registry().lock().unwrap().release(&owner, &tokens).unwrap();
-        assert!(registry().lock().unwrap().claims.contains_key(&id));
-        registry()
-            .lock()
-            .unwrap()
-            .claim(&owner, "owner", std::slice::from_ref(&id))
-            .unwrap();
-        lifetime.finish();
-        assert!(registry().lock().unwrap().claims.contains_key(&id));
-        registry()
-            .lock()
-            .unwrap()
-            .release(&owner, &HashMap::from([(id.clone(), "stale".into())]))
-            .unwrap();
-        assert!(registry().lock().unwrap().claims.contains_key(&id));
-        registry().lock().unwrap().release(&owner, &tokens).unwrap();
-        assert!(!registry().lock().unwrap().claims.contains_key(&id));
-    }
-    #[test]
-    fn retiring_window_preserves_claim_until_process_exit() {
+    fn retiring_window_releases_its_claims() {
         let owner = Arc::new(WindowIssuer::default());
         let other = Arc::new(WindowIssuer::default());
         let id = uuid::Uuid::new_v4().to_string();
-        let mut reservation = reserve_spawn(&id, &owner, "owner").unwrap();
-        let lifetime = reservation.commit().unwrap();
-        drop(reservation);
-        release_issuer(&owner);
+        registry()
+            .lock()
+            .unwrap()
+            .claim(&owner, "owner", std::slice::from_ref(&id))
+            .unwrap();
         assert!(matches!(
             registry()
                 .lock()
@@ -519,7 +314,7 @@ mod tests {
                 .unwrap(),
             ClaimResult::Other { .. }
         ));
-        lifetime.finish();
+        release_issuer(&owner);
         assert!(matches!(
             registry()
                 .lock()
@@ -529,44 +324,6 @@ mod tests {
             ClaimResult::Owned { .. }
         ));
         release_issuer(&other);
-    }
-
-    #[test]
-    fn closing_active_tab_releases_after_confirmed_exit() {
-        let owner = Arc::new(WindowIssuer::default());
-        let id = uuid::Uuid::new_v4().to_string();
-        let tokens = match registry()
-            .lock()
-            .unwrap()
-            .claim(&owner, "owner", std::slice::from_ref(&id))
-            .unwrap()
-        {
-            ClaimResult::Owned { tokens } => tokens,
-            _ => panic!(),
-        };
-        let mut reservation = reserve_spawn(&id, &owner, "owner").unwrap();
-        let lifetime = reservation.commit().unwrap();
-        drop(reservation);
-        registry().lock().unwrap().release(&owner, &tokens).unwrap();
-        lifetime.finish();
-        assert!(!registry().lock().unwrap().claims.contains_key(&id));
-    }
-
-    #[test]
-    fn failed_start_rolls_back_only_unadopted_claim() {
-        let owner = Arc::new(WindowIssuer::default());
-        let id = uuid::Uuid::new_v4().to_string();
-        drop(reserve_spawn(&id, &owner, "owner").unwrap());
-        assert!(!registry().lock().unwrap().claims.contains_key(&id));
-        let reservation = reserve_spawn(&id, &owner, "owner").unwrap();
-        registry()
-            .lock()
-            .unwrap()
-            .claim(&owner, "owner", std::slice::from_ref(&id))
-            .unwrap();
-        drop(reservation);
-        assert!(registry().lock().unwrap().claims.contains_key(&id));
-        release_issuer(&owner);
     }
 
     #[test]
@@ -616,11 +373,6 @@ mod tests {
         let ClaimResult::Owned { tokens } = registry.claim(&source, "source", &ids).unwrap() else {
             panic!()
         };
-        registry.pending.insert("one".into(), 1);
-        assert!(registry
-            .transfer(&source, &destination, "destination", &tokens)
-            .is_err());
-        registry.pending.clear();
         let mut stale = tokens.clone();
         stale.insert("two".into(), "stale".into());
         assert!(registry

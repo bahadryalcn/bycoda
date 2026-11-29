@@ -56,11 +56,9 @@ export type SessionFilesRevertResult = {
   skipped: Array<{ path: string; reason: string }>;
 };
 
-async function fileRevertTarget(session: Session, authorityGeneration?: number) {
+async function fileRevertTarget(session: Session) {
   const hostSessionId = remoteSessionFor(session.id);
   const remote = parseRemotePath(session.cwd);
-  if (!remote && !hostSessionId && authorityGeneration === undefined)
-    return { machine: null, sessionId: session.id };
   const machine = remote
     ? await remoteMachineFor(remote.environmentId)
     : await invoke<RemoteMachine | null>("local_host_connect");
@@ -77,20 +75,8 @@ export async function planSessionFilesRevert(
   const captured = capturedAuthority(
     intent ?? { authorityGeneration: session.adoptedAuthorityGeneration },
   );
-  const { machine, sessionId } = await fileRevertTarget(session, captured.authorityGeneration);
-  const route = {
-    cwd: session.cwd,
-    userBlockId,
-    sessionId,
-    ...(machine ? { machineId: machine.id } : {}),
-  };
-  if (!machine) {
-    const plan = await invoke<SessionFilesRevertPlan>("session_files_revert_plan", {
-      sessionId,
-      userBlockId,
-    });
-    return retainPlan(plan, captured, route);
-  }
+  const { machine, sessionId } = await fileRevertTarget(session);
+  const route = { cwd: session.cwd, userBlockId, sessionId, machineId: machine.id };
   if (!(await machineCapabilities(machine)).includes(EDIT_FROM_HERE_CAPABILITY))
     return { files: [], unavailable: updateHint() };
   const plan = await remoteRequest<SessionFilesRevertPlan>(
@@ -119,14 +105,14 @@ export async function revertSessionFiles(
       (!review || review.planToken !== planToken || !/^[a-f0-9]{64}$/.test(planToken ?? "")))
   )
     throw new Error(t("The session authority changed. Review the file changes again."));
-  const { machine, sessionId } = await fileRevertTarget(session, captured.authorityGeneration);
+  const { machine, sessionId } = await fileRevertTarget(session);
   const original = review && plannedRoutes.get(review);
   if (
     original &&
     (original.cwd !== session.cwd ||
       original.userBlockId !== userBlockId ||
       original.sessionId !== sessionId ||
-      original.machineId !== machine?.id)
+      original.machineId !== machine.id)
   )
     throw new Error(t("The session authority changed. Review the file changes again."));
   const request = {
@@ -135,7 +121,6 @@ export async function revertSessionFiles(
     userBlockId,
     ...(planToken ? { planToken } : {}),
   };
-  if (!machine) return invoke<SessionFilesRevertResult>("session_files_revert", request);
   if (!(await machineCapabilities(machine)).includes(EDIT_FROM_HERE_CAPABILITY))
     throw new Error(updateHint());
   return remoteRequest<SessionFilesRevertResult>(

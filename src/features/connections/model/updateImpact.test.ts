@@ -21,19 +21,19 @@ beforeEach(() => {
     method === "projects.list"
       ? [{ id: "project" }]
       : [
-          { id: "host", status: "running", executionOwner: "host" },
-          { id: "desktop", status: "running", executionOwner: "desktop" },
+          { id: "host", status: "running" },
+          { id: "other", status: "running" },
           { id: "legacy", status: "running" },
           { id: "idle", status: "idle" },
         ],
   );
 });
 
-it("shows every machine, with local first and conservative desktop interruption counts", async () => {
+it("shows every machine, with local first and no desktop interruptions", async () => {
   const rows = await readUpdateImpact("app");
   expect(rows.map((row) => row.id)).toEqual(["local", "remote"]);
-  expect(rows[0]).toMatchObject({ running: 3, desktopRunning: 2, affected: true });
-  expect(rows[1]).toMatchObject({ running: 3, desktopRunning: 2, affected: false });
+  expect(rows[0]).toMatchObject({ running: 3, desktopRunning: 0, affected: true });
+  expect(rows[1]).toMatchObject({ running: 3, desktopRunning: 0, affected: false });
   expect(remoteRequest).toHaveBeenCalledWith(
     "remote",
     "projects.list",
@@ -69,7 +69,7 @@ it("deduplicates alternate routes and repeated session IDs", async () => {
   vi.mocked(remoteRequest).mockImplementation(async (_id, method) =>
     method === "projects.list"
       ? [{ id: "a" }, { id: "b" }]
-      : { etag: "fresh", sessions: [{ id: "one", status: "running", executionOwner: "host" }] },
+      : { etag: "fresh", sessions: [{ id: "one", status: "running" }] },
   );
   const rows = await readUpdateImpact({ machineId: "remote" });
   expect(rows).toHaveLength(1);

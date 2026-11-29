@@ -110,7 +110,7 @@ it.each(["archive", "delete"] as const)(
         archived: true,
       });
     } else {
-      expect(storage.remove).toHaveBeenCalledWith(listed.id, []);
+      expect(storage.remove).toHaveBeenCalledWith(listed.id);
     }
     expect(deps.sessions.sessionsRef.current).toEqual([current]);
     expect(deps.tabs.tabsRef.current).toEqual([originalTab]);

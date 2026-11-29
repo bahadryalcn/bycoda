@@ -6,7 +6,6 @@ import { hostSessionBinding } from "../../connections/public/sessionExecutionBin
 import { classifyFailureLifetime } from "../../connections/public/transientFailure";
 import { getGroupLockView } from "../../group-lock/model/groupLock";
 import { isProjectLockedIn } from "../../group-lock/model/lockState";
-import { nativeSessionReference, resolveNativeSessionReference } from "./nativeSessionReference";
 import type { LocalSessionLocator, LocalSessionReference } from "./localSessionReference";
 import type { Session } from "./session";
 import { t } from "../../../shared/i18n";
@@ -110,15 +109,9 @@ export async function resolveLocalSessionReference(
       throw error;
     throw unavailable();
   };
-  let locator = reference.locator;
-  if (locator.kind === "native") {
-    const metadata = await resolveNativeSessionReference(locator).catch(() => null);
-    if (!metadata) return resolvePairedNative(reference, privacy);
-    if (getGroupLockView() !== privacy) throw unavailable();
-    assertReferenceProjectVisible(metadata.cwd);
-    if (metadata.locator.kind === "native") return { ...metadata, archived: !!metadata.archived };
-    locator = metadata.locator;
-  }
+  // A link made on another computer's old desktop store names no row here; only a paired Host can answer.
+  if (reference.locator.kind === "native") return resolvePairedNative(reference, privacy);
+  const locator = reference.locator;
   const hostLocator = locator;
   let localFailure: unknown;
   const machine = await localHost(hostLocator.environmentId).catch((error: unknown) => {
@@ -142,7 +135,7 @@ export async function localReferenceForSession(
   if (binding) {
     if (!binding.created) throw new Error(t("Save a conversation turn before copying its link."));
     locator = { kind: "host", environmentId: binding.environmentId, sessionId: binding.sessionId };
-  } else locator = await nativeSessionReference(session.id).catch(() => null);
+  } else locator = null;
   if (!locator) throw unavailable();
   await resolveLocalSessionReference({ locator });
   return locator;

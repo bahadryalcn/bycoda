@@ -2,6 +2,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
+// The Host owns draft rows; the spy keeps the row-level shape the assertions read.
+vi.mock("../../connections/public/localHost", async (original) => ({
+  ...(await original<typeof import("../../connections/public/localHost")>()),
+  localHostRequest: async (method: string, params?: { sessionId: string; draft?: unknown }) => {
+    if (method === "composerDrafts.list")
+      return { drafts: (await invoke("session_list_drafts")) ?? [] };
+    if (method === "composerDrafts.set")
+      return invoke("session_set_draft", { sessionId: params?.sessionId, draft: params?.draft });
+    if (method === "composerDrafts.clear")
+      return invoke("session_set_draft", { sessionId: params?.sessionId, draft: null });
+    throw new Error(`unexpected Host method ${method}`);
+  },
+}));
 vi.mock("../../connections/model/sessionExecutionBinding", async (original) => ({
   ...(await original<typeof import("../../connections/model/sessionExecutionBinding")>()),
   flushHostSessionBindings: vi.fn(async () => {}),
@@ -859,44 +872,6 @@ describe("actual composer persistence observation", () => {
     await observation;
     expect(writes().at(-1)).toMatchObject({ draft: { text: "newest text" } });
     expect(currentCache.getComposerDraft("drain-draft")).toBe("newest text");
-  });
-
-  it("retains accepted delete-to-clear lineage after the delete parent settles until the draft ACK", async () => {
-    const sessions = await import("./sessionStore");
-    currentCache.setComposerDraft("drain-draft", "saved before delete");
-    await currentStore.flushComposerDrafts();
-    const deleted = pending<null>();
-    const draftAck = pending<null>();
-    invoke.mockImplementation((command: string) =>
-      command === "session_delete"
-        ? deleted.promise
-        : command === "session_set_draft"
-          ? draftAck.promise
-          : Promise.resolve([]),
-    );
-    const deleting = sessions.deleteSession("drain-draft");
-    await vi.advanceTimersByTimeAsync(0);
-    const attempt = begin();
-    const observation = attempt.observe().then(
-      (result) => ({ result }),
-      (error: unknown) => ({ error }),
-    );
-    deleted.resolve(null);
-    await deleting;
-    // The original delete work is already settled before its descendant timer fires.
-    await vi.advanceTimersByTimeAsync(500);
-    let beforeAckError: unknown;
-    try {
-      attempt.assertCurrent();
-    } catch (error) {
-      beforeAckError = error;
-    }
-    expect(writes().at(-1)).toEqual({ sessionId: "drain-draft", draft: null });
-    draftAck.resolve(null);
-    const outcome = await observation;
-    expect(beforeAckError).toBeUndefined();
-    expect(outcome).toMatchObject({ result: { qualified: false } });
-    expect(currentCache.getComposerDraft("drain-draft")).toBeUndefined();
   });
 
   it("keeps pre-boundary debounce admission while a held profile write lets its timer fire", async () => {

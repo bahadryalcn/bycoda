@@ -1,9 +1,8 @@
-import { createHash } from "node:crypto";
 import { type HostSession } from "../../src/features/connections/model/protocol";
 import { sameQueuedModelTarget } from "../../src/features/sessions/model/messageQueue";
 import { isClearSessionCommand } from "../../src/features/sessions/model/newSessionCommand";
-import { LeaseHeldError } from "../../src/features/sync/model/runLease";
-import { parseRemoteAttachments, resolveQuestionAttachments } from "../attachments/attachments";
+import { LeaseHeldError } from "../execution/lease-held";
+import { parseRemoteAttachments } from "../attachments/attachments";
 import { CREW_MANAGED_SESSION_MESSAGE, crewManagedSession } from "../crews/crew-managed-session";
 import { createCommandService } from "../domains/commands/service";
 import { HostDomainAuthorizationError } from "../domains/context";
@@ -14,17 +13,12 @@ export function createCommandsRuntime(
     ServerBindings,
     | "engine"
     | "readSessionView"
-    | "featureMetaStable"
-    | "adopt"
+    | "featureMeta"
     | "touchSessionWorkspace"
     | "questionBinding"
     | "attachmentOwnership"
-    | "assertHostMayRun"
     | "sessionQueues"
     | "queueDrainer"
-    | "desktopWatch"
-    | "desktop"
-    | "withRetiredDesktopWriters"
     | "crews"
   >,
 ) {
@@ -66,14 +60,9 @@ export function createCommandsRuntime(
       bindSteerClaim: (id, token) => dependencies.engine.store.bindSteerClaim(id, token),
       settleSteerReceipt: (id, outcome) =>
         dependencies.engine.store.settleSteerReceipt(id, outcome),
-      desktopCommandStatus: (id, principalId, signature) =>
-        dependencies.engine.store.desktopCommandStatus(id, principalId, signature),
-      acceptDesktopCommand: (input, revalidate) =>
-        dependencies.engine.store.acceptDesktopCommand(input, revalidate),
       transaction: (operation) => dependencies.engine.store.transaction(operation, "critical"),
       readView: dependencies.readSessionView,
-      modelTarget: async (id) => (await dependencies.featureMetaStable(id)).session,
-      adopt: dependencies.adopt,
+      modelTarget: async (id) => (await dependencies.featureMeta(id)).session,
       touchWorkspace: dependencies.touchSessionWorkspace,
     },
     execution: {
@@ -85,8 +74,6 @@ export function createCommandsRuntime(
           true,
           signal,
         ),
-      commandSignature: (command) =>
-        createHash("sha256").update(JSON.stringify(command)).digest("hex"),
       persistenceReady: () => dependencies.engine.store.db.persistenceHealth().state === "ready",
       validateCommand: (command) => {
         parseCommand(command);
@@ -103,7 +90,8 @@ export function createCommandsRuntime(
       },
       clearConversation: (command) => dependencies.engine.clearConversation(command),
       rewind: (command) => dependencies.engine.rewind(command),
-      assertHostMayRun: dependencies.assertHostMayRun,
+      // The Host is the only runner: nothing outside it can hold a conversation.
+      assertHostMayRun: async () => {},
       isClearCommand: isClearSessionCommand,
     },
     queue: {
@@ -121,64 +109,6 @@ export function createCommandsRuntime(
       sameModelTarget: sameQueuedModelTarget,
       kick: (id) => dependencies.queueDrainer.kick(id),
       leaseHeld: (holder, detail) => new LeaseHeldError(holder, detail),
-    },
-    nativeProjection: {
-      watch: dependencies.desktopWatch,
-      alive: () => !!dependencies.desktop.live.alive(),
-      prepareDesktop: async (command, context) => {
-        let resolved = command;
-        if (
-          command.type === "answer" &&
-          command.reply.kind === "answered" &&
-          command.reply.attachments
-        ) {
-          await commandServiceValidation(command, context);
-          const parsed = parseCommand(command);
-          if (parsed.type !== "answer" || parsed.reply.kind !== "answered")
-            throw new Error("Invalid question answer");
-          const pending = dependencies.desktop.live.overlay(command.sessionId)?.patch
-            .pendingQuestion;
-          if (!pending || pending.requestId !== command.requestId)
-            throw new Error("Question is already resolved");
-          const attachments = Object.fromEntries(
-            await Promise.all(
-              Object.entries(parsed.reply.attachments ?? {}).map(async ([id, files]) => {
-                const question = pending.questions.find((item) => item.id === id);
-                if (!question?.allowCustom || question.preserveCustomWhitespace)
-                  throw new Error("This question cannot accept attachments");
-                return [
-                  id,
-                  await resolveQuestionAttachments(
-                    dependencies.engine.store,
-                    parseRemoteAttachments(files),
-                  ),
-                ] as const;
-              }),
-            ),
-          );
-          await commandServiceValidation(command, context);
-          if (
-            dependencies.desktop.live.overlay(command.sessionId)?.patch.pendingQuestion !== pending
-          )
-            throw new Error("Question changed while resolving attachments");
-          resolved = { ...parsed, reply: { ...parsed.reply, attachments } };
-        }
-        const prepared = await dependencies.desktop.live.prepareDesktop(
-          resolved,
-          await context.requesterName?.(),
-        );
-        return {
-          ...prepared,
-          revalidate: async () => {
-            // Accepted work outlives its transport wait, never its principal.
-            if (!(await context.authorized())) throw new HostDomainAuthorizationError();
-            await prepared.revalidate();
-            if (!(await context.authorized())) throw new HostDomainAuthorizationError();
-          },
-        };
-      },
-      trackDesktop: (prepared) => dependencies.desktop.live.trackDesktop(prepared),
-      withRetiredWriters: dependencies.withRetiredDesktopWriters,
     },
     crews: {
       ownerDirective: (command) => dependencies.crews.ownerDirective(command),

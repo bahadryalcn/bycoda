@@ -6,8 +6,7 @@ import {
   type MutableRefObject,
   type SetStateAction,
 } from "react";
-import { ADOPTED_SESSION_ADDED } from "../../../features/connections/model/adoptedSessions";
-import { normalizeProjectPath, sameProjectPath } from "../../../features/projects/model/recents";
+import { normalizeProjectPath } from "../../../features/projects/model/recents";
 import { replaceProjectHistory } from "../../../features/sessions/data/sessionHistory";
 import {
   listSessionsByProject,
@@ -67,17 +66,5 @@ export function useHistoryRefresh({
   useEffect(() => {
     void refreshHistory(sidebarCwd);
   }, [sidebarCwd, refreshHistory]);
-
-  // A session another computer started in this machine's project, through
-  // this machine's host, joins the list as soon as its copy is saved here.
-  useEffect(() => {
-    const onAdded = (event: Event) => {
-      const cwd = (event as CustomEvent<string>).detail;
-      if (cwd && sameProjectPath(cwd, sidebarCwdRef.current))
-        void refreshHistory(sidebarCwdRef.current);
-    };
-    window.addEventListener(ADOPTED_SESSION_ADDED, onAdded);
-    return () => window.removeEventListener(ADOPTED_SESSION_ADDED, onAdded);
-  }, [refreshHistory, sidebarCwdRef]);
   return { refreshHistory };
 }

@@ -1,7 +1,6 @@
 import { errorText } from "../../../../shared/lib/errors";
 import { presentRemoteError } from "../../../connections/public/remoteFailure";
 import { useEffect, useState } from "react";
-import { isTauri } from "@tauri-apps/api/core";
 import { t } from "../../../../shared/i18n";
 import type { AssistantThread } from "../../../../shared/model/host-contracts/assistant";
 import { Button } from "../../../../shared/ui/Button";
@@ -11,7 +10,6 @@ import { LoadingText } from "../../../../shared/ui/LoadingText";
 import { CheckList, RefreshCw } from "../../../../shared/ui/icons";
 import { MessageTimeline } from "../../../../shared/ui/MessageTimeline";
 import { AssistantChatComposer, assistantChatItem } from "./AssistantChat";
-import { ConversationDraftRecovery } from "./ConversationDraftRecovery";
 import { useAssistantRoom } from "./assistantRoomContext";
 import {
   useConversationPanelState,
@@ -100,10 +98,7 @@ function JobDiscussionConversation({ thread }: { thread: AssistantThread }) {
   const view = useConversationPanelView({ ...props, ...state, ...messages, ...send });
   const c = { ...props, ...state, ...messages, ...send, ...view };
   const latest = c.visible[c.visible.length - 1];
-  const native = isTauri();
-  const ready = !native || c.nativeDraftReady === c.nativeDraftKey;
-  const draft =
-    !native || c.nativeDraftDisplayed === c.nativeDraftKey ? (c.drafts[c.threadId] ?? "") : "";
+  const draft = c.drafts[c.threadId] ?? "";
   const fail = (cause: unknown) => c.setError(presentRemoteError(cause, { explicit: true }));
   const canReview =
     latest?.role === "assistant" &&
@@ -150,7 +145,7 @@ function JobDiscussionConversation({ thread }: { thread: AssistantThread }) {
         </InlineError>
       ) : (
         c.draftSaveError && (
-          <InlineError retry={{ label: t("Recover draft"), onRetry: () => c.openDraftRecovery() }}>
+          <InlineError retry={{ label: t("Retry saving"), onRetry: () => c.flushDrafts() }}>
             {t("The draft could not be saved.")}
           </InlineError>
         )
@@ -162,13 +157,8 @@ function JobDiscussionConversation({ thread }: { thread: AssistantThread }) {
           value={draft}
           pending={c.pending}
           disabled={!c.threadVisible(c.threadId)}
-          readOnly={!ready}
           sendDisabled={c.clearing || !!c.requestKey.current[c.threadId]}
           onValueChange={(value) => {
-            if (room.isAppQuitting()) return;
-            const saved = c.nativeDrafts.current.get(c.threadId);
-            if (native && saved && saved.environmentId === room.environmentId)
-              saved.desired = value;
             c.draftsRef.current = { ...c.draftsRef.current, [c.threadId]: value };
             c.setDrafts((current) => ({ ...current, [c.threadId]: value }));
           }}
@@ -216,7 +206,6 @@ function JobDiscussionConversation({ thread }: { thread: AssistantThread }) {
           )}
         </div>
       )}
-      <ConversationDraftRecovery c={c} />
     </section>
   );
 }

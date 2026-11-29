@@ -12,15 +12,7 @@ import type { RemoteMachine } from "../../connections/model/protocol";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 
 import { automationKey } from "../model/automationKey";
-import {
-  createManualAutomationRun,
-  deleteAutomation,
-  saveAutomation,
-  setAutomationEnabled,
-  type Automation,
-  type AutomationDraft,
-  type AutomationRun,
-} from "../model/automations";
+import { type Automation, type AutomationDraft, type AutomationRun } from "../model/automations";
 import {
   deleteHostAutomation,
   runHostAutomationNow,
@@ -46,7 +38,6 @@ type Params = {
   confirm: (request: ConfirmRequest) => Promise<boolean>;
   setDraft: Dispatch<SetStateAction<AutomationDraft | null>>;
   setSelectedId: Dispatch<SetStateAction<string | null>>;
-  onLaunch: (automation: Automation, run: AutomationRun) => void | Promise<void>;
 };
 
 /**
@@ -74,7 +65,6 @@ export function useAutomationActions({
   confirm,
   setDraft,
   setSelectedId,
-  onLaunch,
 }: Params) {
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
@@ -113,19 +103,17 @@ export function useAutomationActions({
       if (nextDraft.id && selected?.host && nextDraft.cwd !== selected.cwd) {
         throw new Error(t("Create a new automation to use another project."));
       }
-      const saved = nextDraft.runInBackground
-        ? await saveHostAutomation(machines, nextDraft).catch(async (reason: unknown) => {
-            // A refused guard means the list is stale; show the Host's current copy and keep
-            // the owner's draft open with the reason.
-            await refreshHost().catch(() => undefined);
-            throw reason;
-          })
-        : await saveAutomation(nextDraft);
-      if (saved.host) confirmSaved(saved);
+      const saved = await saveHostAutomation(machines, nextDraft).catch(async (reason: unknown) => {
+        // A refused guard means the list is stale; show the Host's current copy and keep
+        // the owner's draft open with the reason.
+        await refreshHost().catch(() => undefined);
+        throw reason;
+      });
+      confirmSaved(saved);
       setDraft(null);
       setSelectedId(automationKey(saved));
       setActionError(null);
-      if (saved.host) await refreshAccepted();
+      await refreshAccepted();
       return true;
     } catch (reason: unknown) {
       failWith(reason, t("Could not save the automation."));
@@ -142,13 +130,8 @@ export function useAutomationActions({
     runningRef.current.add(key);
     setRunning(key);
     try {
-      if (automation.host) {
-        await runHostAutomationNow(automation);
-        await refreshAccepted();
-        return;
-      }
-      const run = await createManualAutomationRun(automation.id);
-      await onLaunch(automation, run);
+      await runHostAutomationNow(automation);
+      await refreshAccepted();
     } catch (reason: unknown) {
       failWith(reason, t("Could not run the automation."));
     } finally {
@@ -185,10 +168,8 @@ export function useAutomationActions({
       return;
     setDeleting(automationKey(automation));
     try {
-      if (automation.host) {
-        await deleteHostAutomation(automation);
-        confirmDeleted(automation);
-      } else await deleteAutomation(automation.id);
+      await deleteHostAutomation(automation);
+      confirmDeleted(automation);
       setDraft((current) => (current?.id === automation.id ? null : current));
       setSelectedId((current) => (current === automationKey(automation) ? null : current));
     } catch (reason: unknown) {
@@ -204,18 +185,14 @@ export function useAutomationActions({
     togglingRef.current.add(key);
     setToggling(new Set(togglingRef.current));
     try {
-      if (automation.host) {
-        try {
-          await setHostAutomationEnabled(automation, enabled);
-        } catch (reason: unknown) {
-          // A refused guard means the list is stale; show the Host's current copy.
-          await refreshHost().catch(() => undefined);
-          throw reason;
-        }
-        await refreshHost();
-        return;
+      try {
+        await setHostAutomationEnabled(automation, enabled);
+      } catch (reason: unknown) {
+        // A refused guard means the list is stale; show the Host's current copy.
+        await refreshHost().catch(() => undefined);
+        throw reason;
       }
-      await setAutomationEnabled(automation, enabled);
+      await refreshHost();
     } catch (reason: unknown) {
       failWith(reason, t("Could not update the automation."));
     } finally {

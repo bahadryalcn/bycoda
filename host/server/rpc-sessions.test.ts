@@ -11,34 +11,27 @@ function gate(): Gate {
 
 it("starts the independent desktop heartbeat parts together and keeps the result shape", async () => {
   const started: string[] = [];
-  const gates = {
-    deletions: gate(),
-    inbox: gate(),
-    adopted: gate(),
-    queueLeases: gate(),
-  };
+  const gates = { inbox: gate(), hostPush: gate() };
   const waitFor = (name: keyof typeof gates) => {
     started.push(name);
     return gates[name].promise;
   };
   const dependencies = {
     desktop: { live: { beat: () => ({ commands: [{ id: "live" }] }) } },
-    pushNotifications: { desktopPresence: () => undefined, ownedEvents: async () => [] },
-    desktopCommandDelivery: { poll: async () => [{ id: "durable" }] },
-    renewRunLeases: async () => ({ s1: null }),
-    heartbeatEffects: Promise.resolve(),
+    pushNotifications: {
+      desktopPresence: () => undefined,
+      ownedEvents: () => waitFor("hostPush"),
+    },
     withinBeat: (work: () => Promise<unknown>) => work(),
-    desktopDelete: { beat: () => waitFor("deletions") },
     remoteActivity: { since: () => ({ seq: 0, events: [], reset: true }) },
     providerInbox: { beat: () => waitFor("inbox") },
     hostNotes: { revision: 7 },
+    sessionReminders: { revision: 11 },
     sessionQueues: { changesSince: () => ({ seq: 3 }) },
-    adoptedChanges: { changesSince: () => waitFor("adopted") },
-    renewQueueLeases: () => waitFor("queueLeases"),
   };
   const request = {
     input: { method: "sessions.desktopLive" },
-    params: { clientId: "win1", queueSeq: 2, adoptedSeq: 4, deletions: [], inbox: [] },
+    params: { clientId: "win1", queueSeq: 2, inbox: [] },
     tokenHash: "token-hash",
     domainContext: {},
     result: undefined as unknown,
@@ -46,22 +39,17 @@ it("starts the independent desktop heartbeat parts together and keeps the result
   const done = handleSessionsRpc(dependencies as never, request as never);
   // Every part is already waiting on its store read before any of them resolves.
   await new Promise((resolve) => setImmediate(resolve));
-  expect(started.sort()).toEqual(["adopted", "deletions", "inbox", "queueLeases"]);
-  gates.deletions.resolve({ jobs: [{ id: "job" }], acked: [] });
+  expect(started.sort()).toEqual(["hostPush", "inbox"]);
   gates.inbox.resolve({ jobs: [], acked: ["m1"] });
-  gates.adopted.resolve({ seq: 5, ids: ["a"] });
-  gates.queueLeases.resolve({ q1: null });
+  gates.hostPush.resolve([]);
   await done;
   expect(request.result).toEqual({
-    commands: [{ id: "live" }, { id: "durable" }],
-    deletions: { jobs: [{ id: "job" }], acked: [] },
+    commands: [{ id: "live" }],
     hostPush: [],
     inbox: { jobs: [], acked: ["m1"] },
     notesRevision: 7,
+    remindersRevision: 11,
     queues: { seq: 3 },
-    adopted: { seq: 5, ids: ["a"] },
-    queueLeases: { q1: null },
-    runLeases: { s1: null },
     activity: { seq: 0, events: [], reset: true },
   });
 });
@@ -106,15 +94,10 @@ it("bounds optional push ownership lookup while answering the desktop heartbeat"
   const dependencies = {
     desktop: { live: { beat: () => ({ commands: [] }) } },
     pushNotifications: { desktopPresence: () => undefined, ownedEvents: () => hostPush.promise },
-    desktopCommandDelivery: { poll: async () => [] },
-    renewRunLeases: async () => undefined,
-    heartbeatEffects: Promise.resolve(),
     withinBeat: bounded,
-    desktopDelete: { beat: async () => ({ jobs: [], acked: [] }) },
     providerInbox: { beat: async () => ({ jobs: [], acked: [] }) },
-    adoptedChanges: { changesSince: async () => undefined },
-    renewQueueLeases: async () => undefined,
     hostNotes: { revision: 0 },
+    sessionReminders: { revision: 0 },
     sessionQueues: { changesSince: () => ({ seq: 0 }) },
     remoteActivity: { since: () => ({ seq: 0, events: [] }) },
   };

@@ -1,6 +1,6 @@
 import { applyHarnessEvent } from "../../../integrations/harness/core/apply";
 import type { HarnessEvent } from "../../../integrations/harness/core/types";
-import { invokeProviderCommand } from "../../../integrations/harness/core/child";
+import { runProviderCommand } from "../../../integrations/harness/core/child";
 import { loadClaudeWorkflowArtifacts } from "../../../integrations/harness/providers/claude/claudeWorkflowArtifacts";
 import { withTimeout } from "../../../shared/lib/withTimeout";
 import { sessionWorkCwd, type Session } from "../model/session";
@@ -24,7 +24,10 @@ const lookup: Lookup = (input) => {
   if (previous && previous.until > Date.now()) return previous.result;
   if (lookups.size >= 256) lookups.delete(lookups.keys().next().value!);
   const result = withTimeout(
-    invokeProviderCommand<Resolution | null>("harness_claude_workflow_resolve", input),
+    runProviderCommand<Resolution | null>(
+      { command: "harness_claude_workflow_resolve", args: input },
+      { command: "claude.workflow.resolve", args: input },
+    ),
     15_000,
     "Claude workflow lookup",
   );

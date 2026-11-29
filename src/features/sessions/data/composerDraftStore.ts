@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { localHostRequest } from "../../connections/public/localHost";
 import { createStore } from "../../../shared/lib/store";
 import {
   composerDraftOf,
@@ -187,10 +188,12 @@ function write(sessionId: string, parent?: PersistenceWork): Promise<void> {
             if (sameDraft(snapshot, composerDraftOf(sessionId))) dirty.delete(sessionId);
             return;
           }
-          await invoke<void>("session_set_draft", {
-            sessionId,
-            draft: payload === null ? null : JSON.parse(payload),
-          });
+          if (payload === null) await localHostRequest("composerDrafts.clear", { sessionId });
+          else
+            await localHostRequest("composerDrafts.set", {
+              sessionId,
+              draft: JSON.parse(payload),
+            });
           work.confirmRecovery();
           failedDrafts.delete(sessionId);
           written.set(sessionId, fingerprint);
@@ -383,9 +386,11 @@ export async function hydrateComposerDrafts(): Promise<void> {
         "profile",
         "draft-list",
         async (read) => {
-          const result = await invoke<unknown>("session_list_drafts");
+          const result = await localHostRequest<{ drafts: { sessionId?: unknown }[] }>(
+            "composerDrafts.list",
+          );
           read.confirmRecovery();
-          return result;
+          return result.drafts;
         },
         { parent: work },
       );

@@ -20,7 +20,7 @@ use crate::provider_usage::account_config_dir;
 use crate::session_import::{
     claude_prompt, claude_transcript_from, codex_transcript_from, CodexEntry,
 };
-use crate::session_store::validate_id;
+use crate::turn_probe::validate_id;
 use crate::turn_probe::{find_claude_transcript, find_codex_rollout};
 
 /// Window sizes tried in turn; the last one is the cap on how far back a turn

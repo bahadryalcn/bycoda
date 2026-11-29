@@ -4,7 +4,6 @@ import { type RemoteProvider } from "../src/features/connections/model/protocol"
 import { HostAutomations } from "./automations/automations";
 import { DesktopSessions } from "./desktop/desktopSessions";
 import { HostEngine } from "./engine";
-import { RunLeases } from "./execution/run-lease";
 import { HostEpics } from "./epics/epics";
 import { createAssistantRuntime } from "./server/assistant";
 import { createAssistantDisclosureRuntime } from "./server/assistant-disclosure";
@@ -14,6 +13,7 @@ import { createServerBindings } from "./server/dependencies";
 
 import { createCommandsRuntime } from "./server/commands";
 import { createConversationRuntime } from "./server/conversation";
+import { createDesktopRecordsRuntime } from "./server/desktop-records";
 import { createCrewsRuntime } from "./server/crews";
 import { createDevelopmentRuntime } from "./server/development";
 import { createDevicesRuntime } from "./server/devices";
@@ -30,7 +30,7 @@ import { QuotaHistoryStore, setHostQuotaHistory } from "./usage/quota-history";
 import { createNativeRuntime } from "./server/native";
 import { createProjectsRuntime } from "./server/projects";
 import { createRegistryRuntime } from "./server/registry";
-import { createSessionLeasesRuntime } from "./server/session-leases";
+import { createHeartbeatBudget } from "./server/heartbeat-budget";
 import { createSessionListRuntime } from "./server/session-list";
 import { createSessionQueueRuntime } from "./server/session-queue";
 import { createSessionServicesRuntime } from "./server/session-services";
@@ -80,12 +80,10 @@ export async function createHostServer(
       dataDir: dirname(engine.store.attachmentDir),
       projectCwd: async (id) => (await engine.store.project(id).catch(() => undefined))?.cwd,
     });
-  const runLeases = new RunLeases();
   const dependencies = createServerBindings(
     {
       engine: () => engine,
       desktop: () => desktop,
-      runLeases: () => runLeases,
       terminals: () => terminals,
       tasks: () => tasksRuntime.current.tasks,
       automationsOverride: () => automationsOverride,
@@ -94,6 +92,15 @@ export async function createHostServer(
       epicsOverride: () => epicsOverride,
       epics: () => tasksRuntime.current.epics,
       hostNotes: () => conversationRuntime.hostNotes,
+      composerDrafts: () => desktopRecordsRuntime.composerDrafts,
+      sessionReminders: () => desktopRecordsRuntime.sessionReminders,
+      desktopImport: () => desktopRecordsRuntime.desktopImport,
+      editorDrafts: () => desktopRecordsRuntime.editorDrafts,
+      sessionSearch: () => desktopRecordsRuntime.sessionSearch,
+      sessionFeed: () => desktopRecordsRuntime.sessionFeed,
+      orchestrationRuns: () => desktopRecordsRuntime.orchestrationRuns,
+      sessionImport: () => desktopRecordsRuntime.sessionImport,
+      harnessCommands: () => desktopRecordsRuntime.harnessCommands,
       automations: () => tasksRuntime.current.automations,
       stewardsOverride: () => stewardsOverride,
       recordWorkspaceActivity: () => workspacesRuntime.recordWorkspaceActivity,
@@ -104,9 +111,7 @@ export async function createHostServer(
       devServers: () => devicesRuntime.devServers,
       server: () => httpRuntime.server,
       tunnelIngress: () => httpRuntime.tunnelIngress,
-      assertHostMayRun: () => sessionQueueRuntime.current.assertHostMayRun,
       providers: () => providers,
-      refresh: () => sessionQueueRuntime.current.refresh,
       socialOverride: () => socialOverride,
       featureSession: () => sessionsRuntime.current.featureSession,
       assistant: () => assistantRuntime.current.assistant,
@@ -115,20 +120,15 @@ export async function createHostServer(
       sessionRead: () => sessionsRuntime.current.sessionRead,
       sessionQueues: () => sessionsRuntime.current.sessionQueues,
       queueSessionKnown: () => sessionsRuntime.current.queueSessionKnown,
-      adopt: () => sessionsRuntime.current.adopt,
       touchSessionWorkspace: () => workspacesRuntime.touchSessionWorkspace,
-      withRetiredDesktopWriters: () => sessionsRuntime.current.withRetiredDesktopWriters,
       hostRuns: () => sessionQueueRuntime.current.hostRuns,
       queueDrainer: () => sessionQueueRuntime.current.queueDrainer,
       inHost: () => sessionsRuntime.current.inHost,
-      desktopWatch: () => sessionQueueRuntime.current.desktopWatch,
-      desktopSnapshot: () => sessionsRuntime.current.desktopSnapshot,
       genericAcp: () => devicesRuntime.genericAcp,
       stewards: () => stewardsRuntime.current.stewards,
       conversationDesktop: () => socialRuntime.current.conversationDesktop,
       models: () => projectsRuntime.models,
       commandService: () => commandsRuntime.commandService,
-      catchUp: () => sessionViewsRuntime.catchUp,
       projectSessionList: () => sessionListRuntime.current.projectSessionList,
       social: () => socialRuntime.current.social,
       tunnelsOverride: () => tunnelsOverride,
@@ -146,15 +146,11 @@ export async function createHostServer(
       buildIdentity: () => workspacesRuntime.buildIdentity,
       namedProjects: () => assistantRuntime.current.namedProjects,
       readSessionView: () => sessionViewsRuntime.readSessionView,
-      desktopView: () => sessionViewsRuntime.desktopView,
-      desktopSync: () => sessionViewsRuntime.desktopSync,
-      desktopRecheckMs: () => projectsRuntime.desktopRecheckMs,
       transcriptPages: () => projectsRuntime.transcriptPages,
       transfers: () => projectsRuntime.transfers,
       revisionWaits: () => projectsRuntime.revisionWaits,
       sessionSourceEpoch: () => sessionListRuntime.current.sessionSourceEpoch,
       attachmentOwnership: () => sessionsRuntime.current.attachmentOwnership,
-      featureMetaStable: () => sessionsRuntime.current.featureMetaStable,
       questionBinding: () => sessionServicesRuntime.questionBinding,
       crews: () => crewsRuntime.crews,
       touchTerminalWorkspace: () => devicesRuntime.touchTerminalWorkspace,
@@ -286,18 +282,11 @@ export async function createHostServer(
       projectChangeSnapshot: () => sessionListRuntime.current.projectChangeSnapshot,
       taskChangeEtag: () => sessionListRuntime.current.taskChangeEtag,
       gitWatches: () => projectsRuntime.gitWatches,
-      desktopDelete: () => sessionsRuntime.current.desktopDelete,
       remoteActivity: () => sessionsRuntime.current.remoteActivity,
       invalidateSessionCopies: () => subscriptionsRuntime.invalidateSessionCopies,
       invalidateModelCatalog: () => subscriptionsRuntime.invalidateModelCatalog,
-      withinBeat: () => sessionLeasesRuntime.withinBeat,
-      desktopCommandDelivery: () => sessionServicesRuntime.desktopCommandDelivery,
-      renewRunLeases: () => sessionLeasesRuntime.renewRunLeases,
-      heartbeatEffects: () => sessionLeasesRuntime.heartbeatEffects,
+      withinBeat: () => heartbeatBudget.withinBeat,
       providerInbox: () => conversationRuntime.providerInbox,
-      adoptedChanges: () => sessionsRuntime.current.adoptedChanges,
-      renewQueueLeases: () => sessionLeasesRuntime.renewQueueLeases,
-      writerTransfers: () => sessionsRuntime.current.writerTransfers,
       sessionQueueService: () => sessionServicesRuntime.sessionQueueService,
       scopedDesktopCall: () => socialRuntime.current.scopedDesktopCall,
       desktopSigningSecret: () => socialRuntime.current.desktopSigningSecret,
@@ -334,9 +323,6 @@ export async function createHostServer(
       observationCoverage: () => assistantNativeRuntime.observationCoverage,
     },
     {
-      heartbeatEffects: (value) => {
-        sessionLeasesRuntime.heartbeatEffects = value;
-      },
       closing: (value) => {
         httpRuntime.closing = value;
       },
@@ -378,7 +364,7 @@ export async function createHostServer(
   await bootPhase("runtime-session-queue", () =>
     createSessionQueueRuntime(dependencies, sessionQueueRuntime.publish),
   );
-  const sessionLeasesRuntime = createSessionLeasesRuntime(dependencies);
+  const heartbeatBudget = createHeartbeatBudget();
   const sessionViewsRuntime = createSessionViewsRuntime(dependencies);
   const projectsRuntime = createProjectsRuntime(dependencies);
   const crewsRuntime = createCrewsRuntime(dependencies);
@@ -389,6 +375,7 @@ export async function createHostServer(
   );
   const pushRuntime = createPushRuntime(dependencies);
   const conversationRuntime = createConversationRuntime(dependencies);
+  const desktopRecordsRuntime = createDesktopRecordsRuntime(dependencies);
   const mobileRuntime = createMobileRuntime(dependencies);
   const environmentRuntime = createEnvironmentRuntime(dependencies);
   const sessionServicesRuntime = createSessionServicesRuntime(dependencies);
@@ -424,6 +411,9 @@ export async function createHostServer(
     tunnels: mobileRuntime.tunnels,
     tunnelIngress: httpRuntime.tunnelIngress,
     terminals,
+    desktopImport: desktopRecordsRuntime.desktopImport,
+    sessionSearch: desktopRecordsRuntime.sessionSearch,
+    reminderDelivery: desktopRecordsRuntime.reminderDelivery,
     runtimeLogAccess: socialRuntime.current.runtimeLogAccess,
     conversationAccess: socialRuntime.current.conversationAccess,
     closeResources: lifecycleRuntime.current.closeResources,

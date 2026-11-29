@@ -6,8 +6,6 @@ import type { WorkExecutor, WorkHelpers } from "../../../shared/model/host-contr
 import type { Recipe, RecipeInstance } from "./automationRecipe";
 import { dateTimeFormat } from "../../../shared/lib/intl";
 import { formatDate, t } from "../../../shared/i18n/core";
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import type { HarnessId, RuntimeMode } from "../../sessions/model/session";
 import type { SshRunStatus } from "../../connections/model/sshRunbooks";
 import type { HostAutomation } from "./hostAutomations";
@@ -24,9 +22,6 @@ export {
   nextAutomationRunAt,
   type AutomationScheduleKind,
 } from "./automationSchedule";
-
-export const AUTOMATIONS_CHANGED = "bycoda:automations-changed";
-const LOCAL_CHANGED = "bycoda:automations-local-changed";
 
 export type AutomationWorkspaceMode = "current" | "worktree" | "existing";
 export type AutomationTriggerKind =
@@ -430,7 +425,7 @@ export function newAutomationDraft(
     missedRunGraceMinutes: 720,
     maxRunMinutes: 0,
     maxRunsPerDay: 0,
-    runInBackground: false,
+    runInBackground: true,
     enabled: true,
   };
 }
@@ -506,176 +501,9 @@ export function draftFromAutomation(automation: Automation): AutomationDraft {
     missedRunGraceMinutes: automation.missedRunGraceMinutes,
     maxRunMinutes: automation.maxRunMinutes ?? 0,
     maxRunsPerDay: automation.maxRunsPerDay ?? 0,
-    runInBackground: automation.host != null,
+    runInBackground: true,
     enabled: automation.enabled,
   };
-}
-
-let cachedAutomations: Automation[] | null = null;
-let automationsRevision = 0;
-
-/** Last successful list, for an immediate first render while refreshing. */
-export function peekAutomations(): Automation[] | null {
-  return cachedAutomations;
-}
-
-export async function listAutomations(): Promise<Automation[]> {
-  const revision = automationsRevision;
-  const next = await invoke<Automation[]>("automations_list");
-  if (revision !== automationsRevision) return cachedAutomations ?? listAutomations();
-  cachedAutomations = next;
-  return next;
-}
-
-export async function saveAutomation(draft: AutomationDraft): Promise<Automation> {
-  const {
-    runInBackground: _local,
-    backgroundChosen: _chosen,
-    ...synced
-  } = applyTriggers(draft, draft.triggers);
-  const automation: AutomationUpsert = {
-    ...synced,
-    id: synced.id ?? crypto.randomUUID(),
-    nextRunAt: nextTriggersRunAt(synced.triggers),
-  };
-  const saved = await invoke<Automation>("automations_upsert", { automation });
-  emitLocalChange({ upsert: saved });
-  return saved;
-}
-
-export async function setAutomationEnabled(
-  automation: Automation,
-  enabled: boolean,
-): Promise<Automation> {
-  return saveAutomation({ ...draftFromAutomation(automation), enabled });
-}
-
-export async function deleteAutomation(id: string): Promise<void> {
-  await invoke("automations_delete", { id });
-  emitLocalChange({ deletedId: id });
-}
-
-export function listAutomationRuns(automationId: string): Promise<AutomationRun[]> {
-  return invoke("automation_runs_list", { automationId });
-}
-
-export function recoverAutomationRuns(
-  startedBefore: number,
-  now = Date.now(),
-): Promise<DueAutomationRun[]> {
-  return invoke("automation_runs_recover", { startedBefore, now });
-}
-
-export async function createManualAutomationRun(automationId: string): Promise<AutomationRun> {
-  const run = await invoke<AutomationRun>("automation_run_now", {
-    automationId,
-    now: Date.now(),
-  });
-  emitLocalChange();
-  return run;
-}
-
-export async function claimDueAutomations(now = Date.now()): Promise<DueAutomationRun[]> {
-  const automations = await listAutomations();
-  const due = automations.filter(
-    (automation) =>
-      automation.enabled &&
-      automationTriggers(automation).some((trigger) => trigger.kind === "time") &&
-      automation.nextRunAt <= now,
-  );
-  const claimed: DueAutomationRun[] = [];
-  for (const automation of due) {
-    const triggers = automationTriggers(automation);
-    for (const occurrence of overdueTriggerOccurrences(triggers, automation.nextRunAt, now)) {
-      let result: DueAutomationRun | null;
-      try {
-        result = await invoke<DueAutomationRun | null>("automations_claim_due", {
-          automationId: automation.id,
-          expectedNextRunAt: automation.nextRunAt,
-          scheduledFor: occurrence.scheduledFor,
-          nextRunAt: occurrence.nextRunAt,
-          now,
-        });
-      } catch {
-        // Keep earlier successful claims launchable. This occurrence remains
-        // due because the backend transaction did not accept it.
-        break;
-      }
-      if (!result) break;
-      if (result.run.status === "pending") claimed.push(result);
-    }
-  }
-  if (due.length > 0) emitLocalChange();
-  return claimed;
-}
-
-export async function updateAutomationRun(
-  runId: string,
-  status: AutomationRunStatus,
-  options: {
-    sessionId?: string;
-    error?: string;
-    execution?: ModelRoutingTarget;
-    maxRunMinutes?: number;
-  } = {},
-): Promise<AutomationRun> {
-  const run = await invoke<AutomationRun>("automation_run_update", {
-    runId,
-    status,
-    sessionId: options.sessionId ?? null,
-    execution: options.execution ?? null,
-    maxRunMinutes: options.maxRunMinutes ?? null,
-    error: options.error ?? null,
-    now: Date.now(),
-  });
-  emitLocalChange();
-  return run;
-}
-
-export function notifyAutomationsChanged() {
-  emitLocalChange();
-}
-
-export type AutomationChange = { upsert: Automation } | { deletedId: string };
-
-export function subscribeAutomations(onChange: (change?: AutomationChange) => void): () => void {
-  const onLocal = (event: Event) =>
-    onChange((event as CustomEvent<AutomationChange | undefined>).detail);
-  window.addEventListener(LOCAL_CHANGED, onLocal);
-  let disposed = false;
-  let unlisten: (() => void) | undefined;
-  void listen(AUTOMATIONS_CHANGED, () => {
-    automationsRevision++;
-    cachedAutomations = null;
-    onChange();
-  })
-    .then((stop) => {
-      if (disposed) stop();
-      else unlisten = stop;
-    })
-    .catch(() => undefined);
-  return () => {
-    disposed = true;
-    unlisten?.();
-    window.removeEventListener(LOCAL_CHANGED, onLocal);
-  };
-}
-
-export function applyAutomationChange(
-  entries: Automation[],
-  change: AutomationChange,
-): Automation[] {
-  if ("deletedId" in change) return entries.filter((entry) => entry.id !== change.deletedId);
-  return entries.some((entry) => entry.id === change.upsert.id)
-    ? entries.map((entry) => (entry.id === change.upsert.id ? change.upsert : entry))
-    : [...entries, change.upsert];
-}
-
-function emitLocalChange(change?: AutomationChange) {
-  automationsRevision++;
-  cachedAutomations =
-    cachedAutomations && change ? applyAutomationChange(cachedAutomations, change) : null;
-  window.dispatchEvent(new CustomEvent(LOCAL_CHANGED, { detail: change }));
 }
 
 function formatClock(value: string): string {

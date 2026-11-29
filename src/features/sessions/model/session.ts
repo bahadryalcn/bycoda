@@ -705,14 +705,6 @@ export type Session = {
   adoptedRunId?: string;
   /** Ownership generation projected from the validated Host snapshot this mirror applied. */
   adoptedAuthorityGeneration?: number;
-  /** A host mirror was rejected; the local transcript is intact. In-memory: after
-   * a restart only the record (`adoptedDivergence`) returns, and the next pass
-   * that reaches the host proves the conflict again before it locks sending. */
-  adoptedSyncConflict?: boolean;
-  /** The proven divergence from this computer's host copy that was flagged, and
-   * whether the user chose to keep this version. Persisted so a restart neither
-   * repeats the notice nor answers it. */
-  adoptedDivergence?: AdoptedDivergence;
   /** The transcript this computer and its host last agreed on, so the next
    * comparison knows which side changed since. Persisted. */
   adoptedBase?: import("../../sync/model/conversationHead").ConversationHead;
@@ -722,15 +714,6 @@ export type Session = {
   rewindHistoryTruncated?: boolean;
   /** One-shot replay context, derived only from the retained transcript prefix. */
   pendingContextReplay?: string;
-};
-
-/** `key` names one divergence by the content that differs; `keep` records the
- * user's choice to keep this computer's version for it. */
-export type AdoptedDivergence = {
-  key: string;
-  keep?: true;
-  /** The host's transcript when this was flagged; keeping this version agrees on it. */
-  hostHead?: import("../../sync/model/conversationHead").ConversationHead;
 };
 
 export type PendingHarnessSwitch = {

@@ -5,7 +5,6 @@ import {
   type CommandServicePorts,
   type CommandQueueSnapshot,
 } from "./service";
-import { DesktopLive } from "../../desktop/desktopLive";
 import { refuseHost } from "../context";
 import { StoreDatabase } from "../../store-db";
 import { SessionQueues } from "../../sessions/session-queue";
@@ -33,11 +32,6 @@ function setup() {
       receiptStatus: vi.fn(async () => undefined),
       bindSteerClaim: vi.fn(async () => {}),
       settleSteerReceipt: vi.fn(async () => {}),
-      desktopCommandStatus: vi.fn(async () => undefined),
-      acceptDesktopCommand: vi.fn(async (input, revalidate) => {
-        await revalidate();
-        return input.receipt;
-      }),
       transaction: vi.fn(async (operation) => {
         events.push("transaction:start");
         const value = await operation();
@@ -46,16 +40,12 @@ function setup() {
       }),
       readView: vi.fn(async () => ({ revision: 8 })),
       modelTarget: vi.fn(async () => ({ harness: "codex", model: "model", modelSettings: {} })),
-      adopt: vi.fn(async () => {
-        events.push("adopt");
-      }),
       touchWorkspace: vi.fn(async () => {
         events.push("touch");
       }),
     },
     execution: {
       steerDelivery: vi.fn(async () => "delivered" as const),
-      commandSignature: (command) => JSON.stringify(command),
       persistenceReady: vi.fn(() => true),
       validateCommand: vi.fn(() => {
         events.push("validate");
@@ -109,24 +99,6 @@ function setup() {
       leaseHeld: vi.fn((holder, detail) =>
         Object.assign(new Error(detail), { code: "LEASE_HELD", holder }),
       ),
-    },
-    nativeProjection: {
-      watch: vi.fn(async () => undefined),
-      alive: vi.fn(() => true),
-      prepareDesktop: vi.fn(async (command) => ({
-        commandId: command.commandId,
-        clientId: "client",
-        sessionId: command.sessionId,
-        ownerId: "page",
-        delivery: JSON.stringify(command),
-        revalidate: async () => {},
-        current: () => true,
-      })),
-      trackDesktop: vi.fn(),
-      withRetiredWriters: vi.fn(async (_id, operation) => {
-        events.push("retire");
-        return operation();
-      }),
     },
     crews: {
       ownerDirective: vi.fn(async () => {
@@ -215,7 +187,6 @@ describe("command domain admission", () => {
     await service.dispatch(send, auth);
     expect(ports.crews.managedSessionRefusal).toHaveBeenCalledWith("s", "send");
     expect(ports.execution.command).toHaveBeenCalledTimes(1);
-    expect(ports.nativeProjection.withRetiredWriters).toHaveBeenCalled();
   });
   it("refuses conversation commands on a crew-managed session except from the crew service", async () => {
     const { service, ports, auth } = setup();
@@ -229,35 +200,10 @@ describe("command domain admission", () => {
     await service.dispatch(send, { ...auth, principalId: "crew:run" });
     expect(ports.execution.command).toHaveBeenCalledTimes(1);
   });
-  it("rejects desktop control without a principal before preparing an offer", async () => {
-    const { service, ports } = setup();
-    vi.mocked(ports.nativeProjection.watch).mockResolvedValue({ revision: 8, running: true });
-    await expect(
-      service.dispatch(
-        { type: "cancel", sessionId: "s", commandId: "c", runId: "desktop" },
-        { authorized: async () => true },
-      ),
-    ).rejects.toThrow(/principal/);
-    expect(ports.nativeProjection.prepareDesktop).not.toHaveBeenCalled();
-    expect(ports.repository.acceptDesktopCommand).not.toHaveBeenCalled();
-  });
-  it("returns an existing scoped desktop receipt without recreating a delivery", async () => {
-    const { service, ports, auth, receipt } = setup();
-    vi.mocked(ports.repository.desktopCommandStatus).mockResolvedValue(receipt);
-    expect(
-      await service.dispatch(
-        { type: "cancel", sessionId: "s", commandId: "c", runId: "desktop" },
-        auth,
-      ),
-    ).toEqual(receipt);
-    expect(ports.nativeProjection.prepareDesktop).not.toHaveBeenCalled();
-    expect(ports.execution.command).not.toHaveBeenCalled();
-  });
   it("lets verified live control reach the engine when persistence blocks outer transactions", async () => {
     const { service, ports, auth } = setup();
     vi.mocked(ports.execution.persistenceReady).mockReturnValue(false);
     vi.mocked(ports.repository.transaction).mockRejectedValue(new Error("writes blocked"));
-    vi.mocked(ports.repository.adopt).mockRejectedValue(new Error("adoption blocked"));
     const unconfirmed = Object.assign(new Error("control sent without receipt"), {
       code: "HOST_CONTROL_RECEIPT_UNCONFIRMED",
       controlApplied: true,
@@ -267,7 +213,6 @@ describe("command domain admission", () => {
       service.dispatch({ type: "cancel", sessionId: "s", commandId: "c", runId: "run" }, auth),
     ).rejects.toBe(unconfirmed);
     expect(ports.execution.command).toHaveBeenCalledOnce();
-    expect(ports.repository.adopt).not.toHaveBeenCalled();
     expect(ports.repository.transaction).not.toHaveBeenCalled();
     expect(ports.crews.ownerDirective).not.toHaveBeenCalled();
   });
@@ -290,7 +235,6 @@ describe("command domain admission", () => {
   ])("rejects malformed command metadata before adoption or execution", async (command) => {
     const { service, ports, auth } = setup();
     await expect(service.dispatch(command, auth)).rejects.toThrow();
-    expect(ports.repository.adopt).not.toHaveBeenCalled();
     expect(ports.execution.command).not.toHaveBeenCalled();
   });
   it("validates note semantics before a slash command or adoption can run", async () => {
@@ -308,7 +252,6 @@ describe("command domain admission", () => {
         auth,
       ),
     ).rejects.toThrow("note context");
-    expect(ports.repository.adopt).not.toHaveBeenCalled();
     expect(ports.execution.clearConversation).not.toHaveBeenCalled();
   });
   it("preserves legacy HTTP's ignored top-level metadata while validating every known command field", async () => {
@@ -339,20 +282,17 @@ describe("command domain admission", () => {
     });
     await expect(service.dispatch(raw, auth, { legacy: true })).rejects.toThrow("note context");
     expect(ports.execution.validateCommand).toHaveBeenCalledWith(raw);
-    expect(ports.repository.adopt).not.toHaveBeenCalled();
   });
   it("reconciles an accepted contextual receipt before checking a changed source", async () => {
     const { service, ports, receipt, auth } = setup();
     vi.mocked(ports.repository.receiptStatus).mockResolvedValue(receipt);
     expect(await service.dispatch(contextual, auth)).toEqual(receipt);
     expect(ports.execution.previewContextual).not.toHaveBeenCalled();
-    expect(ports.repository.adopt).not.toHaveBeenCalled();
   });
   it("blocks stale contextual review before adopting or executing", async () => {
     const { service, ports, auth } = setup();
     vi.mocked(ports.execution.previewContextual).mockResolvedValue({ digest: "changed" });
     await expect(service.dispatch(contextual, auth)).rejects.toThrow("reviewed context changed");
-    expect(ports.repository.adopt).not.toHaveBeenCalled();
   });
   it("reaps stale claims then surfaces the current owning desktop as a not-sent LEASE_HELD", async () => {
     const { service, ports, queue, auth } = setup();
@@ -521,8 +461,6 @@ describe("command domain admission", () => {
       "validate",
       "lease",
       "lease",
-      "adopt",
-      "retire",
       "transaction:start",
       "command",
       "consumed",
@@ -561,7 +499,6 @@ describe("command domain admission", () => {
         vi.mocked(ports.queue.sameModelTarget).mockReturnValue(false);
       }
       await expect(service.dispatch(command, auth)).rejects.toThrow("changed");
-      expect(ports.repository.adopt).not.toHaveBeenCalled();
       expect(ports.execution.command).not.toHaveBeenCalled();
     },
   );
@@ -597,165 +534,6 @@ describe("command domain admission", () => {
       }),
     ).resolves.toMatchObject({ revision: 9 });
   });
-  it.each(["steer", "rewind"] as const)(
-    "blocks %s while the native desktop owns a running turn",
-    async (type) => {
-      const { service, ports, auth } = setup();
-      vi.mocked(ports.nativeProjection.watch).mockResolvedValue({ revision: 8, running: true });
-      const command =
-        type === "steer"
-          ? { ...send, type, runId: "run" }
-          : { type, sessionId: "s", commandId: "c", blockId: "a" };
-      await expect(service.dispatch(command, auth)).rejects.toThrow("desktop-owned");
-      expect(ports.repository.adopt).not.toHaveBeenCalled();
-    },
-  );
-  it("delivers desktop turn controls to the native owner without Host adoption", async () => {
-    const { service, ports, auth } = setup();
-    vi.mocked(ports.nativeProjection.watch).mockResolvedValue({ revision: 8, running: true });
-    const cancel = { type: "cancel", sessionId: "s", commandId: "c", runId: "run" };
-    expect(await service.dispatch(cancel, auth)).toEqual({
-      commandId: "c",
-      sessionId: "s",
-      revision: 8,
-    });
-    expect(ports.nativeProjection.prepareDesktop).toHaveBeenCalledWith(cancel, auth);
-    expect(ports.repository.adopt).not.toHaveBeenCalled();
-    vi.mocked(ports.nativeProjection.alive).mockReturnValue(false);
-    await expect(service.dispatch(cancel, auth)).rejects.toThrow("isn't responding");
-    expect(ports.nativeProjection.prepareDesktop).toHaveBeenCalledOnce();
-  });
-  it.each([false, true])(
-    "preserves the exact original approval occurrence through %s legacy admission",
-    async (legacy) => {
-      const { service, ports, auth } = setup();
-      vi.mocked(ports.nativeProjection.watch).mockResolvedValue({ revision: 8, running: true });
-      const command = {
-        type: "approve",
-        sessionId: "s",
-        commandId: "approve-original",
-        runId: "desktop",
-        requestId: 7,
-        approvalOccurrenceId: "7e1c4dc0-6f53-4a8c-b8d8-000000000001",
-        decision: "allow",
-      };
-      expect(
-        await service.dispatch(
-          legacy ? { ...command, ignoredLegacyField: "ignored" } : command,
-          auth,
-          { legacy },
-        ),
-      ).toEqual({ commandId: command.commandId, sessionId: "s", revision: 8 });
-      expect(ports.nativeProjection.prepareDesktop).toHaveBeenCalledExactlyOnceWith(command, auth);
-      expect(ports.execution.command).not.toHaveBeenCalled();
-      expect(ports.repository.adopt).not.toHaveBeenCalled();
-    },
-  );
-  it("refuses session consent for a desktop-owned approval", async () => {
-    const { service, ports, auth } = setup();
-    vi.mocked(ports.nativeProjection.watch).mockResolvedValue({ revision: 8, running: true });
-    await expect(
-      service.dispatch(
-        {
-          type: "approve",
-          sessionId: "s",
-          commandId: "approve-desktop",
-          runId: "desktop",
-          requestId: 7,
-          approvalOccurrenceId: "7e1c4dc0-6f53-4a8c-b8d8-000000000001",
-          decision: "allow",
-          allowForSession: true,
-        },
-        auth,
-      ),
-    ).rejects.toThrow("Session grants require the original Host tool request");
-    expect(ports.nativeProjection.prepareDesktop).not.toHaveBeenCalled();
-    expect(ports.repository.adopt).not.toHaveBeenCalled();
-    expect(ports.execution.command).not.toHaveBeenCalled();
-  });
-
-  it("refuses approval admission without an original occurrence and preserves revoked authority", async () => {
-    const { service, ports, auth, revoke } = setup();
-    vi.mocked(ports.nativeProjection.watch).mockResolvedValue({ revision: 8, running: true });
-    const command = {
-      type: "approve",
-      sessionId: "s",
-      commandId: "approve-original",
-      runId: "desktop",
-      requestId: 7,
-      decision: "allow",
-    };
-    await expect(service.dispatch(command, auth)).rejects.toThrow("identity is missing or invalid");
-    expect(ports.nativeProjection.prepareDesktop).not.toHaveBeenCalled();
-    vi.mocked(ports.nativeProjection.watch).mockImplementation(async () => {
-      revoke();
-      return { revision: 8, running: true };
-    });
-    await expect(
-      service.dispatch(
-        { ...command, approvalOccurrenceId: "7e1c4dc0-6f53-4a8c-b8d8-000000000001" },
-        auth,
-      ),
-    ).rejects.toThrow();
-    expect(ports.nativeProjection.prepareDesktop).not.toHaveBeenCalled();
-    expect(ports.execution.command).not.toHaveBeenCalled();
-  });
-  it("refuses a Host-visible same-ID replacement before transient desktop acceptance", async () => {
-    const { service, ports, auth } = setup();
-    const live = new DesktopLive();
-    const original = "7e1c4dc0-6f53-4a8c-b8d8-000000000001",
-      replacement = "7e1c4dc0-6f53-4a8c-b8d8-000000000002";
-    const publish = (occurrenceId: string) =>
-      live.beat({
-        clientId: "owner",
-        sessions: [
-          {
-            id: "s",
-            busy: true,
-            pending: [
-              {
-                id: "approval",
-                role: "approval",
-                text: "Original",
-                approval: { requestId: 7, occurrenceId },
-              },
-            ],
-          },
-        ],
-      });
-    publish(original);
-    vi.mocked(ports.nativeProjection.watch).mockResolvedValue({ revision: 8, running: true });
-    vi.mocked(ports.nativeProjection.prepareDesktop).mockImplementation(async (command) => {
-      live.enqueue(command);
-      return {
-        commandId: command.commandId,
-        clientId: "client",
-        sessionId: command.sessionId,
-        ownerId: "page",
-        delivery: JSON.stringify(command),
-        revalidate: async () => {},
-        current: () => true,
-      };
-    });
-    const command = {
-      type: "approve",
-      sessionId: "s",
-      commandId: "approve-A",
-      runId: "desktop",
-      requestId: 7,
-      approvalOccurrenceId: original,
-      decision: "allow",
-    };
-    await service.dispatch(command, auth);
-    publish(replacement);
-    await expect(service.dispatch({ ...command, commandId: "late-A" }, auth)).rejects.toThrow(
-      "changed or is already resolved",
-    );
-    expect(publish(replacement).commands).toEqual([
-      expect.objectContaining({ id: "approve-A", approvalOccurrenceId: original }),
-    ]);
-    expect(ports.execution.command).not.toHaveBeenCalled();
-  });
   it("reconciles an existing Host approval receipt through its exact engine signature after desktop adoption", async () => {
     const { service, ports, auth, receipt } = setup();
     const command = {
@@ -768,18 +546,14 @@ describe("command domain admission", () => {
       decision: "allow",
     };
     vi.mocked(ports.repository.receiptStatus).mockResolvedValue(receipt);
-    vi.mocked(ports.nativeProjection.watch).mockResolvedValue({ revision: 8, running: true });
     expect(await service.dispatch(command, auth)).toEqual(receipt);
     expect(ports.execution.command).toHaveBeenCalledExactlyOnceWith(command, auth);
-    expect(ports.nativeProjection.prepareDesktop).not.toHaveBeenCalled();
-    expect(ports.repository.adopt).not.toHaveBeenCalled();
     vi.mocked(ports.execution.command).mockRejectedValue(
       new Error("Command ID was reused with different content"),
     );
     await expect(service.dispatch({ ...command, decision: "deny" }, auth)).rejects.toThrow(
       "different content",
     );
-    expect(ports.nativeProjection.prepareDesktop).not.toHaveBeenCalled();
   });
   it("requires an empty queue before clearing or rewinding", async () => {
     const { service, ports, auth } = queuedSetup();
@@ -798,26 +572,6 @@ describe("command domain admission", () => {
     await service.dispatch({ type: "rewind", sessionId: "s", commandId: "r", blockId: "a" }, auth);
     expect(ports.execution.clearConversation).toHaveBeenCalledOnce();
     expect(ports.execution.rewind).toHaveBeenCalledOnce();
-    expect(ports.execution.command).not.toHaveBeenCalled();
-  });
-  it("cannot execute until native writer retirement has acknowledged", async () => {
-    const { service, ports, auth } = setup();
-    vi.mocked(ports.nativeProjection.withRetiredWriters).mockRejectedValue(
-      new Error("retirement not acknowledged"),
-    );
-    await expect(service.dispatch(send, auth)).rejects.toThrow("retirement not acknowledged");
-    expect(ports.execution.command).not.toHaveBeenCalled();
-    expect(ports.crews.ownerDirective).not.toHaveBeenCalled();
-  });
-  it("rechecks authority inside the admission transaction after retirement wait", async () => {
-    const { service, ports, auth, revoke } = setup();
-    vi.mocked(ports.nativeProjection.withRetiredWriters).mockImplementation(
-      async (_id, operation) => {
-        revoke();
-        return operation();
-      },
-    );
-    await expect(service.dispatch(send, auth)).rejects.toThrow("revoked");
     expect(ports.execution.command).not.toHaveBeenCalled();
   });
   it("finishes receipt/queue/directive admission when cancellation arrives after acceptance", async () => {
@@ -842,7 +596,6 @@ describe("command domain admission", () => {
       auth,
     );
     expect(ports.queue.kick).toHaveBeenCalledWith("s");
-    expect(ports.nativeProjection.withRetiredWriters).not.toHaveBeenCalled();
   });
   it("propagates execution failures without consuming a queued message or directive", async () => {
     const { service, ports, command, auth } = queuedSetup();

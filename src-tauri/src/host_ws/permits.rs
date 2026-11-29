@@ -164,14 +164,6 @@ impl Permits {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
-    #[cfg(test)]
-    pub(super) fn with_state_lock_for_test<T>(
-        &self,
-        action: impl FnOnce(&mut dyn FnMut(&Value)) -> T,
-    ) -> T {
-        let mut state = self.lock();
-        action(&mut |target| Self::revoke_resource(&mut state, target))
-    }
     fn prune(state: &mut State) {
         state.grants.retain(|_, grant| grant.live());
         state

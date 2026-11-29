@@ -38,9 +38,6 @@
     "host/host-notes-admission.ts": {
       "loose-host-file": 1
     },
-    "host/host-notes-async.ts": {
-      "loose-host-file": 1
-    },
     "host/lifecycle-state.ts": {
       "loose-host-file": 1
     },
@@ -93,7 +90,7 @@
       "loose-host-file": 1
     },
     "src/features/agent-app/model/agentApp.ts": {
-      "cross-feature-deep-import": 11
+      "cross-feature-deep-import": 9
     },
     "src/features/agent-app/model/sessionConversation.ts": {
       "cross-feature-deep-import": 3
@@ -157,16 +154,13 @@
       "cross-feature-deep-import": 2
     },
     "src/features/automations/hooks/useAutomationFolderOptions.ts": {
-      "cross-feature-deep-import": 3
+      "cross-feature-deep-import": 1
     },
     "src/features/automations/hooks/useHostAutomations.ts": {
       "cross-feature-deep-import": 1
     },
     "src/features/automations/model/assistantAutomationSelection.ts": {
       "cross-feature-deep-import": 1
-    },
-    "src/features/automations/model/automationEvents.ts": {
-      "cross-feature-deep-import": 5
     },
     "src/features/automations/model/automations.ts": {
       "cross-feature-deep-import": 2
@@ -183,9 +177,6 @@
     "src/features/automations/model/machineSnapshot.ts": {
       "cross-feature-deep-import": 3
     },
-    "src/features/automations/model/workspaceAutomationEvents.ts": {
-      "cross-feature-deep-import": 4
-    },
     "src/features/automations/ui/AutomationAssistant.tsx": {
       "cross-feature-deep-import": 5
     },
@@ -195,9 +186,6 @@
     "src/features/automations/ui/TriggerEditor.tsx": {
       "cross-feature-deep-import": 2
     },
-    "src/features/connections/model/adoptedSessions.ts": {
-      "cross-feature-deep-import": 3
-    },
     "src/features/connections/model/buildCompatibility.ts": {
       "cross-feature-deep-import": 1
     },
@@ -205,15 +193,12 @@
       "cross-feature-deep-import": 2
     },
     "src/features/connections/model/protocol.ts": {
-      "cross-feature-deep-import": 5
+      "cross-feature-deep-import": 4
     },
     "src/features/connections/model/queueState.ts": {
       "cross-feature-deep-import": 1
     },
     "src/features/connections/model/remoteOutbox.ts": {
-      "cross-feature-deep-import": 1
-    },
-    "src/features/connections/model/remoteOutboxDatabase.ts": {
       "cross-feature-deep-import": 1
     },
     "src/features/connections/model/remoteSessionActions.ts": {
@@ -225,20 +210,14 @@
     "src/features/connections/model/remoteShellState.ts": {
       "cross-feature-deep-import": 1
     },
-    "src/features/connections/model/runLeaseClient.ts": {
-      "cross-feature-deep-import": 1
-    },
     "src/features/connections/model/sharedQueue.ts": {
       "cross-feature-deep-import": 2
     },
     "src/features/connections/model/sshSnippets.ts": {
       "cross-feature-deep-import": 1
     },
-    "src/features/connections/model/useAdoptedSessions.ts": {
-      "cross-feature-deep-import": 1
-    },
     "src/features/connections/model/useDesktopLive.ts": {
-      "cross-feature-deep-import": 5
+      "cross-feature-deep-import": 4
     },
     "src/features/connections/model/workspaceUrls.ts": {
       "cross-feature-deep-import": 2
@@ -867,7 +846,7 @@
       "cross-feature-deep-import": 1
     },
     "src/features/quick-composer/main.tsx": {
-      "cross-feature-deep-import": 4,
+      "cross-feature-deep-import": 3,
       "feature-imports-app": 2,
       "loose-feature-file": 1
     },
@@ -942,7 +921,7 @@
       "cross-feature-deep-import": 2
     },
     "src/features/sessions/data/sessionStore.ts": {
-      "cross-feature-deep-import": 4,
+      "cross-feature-deep-import": 3,
       "feature-imports-app": 1
     },
     "src/features/sessions/import/importRunner.ts": {
@@ -1009,7 +988,7 @@
       "cross-feature-deep-import": 1
     },
     "src/features/sessions/model/session.ts": {
-      "cross-feature-deep-import": 6
+      "cross-feature-deep-import": 5
     },
     "src/features/sessions/model/sessionFolderCommand.ts": {
       "cross-feature-deep-import": 1
@@ -1492,11 +1471,8 @@
     "src/features/workspace/ui/WorkspacePicker.tsx": {
       "cross-feature-deep-import": 5
     },
-    "src/features/workspaces/model/nativeManagedTurn.ts": {
-      "cross-feature-deep-import": 3
-    },
     "src/features/workspaces/model/rewindClient.ts": {
-      "cross-feature-deep-import": 6
+      "cross-feature-deep-import": 4
     },
     "src/features/workspaces/model/sessionWorkspace.ts": {
       "cross-feature-deep-import": 1
@@ -1514,7 +1490,7 @@
       "cross-feature-deep-import": 1
     },
     "src/features/workspaces/ui/SessionWorkspaceActions.tsx": {
-      "cross-feature-deep-import": 7
+      "cross-feature-deep-import": 6
     },
     "src/features/workspaces/ui/WorkspacePolicySettings.tsx": {
       "cross-feature-deep-import": 2
@@ -1562,7 +1538,7 @@
       "foundation-imports-app": 2
     },
     "src/integrations/harness/core/registry.ts": {
-      "foundation-imports-app": 9
+      "foundation-imports-app": 7
     },
     "src/integrations/harness/core/runtimeGuidance.ts": {
       "foundation-imports-app": 1
@@ -1696,9 +1672,6 @@
     "src/integrations/harness/providers/opencode/opencodeProtocol.ts": {
       "foundation-imports-app": 3
     },
-    "src/integrations/harness/providers/opencode/opencodeService.ts": {
-      "foundation-imports-app": 1
-    },
     "src/integrations/harness/providers/opencode/opencodeText.ts": {
       "foundation-imports-app": 2
     },
@@ -1769,9 +1742,6 @@
       "foundation-imports-app": 1
     },
     "src/platform/tauri/fs.ts": {
-      "foundation-imports-app": 2
-    },
-    "src/platform/tauri/turnProbe.ts": {
       "foundation-imports-app": 2
     },
     "src/shared/hooks/useCodeTheme.ts": {

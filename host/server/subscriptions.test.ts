@@ -212,31 +212,6 @@ function environmentRuntime() {
   return { runtime, state, live, events, open };
 }
 
-it("refreshes only the project of an unsubscribed Host session on a desktop beat (#825)", async () => {
-  const { runtime, state, live } = environmentRuntime();
-  const invalidate = vi.spyOn(runtime.subscriptionHub, "invalidate");
-  runtime.streamProjectVersions.set("a", 1);
-  runtime.streamProjectVersions.set("b", 1);
-  state.sessionProjects.set("host-session", "a");
-
-  try {
-    live.onChange!(["host-session"]);
-    await vi.waitFor(() =>
-      expect(invalidate).toHaveBeenCalledWith({ kind: "project", projectId: "a" }),
-    );
-    expect(invalidate).not.toHaveBeenCalledWith({ kind: "project", projectId: "b" });
-
-    invalidate.mockClear();
-    live.onChange!(["desktop-only-session"]);
-    await vi.waitFor(() =>
-      expect(invalidate).toHaveBeenCalledWith({ kind: "project", projectId: "b" }),
-    );
-    expect(invalidate).toHaveBeenCalledWith({ kind: "project", projectId: "a" });
-  } finally {
-    runtime.unsubscribeChanges();
-  }
-});
-
 it("publishes the whole project directory on the environment stream and keeps the legacy projects field", async () => {
   vi.useFakeTimers();
   try {

@@ -155,10 +155,7 @@ export function useInboxAskRestart(deps: InboxAskRestartDeps) {
         );
         for (const result of released)
           if (result.status === "rejected") console.warn("App operation failed", result.reason);
-        const imagePaths = stopped.blocks.flatMap((block) =>
-          block.role === "image" && block.image ? [block.image.path] : [],
-        );
-        await deleteSession(id, imagePaths);
+        await deleteSession(id);
         const fresh = {
           ...newSession(
             stopped.harness,

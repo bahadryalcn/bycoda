@@ -164,7 +164,7 @@ async function setup() {
     undefined,
     undefined,
     undefined,
-    new DesktopSessions(() => []),
+    new DesktopSessions(),
   );
   const sockets: WebSocket[] = [];
   cleanups.push(async () => {

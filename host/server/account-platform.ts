@@ -45,7 +45,7 @@ export async function createAccountPlatformRuntime(dependencies: Dependencies) {
   const links = new SessionTaskLinks(directory, {
     taskExists: async (id) =>
       (await dependencies.tasks.list(undefined, false)).some((task) => task.id === id),
-    // Covers Host-stored and desktop-only conversations; an unknown id throws.
+    // An unknown id throws.
     sessionExists: async (id) =>
       dependencies.queueSessionKnown(id).then(
         () => true,
@@ -59,7 +59,7 @@ export async function createAccountPlatformRuntime(dependencies: Dependencies) {
     async runState(sessionId) {
       let known: string;
       try {
-        known = await dependencies.queueSessionKnown(sessionId, true);
+        known = await dependencies.queueSessionKnown(sessionId);
       } catch {
         return { exists: false, running: false, queued: 0 };
       }

@@ -15,10 +15,7 @@ import {
   delegationParentOf,
   isDelegatedChildOf,
 } from "../../../features/sessions/model/delegatedAgents";
-import {
-  hostSessionBinding,
-  hostSessionShellSummaries,
-} from "../../../features/connections/public/sessionExecutionBinding";
+import { hostSessionBinding } from "../../../features/connections/public/sessionExecutionBinding";
 import { requestViewDelegated } from "../../../features/sessions/ui/delegatedFocus";
 import { remoteSessionFor } from "../../../features/connections/public/connections";
 import { parseRemotePath } from "../../../features/connections/public/remoteProjects";
@@ -152,24 +149,8 @@ export function useOpenSessionActions({
         try {
           const binding = hostSessionBinding(child);
           if (binding) {
-            const candidates = [...getSessions(), ...hostSessionShellSummaries()];
-            candidateIds = [
-              ...new Set(
-                candidates.flatMap((candidate) => {
-                  const owner = hostSessionBinding({
-                    id: candidate.id,
-                    hostBinding: "hostBinding" in candidate ? candidate.hostBinding : undefined,
-                  });
-                  return owner &&
-                    owner.machineId === binding.machineId &&
-                    owner.environmentId === binding.environmentId &&
-                    owner.projectId === binding.projectId &&
-                    owner.sessionId === delegation.parentSessionId
-                    ? [candidate.id]
-                    : [];
-                }),
-              ),
-            ];
+            // A local session's shell carries the Host's own id, so the parent is addressed directly.
+            candidateIds = [delegation.parentSessionId];
           } else if (parseRemotePath(child.cwd)) {
             if (!remoteSessionFor(child.id)) return false;
             candidateIds = getSessions()

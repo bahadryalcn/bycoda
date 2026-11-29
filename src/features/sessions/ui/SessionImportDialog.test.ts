@@ -13,6 +13,17 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke,
   convertFileSrc: (path: string) => path,
 }));
+// The Host stores imports; route its RPCs through the same spy the discovery commands use.
+vi.mock("../../connections/public/localHost", async (original) => ({
+  ...(await original<typeof import("../../connections/public/localHost")>()),
+  refreshLocalHostSessions: async () => {},
+  localHostRequest: async (method: string, params: Record<string, unknown>) =>
+    method === "sessions.importKeys"
+      ? invoke("session_import_keys")
+      : method === "sessions.import"
+        ? invoke("session_import", params)
+        : undefined,
+}));
 
 function candidate(overrides: Partial<ImportCandidate>): ImportCandidate {
   return {

@@ -37,14 +37,6 @@ export const CLAIM_GRACE_MS = 15000;
 /** Older clients renew their lease only by calling in, and sends can be slow. */
 export const CLAIM_LEGACY_GRACE_MS = 60000;
 /**
- * A lease holder whose queue the host could have sent for this long (the
- * conversation is free, the head is not being sent or edited), without the
- * holder claiming anything, is not making progress (a hung or hidden window):
- * the host stops renewing its lease and sends the row itself. A hidden window
- * answers within a minute, so this is longer than one beat.
- */
-export const QUEUE_STALL_MS = 60000;
-/**
  * A live lease is written again once this much of it is used. Short enough that
  * the slowest documented cadence (a throttled window, ~60 s) always renews with
  * time to spare; long enough that a fast heartbeat does not write per beat.
@@ -64,7 +56,7 @@ type StoredSettled = NonNullable<SharedQueue["settled"]> & {
 type StoredQueue = SharedQueue & {
   holdReason?: string;
 };
-/** Separate durable state: provider snapshots and desktop refreshes cannot erase it. */
+/** Separate durable state: provider snapshots cannot erase it. */
 export class SessionQueues {
   /** Called after a queue was stored or deleted (not for lease renewals). */
   onChange?: (id: string) => void;
@@ -338,21 +330,6 @@ export class SessionQueues {
       this.onChange?.(id);
     });
     return next;
-  }
-  /** Whether the head of the queue could be sent right now by whoever holds it: nothing is in flight or being edited. */
-  async sendable(id: string): Promise<boolean> {
-    return this.db.scope(async () => {
-      await this.ready;
-      const queue = await this.get(id);
-      const head = queue.messages[0];
-      return (
-        !!head &&
-        queue.status === "active" &&
-        !queue.claim &&
-        !queue.editingId &&
-        !head.deliveryUnknown
-      );
-    });
   }
   /** A lease for `holder`: a new epoch unless the holder already has a live one. */
   private grant(queue: SharedQueue, holder: string, legacy = false): DrainLease {

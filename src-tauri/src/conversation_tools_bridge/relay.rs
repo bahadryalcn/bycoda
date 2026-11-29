@@ -131,21 +131,16 @@ const TAKE_WAIT_MS: u64 = 25_000;
 
 /// Delay before the next take. A take that the Host held (or that returned requests)
 /// has already waited on the Host, so the next one follows at once; other takes use the
-/// idle steps, capped at 2 s while a provider session holds a grant.
+/// idle steps.
 fn take_delay(
     prompt: bool,
     failures: u32,
     since_request: std::time::Duration,
-    session_active: bool,
 ) -> std::time::Duration {
     if prompt {
         return std::time::Duration::ZERO;
     }
-    let mut delay = next_poll_delay(failures, since_request);
-    if failures == 0 && session_active {
-        delay = delay.min(std::time::Duration::from_secs(2));
-    }
-    delay
+    next_poll_delay(failures, since_request)
 }
 
 static RELAY_STOPPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -162,57 +157,6 @@ fn relay_stopped() -> bool {
 pub(crate) fn start_desktop_relay(app: AppHandle) {
     let mut failures = 0u32;
     let mut last_request = std::time::Instant::now();
-    let observation_app = app.clone();
-    std::thread::spawn(move || loop {
-        if relay_stopped() {
-            return;
-        }
-        static OBSERVATION: OnceLock<Arc<PhysicalSlots>> = OnceLock::new();
-        let slots = OBSERVATION.get_or_init(|| Arc::new(PhysicalSlots::new(1)));
-        if let Some(permit) = slots.try_acquire() {
-            let app = observation_app.clone();
-            std::thread::spawn(move || {
-                let _permit = permit;
-                if let Ok(channel) = crate::remote::NativeServiceChannel::connect(&app) {
-                    let _ = assistant_observation_publisher::publish_from_primary_window(
-                        &app, &channel,
-                    );
-                }
-            });
-        }
-        std::thread::sleep(std::time::Duration::from_secs(30));
-    });
-    // Durable deliveries settle a lost reply or ACK only on new traffic; an idle desktop
-    // would keep that slot holding the epoch prefix. One bounded pass every 30 s, or every
-    // 2 s while the previous pass moved the prefix.
-    let maintenance_app = app.clone();
-    std::thread::spawn(move || {
-        let mut last_error = String::new();
-        loop {
-            if relay_stopped() {
-                return;
-            }
-            let outcome = crate::remote::NativeServiceChannel::connect(&maintenance_app)
-                .and_then(|channel| channel.maintain_delivery(std::time::Duration::from_secs(5)));
-            // While a backlog drains, each pass is a few sequential Host round trips; idling
-            // 30 s between them stretched an existing user's drain over many hours.
-            let progressed = outcome.as_ref().is_ok_and(|moved| *moved);
-            // Log a failure once per change, never request data: it names only our own stage.
-            let error = outcome.err().unwrap_or_default();
-            if !error.is_empty() && error != last_error {
-                log::warn!(
-                    "[desktop relay] delivery maintenance failed: {}",
-                    error.chars().take(200).collect::<String>()
-                );
-            }
-            last_error = error;
-            std::thread::sleep(std::time::Duration::from_secs(if progressed {
-                2
-            } else {
-                30
-            }));
-        }
-    });
     // Busy replies are network I/O, so they leave the poll thread: it must reach the next take.
     let (busy_queue, busy_jobs) = std::sync::mpsc::sync_channel::<BusyJob>(BUSY_QUEUE);
     std::thread::spawn(move || {
@@ -317,13 +261,7 @@ pub(crate) fn start_desktop_relay(app: AppHandle) {
                     });
                 }
             }
-            let session_active = grants().lock().map(|map| !map.is_empty()).unwrap_or(true);
-            std::thread::sleep(take_delay(
-                prompt,
-                failures,
-                last_request.elapsed(),
-                session_active,
-            ));
+            std::thread::sleep(take_delay(prompt, failures, last_request.elapsed()));
         }
     });
 }
@@ -334,24 +272,15 @@ mod tests {
     #[test]
     fn held_takes_rearm_at_once_and_other_takes_keep_idle_steps() {
         use std::time::Duration;
-        assert_eq!(take_delay(true, 0, Duration::ZERO, true), Duration::ZERO);
+        assert_eq!(take_delay(true, 0, Duration::ZERO), Duration::ZERO);
+        assert_eq!(take_delay(false, 0, Duration::ZERO), Duration::from_secs(1));
         assert_eq!(
-            take_delay(false, 0, Duration::ZERO, true),
-            Duration::from_secs(1)
-        );
-        assert_eq!(
-            take_delay(false, 0, Duration::from_secs(600), false),
+            take_delay(false, 0, Duration::from_secs(600)),
             Duration::from_secs(5)
         );
-        assert_eq!(
-            take_delay(false, 2, Duration::ZERO, true),
-            Duration::from_secs(4)
-        );
+        assert_eq!(take_delay(false, 2, Duration::ZERO), Duration::from_secs(4));
         // A failed take never re-arms, however long it ran.
-        assert_eq!(
-            take_delay(false, 3, Duration::ZERO, true),
-            Duration::from_secs(8)
-        );
+        assert_eq!(take_delay(false, 3, Duration::ZERO), Duration::from_secs(8));
         assert!(Duration::from_millis(TAKE_WAIT_MS) < Duration::from_secs(45));
     }
 

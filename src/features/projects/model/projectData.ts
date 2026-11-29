@@ -18,8 +18,6 @@ import {
 import { rebaseProjectGroupAssignment, removeProjectGroupAssignment } from "./projectGroups";
 import { rebaseAdditionalDirs, removeAdditionalDirs } from "./additionalDirs";
 import { rebaseSessionFolderSettings } from "../../sessions/public/sessionFolders";
-import { executeOrganizationOperation } from "../../sessions/public/sessionOrganizationOperations";
-import { NATIVE_SESSION_ORGANIZATION_ACTIVE } from "../../sessions/public/sessionOrganizationStore";
 import {
   clearProjectProviders,
   rebaseProjectProviders,
@@ -54,28 +52,13 @@ export async function removeProjectData(path: string): Promise<void> {
 
 /** Move local project settings after the filesystem resolver finds a rename. */
 export async function rebaseProjectData(from: string, to: string): Promise<void> {
-  if (NATIVE_SESSION_ORGANIZATION_ACTIVE) {
-    const result = await executeOrganizationOperation(crypto.randomUUID(), {
-      kind: "rebase",
-      cwd: from,
-      to,
-    });
-    if (result.state !== "applied")
-      throw new Error(
-        result.state === "unknown"
-          ? `Folder rebase outcome is unknown: ${result.operationId}`
-          : result.state === "applied-unavailable"
-            ? `Folder rebase was applied, but refresh failed: ${result.operationId}`
-            : "Folder rebase conflicted; refresh before retrying.",
-      );
-  }
   const oldKey = projectKey(normalizeProjectPath(from));
   const newKey = projectKey(normalizeProjectPath(to));
   rebaseProjectTabGroupSettings(from, to);
   rebaseProjectGroupAssignment(from, to);
   rebaseAdditionalDirs(from, to);
   rebaseProjectChatBackgroundSetting(oldKey, newKey);
-  rebaseSessionFolderSettings(from, to, !NATIVE_SESSION_ORGANIZATION_ACTIVE);
+  rebaseSessionFolderSettings(from, to, true);
   rebaseProjectProviders(oldKey, newKey);
   rebaseProjectSidebarTab(from, to);
 }

@@ -62,6 +62,9 @@ it("keeps failures distinct from Done and overlays existing history until a new 
     done: true,
   });
   expect(liveSessionInfos([failed], new Set([failed.id]))[0].status).toBe("failed");
-  expect(historyWithLiveSessions([stored], [failed], "/repo")[0].issue).toBe("failed");
+  const listed = new Set([failed.id]);
+  expect(historyWithLiveSessions([stored], [failed], "/repo", undefined, [], listed)[0].issue).toBe(
+    "failed",
+  );
   expect(sessionIssue(appendUser(failed, "try again"))).toBeUndefined();
 });

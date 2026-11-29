@@ -124,19 +124,4 @@ describe("authoritative contextual preview", () => {
       /completed reply/,
     );
   });
-  it("permits a proven first-adoption revision mapping without weakening source content binding", () => {
-    const value = source();
-    const preview = previewContextualSession(value, input);
-    const adopted = { ...value, revision: 1, desktop: { revision: 4, updatedAt: 1000 } };
-    expect(() => previewContextualSession(adopted, input)).toThrow(/source conversation changed/);
-    expect(previewContextualSession(adopted, input, true).digest).toBe(preview.digest);
-    expect(() => previewContextualSession({ ...adopted, updatedAt: 1001 }, input, true)).toThrow(
-      /source conversation changed/,
-    );
-    const changed = {
-      ...adopted,
-      session: { ...adopted.session, title: "Different source title" },
-    };
-    expect(previewContextualSession(changed, input, true).digest).not.toBe(preview.digest);
-  });
 });

@@ -1,17 +1,9 @@
 import { withRoomPrivacyMutation } from "../../../features/group-lock/model/roomPrivacyProjection";
-import {
-  useCallback,
-  useRef,
-  type Dispatch,
-  type MutableRefObject,
-  type SetStateAction,
-} from "react";
+import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import type { setSessions } from "../../../features/sessions/model/sessionsStore";
 import type { Session } from "../../../features/sessions/model/session";
-import {
-  rebaseProjectSessions,
-  type SessionSummary,
-} from "../../../features/sessions/data/sessionStore";
+import type { SessionSummary } from "../../../features/sessions/data/sessionStore";
+import { rebaseLocalHostProject } from "../../../features/connections/public/localHost";
 import { rebaseCiRepairs } from "../../../features/inbox/model/ciRepairTracking";
 import {
   isLocalProject,
@@ -30,14 +22,6 @@ import { t } from "../../../shared/i18n";
 import type { SidebarTabId } from "../../../features/settings/model/appearance";
 import type { ProjectTerminalDockState } from "../terminal/useProjectTerminalDockState";
 import type { EditorFileEvents } from "../files/useEditorFileEvents";
-
-/** Per-project sync handles, shared with the submit path that waits on a project's location sync. */
-export function useProjectLocationSyncs() {
-  const projectLocationSyncs = useRef(
-    new Map<string, ReturnType<typeof synchronizeProjectLocation>>(),
-  );
-  return projectLocationSyncs;
-}
 
 export interface ProjectLocationChangeDeps {
   onFileMoved: EditorFileEvents["onFileMoved"];
@@ -75,7 +59,7 @@ export function useProjectLocationChange({
 }: ProjectLocationChangeDeps) {
   const applyProjectLocationChange = useCallback(
     async (from: string, to: string) => {
-      await rebaseProjectSessions(from, to);
+      await rebaseLocalHostProject(from, to);
       rebaseCiRepairs(from, to);
 
       const nextSessions = sessionsRef.current.map((session) =>

@@ -1,63 +1,11 @@
 import { invalidateProjectFiles } from "../../../features/files/model/fileIndex";
 import { notifyDirsChanged } from "../../../features/files/model/fileTree";
 import { invalidateWatchedFiles, nudgeWatchedFiles } from "../../../features/files/model/fileWatch";
-import {
-  captureSessionCheckpoint,
-  captureSessionFileChanges,
-  notifyReviewChanged,
-  prepareSessionCheckpoint,
-} from "../../../features/sessions/model/checkpoint";
+import { notifyReviewChanged } from "../../../features/sessions/model/checkpoint";
 import { type HarnessEvent } from "../../../integrations/harness";
 import { isEditTool } from "../../../integrations/harness/core/preview";
 import { notifyGitChanged } from "../../../platform/tauri/fs";
 import { resolveWorkspacePath } from "../../../shared/lib/paths";
-
-/** Tool calls whose files already have a pre-edit checkpoint; a streaming edit
- * sends many updates, and one snapshot before it lands is enough. */
-const preparedCalls = new Set<string>();
-
-export function trackSessionEdits(sessionId: string, cwd: string, event: HarnessEvent) {
-  if (event.type !== "tool.started" && event.type !== "tool.updated") return;
-  if (cwd === "~") return;
-  if (event.fileChanges !== undefined) {
-    // Codex fileChange notifications arrive after disk writes. Their provider
-    // evidence, including DeleteFile then AddFile, owns the before/after chain.
-    // Empty or incomplete evidence must never become a late disk snapshot.
-    if (
-      event.type === "tool.updated" &&
-      (event.status === "completed" || event.status === "success")
-    )
-      void captureSessionFileChanges(sessionId, cwd, event.callId, event.fileChanges)
-        .catch((error) => console.warn("App operation failed", error))
-        .then(() => notifyReviewChanged(sessionId));
-    return;
-  }
-  if (!isEditTool(event.kind, event.title, event.preview)) return;
-  const paths = [
-    ...(event.paths ?? []),
-    ...(event.preview?.path ? [event.preview.path] : []),
-  ].filter((path, index, all) => all.indexOf(path) === index);
-  if (paths.length === 0 || cwd === "~") return;
-  const completed =
-    event.type === "tool.updated" && (event.status === "completed" || event.status === "success");
-  const call = `${sessionId}\n${cwd}\n${event.callId}\n${paths.join("\n")}`;
-  if (!completed) {
-    if (preparedCalls.has(call)) return;
-    if (preparedCalls.size > 500) preparedCalls.clear();
-    preparedCalls.add(call);
-    void prepareSessionCheckpoint(sessionId, cwd, paths).catch((error) => {
-      preparedCalls.delete(call);
-      console.warn("App operation failed", error);
-    });
-    return;
-  }
-  preparedCalls.delete(call);
-  void captureSessionCheckpoint(sessionId, cwd, paths)
-    .catch((error) => {
-      console.warn("App operation failed", error);
-    })
-    .then(() => notifyReviewChanged(sessionId));
-}
 
 /** Keep synchronous subscriber ordering explicit for the two existing completion paths. */
 export function notifyFinishedWorkspace(

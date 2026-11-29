@@ -1,5 +1,4 @@
 import { useEffect, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
-import { listAutomations } from "../../../features/automations/model/automations";
 import { loadNoteSummaries } from "../../../features/notes";
 import type { Session } from "../../../features/sessions/model/session";
 import { stopHarnessTextPrompts } from "../../../integrations/harness";
@@ -64,7 +63,6 @@ export function useSessionHousekeeping({
         LinkedWorkItemPanel.preload,
         AutomationsView.preload,
         TasksView.preload,
-        listAutomations,
         ...(notesEnabled ? [NotesView.preload, loadNoteSummaries] : []),
       ]),
     [notesEnabled],

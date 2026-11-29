@@ -5,8 +5,8 @@ import { drafts, noteSaveQueues, type Draft } from "../noteDrafts";
 import { invalidateNotes, summarizeNote, type Note } from "../notes";
 import { editorDrafts, pendingSaves } from "./sessionNoteStore";
 
-const invoke = vi.hoisted(() => vi.fn());
-vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+const request = vi.hoisted(() => vi.fn());
+vi.mock("../../connections/public/localHost", () => ({ localHostRequest: request }));
 
 function note(extra: Partial<Note> = {}): Note {
   return {
@@ -33,9 +33,9 @@ beforeEach(() => {
   invalidateNotes();
   stored = note();
   markCreatedInLibrary("n1");
-  invoke.mockReset().mockImplementation(async (command: string) => {
-    if (command === "notes_get") return stored;
-    if (command === "notes_delete") {
+  request.mockReset().mockImplementation(async (command: string) => {
+    if (command === "notes.get") return stored;
+    if (command === "notes.delete") {
       stored = null;
       return;
     }
@@ -43,7 +43,7 @@ beforeEach(() => {
   });
 });
 
-const deletes = () => invoke.mock.calls.filter(([command]) => command === "notes_delete");
+const deletes = () => request.mock.calls.filter(([command]) => command === "notes.delete");
 
 function draftOf(extra: Partial<Draft> = {}): Draft {
   return {
@@ -68,7 +68,7 @@ it("recognizes a blank note and every kind of content", () => {
 
 it("deletes a blank note created in the library silently on its stored version", async () => {
   expect(await discard()).toBe(true);
-  expect(deletes()).toEqual([["notes_delete", { id: "n1", expectedUpdatedAt: 4 }]]);
+  expect(deletes()).toEqual([["notes.delete", { id: "n1", expectedUpdatedAt: 4 }, true]]);
 });
 
 it("never deletes a note this view did not create", async () => {
@@ -140,6 +140,6 @@ it("judges a note emptied by a queued save by what was stored", async () => {
 });
 
 it("leaves a note that cannot be read or deleted", async () => {
-  invoke.mockRejectedValue(new Error("offline"));
+  request.mockRejectedValue(new Error("offline"));
   expect(await discard()).toBe(false);
 });

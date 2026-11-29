@@ -51,15 +51,13 @@ export function checkpointWrites(
     },
     journalOperation,
     {
-      sql: "UPDATE session_state SET summary=?, revision=?, updated_at=?, status=?, has_desktop=?, desktop_updated_at=?, provider_session_id=?, harness=?, session_cwd=?, shell_running=? WHERE id=?",
+      sql: "UPDATE session_state SET summary=?, revision=?, updated_at=?, status=?, provider_session_id=?, harness=?, session_cwd=?, shell_running=? WHERE id=?",
       rows: [
         [
           summaryJson(),
           value.revision,
           value.updatedAt,
           value.status,
-          value.desktop == null ? 0 : 1,
-          value.desktop?.updatedAt ?? null,
           value.session.providerSessionId || null,
           value.session.harness ?? null,
           value.session.cwd ?? null,

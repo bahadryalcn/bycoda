@@ -9,18 +9,14 @@ import {
   invalidateHostWorktrees,
   removeHostWorktreeDirectory,
 } from "../git/git-worktrees";
-import { inManagedWorkspace } from "../managed/managed-workspace-runtime";
+import { sessionsInWorktree } from "../git/worktree-sessions";
 import { fingerprintSource } from "../workspace-cleanup";
-import {
-  canonicalWorkspaceDirectory,
-  canonicalWorkspaceEntry,
-  workspacePathKey,
-} from "../workspaces/workspace-paths";
+import { canonicalWorkspaceEntry, workspacePathKey } from "../workspaces/workspace-paths";
 import { handleSessionsRpc } from "./rpc-sessions";
 
 type GitRemovalBindings = Pick<
   ServerBindings,
-  "engine" | "terminals" | "managed" | "withWorkspaceOwner" | "desktop" | "runLeases" | "providers"
+  "engine" | "terminals" | "managed" | "withWorkspaceOwner" | "desktop"
 > &
   Parameters<typeof handleSessionsRpc>[0];
 const hiddenChangesBlocker = "Managed cleanup cannot preserve changes hidden from Git status.";
@@ -57,40 +53,8 @@ async function worktreeRemoval(deps: GitRemovalBindings, request: OwnerRpcReques
       cwd,
       path,
       async (target) => {
-        const [states, desktop] = await Promise.all([
-          deps.engine.store.startupStates(),
-          deps.desktop.listSnapshotAsync(cwd, projectId, deps.providers),
-        ]);
-        // Git returns canonical paths; stored sessions may use a symlinked ancestor or an 8.3 name.
-        const sessionPath = (session: { worktreeCwd?: string | null; cwd?: string | null }) =>
-          session.worktreeCwd || session.cwd || "";
-        const linkedPaths = new Set<string>();
-        for (const path of new Set([
-          ...desktop.sessions.map(sessionPath),
-          ...states.map(sessionPath),
-        ])) {
-          if (
-            path &&
-            (inManagedWorkspace(path, target) ||
-              inManagedWorkspace(await canonicalWorkspaceDirectory(path), target))
-          )
-            linkedPaths.add(path);
-        }
-        const native = desktop.sessions.filter((session) => linkedPaths.has(sessionPath(session)));
-        const linked = states.filter((session) => linkedPaths.has(sessionPath(session)));
-        const sessionIds = [
-          ...new Set([...linked.map((s) => s.id), ...native.map((s) => s.id)]),
-        ].sort();
-        return {
-          sessionIds,
-          hasTerminals:
-            linked.some((s) => s.shellRunning) ||
-            deps.terminals.runningInWorkspace(target).length > 0,
-          hasAgents:
-            native.some((s) => s.status === "running") ||
-            linked.some((s) => s.running || deps.engine.hasActiveRun(s.id)) ||
-            sessionIds.some((id) => deps.desktop.live.busyClient(id) || deps.runLeases.holder(id)),
-        };
+        const { sessionIds, hasTerminals, hasAgents } = await sessionsInWorktree(deps, target);
+        return { sessionIds, hasTerminals, hasAgents };
       },
       fingerprintSource,
       allowMissing,
@@ -241,6 +205,24 @@ async function worktreeRemoval(deps: GitRemovalBindings, request: OwnerRpcReques
               !expected.managedPreservationRequired,
           },
         );
+        if (keepSessions !== false) {
+          // The kept conversations no longer point into the removed folder.
+          try {
+            for (const sessionId of current.sessionIds) {
+              await authorize();
+              await deps.engine.store.detachWorktreeSession(
+                sessionId,
+                current.projectCwd,
+                current.path,
+              );
+            }
+          } catch (cause) {
+            throw new Error(
+              "The worktree was removed, but some linked sessions could not be updated.",
+              { cause },
+            );
+          }
+        }
         if (keepSessions === false) {
           try {
             for (const sessionId of current.sessionIds) {

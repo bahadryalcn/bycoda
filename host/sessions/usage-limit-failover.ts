@@ -46,10 +46,7 @@ async function isOrdinaryChat(value: HostSession, ports: UsageLimitFailoverPorts
     session.managedBy ||
     session.orchestrationLeadId ||
     session.inboxAsk ||
-    !isUserConversation(session) ||
-    // A Native conversation the Host adopted: the desktop app still decides for its copy.
-    // Conversations created on the Host carry a zero stamp.
-    (!!value.desktop?.updatedAt && value.authorityGeneration === undefined)
+    !isUserConversation(session)
   )
     return false;
   const quoted = JSON.stringify(session.id);

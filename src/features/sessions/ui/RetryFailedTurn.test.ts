@@ -253,11 +253,10 @@ it("enables retry for a new failure without letting an old rejection unlock it",
   expect(button.disabled).toBe(false);
 });
 
-it("holds retry during work, questions, queued sends, incomplete history and host conflicts", () => {
+it("holds retry during work, questions, queued sends, and incomplete history", () => {
   for (const patch of [
     { busy: true },
     { historyLoading: true },
-    { adoptedSyncConflict: true },
     { continuingElsewhere: true },
     { worktreeRemoved: true },
     { editingQueuedMessageId: "queued" },

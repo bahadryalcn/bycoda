@@ -8,7 +8,7 @@ use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{mpsc, Arc, Mutex, OnceLock, Weak};
+use std::sync::{mpsc, Arc, Mutex, Weak};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -23,8 +23,6 @@ mod cross_volume_move;
 use cross_volume_move::move_path_outcome;
 #[cfg(test)]
 use cross_volume_move::move_path_sync;
-#[cfg(test)]
-mod buffer_actor_tests;
 mod project_index;
 mod text_admission;
 use crate::git_conflicts::{
@@ -1223,93 +1221,6 @@ const MAX_LS_FILES_BYTES: usize = 8 * 1024 * 1024;
 #[cfg(test)]
 fn git_ls_files(root: &Path, cancel: Option<&AtomicBool>) -> Option<Vec<ProjectFile>> {
     git_ls_files_inner(root, cancel, &AtomicBool::new(false))
-}
-
-#[derive(Debug, Clone, Default)]
-pub(crate) struct GitInfo {
-    pub branch: Option<String>,
-    pub repo: Option<String>,
-}
-
-/// `git_info_for` costs up to three `git` subprocesses, and it sits inside
-/// both `session_upsert` (which runs every time a transcript is persisted) and
-/// `list_by_project` (every project switch). Caching it for a beat keeps a
-/// busy session from respawning git on every keystroke-driven save; the branch
-/// can lag by at most `GIT_INFO_TTL`, which only affects a label.
-const GIT_INFO_TTL: Duration = Duration::from_secs(3);
-
-type GitInfoFlight = Arc<OnceLock<(Instant, GitInfo)>>;
-
-struct GitInfoCache {
-    entries: Mutex<HashMap<PathBuf, GitInfoFlight>>,
-    ttl: Duration,
-    capacity: usize,
-}
-
-impl GitInfoCache {
-    fn new(ttl: Duration, capacity: usize) -> Self {
-        Self {
-            entries: Mutex::new(HashMap::new()),
-            ttl,
-            capacity,
-        }
-    }
-
-    fn get(&self, root: PathBuf, lookup: impl FnOnce() -> GitInfo) -> GitInfo {
-        let flight = {
-            let mut entries = self
-                .entries
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            entries.retain(|_, value| value.get().is_none_or(|(at, _)| at.elapsed() < self.ttl));
-            if let Some(value) = entries.get(&root) {
-                Some(value.clone())
-            } else if entries.len() < self.capacity {
-                let value = Arc::new(OnceLock::new());
-                entries.insert(root, value.clone());
-                Some(value)
-            } else {
-                // Do not evict a flight with waiters or block an unrelated
-                // checkout behind a full cache of genuinely active lookups.
-                None
-            }
-        };
-        let Some(flight) = flight else {
-            return lookup();
-        };
-        flight
-            .get_or_init(|| {
-                let value = lookup();
-                (Instant::now(), value)
-            })
-            .1
-            .clone()
-    }
-}
-
-static GIT_INFO_CACHE: OnceLock<GitInfoCache> = OnceLock::new();
-
-pub(crate) fn git_info_for(root: &Path) -> GitInfo {
-    let identity = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-    GIT_INFO_CACHE
-        .get_or_init(|| GitInfoCache::new(GIT_INFO_TTL, 256))
-        .get(identity, || git_info_uncached(root))
-}
-
-fn git_info_uncached(root: &Path) -> GitInfo {
-    let Some(top) = git_stdout(root, &["rev-parse", "--show-toplevel"])
-        .map(PathBuf::from)
-        .filter(|path| path.is_dir())
-    else {
-        return GitInfo {
-            branch: None,
-            repo: file_name(root),
-        };
-    };
-    GitInfo {
-        branch: git_branch(&top),
-        repo: git_origin_repo(&top).or_else(|| file_name(&top)),
-    }
 }
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq, Eq)]
@@ -7840,10 +7751,6 @@ fn git_branch_name(root: &Path, name: &str) -> Result<String, String> {
     Ok(normalized)
 }
 
-fn git_origin_repo(root: &Path) -> Option<String> {
-    git_url_repo_name(&git_stdout(root, &["remote", "get-url", "origin"])?)
-}
-
 #[derive(Default, Clone)]
 struct GitSync {
     remote: Option<String>,
@@ -8061,13 +7968,6 @@ fn git_stdout(root: &Path, args: &[&str]) -> Option<String> {
     } else {
         Some(text)
     }
-}
-
-fn file_name(path: &Path) -> Option<String> {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .filter(|name| !name.is_empty())
-        .map(str::to_owned)
 }
 
 /// When a file walk should stop early.
@@ -9652,113 +9552,6 @@ fn normalize_native_separators(path: &std::path::Path) -> PathBuf {
 mod tests {
     use super::*;
     #[test]
-    fn git_info_singleflight_shares_cold_requests_and_preserves_parallel_roots() {
-        use std::sync::Barrier;
-        let old = Arc::new(Mutex::new(HashMap::<PathBuf, GitInfo>::new()));
-        let old_gate = Arc::new(Barrier::new(50));
-        let old_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let controls: Vec<_> = (0..50)
-            .map(|_| {
-                let old = old.clone();
-                let gate = old_gate.clone();
-                let calls = old_calls.clone();
-                std::thread::spawn(move || {
-                    if old.lock().unwrap().get(&PathBuf::from("shared")).is_none() {
-                        // The old TTL cache released its lock for the subprocess.
-                        // All clients begin on a genuinely cold cache together.
-                        gate.wait();
-                        calls.fetch_add(1, Ordering::SeqCst);
-                        std::thread::sleep(Duration::from_millis(20));
-                        old.lock()
-                            .unwrap()
-                            .insert(PathBuf::from("shared"), GitInfo::default());
-                    }
-                })
-            })
-            .collect();
-        for thread in controls {
-            thread.join().unwrap();
-        }
-        assert_eq!(old_calls.load(Ordering::SeqCst), 50);
-        let cache = Arc::new(GitInfoCache::new(Duration::from_secs(1), 4));
-        let gate = Arc::new(Barrier::new(50));
-        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let threads: Vec<_> = (0..50)
-            .map(|_| {
-                let cache = cache.clone();
-                let gate = gate.clone();
-                let calls = calls.clone();
-                std::thread::spawn(move || {
-                    gate.wait();
-                    cache.get(PathBuf::from("shared"), || {
-                        calls.fetch_add(1, Ordering::SeqCst);
-                        std::thread::sleep(Duration::from_millis(20));
-                        GitInfo {
-                            branch: Some("main".into()),
-                            repo: Some("repo".into()),
-                        }
-                    })
-                })
-            })
-            .collect();
-        for thread in threads {
-            assert_eq!(thread.join().unwrap().branch.as_deref(), Some("main"));
-        }
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-        println!(
-            "native same-root cold 50 readers: old lookup control50; singleflight {}",
-            calls.load(Ordering::SeqCst)
-        );
-        let gate = Arc::new(Barrier::new(2));
-        let (send, receive) = mpsc::channel();
-        for root in ["a", "b"] {
-            let cache = cache.clone();
-            let gate = gate.clone();
-            let send = send.clone();
-            std::thread::spawn(move || {
-                cache.get(PathBuf::from(root), || {
-                    gate.wait();
-                    GitInfo::default()
-                });
-                send.send(()).unwrap();
-            });
-        }
-        receive.recv_timeout(Duration::from_secs(2)).unwrap();
-        receive.recv_timeout(Duration::from_secs(2)).unwrap();
-        assert!(cache.entries.lock().unwrap().len() <= 4);
-    }
-
-    #[test]
-    fn git_info_singleflight_expires_after_completion_and_recovers_panicked_lookup() {
-        let cache = GitInfoCache::new(Duration::from_millis(5), 1);
-        let root = PathBuf::from("expiry");
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            cache.get(root.clone(), || panic!("lookup failed"));
-        }));
-        assert_eq!(
-            cache
-                .get(root.clone(), || GitInfo {
-                    branch: Some("first".into()),
-                    ..Default::default()
-                })
-                .branch
-                .as_deref(),
-            Some("first")
-        );
-        std::thread::sleep(Duration::from_millis(10));
-        assert_eq!(
-            cache
-                .get(root, || GitInfo {
-                    branch: Some("second".into()),
-                    ..Default::default()
-                })
-                .branch
-                .as_deref(),
-            Some("second")
-        );
-    }
-
-    #[test]
     fn commit_stats_keep_literal_paths_and_rename_destinations() {
         let mut counts = HashMap::new();
         add_numstat_map(
@@ -11002,36 +10795,6 @@ mod tests {
     fn git_commit_amend_for(root: &Path, message: &str) -> Result<(), String> {
         git_commit_args(root, message, &["--amend"])
     }
-
-    #[test]
-    fn git_info_reads_branch_and_origin_repo() {
-        let dir = tmp("git-info");
-        if !init_git(
-            &dir.0,
-            "fix-sidebar",
-            Some("https://github.com/acme/widget.git"),
-        ) {
-            return;
-        }
-        let info = git_info_for(&dir.0);
-        assert_eq!(info.branch.as_deref(), Some("fix-sidebar"));
-        assert_eq!(info.repo.as_deref(), Some("widget"));
-    }
-
-    #[test]
-    fn git_info_falls_back_to_folder_name_without_origin() {
-        let dir = tmp("git-info-local");
-        if !init_git(&dir.0, "main", None) {
-            return;
-        }
-        let info = git_info_for(&dir.0);
-        assert_eq!(info.branch.as_deref(), Some("main"));
-        assert_eq!(
-            info.repo.as_deref(),
-            dir.0.file_name().and_then(|name| name.to_str())
-        );
-    }
-
     fn git(dir: &Path, args: &[&str]) -> bool {
         Command::new("git")
             .args([

@@ -159,28 +159,6 @@
     "host/workspaces/workspace-commands.ts": {
       "bycoda/grapheme-safe-truncate": 1
     },
-    "src-tauri/src/automations.rs": {
-      "rust-sync-command-blocking-work": 2
-    },
-    "src-tauri/src/automations/host_migration.rs": {
-      "rust-sync-command-blocking-work": 3
-    },
-    "src-tauri/src/chat_background.rs": {
-      "rust-rename-without-fsync": 2
-    },
-    "src-tauri/src/checkpoint.rs": {
-      "rust-command-output-without-timeout": 1,
-      "rust-rename-without-fsync": 1
-    },
-    "src-tauri/src/checkpoint/file_revert.rs": {
-      "rust-rename-without-fsync": 2
-    },
-    "src-tauri/src/checkpoint/leases.rs": {
-      "rust-rename-without-fsync": 1
-    },
-    "src-tauri/src/checkpoint/turn.rs": {
-      "rust-rename-without-fsync": 2
-    },
     "src-tauri/src/desktop_shortcut.rs": {
       "rust-emit-broadcast": 1
     },
@@ -188,9 +166,6 @@
       "rust-bufreader-lines-on-stream": 3,
       "rust-command-output-without-timeout": 5,
       "rust-rename-without-fsync": 7
-    },
-    "src-tauri/src/generic_acp.rs": {
-      "rust-rename-without-fsync": 1
     },
     "src-tauri/src/git_conflicts.rs": {
       "rust-command-output-without-timeout": 2
@@ -202,18 +177,11 @@
       "rust-rename-without-fsync": 1,
       "rust-sync-command-blocking-work": 1
     },
-    "src-tauri/src/harness.rs": {
-      "rust-command-output-without-timeout": 2,
-      "rust-emit-broadcast": 1
-    },
     "src-tauri/src/lib.rs": {
       "rust-command-output-without-timeout": 1
     },
     "src-tauri/src/menu.rs": {
       "rust-emit-broadcast": 1
-    },
-    "src-tauri/src/native_workspace.rs": {
-      "rust-accept-inherits-nonblocking": 1
     },
     "src-tauri/src/notifications.rs": {
       "rust-emit-broadcast": 1
@@ -235,10 +203,6 @@
     "src-tauri/src/quick_composer.rs": {
       "rust-command-output-without-timeout": 1
     },
-    "src-tauri/src/reminders.rs": {
-      "rust-emit-broadcast": 3,
-      "rust-sync-command-blocking-work": 1
-    },
     "src-tauri/src/remote.rs": {
       "rust-emit-broadcast": 1
     },
@@ -251,16 +215,6 @@
     "src-tauri/src/session_folder.rs": {
       "rust-sync-command-blocking-work": 1
     },
-    "src-tauri/src/session_store.rs": {
-      "rust-command-output-without-timeout": 1,
-      "rust-emit-broadcast": 1
-    },
-    "src-tauri/src/session_store/native_projection_join_tests/raw_v3_interop.rs": {
-      "rust-command-output-without-timeout": 1
-    },
-    "src-tauri/src/session_tools_bridge.rs": {
-      "rust-accept-inherits-nonblocking": 1
-    },
     "src-tauri/src/session_transfer.rs": {
       "rust-rename-without-fsync": 2
     },
@@ -271,15 +225,13 @@
       "rust-sync-command-blocking-work": 1
     },
     "src-tauri/src/ssh_configuration.rs": {
-      "rust-emit-broadcast": 3,
-      "rust-sync-command-blocking-work": 1
+      "rust-emit-broadcast": 3
     },
     "src-tauri/src/ssh_jump_config.rs": {
       "rust-command-output-without-timeout": 2
     },
     "src-tauri/src/ssh_runbooks.rs": {
-      "rust-emit-broadcast": 5,
-      "rust-sync-command-blocking-work": 3
+      "rust-emit-broadcast": 5
     },
     "src-tauri/src/ssh_security.rs": {
       "rust-sync-command-blocking-work": 2
@@ -386,8 +338,8 @@
       "bycoda/effect-names-its-sync": 1
     },
     "src/app/shell/Sidebar.tsx": {
-      "bycoda/compiler-owns-memo": 14,
-      "bycoda/effect-names-its-sync": 16,
+      "bycoda/compiler-owns-memo": 13,
+      "bycoda/effect-names-its-sync": 13,
       "jsx-a11y/no-noninteractive-element-interactions": 1,
       "oxlint/no-restricted-imports": 2
     },
@@ -433,12 +385,6 @@
     "src/app/shell/useSessionSelection.ts": {
       "bycoda/effect-names-its-sync": 1
     },
-    "src/app/workspace/bridges/useAutomationLaunch.ts": {
-      "oxlint/no-restricted-properties": 3
-    },
-    "src/app/workspace/bridges/useAutomationRecovery.ts": {
-      "bycoda/effect-names-its-sync": 1
-    },
     "src/app/workspace/bridges/useInboxAsk.ts": {
       "bycoda/effect-names-its-sync": 1
     },
@@ -482,9 +428,6 @@
       "bycoda/effect-names-its-sync": 2
     },
     "src/app/workspace/files/useExternalFileDrop.ts": {
-      "bycoda/effect-names-its-sync": 1
-    },
-    "src/app/workspace/files/useManagedWorkspaceBuffers.ts": {
       "bycoda/effect-names-its-sync": 1
     },
     "src/app/workspace/files/useOpenRecoveredEditorDraft.ts": {
@@ -563,7 +506,7 @@
       "bycoda/effect-names-its-sync": 1
     },
     "src/app/workspace/sessions/useHistoryRefresh.ts": {
-      "bycoda/effect-names-its-sync": 2
+      "bycoda/effect-names-its-sync": 1
     },
     "src/app/workspace/sessions/useHistorySessionDelete.ts": {
       "bycoda/effect-names-its-sync": 1
@@ -590,7 +533,7 @@
       "bycoda/effect-names-its-sync": 2
     },
     "src/app/workspace/sessions/useSessionPersistence.ts": {
-      "bycoda/effect-names-its-sync": 3
+      "bycoda/effect-names-its-sync": 1
     },
     "src/app/workspace/sessions/useSessionPersistenceFlush.ts": {
       "bycoda/effect-names-its-sync": 1
@@ -614,9 +557,6 @@
       "bycoda/effect-names-its-sync": 2
     },
     "src/app/workspace/tabs/useCloseTabActions.ts": {
-      "bycoda/effect-names-its-sync": 1
-    },
-    "src/app/workspace/tabs/useNewSessionActions.ts": {
       "bycoda/effect-names-its-sync": 1
     },
     "src/app/workspace/tabs/useTabHibernation.ts": {
@@ -719,7 +659,7 @@
       "bycoda/effect-names-its-sync": 1
     },
     "src/features/assistant/ui/room/useConversationPanelState.ts": {
-      "bycoda/effect-names-its-sync": 7
+      "bycoda/effect-names-its-sync": 4
     },
     "src/features/assistant/ui/room/useConversationPanelView.tsx": {
       "bycoda/effect-names-its-sync": 3
@@ -733,18 +673,11 @@
     "src/features/automations/hooks/useAutomationActions.ts": {
       "bycoda/effect-names-its-sync": 1
     },
-    "src/features/automations/hooks/useAutomationFolderOptions.ts": {
-      "bycoda/effect-names-its-sync": 1
-    },
-    "src/features/automations/model/automationEvents.ts": {
-      "oxlint/no-restricted-properties": 1
-    },
     "src/features/automations/model/automationSchedule.ts": {
       "oxlint/no-restricted-properties": 1
     },
     "src/features/automations/model/automations.ts": {
-      "oxlint/no-restricted-imports": 1,
-      "oxlint/no-restricted-properties": 6
+      "oxlint/no-restricted-properties": 2
     },
     "src/features/automations/model/machineSnapshot.ts": {
       "oxlint/no-restricted-properties": 2
@@ -752,11 +685,8 @@
     "src/features/automations/model/refreshScheduler.ts": {
       "bycoda/effect-names-its-sync": 2
     },
-    "src/features/automations/model/workspaceAutomationEvents.ts": {
-      "oxlint/no-restricted-properties": 1
-    },
     "src/features/automations/ui/AutomationsView.tsx": {
-      "bycoda/effect-names-its-sync": 2
+      "bycoda/effect-names-its-sync": 1
     },
     "src/features/automations/ui/TriggerEditor.tsx": {
       "bycoda/effect-names-its-sync": 2
@@ -780,9 +710,6 @@
       "oxlint/no-restricted-imports": 1
     },
     "src/features/connections/model/serverInventory.ts": {
-      "bycoda/effect-names-its-sync": 1
-    },
-    "src/features/connections/model/useAdoptedSessions.ts": {
       "bycoda/effect-names-its-sync": 1
     },
     "src/features/connections/model/useAttachmentOwnerReconcile.ts": {
@@ -819,13 +746,10 @@
       "bycoda/effect-names-its-sync": 1
     },
     "src/features/connections/model/useSharedRemoteQueue.ts": {
-      "bycoda/effect-names-its-sync": 4
+      "bycoda/effect-names-its-sync": 3
     },
     "src/features/connections/ui/AddRemoteProjectDialog.tsx": {
       "bycoda/effect-names-its-sync": 3
-    },
-    "src/features/connections/ui/AdoptedSessionNotice.tsx": {
-      "bycoda/effect-names-its-sync": 1
     },
     "src/features/connections/ui/LocalHostUpdateNotice.tsx": {
       "bycoda/effect-names-its-sync": 1
@@ -1143,9 +1067,6 @@
     "src/features/inbox/ui/CheckRepairForm.tsx": {
       "bycoda/effect-names-its-sync": 4
     },
-    "src/features/inbox/ui/InboxComments.tsx": {
-      "bycoda/effect-names-its-sync": 2
-    },
     "src/features/inbox/ui/InboxMedia.tsx": {
       "bycoda/effect-names-its-sync": 1
     },
@@ -1189,7 +1110,6 @@
     },
     "src/features/notes/ui/NotesView.tsx": {
       "bycoda/effect-names-its-sync": 13,
-      "bycoda/safe-timestamp-render": 1,
       "bycoda/whole-sentence-translation": 2,
       "jsx-a11y/no-static-element-interactions": 1
     },
@@ -1235,7 +1155,7 @@
       "bycoda/effect-names-its-sync": 1
     },
     "src/features/notifications/hooks/useSessionReminders.ts": {
-      "bycoda/effect-names-its-sync": 3
+      "bycoda/effect-names-its-sync": 2
     },
     "src/features/notifications/ui/ProjectNotificationSettings.tsx": {
       "bycoda/effect-names-its-sync": 1
@@ -1375,10 +1295,10 @@
       "bycoda/effect-names-its-sync": 1
     },
     "src/features/search/ui/ChatSearchResults.tsx": {
-      "bycoda/effect-names-its-sync": 2
+      "bycoda/effect-names-its-sync": 1
     },
     "src/features/search/ui/SearchView.tsx": {
-      "bycoda/effect-names-its-sync": 6
+      "bycoda/effect-names-its-sync": 5
     },
     "src/features/secrets/hooks/useOwnerSecrets.ts": {
       "bycoda/effect-names-its-sync": 1
@@ -1398,9 +1318,6 @@
     },
     "src/features/sessions/hooks/useMountedComposerClosure.ts": {
       "bycoda/effect-names-its-sync": 2
-    },
-    "src/features/sessions/hooks/useQueuePersistence.ts": {
-      "bycoda/effect-names-its-sync": 1
     },
     "src/features/sessions/hooks/useRecentSessions.ts": {
       "bycoda/effect-names-its-sync": 1
@@ -1477,7 +1394,7 @@
     },
     "src/features/sessions/ui/Composer.tsx": {
       "bycoda/compiler-owns-memo": 28,
-      "bycoda/effect-names-its-sync": 28,
+      "bycoda/effect-names-its-sync": 27,
       "bycoda/whole-sentence-translation": 1,
       "jsx-a11y/no-static-element-interactions": 1
     },
@@ -1500,9 +1417,6 @@
     "src/features/sessions/ui/CrewScene.tsx": {
       "bycoda/effect-names-its-sync": 2,
       "bycoda/shared-resize-observer": 1
-    },
-    "src/features/sessions/ui/DelegationSettings.tsx": {
-      "bycoda/transcript-row-trigger": 1
     },
     "src/features/sessions/ui/DeleteSessionDialog.tsx": {
       "bycoda/effect-names-its-sync": 1
@@ -1528,9 +1442,6 @@
     },
     "src/features/sessions/ui/InterruptedNotice.tsx": {
       "bycoda/compiler-owns-memo": 1
-    },
-    "src/features/sessions/ui/LocalMedia.tsx": {
-      "bycoda/effect-names-its-sync": 2
     },
     "src/features/sessions/ui/LocalSessionReferenceContext.tsx": {
       "bycoda/compiler-owns-memo": 1
@@ -1601,10 +1512,9 @@
       "bycoda/effect-names-its-sync": 3
     },
     "src/features/sessions/ui/SessionImportDialog.tsx": {
-      "bycoda/app-locale-formatting": 11,
+      "bycoda/app-locale-formatting": 5,
       "bycoda/compiler-owns-memo": 7,
-      "bycoda/effect-names-its-sync": 1,
-      "bycoda/transcript-row-trigger": 2
+      "bycoda/effect-names-its-sync": 1
     },
     "src/features/sessions/ui/SessionImportHost.tsx": {
       "bycoda/effect-names-its-sync": 2
@@ -1613,9 +1523,6 @@
       "bycoda/compiler-owns-memo": 25,
       "bycoda/effect-names-its-sync": 4,
       "jsx-a11y/no-static-element-interactions": 1
-    },
-    "src/features/sessions/ui/SessionProviderEpic.tsx": {
-      "bycoda/transcript-row-trigger": 1
     },
     "src/features/sessions/ui/SessionReview.tsx": {
       "bycoda/compiler-owns-memo": 1,
@@ -1908,7 +1815,7 @@
       "bycoda/effect-names-its-sync": 2
     },
     "src/features/skills/ui/SkillPicker.tsx": {
-      "bycoda/effect-names-its-sync": 3,
+      "bycoda/effect-names-its-sync": 1,
       "jsx-a11y/no-noninteractive-element-interactions": 1
     },
     "src/features/skills/ui/SkillsPage.tsx": {
@@ -2101,9 +2008,6 @@
     "src/features/tasks/ui/BackgroundSessionDialog.tsx": {
       "bycoda/effect-names-its-sync": 1
     },
-    "src/features/tasks/ui/EpicSection.tsx": {
-      "bycoda/effect-names-its-sync": 1
-    },
     "src/features/tasks/ui/SprintReports.tsx": {
       "bycoda/app-locale-formatting": 3,
       "bycoda/effect-names-its-sync": 1
@@ -2134,11 +2038,11 @@
       "bycoda/effect-names-its-sync": 1
     },
     "src/features/tasks/ui/TasksView.tsx": {
-      "bycoda/effect-names-its-sync": 4
+      "bycoda/effect-names-its-sync": 3
     },
     "src/features/terminal/model/sshShellIntegration.ts": {
-      "bycoda/compiler-owns-memo": 11,
-      "bycoda/effect-names-its-sync": 4
+      "bycoda/compiler-owns-memo": 10,
+      "bycoda/effect-names-its-sync": 2
     },
     "src/features/terminal/model/terminalLinks.ts": {
       "oxlint/no-restricted-imports": 1
@@ -2159,7 +2063,7 @@
       "jsx-a11y/no-static-element-interactions": 1
     },
     "src/features/terminal/ui/RemoteShellSuggestions.tsx": {
-      "bycoda/effect-names-its-sync": 4,
+      "bycoda/effect-names-its-sync": 3,
       "jsx-a11y/no-noninteractive-tabindex": 1,
       "jsx-a11y/no-static-element-interactions": 1
     },
@@ -2194,7 +2098,7 @@
       "bycoda/effect-names-its-sync": 4
     },
     "src/features/usage/ui/UsagePage.tsx": {
-      "bycoda/effect-names-its-sync": 2
+      "bycoda/effect-names-its-sync": 1
     },
     "src/features/usage/ui/UsageQuotaHistory.tsx": {
       "jsx-a11y/no-noninteractive-tabindex": 1

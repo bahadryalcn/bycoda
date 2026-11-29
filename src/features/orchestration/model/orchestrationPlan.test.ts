@@ -10,7 +10,6 @@ import {
   type OrchestrationProposal,
 } from "./orchestrationPlan";
 import { newSession } from "../../sessions/model/session";
-import { sanitizeSessionForPersist } from "../../sessions/data/sessionStore";
 import { stopStreaming } from "../../../integrations/harness/core/apply";
 
 const draft: OrchestrationProposal = {
@@ -76,9 +75,6 @@ describe("orchestration proposals", () => {
     expect(revision.text).not.toContain("<bycoda_proposal>");
     expect(session.blocks[2].role).toBe("assistant");
     expect(recoverTaggedOrchestrationProposals(recovered)).toBe(recovered);
-    expect(sanitizeSessionForPersist(recovered).blocks[2].orchestration).toEqual(
-      revision.orchestration,
-    );
   });
 
   it("keeps an invalid revision non-executable and available for repair", () => {
@@ -359,15 +355,6 @@ describe("orchestration proposals", () => {
       validateProposedTasks([{ ...task, modelSettings: { reasoningEffort: 42 } }], draft.settings),
     ).toThrow("model settings");
   });
-  it("keeps model edits and assignments through persistence", () => {
-    const proposal = completeOrchestrationProposal(draft, JSON.stringify(payload));
-    proposal.tasks[0].prompt = "User edited the instructions";
-    const session = {
-      ...newSession("claude", "/repo"),
-      blocks: [proposalBlock("proposal", proposal)],
-    };
-    expect(sanitizeSessionForPersist(session).blocks[0].orchestration).toEqual(proposal);
-  });
   it("makes interrupted planning non-executable on stop and reload", () => {
     const session = {
       ...newSession("claude", "/repo"),
@@ -375,6 +362,5 @@ describe("orchestration proposals", () => {
       blocks: [proposalBlock("proposal", draft)],
     };
     expect(stopStreaming(session).blocks[0].orchestration?.status).toBe("invalid");
-    expect(sanitizeSessionForPersist(session).blocks[0].orchestration?.status).toBe("invalid");
   });
 });

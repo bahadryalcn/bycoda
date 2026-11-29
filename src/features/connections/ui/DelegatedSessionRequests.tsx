@@ -13,7 +13,7 @@ import { remoteSessionFor, useRemoteMachines } from "../model/connections";
 import { remoteProjectFor } from "../model/remoteProjects";
 import { hostExecutionProject, hostSessionBinding } from "../model/sessionExecutionBinding";
 import { isLocalSyncMachine } from "../model/localSync";
-import { desktopCopyOf } from "../model/adoptedSessions";
+import { hostSessionCopy } from "../model/hostSessionCopy";
 import { sameProjectPath } from "../../projects/public/recents";
 import { setSessions } from "../../sessions/public/sessionsStore";
 import { RemoteSession } from "./RemoteSession";
@@ -70,7 +70,7 @@ function SessionRequests({
         session.id === id
           ? {
               ...session,
-              ...desktopCopyOf(snapshot, session.cwd, sameProjectPath),
+              ...hostSessionCopy(snapshot, session.cwd, sameProjectPath),
               busy: false,
               pendingQuestion: snapshot.session.pendingQuestion,
               submittedQuestions: snapshot.session.submittedQuestions,

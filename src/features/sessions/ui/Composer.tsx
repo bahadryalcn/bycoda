@@ -279,16 +279,7 @@ import {
   type SessionFolderTarget,
   type SessionFolder,
 } from "../model/sessionFolders";
-import {
-  canOrganizeSessions,
-  organizationFoldersForProject,
-} from "../model/sessionOrganizationOperations";
-import {
-  cachedSessionOrganization,
-  hydrateSessionOrganization,
-  NATIVE_SESSION_ORGANIZATION_ACTIVE,
-  subscribeSessionOrganization,
-} from "../model/sessionOrganizationStore";
+import { canOrganizeSessions } from "../model/sessionOrganizationOperations";
 import type { SessionOrganizationResult } from "../model/sessionOrganizationStore";
 import { SessionFolderPicker } from "./SessionFolderPicker";
 import { MCP_COMMAND, isMcpCommand } from "../model/mcpCommand";
@@ -1059,17 +1050,10 @@ export const Composer = memo(function Composer({
   const [sessionFolderOpen, setSessionFolderOpen] = useState(false);
   const [sessionFolders, setSessionFolders] = useState<SessionFolder[]>([]);
   const [sessionFolderError, setSessionFolderError] = useState<ComposerFeedback>(null);
-  const folderLoadFailed = useStableCallback((error: unknown) =>
-    setSessionFolderError({
-      title: t("Could not refresh the session folders."),
-      detail: errorText(error),
-    }),
-  );
   const [sessionFolderPending, setSessionFolderPending] = useState(false);
   const [sessionFolderSaving, setSessionFolderSaving] = useState(false);
   const sessionFolderLoading = useRef(false);
   const [sessionFolderMutationBlocked, setSessionFolderMutationBlocked] = useState(false);
-  const latestCwd = useStableCallback(() => cwd);
   const [sessionFolderSelected, setSessionFolderSelected] = useState(false);
   // The folder choice belongs to one working directory.
   const [folderScopeCwd, setFolderScopeCwd] = useState(cwd);
@@ -1780,42 +1764,9 @@ export const Composer = memo(function Composer({
 
   const openSessionFolderPicker = useCallback(() => {
     if (!canUseSessionFolders) return;
-    if (NATIVE_SESSION_ORGANIZATION_ACTIVE) {
-      if (sessionFolderLoading.current) return;
-      sessionFolderLoading.current = true;
-      setSessionFolderPending(true);
-      setSessionFolderError(null);
-      void hydrateSessionOrganization()
-        .then((state) => {
-          if (latestCwd() !== cwd) return;
-          setSessionFolders(organizationFoldersForProject(state, cwd));
-          setSessionFolderOpen(true);
-        })
-        .catch((error: unknown) => {
-          if (latestCwd() === cwd) folderLoadFailed(error);
-        })
-        .finally(() => {
-          sessionFolderLoading.current = false;
-          setSessionFolderPending(false);
-        });
-      return;
-    }
     setSessionFolders(loadSessionFolders(cwd));
     setSessionFolderOpen(true);
-  }, [canUseSessionFolders, cwd, latestCwd, folderLoadFailed]);
-
-  useEffect(() => {
-    if (!NATIVE_SESSION_ORGANIZATION_ACTIVE || !canUseSessionFolders || !sessionFolderOpen) return;
-    return subscribeSessionOrganization(() => {
-      const snapshot = cachedSessionOrganization();
-      if (!snapshot) return;
-      try {
-        setSessionFolders(organizationFoldersForProject(snapshot, cwd));
-      } catch (error) {
-        folderLoadFailed(error);
-      }
-    }, folderLoadFailed);
-  }, [canUseSessionFolders, cwd, sessionFolderOpen, folderLoadFailed]);
+  }, [canUseSessionFolders, cwd]);
 
   useEffect(() => {
     const el = ref.current;
@@ -3279,7 +3230,9 @@ export const Composer = memo(function Composer({
         before: { text: before, citations },
         after: { text: next.text, citations: next.citations },
       },
-      ...citationDropHistory.current.filter((item) => item.generation === pasteGenerationRef.current),
+      ...citationDropHistory.current.filter(
+        (item) => item.generation === pasteGenerationRef.current,
+      ),
     ].slice(0, 12);
     replaceCitations(next.citations);
     if (next.text !== el.value) applyTextareaEdit(el, next.text, caret);

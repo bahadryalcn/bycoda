@@ -1,5 +1,6 @@
 export { openUsageDashboard } from "../data/openUsageDashboard";
 export { readUsageReport } from "../data/usageReportRead";
+export { readRecordedTurns } from "../data/usageSources";
 export { usageIntentFor, usageIntentForRequest } from "../model/usageViewIntent";
 export type {
   UsageReport,

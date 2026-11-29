@@ -574,8 +574,6 @@ pub fn pty_spawn(
 #[tauri::command(async)]
 pub fn desktop_worktree_removal_lease(
     host: State<'_, PtyHost>,
-    agents: State<'_, crate::harness::HarnessHost>,
-    editors: State<'_, crate::native_workspace::editor_buffers::EditorBuffers>,
     client_id: String,
     lease_id: String,
     path: Option<String>,
@@ -589,8 +587,6 @@ pub fn desktop_worktree_removal_lease(
     };
     acquire_desktop_removal_lease(
         &host,
-        &agents,
-        &editors,
         std::path::Path::new(&path),
         client_id,
         lease_id,
@@ -600,8 +596,6 @@ pub fn desktop_worktree_removal_lease(
 
 fn acquire_desktop_removal_lease(
     host: &PtyHost,
-    agents: &crate::harness::HarnessHost,
-    editors: &crate::native_workspace::editor_buffers::EditorBuffers,
     path: &std::path::Path,
     client_id: String,
     lease_id: String,
@@ -616,25 +610,15 @@ fn acquire_desktop_removal_lease(
         .values()
         .any(|live| crate::worktrees::contains_working_dir(&path, &live.cwd))
     {
-        return Err("Stop active terminals and agents before removing the worktree.".into());
+        return Err("Stop active terminals before removing the worktree.".into());
     }
-    // The Host trusts a grant only because this check ran; terminals above keep their own refusal.
-    if !editors.dirty_under(&path.to_string_lossy()).is_empty() {
-        return Err(
-            "editors: Save or close unsaved files under this worktree before removing it.".into(),
-        );
-    }
+    // The Host trusts a grant only because this check ran.
     crate::worktree_lifecycle::install_desktop_removal_lease(
         &path,
         client_id.clone(),
         lease_id.clone(),
         ttl,
-    )?;
-    if agents.has_working_dir(&path) {
-        crate::worktree_lifecycle::release_desktop_removal_lease(&client_id, &lease_id);
-        return Err("Stop active terminals and agents before removing the worktree.".into());
-    }
-    Ok(())
+    )
 }
 
 /// Only the window owning a local PTY can query its launch shell's catalog.
@@ -1172,11 +1156,7 @@ fn spawn_unix(
     http_proxy: Option<Arc<crate::ssh_http_proxy::HttpProxyLease>>,
 ) -> Result<(), String> {
     let private = ssh_identity.is_some();
-    let mut workspace_activity = if private {
-        None
-    } else {
-        crate::native_workspace::Activity::start(&app, &workdir, "terminal", None)?
-    };
+
     use std::fs::File;
     use std::os::unix::io::{AsRawFd, FromRawFd};
     use std::os::unix::process::CommandExt;
@@ -1247,9 +1227,6 @@ fn spawn_unix(
     };
     let pid = child.id();
     let child = Arc::new(unix_child::UnixChild::new(child));
-    if let Some(activity) = workspace_activity.as_mut() {
-        activity.started();
-    }
 
     let live = Arc::new(LivePty {
         _http_proxy: http_proxy,
@@ -1386,11 +1363,7 @@ fn spawn_unix(
                 crate::mobile_pty::exited(&wait_app, &wait_id, generation, code);
             }
         }
-        if exit.is_ok() {
-            if let Some(activity) = workspace_activity {
-                let _ = activity.settled();
-            }
-        }
+
         // Only announce this child. A remount/respawn reuses the id, and the
         // previous wait thread must not paint "[process exited]" on the new PTY
         // or yank the replacement out of the host map. A failed wait still
@@ -1439,11 +1412,7 @@ fn spawn_windows(
     http_proxy: Option<Arc<crate::ssh_http_proxy::HttpProxyLease>>,
 ) -> Result<(), String> {
     let private = ssh_identity.is_some();
-    let mut workspace_activity = if private {
-        None
-    } else {
-        crate::native_workspace::Activity::start(&app, &workdir, "terminal", None)?
-    };
+
     use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 
     let pty_system = native_pty_system();
@@ -1493,9 +1462,6 @@ fn spawn_windows(
     let mut child = crate::windows::spawn_pty(pair.slave.as_ref(), cmd)
         .map_err(|err| format!("Failed to start {shell}: {err}"))?;
     let pid = child.process_id().unwrap_or(0);
-    if let Some(activity) = workspace_activity.as_mut() {
-        activity.started();
-    }
 
     let live = Arc::new(LivePty {
         _http_proxy: http_proxy,
@@ -1590,11 +1556,7 @@ fn spawn_windows(
                 crate::mobile_pty::exited(&wait_app, &wait_id, generation, code);
             }
         }
-        if exit.is_ok() {
-            if let Some(activity) = workspace_activity {
-                let _ = activity.settled();
-            }
-        }
+
         let owner = if let Some(host) = wait_app.try_state::<PtyHost>() {
             release_held_output(&host, &wait_app, &wait_id, pid);
             host.remove_if_pid(&wait_id, pid)

@@ -4,7 +4,6 @@ import {
   runDesktopLiveTick,
   type DesktopInboxRunner,
 } from "./desktopLive";
-import type { Session } from "../../sessions/model/session";
 import { readRemoteInboxList, REMOTE_INBOX_LIST_FRESH_MS } from "./desktopInboxOperation";
 
 describe("native desktop inbox heartbeat runner", () => {
@@ -141,7 +140,6 @@ describe("native desktop inbox heartbeat runner", () => {
       running: new Set(),
       results: new Map(),
     };
-    const stop = vi.fn();
     const job = {
       id: "job-1",
       operation: {
@@ -157,24 +155,17 @@ describe("native desktop inbox heartbeat runner", () => {
       },
     };
     const request = vi.fn().mockResolvedValue({
-      commands: [{ id: "stop-1", sessionId: "session-1", type: "cancel" }],
       inbox: { jobs: [job], acked: [] },
     });
     const deps = {
       request,
-      sessions: () => [{ id: "session-1", busy: true, blocks: [] } as unknown as Session],
-      handlers: { stop, approve: vi.fn(), answer: vi.fn() },
-      unacked: new Set<string>(),
-      handled: new Set<string>(),
       inbox,
       beat: {},
     };
     await runDesktopLiveTick(deps);
-    expect(stop).toHaveBeenCalledTimes(1);
     expect(inbox.running.has("job-1")).toBe(true);
     await runDesktopLiveTick(deps);
     expect(inbox.invoke).toHaveBeenCalledTimes(1);
-    expect(stop).toHaveBeenCalledTimes(1);
     finish();
     await native;
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -197,10 +188,6 @@ describe("native desktop inbox heartbeat runner", () => {
     let time = 0;
     const deps = {
       request,
-      sessions: () => [],
-      handlers: { stop: vi.fn(), approve: vi.fn(), answer: vi.fn() },
-      unacked: new Set<string>(),
-      handled: new Set<string>(),
       inbox,
       beat: {},
       now: () => time,

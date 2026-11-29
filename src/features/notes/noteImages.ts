@@ -1,5 +1,6 @@
 import { errorText } from "../../shared/lib/errors";
 import { invoke } from "@tauri-apps/api/core";
+import { localHostRequest } from "../connections/public/localHost";
 import {
   attachmentsFromFiles,
   attachmentsFromPaths,
@@ -10,6 +11,7 @@ import {
   noteTitleError,
   resolveNoteImagePath,
   peekNoteImagePath,
+  readNoteImage,
   forgetNoteImagePaths,
   upsertNote,
   type Note,
@@ -51,16 +53,22 @@ export type MarkdownInsertion = {
 /** Keep the original save intent owned through its actual grant/cache outcome. */
 async function saveResolvedImage(
   noteId: string,
-  sourcePath: string,
+  source: { fileName: string; dataBase64: string },
   parent: NoteInputWork,
 ): Promise<NoteImageAsset> {
   const work = requireNoteWork("note-image-save-and-resolve", parent);
   let applied = false;
   let applicationError: unknown;
   try {
-    const args = { noteId, sourcePath };
+    // The conserved intent keeps the small request; the image bytes stay out of its byte budget.
+    const args = { noteId, fileName: source.fileName };
     const saved = await beginNoteServiceIntent("notes_save_image", args, work).execute(
-      () => invoke<NoteImageAsset>("notes_save_image", args),
+      () =>
+        localHostRequest<NoteImageAsset>(
+          "notes.images.save",
+          { noteId, fileName: source.fileName, dataBase64: source.dataBase64 },
+          true,
+        ),
       async (image) => {
         try {
           const path = await resolveNoteImagePath(image.markdownPath, work);
@@ -103,9 +111,13 @@ export async function createRecoveredNote(
   let copyingStarted = false;
   try {
     for (const asset of assets) {
-      const sourcePath = await resolveNoteImagePath(asset, work);
+      const source = await readNoteImage(asset);
       copyingStarted = true;
-      const saved = await saveResolvedImage(id, sourcePath, work);
+      const saved = await saveResolvedImage(
+        id,
+        { fileName: asset.slice(asset.lastIndexOf("/") + 1), dataBase64: source.dataBase64 },
+        work,
+      );
       work.apply(() => replacements.set(asset, saved.markdownPath));
     }
     // Never create the replacement until every referenced note image is copied.
@@ -114,11 +126,11 @@ export async function createRecoveredNote(
   } catch (error) {
     if (copyingStarted) {
       try {
-        // Native code checks that no note row exists: an ambiguous successful
+        // The Host checks that no note row exists: an ambiguous successful
         // upsert must retain its copied assets even if its response was lost.
         const args = { id };
         await beginNoteServiceIntent("notes_discard_recovery_assets", args, work).execute(
-          () => invoke<void>("notes_discard_recovery_assets", args),
+          () => localHostRequest<unknown>("notes.images.discard", { noteId: id }, true),
           () => {
             forgetNoteImagePaths(id);
           },
@@ -180,26 +192,16 @@ async function saveNoteImageAttachments(
   let failure: unknown;
   try {
     for (const image of images) {
-      let sourcePath = image.path;
-      let temporary = false;
       try {
-        if (!sourcePath && image.data) {
-          sourcePath = await invoke<string>("write_attachment", {
-            name: image.name,
-            data: image.data,
-          });
-          temporary = true;
-        }
-        if (!sourcePath) continue;
-        const result = await saveResolvedImage(noteId, sourcePath, work);
+        const dataBase64 =
+          image.data ??
+          (image.path ? await invoke<string>("read_file_base64", { path: image.path }) : undefined);
+        if (!dataBase64) continue;
+        const result = await saveResolvedImage(noteId, { fileName: image.name, dataBase64 }, work);
         work.apply(() => saved.push(result));
       } catch (err: unknown) {
         failure ??= err;
         if (err instanceof NoteImageApplicationError) applicationErrors.push(err);
-      } finally {
-        if (temporary) {
-          await invoke("delete_path", { path: sourcePath }).catch(() => undefined);
-        }
       }
     }
   } finally {

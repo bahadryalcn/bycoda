@@ -29,6 +29,20 @@ vi.mock("../../projects", () => import("../../projects/ui/SearchableProjectPicke
 
 const invoke = vi.fn();
 const ask = vi.fn(async () => true);
+vi.mock("../model/mcpConfigTarget", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../model/mcpConfigTarget")>();
+  return {
+    ...actual,
+    // Local configuration goes to the test double; a remote target keeps its real Host routing.
+    invokeMcpConfig: (
+      command: string,
+      params: Record<string, unknown>,
+      remote?: Parameters<typeof actual.invokeMcpConfig>[2],
+      refresh?: boolean,
+    ) =>
+      remote ? actual.invokeMcpConfig(command, params, remote, refresh) : invoke(command, params),
+  };
+});
 vi.mock("@tauri-apps/api/core", () => ({
   isTauri: () => false,
   convertFileSrc: (path: string) => path,

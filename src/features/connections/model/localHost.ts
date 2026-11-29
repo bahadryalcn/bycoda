@@ -1,0 +1,199 @@
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { remoteRequest } from "./connections";
+import { isLocalSyncMachine } from "./localSync";
+import {
+  forgetLocalHostProject,
+  isLocalProjectCwd,
+  localHostChanged,
+  localHostIdentity,
+  localHostProject,
+  localHostProjectKey,
+  pruneLocalHostSessions,
+  setLocalHostMachine,
+  setLocalHostProject,
+  setLocalHostProjectSessions,
+  type LocalHostIdentity,
+} from "./localHostState";
+import type { HostProject, HostSessionSummary, RemoteMachine } from "./protocol";
+
+/**
+ * Talks to this computer's Host for every local project, through the same RPCs a remote machine
+ * answers. The state it fills lives in `localHostState`.
+ */
+let identityPending: Promise<LocalHostIdentity> | undefined;
+const projectPending = new Map<string, Promise<HostProject>>();
+const etags = new Map<string, string>();
+let refreshing: Promise<void> | undefined;
+let indexed = false;
+
+/** Resolves this computer's Host once; later calls share the result. */
+export function ensureLocalHost(): Promise<LocalHostIdentity> {
+  const known = localHostIdentity();
+  if (known) return Promise.resolve(known);
+  identityPending ??= (async () => {
+    if (!isTauri()) throw new Error("This computer's Host is unavailable.");
+    const found = await invoke<RemoteMachine | null>("local_host_connect");
+    if (!found || !isLocalSyncMachine(found))
+      throw new Error("This computer's Host is unavailable.");
+    return setLocalHostMachine(found);
+  })().finally(() => {
+    identityPending = undefined;
+  });
+  return identityPending;
+}
+
+/**
+ * One Host RPC on this computer's Host. The renderer owns no data: notes, drafts, reminders,
+ * usage, checkpoints and provider probes all go through here, like a remote machine.
+ */
+export async function localHostRequest<T>(
+  method: string,
+  params: unknown = {},
+  userInitiated = false,
+): Promise<T> {
+  const host = await ensureLocalHost();
+  return remoteRequest<T>(host.machineId, method, params, false, userInitiated, host.environmentId);
+}
+
+/** Registers (or finds) the Host project for a local folder. */
+export function ensureLocalHostProject(cwd: string): Promise<HostProject> {
+  const key = localHostProjectKey(cwd);
+  const known = localHostProject(cwd);
+  if (known) return Promise.resolve(known);
+  let pending = projectPending.get(key);
+  if (!pending) {
+    pending = (async () => {
+      const host = await ensureLocalHost();
+      const project = await remoteRequest<HostProject>(
+        host.machineId,
+        "projects.open",
+        { cwd },
+        false,
+        true,
+        host.environmentId,
+      );
+      if (!project?.id || !project.cwd) throw new Error("The Host did not confirm this project.");
+      setLocalHostProject(project);
+      localHostChanged();
+      return project;
+    })().finally(() => projectPending.delete(key));
+    projectPending.set(key, pending);
+  }
+  return pending;
+}
+
+type SessionListReply =
+  | HostSessionSummary[]
+  | { unchanged: true; etag: string }
+  | { etag: string; sessions: HostSessionSummary[] };
+
+/**
+ * Re-reads the project list and every project's session list from the Host. Unchanged projects
+ * answer from their etag, so a quiet poll is one small reply per project.
+ */
+export function refreshLocalHostSessions(): Promise<void> {
+  refreshing ??= (async () => {
+    const host = await ensureLocalHost();
+    const projects = await remoteRequest<HostProject[]>(
+      host.machineId,
+      "projects.list",
+      {},
+      false,
+      false,
+      host.environmentId,
+    );
+    let dirty = false;
+    await Promise.all(
+      projects.map(async (project) => {
+        if (setLocalHostProject(project)) dirty = true;
+        const known = etags.get(project.id);
+        const reply = await remoteRequest<SessionListReply>(
+          host.machineId,
+          "sessions.list",
+          { projectId: project.id, ...(known ? { known } : {}) },
+          false,
+          false,
+          host.environmentId,
+        );
+        if (!Array.isArray(reply) && "unchanged" in reply) return;
+        const list = Array.isArray(reply) ? reply : reply.sessions;
+        if (!Array.isArray(reply)) etags.set(project.id, reply.etag);
+        if (setLocalHostProjectSessions(project, list)) dirty = true;
+      }),
+    );
+    if (pruneLocalHostSessions(new Set(projects.map((project) => project.id)))) dirty = true;
+    if (dirty) localHostChanged();
+  })().finally(() => {
+    refreshing = undefined;
+  });
+  return refreshing;
+}
+
+/**
+ * A project folder moved: the Host files its sessions under the new folder. Needs the Host RPC
+ * `projects.rebase` (see temp/local/single-owner/host-gaps.md).
+ */
+export async function rebaseLocalHostProject(fromCwd: string, toCwd: string): Promise<void> {
+  const host = await ensureLocalHost();
+  await remoteRequest(
+    host.machineId,
+    "projects.rebase",
+    { fromCwd, toCwd },
+    false,
+    true,
+    host.environmentId,
+  );
+  forgetLocalHostProject(fromCwd);
+  indexed = false;
+  await refreshLocalHostSessions();
+  indexed = true;
+}
+
+/** Resolves once the first full read of the Host's sessions completed; rejects while the Host is down. */
+export async function whenLocalHostIndexed(): Promise<void> {
+  if (indexed) return;
+  await refreshLocalHostSessions();
+  indexed = true;
+}
+
+const RETRY_MS = 2000;
+
+/**
+ * Keeps this computer's Host resolved and indexed while the workspace is mounted, and makes sure
+ * every open local folder has its Host project, so a session's owner is known before it sends.
+ * `openFolders` returns the cwd of each open session; `subscribe` fires when that set changes.
+ */
+export function startLocalHostIndex(
+  openFolders: () => readonly string[],
+  subscribe: (listener: () => void) => () => void,
+): () => void {
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const syncProjects = () => {
+    for (const cwd of new Set(openFolders())) {
+      if (!isLocalProjectCwd(cwd) || localHostProject(cwd)) continue;
+      // A refused folder stays unowned; the send path reports it with the Host's reason.
+      void ensureLocalHostProject(cwd).catch(() => undefined);
+    }
+  };
+  const connect = () => {
+    timer = undefined;
+    void whenLocalHostIndexed()
+      .then(() => {
+        if (!stopped) syncProjects();
+      })
+      .catch(() => {
+        // The Host may still be starting; try again until it answers.
+        if (!stopped) timer = setTimeout(connect, RETRY_MS);
+      });
+  };
+  connect();
+  const unsubscribe = subscribe(() => {
+    if (localHostIdentity()) syncProjects();
+  });
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+    unsubscribe();
+  };
+}

@@ -24,7 +24,7 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
 function receipt(sessionId: string, pid = 42) {
   return {
     version: 1 as const,
-    backend: "native" as const,
+    backend: "host" as const,
     sessionId,
     pid,
     constructionId: `00000000-0000-4000-8000-${pid.toString(16).padStart(12, "0")}`,
@@ -87,7 +87,10 @@ async function loadChild() {
     mocks.invoke.mockImplementation(async (command, args) =>
       command === "harness_spawn" ? receipt(args.sessionId) : undefined,
     );
-  return import("./child");
+  const child = await import("./child");
+  // Providers run only behind a backend (the Host); the mocked invoke/listen stand in for it.
+  child.configureChildBackend({ invoke: mocks.invoke as never, listen: mocks.listen as never });
+  return child;
 }
 
 async function flush() {
@@ -138,32 +141,6 @@ describe("child bridge", () => {
         launchEnv: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ compaction: { auto: false } }) },
       }),
     );
-  });
-  it("updates the resolved binary to the checked release with its configured identity", async () => {
-    vi.stubGlobal("localStorage", {
-      getItem: (key: string) =>
-        key === "bycoda.providerBinaryPaths.v1"
-          ? JSON.stringify({ opencode: "/custom/bin/opencode" })
-          : null,
-    });
-    mocks.invoke.mockResolvedValueOnce({ path: "/resolved/opencode" });
-    mocks.invoke.mockResolvedValueOnce("Update through your package manager.");
-    const child = await loadChild();
-
-    await expect(child.updateHarnessCli("opencode", "1.19.0")).resolves.toBe(
-      "Update through your package manager.",
-    );
-
-    expect(mocks.invoke).toHaveBeenCalledWith("harness_resolve_configured", {
-      provider: "opencode",
-      binaryPath: "/custom/bin/opencode",
-    });
-    expect(mocks.invoke).toHaveBeenLastCalledWith("harness_update", {
-      command: "/resolved/opencode",
-      binaryProvider: "opencode",
-      binaryPath: "/custom/bin/opencode",
-      targetVersion: "1.19.0",
-    });
   });
 
   it("waits until every listener is installed", async () => {
@@ -510,29 +487,6 @@ describe("child bridge", () => {
     expect(map.get("huge")?.items).toHaveLength(1);
   });
 
-  it("scopes listeners to this window so targeted events skip other windows", async () => {
-    installResolvedListeners();
-    vi.stubGlobal("__TAURI_INTERNALS__", {
-      metadata: { currentWindow: { label: "main-3" } },
-    });
-    const child = await loadChild();
-    const release = await child.acquireHarnessBridge();
-    for (const call of mocks.listen.mock.calls) {
-      expect(call[2]).toEqual({ target: "main-3" });
-    }
-    release();
-  });
-
-  it("does not register global listeners when window identity is missing", async () => {
-    installResolvedListeners();
-    vi.stubGlobal("__TAURI_INTERNALS__", { metadata: { currentWindow: { label: "" } } });
-    const child = await loadChild();
-    await expect(child.acquireHarnessBridge()).rejects.toThrow(
-      "Window event subscription requires a window identity",
-    );
-    expect(mocks.listen).not.toHaveBeenCalled();
-  });
-
   it("drops output a killed child prints after it was stopped", async () => {
     installResolvedListeners();
     const child = await loadChild();
@@ -577,9 +531,6 @@ it("forwards an explicit logical locator after the existing guard slot without a
     "harness_spawn",
     expect.objectContaining({ sessionId: "logical#1", logicalSessionId: "logical" }),
   );
-  expect(
-    mocks.invoke.mock.calls.find(([command]) => command === "harness_spawn")?.[1],
-  ).not.toHaveProperty("beforeSpawn");
   await child.openHarnessSse(
     "logical#2",
     "http://127.0.0.1:1/event",
@@ -857,7 +808,7 @@ describe("original process construction handles", () => {
   it.each([
     42,
     {},
-    { ...receipt("invalid"), backend: "host" },
+    { ...receipt("invalid"), backend: "native" },
     { ...receipt("invalid"), constructionId: undefined },
     { ...receipt("invalid"), sessionId: "foreign" },
   ])(

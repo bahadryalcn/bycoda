@@ -45,7 +45,7 @@ async function fixture(legacy = false) {
     legacy ? lifecycle : { lifecycle, nativeAuthorityBootstrap: routedBootstrap },
     undefined,
     undefined,
-    new DesktopSessions(() => []),
+    new DesktopSessions(),
   );
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

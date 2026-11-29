@@ -3,16 +3,16 @@ import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps
 
 /**
  * Longest a cached inventory is reused without a change signal. It bounds what no signal reports
- * (a desktop database edit, a branch switch in an unwatched checkout).
+ * (a branch switch in an unwatched checkout).
  */
 export const PUSH_INVENTORY_SAFETY_MS = 20_000;
-/** Same bounded fan-out as `inbox.list`: each project list may read desktop state. */
+/** Same bounded fan-out as `inbox.list`. */
 const LIST_CONCURRENCY = 4;
 
 type Options = {
   projectIds: () => Promise<string[]>;
   list: (projectId: string) => Promise<HostSessionSummary[]>;
-  /** Calls `changed` on any store or desktop change and returns the unsubscribe. */
+  /** Calls `changed` on any store change and returns the unsubscribe. */
   watch: (changed: () => void) => () => void;
   now?: () => number;
   safetyMs?: number;
@@ -20,7 +20,7 @@ type Options = {
 
 /**
  * Every top-level conversation on this Host for the push scan. The scan runs on a short timer, but
- * the project lists are only read again after a store/desktop change or the safety interval, so an
+ * the project lists are only read again after a store change or the safety interval, so an
  * idle Host with many projects does not re-list all of them every tick.
  */
 export function createPushSessionInventory(options: Options) {

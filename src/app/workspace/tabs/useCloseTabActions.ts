@@ -26,7 +26,6 @@ import type { useTabActivation } from "./useTabActivation";
 
 export interface CloseTabActionDeps {
   activateTab: ReturnType<typeof useTabActivation>["activateTab"];
-  persistSession: (session: Session | undefined) => void;
   refreshHistory: (cwd: string) => Promise<unknown>;
   sidebarCwd: string;
   tabCloseScope: WorkspaceTabCloseScope;
@@ -54,7 +53,6 @@ export function sameTabIdentity(left: WorkspaceTab, right: WorkspaceTab): boolea
 /** Close single tabs and batches of tabs, confirming unsaved files and terminals first. */
 export function useCloseTabActions({
   activateTab,
-  persistSession,
   refreshHistory,
   sidebarCwd,
   tabCloseScope,
@@ -91,7 +89,6 @@ export function useCloseTabActions({
       for (const sessionId of sessionIds) {
         const session = sessionsRef.current.find((value) => value.id === sessionId);
         if (!session) continue;
-        persistSession(session);
         rememberRemoteSession(sessionId);
         rememberRemotePendingWorktree(sessionId);
       }

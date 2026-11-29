@@ -25,8 +25,6 @@ import {
   parseWorkspaceSnapshot,
 } from "../../features/workspace/model/workspaceSnapshot";
 import {
-  isSessionDeleted,
-  storeCoversSession,
   loadWorkspaceSnapshot,
   saveWorkspaceSnapshot,
 } from "../../features/sessions/data/sessionStore";
@@ -206,63 +204,6 @@ describe("project choices through lifecycle saves", () => {
       "unload",
     );
     expect([...(lastSavedMemory() ?? [])]).toEqual([...state.memory]);
-  });
-
-  it("preserves activity timestamps for both interrupted and idle quit snapshots", async () => {
-    const state = workspace();
-    for (const session of state.sessions)
-      session.blocks = [{ id: `user-${session.id}`, role: "user", text: "hello" }];
-    state.sessions[0].busy = true;
-    const { persistQuitState } = await import("./appLifecycle");
-    await persistQuitState(
-      state.sessions,
-      state.tabs,
-      state.activeTabId,
-      state.projectCwd,
-      state.memory,
-    );
-    const writes = vi.mocked(invoke).mock.calls.filter(([command]) => command === "session_upsert");
-    expect(writes).toHaveLength(state.sessions.length);
-    for (const [, args] of writes) expect(args).toMatchObject({ preserveActivityAt: true });
-  });
-
-  it("closes past a conversation deleted elsewhere but not past a revision conflict", async () => {
-    const state = workspace();
-    for (const session of state.sessions)
-      session.blocks = [{ id: `user-${session.id}`, role: "user", text: "hello" }];
-    state.sessions[2].title = "Lost race";
-    vi.mocked(invoke).mockImplementation((command: string, args?: unknown) =>
-      command === "session_upsert" &&
-      (args as { session?: { id?: string } } | undefined)?.session?.id === "b1"
-        ? Promise.resolve(null)
-        : nativeSuccess(command),
-    );
-    const { persistQuitState } = await import("./appLifecycle");
-    const quit = () =>
-      persistQuitState(
-        state.sessions,
-        state.tabs,
-        state.activeTabId,
-        state.projectCwd,
-        state.memory,
-      );
-    await expect(quit()).rejects.toThrow('"Lost race" could not be saved');
-    vi.mocked(isSessionDeleted).mockImplementation((id) => id === "b1");
-    try {
-      await expect(quit()).resolves.toBeUndefined();
-      vi.mocked(isSessionDeleted).mockReturnValue(false);
-      // Another writer moved the row on, but it already holds every message here.
-      vi.mocked(storeCoversSession).mockResolvedValue(true);
-      await expect(quit()).resolves.toBeUndefined();
-      // A running turn's streamed text may exist only here: keep the window open.
-      state.sessions[2].busy = true;
-      await expect(quit()).rejects.toThrow('"Lost race" could not be saved');
-    } finally {
-      state.sessions[2].busy = false;
-      vi.mocked(storeCoversSession).mockResolvedValue(false);
-      vi.mocked(isSessionDeleted).mockReturnValue(false);
-      vi.mocked(invoke).mockImplementation((command: string) => nativeSuccess(command));
-    }
   });
 
   it("preserves choices when closing a busy window", async () => {
@@ -490,51 +431,6 @@ describe("coordinated quit", () => {
     }
   });
 
-  it("refuses quit when a stale transcript write resolves without saving", async () => {
-    const session = newSession("cursor", "C:/test");
-    session.blocks = [{ id: "unique", role: "user", text: "Only in this renderer" }];
-    const tab = newTab(session.id);
-    const release = setQuitWorkspace(
-      () => [session],
-      () => [tab],
-      () => tab.id,
-      () => session.cwd,
-      () => [],
-      () => new Map(),
-      vi.fn(),
-    );
-    let finishWrite!: (value: null) => void;
-    vi.mocked(invoke).mockImplementation((command) =>
-      command === "session_upsert"
-        ? new Promise<null>((resolve) => {
-            finishWrite = resolve;
-          })
-        : Promise.resolve(undefined),
-    );
-    try {
-      const quitting = commitQuit(10);
-      await vi.waitFor(() => expect(finishWrite).toBeTypeOf("function"));
-      expect(invokedWith("quit_ready")).toBeUndefined();
-      finishWrite(null);
-      await quitting;
-      expect(invokedWith("quit_ready")).toEqual({ id: 10, persisted: false });
-      expect(invokedWith("workspace_set_snapshot")).toBeUndefined();
-      expect(message).toHaveBeenCalledWith(
-        expect.stringContaining("The window remains open"),
-        expect.objectContaining({ kind: "error" }),
-      );
-      expect(session.blocks).toEqual([
-        { id: "unique", role: "user", text: "Only in this renderer" },
-      ]);
-      expect(invoke).not.toHaveBeenCalledWith("destroy_window");
-      expect(killAllChildren).not.toHaveBeenCalled();
-      const { isAppQuitting } = await import("./appLifecycle");
-      expect(isAppQuitting()).toBe(false);
-    } finally {
-      release();
-    }
-  });
-
   // The whole point of the handshake: no window exits on its own.
   it("persists and reports ready without exiting the app", async () => {
     const release = busyWorkspace();
@@ -570,7 +466,7 @@ describe("coordinated quit", () => {
         ([name, args]) =>
           name === "quit_commit_dialog" && (args as { open?: boolean }).open === false,
       );
-      const save = calls.findIndex(([name]) => name === "session_upsert");
+      const save = calls.findIndex(([name]) => name === "workspace_set_snapshot");
       expect(open).toBeGreaterThanOrEqual(0);
       expect(close).toBeGreaterThan(open);
       expect(save).toBeGreaterThan(close);
@@ -1030,7 +926,7 @@ describe("destructive window close safeguards", () => {
       release();
     }
   });
-  it.each(["session_upsert", "workspace_set_snapshot", "composer"])(
+  it.each(["workspace_set_snapshot", "composer"])(
     "keeps the window open after %s failure and closes once on retry",
     async (command) => {
       const release = workspace();
@@ -1040,7 +936,6 @@ describe("destructive window close safeguards", () => {
         vi.mocked(invoke).mockImplementationOnce((name) =>
           name === command ? Promise.reject(new Error("disk full")) : nativeSuccess(name),
         );
-      // The workspace snapshot is written after the session write.
       if (command === "workspace_set_snapshot")
         vi.mocked(invoke).mockImplementation((name) =>
           name === command ? Promise.reject(new Error("disk full")) : nativeSuccess(name),

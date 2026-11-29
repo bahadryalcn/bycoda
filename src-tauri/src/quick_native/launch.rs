@@ -397,7 +397,7 @@ impl LaunchWork {
             let outcome = if result.is_ok() && state == ReceiptState::Queued {
                 Ok(())
             } else {
-                Err(())
+                Err("Quick launch was not queued".to_string())
             };
             let _ = admission.finish(outcome);
         }

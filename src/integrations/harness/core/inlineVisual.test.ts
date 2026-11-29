@@ -5,7 +5,6 @@ import {
   inlineVisualFromResult,
   sandboxedInlineVisual,
 } from "../../../features/sessions/model/inlineVisual";
-import { sanitizeSessionForPersist } from "../../../features/sessions/data/sessionStore";
 import { applyHarnessEvent } from "./apply";
 
 const snapshot = {
@@ -26,13 +25,7 @@ it("retains completed visuals as typed portable snapshots outside folded work an
   });
   expect(session.blocks[0].inlineVisual).toEqual(snapshot);
   expect(groupTurnItems(session.blocks, { settled: true })[0].type).toBe("block");
-  const persisted = sanitizeSessionForPersist(session);
-  expect(JSON.parse(JSON.stringify(persisted)).blocks[0].inlineVisual).toEqual(snapshot);
-  const malformed = sanitizeSessionForPersist({
-    ...session,
-    blocks: [{ ...session.blocks[0], inlineVisual: { ...snapshot, version: 2 } as never }],
-  });
-  expect(malformed.blocks[0].inlineVisual).toBeUndefined();
+  expect(JSON.parse(JSON.stringify(session)).blocks[0].inlineVisual).toEqual(snapshot);
 });
 
 it("does not promote partial, failed, truncated or ordinary HTML output", () => {
@@ -94,9 +87,6 @@ it("retains a stored visual reference and rejects references that could name a p
     }),
   });
   expect(session.blocks[0].inlineVisual).toEqual(ref);
-  expect(
-    JSON.parse(JSON.stringify(sanitizeSessionForPersist(session))).blocks[0].inlineVisual,
-  ).toEqual(ref);
   for (const id of ["../secret", "A".repeat(64), "a".repeat(63)])
     expect(
       inlineVisualFromResult(JSON.stringify({ bycodaInlineVisual: { ...ref, id } })),

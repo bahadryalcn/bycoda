@@ -2,13 +2,8 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { loadStoredQueue, setSessionQueue } from "../../sessions/data/sessionStore";
 import { resetRemoteQueuesForTests, useRemoteQueue } from "./useRemoteQueue";
 
-vi.mock("../../sessions/data/sessionStore", () => ({
-  loadStoredQueue: vi.fn(),
-  setSessionQueue: vi.fn(),
-}));
 let root: Root;
 let container: HTMLDivElement;
 let queue: ReturnType<typeof useRemoteQueue>;
@@ -18,94 +13,55 @@ function Probe({ owner }: { owner: string }) {
 }
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.resetAllMocks();
   resetRemoteQueuesForTests();
-  vi.mocked(setSessionQueue).mockResolvedValue(undefined);
   container = document.createElement("div");
   root = createRoot(container);
 });
 afterEach(() => {
   act(() => root.unmount());
-  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
-it.each(["timer", "focus", "online"])(
-  "recovers an unread saved queue on %s without writing or releasing it",
-  async (event) => {
-    vi.useFakeTimers();
-    const stored = [{ id: "old", text: "saved draft", attachments: [] }];
-    vi.mocked(loadStoredQueue)
-      .mockRejectedValueOnce(new Error("storage unavailable"))
-      .mockResolvedValue(stored);
-    await act(async () => root.render(createElement(Probe, { owner: "saved" })));
-    expect(queue.loaded).toBe(false);
-    await act(async () => {
-      if (event === "timer") await vi.advanceTimersByTimeAsync(6_000);
-      else window.dispatchEvent(new Event(event));
-    });
-    expect(queue.loaded).toBe(true);
-    expect(queue.error).toBeUndefined();
-    expect(queue.queue.status).toBe("restored");
-    expect(queue.queue.messages).toEqual(stored);
-    expect(setSessionQueue).not.toHaveBeenCalled();
-  },
-);
+const row = (id: string, text = id) => ({ id, text, attachments: [] });
 
-it("holds a failed storage read without overwriting the unread queue and recovers on retry", async () => {
-  vi.mocked(loadStoredQueue).mockRejectedValueOnce(new Error("storage unavailable"));
-  await act(async () => root.render(createElement(Probe, { owner: "saved" })));
-  expect(queue.loaded).toBe(false);
-  expect(queue.error).toBe("storage unavailable");
-  await act(async () => {
-    queue.enqueue({ id: "new", text: "new draft", attachments: [] });
-    queue.release();
-  });
-  expect(setSessionQueue).not.toHaveBeenCalled();
-  const stored = [
-    {
-      id: "old",
-      text: "saved draft",
-      attachments: [],
-      modelTarget: { harness: "codex" as const, model: "gpt", modelSettings: { effort: "high" } },
-    },
-  ];
-  vi.mocked(loadStoredQueue).mockResolvedValueOnce(stored);
-  await act(async () => queue.retry());
+it("starts loaded and empty: the queue is in memory and nothing is read", async () => {
+  await act(async () => root.render(createElement(Probe, { owner: "fresh" })));
   expect(queue.loaded).toBe(true);
   expect(queue.error).toBeUndefined();
-  expect(queue.queue).toEqual({ messages: stored, status: "restored" });
-  expect(setSessionQueue).not.toHaveBeenCalled();
-  await act(async () => queue.enqueue({ id: "new", text: "new draft", attachments: [] }));
-  expect(setSessionQueue).toHaveBeenCalledWith("saved", [
-    ...stored,
-    { id: "new", text: "new draft", attachments: [] },
-  ]);
-});
-
-it("ignores a late storage result after changing the conversation", async () => {
-  let finish!: (messages: never[]) => void;
-  vi.mocked(loadStoredQueue).mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-  );
-  await act(async () => root.render(createElement(Probe, { owner: "old" })));
-  vi.mocked(loadStoredQueue).mockResolvedValueOnce([]);
-  await act(async () => root.render(createElement(Probe, { owner: "new" })));
-  await act(async () => finish([{ id: "late", text: "old", attachments: [] }] as never[]));
   expect(queue.queue.messages).toEqual([]);
-  await act(async () => queue.enqueue({ id: "new", text: "new", attachments: [] }));
-  expect(setSessionQueue).toHaveBeenCalledExactlyOnceWith("new", [
-    { id: "new", text: "new", attachments: [] },
-  ]);
 });
 
-it("undoes removal once with a new identity and preserves a restored hold", async () => {
-  const stored = [{ id: "old", text: "saved", attachments: [], deliveryUnknown: true as const }];
-  vi.mocked(loadStoredQueue).mockResolvedValueOnce(stored);
+it("keeps a queued message for a remounted pane and forgets it once the queue empties", async () => {
+  await act(async () => root.render(createElement(Probe, { owner: "kept" })));
+  await act(async () => queue.enqueue(row("one")));
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await act(async () => root.render(createElement(Probe, { owner: "kept" })));
+  expect(queue.queue.messages.map((message) => message.id)).toEqual(["one"]);
+  await act(async () => queue.remove("one"));
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await act(async () => root.render(createElement(Probe, { owner: "kept" })));
+  expect(queue.queue.messages).toEqual([]);
+});
+
+it("keeps each conversation's queue apart when the pane changes conversation", async () => {
+  await act(async () => root.render(createElement(Probe, { owner: "old" })));
+  await act(async () => queue.enqueue(row("old-row")));
+  await act(async () => root.render(createElement(Probe, { owner: "new" })));
+  expect(queue.queue.messages).toEqual([]);
+  await act(async () => queue.enqueue(row("new-row")));
+  expect(queue.queue.messages.map((message) => message.id)).toEqual(["new-row"]);
+  await act(async () => root.render(createElement(Probe, { owner: "old" })));
+  expect(queue.queue.messages.map((message) => message.id)).toEqual(["old-row"]);
+});
+
+it("undoes removal once with a new identity and preserves the hold", async () => {
   await act(async () => root.render(createElement(Probe, { owner: "undo" })));
+  await act(async () =>
+    queue.enqueue({ id: "old", text: "saved", attachments: [], deliveryUnknown: true } as never),
+  );
+  const status = queue.queue.status;
   let receipt!: Exclude<ReturnType<typeof queue.removeUndoable>, false>;
   await act(async () => {
     const removed = queue.removeUndoable("old");
@@ -119,7 +75,7 @@ it("undoes removal once with a new identity and preserves a restored hold", asyn
   expect(queue.queue.messages).toHaveLength(1);
   expect(queue.queue.messages[0]).toMatchObject({ text: "saved", deliveryUnknown: true });
   expect(queue.queue.messages[0].id).not.toBe("old");
-  expect(queue.queue.status).toBe("restored");
+  expect(queue.queue.status).toBe(status);
   const restoredId = queue.queue.messages[0].id;
   await act(async () => {
     queue.remove(restoredId);
@@ -131,13 +87,15 @@ it("undoes removal once with a new identity and preserves a restored hold", asyn
 it.each(["chronological", "reverse"] as const)(
   "keeps the original order across several removals undone in %s order",
   async (order) => {
-    const rows = ["a", "b", "c"].map((id) => ({ id, text: id, attachments: [] }));
-    vi.mocked(loadStoredQueue).mockResolvedValueOnce(rows);
+    const rows = ["a", "b", "c"].map((id) => row(id));
     await act(async () => root.render(createElement(Probe, { owner: `undo-${order}` })));
+    await act(async () => {
+      for (const message of rows) queue.enqueue(message);
+    });
     const receipts: Exclude<ReturnType<typeof queue.removeUndoable>, false>[] = [];
     await act(async () => {
-      for (const row of rows) {
-        const receipt = queue.removeUndoable(row.id);
+      for (const message of rows) {
+        const receipt = queue.removeUndoable(message.id);
         if (!receipt) throw new Error("removal failed");
         receipts.push(receipt);
       }
@@ -147,6 +105,6 @@ it.each(["chronological", "reverse"] as const)(
       await act(async () => {
         expect(receipt.undo()).toBe(true);
       });
-    expect(queue.queue.messages.map((row) => row.text)).toEqual(["a", "b", "c"]);
+    expect(queue.queue.messages.map((message) => message.text)).toEqual(["a", "b", "c"]);
   },
 );

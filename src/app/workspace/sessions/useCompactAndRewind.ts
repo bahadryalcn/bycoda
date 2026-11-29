@@ -1,7 +1,6 @@
 import { hostSessionBinding } from "../../../features/connections/model/sessionExecutionBinding";
 import { compactionContextEvents } from "../../../integrations/harness/core/compactionContext";
 import { type MutableRefObject, useCallback, useEffect } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { t } from "../../../shared/i18n";
 import {
   HARNESS_TITLE,
@@ -37,9 +36,7 @@ import {
   canRewindConversation,
   rewindConversationBeforeMessage,
 } from "../../../features/sessions/model/conversationRewind";
-import { shouldPersistSession, upsertSession } from "../../../features/sessions/data/sessionStore";
 import { flushSync } from "react-dom";
-import { toast } from "../../../shared/ui/ToastRegion";
 import { notifyReviewChanged } from "../../../features/sessions/model/checkpoint";
 import {
   applyWorkspaceRewind,
@@ -64,8 +61,6 @@ export interface CompactAndRewindDeps {
   orchestrator: typeof orchestrator;
   lastBoundProvider: MutableRefObject<Map<string, string>>;
   lastPersistedUserBlock: MutableRefObject<Map<string, string>>;
-  persistSession: (session: Session | undefined) => void;
-  ensureSessionHistoryForExecution: (sessionId: string) => Promise<boolean>;
 }
 
 /** Why a rewind from this message is refused, in words for the person. */
@@ -81,7 +76,7 @@ function rewindRefusalReason(session: Session | undefined, submissionError: stri
     return "The conversation is still loading. Rewind it once it has loaded.";
   if (session.worktreeRemoved)
     return "This conversation's workspace was removed, so it cannot be rewound.";
-  if (session.continuingElsewhere || session.adoptedSyncConflict)
+  if (session.continuingElsewhere)
     return "The bycoda Host owns this conversation right now. Wait for it to finish before rewinding.";
   if (session.orchestrationLeadId || session.automationId)
     return "This conversation belongs to an orchestration or automation and cannot be rewound.";
@@ -102,8 +97,6 @@ export function useCompactAndRewind({
   orchestrator,
   lastBoundProvider,
   lastPersistedUserBlock,
-  persistSession,
-  ensureSessionHistoryForExecution,
 }: CompactAndRewindDeps) {
   const say = useCallback(
     (sessionId: string, text: string) => {
@@ -230,21 +223,7 @@ export function useCompactAndRewind({
     },
     [enqueueHarnessEvent, flushHarnessEvents, say],
   );
-  const onCompactContext = useCallback(
-    (sessionId: string) => {
-      const current = sessionsRef.current.find((session) => session.id === sessionId);
-      if (!current?.storedHistory) return compactContext(sessionId);
-      const failed = () => {
-        toast.show({ tone: "warning", message: t("Earlier messages could not be loaded.") });
-        return false;
-      };
-      return ensureSessionHistoryForExecution(sessionId).then(
-        (ready) => (ready ? compactContext(sessionId) : failed()),
-        failed,
-      );
-    },
-    [compactContext, ensureSessionHistoryForExecution, sessionsRef],
-  );
+  const onCompactContext = compactContext;
 
   const reconcileManaged = useCallback((sessionId: string, next: Session) => {
     turnGen.current.set(sessionId, (turnGen.current.get(sessionId) ?? 0) + 1);
@@ -322,14 +301,6 @@ export function useCompactAndRewind({
 
   const onRewindMessage = useCallback(
     async (sessionId: string, blockId: string): Promise<boolean> => {
-      const original = sessionsRef.current.find((session) => session.id === sessionId);
-      if (
-        original?.storedHistory &&
-        !(await ensureSessionHistoryForExecution(sessionId).catch(() => false))
-      ) {
-        toast.show({ tone: "warning", message: t("Earlier messages could not be loaded.") });
-        return false;
-      }
       if (
         windowTransferPendingRef.current ||
         movingSessionIds.current.has(sessionId) ||
@@ -384,7 +355,6 @@ export function useCompactAndRewind({
         }
         const rewound = rewindConversationBeforeMessage(latest, blockId);
         if (rewound === latest) return false;
-        if (shouldPersistSession(rewound)) await upsertSession(rewound);
         if (sessionsRef.current.find((session) => session.id === sessionId) !== latest) {
           throw new Error("The conversation changed while returning to the message. Try again.");
         }
@@ -399,13 +369,6 @@ export function useCompactAndRewind({
             prev.map((session) => (session.id === sessionId ? rewound : session)),
           ),
         );
-        persistSession(rewound);
-        // Retire removed message history only after the replacement transcript
-        // is durable. A cleanup failure must not undo the successful chat edit.
-        await invoke("session_files_forget_from_message", {
-          sessionId,
-          userBlockId: blockId,
-        }).catch((error) => console.warn("File history retirement failed", error));
         notifyReviewChanged(sessionId);
         return true;
       } catch (error) {
@@ -426,21 +389,13 @@ export function useCompactAndRewind({
           setSessions((prev) =>
             prev.map((session) => (session.id === sessionId ? recovered : session)),
           );
-          persistSession(recovered);
         }
         throw error;
       } finally {
         editedResends.finish(sessionId, editToken);
       }
     },
-    [
-      editedResends,
-      enqueueHarnessEvent,
-      ensureSessionHistoryForExecution,
-      flushHarnessEvents,
-      persistSession,
-      say,
-    ],
+    [editedResends, enqueueHarnessEvent, flushHarnessEvents, say],
   );
   return { onCompactContext, onRewindMessage };
 }

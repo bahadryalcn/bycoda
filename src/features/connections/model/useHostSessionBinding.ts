@@ -1,10 +1,10 @@
 import { useSyncExternalStore } from "react";
-import type { Session } from "../../sessions";
 import {
   hostSessionBindingRevision,
   hostSessionBindingSnapshot,
   subscribeHostSessionBindings,
   type HostSessionBinding,
+  type SessionScope,
 } from "./sessionExecutionBinding";
 
 /**
@@ -13,15 +13,13 @@ import {
  * no session reads as no binding.
  */
 export function useHostSessionBinding(
-  session: Pick<Session, "id" | "hostBinding"> | undefined,
+  session: SessionScope | undefined,
 ): HostSessionBinding | undefined {
   const read = () => (session ? hostSessionBindingSnapshot(session) : undefined);
   return useSyncExternalStore(subscribeHostSessionBindings, read, read);
 }
 
-type HostSessionBindingReader = (
-  session: Pick<Session, "id" | "hostBinding">,
-) => HostSessionBinding | undefined;
+type HostSessionBindingReader = (session: SessionScope) => HostSessionBinding | undefined;
 let bindingReader: { revision: number; read: HostSessionBindingReader } | undefined;
 
 function bindingReaderFor(revision: number): HostSessionBindingReader {

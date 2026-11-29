@@ -183,16 +183,8 @@ pub(super) fn call(
             if !allowed {
                 return Ok(false);
             }
-            // Local preferences (master switch, event kind, project mute) mute Room banners too.
-            let project_paths: Vec<&str> = worker_paths.iter().map(String::as_str).collect();
-            if !worker_app
-                .try_state::<crate::reminders::ReminderService>()
-                .is_some_and(|service| {
-                    service.allows_assistant_banner(event_for_kind(&worker_kind), &project_paths)
-                })
-            {
-                return Ok(false);
-            }
+            // The Host owns notification preferences; it already decided in `authorize`.
+            let _ = (&worker_paths, event_for_kind(&worker_kind));
             if tauri::async_runtime::block_on(crate::notifications::notification_permission(
                 worker_app.clone(),
             )) != crate::notifications::Permission::Granted

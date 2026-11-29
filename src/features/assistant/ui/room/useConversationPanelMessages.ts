@@ -1,21 +1,9 @@
 import { presentRemoteError } from "../../../connections/public/remoteFailure";
-import { beginAssistantDraftOperation } from "../../model/assistantDraftFlush";
-import {
-  preserveAssistantDraft,
-  readAssistantDraftBackup,
-  readAssistantDraftBackups,
-  readAssistantNativeDraft,
-  writeAssistantNativeDraft,
-} from "../../model/assistantNativeSend";
 import { useEffect } from "react";
 import type { AssistantMessage } from "../../../../shared/model/host-contracts/assistant";
 import { t } from "../../../../shared/i18n";
 import { refreshAssistantSummary } from "../../model/assistantSummaryRefresh";
-import {
-  nativeUnsavedConversationDrafts,
-  type ConversationPanelProps,
-  type ConversationPanelState,
-} from "./useConversationPanelState";
+import type { ConversationPanelProps, ConversationPanelState } from "./useConversationPanelState";
 const actionError = (cause: unknown) => presentRemoteError(cause, { explicit: true });
 
 export type ConversationPanelMessagesState = ReturnType<typeof useConversationPanelMessages>;
@@ -35,35 +23,25 @@ export function useConversationPanelMessages(
     scope,
     project,
     setMessages,
-    setDrafts,
-    draftsRef,
-    setDraftSaveError,
     setPending,
     setLoadingMessages,
     setLoadedThreads,
-    messageLoadSequence,
+    messageLoadSequence: messageLoadSequenceRef,
     pending,
     setSummaryRefreshing,
-    summaryPending,
+    summaryPending: summaryPendingRef,
     setSummaryError,
     clearingRef,
     setError,
     setHasMore,
     selected,
-    nativeDrafts,
-    setNativeDraftReady,
-    nativeDraftDisplayed,
-    setNativeDraftDisplayed,
-    draftRecovery,
-    setDraftRecovery,
     environmentId,
     privacy,
     canSeeProject,
-    isAppQuitting,
   } = input;
 
   async function load(id: string, cursor?: Pick<AssistantMessage, "id" | "createdAt">) {
-    const sequence = ++messageLoadSequence.current;
+    const sequence = ++messageLoadSequenceRef.current;
     if (!id || !threadVisible(id)) {
       setLoadingMessages(false);
       return;
@@ -83,7 +61,7 @@ export function useConversationPanelMessages(
       );
       if (
         !alive.current ||
-        sequence !== messageLoadSequence.current ||
+        sequence !== messageLoadSequenceRef.current ||
         currentScope.current.environmentId !== capturedEnvironment ||
         !threadVisible(id)
       )
@@ -100,15 +78,15 @@ export function useConversationPanelMessages(
       const message = presentRemoteError(cause);
       if (
         message &&
-        sequence === messageLoadSequence.current &&
+        sequence === messageLoadSequenceRef.current &&
         selected.current === id &&
         threadVisible(id)
       )
         setError(message);
-      if (sequence === messageLoadSequence.current)
+      if (sequence === messageLoadSequenceRef.current)
         setLoadedThreads((current) => (current[id] ? current : { ...current, [id]: true }));
     } finally {
-      if (sequence === messageLoadSequence.current) setLoadingMessages(false);
+      if (sequence === messageLoadSequenceRef.current) setLoadingMessages(false);
     }
   }
   useEffect(() => {
@@ -119,7 +97,7 @@ export function useConversationPanelMessages(
     if (
       !target.threadId ||
       !target.environmentId ||
-      summaryPending.current ||
+      summaryPendingRef.current ||
       clearingRef.current ||
       !summaryScopeVisible(target.threadId)
     )
@@ -130,7 +108,7 @@ export function useConversationPanelMessages(
       currentScope.current.environmentId === target.environmentId &&
       currentScope.current.privacy.key === target.privacyKey &&
       summaryScopeVisible(target.threadId);
-    summaryPending.current = true;
+    summaryPendingRef.current = true;
     setSummaryRefreshing(true);
     setSummaryError(null);
     try {
@@ -149,7 +127,7 @@ export function useConversationPanelMessages(
           text: t("Summary refresh could not be confirmed."),
         });
     } finally {
-      summaryPending.current = false;
+      summaryPendingRef.current = false;
       if (alive.current) setSummaryRefreshing(false);
     }
   }
@@ -173,188 +151,10 @@ export function useConversationPanelMessages(
       setPending(false);
     }
   }
-  async function loadDraftBackups(
-    id: string,
-    sourceEnvironment: string,
-    after?: string,
-    revision?: number,
-  ) {
-    try {
-      const page = await readAssistantDraftBackups(id, sourceEnvironment, after, revision);
-      setDraftRecovery((current) => {
-        if (!current || current.threadId !== id || current.environmentId !== sourceEnvironment)
-          return current;
-        const merged = after
-          ? [
-              ...current.backups,
-              ...page.backups.filter(
-                (item) => !current.backups.some((old) => old.hash === item.hash),
-              ),
-            ]
-          : page.backups;
-        return {
-          ...current,
-          backups: merged,
-          revision: page.revision,
-          next: page.next,
-          loading: false,
-          problem: undefined,
-        };
-      });
-    } catch (cause) {
-      setDraftRecovery((current) =>
-        current && current.threadId === id && current.environmentId === sourceEnvironment
-          ? {
-              ...current,
-              loading: false,
-              problem: actionError(cause),
-            }
-          : current,
-      );
-    }
-  }
-  function openDraftRecovery() {
-    if (!threadId || !environmentId || !threadVisible(threadId)) return;
-    setDraftRecovery({
-      threadId,
-      environmentId,
-      backups: [],
-      selected: "",
-      loading: true,
-    });
-    void loadDraftBackups(threadId, environmentId).catch((cause: unknown) =>
-      setError(actionError(cause)),
-    );
-  }
-  async function selectDraftBackup(hash: string) {
-    const recovery = draftRecovery;
-    if (!recovery || recovery.loading) return;
-    setDraftRecovery({
-      ...recovery,
-      selected: hash,
-      selectedText: undefined,
-      selectedSavedAt: undefined,
-      loading: true,
-      problem: undefined,
-    });
-    try {
-      const backup = await readAssistantDraftBackup(
-        recovery.threadId,
-        recovery.environmentId,
-        hash,
-      );
-      setDraftRecovery((current) =>
-        current &&
-        current.threadId === recovery.threadId &&
-        current.environmentId === recovery.environmentId &&
-        current.selected === hash
-          ? {
-              ...current,
-              selectedText: backup.text,
-              selectedSavedAt: backup.savedAt,
-              loading: false,
-            }
-          : current,
-      );
-    } catch (cause) {
-      setDraftRecovery((current) =>
-        current &&
-        current.threadId === recovery.threadId &&
-        current.environmentId === recovery.environmentId &&
-        current.selected === hash
-          ? {
-              ...current,
-              loading: false,
-              problem: actionError(cause),
-            }
-          : current,
-      );
-    }
-  }
-  async function restoreDraftBackup() {
-    if (isAppQuitting()) return;
-    const recovery = draftRecovery;
-    if (
-      !recovery ||
-      recovery.selectedText === undefined ||
-      recovery.loading ||
-      selected.current !== recovery.threadId ||
-      currentScope.current.environmentId !== recovery.environmentId ||
-      !threadVisible(recovery.threadId)
-    )
-      return;
-    const release = beginAssistantDraftOperation();
-    setDraftRecovery({ ...recovery, loading: true, problem: undefined });
-    try {
-      const old = nativeDrafts.current.get(recovery.threadId);
-      if (old?.pending) await old.pending;
-      const recoveryKey = JSON.stringify([recovery.environmentId, recovery.threadId]);
-      const localText =
-        nativeDraftDisplayed === recoveryKey
-          ? (draftsRef.current[recovery.threadId] ?? "")
-          : (nativeUnsavedConversationDrafts.get(recoveryKey) ?? "");
-      await preserveAssistantDraft(recovery.threadId, recovery.environmentId, localText);
-      const latest = await readAssistantNativeDraft(
-        recovery.threadId,
-        recovery.environmentId,
-        true,
-      );
-      await preserveAssistantDraft(recovery.threadId, recovery.environmentId, latest.text);
-      if (
-        selected.current !== recovery.threadId ||
-        currentScope.current.environmentId !== recovery.environmentId ||
-        !threadVisible(recovery.threadId)
-      )
-        throw new Error("The original conversation is no longer available.");
-      const version = await writeAssistantNativeDraft(
-        recovery.threadId,
-        recovery.environmentId,
-        latest.version,
-        recovery.selectedText,
-      );
-      nativeDrafts.current.set(recovery.threadId, {
-        environmentId: recovery.environmentId,
-        version,
-        saved: recovery.selectedText,
-        desired: recovery.selectedText,
-      });
-      draftsRef.current = {
-        ...draftsRef.current,
-        [recovery.threadId]: recovery.selectedText,
-      };
-      setDrafts((current) => ({
-        ...current,
-        [recovery.threadId]: recovery.selectedText!,
-      }));
-      nativeUnsavedConversationDrafts.delete(
-        JSON.stringify([recovery.environmentId, recovery.threadId]),
-      );
-      setDraftSaveError(nativeUnsavedConversationDrafts.size > 0);
-      setNativeDraftReady(JSON.stringify([recovery.environmentId, recovery.threadId]));
-      setNativeDraftDisplayed(JSON.stringify([recovery.environmentId, recovery.threadId]));
-      setDraftRecovery(null);
-    } catch (cause) {
-      setDraftRecovery((current) =>
-        current
-          ? {
-              ...current,
-              loading: false,
-              problem: actionError(cause),
-            }
-          : current,
-      );
-    } finally {
-      release();
-    }
-  }
 
   return {
     load,
     refreshSummary,
     open,
-    loadDraftBackups,
-    openDraftRecovery,
-    selectDraftBackup,
-    restoreDraftBackup,
   };
 }

@@ -6,9 +6,6 @@ use crate::host_ws::native_profile::{
 };
 use std::time::Instant;
 
-#[path = "remote_native_service_delivery.rs"]
-mod delivery;
-
 struct Selection {
     store: Arc<Mutex<()>>,
     path: PathBuf,
@@ -27,27 +24,15 @@ pub(crate) struct NativeServiceChannel {
     caller: Arc<NativeProfileCaller>,
     websocket: bool,
     peer: bool,
-    delivery_supported: bool,
-    delivery_ack_supported: bool,
-    delivery_epochs_supported: bool,
-    delivery_epoch_gaps_supported: bool,
-    bounded_format_supported: bool,
-    delivery_admission_supported: bool,
     desktop_take_wait_supported: bool,
-    journal: Option<delivery::JournalAccess>,
-    delivery_cursor: Mutex<Option<String>>,
-    delivery_ack_cursor: Mutex<Option<String>>,
 }
 
+/// One Host answer, consumed under the same retained guard that issued it. The
+/// desktop keeps no delivery journal: the Host owns every durable outcome.
 pub(crate) struct NativeServiceReply {
     value: Value,
     guard: Option<NativeProfileGuard>,
     channel: Arc<NativeServiceChannel>,
-    delivery: Option<crate::session_store::native_delivery::Original>,
-    related_guards: Vec<NativeProfileGuard>,
-    result_charge: Option<delivery::ResultCharge>,
-    consumed: Mutex<bool>,
-    format_owner: Option<delivery::FormatOwner>,
 }
 
 fn legacy_method<'a>(method: &'a str, wire: &'a str) -> &'a str {
@@ -147,31 +132,11 @@ impl NativeServiceChannel {
             caller,
             websocket,
             peer: false,
-            delivery_supported: false,
-            delivery_ack_supported: false,
-            delivery_epochs_supported: false,
-            delivery_epoch_gaps_supported: false,
-            bounded_format_supported: false,
-            delivery_admission_supported: false,
             desktop_take_wait_supported: false,
-            journal: None,
-            delivery_cursor: Mutex::new(None),
-            delivery_ack_cursor: Mutex::new(None),
         })
     }
     pub(crate) fn connect(app: &AppHandle) -> Result<Arc<Self>, String> {
         Self::connect_until(app, None)
-    }
-
-    /// Idle durable-delivery maintenance on this channel, bounded by `budget`.
-    pub(crate) fn maintain_delivery(
-        self: &Arc<Self>,
-        budget: std::time::Duration,
-    ) -> Result<bool, String> {
-        if self.journal.is_none() {
-            return Ok(false);
-        }
-        delivery::maintain(self, Instant::now() + budget)
     }
 
     /// Optional helpers (spawn tool grants, bridge metadata) bound the whole
@@ -237,16 +202,7 @@ impl NativeServiceChannel {
             caller,
             websocket: false,
             peer: false,
-            delivery_supported: false,
-            delivery_ack_supported: false,
-            delivery_epochs_supported: false,
-            delivery_epoch_gaps_supported: false,
-            bounded_format_supported: false,
-            delivery_admission_supported: false,
             desktop_take_wait_supported: false,
-            journal: delivery::JournalAccess::capture(app),
-            delivery_cursor: Mutex::new(None),
-            delivery_ack_cursor: Mutex::new(None),
         };
         channel.check()?;
         let machine = &channel
@@ -285,17 +241,6 @@ impl NativeServiceChannel {
             caps.iter()
                 .any(|cap| cap.as_str() == Some("native.services.v1"))
         });
-        channel.delivery_supported = delivery::supports_host(&descriptor);
-        channel.delivery_ack_supported =
-            channel.delivery_supported && delivery::supports_ack_host(&descriptor);
-        channel.delivery_epochs_supported =
-            channel.delivery_ack_supported && super::native_delivery_epochs::supports(&descriptor);
-        channel.delivery_epoch_gaps_supported = channel.delivery_epochs_supported
-            && super::native_delivery_epochs::supports_gaps(&descriptor);
-        channel.bounded_format_supported =
-            channel.delivery_supported && delivery::supports_bounded_format_host(&descriptor);
-        channel.delivery_admission_supported =
-            channel.delivery_supported && delivery::supports_admission_host(&descriptor);
         channel.desktop_take_wait_supported =
             descriptor["capabilities"].as_array().is_some_and(|caps| {
                 caps.iter().any(|cap| {
@@ -303,15 +248,6 @@ impl NativeServiceChannel {
                 })
             });
         let channel = Arc::new(channel);
-        if channel.journal.is_some() && channel.delivery_supported {
-            // Startup recovery is status-only. Ordinary helper reads remain
-            // usable if a former outcome is still unavailable or unconfirmed.
-            let recovery = Instant::now() + std::time::Duration::from_secs(2);
-            let _ = delivery::reconcile_pending(
-                &channel,
-                deadline.map_or(recovery, |deadline| deadline.min(recovery)),
-            );
-        }
         if channel.websocket {
             *state
                 .native_service_channel
@@ -402,16 +338,7 @@ impl NativeServiceChannel {
             caller,
             websocket: false,
             peer: true,
-            delivery_supported: false,
-            delivery_ack_supported: false,
-            delivery_epochs_supported: false,
-            delivery_epoch_gaps_supported: false,
-            bounded_format_supported: false,
-            delivery_admission_supported: false,
             desktop_take_wait_supported: false,
-            journal: None,
-            delivery_cursor: Mutex::new(None),
-            delivery_ack_cursor: Mutex::new(None),
         };
         channel.check()?;
         let selection = channel
@@ -574,53 +501,6 @@ impl NativeServiceChannel {
             value,
             guard: Some(guard),
             channel: self.clone(),
-            delivery: None,
-            related_guards: Vec::new(),
-            result_charge: None,
-            consumed: Mutex::new(false),
-            format_owner: None,
-        })
-    }
-
-    fn wire_ack(
-        self: &Arc<Self>,
-        params: Value,
-        guards: &[&NativeProfileGuard],
-        deadline: Instant,
-    ) -> Result<NativeServiceReply, WsFailure> {
-        let remaining = deadline
-            .checked_duration_since(Instant::now())
-            .filter(|duration| !duration.is_zero())
-            .ok_or_else(|| {
-                WsFailure::local(
-                    "RPC_NATIVE_SERVICE_DEADLINE",
-                    "Native retirement deadline elapsed",
-                )
-            })?;
-        let pending = self
-            .with_saved(|| {
-                Ok(self.caller.begin_service_with_guards(
-                    guards,
-                    "native.services.delivery.ack",
-                    params,
-                    RequestOptions {
-                        response_timeout: Some(remaining),
-                        absolute_deadline: Some(deadline),
-                        ..RequestOptions::default()
-                    },
-                ))
-            })
-            .map_err(|message| WsFailure::local("RPC_NATIVE_ROUTE_RETIRED", &message))??;
-        let (value, guard) = pending.wait()?.into_guarded();
-        Ok(NativeServiceReply {
-            value,
-            guard: Some(guard),
-            channel: self.clone(),
-            delivery: None,
-            related_guards: Vec::new(),
-            result_charge: None,
-            consumed: Mutex::new(false),
-            format_owner: None,
         })
     }
 
@@ -648,17 +528,10 @@ impl NativeServiceChannel {
         }
         let budget = Instant::now() + rpc_timeout(method, &params);
         let deadline = deadline.map_or(budget, |deadline| deadline.min(budget));
-        if matches!(method, "conversation.desktop.finish" | "workspace.run") {
-            #[cfg(test)]
-            if self.journal.is_none() {
-                return self.request_legacy(method, &wire, params, deadline);
-            }
-            return delivery::request(self, method, &wire, params, deadline);
-        }
-        self.request_legacy(method, &wire, params, deadline)
+        self.dispatch(method, &wire, params, deadline)
     }
 
-    fn request_legacy(
+    fn dispatch(
         self: &Arc<Self>,
         method: &str,
         wire: &str,
@@ -700,11 +573,6 @@ impl NativeServiceChannel {
             value,
             guard: None,
             channel: self.clone(),
-            delivery: None,
-            related_guards: Vec::new(),
-            result_charge: None,
-            consumed: Mutex::new(false),
-            format_owner: None,
         })
     }
 
@@ -735,22 +603,19 @@ impl NativeServiceChannel {
         deadline: Instant,
     ) -> Result<NativeServiceReply, String> {
         let bytes = bounded_params(&params)?;
-        self.upload_bytes(target, &bytes, None, false, deadline)
+        self.upload_bytes(target, &bytes, deadline)
     }
 
     fn upload_bytes(
         self: &Arc<Self>,
         target: &str,
         bytes: &[u8],
-        original: Option<&crate::session_store::native_delivery::Original>,
-        delivery_binding: bool,
         deadline: Instant,
     ) -> Result<NativeServiceReply, String> {
         use base64::Engine;
-        // One original invocation, one upload ID. Neither an ambiguous commit
-        // nor an interrupted consuming result is automatically dispatched again.
-        let upload_id =
-            original.map_or_else(|| uuid::Uuid::new_v4().to_string(), |o| o.id().to_owned());
+        // One original invocation, one upload ID. An ambiguous commit is never
+        // automatically dispatched again.
+        let upload_id = uuid::Uuid::new_v4().to_string();
         let digest = format!("{:x}", Sha256::digest(bytes));
         let verify = |reply: &NativeServiceReply, expected: usize| {
             reply.project(|v| {
@@ -760,11 +625,6 @@ impl NativeServiceChannel {
                     || v["sha256"] != digest
                     || v["receivedBytes"] != expected
                     || v["state"] != "receiving"
-                    || (delivery_binding
-                        && v["delivery"]
-                            != delivery::binding(
-                                original.ok_or("Native delivery original is unavailable")?,
-                            ))
                 {
                     return Err(format!(
                         "Native helper staging did not confirm original upload {upload_id}"
@@ -773,20 +633,16 @@ impl NativeServiceChannel {
                 Ok(())
             })
         };
-        let mut begin = json!({"uploadId":upload_id,
+        let begin = json!({"uploadId":upload_id,
             "target":target,"byteLength":bytes.len(),"sha256":digest});
-        if delivery_binding {
-            let original = original.ok_or("Native delivery original is unavailable")?;
-            begin["delivery"] = delivery::binding(original);
-        }
-        let begun = self.upload_transport("native.services.upload.begin", begin, deadline, None)?;
+        let begun = self.upload_transport("native.services.upload.begin", begin, deadline)?;
         let mut offset = begun.project(|value| {
             let received = value["receivedBytes"]
                 .as_u64()
                 .and_then(|value| usize::try_from(value).ok())
                 .filter(|value| *value <= bytes.len())
                 .ok_or("Native helper staging offset is invalid")?;
-            if original.is_none() && received != 0 {
+            if received != 0 {
                 return Err("Native helper staging did not start with an empty original".into());
             }
             Ok(received)
@@ -799,20 +655,15 @@ impl NativeServiceChannel {
                 json!({"uploadId":upload_id,
                 "offset":offset,"data":base64::engine::general_purpose::STANDARD.encode(chunk)}),
                 deadline,
-                None,
             )?;
             offset += chunk.len();
             verify(&reply, offset)?;
         }
-        let possible = original
-            .map(|original| delivery::mark_possible(self, original))
-            .transpose()?;
         let mut committed = self
             .upload_transport(
                 "native.services.upload.commit",
                 json!({"uploadId":upload_id}),
                 deadline,
-                possible.as_ref(),
             )
             .map_err(|error| {
                 format!(
@@ -823,14 +674,12 @@ impl NativeServiceChannel {
         committed.project(|v| {
             if v["uploadId"] != upload_id || v["target"] != target || v["sha256"] != digest
                 || v["byteLength"] != bytes.len() || v["receivedBytes"] != bytes.len() || v["state"] != "completed"
-                || v.get("result").is_none()
-                || (delivery_binding && v["delivery"] != delivery::binding(original.ok_or("Native delivery original is unavailable")?)) {
+                || v.get("result").is_none() {
                 return Err(format!("Native helper result is unconfirmed; original upload {upload_id} must not be replayed"));
             }
             Ok(())
         })?;
         committed.value = committed.value["result"].clone();
-        committed.delivery = possible;
         Ok(committed)
     }
 
@@ -839,23 +688,44 @@ impl NativeServiceChannel {
         method: &str,
         params: Value,
         deadline: Instant,
-        possible: Option<&crate::session_store::native_delivery::Original>,
     ) -> Result<NativeServiceReply, String> {
         if self.websocket {
             match self.wire(method, params.clone(), deadline) {
                 Ok(reply) => return Ok(reply),
                 Err(error) if error.unsupported && !error.uncertain => {}
-                Err(error) => {
-                    if let Some(possible) = possible {
-                        delivery::retain_failure(self, possible, &error);
-                    }
-                    return Err(native_ws_failure(error));
-                }
+                Err(error) => return Err(native_ws_failure(error)),
             }
         }
         // Same retained profile, original bytes/ID and absolute deadline. An
         // ambiguous stage/commit never falls through to another transport.
-        delivery::http(self, method, params, deadline)
+        self.http(method, params, deadline)
+    }
+
+    fn http(
+        self: &Arc<Self>,
+        method: &str,
+        params: Value,
+        deadline: Instant,
+    ) -> Result<NativeServiceReply, String> {
+        self.check()?;
+        let selection = self
+            .selection
+            .as_ref()
+            .ok_or("Native helper profile is unavailable")?;
+        let value = rpc_until(
+            &selection.endpoint,
+            &selection.machine.token,
+            Some(&selection.machine.environment_id),
+            method,
+            params,
+            deadline,
+        )?;
+        self.check()?;
+        Ok(NativeServiceReply {
+            value,
+            guard: None,
+            channel: self.clone(),
+        })
     }
 
     #[cfg(test)]
@@ -879,16 +749,7 @@ impl NativeServiceChannel {
             caller,
             websocket: false,
             peer: false,
-            delivery_supported: false,
-            delivery_ack_supported: false,
-            delivery_epochs_supported: false,
-            delivery_epoch_gaps_supported: false,
-            bounded_format_supported: false,
-            delivery_admission_supported: false,
             desktop_take_wait_supported: false,
-            journal: None,
-            delivery_cursor: Mutex::new(None),
-            delivery_ack_cursor: Mutex::new(None),
         })
     }
 }
@@ -917,7 +778,7 @@ fn bounded_params(params: &Value) -> Result<Vec<u8>, String> {
 
 impl NativeServiceReply {
     fn guards(&self) -> Vec<&NativeProfileGuard> {
-        self.guard.iter().chain(&self.related_guards).collect()
+        self.guard.iter().collect()
     }
     pub(crate) fn is_issued_by(&self, issuer: &Arc<NativeServiceChannel>) -> bool {
         Arc::ptr_eq(&self.channel, issuer)
@@ -981,7 +842,8 @@ impl NativeServiceReply {
         &self,
         consume: impl FnOnce(&Value) -> Result<T, String>,
     ) -> Result<T, String> {
-        delivery::project(self, consume)
+        let guards = self.guards();
+        self.channel.with_current(&guards, || consume(&self.value))
     }
 }
 
@@ -1040,16 +902,7 @@ mod tests {
                 caller,
                 websocket: true,
                 peer: false,
-                delivery_supported: false,
-                delivery_ack_supported: false,
-                delivery_epochs_supported: false,
-                delivery_epoch_gaps_supported: false,
-                bounded_format_supported: false,
-                delivery_admission_supported: false,
                 desktop_take_wait_supported: false,
-                journal: None,
-                delivery_cursor: Mutex::new(None),
-                delivery_ack_cursor: Mutex::new(None),
             });
             Self {
                 root,
@@ -1142,11 +995,6 @@ mod tests {
             value: json!({"token":"fixture-scoped"}),
             guard: None,
             channel: fixture.channel.clone(),
-            delivery: None,
-            related_guards: Vec::new(),
-            result_charge: None,
-            consumed: Mutex::new(false),
-            format_owner: None,
         };
         assert!(reply.check().is_ok());
         let selection = fixture.channel.selection.as_ref().unwrap();

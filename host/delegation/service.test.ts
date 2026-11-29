@@ -16,8 +16,6 @@ import {
 import { STOPPED_BY_USER } from "../sessions/sessionRuns";
 import { ChangeSignal } from "../changeSignal";
 import { ConversationDelegation, type AgentsCaller } from "./service";
-import { DatabaseSync } from "node:sqlite";
-import { DesktopSessions } from "../desktop/desktopSessions";
 import { ModelCatalogCache } from "../providers/model-catalog-cache";
 import {
   providerDefaultAccounts,
@@ -605,7 +603,9 @@ describe("agents.delegate model selection", () => {
     expect(await delegation.resumePending(now + 3_600_000)).toBeUndefined();
     expect(create).toHaveBeenCalledTimes(attempts);
     // The Host log names the cause without the message text.
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/error=Error fingerprint=[0-9a-f]{12}/));
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringMatching(/error=Error fingerprint=[0-9a-f]{12}/),
+    );
     expect(warn.mock.calls.flat().join("\n")).not.toContain("Private provider detail");
     warn.mockRestore();
   });
@@ -1622,35 +1622,15 @@ describe("Automatic and the subagent ceiling", () => {
     });
   });
 
-  it("resolves a desktop snapshot and catalog-key-only models with published account styles", async () => {
+  it("resolves catalog-key-only models with published account styles", async () => {
     setup();
-    const dbPath = join(directory, "desktop.db");
-    const db = new DatabaseSync(dbPath);
-    db.exec(
-      `CREATE TABLE sessions(id TEXT PRIMARY KEY,cwd TEXT,harness TEXT,model TEXT,model_settings TEXT,runtime_mode TEXT,title TEXT,provider_session_id TEXT,blocks_json TEXT,created_at INTEGER,updated_at INTEGER,provider_account_id TEXT)`,
-    );
-    db.prepare("INSERT INTO sessions VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").run(
-      "parent",
-      directory,
-      "codex",
-      "codex:gpt-6.1-sol",
-      JSON.stringify({
-        crossSubagents: "auto",
-        crossSubagentMaxEffort: "high",
-      }),
-      "default",
-      "Parent",
-      null,
-      "[]",
-      1,
-      1,
-      "default",
-    );
-    const desktop = new DesktopSessions(() => [dbPath]);
+    Object.assign(host.entries.get("parent")!.session.modelSettings, {
+      crossSubagents: "auto",
+      crossSubagentMaxEffort: "high",
+    });
     try {
-      deps.featureSession = async (id) => (await desktop.snapshotAsync(id, "p", directory))!;
       const native = await deps.featureSession("parent");
-      expect(native.session.modelSettings).toEqual({
+      expect(native.session.modelSettings).toMatchObject({
         crossSubagents: "auto",
         crossSubagentMaxEffort: "high",
       });
@@ -1692,8 +1672,7 @@ describe("Automatic and the subagent ceiling", () => {
         ]),
       });
     } finally {
-      await desktop.closeAsync();
-      db.close();
+      // Nothing to release: the parent is a Host session.
     }
   });
   it("resolves the live catalog and rejects models outside it", async () => {

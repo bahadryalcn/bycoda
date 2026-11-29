@@ -1,7 +1,6 @@
 import { commonHostSessionExecutionClient } from "../../../shared/lib/host-runtime/session-execution";
 import type { SessionExecutionClient } from "../../../shared/model/host-contracts/session-execution";
 import type { SessionAccess } from "./sessionAccess";
-import { flushHostSessionBindings } from "./sessionExecutionBinding";
 import {
   SessionsPageResultSchema,
   SessionSyncResponseSchema,
@@ -26,12 +25,7 @@ export function sessionExecutionClient(
       ),
     sync: async ({ sessionId, ...params }) =>
       SessionSyncResponseSchema.parse(await access.sync(sessionId, params)),
-    dispatch: async (command) => {
-      // Stop retains its independent safety path when storage is unavailable.
-      if (command.type !== "cancel" && command.type !== "stopItem")
-        await flushHostSessionBindings();
-      return access.dispatch(command);
-    },
+    dispatch: (command) => access.dispatch(command),
     status: (commandId) => access.status(commandId),
   });
 }

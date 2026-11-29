@@ -1,12 +1,8 @@
 import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
-import { hostSessionBinding } from "../../../features/connections/model/sessionExecutionBinding";
 import type { setSessions } from "../../../features/sessions/model/sessionsStore";
 import { formatSessionTitle, type Session } from "../../../features/sessions/model/session";
 import {
   getSession,
-  persistFingerprint,
-  shouldPersistSession,
-  upsertSession,
   updateOwnedSessionMetadata,
   type SessionSummary,
 } from "../../../features/sessions/data/sessionStore";
@@ -55,14 +51,7 @@ export function useSessionRename({
       if (open) {
         assertOwner(open);
         const title = formatSessionTitle(open.harness, trimmed);
-        const updated = { ...open, title };
-        if (hostSessionBinding(updated)) {
-          await updateOwnedSessionMetadata(sessionId, { title });
-        } else if (shouldPersistSession(updated)) {
-          const saved = await upsertSession(updated);
-          if (!saved) throw new Error(t("Could not save changes"));
-          lastPersisted.current.set(sessionId, persistFingerprint(updated));
-        }
+        await updateOwnedSessionMetadata(sessionId, { title });
         setSessions((prev) =>
           prev.map((session) => (session.id === sessionId ? { ...session, title } : session)),
         );
@@ -76,12 +65,9 @@ export function useSessionRename({
           ...restored,
           title: formatSessionTitle(restored.harness, trimmed),
         };
-        const saved = hostSessionBinding(updated)
-          ? await updateOwnedSessionMetadata(sessionId, { title: updated.title })
-          : await upsertSession(updated);
+        const saved = await updateOwnedSessionMetadata(sessionId, { title: updated.title });
         if (!saved) throw new Error(t("Could not save changes"));
         rememberLoadedSession(loadedSessionCache.current, updated);
-        lastPersisted.current.set(sessionId, persistFingerprint(updated));
         persistedTitle = updated.title;
       }
       if (expectedCwd && pathKey(expectedCwd) !== pathKey(sidebarCwd)) {

@@ -112,10 +112,9 @@ it(
       readFileSync(sourceBundle, "utf8") +
         '\nif (process.argv[2] === "serve") setInterval(() => {}, 60_000);\n',
     );
-    // The detached bundle resolves SQLite and Notes workers relative to itself.
+    // The detached bundle resolves its SQLite worker and helpers relative to itself.
     for (const sidecar of [
       "store-worker.mjs",
-      "host-notes-worker.mjs",
       "provider-guard.mjs",
       "workspace-cleanup-worker.mjs",
     ]) {
@@ -250,7 +249,7 @@ it(
     const sourceBundle = resolve(process.env.BYCODA_HOST_TEST_CLI ?? "build/host/bycoda-host.mjs");
     const cli = join(directory, "host.mjs");
     copyFileSync(sourceBundle, cli);
-    for (const sidecar of ["store-worker.mjs", "host-notes-worker.mjs"])
+    for (const sidecar of ["store-worker.mjs"])
       copyFileSync(join(dirname(sourceBundle), sidecar), join(directory, sidecar));
     for (const folder of ["Roaming", "Local"])
       mkdirSync(join(directory, "home", "AppData", folder), { recursive: true });

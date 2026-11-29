@@ -185,7 +185,6 @@ import { useMachineFocus } from "../../features/connections/hooks/useMachineFocu
 import {
   classifyRemoteError,
   isConnectionFailure,
-  presentRemoteError,
 } from "../../features/connections/model/remoteFailure";
 import { useResolvedModelName } from "../../features/sessions/model/reactiveReads";
 import {
@@ -201,7 +200,7 @@ import {
   type SessionOrder,
   type SessionOrderList,
 } from "../../features/sessions/model/sessionOrder";
-import { Toast, toast } from "../../shared/ui/ToastRegion";
+import { toast } from "../../shared/ui/ToastRegion";
 import { reportFailure } from "../../shared/ui/reportFailure";
 import { LOADING_DELAY_MS } from "../../shared/hooks/useDelayedVisible";
 import "./sessionList.css";
@@ -269,40 +268,10 @@ import {
   type SessionListDropTarget,
   type SessionListEntry,
 } from "../../features/sessions/model/sessionFolders";
-import { createFolderCollapseQueue } from "../../features/sessions/model/folderCollapseQueue";
-import {
-  canOrganizeSessions,
-  executeOrganizationOperation,
-  organizationFoldersForProject,
-  organizationOrderForProject,
-  type OrganizationOperation,
-} from "../../features/sessions/model/sessionOrganizationOperations";
-import {
-  cachedSessionOrganization,
-  hydrateSessionOrganization,
-  NATIVE_SESSION_ORGANIZATION_ACTIVE,
-  subscribeSessionOrganization,
-  unresolvedSessionOrganizationGestures,
-  type SessionOrganizationState,
-} from "../../features/sessions/model/sessionOrganizationStore";
+import { canOrganizeSessions } from "../../features/sessions/model/sessionOrganizationOperations";
 import { isProjectPasswordLocked } from "../../features/group-lock/model/groupLock";
 import { isProjectLocked } from "../../features/group-lock/public/projectLock";
-import { withRoomPrivacyMutation } from "../../features/group-lock/model/roomPrivacyProjection";
-import { roomPrivacyRetryAction } from "../../features/group-lock/ui/roomPrivacyRetry";
-import {
-  pinState,
-  resolvePinTarget,
-  samePinTarget,
-  type PinTarget,
-} from "../../features/sessions/data/sessionPinReceipts";
-import {
-  acknowledgePartialPinSaga,
-  listPinSagas,
-  preparePinSaga,
-  resumePinSaga,
-  type PinSaga,
-  type PinSagaStep,
-} from "../../features/sessions/model/sessionPinSaga";
+import type { PinTarget } from "../../features/sessions/data/sessionPinReceipts";
 import {
   folderMoveTargetAt,
   flattenSessionList,
@@ -356,7 +325,6 @@ import { changesTooltipDetails } from "./ChangesTabTooltip";
 import { useCompactRailDrawer } from "./useCompactRailDrawer";
 import { useSessionListMotion } from "./useSessionListMotion";
 import { useSingleFlight } from "./useSingleFlight";
-import { automationRetainedNotice } from "./automationRetainedNotice";
 import { useSessionSelection } from "./useSessionSelection";
 import { useAnimatedReorder } from "../../shared/hooks/useAnimatedReorder";
 import { normalizeHex } from "../../shared/lib/colorUtils";
@@ -438,7 +406,6 @@ import {
   remoteProjectFor,
 } from "../../features/connections/model/remoteProjects";
 import type { RemoteRailSession } from "../../features/connections/model/remoteRailSessions";
-import { newRequestId } from "../../shared/lib/id/requestId";
 import { requestOpenCrewsPage } from "../../features/crews/model/crewsPage";
 
 const EMPTY_SESSIONS: SessionSummary[] = [];
@@ -685,8 +652,6 @@ function SidebarComponent({
   onArchiveSessions: onArchiveLocalSessions,
   onPinSession: onPinLocalSession,
   onPinSessions: onPinLocalSessions,
-  onConfirmedPin,
-  onPreparePin,
   onSetSessionLinkedWorkItem: onSetLocalSessionLinkedWorkItem,
   reminders = EMPTY_REMINDERS,
   onSetReminders,
@@ -1187,88 +1152,11 @@ function SidebarComponent({
     }
   };
   const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
-  const [sessionOrder, setSessionOrder] = useState<SessionOrder>(() =>
-    NATIVE_SESSION_ORGANIZATION_ACTIVE ? {} : loadSessionOrder(cwd),
-  );
-  const [organizationNotice, setOrganizationNoticeText] = useState<string | null>(null);
-  const organizationFailure = useRef<AbortController | null>(null);
+  const [sessionOrder, setSessionOrder] = useState<SessionOrder>(() => loadSessionOrder(cwd));
   const sessionStateCwd = useRef(cwd);
-  const setOrganizationNotice = (message: string | null) => {
-    if (sessionStateCwd.current !== cwd) return;
-    organizationFailure.current?.abort();
-    setOrganizationNoticeText(message);
-  };
-  const reportOrganizationFailure = (error: unknown) => {
-    if (sessionStateCwd.current !== cwd) return;
-    organizationFailure.current?.abort();
-    const controller = new AbortController();
-    organizationFailure.current = controller;
-    void reportFailure(error, {
-      toast: { show: ({ message }) => setOrganizationNoticeText(message) },
-      signal: controller.signal,
-    }).catch(() => {});
-  };
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Abort pending notices when their project or sidebar leaves.
-  useEffect(() => () => organizationFailure.current?.abort(), [cwd]);
-  const [partialPinSagas, setPartialPinSagas] = useState<PinSaga[]>([]);
-  const organizationBusy = useRef(false);
-  const organizationQueue = useRef<Promise<unknown> | null>(null);
-  function enqueueOrganizationWrite<T>(save: () => Promise<T>): Promise<T> {
-    const previous = organizationQueue.current;
-    const write = previous ? previous.then(save, save) : save();
-    const done = write.finally(() => {
-      if (organizationQueue.current === done) organizationQueue.current = null;
-    });
-    organizationQueue.current = done;
-    return done;
-  }
-  const [pinPreview, setPinPreview] = useState<
-    ReadonlyMap<string, { cwd: string; pinned: boolean }>
-  >(() => new Map());
-  const runSagaAction = useSingleFlight(reportOrganizationFailure);
-  const organizationUnresolved = useRef(false);
-  const organizationRefreshRequired = useRef(false);
-  const organizationReady = useRef(!NATIVE_SESSION_ORGANIZATION_ACTIVE);
-  const organizationRead = useRef<Promise<void> | undefined>(undefined);
-  async function waitForOrganizationRead() {
-    if (organizationReady.current) return;
-    if (!organizationRead.current) await hydrateSessionOrganization();
-    // A later store event can replace the first reconciliation while a gesture waits.
-    for (let read = organizationRead.current; read; read = organizationRead.current) {
-      await read;
-      if (read === organizationRead.current) break;
-    }
-  }
   const [sessionFolders, setSessionFolders] = useState<SessionFolder[]>(() =>
-    NATIVE_SESSION_ORGANIZATION_ACTIVE ? [] : loadSessionFolders(cwd),
+    loadSessionFolders(cwd),
   );
-  const quietOrganizationOperation = useRef<(op: OrganizationOperation) => Promise<boolean>>(
-    async () => false,
-  );
-  const folderCollapse = useMemo(
-    () =>
-      createFolderCollapseQueue({
-        persist: async (changes) => {
-          if (organizationBusy.current) return "retry";
-          const operations = changes.map(({ folderId, collapsed }) => ({
-            kind: "folderCollapsed" as const,
-            cwd,
-            folderId,
-            collapsed,
-          }));
-          const applied = await quietOrganizationOperation.current(
-            operations.length === 1 ? operations[0] : { kind: "batch", cwd, operations },
-          );
-          return applied ? "applied" : "failed";
-        },
-        onFailed: () => {
-          const snapshot = cachedSessionOrganization();
-          if (snapshot) setSessionFolders(organizationFoldersForProject(snapshot, cwd));
-        },
-      }),
-    [cwd],
-  );
-  useEffect(() => () => folderCollapse.dispose(), [folderCollapse]);
   const [pinnedSessionsCollapsed, setPinnedSessionsCollapsed] = useState(() =>
     loadPinnedSessionsCollapsed(cwd),
   );
@@ -1580,7 +1468,7 @@ function SidebarComponent({
   }, []);
   // oxlint-disable-next-line bycoda/compiler-owns-memo -- the sidebar reads password locks during render; keep project membership stable across search updates
   const listedSessions = useMemo(() => {
-    const rows = mergeFolderSessionSummaries(
+    return mergeFolderSessionSummaries(
       projectSessions,
       folderCandidates(remoteProject, openSessions, sessionFilters.showBackground),
       sessionFolders,
@@ -1590,14 +1478,7 @@ function SidebarComponent({
         // The header's worktree choice scopes Changes only; every session stays listed.
         !(crewManaged.cwd === cwd && crewManaged.ids.has(session.id)),
     );
-    if (!pinPreview.size) return rows;
-    return rows.map((session) => {
-      const intent = pinPreview.get(session.id);
-      return intent?.cwd === cwd && intent.pinned !== !!session.pinned
-        ? { ...session, pinned: intent.pinned }
-        : session;
-    });
-  }, [projectSessions, remoteProject, openSessions, sessionFolders, crewManaged, cwd, pinPreview]);
+  }, [projectSessions, remoteProject, openSessions, sessionFolders, crewManaged, cwd]);
   // oxlint-disable-next-line bycoda/compiler-owns-memo -- the sidebar cannot compile its lock reads; retain membership and recency while the search text changes
   const filteredSessions = useMemo(() => {
     const filtered = filterSessionsByStatus(
@@ -2038,11 +1919,8 @@ function SidebarComponent({
   useLayoutEffect(() => {
     if (sessionStateCwd.current === cwd) return;
     sessionStateCwd.current = cwd;
-    organizationRead.current = undefined;
-    setOrganizationNotice(null);
-    organizationReady.current = !NATIVE_SESSION_ORGANIZATION_ACTIVE;
-    setSessionFolders(NATIVE_SESSION_ORGANIZATION_ACTIVE ? [] : loadSessionFolders(cwd));
-    setSessionOrder(NATIVE_SESSION_ORGANIZATION_ACTIVE ? {} : loadSessionOrder(cwd));
+    setSessionFolders(loadSessionFolders(cwd));
+    setSessionOrder(loadSessionOrder(cwd));
     setPinnedSessionsCollapsed(loadPinnedSessionsCollapsed(cwd));
     setReminderSessionsCollapsed(loadReminderSessionsCollapsed(cwd));
     setRenamingFolderId(null);
@@ -2053,107 +1931,18 @@ function SidebarComponent({
     pendingFolderSessionIds.current.clear();
   }, [cwd]);
 
-  const projectOrganization = !!cwd && cwd !== "~";
-  // Last sessions pins across projects, so it needs the reconciled pin state even without a project.
-  const organizationNeeded = projectOrganization || lastSessionsOpen;
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- subscribes to the native organization store and reconciles open pin sagas before pin gestures
-  useEffect(() => {
-    if (!NATIVE_SESSION_ORGANIZATION_ACTIVE || !organizationNeeded) return;
-    let alive = true;
-    let reconciliation = 0;
-    const onOrganizationChange = () => {
-      const snapshot = cachedSessionOrganization();
-      if (!snapshot) return;
-      try {
-        if (projectOrganization) {
-          setSessionFolders(folderCollapse.overlay(organizationFoldersForProject(snapshot, cwd)));
-          setSessionOrder(organizationOrderForProject(snapshot, cwd));
-        }
-        organizationRefreshRequired.current = false;
-        if (!organizationBusy.current) {
-          const generation = ++reconciliation;
-          organizationRead.current = Promise.all([
-            unresolvedSessionOrganizationGestures(),
-            listPinSagas(),
-          ])
-            .then(([pending, sagas]) => {
-              if (!alive || organizationBusy.current || generation !== reconciliation) return;
-              const openSagas = sagas.filter(
-                (saga) => saga.state !== "applied" && saga.state !== "accepted",
-              );
-              setPartialPinSagas(openSagas.filter((saga) => saga.state === "partial"));
-              organizationUnresolved.current = pending.length > 0 || openSagas.length > 0;
-              organizationReady.current = true;
-              if (pending.length)
-                setOrganizationNotice(
-                  t("Folder change outcome is unknown: {p0}", { p0: pending[0].operationId }),
-                );
-              else if (openSagas.length)
-                setOrganizationNotice(t("Pin change needs review: {p0}", { p0: openSagas[0].id }));
-            })
-            .catch((error: unknown) => {
-              if (alive && generation === reconciliation) reportOrganizationFailure(error);
-            });
-        }
-      } catch (error) {
-        reportOrganizationFailure(error);
-      }
-    };
-    // A snapshot already in memory (another project was open) shows at once.
-    if (cachedSessionOrganization()) onOrganizationChange();
-    const unsubscribe = subscribeSessionOrganization(onOrganizationChange, (error) => {
-      if (alive) reportOrganizationFailure(error);
-    });
-    return () => {
-      alive = false;
-      unsubscribe();
-    };
-  }, [cwd, t, organizationNeeded, projectOrganization]);
-
-  useEffect(() => {
-    if (!NATIVE_SESSION_ORGANIZATION_ACTIVE) return;
-    const onFeedback = (event: Event) => {
-      const detail = (
-        event as CustomEvent<{
-          cwd: string;
-          sessionId: string;
-          runId: string;
-          result?: { state: string; operationId?: string };
-          error?: string;
-        }>
-      ).detail;
-      if (!detail || !sameProjectPath(detail.cwd, cwd)) return;
-      if (detail.result?.state === "unknown") organizationUnresolved.current = true;
-      if (isProjectPasswordLocked(detail.cwd)) {
-        setOrganizationNotice(t("Folder placement needs review after unlocking the project."));
-        return;
-      }
-      setOrganizationNotice(automationRetainedNotice(detail));
-    };
-    window.addEventListener("bycoda:organization-operation-feedback", onFeedback);
-    return () => window.removeEventListener("bycoda:organization-operation-feedback", onFeedback);
-  }, [cwd, t]);
-
   useEffect(
     () =>
-      NATIVE_SESSION_ORGANIZATION_ACTIVE
-        ? undefined
-        : subscribeSessionFolders(cwd, () => {
-            setSessionFolders(loadSessionFolders(cwd));
-          }),
+      subscribeSessionFolders(cwd, () => {
+        setSessionFolders(loadSessionFolders(cwd));
+      }),
     [cwd],
   );
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (
-        !NATIVE_SESSION_ORGANIZATION_ACTIVE &&
-        (event.key === null || event.key === "bycoda.sessionFolders")
-      )
+      if (event.key === null || event.key === "bycoda.sessionFolders")
         setSessionFolders(loadSessionFolders(cwd));
-      if (
-        !NATIVE_SESSION_ORGANIZATION_ACTIVE &&
-        (event.key === null || event.key === "bycoda.sessionOrder")
-      )
+      if (event.key === null || event.key === "bycoda.sessionOrder")
         setSessionOrder(loadSessionOrder(cwd));
       if (event.key === null || event.key === "bycoda.pinnedSessionsCollapsed")
         setPinnedSessionsCollapsed(loadPinnedSessionsCollapsed(cwd));
@@ -2207,14 +1996,6 @@ function SidebarComponent({
     // deletion, so retain unknown IDs until an explicit operation removes them.
     const next = migrated;
     if (next === sessionFolders) return;
-    if (NATIVE_SESSION_ORGANIZATION_ACTIVE) {
-      void performOrganizationOperation({
-        kind: "replaceSessionIds",
-        cwd,
-        aliases: [...completedFolderSessions].map(([from, to]) => ({ from, to })),
-      }).catch(reportOrganizationFailure);
-      return;
-    }
     setSessionFolders(next);
     // StrictMode replays this effect with the same snapshot. Storage already holding
     // the pruned value means the write and its cross-window event already happened.
@@ -2261,83 +2042,11 @@ function SidebarComponent({
     saveSessionFolders(cwd, next);
   };
 
-  const performOrganizationOperation = async (
-    operation: OrganizationOperation,
-    onApplied?: (state: SessionOrganizationState, previous?: SessionOrganizationState) => void,
-    quiet = false,
-  ): Promise<boolean> =>
-    enqueueOrganizationWrite(async () => {
-      if (!cwd || cwd === "~") return false;
-      try {
-        await waitForOrganizationRead();
-      } catch (error) {
-        reportOrganizationFailure(error);
-        return false;
-      }
-      const unavailable = organizationUnresolved.current || organizationRefreshRequired.current;
-      if (!organizationReady.current || unavailable) return false;
-      organizationBusy.current = true;
-      const gestureId = crypto.randomUUID();
-      let admitted = false;
-      try {
-        const result = await withRoomPrivacyMutation(() => {
-          if (isProjectPasswordLocked(operation.cwd)) throw new Error("Project is locked.");
-          admitted = true;
-          return executeOrganizationOperation(gestureId, operation);
-        });
-        if (result.state === "applied") {
-          if (!quiet) setOrganizationNotice(null);
-          try {
-            onApplied?.(result.value, result.previous);
-          } catch (error) {
-            setOrganizationNotice(
-              t("Change was applied, but the display could not be updated: {p0}", {
-                p0: presentRemoteError(error, { explicit: true }),
-              }),
-            );
-          }
-          return true;
-        }
-        if (result.state === "unknown") organizationUnresolved.current = true;
-        if (result.state === "applied-unavailable") organizationRefreshRequired.current = true;
-        setOrganizationNotice(
-          result.state === "unknown"
-            ? t("Folder change outcome is unknown: {p0}", { p0: result.operationId })
-            : result.state === "applied-unavailable"
-              ? t("Folder change was applied, but refresh failed: {p0}", { p0: result.operationId })
-              : t("Folder change conflicted; refresh before retrying."),
-        );
-        return false;
-      } catch (error) {
-        if (admitted) organizationUnresolved.current = true;
-        if (admitted)
-          setOrganizationNotice(
-            t("Folder change outcome needs verification: {p0}", { p0: gestureId }),
-          );
-        else reportOrganizationFailure(error);
-        return false;
-      } finally {
-        organizationBusy.current = false;
-      }
-    });
-  quietOrganizationOperation.current = (op) => performOrganizationOperation(op, undefined, true);
-
   const onNewInFolder = (folderId: string) => {
     const sessionId = onNew?.();
     if (!sessionId) return;
     pendingFolderSessionIds.current.add(sessionId);
     setSearchQuery("");
-    if (NATIVE_SESSION_ORGANIZATION_ACTIVE) {
-      void performOrganizationOperation({
-        kind: "batch",
-        cwd,
-        operations: [
-          { kind: "assign", cwd, folderId, sessionIds: [sessionId] },
-          { kind: "folderCollapsed", cwd, folderId, collapsed: false },
-        ],
-      }).catch(reportOrganizationFailure);
-      return;
-    }
     commitSessionFolders(
       setFolderCollapsed(
         addSessionToFolder(sessionFoldersRef.current, folderId, sessionId),
@@ -2503,8 +2212,7 @@ function SidebarComponent({
           ...((
             globalActionMenu
               ? menuSessions.length > 0 && menuSessions.every(canPinGlobal)
-              : (onPinSession || onPinSessions) &&
-                (organizable || !NATIVE_SESSION_ORGANIZATION_ACTIVE)
+              : onPinSession || onPinSessions
           )
             ? [
                 {
@@ -2860,17 +2568,7 @@ function SidebarComponent({
       return;
     }
     if (id.startsWith("folder-") && !organizable) return;
-    if (id === "pin" && NATIVE_SESSION_ORGANIZATION_ACTIVE && !organizable) return;
     if (id === "folder-new") {
-      if (NATIVE_SESSION_ORGANIZATION_ACTIVE) {
-        const folderId = crypto.randomUUID();
-        void performOrganizationOperation({ kind: "create", cwd, folderId, sessionIds })
-          .then((applied) => {
-            if (applied) setRenamingFolderId(folderId);
-          })
-          .catch(reportOrganizationFailure);
-        return;
-      }
       const { folders, id: createdId } = createFolderWithSessions(sessionFolders, sessionIds);
       if (!createdId) return;
       commitSessionFolders(folders);
@@ -2879,17 +2577,6 @@ function SidebarComponent({
     }
     if (id.startsWith("folder-add:")) {
       const folderId = id.slice("folder-add:".length);
-      if (NATIVE_SESSION_ORGANIZATION_ACTIVE) {
-        void performOrganizationOperation({
-          kind: "batch",
-          cwd,
-          operations: [
-            { kind: "assign", cwd, folderId, sessionIds },
-            { kind: "folderCollapsed", cwd, folderId, collapsed: false },
-          ],
-        }).catch(reportOrganizationFailure);
-        return;
-      }
       const folders = sessionIds.reduce(
         (current, id) => addSessionToFolder(current, folderId, id),
         sessionFolders,
@@ -2898,15 +2585,6 @@ function SidebarComponent({
       return;
     }
     if (id === "folder-remove") {
-      if (NATIVE_SESSION_ORGANIZATION_ACTIVE) {
-        void performOrganizationOperation({
-          kind: "assign",
-          cwd,
-          folderId: null,
-          sessionIds,
-        }).catch(reportOrganizationFailure);
-        return;
-      }
       commitSessionFolders(
         sessionIds.reduce((current, id) => removeSessionFromFolder(current, id), sessionFolders),
       );
@@ -2934,10 +2612,6 @@ function SidebarComponent({
   };
 
   const pinSessions = (sessionIds: readonly string[], pinned: boolean) => {
-    if (NATIVE_SESSION_ORGANIZATION_ACTIVE) {
-      queuePinSaga(null, [...sessionIds], pinned);
-      return;
-    }
     if (sessionIds.length > 1 && onPinSessions) {
       onPinSessions(sessionIds, pinned);
     } else {
@@ -2950,12 +2624,6 @@ function SidebarComponent({
   }
 
   function pinGlobalSessions(sessions: SessionSummary[], pinned: boolean) {
-    if (NATIVE_SESSION_ORGANIZATION_ACTIVE) {
-      void enqueueOrganizationWrite(() => performPinSaga(null, [], pinned, sessions)).catch(
-        reportGlobalActionFailure,
-      );
-      return;
-    }
     for (const session of sessions) {
       if (isProjectPasswordLocked(session.cwd)) continue;
       if (isRemoteProjectPath(session.cwd)) {
@@ -3044,66 +2712,26 @@ function SidebarComponent({
       return;
     }
     if (id === "move-out") {
-      if (NATIVE_SESSION_ORGANIZATION_ACTIVE) {
-        void performOrganizationOperation({ kind: "moveFolderOut", cwd, folderId }).catch(
-          reportOrganizationFailure,
-        );
-        return;
-      }
       commitSessionFolders(moveFolderOut(sessionFolders, folderId));
       return;
     }
     if (id === "pin-folder") {
       const folder = sessionFolders.find((entry) => entry.id === folderId);
-      if (NATIVE_SESSION_ORGANIZATION_ACTIVE) {
-        if (folder)
-          void performOrganizationOperation({
-            kind: "folderPinned",
-            cwd,
-            folderId,
-            pinned: !folder.pinned,
-          }).catch(reportOrganizationFailure);
-        return;
-      }
       if (folder) commitSessionFolders(setFolderPinned(sessionFolders, folderId, !folder.pinned));
       return;
     }
     if (id === "ungroup") {
-      if (NATIVE_SESSION_ORGANIZATION_ACTIVE) {
-        void performOrganizationOperation({ kind: "deleteFolder", cwd, folderId }).catch(
-          reportOrganizationFailure,
-        );
-        return;
-      }
       commitSessionFolders(dissolveFolder(sessionFolders, folderId));
     }
   };
 
   const onFolderColorChange = (colorIndex: number | null) => {
     if (!folderMenu) return;
-    if (NATIVE_SESSION_ORGANIZATION_ACTIVE) {
-      void performOrganizationOperation({
-        kind: "folderColor",
-        cwd,
-        folderId: folderMenu.folderId,
-        colorIndex,
-      }).catch(reportOrganizationFailure);
-      return;
-    }
     commitSessionFolders(setFolderColor(sessionFolders, folderMenu.folderId, colorIndex));
   };
 
   const onFolderCustomColorChange = (color: string) => {
     if (!folderMenu) return;
-    if (NATIVE_SESSION_ORGANIZATION_ACTIVE) {
-      void performOrganizationOperation({
-        kind: "folderCustomColor",
-        cwd,
-        folderId: folderMenu.folderId,
-        color,
-      }).catch(reportOrganizationFailure);
-      return;
-    }
     commitSessionFolders(setFolderCustomColor(sessionFolders, folderMenu.folderId, color));
   };
 
@@ -3128,189 +2756,6 @@ function SidebarComponent({
       ),
       sessionOrder[list],
     ).map((session) => session.id);
-
-  const performPinSaga = async (
-    operation: OrganizationOperation | null,
-    sessionIds: string[],
-    desiredPinned: boolean,
-    globalSessions?: readonly SessionSummary[],
-  ) => {
-    await waitForOrganizationRead();
-    if (
-      !organizationReady.current ||
-      organizationBusy.current ||
-      organizationUnresolved.current ||
-      organizationRefreshRequired.current
-    )
-      return;
-    organizationBusy.current = true;
-    let sagaPrepared = false;
-    let pinConfirmed = false;
-    try {
-      await withRoomPrivacyMutation(async () => {
-        if (!globalSessions && isProjectPasswordLocked(cwd)) throw new Error("Project is locked.");
-        const steps: PinSagaStep[] = [];
-        const rows =
-          globalSessions ??
-          sessionIds.map((id) => ({
-            id,
-            cwd: remoteProject ? cwd : summaryById.get(id)?.cwd,
-          }));
-        for (const session of rows) {
-          const { id: sessionId, cwd: sessionCwd } = session;
-          if (!sessionCwd) throw new Error("Session project identity is unavailable.");
-          if (isProjectPasswordLocked(sessionCwd)) throw new Error("Project is locked.");
-          const remoteRow = isRemoteProjectPath(sessionCwd);
-          let target: PinTarget;
-          if (remoteRow && globalSessions) {
-            const { target: owner, listed } = globalRemoteTarget({
-              id: sessionId,
-              cwd: sessionCwd,
-            });
-            target = {
-              kind: "host",
-              sessionId: listed.id,
-              machineId: owner.machineId,
-              environmentId: parseRemotePath(sessionCwd)?.environmentId,
-              projectId: owner.projectId,
-              authorityGeneration: listed.authorityGeneration,
-            };
-          } else if (remoteProject && !globalSessions) {
-            if (!remote.machine || !hostProject)
-              throw new Error("The session's machine is unavailable.");
-            const authorityGeneration = remote.sessions.find(
-              (item) => item.id === sessionId,
-            )?.authorityGeneration;
-            target = {
-              kind: "host",
-              machineId: remote.machine.id,
-              environmentId: hostProject.environmentId,
-              projectId: hostProject.projectId,
-              sessionId,
-              ...(authorityGeneration == null ? {} : { authorityGeneration }),
-            };
-          } else {
-            if (!onPreparePin || !onConfirmedPin) throw new Error("Pin owner is unavailable.");
-            target = await resolvePinTarget(sessionId, sessionCwd);
-            await onPreparePin(sessionId, sessionCwd);
-            if (!samePinTarget(target, await resolvePinTarget(sessionId, sessionCwd)))
-              throw new Error("The pin owner changed; refresh before retrying.");
-          }
-          const current = await pinState(target);
-          if (current.state !== "current" || current.pinned === null)
-            throw new Error("Pin state is unavailable.");
-          steps.push({
-            viewSessionId: sessionId,
-            viewCwd: sessionCwd,
-            viewKind: remoteRow ? "remote" : "local",
-            target,
-            operationId: newRequestId(),
-            desiredPinned,
-            expectedVersion: current.version,
-            expectedAuthority: current.authority ?? null,
-            previousPinned: current.pinned,
-            state: "not-started",
-          });
-        }
-        const saga: PinSaga = {
-          id: crypto.randomUUID(),
-          organizationId: crypto.randomUUID(),
-          organization: operation,
-          steps,
-          state: "prepared",
-        };
-        const prepared = await preparePinSaga(saga);
-        if (prepared !== "applied") {
-          organizationUnresolved.current = prepared === "unknown";
-          setOrganizationNotice(
-            prepared === "unknown"
-              ? t("Pin preparation outcome is unknown. Check again before another change.")
-              : t("Pin preparation conflicted; refresh before retrying."),
-          );
-          return;
-        }
-        sagaPrepared = true;
-        const result = await resumePinSaga(saga.id);
-        pinConfirmed = result.saga.steps.some((step) => step.state === "applied");
-        for (const step of result.saga.steps)
-          if (step.state === "applied") {
-            if (step.viewKind === "remote") {
-              if (remoteProject && sameProjectPath(cwd, step.viewCwd))
-                remote.confirmPin(step.target.sessionId, step.desiredPinned);
-            } else
-              await onConfirmedPin!(
-                step.viewSessionId,
-                step.viewCwd,
-                step.desiredPinned,
-                step.target,
-              );
-          }
-        if (pinConfirmed) {
-          if (remoteProject || globalSessions?.some((session) => isRemoteProjectPath(session.cwd)))
-            refreshRemoteProjectSessions();
-          if (globalSessions) lastSessionsData?.refresh();
-        }
-        if (result.state !== "applied" || (operation && result.organization?.state !== "applied")) {
-          organizationUnresolved.current = result.state !== "conflict";
-          setOrganizationNotice(
-            result.state === "unknown"
-              ? t("Pin change outcome is unknown: {p0}", { p0: result.operationId ?? saga.id })
-              : result.state === "applied-unavailable"
-                ? operation
-                  ? t("Pin and folder changes were applied, but final confirmation failed: {p0}", {
-                      p0: result.operationId ?? saga.id,
-                    })
-                  : t("Pin changes were applied, but final confirmation failed: {p0}", {
-                      p0: result.operationId ?? saga.id,
-                    })
-                : t("Pin change is partial. Review the confirmed state before continuing."),
-          );
-          return;
-        }
-        setOrganizationNotice(null);
-      });
-    } catch (error) {
-      if (sagaPrepared) organizationUnresolved.current = true;
-      if (pinConfirmed)
-        setOrganizationNotice(
-          t("A pin was applied; final confirmation failed: {p0}", {
-            p0: presentRemoteError(error, { explicit: true }),
-          }),
-        );
-      else if (sagaPrepared) setOrganizationNotice(presentRemoteError(error, { explicit: true }));
-      else reportOrganizationFailure(error);
-    } finally {
-      organizationBusy.current = false;
-    }
-  };
-
-  const queuePinSaga = (
-    operation: OrganizationOperation | null,
-    ids: string[],
-    pinned: boolean,
-  ) => {
-    if (
-      organizationUnresolved.current ||
-      organizationRefreshRequired.current ||
-      isProjectPasswordLocked(cwd)
-    )
-      return;
-    const intent = { cwd, pinned };
-    setPinPreview((previous) => {
-      const next = new Map(previous);
-      for (const id of ids) next.set(id, intent);
-      return next;
-    });
-    void enqueueOrganizationWrite(() => performPinSaga(operation, ids, pinned))
-      .finally(() => {
-        setPinPreview((previous) => {
-          const next = new Map(previous);
-          for (const id of ids) if (next.get(id) === intent) next.delete(id);
-          return next;
-        });
-      })
-      .catch(reportOrganizationFailure);
-  };
 
   const onSessionListDrop = (draggedId: string, target: SessionListDropTarget) => {
     // A selected card carries the whole selection along.
@@ -3373,73 +2818,6 @@ function SidebarComponent({
     const pinChanges =
       pinTo === null ? [] : dragged.filter((id) => !!summaryById.get(id)?.pinned !== pinTo);
     if (folders === sessionFolders && order === sessionOrder && pinChanges.length === 0) return;
-    if (NATIVE_SESSION_ORGANIZATION_ACTIVE) {
-      let operation: OrganizationOperation;
-      if (target.kind === "session") {
-        const host = folderContaining(sessionFolders, target.id);
-        operation =
-          host && folderDepth(sessionFolders, host.id) >= MAX_FOLDER_DEPTH
-            ? {
-                kind: "folderInsert",
-                cwd,
-                folderId: host.id,
-                sessionIds: dragged,
-                anchorId: target.id,
-                place: "after",
-                seedOrder: folderMemberIds(host),
-              }
-            : {
-                kind: "create",
-                cwd,
-                folderId: createdId,
-                sessionIds: [target.id, ...dragged],
-                parentId: host?.id,
-                pinned: !host && !!summaryById.get(target.id)?.pinned,
-              };
-      } else if (target.kind === "folder") {
-        const host = sessionFolders.find((folder) => folder.id === target.id);
-        if (!host) return;
-        operation = {
-          kind: "folderInsert",
-          cwd,
-          folderId: host.id,
-          sessionIds: dragged,
-          seedOrder: folderMemberIds(host),
-          preserveUnordered: true,
-        };
-      } else if (target.kind === "pinned") {
-        operation = { kind: "assign", cwd, folderId: null, sessionIds: dragged };
-      } else {
-        const host = folderContaining(sessionFolders, target.id);
-        operation = host
-          ? {
-              kind: "folderInsert",
-              cwd,
-              folderId: host.id,
-              sessionIds: dragged,
-              anchorId: target.id,
-              place: target.place,
-              seedOrder: folderMemberIds(host),
-            }
-          : {
-              kind: "looseInsert",
-              cwd,
-              list: summaryById.get(target.id)?.pinned ? "pinned" : "loose",
-              sessionIds: dragged,
-              anchorId: target.id,
-              place: target.place,
-              seedOrder: orderListIds(summaryById.get(target.id)?.pinned ? "pinned" : "loose"),
-            };
-      }
-      if (pinChanges.length) {
-        queuePinSaga(operation, pinChanges, pinTo!);
-        return;
-      }
-      void performOrganizationOperation(operation, () => {
-        if (createdId) setRenamingFolderId(createdId);
-      }).catch(reportOrganizationFailure);
-      return;
-    }
     captureListMotion();
     if (folders !== sessionFolders) commitSessionFolders(folders);
     if (order !== sessionOrder) {
@@ -3514,9 +2892,7 @@ function SidebarComponent({
     onArchiveSession,
     setRenamingSessionId,
     onSessionCardDelete,
-    onPinSession: NATIVE_SESSION_ORGANIZATION_ACTIVE
-      ? (sessionId: string, pinned: boolean) => pinSessions([sessionId], pinned)
-      : onPinSession,
+    onPinSession,
   });
   cardHandlers.current = {
     onSessionCardSelect,
@@ -3530,9 +2906,7 @@ function SidebarComponent({
     onArchiveSession,
     setRenamingSessionId,
     onSessionCardDelete,
-    onPinSession: NATIVE_SESSION_ORGANIZATION_ACTIVE
-      ? (sessionId: string, pinned: boolean) => pinSessions([sessionId], pinned)
-      : onPinSession,
+    onPinSession,
   };
   const cardActions = useMemo(
     () => ({
@@ -3679,12 +3053,6 @@ function SidebarComponent({
     const before = sessionFolders;
     const next = moveFolder(before, folderId, target);
     if (next === before) return;
-    if (NATIVE_SESSION_ORGANIZATION_ACTIVE) {
-      void performOrganizationOperation({ kind: "moveFolder", cwd, folderId, target }).catch(
-        reportOrganizationFailure,
-      );
-      return;
-    }
     captureListMotion();
     commitSessionFolders(next);
   };
@@ -3807,17 +3175,6 @@ function SidebarComponent({
         nameNode={<SessionSearchText text={entry.folder.name} />}
         menuOpen={folderMenu?.folderId === entry.folder.id}
         onRenameCommit={(name) => {
-          if (NATIVE_SESSION_ORGANIZATION_ACTIVE) {
-            void performOrganizationOperation({
-              kind: "rename",
-              cwd,
-              folderId: entry.folder.id,
-              name,
-            })
-              .catch(reportOrganizationFailure)
-              .then(() => setRenamingFolderId(null));
-            return;
-          }
           commitSessionFolders(renameFolder(sessionFolders, entry.folder.id, name));
           setRenamingFolderId(null);
         }}
@@ -3827,12 +3184,6 @@ function SidebarComponent({
         }
         onToggle={() => {
           if (performance.now() < skipFolderClickUntil.current || searchNarrowed) return;
-          if (NATIVE_SESSION_ORGANIZATION_ACTIVE) {
-            const collapsed = !entry.folder.collapsed;
-            setSessionFolders((folders) => setFolderCollapsed(folders, entry.folder.id, collapsed));
-            folderCollapse.toggle(entry.folder.id, collapsed);
-            return;
-          }
           commitSessionFolders(
             setFolderCollapsed(sessionFolders, entry.folder.id, !entry.folder.collapsed),
           );
@@ -5171,117 +4522,6 @@ function SidebarComponent({
           onPick={onNewListedSession}
           onClose={() => setNewSessionProjectOpen(false)}
         />
-      ) : null}
-      {organizationNotice ? (
-        <Toast
-          tone="warning"
-          message={organizationNotice}
-          action={
-            organizationUnresolved.current
-              ? {
-                  label: t("Check and continue"),
-                  onClick: () => {
-                    runSagaAction(async () => {
-                      const sagas = (await listPinSagas()).filter(
-                        (saga) => saga.state !== "applied" && saga.state !== "accepted",
-                      );
-                      for (const saga of sagas) {
-                        const result = await withRoomPrivacyMutation(() => {
-                          if (
-                            saga.steps.some((step) => isProjectPasswordLocked(step.viewCwd)) ||
-                            (saga.organization && isProjectPasswordLocked(saga.organization.cwd))
-                          )
-                            throw new Error("Project is locked.");
-                          return resumePinSaga(saga.id);
-                        });
-                        for (const step of result.saga.steps)
-                          if (step.state === "applied" && step.viewKind === "local")
-                            await onConfirmedPin?.(
-                              step.viewSessionId,
-                              step.viewCwd,
-                              step.desiredPinned,
-                              step.target,
-                            );
-                      }
-                      if (remoteProject) refreshRemoteProjectSessions();
-                      const remaining = (await listPinSagas()).filter(
-                        (saga) => saga.state !== "applied" && saga.state !== "accepted",
-                      );
-                      setPartialPinSagas(remaining.filter((saga) => saga.state === "partial"));
-                      if (remaining.length) {
-                        setOrganizationNotice(
-                          t("Pin change needs review: {p0}", { p0: remaining[0].id }),
-                        );
-                        return;
-                      }
-                      const pending = await unresolvedSessionOrganizationGestures();
-                      if (pending.length) {
-                        setOrganizationNotice(
-                          t("Folder change outcome is unknown: {p0}", {
-                            p0: pending[0].operationId,
-                          }),
-                        );
-                        return;
-                      }
-                      await hydrateSessionOrganization();
-                      organizationUnresolved.current = false;
-                      setOrganizationNotice(t("Folder state refreshed. Review your change."));
-                    });
-                  },
-                }
-              : roomPrivacyRetryAction(() => setOrganizationNotice(null), reportOrganizationFailure)
-          }
-          actions={
-            partialPinSagas.length
-              ? [
-                  {
-                    label: t("Keep confirmed changes"),
-                    onClick: () => {
-                      runSagaAction(async () => {
-                        for (const saga of partialPinSagas) {
-                          const acknowledged = await withRoomPrivacyMutation(() => {
-                            if (saga.steps.some((step) => isProjectPasswordLocked(step.viewCwd)))
-                              throw new Error("Project is locked.");
-                            return acknowledgePartialPinSaga(saga.id);
-                          });
-                          if (acknowledged !== "applied")
-                            throw new Error("Pin acknowledgement could not be confirmed.");
-                        }
-                        setPartialPinSagas([]);
-                        const remaining = (await listPinSagas()).filter(
-                          (saga) => saga.state !== "applied" && saga.state !== "accepted",
-                        );
-                        if (
-                          !remaining.length &&
-                          !(await unresolvedSessionOrganizationGestures()).length
-                        ) {
-                          await hydrateSessionOrganization();
-                          organizationUnresolved.current = false;
-                          setOrganizationNotice(
-                            t("Confirmed pin changes kept. Review the folder state."),
-                          );
-                        }
-                      });
-                    },
-                  },
-                ]
-              : undefined
-          }
-          onDismiss={() => {
-            if (!organizationUnresolved.current) setOrganizationNotice(null);
-          }}
-        >
-          {partialPinSagas.flatMap((saga) =>
-            saga.steps
-              .filter((step) => !isProjectPasswordLocked(step.viewCwd))
-              .map((step) => (
-                <div key={`${saga.id}:${step.operationId}`}>
-                  {step.viewSessionId}: {step.state} (
-                  {step.desiredPinned ? t("Pinned") : t("Unpinned")})
-                </div>
-              )),
-          )}
-        </Toast>
       ) : null}
       {filterMenu?.kind === "filter" ? (
         <SessionFiltersMenu

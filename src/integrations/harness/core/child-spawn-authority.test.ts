@@ -241,29 +241,6 @@ it("passes the restrictive function only to the configured in-process backend", 
   expect(mocks.invoke).not.toHaveBeenCalled();
 });
 
-it("never serializes the optional function into desktop IPC arguments", async () => {
-  const f = await fixture(false);
-  const beforeSpawn = vi.fn(async () => undefined);
-  await f.child.spawnChild(
-    newProcess(f, "owned-probe"),
-    "codex",
-    ["app-server"],
-    "/fixture",
-    { provider: "codex", id: "default" },
-    "codex",
-    undefined,
-    undefined,
-    beforeSpawn,
-  );
-  expect(beforeSpawn).toHaveBeenCalledTimes(2);
-  expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith(
-    "harness_spawn",
-    expect.not.objectContaining({ beforeSpawn: expect.anything() }),
-  );
-  expect(JSON.stringify(mocks.invoke.mock.calls)).not.toContain("beforeSpawn");
-  expect(f.invoke).not.toHaveBeenCalled();
-});
-
 it("preserves the incumbent child's exit generation when a delayed replacement is denied", async () => {
   const f = await fixture(true);
   const releaseBridge = await f.child.acquireHarnessBridge();

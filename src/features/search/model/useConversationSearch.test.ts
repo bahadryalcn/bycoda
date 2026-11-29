@@ -4,13 +4,11 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useConversationSearch } from "./useConversationSearch";
 import type { SessionContentResult } from "../../sessions/data/sessionStore";
-const { searchSessionContent, cancelSessionSearch } = vi.hoisted(() => ({
+const { searchSessionContent } = vi.hoisted(() => ({
   searchSessionContent: vi.fn(),
-  cancelSessionSearch: vi.fn(),
 }));
 vi.mock("../../sessions/data/sessionStore", () => ({
   searchSessionContent,
-  cancelSessionSearch,
 }));
 let view: ReturnType<typeof useConversationSearch>;
 function Consumer({ query, revision }: { query: string; revision?: string }) {
@@ -28,7 +26,6 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers();
   searchSessionContent.mockReset();
-  cancelSessionSearch.mockResolvedValue(undefined);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -105,7 +102,7 @@ it("does not retry the index on later queries after an explicit retry completed"
   expect(searchSessionContent.mock.calls[2][0].query).toBe("second");
   expect(searchSessionContent.mock.calls[2][0].retryIndex).toBeUndefined();
 });
-it("cancels an old query and rejects its late result", async () => {
+it("rejects the late result of an old query", async () => {
   let resolve!: (value: SessionContentResult) => void;
   searchSessionContent
     .mockReturnValueOnce(
@@ -116,9 +113,7 @@ it("cancels an old query and rejects its late result", async () => {
     .mockResolvedValueOnce(empty);
   await render("old");
   await advance(200);
-  const owner = searchSessionContent.mock.calls[0][0].searchOwner;
   await render("new");
-  expect(cancelSessionSearch).toHaveBeenCalledWith(owner);
   await advance(200);
   await act(async () => resolve({ ...empty, pending: 100, truncated: true }));
   expect(view.result).toEqual(empty);

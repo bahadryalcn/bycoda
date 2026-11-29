@@ -105,7 +105,6 @@ export function validateCommonArtifact(candidate, artifact) {
     "build/host/host.mjs",
     "build/host/bycoda-host.mjs",
     "build/host/provider-guard.mjs",
-    "build/host/host-notes-worker.mjs",
     "build/host/store-worker.mjs",
     "build/host/session-read-helper.mjs",
     "build/host/snapshot-worker.mjs",

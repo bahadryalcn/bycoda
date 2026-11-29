@@ -36,6 +36,21 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: ports.invoke,
   isTauri: () => false,
 }));
+// The Host owns draft rows; the spy keeps the row-level shape the assertions read.
+vi.mock("../../connections/public/localHost", async (original) => ({
+  ...(await original<typeof import("../../connections/public/localHost")>()),
+  localHostRequest: async (method: string, params?: { sessionId: string; draft?: unknown }) =>
+    method === "composerDrafts.list"
+      ? { drafts: (await ports.invoke("session_list_drafts")) ?? [] }
+      : ports.invoke("session_set_draft", {
+          sessionId: params?.sessionId,
+          draft: method === "composerDrafts.set" ? params?.draft : null,
+        }),
+}));
+// Every session now renders through its Host binding; these closures only exercise the pane itself.
+vi.mock("../../connections/public/RemoteSession", () => ({
+  RemoteSession: ({ render }: { render: (overrides: object) => unknown }) => render({}),
+}));
 vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
 }));

@@ -46,7 +46,6 @@ beforeEach(async () => {
     confirm: vi.fn(async () => false),
     setDraft: vi.fn(),
     setSelectedId: vi.fn(),
-    onLaunch: vi.fn(),
   };
   function Probe() {
     actions = useAutomationActions(deps);

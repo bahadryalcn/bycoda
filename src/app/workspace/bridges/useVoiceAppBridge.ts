@@ -217,8 +217,8 @@ export function useVoiceAppBridge(deps: Deps) {
       workerMode && runtimeModeForNewSession(harness, workerMode),
     );
     if (request.workspaceRequestId) {
-      const { createRoomSession } = await import("../../../features/sessions/data/sessionStore");
-      // A submitted request persists an empty session and sends through the normal submit path.
+      // A submitted request sends through the normal submit path; the Host creates the session
+      // at the first turn.
       const created =
         request.prompt.trim() && !request.submit
           ? (await import("../sessions/useSessionDraftActions")).addSessionDraft(
@@ -228,7 +228,6 @@ export function useVoiceAppBridge(deps: Deps) {
               request.requestId,
             )
           : session;
-      await createRoomSession(created);
       assertVisible(request.projectPath);
       latest.current.appendEmpty(created);
       if (request.submit) {

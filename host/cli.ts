@@ -642,7 +642,7 @@ Connect another computer using an SSH forward to the loopback port.`);
     runWriters,
     undefined,
     memberMcpHub(mcpHub, async (sessionId) => {
-      // Only a session this Host does not know (desktop-owned) is unrestricted.
+      // Only a session this Host does not know is unrestricted.
       const found = await store.session(sessionId).catch((error: unknown) => {
         if (error instanceof Error && /not found/i.test(error.message)) return undefined;
         throw error;
@@ -802,6 +802,9 @@ Connect another computer using an SSH forward to the loopback port.`);
           automations.close(),
           tasks.close(),
           stewards.close(),
+          server.desktopImport.close(),
+          Promise.resolve(server.sessionSearch.close()),
+          server.reminderDelivery.close(),
         ]).finally(() => pendingSteps.delete("schedulers"));
         server.close();
         server.closeAllConnections();
@@ -832,6 +835,10 @@ Connect another computer using an SSH forward to the loopback port.`);
     mcpHub.warm(port);
     automations.start();
     tasks.start();
+    // One-time copy of the desktop app's old database; a receipt row in host.db ends it.
+    if (process.env.BYCODA_DESKTOP_IMPORT !== "0") server.desktopImport.start();
+    server.sessionSearch.start();
+    server.reminderDelivery.start();
     store.startMaintenance();
     await writeFileAtomic(statePath, JSON.stringify({ pid: process.pid, port, secret }), {
       mode: 0o600,

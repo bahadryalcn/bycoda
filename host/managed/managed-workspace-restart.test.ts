@@ -106,7 +106,6 @@ it("releases a prior Host provider after restart even when its shared session st
     runtimeMode: "supervised",
   });
   const current = await first.store.session(sessionId);
-  expect(current.desktop).toBeDefined();
   const marker = await runtime.activity.start({
     workspaceId: workspace.id,
     kind: "provider",
@@ -116,7 +115,6 @@ it("releases a prior Host provider after restart even when its shared session st
   await first.store.save(
     {
       ...current,
-      desktop: { updatedAt: 0 },
       status: "running",
       runId: "interrupted-host-run",
       revision: current.revision + 1,
@@ -124,7 +122,7 @@ it("releases a prior Host provider after restart even when its shared session st
     { type: "restart-fixture" },
   );
   expect((await first.store.startupStates()).find((value) => value.id === sessionId)).toMatchObject(
-    { running: true, hasDesktop: true, workspaceId: workspace.id },
+    { running: true, workspaceId: workspace.id },
   );
   await first.close();
 
@@ -133,7 +131,6 @@ it("releases a prior Host provider after restart even when its shared session st
   const restartedServer = await reopened.createServer();
   const recovered = await reopened.store.session(sessionId);
   expect(recovered.status).toBe("interrupted");
-  expect(recovered.desktop).toBeDefined();
   expect(recovered.session.workspaceId).toBe(workspace.id);
   expect(
     (await restartedServer.managedWorkspaces.activity.list(workspace.id)).map((value) => value.id),

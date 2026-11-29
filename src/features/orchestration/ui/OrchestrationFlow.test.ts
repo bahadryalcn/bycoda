@@ -30,6 +30,10 @@ vi.mock("../../../integrations/harness/core/registry", async (importOriginal) =>
   isLiveHarness: () => true,
 }));
 vi.mock("../../sessions/ui/ModelPicker", () => ({ ModelPicker: () => null }));
+// Every session now renders through its Host binding; this test only exercises the pane layout.
+vi.mock("../../connections/public/RemoteSession", () => ({
+  RemoteSession: ({ render }: { render: (overrides: object) => unknown }) => render({}),
+}));
 vi.mock("../../sessions/ui/SessionReview", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../sessions/ui/SessionReview")>()),
   SessionReview: ({ undoLockReason }: { undoLockReason?: "session" | "orchestration" }) =>

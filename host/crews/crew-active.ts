@@ -116,7 +116,7 @@ export async function listActiveCrewMembers(
     const meta = run.coordinatorSessionId
       ? await ports.store.sessionStateMetadata(run.coordinatorSessionId)
       : undefined;
-    const running = !!meta && !meta.desktop && meta.status === "running";
+    const running = !!meta && meta.status === "running";
     items.push(...runMembers(run, names.get(run.projectId), tasks, running));
     if (items.length > cap) break;
   }

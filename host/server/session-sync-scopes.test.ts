@@ -1,16 +1,70 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { setupDesktopHost } from "../desktop/desktopSessionFixture";
+import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AddressInfo } from "node:net";
+import { HostEngine } from "../engine";
+import { HostStore } from "../store";
+import { createHostServer } from "../server";
 import { currentRequestTrace } from "../diagnostics/request-trace";
 import { HostAuthorityFenceError } from "../storage/authority-fence";
 
 const cleanups: Array<() => Promise<void>> = [];
+
+/** A real Host over HTTP with a provider that never finishes a turn. */
+async function setupHost(cleanups: Array<() => Promise<void>>) {
+  const directory = mkdtempSync(join(tmpdir(), "bycoda-sync-scopes-"));
+  const projectDir = join(directory, "project");
+  mkdirSync(projectDir);
+  const store = new HostStore(join(directory, "host.db"));
+  let finish = () => {};
+  const engine = new HostEngine(store, {
+    codex: {
+      send: vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          }),
+      ),
+      stop: async () => finish(),
+      cancel: async () => finish(),
+      bind: vi.fn(),
+      approve: () => {},
+      answer: () => {},
+    },
+  });
+  const project = await engine.openProject(projectDir);
+  const server = await createHostServer(engine, ["codex"]);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/rpc`;
+  const device = await store.issueDevice("Laptop");
+  const call = async (method: string, params: unknown = {}) => {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${device.token}` },
+      body: JSON.stringify({ version: 1, environmentId: store.environmentId, method, params }),
+    });
+    return (await response.json()) as { result?: any; error?: string };
+  };
+  cleanups.push(async () => {
+    finish();
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await server.closeResources();
+    await engine.close();
+    await store.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  return { store, engine, project, call };
+}
+
 afterEach(async () => {
   vi.restoreAllMocks();
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
 async function hostedSession() {
-  const s = await setupDesktopHost(cleanups);
+  const s = await setupHost(cleanups);
   const created = await s.call("commands.dispatch", {
     type: "create",
     workspaceMode: "current",
@@ -69,7 +123,6 @@ it("reads session metadata while another scope holds the writer", async () => {
       projectId: expected?.projectId,
       revision: expected?.revision,
       status: expected?.status,
-      desktop: expected?.desktop,
     });
   } finally {
     release.open();

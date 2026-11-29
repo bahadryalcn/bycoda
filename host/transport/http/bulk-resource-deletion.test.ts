@@ -4,12 +4,10 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { WebSocket } from "ws";
 import { DesktopSessions } from "../../desktop/desktopSessions";
 import { HostEngine } from "../../engine";
 import { HostNotes } from "../../notes/host-notes";
-import { AsyncHostNotes } from "../../host-notes-async";
 import { createHostServer } from "../../server";
 import { HostStore } from "../../store";
 import { parseHostEpic } from "../../../src/features/tasks/model/hostEpics";
@@ -38,14 +36,6 @@ async function setup() {
   const directory = realpathSync.native(
     mkdtempSync(join(tmpdir(), "bycoda-bulk-resource-delete-")),
   );
-  const desktopPath = join(directory, "desktop.db");
-  const db = new DatabaseSync(desktopPath);
-  db.exec(`CREATE TABLE notes(id TEXT PRIMARY KEY,slug TEXT NOT NULL UNIQUE,title TEXT NOT NULL,
-    body TEXT NOT NULL DEFAULT '',tags_json TEXT NOT NULL DEFAULT '[]',source_session_id TEXT,
-    source_cwd TEXT,slug_pending INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL)`);
-  db.close();
-  // Every desktop/Notes lookup in this Host is confined to this owned fixture.
-  vi.stubEnv("BYCODA_DESKTOP_DB", desktopPath);
   const store = new HostStore(join(directory, "host.db"));
   const engine = new HostEngine(store, {
     codex: {
@@ -64,7 +54,7 @@ async function setup() {
     undefined,
     undefined,
     undefined,
-    new DesktopSessions(() => []),
+    new DesktopSessions(),
   );
   const sockets: WebSocket[] = [];
   cleanups.push(async () => {
@@ -144,7 +134,6 @@ async function setup() {
   };
   return {
     directory,
-    desktopPath,
     project,
     server,
     store,
@@ -175,29 +164,17 @@ async function seedTasks(host: Fixture, projectId = host.project.id, prefix = "t
   return (await host.server.tasks.list(projectId))[0]!;
 }
 
-function seedNotes(host: Fixture, cwd = host.directory, prefix = "note") {
-  const notes = new HostNotes(() => [host.desktopPath]);
-  const first = notes.save(
-    {
-      id: `${prefix}-0`,
-      title: "Private note",
-      body: "🙂".repeat(500),
-      tags: Array.from({ length: 20 }, (_, i) => `${i}-${"tag".repeat(15)}`),
-      sourceCwd: cwd,
-    },
-    0,
-  );
-  const db = new DatabaseSync(host.desktopPath);
-  try {
-    const insert = db.prepare(
-      "INSERT INTO notes SELECT ?,?,title,body,tags_json,source_session_id,source_cwd,slug_pending,created_at,updated_at,content_updated_at FROM notes WHERE id=?",
-    );
-    db.exec("BEGIN");
-    for (let i = 1; i < 400; i++) insert.run(`${prefix}-${i}`, `${prefix}-private-${i}`, first.id);
-    db.exec("COMMIT");
-  } finally {
-    db.close();
-  }
+async function seedNotes(host: Fixture, cwd = host.directory, prefix = "note") {
+  const notes = new HostNotes(host.store);
+  const note = {
+    title: "Private note",
+    body: "🙂".repeat(500),
+    tags: Array.from({ length: 20 }, (_, i) => `${i}-${"tag".repeat(15)}`),
+    sourceCwd: cwd,
+  };
+  for (let i = 1; i < 400; i++) await notes.save({ ...note, id: `${prefix}-${i}` }, 0);
+  // Saved last, so the newest-first list keeps it on the first page.
+  const first = await notes.save({ ...note, id: `${prefix}-0` }, 0);
   return { notes, first };
 }
 
@@ -352,7 +329,7 @@ it("classifies Epic/Automation item copies separately from unrelated items and r
   const pool = new HostBulkTransfers({ environmentId: "fixture" });
   try {
     for (const [method, field, prefix, deleteKeys] of [
-      ["epics.create", "goal", "goal", epicBulkDeleteKeys],
+      ["epics.create", "epic", "goal", epicBulkDeleteKeys],
       ["automations.save", "automation", "automation", automationBulkDeleteKeys],
     ] as const) {
       const affected = pool.begin(
@@ -465,7 +442,7 @@ it.each([false, true])(
     mkdirSync(otherCwd);
     const other = await host.engine.openProject(otherCwd);
     await seedTasks(host, other.id, "other-epic-task");
-    seedNotes(host, otherCwd, "other-epic-note");
+    await seedNotes(host, otherCwd, "other-epic-note");
     const read = await host.retain("epics.list", {});
     const unrelatedProject = await host.retain("tasks.list", {
       projectId: other.id,
@@ -610,7 +587,7 @@ it.each(["HTTP", "WS"] as const)(
   "purges a retained notes.list after committed %s note deletion",
   async (transport) => {
     const host = await setup();
-    const { notes, first } = seedNotes(host);
+    const { notes, first } = await seedNotes(host);
     const read = await host.retain("notes.list", {
       projectId: host.project.id,
     });
@@ -621,7 +598,7 @@ it.each(["HTTP", "WS"] as const)(
     });
     expect(result.error).toBeUndefined();
     expect(result.result).toEqual({ deleted: true });
-    expect(notes.get(first.id)).toBeNull();
+    expect(await notes.get(first.id)).toBeNull();
     expect((await read()).status).toBe(404);
   },
 );
@@ -633,7 +610,7 @@ it("preserves failed/absent Task deletes and unrelated project/domain copies whi
   mkdirSync(otherCwd);
   const other = await host.engine.openProject(otherCwd);
   await seedTasks(host, other.id, "other");
-  seedNotes(host);
+  await seedNotes(host);
   const read = await host.retain("tasks.list", { projectId: host.project.id });
   const global = await host.retain("tasks.list", {});
   const unrelatedProject = await host.retain("tasks.list", {
@@ -670,12 +647,12 @@ it("preserves failed/absent Task deletes and unrelated project/domain copies whi
 it("preserves failed Notes CAS and unrelated project/domain copies while purging item and global copies", async () => {
   const host = await setup();
   await seedTasks(host);
-  const { notes, first } = seedNotes(host);
-  const removed = notes.save({ ...first, body: '"'.repeat(600_000) }, first.updatedAt);
+  const { notes, first } = await seedNotes(host);
+  const removed = await notes.save({ ...first, body: '"'.repeat(600_000) }, first.updatedAt);
   const otherCwd = join(host.directory, "other");
   mkdirSync(otherCwd);
   const other = await host.engine.openProject(otherCwd);
-  seedNotes(host, otherCwd, "other");
+  await seedNotes(host, otherCwd, "other");
   const read = await host.retain("notes.list", { projectId: host.project.id });
   const global = await host.retain("notes.list", {});
   const item = await host.retain("notes.get", { id: removed.id });
@@ -719,7 +696,7 @@ it.each(["tasks.list", "notes.list"] as const)(
   async (method) => {
     const host = await setup();
     const task = await seedTasks(host);
-    const { first } = seedNotes(host);
+    const { first } = await seedNotes(host);
     let captured!: () => void;
     let release!: () => void;
     const ready = new Promise<void>((done) => {
@@ -741,9 +718,9 @@ it.each(["tasks.list", "notes.list"] as const)(
         return snapshot;
       });
     } else {
-      const original = AsyncHostNotes.prototype.list;
-      vi.spyOn(AsyncHostNotes.prototype, "list").mockImplementation(async function (
-        this: AsyncHostNotes,
+      const original = HostNotes.prototype.list;
+      vi.spyOn(HostNotes.prototype, "list").mockImplementation(async function (
+        this: HostNotes,
         ...args
       ) {
         const snapshot = await original.apply(this, args);
@@ -806,41 +783,6 @@ it("retains Task copies after a transaction rolls back its deletion", async () =
   expect((await host.server.tasks.list(host.project.id)).some((row) => row.id === task.id)).toBe(
     true,
   );
-});
-
-it("publishes the real Notes worker commit before an unrelated HostDB rollback", async () => {
-  const host = await setup();
-  const { notes, first } = seedNotes(host);
-  const worker = new AsyncHostNotes(() => [host.desktopPath]);
-  const pool = new HostBulkTransfers({
-    environmentId: host.store.environmentId,
-  });
-  cleanups.push(async () => {
-    pool.close();
-    await worker.close();
-  });
-  worker.onDelete = (note) => {
-    for (const key of noteBulkDeleteKeys(note)) pool.invalidate(key);
-  };
-  const lease = pool.begin(
-    "owner",
-    "project",
-    hostBulkDependencies("notes.list", { projectId: host.project.id }, host.directory),
-  );
-  const value = pool.encode(lease, { private: "retained" }, 1) as {
-    $bulk: unknown;
-  };
-  pool.release(lease);
-  const descriptor = BulkDescriptorSchema.parse(value.$bulk);
-  await expect(
-    host.store.transaction(async () => {
-      await worker.delete(first.id, first.updatedAt, undefined, () => true);
-      expect(() => pool.chunk("owner", descriptor.transferId, 0)).toThrow("unavailable");
-      throw new Error("fixture rollback");
-    }),
-  ).rejects.toThrow("fixture rollback");
-  expect(notes.get(first.id)).toBeNull();
-  expect(() => pool.chunk("owner", descriptor.transferId, 0)).toThrow("unavailable");
 });
 
 it("keeps dependency metadata immutable and explicitly classifies item/session/collection results without changing delete acknowledgements", () => {

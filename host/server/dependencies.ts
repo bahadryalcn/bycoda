@@ -2,7 +2,7 @@ import type { ServerBindings } from "./bindings";
 
 type Readers = { [K in keyof ServerBindings]: () => ServerBindings[K] };
 type Writers = {
-  [K in "closing" | "observationCoverage" | "heartbeatEffects"]: (value: ServerBindings[K]) => void;
+  [K in "closing" | "observationCoverage"]: (value: ServerBindings[K]) => void;
 };
 
 // Install accessors without reading them: several original closures refer to

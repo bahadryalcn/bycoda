@@ -19,7 +19,6 @@ export interface ClearTabSessionDeps {
   movingTabIds: MutableRefObject<Set<string>>;
   sessionsRef: MutableRefObject<Session[]>;
   dirtyFilesRef: MutableRefObject<Set<string>>;
-  persistSession: (session: Session | undefined) => void;
   rememberRemoteSession: (id: string) => void;
   rememberRemotePendingWorktree: (id: string) => void;
   refreshHistory: (cwd: string) => Promise<unknown>;
@@ -41,7 +40,6 @@ export function useClearTabSession(deps: ClearTabSessionDeps): {
     movingTabIds,
     sessionsRef,
     dirtyFilesRef,
-    persistSession,
     rememberRemoteSession,
     rememberRemotePendingWorktree,
     refreshHistory,
@@ -73,7 +71,6 @@ export function useClearTabSession(deps: ClearTabSessionDeps): {
       if (!oldSession) return;
 
       const finishClear = () => {
-        persistSession(oldSession);
         for (const shellId of leafIds(tab.layout)) {
           rememberRemoteSession(shellId);
           rememberRemotePendingWorktree(shellId);
@@ -141,7 +138,7 @@ export function useClearTabSession(deps: ClearTabSessionDeps): {
         files: unsaved,
       }).then((ok) => ok && finishClear());
     },
-    [tabs, persistSession, refreshHistory, sidebarCwd],
+    [tabs, refreshHistory, sidebarCwd],
   );
 
   return { onClearTabSession };

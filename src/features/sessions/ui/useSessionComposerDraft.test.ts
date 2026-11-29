@@ -13,49 +13,17 @@ let current: Draft;
 let renders: number;
 const touched = new Set<string>();
 
-function mount(prepareHistory?: (id: string) => Promise<boolean>) {
-  function Probe({
-    sessionId,
-    revision,
-    composerMount,
-  }: {
-    sessionId: string;
-    revision?: number;
-    composerMount?: string;
-  }) {
+function mount() {
+  function Probe({ sessionId, composerMount }: { sessionId: string; composerMount?: string }) {
     renders += 1;
-    current = useSessionComposerDraft(sessionId, revision, prepareHistory, composerMount);
+    current = useSessionComposerDraft(sessionId, composerMount);
     return createElement("output", null, `${current.present}:${current.initialDraft ?? ""}`);
   }
   return {
-    render: (sessionId: string, revision?: number, composerMount?: string) =>
-      act(async () => root.render(createElement(Probe, { sessionId, revision, composerMount }))),
+    render: (sessionId: string, composerMount?: string) =>
+      act(async () => root.render(createElement(Probe, { sessionId, composerMount }))),
   };
 }
-
-it("starts partial history preparation once on an edit, before send, including after switching sessions", async () => {
-  const prepare = vi.fn(async (_id: string) => true);
-  const view = mount(prepare);
-  seed("draft-tail", "saved");
-  await view.render("draft-tail", 1);
-  await act(async () => current.change("saved"));
-  expect(prepare).not.toHaveBeenCalled();
-  await act(async () => current.change(""));
-  await act(async () => current.change("new reply"));
-  await act(async () => current.change("new reply!"));
-  expect(prepare.mock.calls).toEqual([["draft-tail", "prefetch"]]);
-  await view.render("complete");
-  await act(async () => current.change("another reply"));
-  await view.render("other-tail", 1);
-  await act(async () => current.change("next"));
-  await view.render("other-tail", 2);
-  await act(async () => current.change("next revision"));
-  expect(prepare.mock.calls).toEqual([
-    ["draft-tail", "prefetch"],
-    ["other-tail", "prefetch"],
-    ["other-tail", "prefetch"],
-  ]);
-});
 
 function seed(sessionId: string, text: string) {
   touched.add(sessionId);
@@ -119,20 +87,20 @@ it("keeps the parent idle while typing: only the first edit renders, later keyst
 it("offers the latest text again when a blank chat's composer moves from the hero to the dock", async () => {
   const sessionId = "parent-draft-composer-remount";
   const view = mount();
-  await view.render(sessionId, undefined, "hero");
+  await view.render(sessionId, "hero");
   // The pane writes each edit to the cache as well as to this hook.
   touched.add(sessionId);
   await act(async () => current.change("typed before opening a file"));
   setComposerDraft(sessionId, "typed before opening a file");
   expect(current.initialDraft).toBeUndefined();
   // Opening a file splits the pane, so the composer remounts in the dock.
-  await view.render(sessionId, undefined, "dock");
+  await view.render(sessionId, "dock");
   expect(current.present).toBe(true);
   expect(current.initialDraft).toBe("typed before opening a file");
   await act(async () => current.change("typed before opening a file!"));
   expect(current.initialDraft).toBeUndefined();
   // Sending leaves the blank state: the sent text is not offered to the next composer.
-  await view.render(sessionId, undefined, undefined);
+  await view.render(sessionId, undefined);
   expect(current.initialDraft).toBeUndefined();
 });
 

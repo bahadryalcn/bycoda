@@ -74,7 +74,6 @@ export function canRewindConversation(session: Session, blockId: string): boolea
     session.worktreePreparing ||
     session.historyPartial ||
     session.historyLoading ||
-    session.adoptedSyncConflict ||
     session.pendingQuestion ||
     session.pendingSwitch ||
     session.editingQueuedMessageId ||

@@ -14,10 +14,8 @@ import {
 import { forgetWindowChildren, killAllChildren } from "../../integrations/harness/core/child";
 import {
   hasInFlightSessions,
-  inFlightRefs,
   isInFlightSession,
   markTurnInterrupted,
-  wasTurnInterrupted,
   workspaceFromResumed,
   type ResumedWorkspace,
 } from "../../features/sessions/model/inFlight";
@@ -40,20 +38,13 @@ import { sessionWorkCwd, type Session } from "../../features/sessions/model/sess
 import { sessionChildHarnesses } from "../../features/sessions/model/handoff";
 import {
   getSession,
-  listInFlightSessions,
   listDeletedSessionIds,
   isSessionDeleted,
-  storeCoversSession,
   listSessionsByProject,
   loadWorkspaceSnapshot,
   isPrimaryWorkspaceWindow,
   trackPrimaryWorkspaceWindow,
-  replaceInFlightSessions,
   saveWorkspaceSnapshot,
-  setSessionQueue,
-  shouldPersistSession,
-  upsertSession,
-  upsertSessionPreservingActivity,
   type SessionSummary,
 } from "../../features/sessions/data/sessionStore";
 import {
@@ -63,9 +54,7 @@ import {
 } from "../../features/workspace/model/workspaceSnapshot";
 import { flushComposerDrafts } from "../../features/sessions/data/composerDraftStore";
 import { flushAssistantDrafts } from "../../features/assistant/model/assistantDraftFlush";
-import { flushHostSessionBindings } from "../../features/connections/model/sessionExecutionBinding";
 import { loadWindowTransfer } from "./windowTransferBootstrap";
-import { recoverInterruptedTurn } from "./interruptedTurnRecovery";
 import type { WindowTransferPayload } from "./windowTransfer";
 import {
   lastProjectPath,
@@ -444,7 +433,6 @@ export function loadResumedWorkspace(): Promise<ResumedWorkspace | null> {
 export function loadBootWorkspace(): Promise<BootWorkspace> {
   if (!bootPromise) {
     bootPromise = (async () => {
-      await flushHostSessionBindings();
       // Tool surfaces read session owners too, but must not restore the main workspace.
       if (readToolWindow()) {
         return { windowTransfer: null, resumed: null, history: [], historyCwd: null };
@@ -535,13 +523,10 @@ async function loadResumedWorkspaceOnce(): Promise<ResumedWorkspace | null> {
     // No desktop window authority: leave this optional state uninitialized.
   }
   if (serverRestoreOwner) serverTerminalRestoreState.beginLoad();
-  const [snapshotResult, savedRefs] = await Promise.all([
-    readWorkspaceSnapshot(),
-    listInFlightSessions().catch((error) => {
-      console.warn("appLifecycle could not list interrupted sessions", error);
-      return [];
-    }),
-  ]);
+  const snapshotResult = await readWorkspaceSnapshot();
+  // This computer's Host runs every turn and keeps it running across an app restart, so no
+  // turn is ever interrupted by the window closing.
+  const savedRefs: { sessionId: string; cwd: string }[] = [];
   const snapshotRaw = snapshotResult.raw;
   if (!snapshotResult.ok) {
     snapshotReadFailed = true;
@@ -682,24 +667,7 @@ async function loadResumedWorkspaceOnce(): Promise<ResumedWorkspace | null> {
   const loaded = new Map<string, Session>();
   await Promise.all(
     [...activeIds].map(async (id) => {
-      const record = await getSession(
-        id,
-        interrupted.has(id)
-          ? undefined
-          : {
-              deferHistory: true,
-              onHydrated: (original, hydrated) => {
-                if (loaded.get(id)?.blocks === original.blocks) loaded.set(id, hydrated);
-                publishBootSession(original, hydrated);
-              },
-              onHydrationFailed: (original) =>
-                publishBootSession(original, {
-                  ...original,
-                  historyLoadError:
-                    "Earlier messages could not be loaded. Reopen this chat to retry.",
-                }),
-            },
-      ).catch(() => null);
+      const record = await getSession(id).catch(() => null);
       if (isSessionDeleted(id)) {
         deleted.add(id);
         interrupted.delete(id);
@@ -750,62 +718,17 @@ async function loadResumedWorkspaceOnce(): Promise<ResumedWorkspace | null> {
         );
       const failed = () =>
         publishBootSession(placeholder, { ...placeholder, historyLoadError: HISTORY_LOAD_ERROR });
-      if (interrupted.has(session.id)) {
-        deferredBootReads.push({
-          timedOut: failed,
-          run: async () => {
-            try {
-              if (!owns()) return failed();
-              const record = await getSession(session.id);
-              if (!record) throw new Error("Stored session is unavailable.");
-              if (!owns()) return failed();
-              const recovered = await recoverInterruptedTurn(markTurnInterrupted(record));
-              if (!owns()) return failed();
-              if (shouldPersistSession(recovered)) await upsertSessionPreservingActivity(recovered);
-              publishBootSession(placeholder, recovered);
-            } catch {
-              failed();
-            }
-          },
-        });
-        return placeholder;
-      }
       deferredBootReads.push({
         timedOut: failed,
-        run: () =>
-          new Promise<void>((resolve) => {
-            if (!owns()) {
-              failed();
-              resolve();
-              return;
-            }
-            void getSession(session.id, {
-              deferHistory: true,
-              onHydrated: (original, hydrated) => {
-                publishBootSession(original, hydrated);
-                if (!hydrated.historyLoading) resolve();
-              },
-              onHydrationFailed: (original) => {
-                publishBootSession(original, {
-                  ...original,
-                  historyLoadError:
-                    "Earlier messages could not be loaded. Reopen this chat to retry.",
-                });
-                resolve();
-              },
-            })
-              .then((record) => {
-                publishBootSession(
-                  placeholder,
-                  record ?? { ...placeholder, historyLoading: false },
-                );
-                if (!record?.historyLoading || record.storedHistory) resolve();
-              })
-              .catch(() => {
-                failed();
-                resolve();
-              });
-          }),
+        run: async () => {
+          if (!owns()) return failed();
+          try {
+            const record = await getSession(session.id);
+            publishBootSession(placeholder, record ?? { ...placeholder, historyLoading: false });
+          } catch {
+            failed();
+          }
+        },
       });
       return placeholder;
     });
@@ -820,17 +743,6 @@ async function loadResumedWorkspaceOnce(): Promise<ResumedWorkspace | null> {
     // recovered. Publish into this same object rather than restoring an older
     // non-interrupted tail after that await.
     if (!liveWorkspace && !quitting) bootingResumed = workspace;
-    const recovered = await Promise.all(
-      workspace.sessions.map((session) =>
-        interrupted.has(session.id) && !session.historyLoading
-          ? recoverInterruptedTurn(session)
-          : session,
-      ),
-    );
-    const recoveredById = new Map(recovered.map((session) => [session.id, session]));
-    workspace.sessions = workspace.sessions.map((session) =>
-      interrupted.has(session.id) ? (recoveredById.get(session.id) ?? session) : session,
-    );
   }
 
   const paintedIds = new Set(workspace?.tabs.flatMap((tab) => leafIds(tab.layout)) ?? []);
@@ -888,15 +800,6 @@ async function loadResumedWorkspaceOnce(): Promise<ResumedWorkspace | null> {
       }
     }
   }
-  if (workspace) {
-    await Promise.all(
-      workspace.sessions
-        // Idle transcripts already came from disk. Rewriting every open chat
-        // here serialized/indexed the entire workspace before first paint.
-        .filter((session) => interrupted.has(session.id) && shouldPersistSession(session))
-        .map((session) => upsertSessionPreservingActivity(session).catch(() => null)),
-    );
-  }
   return workspace;
 }
 
@@ -943,15 +846,11 @@ export async function confirmReload(
   });
 }
 
-export async function persistLiveTranscripts(sessions: Session[]): Promise<void> {
+/** Only composer drafts are kept by this window; the Host holds every transcript. */
+export async function persistLiveTranscripts(_sessions: Session[]): Promise<void> {
   await flushComposerDrafts().catch((error) => {
     console.warn("appLifecycle operation failed", error);
   });
-  await Promise.all(
-    sessions
-      .filter(shouldPersistSession)
-      .map((session) => upsertSession(session).catch(() => null)),
-  );
 }
 
 export async function persistQuitState(
@@ -965,45 +864,15 @@ export async function persistQuitState(
   lastDockSide?: DockSide,
   keepTab?: (tab: WorkspaceTab) => boolean,
 ): Promise<void> {
-  const refs = inFlightRefs(sessions, tabs);
-  const interrupted = new Set(refs.map((ref) => ref.sessionId));
   // A quit ends the process, so a swallowed write is work that never comes
   // back: let it reject and let the caller call the quit off. An unload is a
   // reload, where best effort is enough and failing loudly helps nobody.
   const write = <T>(pending: Promise<T>): Promise<T | null> =>
     mode === "quit" ? pending : pending.catch(() => null);
 
-  await Promise.all(
-    sessions.map(async (session) => {
-      if (!shouldPersistSession(session)) return;
-      const payload = interrupted.has(session.id) ? markTurnInterrupted(session) : session;
-      const saved = await write(upsertSessionPreservingActivity(payload));
-      if (mode !== "quit" || saved !== null) return;
-      // A conversation deleted elsewhere has nothing left to save; the store
-      // skips it, which must not hold the window open on every retry.
-      if (isSessionDeleted(session.id)) return;
-      // Another writer moved the row on. When the stored transcript already
-      // holds every message of this idle copy, closing loses nothing, and a
-      // retry could never win while that writer keeps saving.
-      if (!interrupted.has(session.id) && (await storeCoversSession(session))) return;
-      // A revision conflict resolves without a write. Keep this renderer's
-      // unique transcript alive rather than reporting it safely persisted.
-      console.warn("Quit save lost its revision check", { sessionId: session.id });
-      throw new Error(
-        `The conversation "${session.title || session.id}" could not be saved. It may have changed in another window.`,
-      );
-    }),
-  );
   // Drafts wait on a short timer; the quit must not.
   await write(flushComposerDrafts());
   await write(flushAssistantDrafts());
-  // The queue hook writes through as it changes; this settles the last edit
-  // before the process goes.
-  await Promise.all(
-    sessions
-      .filter((session) => shouldPersistSession(session) && session.queuedMessages?.length)
-      .map((session) => write(setSessionQueue(session.id, session.queuedMessages))),
-  );
   // A window whose saved layout was unreadable keeps the stored one.
   if (!workspaceSnapshotWriteBlocked())
     await write(
@@ -1020,19 +889,9 @@ export async function persistQuitState(
         ),
       ),
     );
-  // Vite/webview reload must not wipe a restored snapshot: those chats are idle
-  // in this process until Continue runs.
-  if ((mode === "quit" || refs.length > 0) && !workspaceSnapshotWriteBlocked()) {
-    await write(replaceInFlightSessions(refs));
-  }
 }
 
 async function persistBootingResume(workspace: ResumedWorkspace): Promise<void> {
-  await Promise.all(
-    workspace.sessions
-      .filter(shouldPersistSession)
-      .map((session) => upsertSessionPreservingActivity(session).catch(() => null)),
-  );
   if (!workspaceSnapshotWriteBlocked())
     await saveWorkspaceSnapshot(
       collectWorkspaceSnapshot(
@@ -1047,14 +906,6 @@ async function persistBootingResume(workspace: ResumedWorkspace): Promise<void> 
     ).catch((error) => {
       console.warn("appLifecycle operation failed", error);
     });
-  await replaceInFlightSessions(
-    workspace.sessions.filter(wasTurnInterrupted).map((session) => ({
-      sessionId: session.id,
-      cwd: session.cwd,
-    })),
-  ).catch((error) => {
-    console.warn("appLifecycle operation failed", error);
-  });
 }
 
 async function confirmAndCloseWindow(

@@ -94,8 +94,6 @@ export function branchSessionFromReply(
     linkedWorkItem: undefined,
     adoptedRunId: undefined,
     adoptedAuthorityGeneration: undefined,
-    adoptedSyncConflict: undefined,
-    adoptedDivergence: undefined,
     adoptedBase: undefined,
     providerGoal: undefined,
     handoffCard: undefined,

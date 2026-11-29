@@ -18,19 +18,7 @@ import {
   type SessionRecovery,
 } from "../../../features/workspace/model/sessionRecovery";
 import { collectWorkspaceSnapshot } from "../../../features/workspace/model/workspaceSnapshot";
-import {
-  getSession,
-  isPrimaryWorkspaceWindow,
-  saveWorkspaceSnapshot,
-} from "../../../features/sessions/data/sessionStore";
-import { invoke } from "@tauri-apps/api/core";
-import { listenWindow } from "../../../platform/tauri/listenWindow";
-import { readToolWindow } from "../../model/toolWindows";
-import { captureSessionRecovery } from "../../../features/workspace/model/sessionRecovery";
-import {
-  collectRetiredSessionRecovery,
-  type RetirementCandidates,
-} from "../../model/retiredSessionRecovery";
+import { saveWorkspaceSnapshot } from "../../../features/sessions/data/sessionStore";
 import { getGroupLockView } from "../../../features/group-lock/model/groupLock";
 import { isProjectLockedIn } from "../../../features/group-lock/model/lockState";
 import type { useLockSnapshot } from "../../../features/group-lock/hooks/useGroupLock";
@@ -77,7 +65,6 @@ export function useSessionRecoveryActions({
   const saveTail = useRef<Promise<void>>(Promise.resolve());
   const failedReceipts = useRef(new Set<string | undefined>());
   const owner = useRef({});
-  const refreshOwner = useRef({});
   const mounted = useRef(true);
   const latest = useRef({ projectCwd, projectTerminals, lastDockSide, keepWorkspaceTab });
   latest.current = { projectCwd, projectTerminals, lastDockSide, keepWorkspaceTab };
@@ -87,7 +74,6 @@ export function useSessionRecoveryActions({
     return () => {
       mounted.current = false;
       if (getRecoverySaveFailure()?.owner === owner.current) setRecoverySaveFailure(null);
-      if (getRecoverySaveFailure()?.owner === refreshOwner.current) setRecoverySaveFailure(null);
     };
   }, []);
   const saveLatest = (recoveryReceipt?: string, prepare?: () => boolean, rollback?: () => void) => {
@@ -146,69 +132,6 @@ export function useSessionRecoveryActions({
       }
     }
   };
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Own the native retirement listener and its retry timer while the workspace is eligible.
-  useEffect(() => {
-    if (!isPrimaryWorkspaceWindow() || readToolWindow()) return;
-    let disposed = false;
-    let running = false;
-    let requested = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const read = () => invoke<RetirementCandidates>("session_recovery_candidates");
-    const refresh = async () => {
-      if (disposed) return;
-      if (running) {
-        requested = true;
-        return;
-      }
-      running = true;
-      clearTimeout(timer);
-      try {
-        const result = await collectRetiredSessionRecovery({
-          read,
-          load: getSession,
-          current: getSessionRecovery,
-          isLocked: (cwd) => isProjectLockedIn(getGroupLockView().lock, cwd),
-        });
-        if (disposed) return;
-        if (getRecoverySaveFailure()?.owner === refreshOwner.current) setRecoverySaveFailure(null);
-        let changed = false;
-        if (result.workspace) {
-          const previous = getSessionRecovery();
-          const next = captureSessionRecovery(previous, result.workspace);
-          if (next !== previous) {
-            setSessionRecovery(next);
-            updateSessionRecovery(next);
-            setRecoveryOpen(true);
-            changed = true;
-          }
-        }
-        // A boot journal may already contain these references. Acknowledge the
-        // exact native read only with the durable current snapshot, not a later run.
-        if (changed || result.receipt) await persistDismissal(result.receipt);
-        if (result.pending) requested = true;
-      } catch (error) {
-        console.warn("Could not refresh retired conversations", error);
-        if (!disposed && !getRecoverySaveFailure())
-          setRecoverySaveFailure({ owner: refreshOwner.current, retry: refresh });
-      } finally {
-        running = false;
-        if (requested && !disposed) {
-          requested = false;
-          timer = setTimeout(startRefresh, 1000);
-        }
-      }
-    };
-    const startRefresh = () => {
-      void refresh().catch((error) => console.warn("Retirement refresh failed", error));
-    };
-    const unlisten = listenWindow("session-recovery-changed", startRefresh);
-    startRefresh();
-    return () => {
-      disposed = true;
-      clearTimeout(timer);
-      unlisten();
-    };
-  }, [lockSnapshot]);
   const closeRecovery = () => {
     setRecoveryOpen(false);
     const current = getSessionRecovery();

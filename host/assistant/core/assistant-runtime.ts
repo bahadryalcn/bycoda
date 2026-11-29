@@ -4,7 +4,6 @@ import type { HostTasks } from "../../tasks/tasks";
 import type { HostAutomations } from "../../automations/automations";
 import { HostAssistantJobDeletion } from "../work/assistant-job-deletion";
 import type { AssistantEpicStatus, AssistantPorts, AssistantUsageTurn } from "../service";
-import type { AsyncHostNotes } from "../../host-notes-async";
 import { randomUUID } from "node:crypto";
 import { dirname } from "node:path";
 import { assistantText } from "./assistant-text";
@@ -27,7 +26,7 @@ import {
 } from "../work/assistant-job-scope";
 import { hostWarnDeduped } from "../../diagnostics/log-dedupe";
 import { readAssistantRecovery } from "../work/assistant-worker-recovery";
-import type { HostNote } from "../../notes/host-notes";
+import type { HostNote, HostNotes } from "../../notes/host-notes";
 import type { AssistantNote } from "../../../src/shared/model/host-contracts/assistant";
 import {
   assistantRoleExecution,
@@ -116,7 +115,7 @@ export function assistantExecutionPorts(
   store: HostStore,
   epics: HostEpics,
   tasks: HostTasks,
-  notes?: () => AsyncHostNotes,
+  notes?: () => HostNotes,
   automations?: () => HostAutomations,
   models?: AssistantModelSelector,
   /** The engine's session write order; a stamp written beside a live turn breaks it. */

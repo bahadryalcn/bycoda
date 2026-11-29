@@ -1,6 +1,5 @@
 import { useEffect, type MutableRefObject } from "react";
 import { rememberProjectLocation } from "../../../features/projects/model/projectLocation";
-import { persistFingerprint } from "../../../features/sessions/data/sessionStore";
 import type { Session } from "../../../features/sessions/model/session";
 import type { WindowTransferPayload } from "../../model/windowTransfer";
 import type { ResumedWorkspace } from "../../model/appLifecycle";
@@ -23,7 +22,6 @@ export function useProjectLocationSeeding({
   windowTransfer,
   resumed,
   observedSessions,
-  lastPersisted,
   lastPersistedUserBlock,
   lastBoundProvider,
   importedSessionsApplied,
@@ -43,7 +41,6 @@ export function useProjectLocationSeeding({
     importedSessionsApplied.current = true;
     for (const session of imported) {
       observedSessions.current.set(session.id, session);
-      lastPersisted.current.set(session.id, persistFingerprint(session));
       const userId = lastUserBlockId(session);
       if (userId) lastPersistedUserBlock.current.set(session.id, userId);
       if (session.providerSessionId) {

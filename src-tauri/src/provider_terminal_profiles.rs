@@ -94,15 +94,6 @@ pub(crate) fn resolve(
     Ok(Some(path))
 }
 
-pub(crate) fn disconnect(app: &AppHandle, provider: &str, id: &str) -> Result<(), String> {
-    validate_provider(provider)?;
-    let _lock = REGISTRY_LOCK.lock().map_err(|e| e.to_string())?;
-    let path = registry_path(app)?;
-    let mut registry = read_registry(&path)?;
-    registry.remove(&format!("{provider}:{id}"));
-    write_registry(&path, &registry)
-}
-
 fn profile_id(provider: &str, path: &Path) -> String {
     let value = path.to_string_lossy().into_owned();
     #[cfg(windows)]

@@ -16,128 +16,6 @@ import type {
   WorkspaceRewindOperation,
 } from "./workspaces/workspace-contracts";
 const cleanups: Array<() => void | Promise<void>> = [];
-describe("durable desktop command receipts", () => {
-  const identity = () => ({
-    commandId: "desktop-control",
-    sessionId: "session",
-    signature: "signature",
-    principalId: "principal",
-    ownerId: "physical-owner",
-    delivery: '{"type":"cancel"}',
-    receipt: { commandId: "desktop-control", sessionId: "session", revision: 17 },
-  });
-  it("survives restart and pruning while preserving exact acceptance and one offer", async () => {
-    const path = join(open(), "desktop-command.db");
-    let store = new HostStore(path);
-    const input = identity();
-    expect(await store.acceptDesktopCommand(input, async () => {})).toEqual(input.receipt);
-    expect(
-      await store.acceptDesktopCommand(
-        { ...input, receipt: { ...input.receipt, revision: 99 } },
-        async () => {},
-      ),
-    ).toEqual(input.receipt);
-    await expect(
-      store.acceptDesktopCommand({ ...input, delivery: "other" }, async () => {}),
-    ).rejects.toThrow(/different/);
-    await expect(store.desktopCommandStatus(input.commandId, "foreign")).rejects.toThrow(
-      /principal/,
-    );
-    await expect(store.desktopCommandStatus(input.commandId, undefined)).rejects.toThrow(
-      /principal/,
-    );
-    expect(await store.desktopCommandStatus("non-desktop", undefined)).toBeUndefined();
-    const results = await Promise.all([
-      store.offerDesktopCommand(input.commandId, input.ownerId, async () => {}),
-      store.offerDesktopCommand(input.commandId, input.ownerId, async () => {}),
-    ]);
-    expect(results.filter(Boolean)).toEqual([input.delivery]);
-    await store.close();
-    store = new HostStore(path);
-    cleanups.push(() => store.close());
-    expect(await store.desktopCommandStatus(input.commandId, input.principalId)).toEqual(
-      input.receipt,
-    );
-    await store.pruneReceipts(Date.now() + 30 * 24 * 3600000);
-    expect(await store.receiptStatus(input.commandId)).toBeUndefined();
-    await expect(store.receipt(input.commandId, input.signature)).rejects.toThrow(
-      /desktop control/,
-    );
-    await store.ackDesktopCommand(input.commandId, input.ownerId, async () => {});
-    expect(
-      await store.offerDesktopCommand(input.commandId, input.ownerId, async () => {}),
-    ).toBeUndefined();
-  });
-  it("holds an unoffered acceptance after Host restart", async () => {
-    const path = join(open(), "desktop-unoffered.db");
-    const first = new HostStore(path);
-    const input = identity();
-    await first.acceptDesktopCommand(input, async () => {});
-    await first.close();
-    const reopened = new HostStore(path);
-    cleanups.push(() => reopened.close());
-    expect(await reopened.desktopCommandStatus(input.commandId, input.principalId)).toEqual(
-      input.receipt,
-    );
-    expect(
-      await reopened.offerDesktopCommand(input.commandId, input.ownerId, async () => {}),
-    ).toBeUndefined();
-  });
-  it("does not publish acceptance or offer when owner revalidation fails", async () => {
-    const store = new HostStore(join(open(), "desktop-revalidation.db"));
-    cleanups.push(() => store.close());
-    const input = identity();
-    await expect(
-      store.acceptDesktopCommand(input, async () => {
-        throw new Error("revoked");
-      }),
-    ).rejects.toThrow("revoked");
-    expect(await store.receiptStatus(input.commandId)).toBeUndefined();
-    await store.acceptDesktopCommand(input, async () => {});
-    await expect(
-      store.offerDesktopCommand(input.commandId, "other", async () => {}),
-    ).rejects.toThrow(/owner/);
-    await expect(
-      store.offerDesktopCommand(input.commandId, input.ownerId, async () => {
-        throw new Error("retired");
-      }),
-    ).rejects.toThrow("retired");
-    expect(await store.offerDesktopCommand(input.commandId, input.ownerId, async () => {})).toBe(
-      input.delivery,
-    );
-  });
-  it("refuses a desktop command ID already accepted by the Host", async () => {
-    const store = new HostStore(join(open(), "desktop-collision.db"));
-    cleanups.push(() => store.close());
-    const input = identity();
-    await store.recordReceipt(input.signature, input.receipt);
-    await expect(store.acceptDesktopCommand(input, async () => {})).rejects.toThrow(
-      /another command/,
-    );
-  });
-  it("captures immutable acceptance before asynchronous authority checks", async () => {
-    const store = new HostStore(join(open(), "desktop-capture.db"));
-    cleanups.push(() => store.close());
-    const input = identity();
-    let resume!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      resume = resolve;
-    });
-    const pending = store.acceptDesktopCommand(input, () => gate);
-    input.ownerId = "other";
-    input.delivery = "other";
-    input.receipt.revision = 99;
-    resume();
-    expect(await pending).toEqual({
-      commandId: "desktop-control",
-      sessionId: "session",
-      revision: 17,
-    });
-    expect(
-      await store.offerDesktopCommand("desktop-control", "physical-owner", async () => {}),
-    ).toBe('{"type":"cancel"}');
-  });
-});
 describe("managed workspace persistence", () => {
   it("hydrates legacy summaries in bounded batches without overwriting newer projections", async () => {
     const store = new HostStore(join(open(), "summary-batches.db"));
@@ -1211,7 +1089,6 @@ it("keeps session revisions in bounded metadata memory after the first indexed r
     createdAt: saved.createdAt,
     revision: saved.revision,
     status: "idle",
-    desktop: false,
   });
   expect(prepare).toHaveBeenCalledTimes(1);
   expect(await reopened.sessionRevision("metadata")).toBe(saved.revision);
@@ -1219,7 +1096,7 @@ it("keeps session revisions in bounded metadata memory after the first indexed r
   expect(prepare).toHaveBeenCalledTimes(1);
 });
 describe("reads beside the writer queue", () => {
-  it("serves summaries, projects and adopted rows while a writer scope holds the queue", async () => {
+  it("serves summaries and projects while a writer scope holds the queue", async () => {
     const store = new HostStore(join(open(), "beside-writer.db"));
     cleanups.push(async () => await store.close());
     const project = await store.addProject("/beside-writer", "Beside");
@@ -1235,7 +1112,6 @@ describe("reads beside the writer queue", () => {
       expect(await store.summaries(project.id)).toHaveLength(1);
       expect((await store.project(project.id)).name).toBe("Beside");
       expect((await store.projects()).length).toBe(1);
-      expect(await store.adopted(project.id)).toEqual([]);
     } finally {
       release.resolve();
       await writer;
@@ -1402,103 +1278,45 @@ it("uses pending run identities ahead of checkpointed session metadata", async (
   });
 });
 
-describe("HostStore.adopted", () => {
-  it("lists only desktop-shared sessions and tracks updates", async () => {
-    const directory = open();
-    const store = new HostStore(join(directory, "host.db"));
-    cleanups.push(async () => await store.close());
-    const project = await store.addProject(directory, "Test");
-    await store.save(session("plain", project.id), { type: "t" });
-    await store.save(session("shared", project.id, { desktop: { updatedAt: 5 } }), {
-      type: "t",
-    });
-    expect(await store.adopted()).toEqual([
-      {
-        id: "shared",
-        projectId: project.id,
-        revision: 1,
-        updatedAt: 100,
-        status: "idle",
-        desktopUpdatedAt: 5,
-      },
-    ]);
-    await store.save(
-      session("shared", project.id, {
-        desktop: { updatedAt: 9 },
-        revision: 2,
-        updatedAt: 200,
-        status: "running",
-      }),
-      { type: "t" },
-    );
-    await store.save(
-      session("plain", project.id, {
-        desktop: { updatedAt: 0 },
-        revision: 2,
-        updatedAt: 300,
-      }),
-      { type: "t" },
-    );
-    expect((await store.adopted()).sort((a, b) => a.id.localeCompare(b.id))).toEqual([
-      {
-        id: "plain",
-        projectId: project.id,
-        revision: 2,
-        updatedAt: 300,
-        status: "idle",
-        desktopUpdatedAt: 0,
-      },
-      {
-        id: "shared",
-        projectId: project.id,
-        revision: 2,
-        updatedAt: 200,
-        status: "running",
-        desktopUpdatedAt: 9,
-      },
-    ]);
-  });
-  it("migrates and backfills a database created with the old schema", async () => {
+describe("HostStore session_state", () => {
+  it("drops the retired has_desktop columns of an old database and keeps its sessions", async () => {
     const directory = open();
     const path = join(directory, "host.db");
     const old = new DatabaseSync(path);
     old.exec(`CREATE TABLE projects (id TEXT PRIMARY KEY, cwd TEXT NOT NULL UNIQUE, name TEXT NOT NULL);
-      CREATE TABLE sessions (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), snapshot TEXT NOT NULL, summary TEXT);
+      CREATE TABLE sessions (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), snapshot TEXT NOT NULL, summary TEXT, has_desktop INTEGER NOT NULL DEFAULT 0);
+      CREATE INDEX sessions_adopted ON sessions(project_id) WHERE has_desktop=1;
       INSERT INTO projects VALUES ('p', '/x', 'X');`);
     const insert = old.prepare(
-      "INSERT INTO sessions (id, project_id, snapshot) VALUES (?, 'p', ?)",
+      "INSERT INTO sessions (id, project_id, snapshot, has_desktop) VALUES (?, 'p', ?, ?)",
     );
     insert.run(
       "a",
-      JSON.stringify(
-        session("a", "p", {
-          desktop: { updatedAt: 1 },
-          revision: 7,
-          updatedAt: 42,
-          status: "running",
-        }),
-      ),
+      JSON.stringify(session("a", "p", { revision: 7, updatedAt: 42, status: "running" })),
+      1,
     );
-    insert.run("b", JSON.stringify(session("b", "p")));
-    await old.close();
+    insert.run("b", JSON.stringify(session("b", "p")), 0);
+    old.close();
     const store = new HostStore(path);
-    expect(await store.adopted()).toEqual([
-      {
-        id: "a",
-        projectId: "p",
-        revision: 7,
-        updatedAt: 42,
-        status: "running",
-        desktopUpdatedAt: 1,
-      },
-    ]);
     expect((await store.summaries("p")).map((entry) => entry.id).sort()).toEqual(["a", "b"]);
     expect(await store.hasRunning("p")).toBe(true);
-    // Reopening must not re-run the backfill or fail on existing columns.
     await store.close();
+    // Reopening must not fail on the columns that are already gone.
     const again = new HostStore(path);
     cleanups.push(async () => await again.close());
-    expect(await again.adopted()).toHaveLength(1);
+    expect((await again.summaries("p")).length).toBe(2);
+    const raw = new DatabaseSync(path);
+    try {
+      for (const table of ["sessions", "session_state"])
+        expect(
+          raw
+            .prepare(`SELECT name FROM pragma_table_info('${table}')`)
+            .all()
+            .map((column) => column.name),
+        ).not.toContain("has_desktop");
+    } finally {
+      raw.close();
+    }
   });
   it("creates the session_state side table on a fresh database and writes both rows on hard saves", async () => {
     const directory = open();
@@ -1538,9 +1356,7 @@ describe("HostStore.adopted", () => {
     const path = join(directory, "host.db");
     const first = new HostStore(path);
     const project = await first.addProject(directory, "Test");
-    await first.save(session("a", project.id, { desktop: { updatedAt: 3 } }), {
-      type: "t",
-    });
+    await first.save(session("a", project.id), { type: "t" });
     await first.save(session("b", project.id, { status: "running" }), { type: "t" });
     await first.close();
     // What the previous binary does: it only knows the sessions table.
@@ -1548,7 +1364,7 @@ describe("HostStore.adopted", () => {
     raw.exec("PRAGMA foreign_keys=ON");
     raw
       .prepare(
-        "INSERT INTO sessions (id, project_id, snapshot, summary, has_desktop, revision, updated_at, status) VALUES ('late', ?, ?, NULL, 0, 9, 90, 'running')",
+        "INSERT INTO sessions (id, project_id, snapshot, summary, revision, updated_at, status) VALUES ('late', ?, ?, NULL, 9, 90, 'running')",
       )
       .run(
         project.id,
@@ -1581,7 +1397,6 @@ describe("HostStore.adopted", () => {
       await store.db.prepare("SELECT revision, status FROM session_state WHERE id='b'").get(),
     ).toMatchObject({ revision: 5, status: "idle" });
     expect(await store.hasRunning(project.id)).toBe(true);
-    expect((await store.adopted()).map((entry) => entry.id)).toEqual(["a"]);
     expect((await store.startupStates()).map((state) => state.id).sort()).toEqual([
       "a",
       "b",
@@ -1592,21 +1407,19 @@ describe("HostStore.adopted", () => {
       await store.db.prepare("SELECT id FROM session_state WHERE id='a'").get(),
     ).toBeUndefined();
   });
-  it("adopts sessions rows that exist without a session_state row", async () => {
+  it("backfills sessions rows that exist without a session_state row", async () => {
     const directory = open();
     const path = join(directory, "host.db");
     const first = new HostStore(path);
     const project = await first.addProject(directory, "Test");
-    await first.save(session("a", project.id, { desktop: { updatedAt: 3 } }), {
-      type: "t",
-    });
+    await first.save(session("a", project.id), { type: "t" });
     await first.close();
     const raw = new DatabaseSync(path);
     raw.exec("DROP TRIGGER session_state_insert; DELETE FROM session_state");
     await raw.close();
     const store = new HostStore(path);
     cleanups.push(async () => await store.close());
-    expect(await store.adopted()).toMatchObject([{ id: "a", desktopUpdatedAt: 3 }]);
+    expect(await store.db.prepare("SELECT id FROM session_state").all()).toEqual([{ id: "a" }]);
   });
   it("retires a deleted session's change counters and still moves the project scope", async () => {
     const directory = open();
@@ -2070,7 +1883,6 @@ describe("HostStore checkpointed streaming saves", () => {
     const project = await store.addProject(directory, "Test");
     const base = session("s", project.id, {
       status: "running",
-      desktop: { updatedAt: 1 },
     });
     await store.save(base, { type: "turn" });
     return { store, path, project, base };
@@ -2090,7 +1902,6 @@ describe("HostStore checkpointed streaming saves", () => {
         expect((await store.session("s")).revision).toBe(revision);
         expect((await store.session("s")).session.blocks[0].text).toBe("x".repeat(revision));
         expect((await store.summaries(base.projectId))[0].revision).toBe(revision);
-        expect((await store.adopted())[0].revision).toBe(revision);
         expect((await store.sessions(base.projectId))[0].revision).toBe(revision);
       }
       expect(store.snapshotWrites).toBe(writes);

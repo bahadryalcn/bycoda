@@ -1,24 +1,101 @@
-//! Manual reviewed SSH runbooks in the existing automation tables.
+//! Manual reviewed SSH runbooks in `ssh-runbooks.json` (definitions, run records, review
+//! intents and the durable run-id claim ledger).
 //! Definitions contain the explicitly saved script; run records contain metadata only.
 use crate::{
-    session_store::{now_millis, validate_id, SessionStore},
+    json_store,
+    native_window_lifecycle::admit_window_buffers,
     ssh_execution::{
         self, ClaimResult, ExecutionLimits, ResolvedTarget, RunPersistence, RunStatus,
         RunbookSnapshot, TargetState,
     },
     ssh_group_defaults::RemoteShellKind,
 };
-use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State};
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum Executor {
-    Agent,
-    Ssh,
+/// Renderer-visible event emitted after every durable change.
+const CHANGED: &str = "bycoda:automations-changed";
+const LEDGER_FILE: &str = "ssh-runbooks.json";
+const MAX_RUNBOOKS: usize = 256;
+
+fn now_millis() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0)
+}
+fn validate_id(value: &str, label: &str) -> Result<(), String> {
+    if value.is_empty()
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    {
+        return Err(format!("Invalid {label} id"));
+    }
+    Ok(())
+}
+
+/// Everything this module persists. `runbooks` holds definition values, `runs` holds run and
+/// review-intent records, `claims` holds `"{automation_id}\u{1f}{event_key}"` ledger entries.
+#[derive(Default, Serialize, Deserialize)]
+struct Ledger {
+    #[serde(default)]
+    runbooks: BTreeMap<String, Value>,
+    #[serde(default)]
+    runs: BTreeMap<String, Value>,
+    #[serde(default)]
+    claims: BTreeSet<String>,
+}
+/// Serializes read-modify-write of the ledger file inside this process.
+static FILE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+fn lock() -> std::sync::MutexGuard<'static, ()> {
+    FILE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+fn load(path: &Path) -> Result<Ledger, String> {
+    Ok(json_store::read::<Ledger>(path)?.unwrap_or_default())
+}
+/// Loads the ledger, applies `change` and writes the file only when `change` succeeds, so a
+/// failed change leaves no partial state.
+fn with_ledger<T>(
+    path: &Path,
+    change: impl FnOnce(&mut Ledger) -> Result<T, String>,
+) -> Result<T, String> {
+    let _guard = lock();
+    let mut ledger = load(path)?;
+    let result = change(&mut ledger)?;
+    json_store::write(path, &ledger)?;
+    Ok(result)
+}
+fn read_ledger<T>(
+    path: &Path,
+    read: impl FnOnce(&Ledger) -> Result<T, String>,
+) -> Result<T, String> {
+    let _guard = lock();
+    read(&load(path)?)
+}
+fn ledger_path(app: &AppHandle) -> Result<PathBuf, String> {
+    json_store::state_path(app, LEDGER_FILE)
+}
+fn claim_key(automation_id: &str, event_key: &str) -> String {
+    format!("{automation_id}\u{1f}{event_key}")
+}
+/// Run-id claims are global: no runbook may reuse an identifier another one claimed.
+fn run_claimed(ledger: &Ledger, event_key: &str) -> bool {
+    ledger.claims.iter().any(|claim| {
+        claim
+            .split_once('\u{1f}')
+            .is_some_and(|(_, key)| key == event_key)
+    })
+}
+fn is_listed_runbook(value: &Value) -> bool {
+    value.get("executor").and_then(Value::as_str) == Some("ssh")
+        && value.get("sshRunbookDeleted").and_then(Value::as_bool) != Some(true)
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -115,13 +192,8 @@ fn validate(profile: &Profile) -> Result<(), String> {
     }
     Ok(())
 }
-fn definition(conn: &Connection, id: &str) -> Result<Option<Value>, String> {
-    let raw:Option<Option<String>>=conn.query_row("SELECT CASE WHEN length(CAST(definition_json AS BLOB))<=1048576 THEN definition_json ELSE NULL END FROM automations WHERE id=?1",[id],|row|row.get(0)).optional().map_err(|e|e.to_string())?;
-    raw.map(|raw| {
-        serde_json::from_str(&raw.ok_or("Automation definition exceeds its supported size")?)
-            .map_err(|_| "Invalid automation definition".into())
-    })
-    .transpose()
+fn definition(ledger: &Ledger, id: &str) -> Option<Value> {
+    ledger.runbooks.get(id).cloned()
 }
 fn profile_from(value: &Value) -> Result<Profile, String> {
     if value.get("sshRunbookDeleted").and_then(Value::as_bool) == Some(true) {
@@ -161,15 +233,15 @@ fn profile_from(value: &Value) -> Result<Profile, String> {
     }
     Ok(profile)
 }
-fn get(conn: &Connection, id: &str) -> Result<Profile, String> {
-    let value = definition(conn, id)?.ok_or("Runbook no longer exists")?;
+fn get(ledger: &Ledger, id: &str) -> Result<Profile, String> {
+    let value = definition(ledger, id).ok_or("Runbook no longer exists")?;
     let profile = profile_from(&value)?;
     if profile.id != id {
         return Err("Saved runbook identity is inconsistent".into());
     }
     Ok(profile)
 }
-fn save(conn: &Connection, profile: &Profile, expected: Option<u64>) -> Result<Profile, String> {
+fn save(ledger: &mut Ledger, profile: &Profile, expected: Option<u64>) -> Result<Profile, String> {
     validate(profile)?;
     if profile.revision != expected.unwrap_or(0)
         || expected == Some(0)
@@ -177,7 +249,7 @@ fn save(conn: &Connection, profile: &Profile, expected: Option<u64>) -> Result<P
     {
         return Err("Runbook changed; reload before saving".into());
     }
-    let old = definition(conn, &profile.id)?;
+    let old = definition(ledger, &profile.id);
     if let Some(value) = &old {
         let current = profile_from(value)?;
         if Some(current.revision) != expected {
@@ -185,6 +257,9 @@ fn save(conn: &Connection, profile: &Profile, expected: Option<u64>) -> Result<P
         }
     } else if expected.is_some() {
         return Err("Runbook no longer exists".into());
+    }
+    if old.is_none() && ledger.runbooks.len() >= MAX_RUNBOOKS {
+        return Err("Runbook changed; reload before saving".into());
     }
     let now = now_millis();
     let mut value=old.unwrap_or_else(||json!({"id":profile.id,"name":"","prompt":"","harness":"","model":"","modelSettings":{},"cwd":"","workspaceMode":"current","worktreeCwd":"","sessionFolderId":"","reuseSession":false,"runtimeMode":"supervised","triggerKind":"time","triggerEvent":"","scheduleKind":"daily","minute":0,"time":"09:00","dayOfWeek":1,"triggers":[],"missedRunGraceMinutes":0,"maxRunMinutes":0,"maxRunsPerDay":0,"enabled":false,"nextRunAt":0,"createdAt":now,"updatedAt":now}));
@@ -212,31 +287,19 @@ fn save(conn: &Connection, profile: &Profile, expected: Option<u64>) -> Result<P
     value["nextRunAt"] = json!(0);
     value["triggers"] = json!([]);
     value["updatedAt"] = json!(now);
-    let raw = serde_json::to_string(&value).map_err(|_| "Invalid runbook")?;
-    let count = if let Some(expected) = expected {
-        conn.execute(
-            "UPDATE automations SET definition_json=?2,enabled=0,next_run_at=0,updated_at=?3
-             WHERE id=?1 AND json_extract(definition_json,'$.executor')='ssh'
-               AND json_extract(definition_json,'$.sshRunbook.revision')=?4",
-            params![saved.id, raw, now, expected as i64],
-        )
-    } else {
-        conn.execute(
-            "INSERT INTO automations(id,definition_json,enabled,next_run_at,updated_at)
-             SELECT ?1,?2,0,0,?3 WHERE
-             (SELECT count(*) FROM automations WHERE json_extract(definition_json,'$.executor')='ssh')<256
-             ON CONFLICT(id) DO NOTHING",
-            params![saved.id, raw, now],
-        )
-    }.map_err(|e|e.to_string())?;
-    if count != 1 {
-        return Err("Runbook changed; reload before saving".into());
-    }
+    ledger.runbooks.insert(saved.id.clone(), value);
     Ok(saved)
 }
-pub(crate) fn ensure_not_active(conn: &Connection, id: &str) -> Result<(), String> {
-    let count:i64=conn.query_row("SELECT count(*) FROM automation_runs WHERE automation_id=?1 AND json_extract(run_json,'$.executor')='ssh' AND json_extract(run_json,'$.status') IN ('pending','running')",[id],|r|r.get(0)).map_err(|e|e.to_string())?;
-    if count > 0 {
+fn ensure_not_active(ledger: &Ledger, id: &str) -> Result<(), String> {
+    let active = ledger.runs.values().any(|run| {
+        run.get("automationId").and_then(Value::as_str) == Some(id)
+            && run.get("executor").and_then(Value::as_str) == Some("ssh")
+            && matches!(
+                run.get("status").and_then(Value::as_str),
+                Some("pending" | "running")
+            )
+    });
+    if active {
         Err(
             "Cancel active SSH executions and wait for them to finish before deleting this runbook"
                 .into(),
@@ -245,25 +308,34 @@ pub(crate) fn ensure_not_active(conn: &Connection, id: &str) -> Result<(), Strin
         Ok(())
     }
 }
-fn remove(conn: &Connection, id: &str, expected: u64) -> Result<(), String> {
+fn remove(ledger: &mut Ledger, id: &str, expected: u64) -> Result<(), String> {
     validate_id(id, "runbook")?;
     if expected == 0 || expected > i64::MAX as u64 {
         return Err("Invalid runbook revision".into());
     }
-    ensure_not_active(conn, id)?;
-    // Keep the FK owner of durable run-ID claims while removing its script.
+    ensure_not_active(ledger, id)?;
+    // Keep the owner of durable run-ID claims while removing its script.
     // Hidden identity tombstones cannot be reopened or recreated as runbooks.
-    let count=conn.execute("UPDATE automations SET definition_json=json_set(json_remove(definition_json,'$.sshRunbook'),'$.sshRunbookDeleted',json('true'),'$.name','','$.enabled',json('false'),'$.triggers',json('[]'),'$.nextRunAt',0),enabled=0,next_run_at=0 WHERE id=?1 AND json_extract(definition_json,'$.executor')='ssh' AND json_extract(definition_json,'$.sshRunbook.revision')=?2",params![id,expected as i64]).map_err(|e|e.to_string())?;
-    if count != 1 {
-        return Err("Runbook changed; reload before deleting".into());
+    let stale = || "Runbook changed; reload before deleting".to_string();
+    let value = ledger.runbooks.get_mut(id).ok_or_else(stale)?;
+    if value.get("executor").and_then(Value::as_str) != Some("ssh")
+        || value
+            .pointer("/sshRunbook/revision")
+            .and_then(Value::as_u64)
+            != Some(expected)
+    {
+        return Err(stale());
     }
+    let object = value.as_object_mut().ok_or_else(stale)?;
+    object.remove("sshRunbook");
+    object.insert("sshRunbookDeleted".into(), json!(true));
+    object.insert("name".into(), json!(""));
+    object.insert("enabled".into(), json!(false));
+    object.insert("triggers".into(), json!([]));
+    object.insert("nextRunAt".into(), json!(0));
     Ok(())
 }
-fn decode_run(raw: &str) -> Result<RunStatus, String> {
-    if raw.len() > 128 * 1024 {
-        return Err("Invalid SSH run metadata".into());
-    }
-    let value: Value = serde_json::from_str(raw).map_err(|_| "Invalid SSH run metadata")?;
+fn decode_run(value: &Value) -> Result<RunStatus, String> {
     if value.get("executor").and_then(Value::as_str) != Some("ssh") {
         return Err("Run identifier belongs to another executor".into());
     }
@@ -281,16 +353,8 @@ fn decode_run(raw: &str) -> Result<RunStatus, String> {
     }
     Ok(status)
 }
-fn read_run(conn: &Connection, id: &str) -> Result<Option<RunStatus>, String> {
-    let raw: Option<String> = conn
-        .query_row(
-            "SELECT run_json FROM automation_runs WHERE id=?1",
-            [id],
-            |r| r.get(0),
-        )
-        .optional()
-        .map_err(|e| e.to_string())?;
-    let found = raw.map(|raw| decode_run(&raw)).transpose()?;
+fn read_run(ledger: &Ledger, id: &str) -> Result<Option<RunStatus>, String> {
+    let found = ledger.runs.get(id).map(decode_run).transpose()?;
     if found.as_ref().is_some_and(|status| status.run_id != id) {
         return Err("Execution belongs to another native window or run".into());
     }
@@ -315,11 +379,11 @@ fn summary(status: &RunStatus) -> &'static str {
         "succeeded"
     }
 }
-fn claim(conn: &Connection, status: &RunStatus) -> Result<ClaimResult, String> {
-    if let Some(existing) = read_run(conn, &status.run_id)? {
+fn claim(ledger: &mut Ledger, status: &RunStatus) -> Result<ClaimResult, String> {
+    if let Some(existing) = read_run(ledger, &status.run_id)? {
         return Ok(ClaimResult::Existing(existing));
     }
-    let book = get(conn, &status.automation_id)?;
+    let book = get(ledger, &status.automation_id)?;
     if book.revision != status.revision
         || book.target_ids
             != status
@@ -331,26 +395,19 @@ fn claim(conn: &Connection, status: &RunStatus) -> Result<ClaimResult, String> {
         return Err("Runbook changed; request a fresh review".into());
     }
     let now = claim_stamp();
-    let ledger = format!("ssh-run:{}", status.run_id);
-    let claimed=conn.execute("INSERT OR IGNORE INTO automation_event_claims(automation_id,event_key,created_at) VALUES(?1,?2,?3)",params![status.automation_id,ledger,now]).map_err(|e|e.to_string())?;
-    if claimed != 1 {
+    let event_key = format!("ssh-run:{}", status.run_id);
+    if run_claimed(ledger, &event_key) {
         return Err("Run identifier was already claimed; history is no longer available and execution will not be replayed".into());
     }
+    ledger
+        .claims
+        .insert(claim_key(&status.automation_id, &event_key));
     let value = json!({"id":status.run_id,"automationId":status.automation_id,"trigger":"manual","scheduledFor":now,"createdAt":now,"startedAt":now,"status":"running","executor":"ssh","sshExecution":status});
-    conn.execute(
-        "INSERT INTO automation_runs(id,automation_id,created_at,run_json) VALUES(?1,?2,?3,?4)",
-        params![
-            status.run_id,
-            status.automation_id,
-            now,
-            serde_json::to_string(&value).map_err(|_| "Invalid run metadata")?
-        ],
-    )
-    .map_err(|e| e.to_string())?;
+    ledger.runs.insert(status.run_id.clone(), value);
     Ok(ClaimResult::Claimed)
 }
 fn abandon_missing(
-    conn: &Connection,
+    ledger: &mut Ledger,
     owner: &str,
     run_id: &str,
     automation_id: &str,
@@ -373,30 +430,24 @@ fn abandon_missing(
     {
         return Err("Invalid missing execution identity".into());
     }
-    let value = definition(conn, automation_id)?.ok_or("Runbook no longer exists")?;
+    let value = definition(ledger, automation_id).ok_or("Runbook no longer exists")?;
     if value.get("executor").and_then(Value::as_str) != Some("ssh") {
         return Err("This automation is not an SSH runbook".into());
     }
-    let exists: bool = conn
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM automation_runs WHERE id=?1)",
-            [run_id],
-            |row| row.get(0),
-        )
-        .map_err(|e| e.to_string())?;
-    if exists {
+    if ledger.runs.contains_key(run_id) {
         return Err(
             "Execution already exists; refresh its status before taking another action".into(),
         );
     }
-    let ledger = format!("ssh-run:{run_id}");
+    let event_key = format!("ssh-run:{run_id}");
     let identity = serde_json::to_vec(&(owner, run_id, automation_id, revision))
         .map_err(|_| "Invalid missing execution identity")?;
-    let marker = format!("ssh-abandoned:{:x}", Sha256::digest(identity));
-    let claimed=conn.execute("INSERT OR IGNORE INTO automation_event_claims(automation_id,event_key,created_at) VALUES(?1,?2,?3)",params![automation_id,ledger,now_millis()]).map_err(|e|e.to_string())?;
-    if claimed == 0 {
-        let own:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM automation_event_claims WHERE automation_id=?1 AND event_key=?2)",params![automation_id,marker],|row|row.get(0)).map_err(|e|e.to_string())?;
-        return if own {
+    let marker = claim_key(
+        automation_id,
+        &format!("ssh-abandoned:{:x}", Sha256::digest(identity)),
+    );
+    if run_claimed(ledger, &event_key) {
+        return if ledger.claims.contains(&marker) {
             Ok(())
         } else {
             Err(
@@ -405,22 +456,16 @@ fn abandon_missing(
             )
         };
     }
-    conn.execute(
-        "INSERT INTO automation_event_claims(automation_id,event_key,created_at) VALUES(?1,?2,?3)",
-        params![automation_id, marker, now_millis()],
-    )
-    .map_err(|e| e.to_string())?;
+    ledger.claims.insert(claim_key(automation_id, &event_key));
+    ledger.claims.insert(marker);
     Ok(())
 }
-fn update(conn: &Connection, status: &RunStatus) -> Result<(), String> {
-    let raw: String = conn
-        .query_row(
-            "SELECT run_json FROM automation_runs WHERE id=?1",
-            [&status.run_id],
-            |r| r.get(0),
-        )
-        .map_err(|_| "SSH run metadata no longer exists")?;
-    let old = decode_run(&raw)?;
+fn update(ledger: &mut Ledger, status: &RunStatus) -> Result<(), String> {
+    let value = ledger
+        .runs
+        .get_mut(&status.run_id)
+        .ok_or("SSH run metadata no longer exists")?;
+    let old = decode_run(value)?;
     if old.owner != status.owner
         || old.digest != status.digest
         || old.automation_id != status.automation_id
@@ -428,20 +473,11 @@ fn update(conn: &Connection, status: &RunStatus) -> Result<(), String> {
     {
         return Err("SSH run identity changed".into());
     }
-    let mut value: Value = serde_json::from_str(&raw).map_err(|_| "Invalid run metadata")?;
     value["sshExecution"] = serde_json::to_value(status).map_err(|_| "Invalid run metadata")?;
     value["status"] = json!(summary(status));
     if status.finished() {
         value["completedAt"] = json!(now_millis());
     }
-    conn.execute(
-        "UPDATE automation_runs SET run_json=?2 WHERE id=?1",
-        params![
-            status.run_id,
-            serde_json::to_string(&value).map_err(|_| "Invalid run metadata")?
-        ],
-    )
-    .map_err(|e| e.to_string())?;
     Ok(())
 }
 static PROCESS_EPOCH: OnceLock<i64> = OnceLock::new();
@@ -450,19 +486,16 @@ fn claim_stamp() -> i64 {
     now_millis().max(*PROCESS_EPOCH.get_or_init(now_millis))
 }
 /// Only a run claimed by an earlier process can be dead; this process's own runs stay live.
-fn claimed_before_process(conn: &Connection, id: &str) -> Result<bool, String> {
-    let created: Option<i64> = conn
-        .query_row(
-            "SELECT created_at FROM automation_runs WHERE id=?1",
-            params![id],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(|e| e.to_string())?;
-    Ok(created.is_some_and(|created| created < *PROCESS_EPOCH.get_or_init(now_millis)))
+fn claimed_before_process(ledger: &Ledger, id: &str) -> bool {
+    ledger
+        .runs
+        .get(id)
+        .and_then(|run| run.get("createdAt"))
+        .and_then(Value::as_i64)
+        .is_some_and(|created| created < *PROCESS_EPOCH.get_or_init(now_millis))
 }
-pub(crate) fn recover_run(conn: &Connection, id: &str) -> Result<(), String> {
-    if let Some(mut status) = read_run(conn, id)? {
+fn recover_run(ledger: &mut Ledger, id: &str) -> Result<(), String> {
+    if let Some(mut status) = read_run(ledger, id)? {
         for target in &mut status.targets {
             if matches!(target.state, TargetState::Queued | TargetState::Running) {
                 target.state = TargetState::Unknown;
@@ -470,7 +503,7 @@ pub(crate) fn recover_run(conn: &Connection, id: &str) -> Result<(), String> {
                 target.reason = Some("interrupted_after_restart".into());
             }
         }
-        update(conn, &status)?;
+        update(ledger, &status)?;
     }
     Ok(())
 }
@@ -486,15 +519,11 @@ pub(crate) struct Intent {
     pub created_at: i64,
     pub status: String,
 }
-fn read_intent(conn: &Connection, id: &str) -> Result<Intent, String> {
-    let raw: String = conn
-        .query_row(
-            "SELECT run_json FROM automation_runs WHERE id=?1",
-            [id],
-            |r| r.get(0),
-        )
-        .map_err(|_| "SSH review intent no longer exists")?;
-    let value: Value = serde_json::from_str(&raw).map_err(|_| "Invalid SSH review intent")?;
+fn read_intent(ledger: &Ledger, id: &str) -> Result<Intent, String> {
+    let value = ledger
+        .runs
+        .get(id)
+        .ok_or("SSH review intent no longer exists")?;
     serde_json::from_value(
         value
             .get("sshIntent")
@@ -503,8 +532,8 @@ fn read_intent(conn: &Connection, id: &str) -> Result<Intent, String> {
     )
     .map_err(|_| "Invalid SSH review intent".into())
 }
-fn validate_intent(conn: &Connection, id: &str, profile: &Profile) -> Result<Intent, String> {
-    let intent = read_intent(conn, id)?;
+fn validate_intent(ledger: &Ledger, id: &str, profile: &Profile) -> Result<Intent, String> {
+    let intent = read_intent(ledger, id)?;
     if intent.status != "pendingReview"
         || intent.automation_id != profile.id
         || intent.revision != profile.revision
@@ -513,36 +542,39 @@ fn validate_intent(conn: &Connection, id: &str, profile: &Profile) -> Result<Int
     }
     Ok(intent)
 }
-fn write_intent(conn: &Connection, intent: &Intent, insert: bool) -> Result<(), String> {
+fn write_intent(ledger: &mut Ledger, intent: &Intent, insert: bool) -> Result<(), String> {
     let value = json!({"id":intent.id,"automationId":intent.automation_id,"createdAt":intent.created_at,
         "trigger":intent.trigger,"scheduledFor":intent.created_at,"executor":"ssh",
         "status":if intent.status == "pendingReview" {"awaiting_review"} else {"cancelled"},"sshIntent":intent});
-    let raw = serde_json::to_string(&value).map_err(|_| "Invalid SSH review intent")?;
-    if insert {
-        conn.execute(
-            "INSERT INTO automation_runs(id,automation_id,created_at,run_json) VALUES(?1,?2,?3,?4)",
-            params![intent.id, intent.automation_id, intent.created_at, raw],
-        )
-    } else {
-        conn.execute(
-            "UPDATE automation_runs SET run_json=?2 WHERE id=?1",
-            params![intent.id, raw],
-        )
+    if insert == ledger.runs.contains_key(&intent.id) {
+        return Err("Invalid SSH review intent".into());
     }
-    .map_err(|e| e.to_string())?;
+    ledger.runs.insert(intent.id.clone(), value);
     Ok(())
 }
 fn create_intent(
-    conn: &Connection,
+    ledger: &mut Ledger,
     profile: &Profile,
     trigger: &str,
     server_id: Option<String>,
     now: i64,
 ) -> Result<Intent, String> {
-    let existing:Option<String> = conn.query_row("SELECT id FROM automation_runs WHERE automation_id=?1 AND json_extract(run_json,'$.sshIntent.status')='pendingReview' AND json_extract(run_json,'$.sshIntent.revision')=?2 AND json_extract(run_json,'$.sshIntent.trigger')=?3 AND COALESCE(json_extract(run_json,'$.sshIntent.serverId'),'')=?4 LIMIT 1",
-        params![profile.id,profile.revision as i64,trigger,server_id.as_deref().unwrap_or("")], |r|r.get(0)).optional().map_err(|e|e.to_string())?;
+    let wanted_server = server_id.as_deref().unwrap_or("");
+    let existing = ledger
+        .runs
+        .iter()
+        .find(|(_, run)| {
+            let intent = run.get("sshIntent");
+            let field = |name: &str| intent.and_then(|i| i.get(name));
+            run.get("automationId").and_then(Value::as_str) == Some(profile.id.as_str())
+                && field("status").and_then(Value::as_str) == Some("pendingReview")
+                && field("revision").and_then(Value::as_u64) == Some(profile.revision)
+                && field("trigger").and_then(Value::as_str) == Some(trigger)
+                && field("serverId").and_then(Value::as_str).unwrap_or("") == wanted_server
+        })
+        .map(|(id, _)| id.clone());
     if let Some(id) = existing {
-        return read_intent(conn, &id);
+        return read_intent(ledger, &id);
     }
     let intent = Intent {
         id: uuid::Uuid::new_v4().to_string(),
@@ -553,110 +585,125 @@ fn create_intent(
         created_at: now,
         status: "pendingReview".into(),
     };
-    write_intent(conn, &intent, true)?;
+    write_intent(ledger, &intent, true)?;
     Ok(intent)
 }
-fn pending_intents(conn: &Connection, now: i64) -> Result<Vec<Intent>, String> {
-    let profiles = {
-        let mut stmt=conn.prepare("SELECT definition_json FROM automations WHERE json_extract(definition_json,'$.executor')='ssh' AND COALESCE(json_extract(definition_json,'$.sshRunbookDeleted'),0)=0 LIMIT 256").map_err(|e|e.to_string())?;
-        let rows = stmt
-            .query_map([], |r| r.get::<_, String>(0))
-            .map_err(|e| e.to_string())?;
-        let mut profiles = Vec::new();
-        for row in rows {
-            profiles.push(profile_from(
-                &serde_json::from_str::<Value>(&row.map_err(|e| e.to_string())?)
-                    .map_err(|_| "Invalid runbook")?,
-            )?);
-        }
-        profiles
-    };
+fn pending_intents(ledger: &mut Ledger, now: i64) -> Result<Vec<Intent>, String> {
+    let profiles = ledger
+        .runbooks
+        .values()
+        .filter(|value| is_listed_runbook(value))
+        .take(MAX_RUNBOOKS)
+        .map(profile_from)
+        .collect::<Result<Vec<_>, String>>()?;
     for profile in profiles {
         if let Some(triggers) = &profile.triggers {
             if let (Some(minutes), Some(due)) = (triggers.interval_minutes, triggers.next_run_at) {
                 if due <= now {
-                    create_intent(conn, &profile, "scheduled", None, now)?;
+                    create_intent(ledger, &profile, "scheduled", None, now)?;
                     let next = now.saturating_add(i64::from(minutes) * 60_000);
-                    conn.execute("UPDATE automations SET definition_json=json_set(definition_json,'$.sshRunbook.triggers.nextRunAt',?2) WHERE id=?1 AND json_extract(definition_json,'$.sshRunbook.revision')=?3",
-                        params![profile.id,next,profile.revision as i64]).map_err(|e|e.to_string())?;
+                    if let Some(value) = ledger.runbooks.get_mut(&profile.id) {
+                        let current = value
+                            .pointer("/sshRunbook/revision")
+                            .and_then(Value::as_u64);
+                        if current == Some(profile.revision) {
+                            if let Some(slot) = value.pointer_mut("/sshRunbook/triggers/nextRunAt")
+                            {
+                                *slot = json!(next);
+                            }
+                        }
+                    }
                 }
             }
         }
     }
-    let mut stmt=conn.prepare("SELECT id FROM automation_runs WHERE json_extract(run_json,'$.sshIntent.status')='pendingReview' ORDER BY created_at DESC LIMIT 256").map_err(|e|e.to_string())?;
-    let ids = stmt
-        .query_map([], |r| r.get::<_, String>(0))
-        .map_err(|e| e.to_string())?;
-    ids.map(|id| read_intent(conn, &id.map_err(|e| e.to_string())?))
+    let mut pending: Vec<(i64, &String)> = ledger
+        .runs
+        .iter()
+        .filter(|(_, run)| {
+            run.pointer("/sshIntent/status").and_then(Value::as_str) == Some("pendingReview")
+        })
+        .map(|(id, run)| {
+            (
+                run.get("createdAt").and_then(Value::as_i64).unwrap_or(0),
+                id,
+            )
+        })
+        .collect();
+    pending.sort_by_key(|entry| std::cmp::Reverse(entry.0));
+    pending.truncate(MAX_RUNBOOKS);
+    pending
+        .into_iter()
+        .map(|(_, id)| read_intent(ledger, id))
         .collect()
 }
 
 struct DesktopPersistence {
     app: AppHandle,
+    path: PathBuf,
     intent_id: Option<String>,
 }
 fn claim_with_intent(
-    conn: &Connection,
+    ledger: &mut Ledger,
     status: &RunStatus,
     intent_id: Option<&str>,
 ) -> Result<ClaimResult, String> {
     let mut intent = intent_id
         .map(|id| {
-            let profile = get(conn, &status.automation_id)?;
-            validate_intent(conn, id, &profile)
+            let profile = get(ledger, &status.automation_id)?;
+            validate_intent(ledger, id, &profile)
         })
         .transpose()?;
-    let result = claim(conn, status)?;
+    let result = claim(ledger, status)?;
     if matches!(result, ClaimResult::Claimed) {
         if let Some(intent) = &mut intent {
             intent.status = "consumed".into();
-            write_intent(conn, intent, false)?;
+            write_intent(ledger, intent, false)?;
         }
     }
     Ok(result)
 }
 impl RunPersistence for DesktopPersistence {
     fn claim(&self, status: &RunStatus) -> Result<ClaimResult, String> {
-        let state = self.app.state::<SessionStore>();
-        let mut conn = state.lock_conn()?;
-        let tx = conn
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-            .map_err(|e| e.to_string())?;
-        let result = claim_with_intent(&tx, status, self.intent_id.as_deref())?;
-        tx.commit().map_err(|e| e.to_string())?;
-        drop(conn);
-        let _ = self.app.emit(crate::automations::CHANGED, ());
+        let result = with_ledger(&self.path, |ledger| {
+            claim_with_intent(ledger, status, self.intent_id.as_deref())
+        })?;
+        let _ = self.app.emit(CHANGED, ());
         Ok(result)
     }
     fn update(&self, status: &RunStatus) -> Result<(), String> {
-        let state = self.app.state::<SessionStore>();
-        let conn = state.lock_conn()?;
-        update(&conn, status)?;
-        drop(conn);
-        let _ = self.app.emit(crate::automations::CHANGED, ());
+        with_ledger(&self.path, |ledger| update(ledger, status))?;
+        let _ = self.app.emit(CHANGED, ());
         Ok(())
     }
     fn load(&self, owner: &str, id: &str) -> Result<Option<RunStatus>, String> {
-        load_run_with(&self.app.state::<SessionStore>(), owner, id)
+        load_run_with(&self.path, owner, id)
     }
 }
-fn load_run_with(store: &SessionStore, owner: &str, id: &str) -> Result<Option<RunStatus>, String> {
-    let conn = store.lock_conn()?;
-    let found = read_run(&conn, id)?;
-    if found.as_ref().is_some_and(|s| s.owner != owner) {
-        return Err("Execution belongs to another native window".into());
-    }
-    if found.as_ref().is_some_and(|s| !s.finished()) && claimed_before_process(&conn, id)? {
-        recover_run(&conn, id)?;
-        return read_run(&conn, id);
+fn load_run_with(path: &Path, owner: &str, id: &str) -> Result<Option<RunStatus>, String> {
+    let (found, dead) = read_ledger(path, |ledger| {
+        let found = read_run(ledger, id)?;
+        if found.as_ref().is_some_and(|s| s.owner != owner) {
+            return Err("Execution belongs to another native window".into());
+        }
+        let dead =
+            found.as_ref().is_some_and(|s| !s.finished()) && claimed_before_process(ledger, id);
+        Ok((found, dead))
+    })?;
+    if dead {
+        return with_ledger(path, |ledger| {
+            recover_run(ledger, id)?;
+            read_run(ledger, id)
+        });
     }
     Ok(found)
 }
-fn persistence(app: &AppHandle) -> Arc<dyn RunPersistence> {
-    Arc::new(DesktopPersistence {
+fn persistence(app: &AppHandle) -> Result<Arc<dyn RunPersistence>, String> {
+    Ok(Arc::new(DesktopPersistence {
         app: app.clone(),
+        path: ledger_path(app)?,
         intent_id: None,
-    })
+    }))
 }
 
 #[derive(Serialize)]
@@ -679,13 +726,10 @@ fn resolve(
     revision: u64,
 ) -> Result<(Profile, Vec<ResolvedTarget>), String> {
     validate_id(id, "runbook")?;
-    // Release SQLite before taking the canonical connection store: never invert
-    // the store -> SQLite order used by group resolution.
-    let profile = {
-        let state = app.state::<SessionStore>();
-        let conn = state.lock_conn()?;
-        get(&conn, id)?
-    };
+    // Release the ledger lock before taking the canonical connection store: never invert
+    // the store -> ledger order used by group resolution.
+    let path = ledger_path(app)?;
+    let profile = read_ledger(&path, |ledger| get(ledger, id))?;
     if profile.revision != revision {
         return Err("Runbook changed; reload before reviewing or starting".into());
     }
@@ -703,78 +747,65 @@ fn resolve(
     Ok((profile, targets))
 }
 #[tauri::command(async)]
-pub(crate) fn ssh_runbooks_list(store: State<'_, SessionStore>) -> Result<Vec<Profile>, String> {
-    let conn = store.lock_conn()?;
-    let mut stmt=conn.prepare("SELECT definition_json FROM automations WHERE json_extract(definition_json,'$.executor')='ssh' AND COALESCE(json_extract(definition_json,'$.sshRunbookDeleted'),0)=0 ORDER BY updated_at DESC,id LIMIT 257").map_err(|e|e.to_string())?;
-    let rows = stmt
-        .query_map([], |r| r.get::<_, String>(0))
-        .map_err(|e| e.to_string())?;
-    let mut result = Vec::new();
-    for row in rows {
-        let value: Value = serde_json::from_str(&row.map_err(|e| e.to_string())?)
-            .map_err(|_| "Invalid runbook")?;
-        result.push(profile_from(&value)?);
-    }
-    if result.len() > 256 {
-        return Err("Too many SSH runbooks".into());
-    }
-    Ok(result)
+pub(crate) fn ssh_runbooks_list(app: AppHandle) -> Result<Vec<Profile>, String> {
+    let path = ledger_path(&app)?;
+    read_ledger(&path, |ledger| {
+        let mut values: Vec<&Value> = ledger
+            .runbooks
+            .values()
+            .filter(|value| is_listed_runbook(value))
+            .collect();
+        // Stable sort over id-ordered values: updatedAt descending, then id.
+        values.sort_by_key(|value| {
+            std::cmp::Reverse(value.get("updatedAt").and_then(Value::as_i64).unwrap_or(0))
+        });
+        if values.len() > MAX_RUNBOOKS {
+            return Err("Too many SSH runbooks".into());
+        }
+        values.into_iter().map(profile_from).collect()
+    })
 }
 #[tauri::command(async)]
 pub(crate) fn ssh_runbook_save(
     app: AppHandle,
-    window: tauri::Window,
-    store: State<'_, SessionStore>,
     profile: Profile,
     expected_revision: Option<u64>,
 ) -> Result<Profile, String> {
-    crate::native_window_lifecycle::persistence_write(&window, || {
-        ssh_runbook_save_with(&store, profile, expected_revision, || {
-            let _ = app.emit(crate::automations::CHANGED, ());
-        })
+    let path = ledger_path(&app)?;
+    ssh_runbook_save_with(&path, profile, expected_revision, || {
+        let _ = app.emit(CHANGED, ());
     })
 }
 
 fn ssh_runbook_save_with(
-    store: &SessionStore,
+    path: &Path,
     profile: Profile,
     expected_revision: Option<u64>,
     notify: impl FnOnce(),
 ) -> Result<Profile, String> {
-    let conn = store.lock_conn()?;
-    let saved = save(&conn, &profile, expected_revision)?;
-    drop(conn);
+    let saved = with_ledger(path, |ledger| save(ledger, &profile, expected_revision))?;
     notify();
     Ok(saved)
 }
 #[tauri::command(async)]
 pub(crate) fn ssh_runbook_remove(
     app: AppHandle,
-    window: tauri::Window,
-    store: State<'_, SessionStore>,
     id: String,
     expected_revision: u64,
 ) -> Result<(), String> {
-    crate::native_window_lifecycle::persistence_write(&window, || {
-        ssh_runbook_remove_with(&store, id, expected_revision, || {
-            let _ = app.emit(crate::automations::CHANGED, ());
-        })
+    let path = ledger_path(&app)?;
+    ssh_runbook_remove_with(&path, id, expected_revision, || {
+        let _ = app.emit(CHANGED, ());
     })
 }
 
 fn ssh_runbook_remove_with(
-    store: &SessionStore,
+    path: &Path,
     id: String,
     expected_revision: u64,
     notify: impl FnOnce(),
 ) -> Result<(), String> {
-    let mut conn = store.lock_conn()?;
-    let tx = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|e| e.to_string())?;
-    remove(&tx, &id, expected_revision)?;
-    tx.commit().map_err(|e| e.to_string())?;
-    drop(conn);
+    with_ledger(path, |ledger| remove(ledger, &id, expected_revision))?;
     notify();
     Ok(())
 }
@@ -790,7 +821,8 @@ pub(crate) fn ssh_runbook_preview(
     let owner_lease = crate::ssh_window_lifecycle::capture(window.label())?;
     let (profile, targets) = resolve(&app, &automation_id, expected_revision)?;
     if let Some(id) = intent_id.as_deref() {
-        validate_intent(&*app.state::<SessionStore>().lock_conn()?, id, &profile)?;
+        let path = ledger_path(&app)?;
+        read_ledger(&path, |ledger| validate_intent(ledger, id, &profile))?;
     }
     let review = owner_lease.with_live(|| {
         reviews.preview(
@@ -828,12 +860,11 @@ pub(crate) fn ssh_runbook_start(
     intent_id: Option<String>,
     proxy_approvals: Option<Vec<ProxyApproval>>,
 ) -> Result<RunStatus, String> {
-    let mut admission = Some(crate::native_window_lifecycle::admit_window_persistence(
-        &window,
-    )?);
+    let mut admission = Some(admit_window_buffers(&window)?);
     let result = (|| {
         let owner_lease = crate::ssh_window_lifecycle::capture(window.label())?;
         validate_id(&run_id, "run")?;
+        let path = ledger_path(&app)?;
         let (profile, mut targets) = resolve(&app, &automation_id, expected_revision)?;
         // Duplicate durable requests return metadata without consuming credentials again.
         let review_digest = ssh_execution::digest(&profile.snapshot(), &targets, profile.limits)?;
@@ -841,7 +872,7 @@ pub(crate) fn ssh_runbook_start(
             executions.inner().as_ref(),
             window.label(),
             &run_id,
-            persistence(&app).as_ref(),
+            persistence(&app)?.as_ref(),
         )? {
             if status.automation_id != automation_id
                 || status.revision != expected_revision
@@ -876,7 +907,7 @@ pub(crate) fn ssh_runbook_start(
             )?));
         }
         if let Some(id) = intent_id.as_deref() {
-            validate_intent(&*app.state::<SessionStore>().lock_conn()?, id, &profile)?;
+            read_ledger(&path, |ledger| validate_intent(ledger, id, &profile))?;
         }
         owner_lease.with_live(|| {
             executions.inner().start(
@@ -889,6 +920,7 @@ pub(crate) fn ssh_runbook_start(
                 profile.limits,
                 Arc::new(DesktopPersistence {
                     app: app.clone(),
+                    path,
                     intent_id,
                 }),
                 admission
@@ -910,103 +942,73 @@ pub(crate) struct ProxyApproval {
 }
 
 #[tauri::command(async)]
-pub(crate) fn ssh_runbook_pending_intents(
-    app: AppHandle,
-    window: tauri::Window,
-    store: State<'_, SessionStore>,
-) -> Result<Vec<Intent>, String> {
-    crate::native_window_lifecycle::persistence_write(&window, || {
-        let _ = app;
-        ssh_runbook_pending_intents_with(&store, now_millis)
-    })
+pub(crate) fn ssh_runbook_pending_intents(app: AppHandle) -> Result<Vec<Intent>, String> {
+    let path = ledger_path(&app)?;
+    ssh_runbook_pending_intents_with(&path, now_millis)
 }
 
 fn ssh_runbook_pending_intents_with(
-    store: &SessionStore,
+    path: &Path,
     now: impl FnOnce() -> i64,
 ) -> Result<Vec<Intent>, String> {
-    let mut conn = store.lock_conn()?;
-    let tx = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|e| e.to_string())?;
-    let result = pending_intents(&tx, now())?;
-    tx.commit().map_err(|e| e.to_string())?;
-    drop(conn);
-    Ok(result)
+    with_ledger(path, |ledger| pending_intents(ledger, now()))
 }
 #[tauri::command(async)]
 pub(crate) fn ssh_runbook_trigger_intent(
     app: AppHandle,
-    window: tauri::Window,
-    store: State<'_, SessionStore>,
     automation_id: String,
     expected_revision: u64,
     server_id: String,
 ) -> Result<Intent, String> {
-    crate::native_window_lifecycle::persistence_write(&window, || {
-        ssh_runbook_trigger_intent_with(&store, automation_id, expected_revision, server_id, || {
-            let _ = app.emit(crate::automations::CHANGED, ());
-        })
+    let path = ledger_path(&app)?;
+    ssh_runbook_trigger_intent_with(&path, automation_id, expected_revision, server_id, || {
+        let _ = app.emit(CHANGED, ());
     })
 }
 
 fn ssh_runbook_trigger_intent_with(
-    store: &SessionStore,
+    path: &Path,
     automation_id: String,
     expected_revision: u64,
     server_id: String,
     notify: impl FnOnce(),
 ) -> Result<Intent, String> {
-    let mut conn = store.lock_conn()?;
-    let tx = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|e| e.to_string())?;
-    let profile = get(&tx, &automation_id)?;
-    if profile.revision != expected_revision
-        || !profile
-            .triggers
-            .as_ref()
-            .is_some_and(|t| t.startup_server_ids.contains(&server_id))
-    {
-        return Err("Startup association changed; reload before requesting review".into());
-    }
-    let intent = create_intent(&tx, &profile, "startup", Some(server_id), now_millis())?;
-    tx.commit().map_err(|e| e.to_string())?;
-    drop(conn);
+    let intent = with_ledger(path, |ledger| {
+        let profile = get(ledger, &automation_id)?;
+        if profile.revision != expected_revision
+            || !profile
+                .triggers
+                .as_ref()
+                .is_some_and(|t| t.startup_server_ids.contains(&server_id))
+        {
+            return Err("Startup association changed; reload before requesting review".into());
+        }
+        create_intent(ledger, &profile, "startup", Some(server_id), now_millis())
+    })?;
     notify();
     Ok(intent)
 }
 #[tauri::command(async)]
-pub(crate) fn ssh_runbook_dismiss_intent(
-    app: AppHandle,
-    window: tauri::Window,
-    store: State<'_, SessionStore>,
-    intent_id: String,
-) -> Result<(), String> {
-    crate::native_window_lifecycle::persistence_write(&window, || {
-        ssh_runbook_dismiss_intent_with(&store, intent_id, || {
-            let _ = app.emit(crate::automations::CHANGED, ());
-        })
+pub(crate) fn ssh_runbook_dismiss_intent(app: AppHandle, intent_id: String) -> Result<(), String> {
+    let path = ledger_path(&app)?;
+    ssh_runbook_dismiss_intent_with(&path, intent_id, || {
+        let _ = app.emit(CHANGED, ());
     })
 }
 
 fn ssh_runbook_dismiss_intent_with(
-    store: &SessionStore,
+    path: &Path,
     intent_id: String,
     notify: impl FnOnce(),
 ) -> Result<(), String> {
-    let mut conn = store.lock_conn()?;
-    let tx = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|e| e.to_string())?;
-    let mut intent = read_intent(&tx, &intent_id)?;
-    if intent.status != "pendingReview" {
-        return Err("Review intent is no longer pending".into());
-    }
-    intent.status = "dismissed".into();
-    write_intent(&tx, &intent, false)?;
-    tx.commit().map_err(|e| e.to_string())?;
-    drop(conn);
+    with_ledger(path, |ledger| {
+        let mut intent = read_intent(ledger, &intent_id)?;
+        if intent.status != "pendingReview" {
+            return Err("Review intent is no longer pending".into());
+        }
+        intent.status = "dismissed".into();
+        write_intent(ledger, &intent, false)
+    })?;
     notify();
     Ok(())
 }
@@ -1064,12 +1066,13 @@ pub(crate) fn ssh_runbook_status(
     executions: State<'_, Arc<ssh_execution::SshExecutions>>,
     run_id: String,
 ) -> Result<RunStatus, String> {
+    let store = persistence(&app)?;
     status_with(
         executions.inner().as_ref(),
         window.label(),
         &run_id,
-        persistence(&app).as_ref(),
-        || crate::native_window_lifecycle::admit_window_persistence(&window),
+        store.as_ref(),
+        || admit_window_buffers(&window),
     )
 }
 #[tauri::command(async)]
@@ -1087,68 +1090,39 @@ pub(crate) fn ssh_runbook_cancel(
 pub(crate) fn ssh_runbook_abandon_missing(
     app: AppHandle,
     window: tauri::Window,
-    store: State<'_, SessionStore>,
     run_id: String,
     automation_id: String,
     revision: u64,
 ) -> Result<(), String> {
-    crate::native_window_lifecycle::persistence_write(&window, || {
-        let lease = crate::ssh_window_lifecycle::capture(window.label())?;
-        lease.with_live(|| {
-            ssh_runbook_abandon_missing_with(
-                &store,
-                window.label(),
-                &run_id,
-                &automation_id,
-                revision,
-                || {
-                    let _ = app.emit(crate::automations::CHANGED, ());
-                },
-            )
-        })
+    let path = ledger_path(&app)?;
+    let lease = crate::ssh_window_lifecycle::capture(window.label())?;
+    lease.with_live(|| {
+        ssh_runbook_abandon_missing_with(
+            &path,
+            window.label(),
+            &run_id,
+            &automation_id,
+            revision,
+            || {
+                let _ = app.emit(CHANGED, ());
+            },
+        )
     })
 }
 
 fn ssh_runbook_abandon_missing_with(
-    store: &SessionStore,
+    path: &Path,
     owner: &str,
     run_id: &str,
     automation_id: &str,
     revision: u64,
     notify: impl FnOnce(),
 ) -> Result<(), String> {
-    let mut conn = store.lock_conn()?;
-    let tx = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|e| e.to_string())?;
-    abandon_missing(&tx, owner, run_id, automation_id, revision)?;
-    tx.commit().map_err(|e| e.to_string())?;
-    drop(conn);
+    with_ledger(path, |ledger| {
+        abandon_missing(ledger, owner, run_id, automation_id, revision)
+    })?;
     notify();
     Ok(())
-}
-
-#[cfg(test)]
-mod admission_tests;
-
-#[cfg(test)]
-pub(crate) fn test_claim_run(conn: &Connection, status: &RunStatus) -> Result<ClaimResult, String> {
-    claim(conn, status)
-}
-
-#[cfg(test)]
-pub(crate) fn test_save_runbook(conn: &Connection, profile: &Profile) -> Result<Profile, String> {
-    save(conn, profile, None)
-}
-
-#[cfg(test)]
-pub(crate) fn test_update_run(conn: &Connection, status: &RunStatus) -> Result<(), String> {
-    update(conn, status)
-}
-
-#[cfg(test)]
-pub(crate) fn test_read_run(conn: &Connection, id: &str) -> Result<Option<RunStatus>, String> {
-    read_run(conn, id)
 }
 
 #[cfg(test)]

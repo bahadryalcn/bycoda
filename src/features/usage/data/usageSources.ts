@@ -1,5 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
 import { remoteRequest } from "../../connections/public/connections";
+import { localHostRequest } from "../../connections/public/localHost";
 import { isLocalSyncMachine } from "../../connections/public/localSync";
 import type { RemoteMachine } from "../../connections/public/protocol";
 import {
@@ -26,6 +26,11 @@ export type UsageSources = {
   prices: Promise<ModelPrices | null>;
 };
 
+/** Recorded turns of this computer's sessions, read from its Host. Rejects when the read fails. */
+export function readRecordedTurns(sinceMs: number, untilMs: number): Promise<UsageTurnReport> {
+  return localHostRequest<UsageTurnReport>("usage.turns.read", { sinceMs, untilMs });
+}
+
 /**
  * The reads behind every Usage figure: provider logs per account, recorded turns and prices.
  * The dashboard and the voice report share it so both see the same sources for one interval.
@@ -50,7 +55,7 @@ export function loadUsageSources(
         }
       }),
     ),
-    turns: invoke<UsageTurnReport>("session_usage_report", { sinceMs, untilMs }).catch(() => null),
+    turns: readRecordedTurns(sinceMs, untilMs).catch(() => null),
     prices: fetchModelPrices().catch(() => null),
   };
 }

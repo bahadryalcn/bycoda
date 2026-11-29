@@ -6,7 +6,6 @@ import {
   localWorkUnsupported,
   resolveRunMode,
   withAddedTrigger,
-  withBackgroundChoice,
   withHostTrigger,
   withoutTriggers,
   withTemplate,
@@ -34,51 +33,34 @@ it("requires a Host for another machine's project, no project, a Host trigger or
   ).toBe(true);
 });
 
-it("moves a new draft to the background with its remote project and back with a local one", () => {
-  const local = draft({ triggers: [time()] });
+it("runs every draft in the background, whatever its project", () => {
+  const local = draft({ triggers: [time()], runInBackground: false });
+  expect(resolveRunMode(local, local).runInBackground).toBe(true);
   const remote = resolveRunMode(local, { ...local, cwd: "remote://other/work/project" });
   expect(remote.runInBackground).toBe(true);
   const back = resolveRunMode(remote, { ...remote, cwd: "/work/project" });
-  expect(back.runInBackground).toBe(false);
+  expect(back.runInBackground).toBe(true);
 });
 
-it("keeps the owner's own background choice across a project change", () => {
-  const chosen = withBackgroundChoice(draft({ triggers: [time()] }), true);
-  expect(chosen.runInBackground).toBe(true);
-  const moved = resolveRunMode(chosen, { ...chosen, cwd: "/work/other" });
-  expect(moved.runInBackground).toBe(true);
-});
-
-it("never changes the run mode a stored automation was saved with", () => {
-  const stored = draft({ id: "stored", runInBackground: true, triggers: [time()] });
-  expect(resolveRunMode(stored, { ...stored, cwd: "/work/other" }).runInBackground).toBe(true);
-  const local = draft({ id: "local", triggers: [time()] });
-  expect(
-    resolveRunMode(local, { ...local, cwd: "remote://other/work/project" }).runInBackground,
-  ).toBe(false);
-});
-
-it("cannot build a background draft that holds anything but one time trigger or one Host event", () => {
+it("cannot build a draft that holds anything but one time trigger or one Host event", () => {
   const github = createAutomationTrigger("github", "issue_opened");
   const mixed = draft({ triggers: [time("daily"), github, time("weekly")] });
-  const background = withBackgroundChoice(mixed, true);
+  const background = resolveRunMode(mixed, mixed);
   expect(background.triggers).toHaveLength(1);
   expect(background.triggers[0].kind).toBe("time");
   expect(backgroundTriggerReady(background)).toBe(true);
 
-  const onlyEvent = withBackgroundChoice(draft({ triggers: [github] }), true);
-  expect(onlyEvent.triggers).toEqual([]);
-  expect(backgroundTriggerReady(onlyEvent)).toBe(false);
+  const onlyEvent = draft({ triggers: [github] });
+  const resolved = resolveRunMode(onlyEvent, onlyEvent);
+  expect(resolved.triggers).toEqual([]);
+  expect(backgroundTriggerReady(resolved)).toBe(false);
 });
 
-it("swaps the single trigger of a background draft and adds to a local one", () => {
-  const background = withBackgroundChoice(draft({ triggers: [time("daily")] }), true);
+it("swaps the single trigger of a draft instead of adding another", () => {
+  const background = draft({ triggers: [time("daily")] });
   const swapped = withAddedTrigger(background, time("weekly"));
   expect(swapped.triggers).toHaveLength(1);
   expect(swapped.triggers[0].scheduleKind).toBe("weekly");
-
-  const local = draft({ triggers: [time("daily")] });
-  expect(withAddedTrigger(local, time("weekly")).triggers).toHaveLength(2);
 });
 
 it("replaces the time triggers with one Host event and forces the background", () => {
@@ -97,14 +79,6 @@ it("leaves the draft to add its next trigger after the Host trigger is removed",
   const cleared = withoutTriggers(hosted);
   expect(cleared.hostTrigger).toBeUndefined();
   expect(cleared.triggers).toEqual([]);
-  // A new draft that only the Host trigger forced into the background returns to the app.
-  expect(cleared.runInBackground).toBe(false);
-});
-
-it("keeps the owner's background choice after a Host trigger is added and removed", () => {
-  const chosen = withBackgroundChoice(draft(), true);
-  const hosted = withHostTrigger(chosen, { kind: "continuous", minimumGapMinutes: 30 });
-  const cleared = withoutTriggers(hosted);
   expect(cleared.runInBackground).toBe(true);
   expect(backgroundTriggerReady(cleared)).toBe(false);
 });
@@ -122,7 +96,7 @@ it("applies a template's instructions and trigger and keeps the owner's project 
     prompt: "Look for bugs.",
     cwd: "/work/project",
     model: "chosen",
-    runInBackground: false,
+    runInBackground: true,
     hostTemplate: undefined,
   });
   expect(next.triggers).toHaveLength(1);
@@ -145,18 +119,22 @@ it("starts the Host-only Project scan template in the background and drops it fo
     trigger: { kind: "time", event: "weekdays", scheduleKind: "weekdays", time: "09:00" },
   });
   expect(other.hostTemplate).toBeUndefined();
-  expect(other.runInBackground).toBe(false);
+  expect(other.runInBackground).toBe(true);
 });
 
 it("flags a draft that runs on this computer but carries a team, helpers or steps", () => {
   const recipe = { steps: [{ title: "a" }] } as unknown as AutomationDraft["workRecipe"];
   const executor = { kind: "crew" } as unknown as AutomationDraft["workExecutor"];
-  expect(localWorkUnsupported(draft())).toBe(false);
-  expect(localWorkUnsupported(draft({ workRecipe: recipe }))).toBe(true);
-  expect(localWorkUnsupported(draft({ workExecutor: executor }))).toBe(true);
-  expect(localWorkUnsupported(draft({ workHelpers: {} as AutomationDraft["workHelpers"] }))).toBe(
+  expect(localWorkUnsupported(draft({ runInBackground: false }))).toBe(false);
+  expect(localWorkUnsupported(draft({ workRecipe: recipe, runInBackground: false }))).toBe(true);
+  expect(localWorkUnsupported(draft({ workExecutor: executor, runInBackground: false }))).toBe(
     true,
   );
+  expect(
+    localWorkUnsupported(
+      draft({ workHelpers: {} as AutomationDraft["workHelpers"], runInBackground: false }),
+    ),
+  ).toBe(true);
   expect(localWorkUnsupported(draft({ workRecipe: recipe, runInBackground: true }))).toBe(false);
 });
 it("derives the stored name from the first instruction line unless one is given", () => {

@@ -1,4 +1,23 @@
 #[test]
+fn social_peer_authority_requires_a_stable_host_reachable_endpoint_before_enrollment() {
+    for endpoint in [
+        "ssh://fixture@host:3774",
+        "http://remote-host:3774",
+        "https://user:secret@host",
+        "https://host/path",
+        "https://host?key=secret",
+    ] {
+        assert!(super::social_peer_endpoint(endpoint).is_err());
+    }
+    for endpoint in [
+        "https://host.example",
+        "http://127.0.0.1:3774",
+        "http://localhost:3774",
+    ] {
+        assert_eq!(super::social_peer_endpoint(endpoint).unwrap(), endpoint);
+    }
+}
+#[test]
 fn window_list_outlives_stream_detach_and_closes_with_its_window() {
     use crate::host_ws::tests::{accept, hello, next, result, Server};
     let (seen, received) = std::sync::mpsc::sync_channel(1);
@@ -485,25 +504,6 @@ fn compatibility_deadline_expiry_rejects_before_any_http_connection() {
     );
 }
 
-#[test]
-fn social_peer_authority_requires_a_stable_host_reachable_endpoint_before_enrollment() {
-    for endpoint in [
-        "ssh://fixture@host:3774",
-        "http://remote-host:3774",
-        "https://user:secret@host",
-        "https://host/path",
-        "https://host?key=secret",
-    ] {
-        assert!(super::social_peer_endpoint(endpoint).is_err());
-    }
-    for endpoint in [
-        "https://host.example",
-        "http://127.0.0.1:3774",
-        "http://localhost:3774",
-    ] {
-        assert_eq!(super::social_peer_endpoint(endpoint).unwrap(), endpoint);
-    }
-}
 #[test]
 fn oversized_canonical_writes_select_http_before_dispatch_and_keep_body_identities() {
     use std::io::{BufRead, BufReader, Read, Write};
@@ -1893,93 +1893,6 @@ fn reads_the_port_from_connection_info() {
 }
 
 #[test]
-fn native_workspace_rejects_identical_repair_and_saved_route_replacement() {
-    let temporary = std::env::temp_dir().canonicalize().unwrap();
-    let root = temporary.join(format!("bycoda-recovery-route-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir(&root).unwrap();
-    let path = root.join("connections.json");
-    let state = RemoteConnections::default();
-    let machine = StoredMachine {
-        id: "local-recovery".into(),
-        name: "Local".into(),
-        endpoint: "http://127.0.0.1:3774".into(),
-        environment_id: "env".into(),
-        token: "fixture-owner".into(),
-        ssh: None,
-        local_host: true,
-        proof_seed: None,
-    };
-    write(&path, std::slice::from_ref(&machine)).unwrap();
-    let transport = NativeRecoverySelection {
-        store: state.store.clone(),
-        routes: state.recovery_routes.clone(),
-        path: path.clone(),
-        machine: machine.clone(),
-        pin: RecoveryRoute {
-            revision: state.recovery_routes.capture(&machine.id).unwrap(),
-            selected_endpoint: machine.endpoint.clone(),
-        },
-    };
-    transport.with_current(|| Ok(())).unwrap();
-    // Another machine's reconnect or reroute never retires this selection.
-    state.invalidate_ws("unrelated-machine");
-    transport.with_current(|| Ok(())).unwrap();
-    let mut changed = machine.clone();
-    changed.token = "replaced-fixture-owner".into();
-    write(&path, &[changed]).unwrap();
-    assert!(transport.with_current(|| Ok(())).is_err());
-    write(&path, std::slice::from_ref(&machine)).unwrap();
-    transport.with_current(|| Ok(())).unwrap();
-    {
-        let _guard = state.store.lock().unwrap();
-        disconnect_saved_machine(&state, &path, &machine.id).unwrap();
-        write(&path, std::slice::from_ref(&machine)).unwrap();
-    }
-    assert!(transport.with_current(|| Ok(())).is_err());
-    let fresh = NativeRecoverySelection {
-        store: state.store.clone(),
-        routes: state.recovery_routes.clone(),
-        path: path.clone(),
-        machine: machine.clone(),
-        pin: RecoveryRoute {
-            revision: state.recovery_routes.capture(&machine.id).unwrap(),
-            selected_endpoint: machine.endpoint.clone(),
-        },
-    };
-    fresh.with_current(|| Ok(())).unwrap();
-    state.recovery_routes.close();
-    assert!(fresh.with_current(|| Ok(())).is_err());
-    assert_eq!(
-        root.canonicalize().unwrap().parent(),
-        Some(temporary.as_path())
-    );
-    assert!(!std::fs::symlink_metadata(&root)
-        .unwrap()
-        .file_type()
-        .is_symlink());
-    std::fs::remove_dir_all(root).unwrap();
-}
-
-#[test]
-fn recovery_routes_retire_one_machine_and_close_retires_all() {
-    let routes = RecoveryRoutes::default();
-    let (first, second) = (routes.capture("a").unwrap(), routes.capture("b").unwrap());
-    routes.retire("a");
-    assert!(!routes.current("a", first));
-    assert!(routes.current("b", second));
-    // A retired machine gets a new revision, never an earlier one again.
-    let renewed = routes.capture("a").unwrap();
-    assert_ne!(renewed, first);
-    assert!(routes.current("a", renewed));
-    // Retiring a machine nobody pinned yet leaves the others alone.
-    routes.retire("never-seen");
-    assert!(routes.current("a", renewed) && routes.current("b", second));
-    routes.close();
-    assert!(routes.capture("a").is_err() && routes.capture("b").is_err());
-    assert!(!routes.current("b", second));
-}
-
-#[test]
 fn only_automatic_loopback_links_count_as_local_sync() {
     let local = |endpoint: &str| StoredMachine {
         id: endpoint.into(),
@@ -2010,45 +1923,6 @@ fn only_automatic_loopback_links_count_as_local_sync() {
         serde_json::to_value(restored.public()).unwrap()["localHost"],
         true
     );
-}
-
-#[test]
-fn retained_recovery_requires_the_native_selected_bootstrap_port_and_environment() {
-    let mut machine = NativeWorkspaceTransport::for_test("http://127.0.0.1:3774".into()).machine;
-    assert!(recovery_machine_matches(
-        &machine,
-        "http://127.0.0.1:3774",
-        "fixture-env"
-    ));
-    assert!(!recovery_machine_matches(
-        &machine,
-        "http://127.0.0.1:3776",
-        "fixture-env"
-    ));
-    assert!(!recovery_machine_matches(
-        &machine,
-        "http://127.0.0.1:3774",
-        "other-profile-host"
-    ));
-    machine.endpoint = "http://localhost:3774".into();
-    assert!(recovery_machine_matches(
-        &machine,
-        "http://127.0.0.1:3774",
-        "fixture-env"
-    ));
-    machine.endpoint = "http://192.168.1.5:3774".into();
-    assert!(!recovery_machine_matches(
-        &machine,
-        "http://127.0.0.1:3774",
-        "fixture-env"
-    ));
-    machine.endpoint = "http://127.0.0.1:3774".into();
-    machine.ssh = saved("fixture", "me@other-machine").ssh;
-    assert!(!recovery_machine_matches(
-        &machine,
-        "http://127.0.0.1:3774",
-        "fixture-env"
-    ));
 }
 
 #[test]

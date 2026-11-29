@@ -128,11 +128,6 @@ export async function executeRoomSessionAction(
     const session = await store.session(sessionId);
     if (session.projectId !== source.projectId || session.session.id !== sessionId)
       throw new Error("The conversation belongs to another project.");
-    // `desktop` is transcript sync provenance, not an execution-owner lease.
-    // Fresh Host sessions are shared with desktop from creation. The Engine's
-    // canonical lease admission still rejects an active native desktop writer.
-    if (session.executionOwner === "desktop")
-      throw new Error("This conversation requires its native desktop owner.");
     return session;
   };
   if (action === "sessions.submit.status") {

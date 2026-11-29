@@ -33,28 +33,7 @@ const CREW_OWNED_COMMANDS: ReadonlySet<string> = new Set([
   "rewind",
 ]);
 
-export type DesktopCommandAcceptance = {
-  commandId: string;
-  sessionId: string;
-  signature: string;
-  principalId: string;
-  ownerId: string;
-  delivery: string;
-  receipt: CommandReceipt;
-};
-
-export type PreparedDesktop = {
-  commandId: string;
-  clientId: string;
-  ownerId: string;
-  sessionId: string;
-  delivery: string;
-  revalidate: () => Promise<void>;
-  current: () => boolean;
-};
-
 type Contextual = Extract<SessionCommand, { type: "contextual" }>;
-type DesktopCommand = Extract<SessionCommand, { type: "cancel" | "approve" | "answer" }>;
 export interface CommandAdmissionOptions {
   /** HTTP historically ignores unrelated top-level fields; WS stays strict. */
   legacy?: boolean;
@@ -83,23 +62,12 @@ export interface CommandServicePorts<View> {
     ): Promise<StoredCommandReceipt | null | undefined>;
     bindSteerClaim(id: string, token: string): Promise<void>;
     settleSteerReceipt(id: string, outcome: "delivered" | "not_delivered"): Promise<void>;
-    desktopCommandStatus(
-      commandId: string,
-      principalId: string | undefined,
-      signature?: string,
-    ): Promise<CommandReceipt | undefined>;
-    acceptDesktopCommand(
-      input: DesktopCommandAcceptance,
-      revalidate: () => Promise<void>,
-    ): Promise<CommandReceipt>;
     transaction<T>(operation: () => Promise<T>): Promise<T>;
     readView(sessionId: string): Promise<View>;
     modelTarget(sessionId: string): Promise<ModelTarget>;
-    adopt(sessionId: string): Promise<unknown>;
     touchWorkspace(sessionId: string): Promise<unknown>;
   };
   execution: {
-    commandSignature(command: SessionCommand): string;
     persistenceReady(): boolean;
     /** Existing semantic admission (notes, prompts, accounts, workspace etc.). */
     validateCommand(raw: unknown): void;
@@ -148,13 +116,6 @@ export interface CommandServicePorts<View> {
     sameModelTarget(a: ModelTarget, b: ModelTarget): boolean;
     kick(sessionId: string): void;
     leaseHeld(holder: string, detail: string): Error;
-  };
-  nativeProjection: {
-    watch(sessionId: string): Promise<{ running?: boolean; revision: number } | undefined>;
-    alive(): boolean;
-    prepareDesktop(command: DesktopCommand, context: HostDomainContext): Promise<PreparedDesktop>;
-    trackDesktop(prepared: PreparedDesktop): void;
-    withRetiredWriters<T>(sessionId: string, operation: () => Promise<T>): Promise<T>;
   };
   crews: {
     ownerDirective(command: SessionCommand): Promise<unknown>;
@@ -206,11 +167,6 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
     async status(params: unknown, context: HostDomainContext): Promise<CommandReceipt | null> {
       await assertDomainAuthority(context);
       const { commandId } = CommandsStatusParamsSchema.parse(params);
-      const desktop = await ports.repository.desktopCommandStatus(commandId, context.principalId);
-      if (desktop) {
-        await assertDomainAuthority(context);
-        return desktop;
-      }
       const stored = await ports.repository.receiptStatus(commandId, { includeSteer: true });
       await assertDomainAuthority(context);
       if (!stored) return null;
@@ -251,16 +207,6 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
           : undefined;
       if (crewRefusal)
         throw new HostDomainRefusalError("COMMAND_INVALID", "validation", false, crewRefusal);
-      const signature = ports.execution.commandSignature(command);
-      const desktopReceipt = await ports.repository.desktopCommandStatus(
-        command.commandId,
-        context.principalId,
-        signature,
-      );
-      if (desktopReceipt) {
-        await assertDomainAuthority(context);
-        return desktopReceipt;
-      }
       // Admission: an expired id with no receipt is refused before the command runs.
       const accepted = () => ports.repository.receiptStatus(command.commandId, { admit: true });
 
@@ -391,18 +337,6 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
           );
       }
 
-      if (
-        (command.type === "steer" || command.type === "rewind") &&
-        (await ports.nativeProjection.watch(sessionId))?.running
-      )
-        throw new HostDomainRefusalError(
-          "COMMAND_BUSY",
-          "conflict",
-          true,
-          command.type === "rewind"
-            ? "This desktop-owned turn must finish before its conversation can be rewound."
-            : "This desktop-owned turn cannot be redirected through the host. Queue the message or stop it first.",
-        );
       if (command.type === "rewind" && (await ports.queue.get(sessionId)).messages.length)
         throw new HostDomainRefusalError(
           "COMMAND_BUSY",
@@ -411,51 +345,17 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
           "Clear the queued messages before rewinding the conversation.",
         );
 
-      if (command.type === "cancel" || command.type === "approve" || command.type === "answer") {
-        if (command.type === "approve" && (await accepted())) {
-          // A move to desktop execution cannot bypass the original Host receipt's
-          // exact command signature or enqueue the same identity as a new effect.
-          await assertDomainAuthority(context);
-          const receipt = await ports.execution.command(command, context);
-          await assertDomainAuthority(context);
-          return receipt;
-        }
-        if (command.type === "answer" && !(await accepted())) {
-          await assertDomainAuthority(context);
-          await ports.execution.validateQuestionAttachments?.(command, context);
-          await assertDomainAuthority(context);
-        }
-        const watch = await ports.nativeProjection.watch(sessionId);
-        if (watch?.running) {
-          if (command.type === "approve" && command.allowForSession)
-            throw new Error("Session grants require the original Host tool request");
-          if (!ports.nativeProjection.alive())
-            throw new Error(
-              "The bycoda app on that computer isn't responding. Try again when it's open.",
-            );
-          await assertDomainAuthority(context);
-          if (!context.principalId)
-            throw new Error("Authenticated desktop command principal is required.");
-          const prepared = await ports.nativeProjection.prepareDesktop(command, context);
-          await assertDomainAuthority(context);
-          const receipt = await ports.repository.acceptDesktopCommand(
-            {
-              commandId: command.commandId,
-              sessionId,
-              signature,
-              principalId: context.principalId,
-              ownerId: prepared.ownerId,
-              delivery: prepared.delivery,
-              receipt: { commandId: command.commandId, sessionId, revision: watch.revision },
-            },
-            async () => {
-              await assertDomainAuthority(context);
-              await prepared.revalidate();
-            },
-          );
-          ports.nativeProjection.trackDesktop(prepared);
-          return receipt;
-        }
+      if (command.type === "approve" && (await accepted())) {
+        // A repeated approval with the same identity returns the original Host receipt.
+        await assertDomainAuthority(context);
+        const receipt = await ports.execution.command(command, context);
+        await assertDomainAuthority(context);
+        return receipt;
+      }
+      if (command.type === "answer" && !(await accepted())) {
+        await assertDomainAuthority(context);
+        await ports.execution.validateQuestionAttachments?.(command, context);
+        await assertDomainAuthority(context);
       }
       if (
         (command.type === "cancel" || command.type === "stopItem") &&
@@ -470,15 +370,8 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
         await assertDomainAuthority(context);
         await ports.execution.assertHostMayRun(sessionId);
       }
-      if (command.type !== "create") {
-        await assertDomainAuthority(context);
-        await ports.repository.adopt(sessionId);
-      }
       if (command.type === "send" && ports.execution.isClearCommand(command.text)) {
-        if (
-          (await ports.nativeProjection.watch(sessionId))?.running ||
-          (await ports.queue.get(sessionId)).messages.length
-        )
+        if ((await ports.queue.get(sessionId)).messages.length)
           throw new HostDomainRefusalError(
             "COMMAND_BUSY",
             "conflict",
@@ -508,8 +401,8 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
       const dispatch = () =>
         ports.repository.transaction(async () => {
           await assertDomainAuthority(context);
-          // Admission can wait for writer retirement. Fence the exact row again
-          // inside the receipt transaction so concurrent edits cannot change it.
+          // Fence the exact row again inside the receipt transaction so concurrent
+          // edits cannot change it.
           const previous =
             queued || command.type === "steer"
               ? await ports.repository.receiptStatus(command.commandId, {
@@ -559,9 +452,7 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
           return receipt;
         });
       await assertDomainAuthority(context);
-      const receipt = ["send", "compact", "contextual"].includes(command.type)
-        ? await ports.nativeProjection.withRetiredWriters(sessionId, dispatch)
-        : await dispatch();
+      const receipt = await dispatch();
       if (steer) await confirmSteer(receipt, steer, context);
       if (["send", "steer", "compact", "contextual", "shell"].includes(command.type))
         await ports.repository.touchWorkspace(sessionId);

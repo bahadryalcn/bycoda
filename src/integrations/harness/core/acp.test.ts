@@ -44,8 +44,9 @@ vi.mock("./runtimeLogsBridge", () => ({
       : [],
 }));
 import { AcpClient } from "./acp";
-import { createChildProcessHandle } from "./child";
+import { configureChildBackend, createChildProcessHandle } from "./child";
 beforeEach(() => {
+  configureChildBackend({ invoke: vi.fn() as never, listen: async () => () => {} });
   mocks.request.mockReset().mockResolvedValue({});
   mocks.bridge.mockReset();
   mocks.logsBridge.mockReset().mockResolvedValue(null);

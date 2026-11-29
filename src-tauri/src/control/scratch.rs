@@ -123,34 +123,6 @@ impl Drop for Scratch {
     }
 }
 
-pub(crate) struct ProcessScratch {
-    scratch: Option<Arc<Scratch>>,
-    settled: bool,
-}
-impl ProcessScratch {
-    pub(super) fn new(scratch: Arc<Scratch>) -> Self {
-        Self {
-            scratch: Some(scratch),
-            settled: true,
-        }
-    }
-    pub(crate) fn started(&mut self) {
-        self.settled = false;
-    }
-    pub(crate) fn settled(&mut self) {
-        self.settled = true;
-    }
-}
-impl Drop for ProcessScratch {
-    fn drop(&mut self) {
-        if !self.settled {
-            if let Some(scratch) = self.scratch.take() {
-                std::mem::forget(scratch);
-            }
-        }
-    }
-}
-
 pub(super) fn start_retired_sweep() {
     let spawned = std::thread::Builder::new()
         .name("scratch-sweep".into())
@@ -226,19 +198,12 @@ mod tests {
         (path, scratch)
     }
     #[test]
-    fn live_warm_and_copied_claims_hold_retired_scratch() {
+    fn cleanup_retires_the_scratch_directory() {
         let (path, scratch) = fixture();
-        let mut process = ProcessScratch::new(scratch.clone());
-        process.started();
-        let other = scratch.clone();
-        drop(scratch);
         assert!(path.exists());
-        process.settled();
-        drop(process);
-        assert!(path.exists());
-        assert!(other.cleanup().is_ok());
+        assert!(scratch.cleanup().is_ok());
         assert!(!path.exists());
-        std::mem::forget(other);
+        std::mem::forget(scratch);
     }
     #[test]
     fn replacement_and_failed_removal_preserve_data() {
@@ -299,15 +264,5 @@ mod tests {
         assert_eq!(sweep_retired(&root, SystemTime::now()), 0);
         assert!(retired.exists());
         std::fs::remove_dir_all(root).unwrap();
-    }
-    #[test]
-    fn unconfirmed_exit_retains_original_claim() {
-        let (path, scratch) = fixture();
-        let mut process = ProcessScratch::new(scratch.clone());
-        process.started();
-        drop(process);
-        drop(scratch);
-        assert!(path.exists());
-        std::fs::remove_dir_all(path).unwrap();
     }
 }

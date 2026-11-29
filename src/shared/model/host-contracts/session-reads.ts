@@ -82,7 +82,6 @@ const metadata = {
     .strictObject({ runId: IdentifierSchema, lastActivityAt: SafeCounterSchema })
     .optional(),
   status: z.enum(["idle", "running", "interrupted"]),
-  executionOwner: z.enum(["host", "desktop"]).optional(),
   createdAt: SafeCounterSchema.optional(),
   updatedAt: SafeCounterSchema,
   lastActivityAt: SafeCounterSchema.optional(),

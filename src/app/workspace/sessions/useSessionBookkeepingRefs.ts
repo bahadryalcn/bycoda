@@ -4,8 +4,6 @@ import type { Session } from "../../../features/sessions/model/session";
 
 export interface SessionBookkeepingRefs {
   editedResends: ReturnType<typeof createEditedResendCoordinator>;
-  inFlightSyncKey: MutableRefObject<string | null>;
-  sawInFlight: MutableRefObject<boolean>;
   workspaceSyncKey: MutableRefObject<string | null>;
   removingSessionIds: MutableRefObject<Set<string>>;
   loadedSessionCache: MutableRefObject<Map<string, Session>>;
@@ -22,8 +20,6 @@ export interface SessionBookkeepingRefs {
  */
 export function useSessionBookkeepingRefs(): SessionBookkeepingRefs {
   const editedResends = useRef(createEditedResendCoordinator()).current;
-  const inFlightSyncKey = useRef<string | null>(null);
-  const sawInFlight = useRef(false);
   const workspaceSyncKey = useRef<string | null>(null);
   const removingSessionIds = useRef(new Set<string>());
   const loadedSessionCache = useRef(new Map<string, Session>());
@@ -33,8 +29,6 @@ export function useSessionBookkeepingRefs(): SessionBookkeepingRefs {
   const activeSessionPrefetch = useRef<Promise<Session | null> | null>(null);
   return {
     editedResends,
-    inFlightSyncKey,
-    sawInFlight,
     workspaceSyncKey,
     removingSessionIds,
     loadedSessionCache,

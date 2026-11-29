@@ -1,12 +1,15 @@
 import { Text } from "../../shared/ui/Text";
 import { useEffect, useState } from "react";
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { isTauri } from "@tauri-apps/api/core";
 import { useFormat, useT } from "../../shared/i18n";
 import { useMinuteNow } from "../../shared/hooks/useMinuteNow";
 import { useSession } from "../../features/sessions/public/sessionsStore";
 import { sessionWorkedMs } from "../../features/sessions/public/sessionActivity";
 import { isRemoteProjectPath } from "../../features/projects/model/recents";
-import { loadRemoteWorkedMs } from "../../features/connections/model/remoteWorkedTime";
+import {
+  loadLocalWorkedMs,
+  loadRemoteWorkedMs,
+} from "../../features/connections/model/remoteWorkedTime";
 import type { SessionSummary } from "../../features/sessions/data/sessionStore";
 import { formatRelative } from "../../features/sessions/model/recentSessions";
 
@@ -32,10 +35,7 @@ export function SessionDetailTimes({
     let current = true;
     // The card mounts on hover, so each open reads one session's turn metadata from
     // its owner: the local store, or the Host of a remote project.
-    (remote
-      ? loadRemoteWorkedMs(session.cwd, session.id)
-      : invoke<number>("session_worked_ms", { sessionId: session.id })
-    ).then(
+    (remote ? loadRemoteWorkedMs(session.cwd, session.id) : loadLocalWorkedMs(session.id)).then(
       (ms) => {
         if (current) setStored(ms);
       },

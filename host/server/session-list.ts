@@ -9,14 +9,7 @@ import type { ServerBindings } from "./bindings";
 export async function createSessionListRuntime(
   dependencies: Pick<
     ServerBindings,
-    | "engine"
-    | "desktopWatch"
-    | "desktop"
-    | "catchUp"
-    | "tasks"
-    | "providers"
-    | "pullRequestWatch"
-    | "accountPlatform"
+    "engine" | "desktop" | "tasks" | "pullRequestWatch" | "accountPlatform"
   >,
   publish: (runtime: Awaited<ReturnType<typeof createSessionListRuntime>>) => void,
 ) {
@@ -131,19 +124,7 @@ export async function createSessionListRuntime(
   };
   const sessionSourceKey = async (id: string): Promise<string> => {
     const { store } = dependencies.engine;
-    const known = await store.sessionReadMetadata(id).catch(() => undefined);
-    // An unfenced Host-owned session has no desktop owner to ask about, so one read answers.
-    const hostOwned =
-      known?.authorityGeneration === undefined && (!known?.desktop || known.status === "running");
-    const watch =
-      known && hostOwned ? undefined : await dependencies.desktopWatch(id, false, undefined, true);
-    if (watch) {
-      const overlay = dependencies.desktop.live.overlay(id);
-      return createHash("sha256")
-        .update(JSON.stringify([sessionListEpoch, "desktop", overlay?.sourceEpoch ?? null]))
-        .digest("hex");
-    }
-    const session = known && hostOwned ? known : await store.sessionReadMetadata(id);
+    const session = await store.sessionReadMetadata(id);
     if (!session) throw new Error("Session not found on this machine");
     if (session.authorityGeneration !== undefined)
       await store.assertAuthorityRead(id, session.authorityGeneration);
@@ -250,13 +231,11 @@ export async function createSessionListRuntime(
   };
   const buildProjectSessionList = async (
     project: { id: string; name: string; cwd: string },
-    local: HostSessionSummary[],
     etagPrefix: string,
     wakeSources: ReturnType<ServerBindings["pullRequestWatch"]["wakeSources"]>,
     siblingIds?: string[],
   ) => {
     const projectId = project.id;
-    const stamps = new Map(local.map((session) => [session.id, session]));
     const { store } = dependencies.engine;
     const reportedDrafts = (await draftPresence()?.draftSessionIds()) ?? new Set<string>();
     // The Host directory lists one entry per folder, so sessions stored under a
@@ -273,36 +252,8 @@ export async function createSessionListRuntime(
       ]);
       return { folderSessions: summaries.flat(), crews };
     };
-    // catchUp may write, so it runs between the reads.
-    const catchUps: { id: string; updatedAt: number }[] = [];
-    // Only ids present in the local list can need a catch-up.
-    if (stamps.size)
-      for (const adopted of await store.adopted(projectId)) {
-        const stamp = stamps.get(adopted.id);
-        // Only a desktop copy newer than the one the host caught up with needs
-        // the session loaded; a running one is not pulled yet.
-        if (
-          adopted.projectId === projectId &&
-          stamp &&
-          stamp.status !== "running" &&
-          stamp.updatedAt > adopted.desktopUpdatedAt
-        )
-          catchUps.push({ id: adopted.id, updatedAt: stamp.updatedAt });
-      }
-    for (const { id, updatedAt } of catchUps)
-      await dependencies.catchUp(id, { updatedAt, running: false });
-    // The catch-up changed what the summaries show, so they are read after it.
-    const folder = await readFolder();
-    const { folderSessions, crews } = folder;
-    const own = folderSessions.map((session) =>
-      session.status !== "running" && stamps.get(session.id)?.status === "running"
-        ? { ...session, status: "running" as const }
-        : session,
-    );
-    const known = new Set(own.map((session) => session.id));
-    const summaries = [...own, ...local.filter((session) => !known.has(session.id))].sort(
-      (a, b) => b.updatedAt - a.updatedAt,
-    );
+    const { folderSessions, crews } = await readFolder();
+    const summaries = [...folderSessions].sort((a, b) => b.updatedAt - a.updatedAt);
     // Scratch folders are not checkouts: no branch read and no worktree identity.
     const projectless = isProjectlessScope(projectId);
     const paths = projectless
@@ -329,7 +280,7 @@ export async function createSessionListRuntime(
         ...session,
         repo: project.name,
         branch: branch || undefined,
-        // Desktop rows keep the desktop's path spelling; compare normalized paths.
+        // Compare normalized paths: one folder can be spelled several ways.
         worktreeCwd:
           !projectless && session.cwd && !dependencies.desktop.samePath(session.cwd, project.cwd)
             ? session.cwd
@@ -400,13 +351,6 @@ export async function createSessionListRuntime(
         throw new Error("Project changed while reading its sessions.");
       }
     };
-    const local = projectless
-      ? { sessions: [], fingerprint: "" }
-      : await dependencies.desktop.listSnapshotAsync(
-          project.cwd,
-          projectId,
-          dependencies.providers,
-        );
     const cached = projectChangeCache.get(projectId);
     const paths = cached?.paths ?? [];
     // Reuse the lightweight branch TTL/singleflight even when this checkout
@@ -423,13 +367,12 @@ export async function createSessionListRuntime(
       siblingIds.map((id) => `${id}:${dependencies.engine.store.projectVersion(id)}`).join(","),
       project.cwd,
       project.name,
-      local.fingerprint,
       // A device reporting a draft written or sent rebuilds the list that marks it.
       String(draftPresence()?.version() ?? 0),
       JSON.stringify([...wakeSources]),
     ].join("\0");
-    // Desktop metadata/live state and watched Git revisions are scoped to the
-    // actual rows/paths of this project, not global activity on the machine.
+    // Watched Git revisions are scoped to the actual rows/paths of this project, not
+    // global activity on the machine.
     const key = `${prefix}\0${JSON.stringify(paths.map((cwd, index) => [cwd, branches[index]]))}`;
     const current = projectChangeCache.get(projectId);
     if (current && current.key === key && now - current.refreshed < PROJECT_LIST_SAFETY_MS) {
@@ -441,13 +384,7 @@ export async function createSessionListRuntime(
       await currentProject();
       return result;
     }
-    const promise = buildProjectSessionList(
-      project,
-      local.sessions,
-      prefix,
-      wakeSources,
-      siblingIds,
-    );
+    const promise = buildProjectSessionList(project, prefix, wakeSources, siblingIds);
     const entry = { key, refreshed: now, paths, bytes: 0, promise };
     // Map.set on an existing key keeps its old position; delete first so a rebuilt
     // project is also the newest entry.

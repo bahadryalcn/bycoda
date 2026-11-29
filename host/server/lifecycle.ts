@@ -169,7 +169,6 @@ export async function createLifecycleRuntime(
     | "logMonitors"
     | "tunnels"
     | "desktop"
-    | "desktopDelete"
     | "mobilePairing"
     | "conversationDesktop"
     | "hostNotes"
@@ -349,9 +348,7 @@ export async function createLifecycleRuntime(
       drain("logMonitors", async () => await dependencies.logMonitors.close());
       drain("tunnels", async () => await dependencies.tunnels.close());
       drain("desktop", async () => await dependencies.desktop.closeAsync());
-      drain("desktopDelete", () => dependencies.desktopDelete.close());
       drain("desktopGroupLock", () => dependencies.desktop.live.groupLock.close());
-      drain("desktopWriterTransfers", () => dependencies.desktop.live.closeWriterTransfers());
       drain("mobilePairing", () => dependencies.mobilePairing.close());
       drain("mobileLan", async () => await dependencies.mobileLan.close());
       drain("conversationDesktop", () => dependencies.conversationDesktop.close());

@@ -13,7 +13,6 @@ import { remoteSessionProject } from "../../../features/connections/model/sessio
 import { remoteSessionActions } from "../../../features/connections/model/remoteSessionActions";
 import {
   discardDraftSessionRecord,
-  shouldPersistSession,
   type SessionSummary,
 } from "../../../features/sessions/data/sessionStore";
 import { sessionsRef, setSessions } from "../../../features/sessions/model/sessionsStore";
@@ -105,17 +104,15 @@ export function useSessionDraftActions({
       const withoutDraft = removeSessionDraft(current, draftBlockId);
       if (!withoutDraft) return false;
 
-      if (!shouldPersistSession(withoutDraft)) {
-        pendingPersist.current.delete(sessionId);
-        lastPersisted.current.delete(sessionId);
-        lastPersistedUserBlock.current.delete(sessionId);
-        invalidateLoadedSession(sessionId);
-        setHistory((history) => history.filter((session) => session.id !== sessionId));
-        setStoredLinkedSessions((history) => history.filter((session) => session.id !== sessionId));
-        void discardDraftSessionRecord(sessionId).catch((error) => {
-          console.warn("App operation failed", error);
-        });
-      }
+      pendingPersist.current.delete(sessionId);
+      lastPersisted.current.delete(sessionId);
+      lastPersistedUserBlock.current.delete(sessionId);
+      invalidateLoadedSession(sessionId);
+      setHistory((history) => history.filter((session) => session.id !== sessionId));
+      setStoredLinkedSessions((history) => history.filter((session) => session.id !== sessionId));
+      void discardDraftSessionRecord(sessionId).catch((error) => {
+        console.warn("App operation failed", error);
+      });
 
       setSessions((sessions) =>
         sessions.map((session) =>

@@ -7,12 +7,7 @@ import {
 } from "react";
 import { registerWorktreeRemovalOwner } from "../../../features/source-control/model/worktreeRemovalControl";
 import type { setSessions } from "../../../features/sessions/model/sessionsStore";
-import {
-  flushSessionWrites,
-  shouldPersistSession,
-  upsertSession,
-  type SessionSummary,
-} from "../../../features/sessions/data/sessionStore";
+import { type SessionSummary } from "../../../features/sessions/data/sessionStore";
 import {
   flushSessionCheckpoint,
   notifyReviewChanged,
@@ -184,9 +179,7 @@ export function useWorktreeRemoval({
             entry.id === id ? stopped : entry,
           );
           setSessions(sessionsRef.current);
-          if (shouldPersistSession(stopped)) await upsertSession(stopped);
         }
-        await flushSessionWrites();
         assertCurrent();
         checkOpenWorktreeFiles(path);
         const removed = await removeWorktree(

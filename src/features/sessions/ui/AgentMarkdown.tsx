@@ -11,7 +11,6 @@ import { InlineMessage } from "../../../shared/ui/InlineError";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { CopyButton } from "../../../shared/ui/CopyButton";
 import { useLocale, useT } from "../../../shared/i18n";
-import { convertFileSrc } from "@tauri-apps/api/core";
 import { resolveNoteImagePath } from "../../notes/notes";
 import {
   openWorkspaceUrl,
@@ -740,8 +739,7 @@ function NoteAssetImage({
     if (src) return;
     let cancelled = false;
     void resolveNoteImagePath(asset)
-      .then((path) => {
-        const next = convertFileSrc(path);
+      .then((next) => {
         noteImageSrcCache.delete(asset);
         noteImageSrcCache.set(asset, next);
         while (noteImageSrcCache.size > 256) {

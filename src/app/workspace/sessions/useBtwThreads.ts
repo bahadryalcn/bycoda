@@ -50,7 +50,6 @@ export interface BtwThreadsDeps {
   btwRequestsRef: MutableRefObject<Map<string, { sessionId: string; controller: AbortController }>>;
   sessionsRef: MutableRefObject<Session[]>;
   setSessions: typeof setSessions;
-  persistSession: (session: Session | undefined) => void;
 }
 
 /** Side-question thread state: local updates, persistence, and the harness request. */
@@ -58,7 +57,6 @@ export function useBtwThreads({
   btwRequestsRef,
   sessionsRef,
   setSessions,
-  persistSession,
 }: BtwThreadsDeps): BtwThreadActions {
   const updateBtwThread = useCallback(
     (
@@ -93,10 +91,9 @@ export function useBtwThreads({
       if (!updatedSession) return undefined;
       sessionsRef.current = next;
       setSessions(next);
-      persistSession(updatedSession);
       return updatedSession;
     },
-    [persistSession, sessionsRef, setSessions],
+    [sessionsRef, setSessions],
   );
 
   const removeBtwThread = useCallback(
@@ -125,10 +122,9 @@ export function useBtwThreads({
       if (!updatedSession) return undefined;
       sessionsRef.current = next;
       setSessions(next);
-      persistSession(updatedSession);
       return updatedSession;
     },
-    [persistSession, sessionsRef, setSessions],
+    [sessionsRef, setSessions],
   );
 
   const runBtwRequest = useCallback(

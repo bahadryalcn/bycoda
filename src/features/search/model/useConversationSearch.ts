@@ -1,12 +1,8 @@
 import { errorText } from "../../../shared/lib/errors";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  cancelSessionSearch,
-  searchSessionContent,
-  type SessionContentResult,
-} from "../../sessions/data/sessionStore";
+import { searchSessionContent, type SessionContentResult } from "../../sessions/data/sessionStore";
 
-type Options = Omit<Parameters<typeof searchSessionContent>[0], "searchOwner" | "retryIndex">;
+type Options = Omit<Parameters<typeof searchSessionContent>[0], "retryIndex">;
 const EMPTY: SessionContentResult = {
   sessions: [],
   truncated: false,
@@ -39,15 +35,12 @@ export function useConversationSearch(enabled: boolean, options: Options, revisi
     if (retryIndexKey.current !== key) retryIndexKey.current = null;
     if (!enabled || !optionsRef.current.query.trim()) return;
     let cancelled = false;
-    let owner: string | null = null;
     let timer: ReturnType<typeof setTimeout>;
     let pollDelay = INDEX_POLL_MIN_MS;
     const requestOptions = optionsRef.current;
     // Background polls keep the committed result and loading state untouched, so the
     // spinner and aria-busy only reflect user-visible searches.
     const run = async (background = false) => {
-      const searchOwner = crypto.randomUUID();
-      owner = searchOwner;
       if (!background)
         setState((previous) => ({
           key,
@@ -61,7 +54,6 @@ export function useConversationSearch(enabled: boolean, options: Options, revisi
         if (retryCurrentIndex) retryIndexKey.current = null;
         const result = await searchSessionContent({
           ...requestOptions,
-          searchOwner,
           ...(retryCurrentIndex ? { retryIndex: true } : {}),
         });
         if (cancelled) return;
@@ -85,15 +77,13 @@ export function useConversationSearch(enabled: boolean, options: Options, revisi
           loading: false,
           attempt: retryTick,
         }));
-      } finally {
-        if (owner === searchOwner) owner = null;
       }
     };
     timer = setTimeout(() => void run(), 200);
     return () => {
+      // A late answer of this request is dropped; the Host's search is short.
       cancelled = true;
       clearTimeout(timer);
-      if (owner) void cancelSessionSearch(owner).catch(() => undefined);
     };
   }, [enabled, key, retryTick]);
 

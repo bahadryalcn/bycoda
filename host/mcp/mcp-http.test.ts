@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -31,13 +30,6 @@ afterEach(async () => {
 
 async function setup(providers: Parameters<typeof createHostServer>[1] = []) {
   const dir = mkdtempSync(join(tmpdir(), "bycoda-mcp-http-"));
-  const desktopPath = join(dir, "desktop.db");
-  vi.stubEnv("BYCODA_DESKTOP_DB", desktopPath);
-  const desktop = new DatabaseSync(desktopPath);
-  desktop.exec(
-    "CREATE TABLE notes(id TEXT PRIMARY KEY,slug TEXT NOT NULL UNIQUE,title TEXT NOT NULL,body TEXT NOT NULL DEFAULT '',tags_json TEXT NOT NULL DEFAULT '[]',source_session_id TEXT,source_cwd TEXT,slug_pending INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL)",
-  );
-  desktop.close();
   const store = new HostStore(join(dir, "host.db"));
   const project = await store.addProject(dir, "MCP test");
   const foreign = await store.addProject(join(dir, "foreign"), "Other");
@@ -105,7 +97,7 @@ async function setup(providers: Parameters<typeof createHostServer>[1] = []) {
     });
     return { status: res.status, headers: res.headers, body: (await res.json()) as any };
   };
-  return { store, engine, project, foreign, server, tokens, grant, rpc, send, url, desktopPath };
+  return { store, engine, project, foreign, server, tokens, grant, rpc, send, url };
 }
 
 it("requires owner authority and an exact Host project for native MCP configuration", async () => {
@@ -508,49 +500,6 @@ it("returns the same verified Host references through scoped RPC and external MC
   expect(denied.body.result.isError).toBe(true);
 });
 
-it("returns Native owner references from the mixed external catalog without migrating sessions", async () => {
-  const s = await setup(["codex"]);
-  const db = new DatabaseSync(s.desktopPath);
-  try {
-    db.exec(
-      "CREATE TABLE sessions(id TEXT PRIMARY KEY,cwd TEXT,harness TEXT,model TEXT,model_settings TEXT,provider_session_id TEXT,runtime_mode TEXT,title TEXT,blocks_json TEXT,created_at INTEGER,updated_at INTEGER,has_user_message INTEGER DEFAULT 1,is_draft INTEGER DEFAULT 0); CREATE TABLE native_authority_identity(id INTEGER PRIMARY KEY,source_store_id TEXT,source_profile_id TEXT); INSERT INTO native_authority_identity VALUES(1,'native-store','native-profile')",
-    );
-    db.prepare(
-      "INSERT INTO sessions(id,cwd,harness,model,runtime_mode,title,blocks_json,created_at,updated_at) VALUES(?,?,'codex','fixture','supervised',?,?,1,1)",
-    ).run(
-      "native-target",
-      s.project.cwd,
-      "Native title",
-      JSON.stringify([{ id: "native-turn", role: "user", text: "Read without migration" }]),
-    );
-    const { token } = await s.grant({ conversation: ["read"] });
-    const list = await s.send(token, "tools/call", {
-      name: "conversation_sessions_list",
-      arguments: {},
-    });
-    const rows = JSON.parse(list.body.result.content[0].text).sessions;
-    expect(parseLocalSessionLink(rows[0].link)?.locator).toEqual({
-      kind: "native",
-      sourceStoreId: "native-store",
-      sourceProfileId: "native-profile",
-      sessionId: "native-target",
-    });
-    const reply = await s.send(token, "tools/call", {
-      name: "conversation_sessions_read",
-      arguments: { sessionId: "native-target" },
-    });
-    const page = JSON.parse(reply.body.result.content[0].text);
-    expect(page.link).toBe(rows[0].link);
-    expect(parseLocalSessionLink(page.turns[0].link)?.turnId).toBe("native-turn");
-    expect(await s.store.sessionAuthority("native-target")).toBeUndefined();
-    expect(db.prepare("SELECT title FROM sessions WHERE id='native-target'").get()?.title).toBe(
-      "Native title",
-    );
-  } finally {
-    db.close();
-  }
-});
-
 it("rechecks owner authority after token creation preparation without blocking revocation", async () => {
   const s = await setup();
   const owner = await s.store.issueDevice("Revoked MCP owner");
@@ -645,14 +594,11 @@ describe("Streamable HTTP MCP", () => {
       expect(result.status).toBe(401);
       expect(result.headers.get("X-Bycoda-Auth-Stage")).toBeNull();
       expect(call).toHaveBeenCalledTimes(1);
-      const db = new DatabaseSync(s.desktopPath);
-      try {
-        expect(
-          db.prepare("SELECT body FROM notes WHERE id = ?").get("committed-before-auth-loss"),
-        ).toEqual({ body: "Do not replay" });
-      } finally {
-        db.close();
-      }
+      expect(
+        await s.store.db
+          .prepare("SELECT body FROM notes WHERE id = ?")
+          .get("committed-before-auth-loss"),
+      ).toEqual({ body: "Do not replay" });
     } finally {
       call.mockRestore();
       get.mockRestore();

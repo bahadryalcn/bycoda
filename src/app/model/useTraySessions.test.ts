@@ -30,7 +30,8 @@ vi.mock("@tauri-apps/api/event", () => ({
 vi.mock("@tauri-apps/api/webviewWindow", () => ({
   getCurrentWebviewWindow: () => ({ label: "window-2" }),
 }));
-vi.mock("../../platform/tauri/platform", () => ({
+vi.mock("../../platform/tauri/platform", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../platform/tauri/platform")>()),
   get IS_MAC() {
     return api.mac;
   },

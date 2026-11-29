@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newSession, type Session } from "../../../features/sessions/model/session";
 import { planTurnKey } from "../../../features/sessions/model/plan";
 import { changedBlocks } from "../../../features/sessions/model/blockChanges";
-import { sanitizeSessionForPersist } from "../../../features/sessions/data/sessionStore";
 import { previewFromTool, streamDeltaFromEvent } from "../providers/claude/claudeProtocol";
 import { snapshotRemainder } from "./streamText";
 import {
@@ -300,7 +299,7 @@ it("keeps retained code through result updates and persisted history", () => {
     status: "completed",
     detail: "File written",
   });
-  expect(sanitizeSessionForPersist(session).blocks[0].tool?.preview?.inspection).toEqual({
+  expect(session.blocks[0].tool?.preview?.inspection).toEqual({
     kind: "content",
     text: "saved-code-marker",
   });
@@ -526,7 +525,6 @@ describe("streamed markdown", () => {
     const start = { type: "image.generationStarted", itemId: "image_1", aspectRatio: 0.8 } as const;
     const running = applyHarnessEvent(newSession("codex", "/tmp"), start);
     expect(applyHarnessEvent(running, start)).toBe(running);
-    expect(sanitizeSessionForPersist(running).blocks).toEqual(running.blocks);
     const reply = applyHarnessEvent(running, { type: "message.delta", text: "Here it comes." });
     const result = {
       type: "image.generated",
@@ -1354,14 +1352,8 @@ describe("plan keys", () => {
       text: "# Old plan",
     });
 
-    // The key is saved with the transcript, so it survives the restart.
-    const saved = sanitizeSessionForPersist(session);
-    expect(saved.blocks.find((block) => block.role === "plan")?.plan?.key).toBe(
-      session.blocks.find((block) => block.role === "plan")?.plan?.key,
-    );
-
     // Second run: the counter is back to 1 and the user plans again.
-    let reopened: Session = { ...session, blocks: saved.blocks };
+    let reopened: Session = session;
     reopened = appendUser(reopened, "plan the follow-up");
     reopened = applyHarnessEvent(reopened, {
       type: "plan",
@@ -1791,12 +1783,6 @@ describe("clarifying questions", () => {
       ],
     });
     expect(session.blocks.at(-1)?.startedAt).toBeUndefined();
-    expect(sanitizeSessionForPersist(session).blocks.at(-1)?.text).toBe(
-      session.blocks.at(-1)?.text,
-    );
-    expect(sanitizeSessionForPersist(session).blocks.at(-1)?.questionAnswers).toEqual(
-      session.blocks.at(-1)?.questionAnswers,
-    );
     expect(applyHarnessEvent(session, event)).toBe(session);
   });
 

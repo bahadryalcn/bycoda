@@ -15389,5 +15389,7 @@
   "Animated chat and live backgrounds hold still while another app is in front.": "別のアプリが前面にある間、アニメーションするチャット背景とライブ背景を静止します。",
   "Decorative animations are off.": "装飾アニメーションはオフです。",
   "Panel and menu blur": "パネルとメニューのぼかし",
-  "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "メニュー、ポップオーバー、ダイアログ、フローティングパネルの背後のすりガラス効果。0 では不透明に表示します。"
+  "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "メニュー、ポップオーバー、ダイアログ、フローティングパネルの背後のすりガラス効果。0 では不透明に表示します。",
+  "The workspace is switching. Send again in a moment.": "ワークスペースを切り替えています。少し待ってからもう一度送信してください。",
+  "Refresh this note before linking it.": "リンクする前にこのメモを更新してください。"
 }

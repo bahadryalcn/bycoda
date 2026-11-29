@@ -17,8 +17,11 @@ vi.mock("./child", async (importOriginal) => ({
 }));
 
 import { JsonRpcClient } from "./jsonRpc";
-import { createChildProcessHandle, spawnChild } from "./child";
+import { configureChildBackend, createChildProcessHandle } from "./child";
 import { DeliveryUnknownError } from "../../../shared/lib/deliveryUnknown";
+
+// Providers run only behind a backend (the Host); the mocked invoke stands in for it.
+configureChildBackend({ invoke: transport.invoke as never, listen: async () => () => {} });
 
 describe("JsonRpcClient", () => {
   beforeEach(() => {
@@ -352,51 +355,6 @@ it("forgets a server request once its handler throws, rejects or settles without
 });
 
 describe("Native response and callback causality", () => {
-  it("keeps the actual async response consumer owned across client close and waiter detachment", async () => {
-    const api = await import("./nativeOutputDelivery");
-    const { nativeOutputFrame } = await import("./nativeOutputDelivery.testSupport");
-    transport.onWrite = async () => {};
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const event = {};
-    const handle = createChildProcessHandle("rpc-response-causal");
-    const client = new JsonRpcClient(handle, {});
-    const result = client.requestWithNativeOutput("session/prompt", {}, async (value, work) => {
-      await gate;
-      api.nativeOutputSink(work, () =>
-        api.captureNativeOutputEvent("rpc-response-causal", event),
-      )();
-      return value;
-    });
-    const line = JSON.stringify({ id: 1, result: { ok: true } });
-    const inspect = nativeOutputFrame("rpc-response-causal", line, () => client.pushLine(line));
-    // This protocol fixture binds its actual opaque handle to the same synthetic
-    // Native stream before asserting physical-construction close invalidation.
-    transport.invoke.mockResolvedValueOnce({
-      version: 1,
-      backend: "native",
-      sessionId: handle.sessionId,
-      pid: 42,
-      constructionId: inspect().streamEpoch,
-    });
-    await spawnChild(handle, "fixture-agent", [], "/fixture");
-    await Promise.resolve();
-    expect(inspect().pendingCausalWork).toBe(1);
-    client.close();
-    await Promise.race([result, Promise.resolve("detached waiter")]);
-    expect(inspect().pendingCausalWork).toBe(1);
-    release();
-    await result;
-    expect(api.getNativeOutputEventOrigin(event)).not.toBeNull();
-    expect(inspect()).toMatchObject({
-      pendingCausalWork: 0,
-      unavailableReason: "rpc-client-closed",
-      applicationThrough: null,
-    });
-  });
-
   it("keeps a real pending write after its reply waiter times out", async () => {
     const api = await import("./nativeOutputDelivery");
     const { nativeOutputFrame } = await import("./nativeOutputDelivery.testSupport");

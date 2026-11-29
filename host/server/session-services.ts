@@ -7,7 +7,6 @@ import {
 import { parseRemoteAttachments, resolveAttachments } from "../attachments/attachments";
 import { browseHostDirectories, createHostDirectory } from "../browser/browse";
 import { initializeEmptyProjectRepository } from "../git/git-init";
-import { DesktopCommandDelivery } from "../desktop/desktop-command-delivery";
 import { hostGitExec } from "../git/git-exec-pool";
 import { dirname } from "node:path";
 import { mkdir, rm, stat } from "node:fs/promises";
@@ -26,7 +25,6 @@ import {
   withHead,
 } from "../sessions/transcriptPage";
 import type { ServerBindings } from "./bindings";
-import { DESKTOP_RUN_ID } from "./support";
 import { clientMessageQueue } from "../sessions/client-message-queue";
 import { assertDomainAuthority } from "../domains/context";
 import { readInlineVisual } from "../conversation/inline-visual-store";
@@ -39,11 +37,6 @@ export function createSessionServicesRuntime(
     | "engine"
     | "projectSessionList"
     | "readSessionView"
-    | "catchUp"
-    | "desktopWatch"
-    | "desktopView"
-    | "desktopSync"
-    | "desktopRecheckMs"
     | "transcriptPages"
     | "transfers"
     | "revisionWaits"
@@ -107,20 +100,6 @@ export function createSessionServicesRuntime(
       sessionSync: (id, revision, signal) =>
         dependencies.engine.store.sessionSync(id, revision, signal),
       readView: dependencies.readSessionView,
-      catchUp: async (id, signal) => {
-        // Only a stored desktop copy can be newer; the refresh would load the session to learn that.
-        const metadata = await dependencies.engine.store
-          .sessionReadMetadata(id)
-          .catch(() => undefined);
-        if (metadata && !metadata.desktop) return;
-        await dependencies.catchUp(id, undefined, signal);
-      },
-    },
-    nativeProjection: {
-      watch: (id, fresh, signal) => dependencies.desktopWatch(id, fresh, signal, true),
-      view: dependencies.desktopView,
-      sync: dependencies.desktopSync,
-      recheckMs: dependencies.desktopRecheckMs,
     },
     visuals: {
       contains: (blocks, id) => inlineVisualIds({ blocks }).includes(id),
@@ -152,7 +131,6 @@ export function createSessionServicesRuntime(
     environmentId: dependencies.engine.store.environmentId,
     transaction: (work) => dependencies.engine.store.transaction(work, "critical"),
     sessionStatus: dependencies.queueSessionKnown,
-    desktopWatch: dependencies.desktopWatch,
     queues: {
       get: (id) => dependencies.sessionQueues.get(id),
       serve: (...args) => dependencies.sessionQueues.serve(...args),
@@ -179,21 +157,10 @@ export function createSessionServicesRuntime(
           )
         : execute();
     };
-  const desktopCommandDelivery = new DesktopCommandDelivery(
-    dependencies.desktop.live,
-    dependencies.engine.store,
-  );
   const questionBinding = async (sessionId: string, runId: string, requestId: number) => {
     const view = await dependencies.readSessionView(sessionId);
-    // A live desktop may own a Host-backed conversation whose native transcript
-    // is unavailable here. Its authenticated original heartbeat owns the prompt.
-    const desktopQuestion =
-      runId === DESKTOP_RUN_ID && dependencies.desktop.live.busyClient(sessionId)
-        ? dependencies.desktop.live.overlay(sessionId)?.patch.pendingQuestion
-        : undefined;
-    const question = desktopQuestion ?? view.session.pendingQuestion;
-    const currentRun = desktopQuestion ? DESKTOP_RUN_ID : view.runId;
-    if (currentRun !== runId || question?.requestId !== requestId || !question.occurrenceId)
+    const question = view.session.pendingQuestion;
+    if (view.runId !== runId || question?.requestId !== requestId || !question.occurrenceId)
       throw new Error("The original question is no longer available");
     return question.occurrenceId;
   };
@@ -226,7 +193,6 @@ export function createSessionServicesRuntime(
     sessionService,
     sessionQueueService,
     queueOperation,
-    desktopCommandDelivery,
     questionBinding,
     bindQuestionUpload,
   };

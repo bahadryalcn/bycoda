@@ -18,6 +18,18 @@ import { DECISION_INSTALL_CAPABILITY } from "../../src/shared/model/host-contrac
 import { DEVICE_VIEWER_CAPABILITY } from "../../src/shared/model/host-contracts/native-devices";
 import { DELEGATION_MESSAGES_STREAM } from "../../src/shared/model/host-contracts/delegation";
 import { HOST_USAGE_ROWS } from "../../src/shared/model/host-contracts/usage-rows";
+import { COMPOSER_DRAFTS_CAPABILITY } from "../../src/shared/model/host-contracts/composer-drafts";
+import { DESKTOP_IMPORT_CAPABILITY } from "../../src/shared/model/host-contracts/desktop-import";
+import { EDITOR_DRAFTS_CAPABILITY } from "../../src/shared/model/host-contracts/editor-drafts";
+import { HARNESS_COMMAND_CAPABILITY } from "../../src/shared/model/host-contracts/harness-command";
+import { SESSIONS_FEED_CAPABILITY } from "../../src/shared/model/host-contracts/session-feed";
+import { USAGE_TURNS_CAPABILITY } from "../../src/shared/model/host-contracts/usage-turns";
+import { ORCHESTRATION_RUNS_CAPABILITY } from "../../src/shared/model/host-contracts/orchestration-runs";
+import { WORKTREE_SESSIONS_CAPABILITY } from "../../src/shared/model/host-contracts/worktree-sessions";
+import { SESSIONS_IMPORT_CAPABILITY } from "../../src/shared/model/host-contracts/session-import";
+import { SESSIONS_SEARCH_CAPABILITY } from "../../src/shared/model/host-contracts/session-search";
+import { NOTES_ASSETS_CAPABILITY } from "../../src/shared/model/host-contracts/notes-assets";
+import { SESSION_REMINDERS_CAPABILITY } from "../../src/shared/model/host-contracts/session-reminders";
 import { HOST_ADDITIONAL_DIRS_CAPABILITY } from "../../src/shared/model/host-contracts/session-additional-dirs";
 import { GITHUB_WORK_ITEMS } from "../../src/shared/model/host-contracts/work-items";
 import { WORK_COMPOSE_CAPABILITY } from "../../src/shared/model/host-contracts/work-draft";
@@ -275,11 +287,9 @@ export function createEnvironmentRuntime(
         "sessions.desktopLive",
         "assistant.ownerActive",
         "drafts.presence.list.v1",
-        "sessions.desktop-writer-retirement.v1",
         "sessions.host-writer-retirement.v1",
         "sessions.queue",
         "sessions.queue.lease",
-        "sessions.runLease",
         "sync",
         "automations",
         "automations.host-migration",
@@ -330,6 +340,18 @@ export function createEnvironmentRuntime(
         "usage.planShare.v1",
         "usage.quotaHistory.v1",
         HOST_USAGE_ROWS,
+        COMPOSER_DRAFTS_CAPABILITY,
+        SESSION_REMINDERS_CAPABILITY,
+        NOTES_ASSETS_CAPABILITY,
+        DESKTOP_IMPORT_CAPABILITY,
+        EDITOR_DRAFTS_CAPABILITY,
+        SESSIONS_SEARCH_CAPABILITY,
+        SESSIONS_FEED_CAPABILITY,
+        HARNESS_COMMAND_CAPABILITY,
+        USAGE_TURNS_CAPABILITY,
+        ORCHESTRATION_RUNS_CAPABILITY,
+        WORKTREE_SESSIONS_CAPABILITY,
+        SESSIONS_IMPORT_CAPABILITY,
         "pullRequests.link.v1",
         "providers.center.read",
         "providers.desktop.v1",

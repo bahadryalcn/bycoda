@@ -51,6 +51,11 @@ vi.mock("../../core/child", () =>
     writeChild,
     readHarnessTaskOutput,
     invokeProviderCommand,
+    runProviderCommand: (backend: { command: string; args?: Record<string, unknown> }) =>
+      (invokeProviderCommand as (command: string, args?: unknown) => Promise<unknown>)(
+        backend.command,
+        backend.args,
+      ),
   }),
 );
 

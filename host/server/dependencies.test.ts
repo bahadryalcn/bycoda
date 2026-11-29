@@ -48,27 +48,4 @@ describe("server composition closure bindings", () => {
     expect(http.closing).toBe(true);
     expect(acceptedRequest.closing()).toBe(true);
   });
-
-  it("retains the current heartbeat barrier across asynchronous lease updates", async () => {
-    let effects = Promise.resolve();
-    const dependencies = bind(
-      { heartbeatEffects: () => effects },
-      {
-        heartbeatEffects: (value) => {
-          effects = value;
-        },
-      },
-    );
-    const events: string[] = [];
-    dependencies.heartbeatEffects = dependencies.heartbeatEffects.then(() => {
-      events.push("accepted heartbeat");
-    });
-    effects = effects.then(() => {
-      events.push("next heartbeat");
-    });
-
-    expect(dependencies.heartbeatEffects).toBe(effects);
-    await dependencies.heartbeatEffects;
-    expect(events).toEqual(["accepted heartbeat", "next heartbeat"]);
-  });
 });

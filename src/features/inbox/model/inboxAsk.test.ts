@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { inboxAskKey, inboxAskPrompt } from "./inboxAsk";
 import type { InboxItem } from "./githubTasks";
 import { newSession } from "../../sessions/model/session";
-import { shouldPersistSession, upsertSession } from "../../sessions/data/sessionStore";
+import { shouldPersistSession } from "../../sessions/data/sessionStore";
 import {
   collectWorkspaceSnapshot,
   hydrateWorkspaceSnapshot,
@@ -70,7 +70,7 @@ describe("inbox sessions", () => {
     }
   });
 
-  it("never persists Ask, including real messages and a running provider thread", async () => {
+  it("never persists Ask, including real messages and a running provider thread", () => {
     const session = {
       ...newSession("codex", "/project"),
       inboxAsk: context,
@@ -79,7 +79,6 @@ describe("inbox sessions", () => {
       blocks: [{ id: "u1", role: "user" as const, text: "Explain the PR" }],
     };
     expect(shouldPersistSession(session)).toBe(false);
-    expect(await upsertSession(session)).toBeNull();
     expect(inFlightRefs([session], [])).toEqual([]);
     expect(workspaceFromResumed([session])).toBeNull();
   });

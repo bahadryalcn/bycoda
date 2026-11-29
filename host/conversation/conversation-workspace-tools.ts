@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { HostStore } from "../store";
-import type { HostNotesAccess } from "../host-notes-async";
+import type { HostNotes } from "../notes/host-notes";
 import type { HostAutomations } from "../automations/automations";
 import type { ProviderInboxBridge } from "../providers/provider-inbox";
 import type {
@@ -41,7 +41,7 @@ export class ConversationWorkspaceTools {
   private pendingWrites = new Map<string, { signature: string; promise: Promise<unknown> }>();
   constructor(
     private readonly store: HostStore,
-    private readonly notes: HostNotesAccess,
+    private readonly notes: HostNotes,
     private readonly automations: HostAutomations,
     private readonly inbox: ProviderInboxBridge,
     private readonly attentionInbox: (

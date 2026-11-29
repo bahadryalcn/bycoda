@@ -1,5 +1,4 @@
 import { projectKey } from "../../../shared/lib/paths";
-import { hostSessionShellSummaries } from "../../connections/public/sessionExecutionBinding";
 import {
   countSessions,
   listSessionPage,
@@ -9,7 +8,7 @@ import {
   type SessionListQuery,
   type SettledMark,
 } from "./sessionListFeed";
-import { normalizeSummary, type SessionSummary } from "./sessionStore";
+import type { SessionSummary } from "./sessionStore";
 
 export const CATALOG_PAGE_SIZE = 30;
 const POLL_MS = 2000;
@@ -25,7 +24,7 @@ export type CatalogSegmentState = {
 export type CatalogQuery = { since?: number; title?: string; archived?: boolean };
 export type CatalogGroup = { cwd: string; count: number; latestActivityAt: number };
 export type CatalogSnapshot = {
-  /** Union of the loaded segments and the Host-owned shells. */
+  /** The loaded segments. */
   stored: SessionSummary[];
   /** Local groups per stored cwd (unpinned, not settled, since and title applied). */
   groups: CatalogGroup[];
@@ -92,17 +91,14 @@ function sameSnapshot(a: CatalogSnapshot, b: CatalogSnapshot): boolean {
   return sameSummaryRows(a.stored, b.stored);
 }
 
-const activityAt = (row: { updatedAt: number; lastActivityAt?: number }) =>
-  row.lastActivityAt ?? row.updatedAt;
-
 type Listeners = {
   onChange: (snapshot: CatalogSnapshot) => void;
   onError: (cause: unknown | null) => void;
 };
 
 /**
- * Paged, change-fed view of the local session store: the pinned rows, a flat list, the Settled
- * shelf and one segment per project, each a loaded prefix of the keyset-ordered native list.
+ * Paged, change-fed view of the Host session list: the pinned rows, a flat list, the Settled
+ * shelf and one segment per project, each a loaded prefix of the keyset-ordered Host list.
  * A revision poll re-queries the loaded prefixes from the top when the store changes.
  */
 export class SessionCatalog {
@@ -402,18 +398,7 @@ export class SessionCatalog {
     }
     let stored = rows;
     if (keepStored) stored = this.last.stored;
-    else {
-      const { since, title, archived } = this.query;
-      const needle = title?.toLowerCase();
-      for (const row of hostSessionShellSummaries()) {
-        if (ids.has(row.id) || !!row.archived !== !!archived) continue;
-        if (!row.pinned && since !== undefined && activityAt(row) < since) continue;
-        if (needle && !row.title.toLowerCase().includes(needle)) continue;
-        ids.add(row.id);
-        stored.push(normalizeSummary(row));
-      }
-      if (sameSummaryRows(this.last.stored, stored)) stored = this.last.stored;
-    }
+    else if (sameSummaryRows(this.last.stored, stored)) stored = this.last.stored;
     const next: CatalogSnapshot = {
       stored,
       groups: this.groups,

@@ -14,7 +14,9 @@ import { EditorView } from "@codemirror/view";
 import { SessionNotesPanel } from "./SessionNotesPanel";
 
 const invoke = vi.hoisted(() => vi.fn());
+// One fake serves every Host RPC the panel makes; linking a note is a get plus an upsert.
 vi.mock("@tauri-apps/api/core", () => ({ invoke, isTauri: () => false }));
+vi.mock("../../connections/public/localHost", () => ({ localHostRequest: invoke }));
 /** A note row in the switch-note dropdown, found by its visible title (the title is a shared
  *  tooltip now, not a native title attribute). */
 function noteRow(title: string): HTMLButtonElement | null {
@@ -51,10 +53,9 @@ beforeEach(() => {
   invoke.mockReset();
   invoke.mockImplementation(
     async (command: string, args?: { note: NoteUpsert; id: string; sessionId: string }) => {
-      if (command === "notes_list" || command === "notes_list_summaries")
-        return stored.map((note) => ({ ...note }));
-      if (command === "notes_get") return stored.find((note) => note.id === args?.id) ?? null;
-      if (command === "notes_upsert") {
+      if (command === "notes.list") return { notes: stored.map((note) => ({ ...note })) };
+      if (command === "notes.get") return stored.find((note) => note.id === args?.id) ?? null;
+      if (command === "notes.upsert") {
         const input = args!.note;
         const existing = stored.find((note) => note.id === input.id);
         const saved: Note = {
@@ -69,15 +70,7 @@ beforeEach(() => {
         stored = [saved, ...stored.filter((note) => note.id !== saved.id)];
         return saved;
       }
-      if (command === "notes_link_session") {
-        const saved = {
-          ...stored.find((note) => note.id === args!.id)!,
-          sourceSessionId: args!.sessionId,
-        };
-        stored = stored.map((note) => (note.id === saved.id ? saved : note));
-        return saved;
-      }
-      if (command === "notes_delete") {
+      if (command === "notes.delete") {
         stored = stored.filter((note) => note.id !== args!.id);
         return;
       }
@@ -113,7 +106,7 @@ it("persists inline title edits and restores the saved title after a rejected re
   expect(stored.find((note) => note.sourceSessionId === sessionId)?.title).toBe("Inline title");
   const save = invoke.getMockImplementation()!;
   invoke.mockImplementation((command, args) =>
-    command === "notes_upsert" ? Promise.reject(new Error("Write failed")) : save(command, args),
+    command === "notes.upsert" ? Promise.reject(new Error("Write failed")) : save(command, args),
   );
   await act(async () => titleButton().click());
   await input(
@@ -341,17 +334,11 @@ it("opens the dropdown without waiting for a pending save or fetching the list a
     body().focus();
     body().blur();
   });
-  const listCalls = invoke.mock.calls.filter(
-    ([command]) => command === "notes_list" || command === "notes_list_summaries",
-  ).length;
+  const listCalls = invoke.mock.calls.filter(([command]) => command === "notes.list").length;
   await click("Switch note");
   expect(button("Switch note").getAttribute("aria-expanded")).toBe("true");
   expect(noteRow("Project plan")).not.toBeNull();
-  expect(
-    invoke.mock.calls.filter(
-      ([command]) => command === "notes_list" || command === "notes_list_summaries",
-    ),
-  ).toHaveLength(listCalls);
+  expect(invoke.mock.calls.filter(([command]) => command === "notes.list")).toHaveLength(listCalls);
   await act(async () => finish({ ...stored[0], body: "Pending draft" }));
 });
 
@@ -398,7 +385,7 @@ it("shows a load error without creating an empty document on failed reads", asyn
   expect(container.querySelector('[role="alert"]')?.textContent).not.toContain("Disk unavailable");
   await click("Details");
   expect(document.body.textContent).toContain("Disk unavailable");
-  expect(invoke.mock.calls.some(([command]) => command === "notes_upsert")).toBe(false);
+  expect(invoke.mock.calls.some(([command]) => command === "notes.upsert")).toBe(false);
   await click("Retry");
   await click("New note");
   expect(body().value).toBe("");
@@ -407,7 +394,7 @@ it("preserves an unsaved body across close and reopen after persistent write fai
   await render();
   const original = invoke.getMockImplementation()!;
   invoke.mockImplementation((command, args) =>
-    command === "notes_upsert" ? Promise.reject(new Error("Disk full")) : original(command, args),
+    command === "notes.upsert" ? Promise.reject(new Error("Disk full")) : original(command, args),
   );
   await input(body(), "Irreplaceable draft");
   await act(async () => {
@@ -433,7 +420,7 @@ it("continues editing and deleting the recovered copy while the original still e
   const own = stored.find((note) => note.sourceSessionId === sessionId)!;
   const original = invoke.getMockImplementation()!;
   invoke.mockImplementation((command, args) =>
-    command === "notes_upsert" && args.note.id === own.id
+    command === "notes.upsert" && args.note.id === own.id
       ? Promise.reject(new Error("Original write failed"))
       : original(command, args),
   );
@@ -471,7 +458,7 @@ it.each([false, true])(
       release = resolve;
     });
     invoke.mockImplementation(async (command, args) => {
-      if (command === "notes_upsert") {
+      if (command === "notes.upsert") {
         if (args.note.id === own.id)
           throw new Error(
             args.note.body === "Newer unsaved draft"
@@ -537,9 +524,9 @@ it.each(["copy", "create"])(
     const original = invoke.getMockImplementation()!;
     let failRecovery = true;
     invoke.mockImplementation((command, args) => {
-      if (command === "notes_image_path")
-        return Promise.resolve("C:/app/note-assets/original/image.png");
-      if (command === "notes_save_image") {
+      if (command === "notes.images.read")
+        return Promise.resolve({ mimeType: "image/png", dataBase64: "aW1hZ2U=" });
+      if (command === "notes.images.save") {
         if (failRecovery && failure === "copy")
           return Promise.reject(new Error("Image copy failed"));
         return Promise.resolve({
@@ -548,14 +535,14 @@ it.each(["copy", "create"])(
         });
       }
       if (
-        command === "notes_upsert" &&
+        command === "notes.upsert" &&
         args.note.expectedUpdatedAt === 0 &&
         failRecovery &&
         failure === "create"
       )
         return Promise.reject(new Error("Recovery creation failed"));
       if (
-        command === "notes_upsert" &&
+        command === "notes.upsert" &&
         args.note.expectedUpdatedAt !== 0 &&
         !stored.some((note) => note.id === args.note.id)
       )
@@ -610,7 +597,7 @@ it.each([false, true])(
     });
     expect(stored.find((note) => note.id === own.id)?.tags).toEqual(["new"]);
     const calls = invoke.mock.calls.filter(
-      ([command, args]) => command === "notes_upsert" && args.note.id === own.id,
+      ([command, args]) => command === "notes.upsert" && args.note.id === own.id,
     );
     expect(calls.at(-1)?.[1].note).toMatchObject({ tags: ["new"], expectedUpdatedAt: 901 });
   },
@@ -627,7 +614,7 @@ it("retains metadata received while a previous save response is pending", async 
   let started = false;
   invoke.mockImplementation(async (command, args) => {
     const result = await original(command, args);
-    if (command === "notes_upsert" && args.note.id === own.id && !started) {
+    if (command === "notes.upsert" && args.note.id === own.id && !started) {
       started = true;
       await pending;
     }
@@ -657,7 +644,7 @@ it("retains metadata received while a previous save response is pending", async 
     tags: ["new"],
   });
   expect(
-    invoke.mock.calls.filter(([command]) => command === "notes_upsert").at(-1)?.[1].note
+    invoke.mock.calls.filter(([command]) => command === "notes.upsert").at(-1)?.[1].note
       .expectedUpdatedAt,
   ).toBe(902);
 });
@@ -694,7 +681,7 @@ it("isolates failed drafts across conversations", async () => {
   await render();
   const original = invoke.getMockImplementation()!;
   invoke.mockImplementation((command, args) =>
-    command === "notes_upsert" &&
+    command === "notes.upsert" &&
     args?.note?.id === stored.find((note) => note.sourceSessionId === sessionId)?.id
       ? Promise.reject(new Error("Disk full"))
       : original(command, args),

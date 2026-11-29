@@ -162,8 +162,7 @@ function routeFor(session: Session): Route {
       occurrenceSupported,
       sessionGrantSupported:
         remote?.actions.sessionApprovalGrantsSupported === true &&
-        sourceValue?.snapshot.status === "running" &&
-        sourceValue.snapshot.executionOwner !== "desktop",
+        sourceValue?.snapshot.status === "running",
       unavailable:
         !remote ||
         typeof remote.actions.approve !== "function" ||

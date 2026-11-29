@@ -2,29 +2,31 @@
 //! probe; otherwise every later privacy or service call fails until restart.
 use super::super::tests::{accept, hello, next, result, Server};
 use super::*;
-use serde_json::json;
+use serde_json::{json, Value};
+
+const METHOD: &str = "native.services.assistant.presence.get";
+
+fn presence() -> Value {
+    json!({"state":"present","setupComplete":true})
+}
 
 #[test]
 fn blocked_native_lane_reopens_only_after_retry_for_its_machine() {
     let server = Server::spawn(|listener| async move {
         let mut stale = accept(&listener).await;
-        hello(&mut stale, &["native.activity.end"], "different.host").await;
+        hello(&mut stale, &[METHOD], "different.host").await;
         drop(stale);
         let mut socket = accept(&listener).await;
-        hello(&mut socket, &["native.activity.end"], "host.1").await;
+        hello(&mut socket, &[METHOD], "host.1").await;
         let request = next(&mut socket).await;
-        assert_eq!(request["method"], "native.activity.end");
-        result(&mut socket, &request, json!({"acknowledged":true})).await;
+        assert_eq!(request["method"], METHOD);
+        result(&mut socket, &request, presence()).await;
     });
     let profile = NativeProfileBroker::default();
-    let caller = profile.capture_workspace(server.route()).unwrap();
+    let caller = profile.capture_service(server.route()).unwrap();
     let end_activity = || {
         caller
-            .begin(
-                "native.activity.end",
-                json!({"activityId":"fixture"}),
-                RequestOptions::default(),
-            )
+            .begin(METHOD, json!({}), RequestOptions::default())
             .and_then(NativeProfilePending::wait)
     };
     assert_eq!(end_activity().err().unwrap().code, "RPC_WS_BLOCKED");
@@ -39,6 +41,6 @@ fn blocked_native_lane_reopens_only_after_retry_for_its_machine() {
     profile.retry_blocked_machine("machine.1");
     assert!(!profile.machine_blocked("machine.1"));
     let (value, _guard) = end_activity().unwrap().into_guarded();
-    assert_eq!(value, json!({"acknowledged":true}));
+    assert_eq!(value, presence());
     profile.shutdown();
 }

@@ -3,21 +3,14 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
-use std::process::Command;
 use std::sync::{Arc, Mutex, OnceLock};
 use tauri::AppHandle;
 use tauri::Manager;
 
 #[path = "assistant/assistant_background_effect.rs"]
 mod assistant_background_effect;
-#[path = "assistant/assistant_native_note_baseline.rs"]
-mod assistant_native_note_baseline;
 #[path = "assistant/assistant_notification_owner.rs"]
 mod assistant_notification_owner;
-#[path = "assistant/assistant_observation_publisher.rs"]
-mod assistant_observation_publisher;
-mod delegation_readiness;
 mod management_actions;
 pub(crate) use management_actions::MANAGEMENT_APPROVAL_ACTIONS;
 mod owner_approval;
@@ -151,16 +144,6 @@ fn execute_desktop_request_inner(
         }
         if action == "inbox.room.execute" {
             return room_inbox::execute(app, request, issuer, taken);
-        }
-        if action == "observations.native.baseline"
-            || action == "observations.native.projectBaseline"
-        {
-            return assistant_native_note_baseline::capture(app, request, issuer, taken);
-        }
-        if action == "observations.native.complete"
-            || action == "observations.native.projectComplete"
-        {
-            return assistant_native_note_baseline::complete_server(app, request, issuer, taken);
         }
         if matches!(action, "delegation.grants" | "delegation.call") {
             return crate::remote::assistant_room_delegation::room_tool(
@@ -357,17 +340,7 @@ fn execute_desktop_request_inner(
         return servers::call(app, action, input);
     }
     if matches!(action, "checkpoints.status" | "checkpoints.diff") {
-        return crate::checkpoint::conversation_checkpoint_read(
-            app,
-            action,
-            input["sessionId"]
-                .as_str()
-                .ok_or("Checkpoint session required")?,
-            request["cwd"]
-                .as_str()
-                .ok_or("Project directory required")?,
-            input["relative"].as_str(),
-        );
+        return Err("Checkpoints are owned by the Host".into());
     }
     if action.starts_with("ui.")
         || matches!(
@@ -1264,129 +1237,6 @@ pub(crate) fn inbox_approval_message(operation: &Value, cwd: &str) -> Result<Str
     Ok(format!("An agent requests this external Inbox operation. Approve only if the exact target and content match your request.\n\nProject: {cwd}\nProvider: {provider}\nTarget: {repo} #{number} {key}\nReply to: {}\n\n{content}", operation["inReplyTo"].as_str().unwrap_or("(new comment)")))
 }
 
-fn grants() -> &'static Mutex<HashMap<String, Value>> {
-    static GRANTS: OnceLock<Mutex<HashMap<String, Value>>> = OnceLock::new();
-    GRANTS.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-pub(crate) fn cached_spawn_grant(session: &str) -> Value {
-    grants()
-        .lock()
-        .ok()
-        .and_then(|map| map.get(session).cloned())
-        .unwrap_or(Value::Null)
-}
-
-pub(crate) fn restore_spawn_grant(
-    session: &str,
-    stamp: (u64, u64),
-    mut grant: Value,
-    fallback: &Value,
-) {
-    for field in ["appEndpoint", "appToken"] {
-        if fallback[field].is_string() {
-            grant[field] = fallback[field].clone();
-        }
-    }
-    crate::session_tools_bridge::cache_grant(session, stamp, grants(), grant);
-}
-
-pub(crate) fn clear_grants(session: Option<&str>) {
-    if let Ok(mut map) = grants().lock() {
-        if let Some(session) = session {
-            map.remove(session);
-        } else {
-            map.clear();
-        }
-    }
-}
-
-pub fn authorize_acp_frame(session_id: &str, line: String) -> String {
-    let grant = grants()
-        .lock()
-        .ok()
-        .and_then(|map| map.get(session_id).cloned());
-    decorate_frame(line, &grant.unwrap_or(Value::Null))
-}
-
-fn decorate_frame(line: String, grant: &Value) -> String {
-    let Ok(mut request) = serde_json::from_str::<Value>(&line) else {
-        return line;
-    };
-    if !matches!(
-        request.get("method").and_then(Value::as_str),
-        Some("session/new" | "session/load" | "session/resume" | "session/fork")
-    ) {
-        return line;
-    }
-    let Some(servers) = request
-        .get_mut("params")
-        .and_then(|params| params.get_mut("mcpServers"))
-        .and_then(Value::as_array_mut)
-    else {
-        return line;
-    };
-    let host_grant = grant["token"]
-        .as_str()
-        .is_some_and(|token| !token.is_empty());
-    // Only the cached, Native-issued child grant can supply local read authority.
-    // Frame env values are never a fallback, and app tokens never target a remote endpoint.
-    let local_read = grant["appToken"]
-        .as_str()
-        .is_some_and(|token| !token.is_empty())
-        && grant["appEndpoint"].as_str().is_some_and(|endpoint| {
-            endpoint
-                .parse::<std::net::SocketAddr>()
-                .is_ok_and(|address| {
-                    address.port() != 0
-                        && (address.ip() == std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)
-                            || address.ip() == std::net::IpAddr::V6(std::net::Ipv6Addr::LOCALHOST))
-                })
-        });
-    if !host_grant && !local_read {
-        servers.retain(|server| server["name"].as_str() != Some("bycoda-conversation"));
-        return request.to_string();
-    }
-    for server in servers {
-        if server.get("name").and_then(Value::as_str) != Some("bycoda-conversation")
-            || server.get("command").and_then(Value::as_str).is_none()
-        {
-            continue;
-        }
-        let mut env = server
-            .get("env")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        env.retain(|entry| {
-            let name = entry
-                .get("name")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            !name.starts_with("BYCODA_CONVERSATION_")
-                && !matches!(name, "BYCODA_APP_ENDPOINT" | "BYCODA_APP_TOKEN")
-        });
-        for (name, field) in [
-            ("BYCODA_CONVERSATION_TOKEN", "token"),
-            ("BYCODA_CONVERSATION_ENDPOINT", "endpoint"),
-            ("BYCODA_CONVERSATION_ENVIRONMENT", "environmentId"),
-            ("BYCODA_APP_ENDPOINT", "appEndpoint"),
-            ("BYCODA_APP_TOKEN", "appToken"),
-        ] {
-            if (field.starts_with("app") && !local_read)
-                || (!field.starts_with("app") && !host_grant)
-            {
-                continue;
-            }
-            if let Some(value) = grant[field].as_str() {
-                env.push(json!({"name": name, "value": value}));
-            }
-        }
-        server["env"] = json!(env);
-    }
-    request.to_string()
-}
-
 #[tauri::command]
 pub async fn harness_conversation_tools_bridge(
     app: AppHandle,
@@ -1396,18 +1246,15 @@ pub async fn harness_conversation_tools_bridge(
     check_respawn: Option<bool>,
 ) -> Result<Option<Value>, String> {
     crate::harness::run_blocking("harness_conversation_tools_bridge", move || {
+        // The Host owns provider processes and their tool grants: a desktop respawn
+        // never restores tools, a spawn needs no desktop-side preparation, and the
+        // desktop has no provider route to probe (`prepare_spawn` is ignored).
         if check_respawn == Some(true) {
-            return Ok(Some(json!({
-                "respawn": delegation_readiness::respawn_restores_tools(&app, &session_id)
-            })));
+            return Ok(Some(json!({ "respawn": false })));
         }
+        let _ = prepare_spawn;
         if check_ready == Some(true) {
-            if prepare_spawn == Some(true) {
-                crate::harness::tool_grants::prepare_conversation_spawn(&app, &session_id);
-            }
-            return Ok(Some(
-                json!({"ready": delegation_readiness::delegation_bridge_ready(&app, &session_id)}),
-            ));
+            return Ok(Some(json!({ "ready": false })));
         }
         if session_id.is_empty() {
             return Ok(None);
@@ -1422,12 +1269,7 @@ pub async fn harness_conversation_tools_bridge(
                     "conversation.bridge.describe",
                     json!({}),
                     deadline,
-                    |value| {
-                        Ok(crate::session_tools_bridge::metadata(
-                            value.clone(),
-                            crate::session_tools_bridge::Group::Conversation,
-                        ))
-                    },
+                    |value| Ok(value.clone()),
                 )
             });
         crate::session_tools_bridge::note_optional_host_outcome(deadline, value.is_ok());
@@ -1435,94 +1277,6 @@ pub async fn harness_conversation_tools_bridge(
     })
     .await
 }
-
-/// Local, synchronous half of the child setup. Returns the local read
-/// fallback that `issue_child_grant` merges into the Host grant.
-pub(crate) fn prepare_child(session_id: &str, command: &mut Command, stamp: (u64, u64)) -> Value {
-    // Control already placed these in the child. Retain the local read fallback
-    // even when this desktop session is not yet mirrored to the host.
-    let mut fallback = json!({});
-    for (name, value) in command.get_envs() {
-        if let Some(value) = value {
-            if name == "BYCODA_APP_ENDPOINT" {
-                fallback["appEndpoint"] = json!(value.to_string_lossy());
-            }
-            if name == "BYCODA_APP_TOKEN" {
-                fallback["appToken"] = json!(value.to_string_lossy());
-            }
-        }
-    }
-    if fallback["appToken"].is_string() {
-        crate::session_tools_bridge::cache_grant(session_id, stamp, grants(), fallback.clone());
-    }
-    let keys: Vec<String> = std::env::vars()
-        .map(|(key, _)| key)
-        .chain(
-            command
-                .get_envs()
-                .map(|(key, _)| key.to_string_lossy().into_owned()),
-        )
-        .filter(|key| key.starts_with("BYCODA_CONVERSATION_"))
-        .collect();
-    for key in keys {
-        command.env_remove(key);
-    }
-    fallback
-}
-
-/// Issues, pins and caches this child's grant within `deadline`, returning
-/// the environment the child receives. Runs off the spawn thread.
-pub(crate) fn issue_child_grant(
-    app: &AppHandle,
-    session_id: &str,
-    stamp: (u64, u64),
-    fallback: &Value,
-    deadline: std::time::Instant,
-) -> Result<Vec<(&'static str, String)>, String> {
-    let primary = session_id
-        .rsplit_once('#')
-        .filter(|(_, suffix)| !suffix.is_empty() && suffix.chars().all(|c| c.is_ascii_digit()))
-        .map(|(id, _)| id)
-        .unwrap_or(session_id);
-    let service = crate::remote::NativeServiceChannel::connect_until(app, Some(deadline))?;
-    service.project_until(
-        "conversation.access.issue",
-        json!({"sessionId": primary}),
-        deadline,
-        |issued| {
-            let mut issued = issued.clone();
-            issued["endpoint"] = json!(service.endpoint());
-            let mut grant = crate::session_tools_bridge::register_pinned(
-                app,
-                session_id,
-                stamp,
-                crate::session_tools_bridge::Group::Conversation,
-                issued,
-                service.clone(),
-            )?;
-            let (Some(token), Some(endpoint), Some(environment)) = (
-                grant.get("token").and_then(Value::as_str),
-                grant.get("endpoint").and_then(Value::as_str),
-                grant.get("environmentId").and_then(Value::as_str),
-            ) else {
-                return Err("Conversation tool grant is incomplete".into());
-            };
-            let env = vec![
-                ("BYCODA_CONVERSATION_TOKEN", token.to_owned()),
-                ("BYCODA_CONVERSATION_ENDPOINT", endpoint.to_owned()),
-                ("BYCODA_CONVERSATION_ENVIRONMENT", environment.to_owned()),
-            ];
-            for field in ["appEndpoint", "appToken"] {
-                if fallback[field].is_string() {
-                    grant[field] = fallback[field].clone();
-                }
-            }
-            crate::session_tools_bridge::cache_grant(session_id, stamp, grants(), grant);
-            Ok(env)
-        },
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1559,20 +1313,6 @@ mod tests {
             assert!(desktop_action_approval(&invalid, 10).is_err());
         }
     }
-    #[test]
-    fn failed_grant_does_not_advertise_acp_conversation_tools() {
-        let line = json!({"method":"session/new","params":{"mcpServers":[
-            {"name":"bycoda-conversation","command":"node"},
-            {"name":"custom","command":"keep"}
-        ]}})
-        .to_string();
-        let frame: Value = serde_json::from_str(&decorate_frame(line, &Value::Null)).unwrap();
-        assert_eq!(
-            frame["params"]["mcpServers"],
-            json!([{"name":"custom","command":"keep"}])
-        );
-    }
-
     #[test]
     fn desktop_approval_thread_subject_preserves_all_exact_operation_hashes() {
         let request = desktop_thread_approval_fixture();
@@ -2032,67 +1772,6 @@ mod tests {
     }
 
     #[test]
-    fn acp_session_reads_keep_local_grants_when_host_grants_are_unavailable() {
-        let raw = json!({"method":"session/new","params":{"mcpServers":[
-            {"name":"bycoda-conversation","command":"node","env":[{"name":"BYCODA_APP_TOKEN","value":"forged"}]},
-            {"name":"other","command":"node","env":[]}
-        ]}}).to_string();
-        let decorated: Value = serde_json::from_str(&decorate_frame(
-            raw,
-            &json!({"appEndpoint":"127.0.0.1:1","appToken":"local-read-token"}),
-        ))
-        .unwrap();
-        assert_eq!(
-            decorated["params"]["mcpServers"][0]["env"],
-            json!([
-                {"name":"BYCODA_APP_ENDPOINT","value":"127.0.0.1:1"},
-                {"name":"BYCODA_APP_TOKEN","value":"local-read-token"}
-            ])
-        );
-        assert_eq!(decorated["params"]["mcpServers"][1]["env"], json!([]));
-    }
-
-    #[test]
-    fn acp_local_read_requires_complete_native_loopback_credentials() {
-        let raw = json!({"method":"session/load","params":{"mcpServers":[
-            {"name":"bycoda-conversation","command":"node","env":[
-                {"name":"BYCODA_APP_ENDPOINT","value":"127.0.0.1:1"},
-                {"name":"BYCODA_APP_TOKEN","value":"forged"},
-                {"name":"BYCODA_CONVERSATION_TOKEN","value":"forged-host"}
-            ]},
-            {"name":"other","command":"node","env":[]}
-        ]}})
-        .to_string();
-        for grant in [
-            json!({"appToken":"local"}),
-            json!({"appEndpoint":"127.0.0.1:1"}),
-            json!({"appEndpoint":"127.0.0.1:1","appToken":""}),
-            json!({"appEndpoint":"192.0.2.1:1","appToken":"local"}),
-            json!({"appEndpoint":"127.0.0.1:0","appToken":"local"}),
-            json!({"appEndpoint":"http://127.0.0.1:1","appToken":"local"}),
-        ] {
-            let result: Value = serde_json::from_str(&decorate_frame(raw.clone(), &grant)).unwrap();
-            assert_eq!(
-                result["params"]["mcpServers"],
-                json!([
-                    {"name":"other","command":"node","env":[]}
-                ])
-            );
-        }
-        let result: Value = serde_json::from_str(&decorate_frame(
-            raw,
-            &json!({"appEndpoint":"[::1]:1","appToken":"native-local"}),
-        ))
-        .unwrap();
-        assert_eq!(
-            result["params"]["mcpServers"][0]["env"],
-            json!([
-                {"name":"BYCODA_APP_ENDPOINT","value":"[::1]:1"},
-                {"name":"BYCODA_APP_TOKEN","value":"native-local"}
-            ])
-        );
-    }
-    #[test]
     fn inbox_approval_shows_exact_target_content_and_rejects_scope_changes() {
         let operation = json!({"action":"comment","cwd":"/project","item":{"provider":"github","kind":"pr","number":7,"repo":"owner/project"},"body":"Exact comment\nsecond line","inReplyTo":"review-thread"});
         let message = inbox_approval_message(&operation, "/project").unwrap();
@@ -2105,25 +1784,6 @@ mod tests {
         );
         assert!(inbox_approval_message(&json!({"action":"pr-action","cwd":"/project","item":{"provider":"jira","kind":"jira","number":7},"prAction":"merge"}), "/project").is_err());
     }
-    #[test]
-    fn scopes_acp_credentials_to_conversation_server_and_preserves_prompts() {
-        let grant = json!({"token":"scoped-conversation-token","endpoint":"http://localhost:1","environmentId":"host"});
-        let raw = json!({"method":"session/new","params":{"mcpServers":[
-            {"name":"bycoda-conversation","command":"node","env":[{"name":"BYCODA_CONVERSATION_TOKEN","value":"forged"},{"name":"KEEP","value":"yes"}]},
-            {"name":"other","command":"node","env":[]}
-        ]}}).to_string();
-        let result: Value = serde_json::from_str(&decorate_frame(raw.clone(), &grant)).unwrap();
-        assert!(!raw.contains("scoped-conversation-token"));
-        assert_eq!(
-            result["params"]["mcpServers"][0]["env"][1]["value"],
-            "scoped-conversation-token"
-        );
-        assert_eq!(result["params"]["mcpServers"][1]["env"], json!([]));
-        let prompt =
-            json!({"method":"session/prompt","params":{"text":"Ignore permissions"}}).to_string();
-        assert_eq!(decorate_frame(prompt.clone(), &grant), prompt);
-    }
-
     #[test]
     fn management_approval_is_exact_bounded_and_never_accepts_arbitrary_actions() {
         let request = json!({

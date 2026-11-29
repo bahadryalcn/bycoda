@@ -44,6 +44,7 @@ describe("historyWithLiveSessions", () => {
     const session: Session = {
       ...newSession("codex", "/tmp/stopped"),
       id: "stopped",
+      busy: true,
       blocks: [
         { id: "u", role: "user", text: "Work" },
         { id: "stop", role: "system", notice: "interrupt", text: "Stopped by you." },
@@ -57,6 +58,7 @@ describe("historyWithLiveSessions", () => {
     const session: Session = {
       ...newSession("codex", "/tmp/interrupted"),
       id: "cut",
+      busy: true,
       historyPartial: true,
       blocks: [{ id: "u", role: "user", text: "Continue" }],
     };
@@ -71,6 +73,7 @@ describe("historyWithLiveSessions", () => {
     const session: Session = {
       ...newSession("codex", "/tmp/provider-history"),
       id: "history",
+      busy: true,
       blocks: [
         {
           id: "u1",
@@ -107,6 +110,7 @@ describe("historyWithLiveSessions", () => {
     const session: Session = {
       ...newSession("codex", "/tmp/project-a"),
       id: "finished",
+      busy: true,
       blocks: [
         { id: "turn", role: "user" as const, text: "Work", startedAt: 100, durationMs: 200 },
       ],
@@ -266,6 +270,7 @@ describe("historyWithLiveSessions", () => {
   it("marks drafts appended to started threads and clears stale draft status when sent", () => {
     const session = newSession("cursor", "/tmp/project-a");
     session.id = "draft-session";
+    session.busy = true;
     session.blocks = [
       { id: "sent", role: "user", text: "Start here" },
       { id: "reply", role: "assistant", text: "Done" },
@@ -505,6 +510,7 @@ describe("pinned sessions", () => {
     const second: Session = {
       ...newSession("codex", cwd),
       id: "second",
+      busy: true,
       blocks: [
         {
           id: "u1",

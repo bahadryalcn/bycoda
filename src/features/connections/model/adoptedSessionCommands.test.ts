@@ -29,10 +29,8 @@ const running = {
   session: { harness: "claude" },
   status: "running",
   runId: "host-run",
-  desktop: { updatedAt: 0 },
-  executionOwner: "host",
 };
-let snapshot: (typeof running | { status: string; runId?: string; executionOwner?: string }) & {
+let snapshot: (typeof running | { status: string; runId?: string }) & {
   authorityGeneration?: number;
 };
 beforeEach(() => {
@@ -217,8 +215,8 @@ it("holds ambiguous delivery for review when no receipt can be recovered", async
   });
   await expect(sendAdoptedFollowUp(input())).rejects.toBeInstanceOf(DeliveryUnknownError);
 });
-it("does not steer a desktop-owned turn even when its synchronization marker looks the same", async () => {
-  snapshot = { ...running, executionOwner: "desktop", runId: "desktop" };
+it("does not steer a running turn whose run cannot be verified", async () => {
+  snapshot = { ...running, runId: undefined };
   await expect(sendAdoptedFollowUp(input())).rejects.toBeInstanceOf(QueueDeferredError);
   expect(io.request.mock.calls.some(([, method]) => method === "commands.dispatch")).toBe(false);
 });

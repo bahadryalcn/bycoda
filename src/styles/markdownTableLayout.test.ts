@@ -7,5 +7,5 @@ it("reserves space for the Markdown table copy action and wraps narrow columns",
   expect(css).toMatch(/\.markdown-table-shell > \.markdown-code-copy\s*\{[^}]*position: static;/);
   const cells = css.match(/\.agent-markdown \[data-streamdown="table-cell"\]\s*\{([^}]+)\}/)?.[1];
   expect(cells).toContain("min-inline-size: 6rem;");
-  expect(cells).toContain("overflow-wrap: anywhere;");
+  expect(cells).toContain("overflow-wrap: break-word;");
 });

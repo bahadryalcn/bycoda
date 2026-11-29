@@ -13,7 +13,6 @@ import { AssistantSessionControl } from "./AssistantSessionControl";
 import { useSessionLifecycleActions, type RemoteLifecycleTarget } from "./SessionLifecycleControl";
 import { OverflowTooltip } from "../../../shared/ui/Tooltip";
 import { useLocale, useT } from "../../../shared/i18n";
-import { toast } from "../../../shared/ui/ToastRegion";
 import { ChevronDown, GripVertical, Shield, StickyNote, X } from "../../../shared/ui/icons";
 import { useSessionPerformanceTrace } from "../../../shared/lib/performanceTrace";
 import { useCitedTurnHistory } from "./useCitedTurnHistory";
@@ -186,6 +185,7 @@ import type { SessionFolderTarget } from "../model/sessionFolders";
 import type { SessionOrganizationResult } from "../model/sessionOrganizationStore";
 import { markLinkedSessionUpdateSeen } from "../../inbox/model/linkedSessionSeen";
 import { RemoteSession } from "../../connections/public/RemoteSession";
+import { isLocalProjectCwd } from "../../connections/public/localHost";
 import { useHostSessionBinding } from "../../connections/public/useHostSessionBinding";
 import { SessionMachinePicker } from "../../connections/public/SessionMachinePicker";
 import { remoteExecutionEnvironment } from "../../connections/public/sessionMachineTarget";
@@ -199,8 +199,7 @@ import {
   LiveSessionBlocks,
   streamingReplyLength,
 } from "./LiveSessionBlocks";
-import type { HostSession, RefreshAdoptedSession } from "../../connections";
-import { AdoptedSessionNotice } from "../../connections/public/AdoptedSessionNotice";
+import type { HostSession } from "../../connections";
 import { useAdoptedSteerSupport } from "../../connections/public/remoteCapabilities";
 import { RemoteOriginMark, remoteOrigin } from "./RemoteOriginMark";
 import { SharedQueueRecoveryNotice } from "../../connections/public/SharedQueueRecoveryNotice";
@@ -233,11 +232,6 @@ export type SessionPaneProps = {
   onBranchChange: (sessionId: string) => void;
   onWorktreeChange?: (sessionId: string, tree: Worktree) => Promise<void>;
   onRemoteSnapshot?: (shellId: string, snapshot?: HostSession) => void;
-  onRefreshAdoptedSession?: RefreshAdoptedSession;
-  /** Reads this conversation's stored history again after it failed to load. */
-  onRetrySessionHistory?: (sessionId: string) => void;
-  onLoadSessionHistory?: (sessionId: string, findAll?: AbortSignal) => Promise<number>;
-  onPrepareSessionHistory?: (sessionId: string, mode?: "prefetch") => Promise<boolean>;
   onWorkspaceModeChange: (sessionId: string, mode: WorkspaceMode, base?: string) => void;
   onWorktreeBaseChange: (sessionId: string, base: string) => void;
   /** Start the draft's new worktree from the fetched remote base. */
@@ -416,10 +410,11 @@ const OwnedSessionPane = memo(function OwnedSessionPane(props: SessionPaneProps)
   // is not re-rendered for it.
   const paneSession = useStableValue(live, sameSessionIgnoringStreamingText);
   const hostBinding = useHostSessionBinding(props.session);
-  // Sessions in a project on another machine render this same pane, backed by
-  // the host instead of this computer's session runtime.
+  // Every session is backed by a Host: another machine's, or this computer's for local projects.
   if (
     hostBinding ||
+    isLocalProjectCwd(paneSession.cwd) ||
+    paneSession.cwd === "~" ||
     paneSession.remoteExecutionEnvironmentId ||
     isRemoteProjectPath(paneSession.cwd)
   )
@@ -502,10 +497,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
   onSessionMachineChange,
   onBranchChange: onBranchChangeProp,
   onWorktreeChange: onWorktreeChangeProp,
-  onRefreshAdoptedSession,
-  onRetrySessionHistory,
-  onLoadSessionHistory,
-  onPrepareSessionHistory,
   onWorkspaceModeChange: onWorkspaceModeChangeProp,
   onWorktreeBaseChange: onWorktreeBaseChangeProp,
   onWorktreeBaseRemoteChange: onWorktreeBaseRemoteChangeProp,
@@ -578,16 +569,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
     if (owner) return mutateParentInput(owner, operation);
     return canMutateParentInputs(session.id) ? operation() : false;
   };
-  const afterStoredHistory = <Result,>(operation: () => Result) => {
-    if (!session.storedHistory || !onPrepareSessionHistory) return operation();
-    return onPrepareSessionHistory(session.id)
-      .catch(() => false)
-      .then((ready) => {
-        if (ready) return operation();
-        toast.show({ tone: "warning", message: t("Earlier messages could not be loaded.") });
-        return false as const;
-      });
-  };
   const onSubmit = (...args: Parameters<Props["onSubmit"]>) =>
     rootMutation(() => onSubmitProp(...args));
   const onSaveDraft = (...args: Parameters<Props["onSaveDraft"]>) =>
@@ -595,25 +576,25 @@ const LocalSessionPane = memo(function LocalSessionPane({
   const onRemoveDraft = (...args: Parameters<Props["onRemoveDraft"]>) =>
     rootMutation(() => onRemoveDraftProp(...args));
   const onModelChange = (...args: Parameters<Props["onModelChange"]>) =>
-    afterStoredHistory(() => rootMutation(() => onModelChangeProp(...args)));
+    rootMutation(() => onModelChangeProp(...args));
   const onModelSettingsChange = (...args: Parameters<Props["onModelSettingsChange"]>) =>
-    afterStoredHistory(() => rootMutation(() => onModelSettingsChangeProp(...args)));
+    rootMutation(() => onModelSettingsChangeProp(...args));
   const onRuntimeModeChange = (...args: Parameters<Props["onRuntimeModeChange"]>) =>
-    afterStoredHistory(() => rootMutation(() => onRuntimeModeChangeProp(...args)));
+    rootMutation(() => onRuntimeModeChangeProp(...args));
   const onCwdChange = (...args: Parameters<Props["onCwdChange"]>) =>
-    afterStoredHistory(() => rootMutation(() => onCwdChangeProp(...args)));
+    rootMutation(() => onCwdChangeProp(...args));
   const onBranchChange = (...args: Parameters<Props["onBranchChange"]>) =>
-    afterStoredHistory(() => rootMutation(() => onBranchChangeProp(...args)));
+    rootMutation(() => onBranchChangeProp(...args));
   const onWorkspaceModeChange = (...args: Parameters<Props["onWorkspaceModeChange"]>) =>
-    afterStoredHistory(() => rootMutation(() => onWorkspaceModeChangeProp(...args)));
+    rootMutation(() => onWorkspaceModeChangeProp(...args));
   const onWorktreeBaseChange = (...args: Parameters<Props["onWorktreeBaseChange"]>) => {
     if (!canMutateParentInputs(session.id)) rootParentRef.current?.();
-    return afterStoredHistory(() => onWorktreeBaseChangeProp(...args));
+    return onWorktreeBaseChangeProp(...args);
   };
   const onWorktreeBaseRemoteChange = onWorktreeBaseRemoteChangeProp
     ? (...args: Parameters<NonNullable<Props["onWorktreeBaseRemoteChange"]>>) => {
         if (!canMutateParentInputs(session.id)) rootParentRef.current?.();
-        return afterStoredHistory(() => onWorktreeBaseRemoteChangeProp(...args));
+        return onWorktreeBaseRemoteChangeProp(...args);
       }
     : undefined;
   const onQuestionReply = (...args: Parameters<Props["onQuestionReply"]>) =>
@@ -636,9 +617,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
     rootMutation(() => onUsageLimitDismissProp(...args));
   const onWorktreeChange = onWorktreeChangeProp
     ? async (...args: Parameters<NonNullable<Props["onWorktreeChange"]>>) => {
-        const result = await afterStoredHistory(() =>
-          rootMutation(() => onWorktreeChangeProp(...args)),
-        );
+        const result = await rootMutation(() => onWorktreeChangeProp(...args));
         if (result === false) throw new Error("Session input is temporarily closed.");
         return result;
       }
@@ -673,7 +652,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
     : undefined;
   const onSelectProviderAccount = onSelectProviderAccountProp
     ? (...args: Parameters<NonNullable<Props["onSelectProviderAccount"]>>) =>
-        afterStoredHistory(() => rootMutation(() => onSelectProviderAccountProp(...args)))
+        rootMutation(() => onSelectProviderAccountProp(...args))
     : undefined;
   const onNewSession = onNewSessionProp
     ? (...args: Parameters<NonNullable<Props["onNewSession"]>>) =>
@@ -760,7 +739,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       !managed &&
       !session.busy &&
       !session.continuingElsewhere &&
-      (!session.historyLoading || !!session.storedHistory) &&
+      !session.historyLoading &&
       !session.worktreePreparing &&
       workspaceSwitchingSessionId !== session.id &&
       !windowMovingSessionIds?.has(session.id) &&
@@ -1021,11 +1000,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
     () => peekTranscriptJump(session.id),
     () => null,
   );
-  const hasEarlierHistory = session.storedHistory?.before != null || remoteHistoryHasMore;
-  const readEarlierHistory =
-    session.storedHistory && onLoadSessionHistory
-      ? (findAll?: AbortSignal) => onLoadSessionHistory(session.id, findAll)
-      : onLoadRemoteHistory;
+  const hasEarlierHistory = remoteHistoryHasMore;
+  const readEarlierHistory = onLoadRemoteHistory;
   useCitedTurnHistory({
     visible,
     jump: jumpRequest,
@@ -1134,11 +1110,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
     change: setComposerDraftState,
   } = useSessionComposerDraft(
     session.id,
-    visible && !remoteSession && !session.busy && session.historyLoading
-      ? session.storedHistory?.revision
-      : undefined,
-    onPrepareSessionHistory,
-    // A blank chat moves its composer between the hero and the dock (opening a file splits
+    //A blank chat moves its composer between the hero and the dock (opening a file splits
     // the pane); that remount must keep the typed draft. Sending leaves the blank state, so
     // the sent text is never offered again.
     isEmpty ? (dockComposer ? "dock" : "hero") : undefined,
@@ -1234,11 +1206,9 @@ const LocalSessionPane = memo(function LocalSessionPane({
   );
   const composerSaveDraft = useStableCallback(
     (text: string, attachments: Attachment[], original?: ParentAdmission) =>
-      afterStoredHistory(() =>
-        original
-          ? rootMutation(() => onSaveDraftProp(session.id, text, attachments), original)
-          : onSaveDraft(session.id, text, attachments),
-      ),
+      original
+        ? rootMutation(() => onSaveDraftProp(session.id, text, attachments), original)
+        : onSaveDraft(session.id, text, attachments),
   );
   const composerSubmit = useStableCallback(
     (
@@ -1341,10 +1311,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
         (block) => block.role === "user" && !block.draft && !block.internal,
       );
       // The conversation guards are shared by every accepted user message.
-      const candidate = stableSession.storedHistory
-        ? { ...stableSession, historyLoading: false }
-        : stableSession;
-      if (!messages.length || !canRewindConversation(candidate, messages[0].id)) return [];
+      if (!messages.length || !canRewindConversation(stableSession, messages[0].id)) return [];
       return messages.flatMap((block) => (block.questionAnswers?.length ? [] : [block.id]));
     }, [stableSession, onRewindMessage, managed, sendBlockedReason]),
     shallowArrayEqual,
@@ -1364,25 +1331,15 @@ const LocalSessionPane = memo(function LocalSessionPane({
       ...(block.appRequestId ? { appRequestId: block.appRequestId } : {}),
     }),
   );
-  const removeDraft = useStableCallback((block: Block) => {
-    const result = afterStoredHistory(() => onRemoveDraft(session.id, block.id));
-    if (result instanceof Promise)
-      void result.catch((error) => console.warn("Draft removal failed", error));
-    else return result;
-  });
+  const removeDraft = useStableCallback((block: Block) => onRemoveDraft(session.id, block.id));
   // Editing takes the saved draft back into the composer: the card goes and its
   // text and files return as unsent input, kept and saved like any other draft.
   const editDraft = useStableCallback((block: Block) => {
     const value = userBlockRecall(block);
     if (!value) return false;
-    const result = afterStoredHistory(() => {
-      if (onRemoveDraft(session.id, block.id) === false) return false;
-      setDraftEditSignal({ sessionId: session.id, id: crypto.randomUUID(), value });
-      return true;
-    });
-    if (result instanceof Promise)
-      void result.catch((error) => console.warn("Draft edit failed", error));
-    else return result;
+    if (onRemoveDraft(session.id, block.id) === false) return false;
+    setDraftEditSignal({ sessionId: session.id, id: crypto.randomUUID(), value });
+    return true;
   });
   const recalledMessageApplied = useStableCallback((id: string) => {
     acknowledgeDraftSignal(id);
@@ -1520,11 +1477,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
           message={session.retryMessage}
           retryAt={session.retryAt}
           onStop={() => onStop(session.id)}
-          onRefresh={
-            session.continuingElsewhere && !session.busy && onRefreshAdoptedSession
-              ? () => onRefreshAdoptedSession(session.id)
-              : undefined
-          }
         />
       ) : null}
     </>
@@ -1971,11 +1923,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
             messages={session.queuedMessages ?? []}
           />
         )}
-        <AdoptedSessionNotice
-          key={session.id}
-          session={session}
-          onRefresh={onRefreshAdoptedSession}
-        />
         <div ref={transcriptScope} className="@container relative flex min-h-0 flex-1 flex-col">
           {visible && focused && !session.inboxAsk ? (
             <LinkedWorkItemUpdateNotice
@@ -2142,13 +2089,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
                             : liveBlocks
                         }
                         performanceTraceId={performanceTraceId}
-                        historyLoading={session.historyLoading && !session.storedHistory}
+                        historyLoading={session.historyLoading}
                         historyLoadError={session.historyLoadError}
-                        onRetryHistory={
-                          onRetrySessionHistory
-                            ? () => onRetrySessionHistory(session.id)
-                            : undefined
-                        }
                         remoteHistoryHasMore={hasEarlierHistory}
                         remoteHistoryLoading={remoteHistoryLoading}
                         remoteHistoryError={remoteHistoryError}
@@ -2225,22 +2167,12 @@ const LocalSessionPane = memo(function LocalSessionPane({
                       onTriggerChange={setFindAction}
                       blocks={findBlocks}
                       historyPage={
-                        session.storedHistory?.before != null
-                          ? `local:${session.storedHistory.revision}:${session.storedHistory.before}`
-                          : remoteHistoryHasMore
-                            ? `remote:${findBlocks[0]?.id ?? ""}`
-                            : undefined
+                        remoteHistoryHasMore ? `remote:${findBlocks[0]?.id ?? ""}` : undefined
                       }
                       historyLoading={
-                        remoteHistoryLoading ||
-                        (!!session.historyLoading &&
-                          !session.storedHistory &&
-                          !remoteHistoryHasMore)
+                        remoteHistoryLoading || (!!session.historyLoading && !remoteHistoryHasMore)
                       }
                       historyLoadError={session.historyLoadError}
-                      retryHistory={
-                        onRetrySessionHistory ? () => onRetrySessionHistory(session.id) : undefined
-                      }
                       loadHistory={readEarlierHistory}
                       loadBlock={onLoadRemoteBlock}
                       visible={visible}

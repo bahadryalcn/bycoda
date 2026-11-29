@@ -2,11 +2,7 @@ import { useState } from "react";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import type { SessionPanelTarget } from "../../../features/sessions/public/SessionPanelTargets";
 import { isRemoteProjectPath } from "../../../features/projects/public/recents";
-import {
-  createRoomSession,
-  getSession,
-  isSessionDeleted,
-} from "../../../features/sessions/data/sessionStore";
+import { getSession, isSessionDeleted } from "../../../features/sessions/data/sessionStore";
 import { newDefaultSession } from "../../../features/sessions/model/session";
 import { getSessions, setSessions } from "../../../features/sessions/model/sessionsStore";
 import {
@@ -67,8 +63,7 @@ export function useScopedSessionPanel<Portal extends PanelSessionPortal = PanelS
           ...newDefaultSession(target.cwd),
           title: target.title,
         };
-        // Local empty creation forbids replay context; attach adds it after persistence. Remote execution persists on the owning Host after its first turn.
-        if (!isRemoteProjectPath(target.cwd)) await createRoomSession(session);
+        // The owning Host creates the conversation at its first turn.
         return session;
       },
       attach: (session) =>

@@ -105,6 +105,7 @@ export const WORKSPACE_COMMANDS = [
   "session_checkpoint_file_diff",
   "session_checkpoint_undo",
   "session_checkpoint_keep",
+  "session_checkpoint_cleanup_safe",
   "list_dir",
   "skill_policy_get",
   "skill_policy_set",
@@ -492,6 +493,7 @@ export class WorkspaceCommands {
       case "session_checkpoint_file_diff":
       case "session_checkpoint_undo":
       case "session_checkpoint_keep":
+      case "session_checkpoint_cleanup_safe":
         return await this.checkpoint(command as string, input);
       case "list_dir":
         return await this.listDir(input.path);
@@ -1397,6 +1399,8 @@ export class WorkspaceCommands {
     const path = input.relative == null ? undefined : String(input.relative);
     if (command === "session_checkpoint_status")
       return await this.checkpoints.status(input.sessionId, cwd, generation);
+    if (command === "session_checkpoint_cleanup_safe")
+      return await this.checkpoints.cleanupSafe(input.sessionId, cwd);
     if (command === "session_checkpoint_file_diff") {
       if (path === undefined) throw new Error("Choose a checkpoint file");
       return await this.checkpoints.fileDiff(input.sessionId, cwd, path, generation);

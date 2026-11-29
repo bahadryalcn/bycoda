@@ -44,7 +44,7 @@ async function openHost(directory: string, send: (input: SendTurnInput) => void)
     undefined,
     undefined,
     undefined,
-    new DesktopSessions(() => []),
+    new DesktopSessions(),
   );
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -261,22 +261,7 @@ it("reads Host change cursors without loading the transcript", async () => {
 it("coalesces unchanged list materialization without invalidating another project's list", async () => {
   const s = await setup();
   const summaries = vi.spyOn(s.store, "summaries");
-  const original = DesktopSessions.prototype.listSnapshotAsync;
-  let validation = 0;
-  const bypass = vi
-    .spyOn(DesktopSessions.prototype, "listSnapshotAsync")
-    .mockImplementation(async function (...args) {
-      const value = await original.apply(this, args);
-      return { ...value, fingerprint: `control:${++validation}:${value.fingerprint}` };
-    });
   try {
-    // The bypass control retains the old per-request materialization workload.
-    await Promise.all(
-      Array.from({ length: 10 }, () => s.call("sessions.list", { projectId: s.project.id })),
-    );
-    expect(summaries).toHaveBeenCalledTimes(10);
-    bypass.mockRestore();
-    summaries.mockClear();
     await Promise.all(
       Array.from({ length: 10 }, () => s.call("sessions.list", { projectId: s.project.id })),
     );
@@ -298,7 +283,6 @@ it("coalesces unchanged list materialization without invalidating another projec
     await s.call("sessions.list", { projectId: s.project.id, known: first.projects[0].etag });
     expect(summaries).toHaveBeenCalledTimes(1);
   } finally {
-    bypass.mockRestore();
     summaries.mockRestore();
   }
 });
@@ -343,7 +327,7 @@ it("shares unchanged known-list work for a ten-thousand-session project", async 
   });
   const base = await s.store.session(created.sessionId!);
   const insert = s.store.db.prepare(
-    "INSERT INTO sessions (id,project_id,snapshot,summary,has_desktop,revision,updated_at,status) VALUES (?,?,?,?,0,1,1,'idle')",
+    "INSERT INTO sessions (id,project_id,snapshot,summary,revision,updated_at,status) VALUES (?,?,?,?,1,1,'idle')",
   );
   await s.store.transaction(async () => {
     for (let index = 0; index < 10_000; index++) {
@@ -361,27 +345,8 @@ it("shares unchanged known-list work for a ten-thousand-session project", async 
   const initial = (await s.call("sessions.list", { projectId: s.project.id, known: "" })).value
     .result;
   expect(initial.sessions).toHaveLength(10_001);
-  const original = DesktopSessions.prototype.listSnapshotAsync;
-  let revision = 0;
-  const bypass = vi
-    .spyOn(DesktopSessions.prototype, "listSnapshotAsync")
-    .mockImplementation(async function (...args) {
-      const value = await original.apply(this, args);
-      return { ...value, fingerprint: `control:${++revision}:${value.fingerprint}` };
-    });
   const builds = vi.spyOn(s.store, "summaries");
   try {
-    builds.mockClear();
-    const controlStart = performance.now();
-    const control = await Promise.all(
-      Array.from({ length: 10 }, () =>
-        s.call("sessions.list", { projectId: s.project.id, known: initial.etag }),
-      ),
-    );
-    const controlMs = performance.now() - controlStart;
-    expect(builds).toHaveBeenCalledTimes(10);
-    expect(control.every((result) => result.value.result.sessions?.length === 10_001)).toBe(true);
-    bypass.mockRestore();
     builds.mockClear();
     const cachedStart = performance.now();
     const cached = await Promise.all(
@@ -390,21 +355,18 @@ it("shares unchanged known-list work for a ten-thousand-session project", async 
       ),
     );
     const cachedMs = performance.now() - cachedStart;
-    expect(builds).toHaveBeenCalledTimes(1);
+    expect(builds).not.toHaveBeenCalled();
     expect(cached.every((result) => result.value.result.unchanged === true)).toBe(true);
     console.info(
       "performance-large-session-list",
       JSON.stringify({
         sessions: 10_001,
         requests: 10,
-        controlBuilds: 10,
-        cachedBuilds: 1,
-        controlMs,
+        cachedBuilds: 0,
         cachedMs,
       }),
     );
   } finally {
-    bypass.mockRestore();
     lookup.mockRestore();
     builds.mockRestore();
   }
@@ -948,8 +910,6 @@ it("wakes machine readers on store writes and inlines only bounded opted-in delt
         { type: "fixture" },
       ),
   );
-  // Host-created sessions also have a desktop mirror; that is not ownership.
-  expect((await s.store.sessionStateMetadata(created.sessionId))?.desktop).toBe(true);
   expect((await s.store.sync(created.sessionId, known.revision)).kind).toBe("delta");
   const changed = (await pending).value.result;
   expect(changed.reset).toBe(false);

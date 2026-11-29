@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 import { invoke } from "@tauri-apps/api/core";
 import { afterEach, expect, it, vi } from "vitest";
+import { localHostRequest } from "../../connections/model/localHost";
 import type { UsageTurn } from "../../usage/public/usageAnalytics";
 import { setStatsChoice } from "./accountPrivacy";
 import { setAnonymousUsageEnabled, startAnonymousUsage } from "./anonymousUsage";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("../../connections/model/localHost", () => ({ localHostRequest: vi.fn() }));
 
 const midnight = Date.parse("2026-11-08T00:00:00Z");
 const sample: UsageTurn = {
@@ -39,23 +41,18 @@ it("requires separate consent and sends only measured post-consent daily aggrega
     .mockResolvedValue({ configured: true, apiBaseUrl: "https://example.test" });
   const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
   vi.stubGlobal("fetch", fetch);
-  vi.mocked(invoke).mockImplementation(async (command) =>
-    command === "session_usage_report"
-      ? {
-          truncated: false,
-          turns: [
-            { ...sample, startedAt: midnight - 1_500 },
-            sample,
-            { ...sample, model: "unknown-model" },
-            { ...sample, startedAt: midnight - 100 },
-          ],
-        }
-      : {
-          models: [
-            { id: "openai/test-model", input: 0.000001, output: 0.000002, cacheRead: 0.0000005 },
-          ],
-        },
-  );
+  vi.mocked(localHostRequest).mockResolvedValue({
+    truncated: false,
+    turns: [
+      { ...sample, startedAt: midnight - 1_500 },
+      sample,
+      { ...sample, model: "unknown-model" },
+      { ...sample, startedAt: midnight - 100 },
+    ],
+  });
+  vi.mocked(invoke).mockResolvedValue({
+    models: [{ id: "openai/test-model", input: 0.000001, output: 0.000002, cacheRead: 0.0000005 }],
+  });
   const stop = startAnonymousUsage({ status });
   try {
     await vi.advanceTimersByTimeAsync(20_000);

@@ -25,8 +25,6 @@ import { removeProjectData } from "../../../features/projects/model/projectData"
 import { filterTabsForProject } from "../../../features/workspace/model/workspaceTabGroups";
 import { cancelHarnessTurn, forgetHarnessSession } from "../../../integrations/harness";
 import { sessionChildHarnesses } from "../../../features/sessions/model/handoff";
-import { shouldPersistSession } from "../../../features/sessions/data/sessionStore";
-import { rememberLoadedSession } from "../../../features/sessions/data/sessionCache";
 import type { ProjectTerminalDockState } from "../terminal/useProjectTerminalDockState";
 import { confirmDiscardUnsaved } from "../helpers/appHelpers";
 
@@ -48,7 +46,6 @@ export interface ProjectRemovalDeps {
   refs: ProjectRemovalRefs;
   activeTabId: string;
   invalidateLoadedSession: (sessionId: string) => void;
-  persistSession: (session: Session | undefined) => void;
   onSelectProject: (path: string) => void;
   setRecents: Dispatch<SetStateAction<RecentProject[]>>;
   setSidebarTabSelection: Dispatch<SetStateAction<{ project: string; tab: SidebarTabId }>>;
@@ -66,7 +63,6 @@ export function useProjectRemoval({
   refs,
   activeTabId,
   invalidateLoadedSession,
-  persistSession,
   onSelectProject,
   setRecents,
   setSidebarTabSelection,
@@ -210,10 +206,6 @@ export function useProjectRemoval({
       } else {
         for (const session of projectSessions) {
           if (session.busy) continue;
-          if (shouldPersistSession(session)) {
-            rememberLoadedSession(loadedSessionCache.current, session);
-          }
-          persistSession(session);
           pendingPersist.current.delete(session.id);
           for (const id of sessionChildHarnesses(session)) {
             void forgetHarnessSession(id, session.id);
@@ -274,7 +266,7 @@ export function useProjectRemoval({
         }
       }
     },
-    [activeTabId, invalidateLoadedSession, onSelectProject, persistSession],
+    [activeTabId, invalidateLoadedSession, onSelectProject],
   );
 
   const onRestoreProject = useCallback(

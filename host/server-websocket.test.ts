@@ -12,7 +12,7 @@ import { ModelCatalogCache } from "./providers/model-catalog-cache";
 import type { HostProvider } from "./providers/providers";
 import { DesktopSessions } from "./desktop/desktopSessions";
 import { HostTerminals } from "./terminals/terminals";
-import { AsyncHostNotes } from "./host-notes-async";
+import { HostNotes } from "./notes/host-notes";
 import { DevServersService } from "./dev-servers/dev-servers";
 import { DevServerAccess } from "./dev-servers/dev-server-access";
 import { execFileAsync as exec } from "../src/shared/lib/processExecution.node";
@@ -51,7 +51,7 @@ async function setup(provider: Partial<HostProvider> = {}, terminals?: HostTermi
     undefined,
     undefined,
     undefined,
-    new DesktopSessions(() => []),
+    new DesktopSessions(),
     undefined,
     undefined,
     undefined,
@@ -598,15 +598,15 @@ describe("Host HTTP/WS read composition", () => {
       updatedAt: 1,
     };
     const listed = { notes: [{ ...note, preview: true as const }], total: 1 };
-    vi.spyOn(AsyncHostNotes.prototype, "list").mockResolvedValue(listed);
-    vi.spyOn(AsyncHostNotes.prototype, "get").mockResolvedValue(note);
+    vi.spyOn(HostNotes.prototype, "list").mockResolvedValue(listed);
+    vi.spyOn(HostNotes.prototype, "get").mockResolvedValue(note);
     const save = vi
-      .spyOn(AsyncHostNotes.prototype, "save")
+      .spyOn(HostNotes.prototype, "save")
       .mockImplementation(async (_note, _expected, _cwd, authorize) => {
         expect(await authorize?.()).toBe(true);
         return note;
       });
-    vi.spyOn(AsyncHostNotes.prototype, "delete").mockImplementation(
+    vi.spyOn(HostNotes.prototype, "delete").mockImplementation(
       async (_id, _expected, _cwd, authorize) => {
         expect(await authorize?.()).toBe(true);
         return { deleted: true };

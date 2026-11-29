@@ -25,9 +25,8 @@ export interface SessionQueueServicePorts<
 > {
   environmentId: string;
   transaction<T>(work: () => Promise<T>): Promise<T>;
-  /** `running` asks for the live status (desktop included); otherwise it is an existence check. */
-  sessionStatus(sessionId: string, running?: boolean): Promise<string>;
-  desktopWatch(sessionId: string): Promise<{ running?: boolean } | undefined>;
+  /** The stored status of the conversation, or the "not found" refusal. */
+  sessionStatus(sessionId: string): Promise<string>;
   queues: {
     get(sessionId: string): Promise<Queue>;
     serve(
@@ -86,9 +85,8 @@ export function createSessionQueueService<
     const id = String(params.sessionId ?? "");
     await ports.attachments.validateExposure(params);
     await assertDomainAuthority(context);
-    // Only recovering an unaccepted claim looks at whether a turn runs; every other
-    // action just needs the conversation to exist, which the host store answers directly.
-    await ports.sessionStatus(id, false);
+    // Every action needs the conversation to exist, which the host store answers directly.
+    await ports.sessionStatus(id);
     await assertDomainAuthority(context);
     const clientId = params.clientId;
     if (typeof clientId !== "string" || !clientId || clientId.length > 200)
@@ -110,10 +108,9 @@ export function createSessionQueueService<
         current.claim?.token === params.token &&
         current.claim?.clientId === clientId;
       if (params.accepted === false && !replay && !deferred) {
-        const status = await ports.sessionStatus(id, true);
-        const desktop = await ports.desktopWatch(id);
+        const status = await ports.sessionStatus(id);
         await assertDomainAuthority(context);
-        if (desktop?.running || status === "running")
+        if (status === "running")
           throw new Error("Wait for the running turn before recovering its queued message.");
       }
     };

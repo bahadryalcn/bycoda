@@ -11,8 +11,8 @@ import {
   type NoteSummary,
 } from "./notes";
 
-const invoke = vi.hoisted(() => vi.fn());
-vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+const request = vi.hoisted(() => vi.fn());
+vi.mock("../connections/public/localHost", () => ({ localHostRequest: request }));
 const summary: NoteSummary = {
   id: "one",
   slug: "plan",
@@ -23,23 +23,27 @@ const summary: NoteSummary = {
   updatedAt: 1,
 };
 const note: Note = { ...summary, body: "Full text beyond the preview" };
+/** The Host list cuts each body to its preview. */
+const listing = (...rows: NoteSummary[]) => ({
+  notes: rows.map(({ preview, ...row }) => ({ ...row, body: preview })),
+});
 
 beforeEach(() => {
-  invoke.mockReset();
+  request.mockReset();
   invalidateNotes();
 });
 
 it("deduplicates summary requests without fetching bodies and keeps mutation results bounded", async () => {
-  invoke.mockResolvedValueOnce([summary]);
+  request.mockResolvedValueOnce(listing(summary));
   expect(await Promise.all([loadNoteSummaries(), loadNoteSummaries()])).toEqual([
     [summary],
     [summary],
   ]);
-  expect(invoke).toHaveBeenCalledOnce();
-  expect(invoke).toHaveBeenCalledWith("notes_list_summaries");
+  expect(request).toHaveBeenCalledOnce();
+  expect(request).toHaveBeenCalledWith("notes.list");
   expect(peekNoteDetail(summary.id, summary.updatedAt)).toBeNull();
   const saved = { ...note, body: "x".repeat(20_000), updatedAt: 2 };
-  invoke.mockResolvedValueOnce(saved);
+  request.mockResolvedValueOnce(saved);
   await upsertNote(saved);
   expect(peekNoteSummaries()?.[0]).not.toHaveProperty("body");
   expect(peekNoteSummaries()?.[0].preview.length).toBeLessThanOrEqual(120);
@@ -47,32 +51,32 @@ it("deduplicates summary requests without fetching bodies and keeps mutation res
 });
 
 it("supersedes a late summary read and preserves the newest failure", async () => {
-  let finish!: (values: NoteSummary[]) => void;
-  invoke
+  let finish!: (values: { notes: NoteSummary[] }) => void;
+  request
     .mockReturnValueOnce(
       new Promise((resolve) => {
         finish = resolve;
       }),
     )
-    .mockResolvedValueOnce([{ ...summary, title: "Latest" }]);
+    .mockResolvedValueOnce(listing({ ...summary, title: "Latest" }));
   const old = loadNoteSummaries(true);
   await loadNoteSummaries(true);
-  finish([summary]);
+  finish(listing(summary) as never);
   expect((await old)[0].title).toBe("Latest");
-  invoke.mockRejectedValueOnce(new Error("Read unavailable"));
+  request.mockRejectedValueOnce(new Error("Read unavailable"));
   await expect(loadNoteSummaries(true)).rejects.toThrow("Read unavailable");
   expect(peekNoteSummaries()?.[0].title).toBe("Latest");
 });
 
 it("deduplicates selected-body reads and does not cache late bodies after invalidation", async () => {
   let finish!: (value: Note) => void;
-  invoke.mockReturnValueOnce(
+  request.mockReturnValueOnce(
     new Promise((resolve) => {
       finish = resolve;
     }),
   );
   const reads = [getNote(note.id), getNote(note.id)];
-  expect(invoke).toHaveBeenCalledOnce();
+  expect(request).toHaveBeenCalledOnce();
   invalidateNotes();
   finish(note);
   expect(await Promise.all(reads)).toEqual([note, note]);
@@ -80,17 +84,17 @@ it("deduplicates selected-body reads and does not cache late bodies after invali
 });
 
 it("resolves mention bodies only for referenced notes, preserving the complete prompt", async () => {
-  invoke.mockImplementation(async (command: string, params?: { id: string }) => {
-    if (command === "notes_list_summaries")
-      return [summary, { ...summary, id: "two", slug: "unused" }];
-    if (command === "notes_get") return params?.id === note.id ? note : null;
+  request.mockImplementation(async (command: string, params?: { id: string }) => {
+    if (command === "notes.list")
+      return listing(summary, { ...summary, id: "two", slug: "unused" });
+    if (command === "notes.get") return params?.id === note.id ? note : null;
     throw new Error(command);
   });
   const prompt = await applyNotesToTurn("Review @notes:plan and @note/plan.");
   expect(prompt).toContain(note.body);
   expect(prompt).not.toContain(summary.preview);
-  expect(invoke.mock.calls.filter(([command]) => command === "notes_get")).toEqual([
-    ["notes_get", { id: "one" }],
+  expect(request.mock.calls.filter(([command]) => command === "notes.get")).toEqual([
+    ["notes.get", { id: "one" }],
   ]);
-  expect(invoke.mock.calls.some(([command]) => command === "notes_list")).toBe(false);
+  expect(request.mock.calls.filter(([command]) => command === "notes.list")).toHaveLength(1);
 });

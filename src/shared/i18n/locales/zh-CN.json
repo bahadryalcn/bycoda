@@ -15389,5 +15389,7 @@
   "Animated chat and live backgrounds hold still while another app is in front.": "当其他应用位于前台时，动态聊天背景和实时背景保持静止。",
   "Decorative animations are off.": "装饰动画已关闭。",
   "Panel and menu blur": "面板和菜单模糊",
-  "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "菜单、弹出框、对话框和浮动面板背后的磨砂模糊。设为 0 时显示为不透明。"
+  "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "菜单、弹出框、对话框和浮动面板背后的磨砂模糊。设为 0 时显示为不透明。",
+  "The workspace is switching. Send again in a moment.": "工作区正在切换。请稍后再发送。",
+  "Refresh this note before linking it.": "链接前请先刷新此笔记。"
 }

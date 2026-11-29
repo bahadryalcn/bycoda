@@ -24,7 +24,7 @@ async function readRunningSessions(machine: RemoteMachine, finished: () => boole
     false,
     machine.environmentId,
   );
-  const all = new Map<string, Pick<HostSessionSummary, "id" | "status" | "executionOwner">>();
+  const all = new Map<string, Pick<HostSessionSummary, "id" | "status">>();
   // Leave Host capacity for foreground work, and stop scheduling after the timeout.
   for (let offset = 0; offset < projects.length && !finished(); offset += 4) {
     const lists = await Promise.all(
@@ -114,11 +114,9 @@ export async function readUpdateImpact(
             "Update activity",
           );
           row.running = sessions.length;
-          // Legacy ownership is uncertain; warn conservatively rather than promise continuation.
-          row.desktopSessionIds = sessions
-            .filter((session) => session.executionOwner !== "host")
-            .map((session) => session.id);
-          row.desktopRunning = row.desktopSessionIds.length;
+          // The Host runs every turn, so an app update interrupts none of them.
+          row.desktopSessionIds = [];
+          row.desktopRunning = 0;
         } catch {
           // Offline, old and incomplete Hosts remain explicitly unknown.
         }

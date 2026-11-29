@@ -1,7 +1,6 @@
 import { errorText } from "../../../shared/lib/errors";
-import { invoke as tauriInvoke, isTauri } from "@tauri-apps/api/core";
+import { hostCommand } from "../../../platform/tauri/hostCommand";
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import { listenWindowAsync } from "../../../platform/tauri/listenWindow";
 import {
   isHarnessConstructionId,
   requireHarnessProcessReceipt,
@@ -59,11 +58,31 @@ export function hasHeadlessChildBackend(): boolean {
   return backend !== undefined;
 }
 
+/** Providers run only in the Host process, which configures its backend at startup. */
+function requireBackend(): ChildBackend {
+  if (!backend)
+    throw new Error("Providers run on the Host; no provider backend is configured here.");
+  return backend;
+}
+
+/**
+ * One provider management command: on the backend inside the Host, through the Host's
+ * `harness.command` RPC (`host` form) in the renderer, which runs no provider.
+ */
+export function runProviderCommand<T>(
+  legacy: { command: string; args?: Record<string, unknown> },
+  host: { command: string; args?: Record<string, unknown> },
+): Promise<T> {
+  if (!backend) return hostCommand<T>(host.command, host.args);
+  return backend.invoke<T>(legacy.command, legacy.args);
+}
+
 /** Provider-owned transcript files are read on the machine running the child. */
 export function readHarnessTextFile(path: string): Promise<string> {
-  return invoke<string>(backend ? "harness_read_text_file" : "read_text_file", {
-    path,
-  });
+  return runProviderCommand<string>(
+    { command: "harness_read_text_file", args: { path } },
+    { command: "file.readProviderText", args: { path } },
+  );
 }
 
 /** Bounded task output, read by the machine that owns the provider. */
@@ -71,7 +90,10 @@ export function readHarnessTaskOutput(
   path: string,
   taskId: string,
 ): Promise<{ text: string; truncated: boolean }> {
-  return invoke("harness_read_task_output", { path, taskId });
+  return runProviderCommand(
+    { command: "harness_read_task_output", args: { path, taskId } },
+    { command: "claude.taskOutput.read", args: { path, taskId } },
+  );
 }
 
 /** Private, provider-owned workspace; no project files or global agent settings. */
@@ -85,21 +107,18 @@ export function prepareHarnessTextWorkspace(
       return Promise.reject(new Error("An original Host backend and opaque run are required"));
     return originalBackend.invoke("harness_prepare_text_workspace", { content, hostRun });
   }
-  return originalBackend
-    ? originalBackend.invoke("harness_prepare_text_workspace", { content })
-    : tauriInvoke("harness_prepare_text_workspace", { content });
+  return requireBackend().invoke("harness_prepare_text_workspace", { content });
 }
 
 /** Remove a workspace prepared without a Host run. Call only after its agent has exited. */
-export function removeHarnessTextWorkspace(cwd: string): Promise<void> {
+export function removeHarnessTextWorkspace(_cwd: string): Promise<void> {
   // shortcut: a headless backend's own workspaces are not removed here; upgrade by
   // adding harness_remove_text_workspace to that backend's invoke.
-  if (backend) return Promise.resolve();
-  return tauriInvoke("harness_remove_text_workspace", { cwd });
+  return Promise.resolve();
 }
 
 function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  return backend ? backend.invoke<T>(command, args) : tauriInvoke<T>(command, args);
+  return requireBackend().invoke<T>(command, args);
 }
 
 /** Execute a provider management command on the machine owning its processes. */
@@ -111,8 +130,7 @@ export function invokeProviderCommand<T>(
 }
 
 function listen<T>(event: string, handler: (event: { payload: T }) => void): Promise<UnlistenFn> {
-  if (backend) return backend.listen(event, handler);
-  return listenWindowAsync(event, handler);
+  return requireBackend().listen(event, handler);
 }
 
 type LinePayload = {
@@ -242,11 +260,6 @@ export function createChildProcessHandle(
   if (typeof sessionId !== "string" || !sessionId || sessionId.length > 512)
     throw new Error("Invalid harness process locator");
   if (nativeControlTurn) nativeControlTurnReceipt(nativeControlTurn);
-  const purposePage =
-    purpose && !backend && typeof isTauri === "function" && isTauri()
-      ? tauriInvoke<string>("canonical_store_page_token")
-      : undefined;
-  if (purposePage) void purposePage.catch(() => undefined);
   const handle = Object.freeze({ sessionId }) as ChildProcessHandle;
   let resolve!: ChildProcessState["resolve"];
   let reject!: ChildProcessState["reject"];
@@ -261,9 +274,8 @@ export function createChildProcessHandle(
     routeId: sessionId,
     nativeControlTurn,
     purpose,
-    purposePage,
-    invoke: backend ? backend.invoke.bind(backend) : tauriInvoke,
-    backend: backend ? "host" : "native",
+    invoke: requireBackend().invoke.bind(requireBackend()),
+    backend: "host",
     ready,
     resolve,
     reject,
@@ -1259,14 +1271,19 @@ async function resolveHarnessBinary(
 ): Promise<ResolvedHarnessBinary> {
   const configuredPath =
     binaryPath === undefined ? runtimeProviderBinaryPath(provider) : binaryPath?.trim();
+  if (provider === "acp")
+    throw new Error("Select a configured ACP agent instead of resolving a provider binary");
+  if (!backend)
+    return hostCommand("binary.resolve", {
+      provider,
+      ...(configuredPath ? { binaryPath: configuredPath } : {}),
+    });
   if (configuredPath) {
     return invoke("harness_resolve_configured", {
       provider,
       binaryPath: configuredPath,
     });
   }
-  if (provider === "acp")
-    throw new Error("Select a configured ACP agent instead of resolving a provider binary");
   const command: Record<Exclude<ConfigurableBinaryProvider, "acp">, string> = {
     claude: "harness_resolve_claude",
     codex: "harness_resolve_codex",
@@ -1449,6 +1466,16 @@ export function inspectHarnessBinary(
   provider: ConfigurableBinaryProvider,
   binaryPath?: string | null,
 ): Promise<HarnessBinaryInspection> {
+  if (!backend) {
+    return hostCommand<HarnessBinaryInspection>("binary.inspect", {
+      provider,
+      ...(binaryPath === undefined
+        ? {}
+        : binaryPath?.trim()
+          ? { binaryPath: binaryPath.trim() }
+          : {}),
+    });
+  }
   return resolveHarnessBinary(provider, binaryPath).then(async (resolved) => {
     if (provider === "antigravity") {
       return {
@@ -1477,61 +1504,29 @@ export async function updateHarnessCli(
   provider: ConfigurableBinaryProvider,
   targetVersion?: string,
 ): Promise<string | undefined> {
-  const resolved = await resolveHarnessBinary(provider);
-  return invoke<string | undefined>("harness_update", {
-    command: resolved.path,
-    binaryProvider: provider,
-    binaryPath: runtimeProviderBinaryPath(provider),
-    targetVersion,
+  const result = await hostCommand<{ detail?: string }>("update.run", {
+    provider,
+    ...(targetVersion ? { targetVersion } : {}),
   });
+  return result?.detail;
 }
 
 /** Stops the running self-update of this provider's binary. False when no updater is running. */
 export async function cancelHarnessUpdate(provider: ConfigurableBinaryProvider): Promise<boolean> {
-  const resolved = await resolveHarnessBinary(provider);
-  return invoke<boolean>("harness_update_cancel", { command: resolved.path });
+  return hostCommand<boolean>("update.cancel", { provider });
 }
 
 /** Capture cleanup permission while the exact fresh utility child still exists.
  * Execute only after caller has physically retired that original child. */
 export async function prepareUtilitySessionCleanup(
-  handle: ChildProcessHandle,
+  _handle: ChildProcessHandle,
   command: string,
   args: string[],
   cwd: string,
   binaryProvider: ConfigurableBinaryProvider,
 ): Promise<() => Promise<string>> {
-  const state = childState(handle);
   const binaryPath = runtimeProviderBinaryPath(binaryProvider);
-  const request = Object.freeze({
-    command,
-    args: Object.freeze([...args]),
-    cwd,
-    binaryProvider,
-    binaryPath,
-  });
-  if (state.backend !== "native" || typeof isTauri !== "function" || !isTauri()) {
-    return () => execChild(command, args, cwd, binaryProvider, binaryPath, "utility");
-  }
-  const receipt = state.receipt ?? (await state.ready);
-  const grant = await state.invoke<{ token: string; routeId: string }>(
-    "harness_utility_cleanup_grant",
-    {
-      sessionId: state.routeId,
-      constructionId: receipt.constructionId,
-      command: request,
-    },
-  );
-  let invoked = false;
-  return () => {
-    if (invoked) throw new Error("Original utility cleanup already dispatched.");
-    invoked = true;
-    return state.invoke<string>("harness_exec", {
-      ...request,
-      nativeManagementToken: grant.token,
-      nativeManagementRouteId: grant.routeId,
-    });
-  };
+  return () => execChild(command, args, cwd, binaryProvider, binaryPath, "utility");
 }
 
 export function execChild(
@@ -1540,17 +1535,13 @@ export function execChild(
   cwd?: string,
   binaryProvider?: ConfigurableBinaryProvider,
   binaryPathOverride?: string | null,
-  purpose?: "management" | "utility",
+  _purpose?: "management" | "utility",
 ): Promise<string> {
   const binaryPath =
     binaryPathOverride === undefined && binaryProvider
       ? runtimeProviderBinaryPath(binaryProvider)
       : binaryPathOverride;
   const work = captureNativeOutputWork();
-  const originalBackend = backend;
-  const originalInvoke = originalBackend
-    ? originalBackend.invoke.bind(originalBackend)
-    : tauriInvoke;
   const request = Object.freeze({
     command,
     args: Object.freeze([...args]),
@@ -1558,29 +1549,9 @@ export function execChild(
     binaryProvider,
     binaryPath,
   });
-  const purposePage =
-    purpose && !originalBackend && typeof isTauri === "function" && isTauri()
-      ? tauriInvoke<string>("canonical_store_page_token")
-      : undefined;
-  const dispatch = (pageToken?: string): Promise<string> => {
-    const invokeExec = (grant?: { token: string; routeId: string }) =>
-      originalInvoke<string>("harness_exec", {
-        ...request,
-        ...(purpose && pageToken ? { nativeProcessPurpose: { kind: purpose, pageToken } } : {}),
-        ...(grant
-          ? { nativeManagementToken: grant.token, nativeManagementRouteId: grant.routeId }
-          : {}),
-      });
-    return purpose === "management" && pageToken
-      ? originalInvoke<{ token: string; routeId: string }>("harness_management_grant", {
-          pageToken,
-          command: request,
-        }).then(invokeExec)
-      : invokeExec();
-  };
   let actual: Promise<string>;
   try {
-    actual = trackNativeOutputWork(purposePage ? purposePage.then(dispatch) : dispatch(), work);
+    actual = trackNativeOutputWork(invoke<string>("harness_exec", request), work);
   } catch (error) {
     work?.fail("cli-probe-invoke-threw");
     throw error;

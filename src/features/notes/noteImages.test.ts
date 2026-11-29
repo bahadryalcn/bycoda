@@ -22,9 +22,18 @@ import { requireNoteWork } from "./notesInputOwners";
 import { beginNotesInputClosure, captureNotesInputs } from "./notesInputClosure";
 import { resetNoteInputWindowForTest } from "./testing/noteInputWindow.test-support";
 
+// `invoke` only reads the picked files; every note read and write goes to the Host.
 const invoke = vi.hoisted(() => vi.fn());
+const request = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+vi.mock("../connections/public/localHost", () => ({ localHostRequest: request }));
 beforeEach(() => resetNoteInputWindowForTest());
+
+type HostParams = { asset?: string; noteId?: string; note?: Record<string, unknown> };
+/** What the Host serves for an image: its bytes, which the renderer shows as a data URL. */
+const hostImage = (asset: string) => ({ mimeType: "image/png", dataBase64: btoa(asset) });
+const shown = (asset: string) => `data:image/png;base64,${btoa(asset)}`;
+const calls = (method: string) => request.mock.calls.filter(([name]) => name === method);
 
 it("localizes the supported-image error for an empty image selection", async () => {
   await setLanguagePreference("tr");
@@ -38,30 +47,34 @@ it("localizes the supported-image error for an empty image selection", async () 
 });
 
 it("copies recovery note assets once, rewrites references and leaves generated and remote links intact", async () => {
-  invoke.mockReset();
-  invoke.mockImplementation(async (command, args) => {
-    if (command === "notes_image_path") return "C:/app/note-assets/original/image.png";
-    if (command === "notes_save_image")
-      return { name: "image.png", markdownPath: `/note-assets/${args.noteId}/copy.png` };
-    if (command === "notes_upsert") return { ...args.note, updatedAt: 1 };
-    throw new Error(command);
+  request.mockReset();
+  request.mockImplementation(async (method: string, params: HostParams) => {
+    if (method === "notes.images.read") return hostImage(params.asset!);
+    if (method === "notes.images.save")
+      return { name: "image.png", markdownPath: `/note-assets/${params.noteId}/copy.png` };
+    if (method === "notes.upsert") return { ...params.note, updatedAt: 1 };
+    throw new Error(method);
   });
   const saved = await createRecoveredNote({
     title: "Recovered",
     tags: [],
     body: "![a](/note-assets/original/image.png) ![b](/note-assets/original/image.png) ![g](/generated-images/image.png) ![web](https://example.com/note-assets/original/image.png)",
   });
-  expect(invoke.mock.calls.filter(([command]) => command === "notes_save_image")).toHaveLength(1);
+  expect(calls("notes.images.save")).toHaveLength(1);
+  expect(calls("notes.images.save")[0][1]).toMatchObject({
+    fileName: "image.png",
+    dataBase64: btoa("/note-assets/original/image.png"),
+  });
   expect(saved.body).toBe(
     `![a](/note-assets/${saved.id}/copy.png) ![b](/note-assets/${saved.id}/copy.png) ![g](/generated-images/image.png) ![web](https://example.com/note-assets/original/image.png)`,
   );
   expect(saved.id).not.toBe("original");
-  expect(invoke.mock.calls.at(-1)?.[1].note.expectedUpdatedAt).toBe(0);
+  expect(request.mock.calls.at(-1)?.[1].note.expectedUpdatedAt).toBe(0);
 });
 
 it("does not create a recovery note when copying an asset fails", async () => {
-  invoke.mockReset();
-  invoke.mockRejectedValue(new Error("Missing original image"));
+  request.mockReset();
+  request.mockRejectedValue(new Error("Missing original image"));
   await expect(
     createRecoveredNote({
       title: "Draft",
@@ -69,30 +82,30 @@ it("does not create a recovery note when copying an asset fails", async () => {
       body: "![a](/note-assets/original/image.png)",
     }),
   ).rejects.toThrow("Missing original image");
-  expect(invoke.mock.calls.some(([command]) => command === "notes_upsert")).toBe(false);
+  expect(calls("notes.upsert")).toHaveLength(0);
 });
 
 it.each(["later lookup", "later copy", "upsert"])(
   "rolls back only the new attempt's images after a failed %s",
   async (failure) => {
-    invoke.mockReset();
+    request.mockReset();
     let copiedId = "";
     let copies = 0;
-    invoke.mockImplementation(async (command, args) => {
-      if (command === "notes_image_path") {
-        if (failure === "later lookup" && args.asset === "/note-assets/original/b.png")
+    request.mockImplementation(async (method: string, params: HostParams) => {
+      if (method === "notes.images.read") {
+        if (failure === "later lookup" && params.asset === "/note-assets/original/b.png")
           throw new Error("Missing source");
-        return `C:/app${args.asset}`;
+        return hostImage(params.asset!);
       }
-      if (command === "notes_save_image") {
+      if (method === "notes.images.save") {
         copies++;
-        copiedId = args.noteId;
+        copiedId = params.noteId!;
         if (failure === "later copy" && copies === 2) throw new Error("Copy failed");
         return { name: "copy.png", markdownPath: `/note-assets/${copiedId}/${copies}.png` };
       }
-      if (command === "notes_upsert") throw new Error("Save failed");
-      if (command === "notes_discard_recovery_assets") return true;
-      throw new Error(command);
+      if (method === "notes.upsert") throw new Error("Save failed");
+      if (method === "notes.images.discard") return true;
+      throw new Error(method);
     });
     await expect(
       createRecoveredNote({
@@ -108,14 +121,14 @@ it.each(["later lookup", "later copy", "upsert"])(
           : "Save failed",
     );
     expect(copiedId).not.toBe("original");
-    expect(
-      invoke.mock.calls.filter(([command]) => command === "notes_discard_recovery_assets"),
-    ).toEqual([["notes_discard_recovery_assets", { id: copiedId }]]);
+    expect(calls("notes.images.discard")).toEqual([
+      ["notes.images.discard", { noteId: copiedId }, true],
+    ]);
   },
 );
 
 describe("original image display continuation", () => {
-  function nativeImages() {
+  function hostImages() {
     invoke.mockReset().mockImplementation(async (command, args) => {
       if (command === "inspect_paths")
         return args.paths.map((path: string) => ({
@@ -125,53 +138,55 @@ describe("original image display continuation", () => {
           isDir: false,
         }));
       if (command === "read_file_base64") return "aW1hZ2U=";
-      if (command === "notes_save_image")
-        return { name: "exact image.png", markdownPath: `/note-assets/${args.noteId}/image.png` };
-      if (command === "notes_image_path") return `C:/isolated${args.asset}`;
-      if (command === "notes_delete") return undefined;
       throw new Error(command);
+    });
+    request.mockReset().mockImplementation(async (method: string, params: HostParams) => {
+      if (method === "notes.images.save")
+        return {
+          name: "exact image.png",
+          markdownPath: `/note-assets/${params.noteId}/image.png`,
+        };
+      if (method === "notes.images.read") return hostImage(params.asset!);
+      if (method === "notes.delete") return undefined;
+      throw new Error(method);
     });
   }
   it("prefetches under the original work before publishing assets and serves only fulfilled data while closed", async () => {
-    nativeImages();
+    hostImages();
     const original = requireNoteWork("accepted-picker");
     const gate = beginNotesInputClosure("other-session", { owner: {}, timeoutMs: 10000 });
     try {
       const images = await saveNoteImagesFromPaths("original", ["C:/incoming/image.png"], original);
       const asset = images[0].markdownPath;
-      const nativeCalls = invoke.mock.calls.length;
-      expect(await resolveNoteImagePath(asset)).toBe(`C:/isolated${asset}`);
-      expect(invoke.mock.calls).toHaveLength(nativeCalls);
+      const hostCalls = request.mock.calls.length;
+      expect(await resolveNoteImagePath(asset)).toBe(shown(asset));
+      expect(request.mock.calls).toHaveLength(hostCalls);
       await expect(resolveNoteImagePath("/note-assets/other/missing.png")).rejects.toThrow(
         "Preparing checkpoint",
       );
-      expect(invoke.mock.calls).toHaveLength(nativeCalls);
-      // An explicit original operation still requests the actual Native grant.
+      expect(request.mock.calls).toHaveLength(hostCalls);
+      // An explicit original operation still reads the actual current Host bytes.
       await resolveNoteImagePath(asset, original);
-      expect(invoke.mock.calls.filter(([command]) => command === "notes_image_path")).toHaveLength(
-        2,
-      );
+      expect(calls("notes.images.read")).toHaveLength(2);
       original();
       const cut = await gate.capture();
       expect(cut.current()).toBe(true);
       expect(cut.snapshots.every((row) => row.snapshot.qualified === false)).toBe(true);
       cut.release();
       gate.release();
-      expect(await resolveNoteImagePath(asset)).toBe(`C:/isolated${asset}`);
-      expect(invoke.mock.calls.filter(([command]) => command === "notes_image_path")).toHaveLength(
-        2,
-      );
+      expect(await resolveNoteImagePath(asset)).toBe(shown(asset));
+      expect(calls("notes.images.read")).toHaveLength(2);
     } finally {
       original();
       gate.release();
     }
   });
-  it("retains a successful asset separately when its actual path grant fails, without retrying the save", async () => {
-    nativeImages();
-    const actual = invoke.getMockImplementation()!;
-    const denied = new Error("Actual path grant denied");
-    invoke.mockImplementation((command, args) =>
-      command === "notes_image_path" ? Promise.reject(denied) : actual(command, args),
+  it("retains a successful asset separately when its actual image read fails, without retrying the save", async () => {
+    hostImages();
+    const actual = request.getMockImplementation()!;
+    const denied = new Error("Actual image read denied");
+    request.mockImplementation((method: string, params: HostParams) =>
+      method === "notes.images.read" ? Promise.reject(denied) : actual(method, params),
     );
     const outcome = await saveNoteImagesFromPaths("original", ["C:/incoming/image.png"]).catch(
       (error) => error,
@@ -189,21 +204,19 @@ describe("original image display continuation", () => {
         expect.arrayContaining([
           expect.objectContaining({
             command: "notes_save_image",
-            args: { noteId: "original", sourcePath: "C:/incoming/image.png" },
+            args: { noteId: "original", fileName: "image.png" },
             phase: "result-application-unverified",
           }),
         ]),
       );
-      expect(invoke.mock.calls.filter(([command]) => command === "notes_save_image")).toHaveLength(
-        1,
-      );
-      expect(invoke.mock.calls.some(([command]) => command === "notes_upsert")).toBe(false);
+      expect(calls("notes.images.save")).toHaveLength(1);
+      expect(calls("notes.upsert")).toHaveLength(0);
     } finally {
       data.release();
     }
   });
   it("bounds fulfilled display data, preserves it through note refresh, and clears only data at note deletion/profile reset", async () => {
-    nativeImages();
+    hostImages();
     for (let index = 0; index < 257; index++)
       await resolveNoteImagePath(`/note-assets/owner/${index}.png`);
     expect(peekNoteImagePath("/note-assets/owner/0.png")).toBeNull();
@@ -217,29 +230,29 @@ describe("original image display continuation", () => {
     invalidateNoteImagePaths();
     expect(peekNoteImagePath("/note-assets/other/kept.png")).toBeNull();
     const gate = beginNotesInputClosure("target", { owner: {}, timeoutMs: 10000 });
-    const count = invoke.mock.calls.length;
+    const count = request.mock.calls.length;
     try {
       await expect(resolveNoteImagePath("/note-assets/other/kept.png")).rejects.toThrow(
         "Preparing checkpoint",
       );
-      expect(invoke.mock.calls).toHaveLength(count);
+      expect(request.mock.calls).toHaveLength(count);
     } finally {
       gate.release();
     }
   });
-  it("keeps each saved-but-unapplied asset alongside partial successes and rejects malformed path data", async () => {
-    nativeImages();
-    const actual = invoke.getMockImplementation()!;
+  it("keeps each saved-but-unapplied asset alongside partial successes", async () => {
+    hostImages();
+    const actual = request.getMockImplementation()!;
     let writes = 0;
-    invoke.mockImplementation((command, args) => {
-      if (command === "notes_save_image")
+    request.mockImplementation((method: string, params: HostParams) => {
+      if (method === "notes.images.save")
         return Promise.resolve({
           name: `exact-${++writes}.png`,
           markdownPath: `/note-assets/original/${writes}.png`,
         });
-      if (command === "notes_image_path" && args.asset.endsWith("/1.png"))
-        return Promise.resolve("");
-      return actual(command, args);
+      if (method === "notes.images.read" && params.asset!.endsWith("/1.png"))
+        return Promise.reject(new Error("Image unavailable"));
+      return actual(method, params);
     });
     const images = await saveNoteImagesFromPaths("original", [
       "C:/incoming/one.png",
@@ -260,28 +273,24 @@ describe("original image display continuation", () => {
           command: "notes_save_image",
           phase: "result-application-unverified",
         }),
-        expect.objectContaining({
-          command: "notes_image_path",
-          phase: "result-application-unverified",
-        }),
       ]),
     );
     data.release();
     expect(writes).toBe(2);
   });
   it("does not republish a path from an old pending profile generation after cache reset", async () => {
-    nativeImages();
-    let resolve!: (path: string) => void;
-    invoke.mockReturnValue(
-      new Promise<string>((yes) => {
+    hostImages();
+    let resolve!: (image: ReturnType<typeof hostImage>) => void;
+    request.mockReset().mockReturnValue(
+      new Promise<ReturnType<typeof hostImage>>((yes) => {
         resolve = yes;
       }),
     );
     const pending = resolveNoteImagePath("/note-assets/original/old.png");
     invalidateNoteImagePaths();
-    resolve("C:/old-profile/original/old.png");
-    // Preserve the actual Native outcome while retaining unverified application.
-    expect(await pending).toBe("C:/old-profile/original/old.png");
+    resolve(hostImage("old-profile"));
+    // Preserve the actual Host outcome while retaining unverified application.
+    expect(await pending).toBe(shown("old-profile"));
     expect(peekNoteImagePath("/note-assets/original/old.png")).toBeNull();
     const data = await captureNotesInputs("target");
     expect(
@@ -293,21 +302,18 @@ describe("original image display continuation", () => {
       }),
     ]);
     data.release();
-    expect(invoke).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenCalledOnce();
   });
-  it("preserves the first saved image when the next real PNG temporary conversion fails, without retrying either input", async () => {
-    const failed = new Error("Second temporary image write refused");
-    let converted = 0;
-    invoke.mockReset().mockImplementation(async (command, args) => {
-      if (command === "write_attachment") {
-        if (++converted === 2) throw failed;
-        return "C:/isolated/incoming-one.png";
-      }
-      if (command === "notes_save_image")
+  it("preserves the first saved image when the next save is refused, without retrying either input", async () => {
+    const failed = new Error("Second image save refused");
+    let saves = 0;
+    request.mockReset().mockImplementation(async (method: string, params: HostParams) => {
+      if (method === "notes.images.save") {
+        if (++saves === 2) throw failed;
         return { name: "one.png", markdownPath: "/note-assets/original/one.png" };
-      if (command === "notes_image_path") return "C:/isolated/note-assets/original/one.png";
-      if (command === "delete_path") return undefined;
-      throw new Error(`${command}:${JSON.stringify(args)}`);
+      }
+      if (method === "notes.images.read") return hostImage(params.asset!);
+      throw new Error(method);
     });
     const files = [
       new File([new Uint8Array([1, 2, 3])], "one.png", { type: "image/png" }),
@@ -318,35 +324,32 @@ describe("original image display continuation", () => {
     expect(insertNoteImagesMarkdown("exact original", 5, 5, assets).value).toContain(
       "![one.png](/note-assets/original/one.png)",
     );
-    expect(invoke.mock.calls.filter(([command]) => command === "write_attachment")).toHaveLength(2);
-    expect(invoke.mock.calls.filter(([command]) => command === "notes_save_image")).toEqual([
-      ["notes_save_image", { noteId: "original", sourcePath: "C:/isolated/incoming-one.png" }],
+    expect(calls("notes.images.save").map(([, params]) => params)).toEqual([
+      { noteId: "original", fileName: "one.png", dataBase64: "AQID" },
+      { noteId: "original", fileName: "two.png", dataBase64: "BAUG" },
     ]);
-    expect(invoke.mock.calls.filter(([command]) => command === "notes_image_path")).toHaveLength(1);
-    expect(invoke.mock.calls.filter(([command]) => command === "delete_path")).toEqual([
-      ["delete_path", { path: "C:/isolated/incoming-one.png" }],
-    ]);
-    expect(invoke.mock.calls.some(([command]) => command === "notes_upsert")).toBe(false);
+    expect(calls("notes.images.read")).toHaveLength(1);
+    expect(calls("notes.upsert")).toHaveLength(0);
   });
-  it("preserves the original temporary conversion rejection when no image was saved", async () => {
-    const failed = new Error("Actual temporary conversion refused");
-    invoke.mockReset().mockRejectedValue(failed);
+  it("preserves the original save rejection when no image was saved", async () => {
+    const failed = new Error("Actual image save refused");
+    request.mockReset().mockRejectedValue(failed);
     await expect(
       saveNoteImagesFromFiles("original", [
         new File([new Uint8Array([1, 2, 3])], "one.png", { type: "image/png" }),
       ]),
     ).rejects.toBe(failed);
-    expect(invoke.mock.calls.map(([command]) => command)).toEqual(["write_attachment"]);
+    expect(request.mock.calls.map(([method]) => method)).toEqual(["notes.images.save"]);
   });
 });
 
 it("reports failed rollback without hiding the original recovery failure", async () => {
-  invoke.mockReset();
-  invoke.mockImplementation(async (command, args) => {
-    if (command === "notes_image_path") return "C:/app/original.png";
-    if (command === "notes_save_image")
-      return { name: "copy.png", markdownPath: `/note-assets/${args.noteId}/copy.png` };
-    if (command === "notes_upsert") throw new Error("Save failed");
+  request.mockReset();
+  request.mockImplementation(async (method: string, params: HostParams) => {
+    if (method === "notes.images.read") return hostImage(params.asset!);
+    if (method === "notes.images.save")
+      return { name: "copy.png", markdownPath: `/note-assets/${params.noteId}/copy.png` };
+    if (method === "notes.upsert") throw new Error("Save failed");
     throw new Error("Cleanup failed");
   });
   await expect(

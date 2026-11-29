@@ -22,14 +22,12 @@ export interface ReadView {
   revision: number;
   sourceEpoch?: string;
   status: "idle" | "running" | "interrupted";
-  executionOwner?: "host" | "desktop";
   session: { blocks: ReadBlock[] };
 }
 export interface ReadDelta {
   revision: number;
   sourceEpoch?: string;
   status: "idle" | "running" | "interrupted";
-  executionOwner?: "host" | "desktop";
   head?: { count: number; chain: string };
   session: object;
 }
@@ -45,10 +43,6 @@ export type ReadSync<View, Delta, Block> =
       blockIds: string[];
       blocks: Block[];
     };
-export interface DesktopReadWatch {
-  projectId?: string;
-  revision: number;
-}
 export interface TranscriptReadPage<View> {
   value: View;
   before?: number;
@@ -77,21 +71,10 @@ export interface SessionReadPorts<
       sync: ReadSync<View, Delta, View["session"]["blocks"][number]>;
     }>;
     readView(sessionId: string): Promise<View>;
-    catchUp(sessionId: string, signal?: AbortSignal): Promise<void>;
   };
   visuals: {
     contains(blocks: readonly ReadBlock[], id: string): boolean;
     read(id: string): Promise<{ title: string; html: string; height: number }>;
-  };
-  nativeProjection: {
-    watch(
-      sessionId: string,
-      fresh?: boolean,
-      signal?: AbortSignal,
-    ): Promise<DesktopReadWatch | undefined>;
-    view(sessionId: string, projectId?: string, signal?: AbortSignal): Promise<View | undefined>;
-    sync(view: View, revision?: number): ReadSync<View, Delta, View["session"]["blocks"][number]>;
-    recheckMs(sessionId: string): Promise<number>;
   };
   transcript: {
     page(
@@ -126,7 +109,6 @@ export interface SessionReadPorts<
       revision: number,
       waitMs: number,
       cancelled: () => Promise<boolean>,
-      recheckMs: () => Promise<number>,
     ): Promise<unknown>;
   };
   /** Identifies the current read owner and its overlay lifecycle. */
@@ -154,9 +136,6 @@ export function createSessionReadService<
     await assertSessionAuthority(context);
     return value;
   };
-  const load = async (id: string, watch?: DesktopReadWatch): Promise<View> =>
-    (watch && (await ports.nativeProjection.view(id, watch.projectId))) ??
-    (await ports.repository.session(id));
   const readSync = (params: LegacyParams, context: SessionDomainContext, complete = false) => {
     return read(context, async () => {
       const id = String(params.sessionId ?? "");
@@ -167,50 +146,22 @@ export function createSessionReadService<
           : undefined;
       if (revision !== undefined && Number.isFinite(params.waitMs) && Number(params.waitMs) > 0) {
         await ports.revisionWaits.wait(
-          async () =>
-            (
-              await (context.signal
-                ? ports.nativeProjection.watch(id, true, context.signal)
-                : ports.nativeProjection.watch(id, true))
-            )?.revision ?? (await ports.repository.session(id)).revision,
+          async () => (await ports.repository.session(id)).revision,
           revision,
           Number(params.waitMs),
           async () =>
             context.signal?.aborted === true ||
             context.closing?.() === true ||
             !(await context.authorized()),
-          () => ports.nativeProjection.recheckMs(id),
         );
         await assertSessionAuthority(context);
       }
-      const watch = await (context.signal
-        ? ports.nativeProjection.watch(id, false, context.signal)
-        : ports.nativeProjection.watch(id));
-      let current: View;
-      let sync: Sync;
-      if (watch && revision === watch.revision) {
-        if (epoch && epoch !== (await ports.sourceEpoch?.(id)))
-          throw new SessionReadError("source-changed");
-        return { kind: "unchanged" as const, revision, ...(epoch ? { sourceEpoch: epoch } : {}) };
-      }
-      const view =
-        watch &&
-        (await (context.signal
-          ? ports.nativeProjection.view(id, watch.projectId, context.signal)
-          : ports.nativeProjection.view(id, watch.projectId)));
-      if (view) {
-        current = view;
-        sync = ports.nativeProjection.sync(view, revision);
-      } else {
-        context.signal?.throwIfAborted();
-        await (context.signal
-          ? ports.repository.catchUp(id, context.signal)
-          : ports.repository.catchUp(id));
-        context.signal?.throwIfAborted();
-        ({ current, sync } = await (context.signal
-          ? ports.repository.sessionSync(id, revision, context.signal)
-          : ports.repository.sessionSync(id, revision)));
-      }
+      context.signal?.throwIfAborted();
+      const stored = await (context.signal
+        ? ports.repository.sessionSync(id, revision, context.signal)
+        : ports.repository.sessionSync(id, revision));
+      const current = stored.current;
+      let sync: Sync = stored.sync;
       if (params.partial === true && (!epoch || params.sourceEpoch === epoch)) {
         const ids = params.loadedBlockIds ?? [];
         if (
@@ -270,24 +221,6 @@ export function createSessionReadService<
             },
           },
         };
-      if (sync.kind === "snapshot")
-        sync = {
-          ...sync,
-          value: {
-            ...sync.value,
-            executionOwner:
-              sync.value.status === "running" ? (watch ? "desktop" : "host") : undefined,
-          },
-        };
-      else if (sync.kind === "delta")
-        sync = {
-          ...sync,
-          value: {
-            ...sync.value,
-            executionOwner:
-              sync.value.status === "running" ? (watch ? "desktop" : "host") : undefined,
-          },
-        };
       if (epoch && epoch !== (await ports.sourceEpoch?.(id)))
         throw new SessionReadError("source-changed");
       if (!epoch) return sync;
@@ -315,11 +248,8 @@ export function createSessionReadService<
       return read(context, async () => {
         const id = String(params.sessionId ?? "");
         const epoch = await ports.sourceEpoch?.(id);
-        const watch = await (context.signal
-          ? ports.nativeProjection.watch(id, false, context.signal)
-          : ports.nativeProjection.watch(id));
         const { value, ...page } = await ports.transcript.page(
-          () => load(id, watch),
+          () => ports.repository.session(id),
           id,
           params.before === undefined ? undefined : Number(params.before),
           params.revision === undefined ? undefined : Number(params.revision),
@@ -335,7 +265,7 @@ export function createSessionReadService<
             value: {
               ...value,
               ...(epoch ? { sourceEpoch: epoch } : {}),
-              executionOwner: value.status === "running" ? (watch ? "desktop" : "host") : undefined,
+              executionOwner: value.status === "running" ? "host" : undefined,
             },
           }),
         };
@@ -387,7 +317,7 @@ export function createSessionReadService<
           blockId = String(params.blockId ?? "");
         if (!blockId || blockId.length > 512 || !Number.isSafeInteger(params.revision))
           throw new Error("Invalid transcript block request");
-        const value = await load(id, await ports.nativeProjection.watch(id));
+        const value = await ports.repository.session(id);
         if (value.revision !== params.revision)
           throw new Error("Transcript changed; reload history");
         const block = value.session.blocks.find((entry) => entry.id === blockId);
@@ -402,18 +332,15 @@ export function createSessionReadService<
         });
       });
     },
-    /**
-     * The whole transcript an attachment download resolves against: the same source a page reads,
-     * so a desktop-owned session (not in the host store) serves its files too.
-     */
+    /** The whole transcript an attachment download resolves against: the same source a page reads. */
     attachmentView(sessionId: string, context: SessionDomainContext) {
-      return read(context, async () => load(sessionId, await ports.nativeProjection.watch(sessionId)));
+      return read(context, async () => ports.repository.session(sessionId));
     },
     inlineVisual(params: LegacyParams, context: SessionDomainContext) {
       return read(context, async () => {
         const sessionId = String(params.sessionId ?? "");
         const id = String(params.id ?? "");
-        const value = await load(sessionId, await ports.nativeProjection.watch(sessionId));
+        const value = await ports.repository.session(sessionId);
         if (!ports.visuals.contains(value.session.blocks, id))
           throw new Error("Visual is unavailable in this conversation");
         return ports.visuals.read(id);
@@ -423,7 +350,7 @@ export function createSessionReadService<
     workedTime(params: LegacyParams, context: SessionDomainContext) {
       return read(context, async () => {
         const id = String(params.sessionId ?? "");
-        const value = await load(id, await ports.nativeProjection.watch(id));
+        const value = await ports.repository.session(id);
         let workedMs = 0;
         for (const block of value.session.blocks) {
           const ms = block.durationMs;

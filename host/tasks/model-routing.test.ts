@@ -13,6 +13,7 @@ import { HostEngine } from "../engine";
 import { HostTasks } from "./tasks";
 import { HostEpics } from "../epics/epics";
 import { HostStewards } from "../stewards/stewards";
+import { HostAutomations } from "../automations/automations";
 import { ConversationStewardTools } from "../conversation/conversation-steward-tools";
 import type { HostProvider } from "../providers/providers";
 import type { SendTurnInput } from "../../src/integrations/harness/core/types";
@@ -86,6 +87,9 @@ async function fixture() {
   const epics = new HostEpics(store, engine, tasks, () => now);
   const stewards = new HostStewards(store, engine, tasks, () => now);
   await Promise.all([tasks.ready, epics.ready, stewards.ready]);
+  const automations = new HostAutomations(store, engine, () => now);
+  automations.bindTasks(tasks);
+  await stewards.bindAutomations(automations);
   const input = (extra: Record<string, unknown> = {}) => ({
     id: "item",
     title: "Routing work",

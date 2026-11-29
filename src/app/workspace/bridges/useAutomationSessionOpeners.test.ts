@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 const api = vi.hoisted(() => ({
   reserve: vi.fn(),
-  adopt: vi.fn(),
+  ensure: vi.fn(),
   route: vi.fn(),
   machine: vi.fn(),
   request: vi.fn(),
@@ -22,9 +22,6 @@ vi.mock("../../../features/connections/model/connections", () => ({
   loadRemoteSession: api.load,
   remoteSessionFor: (id: string) => api.bindings.get(id),
   rememberRemoteSession: (id: string, hostId: string) => api.bindings.set(id, hostId),
-}));
-vi.mock("../../../features/connections/model/openLocalHostSession", () => ({
-  openLocalHostSession: api.adopt,
 }));
 import {
   useAutomationSessionOpeners,
@@ -87,14 +84,15 @@ it("hydrates the exact remote coordinator without creating or selecting a tab", 
   vi.unstubAllGlobals();
 });
 
-it("adopts an inline coordinator without changing the selected workspace surface", async () => {
+it("opens an inline local coordinator without changing the selected workspace surface", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const release = vi.fn();
   api.reserve.mockResolvedValue(release);
-  api.adopt.mockResolvedValue({ sessionId: "lead", cwd: "/crew" });
+  api.ensure.mockResolvedValue({ id: "lead", cwd: "/crew" });
   const navigate = vi.fn();
   const deps = {
     toolWindow: null,
+    ensureOpenSession: api.ensure,
     setServersViewOpen: navigate,
     onSelectHistorySession: navigate,
   } as unknown as AutomationSessionOpenersDeps;
@@ -112,18 +110,15 @@ it("adopts an inline coordinator without changing the selected workspace surface
       true,
     ),
   );
-  expect(api.adopt).toHaveBeenCalledWith(
-    expect.objectContaining({ sessionId: "lead", projectId: "p" }),
-    expect.any(Object),
-  );
+  expect(api.ensure).toHaveBeenCalledWith("lead");
   expect(navigate).not.toHaveBeenCalled();
   expect(release).toHaveBeenCalledWith(true);
   await act(async () => root.unmount());
-  api.adopt.mockClear();
+  api.ensure.mockClear();
   vi.unstubAllGlobals();
 });
 
-it("does not adopt a local Host session when another window owns it", async () => {
+it("does not open a local Host session when another window owns it", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   api.route.mockResolvedValue(false);
   api.reserve.mockResolvedValue(null);
@@ -144,7 +139,7 @@ it("does not adopt a local Host session when another window owns it", async () =
     }),
   );
   expect(api.reserve).toHaveBeenCalledWith(["s"]);
-  expect(api.adopt).not.toHaveBeenCalled();
+  expect(api.ensure).not.toHaveBeenCalled();
   await act(async () => root.unmount());
   vi.unstubAllGlobals();
 });

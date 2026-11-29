@@ -129,7 +129,6 @@ export function isEmptyNewChat(session: Session): boolean {
     session.providerSessionId ||
     session.pendingSwitch ||
     session.pendingContextReplay ||
-    session.adoptedSyncConflict ||
     session.composerSeed ||
     session.inboxAsk ||
     session.inboxCard ||

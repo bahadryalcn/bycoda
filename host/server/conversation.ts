@@ -1,5 +1,6 @@
 import { ConversationWorkspaceTools } from "../conversation/conversation-workspace-tools";
-import { AsyncHostNotes } from "../host-notes-async";
+import { dirname } from "node:path";
+import { HostNotes } from "../notes/host-notes";
 import { hostInbox } from "../notes/host-inbox";
 import { ProviderInboxBridge } from "../providers/provider-inbox";
 import type { ServerBindings } from "./bindings";
@@ -19,7 +20,11 @@ export function createConversationRuntime(
     | "assistant"
   >,
 ) {
-  const hostNotes = new AsyncHostNotes();
+  const hostNotes = new HostNotes(
+    dependencies.engine.store,
+    Date.now,
+    dirname(dependencies.engine.store.attachmentDir),
+  );
   const providerInbox = new ProviderInboxBridge(dependencies.engine.store.db);
   const conversationWorkspace = new ConversationWorkspaceTools(
     dependencies.engine.store,

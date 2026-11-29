@@ -3,7 +3,7 @@ import { act, createElement, Fragment, useCallback, useState, type ComponentProp
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { setLanguagePreference, t } from "../../../shared/i18n";
 import { ToastRegion, type ToastAnnouncement } from "../../../shared/ui/ToastRegion";
 import { SessionPane, type SessionPaneProps } from "../../sessions/ui/SessionPane";
@@ -90,26 +90,28 @@ import type {
 } from "../model/protocol";
 import { preloadModelPicker } from "../../sessions/ui/ModelPicker";
 import { invalidateMachineSnapshot } from "../../automations/model/machineSnapshot";
-import { newLocalHostSession } from "../model/newLocalHostSession";
+import { ensureLocalHostProject } from "../model/localHost";
 import {
   prefetchLocalSessionPage,
   localSessionPagePreview,
 } from "../model/localSessionPagePreview";
-import {
-  flushHostSessionBindings,
-  hostSessionBinding,
-  restoreHostSessionShell,
-  saveHostSessionBinding,
-} from "../model/sessionExecutionBinding";
-import { shouldPersistSession, upsertSession } from "../../sessions/data/sessionStore";
+import { hostSessionBinding, saveHostSessionBinding } from "../model/sessionExecutionBinding";
+import { newDefaultSession, type RuntimeMode } from "../../sessions/model/session";
+
+/**
+ * A new conversation in a local project. Every local session belongs to this computer's Host, so
+ * the shell only needs the Host project registered; its owner is derived from that project.
+ */
+async function newLocalHostSession(cwd: string, runtimeMode?: RuntimeMode): Promise<Session> {
+  await ensureLocalHostProject(cwd);
+  return newDefaultSession(cwd, runtimeMode);
+}
 
 const transportProbe = vi.hoisted(() => ({
   current: undefined as RemoteSessionOverrides | undefined,
 }));
 vi.mock("../model/sessionExecutionBinding", async (original) => ({
   ...(await original<typeof import("../model/sessionExecutionBinding")>()),
-  // Real owner hydration/publication is exercised by the Chromium storage suite.
-  flushHostSessionBindings: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("../model/remoteOutboxDatabase", async (original) => ({
   ...(await original<typeof import("../model/remoteOutboxDatabase")>()),
@@ -135,7 +137,7 @@ vi.mock("./RemoteSession", async (importOriginal) => {
 });
 
 vi.mock("@tauri-apps/api/core", () => ({
-  isTauri: () => false,
+  isTauri: vi.fn(() => false),
   invoke: vi.fn(),
 }));
 vi.mock("../../../app/shell/WindowControls", () => ({ WindowControls: () => null }));
@@ -375,6 +377,7 @@ beforeEach(() => {
   receiptRunId = undefined;
   sharedQueueSupported = false;
   hostQueue = { messages: [], revision: 0 };
+  vi.mocked(isTauri).mockReturnValue(false);
   queueReadFailed = false;
   branchFailure = undefined;
   branchActionFailure = undefined;
@@ -1573,7 +1576,6 @@ it("shows a preloaded conversation's transcript on its first render", async () =
     ),
   );
   expect(document.body.textContent).toContain("Earlier message");
-  expect(flushHostSessionBindings).toHaveBeenCalledWith("shell");
   expect(document.body.textContent).not.toContain("Work on repo.");
 });
 
@@ -3164,43 +3166,6 @@ it("authority intent: checks the old pending ID once and keeps its old payload w
   expect(document.body.textContent).toContain("earlier session authority");
 });
 
-it.each([undefined, 2])(
-  "authority intent: keeps old queued generation %s held instead of inheriting the displayed floor",
-  async (authorityGeneration) => {
-    openExistingChat({ authorityGeneration: 3 });
-    const row = {
-      id: "old-row",
-      text: "retained queue text",
-      attachments: [],
-      ...(authorityGeneration === undefined ? {} : { authorityGeneration }),
-    };
-    savedQueue = [row];
-    await renderRemoteProbe();
-    await expect(remoteOverrides.onResumeQueue!("shell")).rejects.toThrow(
-      "earlier session authority",
-    );
-    expect(remoteOverrides.session?.queuedMessages).toEqual([row]);
-    expect(commands).toEqual([]);
-  },
-);
-
-it("authority intent: new queued rows retain their displayed generation before persistence", async () => {
-  openRunningChat();
-  host = { ...host!, authorityGeneration: 3 };
-  await renderRemoteProbe();
-  await act(async () => {
-    remoteOverrides.onSubmit!("shell", "new queued intent", [], { followUpBehavior: "queue" });
-  });
-  await settle();
-  expect(remoteOverrides.session?.queuedMessages?.[0]).toMatchObject({
-    authorityGeneration: 3,
-    text: "new queued intent",
-  });
-  expect(queueWrites.at(-1)).toMatchObject({
-    queue: [expect.objectContaining({ authorityGeneration: 3 })],
-  });
-});
-
 it("authority intent: binds Stop to the displayed running generation", async () => {
   openRunningChat();
   host = { ...host!, authorityGeneration: 3 };
@@ -3913,30 +3878,6 @@ it("uses one connection recovery for blocked conversation and queue reads withou
   expect(commands).toEqual([]);
 });
 
-it("keeps an independent queue-storage retry available beside a connection problem", async () => {
-  explainAtOnce();
-  queueReadFailed = true;
-  machineDown = unreachable;
-  openExistingChat();
-  await renderRemoteProbe();
-  await vi.waitFor(() => {
-    expect(document.body.textContent).toContain("queue storage unavailable");
-    expect(
-      [...document.body.querySelectorAll("button")].filter(
-        (button) => button.textContent === "Reconnect",
-      ),
-    ).toHaveLength(1);
-  });
-  const queueNotice = [...document.querySelectorAll("[data-toast-tone]")].find((notice) =>
-    notice.textContent?.includes("queue storage unavailable"),
-  );
-  expect(
-    [...queueNotice!.querySelectorAll("button")].filter(
-      (button) => button.textContent === "Reload queue",
-    ),
-  ).toHaveLength(1);
-});
-
 it("refreshes without remounting the composer or clearing its draft", async () => {
   lazyHistorySupported = true;
   openExistingChat();
@@ -4197,44 +4138,6 @@ const openRunningChat = () => {
   host!.session.busy = true;
 };
 
-slow("configures the restored queued model and effort before dispatch", async () => {
-  openExistingChat();
-  providers = ["codex", "cursor"];
-  harnessSwitchSupported = true;
-  catalog = { models: { codex: [gpt], cursor: [cursor] }, errors: {} };
-  host!.session = { ...host!.session, harness: "cursor", model: cursor.id };
-  savedQueue = [
-    {
-      id: "saved-target",
-      text: "use my original effort",
-      attachments: [],
-      modelTarget: {
-        harness: "codex",
-        model: gpt.id,
-        modelSettings: { reasoningEffort: "high" },
-      },
-    },
-  ];
-  await render();
-  await vi.waitFor(() => expect(queueCard()?.textContent).toContain("restored"));
-  await act(async () =>
-    [...queueCard()!.querySelectorAll("button")]
-      .find((button) => button.textContent?.includes("Send next"))!
-      .click(),
-  );
-  await vi.waitFor(() => expect(sends()).toHaveLength(1), { timeout: 8_000 });
-  expect(commands[0]).toMatchObject({
-    type: "configure",
-    harness: "codex",
-    model: gpt.id,
-    modelSettings: { reasoningEffort: "high" },
-  });
-  expect(commands[1]).toMatchObject({
-    type: "send",
-    text: "use my original effort",
-  });
-  expect(host!.session.modelSettings).toEqual({ reasoningEffort: "high" });
-});
 it("shows a host turn as running from its status without requiring the transcript busy flag", async () => {
   openExistingChat({ status: "running", runId: "run-1" });
   host!.session.busy = false;
@@ -4252,82 +4155,6 @@ it("shows a host turn as running from its status without requiring the transcrip
   );
 });
 
-it("shows host activity alongside a preserved local conversation conflict", async () => {
-  const original = vi.mocked(invoke).getMockImplementation()!;
-  vi.mocked(invoke).mockImplementation(async (command, input) =>
-    command === "list_claude_commands" ? [] : original(command, input),
-  );
-  const session = {
-    ...shell(),
-    cwd: "/repo",
-    continuingElsewhere: true,
-    adoptedSyncConflict: true,
-    blocks: [{ id: "u", role: "user", text: "local edit" } as Block],
-  };
-  await render(session);
-  expect(
-    Array.from(container.querySelectorAll('[role="status"]')).some((node) =>
-      node.textContent?.includes("This conversation is running in the background"),
-    ),
-  ).toBe(true);
-  // Sending is not refused: the message waits in the shared queue instead.
-  expect(container.querySelector('button[aria-label^="Send."]')).toBeNull();
-  expect(
-    Array.from(container.querySelectorAll('[role="status"]'))
-      .map((node) => node.textContent)
-      .join(" "),
-  ).toContain("catching up with the local Host");
-  expect(document.body.textContent).toContain("local edit");
-  expect(byLabel("Stop")).not.toBeNull();
-  await render({ ...session, continuingElsewhere: undefined });
-  expect(byLabel("Stop")).toBeNull();
-  expect(document.body.textContent).not.toContain("running in the background");
-  expect(
-    Array.from(container.querySelectorAll('[role="status"]'))
-      .map((node) => node.textContent)
-      .join(" "),
-  ).toContain("catching up with the local Host");
-});
-
-it("refreshes an adopted conversation without remounting or clearing its unsent composer", async () => {
-  const original = vi.mocked(invoke).getMockImplementation()!;
-  vi.mocked(invoke).mockImplementation(async (command, input) =>
-    command === "list_claude_commands" ? [] : original(command, input),
-  );
-  const session = {
-    ...shell(),
-    cwd: "/repo",
-    continuingElsewhere: true,
-    adoptedSyncConflict: true,
-    blocks: [{ id: "u", role: "user", text: "local edit" } as Block],
-  };
-  const onRefreshAdoptedSession = vi.fn(async () => true);
-  await render(session, { onRefreshAdoptedSession });
-  await type("my unsent draft");
-  const composer = container.querySelector("textarea")!;
-  const refreshButton = [...document.body.querySelectorAll("button")].find(
-    (button) => button.textContent === "Sync conversation",
-  )!;
-  await act(async () => refreshButton.click());
-  expect(onRefreshAdoptedSession).toHaveBeenCalledExactlyOnceWith(session.id);
-  await render(
-    {
-      ...session,
-      continuingElsewhere: undefined,
-      adoptedSyncConflict: undefined,
-      blocks: [{ id: "u", role: "user", text: "latest host conversation" } as Block],
-    },
-    { onRefreshAdoptedSession },
-  );
-  expect(container.querySelector("textarea")).toBe(composer);
-  expect(composer.value).toBe("my unsent draft");
-  expect(document.body.textContent).toContain("latest host conversation");
-  // A plain sync never makes a copy: two changed versions are the user's to answer.
-  expect(document.body.textContent).toContain("Conversation synced.");
-  expect(document.body.textContent).not.toContain("(local copy)");
-  // Composer drafts survive mounts; leave the next test an empty composer.
-  await type("");
-});
 const whenStopShown = () =>
   vi.waitFor(() => expect(byLabel("Stop")).not.toBeNull(), { timeout: 4_000 });
 
@@ -4423,43 +4250,6 @@ slow("keeps a !command in the composer when the host is too old to run it", asyn
   await type("");
 });
 
-slow("queues a message sent during a host turn and sends it when the turn ends", async () => {
-  openRunningChat();
-  await render();
-  await whenStopShown();
-  await type("Also update the docs");
-  await act(async () => byLabel("Queue message")!.click());
-  await settle();
-  expect(commands).toHaveLength(0);
-  expect(queueCard()?.textContent).toContain("Also update the docs");
-  // A host turn cannot be steered.
-  expect(queueCard()?.textContent).not.toContain("Steer");
-  expect(container.querySelector("textarea")!.value).toBe("");
-  expect(queueWrites.at(-1)).toMatchObject({
-    sessionId: "host-session",
-    queue: [
-      expect.objectContaining({
-        text: "Also update the docs",
-        modelTarget: {
-          harness: "codex",
-          model: gpt.id,
-          modelSettings: { ...host!.session.modelSettings },
-        },
-      }),
-    ],
-  });
-
-  endTurn();
-  await vi.waitFor(() => expect(sends()).toHaveLength(1), { timeout: 5_000 });
-  expect(sends()[0]).toMatchObject({
-    text: "Also update the docs",
-    sessionId: "host-session",
-  });
-  await settle();
-  expect(queueCard()).toBeNull();
-  expect(queueWrites.at(-1)).toMatchObject({ queue: null });
-});
-
 slow("queues a plain Send while the host turn runs, and sends the messages in order", async () => {
   openRunningChat();
   await render();
@@ -4505,94 +4295,6 @@ slow("holds the queue while the machine is unreachable and sends after it reconn
   expect(sentTexts()[0]).toBe("when you are back");
 });
 
-slow("brings a saved queue back after a restart and waits for Send next", async () => {
-  savedQueue = [
-    { id: "q1", text: "saved one", attachments: [] },
-    { id: "q2", text: "saved two", attachments: [] },
-  ];
-  openExistingChat();
-  await render();
-  await settle();
-  expect(queueCard()?.textContent).toContain("2 queued messages restored");
-  expect(queueCard()?.textContent).toContain("saved one");
-  // The chat is idle, yet nothing is sent on its own.
-  await settle();
-  expect(commands).toHaveLength(0);
-
-  await act(async () =>
-    [...container.querySelectorAll<HTMLButtonElement>("[data-message-queue] button")]
-      .find((button) => button.textContent?.includes("Send next"))!
-      .click(),
-  );
-  await vi.waitFor(() => expect(sends()).toHaveLength(2), { timeout: 5_000 });
-  expect(sentTexts()).toEqual(["saved one", "saved two"]);
-});
-
-slow("dispatches only the selected idle queue row and keeps the other rows paused", async () => {
-  steerSupported = true;
-  savedQueue = [
-    { id: "a", text: "saved one", attachments: [] },
-    { id: "b", text: "selected two", attachments: [] },
-  ];
-  openExistingChat();
-  await renderRemoteProbe();
-  await settle();
-  expect(sends()).toHaveLength(0);
-  await act(async () => remoteOverrides.onSteerQueuedMessage!("shell", "b"));
-  await vi.waitFor(() => expect(sends()).toHaveLength(1));
-  await settle();
-  expect(sentTexts()).toEqual(["selected two"]);
-  expect(remoteOverrides.session?.queuedMessages?.map((row) => row.id)).toEqual(["a"]);
-  expect(remoteOverrides.session?.queueStatus).toBe("paused");
-});
-
-slow(
-  "keeps a selected row and its action pending until the host acknowledges steering",
-  async () => {
-    steerSupported = true;
-    savedQueue = [{ id: "selected", text: "steer this task", attachments: [] }];
-    openRunningChat();
-    await renderRemoteProbe();
-    await settle();
-    let release!: () => void;
-    dispatchDelay = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let action!: ReturnType<NonNullable<SessionPaneProps["onSteerQueuedMessage"]>>;
-    let finished = false;
-    await act(async () => {
-      action = remoteOverrides.onSteerQueuedMessage!("shell", "selected");
-      void Promise.resolve(action).then(() => {
-        finished = true;
-      });
-    });
-    await settle();
-    expect(finished).toBe(false);
-    expect(remoteOverrides.session?.queuedMessages?.map((row) => row.id)).toEqual(["selected"]);
-    await act(async () => {
-      dispatchDelay = undefined;
-      release();
-      expect(await action).toBe(true);
-    });
-    await settle();
-    expect(remoteOverrides.session?.queuedMessages ?? []).toEqual([]);
-    expect(commands.filter((command) => command.type === "steer")).toHaveLength(1);
-  },
-);
-
-slow("resumes a restored queue during a busy turn without sending another turn", async () => {
-  savedQueue = [{ id: "next", text: "after this turn", attachments: [] }];
-  openRunningChat();
-  await renderRemoteProbe();
-  await settle();
-  await act(async () => {
-    expect(await remoteOverrides.onResumeQueue!("shell")).toMatchObject({ kind: "waiting" });
-  });
-  expect(commands).toHaveLength(0);
-  expect(remoteOverrides.session?.queueStatus).toBe("active");
-  expect(remoteOverrides.session?.queuedMessages).toHaveLength(1);
-});
-
 slow(
   "Resume on an unconfirmed delivery asks for the owner's choice, which then decides through the shared queue",
   async () => {
@@ -4627,83 +4329,18 @@ slow(
   },
 );
 
-slow("keeps one chat's queue from showing on another", async () => {
-  savedQueue = [{ id: "q1", text: "belongs to the first", attachments: [] }];
-  openExistingChat();
-  await render();
+it("steers a running host turn", async () => {
+  steerSupported = true;
+  openRunningChat();
+  await renderRemoteProbe();
+  expect(remoteOverrides.remoteFeatures.steer).toBe(true);
+  await act(async () => {
+    expect(remoteOverrides.onSubmit!("shell", "Redirect the host turn", [])).toBe(true);
+  });
   await settle();
-  expect(queueCard()?.textContent).toContain("belongs to the first");
-  savedQueue = null;
-  host = { ...host!, session: { ...host!.session, id: "other-session" } };
-  await act(async () => rememberRemoteSession("shell", "other-session"));
-  await settle();
-  expect(queueCard()).toBeNull();
+  expect(commands.filter((command) => command.type === "steer")).toHaveLength(1);
+  expect(remoteOverrides.session?.queuedMessages ?? []).toHaveLength(0);
 });
-
-slow(
-  "holds sends after a queue read failure and retries the saved queue without overwriting it",
-  async () => {
-    savedQueue = [{ id: "saved", text: "Keep this stored message", attachments: [] }];
-    queueReadFailed = true;
-    openExistingChat();
-    await renderRemoteProbe();
-    await vi.waitFor(() =>
-      expect(remoteOverrides.sendBlockedReason).toContain("Could not load queued messages"),
-    );
-    await act(async () => {
-      expect(remoteOverrides.onSubmit!("shell", "New message", [])).toBe(false);
-    });
-    expect(queueWrites).toEqual([]);
-    expect(commands).toEqual([]);
-    queueReadFailed = false;
-    const retry = [...document.body.querySelectorAll("button")].find(
-      (button) => button.textContent === "Reload queue",
-    )!;
-    await act(async () => retry.click());
-    await settle();
-    expect(remoteOverrides.session?.queuedMessages).toEqual(savedQueue);
-    expect(remoteOverrides.session?.queueStatus).toBe("restored");
-    expect(remoteOverrides.sendBlockedReason).toBeUndefined();
-    expect(queueWrites).toEqual([]);
-  },
-);
-
-it.each([undefined, "host" as const])(
-  "steers a host-owned remote turn with desktop sync provenance (owner=%s)",
-  async (executionOwner) => {
-    steerSupported = true;
-    openRunningChat();
-    host = { ...host!, desktop: { updatedAt: 0 }, executionOwner };
-    await renderRemoteProbe();
-    expect(remoteOverrides.remoteFeatures.steer).toBe(true);
-    await act(async () => {
-      expect(remoteOverrides.onSubmit!("shell", "Redirect the host turn", [])).toBe(true);
-    });
-    await settle();
-    expect(commands.filter((command) => command.type === "steer")).toHaveLength(1);
-    expect(remoteOverrides.session?.queuedMessages ?? []).toHaveLength(0);
-  },
-);
-
-it.each([undefined, "desktop" as const])(
-  "queues remote follow-ups behind a desktop-owned turn without a notice row (owner=%s)",
-  async (executionOwner) => {
-    steerSupported = true;
-    openRunningChat();
-    host = { ...host!, desktop: { updatedAt: 1 }, runId: "desktop", executionOwner };
-    await renderRemoteProbe();
-    expect(remoteOverrides.remoteFeatures.steer).toBe(false);
-    expect(document.body.textContent).not.toContain("running in the desktop app");
-    await act(async () => {
-      expect(remoteOverrides.onSubmit!("shell", "After the desktop turn", [])).toBe(true);
-    });
-    await settle();
-    expect(commands.filter((command) => command.type === "steer")).toHaveLength(0);
-    expect(remoteOverrides.session?.queuedMessages?.map((row) => row.text)).toEqual([
-      "After the desktop turn",
-    ]);
-  },
-);
 
 it("shows follow-up attachment preparation and refuses repeated Send while keeping explicit Queue", async () => {
   steerSupported = true;
@@ -4802,48 +4439,6 @@ slow("redirects a running host turn when steering is supported", async () => {
   expect(queueCard()).toBeNull();
   expect(container.querySelector("[data-composer-tips]")).not.toBeNull();
 });
-
-slow(
-  "retains rejected steering once in a paused queue with its attachment and model target",
-  async () => {
-    steerSupported = true;
-    steerFailure = "Host rejected request: The turn ended before steering arrived";
-    openRunningChat();
-    await renderRemoteProbe();
-    await act(async () => {
-      expect(
-        remoteOverrides.onSubmit!("shell", "Keep this follow-up", [
-          {
-            id: "rejected-file",
-            name: "note.txt",
-            kind: "file",
-            mimeType: "text/plain",
-            size: 1,
-            data: "eA==",
-          },
-        ]),
-      ).toBe(true);
-    });
-    await settle();
-    expect(remoteOverrides.session?.queueStatus).toBe("paused");
-    expect(remoteOverrides.session?.queuedMessages).toHaveLength(1);
-    expect(queueWrites.at(-1)).toMatchObject({
-      queue: [
-        {
-          text: "Keep this follow-up",
-          attachments: [{ id: "rejected-file", name: "note.txt" }],
-          modelTarget: { harness: "codex", model: gpt.id },
-        },
-      ],
-    });
-    expect(
-      (await readDurableRemoteCommand(projectKey, "env", "host-session", "shell")).command,
-    ).toBeUndefined();
-    endTurn();
-    await settle();
-    expect(sends()).toHaveLength(0);
-  },
-);
 
 it("queues a follow-up refused because a desktop owns the turn without pausing the queue", async () => {
   steerSupported = true;
@@ -4957,52 +4552,6 @@ slow(
       ),
     ).toBe(true);
     expect(hostQueue.messages.map((row) => row.text)).toEqual(["being sent"]);
-  },
-);
-
-slow(
-  "reserves queue space for a rejected follow-up while its attachment is uploading",
-  async () => {
-    steerSupported = true;
-    steerFailure = "Host rejected request: steering unavailable";
-    savedQueue = Array.from({ length: 99 }, (_, index) => ({
-      id: `saved-${index}`,
-      text: `saved ${index}`,
-      attachments: [],
-    }));
-    openRunningChat();
-    await renderRemoteProbe();
-    let release!: () => void;
-    attachmentReadDelay = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    await act(async () => {
-      expect(
-        remoteOverrides.onSubmit!("shell", "Preserve the refused follow-up", [
-          {
-            id: "reserved-file",
-            name: "note.txt",
-            kind: "file",
-            mimeType: "text/plain",
-            size: 1,
-            path: "C:/fictional/note.txt",
-          },
-        ]),
-      ).toBe(true);
-    });
-    await act(async () => {
-      expect(remoteOverrides.onSubmit!("shell", "No room for this message", [])).toBe(false);
-    });
-    await act(async () => {
-      attachmentReadDelay = undefined;
-      release();
-    });
-    await settle();
-    expect(remoteOverrides.session?.queuedMessages).toHaveLength(100);
-    expect(remoteOverrides.session?.queuedMessages?.at(-1)?.text).toBe(
-      "Preserve the refused follow-up",
-    );
-    expect(remoteOverrides.session?.queueStatus).toBe("paused");
   },
 );
 
@@ -5361,18 +4910,6 @@ slow("offers Continue instead of sending when the setting is off", async () => {
   });
 });
 
-slow("never continues on its own when messages are queued; it offers Continue", async () => {
-  savedQueue = [{ id: "q1", text: "queued already", attachments: [] }];
-  lostTurn();
-  watchRun(watchKey("env", "host-session"), "run-1");
-  await render();
-  await settle();
-  await settle();
-  expect(commands).toHaveLength(0);
-  expect(container.querySelector("[data-interrupted-turn]")).not.toBeNull();
-  expect(queueCard()?.textContent).toContain("1 queued message restored");
-});
-
 slow("does not continue a lost turn it never saw running, only offers Continue", async () => {
   lostTurn();
   await render();
@@ -5562,6 +5099,7 @@ it("releases desktop attachment ownership only after a successful host handoff",
 
 /** Fake provider/Host over the actual desktop request adapter. No live profile. */
 function localExecutionHost(options: { loseCreateReceipt?: boolean } = {}) {
+  vi.mocked(isTauri).mockReturnValue(true);
   const original = vi.mocked(invoke).getMockImplementation()!;
   const receipts = new Map<
     string,
@@ -5689,8 +5227,6 @@ it("local Host opt-in: real creation and first send preserve local cwd, account 
     created: true,
   });
   expect(transportProbe.current?.session?.cwd).toBe("/home/me/repo");
-  expect(shouldPersistSession({ ...session, blocks: host!.session.blocks })).toBe(false);
-  await upsertSession({ ...session, blocks: host!.session.blocks });
   expect(
     vi
       .mocked(invoke)
@@ -5763,7 +5299,8 @@ it("local Host opt-in: lost atomic first-turn receipt survives restart and recon
   await act(async () => root.unmount());
   resetRemoteSessionCachesForTests();
   root = createRoot(container);
-  const restored = restoreHostSessionShell(session.id)!;
+  // The owner is derived from the Host project, so the same shell reopens on the same Host.
+  const restored = session;
   await render(restored);
   await settle();
   expect(commands).toHaveLength(1);

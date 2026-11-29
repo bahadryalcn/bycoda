@@ -7,7 +7,6 @@ use account_routes::native_ws_route;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
@@ -30,13 +29,6 @@ mod window_lists;
 #[path = "remote_changes.rs"]
 mod changes;
 
-#[path = "remote_native_workspace.rs"]
-mod native_workspace_transport;
-
-#[path = "remote_native_commit.rs"]
-mod native_commit;
-pub(crate) use native_commit::NativeProjection;
-
 #[path = "assistant/assistant_native_signer.rs"]
 pub(crate) mod assistant_native_signer;
 #[path = "assistant/assistant_room_delegation.rs"]
@@ -51,8 +43,6 @@ mod native_gateway;
 #[path = "remote_native_devices.rs"]
 mod native_devices;
 pub(crate) use native_devices::NativeDeviceReply;
-#[path = "remote_native_delivery_epochs.rs"]
-mod native_delivery_epochs;
 
 #[path = "dev_server_access.rs"]
 pub mod dev_access;
@@ -79,69 +69,11 @@ pub struct RemoteConnections {
     jobs: Mutex<HashMap<String, Arc<Job>>>,
     ws: HostWsBroker,
     window_lists: window_lists::WindowLists,
-    native_profile_ws: crate::host_ws::native_profile::NativeProfileBroker,
     native_service_ws: crate::host_ws::native_profile::NativeProfileBroker,
     native_service_channel: Mutex<Option<Arc<NativeServiceChannel>>>,
     native_gateway_ws: crate::host_ws::native_profile::NativeProfileBroker,
     native_device_ws: crate::host_ws::native_profile::NativeProfileBroker,
     ws_capabilities: Mutex<HashMap<String, WsCapability>>,
-    /// Local Host `environment.describe` per machine, reused by the managed
-    /// send chain instead of one fresh describe per native check.
-    native_workspace_descriptors:
-        Mutex<HashMap<String, native_workspace_transport::CachedDescriptor>>,
-    recovery_routes: Arc<RecoveryRoutes>,
-}
-
-/// Native-only retirement history. Saved-row equality cannot detect disconnect /
-/// re-pair ABA while an old bearer remains valid on the Host.
-#[derive(Default)]
-struct RecoveryRoutes {
-    /// Retirement count per machine id (absent is 0). Entries outlive the
-    /// machine so a re-added id never repeats an earlier revision.
-    revisions: Mutex<HashMap<String, u64>>,
-    closed: AtomicBool,
-    commit: Mutex<()>,
-}
-impl RecoveryRoutes {
-    /// Retires only `machine_id`; other machines' pinned selections stay valid.
-    fn retire(&self, machine_id: &str) {
-        let _guard = self
-            .commit
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut revisions = self
-            .revisions
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let revision = revisions.entry(machine_id.to_owned()).or_insert(0);
-        // A saturated counter stays saturated, so `capture` keeps refusing.
-        *revision = revision.saturating_add(1);
-    }
-    fn capture(&self, machine_id: &str) -> Result<u64, String> {
-        let revision = self
-            .revisions
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(machine_id)
-            .copied()
-            .unwrap_or(0);
-        if self.closed.load(Ordering::Acquire) || revision == u64::MAX {
-            return Err("Native recovery connection retired".into());
-        }
-        Ok(revision)
-    }
-    fn current(&self, machine_id: &str, revision: u64) -> bool {
-        self.capture(machine_id)
-            .is_ok_and(|current| current == revision)
-    }
-    /// Global shutdown: every machine's pinned selection is refused for good.
-    fn close(&self) {
-        let _guard = self
-            .commit
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        self.closed.store(true, Ordering::Release);
-    }
 }
 
 impl RemoteConnections {
@@ -151,9 +83,6 @@ impl RemoteConnections {
             folder_access::stop_environment(&exit.environment_id);
             if let Some(state) = app.try_state::<RemoteConnections>() {
                 state.ws.invalidate_environment(&exit.environment_id);
-                state
-                    .native_profile_ws
-                    .invalidate_environment(&exit.environment_id);
                 state
                     .native_service_ws
                     .invalidate_environment(&exit.environment_id);
@@ -168,9 +97,7 @@ impl RemoteConnections {
         }));
     }
     pub fn shutdown(&self) {
-        self.recovery_routes.close();
         self.ws.shutdown();
-        self.native_profile_ws.shutdown();
         self.native_service_ws.shutdown();
         self.native_gateway_ws.shutdown();
         self.native_device_ws.shutdown();
@@ -189,21 +116,11 @@ impl RemoteConnections {
     }
 
     pub(crate) fn invalidate_ws(&self, machine_id: &str) {
-        self.recovery_routes.retire(machine_id);
         self.ws.invalidate_machine(machine_id);
-        self.native_profile_ws.invalidate_machine(machine_id);
         self.native_service_ws.invalidate_machine(machine_id);
         self.native_gateway_ws.invalidate_machine(machine_id);
         self.native_device_ws.invalidate_machine(machine_id);
         self.ws_capabilities
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(machine_id);
-        self.forget_native_workspace_descriptor(machine_id);
-    }
-
-    fn forget_native_workspace_descriptor(&self, machine_id: &str) {
-        self.native_workspace_descriptors
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(machine_id);
@@ -222,7 +139,6 @@ impl RemoteConnections {
             capabilities.remove(&machine.id);
             drop(capabilities);
             self.ws.invalidate_machine(&machine.id);
-            self.native_profile_ws.invalidate_machine(&machine.id);
             self.native_service_ws.invalidate_machine(&machine.id);
             self.native_gateway_ws.invalidate_machine(&machine.id);
             self.native_device_ws.invalidate_machine(&machine.id);
@@ -255,7 +171,6 @@ impl RemoteConnections {
             );
         if !enabled {
             self.ws.invalidate_machine(&machine.id);
-            self.native_profile_ws.invalidate_machine(&machine.id);
             self.native_service_ws.invalidate_machine(&machine.id);
             self.native_gateway_ws.invalidate_machine(&machine.id);
             self.native_device_ws.invalidate_machine(&machine.id);
@@ -505,27 +420,7 @@ fn write_protected_store(path: &Path, records: Option<&[Value]>) -> Result<(), S
         &mut protected,
         !credential_store::has_sealed_tokens(&before),
     )?;
-    let records = protected.as_slice();
-    let prepared = match crate::assistant_server_observation::prepare(path, &before, records) {
-        Ok(()) => true,
-        Err(_) => {
-            crate::assistant_server_observation::mark_gap(path)?;
-            false
-        }
-    };
-    let result = write_store_values_inner(path, records);
-    // The file is authoritative even when replacement reports an error.
-    if prepared {
-        match read_store_values(path)
-            .and_then(|actual| crate::assistant_server_observation::reconcile(path, &actual))
-        {
-            Ok(()) => {}
-            Err(_) => {
-                crate::assistant_server_observation::mark_gap(path)?;
-            }
-        }
-    }
-    result
+    write_store_values_inner(path, protected.as_slice())
 }
 
 fn write_store_values_inner(path: &Path, records: &[Value]) -> Result<(), String> {
@@ -1970,7 +1865,7 @@ fn disconnect_saved_machine(
 
 /// HTTP calls and SSH tunnel starts block for seconds when a Host hangs. Run
 /// them on the blocking pool so they cannot occupy every async worker and
-/// stall true async commands such as `harness_write` and `harness_kill`.
+/// stall true async commands.
 #[tauri::command]
 // Preserve the existing IPC/process-launch argument contract.
 pub async fn remote_request(
@@ -1982,17 +1877,13 @@ pub async fn remote_request(
     fresh: Option<bool>,
     allow_connect: Option<bool>,
     expected_environment_id: Option<String>,
+    // The renderer may still send the sync cycle id; the Host owns sync now.
     sync_cycle_id: Option<String>,
 ) -> Result<Value, String> {
-    let sync_effect = if matches!(method.as_str(), "sync.push" | "sync.pull") {
-        let id = sync_cycle_id.as_deref().ok_or("SYNC_OWNER_REQUIRED")?;
-        Some(crate::sync_owner::admit(&window, &machine_id, id)?)
-    } else {
-        None
-    };
+    let _ = sync_cycle_id;
     tauri::async_runtime::spawn_blocking(move || {
         let state: State<'_, RemoteConnections> = app.state();
-        let result = remote_request_blocking(
+        remote_request_blocking(
             &app,
             &window,
             &state,
@@ -2002,401 +1893,10 @@ pub async fn remote_request(
             fresh,
             allow_connect,
             expected_environment_id,
-            None,
-            None,
-        );
-        if let Some(effect) = sync_effect {
-            effect.finish(result.is_ok());
-        }
-        result
+        )
     })
     .await
     .map_err(|e| format!("Remote request task failed: {e}"))?
-}
-
-fn assistant_route_request(
-    route: &crate::session_store::canonical_store::AssistantNativeRoute,
-    op: &str,
-) -> Result<Value, String> {
-    let parts: Vec<String> =
-        serde_json::from_str(&route.key).map_err(|_| "Invalid assistant route")?;
-    if parts.len() != 2 || parts[0] != route.environment_id {
-        return Err("Invalid assistant route".into());
-    }
-    let text = route
-        .intent
-        .get("text")
-        .and_then(Value::as_str)
-        .ok_or("Assistant text is unavailable")?;
-    let id = route
-        .intent
-        .get("key")
-        .and_then(Value::as_str)
-        .ok_or("Assistant request identity is unavailable")?;
-    let mut params = json!({"op":op,"threadId":parts[1].as_str(),"text":text,"idempotencyKey":id});
-    params["expectedHostInstance"] = json!(&route.host_instance);
-    if op == "threads.send" {
-        params["via"] = json!("text");
-    }
-    if let Some(session) = route.intent.get("sessionId") {
-        params["sessionId"] = session.clone();
-    }
-    Ok(params)
-}
-
-fn assistant_route_generation(
-    state: &RemoteConnections,
-    machine_id: &str,
-) -> Result<String, String> {
-    static PROCESS: OnceLock<String> = OnceLock::new();
-    let process = PROCESS.get_or_init(|| uuid::Uuid::new_v4().to_string());
-    Ok(format!(
-        "{}:{}",
-        process,
-        state.recovery_routes.capture(machine_id)?
-    ))
-}
-
-fn with_assistant_route_current<T>(
-    app: &AppHandle,
-    route: &crate::session_store::canonical_store::AssistantNativeRoute,
-    work: impl FnOnce() -> Result<T, String>,
-) -> Result<T, String> {
-    let state: State<'_, RemoteConnections> = app.state();
-    let _guard = state
-        .store
-        .lock()
-        .map_err(|_| "Connection store is locked")?;
-    let _route_guard = state
-        .recovery_routes
-        .commit
-        .lock()
-        .map_err(|_| "Connection retirement is unavailable")?;
-    if assistant_route_generation(&state, &route.machine_id)? != route.generation
-        || !read_uncached(&store_path(app)?)?.iter().any(|machine| {
-            machine.id == route.machine_id
-                && machine.environment_id == route.environment_id
-                && machine.local_host
-                && ws_fingerprint(machine) == route.fingerprint
-        })
-    {
-        return Err("The original Host connection changed; the send remains held".into());
-    }
-    work()
-}
-
-fn assistant_reply_proof(
-    route: &crate::session_store::canonical_store::AssistantNativeRoute,
-    response: &Value,
-    status: bool,
-) -> Result<Value, String> {
-    if status
-        && response
-            .pointer("/sendReceipt/status")
-            .and_then(Value::as_str)
-            != Some("settled")
-    {
-        return Err("The original Host has not confirmed this reply".into());
-    }
-    let parts: Vec<String> =
-        serde_json::from_str(&route.key).map_err(|_| "Invalid assistant route")?;
-    let message = response
-        .get("messages")
-        .and_then(Value::as_array)
-        .and_then(|messages| {
-            messages.iter().find(|message| {
-                message.get("role").and_then(Value::as_str) == Some("assistant")
-                    && message.get("threadId").and_then(Value::as_str)
-                        == parts.get(1).map(String::as_str)
-            })
-        })
-        .ok_or("The original Host reply is not confirmed")?;
-    let id = message
-        .get("id")
-        .and_then(Value::as_str)
-        .filter(|id| !id.is_empty() && id.len() <= 512)
-        .ok_or("The original Host reply is not confirmed")?;
-    Ok(json!({"messageId":id}))
-}
-
-fn verify_assistant_instance(
-    app: &AppHandle,
-    window: &tauri::Window,
-    route: &crate::session_store::canonical_store::AssistantNativeRoute,
-) -> Result<(), String> {
-    let state: State<'_, RemoteConnections> = app.state();
-    let response = remote_request_blocking(
-        app,
-        window,
-        &state,
-        route.machine_id.clone(),
-        "assistant.request".into(),
-        json!({"op":"threads.sendIdentity"}),
-        None,
-        Some(true),
-        Some(route.environment_id.clone()),
-        Some(route.fingerprint.clone()),
-        Some(route.generation.clone()),
-    )?;
-    if response
-        .pointer("/sendIdentity/instanceId")
-        .and_then(Value::as_str)
-        != Some(route.host_instance.as_str())
-    {
-        return Err("The original Host instance changed; the send remains held".into());
-    }
-    Ok(())
-}
-
-/// Native captures the local Host route and persists it with the claim before sending.
-#[tauri::command]
-pub async fn assistant_native_send(
-    app: AppHandle,
-    window: tauri::Window,
-    page_token: String,
-    key: String,
-    operation_id: String,
-    intent_version: i64,
-    environment_id: String,
-) -> Result<Value, String> {
-    let admission = crate::session_store::canonical_store::admit(&window, &page_token)?;
-    crate::harness::run_blocking("assistant_native_send", move || {
-        let _admission = admission;
-        crate::session_store::canonical_store::register_assistant_preparation(
-            &window,
-            &page_token,
-            &key,
-            &operation_id,
-            intent_version,
-        )?;
-        let public = crate::local_host::local_host_connect_blocking(app.clone())?
-            .ok_or("The original Host is unavailable")?;
-        if !public.local_host || public.environment_id != environment_id {
-            return Err("The original Host identity changed".into());
-        }
-        let state: State<'_, RemoteConnections> = app.state();
-        let (machine, generation) = {
-            let _guard = state
-                .store
-                .lock()
-                .map_err(|_| "Connection store is locked")?;
-            let machine = read_uncached(&store_path(&app)?)?
-                .into_iter()
-                .find(|machine| {
-                    machine.id == public.id
-                        && machine.environment_id == environment_id
-                        && machine.local_host
-                })
-                .ok_or("The original Host is unavailable")?;
-            let generation = assistant_route_generation(&state, &machine.id)?;
-            (machine, generation)
-        };
-        let fingerprint = ws_fingerprint(&machine);
-        let identity = remote_request_blocking(
-            &app,
-            &window,
-            &state,
-            machine.id.clone(),
-            "assistant.request".into(),
-            json!({"op":"threads.sendIdentity"}),
-            None,
-            Some(true),
-            Some(environment_id.clone()),
-            Some(fingerprint.clone()),
-            Some(generation.clone()),
-        )?;
-        let host_instance = identity
-            .pointer("/sendIdentity/instanceId")
-            .and_then(Value::as_str)
-            .filter(|value| !value.is_empty() && value.len() <= 512)
-            .ok_or("The original Host instance is unavailable")?
-            .to_owned();
-        let route = crate::session_store::canonical_store::prepare_assistant_send(
-            &window,
-            &page_token,
-            &key,
-            &operation_id,
-            intent_version,
-            &machine.id,
-            &environment_id,
-            &fingerprint,
-            &generation,
-            &host_instance,
-        )?;
-        let params = assistant_route_request(&route, "threads.send")?;
-        let response = remote_request_blocking(
-            &app,
-            &window,
-            &state,
-            route.machine_id.clone(),
-            "assistant.request".into(),
-            params,
-            None,
-            Some(true),
-            Some(route.environment_id.clone()),
-            Some(route.fingerprint.clone()),
-            Some(route.generation.clone()),
-        )?;
-        if crate::session_store::canonical_store::page(&window)? != page_token {
-            return Err("The original page changed; the result remains held".into());
-        }
-        let proof = assistant_reply_proof(&route, &response, false)?;
-        with_assistant_route_current(&app, &route, || {
-            crate::session_store::canonical_store::record_assistant_proof(
-                &window,
-                &page_token,
-                &route,
-                &proof,
-            )
-        })?;
-        Ok(response)
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn assistant_native_finish(
-    window: tauri::Window,
-    page_token: String,
-    key: String,
-    operation_id: String,
-) -> Result<(), String> {
-    let admission = crate::session_store::canonical_store::admit(&window, &page_token)?;
-    crate::harness::run_blocking("assistant_native_finish", move || {
-        let _admission = admission;
-        if crate::session_store::canonical_store::page(&window)? != page_token {
-            return Err("CANONICAL_PAGE_STALE".into());
-        }
-        if crate::session_store::canonical_store::assistant_send_settled(
-            &window,
-            &key,
-            &operation_id,
-            None,
-        )? {
-            return Ok(());
-        }
-        let route = crate::session_store::canonical_store::assistant_send_route(&window, &key)?;
-        if route.operation_id != operation_id || route.proof.is_none() {
-            return Err("The original Host receipt is unavailable".into());
-        }
-        verify_assistant_instance(window.app_handle(), &window, &route)?;
-        if crate::session_store::canonical_store::page(&window)? != page_token {
-            return Err("CANONICAL_PAGE_STALE".into());
-        }
-        with_assistant_route_current(window.app_handle(), &route, || {
-            crate::session_store::canonical_store::complete_assistant_send(
-                &window,
-                &page_token,
-                &route,
-            )
-        })
-    })
-    .await
-}
-
-/// A successor may settle only after Native verifies the captured Host receipt.
-#[tauri::command]
-pub async fn assistant_native_reconcile(
-    app: AppHandle,
-    window: tauri::Window,
-    page_token: String,
-    key: String,
-    request_key: String,
-    operation_id: Option<String>,
-) -> Result<Value, String> {
-    let admission = crate::session_store::canonical_store::admit(&window, &page_token)?;
-    crate::harness::run_blocking("assistant_native_reconcile", move || {
-        let _admission = admission;
-        if crate::session_store::canonical_store::page(&window)? != page_token {
-            return Err("CANONICAL_PAGE_STALE".into());
-        }
-        if let Some(ref operation_id) = operation_id {
-            if crate::session_store::canonical_store::assistant_send_settled(
-                &window,
-                &key,
-                operation_id,
-                Some(&request_key),
-            )? {
-                return Ok(json!({"sendReceipt":{"status":"settled"}}));
-            }
-            if crate::session_store::canonical_store::assistant_send_not_sent(
-                &window,
-                &key,
-                operation_id,
-                &request_key,
-            )? {
-                return Ok(json!({"sendReceipt":{"status":"notSent"}}));
-            }
-        }
-        let route = match crate::session_store::canonical_store::assistant_send_route(&window, &key)
-        {
-            Ok(route) => route,
-            Err(error) => {
-                if crate::session_store::canonical_store::release_prepared_assistant(
-                    &window,
-                    &page_token,
-                    &key,
-                    &request_key,
-                    operation_id.as_deref(),
-                )? {
-                    return Ok(json!({"sendReceipt":{"status":"notSent"}}));
-                }
-                return Err(error);
-            }
-        };
-        if route.intent.get("key").and_then(Value::as_str) != Some(request_key.as_str()) {
-            return Err("The original send identity changed".into());
-        }
-        if operation_id
-            .as_ref()
-            .is_some_and(|operation_id| operation_id != &route.operation_id)
-        {
-            return Err("The original send identity changed".into());
-        }
-        with_assistant_route_current(&app, &route, || Ok(()))?;
-        verify_assistant_instance(&app, &window, &route)?;
-        let response = if route.proof.is_some() {
-            json!({"sendReceipt":{"status":"settled"}})
-        } else {
-            let state: State<'_, RemoteConnections> = app.state();
-            let params = assistant_route_request(&route, "threads.sendStatus")?;
-            let result = remote_request_blocking(
-                &app,
-                &window,
-                &state,
-                route.machine_id.clone(),
-                "assistant.request".into(),
-                params,
-                None,
-                Some(true),
-                Some(route.environment_id.clone()),
-                Some(route.fingerprint.clone()),
-                Some(route.generation.clone()),
-            )?;
-            let proof = assistant_reply_proof(&route, &result, true)?;
-            with_assistant_route_current(&app, &route, || {
-                crate::session_store::canonical_store::record_assistant_proof(
-                    &window,
-                    &page_token,
-                    &route,
-                    &proof,
-                )
-            })?;
-            result
-        };
-        if crate::session_store::canonical_store::page(&window)? != page_token {
-            return Err("CANONICAL_PAGE_STALE".into());
-        }
-        with_assistant_route_current(&app, &route, || {
-            crate::session_store::canonical_store::complete_assistant_send(
-                &window,
-                &page_token,
-                &route,
-            )
-        })?;
-        Ok(response)
-    })
-    .await
 }
 
 fn remote_request_blocking(
@@ -2409,8 +1909,6 @@ fn remote_request_blocking(
     fresh: Option<bool>,
     allow_connect: Option<bool>,
     expected_environment_id: Option<String>,
-    expected_fingerprint: Option<String>,
-    expected_generation: Option<String>,
 ) -> Result<Value, String> {
     if !supported_remote_method(&method) {
         return Err("Unsupported remote operation".into());
@@ -2439,20 +1937,6 @@ fn remote_request_blocking(
     }
     if !live_stream_method_allowed(&method, machine.local_host && is_local_sync(&machine, "")) {
         return Err("This Live streaming action is only available on this computer.".into());
-    }
-    if expected_fingerprint
-        .as_deref()
-        .is_some_and(|expected| ws_fingerprint(&machine) != expected)
-    {
-        return Err("The original Host connection changed. The outcome remains unknown.".into());
-    }
-    if expected_generation.as_deref().is_some_and(|expected| {
-        assistant_route_generation(state, &machine.id)
-            .ok()
-            .as_deref()
-            != Some(expected)
-    }) {
-        return Err("The original Host connection retired. The outcome remains unknown.".into());
     }
     if fresh == Some(true) && machine.ssh.is_some() {
         state.tunnels.forget_failure(&machine.id);
@@ -2502,10 +1986,6 @@ fn remote_request_blocking(
     } else {
         send(params)
     };
-    if method == "workspaces.exactGitRewind.set" {
-        // The Host advertises its exact-rewind capabilities from this policy.
-        state.forget_native_workspace_descriptor(&machine.id);
-    }
     {
         let _guard = state
             .store
@@ -2518,16 +1998,6 @@ fn remote_request_blocking(
         {
             state.invalidate_ws(&machine.id);
             return Err("Connection changed while the request was running. Its outcome is unknown; refresh before retrying an action.".into());
-        }
-        if expected_generation.as_deref().is_some_and(|expected| {
-            assistant_route_generation(state, &machine.id)
-                .ok()
-                .as_deref()
-                != Some(expected)
-        }) {
-            return Err(
-                "The original Host connection retired. The outcome remains unknown.".into(),
-            );
         }
         if let Some(guard) = disclosure
             .lock()
@@ -2905,53 +2375,6 @@ pub(crate) fn local_editor_format_rpc(app: &AppHandle, params: Value) -> Result<
     )
 }
 
-/// Pinned native-only route. Credentials are never passed through renderer arguments.
-/// Reconnects and retries are explicit; an uncertain mutation is not replayed here.
-pub(crate) struct NativeWorkspaceTransport {
-    machine: StoredMachine,
-    workspace: Option<Arc<native_workspace_transport::NativeWorkspaceChannel>>,
-}
-
-#[derive(Clone)]
-struct NativeRecoverySelection {
-    store: Arc<Mutex<()>>,
-    routes: Arc<RecoveryRoutes>,
-    path: PathBuf,
-    machine: StoredMachine,
-    pin: RecoveryRoute,
-}
-impl NativeRecoverySelection {
-    fn with_current<T>(&self, consume: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
-        let _guard = self
-            .store
-            .lock()
-            .map_err(|_| "Connection store is locked")?;
-        validate_recovery_saved(&self.machine, &self.pin, &self.routes, &self.path)?;
-        consume()
-    }
-}
-fn validate_recovery_saved(
-    machine: &StoredMachine,
-    pin: &RecoveryRoute,
-    routes: &RecoveryRoutes,
-    path: &Path,
-) -> Result<(), String> {
-    if !routes.current(&machine.id, pin.revision)
-        || !read_uncached(path)?.iter().any(|current| {
-            same_request_route(machine, current)
-                && machine.local_host == current.local_host
-                && recovery_machine_matches(
-                    current,
-                    &pin.selected_endpoint,
-                    &machine.environment_id,
-                )
-        })
-        || !routes.current(&machine.id, pin.revision)
-    {
-        return Err("Native recovery connection changed or retired".into());
-    }
-    Ok(())
-}
 fn require_machine_environment(
     machine: &StoredMachine,
     expected: Option<&str>,
@@ -3002,94 +2425,6 @@ pub(crate) fn project_terminal_ssh_target(
         .ok_or("This project's machine has no saved SSH connection")?;
     // Reuse the current Host tunnel's route, including the known-host alias for its alternate.
     Ok(state.tunnels.dialed(machine_id).unwrap_or(saved))
-}
-
-pub(crate) struct NativeRecoveryReply {
-    value: Value,
-    guard: Option<crate::host_ws::native_profile::NativeProfileGuard>,
-    selection: NativeRecoverySelection,
-}
-impl NativeRecoveryReply {
-    fn inspect<T>(&self, project: impl FnOnce(&Value) -> Result<T, String>) -> Result<T, String> {
-        let check = || {
-            if let Some(guard) = &self.guard {
-                guard.check().map_err(native_ws_failure)?;
-            }
-            Ok(())
-        };
-        self.selection.with_current(check)?;
-        let projected = project(&self.value)?;
-        self.selection.with_current(|| {
-            check()?;
-            Ok(projected)
-        })
-    }
-}
-
-#[derive(Clone)]
-struct RecoveryRoute {
-    revision: u64,
-    selected_endpoint: String,
-}
-
-impl NativeWorkspaceTransport {
-    #[cfg(test)]
-    pub(crate) fn for_test(endpoint: String) -> Self {
-        Self {
-            machine: StoredMachine {
-                id: "fixture".into(),
-                name: "Fixture".into(),
-                endpoint,
-                environment_id: "fixture-env".into(),
-                token: "fixture-token".into(),
-                ssh: None,
-                local_host: true,
-                proof_seed: None,
-            },
-            workspace: None,
-        }
-    }
-    pub(crate) fn connect(app: &AppHandle, capability: &str) -> Result<Self, String> {
-        native_workspace_transport::NativeWorkspaceChannel::connect(app, capability)
-    }
-
-    fn rpc_compat(&self, method: &str, params: Value) -> Result<Value, String> {
-        if !matches!(
-            method,
-            "native.turn.begin"
-                | "native.turn.end"
-                | "native.activity.start"
-                | "native.activity.end"
-                | "native.rewind.plan"
-                | "native.rewind.prepare"
-                | "native.rewind.apply"
-                | "native.rewind.status"
-                | "native.rewind.lookup"
-                | "native.rewind.cancelPreparation"
-                | "native.rewind.ack"
-                | "workspaces.cleanup.plan"
-                | "workspaces.cleanup.apply"
-                | "workspaces.cleanup.status"
-        ) {
-            return Err("Unsupported native workspace bridge operation".into());
-        }
-        rpc(
-            &self.machine.endpoint,
-            &self.machine.token,
-            Some(&self.machine.environment_id),
-            method,
-            params,
-        )
-    }
-}
-
-fn recovery_machine_matches(machine: &StoredMachine, endpoint: &str, environment: &str) -> bool {
-    // Both accepted spellings still name the exact bootstrap-selected loopback port.
-    let alternate = endpoint.replacen("http://127.0.0.1:", "http://localhost:", 1);
-    is_local_sync(machine, "This computer (local sync)")
-        && machine.environment_id == environment
-        && (machine.endpoint == endpoint || machine.endpoint == alternate)
-        && endpoint.starts_with("http://127.0.0.1:")
 }
 
 pub(crate) fn local_conversation_environment(app: &AppHandle) -> Result<String, String> {

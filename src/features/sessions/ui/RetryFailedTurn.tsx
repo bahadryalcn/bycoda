@@ -29,7 +29,6 @@ function evaluateFailedTurn(session: Session):
     (session.pendingSwitch && !retryingSwitch) ||
     session.historyLoading ||
     session.historyLoadError ||
-    session.adoptedSyncConflict ||
     session.continuingElsewhere ||
     session.worktreeRemoved ||
     session.inboxAsk ||

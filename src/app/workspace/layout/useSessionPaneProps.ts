@@ -25,10 +25,6 @@ export interface SessionPaneDeps {
   onBranchChange: P["onBranchChange"];
   onComposerWorktreeChange: P["onWorktreeChange"];
   onRemoteSnapshot: P["onRemoteSnapshot"];
-  onRefreshAdoptedSession: P["onRefreshAdoptedSession"];
-  onRetrySessionHistory: P["onRetrySessionHistory"];
-  onLoadSessionHistory: P["onLoadSessionHistory"];
-  onPrepareSessionHistory: P["onPrepareSessionHistory"];
   onWorkspaceModeChange: P["onWorkspaceModeChange"];
   onWorktreeBaseChange: P["onWorktreeBaseChange"];
   onWorktreeBaseRemoteChange?: P["onWorktreeBaseRemoteChange"];
@@ -99,10 +95,6 @@ export function useSessionPaneProps({
   onBranchChange,
   onComposerWorktreeChange,
   onRemoteSnapshot,
-  onRefreshAdoptedSession,
-  onRetrySessionHistory,
-  onLoadSessionHistory,
-  onPrepareSessionHistory,
   onWorkspaceModeChange,
   onWorktreeBaseChange,
   onWorktreeBaseRemoteChange,
@@ -179,10 +171,6 @@ export function useSessionPaneProps({
     onBranchChange: useKeepSessionAction(onBranchChange, onKeepSession)!,
     onWorktreeChange: onComposerWorktreeChange,
     onRemoteSnapshot,
-    onRefreshAdoptedSession,
-    onRetrySessionHistory,
-    onLoadSessionHistory,
-    onPrepareSessionHistory,
     onWorkspaceModeChange: useKeepSessionAction(onWorkspaceModeChange, onKeepSession)!,
     onWorktreeBaseChange,
     onWorktreeBaseRemoteChange,

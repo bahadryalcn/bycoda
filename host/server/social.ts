@@ -36,7 +36,6 @@ export async function createSocialRuntime(
     | "engine"
     | "featureSession"
     | "desktop"
-    | "providers"
     | "assistant"
     | "desktopControl"
     | "featureMeta"
@@ -147,13 +146,7 @@ export async function createSocialRuntime(
       "earnings",
       {},
     );
-  social.setSessionAuthorityResolver(
-    createSessionAuthorityResolver(
-      dependencies.engine.store,
-      dependencies.desktop,
-      dependencies.providers,
-    ),
-  );
+  social.setSessionAuthorityResolver(createSessionAuthorityResolver(dependencies.engine.store));
   social.setAssistantThreadResolver((id) => dependencies.assistant.threadBinding(id));
   const socialDirectory = join(dependencies.featureDirectory, "social");
   const needsHuman = new NeedsHumanQueue(social.audience, Date.now, randomUUID);
@@ -280,7 +273,7 @@ export async function createSocialRuntime(
       },
       async () => {
         try {
-          // A fresh read of exactly the fields compared below (never the stable cache).
+          // A fresh read of exactly the fields compared below.
           const current = await dependencies.featureMeta(target.session.id);
           return (
             (await dependencies.engine.store.authenticated(token)) &&

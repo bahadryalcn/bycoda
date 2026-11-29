@@ -2,7 +2,7 @@ import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { agentToolAllowed, type AgentRole } from "../delegation/tools";
 import { createHash } from "node:crypto";
 import { realpath, stat } from "node:fs/promises";
-import { isAbsolute } from "node:path";
+import { dirname, isAbsolute } from "node:path";
 import { Readable, Writable } from "node:stream";
 import {
   createManagedToolCatalog,
@@ -50,6 +50,7 @@ import {
   nativeMcpConfigInput,
   NativeMcpConfigUnavailableError,
 } from "./native-config";
+import { PROVIDER_MCP_COMMANDS, providerMcpCommand, type ProviderMcpCommand } from "./provider-mcp";
 import type { HostStore } from "../store";
 import { RequestAuthorizationError } from "../store-db";
 import type { SocialService } from "../social/social";
@@ -298,17 +299,28 @@ export class McpHttp {
           if (!parsed.success) throw new Error("Invalid MCP configuration operation.");
           const { projectId, command, args } = parsed.data;
           const cwd = projectId ? await this.projectDirectory(projectId) : undefined;
-          const result = await nativeMcpConfig(command, args, cwd, () =>
-            this.options.store.authenticated(token),
-          ).catch((error: unknown) => {
-            if (!(error instanceof NativeMcpConfigUnavailableError)) throw error;
-            // The Host hub still publishes its secret-free inventory by alias.
-            // Never manufacture provider rows with paths, scopes, or health.
-            if (command === "mcp_discover")
-              return { connections: [], warnings: [], nativeConfigAvailable: false };
-            if (command === "codex_mcp_list") return [];
-            throw error;
-          });
+          // Provider-CLI operations run on this Host; the rest go through the desktop helper.
+          const providerCommand = (PROVIDER_MCP_COMMANDS as readonly string[]).includes(command)
+            ? (command as ProviderMcpCommand)
+            : undefined;
+          const result = providerCommand
+            ? await providerMcpCommand(providerCommand, args, {
+                cwd,
+                dataDir: dirname(this.options.store.attachmentDir),
+              })
+            : await nativeMcpConfig(
+                command as Parameters<typeof nativeMcpConfig>[0],
+                args,
+                cwd,
+                () => this.options.store.authenticated(token),
+              ).catch((error: unknown) => {
+                if (!(error instanceof NativeMcpConfigUnavailableError)) throw error;
+                // The Host hub still publishes its secret-free inventory by alias.
+                // Never manufacture provider rows with paths, scopes, or health.
+                if (command === "mcp_discover")
+                  return { connections: [], warnings: [], nativeConfigAvailable: false };
+                throw error;
+              });
           if (
             command === "mcp_add" ||
             command === "mcp_set_enabled" ||

@@ -11,7 +11,7 @@ afterEach(async () => {
   while (cleanups.length) await cleanups.pop()!();
 });
 
-async function setup(projects: number, sessions: unknown[] = [], catchUp = vi.fn()) {
+async function setup(projects: number) {
   const directory = mkdtempSync(join(tmpdir(), "bycoda-session-list-scopes-"));
   const store = new HostStore(join(directory, "host.db"));
   cleanups.push(async () => {
@@ -26,12 +26,9 @@ async function setup(projects: number, sessions: unknown[] = [], catchUp = vi.fn
     {
       engine: { store },
       desktop: {
-        listSnapshotAsync: async () => ({ sessions, fingerprint: "fixed" }),
         samePath: (x: string, y: string) => x === y,
         pathKey: (path: string) => path,
       },
-      desktopWatch: async () => false,
-      catchUp,
       tasks: { changeEtag: async () => "tasks" },
       providers: [],
       pullRequestWatch: { wakeSources: () => new Map() },
@@ -59,7 +56,7 @@ async function setup(projects: number, sessions: unknown[] = [], catchUp = vi.fn
       }
     }, signal);
   }) as never);
-  return { store, runtime, ids, counter, catchUp };
+  return { store, runtime, ids, counter };
 }
 
 it("serves a warm round of 100 projects with one verification read each", async () => {
@@ -78,40 +75,11 @@ it("rebuilds a project's list on read connections without entering the writer qu
   const { store, runtime, ids, counter } = await setup(2);
   await runtime.projectSessionList(ids[1]!); // loads the registry rows
   const summaries = vi.spyOn(store, "summaries");
-  const adopted = vi.spyOn(store, "adopted");
   counter.reads = counter.writer = 0;
   await runtime.projectSessionList(ids[0]!);
   expect(counter.reads).toBeGreaterThan(0);
   expect(counter.writer).toBe(0);
   expect(summaries).toHaveBeenCalled();
-  // Nothing local means nothing to catch up, so the adopted rows are not read.
-  expect(adopted).not.toHaveBeenCalled();
-});
-
-it("catches up a newer desktop copy and reads the list after it", async () => {
-  const session = { id: "s1", status: "idle", updatedAt: 5, cwd: "/scopes-0" };
-  const catchUp = vi.fn();
-  const { store, runtime, ids, counter } = await setup(2, [session], catchUp);
-  await runtime.projectSessionList(ids[1]!); // loads the registry rows
-  vi.spyOn(store, "adopted").mockResolvedValue([
-    {
-      id: "s1",
-      projectId: ids[0]!,
-      revision: 1,
-      updatedAt: 1,
-      status: "idle",
-      desktopUpdatedAt: 1,
-    },
-  ]);
-  const summaries = vi.spyOn(store, "summaries");
-  summaries.mockImplementation(async () => {
-    expect(catchUp).toHaveBeenCalledTimes(1);
-    return [];
-  });
-  counter.reads = counter.writer = 0;
-  await runtime.projectSessionList(ids[0]!);
-  expect(catchUp).toHaveBeenCalledWith("s1", { updatedAt: 5, running: false });
-  expect(counter.writer).toBe(0);
 });
 
 it("reloads the registry rows after the folder changed under a poll", async () => {

@@ -317,12 +317,12 @@ fn native_profile_context_is_bounded_loopback_only_and_cannot_reopen_after_shutd
         "native-selected",
     )
     .unwrap();
-    assert!(profile.capture_workspace(remote).is_err());
-    assert!(!NativeProfileBroker::supports_workspace_params(
+    assert!(profile.capture_service(remote).is_err());
+    assert!(!NativeProfileBroker::supports_service_params(
         "projects.list",
         &json!({})
     ));
-    assert!(!NativeProfileBroker::supports_workspace_params(
+    assert!(!NativeProfileBroker::supports_service_params(
         "native.buffers.recovery.status",
         &json!({})
     ));
@@ -335,17 +335,17 @@ fn native_profile_context_is_bounded_loopback_only_and_cannot_reopen_after_shutd
     )
     .unwrap();
     let callers = (0..128)
-        .map(|_| profile.capture_workspace(route.clone()).unwrap())
+        .map(|_| profile.capture_service(route.clone()).unwrap())
         .collect::<Vec<_>>();
-    assert!(profile.capture_workspace(route.clone()).is_err());
+    assert!(profile.capture_service(route.clone()).is_err());
     drop(callers);
-    let caller = profile.capture_workspace(route.clone()).unwrap();
+    let caller = profile.capture_service(route.clone()).unwrap();
     profile.shutdown();
-    assert!(profile.capture_workspace(route).is_err());
+    assert!(profile.capture_service(route).is_err());
     assert!(caller
         .begin(
-            "native.activity.end",
-            json!({"activityId":"fixture"}),
+            "native.services.assistant.presence.get",
+            json!({}),
             RequestOptions::default()
         )
         .is_err());
@@ -476,39 +476,6 @@ pub(crate) async fn next(socket: &mut ServerSocket) -> Value {
         }
     }
 }
-/// Like `next`, but a peer close or reset yields `None` instead of panicking.
-pub(crate) async fn try_next(socket: &mut ServerSocket) -> Option<Value> {
-    loop {
-        match socket.next().await {
-            Some(Ok(Message::Text(text))) => return Some(serde_json::from_str(&text).unwrap()),
-            Some(Ok(Message::Ping(data))) => socket.send(Message::Pong(data)).await.ok()?,
-            Some(Ok(Message::Pong(_))) => {}
-            Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return None,
-            Some(Ok(message)) => panic!("unexpected fixture message {message:?}"),
-        }
-    }
-}
-/// After the fixture drops a socket, the pre-restart broker's reconnect
-/// scheduler may reach the listener before the fixture's restart/reopen shuts
-/// it down.
-/// That superseded connection never issues a request and closes on shutdown,
-/// so the restored connection is the first one that sends a request.
-pub(crate) async fn restored_connection(
-    listener: &TcpListener,
-    methods: &[&str],
-) -> (ServerSocket, Value) {
-    loop {
-        let Some(mut socket) = try_accept(listener).await else {
-            continue;
-        };
-        if !try_hello(&mut socket, methods, "host.1").await {
-            continue;
-        }
-        if let Some(request) = try_next(&mut socket).await {
-            return (socket, request);
-        }
-    }
-}
 pub(crate) async fn result(socket: &mut ServerSocket, request: &Value, result: Value) {
     socket
         .send(Message::Text(
@@ -522,18 +489,6 @@ pub(crate) async fn result(socket: &mut ServerSocket, request: &Value, result: V
 pub(crate) async fn hello(socket: &mut ServerSocket, methods: &[&str], environment: &str) {
     let request = next(socket).await;
     answer_hello(socket, &request, methods, environment).await;
-}
-/// Like `hello`, but returns false when the peer closes before its hello.
-pub(crate) async fn try_hello(
-    socket: &mut ServerSocket,
-    methods: &[&str],
-    environment: &str,
-) -> bool {
-    let Some(request) = try_next(socket).await else {
-        return false;
-    };
-    answer_hello(socket, &request, methods, environment).await;
-    true
 }
 async fn answer_hello(
     socket: &mut ServerSocket,

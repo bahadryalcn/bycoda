@@ -1,5 +1,5 @@
 import { projectDisplayName } from "../projects/model/projectNames";
-import { invoke } from "@tauri-apps/api/core";
+import { localHostRequest } from "../connections/public/localHost";
 import { beginNoteServiceIntent } from "./noteServiceIntents";
 import { fuzzyMatch } from "../../shared/lib/fuzzy";
 import type { ProjectFile } from "../../platform/tauri/fs";
@@ -182,17 +182,22 @@ export function invalidateNotes() {
   detailInflight.clear();
 }
 
+/** The Host's note list: bodies are cut to a preview, the full text comes from `notes.get`. */
+async function listHostNotes(): Promise<Note[]> {
+  const { notes } = await localHostRequest<{ notes: (Note & { preview?: true })[] }>("notes.list");
+  return notes.map(({ preview: _preview, ...note }) => note);
+}
+
 export async function loadNotes(refresh = false): Promise<Note[]> {
   if (!refresh && cache) return cache;
   if (!refresh && inflight) return inflight;
 
   const requestGeneration = ++generation;
-  const promise = invoke<Note[]>("notes_list")
+  const promise = listHostNotes()
     .then(
       (notes) => {
         if (requestGeneration !== generation) return latestRequest ?? loadNotes(refresh);
         cache = notes;
-        for (const note of notes.slice(0, MAX_CACHED_NOTE_BODIES)) cacheNoteDetail(note);
         summaryCache = notes.map(summarizeNote);
         return notes;
       },
@@ -216,15 +221,12 @@ export async function loadNoteSummaries(refresh = false): Promise<NoteSummary[]>
   if (!refresh && summaryCache) return summaryCache;
   if (!refresh && summaryInflight) return summaryInflight;
   const requestGeneration = ++summaryGeneration;
-  const promise = invoke<(NoteSummary | Note)[]>("notes_list_summaries")
+  const promise = listHostNotes()
     .then(
       (values) => {
         if (requestGeneration !== summaryGeneration)
           return latestSummaryRequest ?? loadNoteSummaries(refresh);
-        // Older runtimes/fixtures may supply a full row. Keep that body out of
-        // list state, but allow the selected editor to reuse it safely.
-        for (const value of values.slice(0, MAX_CACHED_NOTE_BODIES))
-          if ("body" in value) cacheNoteDetail(value);
+        // The Host cuts bodies to a preview, so none of them may stand in for the full note.
         summaryCache = values.map(summarizeNote);
         return summaryCache;
       },
@@ -244,8 +246,9 @@ export async function loadNoteSummaries(refresh = false): Promise<NoteSummary[]>
 }
 
 /** Search runs beside the body index, returning IDs rather than body bytes. */
-export function searchNotes(query: string): Promise<string[]> {
-  return invoke<string[]>("notes_search", { query });
+export async function searchNotes(query: string): Promise<string[]> {
+  const { ids } = await localHostRequest<{ ids: string[] }>("notes.search", { query });
+  return ids;
 }
 
 export async function getNote(id: string, parent?: NoteInputWork): Promise<Note | null> {
@@ -255,7 +258,7 @@ export async function getNote(id: string, parent?: NoteInputWork): Promise<Note 
   const requestGeneration = summaryGeneration;
   let request: Promise<Note | null>;
   try {
-    request = invoke<Note | null>("notes_get", { id });
+    request = localHostRequest<Note | null>("notes.get", { id });
   } catch (error) {
     work();
     throw error;
@@ -273,10 +276,17 @@ export async function getNote(id: string, parent?: NoteInputWork): Promise<Note 
   return promise;
 }
 
-/** An actual Native grant belongs to the requesting original operation, never a rendered URL. */
+/** The bytes of a note image, as the Host stores them. */
+export async function readNoteImage(
+  asset: string,
+): Promise<{ mimeType: string; dataBase64: string }> {
+  return localHostRequest<{ mimeType: string; dataBase64: string }>("notes.images.read", { asset });
+}
+
+/** A `data:` URL for a note image; the renderer owns no files, so the Host serves the bytes. */
 export async function resolveNoteImagePath(asset: string, parent?: NoteInputWork): Promise<string> {
   // A rendered image can consume an already fulfilled result while admission is
-  // closed. Explicit original work always performs the real current Native grant.
+  // closed. Explicit original work always performs the real current Host read.
   const cached = !parent && peekNoteImagePath(asset);
   if (cached) return cached;
   const work = requireNoteWork("note-image-path", parent);
@@ -284,7 +294,10 @@ export async function resolveNoteImagePath(asset: string, parent?: NoteInputWork
   try {
     const args = { asset };
     return await beginNoteServiceIntent("notes_image_path", args, work).execute(
-      () => invoke<string>("notes_image_path", args),
+      async () => {
+        const image = await readNoteImage(asset);
+        return `data:${image.mimeType};base64,${image.dataBase64}`;
+      },
       (path) => {
         if (generation !== noteImagePathGeneration)
           throw new Error("Image path source changed before display preparation.");
@@ -311,7 +324,7 @@ export async function upsertNote(input: NoteUpsert, parent?: NoteInputWork): Pro
   try {
     const args = { note };
     return await beginNoteServiceIntent("notes_upsert", args, work).execute(
-      () => invoke<Note>("notes_upsert", args),
+      () => localHostRequest<Note>("notes.upsert", args, true),
       (saved) => {
         publishNoteInputResult(work, saved);
         const previous = cache;
@@ -341,7 +354,7 @@ export async function deleteNote(
   try {
     const args = { id, expectedUpdatedAt };
     await beginNoteServiceIntent("notes_delete", args, work).execute(
-      () => invoke<void>("notes_delete", args),
+      () => localHostRequest<void>("notes.delete", args, true),
       () => {
         forgetNoteImagePaths(id);
         const previous = cache;
@@ -366,7 +379,25 @@ export async function linkNoteToSession(
   try {
     const args = { id, sessionId };
     return await beginNoteServiceIntent("notes_link_session", args, work).execute(
-      () => invoke<Note>("notes_link_session", args),
+      async () => {
+        const note = await localHostRequest<Note | null>("notes.get", { id });
+        if (!note) throw new Error(t("Refresh this note before linking it."));
+        return localHostRequest<Note>(
+          "notes.upsert",
+          {
+            note: {
+              id,
+              expectedUpdatedAt: note.updatedAt,
+              title: note.title,
+              body: note.body,
+              tags: note.tags,
+              sourceSessionId: sessionId,
+              ...(note.sourceCwd ? { sourceCwd: note.sourceCwd } : {}),
+            },
+          },
+          true,
+        );
+      },
       (saved) => {
         publishNoteInputResult(work, saved);
         const previous = cache;

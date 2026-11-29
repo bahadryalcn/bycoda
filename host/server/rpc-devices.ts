@@ -16,7 +16,6 @@ import { previewRewindHistory } from "../sessions/transcriptPage";
 import { RemoteChanges } from "../workspaces/remoteChanges";
 import type { ServerBindings } from "./bindings";
 import type { OwnerRpcRequest } from "./owner-rpc-context";
-import { WATCH_STAMP_MS } from "./support";
 import { saveDisabledModels } from "../providers/disabled-models";
 import { saveDisabledProviders } from "../providers/disabled-providers";
 import { saveBykitEnabled } from "../bykit/bykit-hint";
@@ -46,12 +45,10 @@ export async function handleDevicesRpc(
     | "conversationPreviews"
     | "heldPolls"
     | "remoteChanges"
-    | "desktop"
     | "sessionSourceEpoch"
     | "projectChangeSnapshot"
     | "taskChangeEtag"
     | "gitWatches"
-    | "desktopWatch"
     | "desktopSigningSecret"
     | "scopedDesktopCall"
     | "invalidateModelCatalog"
@@ -330,32 +327,13 @@ export async function handleDevicesRpc(
           demandChanged: request.params.demandChanged === true,
         },
         async (sessionId) => {
-          const known = await dependencies.engine.store.sessionStateMetadata(sessionId);
-          if (!known && !(await dependencies.desktop.stampAsync(sessionId, WATCH_STAMP_MS)))
-            return undefined;
+          if (!(await dependencies.engine.store.sessionStateMetadata(sessionId))) return undefined;
           const epoch = await dependencies.sessionSourceEpoch(sessionId);
           const host = await dependencies.engine.store.sessionStateMetadata(sessionId);
-          if (host && (!host.desktop || host.status === "running")) {
-            if (epoch !== (await dependencies.sessionSourceEpoch(sessionId)))
-              throw new Error("Session read owner changed; retry");
-            return { revision: host.revision, sourceEpoch: epoch };
-          }
-          // A change-poll tick: a fraction-of-a-second old read is fine.
-          const stamp = await dependencies.desktop.stampAsync(sessionId, WATCH_STAMP_MS);
-          if (!host && !stamp) return undefined;
-          if (host && (!stamp || !stamp.running)) {
-            if (epoch !== (await dependencies.sessionSourceEpoch(sessionId)))
-              throw new Error("Session read owner changed; retry");
-            return { revision: host.revision, sourceEpoch: epoch };
-          }
-          const overlay = dependencies.desktop.live.overlay(sessionId);
-          const revision = Math.max(
-            stamp?.updatedAt ?? host?.revision ?? 0,
-            overlay?.changedAt ?? 0,
-          );
+          if (!host) return undefined;
           if (epoch !== (await dependencies.sessionSourceEpoch(sessionId)))
             throw new Error("Session read owner changed; retry");
-          return { revision, sourceEpoch: epoch, desktopRunning: stamp?.running };
+          return { revision: host.revision, sourceEpoch: epoch };
         },
         dependencies.projectChangeSnapshot,
         () => request.closing || request.response.destroyed || request.pollState.revoked,
@@ -377,9 +355,8 @@ export async function handleDevicesRpc(
         },
         request.result as Awaited<ReturnType<RemoteChanges["read"]>>,
         async (id, revision) => {
-          // Desktop rows may require transcript IO. Keep those on sessions.sync.
           const metadata = await dependencies.engine.store.sessionStateMetadata(id);
-          if (!metadata || (await dependencies.desktopWatch(id, true))) return undefined;
+          if (!metadata) return undefined;
           const sourceEpoch = await dependencies.sessionSourceEpoch(id);
           const sync = await dependencies.engine.store.sync(id, revision);
           if (sourceEpoch !== (await dependencies.sessionSourceEpoch(id))) return undefined;

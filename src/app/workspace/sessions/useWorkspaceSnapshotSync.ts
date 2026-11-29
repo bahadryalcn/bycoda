@@ -3,15 +3,7 @@ import {
   reconcileProjectReturn,
   type ProjectReturnMemory,
 } from "../../../features/projects/model/projectReturn";
-import {
-  inFlightRefs,
-  inFlightSnapshotKey,
-  shouldWriteInFlightSnapshot,
-} from "../../../features/sessions/model/inFlight";
-import {
-  replaceInFlightSessions,
-  saveWorkspaceSnapshot,
-} from "../../../features/sessions/data/sessionStore";
+import { saveWorkspaceSnapshot } from "../../../features/sessions/data/sessionStore";
 import type { Session } from "../../../features/sessions/model/session";
 import {
   collectWorkspaceSnapshot,
@@ -40,8 +32,6 @@ export interface WorkspaceSnapshotSyncDeps {
   /** `workspaceNavigation.revision` at the call site (same value, used only as a dependency). */
   workspaceNavigationRevision: number;
   remoteBindingRevision: number;
-  inFlightSyncKey: MutableRefObject<string | null>;
-  sawInFlight: MutableRefObject<boolean>;
   workspaceSyncKey: MutableRefObject<string | null>;
 }
 
@@ -60,25 +50,9 @@ export function useWorkspaceSnapshotSync({
   projectWorktreePath,
   workspaceNavigationRevision,
   remoteBindingRevision,
-  inFlightSyncKey,
-  sawInFlight,
   workspaceSyncKey,
 }: WorkspaceSnapshotSyncDeps): void {
   const serverRestore = useServerTerminalRestoreState();
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep native interrupted-session records in sync with active local work.
-  useEffect(() => {
-    const refs = inFlightRefs(sessions, tabs);
-    if (refs.length > 0) sawInFlight.current = true;
-    const key = inFlightSnapshotKey(refs);
-    if (!shouldWriteInFlightSnapshot(key, refs, inFlightSyncKey.current, sawInFlight.current)) {
-      return;
-    }
-    inFlightSyncKey.current = key;
-    void replaceInFlightSessions(refs).catch((error) => {
-      console.warn("App operation failed", error);
-    });
-  }, [sessions, tabs]);
-
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Persist the current window layout for the next launch.
   useEffect(() => {
     if (windowTransfer || toolWindow) return;

@@ -8,7 +8,6 @@ import { useEffect, type Dispatch, type MutableRefObject, type SetStateAction } 
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { flushSync } from "react-dom";
-import { persistFingerprint } from "../../../features/sessions/data/sessionStore";
 import type { Session } from "../../../features/sessions/model/session";
 import type { ProjectTerminalDock } from "../../../features/projects/model/projectTerminal";
 import {
@@ -224,7 +223,6 @@ export function useWindowTransferListener(deps: WindowTransferListenerDeps): voi
           restoreTransferredDrafts(incoming);
           for (const session of incoming.sessions) {
             observedSessions.current.set(session.id, session);
-            lastPersisted.current.set(session.id, persistFingerprint(session));
             const userId = lastUserBlockId(session);
             if (userId) lastPersistedUserBlock.current.set(session.id, userId);
             if (session.providerSessionId)

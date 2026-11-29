@@ -20,6 +20,9 @@ vi.mock("../../workspaces/model/workspaceCreation", () => ({
     refresh: vi.fn(),
   }),
 }));
+vi.mock("../../settings/model/mcpConfigTarget", () => ({
+  invokeMcpConfig: (command: string, params?: unknown) => mcpInvoke(command, params),
+}));
 vi.mock("../model/textareaSelectionRect", () => ({
   textareaSelectionRect: () => new DOMRect(20, 100, 120, 20),
 }));

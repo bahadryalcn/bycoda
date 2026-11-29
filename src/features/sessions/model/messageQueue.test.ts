@@ -564,14 +564,13 @@ describe("reordering the queue", () => {
   });
 });
 
-it("waits while the host runs the conversation or its turn has not arrived here", () => {
+it("waits while the host runs the conversation", () => {
   const session = chat({
     queueStatus: "active",
     queuedMessages: [queued("next")],
   });
   expect(canDispatchQueuedHead(session)).toBe(true);
   expect(canDispatchQueuedHead({ ...session, continuingElsewhere: true })).toBe(false);
-  expect(canDispatchQueuedHead({ ...session, adoptedSyncConflict: true })).toBe(false);
 });
 
 describe("restoring a removed queue row", () => {

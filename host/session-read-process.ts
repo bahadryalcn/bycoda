@@ -4,17 +4,7 @@ import { randomUUID } from "node:crypto";
 import { HostNotesAdmission, type HostNotesWorkerComparison } from "./host-notes-admission";
 import { isSessionReadErrorKind, SessionReadError } from "./domains/sessions/read-errors";
 
-export type SessionReadRequest =
-  | { kind: "host"; path: string; sessionId: string }
-  | {
-      kind: "desktop";
-      paths: string[];
-      platform: NodeJS.Platform;
-      method: "snapshot" | "snapshotStamp" | "metadata";
-      sessionId: string;
-      projectId?: string;
-      expectedProjectCwd?: string;
-    };
+export type SessionReadRequest = { kind: "host"; path: string; sessionId: string };
 type Reply = {
   id: string;
   value?: unknown;
@@ -160,10 +150,7 @@ export class SessionReadProcesses {
         },
       };
       job.begin = (helper) => {
-        accepted = this.admission.accept(
-          request.kind === "host" ? [request.path] : request.paths,
-          false,
-        );
+        accepted = this.admission.accept([request.path], false);
         job.input.comparison = accepted?.comparison;
         deadline = setTimeout(() => this.stop(helper, aborted()), DEADLINE_MS);
         deadline.unref();

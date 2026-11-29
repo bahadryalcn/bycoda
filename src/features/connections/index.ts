@@ -10,12 +10,11 @@ export type {
 } from "./model/protocol";
 export type { RemoteDataState } from "./model/remoteDataState";
 export type { CapturedRemoteSessionActions } from "./model/remoteSessionActions";
-export type { RefreshAdoptedSession } from "./model/useAdoptedSessions";
 export type { HostSessionBinding } from "./model/sessionExecutionBinding";
 export type * as modelBundledHostStatusApi from "./public/bundledHostStatus";
 export type * as modelConnectionsApi from "./public/connections";
-export type * as storedBlockFormApi from "./public/storedBlockForm";
 export type * as modelHostFeatureClientApi from "./public/hostFeatureClient";
+export type * as modelLocalHostApi from "./public/localHost";
 export type * as modelLocalHostServiceApi from "./public/localHostService";
 export type * as modelLocalSyncApi from "./public/localSync";
 export type * as modelMachineFolderPickApi from "./public/machineFolderPick";
@@ -43,7 +42,6 @@ export type * as modelSessionExecutionClientApi from "./public/sessionExecutionC
 export type * as uiSettingsHostsApi from "./public/settingsHosts";
 export type * as modelUseSharedLocalQueuesApi from "./public/useSharedLocalQueues";
 export type * as modelWorkspaceUrlsApi from "./public/workspaceUrls";
-export type * as uiAdoptedSessionNoticeApi from "./public/AdoptedSessionNotice";
 export type * as uiConnectionsSettingsApi from "./public/ConnectionsSettings";
 export type * as uiHostModelSourceApi from "./public/HostModelSource";
 export type * as uiLocalHostDownNoticeApi from "./public/LocalHostDownNotice";

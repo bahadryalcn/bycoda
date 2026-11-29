@@ -1,5 +1,5 @@
 import type { HarnessId } from "../../../features/sessions/model/session";
-import { invokeProviderCommand } from "./child";
+import { runProviderCommand } from "./child";
 import { observeProviderOperation } from "./providerObservation";
 
 export type HarnessAuthStatus = "signedIn" | "signedOut" | "unknown";
@@ -21,10 +21,10 @@ export function readHarnessAuthStatus(
   if (existing) return existing.observed;
   const request = Promise.resolve()
     .then(() =>
-      invokeProviderCommand<HarnessAuthStatus>("harness_auth_status", {
-        provider,
-        accountId,
-      }),
+      runProviderCommand<HarnessAuthStatus>(
+        { command: "harness_auth_status", args: { provider, accountId } },
+        { command: "auth.status", args: { provider, ...(accountId ? { accountId } : {}) } },
+      ),
     )
     .then((status): HarnessAuthStatus =>
       status === "signedIn" || status === "signedOut" ? status : "unknown",

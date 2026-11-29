@@ -13,11 +13,9 @@ import {
 } from "../../../features/sessions/model/localSessionNavigation";
 import {
   hostSessionBinding,
-  hostSessionShellSummaries,
-  restoreHostSessionShell,
   saveHostSessionBinding,
-  patchHostSessionShellMetadata,
 } from "../../../features/connections/model/sessionExecutionBinding";
+import { patchLocalHostSession } from "../../../features/connections/model/localHostState";
 import {
   loadRemoteBlock,
   sessionAccessForMachine,
@@ -192,16 +190,8 @@ export function useLocalSessionReferences(deps: Deps) {
                       modelSettings: { ...shell.modelSettings, [DELEGATION_PARENT_KEY]: lineage },
                     }
                   : shell;
-              const direct = restoreHostSessionShell(canonicalId);
-              const shells = [
-                ...getSessions(),
-                ...(direct ? [direct] : []),
-                ...hostSessionShellSummaries().flatMap((summary) => {
-                  const shell = restoreHostSessionShell(summary.id);
-                  return shell ? [shell] : [];
-                }),
-              ];
-              const existing = shells.find((shell) => {
+              // A local session's shell carries the Host's own id.
+              const existing = getSessions().find((shell) => {
                 const binding = hostSessionBinding(shell);
                 return (
                   binding?.environmentId === host.machine.environmentId &&
@@ -211,7 +201,7 @@ export function useLocalSessionReferences(deps: Deps) {
                 );
               });
               if (existing) {
-                patchHostSessionShellMetadata(existing.id, { archived: resolved.archived });
+                patchLocalHostSession(existing.id, { archived: resolved.archived });
                 const healed = withLineage(existing);
                 if (existing.orchestrationLeadId !== leadId || healed !== existing) {
                   const next = saveHostSessionBinding(
@@ -236,6 +226,7 @@ export function useLocalSessionReferences(deps: Deps) {
               const shell = saveHostSessionBinding(
                 withLineage({
                   ...newDefaultSession(host.project.cwd),
+                  id: canonicalId,
                   title: resolved.title,
                   ...(leadId ? { orchestrationLeadId: leadId } : {}),
                 }),
@@ -249,8 +240,7 @@ export function useLocalSessionReferences(deps: Deps) {
                   created: true,
                 },
               );
-              patchHostSessionShellMetadata(shell.id, { archived: resolved.archived });
-              // Display binding only; Native authoritative history/archive is never changed.
+              patchLocalHostSession(shell.id, { archived: resolved.archived });
               setSessions((sessions) => [...sessions, shell]);
               return shell.id;
             };
@@ -277,9 +267,7 @@ export function useLocalSessionReferences(deps: Deps) {
                   binding.projectId === snapshot.projectId
                 );
               };
-              let parentId =
-                getSessions().find(isHostParent)?.id ??
-                hostSessionShellSummaries().find(isHostParent)?.id;
+              let parentId = getSessions().find(isHostParent)?.id;
               if (
                 !parentId &&
                 isLocalSyncMachine(machine) &&

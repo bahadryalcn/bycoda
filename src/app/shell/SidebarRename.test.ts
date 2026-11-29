@@ -7,9 +7,6 @@ import { saveAutoTabGroupLabel } from "../../features/workspace/model/tabGroups"
 import { formatReminderTime } from "../../features/sessions/model/sessionReminders";
 import { HOVER_CARD_CLOSE_MS, TOOLTIP_DELAY_MS } from "../../shared/ui/Tooltip";
 import { Sidebar } from "./Sidebar";
-import * as orgStore from "../../features/sessions/model/sessionOrganizationStore";
-import * as pinSagas from "../../features/sessions/model/sessionPinSaga";
-import * as pinReceipts from "../../features/sessions/data/sessionPinReceipts";
 import { setSessionDeletionStatus } from "../../features/sessions/model/sessionDeletionStatus";
 import { OPEN_CREWS_PAGE_EVENT } from "../../features/crews/model/crewsPage";
 import { loadSessionFolders } from "../../features/sessions/model/sessionFolders";
@@ -79,99 +76,6 @@ function card(): HTMLElement {
 function listRow(id: string) {
   return container.querySelector<HTMLElement>(`[data-session-card="${id}"]`)?.closest("li");
 }
-
-function useNativePinStore() {
-  vi.spyOn(orgStore, "NATIVE_SESSION_ORGANIZATION_ACTIVE", "get").mockReturnValue(true);
-  vi.spyOn(orgStore, "cachedSessionOrganization").mockReturnValue({ folders: {}, order: {} });
-  vi.spyOn(orgStore, "subscribeSessionOrganization").mockReturnValue(() => {});
-  vi.spyOn(orgStore, "unresolvedSessionOrganizationGestures").mockResolvedValue([]);
-  vi.spyOn(pinSagas, "listPinSagas").mockResolvedValue([]);
-  vi.spyOn(pinReceipts, "resolvePinTarget").mockImplementation(async (sessionId, cwd) => ({
-    kind: "native",
-    sessionId,
-    cwd,
-  }));
-}
-
-it("pins immediately with no saving notice and restores the row after a rejected write", async () => {
-  useNativePinStore();
-  let finishRead!: () => void;
-  vi.mocked(orgStore.unresolvedSessionOrganizationGestures).mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        finishRead = () => resolve([]);
-      }),
-  );
-  let reject!: (error: Error) => void;
-  props.onPreparePin = () =>
-    new Promise((_, no) => {
-      reject = no;
-    });
-  props.onConfirmedPin = vi.fn();
-  props.onPinSession = vi.fn();
-  await act(async () => render());
-  const pin = () => card().querySelector<HTMLButtonElement>("[aria-pressed][data-action-inline]")!;
-  await act(async () => pin().click());
-  expect(document.body.textContent).not.toContain("Saving…");
-  expect(listRow("session-1")?.dataset.sessionSection).toBe("pinned");
-  expect(reject).toBeUndefined();
-  await act(async () => finishRead());
-  await act(async () => reject(new Error("Pin write rejected")));
-  expect(listRow("session-1")?.dataset.sessionSection).not.toBe("pinned");
-  expect(document.body.textContent).toContain("Pin write rejected");
-});
-
-it("shows a quick unpin while the first pin is being saved and commits both in order", async () => {
-  useNativePinStore();
-  let resume!: () => void;
-  props.onPreparePin = vi
-    .fn(async () => {})
-    .mockImplementationOnce(
-      () =>
-        new Promise<void>((resolve) => {
-          resume = resolve;
-        }),
-    );
-  props.onPinSession = vi.fn();
-  let saved = false;
-  const writes: boolean[] = [];
-  let prepared!: pinSagas.PinSaga;
-  vi.spyOn(pinReceipts, "pinState").mockImplementation(async () => ({
-    state: "current",
-    version: writes.length,
-    pinned: saved,
-  }));
-  vi.spyOn(pinSagas, "preparePinSaga").mockImplementation(async (saga) => {
-    prepared = saga;
-    return "applied";
-  });
-  vi.spyOn(pinSagas, "resumePinSaga").mockImplementation(async () => {
-    saved = prepared.steps[0].desiredPinned;
-    writes.push(saved);
-    return {
-      state: "applied",
-      saga: { ...prepared, steps: prepared.steps.map((step) => ({ ...step, state: "applied" })) },
-    };
-  });
-  props.onConfirmedPin = async (id, _cwd, pinned) => {
-    props.sessions = props.sessions.map((session) =>
-      session.id === id ? { ...session, pinned } : session,
-    );
-    render();
-  };
-  await act(async () => render());
-  const toggle = () =>
-    card().querySelector<HTMLButtonElement>("[aria-pressed][data-action-inline]")!.click();
-  await act(async () => toggle());
-  expect(listRow("session-1")?.dataset.sessionSection).toBe("pinned");
-  await act(async () => toggle());
-  expect(listRow("session-1")?.dataset.sessionSection).not.toBe("pinned");
-  expect(writes).toEqual([]);
-  await act(async () => resume());
-  expect(writes).toEqual([true, false]);
-  expect(listRow("session-1")?.dataset.sessionSection).not.toBe("pinned");
-  expect(document.body.textContent).not.toContain("Saving…");
-});
 
 /** A group header by its name; the name rides in the shared tooltip, not a native title. */
 function folderButton(name: string, scope: ParentNode = container): HTMLButtonElement {

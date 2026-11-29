@@ -1,6 +1,5 @@
 import { expect, it } from "vitest";
 import { appendUser } from "../../../integrations/harness/core/apply";
-import { sanitizeSessionForPersist } from "../data/sessionStore";
 import { buildCiRepairRequest } from "../../inbox/model/ciRepair";
 import {
   appendPreparingHandoff,
@@ -90,7 +89,7 @@ it("saves second-opinion CI context for a later handoff and another opinion", ()
     [],
     opinion.options,
   );
-  const saved = JSON.parse(JSON.stringify(sanitizeSessionForPersist(submitted)));
+  const saved = JSON.parse(JSON.stringify(submitted));
   expect(saved.blocks[0]).toMatchObject({
     text: SECOND_OPINION_TITLE,
     ciContext: request.prompt,

@@ -1,5 +1,18 @@
 import { remoteMachineFor, remoteSessionFor, sessionAccessForMachine } from "./connections";
+import { ensureLocalHost } from "./localHost";
 import { parseRemotePath } from "./remoteProjects";
+
+/** Finished working time of a session on this computer's Host. */
+export async function loadLocalWorkedMs(sessionId: string): Promise<number> {
+  const host = await ensureLocalHost();
+  const { workedMs } = await sessionAccessForMachine(
+    host.machineId,
+    false,
+    false,
+    host.environmentId,
+  ).workedTime(sessionId);
+  return workedMs;
+}
 
 /** Finished working time of a session that lives on another machine's Host. */
 export async function loadRemoteWorkedMs(cwd: string, sessionId: string): Promise<number> {
