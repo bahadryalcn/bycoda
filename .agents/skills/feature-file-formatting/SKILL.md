@@ -16,8 +16,8 @@ shared delivery authority belongs to [Host runtime](../feature-host-runtime/SKIL
 - `src/shared/lib/format.ts`: owning-machine formatter and bundled fallback.
 - `host/files/editor-format.ts`: bounded project formatter worker. Project plugins execute code; do not assume an uncertain formatter can be replayed safely.
 - `host/native-delivery/native-delivery-store.ts`, `host/domains/native-services/service.ts`: original receipt, result reservation, recording, status and cleanup.
-- `src-tauri/src/fs.rs`, `remote.rs`, `remote_native_service.rs` and `remote_native_service_delivery.rs`: native editor admission, original route, response ownership and durable recovery.
-- `src-tauri/src/session_store/native_delivery.rs` and its `epochs.rs` module: immutable original bytes, bounded capacity and retirement fences.
+- `src-tauri/src/fs.rs`, `remote.rs` and `remote_native_service.rs`: native editor admission, original route and response ownership. The desktop keeps no local delivery store.
+- `host/native-delivery/native-delivery-epochs.ts` and `native-delivery-quota.ts`: the Host's bounded capacity and retirement fences for retained originals.
 
 ## Workflow
 

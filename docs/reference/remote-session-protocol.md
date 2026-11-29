@@ -34,8 +34,8 @@ existing connection cannot silently write to a replacement host.
 Session ownership, the machine running the provider agent, and the machine holding
 the working directory are separate concepts. Ordinary remote sessions and agents
 are created on the project's host. A local agent using SSH/MCP does not change
-ownership, and unrelated SSH commands do not discover sessions. An adopted record
-is a desktop view of the same host authority, not an independently writable copy.
+ownership, and unrelated SSH commands do not discover sessions. A conversation shown
+on the desktop is a view of the same host authority, not an independently writable copy.
 An explicitly created independent copy receives a new identity. Agent handoff is
 outside this contract.
 
@@ -201,9 +201,8 @@ Who sends a shared queue is a drain lease, capability `sessions.queue.lease`: th
 queue carries `drain: {holder, epoch, expiresAt}` (host clock; replies add `hostTime`
 and `leased: true` for a client that sends `leaseAware: true`). Only a desktop window
 (`desktop:<stable per-window id>`) holds one, taking it with `sessions.queue.lease`
-(`takeover: true` for an explicit Resume, which bumps `epoch`). The window renews it on
-its `sessions.desktopLive` beat (`queueLeases: [{sessionId, epoch}]`, answered per queue
-with the extended lease or `null` when lost), so it lives 20 s without a beat. A claim
+(`takeover: true` for an explicit Resume, which bumps `epoch`). The lease ends at its
+`expiresAt` or when it is released. A claim
 or finish with a stale holder or `epoch` is refused ("drain lease"); nothing was sent.
 With no live lease the home host sends the head itself: when the queue changes, when a
 turn settles, and once at the earliest lease expiry. A send whose sender is gone becomes
@@ -212,16 +211,10 @@ Clients without `leaseAware` are served as before: they see the live holder as
 `consumer`, asking for ownership grants them a lease, and each of their calls renews it.
 Stored `consumer` and `restored` queue rows are migrated to unleased and paused.
 
-Who may start a turn of a conversation is a run lease, capability `sessions.runLease`.
-A desktop window (`desktop:<stable per-window id>`) takes it with `sessions.runLease`
-`{sessionId, clientId, action: "acquire"}` just before it starts a turn, and gives it back
-with `action: "release"` (plus the granted `epoch`; a lease that moved on answers
-`LEASE_LOST`). The `sessions.desktopLive` beat that reports the conversation busy renews it,
-the beat that reports it idle (or no beat for 20 s) ends it, and the host's own turns need
-none (a running host session is the proof). `commands.dispatch` of a `send`, `compact` or
-`contextual` command, and the host's queue drain, are refused while a window holds the
-lease or an older app reports the conversation busy. The refusal is typed: its text starts
-with `LEASE_HELD:`. It is a wait, not a failure: nothing was sent, so clients queue the
+The host alone starts a turn of a conversation; a running host session is the proof of
+who holds it. `commands.dispatch` of a `send`, `compact` or `contextual` command is
+refused while the host's own turn is in flight or a drain lease holds the queue. The
+refusal is typed: its text starts with `LEASE_HELD:`. It is a wait, not a failure: nothing was sent, so clients queue the
 message and never pause the queue, raise an error or fork the conversation.
 
 A completed upload's claim does not expire while its draft is offline. Clients

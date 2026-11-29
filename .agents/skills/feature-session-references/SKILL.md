@@ -28,7 +28,7 @@ Own a versioned address to existing authorized content. Link activation is not a
 ## Preserve
 
 - Never construct a target from title, provider ID, cwd, unsent shell or guessed origin. Host environment and Native store/profile/session identity remain authoritative.
-- A local origin mismatch cannot fall back to a bare session ID. Paired Host resolution requires `sessions.references.v1` and full origin validation; Native resolution may use existing verified migration receipts but must not initialize a store or start migration.
+- A local origin mismatch cannot fall back to a bare session ID. Paired Host resolution requires `sessions.references.v1` and full origin validation; a legacy Native-store link resolves only when exactly one already-paired Host proves the complete origin, and resolution never starts an import or migration.
 - Preserve project bounds, private reasoning exclusion, bounded pages/cursors/prose, drafts/caret/selection, archive membership and existing history/split/worker navigation.
 - Invalid internal links must not fall through to OS launch. Consumers outside an authorized provider expose unavailable actions rather than inventing access.
 - Selected-message citations retain exact session/block identity, source snapshot and occurrence. Hover/focus must not scroll; click may reveal the existing source. A changed/missing source preserves its saved excerpt and must never resolve by matching a different message. Reduced motion keeps a static brief highlight.
@@ -39,8 +39,8 @@ Own a versioned address to existing authorized content. Link activation is not a
 Citation parsing skips prose without its marker and bounds labels to 200 characters.
 Keep malformed or unsupported links as exact editable draft text.
 
-- Select URI/parser, actual Markdown/sanitizer/Notes interaction, navigation/visibility race, worker and Sidebar copy tests; new Native metadata needs read-only wrong-origin coverage.
-- Use the session-references browser family for changed UI, then isolated Host/Native origin and history-loading checks. Existing binaries cannot establish acceptance of a new IPC command.
+- Select URI/parser, actual Markdown/sanitizer/Notes interaction, navigation/visibility race, worker and Sidebar copy tests; new link metadata needs read-only wrong-origin coverage.
+- Use the session-references browser family for changed UI, then isolated Host origin and history-loading checks. Existing binaries cannot establish acceptance of a new Host method.
 
 ## References
 

@@ -11,7 +11,7 @@ Use for Usage Overview/Projects/Time analysis, charts/tables/CSV, Limits/account
 
 - `src/features/usage/ui/UsageOverview.tsx`, `UsagePage.tsx`, `UsageQuotaHistory.tsx` and `UsageBudgets.tsx` own the main surfaces.
 - `src/features/usage/model/usageAnalytics.ts`, `usageBudgets.ts`, `usageBudgetReadings.ts`, `usageBudgetStore.ts` own measurements/rules.
-- Read [surfaces](references/surfaces.md) for native/provider/report routing and pre-dispatch checks.
+- Read [surfaces](references/surfaces.md) for provider/report routing and the budget-rule status.
 
 ## Preserve
 
@@ -20,7 +20,7 @@ Use for Usage Overview/Projects/Time analysis, charts/tables/CSV, Limits/account
 - Preserve exact date/window/timezone, token/cache normalization, conservative boundary precision, elapsed-time clipping and estimate meaning. API-equivalent cost is not subscription billing.
 - Budget project/session/workspace/machine scope must keep its actual identity; workspace means project group, while machine is a distinct local token scope. Overlapping rule rows are not unique consumption to sum.
 - Common-local measurement requires canonical source identity and private-safe completeness; multiple profiles, unsupported sessions, failed reads or hidden contributors must remain unknown where required.
-- Keep fresh pre-dispatch checks before transcript/workspace/provider effects, block-versus-monitor semantics and rejected input/attachment recovery. No reservation or strict in-flight ceiling follows from a threshold.
+- Keep block-versus-monitor semantics in the rule model. There is no desktop pre-dispatch gate any more (turns start on the Host), so a gate needs a Host owner that checks before transcript/workspace/provider effects and keeps rejected input/attachment recovery. No reservation or strict in-flight ceiling follows from a threshold.
 - Preserve rule/storage normalization, custom values, unavailable-data protection, retained per-rule drafts, local retry, current-lock filtering and confirmed removal.
 - Charts/tables retain exact values, accessible non-color alternatives, grouping/selection/drilldown, bounded detail and formula-safe CSV; compactness must not drop fields or hide truncation.
 

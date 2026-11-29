@@ -8,7 +8,7 @@ Quota history belongs to the Host that reads the quotas. `host/usage/quota-histo
 
 - UI: `src/features/usage/ui/UsageOverview.tsx`, `UsageCharts.tsx`, `UsageVisualizations.tsx`, `UsageAnalytics.css`, `UsagePage.tsx`; preserve Overview/Projects/Time analysis grouping and drilldown identity.
 - Models: `src/features/usage/model/usageAnalytics.ts`, `usageColors.ts`, `railGroups.ts`; `src/features/providers/model/providerUsage.ts`.
-- Native report owners: `src-tauri/src/provider_usage.rs`, `src-tauri/src/session_store/usage.rs`, registration in `src-tauri/src/lib.rs`; commands `provider_usage_report`, `session_usage_report`, relevant `session_get` reads.
+- Report owners: `src-tauri/src/provider_usage.rs` (provider-log report, command `provider_usage_report`, registered in `src-tauri/src/lib.rs`) and the Host's recorded turns, `host/usage/turns-read.ts` behind `usage.turns.read` (`host/server/rpc-single-owner.ts`), loaded by `readRecordedTurns` in `src/features/usage/data/usageSources.ts`. The desktop keeps no usage database.
 - Reports retain source/truncation/estimate provenance. Keep exact intervals, zero-hour rows, local sort/search/page semantics, dynamic chart accessible names and session coverage.
 - CSV exports the actual selected export scope, not every displayed drilldown by implication; preserve formula-safe cells and privacy before options/aggregation/export.
 
@@ -24,12 +24,7 @@ Quota history belongs to the Host that reads the quotas. `host/usage/quota-histo
 - Footer checks: `src/app/shell/UsageProviderChip.test.ts` and `UsageFooterAuth.test.ts` cover quota semantics, reset outcomes and authentication/account boundaries.
 - Account source/cache/history: `src/features/providers/model/rateLimits.ts`, `rateLimitsFetch.ts`, `rateLimitsCache.ts`, `rateLimitHistory.ts`, `providerAccounts.ts`.
 - UI: `src/features/usage/ui/UsageDisplaySettings.tsx`, `UsageQuotaHistory.tsx`, `UsageBudgets.tsx`; direct section/reveal in `src/features/settings/model/settings.ts` and `src/features/settings/ui/SettingsView.tsx`.
-- Rules/readings/store: `src/features/usage/model/usageBudgets.ts`, `usageBudgetReadings.ts`, `usageBudgetStore.ts`; pre-dispatch owner `src/app/workspace/sessions/submit/submitUsageBudget.ts` and its submit caller.
-- For matching desktop blocking rules, the current submit gate blocks a known
-  exceeded reading. Unverified/failed measurements or a scan exceeding
-  `USAGE_CHECK_WAIT_MS` (currently 3,000 ms) warn and allow the send; do not restore
-  the old audit's fail-closed description. Preserve configuration/validation error
-  handling separately and do not infer Host task-budget policy from this gate.
+- Rules/readings/store: `src/features/usage/model/usageBudgets.ts`, `usageBudgetReadings.ts`, `usageBudgetStore.ts`. The desktop submit path no longer reads these rules: the former pre-dispatch gate went away with native turn submission, and every local turn now starts on the Host. Today the rules only drive the readings in the Usage page; a `block` rule stops nothing until a Host-side pre-dispatch gate exists. Host task budgets (`host/tasks/task-budgets.ts`) are a separate policy and must not be inferred from these rules.
 - Quota observations are the Host's recorded history (top of this page); preserve retention/dedup/reset/current timestamp semantics. Observed history is not provider historical truth; no gap interpolation or invented points.
 - Keep v1 rule compatibility and token-threshold versus account-percent semantics. Common machine scope excludes remote cwd and cannot silently extend to other machines/Host tasks.
 - Native quota reads include `fetch_claude_usage`, `fetch_claude_usage_once`, `fetch_opencode_go_usage`; Codex quota uses provider account rate-limit reads. Confirm actual current transport before adding refresh behavior.
@@ -45,6 +40,6 @@ Quota history belongs to the Host that reads the quotas. `host/usage/quota-histo
 
 ## Focused checks
 
-Analytics: colocated usageAnalytics/usageOverview/usageColors and UsageOverview.refresh tests. Rules/gating: UsageQuotaHistory/UsageBudgets, usageBudgets/usageBudgetReadings/usageBudgetStore and submitUsageBudget tests; provider cache/history tests when affected.
+Analytics: colocated usageAnalytics/usageOverview/usageColors and UsageOverview.refresh tests. Rules/gating: UsageQuotaHistory/UsageBudgets, usageBudgets/usageBudgetReadings/usageBudgetStore tests; provider cache/history tests when affected.
 
 Browser: `tests/browser/usage/usage-analytics.spec.ts`, `usage-budgets.spec.ts` and current usage-budgets fixture/config. Include one bucket/day, multi-period series distinction, DST/half-hour windows, missing cost, unknown shares, truncated turns, All time quota extent, retained last-good meters, rule draft lifetime, scope identity, overlap, privacy and block/monitor/unknown dispatch. Native/installed/Host/mobile evidence remains boundary-specific.

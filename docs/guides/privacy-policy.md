@@ -182,7 +182,7 @@ The bycoda.codes website sets no cookies and uses cookieless Umami statistics. T
 
 To provide the workspace, bycoda reads files and folders available under the permissions you grant. It stores settings, project paths, conversations, session status, notes, usage counters, integration metadata and diagnostic information locally. Agent tools can read or modify files and run commands within their permissions. Provider CLIs may also keep their own history, logs and authentication files.
 
-Application history is held in the application data directory, including the local bycoda.db database; preferences may also be held in webview local storage. Connected hosts keep their own databases and logs. Credentials are handled by the applicable integration, provider CLI or local credential storage. Social integration tokens are stored in a locally encrypted vault with an operating-system-protected key. This is not a promise that every local file, log or database is encrypted.
+Conversation history, notes, drafts, reminders and usage records are held in the database of the host on this computer (host.db in its data directory), which the application uses as a client; an older version's bycoda.db in the application data directory is only read once, to import it, and is not written to. Preferences may also be held in webview local storage. Connected hosts keep their own databases and logs. Credentials are handled by the applicable integration, provider CLI or local credential storage. Social integration tokens are stored in a locally encrypted vault with an operating-system-protected key. This is not a promise that every local file, log or database is encrypted.
 
 ## Network access and third parties
 

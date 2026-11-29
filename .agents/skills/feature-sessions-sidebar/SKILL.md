@@ -5,14 +5,14 @@ description: "Use when changing conversation lists, sidebar and recent rows, fil
 
 # Sessions sidebar
 
-Own conversation collections and rows across the shell, session models, Host/native list projections and remote navigation. Projects owns the rail; recovery owns journals; Archive owns restore, unarchive and delete semantics. Mobile list consumers remain independently owned.
+Own conversation collections and rows across the shell, session models, Host list projections and remote navigation. Projects owns the rail; recovery owns journals; Archive owns restore, unarchive and delete semantics. Mobile list consumers remain independently owned.
 
 ## Source starts
 
 - UI composition: `src/app/shell/`; session UI, hooks, models and data: `src/features/sessions/`.
 - Remote identity/navigation: `src/features/connections/model/`; shared wire contracts: `src/shared/model/host-contracts/`.
 - Settled/active list state: `host/domains/sessions/lifecycle-model.ts` (a writable list state, not a lock).
-- Host projection: `host/desktop/`; native list/storage entry: `src-tauri/src/session_store.rs` and `src-tauri/src/session_store/`.
+- Host projection and storage: `host/store.ts`, `host/server/session-list.ts`; the desktop lists from the in-memory Host index (`src/features/connections/model/localHost.ts`, `src/features/sessions/data/sessionListFeed.ts`) and keeps no session database.
 
 ## Workflow
 
@@ -23,10 +23,10 @@ Own conversation collections and rows across the shell, session models, Host/nat
 
 ## Preserve
 
-- Keep project, selected session and execution checkout identity distinct; navigate remote records through existing adoption owners.
+- Keep project, selected session and execution checkout identity distinct; navigate remote records through the existing remote navigation owners.
 - Archive, delete, stop, settle and recovery dismissal retain separate locks, confirmation and recovery owners. Reading a list grants no authority.
 - Standard/detailed and compact rows retain their density, accessible state and stable interaction slots; use the [row contracts](references/contracts.md#row-presentation).
-- Submitted turn provenance owns provider history; preserve optional summary metadata through Native, Host and remote projections. Persist pin/order/filter/search/paging and sibling updates. Filtered rows never stand for the entire collection in bulk actions or counts.
+- Submitted turn provenance owns provider history; preserve optional summary metadata through Host and remote projections. Persist pin/order/filter/search/paging and sibling updates. Filtered rows never stand for the entire collection in bulk actions or counts.
 - Validated delegated advisors and subagents stay out of ordinary lists, search and restored tabs. Resolve child links to the verified parent panel; retain child execution, request ownership and finished history independently of current defaults.
 - Interrupted status and activity survive partial reads and quit/recovery; owner Stop stays terminal without erasing transcript bytes.
 - Activity uses one bounded list across projects for working, waiting, retrying, input, failed and unseen completed rows. Conversation history retains ended turns.

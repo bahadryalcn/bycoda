@@ -6,11 +6,12 @@ Session appearance: `src/features/projects/model/sessionProjectAppearanceStore.t
 snapshot/subscription across cards. Keep storage reads independent of card count,
 refreshing project/logo/sibling changes with storage-failure and server fallbacks.
 
-Native list projection: `session_list_summaries` in `src-tauri/src/session_store.rs`
-stores interruption, provider history, activity and management. Full, incremental
-and rewind writes update it transactionally; triggers invalidate older writers.
-Keep covering indexes and read-only fallback for absent projections/older Host schemas.
-Backfill resumes per row without overwriting newer writes; first upgrade creates indexes.
+List projection: the Host (`host/store.ts`, `host/server/session-list.ts`) is the only list
+source. `src/features/connections/model/localHost.ts` keeps an in-memory index of every Host
+session summary (`projects.list` plus etag-aware `sessions.list`), and
+`src/features/sessions/data/sessionListFeed.ts` filters, orders, counts and revisions over it, so
+list reads never touch storage. Keep optional summary metadata in
+`src/shared/model/host-contracts/session-reads.ts`.
 
 Working preview: `src/features/sessions/ui/LiveAgentsPreview.tsx` is mounted by
 `src/app/shell/Sidebar.tsx` and `ProjectRail.tsx`. Project-local callers pass the
@@ -26,8 +27,8 @@ compact navigation.
 | Durable history and deletion       | `src/features/sessions/data/sessionHistory.ts`, `sessionStore.ts`; `src/features/sessions/model/confirmSessionDelete.ts`                                                                                |
 | Unsent composer presence           | Search `useUnsentComposerDraft` and `subscribeComposerDraftPresence` in `src/`; preserve mounted and restored draft ownership                                                                           |
 | Repository/update footer           | Search `SidebarUpdateFooter` in `src/app/shell/`; `src/app/model/updateNotice.ts`, `src/app/workspace/surfaces/useUpdateNotices.ts` and adjacent tests; `tests/browser/app-shell/update-footer.spec.ts` |
-| Remote lists/navigation            | `src/features/connections/model/remoteRailSessions.ts`, `remoteSessionLists.ts`, `remoteSessionNavigation.ts`, `remoteSessionActions.ts`, `adoptedSessions.ts` in that directory                        |
-| Operation boundaries               | Follow actual list callers to Host/native dispatch; use session-recovery, archive and managed-workspaces contracts for their operations                                                                 |
+| Remote lists/navigation            | `src/features/connections/model/remoteRailSessions.ts`, `remoteSessionLists.ts`, `remoteSessionNavigation.ts`, `remoteSessionActions.ts` in that directory                                              |
+| Operation boundaries               | Follow actual list callers to Host dispatch; use session-recovery, archive and managed-workspaces contracts for their operations                                                                 |
 | Focused checks                     | `src/features/sessions/model/draftCache.test.ts`; search current `tests/browser/` compact-navigation and project-workspace-navigation scenarios                                                         |
 
 Localization uses actual `t()` call families in the shell and the existing catalogs
@@ -39,11 +40,10 @@ Interruption projection: `src/features/sessions/model/inFlight.ts` owns the late
 turn marker; `src/features/sessions/data/sessionHistory.ts` and model modules
 `recentSessions.ts`/`globalRecentSessions.ts` preserve it through lists.
 `src/app/model/appLifecycle.ts` uses the activity-preserving session write for
-quit/recovery. Native `src-tauri/src/session_store.rs` stores `last_activity_at`
-separately from the update/conflict stamp and orders/cuts off list queries by
-activity. Host `host/desktop/desktopSessions.ts` retains interruption and activity in its
-desktop projection. Existing pre-migration activity falls back to its stored
-update timestamp; do not claim reconstruction of older poisoned timestamps.
+quit/recovery. The Host (`host/store.ts`) stores `lastActivityAt` separately from the
+update/conflict stamp, and list queries order and cut off by activity. Existing
+pre-migration activity falls back to its stored update timestamp; do not claim
+reconstruction of older poisoned timestamps.
 Remote projections in `src/features/connections/model/remoteRailSessions.ts`,
 `remoteSessionLists.ts` and `remotePageCache.ts` preserve status/activity through
 fresh lists, deltas and cached pages. Keep optional activity metadata in
@@ -51,17 +51,15 @@ fresh lists, deltas and cached pages. Keep optional activity metadata in
 after schema changes.
 
 Provider-history projection: `src/features/sessions/model/sessionProviderHistory.ts`,
-`src-tauri/src/session_store/provider_history.rs`, `host/store.ts`,
-`host/desktop/desktopSessions.ts`; preserve optional summary metadata in remote protocol mappings.
+`host/store.ts`; preserve optional summary metadata in remote protocol mappings.
 Project identity: `src/features/projects/ui/useSessionProjectAppearance.tsx` reuses rail appearance
 resolvers and ActionHost ground. Layout/interaction fixtures: `tests/browser/sessions/session-row-layout.spec.ts`.
 
 Global Last Sessions workspace: `src/features/sessions/hooks/useGlobalRecentSessions.ts`
 and `src/features/sessions/model/globalRecentSessions.ts` combine the rolling seven-day
-read with allowed-project visibility and live summaries. `session_list_recent_since`
-in `src-tauri/src/session_store.rs` retains the existing compact rail query separately.
+read with allowed-project visibility and live summaries. `listRecentSessions` in `src/features/sessions/data/sessionStore.ts` serves the compact rail query separately.
 `src/app/App.tsx` owns list mode and exact-project navigation;
-`src/app/workspace/tabs/useNewSessionActions.ts` resolves adopted remote identities.
+`src/app/workspace/tabs/useNewSessionActions.ts` resolves remote identities.
 Project-local rows remain neutral; only the global list applies saved project appearance.
 The global time menu is limited to Today and Last 7 days because its source window is seven days.
 

@@ -13,7 +13,7 @@ Paths are repository-root relative. Basenames in a named directory are relative 
 ## Runtime, persistence and platform
 
 - Search `host/crews/crews.ts`, Crew lifecycle/default modules and `host/conversation/conversation-tools.ts` for the actual operation, request/revision checks, paired-owner service and conversation principal. Domain HTTP/WS wiring is documented in repository-root `docs/reference/host-runtime.md`.
-- Coordinator identity/status reads cross `host/server.ts` metadata composition and `host/desktop/desktopSessions.ts`. Command effects cross `host/domains/commands/service.ts`, `host/desktop/desktopLive.ts` and `host/desktop/desktop-command-delivery.ts`; retain the existing native/Host ownership and receipt boundaries.
+- Coordinator identity/status reads cross `host/server.ts` metadata composition. Command effects cross `host/domains/commands/service.ts` and `host/engine.ts`; the Host runs every Crew session itself, so there is no desktop delivery step. Retain the Host receipt boundaries.
 - Task integration uses `src/features/tasks/model/hostTasks.ts`, `taskClient.ts`, `taskRules.ts`, `taskBulkActions.ts` in that directory; managed execution/delivery belongs to repository-root `docs/reference/managed-workspaces.md`.
 - Search `src-tauri/src/` adapters and `mobile/` Crew counterparts only for the changed boundary. Do not infer their availability from desktop source.
 - Locales live in `src/shared/i18n/locales/` and override catalogs; preserve role, model-rule, current-team, request and pending action copy.

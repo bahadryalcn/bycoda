@@ -91,3 +91,11 @@ secondary sources; discovery never sends credentials and only proposes. Changing
 free Quick Tunnel URLs are published to the account, so signed-in devices follow them
 without manual entry. Account pairing requires the other computer to allow it and to
 show the matching six-digit code; the account only relays sealed data.
+
+## Single owner: the Host
+
+Apply when changing where conversations, records or provider turns live, or when touching the desktop import. Recorded 2026-11-29 from the owner's message on the single-owner plan (translated: "whatever is the right way, let's do that; I do not want anything short-term, I am the only user anyway"; original text below).
+
+> en doğrusu neyse onu yapalım kısa vadeli birşey istemiyorum sadece ben kullanıyorum zaten
+
+The Host on this computer is the single owner of conversations, notes, drafts, reminders, automations, usage and search, and runs every provider turn. The desktop app is a Host client and keeps no session database: the desktop SQLite store `bycoda.db` and its Rust store were removed, and session ownership is derived from the project plus the Host's in-memory index instead of stored per-session bindings. The old database is copied into `host.db` once by a read-only importer with a durable receipt ([contract](desktop-import.md)); there are no short-term bridges, compatibility readers or dual-write paths for the old store.

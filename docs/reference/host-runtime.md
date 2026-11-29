@@ -50,15 +50,6 @@ bycoda attaches execution to the selected project's machine. A conversation is
 identified by `(environmentId, sessionId)`. Opening it on another computer or a
 phone does not move its provider process, workspace or history authority.
 
-The Native warm-input layer gives each operation an immutable writer over the
-same physical child. Native-issued bindings retain the original Live/output Arc,
-window issuer, canonical target and turn behind a private bounded record. The
-new strict bind/write commands fail on older runtimes rather than silently
-ignoring extra metadata. Binding B waits accepted A writes and true callback
-tails, then rechecks B's original source; late A never selects a latest turn.
-Permission is revoked before finish waits. Uncertain byte work remains held,
-independently of actual physical retirement or provider protocol acknowledgement.
-
 RPC/ACP/Pi views share their original multiplexer and pending IDs. Registry
 captures operation identity before deferral, records each actual construction as
 it is selected and takes immutable source snapshots for cleanup. Queued steer
@@ -82,33 +73,12 @@ cleanup can join the retained old process after its route closes without touchin
 a replacement. Missing records and uncertain cleanup remain errors. Admission
 reserves bounded record capacity before stopping an existing process.
 
-Host-to-desktop continuation keeps the settled original turn receipt after a
-lightweight provider stays warm. Explicit desktop run-lease acquisition waits
-for exact provider retirement. Codex's transfer hook can join the retirement
-of an exited process through its original operation and construction records.
-Missing proof, a replacement process or active work keeps the ownership fence.
-The transfer preserves the provider resume identity. Providers without that exact hook
-retire through their owner-bound stop, the same cleanup a failed or cancelled
-turn uses, and the Host rebinds the persisted resume identity before granting
-the lease; a failed stop still refuses the transfer. Heartbeats cannot perform
-this transfer. The `sessions.host-writer-retirement.v1` capability makes desktop
-clients retain unsent input on refusal, timeout or uncertain transport rather
-than starting a second provider. A late grant is returned by its original epoch;
-the abandoned request remains guarded until that return is acknowledged.
-A late acquire refusal (`HOST_WRITER_RETIREMENT_PENDING`,
-`HOST_WRITER_RETIREMENT_FAILED` or `LEASE_HELD`) confirms no lease was granted,
-so a later owner attempt may query the Host again. It does not authorize a
-provider start or replay the retained input. A transport failure or a failed
-release after a late grant still leaves ownership unknown and guarded until the
-run-lease TTL has passed, because this window never renews that lease. Desktop
-acquire waits 25 s against a retirement-capable Host so the Host's 20 s
-retirement window can answer first.
-
-An observer deadline can outlive the client's request. The Host joins the
-original retirement work and, after it confirms retirement and resource release,
-rechecks authority and wakes the queue. A requester that stopped waiting gets no
-new lease from this completion.
-
+A settled warm provider keeps its original turn receipt until its exact
+retirement. Host retirement work outlives an observer that stops waiting: the Host
+joins it and, after it confirms retirement and resource release, rechecks
+authority and wakes the queue. No desktop lease or transfer exists any more, so a
+retirement never grants anything to a desktop and a refused or uncertain one
+retains unsent input instead of starting a second provider.
 The provider retirement ledger retains captured handles and failed cleanup after
 provider Live-map removal. Host activity release callbacks belong to the original
 provider cohort, including optional title/branch work. Shutdown joins accepted
@@ -183,13 +153,11 @@ owners, verifies the same accepted run and authority, and seeds provider state
 from the current stored revision before releasing either owner. A delayed title
 update cannot be overwritten by the older command snapshot at provider onset.
 
-Native reminder commands and their process-owned timer claim actual Persistence
-admission before SQL. A closed timer tick leaves due rows untouched and returns
-to the same loop. An accepted tick retains admission through final notification;
-failed reads/notifications cannot certify idle or replay a committed fired row.
-The three SSH group configuration writers and Control's save/private scratch
-commands use their actual caller boundaries too, preserving their original
-permissions, lock order and atomic updates.
+Reminders are rows in `host.db` (`host/reminders/`). A due-reminder tick that is
+closed leaves due rows untouched and returns to the same loop; failed
+reads/notifications cannot certify idle or replay a committed fired row. The
+three SSH group configuration writers and Control's save/private scratch
+commands keep their original permissions, lock order and atomic updates.
 
 Notes image jobs create a fresh file, bound the actual opened-source stream and
 sync its bytes before granting access. A failed copy/sync/grant returns its
@@ -197,82 +165,15 @@ original error without publishing a path or deleting an uncertain replacement.
 These file-byte checks do not establish namespace/power-loss or Notes-row/image
 graph durability.
 
-Native Automation writes use the actual caller's global Persistence admission
-before entering SQL. An admitted transaction and its notification retain their
-original lifetime even if the observer stops waiting; the connection is unlocked
-before notification. Event claims keep the original webview caller restriction
-and recovery label. SSH runbook scalar writes and durable status recovery use
-the same actual-caller Persistence path. Start captures its original admission
-before review/proxy consumption or SQL; accepted background workers retain that
-admission through final persistence and actual worker completion. Cached status
-and cancellation control accepted work without requesting a new write grant.
-Durable lookup errors propagate before credentials are consumed; missing rows
-and uncertain recovery are distinct. These wired families do not qualify the
-whole store or prove complete writer coverage.
+SSH runbook scalar writes and durable status recovery keep their actual-caller
+boundary: start captures its original admission before review/proxy consumption,
+accepted background workers retain it through final persistence, and cached
+status and cancellation control accepted work without requesting a new write
+grant. Durable lookup errors propagate before credentials are consumed; missing
+rows and uncertain recovery are distinct.
 
-The cross-process backend test uses the real Native Store schema and fence owner
-with a separate Node process and production Host worker. It checks both closed
-states, original queued commits, attested reads and exact retirement. The Desktop
-lease controls also cover accepted/running preparation before actual provider
-onset; command acceptance is not a provider-start latency promise.
-
-Participating Host Notes writers now reserve their actual physical databases
-before entering the serial queue. Each original retains its reservation until
-its SQL connections have closed or its Worker has actually exited. A lost public
-reply does not release ownership or authorize a resend. Read-only jobs remain
-available during closure and attest the actual connection without a writer lease.
-On Windows, the trusted SQLite extension checks the main HANDLE before storage
-PRAGMAs or schema changes; existing post-lock authorization and CAS still apply.
-
-Native preparation closes and drains these participating Host writers before
-asking renderers to prepare. It then retains the existing Native barrier order.
-A process-owned bounded keeper preserves original fences through hard errors and
-coordinator replacement; observer cancellation and object destruction cannot
-release them. Actual SQL and matching round retirement still control release.
-Missing native admission is explicitly unjoined. A corrupt configured module or
-a fault after joining holds protected work. This does not establish complete
-writer coverage, Unix attestation or qualification; those migration gates remain.
-
-Checkpoint preparation closes known Parent input callbacks and the mounted
-source/merge editor roster before closing Composer and draining persistence.
-Private tickets let work accepted before closure finish through its actual
-acknowledgment. They do not admit unrelated new work. External updates are applied
-and invalidate preparation. Cancellation and deadlines retain the gates until
-the matching Native release acknowledgment; active IME is not forcibly committed.
-
-The actual Native window supplies admission for text reads, writes and formatting.
-Its blocking worker retains admission through completion even if the IPC waiter
-is dropped. These known routes do not establish complete filesystem, attachment,
-Notes, editor-alias, actor or provider conservation. Both complete Native lanes
-and default migration remain gated on those separate obligations.
-
-The Native checkpoint path now retains the exact bounded mounted Composer raw
-capture beside its existing comparison. Empty and whitespace text are preserved;
-own undefined attachment/MCP object members use separate presence paths. The
-original prepare, physical window and session bind both byte strings. Actual
-parent receipt and raw child commit in the same FULL transaction, with a private
-transaction-local parent-insertion witness and independent retained-data quotas.
-Missing initialized storage, changed payloads and conflicting receipts fail closed.
-
-The v2 raw envelope also retains explicit Parent input and actual mounted
-source/merge editor captures. Independent registry epochs and mount revisions
-invalidate stale captures; accepted work remains represented through retirement.
-Normal editing and existing draft queues continue. A callback exception preserves
-unknown disposition and cannot authorize a resend. Private question snapshots
-are separate from normal transient drafts and never restore or answer a question.
-
-Exact editor ACK claims are compared with the actual Native owner, whole stored
-metadata and exact text/EOL/baseline inside the same checked FULL transaction.
-Missing or coalesced ACKs stay unverified. This validates captured rows only;
-`rosterComplete` remains false, and actor/FS admission proof is still open.
-
-After an uncertain reply, a bounded read of the original retained artifact can
-report data retention only. It does not replay the checkpoint, rebuild an owned
-projection receipt, refresh a window/round or prove provider application. Reopen
-inspection is a distinct historical data read preserving the old runtime identity.
-This foundation remains unqualified: parent producer coverage,
-native attachment durability and full actor/input/writer closure are still open;
-automatic historical migration and default promotion remain disabled.
+The Host's note, draft and reminder writers share its serial database queue. A
+lost public reply does not release ownership or authorize a resend.
 
 The migration separates neutral contracts (`src/shared/model/host-contracts/`),
 client policy (`src/shared/lib/host-runtime/`), domain services (`host/domains/`),
@@ -515,33 +416,23 @@ marker scans and FULL writer-lock scaling require target workload acceptance.
 Qualification, history migration and default promotion remain disabled pending
 the remaining full26 requirements.
 
-Local projects now expose an explicit **New session on this computer's Host**
-project-menu action. It connects to the actual local profile Host, verifies its
-environment and managed-create capabilities, opens the project and journals the
-new shell's explicit Host owner before opening the tab. The first send uses the
-existing durable create-and-first-turn command. The project's real local cwd and
-selected worktree remain separate from `(environmentId, sessionId)` ownership.
-Ordinary local creation and existing Native conversations retain their current
-execution path; this opt-in does not migrate their history or change the default.
-An empty Host shell is already bound to its project. Project navigation opens a
-fresh ordinary session for another project, and Native-only directory/branch/
-workspace callbacks cannot retarget or reset the Host shell.
+This computer's Host is the single owner of every local conversation. The
+desktop app has no session database: `bycoda.db` and its Rust store were
+removed, and the desktop is a Host client. Ownership of a local session is
+derived, not stored: the project decides it, and an in-memory index of Host
+session summaries (`src/features/connections/model/localHost.ts`) answers
+lists, counts and revisions. A new session is created on the Host with the
+desktop's id by its first send (the durable create-and-first-turn command).
+The project's real local cwd and selected worktree remain separate from
+`(environmentId, sessionId)` ownership. Every provider turn runs on the Host;
+the renderer persists no transcript. Closing or aborting a waiter does not
+stop accepted Host work.
 
-The shared `session-execution.ts` policy is used by the owner-routed desktop
-adapter. Closing or aborting a waiter does not stop accepted Host work. Its
-binding journal stores shell metadata without Native transcript blocks; Native
-save, adoption, queue and shutdown paths exclude these Host-owned shells.
-Generation updates cannot replace a pinned owner, regress a known generation or
-reopen a deleted binding. Pinned requests also verify the actual Native saved
-environment before dispatch, independently of the renderer's machine cache.
-
-Native profiles migrate binding and outbox evidence to versioned SQLite storage
-after verifying the native effect guard. Original legacy bytes remain recoverable;
-only unchanged, durably backed-up localStorage mirrors are removed. New admissions
-refresh canonical ownership, and compact receipts require an authoritative value
-reread. Browser storage retains its separate adapter. See the
-[native storage epoch contracts](../../.agents/skills/feature-host-runtime/references/storage-epoch.md)
-for migration, owner retirement and the recorded compatibility decisions.
+Notes, composer and editor drafts, reminders, automations, usage records and
+search also live in `host.db`. The old desktop database is copied into `host.db`
+once by a read-only importer with a durable receipt; see the
+[single owner and desktop import contract](../../.agents/skills/feature-host-runtime/references/desktop-import.md)
+and its recorded decision.
 
 Host sessions obtain models and optional Codex/Claude account choices from their
 Host. Owner-only `models.list.accounts` contains bounded safe IDs/labels, never
@@ -682,22 +573,10 @@ still required; source discovery and TypeScript checks are insufficient.
 
 ## Durability and authority
 
-Desktop-owned Stop, approval and question-answer requests use a durable Host
-receipt plus an immutable delivery row in one FULL transaction. Admission binds
-the original principal, command payload, session, page and turn. An offer is
-marked `offered_unknown` before its payload enters the heartbeat response; a lost
-response is never reoffered. Heartbeat ACK records handling by the original
-client/page, not provider completion. Host restart retains accepted/unknown rows
-for status but cannot automatically offer them from a new process incarnation.
-Generic receipt pruning and generic execution cannot erase or reuse these IDs.
-The finite receipt capacity refuses new admission when full.
-
-The native page token is a routing guard, not an execution grant. Receivers also
-capture original child/control handles before the heartbeat and recheck them
-after page verification and immediately before the existing control dispatch.
-Changing the session route cannot redirect an old command to its replacement.
-Missing original ownership proof holds the action; it cannot authorize a fresh
-target or replay. Matching Host and desktop protocol support is required.
+Stop, approval and question-answer requests run on the Host like every other
+command: the Host records a durable receipt bound to the original principal,
+command payload, session and turn, and the desktop is one client of it. The
+desktop receives no offered commands and acknowledges no pages.
 
 Orchestrated stops capture the run incarnation, active dispatch IDs and original
 lead/worker stop handles before awaiting persistence. Revalidation after each
@@ -716,259 +595,13 @@ and write probe for recoverable faults. Neither endpoint guesses that failed
 storage is healthy. Verified live Stop can reach the running provider during a
 write fault; a missing durable receipt is reported as unknown delivery.
 
-`host/storage/authority-journal.ts` stages immutable raw UTF8 source and converted
-target snapshots. Permanent, generation-bound terminal decisions choose exactly
-one of Host activation or abort. Actor/challenge verification is mandatory;
-serialized safety booleans are not native proof. Acknowledgement also requires
-proof that native storage durably applied the exact decision digest. Missing
-proof fails closed. Existing target sessions are not silently overwritten.
-
-Native authority-floor, old-writer SQL fences and execution reservations now
-implement these contracts. The source coordinator reconciles permanent decisions
-across interrupted steps; its real authenticated native adapter and supported
-launcher/window inventory are still unqualified. Historical migration and a new-local-session default switch
-remain disabled until the trusted coordinator, writer inventory, window flush,
-provider resume, coherent two-store backup/restore and downgrade gates pass.
-Active native sessions continue under their existing owner during development.
-Host-only snapshot/staged-restore helpers do not prove that two-store contract.
-
-Native SessionStore now registers before its first writable SQLite open. Its
-identity uses the canonical database and physical file identity, independently
-of executable path or launch arguments. Kernel leases follow every cloned writer
-connection, including provider reservations. Query handles are genuinely
-read-only. A native inspection excludes new registrations while held; existing
-live writers continue and must be coordinated separately. Live and unleased
-records never imply a complete process roster or process death. Coverage remains
-`Unknown`, including older binaries that never registered. Native OS start
-identity is recorded where implemented; missing identity stays unknown.
-
-Physical native windows also have one lifecycle slot and destruction listener.
-Page starts replace their exact incarnation without accumulating listeners;
-delayed callbacks cannot overwrite or remove a replacement with the same label.
-Native write/checkpoint leases distinguish closed admission from qualification
-taint. Failed or abandoned work prevents migration proof while ordinary open
-work and successful committed results remain usable. Temporary admission
-saturation recovers when tracked work/windows settle. These source hooks do not
-certify renderer drafts or complete native persistence instrumentation, and do
-not enable migration, change support floor or launch a new executor.
-
-Fourteen core persistence commands now acquire a lease from their native-injected
-physical Window before Git/SQL work and retain it through the actual result. This
-includes draft-list expiry deletion, in-flight read-and-clear, full/imported
-sessions, queue/draft/workspace saves and incremental transcript deltas. No
-renderer token or same-label replacement supplies the owner. Missing/stale
-tracking atomically taints qualification while preserving ordinary open writes;
-an already closed gate rejects before effects. Accounting failure never replaces
-the actual committed value or source error. Provider workers, control, explicit
-rewind, startup, filesystem and renderer buffers still need instrumentation.
-
-Read-triggered rewind reconciliation in native get/page now holds an exact
-Window operation for its effects; a closed gate still permits the retained read.
-FTS indexing has a separate process owner. Its queued lease survives thread
-creation, delay, parsing and actual settlement, and SQL admission is checked again
-immediately before the index transaction. Closing admission defers unstarted
-index writes without losing dirty rows or poisoning search results. Process work
-is not assigned to a Window and cannot disappear when a requester closes.
-
-Native application acknowledgement reads the actually stored Host decision bytes
-through one SQL snapshot. Fence, source store/profile IDs, decision digest,
-terminal journal and current floor must agree. Verification alone is not an apply
-receipt. Idempotent apply also checks the saved decision; it cannot silently heal
-a missing receipt or replace a different decision with the same receipt ID.
-
-The private Windows peer identity module verifies kernel pipe-end/PID and held
-process start/image/user identity. It is not an enrolled authority channel or
-supported-executable policy. Same-process reconnect requires a separate channel
-epoch and challenge invalidation; peer identity alone does not provide it. Other
-platforms remain unsupported by this new identity capability until implemented.
-
-The separate private Windows pipe factory now creates protected current-user
-endpoints with strict local addresses and kernel peer verification. Control frames
-are bounded to64 KiB before allocation. Partial/error operations close the
-connection without replay. Overlapped cancellation retains its event/buffers until
-actual I/O completion; the deadline bounds the cancellation request, not a promise
-that kernel cleanup has finished.
-
-A separate native channel consumes that real connection and retains the actual
-SessionStore. It mints fresh connection/actor epochs and bounds single-use,
-expiring challenges by exact source, environment/session/migration/generation and
-coordinator step. Matching is atomic and comes after actual peer-checked reads.
-Transport errors revoke pending challenges without cancelling accepted effects.
-Opaque work handles remain owned through synchronous or awaited asynchronous
-settlement; unfinished drops remain unknown. The64-slot budgets are per channel,
-not a process-global reconnect budget. This private context is not the Host
-journal request DTO and cannot supply its qualified nativeActorId. Actual Node
-adapters, enrolled actor/context projection, executable support, global admission,
-verified-decision handles and runtime activation remain separate work.
-
-The native executable now handles `--native-authority-helper` before GUI, Store,
-provider or control initialization. It bridges strictly framed bounded stdio to a
-real private pipe. Separate current-image connect/accept policies obtain actual
-peer identity from the kernel; exact owned-child/current-process APIs keep their
-previous behavior. Image matching provides no supported-build or actor grant.
-
-`host/native-authority/` owns the strict Node protocol and child client. Its
-process-wide helper budget and per-runtime/queue limits remain charged until
-actual exit. Startup, cancellation, framing, backpressure and shutdown never
-replay work. Delivery classification describes a helper command, not domain
-admission. Proxies are rejected before serialization; known-exited helpers cannot
-become ready from delayed stdout. The helper executable must come from trusted
-installation composition, never a registration request or renderer path.
-
-A separate `/native-authority/bootstrap` private POST, composed by the Host CLI,
-accepts closed describe/register/lookup/status/unregister requests under its
-per-start administrative secret with no Origin and a loopback peer. Bounded
-bodies/admission/deadlines expose the actual initialized Host environment and
-qualified:false. Accepted work survives an abandoned HTTP waiter; shutdown awaits
-its settlement and actual helper exits. Lookup is memory-only and cannot renew
-the source or prove that a domain operation was never admitted.
-
-The Windows application now captures its actual Tauri-managed Store and selected
-native profile in a background lifetime owner. It reads that profile's private
-Host discovery record, runs a bounded owned local CLI to provision a protected
-helper deployment, and registers a one-shot kernel-checked SourceEndpoint. The
-native manager and private construction UUID reject replacement even when durable
-Store IDs match. Registration recovery queries the original nonce without replay;
-status and retirement retain the same native epoch. Application exit cancels the
-endpoint and joins actual work. Missing Host capabilities leave normal use available.
-
-Helper selection accepts only an opaque deployment locator, never an HTTP-supplied
-executable path. The local CLI binds the selected Host/profile, canonical executable,
-raw SHA256 and a fresh generation; asynchronous ACL/file verification retains the
-actual opened file through startup validation. Bounded spawn-time metadata checks
-do not synchronously hash files or run PowerShell on the Host event loop. The
-native provisioning invocation owns a separate Windows Job and reaps its own
-descendants before releasing its IO lifetime. A local deployment grants transport
-permission; it does not authenticate a supported actor or complete writer coverage.
-Production actor/context projection, authenticated authority-port composition and
-qualified migration remain incomplete. Installed GUI startup is separate acceptance.
-
-The registered source also supports a trusted internal retained-history reader.
-Closed open/chunk/close messages bind its existing source epoch, increasing request
-IDs, session/migration and actual retained fence. SQL byte bounds are checked in
-the same read transaction before loading strings; an absent retained record is
-distinct from corrupt, oversized or unavailable data. No read creates a floor,
-fence, quiesce request or decision. The reader transports exact UTF-8 bytes in
-16 KiB base64 chunks, checks their SHA256, and decodes UTF-8 once. Each export is
-at most 32 MiB, with two process-wide fixed reservations of 32 MiB on each side;
-that is a source-byte budget rather than a total heap/RSS limit. A single deadline
-is not renewed by chunks or heartbeats. Accepted work owns its serialized source
-lane and reservation until explicit close or actual failed-helper settlement.
-Successful immutable results become the trusted caller's responsibility. This
-reader has no ordinary RPC/HTTP route and remains qualified:false; a historical
-fence's claims do not enroll an actor or activate a migration coordinator.
-
-Historical Native snapshots now have a production deterministic converter and
-SQL-only target installer. A versioned private target separates `hostSession`
-from `nativePreservation`: exact client queue/draft data, retained Native SQL rows
-and raw record provenance stay in the immutable journal alongside source bytes.
-Normal session reads and events receive only the public projection. Native sources
-with private state cannot use a bare target that omits that envelope. Conflicting,
-ephemeral, unsupported or oversized inputs block conversion rather than selecting
-a different provider policy or discarding fields.
-
-The existing critical journal transaction installs the target only after native
-verification, staged-byte checks and exact head/generation CAS. The production
-installer rechecks the registered project and conversion, then uses the normal
-Store writer. The journal rechecks its immutable body, acknowledgement flag and
-current authority head after the callback; a violation rolls back target, journal,
-cache and outbox together. Terminal retries return the permanent decision without
-overwriting later Host work. Private preservation reads require fresh native
-verification. Supported actor/port composition remains mandatory and unimplemented;
-isolated verifier doubles in storage tests do not enable runtime migration.
-
-Native editor latest-draft storage is a separate additive backend. Five local
-Tauri commands open a native owner epoch, capture/read the current owner's latest
-document, report a revision-covered save, and list recovery metadata. Ownership is
-bound to the actual Window resource incarnation and Store construction UUID;
-required epoch matching also rejects first writes queued across a page reload.
-Admission lasts through actual SQLite settlement. Revision/digest CAS
-preserves newer edits, with bounded per-document/profile storage and no eviction.
-A save report retains the full payload and is not independent disk-save proof or
-permission to retire a local/Host fence. A newer full capture may supersede it.
-CodeMirror producers, recovery content/UI and verified filesystem receipts still
-need integration; existing legacy rows remain intact.
-
-Renderer session/draft services now account accepted work before timers/awaits,
-including coalesced writes, blob storage, repairs and separate workspace/in-flight
-chains. Migration-specific strict observations retain failures that legacy tails
-intentionally catch. Only confirmed full replacements/equivalent receipts recover
-them; partial delta success alone does not. Late target edits invalidate an
-observation while ordinary work and unrelated sessions continue. Module reload
-keeps accepted work, prior pending hooks and failure history in order.
-These observations explicitly remain unqualified. Original Native output items
-now retain opaque event/work ancestry across tracked asynchronous provider
-consumers, timer callbacks, questions and edited-resend replay. Actual accepted
-session-model versions bind those origins to covering ordinary transcript save
-acknowledgements. An unknown write requires a later covering full replacement;
-a delta ACK alone cannot clear it. Pending snapshots coalesce, old-lifetime ACKs
-cannot apply to a replacement session, and late submission callbacks cannot
-commit events into a newer turn.
-
-Before a persistable local desktop provider starts, its real conversation save
-must acknowledge. An optional logical-session locator then lets Native bind the
-unchanged routing ID to the actual existing row. Native retains the original
-Store instance, physical producer and private SQL row-incarnation token; a
-same-ID delete/reinsert cannot inherit the old binding. Public metadata is not
-an operation grant. Final routed events identify their actual physical recipient
-separately from the private original producer.
-
-Normal save ACKs do not establish FULL SQL durability or exhaustive provider
-input conservation. Application watermarks remain null. Initialization/config,
-exit/cancel/late unknown-delivery paths and additional or multiple-input ancestry
-still need closure. The private selected-Host source channel now initiates an
-on-demand Native prepare/challenge coordinator with actual window receivers.
-Its atomic input/write/FULL observation remains unqualified: true producer
-closure, application conservation and actor/port qualification are separate
-requirements. No execution default or support floor is promoted.
-
-Original output comparisons now include the immutable original batch and
-zero-based item index. Native independently matches actual retained recipient
-enqueue outcomes and bounded per-item commitments, returning a private
-nonserializable eligibility handle only for a sealed stream. That handle does
-not certify a reducer or a covering SQL write.
-
-Renderer candidates retain exact accepted-model versions and the same immutable
-sanitized payload actually sent to the save service. Native full/delta commands
-optionally capture a comparison receipt inside their real transaction and
-publish `nativeWriteId` only after commit. The Store-local ledger binds the ID
-to Rust-normalized input, actual ACK, private row/Store/physical owner and the
-ordered SQL transcript plus metadata. A successful later write retires the old
-locator. Limits or instrumentation failures omit the ID while ordinary saves
-continue; missing IDs cannot make a comparison candidate eligible.
-
-Native comparison data is still not authority. Its private SQL comparison uses
-the already checked physical-owner scope without reacquiring resource locks
-under the SQL lock. Checkpoint rounds now retain the original row incarnation
-from one SQL snapshot and recheck it inside their FULL transaction. Recreated
-rows cannot consume an old round; historical committed receipts remain readable
-as historical facts. Pending challenges recheck their deadline after a blocking
-row read and under the actual admission mutex, without cancelling admitted IO.
-The production coordinator now holds the actual original-producer and recipient
-captures, stable retained input states and target roster through the Store-owned
-FULL transaction and durability restoration. The same transaction checks the
-original normal write and private row lifetime and inserts the Native nonce
-receipt. The returned comparison uses the owned post-commit write, while its
-application watermark stays null. A frozen comparison DTO alone grants no
-execution ownership, migration admission or provider application watermark.
-
-Preparation first captures and flushes mounted/Quick composer state through
-window-scoped listeners. Busy providers are refused before preparation; Native
-execution reservations also register session admission before waiting for SQL.
-The idle-close decision shares that admission mutex, so a running reservation
-cannot be closed over. Unknown external work remains a blocker. Challenges keep
-the absolute preparation deadline even after blocking validation. A cancelled or
-expired waiter retains every accepted SQL operation until it actually settles;
-only then may the exact target round reopen and a renderer release its closure.
-No provider Stop or automatic resend is introduced. Raw editor/parent producers,
-multiple-input conservation and supported actor census remain open gates.
-
-Before fencing, explicit native cancellation can commit a permanent cancellation
-receipt and advance the source generation. Missing snapshots do not prove that
-cancellation is safe; an existing fence requires permanent Host abort/recovery.
-Rewind and file revert retain the authority generation shown during review through
-confirmation and actual effects. Completed rewind receipts remain readable after
-the current floor changes; they do not admit another mutation.
+The desktop keeps no authority journal, native store, writer inventory or
+checkpoint preparation, so there is no staged two-store migration, coherent
+Native+Host restore or native decision acknowledgement. The Host is the single
+owner; the old desktop database is imported once and read-only ([single owner and
+desktop import](../../.agents/skills/feature-host-runtime/references/desktop-import.md)).
+The Host-side `host/storage/authority-journal.ts`, `host/native-authority/` and
+`host/native-delivery/` modules remain in the tree without a desktop peer.
 
 The Rust broker grants bulk access only from a validated Host descriptor bound to
 the native window, physical generation, logical demand and resource. Closed/resync,
