@@ -102,7 +102,11 @@ const seed = (patch: Partial<WorkComposerDraft> = {}) => ({
 const render = (draft: WorkComposerDraft, onSubmit = vi.fn()) =>
   act(async () =>
     root.render(
-      createElement(QueryClientProvider, { client }, createElement(Composer, { seed: draft, onSubmit })),
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(Composer, { seed: draft, onSubmit }),
+      ),
     ),
   );
 const choose = (label: string) =>
@@ -138,7 +142,9 @@ it("shows plan options only for a plan that is not a repeat", async () => {
   expect(approval()).toBeNull();
   await choose("Plan first");
   expect(approval()).not.toBeNull();
-  expect(container.querySelector('input[aria-label="Concurrent tasks in this epic"]')).not.toBeNull();
+  expect(
+    container.querySelector('input[aria-label="Concurrent tasks in this epic"]'),
+  ).not.toBeNull();
   await choose("Repeat");
   expect(approval()).toBeNull();
 });
@@ -167,9 +173,7 @@ it("lists a plan's other projects and blocks a check command across them", async
 });
 
 it("edits an epic's settings only, and holds the run limit while it plans", async () => {
-  await render(
-    seed({ id: "epic-1", title: "Sign-in", shape: "plan", epic: { planning: true } }),
-  );
+  await render(seed({ id: "epic-1", title: "Sign-in", shape: "plan", epic: { planning: true } }));
   const form = container.querySelector('form[aria-label="Edit epic settings"]')!;
   expect(form).not.toBeNull();
   expect(form.querySelector("textarea")).toBeNull();

@@ -1201,16 +1201,24 @@ describe("WS framing and orderly disposal", () => {
 
   it("does not close a peer whose pong was buffered across host sleep", async () => {
     const host = await fixture({
-      limits: { heartbeatIntervalMs: 5, heartbeatResponseTimeoutMs: 300 },
+      // Wide enough that a slow hello leaves the grace period (one more timeout) still open below.
+      limits: { heartbeatIntervalMs: 5, heartbeatResponseTimeoutMs: 1_000 },
     });
     const client = host.connect({ autoPong: false });
     await client.opened;
+    // Listen before hello. An inbound hello settles an earlier ping, so the outstanding one is the
+    // latest ping some heartbeats after the reply; it must predate the clock jump.
+    let ping: Buffer | undefined;
+    client.socket.on("ping", (data: Buffer) => {
+      ping = data;
+    });
     expect(await client.hello("hello-sleep")).toHaveProperty("result");
-    const ping = await new Promise<Buffer>((resolve) => client.socket.once("ping", resolve));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(ping).toBeDefined();
     // Sleep: the wall clock jumps while the pong is outstanding, so the timer fires first.
     const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60 * 60_000);
     onTestFinished(() => clock.mockRestore());
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
     expect(client.socket.readyState).toBe(WebSocket.OPEN);
     client.socket.pong(ping);
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -1223,8 +1231,9 @@ describe("WS framing and orderly disposal", () => {
     });
     const client = host.connect({ autoPong: false });
     await client.opened;
+    const pinged = new Promise((resolve) => client.socket.once("ping", resolve));
     expect(await client.hello("hello-silent-sleep")).toHaveProperty("result");
-    await new Promise((resolve) => client.socket.once("ping", resolve));
+    await pinged;
     const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60 * 60_000);
     onTestFinished(() => clock.mockRestore());
     expect(await client.closed).toMatchObject({

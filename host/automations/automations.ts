@@ -116,7 +116,8 @@ export class AutomationSkipError extends Error {
   }
 }
 /** Refused deletions carry these codes; clients word them from the code. */
-export const RUN_ACTIVE_DELETE = "This automation is still running. Stop its run before deleting it.";
+export const RUN_ACTIVE_DELETE =
+  "This automation is still running. Stop its run before deleting it.";
 export const RUN_WAITING_DELETE =
   "This automation's run is waiting for you. Stop the run, or finish its task, before deleting it.";
 export const TASK_OWNED_BY_RUN =
@@ -351,10 +352,10 @@ export class HostAutomations {
         ...input,
         nextRunAt:
           input.trigger?.kind === "continuous"
-              ? previous && sameTrigger(previous, input)
-                ? previous.nextRunAt
-                : now
-              : nextAutomationRunAt(input, now),
+            ? previous && sameTrigger(previous, input)
+              ? previous.nextRunAt
+              : now
+            : nextAutomationRunAt(input, now),
         nativeMigrationState: previous?.nativeMigrationState,
         lastRunAt: previous?.lastRunAt,
         lastRunStatus: previous?.lastRunStatus,
@@ -372,7 +373,11 @@ export class HostAutomations {
     if (automation.scheduleKind !== "once") return;
     await this.store.transaction(async () => {
       const current = await this.find(automation.id);
-      if (current?.scheduleKind !== "once" || !current.enabled || current.runAt !== automation.runAt)
+      if (
+        current?.scheduleKind !== "once" ||
+        !current.enabled ||
+        current.runAt !== automation.runAt
+      )
         return;
       await this.write({ ...current, enabled: false });
     });
@@ -1066,7 +1071,12 @@ export class HostAutomations {
         const current = JSON.parse(String(row.value)) as HostAutomationRun;
         if (!["pending", "running"].includes(current.status)) return;
         if (!epic) {
-          await this.finish(current, "failed", "Automation epic is missing; refusing to recreate it.", now);
+          await this.finish(
+            current,
+            "failed",
+            "Automation epic is missing; refusing to recreate it.",
+            now,
+          );
           return;
         }
         const projection = automationEpicProjection(epic);

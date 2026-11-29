@@ -2388,11 +2388,23 @@ fn serve_once(reply: String) -> (String, std::sync::mpsc::Receiver<String>) {
         let (mut stream, _) = listener.accept().unwrap();
         let mut buffer = vec![0u8; 8192];
         let mut length = 0;
-        // The head is complete at the blank line; the body is not needed.
-        while !buffer[..length]
-            .windows(4)
-            .any(|window| window == b"\r\n\r\n")
-        {
+        // Read the whole request: closing with an unread body resets the connection, and the
+        // client may then lose the reply.
+        let complete = |received: &[u8]| {
+            let Some(head) = received.windows(4).position(|window| window == b"\r\n\r\n") else {
+                return false;
+            };
+            let body = String::from_utf8_lossy(&received[..head])
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    name.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse::<usize>().ok())?
+                })
+                .unwrap_or(0);
+            received.len() >= head + 4 + body
+        };
+        while !complete(&buffer[..length]) {
             let read = stream.read(&mut buffer[length..]).unwrap();
             if read == 0 {
                 break;

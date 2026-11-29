@@ -128,8 +128,10 @@ for (const theme of ["light", "dark"])
       await page.keyboard.press("Tab");
       await output.focus();
       // Focus styles can transition in; poll until the settled computed outline matches the token.
+      // Late highlighting can replace the output, so each poll focuses the current element.
       const readOutline = () =>
         output.evaluate((node) => {
+          if (document.activeElement !== node) (node as HTMLElement).focus();
           const s = getComputedStyle(node);
           const probe = document.createElement("span");
           probe.style.outline = "1px solid var(--ui-focus-ring-color)";

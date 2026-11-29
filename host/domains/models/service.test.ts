@@ -88,7 +88,10 @@ it("serves a provider the desktop turned off with no models and no accounts", as
   const service = createModelsService({
     ...f.ports,
     providers: ["codex", "claude"],
-    read: vi.fn(async () => ({ ...f.catalog, models: { ...f.catalog.models, claude: [{ id: "claude:x", name: "X" }] } })),
+    read: vi.fn(async () => ({
+      ...f.catalog,
+      models: { ...f.catalog.models, claude: [{ id: "claude:x", name: "X" }] },
+    })),
     disabledProviders: async () => ["claude"],
   });
   const result = await service.list({}, f.context);

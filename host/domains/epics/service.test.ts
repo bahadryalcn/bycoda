@@ -194,7 +194,10 @@ describe("paired epic domain", () => {
       },
     });
     await expect(
-      f.service.approve({ epicId: current.id, expectedUpdatedAt: current.updatedAt - 1 }, f.context),
+      f.service.approve(
+        { epicId: current.id, expectedUpdatedAt: current.updatedAt - 1 },
+        f.context,
+      ),
     ).rejects.toThrow("This epic changed.");
     await expect(
       f.service.replan({ epicId: current.id, expectedUpdatedAt: current.updatedAt - 1 }, f.context),

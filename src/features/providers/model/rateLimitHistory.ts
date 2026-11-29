@@ -79,7 +79,8 @@ export async function importLegacyQuotaHistory(machine: RemoteMachine): Promise<
     await request(machine, HOST_USAGE_QUOTA_HISTORY_IMPORT_METHOD, {
       samples: samples.slice(index, index + IMPORT_CHUNK),
     });
-  for (const [key, raw] of raws) if (localStorage.getItem(key) === raw) localStorage.removeItem(key);
+  for (const [key, raw] of raws)
+    if (localStorage.getItem(key) === raw) localStorage.removeItem(key);
 }
 
 /** Small requests: one rejected oversized request would keep the keys forever. */

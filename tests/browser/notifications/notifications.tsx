@@ -4,7 +4,7 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { flushHostSessionBindings } from "../../../src/features/connections/public/sessionExecutionBinding";
 import { ApprovalToasts } from "../../../src/features/sessions/ui/ApprovalToasts";
 import { resetSessionsStore } from "../../../src/features/sessions/model/sessionsStore";
-import { SessionProjectIcon } from "../../../src/app/shell/useSessionProjectAppearance";
+import { SessionProjectIcon } from "../../../src/features/projects/ui/useSessionProjectAppearance";
 import { OwnerRequestSource } from "../../../src/features/sessions/ui/OwnerRequestSource";
 import { NotificationProjectIconContext } from "../../../src/features/sessions/ui/NotificationHistoryItem";
 import { ActivityDock } from "../../../src/features/sessions/ui/ActivityDock";

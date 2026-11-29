@@ -233,7 +233,9 @@ export class HostSprints {
       await this.write("sprint_intent_failures", key, failure);
       return undefined;
     }
-    const storyPoints = (SPRINT_STORY_POINTS as readonly number[]).includes(intent.storyPoints ?? -1)
+    const storyPoints = (SPRINT_STORY_POINTS as readonly number[]).includes(
+      intent.storyPoints ?? -1,
+    )
       ? intent.storyPoints!
       : null;
     const plan: SprintPlanItem = { ...ref, sprintId: sprint.id, storyPoints, revision: 1 };

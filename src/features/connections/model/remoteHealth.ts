@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { isMachineEnabled } from "./machineEnabled";
-import { recordHostConnection } from "../../diagnostics";
+import { recordHostConnection } from "../../diagnostics/public/breadcrumbs";
 import {
   classifyRemoteError,
   isConnectionFailure,

@@ -41,3 +41,4 @@ export {
 } from "./model/attention";
 export { attentionRulesFor, type AttentionSurface } from "./model/attentionRules";
 export { notifyAssistant } from "./model/notifications";
+export type * as attentionApi from "./public/attention";

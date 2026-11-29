@@ -20,7 +20,7 @@ for (const theme of ["light", "dark"])
       const panel = page.locator("section[data-voice-state]");
       const scope = panel.getByRole("radiogroup", { name: "Voice scope" });
       await expect(scope.getByRole("radio")).toHaveCount(2);
-      await expect(scope.getByRole("radio", { name: "Global", exact: true })).toHaveAttribute(
+      await expect(scope.getByRole("radio", { name: "All projects", exact: true })).toHaveAttribute(
         "aria-checked",
         "true",
       );
@@ -29,16 +29,16 @@ for (const theme of ["light", "dark"])
         path: join(captures, `${theme}-${width}-global-ready.png`),
         animations: "disabled",
       });
-      await scope.getByRole("radio", { name: "Global", exact: true }).press("ArrowRight");
-      await expect(scope.getByRole("radio", { name: "Project", exact: true })).toHaveAttribute(
+      await scope.getByRole("radio", { name: "All projects", exact: true }).press("ArrowRight");
+      await expect(scope.getByRole("radio", { name: "This project", exact: true })).toHaveAttribute(
         "aria-checked",
         "true",
       );
       await expect
         .poll(() => page.evaluate(() => localStorage.getItem("bycoda.voice.scope")))
         .toBe("project");
-      await scope.getByRole("radio", { name: "Project", exact: true }).press("ArrowLeft");
-      await expect(scope.getByRole("radio", { name: "Global", exact: true })).toHaveAttribute(
+      await scope.getByRole("radio", { name: "This project", exact: true }).press("ArrowLeft");
+      await expect(scope.getByRole("radio", { name: "All projects", exact: true })).toHaveAttribute(
         "aria-checked",
         "true",
       );
@@ -75,7 +75,7 @@ for (const theme of ["light", "dark"])
       expect(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
       await panel.getByRole("button", { name: "Compact voice companion", exact: true }).click();
       await expect(panel).toHaveAttribute("data-compact", "true");
-      await expect(panel).toContainText("Global");
+      await expect(panel).toContainText("All projects");
       await panel.screenshot({
         path: join(captures, `${theme}-${width}-global-compact.png`),
         animations: "disabled",

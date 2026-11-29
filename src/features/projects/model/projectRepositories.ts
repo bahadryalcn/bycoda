@@ -1,6 +1,5 @@
 import { pathKey } from "../../../shared/lib/paths";
 import { gitRemotes } from "../../../platform/tauri/fs";
-import { readRemoteConnection } from "../../connections/public/remoteHealth";
 import { parseRemotePath } from "../../connections/public/remoteProjects";
 import type { RecentProject } from "./recents";
 
@@ -257,16 +256,20 @@ async function readRepository(path: string): Promise<string> {
 /**
  * Reads the repository of each rail project once per run and forgets the ones
  * that left the rail. A remote project is read only while its machine is
- * connected, and keeps its last identity until then.
+ * connected, and keeps its last identity until then. The caller supplies the connection
+ * state, so linked-copy reads (the tab model) never load the connection layer.
  */
-export async function refreshProjectRepositories(paths: readonly string[]): Promise<void> {
+export async function refreshProjectRepositories(
+  paths: readonly string[],
+  connected: (machineId: string) => boolean,
+): Promise<void> {
   const keys = new Set(paths.map(pathKey));
   for (const key of settled) if (!keys.has(key)) settled.delete(key);
   const pending = paths.filter((path) => {
     const key = pathKey(path);
     if (path === "~" || settled.has(key) || reading.has(key)) return false;
     const machine = machineOf(path);
-    return !machine || readRemoteConnection(machine).status === "connected";
+    return !machine || connected(machine);
   });
   for (const path of pending) reading.add(pathKey(path));
   const found = new Map<string, string>();

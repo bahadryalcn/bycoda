@@ -17,7 +17,7 @@ All code paths are repository-relative.
 - Project archive storage uses `bycoda.archivedProjects`, normalized paths and `archivedAt`; session dates remain activity dates. Verify the storage owner before extending schema.
 - Native `session_list_by_project`, `session_set_archived`, `session_delete` route through `src-tauri/src/session_store.rs` and registration in `src-tauri/src/lib.rs`. Preserve adopted/remote session ownership and existing eligible-summary exclusions.
 - `projects.organization.read/patch/status` are organization operations, not general filesystem-delete authority. Follow `src/features/projects/model/mobileProjectDirectory.ts` and the actual Host dispatcher when crossing this boundary.
-- Mobile archive-related consumers include `mobile/src/features/workspace/session-settings.tsx` and `project-directory.ts`; Host `sessions.update`/directory filtering is not proof of a full desktop Archive-management equivalent.
+- Mobile archive-related consumers include `mobile/src/features/workspace/session-actions.tsx` and `project-directory.ts`; Host `sessions.update`/directory filtering is not proof of a full desktop Archive-management equivalent.
 - Search reveal IDs `archived-projects`, `archived-conversations`, `show-archived`; localize count, date, folder and dirty-file consequences.
 
 ## Focused checks

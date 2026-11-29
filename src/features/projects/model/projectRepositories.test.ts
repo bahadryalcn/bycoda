@@ -1,11 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const gitRemotes = vi.hoisted(() => vi.fn());
-const connection = vi.hoisted(() => ({ status: "connected" }));
+const connection = { status: "connected" };
+const connected = () => connection.status === "connected";
 vi.mock("../../../platform/tauri/fs", () => ({ gitRemotes }));
-vi.mock("../../connections/public/remoteHealth", () => ({
-  readRemoteConnection: () => connection,
-}));
 
 import {
   foldLinkedProjects,
@@ -156,7 +154,7 @@ describe("projects shown separately", () => {
       gitRemotes.mockResolvedValue([{ name: "origin", url: "git@github.com:owner/clinic.git" }]);
       setProjectShownSeparately(PC, true);
       setProjectShownSeparately(MAC, true);
-      await refreshProjectRepositories([PC]);
+      await refreshProjectRepositories([PC], connected);
       expect([...loadSeparatedProjects()]).toEqual([pathKey(PC)]);
     });
   });
@@ -180,8 +178,8 @@ describe("refreshProjectRepositories", () => {
       { name: "fork", url: "git@github.com:me/clinic.git" },
       { name: "origin", url: "git@github.com:owner/clinic.git" },
     ]);
-    await refreshProjectRepositories([PC, MAC]);
-    await refreshProjectRepositories([PC, MAC]);
+    await refreshProjectRepositories([PC, MAC], connected);
+    await refreshProjectRepositories([PC, MAC], connected);
     expect(gitRemotes).toHaveBeenCalledTimes(2);
     expect(loadProjectRepositories()).toEqual(
       repositories({ [PC]: "github.com/owner/clinic", [MAC]: "github.com/owner/clinic" }),
@@ -190,23 +188,23 @@ describe("refreshProjectRepositories", () => {
 
   it("keeps an offline machine's identity and asks again once it connects", async () => {
     gitRemotes.mockResolvedValue([{ name: "origin", url: "git@github.com:owner/clinic.git" }]);
-    await refreshProjectRepositories([MAC]);
+    await refreshProjectRepositories([MAC], connected);
     resetProjectRepositoryReads();
     connection.status = "disconnected";
-    await refreshProjectRepositories([MAC]);
+    await refreshProjectRepositories([MAC], connected);
     expect(gitRemotes).toHaveBeenCalledTimes(1);
     expect(loadProjectRepositories()[pathKey(MAC)]).toBe("github.com/owner/clinic");
     connection.status = "connected";
     gitRemotes.mockRejectedValueOnce(new Error("timeout"));
-    await refreshProjectRepositories([MAC]);
-    await refreshProjectRepositories([MAC]);
+    await refreshProjectRepositories([MAC], connected);
+    await refreshProjectRepositories([MAC], connected);
     expect(gitRemotes).toHaveBeenCalledTimes(3);
   });
 
   it("forgets projects that left the rail", async () => {
     gitRemotes.mockResolvedValue([{ name: "origin", url: "git@github.com:owner/clinic.git" }]);
-    await refreshProjectRepositories([PC, MAC]);
-    await refreshProjectRepositories([PC]);
+    await refreshProjectRepositories([PC, MAC], connected);
+    await refreshProjectRepositories([PC], connected);
     expect(Object.keys(loadProjectRepositories())).toEqual([pathKey(PC)]);
   });
 });

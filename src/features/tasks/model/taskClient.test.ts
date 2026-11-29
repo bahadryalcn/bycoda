@@ -492,7 +492,13 @@ describe("task runtime inheritance", () => {
     expect(parseHostTask(wire)).toMatchObject({ maxRunMinutes: 0, inheritMaxRunMinutes: true });
     // An inherited task edits as the Host default.
     expect(
-      draftFromTask(boardTaskFromHost(local, "G:/app", parseHostTask(wire))).maxRunMinutes,
+      draftFromTask(
+        boardTaskFromHost(
+          local,
+          "G:/app",
+          parseHostTask(wire) as Parameters<typeof boardTaskFromHost>[2],
+        ),
+      ).maxRunMinutes,
     ).toBe(0);
     const explicit = parseHostTask({ ...wire, maxRunMinutes: 0 });
     expect(explicit.maxRunMinutes).toBe(0);

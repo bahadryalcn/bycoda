@@ -323,9 +323,7 @@ afterEach(async () => {
 describe("coordination never pauses the queue", () => {
   it("automatically sends a legacy inline image after the turn finishes, never writing its bytes into a saved record", async () => {
     await mount({ busy: true });
-    expect((await durableClientStore("shared-queue.v3").list("")).length > 0).toBe(
-      true,
-    );
+    expect((await durableClientStore("shared-queue.v3").list("")).length > 0).toBe(true);
     expect((await hostQueue()).messages).toEqual([]);
 
     let finishWrite!: (path: string) => void;

@@ -11,9 +11,11 @@ it("maps local tabs holding drafts to the Host sessions they are bound to", () =
 
 it("reports to connected Hosts only, again on change, and retries a refused one", async () => {
   let now = 0;
-  const send = vi.fn(async (machineId: string) => {
-    if (machineId === "flaky" && send.mock.calls.length === 2) throw new Error("busy");
-  });
+  const send = vi.fn(
+    async (machineId: string, _report: { clientId: string; sessionIds: string[] }) => {
+      if (machineId === "flaky" && send.mock.calls.length === 2) throw new Error("busy");
+    },
+  );
   const report = createRemoteDraftReporter({
     machines: () => [{ id: "win" }, { id: "flaky" }, { id: "off" }],
     reachable: ({ id }) => id !== "off",

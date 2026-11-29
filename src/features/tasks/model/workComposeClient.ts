@@ -110,8 +110,7 @@ export async function composeWork(
   creation.target = target;
   creation.attempted = true;
   creation.sent = sent;
-  creation.via =
-    draft.when === "repeat" ? "automation" : draft.shape === "plan" ? "goal" : "task";
+  creation.via = draft.when === "repeat" ? "automation" : draft.shape === "plan" ? "goal" : "task";
   try {
     return await taskHostRequest<WorkComposeResult>(
       machine.id,

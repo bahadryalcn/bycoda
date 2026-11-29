@@ -63,7 +63,7 @@ async function createSprint(
   await page.getByRole("button", { name: "New sprint", exact: true }).click();
   const form = page.getByRole("dialog", { name: "New sprint", exact: true });
   await form.getByLabel("Name", { exact: true }).fill(name);
-  await form.getByLabel("Goal (optional)", { exact: true }).fill(goal);
+  await form.getByLabel("Focus (optional)", { exact: true }).fill(goal);
   await form.getByRole("button", { name: /^Projects:/ }).click();
   await page.getByRole("option", { name: /^local-project / }).click();
   await page.getByRole("option", { name: /^remote-project / }).click();
@@ -82,6 +82,11 @@ async function createSprint(
 }
 async function assignTasks(page: Page) {
   await page.getByRole("tab", { name: "Work items", exact: true }).click();
+  // The Work items tab keeps the sprint filter chosen on the Sprints tab; assignment starts from every sprint.
+  await choose(page, "Sprint", "All sprints");
+  await page.keyboard.press("Escape");
+  // Selection checkboxes exist only in the list view; createSprint left the board view on.
+  await page.getByRole("radio", { name: "List view", exact: true }).check();
   await page.getByRole("button", { name: "More actions", exact: true }).first().click();
   await page.getByRole("menuitemcheckbox", { name: "Select tasks", exact: true }).click();
   await page.getByRole("checkbox", { name: "Select task: PC onboarding", exact: true }).check();
@@ -96,6 +101,7 @@ async function assignTasks(page: Page) {
     )
     .toBe(2);
   await page.getByRole("button", { name: "Finish selection", exact: true }).click();
+  await page.getByRole("radio", { name: "Board view", exact: true }).check();
 }
 // The report is a closed "Report" disclosure on the selected sprint's page.
 async function openReport(page: Page) {
@@ -179,7 +185,7 @@ test("long sprint names and goals keep planning controls and the board reachable
     .toBe(true);
   await page
     .locator("summary")
-    .filter({ hasText: /^Goal$/ })
+    .filter({ hasText: /^Sprint focus$/ })
     .click();
   await page.screenshot({
     path: `${captures}/${test.info().project.name}-long-content-expanded-390.png`,
@@ -216,10 +222,11 @@ test("cross-machine sprint supports planning, inheritance, completion and frozen
   await choose(page, "Project", /^remote-project · Demo MacBook/);
   await filterSprint(page, "Release confidence");
   await page.getByRole("button", { name: "New task", exact: true }).click();
-  const newTask = page.getByRole("dialog", { name: "New task", exact: true });
+  const newTask = page.getByRole("dialog", { name: "New work", exact: true });
   await newTask
     .getByRole("textbox", { name: "Task title", exact: true })
     .fill("Inherited sprint task");
+  await newTask.getByRole("radio", { name: "Later", exact: true }).click();
   await newTask.getByRole("button", { name: "Add to To do", exact: true }).click();
   await expect(newTask).not.toBeVisible();
   await expect(

@@ -573,7 +573,11 @@ test("Steer explains a prolonged wait and preserves the paused queue at narrow w
     );
     await page.setViewportSize({ width: 320, height: 800 });
     const card = page.locator("[data-message-queue-card]");
-    await card.getByRole("button", { name: "Steer", exact: true }).press("Enter");
+    const steer = card.getByRole("button", { name: "Steer", exact: true });
+    await expect(steer).toBeVisible();
+    // Only runFor may move the clock: a slow runner would otherwise age past a one second stage.
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+    await steer.press("Enter");
     // Pending stages are a compact summary indicator; the notice is for outcomes only.
     const pending = card.locator("[data-delivery-pending]");
     const progress = page.locator("[data-delivery-progress]");
@@ -1302,8 +1306,9 @@ test("composer access keeps the icon button size when opened", async ({ page }) 
   const access = page.locator("[data-access-picker-trigger]");
   await access.click();
   await page.getByRole("option", { name: /^Full access / }).click();
-  const label = access.locator(":scope > span:not([aria-hidden])");
-  const chevron = access.locator(":scope > svg");
+  // Button wraps its content, so the text label is the childless span outside the hidden icon.
+  const label = access.locator("span:not([aria-hidden]):not(:has(*))");
+  const chevron = access.locator(":scope > svg, [data-button-chevron]");
   // The icon-only shield's hint explains the mode; its name is the accessible name.
   await expectHint(
     page,
@@ -1323,10 +1328,12 @@ test("composer access keeps the icon button size when opened", async ({ page }) 
         main.style.inlineSize = `${size}px`;
       }, width);
       await expect(access).toHaveAccessibleName("Full access");
-      await expect(access.locator(":scope > span[aria-hidden]")).toBeVisible();
+      await expect(access.locator("span[aria-hidden] > svg")).toBeVisible();
+      await expect(access).toHaveText("");
       await expect(label).toBeHidden();
       await expect(chevron).toBeHidden();
-      await expect(access).toHaveCSS("border-top-width", "0px");
+      // The ghost Button keeps a 1px transparent border: no visible outline at rest.
+      await expect(access).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
       await page.mouse.move(0, 0);
       await page.screenshot({
         path: `temp/verification/composer-access/${theme}-${width}-closed.png`,
@@ -1347,7 +1354,7 @@ test("composer access keeps the icon button size when opened", async ({ page }) 
         await expect(access).toHaveAttribute("aria-expanded", "true");
         await expect(label).toBeHidden();
         await expect(chevron).toBeHidden();
-        await expect(access).toHaveCSS("border-top-width", "0px");
+        await expect(access).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
         expect(await access.boundingBox()).toEqual(accessBounds);
         await expect(page.getByRole("option", { name: /^Full access / })).toHaveAttribute(
           "aria-selected",
@@ -1658,8 +1665,11 @@ test("composer shows the account name when it fits and keeps narrow controls ali
         if (width === 800) {
           // The chosen model is marked by a filled row and a check, not an accent bar.
           const selected = picker.getByRole("option", { selected: true });
-          const fill = await selected.evaluate((row) => getComputedStyle(row).backgroundColor);
-          expect(fill).not.toBe("rgba(0, 0, 0, 0)");
+          // The row host paints one selected fill (a background image) across choice and actions.
+          const host = selected.locator("xpath=ancestor-or-self::*[@data-selected][1]");
+          await expect(host).toHaveCount(1);
+          const fill = await host.evaluate((row) => getComputedStyle(row).backgroundImage);
+          expect(fill).not.toBe("none");
           await expect(selected.locator("svg")).toBeVisible();
           await picker.screenshot({
             path: `temp/verification/composer-account-layout/picker-${theme}-800.png`,

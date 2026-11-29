@@ -10,7 +10,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   margin: 0;
-  padding: 3px;
+  padding: var(--ui-space-1);
   list-style: none;
 }
 .item {

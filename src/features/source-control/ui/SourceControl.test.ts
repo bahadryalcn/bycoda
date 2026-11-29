@@ -186,7 +186,10 @@ it("keeps the overview anchored to the session while a file from another worktre
   };
   await render("/repo", undefined, { sessionCwd: "/repo" });
   const rows = () =>
-    [...container.querySelectorAll("section")].map((row) => [row.dataset.cwd, row.dataset.selected]);
+    [...container.querySelectorAll("section")].map((row) => [
+      row.dataset.cwd,
+      row.dataset.selected,
+    ]);
   expect(rows()).toEqual([
     ["/repo", undefined],
     ["/trees/task", undefined],

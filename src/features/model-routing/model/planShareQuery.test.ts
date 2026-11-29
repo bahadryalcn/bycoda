@@ -13,7 +13,10 @@ const reading = (
 });
 
 it("fingerprints the newest reading per account and ignores accounts without windows", () => {
-  const first = planShareFingerprint({ "claude:a": reading(1), "codex:b": idleRateLimits("codex") });
+  const first = planShareFingerprint({
+    "claude:a": reading(1),
+    "codex:b": idleRateLimits("codex"),
+  });
   const second = planShareFingerprint({ "claude:a": reading(5) });
   expect(first).not.toBe(second);
   expect(second).toBe('[["claude:a",5]]');

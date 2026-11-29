@@ -280,9 +280,7 @@ export class ConversationThreadWorkTools {
     await this.store.project(principal.projectId);
     // Parsed before any read or review: an invalid draft never reaches the owner.
     const composed =
-      action === "work.compose"
-        ? await this.composeDraft(input, principal, requestId)
-        : undefined;
+      action === "work.compose" ? await this.composeDraft(input, principal, requestId) : undefined;
     const family = composed ? COMPOSE_FAMILY[composed.kind] : action.split(".")[0];
     const read = async () =>
       family === "tasks"
@@ -381,8 +379,7 @@ export class ConversationThreadWorkTools {
     const currentHash = hash(current ?? null);
     const ownership = creating
       ? {
-          kind:
-            family === "automations" ? "automation" : family === "epics" ? "goal" : "task",
+          kind: family === "automations" ? "automation" : family === "epics" ? "goal" : "task",
           id,
           projectId: principal.projectId,
           threadId: principal.threadId,

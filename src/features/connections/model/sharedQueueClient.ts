@@ -1143,7 +1143,9 @@ export async function pruneDeadWindowQueues(
     desired?: RemoteQueue;
     takeOwnership?: boolean;
   }>("");
-  const journals = new Set(entries.map((entry) => entry.key).filter((key) => key.endsWith(":send")));
+  const journals = new Set(
+    entries.map((entry) => entry.key).filter((key) => key.endsWith(":send")),
+  );
   let removed = 0;
   for (const entry of entries) {
     if (entry.key.endsWith(":send") || journals.has(`${entry.key}:send`)) continue;

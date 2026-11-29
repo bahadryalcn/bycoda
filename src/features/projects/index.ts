@@ -25,6 +25,7 @@ export type * as uiCwdPickerApi from "./public/CwdPicker";
 export type * as uiNewSessionProjectDialogApi from "./public/NewSessionProjectDialog";
 export type * as uiProjectLogoIconApi from "./public/ProjectLogoIcon";
 export type * as uiProjectMascotApi from "./public/ProjectMascot";
+export type * as uiProjectOptionIconApi from "./public/ProjectOptionIcon";
 export type * as uiProjectQuickActionsApi from "./public/ProjectQuickActions";
 export type * as uiRemoveProjectDialogApi from "./public/RemoveProjectDialog";
 export type * as uiSearchableProjectPickerApi from "./public/SearchableProjectPicker";

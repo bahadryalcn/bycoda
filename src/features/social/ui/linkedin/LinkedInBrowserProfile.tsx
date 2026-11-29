@@ -142,9 +142,7 @@ export function LinkedInBrowserProfile({
             {t("Open on LinkedIn")}
           </SectionLabel>
           <Text as="p" size="secondary" tone="muted">
-            {t(
-              "LinkedIn only lets you change these in the browser. bycoda opens the exact page.",
-            )}
+            {t("LinkedIn only lets you change these in the browser. bycoda opens the exact page.")}
           </Text>
           <ul className="social-li-list">
             {[

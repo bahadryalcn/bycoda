@@ -224,13 +224,15 @@ it("creates chat automations with the editor defaults, enabled and weekday-9am u
   const f = fixture();
   f.automations.list.mockResolvedValue([]);
   const create = (extra: object, id: string) =>
-    f.service().call(
-      "automations.create",
-      { automationId: id, execution: input.execution, name: "N", prompt: "P", ...extra },
-      f.principal,
-      f.authorized,
-      id,
-    );
+    f
+      .service()
+      .call(
+        "automations.create",
+        { automationId: id, execution: input.execution, name: "N", prompt: "P", ...extra },
+        f.principal,
+        f.authorized,
+        id,
+      );
   await create({ scheduleKind: "daily" }, "a1");
   expect(f.automations.save).toHaveBeenLastCalledWith(
     expect.objectContaining({ enabled: true, minute: 0, time: "09:00", dayOfWeek: 1 }),
@@ -318,7 +320,7 @@ it("qualifies project state before review and checks scope again before the effe
     })
     .catch((error) => error);
   expect(result).toBeInstanceOf(Error);
-  expect(result.message).toContain("Project became private");
+  expect((result as Error).message).toContain("Project became private");
   expect(f.approve).toHaveBeenCalledOnce();
   expect(f.tasks.save).not.toHaveBeenCalled();
   expect(captures).toBe(2);
@@ -625,8 +627,11 @@ describe("work.compose from voice and Room", () => {
       .call("work.compose", { draft: draft() }, f.principal, f.authorized, "compose-1");
     expect(result).toMatchObject({ kind: "task", id: expect.stringMatching(/^work-/) });
     const [operation] = f.approve.mock.calls[0]!;
-    const reviewed = (operation as { action: string; input: Record<string, any> }).input;
-    expect((operation as { action: string }).action).toBe("work.compose");
+    const { action, input: reviewed } = operation as unknown as {
+      action: string;
+      input: Record<string, any>;
+    };
+    expect(action).toBe("work.compose");
     // Native review reads `input.draft`; the Host assigned project, origin and pool model.
     expect(reviewed.draft).toMatchObject({
       projectIds: ["p"],

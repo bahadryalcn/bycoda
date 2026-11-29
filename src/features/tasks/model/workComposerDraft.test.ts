@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseWorkDraft } from "../../../shared/model/host-contracts/work-draft";
-import {
-  newAutomationDraft,
-  type AutomationDraft,
-} from "../../automations/public/repeatDraft";
+import { newAutomationDraft, type AutomationDraft } from "../../automations/public/repeatDraft";
 import type { BoardEpic } from "./epicClient";
 import { newTaskDraft } from "./taskClient";
 import {
@@ -160,32 +157,33 @@ describe("Host automation edit", () => {
 });
 
 describe("epic edit", () => {
-  const epic = (): BoardEpic => ({
-    id: "epic-1",
-    machineId: "m1",
-    machineName: "PC",
-    title: "Sign-in",
-    prompt: "Refresh the sign-in flow.",
-    projectIds: ["p1", "p2"],
-    leadProjectId: "p2",
-    projects: [
-      { id: "p1", cwd: "/web", name: "web" },
-      { id: "p2", cwd: "/api", name: "api" },
-    ],
-    harness: "codex",
-    model: "gpt-5",
-    modelSettings: {},
-    runtimeMode: "auto",
-    maxRunMinutes: 30,
-    maxRunningTasks: 2,
-    verifyDefaults: { review: true },
-    approvePlan: true,
-    continueUntilDone: true,
-    budget: { maxAttempts: 2 },
-    status: "running",
-    createdAt: 1,
-    updatedAt: 2,
-  }) as BoardEpic;
+  const epic = (): BoardEpic =>
+    ({
+      id: "epic-1",
+      machineId: "m1",
+      machineName: "PC",
+      title: "Sign-in",
+      prompt: "Refresh the sign-in flow.",
+      projectIds: ["p1", "p2"],
+      leadProjectId: "p2",
+      projects: [
+        { id: "p1", cwd: "/web", name: "web" },
+        { id: "p2", cwd: "/api", name: "api" },
+      ],
+      harness: "codex",
+      model: "gpt-5",
+      modelSettings: {},
+      runtimeMode: "auto",
+      maxRunMinutes: 30,
+      maxRunningTasks: 2,
+      verifyDefaults: { review: true },
+      approvePlan: true,
+      continueUntilDone: true,
+      budget: { maxAttempts: 2 },
+      status: "running",
+      createdAt: 1,
+      updatedAt: 2,
+    }) as BoardEpic;
 
   it("opens a saved epic as a plan edit with its lead first", () => {
     const draft = composerDraftFromEpic(epic());

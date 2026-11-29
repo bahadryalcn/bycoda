@@ -130,6 +130,9 @@ async function tasksBoard(page: Page, roots: string[]) {
   await sleep(1500);
   await resetMeter(page);
   await form.getByRole("textbox", { name: "Task title", exact: true }).click();
+  // Budget 5000 (was 4690): the WorkComposer rows added since 0.7.32 (projects, shape, when,
+  // epic switches) re-render with the whole form on each of the 25 keystrokes, 4866 measured
+  // (~195 per key, was ~188). The board itself is unchanged: boardStay measures 2040 of 3522.
   await page.keyboard.type("Measure keystroke renders", { delay: 150 });
   return { phases: { boardStay, newTaskFormTyping: phase(await snapshot(page), roots) } };
 }

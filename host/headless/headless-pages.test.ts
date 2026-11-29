@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -204,7 +204,8 @@ describe("headless.page execution", () => {
     expect(result.exitCode).toBe(0);
     expect(result.text).toContain("�\nFixture · http://127.0.0.1/");
     expect(result.text).toContain("hello");
-    expect(calls()[0].cwd.toLowerCase()).toBe(root.toLowerCase());
+    // macOS reports the temp folder through its /private link.
+    expect(realpathSync(calls()[0].cwd).toLowerCase()).toBe(realpathSync(root).toLowerCase());
   });
 
   it("returns a page error (exit 1) as text so the agent sees it", async () => {

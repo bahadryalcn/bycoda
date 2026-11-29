@@ -185,7 +185,9 @@ export const AutomationQuickActionSchema = z
     enabled: true,
   })
   .extend({ kind: z.literal("automation") })
-  .refine((action) => nonblank(action.projectId) && nonblank(action.name) && nonblank(action.prompt))
+  .refine(
+    (action) => nonblank(action.projectId) && nonblank(action.name) && nonblank(action.prompt),
+  )
   .refine((action) => AUTOMATION_TIME_PATTERN.test(action.time))
   .refine((action) => (action.scheduleKind === "once") === (action.runAt !== undefined));
 export const NativeAutomationMigrationSchema = z.strictObject({

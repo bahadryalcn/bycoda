@@ -106,7 +106,7 @@ for (const theme of ["light", "dark"]) {
 
 for (const theme of ["light", "dark"]) {
   for (const width of [1280, 800]) {
-    test(`deletions another device made add up in one notice at ${width} ${theme}`, async ({
+    test(`another device's deletions show only when one could not be completed at ${width} ${theme}`, async ({
       page,
     }) => {
       await page.setViewportSize({ width, height: 800 });
@@ -116,10 +116,11 @@ for (const theme of ["light", "dark"]) {
       for (let count = 0; count < 3; count += 1)
         await page.getByRole("button", { name: "Remote delete", exact: true }).click();
       const notice = page.locator('[data-remote-activity="deleted"]');
-      await expect(notice).toHaveCount(1);
-      await expect(notice).toContainText("Work laptop deleted 3 conversations.");
+      // A completed action is the owner's own change on a paired device: no notice repeats it.
+      await expect(notice).toHaveCount(0);
       await page.getByRole("button", { name: "Remote failure", exact: true }).click();
-      await expect(notice).toContainText("1 could not be completed.");
+      await expect(notice).toHaveCount(1);
+      await expect(notice).toContainText("Delete conversations: 1 could not be completed.");
       expect(await notice.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
       await page.screenshot({
         path: `temp/verification/remote-bulk-delete/remote-notice-${theme}-${width}.png`,

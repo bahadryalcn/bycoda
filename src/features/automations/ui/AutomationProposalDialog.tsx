@@ -7,7 +7,7 @@ import { DescriptionItem, DescriptionList } from "../../../shared/ui/Description
 import { ModelLabel } from "../../sessions/public/ModelLabel";
 import { runtimeModeLabel } from "../model/runtimeModeLabel";
 import { automationScheduleLabel } from "../model/automations";
-import { dateTimeFormat, useT } from "../../../shared/i18n";
+import { dateTimeFormat, getLocale, useT } from "../../../shared/i18n";
 import {
   automationProposalSnapshot,
   subscribeAutomationProposal,
@@ -70,7 +70,7 @@ export function AutomationProposalDialog() {
               </DescriptionItem>
               <DescriptionItem term={t("Time zone")}>{proposal.preview.timeZone}</DescriptionItem>
               <DescriptionItem term={t("Next run")}>
-                {dateTimeFormat(undefined, {
+                {dateTimeFormat(getLocale(), {
                   timeZone: proposal.preview.timeZone,
                   dateStyle: "medium",
                   timeStyle: "short",

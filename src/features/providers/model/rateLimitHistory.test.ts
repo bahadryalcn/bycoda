@@ -89,7 +89,9 @@ it("hands over once at startup, waits for a capable Host, and splits large histo
   const now = Date.now();
   localStorage.setItem(
     key,
-    JSON.stringify(Array.from({ length: 12_000 }, (_, index) => row("claude:a", now - 20_000 + index))),
+    JSON.stringify(
+      Array.from({ length: 12_000 }, (_, index) => row("claude:a", now - 20_000 + index)),
+    ),
   );
   mocks.host.mockResolvedValueOnce(undefined);
   await history.handOverLegacyQuotaHistory();

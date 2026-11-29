@@ -98,7 +98,10 @@ export function composerDroppedFields(draft: WorkComposerDraft): string[] {
     [Boolean(draft.preflightRequirements?.length), () => t("Resources")],
     [Boolean(draft.workflowId), () => t("Template")],
     [repeat && plan && draft.plan.approvePlan, () => t("Review the plan before starting")],
-    [repeat && plan && Boolean(draft.plan.maxRunningTasks), () => t("Concurrent tasks in this epic")],
+    [
+      repeat && plan && Boolean(draft.plan.maxRunningTasks),
+      () => t("Concurrent tasks in this epic"),
+    ],
     [repeat && plan && draft.plan.finalReview, () => t("Final review")],
   ];
   return fields.filter(([dropped]) => dropped).map(([, label]) => label());
@@ -143,7 +146,8 @@ export function composerDraftFromAutomation(automation: AutomationDraft): WorkCo
 /** A saved epic as a plan edit. Only what `epics.update` changes is editable (run limit, task
  * concurrency, budget, keep fixing); the rest shows as it was planned. */
 export function composerDraftFromEpic(epic: BoardEpic): WorkComposerDraft {
-  const lead = epic.projects.find((project) => project.id === epic.leadProjectId) ?? epic.projects[0];
+  const lead =
+    epic.projects.find((project) => project.id === epic.leadProjectId) ?? epic.projects[0];
   return {
     id: epic.id,
     machineId: epic.machineId,

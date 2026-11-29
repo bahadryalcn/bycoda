@@ -312,7 +312,7 @@ for (const [theme, width] of workViewports) {
     const panel = page.locator("section[data-voice-state]");
     await panel.getByRole("button", { name: "Full screen", exact: true }).click();
     await panel.getByRole("button", { name: "Start voice", exact: true }).click();
-    const scope = panel.getByRole("radio", { name: "Global", exact: true });
+    const scope = panel.getByRole("radio", { name: "All projects", exact: true });
     const disconnect = panel.getByRole("button", { name: "Disconnect voice", exact: true });
     await expect(disconnect).toBeVisible();
     const controlsBefore = await disconnect.boundingBox();
@@ -452,8 +452,8 @@ for (const [theme, width] of workViewports)
     await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global&working`);
     await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
     const panel = page.locator("section[data-voice-state]");
-    const globalScope = panel.getByRole("radio", { name: "Global", exact: true });
-    const projectScope = panel.getByRole("radio", { name: "Project", exact: true });
+    const globalScope = panel.getByRole("radio", { name: "All projects", exact: true });
+    const projectScope = panel.getByRole("radio", { name: "This project", exact: true });
     const start = panel.getByRole("button", { name: "Start voice", exact: true });
     await start.click();
     await page.evaluate(() => {
