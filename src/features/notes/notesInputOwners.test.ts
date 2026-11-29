@@ -24,8 +24,8 @@ import {
 import { resolveNoteImagePath, upsertNote, type Note } from "./notes";
 import { resetNoteInputWindowForTest } from "./testing/noteInputWindow.test-support";
 
-const invoke = vi.hoisted(() => vi.fn());
-vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+const hostRequest = vi.hoisted(() => vi.fn());
+vi.mock("../connections/public/localHost", () => ({ localHostRequest: hostRequest }));
 const owners: NoteInputOwner[] = [];
 const closures: NotesInputClosure[] = [];
 const note: Note = {
@@ -39,7 +39,7 @@ const note: Note = {
 };
 beforeEach(() => {
   resetNoteInputWindowForTest();
-  invoke.mockReset();
+  hostRequest.mockReset();
   noteActivityOwner();
 });
 afterEach(() => {
@@ -99,7 +99,7 @@ it("carries actual original delayed queue work through Native result while denyi
   const input = draftInputOwner(draft);
   const original = input.operation("original-autosave-delay")!;
   const result = deferred<Note>();
-  invoke.mockReturnValue(result.promise);
+  hostRequest.mockReturnValue(result.promise);
   const gate = close();
   const queued = enqueueNoteSave(
     note.id,
@@ -132,7 +132,7 @@ it("carries actual original delayed queue work through Native result while denyi
   await expect(
     upsertNote({ id: "new", expectedUpdatedAt: 0, title: "New", body: "no", tags: [] }),
   ).rejects.toThrow("Preparing checkpoint");
-  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(hostRequest).toHaveBeenCalledTimes(1);
   result.resolve({ ...note, body: "unsaved\r\n", updatedAt: 2 });
   await queued;
   const data = await capturing;
@@ -155,7 +155,7 @@ it("never carries a synchronous original permit across await or into another own
       "Preparing checkpoint",
     );
   });
-  expect(invoke).not.toHaveBeenCalled();
+  expect(hostRequest).not.toHaveBeenCalled();
   original();
   const data = await gate.capture();
   data.release();
@@ -164,7 +164,7 @@ it("never carries a synchronous original permit across await or into another own
   await expect(resolveNoteImagePath("/note-assets/id/late.png", original)).rejects.toThrow(
     "busy or unavailable",
   );
-  expect(invoke).not.toHaveBeenCalled();
+  expect(hostRequest).not.toHaveBeenCalled();
 });
 
 it("retains retiring accepted work and its unapplied original without reading removed DOM after its real finalizer", async () => {
@@ -226,15 +226,15 @@ it("forwards live and retained missing coverage and explicitly marks unreadable 
 it("preserves an actual Native failure once and permits raw failed data after true settlement", async () => {
   const input = owner();
   const original = input.operation("accepted")!;
-  const result = deferred<string>();
-  invoke.mockReturnValue(result.promise);
+  const result = deferred<{ mimeType: string; dataBase64: string }>();
+  hostRequest.mockReturnValue(result.promise);
   const gate = close();
   const actual = resolveNoteImagePath("/note-assets/original/file.png", original);
   result.reject(new Error("original Native gate refused"));
   await expect(actual).rejects.toThrow("original Native gate refused");
   original();
   const data = await gate.capture();
-  expect(invoke).toHaveBeenCalledExactlyOnceWith("notes_image_path", {
+  expect(hostRequest).toHaveBeenCalledExactlyOnceWith("notes.images.read", {
     asset: "/note-assets/original/file.png",
   });
   data.release();
@@ -260,7 +260,7 @@ it("reports actual open work capacity without invoking Native, clearing private 
     await expect(resolveNoteImagePath("/note-assets/id/over-cap.png", accepted[0])).rejects.toThrow(
       "busy or unavailable",
     );
-    expect(invoke).not.toHaveBeenCalled();
+    expect(hostRequest).not.toHaveBeenCalled();
     await expect(captureNotesInputs("target")).rejects.toMatchObject({ code: "busy" });
   } finally {
     accepted.forEach((work) => work?.());
@@ -377,7 +377,7 @@ it("commits the exact later queued publication without orphaning batched earlier
 it("drops a definitely rejected production upsert request even without an editor owner", async () => {
   // Tauri rejects with what the command returned (a string), never an Error.
   const failure = "Native rejected the note";
-  invoke.mockRejectedValue(failure);
+  hostRequest.mockRejectedValue(failure);
   const request = {
     id: crypto.randomUUID(),
     expectedUpdatedAt: 0,
@@ -393,7 +393,7 @@ it("drops a definitely rejected production upsert request even without an editor
     .records;
   // A definite Native rejection is returned to the caller; nothing is conserved.
   expect(records).toEqual([]);
-  expect(invoke).toHaveBeenCalledExactlyOnceWith("notes_upsert", { note: request });
+  expect(hostRequest).toHaveBeenCalledExactlyOnceWith("notes.upsert", { note: request }, true);
   expect(gate.current()).toBe(true);
   data.release();
 });
@@ -411,7 +411,7 @@ it("preserves actual production Native success and its request when local result
     tags: note.tags,
   };
   const saved = { ...note, body: request.body, updatedAt: 2 };
-  invoke.mockResolvedValue(saved);
+  hostRequest.mockResolvedValue(saved);
   input.setRead(() => {
     throw new Error("actual result projection unavailable");
   });
@@ -433,7 +433,7 @@ it("preserves actual production Native success and its request when local result
       }),
     ]),
   );
-  expect(invoke).toHaveBeenCalledExactlyOnceWith("notes_upsert", { note: request });
+  expect(hostRequest).toHaveBeenCalledExactlyOnceWith("notes.upsert", { note: request }, true);
   expect(gate.current()).toBe(true);
   data.release();
   gate.release();
@@ -482,7 +482,7 @@ it("prunes a clean retired view only after every actual accepted job settles, in
   const data = await captureNotesInputs("target");
   expect(data.snapshots.some((row) => row.snapshot.noteId === note.id)).toBe(false);
   data.release();
-  expect(invoke).not.toHaveBeenCalled();
+  expect(hostRequest).not.toHaveBeenCalled();
 });
 
 it("archives exact private whitespace across same-key view generations without evicting an original", async () => {
@@ -751,7 +751,7 @@ it("bounds original private generations upfront without evicting any retained da
   expect(
     data.snapshots.find((row) => row.snapshot.noteId === note.id)!.snapshot.inputs as unknown[],
   ).toHaveLength(64);
-  expect(invoke).not.toHaveBeenCalled();
+  expect(hostRequest).not.toHaveBeenCalled();
   data.release();
 });
 
@@ -858,5 +858,5 @@ it("keeps exact original recovery and a genuine current data lease after generic
     ]),
   );
   data.release();
-  expect(invoke).not.toHaveBeenCalled();
+  expect(hostRequest).not.toHaveBeenCalled();
 });

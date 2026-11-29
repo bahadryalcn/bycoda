@@ -43,15 +43,13 @@ import { readUsageLimits } from "../usage/limits-report";
 import { hostUsageLimitsDeps } from "./usage-limits-deps";
 import { WorkspaceCommands } from "../workspaces/workspace-commands";
 import type { ServerBindings } from "./bindings";
-import { discoverModels, providerBinaries, WATCH_STAMP_MS } from "./support";
+import { discoverModels, providerBinaries } from "./support";
 export function createProjectsRuntime(
   dependencies: Pick<
     ServerBindings,
     | "providers"
     | "genericAcp"
     | "engine"
-    | "desktop"
-    | "queueDrainer"
     | "tasks"
     | "managedWorkspaces"
     | "managed"
@@ -60,7 +58,6 @@ export function createProjectsRuntime(
     | "stewards"
     | "automations"
     | "featureSession"
-    | "inHost"
     | "conversationDesktop"
     | "assistant"
     | "sessionQueues"
@@ -107,24 +104,11 @@ export function createProjectsRuntime(
       : undefined,
   );
   const transfers = new SyncTransfers();
-  const desktopRecheckMs = async (id: string): Promise<Awaited<number>> => {
-    const hosted = await dependencies.engine.store.sessionStateMetadata(id);
-    return (!hosted || (hosted.desktop && hosted.status !== "running")) &&
-      (await dependencies.desktop.stampAsync(id, WATCH_STAMP_MS))?.running
-      ? WATCH_STAMP_MS
-      : 1000;
-  };
   const signal = dependencies.engine.store.changes;
-  // Generations of inputs the project list reads besides the store: the desktop
-  // heartbeat and watched checkouts. They key the cached list below.
-  dependencies.desktop.live.onChange = () => {
-    signal.notify();
-    dependencies.queueDrainer.kickWaiting();
-  };
   dependencies.tasks.onChange = () => signal.notify();
   const revisionWaits = new RevisionWaits(64, signal);
   const transcriptPages = new TranscriptPages();
-  const remoteChanges = new RemoteChanges(signal, WATCH_STAMP_MS);
+  const remoteChanges = new RemoteChanges(signal);
   const gitWatches = new GitWatches({
     onChange: (cwd, change) => {
       if (!change || change.refs) branchCache.clear(cwd);
@@ -168,27 +152,7 @@ export function createProjectsRuntime(
       stewards: dependencies.stewards,
       automations: dependencies.automations,
       session: dependencies.featureSession,
-      checkpoints: async (sessionId, principal, authorized) =>
-        (await dependencies.inHost(sessionId))
-          ? dependencies.engine.checkpoints
-          : {
-              status: async (id, cwd) =>
-                (await dependencies.conversationDesktop.call(
-                  "checkpoints.status",
-                  { sessionId: id },
-                  cwd,
-                  principal,
-                  authorized,
-                )) as Awaited<ReturnType<typeof dependencies.engine.checkpoints.status>>,
-              fileDiff: async (id, cwd, relative) =>
-                (await dependencies.conversationDesktop.call(
-                  "checkpoints.diff",
-                  { sessionId: id, relative },
-                  cwd,
-                  principal,
-                  authorized,
-                )) as Awaited<ReturnType<typeof dependencies.engine.checkpoints.fileDiff>>,
-            },
+      checkpoints: async () => dependencies.engine.checkpoints,
     },
   );
   const conversationEpics = new ConversationEpicTools(
@@ -284,7 +248,6 @@ export function createProjectsRuntime(
   return {
     catalogs,
     transfers,
-    desktopRecheckMs,
     signal,
     revisionWaits,
     transcriptPages,

@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-vi.mock("react", () => ({ useCallback: (fn: unknown) => fn }));
+vi.mock("react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react")>()),
+  useCallback: (fn: unknown) => fn,
+}));
 import { useClosePaneActions, type ClosePaneActionDeps } from "./useClosePaneActions";
 import { newTab, splitPane, leafIds, leaf } from "../../../features/workspace/model/layout";
 import type { Session } from "../../../features/sessions/model/session";
@@ -23,7 +26,6 @@ function setup() {
     onCloseFile: vi.fn(),
     onCloseTab: vi.fn(),
     onClearTabSession: vi.fn(),
-    persistSession: vi.fn(),
     refreshHistory: vi.fn(async () => undefined),
     sidebarCwd: "/project",
     tabCloseScope: "workspace",
@@ -57,21 +59,18 @@ describe("explicit voice pane closure", () => {
     expect(deps.tabsRef.current.find((entry) => entry.id === active.id)).toBe(active);
     expect(deps.onCloseTab).not.toHaveBeenCalled();
     expect(deps.setComposerFocused).not.toHaveBeenCalled();
-    expect(deps.persistSession).toHaveBeenCalledWith(expect.objectContaining({ id: "target" }));
   });
   it("does not fall back to the active tab for a stale target tab", () => {
     const { deps, onClosePane } = setup();
     const before = deps.tabsRef.current;
     onClosePane("target", "retired-tab");
     expect(deps.tabsRef.current).toBe(before);
-    expect(deps.persistSession).not.toHaveBeenCalled();
   });
   it("retains movement guards for explicit targets", () => {
     const { deps, background, onClosePane } = setup();
     deps.movingTabIds.current.add(background.id);
     onClosePane("target", background.id);
     expect(leafIds(deps.tabsRef.current[1].layout)).toEqual(["target", "sibling"]);
-    expect(deps.persistSession).not.toHaveBeenCalled();
   });
   it("routes a final background pane through the existing tab close safeguards", () => {
     const { deps, background, onClosePane } = setup();

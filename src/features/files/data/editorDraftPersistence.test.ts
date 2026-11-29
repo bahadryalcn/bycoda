@@ -11,6 +11,10 @@ import { PersistenceDrainRegistry } from "../../sessions/data/persistenceDrain";
 
 const tauri = vi.hoisted(() => ({ invoke: vi.fn(), isTauri: vi.fn(() => false) }));
 vi.mock("@tauri-apps/api/core", () => tauri);
+// The default transport is the Host adapter; route it through the same fake as the injected one.
+vi.mock("./editorDraftHost", () => ({
+  hostEditorDraftInvoke: (command: string, args?: unknown) => tauri.invoke(command, args),
+}));
 function deferred<T = void>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
   let reject!: (error: unknown) => void;

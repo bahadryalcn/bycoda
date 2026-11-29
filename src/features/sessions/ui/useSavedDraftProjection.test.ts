@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { StrictMode, act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { clearComposerDraft, composerDraftOf, setComposerDraftSnapshot } from "../model/draftCache";
 import type { Block } from "../model/session";
 import { useSavedDraftProjection } from "./useSavedDraftProjection";
@@ -15,11 +15,6 @@ vi.mock("../data/composerDraftStore", async (original) => ({
   ...(await original<typeof import("../data/composerDraftStore")>()),
   composerDraftsLoaded: () => true,
   subscribeComposerDraftLoadState: () => () => {},
-}));
-const owner = vi.hoisted(() => ({ hydrate: vi.fn(), fenced: vi.fn() }));
-vi.mock("../../connections/public/sessionExecutionBinding", () => ({
-  hydrateHostSessionBindings: owner.hydrate,
-  hasHostSessionOwnerFence: owner.fenced,
 }));
 
 const block: Block = {
@@ -41,10 +36,6 @@ const block: Block = {
 const host = document.createElement("div");
 let root = createRoot(host);
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-beforeEach(() => {
-  owner.hydrate.mockReset().mockResolvedValue(undefined);
-  owner.fenced.mockReset().mockReturnValue(false);
-});
 function Probe({ sessionId, draft }: { sessionId: string; draft?: Block }) {
   const result = useSavedDraftProjection(sessionId, draft);
   return createElement("div", {
@@ -80,62 +71,6 @@ afterEach(() => {
   clearComposerDraft("projection-a");
   clearComposerDraft("projection-b");
   root = createRoot(host);
-});
-
-it("keeps the saved source when owner hydration fails and retries safely", async () => {
-  owner.hydrate.mockRejectedValueOnce(new Error("owner unavailable"));
-  await act(async () =>
-    root.render(createElement(Probe, { sessionId: "projection-a", draft: block })),
-  );
-  expect(composerDraftOf("projection-a").text).toBe("");
-  expect(host.firstElementChild?.getAttribute("data-failed")).toBe("true");
-  await act(async () => (host.firstElementChild as HTMLElement).click());
-  expect(composerDraftOf("projection-a").text).toBe("saved text");
-});
-
-it("does not seed an old session after late owner hydration", async () => {
-  let finish!: () => void;
-  owner.hydrate.mockImplementationOnce(
-    () =>
-      new Promise<void>((resolve) => {
-        finish = resolve;
-      }),
-  );
-  await act(async () =>
-    root.render(createElement(Probe, { sessionId: "projection-a", draft: block })),
-  );
-  await act(async () =>
-    root.render(createElement(Probe, { sessionId: "projection-b", draft: block })),
-  );
-  await act(async () => finish());
-  expect(composerDraftOf("projection-a").text).toBe("");
-  expect(composerDraftOf("projection-b").text).toBe("saved text");
-});
-
-it("rechecks input after owner hydration before seeding", async () => {
-  let finish!: () => void;
-  owner.hydrate.mockImplementationOnce(
-    () =>
-      new Promise<void>((resolve) => {
-        finish = resolve;
-      }),
-  );
-  await act(async () =>
-    root.render(createElement(Probe, { sessionId: "projection-a", draft: block })),
-  );
-  setComposerDraftSnapshot("projection-a", { text: "new input", mcpTags: [], attachments: [] });
-  await act(async () => finish());
-  expect(composerDraftOf("projection-a").text).toBe("new input");
-  expect(host.firstElementChild?.getAttribute("data-projected")).toBe("false");
-});
-
-it("does not project a session with an owner fence", async () => {
-  owner.fenced.mockReturnValue(true);
-  await act(async () =>
-    root.render(createElement(Probe, { sessionId: "projection-a", draft: block })),
-  );
-  expect(composerDraftOf("projection-a").text).toBe("");
-  expect(host.firstElementChild?.getAttribute("data-ready")).toBe("false");
 });
 
 it("seeds once across StrictMode replay and remount with exact attachment identity", async () => {

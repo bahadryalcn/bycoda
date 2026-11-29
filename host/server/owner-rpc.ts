@@ -33,6 +33,9 @@ import { handleResourcesRpc } from "./rpc-resources";
 import { handleRuntimeLogsRpc } from "./rpc-runtime-logs";
 import { handleSessionsRpc } from "./rpc-sessions";
 import { handleDraftPresenceRpc } from "../drafts/rpc";
+import { DESKTOP_RECORD_METHODS, handleDesktopRecordsRpc } from "./rpc-desktop-records";
+import { HARNESS_COMMAND_METHODS, handleHarnessCommandRpc } from "./rpc-harness-command";
+import { SINGLE_OWNER_METHODS, handleSingleOwnerRpc } from "./rpc-single-owner";
 import { handleGroupLockRpc } from "../group-lock/rpc";
 import { handleTasksRpc } from "./rpc-tasks";
 import { handleTerminalsRpc } from "./rpc-terminals";
@@ -271,27 +274,27 @@ type Dependencies = Pick<
   | "nativeServicesService"
   | "inHost"
   | "sessionService"
-  | "adopt"
   | "startWorkspaceActivity"
   | "desktop"
-  | "desktopDelete"
   | "remoteActivity"
   | "invalidateSessionCopies"
   | "invalidateModelCatalog"
   | "sessionQueues"
   | "commandService"
   | "withinBeat"
-  | "desktopCommandDelivery"
-  | "renewRunLeases"
-  | "heartbeatEffects"
   | "providerInbox"
   | "hostNotes"
-  | "adoptedChanges"
-  | "renewQueueLeases"
-  | "runLeases"
+  | "composerDrafts"
+  | "editorDrafts"
+  | "sessionSearch"
+  | "sessionFeed"
+  | "orchestrationRuns"
+  | "sessionImport"
+  | "harnessCommands"
+  | "sessionReminders"
+  | "desktopImport"
   | "queueDrainer"
   | "queueSessionKnown"
-  | "writerTransfers"
   | "hostRuns"
   | "sessionQueueService"
   | "attachmentOwnership"
@@ -344,8 +347,6 @@ type Dependencies = Pick<
   | "projectChangeSnapshot"
   | "taskChangeEtag"
   | "gitWatches"
-  | "desktopRecheckMs"
-  | "desktopWatch"
   | "notesService"
   | "projectSessionList"
   | "epics"
@@ -484,8 +485,6 @@ const handlers: Record<
   "sessions.sync": handleSessionsRpc,
   "commands.status": handleSessionsRpc,
   "sessions.desktopLive": handleSessionsRpc,
-  "sessions.adopted": handleSessionsRpc,
-  "sessions.runLease": handleSessionsRpc,
   "sessions.queue.get": handleSessionsRpc,
   "sessions.queue.change": handleSessionsRpc,
   "sessions.queue.claim": handleSessionsRpc,
@@ -639,6 +638,9 @@ const handlers: Record<
   "secrets.input.list": handleSecretInputRpc,
   "secrets.input.answer": handleSecretInputRpc,
   "drafts.presence.report": handleDraftPresenceRpc,
+  ...Object.fromEntries(DESKTOP_RECORD_METHODS.map((method) => [method, handleDesktopRecordsRpc])),
+  ...Object.fromEntries(HARNESS_COMMAND_METHODS.map((method) => [method, handleHarnessCommandRpc])),
+  ...Object.fromEntries(SINGLE_OWNER_METHODS.map((method) => [method, handleSingleOwnerRpc])),
   "projects.groups.unlock": handleGroupLockRpc,
   "projects.groups.authorizeHidden": handleGroupLockRpc,
   "projects.groups.lock": handleGroupLockRpc,

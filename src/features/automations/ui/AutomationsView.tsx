@@ -1,4 +1,3 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryVisible } from "../../../shared/hooks/useQueryVisible";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
@@ -33,16 +32,7 @@ import { useHostAutomations } from "../hooks/useHostAutomations";
 import { assistantAutomationSelection } from "../model/assistantAutomationSelection";
 import { automationKey } from "../model/automationKey";
 import { automationName } from "../model/automationDraftRules";
-import {
-  applyAutomationChange,
-  draftFromAutomation,
-  listAutomations,
-  peekAutomations,
-  subscribeAutomations,
-  type Automation,
-  type AutomationDraft,
-  type AutomationRun,
-} from "../model/automations";
+import { draftFromAutomation, type Automation, type AutomationDraft } from "../model/automations";
 import { backgroundMachineFor } from "../model/hostAutomationClient";
 import { AutomationAssistant } from "./AutomationAssistant";
 import { AutomationEditor } from "./AutomationEditor";
@@ -59,7 +49,6 @@ type Props = {
   cwd?: string;
   recents: RecentProject[];
   onLaunchAssistant?: (launch: QuickLaunch, deliveryId: string) => Promise<unknown>;
-  onLaunch: (automation: Automation, run: AutomationRun) => void | Promise<void>;
   onOpenTask?: (
     target: import("../../tasks/model/taskReveal").TaskRevealTarget,
   ) => void | Promise<void>;
@@ -74,7 +63,6 @@ export function AutomationsView({
   cwd,
   recents,
   onLaunchAssistant,
-  onLaunch,
   onOpenSession,
   onOpenBackgroundSession,
   onOpenTask,
@@ -94,7 +82,6 @@ export function AutomationsView({
         revealAutomation={revealAutomation}
         cwd={cwd}
         recents={recents}
-        onLaunch={onLaunch}
         onOpenSession={onOpenSession}
         onOpenBackgroundSession={onOpenBackgroundSession}
         onOpenTask={onOpenTask}
@@ -108,7 +95,6 @@ function AutomationsContent({
   revealAutomation,
   cwd,
   recents,
-  onLaunch,
   onOpenSession,
   onOpenBackgroundSession,
   onOpenTask,
@@ -118,7 +104,6 @@ function AutomationsContent({
   | "revealAutomation"
   | "cwd"
   | "recents"
-  | "onLaunch"
   | "onOpenSession"
   | "onOpenBackgroundSession"
   | "onOpenTask"
@@ -126,18 +111,7 @@ function AutomationsContent({
 >) {
   useLocale();
   const { confirm, dialog: confirmDialog } = useConfirm();
-  const queryClient = useQueryClient();
   const queryVisible = useQueryVisible();
-  const localQuery = useQuery({
-    queryKey: ["automations", "local"],
-    queryFn: listAutomations,
-    initialData: () => peekAutomations() ?? undefined,
-    initialDataUpdatedAt: 0,
-    staleTime: 30_000,
-    enabled: queryVisible,
-    retry: false,
-  });
-  const storedAutomations = localQuery.data ?? [];
   // Automations aimed at a project in a locked group are not listed.
   const lock = useLockSnapshot();
   // Automations that machines' hosts run on their own, this computer's included.
@@ -149,20 +123,11 @@ function AutomationsContent({
     refresh: refreshHost,
   } = host;
   const automations = useMemo(
-    () =>
-      [...storedAutomations, ...hostAutomations].filter(
-        (automation) => !isProjectLockedIn(lock, automation.cwd),
-      ),
-    [hostAutomations, lock, storedAutomations],
+    () => hostAutomations.filter((automation) => !isProjectLockedIn(lock, automation.cwd)),
+    [hostAutomations, lock],
   );
-  const collectionPending = localQuery.isPending || !host.loaded;
-  const loading =
-    !automations.length &&
-    collectionPending &&
-    !localQuery.isError &&
-    !host.error &&
-    !unreachableNames.length;
-  const paused = loading && !queryVisible && !localQuery.isFetching && !host.fetching;
+  const loading = !automations.length && !host.loaded && !host.error && !unreachableNames.length;
+  const paused = loading && !queryVisible && !host.fetching;
   const viewStateKey = `automations:${cwd ? projectKey(cwd) : "global"}`;
   const [storedSelectedId, setSelectedId] = useRetainedState<string | null>(
     `${viewStateKey}:selected`,
@@ -176,28 +141,11 @@ function AutomationsContent({
   const [draft, setDraft] = useRetainedState<AutomationDraft | null>(`${viewStateKey}:draft`, null);
   const [groupLabels] = useState(loadTabGroupLabels);
 
-  useEffect(
-    () =>
-      subscribeAutomations((change) => {
-        const current = queryClient.getQueryData<Automation[]>(["automations", "local"]);
-        if (change && current) {
-          // A confirmed local mutation is authoritative; discard an older list read.
-          void queryClient.cancelQueries({ queryKey: ["automations", "local"] }, { revert: false });
-          queryClient.setQueryData<Automation[]>(
-            ["automations", "local"],
-            applyAutomationChange(current, change),
-          );
-        } else void queryClient.invalidateQueries({ queryKey: ["automations"] });
-      }),
-    [queryClient],
-  );
-  // The retained choice, normalized against the lists. While the local or host
-  // list is still arriving it stands, so a retained host selection survives.
+  // The retained choice, normalized against the list. While the host list is
+  // still arriving it stands, so a retained host selection survives.
   const selectedId =
     storedSelectedId &&
-    (localQuery.isPending ||
-      !host.loaded ||
-      automations.some((entry) => automationKey(entry) === storedSelectedId))
+    (!host.loaded || automations.some((entry) => automationKey(entry) === storedSelectedId))
       ? storedSelectedId
       : automations[0]
         ? automationKey(automations[0])
@@ -254,11 +202,10 @@ function AutomationsContent({
     selected,
     selectedId,
     runs: history.runs,
-    errorStamp: localQuery.data,
+    errorStamp: host.automations,
     confirm,
     setDraft,
     setSelectedId,
-    onLaunch,
   });
   const { beginBlank } = useAutomationDraftStart({
     cwd,
@@ -270,8 +217,8 @@ function AutomationsContent({
   // Collection failures block first use; one offline machine only makes its own data unknown.
   // The central connection notice already explains machines that did not answer.
   const unreachableShownCentrally = useConnectionErrorShownCentrally(host.unreachableDetail);
-  const readFailed = (localQuery.isError && storedAutomations.length === 0) || !!host.error;
-  const error = actionError ?? (readFailed ? null : (localQuery.error?.message ?? null));
+  const readFailed = !!host.error;
+  const error = actionError;
 
   const editorDraft = draft ?? (selected ? draftFromAutomation(selected) : null);
   const machine = editorDraft ? editorMachine(machines, selected, editorDraft) : undefined;
@@ -428,16 +375,7 @@ function AutomationsContent({
               : t("The linked automation is unavailable on its original computer.")}
         </InlineMessage>
       )}
-      {host.migrationBlocked.length ? (
-        <Alert tone="warning">
-          {host.migrationBlocked.join("\n")}
-          <Button variant="ghost" loading={host.fetching} onClick={() => void refreshHost(true)}>
-            {t("Retry")}
-          </Button>
-        </Alert>
-      ) : host.fetching ? (
-        <LoadingText>{t("Loading…")}</LoadingText>
-      ) : null}
+      {host.fetching ? <LoadingText>{t("Loading…")}</LoadingText> : null}
       {assistantOpen && onLaunchAssistant ? (
         <AutomationAssistant
           cwd={cwd}
@@ -575,7 +513,7 @@ function AutomationsContent({
             />
           ) : editorDraft ? (
             <HostModelSource
-              local={!editorDraft.runInBackground}
+              local={false}
               machine={machine}
               cwd={editorDraft.cwd}
               model={editorDraft.model}
@@ -614,16 +552,9 @@ function AutomationsContent({
               title={t("Automations unavailable")}
               illustration="unreachable"
               description={t("Automations could not be read.")}
-              error={host.error ?? localQuery.error}
-              onRetry={
-                queryVisible
-                  ? () => {
-                      void localQuery.refetch();
-                      void refreshHost(true);
-                    }
-                  : undefined
-              }
-              retrying={localQuery.isFetching || host.fetching}
+              error={host.error}
+              onRetry={queryVisible ? () => void refreshHost(true) : undefined}
+              retrying={host.fetching}
             />
           ) : (
             <EmptyState

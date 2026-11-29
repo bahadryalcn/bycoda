@@ -12,7 +12,11 @@ const { invoke, fetchUsage, fetchPrices, exportCsv, chart } = vi.hoisted(() => (
   exportCsv: vi.fn(),
   chart: vi.fn(),
 }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke, isTauri: () => false }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));
+// The Host reads the recorded turns; `invoke` stands in for its `usage.turns.read` answer.
+vi.mock("../../connections/model/localHost", () => ({
+  localHostRequest: (method: string, params: unknown) => invoke(method, params),
+}));
 vi.mock("../../providers/model/providerAccounts", async (original) => ({
   ...(await original<typeof import("../../providers/model/providerAccounts")>()),
   providerAccounts: (provider: string) =>
@@ -151,7 +155,7 @@ const selectPreset = async (value: string) =>
     el.dispatchEvent(new Event("change", { bubbles: true }));
   });
 const until = () =>
-  invoke.mock.calls.filter(([command]) => command === "session_usage_report").at(-1)![1].untilMs;
+  invoke.mock.calls.filter(([command]) => command === "usage.turns.read").at(-1)![1].untilMs;
 it("renders local usage with built-in estimates while prices load and ignores a superseded price read", async () => {
   vi.setSystemTime(new Date(2026, 9, 19, 10, 20));
   invoke.mockResolvedValue({

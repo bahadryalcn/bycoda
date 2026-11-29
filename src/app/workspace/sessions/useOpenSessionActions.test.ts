@@ -330,7 +330,7 @@ it.each(["advisor", "subagent"] as const)(
   },
 );
 
-it("does not navigate for missing, cyclic, or unverified host-bound parents", async () => {
+it("does not navigate for missing or cyclic parents", async () => {
   for (const parentId of ["missing", sessions[1].id]) {
     sessions[1].modelSettings = {
       delegationParent: JSON.stringify({
@@ -344,53 +344,6 @@ it("does not navigate for missing, cyclic, or unverified host-bound parents", as
     await act(async () => actions.onSelectHistorySession(sessions[1].id));
     expect(deps.tabsRef.current).toHaveLength(0);
   }
-  sessions[1].modelSettings = {
-    delegationParent: JSON.stringify({
-      parentSessionId: sessions[0].id,
-      runId: "r",
-      kind: "advisor",
-      model: "m",
-      startedAt: 1,
-    }),
-  };
-  sessions[1].hostBinding = {
-    kind: "local-host",
-    machineId: "m",
-    environmentId: "e",
-    projectId: "p",
-    sessionId: "child",
-    authorityGeneration: null,
-    created: true,
-  };
-  await act(async () => actions.onSelectHistorySession(sessions[1].id));
-  expect(deps.tabsRef.current).toHaveLength(0);
-});
-
-it("opens verified Host parent shell for a child whose canonical parent ID differs", async () => {
-  const binding = {
-    kind: "local-host" as const,
-    machineId: "m",
-    environmentId: "e",
-    projectId: "p",
-    sessionId: "host-parent",
-    authorityGeneration: null,
-    created: true,
-  };
-  sessions[0].hostBinding = binding;
-  sessions[1].hostBinding = { ...binding, sessionId: "host-child" };
-  sessions[1].modelSettings = {
-    delegationParent: JSON.stringify({
-      parentSessionId: "host-parent",
-      runId: "r",
-      kind: "advisor",
-      model: "m",
-      startedAt: 1,
-    }),
-  };
-  resetSessionsStore(sessions);
-  await act(async () => actions.onSelectHistorySession(sessions[1].id));
-  expect(deps.tabsRef.current.flatMap((tab) => leafIds(tab.layout))).toContain(sessions[0].id);
-  expect(deps.tabsRef.current.flatMap((tab) => leafIds(tab.layout))).not.toContain(sessions[1].id);
 });
 
 it("opens an already mapped remote parent shell for a remote child", async () => {

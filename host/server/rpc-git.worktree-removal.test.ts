@@ -35,7 +35,11 @@ async function fixture(headless?: (path: string, project: string) => Promise<voi
   const live = new DesktopLive(() => Date.now() + clockOffset, false, headless);
   const deps = {
     engine: {
-      store: { project: async () => ({ cwd }), startupStates },
+      store: {
+        project: async () => ({ cwd }),
+        startupStates,
+        session: async (id: string) => ({ session: { id } }),
+      },
       hasActiveRun: () => false,
       withIdleProject: (_: string, work: () => Promise<unknown>) => work(),
     },

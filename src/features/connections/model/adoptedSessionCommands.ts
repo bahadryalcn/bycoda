@@ -81,12 +81,9 @@ export async function sendAdoptedFollowUp(input: {
         ...(queue.claim ? { claimToken: queue.claim.token } : {}),
       };
     }
-    if (
-      snapshot.status === "running" &&
-      (snapshot.executionOwner === "desktop" || !snapshot.runId || snapshot.runId === "desktop")
-    )
+    if (snapshot.status === "running" && !snapshot.runId)
       throw new QueueDeferredError(
-        "This turn is running in the desktop app. New messages are queued until it finishes.",
+        "The active Host turn could not be verified. New messages are queued until it finishes.",
       );
     if (
       snapshot.status === "running" &&

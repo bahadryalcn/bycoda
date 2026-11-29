@@ -36,16 +36,8 @@ function canonical(value: unknown): unknown {
 export function previewContextualSession(
   source: HostSession,
   input: ContextualSessionInput,
-  canonicalAdoption = false,
 ): ContextualSessionPreview {
-  const adoptedRevision =
-    canonicalAdoption &&
-    source.desktop?.revision === input.expectedRevision &&
-    source.desktop.updatedAt === source.updatedAt;
-  if (
-    source.session.id !== input.sessionId ||
-    (source.revision !== input.expectedRevision && !adoptedRevision)
-  )
+  if (source.session.id !== input.sessionId || source.revision !== input.expectedRevision)
     throw new Error("The source conversation changed. Review the context again.");
   if (source.status === "running" || source.session.busy || source.session.worktreeRemoved)
     throw new Error("Wait for the source conversation to finish before transferring context.");

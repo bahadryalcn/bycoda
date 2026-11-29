@@ -111,14 +111,6 @@ export async function providerBinaries(providers: RemoteProvider[]): Promise<str
   return binaries.join("\n");
 }
 
-export const DESKTOP_RUN_ID = "desktop";
-
-export const MAX_DESKTOP_VIEWS = 32;
-
-export const MAX_MEMOIZED_VIEWS = 4;
-
-export const WATCH_STAMP_MS = 200;
-
 export type HostPrivateControlHandler = (
   request: IncomingMessage,
   response: ServerResponse,

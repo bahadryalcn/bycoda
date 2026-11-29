@@ -28,6 +28,12 @@ fn repo() -> Repo {
     Repo(dir)
 }
 
+fn journal() -> PathBuf {
+    std::env::temp_dir()
+        .join(format!("bycoda-worktree-journal-{}", uuid::Uuid::new_v4()))
+        .join("worktree-removals.json")
+}
+
 #[test]
 fn orphaned_orchestration_cleanup_preserves_unmerged_branch() {
     let repo = repo();
@@ -68,66 +74,26 @@ fn orphaned_orchestration_cleanup_preserves_unmerged_branch() {
 }
 
 #[test]
-fn reviewed_removal_detects_git_session_and_process_drift() {
+fn reviewed_removal_detects_git_and_process_drift() {
     let repo = repo();
     let root = repo.0.join("repo");
     let tree = create(&root, "reviewed", "main", false).unwrap();
     let path = Path::new(&tree.path);
     // Publish the fixture HEAD locally; no network or owner repository is used.
     git_checked(&root, &["update-ref", "refs/remotes/fixture/main", "HEAD"]).unwrap();
-    let store = SessionStore::open_in_memory().unwrap();
-    let conn = store.lock_conn().unwrap();
-    let before = removal_review(&conn, &root, path, false, false).unwrap();
+    let before = removal_review(&root, path, false).unwrap();
     assert_removal_review(&before, &before).unwrap();
     std::fs::write(path.join("new-file"), "private fixture").unwrap();
-    let dirty = removal_review(&conn, &root, path, false, false).unwrap();
+    let dirty = removal_review(&root, path, false).unwrap();
     assert!(assert_removal_review(&before, &dirty).is_err());
     assert!(assert_removal_review(&dirty, &dirty).is_err());
     std::fs::remove_file(path.join("new-file")).unwrap();
-    conn.execute("INSERT INTO sessions (id,cwd,harness,model,runtime_mode,title,blocks_json,created_at,updated_at) VALUES ('new-session',?1,'codex','test','supervised','Fixture','[]',1,1)", [&tree.path]).unwrap();
-    let linked = removal_review(&conn, &root, path, false, false).unwrap();
-    assert!(assert_removal_review(&before, &linked).is_err());
-    let processes = removal_review(&conn, &root, path, true, true).unwrap();
+    let processes = removal_review(&root, path, true).unwrap();
     assert!(assert_removal_review(&processes, &processes).is_err());
-    assert!(removal_review(&conn, &root, &root, false, false).is_err());
+    assert!(removal_review(&root, &root, false).is_err());
     git_checked(&root, &["worktree", "lock", &tree.path]).unwrap();
-    assert!(removal_review(&conn, &root, path, false, false).is_err());
+    assert!(removal_review(&root, path, false).is_err());
     assert!(path.exists());
-}
-
-#[test]
-fn reviewed_removal_preserves_branch_and_canonical_session_cleanup() {
-    let repo = repo();
-    let root = repo.0.join("repo");
-    let tree = create(&root, "reviewed-cleanup", "main", false).unwrap();
-    let path = Path::new(&tree.path);
-    git_checked(&root, &["update-ref", "refs/remotes/fixture/main", "HEAD"]).unwrap();
-    let store = SessionStore::open_in_memory().unwrap();
-    let conn = store.lock_conn().unwrap();
-    conn.execute("INSERT INTO sessions (id,cwd,harness,model,runtime_mode,title,blocks_json,created_at,updated_at) VALUES ('idle',?1,'codex','test','supervised','Keep fixture','[]',1,1)", [&tree.path]).unwrap();
-    let review = removal_review(&conn, &root, path, false, false).unwrap();
-    crate::fs::with_git_mutation(&root, || {
-        let _reservation = crate::worktree_lifecycle::reserve_removal(path)?;
-        let current = removal_review(&conn, &root, path, false, false)?;
-        assert_removal_review(&review, &current)?;
-        remove_with_sessions(|| Ok(&**conn), &root, path, false, true)
-    })
-    .unwrap();
-    assert!(!path.exists());
-    assert_eq!(
-        git(&root, &["rev-parse", "refs/heads/reviewed-cleanup"])
-            .unwrap()
-            .trim(),
-        review.head
-    );
-    let retained: (String, i64) = conn
-        .query_row(
-            "SELECT title,worktree_removed FROM sessions WHERE id='idle'",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .unwrap();
-    assert_eq!(retained, ("Keep fixture".into(), 1));
 }
 
 #[test]
@@ -161,47 +127,6 @@ fn bounded_map_keeps_order_and_never_exceeds_the_limit() {
     assert!(map_bounded(&Vec::<usize>::new(), 3, |item| *item)
         .unwrap()
         .is_empty());
-}
-
-#[test]
-fn session_dirs_match_nested_sessions_once_per_worktree_in_row_order() {
-    let repo = repo();
-    let root = repo.0.join("repo");
-    let sibling = repo.0.join("repo-sibling");
-    std::fs::create_dir_all(root.join("src")).unwrap();
-    std::fs::create_dir_all(&sibling).unwrap();
-    let text = |path: &Path| path_to_js(path);
-    let sessions = SessionDirs::new(vec![
-        ("root".into(), text(&root)),
-        ("nested".into(), text(&root.join("src"))),
-        ("again".into(), text(&root)),
-        ("sibling".into(), text(&sibling)),
-        ("gone".into(), text(&root.join("missing-directory"))),
-    ]);
-    // One resolved key per distinct directory, however many sessions share it.
-    assert_eq!(sessions.keys.len(), 4);
-    assert_eq!(
-        sessions.ids_under(&WorkingDirKey::new(&root)),
-        ["root", "nested", "again", "gone"]
-    );
-    assert_eq!(
-        sessions.ids_under(&WorkingDirKey::new(&sibling)),
-        ["sibling"]
-    );
-    assert!(contains_working_dir(&root, &root.join("src")));
-    assert!(!contains_working_dir(&root, &sibling));
-}
-
-#[test]
-fn session_ids_ignore_removed_sessions() {
-    let repo = repo();
-    let root = repo.0.join("repo");
-    let store = SessionStore::open_in_memory().unwrap();
-    let conn = store.lock_conn().unwrap();
-    for (id, removed) in [("kept", 0), ("removed", 1)] {
-        conn.execute("INSERT INTO sessions (id,cwd,harness,model,runtime_mode,title,blocks_json,created_at,updated_at,worktree_removed) VALUES (?1,?2,'codex','test','supervised','Fixture','[]',1,1,?3)", rusqlite::params![id, path_to_js(&root), removed]).unwrap();
-    }
-    assert_eq!(session_ids(&conn, &root).unwrap(), ["kept"]);
 }
 
 #[test]
@@ -457,39 +382,18 @@ fn worktree_removal_retries_after_a_real_windows_handle_is_released() {
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
         .open(&locked)
         .unwrap();
-    let database = repo.0.join("removal-sessions.db");
-    {
-        let store = SessionStore::open(database.clone()).unwrap();
-        let conn = store.lock_conn().unwrap();
-        assert!(remove_with_sessions(|| Ok(&**conn), &root, path, true, true).is_err());
-        let count: i64 = conn
-            .query_row("SELECT COUNT(*) FROM worktree_removals", [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert_eq!(count, 1);
-    }
+    let file = journal();
+    assert!(remove_tracked(&file, &root, path, true).is_err());
+    assert_eq!(pending_removals(&file).unwrap().len(), 1);
     assert!(locked.exists());
     assert!(crate::worktree_lifecycle::reserve_spawn(path).is_err());
     assert!(git(&root, &["rev-parse", "refs/heads/locked-removal"]).is_ok());
-    // Startup must retain the durable retry journal and process-start fence.
-    let store = SessionStore::open(database).unwrap();
-    let conn = store.lock_conn().unwrap();
-    let count: i64 = conn
-        .query_row("SELECT COUNT(*) FROM worktree_removals", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
-    assert_eq!(count, 1);
+    // The durable retry journal and process-start fence persist across the failure.
+    assert_eq!(pending_removals(&file).unwrap().len(), 1);
     assert!(crate::worktree_lifecycle::reserve_spawn(path).is_err());
     drop(handle);
-    remove_with_sessions(|| Ok(&**conn), &root, path, true, true).unwrap();
-    let count: i64 = conn
-        .query_row("SELECT COUNT(*) FROM worktree_removals", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
-    assert_eq!(count, 0);
+    remove_tracked(&file, &root, path, true).unwrap();
+    assert!(pending_removals(&file).unwrap().is_empty());
     assert!(!path.exists());
     assert!(git(&root, &["rev-parse", "refs/heads/locked-removal"]).is_ok());
 }
@@ -518,27 +422,6 @@ fn worktree_reserved_managed_directory_requires_host_without_native_session() {
         &["rev-parse", "refs/heads/renamed-before-native-persist"]
     )
     .is_ok());
-}
-
-#[test]
-fn worktree_registered_managed_path_cannot_bypass_host_after_branch_rename() {
-    let repo = repo();
-    let root = repo.0.join("repo");
-    let tree = create(&root, "managed-renamed", "main", false).unwrap();
-    let path = Path::new(&tree.path);
-    git(path, &["branch", "-m", "user-renamed-branch"]).unwrap();
-    let store = SessionStore::open_in_memory().unwrap();
-    let conn = store.lock_conn().unwrap();
-    conn.execute("INSERT INTO sessions(id,cwd,harness,model,runtime_mode,title,created_at,updated_at,worktree_cwd,workspace_id,workspace_revision)
-        VALUES('managed-session',?1,'codex','m','supervised','Retain',1,1,?2,'owned-workspace',1)",
-        rusqlite::params![path_to_js(&root),tree.path]).unwrap();
-    assert!(assert_legacy_workspace(&conn, path).is_err());
-    assert!(removal_review(&conn, &root, path, false, false).is_err());
-    assert!(remove_with_sessions(|| Ok(&**conn), &root, path, true, true).is_err());
-    assert!(path.exists());
-    assert!(git(&root, &["rev-parse", "refs/heads/user-renamed-branch"]).is_ok());
-    let legacy = create(&root, "genuine-legacy", "main", false).unwrap();
-    assert!(assert_legacy_workspace(&conn, Path::new(&legacy.path)).is_ok());
 }
 
 #[test]
@@ -613,9 +496,9 @@ fn removal_recovery_finishes_a_gone_worktree_whose_branch_was_deleted() {
     let root = repo.0.join("repo");
     let tree = create(&root, "gone-branch", "main", false).unwrap();
     let path = Path::new(&tree.path);
-    let journal = removal_journal_directory(&root).unwrap();
-    std::fs::create_dir_all(&journal).unwrap();
-    let receipt = journal.join("interrupted.json");
+    let journal_dir = removal_journal_directory(&root).unwrap();
+    std::fs::create_dir_all(&journal_dir).unwrap();
+    let receipt = journal_dir.join("interrupted.json");
     let saved = NativeRemovalJournal {
         path: tree.path.clone(),
         branch: "gone-branch".into(),
@@ -626,21 +509,11 @@ fn removal_recovery_finishes_a_gone_worktree_whose_branch_was_deleted() {
     git_checked(&root, &["worktree", "remove", "--force", "--", &tree.path]).unwrap();
     git_checked(&root, &["branch", "-D", "gone-branch"]).unwrap();
     assert!(!path.exists());
-    let store = SessionStore::open_in_memory().unwrap();
-    let conn = store.lock_conn().unwrap();
-    let journal_row = serde_json::json!({ "project_cwd": path_to_js(&root), "sessions": [] });
-    conn.execute(
-        "INSERT INTO worktree_removals (path, sessions_json) VALUES (?1, ?2)",
-        rusqlite::params![tree.path, journal_row.to_string()],
-    )
-    .unwrap();
-    reconcile_removals(&conn).unwrap();
-    let pending: i64 = conn
-        .query_row("SELECT COUNT(*) FROM worktree_removals", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
-    assert_eq!(pending, 0);
+    let file = journal();
+    prepare_removal(&file, path, &path_to_js(&root)).unwrap();
+    reconcile_removals(&file).unwrap();
+    assert!(pending_removals(&file).unwrap().is_empty());
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
     assert!(!receipt.exists());
 }
 
@@ -759,403 +632,47 @@ fn removal_preflight_is_read_only_and_rejects_blockers() {
 }
 
 #[test]
-fn references_include_archived_sessions_and_directly_opened_worktrees() {
-    let repo = repo();
-    let root = repo.0.join("repo");
-    let tree = create(&root, "feature", "main", false).unwrap();
-    let store = SessionStore::open_in_memory().unwrap();
-    let conn = store.lock_conn().unwrap();
-    for (id, cwd, worktree, archived) in [
-        ("shared", path_to_js(&root), Some(tree.path.clone()), 0),
-        ("archived", path_to_js(&root), Some(tree.path.clone()), 1),
-        ("direct", tree.path.clone(), None, 0),
-        ("main", path_to_js(&root), None, 0),
-    ] {
-        conn.execute(
-            "INSERT INTO sessions (id, cwd, harness, model, runtime_mode, title, blocks_json, created_at, updated_at, worktree_cwd, archived) VALUES (?1, ?2, 'codex', 'test', 'supervised', 'Test', '[]', 0, 0, ?3, ?4)",
-            rusqlite::params![id, cwd, worktree, archived],
-        ).unwrap();
-    }
-    let mut ids = session_ids(&conn, Path::new(&tree.path)).unwrap();
-    ids.sort();
-    assert_eq!(ids, vec!["archived", "direct", "shared"]);
-    assert!(!contains_working_dir(
-        &root,
-        &PathBuf::from(format!("{}-other", root.display()))
-    ));
-}
-
-#[test]
-fn removal_preserves_shared_archived_and_direct_sessions() {
-    let repo = repo();
-    let root = repo.0.join("repo").canonicalize().unwrap();
-    let tree = create(&root, "feature", "main", false).unwrap();
-    let path = Path::new(&tree.path);
-    let store = SessionStore::open_in_memory().unwrap();
-    let conn = store.lock_conn().unwrap();
-    let blocks = r#"[{"id":"u","role":"user","text":"Keep my conversation"}]"#;
-    for (id, cwd, worktree, archived) in [
-        ("shared", path_to_js(&root), Some(tree.path.clone()), 0),
-        ("archived", path_to_js(&root), Some(tree.path.clone()), 1),
-        ("direct", tree.path.clone(), None, 0),
-        ("main", path_to_js(&root), None, 0),
-    ] {
-        conn.execute(
-            "INSERT INTO sessions (id, cwd, harness, model, runtime_mode, title, blocks_json, created_at, updated_at, worktree_cwd, archived, branch, provider_session_id) VALUES (?1, ?2, 'codex', 'test', 'supervised', 'Keep title', ?3, 10, 20, ?4, ?5, 'feature', 'provider')",
-            rusqlite::params![id, cwd, blocks, worktree, archived],
-        ).unwrap();
-    }
-    assert!(remove_with_sessions(|| Ok(&**conn), &root, path, true, false).is_err());
-    // An actual Git removal failure must roll back the database changes.
-    std::fs::write(path.join("dirty"), "uncommitted").unwrap();
-    assert!(remove_with_sessions(|| Ok(&**conn), &root, path, false, true).is_err());
-    assert_eq!(session_ids(&conn, path).unwrap().len(), 3);
-    let mut removed = remove_with_sessions(|| Ok(&**conn), path, path, true, true).unwrap();
-    removed.session_ids.sort();
-    assert_eq!(removed.session_ids, vec!["archived", "direct", "shared"]);
-    // Git omits the verbatim prefix added by canonicalize() on Windows.
-    assert!(same_path(Path::new(&removed.project_cwd), &root));
-    assert!(!path.exists());
-    assert!(session_ids(&conn, path).unwrap().is_empty());
-    for id in &removed.session_ids {
-        let row: (String, String, String, i64, i64, i64, Option<String>, Option<String>, String) = conn.query_row(
-            "SELECT cwd, title, blocks_json, created_at, updated_at, worktree_removed, branch, provider_session_id, worktree_cwd FROM sessions WHERE id = ?1", [id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?)),
-        ).unwrap();
-        let expected_cwd = if id == "direct" {
-            removed.project_cwd.clone()
-        } else {
-            path_to_js(&root)
-        };
-        assert_eq!(
-            row,
-            (
-                expected_cwd,
-                "Keep title".into(),
-                blocks.into(),
-                10,
-                20,
-                1,
-                None,
-                None,
-                tree.path.clone()
-            )
-        );
-    }
-    let archived: bool = conn
-        .query_row(
-            "SELECT archived FROM sessions WHERE id = 'archived'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert!(archived);
-    let main_removed: bool = conn
-        .query_row(
-            "SELECT worktree_removed FROM sessions WHERE id = 'main'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert!(!main_removed);
-    assert!(git(&root, &["rev-parse", "--verify", "refs/heads/feature"]).is_ok());
-}
-
-#[test]
 fn startup_recovers_interruptions_before_and_after_git_removal() {
-    type StoredContext = (
-        String,
-        Option<String>,
-        bool,
-        Option<String>,
-        Option<String>,
-        Option<i64>,
-        Option<i64>,
-    );
     for git_removed in [false, true] {
         let repo = repo();
         let root = repo.0.join("repo");
         let tree = create(&root, "feature", "main", false).unwrap();
         let main = list(&root).unwrap().remove(0).path;
-        let db = repo.0.join("sessions.db");
-        {
-            let store = SessionStore::open(db.clone()).unwrap();
-            let conn = store.lock_conn().unwrap();
-            conn.execute(
-                "INSERT INTO sessions (id, cwd, harness, model, runtime_mode, title, created_at, updated_at, branch, provider_session_id, context_used, context_window)
-                 VALUES ('s1', ?1, 'codex', 'test', 'supervised', 'Keep title', 10, 20, 'feature', 'provider', 12, 100)",
-                [&tree.path],
-            ).unwrap();
-            conn.execute(
-                "INSERT INTO in_flight_sessions VALUES ('s1', ?1, 3)",
-                [&tree.path],
-            )
-            .unwrap();
-            prepare_removal(&conn, Path::new(&tree.path), &main, &["s1".into()]).unwrap();
-            if git_removed {
-                remove(&root, Path::new(&tree.path), true).unwrap();
-            }
-            // Drop the connection without finalizing, as on process exit.
-        }
-        let store = SessionStore::open(db).unwrap();
-        let conn = store.lock_conn().unwrap();
-        // Opening only fences the worktree; Git recovery runs after launch.
-        let deferred: i64 = conn
-            .query_row("SELECT COUNT(*) FROM worktree_removals", [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert_eq!(deferred, 1);
-        reconcile_removals(&conn).unwrap();
-        let state: StoredContext = conn.query_row(
-            "SELECT cwd, worktree_cwd, worktree_removed, branch, provider_session_id, context_used, context_window FROM sessions WHERE id = 's1'", [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?)),
-        ).unwrap();
+        let file = journal();
+        prepare_removal(&file, Path::new(&tree.path), &main).unwrap();
         if git_removed {
-            assert_eq!(state, (main, Some(tree.path), true, None, None, None, None));
+            remove(&root, Path::new(&tree.path), true).unwrap();
+        }
+        // The journal entry survives the interruption, as after process exit.
+        assert_eq!(pending_removals(&file).unwrap().len(), 1);
+        reconcile_removals(&file).unwrap();
+        if git_removed {
+            assert!(!Path::new(&tree.path).exists());
         } else {
-            assert_eq!(
-                state,
-                (
-                    tree.path.clone(),
-                    None,
-                    false,
-                    Some("feature".into()),
-                    Some("provider".into()),
-                    Some(12),
-                    Some(100)
-                )
-            );
-            let in_flight: (String, i64) = conn
-                .query_row(
-                    "SELECT cwd, sort_index FROM in_flight_sessions WHERE session_id = 's1'",
-                    [],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )
-                .unwrap();
-            assert_eq!(in_flight, (tree.path, 3));
+            // An untouched, still registered worktree is left for an explicit retry.
+            assert!(Path::new(&tree.path).exists());
         }
-        let count: i64 = conn
-            .query_row("SELECT COUNT(*) FROM worktree_removals", [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert_eq!(count, 0);
+        assert!(pending_removals(&file).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
     }
 }
 
 #[test]
-fn database_failures_keep_worktree_and_session_state_consistent() {
-    let repo = repo();
-    let root = repo.0.join("repo");
-    let tree = create(&root, "feature", "main", false).unwrap();
-    let store = SessionStore::open_in_memory().unwrap();
-    let conn = store.lock_conn().unwrap();
-    conn.execute(
-        "INSERT INTO sessions (id, cwd, harness, model, runtime_mode, title, created_at, updated_at)
-         VALUES ('s1', ?1, 'codex', 'test', 'supervised', 'Keep title', 10, 20)",
-        [&tree.path],
-    ).unwrap();
-    conn.execute_batch(
-        "CREATE TRIGGER fail_prepare BEFORE INSERT ON worktree_removals
-         BEGIN SELECT RAISE(ABORT, 'journal unavailable'); END;",
-    )
-    .unwrap();
-    assert!(
-        remove_with_sessions(|| Ok(&**conn), &root, Path::new(&tree.path), true, true).is_err()
-    );
-    assert!(Path::new(&tree.path).exists());
-    assert_eq!(session_ids(&conn, Path::new(&tree.path)).unwrap(), ["s1"]);
-    conn.execute_batch("DROP TRIGGER fail_prepare").unwrap();
-    conn.execute_batch(
-        "CREATE TRIGGER fail_cleanup BEFORE DELETE ON worktree_removals
-         BEGIN SELECT RAISE(ABORT, 'cleanup unavailable'); END;",
-    )
-    .unwrap();
-    let removed =
-        remove_with_sessions(|| Ok(&**conn), &root, Path::new(&tree.path), true, true).unwrap();
-    assert_eq!(removed.session_ids, ["s1"]);
-    assert!(!Path::new(&tree.path).exists());
-    let detached: bool = conn
-        .query_row(
-            "SELECT worktree_removed FROM sessions WHERE id = 's1'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert!(detached);
-    let pending: i64 = conn
-        .query_row("SELECT COUNT(*) FROM worktree_removals", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
-    assert_eq!(pending, 1);
-    conn.execute_batch("DROP TRIGGER fail_cleanup").unwrap();
-    reconcile_removals(&conn).unwrap();
-    let detached: bool = conn
-        .query_row(
-            "SELECT worktree_removed FROM sessions WHERE id = 's1'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert!(detached);
-}
-
-#[test]
-fn worktree_removal_releases_session_store_during_filesystem_removal() {
-    struct Probe<'a> {
-        conn: StoreConn<'a>,
-        existed: bool,
-        path: &'a Path,
-        spanned: &'a std::cell::Cell<bool>,
-    }
-    impl std::ops::Deref for Probe<'_> {
-        type Target = rusqlite::Connection;
-        fn deref(&self) -> &rusqlite::Connection {
-            &self.conn
-        }
-    }
-    impl Drop for Probe<'_> {
-        fn drop(&mut self) {
-            if self.existed && !self.path.exists() {
-                self.spanned.set(true);
-            }
-        }
-    }
-    let repo = repo();
-    let root = repo.0.join("repo");
-    let tree = create(&root, "short-locks", "main", false).unwrap();
-    let path = Path::new(&tree.path);
-    let store = SessionStore::open_in_memory().unwrap();
-    let spanned = std::cell::Cell::new(false);
-    let locks = std::cell::Cell::new(0);
-    remove_with_sessions(
-        || {
-            locks.set(locks.get() + 1);
-            Ok(Probe {
-                conn: store.lock_conn().map(StoreConn)?,
-                existed: path.exists(),
-                path,
-                spanned: &spanned,
-            })
-        },
-        &root,
-        path,
-        true,
-        true,
-    )
-    .unwrap();
-    assert!(!path.exists());
-    assert!(
-        !spanned.get(),
-        "a session store lock spanned the directory removal"
-    );
-    assert!(locks.get() >= 3);
-}
-
-#[test]
-fn startup_defers_removal_recovery_and_keeps_unlistable_rows_pending() {
+fn startup_keeps_unlistable_removals_pending() {
     let repo = repo();
     let missing_root = repo.0.join("moved-project");
     let blocked = repo.0.join("orphan-worktree");
     std::fs::create_dir_all(blocked.join(".git")).unwrap();
-    let legacy = repo.0.join("legacy-worktree");
-    let database = repo.0.join("startup-recovery.db");
-    {
-        let store = SessionStore::open(database.clone()).unwrap();
-        let conn = store.lock_conn().unwrap();
-        let current = serde_json::json!({
-            "project_cwd": path_to_js(&missing_root),
-            "sessions": [],
-        });
-        conn.execute(
-            "INSERT INTO worktree_removals (path, sessions_json) VALUES (?1, ?2), (?3, '[]'), ('bad', 'not json')",
-            rusqlite::params![path_to_js(&blocked), current.to_string(), path_to_js(&legacy)],
-        )
-        .unwrap();
-    }
-    // Opening must neither run Git nor fail on an unreachable project root or
-    // a corrupt journal; it only fences process starts in pending worktrees.
-    let store = SessionStore::open(database).unwrap();
-    assert!(crate::worktree_lifecycle::reserve_spawn(&blocked).is_err());
-    let conn = store.lock_conn().unwrap();
-    let pending = |conn: &rusqlite::Connection| -> Vec<String> {
-        conn.prepare("SELECT path FROM worktree_removals ORDER BY path")
-            .unwrap()
-            .query_map([], |row| row.get(0))
-            .unwrap()
-            .collect::<rusqlite::Result<_>>()
-            .unwrap()
-    };
-    assert_eq!(pending(&conn).len(), 3);
-    // The deferred pass settles what it can and leaves the rest for a retry.
-    reconcile_removals(&conn).unwrap();
-    let mut expected = vec![path_to_js(&blocked), "bad".to_string()];
-    expected.sort();
-    assert_eq!(pending(&conn), expected);
-    assert!(crate::worktree_lifecycle::reserve_spawn(&blocked).is_err());
-}
-#[test]
-fn live_editor_registry_allows_cleanup_before_the_first_report() {
-    let store = SessionStore::open_in_memory().unwrap();
-    let buffers = crate::native_workspace::editor_buffers::EditorBuffers::default();
-    let terminals = crate::pty::PtyHost::new();
-    let agents = crate::harness::HarnessHost::new();
-    let check = || {
-        managed_cleanup_local_check(
-            &store,
-            &terminals,
-            &agents,
-            &buffers,
-            "workspace",
-            Path::new("/fixture"),
-        )
-    };
-    assert!(check().is_ok());
-    buffers.report(
-        "main",
-        &serde_json::from_value::<Vec<_>>(serde_json::json!([
-            {"path":"/fixture-sibling/dirty.txt","dirty":true},
-            {"path":"/fixture/clean.txt","dirty":false}
-        ]))
-        .unwrap(),
+    let file = journal();
+    prepare_removal(&file, &blocked, &path_to_js(&missing_root)).unwrap();
+    assert_eq!(pending_removals(&file).unwrap().len(), 1);
+    // The pass settles what it can and leaves an unreachable project for a retry.
+    reconcile_removals(&file).unwrap();
+    assert_eq!(
+        pending_removals(&file).unwrap(),
+        [(path_to_js(&blocked), path_to_js(&missing_root))]
     );
-    assert!(check().is_ok());
-    buffers.report(
-        "secondary",
-        &serde_json::from_value::<Vec<_>>(serde_json::json!([
-            {"path":"/fixture/dirty.txt","dirty":true}
-        ]))
-        .unwrap(),
-    );
-    assert!(check().unwrap_err().contains("unsaved workspace files"));
-    buffers.clear("secondary");
-    assert!(check().is_ok());
-}
-
-#[test]
-fn local_removal_refuses_unsaved_editors_of_any_window() {
-    use crate::native_workspace::editor_buffers::EditorBuffers;
-    use crate::native_workspace::BufferState;
-    let editors = EditorBuffers::default();
-    let tree = std::path::Path::new("/repo-trees/feature");
-    assert!(refuse_unsaved_editors(&editors, tree).is_ok());
-    editors.report(
-        "second-window",
-        &[serde_json::from_value::<BufferState>(
-            serde_json::json!({"path": "/repo-trees/feature/README.md", "dirty": true}),
-        )
-        .unwrap()],
-    );
-    assert!(refuse_unsaved_editors(&editors, tree)
-        .unwrap_err()
-        .contains("unsaved files"));
-    assert!(
-        refuse_unsaved_editors(&editors, std::path::Path::new("/repo-trees/feature-2")).is_ok()
-    );
-    editors.clear("second-window");
-    assert!(refuse_unsaved_editors(&editors, tree).is_ok());
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
 }
 
 fn branch_exists(root: &Path, branch: &str) -> bool {
@@ -1176,17 +693,7 @@ fn delete_branch_removes_a_merged_branch_after_removal() {
     let repo = repo();
     let root = repo.0.join("repo");
     let tree = create(&root, "merged-branch", "main", false).unwrap();
-    let store = SessionStore::open_in_memory().unwrap();
-    let conn = store.lock_conn().unwrap();
-    let removed = remove_with_branch(
-        || Ok(&**conn),
-        &root,
-        Path::new(&tree.path),
-        true,
-        true,
-        true,
-    )
-    .unwrap();
+    let removed = remove_with_branch(&journal(), &root, Path::new(&tree.path), true, true).unwrap();
     assert!(!Path::new(&tree.path).exists());
     assert!(!branch_exists(&root, "merged-branch"));
     assert!(removed.branch_notice.is_none());
@@ -1211,17 +718,7 @@ fn delete_branch_keeps_an_unmerged_branch_and_reports() {
         ],
     )
     .unwrap();
-    let store = SessionStore::open_in_memory().unwrap();
-    let conn = store.lock_conn().unwrap();
-    let removed = remove_with_branch(
-        || Ok(&**conn),
-        &root,
-        Path::new(&tree.path),
-        true,
-        true,
-        true,
-    )
-    .unwrap();
+    let removed = remove_with_branch(&journal(), &root, Path::new(&tree.path), true, true).unwrap();
     assert!(!Path::new(&tree.path).exists());
     assert!(branch_exists(&root, "unmerged-branch"));
     assert!(removed.branch_notice.is_some());
@@ -1232,19 +729,28 @@ fn removal_keeps_the_branch_by_default() {
     let repo = repo();
     let root = repo.0.join("repo");
     let tree = create(&root, "kept-branch", "main", false).unwrap();
-    let store = SessionStore::open_in_memory().unwrap();
-    let conn = store.lock_conn().unwrap();
-    let removed = remove_with_branch(
-        || Ok(&**conn),
-        &root,
-        Path::new(&tree.path),
-        true,
-        true,
-        false,
-    )
-    .unwrap();
+    let removed =
+        remove_with_branch(&journal(), &root, Path::new(&tree.path), true, false).unwrap();
     assert!(branch_exists(&root, "kept-branch"));
     assert!(removed.branch_notice.is_none());
+}
+
+#[test]
+fn removal_journal_is_idempotent_removable_and_reports_corruption() {
+    let file = journal();
+    let dir = file.parent().unwrap().to_path_buf();
+    let path = dir.join("worktree");
+    prepare_removal(&file, &path, "/first-project").unwrap();
+    prepare_removal(&file, &path, "/second-project").unwrap();
+    assert_eq!(
+        pending_removals(&file).unwrap(),
+        [(path_to_js(&path), "/first-project".to_string())]
+    );
+    finish_removal(&file, &path_to_js(&path)).unwrap();
+    assert!(pending_removals(&file).unwrap().is_empty());
+    std::fs::write(&file, "not json").unwrap();
+    assert!(pending_removals(&file).unwrap_err().contains("corrupt"));
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]

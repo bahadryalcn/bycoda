@@ -1,12 +1,12 @@
-//! Explicit personal group binding. Lock order is connection store, then SQLite.
-use crate::{
-    remote, server_inventory, session_store::SessionStore, ssh_group_defaults as groups,
-    ssh_security::SshEndpoint,
-};
+//! Explicit personal group binding. Lock order is connection store, then group file.
+use crate::{remote, server_inventory, ssh_group_defaults as groups, ssh_security::SshEndpoint};
 use serde::Serialize;
 use serde_json::Value;
-use std::{path::PathBuf, sync::Mutex};
-use tauri::{AppHandle, Emitter, Manager, State};
+use std::{
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
+use tauri::{AppHandle, Emitter, State};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -33,20 +33,19 @@ fn effective(
     record: &Value,
     inheritance: Option<&groups::Inheritance>,
 ) -> Result<groups::Effective, String> {
-    effective_with(&app.state::<SessionStore>(), record, inheritance)
+    effective_with(&groups::file_path(app)?, record, inheritance)
 }
 
 fn effective_with(
-    store: &SessionStore,
+    groups_path: &Path,
     record: &Value,
     inheritance: Option<&groups::Inheritance>,
 ) -> Result<groups::Effective, String> {
     let base = server_inventory::project(record)?
         .ssh_endpoint
         .ok_or("Group defaults require a personal SSH connection")?;
-    let conn = store.lock_conn()?;
     let group = inheritance
-        .map(|binding| groups::get(&conn, &binding.group_id))
+        .map(|binding| groups::get(groups_path, &binding.group_id))
         .transpose()?
         .flatten();
     let resolved = groups::resolve(&base, inheritance, group.as_ref())?;
@@ -102,37 +101,32 @@ pub(crate) fn runtime_endpoint(resolved: groups::Effective) -> SshEndpoint {
 
 #[tauri::command(async)]
 pub(crate) fn ssh_group_defaults_list(
-    state: State<'_, SessionStore>,
+    app: AppHandle,
 ) -> Result<Vec<groups::GroupDefaults>, String> {
-    let conn = state.lock_conn()?;
-    groups::list(&conn)
+    groups::list(&groups::file_path(&app)?)
 }
 
 #[tauri::command(async)]
 pub(crate) fn ssh_group_defaults_save(
     app: AppHandle,
-    window: tauri::Window,
     connections: State<'_, remote::RemoteConnections>,
-    state: State<'_, SessionStore>,
     profile: groups::GroupDefaults,
     expected_revision: Option<u64>,
 ) -> Result<groups::GroupDefaults, String> {
-    crate::native_window_lifecycle::persistence_write(&window, || {
-        group_defaults_save_with(
-            connections.store.as_ref(),
-            &state,
-            profile,
-            expected_revision,
-            || {
-                let _ = app.emit("server-inventory-changed", ());
-            },
-        )
-    })
+    group_defaults_save_with(
+        connections.store.as_ref(),
+        &groups::file_path(&app)?,
+        profile,
+        expected_revision,
+        || {
+            let _ = app.emit("server-inventory-changed", ());
+        },
+    )
 }
 
 fn group_defaults_save_with(
     connections: &Mutex<()>,
-    state: &SessionStore,
+    groups_path: &Path,
     profile: groups::GroupDefaults,
     expected_revision: Option<u64>,
     notify: impl FnOnce(),
@@ -140,9 +134,7 @@ fn group_defaults_save_with(
     let guard = connections
         .lock()
         .map_err(|_| "Connection store is locked")?;
-    let conn = state.lock_conn()?;
-    let saved = groups::save_cas(&conn, &profile, expected_revision)?;
-    drop(conn);
+    let saved = groups::save_cas(groups_path, &profile, expected_revision)?;
     drop(guard);
     notify();
     Ok(saved)
@@ -151,29 +143,25 @@ fn group_defaults_save_with(
 #[tauri::command(async)]
 pub(crate) fn ssh_group_defaults_remove(
     app: AppHandle,
-    window: tauri::Window,
     connections: State<'_, remote::RemoteConnections>,
-    state: State<'_, SessionStore>,
     id: String,
     expected_revision: u64,
 ) -> Result<(), String> {
-    crate::native_window_lifecycle::persistence_write(&window, || {
-        group_defaults_remove_with(
-            connections.store.as_ref(),
-            &state,
-            || remote::store_path(&app),
-            id,
-            expected_revision,
-            || {
-                let _ = app.emit("server-inventory-changed", ());
-            },
-        )
-    })
+    group_defaults_remove_with(
+        connections.store.as_ref(),
+        &groups::file_path(&app)?,
+        || remote::store_path(&app),
+        id,
+        expected_revision,
+        || {
+            let _ = app.emit("server-inventory-changed", ());
+        },
+    )
 }
 
 fn group_defaults_remove_with(
     connections: &Mutex<()>,
-    state: &SessionStore,
+    groups_path: &Path,
     path: impl FnOnce() -> Result<PathBuf, String>,
     id: String,
     expected_revision: u64,
@@ -191,9 +179,7 @@ fn group_defaults_remove_with(
     }) {
         return Err("This SSH defaults group is still used by a connection".into());
     }
-    let conn = state.lock_conn()?;
-    groups::delete_cas(&conn, &id, expected_revision)?;
-    drop(conn);
+    groups::delete_cas(groups_path, &id, expected_revision)?;
     drop(guard);
     notify();
     Ok(())
@@ -232,29 +218,26 @@ pub(crate) fn server_ssh_configuration_preview(
 #[tauri::command(async)]
 pub(crate) fn server_ssh_inheritance_set(
     app: AppHandle,
-    window: tauri::Window,
     connections: State<'_, remote::RemoteConnections>,
     connection_id: String,
     inheritance: Option<groups::Inheritance>,
     expected_inheritance: Option<groups::Inheritance>,
     expected_configuration_digest: String,
 ) -> Result<(), String> {
-    crate::native_window_lifecycle::persistence_write(&window, || {
-        inheritance_set_with(
-            connections.store.as_ref(),
-            &app.state::<SessionStore>(),
-            || remote::store_path(&app),
-            ReviewedInheritanceChange {
-                connection_id,
-                inheritance,
-                expected_inheritance,
-                expected_configuration_digest,
-            },
-            || {
-                let _ = app.emit("server-inventory-changed", ());
-            },
-        )
-    })
+    inheritance_set_with(
+        connections.store.as_ref(),
+        &groups::file_path(&app)?,
+        || remote::store_path(&app),
+        ReviewedInheritanceChange {
+            connection_id,
+            inheritance,
+            expected_inheritance,
+            expected_configuration_digest,
+        },
+        || {
+            let _ = app.emit("server-inventory-changed", ());
+        },
+    )
 }
 
 struct ReviewedInheritanceChange {
@@ -266,7 +249,7 @@ struct ReviewedInheritanceChange {
 
 fn inheritance_set_with(
     connections: &Mutex<()>,
-    state: &SessionStore,
+    groups_path: &Path,
     path: impl FnOnce() -> Result<PathBuf, String>,
     change: ReviewedInheritanceChange,
     notify: impl FnOnce(),
@@ -282,7 +265,7 @@ fn inheritance_set_with(
             record.get("id").and_then(Value::as_str) == Some(change.connection_id.as_str())
         })
         .ok_or("Server no longer exists")?;
-    let configuration = effective_with(state, record, change.inheritance.as_ref())?;
+    let configuration = effective_with(groups_path, record, change.inheritance.as_ref())?;
     apply_reviewed_binding(
         record,
         change.inheritance,
@@ -316,9 +299,6 @@ fn apply_reviewed_binding(
         serde_json::to_value(inheritance).map_err(|_| "Invalid SSH inheritance binding")?;
     Ok(())
 }
-
-#[cfg(test)]
-mod admission_tests;
 
 #[cfg(test)]
 mod tests {

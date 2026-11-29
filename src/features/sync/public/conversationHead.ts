@@ -1,1 +1,6 @@
-export { parseHead, type ConversationHead } from "../model/conversationHead";
+export {
+  headOfDigests,
+  parseHead,
+  sameHead,
+  type ConversationHead,
+} from "../model/conversationHead";

@@ -18,7 +18,6 @@ export type { LiveSessionInfo } from "./model/recentSessions";
 export type * as projectlessApi from "./public/projectless";
 export type * as catalogTextApi from "./public/catalogText";
 export type {
-  AdoptedDivergence,
   Attachment,
   Block,
   ComposerTurnOptions,

@@ -22,7 +22,6 @@ import type { WorkspaceRpcRequest } from "../workspaces/workspace-rpc-contracts"
 import type { ServerBindings } from "./bindings";
 import type { OwnerRpcRequest } from "./owner-rpc-context";
 import { assertNotCrewManaged } from "../crews/crew-managed-session";
-import { requestingDeviceName } from "../desktop/remoteActivity";
 import { recordRemoteActivity } from "./remote-activity-record";
 import { clientMessageCommand } from "../sessions/client-message-id";
 import { clientMessageQueue } from "../sessions/client-message-queue";
@@ -44,29 +43,18 @@ export async function handleSessionsRpc(
     | "engine"
     | "inHost"
     | "sessionService"
-    | "adopt"
     | "startWorkspaceActivity"
     | "desktop"
     | "pushNotifications"
-    | "desktopDelete"
     | "remoteActivity"
     | "invalidateSessionCopies"
     | "sessionQueues"
     | "handoffHistory"
     | "commandService"
     | "withinBeat"
-    | "desktopCommandDelivery"
-    | "renewRunLeases"
-    | "heartbeatEffects"
     | "providerInbox"
     | "hostNotes"
-    | "adoptedChanges"
-    | "renewQueueLeases"
-    | "runLeases"
-    | "queueDrainer"
-    | "queueSessionKnown"
-    | "writerTransfers"
-    | "hostRuns"
+    | "sessionReminders"
     | "sessionQueueService"
     | "attachmentOwnership"
     | "readSessionView"
@@ -257,7 +245,6 @@ export async function handleSessionsRpc(
           authorityGeneration,
         );
       } else {
-        if (authorityGeneration === undefined) await dependencies.adopt(sessionId);
         if (typeof request.params.desiredPinned !== "boolean") throw new Error("Invalid pin value");
         const expectedVersion = SafeCounterSchema.parse(request.params.expectedVersion);
         const desiredPinned = request.params.desiredPinned;
@@ -285,7 +272,6 @@ export async function handleSessionsRpc(
           ? undefined
           : SafeCounterSchema.min(1).parse(request.params.authorityGeneration);
       await dependencies.engine.store.assertAuthority(sessionId, authorityGeneration);
-      if (authorityGeneration === undefined) await dependencies.adopt(sessionId);
       const current = await dependencies.engine.store.session(sessionId);
       if (current.projectId !== request.params.projectId)
         throw new Error("Session does not belong to this project");
@@ -390,8 +376,6 @@ export async function handleSessionsRpc(
           console.warn("Session delete proceeds without a workspace activity:", error);
         }
       }
-      let admittedHost: boolean | undefined;
-      let admittedDesktopCwd: string | undefined;
       let admittedWorkspaceId: string | undefined;
       let admittedGeneration: number | undefined;
       let deletionIdentityCaptured = false;
@@ -407,116 +391,25 @@ export async function handleSessionsRpc(
           admittedGeneration = currentGeneration;
           if (authorityGeneration === undefined) authorityGeneration = currentGeneration;
         }
-        if (hostPresent) {
-          await dependencies.engine.store.assertAuthority(sessionId, authorityGeneration);
-          const current = await dependencies.engine.store.session(sessionId);
-          if (current.projectId !== request.params.projectId)
-            throw new Error("Session does not belong to this project");
-          if (deletionIdentityCaptured && current.session.workspaceId !== admittedWorkspaceId)
-            throw new Error("Session workspace changed; refresh before deleting");
-          admittedWorkspaceId = current.session.workspaceId;
+        if (!hostPresent) {
+          if (deletionIdentityCaptured)
+            throw new Error("Session identity changed; refresh before deleting");
+          throw new Error("Session not found on this machine");
         }
-        const currentCwd = (await dependencies.desktop.projectCwdAsync(sessionId)) ?? undefined;
-        if (
-          deletionIdentityCaptured &&
-          (admittedHost !== hostPresent ||
-            !!admittedDesktopCwd !== !!currentCwd ||
-            (admittedDesktopCwd &&
-              currentCwd &&
-              !dependencies.desktop.samePath(admittedDesktopCwd, currentCwd)))
-        )
-          throw new Error("Session identity changed; refresh before deleting");
-        admittedHost = hostPresent;
-        admittedDesktopCwd = currentCwd;
+        await dependencies.engine.store.assertAuthority(sessionId, authorityGeneration);
+        const current = await dependencies.engine.store.session(sessionId);
+        if (current.projectId !== request.params.projectId)
+          throw new Error("Session does not belong to this project");
+        if (deletionIdentityCaptured && current.session.workspaceId !== admittedWorkspaceId)
+          throw new Error("Session workspace changed; refresh before deleting");
+        admittedWorkspaceId = current.session.workspaceId;
         deletionIdentityCaptured = true;
-        if (currentCwd) {
-          const project = (await dependencies.engine.store.projects()).find((p) =>
-            dependencies.desktop.samePath(p.cwd, currentCwd),
-          );
-          if (!project || project.id !== request.params.projectId)
-            throw new Error("Session does not belong to this project");
-          if ((await dependencies.desktop.stampAsync(sessionId))?.running)
-            throw new Error("Stop this session before deleting it");
-        } else if (!hostPresent) throw new Error("Session not found on this machine");
         if (managedSession) await dependencies.managed.assertWritable(managedSession.id);
       };
       try {
         request.result = await dependencies.engine.withRetiredProviderWriterForDeletion(
           sessionId,
           async () => {
-            const cwd = await dependencies.desktop.projectCwdAsync(sessionId);
-            if (cwd) {
-              const project = (await dependencies.engine.store.projects()).find((p) =>
-                dependencies.desktop.samePath(p.cwd, cwd),
-              );
-              if (!project || project.id !== request.params.projectId)
-                throw new Error("Session does not belong to this project");
-              if (
-                (await dependencies.inHost(sessionId)) &&
-                (await dependencies.engine.store.session(sessionId)).projectId !== project.id
-              )
-                throw new Error("Session does not belong to this project");
-              if (
-                (await dependencies.desktop.stampAsync(sessionId))?.running ||
-                // A stored "running" with no live Host run is stale, not a blocker.
-                (dependencies.engine.hasActiveRun(sessionId) &&
-                  (await dependencies.engine.store.sessionStateMetadata(sessionId))?.status ===
-                    "running")
-              )
-                throw new Error("Stop this session before deleting it");
-              await admittedDelete();
-              await dependencies.desktopDelete.request(
-                sessionId,
-                cwd,
-                async () => await dependencies.engine.store.authenticated(request.token),
-                await requestingDeviceName(dependencies.engine.store, request.token),
-              );
-              if (await dependencies.desktop.projectCwdAsync(sessionId))
-                throw new Error(
-                  "The desktop did not remove this conversation. Refresh the list before retrying.",
-                );
-              // An adopted transcript must go too, or it would reappear in the list.
-              if (!(await dependencies.engine.store.authenticated(request.token)))
-                throw new Error("Authentication expired");
-              if (
-                (await dependencies.engine.store.currentAuthorityGeneration(sessionId)) !==
-                admittedGeneration
-              )
-                throw new Error("Session authority changed; refresh before deleting");
-              let historyCwd = cwd;
-              let deletedVisualIds: string[] = [];
-              if (await dependencies.inHost(sessionId)) {
-                await dependencies.engine.store.assertAuthority(sessionId, authorityGeneration);
-                const current = await dependencies.engine.store.session(sessionId);
-                historyCwd = current.session.cwd || cwd;
-                if (current.projectId !== project.id)
-                  throw new Error("Session does not belong to this project");
-                deletedVisualIds = inlineVisualIds(current.session);
-                await dependencies.engine.store.deleteSession(sessionId, authorityGeneration, {
-                  staleRunning: !dependencies.engine.hasActiveRun(sessionId),
-                });
-                await retireDeletedSessionVisuals(
-                  dependencies.engine.store,
-                  dirname(dependencies.engine.store.attachmentDir),
-                  deletedVisualIds,
-                ).catch((error) => console.warn("Deleted session visual files retained:", error));
-              }
-              dependencies.invalidateSessionCopies(sessionId, project.id);
-              await dependencies.sessionQueues.delete(sessionId);
-              await dependencies.handoffHistory
-                .retireSession(sessionId)
-                .catch((error) => console.warn("Deleted session handoff history retained:", error));
-              await dependencies.engine.checkpoints
-                .retireDeletedSessionHistory(sessionId, historyCwd)
-                .then((result) => {
-                  if (result.retainedUnknown)
-                    console.warn(
-                      "Deleted session legacy or unreferenced file history retained; ownership is not proven.",
-                    );
-                })
-                .catch((error) => console.warn("Deleted session file history retained:", error));
-              return { deleted: true };
-            }
             const current = await dependencies.engine.store.session(sessionId);
             if (current.projectId !== request.params.projectId)
               throw new Error("Session does not belong to this project");
@@ -582,39 +475,10 @@ export async function handleSessionsRpc(
       if (request.params.userActive === true) dependencies.assistant.refreshPresenceSoon();
       // One window of one device: each bounded stage runs at most one copy per window.
       const beatOwner = `${request.tokenHash}:${String(request.params.clientId ?? "")}`;
-      // Sequential: an acknowledged command can change the turn the run leases read.
-      const durableCommands = await measure("desktopLive.poll", () =>
-        dependencies.withinBeat(
-          () =>
-            dependencies.desktopCommandDelivery.poll(request.params, () =>
-              assertDomainAuthority(request.domainContext),
-            ),
-          [],
-          { name: "desktopLive.poll", owner: beatOwner },
-        ),
-      );
-      // Renew the reported epoch before queued busy bookkeeping can implicitly
-      // reacquire an expired lease with a new epoch (a false "lost" answer).
-      const renewedRunLeases = await measure("desktopLive.runLeases", () =>
-        dependencies.renewRunLeases(request.params),
-      );
-      await measure("desktopLive.effects", () =>
-        dependencies.withinBeat(() => dependencies.heartbeatEffects, undefined, {
-          name: "desktopLive.effects",
-          owner: beatOwner,
-        }),
-      );
-      // These four touch separate state (deletion replies, provider inbox, adopted
-      // rows, drain leases) and none reads another's writes from this beat, so they
-      // wait on the store together. Each keeps its own bounded wait and fallback.
-      const [deletions, inbox, adopted, queueLeases, hostPush] = await Promise.all([
-        measure("desktopLive.deletions", () =>
-          dependencies.withinBeat(
-            () => dependencies.desktopDelete.beat(beatOwner, request.params.deletions),
-            { jobs: [], acked: [] },
-            { name: "desktopLive.deletions", owner: beatOwner },
-          ),
-        ),
+      // The provider inbox and the push events touch separate state and neither reads the
+      // other's writes from this beat, so they wait on the store together. Each keeps its
+      // own bounded wait and fallback.
+      const [inbox, hostPush] = await Promise.all([
         measure("desktopLive.inbox", () =>
           dependencies.withinBeat(
             () =>
@@ -627,21 +491,6 @@ export async function handleSessionsRpc(
             { name: "desktopLive.inbox", owner: beatOwner },
           ),
         ),
-        measure("desktopLive.adopted", () =>
-          dependencies.withinBeat(
-            () => dependencies.adoptedChanges.changesSince(request.params.adoptedSeq),
-            undefined,
-            { name: "desktopLive.adopted", owner: beatOwner },
-          ),
-        ),
-        // The drain leases a desktop holds: `null` is one it no longer holds, and the
-        // host drains that queue itself.
-        measure("desktopLive.queueLeases", () =>
-          dependencies.withinBeat(() => dependencies.renewQueueLeases(request.params), undefined, {
-            name: "desktopLive.queueLeases",
-            owner: beatOwner,
-          }),
-        ),
         dependencies.withinBeat(
           () => dependencies.pushNotifications.ownedEvents().catch(() => undefined),
           undefined,
@@ -650,73 +499,18 @@ export async function handleSessionsRpc(
       ]);
       request.result = {
         ...beat,
-        commands: [...beat.commands, ...durableCommands],
-        deletions,
         inbox,
         notesRevision: dependencies.hostNotes.revision,
+        // Moves when a reminder is set, cleared or falls due; the desktop re-lists then.
+        remindersRevision: dependencies.sessionReminders.revision,
         // Lets the desktop re-read only the shared queues another computer
         // changed, instead of polling every idle one on a timer.
         queues: dependencies.sessionQueues.changesSince(request.params.queueSeq),
-        // Likewise the adopted conversations whose host copy moved, so the
-        // desktop mirrors them at once instead of polling `sessions.adopted`.
-        adopted,
-        queueLeases,
-        // And its run leases: `null` is a conversation it must stop writing to.
-        runLeases: renewedRunLeases,
         // Changes another device made that the desktop shows a notice for.
         activity: dependencies.remoteActivity.since(request.params.activitySeq),
         // Kinds this Host pushes itself; the desktop skips reporting them to the account.
         hostPush,
       };
-      break;
-    }
-    case "sessions.adopted":
-      request.result = await dependencies.engine.store.adopted();
-      break;
-    case "sessions.runLease": {
-      // A desktop window takes the conversation's run lease just before it
-      // starts a turn, and gives it back when the turn ends.
-      const id = String(request.params.sessionId ?? "");
-      const holder = request.params.clientId;
-      if (
-        !id ||
-        id.length > 200 ||
-        typeof holder !== "string" ||
-        !holder.startsWith("desktop:") ||
-        holder.length > 200
-      )
-        throw new Error("Invalid run lease request");
-      if (request.params.action === "release") {
-        const released = dependencies.runLeases.release(
-          id,
-          holder,
-          Number.isSafeInteger(request.params.epoch) ? Number(request.params.epoch) : undefined,
-        );
-        if (released) dependencies.queueDrainer.kickWaiting();
-        request.result = { released };
-        break;
-      }
-      if (request.params.action !== "acquire") throw new Error("Invalid run lease request");
-      // The same existence check as the queue calls. A conversation the host
-      // already stores is known by one indexed read; only a desktop-only one
-      // needs the desktop database, whose notes worker may be busy for long.
-      await dependencies.queueSessionKnown(id);
-      request.result = await dependencies.engine.withRetiredProviderWriter(id, () =>
-        dependencies.engine.store.db.scope(async () => {
-          if (!(await dependencies.engine.store.authenticated(request.token)))
-            throw new Error("Owner authority revoked; your message was not sent.");
-          const hostRunning =
-            dependencies.writerTransfers.has(id) || (await dependencies.hostRuns(id));
-          return {
-            lease: dependencies.runLeases.acquire(id, holder, () => {
-              // The host's own turn, or another window's, keeps it from being granted.
-              if (hostRunning) return "host";
-              const busy = dependencies.desktop.live.busyClient(id);
-              return busy && `desktop:${busy}` !== holder ? `desktop:${busy}` : undefined;
-            }),
-          };
-        }),
-      );
       break;
     }
     case "sessions.queue.get":
@@ -877,7 +671,7 @@ export async function handleSessionsRpc(
       break;
     }
     case "attachments.read":
-      // Resolve against the transcript a page reads (desktop-owned sessions included), with its authority checks.
+      // Resolve against the transcript a page reads, with its authority checks.
       request.result = await readAttachmentChunk(
         dependencies.engine.store,
         request.params,

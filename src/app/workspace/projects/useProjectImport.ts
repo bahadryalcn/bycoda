@@ -4,7 +4,6 @@ import {
   withRoomPrivacyMutation,
   type PrivacyMutationToken,
 } from "../../../features/group-lock/model/roomPrivacyProjection";
-import { isProjectPasswordLocked } from "../../../features/group-lock/model/groupLock";
 import {
   createElement,
   useCallback,
@@ -51,8 +50,6 @@ import {
   saveSessionFolders,
   type SessionFolderTarget,
 } from "../../../features/sessions/model/sessionFolders";
-import { executeOrganizationOperation } from "../../../features/sessions/model/sessionOrganizationOperations";
-import { NATIVE_SESSION_ORGANIZATION_ACTIVE } from "../../../features/sessions/model/sessionOrganizationStore";
 
 export interface ProjectImportDeps {
   openProjects: (paths: readonly string[], token?: PrivacyMutationToken) => Promise<void>;
@@ -207,51 +204,6 @@ export function useProjectImport({
     async (sessionId: string, target: SessionFolderTarget) => {
       const source = sessionsRef.current.find((session) => session.id === sessionId);
       if (!source || !looksLikeProject(source.cwd)) return;
-      if (NATIVE_SESSION_ORGANIZATION_ACTIVE) {
-        const actualId = isRemoteProjectPath(source.cwd)
-          ? (remoteSessionFor(sessionId) ?? sessionId)
-          : sessionId;
-        const gestureId = crypto.randomUUID();
-        let admitted = false;
-        try {
-          return await withRoomPrivacyMutation(() => {
-            if (isProjectPasswordLocked(source.cwd)) throw new Error("Project is locked.");
-            admitted = true;
-            return executeOrganizationOperation(
-              gestureId,
-              target.kind === "existing"
-                ? {
-                    kind: "batch",
-                    cwd: source.cwd,
-                    operations: [
-                      {
-                        kind: "assign",
-                        cwd: source.cwd,
-                        folderId: target.folderId,
-                        sessionIds: [actualId],
-                      },
-                      {
-                        kind: "folderCollapsed",
-                        cwd: source.cwd,
-                        folderId: target.folderId,
-                        collapsed: false,
-                      },
-                    ],
-                  }
-                : {
-                    kind: "create",
-                    cwd: source.cwd,
-                    folderId: crypto.randomUUID(),
-                    sessionIds: [actualId],
-                    name: target.name,
-                  },
-            );
-          });
-        } catch (error) {
-          if (admitted) return { state: "unknown" as const, operationId: gestureId };
-          throw error;
-        }
-      }
       const folders = loadSessionFolders(source.cwd);
       if (target.kind === "existing" && !folders.some((folder) => folder.id === target.folderId)) {
         return;

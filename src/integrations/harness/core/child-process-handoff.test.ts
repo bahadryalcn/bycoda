@@ -46,7 +46,7 @@ function deferred<T>() {
 function receipt(sessionId: string, construction: number) {
   return {
     version: 1 as const,
-    backend: "native" as const,
+    backend: "host" as const,
     sessionId,
     pid: 42,
     constructionId: `00000000-0000-4000-8000-${construction.toString(16).padStart(12, "0")}`,
@@ -83,21 +83,6 @@ function nativeMetadata(
     unavailableReason: null,
   };
 }
-function emitNative(
-  api: OutputApi,
-  source: ReturnType<typeof receipt>,
-  line: string,
-  sequence = 1,
-) {
-  mocks.handlers.get("harness-stdout")?.({
-    payload: {
-      sessionId: source.sessionId,
-      constructionId: source.constructionId,
-      line,
-      nativeOutput: nativeMetadata(api, source, line, sequence),
-    } as never,
-  });
-}
 async function fixture() {
   vi.resetModules();
   for (const bridge of [mocks.social, mocks.logs, mocks.conversation])
@@ -109,6 +94,8 @@ async function fixture() {
       command === "harness_spawn" ? receipt(args.sessionId, ++construction) : undefined,
     );
   const child = await import("./child");
+  // Providers run only behind a backend (the Host); the mocked invoke stands in for it.
+  child.configureChildBackend({ invoke: mocks.invoke as never, listen: async () => () => {} });
   const { JsonRpcClient } = await import("./jsonRpc");
   const { AcpClient } = await import("./acp");
   return { child, JsonRpcClient, AcpClient };
@@ -138,42 +125,6 @@ it("keeps the actual ACP construction across delayed MCP preparation instead of 
   );
   expect(child.captureChildProcess("shared#0")).toBe(replacement);
   acp.close();
-});
-
-it("constructs the real RPC client before spawn and replies to early frames only after its own receipt binds", async () => {
-  const { child, JsonRpcClient } = await fixture();
-  const release = await child.acquireHarnessBridge();
-  const original = child.createChildProcessHandle("early-rpc");
-  const source = receipt("early-rpc", 7);
-  const pending = deferred<ReturnType<typeof receipt>>();
-  let rpc!: InstanceType<typeof JsonRpcClient>;
-  const request = vi.fn((id: string | number) => rpc.respond(id, { ok: true }));
-  rpc = new JsonRpcClient(original, { onRequest: request });
-  child.watchChild(
-    original,
-    (line) => rpc.pushLine(line),
-    () => rpc.close(),
-  );
-  mocks.invoke.mockReturnValueOnce(pending.promise);
-  const starting = child.spawnChild(original, "agent", [], "/fixture");
-  mocks.handlers.get("harness-stdout")?.({
-    payload: {
-      sessionId: "early-rpc",
-      constructionId: source.constructionId,
-      line: JSON.stringify({ id: 9, method: "permission/read" }),
-    } as never,
-  });
-  expect(request).not.toHaveBeenCalled();
-  pending.resolve(source);
-  await starting;
-  expect(request).toHaveBeenCalledExactlyOnceWith(9, "permission/read", undefined);
-  expect(mocks.invoke).toHaveBeenCalledWith("harness_write", {
-    sessionId: "early-rpc",
-    constructionId: source.constructionId,
-    line: JSON.stringify({ jsonrpc: "2.0", id: 9, result: { ok: true } }),
-  });
-  rpc.close();
-  release();
 });
 
 it("retains an already dispatched original RPC write past replacement and its bounded waiter without replay", async () => {
@@ -216,202 +167,6 @@ it("retains an already dispatched original RPC write past replacement and its bo
     rpc.close();
   }
 });
-
-it.each([
-  ["rpc-close", false],
-  ["rpc-close", true],
-  ["unwatch", false],
-  ["unwatch", true],
-  ["reject-pending", false],
-  ["reject-pending", true],
-] as const)(
-  "keeps actual B metadata available after late A %s (B already exited: %s)",
-  async (cleanup, exited) => {
-    const { child, JsonRpcClient } = await fixture();
-    const api = await import("./nativeOutputDelivery");
-    const release = await child.acquireHarnessBridge();
-    const route = `scope-${cleanup}-${exited}`;
-    const a = child.createChildProcessHandle(route);
-    const rpc = new JsonRpcClient(a, {});
-    child.watchChild(a, (line) => rpc.pushLine(line), vi.fn());
-    await child.spawnChild(a, "agent", [], "/fixture");
-    emitNative(api, receipt(route, 1), JSON.stringify({ method: "original" }));
-    const pending = rpc.request("kept-original", {}).catch((error: Error) => error);
-    const b = child.createChildProcessHandle(route);
-    child.watchChild(b, vi.fn(), vi.fn());
-    await child.spawnChild(b, "agent", [], "/fixture");
-    emitNative(api, receipt(route, 2), "replacement bytes");
-    const inspectB = () =>
-      api
-        .inspectNativeOutputDelivery(route)
-        .streams.find((stream) => stream.streamEpoch === receipt(route, 2).constructionId)!;
-    await vi.waitFor(() =>
-      expect(inspectB()).toMatchObject({ unavailableReason: null, receivedThrough: 1 }),
-    );
-    if (exited) {
-      mocks.handlers.get("harness-exit")?.({
-        payload: {
-          sessionId: route,
-          constructionId: receipt(route, 2).constructionId,
-          pid: 42,
-          code: 0,
-        } as never,
-      });
-      expect(child.captureChildProcess(route)).toBeUndefined();
-    } else expect(child.captureChildProcess(route)).toBe(b);
-    try {
-      if (cleanup === "rpc-close") rpc.close();
-      else if (cleanup === "unwatch") child.unwatchChild(a);
-      else rpc.rejectPending();
-      const aReason =
-        cleanup === "rpc-close"
-          ? "rpc-client-closed"
-          : cleanup === "unwatch"
-            ? "child-unwatched"
-            : "rpc-pending-rejected";
-      const observed = api.inspectNativeOutputDelivery(route);
-      expect(observed.retentionUnavailable).toBe(false);
-      expect(
-        observed.streams.find((stream) => stream.streamEpoch === receipt(route, 1).constructionId)
-          ?.unavailableReason,
-      ).toBe(aReason);
-      expect(inspectB()).toMatchObject({
-        unavailableReason: null,
-        receivedThrough: 1,
-        applicationThrough: null,
-      });
-    } finally {
-      rpc.close();
-      await pending;
-      release();
-    }
-  },
-);
-
-it("keeps Pi's actual response consumer on A while closing A leaves B's Native metadata available", async () => {
-  const { child } = await fixture();
-  const { PiRpc } = await import("../providers/pi/piClient");
-  const api = await import("./nativeOutputDelivery");
-  const release = await child.acquireHarnessBridge();
-  const route = "pi-original-consumer";
-  const a = child.createChildProcessHandle(route);
-  const rpc = new PiRpc(a, vi.fn());
-  child.watchChild(a, (line) => rpc.pushLine(line), vi.fn());
-  await child.spawnChild(a, "agent", [], "/fixture");
-  const held = deferred<void>();
-  const event = {};
-  const actual = rpc.request({ type: "get_state" }, 15000, async (value, work) => {
-    await held.promise;
-    api.nativeOutputSink(work, () => api.captureNativeOutputEvent(route, event))();
-    return value;
-  });
-  emitNative(
-    api,
-    receipt(route, 1),
-    JSON.stringify({
-      type: "response",
-      id: "mc_1",
-      command: "get_state",
-      success: true,
-      data: {},
-    }),
-  );
-  const b = child.createChildProcessHandle(route);
-  child.watchChild(b, vi.fn(), vi.fn());
-  await child.spawnChild(b, "agent", [], "/fixture");
-  emitNative(api, receipt(route, 2), "B replacement");
-  const stream = (construction: number) =>
-    api
-      .inspectNativeOutputDelivery(route)
-      .streams.find((value) => value.streamEpoch === receipt(route, construction).constructionId)!;
-  try {
-    await vi.waitFor(() => expect(stream(2).receivedThrough).toBe(1));
-    expect(stream(1).pendingCausalWork).toBe(1);
-    rpc.close();
-    expect(stream(1)).toMatchObject({
-      pendingCausalWork: 1,
-      unavailableReason: "pi-client-closed",
-    });
-    expect(stream(2)).toMatchObject({ unavailableReason: null, receivedThrough: 1 });
-    expect(api.inspectNativeOutputDelivery(route).retentionUnavailable).toBe(false);
-    held.resolve();
-    await actual;
-    expect(api.getNativeOutputEventOrigin(event)).not.toBeNull();
-    expect(stream(1)).toMatchObject({ pendingCausalWork: 0, applicationThrough: null });
-    expect(child.captureChildProcess(route)).toBe(b);
-  } finally {
-    held.resolve();
-    await actual;
-    rpc.close();
-    release();
-  }
-});
-
-it("defers pending A invalidation to only its own receipt and remembers future A metadata without poisoning B", async () => {
-  const { child } = await fixture();
-  const api = await import("./nativeOutputDelivery");
-  const release = await child.acquireHarnessBridge();
-  const route = "pending-original-scope";
-  const a = child.createChildProcessHandle(route);
-  const held = deferred<ReturnType<typeof receipt>>();
-  mocks.invoke.mockReturnValueOnce(held.promise).mockResolvedValueOnce(receipt(route, 2));
-  const starting = child.spawnChild(a, "agent", [], "/fixture");
-  child.invalidateChildOutput(a, "pending-original-closed");
-  const b = child.createChildProcessHandle(route);
-  child.watchChild(b, vi.fn(), vi.fn());
-  await child.spawnChild(b, "agent", [], "/fixture");
-  emitNative(api, receipt(route, 2), "B before A returns");
-  expect(api.inspectNativeOutputDelivery(route).retentionUnavailable).toBe(false);
-  held.resolve(receipt(route, 1));
-  await starting;
-  emitNative(api, receipt(route, 1), "late original A metadata");
-  const observed = api.inspectNativeOutputDelivery(route);
-  expect(observed.retentionUnavailable).toBe(false);
-  expect(
-    observed.streams.find((stream) => stream.streamEpoch === receipt(route, 1).constructionId)
-      ?.unavailableReason,
-  ).toBe("pending-original-closed");
-  expect(
-    observed.streams.find((stream) => stream.streamEpoch === receipt(route, 2).constructionId)
-      ?.unavailableReason,
-  ).toBeNull();
-  release();
-});
-
-it.each([false, true])(
-  "quarantines an invoked unidentified original before or after metadata (already observed: %s)",
-  async (alreadyObserved) => {
-    const { child } = await fixture();
-    const api = await import("./nativeOutputDelivery");
-    const release = await child.acquireHarnessBridge();
-    const route = "unknown-original-scope";
-    const a = child.createChildProcessHandle(route);
-    const held = deferred<unknown>();
-    mocks.invoke.mockReturnValueOnce(held.promise).mockResolvedValueOnce(receipt(route, 2));
-    const starting = child.spawnChild(a, "agent", [], "/fixture").catch((error: Error) => error);
-    child.invalidateChildOutput(a, "original-identity-unknown");
-    const b = child.createChildProcessHandle(route);
-    child.watchChild(b, vi.fn(), vi.fn());
-    await child.spawnChild(b, "agent", [], "/fixture");
-    if (alreadyObserved)
-      emitNative(api, receipt(route, 2), "B present when original becomes unknown");
-    held.resolve(42);
-    expect(await starting).toBeInstanceOf(Error);
-    expect(api.inspectNativeOutputDelivery(route)).toMatchObject({
-      retentionUnavailable: true,
-      qualified: false,
-    });
-    child.invalidateChildOutput(b, "later-exact-close");
-    emitNative(
-      api,
-      receipt(route, 2),
-      "future B does not clear unknown history",
-      alreadyObserved ? 2 : 1,
-    );
-    expect(api.inspectNativeOutputDelivery(route).retentionUnavailable).toBe(true);
-    release();
-  },
-);
 
 it("skips Native invalidation for uninvoked handles and captured Host backends", async () => {
   const { child } = await fixture();

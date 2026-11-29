@@ -78,7 +78,7 @@ describe("durable conversation deletion", () => {
     );
   });
 
-  it("refuses a stale desktop adoption after restarting without binding a provider", async () => {
+  it("restarts without binding a provider or restoring a deleted session", async () => {
     const f = await fixture();
     await f.store.deleteSession(f.value.session.id);
     await f.reopen();
@@ -94,10 +94,13 @@ describe("durable conversation deletion", () => {
     cleanups.push(() => engine.close());
     await engine.ready;
     await expect(
-      engine.adoptSession({
-        ...f.value,
-        session: { ...f.value.session, providerSessionId: "retained-provider-id" },
-      }),
+      f.store.save(
+        {
+          ...f.value,
+          session: { ...f.value.session, providerSessionId: "retained-provider-id" },
+        },
+        { type: "late-copy" },
+      ),
     ).rejects.toThrow(/deleted/);
     expect(provider.bind).not.toHaveBeenCalled();
     expect(provider.send).not.toHaveBeenCalled();

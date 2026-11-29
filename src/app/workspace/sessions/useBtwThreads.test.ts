@@ -41,7 +41,6 @@ beforeEach(() => {
   deps = {
     sessionsRef,
     btwRequestsRef: { current: new Map() },
-    persistSession: vi.fn(),
     setSessions: (update) => {
       sessionsRef.current = typeof update === "function" ? update(sessionsRef.current) : update;
     },
@@ -74,7 +73,6 @@ it("pins and persists the owning account before starting a new provider thread",
     expect.objectContaining({ harness: "claude", providerAccountId: "account-a" }),
   );
   expect(thread().providerAccountId).toBe("account-a");
-  expect(deps.persistSession).toHaveBeenCalled();
   run.mock.calls[0][0].onThreadId("provider-side");
   expect(thread()).toMatchObject({
     providerThreadId: "provider-side",

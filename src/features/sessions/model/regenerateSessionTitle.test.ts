@@ -3,7 +3,6 @@ import type { Session } from "./session";
 const mocks = vi.hoisted(() => ({
   generate: vi.fn(),
   get: vi.fn(),
-  stamp: vi.fn(),
   save: vi.fn(),
   binding: vi.fn(),
   remote: vi.fn(),
@@ -16,8 +15,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../../integrations/harness", () => ({ generateHarnessTitle: mocks.generate }));
 vi.mock("../data/sessionStore", () => ({
   getSession: mocks.get,
-  storedSessionUpdatedAt: mocks.stamp,
-  upsertSessionIfUnchanged: mocks.save,
+  updateOwnedSessionMetadata: mocks.save,
 }));
 vi.mock("../../connections/model/sessionExecutionBinding", () => ({
   hostSessionBinding: mocks.binding,
@@ -47,13 +45,12 @@ const target = {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.get.mockImplementation(async () => session());
-  mocks.stamp.mockResolvedValue(100);
   mocks.save.mockResolvedValue(true);
   mocks.generate.mockResolvedValue({ title: "Better title", workItem: null });
   mocks.access.mockReturnValue({ status: mocks.status, dispatch: mocks.dispatch });
 });
 
-it("persists only against the read native revision and keeps active transcript in returned state", async () => {
+it("persists the new title on the owner and keeps active transcript in returned state", async () => {
   const active = {
     ...session(),
     blocks: [
@@ -70,10 +67,7 @@ it("persists only against the read native revision and keeps active transcript i
     "codex",
     expect.objectContaining({ model: target.model, modelSettings: target.modelSettings }),
   );
-  expect(mocks.save).toHaveBeenCalledWith(
-    expect.objectContaining({ title: expect.stringContaining("Better title") }),
-    100,
-  );
+  expect(mocks.save).toHaveBeenCalledWith("s", { title: expect.stringContaining("Better title") });
   expect(result.blocks).toBe(active.blocks);
 });
 
@@ -88,11 +82,11 @@ it("does not overwrite a manual rename during native generation", async () => {
   expect(mocks.save).not.toHaveBeenCalled();
 });
 
-it("rejects a native revision change before persistence", async () => {
-  mocks.stamp.mockResolvedValueOnce(100).mockResolvedValueOnce(101);
+it("rejects a stored title change before persistence", async () => {
+  mocks.get.mockImplementation(async () => ({ ...session(), title: "Renamed elsewhere" }));
   await expect(
     regenerateSessionTitle(session(), target, { commandId: "one", assertWritable: vi.fn() }),
-  ).rejects.toThrow("Conversation changed");
+  ).rejects.toBeInstanceOf(TitleRegenerationConflictError);
   expect(mocks.save).not.toHaveBeenCalled();
 });
 

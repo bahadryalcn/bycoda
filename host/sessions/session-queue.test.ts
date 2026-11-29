@@ -517,7 +517,6 @@ it.each(["delivered", "not_delivered"] as const)(
     const held = await queues.get("chat");
     expect(held.status).toBe("paused");
     expect(held.messages[0]).toMatchObject({ id: "a", deliveryUnknown: true });
-    expect(await queues.sendable("chat")).toBe(false);
     await queues.settleSteer("chat", "different-claim", "delivered");
     expect(await queues.get("chat")).toEqual(held);
     await queues.settleSteer("chat", token, outcome);
@@ -689,21 +688,16 @@ it("does not let an older client's ownership request take a live lease from an a
   const next = await queues.change("chat", legacy, { ...legacy, status: "active" }, "desktop:old2");
   expect(next.drain).toMatchObject({ holder: "desktop:old2" });
 });
-it("tells when the head of a queue could be sent, and lets the host take the lease from a holder", async () => {
+it("lets only the holder's epoch release a lease", async () => {
   clock.at = 1000000;
   const { queues } = leased();
   const queue = await enqueue(queues);
   const lease = await queues.acquire("chat", "desktop:a");
-  expect(await queues.sendable("chat")).toBe(true);
-  // Being sent, being edited or in doubt is not "free to send".
   const claimed = await queues.claim("chat", "a", "desktop:a", lease.revision, false, {
     epoch: lease.drain!.epoch,
   });
-  expect(await queues.sendable("chat")).toBe(false);
   await queues.finish("chat", claimed.claim!.token, false);
-  expect(await queues.sendable("chat")).toBe(true);
   expect(queue.messages).toHaveLength(2);
-  expect(await queues.sendable("nothing")).toBe(false);
   expect(await queues.release("chat", "desktop:other", lease.drain!.epoch)).toBeNull();
   expect(queues.live(await queues.get("chat"))).toBe(true);
   expect(await queues.release("chat", "desktop:a", lease.drain!.epoch + 1)).toBeNull();

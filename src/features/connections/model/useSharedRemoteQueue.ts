@@ -2,11 +2,10 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { classifyQueueReadFailure } from "./remoteQueueReadFailure";
 import { subscribeRemoteRecovered } from "./remoteHealth";
 import { remoteBackoffDelay } from "./remotePollingPolicy";
-import { loadStoredQueue, setSessionQueue } from "../../sessions/public/sessionStore";
 import type { Attachment } from "../../sessions";
 import { createQueuedUndoOrder } from "../../sessions/public/messageQueue";
 import { SharedQueueClient } from "./sharedQueueClient";
-import { sameQueueValue, sharedQueueStorageId, type SharedQueue } from "./sharedQueue";
+import type { SharedQueue } from "./sharedQueue";
 import {
   editRemoteMessage,
   enqueueRemoteMessage,
@@ -123,18 +122,13 @@ export function useSharedRemoteQueue(
     let wakePending = false;
     let failures = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const storedKey = sharedQueueStorageId(environmentId, key);
     const initialize = (): Promise<void> => {
       if (stopped) return Promise.resolve();
       if (initializing) return initializing;
-      const request = loadStoredQueue(storedKey)
-        .then(async (messages) => (messages.length ? messages : loadStoredQueue(key)))
-        .then(async (messages) => {
-          if (!stopped) await client.initialize({ messages, status: "paused" });
-        })
-        .finally(() => {
-          if (initializing === request) initializing = undefined;
-        });
+      // The Host holds the queue; there is no desktop copy to seed from.
+      const request = client.initialize().finally(() => {
+        if (initializing === request) initializing = undefined;
+      });
       initializing = request;
       return request;
     };
@@ -206,18 +200,6 @@ export function useSharedRemoteQueue(
     );
     return () => setQueueHoldReason(key, undefined);
   }, [client, key, state.queue]);
-  // The native copy is written when the rows changed, not on every read of the host.
-  const savedRows = useRef<{ id: string; rows: SharedQueue["messages"] }>(undefined);
-  useEffect(() => {
-    if (!client || !key || !state.loaded) return;
-    const id = sharedQueueStorageId(environmentId, key);
-    const saved = savedRows.current;
-    if (saved?.id === id && sameQueueValue(saved.rows, state.queue.messages)) return;
-    savedRows.current = { id, rows: state.queue.messages };
-    void setSessionQueue(id, state.queue.messages).catch(() => {
-      savedRows.current = undefined; // not written: try again with the next change
-    });
-  }, [client, key, environmentId, state.queue.messages, state.loaded]);
   const retryRead = async () => {
     if (!client) return;
     const read = state.loaded ? client.retry() : (initializeRef.current?.() ?? Promise.resolve());

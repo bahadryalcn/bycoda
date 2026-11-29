@@ -1,5 +1,4 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -7,7 +6,7 @@ import { HostStore } from "../store";
 import { HostEngine } from "../engine";
 import { HostTasks } from "../tasks/tasks";
 import { HostEpics } from "../epics/epics";
-import { AsyncHostNotes } from "../host-notes-async";
+import { HostNotes } from "../notes/host-notes";
 import { assistantExecutionPorts } from "./core/assistant-runtime";
 import { assistantDomain } from "../domains/assistant/service";
 import { HostAssistant } from "./service";
@@ -32,13 +31,7 @@ afterEach(async () => {
   for (const close of closes.splice(0).reverse()) await close();
 });
 async function fixture() {
-  const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "assistant-briefing-"))),
-    path = join(folder, "desktop.db"),
-    db = new DatabaseSync(path);
-  db.exec(
-    "CREATE TABLE notes(id TEXT PRIMARY KEY,slug TEXT NOT NULL UNIQUE,title TEXT NOT NULL,body TEXT NOT NULL DEFAULT '',tags_json TEXT NOT NULL DEFAULT '[]',source_session_id TEXT,source_cwd TEXT,slug_pending INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,content_updated_at INTEGER NOT NULL DEFAULT 0)",
-  );
-  db.close();
+  const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "assistant-briefing-")));
   const store = new HostStore(join(folder, "host.db"));
   await store.ready;
   const project = await store.addProject(folder, "Verified project"),
@@ -56,7 +49,7 @@ async function fixture() {
   await tasks.ready;
   const epics = new HostEpics(store, engine, tasks);
   await epics.ready;
-  const notes = new AsyncHostNotes(() => [path]),
+  const notes = new HostNotes(store),
     ports = assistantExecutionPorts(store, epics, tasks, () => notes);
   let now = new Date(2026, 10, 2, 8).getTime(),
     idleMs = 0,
@@ -320,7 +313,7 @@ it("does not label an ordinary question or a replaced/manual session as a curren
   expect(f.provider.send).not.toHaveBeenCalled();
 });
 
-it("uses actual today/yesterday Notes through AsyncHostNotes outside Host SQL, bounded canonical approval/job details and forbidden-word checks", async () => {
+it("uses actual today/yesterday Notes through HostNotes, bounded canonical approval/job details and forbidden-word checks", async () => {
   const f = await fixture();
   await f.owner({
     op: "memory.save",

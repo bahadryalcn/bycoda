@@ -1,13 +1,4 @@
 import { presentRemoteError } from "../../../connections/public/remoteFailure";
-import { isTauri } from "@tauri-apps/api/core";
-import { beginAssistantDraftOperation } from "../../model/assistantDraftFlush";
-import {
-  assistantNativeHeldIntent,
-  readAssistantNativeHeldIntent,
-  reconcileAssistantNative,
-  sendAssistantNative,
-} from "../../model/assistantNativeSend";
-import { AssistantResponseValidationSchema } from "../../../../shared/model/host-contracts/assistant";
 import { t } from "../../../../shared/i18n";
 import { operationId } from "../../model/assistantClient";
 import {
@@ -25,7 +16,6 @@ export function useConversationPanelSend(
   const {
     assistantRequest,
     threadId,
-    currentScope,
     threadVisible,
     scope,
     setMessages,
@@ -35,16 +25,8 @@ export function useConversationPanelSend(
     setPending,
     pending,
     clearingRef,
-    notice,
     setError,
-    selected,
     requestKey,
-    nativeSendInFlight,
-    nativeDrafts,
-    nativeDraftReady,
-    nativeDraftKey,
-    setNativeDraftReload,
-    flushNativeDraft,
     flushDrafts,
     environmentId,
     sessionId,
@@ -54,147 +36,14 @@ export function useConversationPanelSend(
 
   async function checkConversation() {
     if (isAppQuitting()) return;
-    const release = beginAssistantDraftOperation();
-    const target = threadId;
     try {
-      if (isTauri() && environmentId) {
-        const intent =
-          assistantNativeHeldIntent(target, environmentId) ??
-          (await readAssistantNativeHeldIntent(target, environmentId));
-        if (
-          intent &&
-          threadVisible(target) &&
-          currentScope.current.environmentId === intent.environmentId
-        ) {
-          if (nativeDraftReady !== JSON.stringify([intent.environmentId, target]))
-            throw new Error("The original draft is unavailable. Recover it before continuing.");
-          await flushNativeDraft(target);
-          AssistantResponseValidationSchema.parse(
-            await reconcileAssistantNative(target, intent.environmentId, intent.key),
-          );
-          setNativeDraftReload((value) => value + 1);
-          await load(target);
-          return;
-        }
-      }
-      await load(target);
-      if (isTauri() && selected.current === target && notice)
-        setError(
-          t(
-            "The original reply could not be confirmed. Check the original Host before sending again.",
-          ),
-        );
+      await load(threadId);
     } catch (cause) {
       setError(actionError(cause));
-    } finally {
-      release();
     }
   }
   async function send() {
     if (isAppQuitting()) return;
-    if (isTauri()) {
-      if (nativeSendInFlight.current) return;
-      const target = threadId;
-      const text = (drafts[target] ?? "").trim();
-      if (
-        !text ||
-        pending ||
-        clearingRef.current ||
-        nativeDraftReady !== nativeDraftKey ||
-        !threadVisible(target)
-      )
-        return;
-      if (!environmentId) {
-        setError(
-          t(
-            "The original computer could not be verified. Keep this draft and reconnect that computer.",
-          ),
-        );
-        return;
-      }
-      const sourceEnvironment = environmentId;
-      const key = operationId();
-      const sourceSession = scope === "session" ? sessionId : undefined;
-      nativeSendInFlight.current = true;
-      const release = beginAssistantDraftOperation();
-      setPending(true);
-      setError("");
-      try {
-        await flushNativeDraft(target);
-        if (
-          selected.current !== target ||
-          currentScope.current.environmentId !== sourceEnvironment ||
-          !threadVisible(target)
-        )
-          throw new Error(
-            "The original conversation is no longer available. Keep the draft before continuing.",
-          );
-        const draft = nativeDrafts.current.get(target);
-        if (!draft || draft.environmentId !== sourceEnvironment)
-          throw new Error("The original draft is unavailable.");
-        await sendAssistantNative(
-          target,
-          {
-            text,
-            key,
-            environmentId: sourceEnvironment,
-            draftVersion: draft.version,
-            ...(sourceSession ? { sessionId: sourceSession } : {}),
-          },
-          async (response) => {
-            if (isAppQuitting())
-              throw new Error("The reply is retained for recovery after closing.");
-            const reply = AssistantResponseValidationSchema.parse(response);
-            if (!reply.messages?.some((message) => message.role === "assistant"))
-              throw new Error(
-                t("The reply has not been confirmed. Check the conversation before retrying."),
-              );
-            if (
-              selected.current !== target ||
-              currentScope.current.environmentId !== sourceEnvironment ||
-              !threadVisible(target)
-            )
-              throw new Error(
-                "The original conversation is no longer available. Check it before retrying.",
-              );
-            setMessages((current) => {
-              const existing = current[target] ?? [];
-              return {
-                ...current,
-                [target]: [
-                  ...existing,
-                  ...reply.messages!.filter(
-                    (message) => !existing.some((item) => item.id === message.id),
-                  ),
-                ],
-              };
-            });
-            const currentDrafts = draftsRef.current;
-            const nextDrafts = {
-              ...currentDrafts,
-              [target]: (currentDrafts[target] ?? "").trim() === text ? "" : currentDrafts[target],
-            };
-            draftsRef.current = nextDrafts;
-            const currentDraft = nativeDrafts.current.get(target);
-            if (currentDraft?.environmentId === sourceEnvironment)
-              currentDraft.desired = nextDrafts[target] ?? "";
-            setDrafts(nextDrafts);
-            // A confirmed reply must not clear its send fence until the matching
-            // draft update is durable too; otherwise reload could offer it again.
-            await flushNativeDraft(target);
-            return reply;
-          },
-          release,
-        );
-      } catch (cause) {
-        setError(actionError(cause));
-      } finally {
-        release();
-        nativeSendInFlight.current = false;
-        setPending(false);
-      }
-      return;
-    }
     if (!navigator.locks) {
       setError(
         t("The send identity could not be saved. Keep this window open until the result is known."),

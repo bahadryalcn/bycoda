@@ -46748,7 +46748,6 @@
                 "required": ["updatedAt"],
                 "type": "object"
               },
-              "executionOwner": { "enum": ["host", "desktop"], "type": "string" },
               "forceUnread": { "type": "boolean" },
               "head": {
                 "additionalProperties": false,
@@ -47245,7 +47244,6 @@
                   ]
                 },
                 "draft": { "type": "boolean" },
-                "executionOwner": { "enum": ["host", "desktop"], "type": "string" },
                 "forceUnread": { "type": "boolean" },
                 "harness": {
                   "enum": [
@@ -47600,7 +47598,6 @@
                       ]
                     },
                     "draft": { "type": "boolean" },
-                    "executionOwner": { "enum": ["host", "desktop"], "type": "string" },
                     "forceUnread": { "type": "boolean" },
                     "harness": {
                       "enum": [
@@ -48016,7 +48013,6 @@
                             "required": ["updatedAt"],
                             "type": "object"
                           },
-                          "executionOwner": { "enum": ["host", "desktop"], "type": "string" },
                           "forceUnread": { "type": "boolean" },
                           "head": {
                             "additionalProperties": false,
@@ -48223,7 +48219,6 @@
                             "required": ["updatedAt"],
                             "type": "object"
                           },
-                          "executionOwner": { "enum": ["host", "desktop"], "type": "string" },
                           "forceUnread": { "type": "boolean" },
                           "head": {
                             "additionalProperties": false,
@@ -51367,7 +51362,6 @@
                         "required": ["updatedAt"],
                         "type": "object"
                       },
-                      "executionOwner": { "enum": ["host", "desktop"], "type": "string" },
                       "forceUnread": { "type": "boolean" },
                       "head": {
                         "additionalProperties": false,
@@ -51555,7 +51549,6 @@
                         "required": ["updatedAt"],
                         "type": "object"
                       },
-                      "executionOwner": { "enum": ["host", "desktop"], "type": "string" },
                       "forceUnread": { "type": "boolean" },
                       "head": {
                         "additionalProperties": false,
@@ -98132,7 +98125,6 @@
           ]
         },
         "draft": { "type": "boolean" },
-        "executionOwner": { "enum": ["host", "desktop"], "type": "string" },
         "forceUnread": { "type": "boolean" },
         "harness": {
           "enum": [
@@ -98457,7 +98449,6 @@
                       "required": ["updatedAt"],
                       "type": "object"
                     },
-                    "executionOwner": { "enum": ["host", "desktop"], "type": "string" },
                     "forceUnread": { "type": "boolean" },
                     "head": {
                       "additionalProperties": false,
@@ -98641,7 +98632,6 @@
                       "required": ["updatedAt"],
                       "type": "object"
                     },
-                    "executionOwner": { "enum": ["host", "desktop"], "type": "string" },
                     "forceUnread": { "type": "boolean" },
                     "head": {
                       "additionalProperties": false,
@@ -98833,7 +98823,6 @@
           "required": ["updatedAt"],
           "type": "object"
         },
-        "executionOwner": { "enum": ["host", "desktop"], "type": "string" },
         "forceUnread": { "type": "boolean" },
         "head": {
           "additionalProperties": false,
@@ -98996,5 +98985,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "c4e98262cae64006fa03a2b8554963e09a9497537c5f0a84b6fc7ada42871e1b"
+  "schemaHash": "6d83998efa0dc0ddd1a0f95384a3aa4c4a57d37f5ca9069ab1c363709da85b76"
 }

@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DatabaseSync } from "node:sqlite";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -64,16 +63,7 @@ async function setup(managed = false) {
     sessionId: created.sessionId,
     provider: "codex",
   };
-  const noteFile = join(directory, "desktop.db");
-  const db = new DatabaseSync(noteFile);
-  db.exec(
-    "CREATE TABLE notes(id TEXT PRIMARY KEY,slug TEXT NOT NULL UNIQUE,title TEXT NOT NULL,body TEXT NOT NULL DEFAULT '',tags_json TEXT NOT NULL DEFAULT '[]',source_session_id TEXT,source_cwd TEXT,slug_pending INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL)",
-  );
-  db.close();
-  const notes = new HostNotes(
-    () => [noteFile],
-    () => 1000,
-  );
+  const notes = new HostNotes(store, () => 1000);
   const workspaces = managed
     ? writerWorkspaces(directory, async (id) => (await store.project(id)).cwd)
     : undefined;
@@ -163,17 +153,17 @@ describe("direct application workspace tools", () => {
     await expect(
       s.call("notes.update", { id: "note", expectedUpdatedAt: note.updatedAt, body: "Stale" }),
     ).rejects.toThrow("changed");
-    const foreign = s.notes.save(
+    const foreign = await s.notes.save(
       { id: "foreign", title: "Other", body: "private", tags: [], sourceCwd: s.other.cwd },
       0,
     );
     await expect(s.call("notes.read", { id: foreign.id })).rejects.toThrow("another project");
-    expect(() => s.notes.delete(foreign.id, foreign.updatedAt, s.project.cwd)).toThrow(
+    await expect(s.notes.delete(foreign.id, foreign.updatedAt, s.project.cwd)).rejects.toThrow(
       "another project",
     );
-    expect(() =>
+    await expect(
       s.notes.save({ ...foreign, sourceCwd: s.project.cwd }, foreign.updatedAt, s.project.cwd),
-    ).toThrow("another project");
+    ).rejects.toThrow("another project");
     expect(((await s.call("notes.list")) as any).items.map((entry: any) => entry.id)).toEqual([
       "note",
     ]);
@@ -181,7 +171,7 @@ describe("direct application workspace tools", () => {
       "already exists",
     );
     await s.call("notes.delete", { id: "note", expectedUpdatedAt: updated.updatedAt });
-    expect(s.notes.get("note")).toBeNull();
+    expect(await s.notes.get("note")).toBeNull();
   });
   it("manages automations using the session's permission mode, scheduler and version controls", async () => {
     const s = await setup();

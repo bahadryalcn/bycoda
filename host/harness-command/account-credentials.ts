@@ -1,0 +1,84 @@
+import { lstat, rm, unlink } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { execFileAsync } from "../../src/shared/lib/processExecution.node";
+import { desktopDataDirs } from "../providers/desktop-data-dirs";
+import { providerAccountDir, providerAccountEnvironment } from "../providers/provider-accounts";
+import { providerLaunch } from "../process";
+import { readStateFile, writeFileAtomic } from "../storage/atomic-write";
+
+const SIGN_OUT_DEADLINE_MS = 30_000;
+const TERMINAL_PREFIX = "terminal-";
+
+type RemoveArgs = {
+  provider: "claude" | "codex" | "grok";
+  accountId: string;
+  credentialsOnly?: boolean;
+};
+
+/** Forgets a linked terminal profile; the folder it points at belongs to the user and stays. */
+async function disconnectTerminalProfile(provider: string, accountId: string): Promise<void> {
+  for (const root of await desktopDataDirs()) {
+    const file = join(root, "terminal-profiles.json");
+    const read = await readStateFile(
+      file,
+      (text) => JSON.parse(text) as Record<string, unknown>,
+      { quarantine: false },
+    ).catch(() => undefined);
+    const registry = read?.value;
+    const key = `${provider}:${accountId}`;
+    if (!registry || !(key in registry)) continue;
+    delete registry[key];
+    await writeFileAtomic(file, `${JSON.stringify(registry, null, 2)}\n`);
+  }
+}
+
+/**
+ * Host side of `provider_account_remove`. The default profile and `credentialsOnly` sign out
+ * through the provider CLI itself (it clears its own credential store, keychains included, and
+ * the shared CLI home with its settings and history is never deleted). A named profile's
+ * directory is removed. `resolveBinary` is the Host's resolved provider executable.
+ */
+// shortcut: no macOS Keychain entry cleanup and no stop of running provider processes of that
+// account; upgrade when a removed profile is seen to leave a keychain credential or a live child.
+export async function removeProviderAccountCredentials(
+  args: RemoveArgs,
+  resolveBinary: (provider: RemoveArgs["provider"]) => Promise<string>,
+): Promise<null> {
+  const { provider, accountId } = args;
+  if (accountId.startsWith(TERMINAL_PREFIX)) {
+    if (args.credentialsOnly) throw new Error("Sign out of linked terminal profiles from the terminal");
+    await disconnectTerminalProfile(provider, accountId);
+    return null;
+  }
+  if (accountId === "default" || args.credentialsOnly) {
+    const binary = await resolveBinary(provider);
+    const launch = await providerLaunch(
+      binary,
+      provider === "claude" ? ["auth", "logout"] : ["logout"],
+    );
+    const environment = await providerAccountEnvironment({ provider, id: accountId });
+    const env: NodeJS.ProcessEnv = { ...process.env, ...environment?.set };
+    for (const name of environment?.remove ?? []) delete env[name];
+    try {
+      await execFileAsync(launch.command, launch.args, {
+        timeout: SIGN_OUT_DEADLINE_MS,
+        windowsHide: true,
+        cwd: homedir(),
+        env,
+        input: "",
+        encoding: "utf8",
+      });
+    } catch {
+      // The CLI's output can carry key details; never forward it.
+      throw new Error(`Could not sign out of the ${provider} CLI profile`);
+    }
+    return null;
+  }
+  const dir = await providerAccountDir(provider, accountId);
+  if (!dir) return null;
+  const info = await lstat(dir);
+  if (info.isSymbolicLink() || info.isFile()) await unlink(dir);
+  else await rm(dir, { recursive: true, force: true });
+  return null;
+}

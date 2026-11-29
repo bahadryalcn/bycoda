@@ -3,10 +3,6 @@ import { composerDraftOf, setComposerDraftSnapshot } from "../model/draftCache";
 import { composerDraftsLoaded, subscribeComposerDraftLoadState } from "../data/composerDraftStore";
 import type { Block } from "../model/session";
 import { blockDigest, canonicalJson, hash128 } from "../../sync/public/conversationDigest";
-import {
-  hasHostSessionOwnerFence,
-  hydrateHostSessionBindings,
-} from "../../connections/public/sessionExecutionBinding";
 
 function sourceDigest(block: Block): string {
   return hash128(
@@ -46,10 +42,9 @@ export function useSavedDraftProjection(sessionId: string, block: Block | undefi
     let cancelled = false;
     // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- Clear the previous draft's failure before loading the next one.
     setFailure(undefined);
-    void hydrateHostSessionBindings()
+    void Promise.resolve()
       .then(() => {
         if (cancelled) return;
-        if (hasHostSessionOwnerFence(sessionId)) return;
         const current = composerDraftOf(sessionId);
         let projected = current.sourceDraftId === block.id && current.sourceDraftDigest === digest;
         if (

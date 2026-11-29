@@ -15389,5 +15389,7 @@
   "Animated chat and live backgrounds hold still while another app is in front.": "Los fondos animados del chat y en vivo se detienen mientras otra app está al frente.",
   "Decorative animations are off.": "Las animaciones decorativas están desactivadas.",
   "Panel and menu blur": "Desenfoque de paneles y menús",
-  "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Desenfoque esmerilado detrás de menús, ventanas emergentes, diálogos y paneles flotantes. Con 0 se muestran opacos."
+  "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Desenfoque esmerilado detrás de menús, ventanas emergentes, diálogos y paneles flotantes. Con 0 se muestran opacos.",
+  "The workspace is switching. Send again in a moment.": "El espacio de trabajo está cambiando. Vuelve a enviar en un momento.",
+  "Refresh this note before linking it.": "Actualiza esta nota antes de vincularla."
 }

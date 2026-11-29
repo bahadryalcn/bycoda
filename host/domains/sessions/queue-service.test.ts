@@ -33,7 +33,6 @@ function mockFixture() {
     environmentId: "environment",
     transaction: vi.fn(async <T>(work: () => Promise<T>): Promise<T> => work()),
     sessionStatus: vi.fn(async () => "idle"),
-    desktopWatch: vi.fn(async () => undefined as { running?: boolean } | undefined),
     queues: { get: vi.fn(async () => result), serve: vi.fn(async (..._args: unknown[]) => result) },
     attachments: {
       validateExposure: vi.fn(async (_params: Record<string, unknown>) => {}),
@@ -85,7 +84,7 @@ it("rejects canonical extra fields/coerced identifiers/epochs but retains HTTP l
   expect(f.ports.queues.serve).not.toHaveBeenCalled();
   const legacy = { ...base, sessionId: 17, epoch: "2", extra: true };
   await f.service.get(legacy, f.context, { legacy: true });
-  expect(f.ports.sessionStatus).toHaveBeenCalledWith("17", false);
+  expect(f.ports.sessionStatus).toHaveBeenCalledWith("17");
   expect(f.ports.queues.serve).toHaveBeenCalledWith("get", "17", "desktop:one", legacy, undefined);
 });
 
@@ -205,18 +204,13 @@ it("normalizes attachment references with authoritative environment while preser
   expect(params.after.messages[0].attachments).toEqual([{ id: "caller" }]);
 });
 
-it("requires finish ownership and refuses rejected-send recovery while native or Host turn runs", async () => {
+it("requires finish ownership and refuses rejected-send recovery while a Host turn runs", async () => {
   const f = mockFixture();
   f.result.claim.clientId = "desktop:other";
   await expect(
     f.service.finish({ ...base, token: "token", accepted: true }, f.context),
   ).rejects.toThrow("another client");
   f.result.claim.clientId = "desktop:one";
-  f.ports.desktopWatch.mockResolvedValue({ running: true });
-  await expect(
-    f.service.finish({ ...base, token: "token", accepted: false }, f.context),
-  ).rejects.toThrow("running turn");
-  f.ports.desktopWatch.mockResolvedValue(undefined);
   f.ports.sessionStatus.mockResolvedValue("running");
   await expect(
     f.service.finish({ ...base, token: "token", accepted: false }, f.context),
@@ -227,7 +221,6 @@ it("requires finish ownership and refuses rejected-send recovery while native or
 it("releases a proven pre-write deferral while the original turn still runs", async () => {
   const f = mockFixture();
   f.ports.sessionStatus.mockResolvedValue("running");
-  f.ports.desktopWatch.mockResolvedValue({ running: true });
   await expect(
     f.service.finish({ ...base, token: "token", accepted: false, deferred: true }, f.context),
   ).resolves.toBe(f.result);
@@ -285,7 +278,6 @@ async function realFixture() {
     environmentId: store.environmentId,
     transaction: (work) => store.transaction(work),
     sessionStatus: async () => "idle",
-    desktopWatch: async () => undefined,
     queues,
     attachments: {
       validateExposure: async () => {},

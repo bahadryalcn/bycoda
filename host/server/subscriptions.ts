@@ -226,8 +226,7 @@ export function createSubscriptionsRuntime(
             if (
               !(await dependencies.engine.store.withReadCancellation(signal, () =>
                 dependencies.engine.store.sessionStateMetadata(target.sessionId),
-              )) &&
-              !(await dependencies.desktop.projectCwdAsync(target.sessionId, signal))
+              ))
             )
               return null;
             const projectRow = await dependencies.sessionRead(signal, () =>
@@ -445,55 +444,6 @@ export function createSubscriptionsRuntime(
       subscriptionHub.resnapshot({ kind: "project", projectId: change.projectId });
     }
   });
-  const previousDesktopChange = dependencies.desktop.live.onChange;
-  const previousDesktopSourceChange = dependencies.desktop.live.onSourceChange;
-  dependencies.desktop.live.onSourceChange = (sessionIds) => {
-    previousDesktopSourceChange?.(sessionIds);
-    for (const sessionId of sessionIds) {
-      dependencies.invalidateSessionSource(sessionId);
-      bulkTransfers.invalidate(`session:${sessionId}`);
-      dependencies.transfers.forget(sessionId);
-      subscriptionHub.resnapshot({ kind: "session", sessionId });
-    }
-  };
-  const invalidateAllProjectStreams = () => {
-    for (const projectId of streamProjectVersions.keys())
-      subscriptionHub.invalidate({ kind: "project", projectId });
-  };
-  dependencies.desktop.live.onChange = (sessionIds) => {
-    previousDesktopChange?.(sessionIds);
-    subscriptionHub.invalidate({ kind: "environment" });
-    const unmapped: string[] = [];
-    for (const sessionId of sessionIds) {
-      subscriptionHub.invalidate({ kind: "session", sessionId });
-      const projectId = streamProjects.get(sessionId);
-      if (projectId) subscriptionHub.invalidate({ kind: "project", projectId });
-      else unmapped.push(sessionId);
-    }
-    if (!unmapped.length) return;
-    // A changed session without a stream here still belongs to the project of its Host
-    // store row. Only a desktop-only session (no row; its membership lives in the desktop
-    // database) can be in any project, so only that case refreshes every project stream.
-    void dependencies
-      .sessionRead(undefined, () =>
-        Promise.all(
-          unmapped.map(async (sessionId) => {
-            const row = await dependencies.engine.store.db
-              .prepare("SELECT project_id FROM session_state WHERE id=?")
-              .get(sessionId);
-            return row ? String(row.project_id) : undefined;
-          }),
-        ),
-      )
-      .then(
-        (projectIds) => {
-          if (projectIds.includes(undefined)) invalidateAllProjectStreams();
-          for (const projectId of projectIds)
-            if (projectId) subscriptionHub.invalidate({ kind: "project", projectId });
-        },
-        () => invalidateAllProjectStreams(),
-      );
-  };
   // Discovery lands provider by provider and sign-in probes finish in bursts, so a short
   // trailing debounce keeps the hub at one reload per burst.
   let modelsTimer: ReturnType<typeof setTimeout> | undefined;
@@ -551,8 +501,6 @@ export function createSubscriptionsRuntime(
     heldPolls,
     unsubscribeAuthorization,
     unsubscribeAuthority,
-    previousDesktopChange,
-    previousDesktopSourceChange,
     invalidateSessionCopies,
     invalidateModelCatalog,
   };

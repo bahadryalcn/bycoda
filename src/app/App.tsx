@@ -85,7 +85,6 @@ import { useEditorFileClose } from "./workspace/files/useEditorFileClose";
 import { useClearTabSession } from "./workspace/files/useClearTabSession";
 import { useSourceControlSurfaces } from "./workspace/files/useSourceControlSurfaces";
 import { useEditorFileEvents } from "./workspace/files/useEditorFileEvents";
-import { useManagedWorkspaceBuffers } from "./workspace/files/useManagedWorkspaceBuffers";
 import { useEditorFileOpen } from "./workspace/files/useEditorFileOpen";
 import { useOpenRecoveredEditorDraft } from "./workspace/files/useOpenRecoveredEditorDraft";
 import { useEditorDraftRecovery } from "./workspace/files/useEditorDraftRecovery";
@@ -109,7 +108,6 @@ import { useTitleTabActions } from "./workspace/sessions/useTitleTabActions";
 import { useSessionModelActions } from "./workspace/sessions/useSessionModelActions";
 import { useUsageLimitFailover } from "./workspace/sessions/useUsageLimitFailover";
 import { useSessionDraftActions } from "./workspace/sessions/useSessionDraftActions";
-import { useSessionShell } from "./workspace/sessions/useSessionShell";
 import { useSubmitSession } from "./workspace/sessions/submit/useSubmitSession";
 import { useQueuedMessageActions } from "./workspace/sessions/useQueuedMessageActions";
 import { useSessionStop } from "./workspace/sessions/useSessionStop";
@@ -135,7 +133,6 @@ import { useProjectRemoval } from "./workspace/projects/useProjectRemoval";
 import {
   useProjectFolderRename,
   useProjectLocationChange,
-  useProjectLocationSyncs,
 } from "./workspace/projects/useProjectLocation";
 import { useIdleSessionDetach } from "./hooks/useIdleSessionDetach";
 import { useAppControlRequests } from "./workspace/control/useAppControlRequests";
@@ -144,7 +141,6 @@ import {
   OrchestrationActions,
   OrchestrationWorkers,
 } from "../features/orchestration/ui/OrchestrationActions";
-import { useDesktopLiveHandlers } from "./workspace/control/useDesktopLiveHandlers";
 import { useWindowDragPreview } from "./model/useWindowDragPreview";
 import { DetachedWorkingBar } from "./shell/DetachedWorkingBar";
 import { BelowWindowChrome } from "./shell/WindowControls";
@@ -177,10 +173,7 @@ import {
 } from "./workspace/windows/useWindowTransferState";
 import { useWindowTransferListener } from "./workspace/windows/useWindowTransferListener";
 import { useMoveTabsToNewWindow } from "./workspace/windows/useMoveTabsToNewWindow";
-import {
-  useLinkedCardActions,
-  useContinuedSessionNotices,
-} from "./workspace/actions/useLinkedCardActions";
+import { useLinkedCardActions } from "./workspace/actions/useLinkedCardActions";
 import {
   useRemoteSessionDeleted,
   useTabSlotActions,
@@ -197,7 +190,6 @@ import { useSearchActions } from "./workspace/actions/useSearchActions";
 import { useRepairChecks } from "./workspace/actions/useRepairChecks";
 import { useWindowMoveActions } from "./workspace/windows/useWindowMoveActions";
 import { useRemoteHostSync } from "./workspace/bridges/useRemoteHostSync";
-import { useRunningOnHostLoader } from "./workspace/bridges/useRunningOnHostLoader";
 import { useRemoteRailProjects } from "./workspace/bridges/useRemoteRailProjects";
 import { useSessionRecoveryState } from "./workspace/sessions/useSessionRecoveryState";
 import { useSessionRecoveryActions } from "./workspace/sessions/useSessionRecoveryActions";
@@ -235,7 +227,6 @@ import {
 } from "./workspace/control/useWorkspaceWindowEvents";
 import { sessionWorkCwd } from "../features/sessions/model/session";
 
-import { useQueuePersistence } from "../features/sessions/hooks/useQueuePersistence";
 import { type SessionSummary } from "../features/sessions/data/sessionStore";
 import { TranscriptPoolOutlet } from "../features/sessions/ui/TranscriptPool";
 import { useDockBadge } from "../features/notifications/hooks/useDockBadge";
@@ -275,10 +266,6 @@ import {
   useInboxAskRestart,
   useOpenInboxSession,
 } from "./workspace/bridges/useInboxAsk";
-import { useWorkspaceAutomationActivity } from "./workspace/bridges/useWorkspaceAutomationActivity";
-import { useInboxAutomationActivity } from "./workspace/bridges/useInboxAutomationActivity";
-import { useAutomationLaunch } from "./workspace/bridges/useAutomationLaunch";
-import { useAutomationRecovery } from "./workspace/bridges/useAutomationRecovery";
 import { useQuickSessionLaunch } from "./workspace/bridges/useQuickSessionLaunch";
 import { useAutomationSessionOpeners } from "./workspace/bridges/useAutomationSessionOpeners";
 import { usePlanActions } from "./workspace/sessions/usePlanActions";
@@ -566,11 +553,6 @@ function Workspace({
     history,
     setHistory,
   } = useWorkspaceUiState({ windowTransfer, bootHistory });
-  const workspaceBufferFiles = useMemo(
-    () => [...filesInWorkspaceTabs(tabs), ...projectTerminals.flatMap((dock) => dock.pane.files)],
-    [tabs, projectTerminals],
-  );
-  useManagedWorkspaceBuffers(workspaceBufferFiles, dirtyFiles);
   const {
     storedLinkedSessions,
     setStoredLinkedSessions,
@@ -582,16 +564,8 @@ function Workspace({
     setHistoryErrorCwd,
   } = useHistoryState({ bootHistory, bootHistoryCwd });
 
-  const {
-    localHostReachable,
-    hydrateAdoptedHistoryRef,
-    loadRunningOnHostRef,
-    onRefreshAdoptedSession,
-    desktopLiveHandlers,
-    linkedSessionUpdatesRef,
-    onRemoteSnapshot,
-    applyListedRunStates,
-  } = useRemoteHostSync();
+  const { localHostReachable, linkedSessionUpdatesRef, onRemoteSnapshot, applyListedRunStates } =
+    useRemoteHostSync();
   const linkedWorkItemActivityFetches = useRef(new Map<string, number>());
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
@@ -711,8 +685,6 @@ function Workspace({
   } = persistenceRefs;
   const {
     editedResends,
-    inFlightSyncKey,
-    sawInFlight,
     workspaceSyncKey,
     removingSessionIds,
     loadedSessionCache,
@@ -753,7 +725,6 @@ function Workspace({
   });
   const openingFileWindowIds = useRef(new Set<string>());
   const importedSessionsApplied = useRef(false);
-  const projectLocationSyncs = useProjectLocationSyncs();
 
   useProjectLocationSeeding({
     recents,
@@ -975,7 +946,7 @@ function Workspace({
 
   useHistorySync({ inboxViewOpen, gitCwd, setStoredLinkedSessions });
 
-  const { persistSession } = useSessionPersistence({
+  useSessionPersistence({
     refs: persistenceRefs,
     sessions,
     tabsRef,
@@ -1000,8 +971,6 @@ function Workspace({
     projectWorktreePath: projectWorktree?.path,
     workspaceNavigationRevision: workspaceNavigation.revision,
     remoteBindingRevision,
-    inFlightSyncKey,
-    sawInFlight,
     workspaceSyncKey,
   });
 
@@ -1020,7 +989,6 @@ function Workspace({
     openingSessionIds,
     loadedSessionCache,
     skipForgetSessionIds,
-    persistSession,
     setSessions,
   });
 
@@ -1162,7 +1130,6 @@ function Workspace({
 
   const { onCloseTab, onCloseTabs, onCloseOtherTabs } = useCloseTabActions({
     activateTab,
-    persistSession,
     refreshHistory,
     sidebarCwd,
     tabCloseScope,
@@ -1329,7 +1296,6 @@ function Workspace({
     movingTabIds,
     sessionsRef,
     dirtyFilesRef,
-    persistSession,
     rememberRemoteSession,
     rememberRemotePendingWorktree,
     refreshHistory,
@@ -1372,7 +1338,6 @@ function Workspace({
     onCloseFile,
     onCloseTab,
     onClearTabSession,
-    persistSession,
     refreshHistory,
     sidebarCwd,
     tabCloseScope,
@@ -1481,42 +1446,23 @@ function Workspace({
     followProject,
   });
 
-  const {
-    invalidateLoadedSession,
-    ensureOpenSession,
-    onPopOutSession,
-    onPrefetchHistorySession,
-    onRetrySessionHistory,
-    onLoadSessionHistory,
-    ensureSessionHistoryForExecution,
-  } = useSessionLoading({
-    sessionsRef,
-    setSessions,
-    setTabs,
-    tabsRef,
-    onPopOutPane,
-    lastPersisted,
-    loadedSessionCache,
-    sessionLoads,
-    sessionLoadEpochs,
-    openingSessionIds,
-    removingSessionIds,
-    activeSessionPrefetch,
-    sidebarCwd,
-    refreshHistory,
-  });
-
-  hydrateAdoptedHistoryRef.current = ensureSessionHistoryForExecution;
-
-  /** Loads sessions this machine's host runs for another computer, so the
-   * Working card shows them without a tab; they unload once seen after done. */
-  useRunningOnHostLoader({
-    loadRunningOnHostRef,
-    openingSessionIds,
-    removingSessionIds,
-    loadedSessionCache,
-    lastPersisted,
-  });
+  const { invalidateLoadedSession, ensureOpenSession, onPopOutSession, onPrefetchHistorySession } =
+    useSessionLoading({
+      sessionsRef,
+      setSessions,
+      setTabs,
+      tabsRef,
+      onPopOutPane,
+      lastPersisted,
+      loadedSessionCache,
+      sessionLoads,
+      sessionLoadEpochs,
+      openingSessionIds,
+      removingSessionIds,
+      activeSessionPrefetch,
+      sidebarCwd,
+      refreshHistory,
+    });
 
   const revealLinkedSessionUpdate = useRevealLinkedSessionUpdate({
     sessionsRef,
@@ -1601,7 +1547,6 @@ function Workspace({
   const { sessionReminders } = useSessionReminderActions({
     setServersViewOpen,
     sessions,
-    sessionsRef,
     ensureOpenSession,
     openSession: onOpenApprovalSession,
     setSearchViewOpen,
@@ -1613,12 +1558,6 @@ function Workspace({
     setSidebarTab,
     setProjectCwd,
     setRecents,
-  });
-
-  const { dismissNoticesForContinuedSession } = useContinuedSessionNotices({
-    sessionsRef,
-    sessionReminders,
-    setLinkedWorkItemUpdateCard,
   });
 
   const { onPlaceSessionOnPane, onPlaceTabOnPane } = useSessionPlacement({
@@ -1810,7 +1749,6 @@ function Workspace({
     appendTab,
     setActiveTabId,
     setComposerFocused,
-    persistSession,
     sidebarCwdRef,
     workspaceNavigation,
   });
@@ -1923,7 +1861,6 @@ function Workspace({
     },
     activeTabId,
     invalidateLoadedSession,
-    persistSession,
     onSelectProject,
     setRecents,
     setSidebarTabSelection,
@@ -2041,11 +1978,6 @@ function Workspace({
     setStoredLinkedSessions,
   });
 
-  const { runSessionShell } = useSessionShell({
-    removingSessionIds,
-    getSubmitSessionRef: () => submitSessionRef,
-  });
-
   // The composer submit (submitSession / onSubmit) lives in ./workspace/sessions/submit.
   const { submitSession, onSubmit } = useSubmitSession({
     refs: {
@@ -2053,45 +1985,14 @@ function Workspace({
       movingSessionIds,
       editedResends,
       retiringTurns,
-      turnGen,
-      removingSessionIds,
-      switchingWorktrees,
-      removingWorktreePaths,
-      workspacePins,
-      projectLocationSyncs,
-      submitAfterProjectSyncRef,
-      activeSessionIdRef,
     },
-    getSubmitSessionRef: () => submitSessionRef,
-    ensureSessionHistoryForExecution,
     workspaceNavigation,
-    applyProjectLocationChange,
-    dismissNoticesForContinuedSession,
-    enqueueHarnessEvent,
-    flushHarnessEvents,
-    runSessionShell,
-    setProviderAccountRecovery,
-    deferWorkspaceWork,
   });
   submitAfterProjectSyncRef.current = submitSession;
 
   const onStopRef = useRef<(sessionId: string) => void>(() => undefined);
   const onStopForRoomRef = useRef<(sessionId: string) => Promise<void>>(async () => {
     throw new Error("Session stop owner unavailable.");
-  });
-  const { launchAutomation } = useAutomationLaunch({
-    setServersViewOpen,
-    appendTab,
-    focusOpenSession,
-    submitSession,
-    setActiveTabId,
-    setComposerFocused,
-    setSearchViewOpen,
-    setInboxViewOpen,
-    setNotesViewOpen,
-    setAutomationsViewOpen,
-    setSidebarTab,
-    onStopRef,
   });
   const { launchQuickSession } = useQuickSessionLaunch({
     setServersViewOpen,
@@ -2150,15 +2051,6 @@ function Workspace({
   const ensureOpenSessionRef = useRef(ensureOpenSession);
   ensureOpenSessionRef.current = ensureOpenSession;
 
-  const { ensureAutomationRecovery } = useAutomationRecovery({ launchAutomation });
-
-  useWorkspaceAutomationActivity({ ensureAutomationRecovery, launchAutomation });
-
-  const onInboxActivity = useInboxAutomationActivity({
-    ensureAutomationRecovery,
-    launchAutomation,
-  });
-
   const { onUpdatePlan, onBuildPlan } = usePlanActions({ onSubmit });
 
   const {
@@ -2178,13 +2070,10 @@ function Workspace({
     sessionsRef,
     setSessions,
     onSubmit: submitSession,
-    ensureSessionHistoryForExecution,
     enqueueHarnessEvent,
     flushHarnessEvents,
     onStopRef,
   });
-
-  useQueuePersistence();
 
   const {
     onUsageLimitDismiss,
@@ -2241,7 +2130,6 @@ function Workspace({
     btwRequestsRef,
     sessionsRef,
     setSessions,
-    persistSession,
   });
 
   const { onBtwSubmit, onBtwModelChange, onBtwDelete, onBtwStop, onBtwRetry } = useBtwActions({
@@ -2259,8 +2147,6 @@ function Workspace({
     setProjectTerminalFocused,
     setComposerFocused,
     appendTab,
-    persistSession,
-    ensureSessionHistoryForExecution,
     openSession: (sessionId) => void onPreviewHistorySession(sessionId, { keepOpen: true }),
   });
   useAutoContinue({
@@ -2272,7 +2158,6 @@ function Workspace({
     onSubmit,
   });
   const { onCompactContext, onRewindMessage } = useCompactAndRewind({
-    ensureSessionHistoryForExecution,
     sessionsRef,
     setSessions,
     turnGen,
@@ -2285,7 +2170,6 @@ function Workspace({
     orchestrator,
     lastBoundProvider,
     lastPersistedUserBlock,
-    persistSession,
   });
   const { onStop, onStopForRoom } = useSessionStop({
     sessionsRef,
@@ -2300,14 +2184,6 @@ function Workspace({
     onStopRef,
   });
   onStopForRoomRef.current = onStopForRoom;
-  useDesktopLiveHandlers({
-    desktopLiveHandlers,
-    onDeleteHistorySessionNow,
-    onStop,
-    onApproval,
-    onQuestionReply,
-  });
-
   useOrchestratorBinding({
     tabs,
     activeTabId,
@@ -2423,9 +2299,7 @@ function Workspace({
     unseen: inboxUnseen,
     linkedSessionUpdateIds,
     linkedSessionUpdates,
-  } = useInboxActivity(visibleRecents, sidebarCwd, sidebarHistory, {
-    onActivity: onInboxActivity,
-  });
+  } = useInboxActivity(visibleRecents, sidebarCwd, sidebarHistory);
   linkedSessionUpdatesRef.current = linkedSessionUpdates;
   const { inboxRelatedSessions, repairSessions } = useInboxRepairLists({
     storedLinkedSessions,
@@ -2584,10 +2458,7 @@ function Workspace({
     ensureOpenSession,
     onSelectHistorySession,
     onSelectRemoteSession,
-    invalidateLoadedSession,
-    onRefreshAdoptedSession,
     promptAddedProjectNames,
-    lastPersisted,
     setAutomationsViewOpen,
     setSearchViewOpen,
     setInboxViewOpen,
@@ -2937,11 +2808,7 @@ function Workspace({
     onBranchChange,
     onComposerWorktreeChange,
     onRemoteSnapshot,
-    onRefreshAdoptedSession,
-    onRetrySessionHistory,
-    onLoadSessionHistory,
     onWorkspaceModeChange,
-    onPrepareSessionHistory: ensureSessionHistoryForExecution,
     onWorktreeBaseChange,
     onWorktreeBaseRemoteChange,
     onManageWorktrees,
@@ -3714,7 +3581,6 @@ function Workspace({
                       onLeaveAutomations={onLeaveAutomations}
                       onOpenBackgroundSession={onOpenBackgroundSession}
                       onOpenAutomationSession={onOpenAutomationSession}
-                      launchAutomation={launchAutomation}
                     />
                     <WorkspaceSettingsSurface
                       presentation="dialog"

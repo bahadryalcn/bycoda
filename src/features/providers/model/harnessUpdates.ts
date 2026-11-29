@@ -1,5 +1,5 @@
 import { errorText } from "../../../shared/lib/errors";
-import { invoke } from "@tauri-apps/api/core";
+import { hostCommand } from "../../../platform/tauri/hostCommand";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { HarnessId } from "../../sessions/model/session";
 import {
@@ -61,13 +61,13 @@ export function onHarnessUpdated(handler: (harness: HarnessId) => void): Promise
 }
 
 export function claimLaunchHarnessUpdateCheck(): Promise<boolean> {
-  return invoke<boolean>("harness_update_check_claim");
+  return hostCommand<boolean>("update.claimLaunchCheck", {});
 }
 
 export function fetchLatestHarnessVersion(harness: HarnessId, installed?: string): Promise<string> {
-  return invoke<string>("harness_latest_version", {
+  return hostCommand<string>("update.latestVersion", {
     provider: harness,
-    installedVersion: installed,
+    ...(installed ? { installedVersion: installed } : {}),
   });
 }
 

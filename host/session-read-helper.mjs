@@ -17,68 +17,18 @@ registerHooks({
     return nextResolve(specifier, context);
   },
 });
-const { DesktopSessions } = await import("./desktop/desktopSessions.ts");
 const { createHostNotesDatabaseFactory } = await import("./host-notes-admission.ts");
 const { SessionReadError } = await import("./domains/sessions/read-errors.ts");
-const { resetProjectPathCache } = await import("./desktop/project-path.ts");
 process.on("message", (message) => {
   if (!message || typeof message !== "object" || typeof message.id !== "string") process.exit(1);
   const { id, request, comparison } = message;
-  // The helper outlives jobs; a cwd check must never trust an earlier job's junction mapping.
-  resetProjectPathCache();
   let value, error, errorKind;
-  let desktop, db, factory, retire;
+  let db, factory, retire;
   try {
     factory = createHostNotesDatabaseFactory(comparison);
     if (!request || typeof request.sessionId !== "string")
       throw new Error("Invalid session read identity.");
-    if (request.kind === "desktop") {
-      if (!Array.isArray(request.paths) || request.paths.some((path) => typeof path !== "string"))
-        throw new Error("Invalid desktop read sources.");
-      desktop = new DesktopSessions(
-        () => request.paths,
-        request.platform,
-        undefined,
-        undefined,
-        (path, options) => {
-          if (!options.readOnly) throw new Error("Session helper cannot open a writer.");
-          const connection = factory.open(path, options);
-          try {
-            connection.exec("PRAGMA query_only=ON; BEGIN");
-          } catch (cause) {
-            try {
-              connection.close();
-            } catch {
-              /* the factory reports an unclosed connection and the job retires the helper */
-            }
-            throw cause;
-          }
-          const close = connection.close.bind(connection);
-          connection.close = () => {
-            if (connection.isTransaction) connection.exec("ROLLBACK");
-            close();
-          };
-          return connection;
-        },
-      );
-      if (request.method === "snapshot")
-        value = desktop.readSnapshotRecord(
-          request.sessionId,
-          request.projectId,
-          request.expectedProjectCwd,
-        );
-      // Both reads share this job's read transaction.
-      else if (request.method === "snapshotStamp") {
-        const record = desktop.readSnapshotRecord(
-          request.sessionId,
-          request.projectId,
-          request.expectedProjectCwd,
-        );
-        value = { record, rows: record ? desktop.readStampRows(request.sessionId) : [] };
-      } else if (request.method === "metadata")
-        value = desktop.readMetadataRecord(request.sessionId, true);
-      else throw new Error("Unknown readonly desktop operation.");
-    } else if (request.kind === "host") {
+    if (request.kind === "host") {
       const path = realpathSync(request.path);
       const before = statSync(path);
       db = factory.open(path, { readOnly: true });
@@ -137,7 +87,6 @@ process.on("message", (message) => {
   } finally {
     try {
       db?.close();
-      desktop?.releaseReadHandles();
     } catch {
       retire = true;
     }

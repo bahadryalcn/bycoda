@@ -109,6 +109,13 @@ vi.mock("../model/agentDefaults", async (original) => {
   };
 });
 
+// Provider-side commands (binary probes, updates, credentials) run on the Host.
+const host = vi.hoisted(() => vi.fn());
+vi.mock("../../../platform/tauri/hostCommand", () => ({
+  hostCommand: (command: string, args?: unknown) => host(command, args),
+  hasHostCommand: () => true,
+  configureHostCommand: vi.fn(),
+}));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async () => undefined),
   convertFileSrc: (path: string) => path,
@@ -246,6 +253,7 @@ beforeEach(() => {
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   onSelectSection = vi.fn<(section: SettingsSectionId) => void>();
   vi.mocked(invoke).mockReset().mockResolvedValue(undefined);
+  host.mockReset().mockResolvedValue(undefined);
 });
 
 afterEach(async () => {
@@ -1219,7 +1227,7 @@ describe("settings pages", () => {
         .find((button) => button.textContent === "Remove account")!
         .click(),
     );
-    expect(invoke).toHaveBeenCalledWith("provider_account_remove", {
+    expect(host).toHaveBeenCalledWith("account.credentials.remove", {
       provider: "codex",
       accountId: "account-work",
     });
@@ -1249,7 +1257,7 @@ describe("settings pages", () => {
         .find((button) => button.textContent === "Remove account")!
         .click(),
     );
-    expect(invoke).toHaveBeenCalledWith("provider_account_remove", {
+    expect(host).toHaveBeenCalledWith("account.credentials.remove", {
       provider: "codex",
       accountId: "default",
     });
@@ -1312,14 +1320,13 @@ describe("settings pages", () => {
 
   it("locks account actions during removal and recovers from removal errors", async () => {
     let reject!: (error: Error) => void;
-    const baseline = vi.mocked(invoke).getMockImplementation();
-    vi.mocked(invoke).mockImplementation(async (command, args) => {
-      if (command === "provider_account_remove") {
+    host.mockImplementation(async (command: string) => {
+      if (command === "account.credentials.remove") {
         return new Promise((_, fail) => {
           reject = fail;
         });
       }
-      return baseline ? baseline(command, args) : undefined;
+      return undefined;
     });
     await render("providers");
     const remove = container.querySelector<HTMLButtonElement>(
@@ -1336,7 +1343,7 @@ describe("settings pages", () => {
     expect(remove.getAttribute("aria-busy")).toBe("true");
     await act(async () => remove.click());
     expect(
-      vi.mocked(invoke).mock.calls.filter(([command]) => command === "provider_account_remove"),
+      host.mock.calls.filter(([command]) => command === "account.credentials.remove"),
     ).toHaveLength(1);
     await act(async () => reject(new Error("Dialog unavailable")));
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("Dialog unavailable");
@@ -1346,28 +1353,21 @@ describe("settings pages", () => {
 
   it("validates and stores Codex and OpenCode binary overrides", async () => {
     let failAutoCodex = false;
-    vi.mocked(invoke).mockImplementation(async (command, args) => {
-      if (command === "generic_acp_list") return [];
-      const payload = args as { binaryPath?: string } | undefined;
-      if (command === "harness_resolve_configured") {
-        return { path: payload?.binaryPath };
+    vi.mocked(invoke).mockImplementation(async (command) =>
+      command === "generic_acp_list" ? [] : undefined,
+    );
+    host.mockImplementation(async (command: string, args?: unknown) => {
+      if (command !== "binary.inspect") return undefined;
+      const payload = args as { provider: string; binaryPath?: string };
+      if (payload.provider === "codex" && failAutoCodex && payload.binaryPath == null) {
+        throw new Error("Codex auto-detection failed");
       }
-      if (command === "harness_resolve_codex") {
-        if (failAutoCodex && payload?.binaryPath == null) {
-          throw new Error("Codex auto-detection failed");
-        }
-        return { path: payload?.binaryPath ?? "/auto/codex" };
+      if (payload.binaryPath === "/bad/codex") {
+        return { path: payload.binaryPath, error: "Codex failed to start" };
       }
-      if (command === "harness_resolve_opencode") {
-        return { path: payload?.binaryPath ?? "/auto/opencode" };
-      }
-      if (command === "harness_exec") {
-        if (payload?.binaryPath === "/bad/codex") {
-          throw new Error("Codex failed to start");
-        }
-        return payload?.binaryPath?.includes("opencode") ? "opencode 1.18.32" : "codex-cli 0.156.1";
-      }
-      return undefined;
+      return payload.provider === "opencode"
+        ? { path: payload.binaryPath ?? "/auto/opencode", version: "opencode 1.18.32" }
+        : { path: payload.binaryPath ?? "/auto/codex", version: "codex-cli 0.156.1" };
     });
     await render("providers");
     await selectProvider("Codex");
@@ -1469,8 +1469,8 @@ describe("settings pages", () => {
   });
 
   it("offers manual auto-detect retry when a CLI is missing", async () => {
-    vi.mocked(invoke).mockImplementation(async (command) => {
-      if (command === "harness_resolve_codex") {
+    host.mockImplementation(async (command: string) => {
+      if (command === "binary.inspect") {
         throw new Error("Codex CLI not found");
       }
       return undefined;
@@ -1484,8 +1484,10 @@ describe("settings pages", () => {
       '[aria-label="Retry Codex auto-detect"]',
     )!;
     expect(retry).not.toBeNull();
+    const inspections = () => host.mock.calls.filter(([command]) => command === "binary.inspect");
+    const before = inspections().length;
     await act(async () => retry.click());
-    expect(invoke).toHaveBeenCalledWith("harness_resolve_codex", undefined);
+    expect(inspections().length).toBeGreaterThan(before);
   });
 
   it("reopens, scrolls to, focuses and highlights the same project on a repeated notification settings request", async () => {
@@ -1815,9 +1817,8 @@ describe("settings pages", () => {
 
   it("shows path details for every Agent CLI", async () => {
     await render("providers");
-    expect(vi.mocked(invoke).mock.calls.some(([command]) => command === "harness_exec")).toBe(
-      false,
-    );
+    // Opening the page does not look up release versions; that waits for a check request.
+    expect(host.mock.calls.some(([command]) => command === "update.latestVersion")).toBe(false);
     for (const harness of HARNESSES) {
       // One provider's panels mount at a time (#1021); each trigger appears once selected.
       await selectProvider(HARNESS_TITLE[harness]);
@@ -1831,18 +1832,17 @@ describe("settings pages", () => {
     let claudeVersion = "2.1.284 (Claude Code)";
     let claudeLatest = "2.1.285";
     let cursorLatest = "2026.09.28-64d2043";
-    vi.mocked(invoke).mockImplementation(async (command, args) => {
-      const payload = args as { binaryProvider?: string; provider?: string };
-      if (command.startsWith("harness_resolve_")) {
-        return { path: `/bin/${command.slice("harness_resolve_".length)}` };
+    host.mockImplementation(async (command: string, args?: { provider?: string }) => {
+      if (command === "binary.inspect") {
+        return {
+          path: `/bin/${args?.provider}`,
+          version: args?.provider === "claude" ? claudeVersion : "2026.09.28-64d2043",
+        };
       }
-      if (command === "harness_exec") {
-        return payload.binaryProvider === "claude" ? claudeVersion : "2026.09.28-64d2043";
+      if (command === "update.latestVersion") {
+        return args?.provider === "claude" ? claudeLatest : cursorLatest;
       }
-      if (command === "harness_latest_version") {
-        return payload.provider === "claude" ? claudeLatest : cursorLatest;
-      }
-      if (command === "harness_update") {
+      if (command === "update.run") {
         claudeVersion = "2.1.285 (Claude Code)";
       }
       return undefined;
@@ -1864,13 +1864,13 @@ describe("settings pages", () => {
     // The first visit may already have checked (or reuse an earlier check), so Check all is
     // asserted by the version reads it starts.
     await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
-    vi.mocked(invoke).mockClear();
+    host.mockClear();
     const checkButton = Array.from(group.querySelectorAll("button")).find(
       (button) => button.textContent === "Check all",
     )!;
     await act(async () => checkButton.click());
     await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
-    expect(vi.mocked(invoke).mock.calls.some(([command]) => command === "harness_exec")).toBe(true);
+    expect(host.mock.calls.some(([command]) => command === "binary.inspect")).toBe(true);
     expect(status.textContent).toContain("2.1.284");
     // The Update button says it, so the row shows no second status mark.
     expect(statusIcon()).toBeUndefined();
@@ -1879,10 +1879,8 @@ describe("settings pages", () => {
 
     await act(async () => updateButton()!.click());
     await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
-    expect(invoke).toHaveBeenCalledWith("harness_update", {
-      command: "/bin/claude",
-      binaryProvider: "claude",
-      binaryPath: null,
+    expect(host).toHaveBeenCalledWith("update.run", {
+      provider: "claude",
       targetVersion: "2.1.285",
     });
     expect(status.textContent).toContain("2.1.285");
@@ -1895,16 +1893,15 @@ describe("settings pages", () => {
     cursorLatest = "2026.09.29-1234567";
     await act(async () => checkButton.click());
     await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
-    vi.mocked(invoke).mockClear();
+    host.mockClear();
     const updateAll = Array.from(group.querySelectorAll("button")).find(
       (button) => button.textContent === "Update all (2)",
     )!;
     await act(async () => updateAll.click());
     await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
-    const updated = vi
-      .mocked(invoke)
-      .mock.calls.filter(([command]) => command === "harness_update")
-      .map(([, args]) => (args as { binaryProvider: string }).binaryProvider);
+    const updated = host.mock.calls
+      .filter(([command]) => command === "update.run")
+      .map(([, args]) => (args as { provider: string }).provider);
     expect(updated.sort()).toEqual(["claude", "cursor"]);
   });
 
@@ -1926,9 +1923,12 @@ describe("settings pages", () => {
   });
 
   it("keeps location failures separate from CLI check failures", async () => {
+    host.mockImplementation(async (command: string) =>
+      command === "binary.inspect"
+        ? { path: "/auto/codex", version: "codex-cli 0.156.1" }
+        : undefined,
+    );
     vi.mocked(invoke).mockImplementation(async (command) => {
-      if (command === "harness_resolve_codex") return { path: "/auto/codex" };
-      if (command === "harness_exec") return "codex-cli 0.156.1";
       if (command === "reveal_path") throw new Error("File manager unavailable");
       return undefined;
     });

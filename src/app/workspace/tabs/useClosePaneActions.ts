@@ -17,7 +17,6 @@ export interface ClosePaneActionDeps {
   onCloseFile: (paneId: string, fileId: string, opts?: { skipConfirm?: boolean }) => void;
   onCloseTab: ReturnType<typeof useCloseTabActions>["onCloseTab"];
   onClearTabSession: (id: string) => void;
-  persistSession: (session: Session | undefined) => void;
   refreshHistory: (cwd: string) => Promise<unknown>;
   sidebarCwd: string;
   tabCloseScope: WorkspaceTabCloseScope;
@@ -37,7 +36,6 @@ export function useClosePaneActions({
   onCloseFile,
   onCloseTab,
   onClearTabSession,
-  persistSession,
   refreshHistory,
   sidebarCwd,
   tabCloseScope,
@@ -85,7 +83,6 @@ export function useClosePaneActions({
         else onCloseTab(closingTab.id);
         return;
       }
-      persistSession(sessionsRef.current.find((s) => s.id === closingId));
       setTabs((prev) =>
         prev.map((t) =>
           t.id === closingTab.id
@@ -105,7 +102,6 @@ export function useClosePaneActions({
       onCloseFile,
       onCloseTab,
       onClearTabSession,
-      persistSession,
       refreshHistory,
       sidebarCwd,
       tabCloseScope,

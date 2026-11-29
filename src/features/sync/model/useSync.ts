@@ -1,4 +1,4 @@
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 import { startForegroundPolling } from "../../../shared/lib/foregroundPolling";
 import {
   cachedRemoteCapabilities,
@@ -17,7 +17,6 @@ import {
   startSyncLoop,
   SYNC_UNSUPPORTED_MESSAGE,
 } from "./syncClient";
-import { completeNativeSyncCycle } from "./nativeSyncCompletion";
 import { setLocalHostEnvironmentId } from "./syncProjects";
 import { createSyncWindowOwner } from "./syncWindowOwner";
 import { forgetRemovedPeerCheckpoints, forgetRemovedSyncMachines } from "./syncPeerState";
@@ -165,7 +164,7 @@ export function startAppSync(): () => void {
   // machines untouched and is not a transport outcome. It blocks releasing the sync lock only
   // while its latest attempt failed during a native cycle start, and any later success of the
   // same operation clears it.
-  let cycleStarts = 0;
+  const cycleStarts = 0;
   const uncertainAuxiliary = new Set<"machines" | "local-host">();
   // `attempt` resolves true when it completed, false when it was skipped after shutdown;
   // only a completed attempt clears the flag, a skipped one proves nothing.
@@ -222,13 +221,8 @@ export function startAppSync(): () => void {
     (machineId) => machines.find((machine) => machine.id === machineId)?.environmentId,
     ownership.isOwner,
     refreshMachines,
-    isTauri()
-      ? (machineId, operationId) => {
-          cycleStarts += 1;
-          return invoke<void>("sync_cycle_begin", { machineId, operationId });
-        }
-      : undefined,
-    isTauri() ? completeNativeSyncCycle : undefined,
+    undefined,
+    undefined,
   );
   // A host that was not up yet at launch is linked on a later refresh.
   let localLinked = false;

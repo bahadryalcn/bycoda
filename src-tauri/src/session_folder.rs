@@ -60,7 +60,12 @@ pub(crate) fn resolve_session_cwd(cwd: &str) -> Result<PathBuf, String> {
 }
 
 fn create_scratch_folder(id: &str, home: &Path) -> Result<PathBuf, String> {
-    if id.len() > 180 || crate::session_store::validate_id(id, "session").is_err() {
+    if id.is_empty()
+        || id.len() > 180
+        || !id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    {
         return Err("Invalid session scratch directory".into());
     }
     let root = home.join(".bycoda-host").join("scratch");

@@ -248,20 +248,6 @@ it("leaves a session named by a task or other work to its owner", async () => {
   expect((await fixture.store.session(fixture.id)).session.providerAccountId).toBe("work");
 });
 
-it("leaves a Native conversation the desktop app still owns to the desktop", async () => {
-  const fixture = await limitedChat("account");
-  const stored = await fixture.store.session(fixture.id);
-  await fixture.store.save(
-    { ...stored, revision: stored.revision + 1, desktop: { updatedAt: 1_000 } },
-    { type: "test.adopted" },
-  );
-
-  await fixture.failover.settled(fixture.id, {});
-
-  expect(fixture.provider.send).toHaveBeenCalledTimes(1);
-  expect((await fixture.store.session(fixture.id)).session.providerAccountId).toBe("work");
-});
-
 it("keeps the owner's answer when the limit changed during the quota read", async () => {
   const holder: { dismiss?: () => Promise<unknown> } = {};
   const fixture = await limitedChat("account", {

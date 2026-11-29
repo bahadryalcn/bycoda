@@ -6,13 +6,7 @@ import { flushSessionCheckpoint } from "./checkpoint";
 import { isFilesystemTab, type WorkspaceTab } from "../../workspace/model/layout";
 import { orchestrator } from "../../orchestration/model/orchestration";
 import { newSession, type HarnessId, type RuntimeMode, type Session } from "./session";
-import {
-  deleteSession,
-  setSessionArchived,
-  shouldPersistSession,
-  upsertSession,
-  type SessionSummary,
-} from "../data/sessionStore";
+import { deleteSession, setSessionArchived } from "../data/sessionStore";
 import {
   removeSessionFromWorkspace,
   type SessionWorkspaceRemoval,
@@ -43,7 +37,6 @@ type WorkspaceChange =
       mode: SessionRemovalMode;
       removal: SessionWorkspaceRemoval;
       session?: Session;
-      savedSummary?: SessionSummary;
     };
 
 type SessionRemovalMode = "archive" | "delete";
@@ -165,24 +158,14 @@ async function removeSession(
     options.onProgress?.("checkpoint");
     await flushSessionCheckpoint(sessionId);
   }
-  let savedSummary: SessionSummary | undefined;
   if (options.mode === "delete") {
     options.onProgress?.("deleting");
-    const imagePaths =
-      stopped?.blocks.flatMap((block) =>
-        block.role === "image" && block.image ? [block.image.path] : [],
-      ) ?? [];
-    await orchestrator.deleteSession(sessionId, () => deleteSession(sessionId, imagePaths));
+    await orchestrator.deleteSession(sessionId, () => deleteSession(sessionId));
     options.workspace.apply({
       type: "orchestrationReleased",
       leadId: sessionId,
     });
   } else {
-    if (stopped && shouldPersistSession(stopped)) {
-      const saved = await upsertSession(stopped);
-      if (!saved) throw new Error("The conversation could not be saved.");
-      savedSummary = saved;
-    }
     await setSessionArchived(sessionId, true);
   }
 
@@ -229,7 +212,6 @@ async function removeSession(
     mode: options.mode,
     removal,
     session: removedSession,
-    savedSummary,
   });
   return true;
 }

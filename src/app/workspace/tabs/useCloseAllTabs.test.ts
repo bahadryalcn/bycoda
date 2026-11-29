@@ -45,7 +45,6 @@ function Harness() {
   }, [tabs]);
   const actions = useCloseTabActions({
     activateTab: vi.fn(),
-    persistSession: vi.fn(),
     refreshHistory: vi.fn(async () => undefined),
     sidebarCwd: "/project",
     tabCloseScope: deps.tabCloseScope,

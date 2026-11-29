@@ -1,5 +1,6 @@
 import { normalizeLineBreaks, restoreMixedLineEndings } from "../editor/editorDoc";
-import { invoke as invokeLocal, isTauri } from "@tauri-apps/api/core";
+import { isTauri } from "@tauri-apps/api/core";
+import { hostEditorDraftInvoke } from "./editorDraftHost";
 import { z } from "zod";
 import {
   rendererPersistenceDrain,
@@ -345,7 +346,7 @@ function implementManager(options: ManagerOptions, state: RetainedState) {
   if (state.version !== 1 || !Number.isSafeInteger(state.implementation + 1))
     throw new EditorDraftPersistenceError("implementation-changed");
   const implementation = ++state.implementation;
-  const native: Invoke = options.invoke ?? invokeLocal;
+  const native: Invoke = options.invoke ?? hostEditorDraftInvoke;
   const available = options.available ?? isTauri;
   const { documents, captures } = state;
   let producer: PersistenceProducer | undefined;

@@ -44,14 +44,18 @@ it("keeps renderer polling out of a headless runtime", async () => {
 });
 
 it("leaves a browser fixture without a native bridge alone", async () => {
-  vi.stubGlobal("window", {});
+  vi.stubGlobal("window", { addEventListener: vi.fn() });
   await import("./rendererBootstrap");
   expect(start).not.toHaveBeenCalled();
 });
 
 it("starts native renderer polling once, after the mounted surface has painted", async () => {
   const frame = vi.fn<(callback: () => void) => number>(() => 1);
-  vi.stubGlobal("window", { __TAURI_INTERNALS__: {}, requestAnimationFrame: frame });
+  vi.stubGlobal("window", {
+    __TAURI_INTERNALS__: {},
+    requestAnimationFrame: frame,
+    addEventListener: vi.fn(),
+  });
   const { startRendererModelRoutingAfterPaint } = await import("./rendererBootstrap");
   expect(start).not.toHaveBeenCalled();
   expect(frame).not.toHaveBeenCalled();
@@ -67,7 +71,7 @@ it("starts native renderer polling once, after the mounted surface has painted",
 });
 
 it("binds live enabled-model and default-account readers before startup", async () => {
-  vi.stubGlobal("window", {});
+  vi.stubGlobal("window", { addEventListener: vi.fn() });
   await import("./rendererBootstrap");
   expect(bindCatalog).toHaveBeenCalledOnce();
   expect(models).not.toHaveBeenCalled();

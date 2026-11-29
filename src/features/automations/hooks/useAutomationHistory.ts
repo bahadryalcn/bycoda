@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
-import { listAutomationRuns, type Automation, type AutomationRun } from "../model/automations";
+import type { Automation, AutomationRun } from "../model/automations";
 import { listHostAutomationRuns } from "../model/hostAutomationClient";
 
 const NO_RUNS: AutomationRun[] = [];
@@ -27,7 +27,7 @@ export function useAutomationHistory({
   );
   const query = useQuery({
     queryKey,
-    queryFn: () => (target?.host ? listHostAutomationRuns(target) : listAutomationRuns(target!.id)),
+    queryFn: () => listHostAutomationRuns(target!),
     enabled: enabled && !!selectedId && !!target,
     staleTime: 10_000,
     retry: false,

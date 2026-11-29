@@ -20,7 +20,6 @@ await build({
     { in: "host/cli.ts", out: "bycoda-host" },
     { in: "host/mcp-entry.ts", out: "host" },
     { in: "host/workspace-cleanup-worker.mjs", out: "workspace-cleanup-worker" },
-    { in: "host/host-notes-worker.mjs", out: "host-notes-worker" },
     { in: "host/store-worker.mjs", out: "store-worker" },
     { in: "host/storage/snapshot-worker.mjs", out: "snapshot-worker" },
     { in: "host/social/audience/audience-sheet-worker.mjs", out: "audience-sheet-worker" },

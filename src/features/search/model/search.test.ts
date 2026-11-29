@@ -2,14 +2,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { cancelProjectSearch, searchProject, replaceProject } from "./search";
 import { setRemoteCommandRunner } from "../../../platform/tauri/fs";
-import {
-  cancelSessionSearch,
-  searchSessionContent,
-  searchSessions,
-} from "../../sessions/data/sessionStore";
+import { searchSessionContent, searchSessions } from "../../sessions/data/sessionStore";
+import { localHostRequest } from "../../connections/model/localHost";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
+  isTauri: () => true,
+}));
+vi.mock("../../connections/model/localHost", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../connections/model/localHost")>()),
+  localHostRequest: vi.fn(),
 }));
 
 describe("project search cancellation", () => {
@@ -36,23 +38,16 @@ describe("project search cancellation", () => {
     });
   });
 
-  it("passes the owner id with session search and cancel commands", async () => {
-    vi.mocked(invoke).mockResolvedValueOnce({ hits: [], truncated: false });
-    vi.mocked(invoke).mockResolvedValueOnce(undefined);
+  it("asks the Host to search sessions with the trimmed query", async () => {
+    vi.mocked(localHostRequest).mockResolvedValueOnce({ hits: [], truncated: false });
 
-    await searchSessions({ query: "needle", searchOwner: "owner-1" });
-    await cancelSessionSearch("owner-1");
+    await searchSessions({ query: " needle " });
 
-    expect(invoke).toHaveBeenNthCalledWith(1, "session_search", {
-      options: { query: "needle", searchOwner: "owner-1" },
-    });
-    expect(invoke).toHaveBeenNthCalledWith(2, "cancel_session_search", {
-      searchOwner: "owner-1",
-    });
+    expect(localHostRequest).toHaveBeenCalledWith("sessions.search", { query: "needle" });
   });
 
   it("sends only the set filters with a content search", async () => {
-    vi.mocked(invoke).mockResolvedValueOnce({
+    vi.mocked(localHostRequest).mockResolvedValueOnce({
       sessions: [],
       truncated: false,
       pending: 3,
@@ -60,27 +55,23 @@ describe("project search cancellation", () => {
 
     const result = await searchSessionContent({
       query: " needle ",
-      searchOwner: "owner-2",
       cwds: ["C:/Work/One/"],
       harness: "codex",
       since: 5,
     });
 
-    expect(invoke).toHaveBeenCalledWith("session_search_content", {
-      options: {
-        query: "needle",
-        searchOwner: "owner-2",
-        cwds: ["C:/Work/One"],
-        harness: "codex",
-        since: 5,
-      },
+    expect(localHostRequest).toHaveBeenCalledWith("sessions.searchContent", {
+      query: "needle",
+      cwds: ["C:/Work/One"],
+      harness: "codex",
+      since: 5,
     });
     expect(result.pending).toBe(3);
   });
 
   it("passes an explicit index retry and preserves committed results with an index error", async () => {
     const sessions = [{ sessionId: "healthy" }];
-    vi.mocked(invoke).mockResolvedValueOnce({
+    vi.mocked(localHostRequest).mockResolvedValueOnce({
       sessions,
       truncated: false,
       pending: 1,
@@ -89,8 +80,9 @@ describe("project search cancellation", () => {
 
     const result = await searchSessionContent({ query: "needle", retryIndex: true });
 
-    expect(invoke).toHaveBeenCalledWith("session_search_content", {
-      options: { query: "needle", searchOwner: undefined, retryIndex: true },
+    expect(localHostRequest).toHaveBeenCalledWith("sessions.searchContent", {
+      query: "needle",
+      retryIndex: true,
     });
     expect(result.sessions).toBe(sessions);
     expect(result.indexError).toBe("Stored transcript could not be indexed");

@@ -58,12 +58,20 @@ vi.mock("../../../features/sessions/model/checkpoint", () => ({
 }));
 import { newSession } from "../../../features/sessions/model/session";
 import { createOrchestratorWorkerBindings } from "./orchestratorWorkerBindings";
-import { createChildProcessHandle } from "../../../integrations/harness/core/child";
+import {
+  configureChildBackend,
+  createChildProcessHandle,
+} from "../../../integrations/harness/core/child";
 import {
   beginNativeControlTurn,
   type NativeControlInvoke,
   nativeControlTurnReceipt,
 } from "../../../integrations/harness/core/controlTurn";
+// Providers run on the Host; the child backend is only a process-I/O fixture here.
+configureChildBackend({
+  invoke: ((command: string, args?: Record<string, unknown>) => m.invoke(command, args)) as never,
+  listen: async () => () => {},
+});
 async function controlledProcess(sessionId: string) {
   const receipt = { version: 1 as const, sessionId, turnId: crypto.randomUUID() };
   const originalInvoke = m.invoke;

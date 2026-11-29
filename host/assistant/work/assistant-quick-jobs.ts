@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import type { HostStore } from "../../store";
-import type { AsyncHostNotes } from "../../host-notes-async";
-import type { HostNote } from "../../notes/host-notes";
+import type { HostNote, HostNotes } from "../../notes/host-notes";
 import type {
   AssistantQuickNoteJob,
   AssistantQuickJob,
@@ -38,8 +37,8 @@ export const assistantQuickFingerprint = (job: AssistantQuickJob) =>
 const marker = (id: string) =>
   `assistant-quick:${createHash("sha256").update(id).digest("hex").slice(0, 24)}`;
 export interface AssistantQuickPorts {
-  notes(): Pick<AsyncHostNotes, "get" | "save">;
-  /** Rechecked by AsyncHostNotes before its actual SQLite mutation. */
+  notes(): Pick<HostNotes, "get" | "save">;
+  /** Rechecked by HostNotes inside its write transaction. */
   authorized(job: AssistantQuickNoteJob): Promise<boolean>;
   now?(): number;
 }
@@ -122,7 +121,7 @@ export class HostAssistantQuickJobs {
         updatedAt: this.now(),
         message: "The owner reviewed this exact global note creation.",
       });
-    let notes: Pick<AsyncHostNotes, "get" | "save">, existing: HostNote | null;
+    let notes: Pick<HostNotes, "get" | "save">, existing: HostNote | null;
     try {
       notes = this.ports.notes();
       existing = await notes.get(noteId);

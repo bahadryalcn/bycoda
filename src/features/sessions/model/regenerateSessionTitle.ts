@@ -1,5 +1,5 @@
 import { generateHarnessTitle } from "../../../integrations/harness";
-import { getSession, storedSessionUpdatedAt, upsertSessionIfUnchanged } from "../data/sessionStore";
+import { getSession, updateOwnedSessionMetadata } from "../data/sessionStore";
 import { hostSessionBinding } from "../../connections/public/sessionExecutionBinding";
 import {
   loadRemoteSession,
@@ -116,18 +116,9 @@ export async function regenerateSessionTitle(
   await options.assertWritable();
   const current = options.currentSession?.();
   if (current && current.title !== expectedTitle) throw new TitleRegenerationConflictError();
-  const beforeRead = await storedSessionUpdatedAt(session.id);
   const stored = await getSession(session.id);
-  const updatedAt = await storedSessionUpdatedAt(session.id);
-  if (updatedAt !== beforeRead)
-    throw new TitleRegenerationConflictError(
-      "Conversation changed while saving its title. Try again.",
-    );
   if (!stored || stored.title !== expectedTitle) throw new TitleRegenerationConflictError();
   const next = { ...stored, title: formatSessionTitle(stored.harness, generated.title) };
-  if (!(await upsertSessionIfUnchanged(next, updatedAt)))
-    throw new TitleRegenerationConflictError(
-      "Conversation changed while saving its title. Try again.",
-    );
+  await updateOwnedSessionMetadata(session.id, { title: next.title });
   return { ...(options.currentSession?.() ?? stored), title: next.title };
 }

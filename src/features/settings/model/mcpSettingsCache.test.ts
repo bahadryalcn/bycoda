@@ -11,7 +11,9 @@ import {
 } from "./mcpSettingsCache";
 
 const invoke = vi.hoisted(() => vi.fn());
-vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+vi.mock("./mcpConfigTarget", () => ({
+  invokeMcpConfig: (command: string, params: unknown) => invoke(command, params),
+}));
 
 const configured: McpConnection[] = [
   {

@@ -2,6 +2,10 @@ import { StoreDatabase } from "../store-db";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SessionQueues } from "./session-queue";
 import {
+  durableClientStore,
+  resetDurableClientStoresForTests,
+} from "../../src/features/connections/model/durableClientStore";
+import {
   SharedQueueClient,
   type QueueTransport,
 } from "../../src/features/connections/model/sharedQueueClient";
@@ -13,20 +17,7 @@ import {
 const databases: StoreDatabase[] = [];
 const row = (id: string) => ({ id, text: id, attachments: [] });
 beforeEach(() => {
-  const storage = new Map<string, string>();
-  vi.stubGlobal("localStorage", {
-    getItem: (key: string) => storage.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      storage.set(key, value);
-    },
-    removeItem: (key: string) => {
-      storage.delete(key);
-    },
-    key: (index: number) => [...storage.keys()][index],
-    get length() {
-      return storage.size;
-    },
-  });
+  resetDurableClientStoresForTests();
 });
 afterEach(async () => {
   for (const db of databases.splice(0)) await db.close();
@@ -43,13 +34,12 @@ function setup() {
     if (offline) throw new Error("offline");
     const id = String(params.sessionId);
     if (method.endsWith(".claim")) {
+      // The unsettled send is journaled before the claim request leaves this window.
+      const journals = await durableClientStore("shared-queue.v3").list<{
+        accepted: boolean | null;
+      }>("");
       expect(
-        [...Array(localStorage.length)]
-          .map((_, index) => localStorage.key(index))
-          .some(
-            (key) =>
-              key?.endsWith(":send") && JSON.parse(localStorage.getItem(key)!).accepted === false,
-          ),
+        journals.some((entry) => entry.key.endsWith(":send") && entry.value.accepted === false),
       ).toBe(true);
     }
     const action = method.slice(method.lastIndexOf(".") + 1) as Parameters<

@@ -1,14 +1,10 @@
 import type { Session } from "../../sessions";
 import { sessionDelegationParent } from "../../../shared/model/host-contracts/delegation";
 import type { HostSession, HostSessionSummary, RemoteMachine } from "./protocol";
-import { desktopCopyOf } from "./adoptedSessions";
+import { hostSessionCopy } from "./hostSessionCopy";
 import { sameProjectPath } from "../../projects/public/recents";
 import { isLocalSyncMachine } from "./localSync";
-import {
-  hostSessionBinding,
-  saveHostSessionBinding,
-  flushHostSessionBindings,
-} from "./sessionExecutionBinding";
+import { hostSessionBinding, saveHostSessionBinding } from "./sessionExecutionBinding";
 import { remoteSessionFor, remoteShellBoundTo, rememberRemoteSession } from "./connections";
 
 export type DelegatedDiscoveryPort = {
@@ -78,8 +74,8 @@ export async function discoverDelegatedRuns(
     return true;
   };
   const adoptChild = async (host: HostSession): Promise<Session> => {
-    let child = desktopCopyOf(host, parent.cwd, sameProjectPath);
-    // Unlike a generic adopted history copy, the parent's live child needs its
+    let child = hostSessionCopy(host, parent.cwd, sameProjectPath);
+    // The parent's live child needs its
     // current input requests. Copy them so local UI state cannot mutate Host data.
     child.pendingQuestion = host.session.pendingQuestion
       ? structuredClone(host.session.pendingQuestion)
@@ -97,7 +93,6 @@ export async function discoverDelegatedRuns(
         authorityGeneration: host.authorityGeneration ?? null,
         created: true,
       });
-      await flushHostSessionBindings(child.id);
     } else {
       const existing = remoteSessionFor(child.id);
       if (

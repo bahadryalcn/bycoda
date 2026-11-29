@@ -15389,5 +15389,7 @@
   "Panel and menu blur": "Panel and menu blur",
   "Animated chat and live backgrounds hold still while another app is in front.": "Animated chat and live backgrounds hold still while another app is in front.",
   "Decorative animations are off.": "Decorative animations are off.",
-  "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid."
+  "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.",
+  "The workspace is switching. Send again in a moment.": "The workspace is switching. Send again in a moment.",
+  "Refresh this note before linking it.": "Refresh this note before linking it."
 }

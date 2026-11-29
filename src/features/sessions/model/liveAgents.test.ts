@@ -67,7 +67,6 @@ describe("liveAgentsFromSessions", () => {
     const adopted = chat("/repo", {
       id: "adopted",
       continuingElsewhere: true,
-      adoptedSyncConflict: true,
     });
     const agents = liveAgentsFromSessions([remote, adopted], new Set(["adopted"]));
     expect(agents.map((agent) => agent.id)).toEqual(["remote", "adopted"]);

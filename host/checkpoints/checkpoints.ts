@@ -1118,6 +1118,19 @@ export class HostCheckpoints {
       return { files, expectedCheckpoint: checkpointToken(record, generation) };
     });
   }
+  /**
+   * True only when the checkout still matches the state the session began from: a finished
+   * checkpoint exists for this folder, it names no changed file, and the head has not moved.
+   * Any failure (no record, a recording turn, a failed checkpoint) answers false, never an error.
+   */
+  cleanupSafe(session: string, cwd: string): Promise<boolean> {
+    return this.queue(session, [cwd], async () => {
+      const record = await this.matching(session, cwd).catch(() => undefined);
+      if (!record || record.shared || record.error || record.active) return false;
+      if (Object.keys(record.files).length) return false;
+      return record.head === (await head(record.cwd));
+    }).catch(() => false);
+  }
   private async contents(
     cwd: string,
     path: string,

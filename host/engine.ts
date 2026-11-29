@@ -84,29 +84,11 @@ import {
   planComposerSwitch,
 } from "../src/features/sessions/model/handoff";
 import { isVisionImage } from "../src/features/sessions/model/attachmentPrompt";
-import { isSessionErrorBlock } from "../src/features/sessions/model/sessionIssue";
 import { usageLimitAfterTargetChange } from "../src/features/sessions/model/usageLimit";
-import { adoptedTranscriptLead } from "../src/features/connections/model/adoptedSessions";
-import { transcriptDigests } from "../src/features/sync/model/conversationDigest";
-import {
-  desktopDigests,
-  forgetDesktopDigests,
-  heldDigests,
-  recordAgreed,
-  rememberHeld,
-  sameByRevisions,
-} from "./sessions/desktop-digest-cache";
-import { LeaseHeldError } from "../src/features/sync/model/runLease";
+import { LeaseHeldError } from "./execution/lease-held";
 import { HostDomainRefusalError, refuseHost } from "./domains/context";
 import { createLogger } from "./diagnostics/logger";
 import { CodexWriterRetirementRefusal } from "../src/integrations/harness/providers/codex/codex";
-import {
-  atHead,
-  chooseBase,
-  headOfDigests,
-  reconcile,
-  type Reconciled,
-} from "../src/features/sync/model/conversationHead";
 import type {
   HarnessEvent,
   HarnessSessionInput,
@@ -122,7 +104,7 @@ import {
   titleFromPrompt,
   type Session,
 } from "../src/features/sessions/model/session";
-import { namedWorktreeBranch } from "../src/features/source-control/model/worktrees";
+import { namedWorktreeBranch } from "../src/features/source-control/model/worktreeBranchName";
 import {
   isRemoteProvider,
   type HostCommand,
@@ -961,15 +943,13 @@ export class HostEngine {
   /** A rewind, clear or branch switch ended: conversations waiting on it may go on. */
   onUnblocked?: () => void;
   /** Why a turn cannot start in this conversation right now, apart from one running in it. */
-  async busyReason(sessionId: string, allowDesktopOnly = false): Promise<string | undefined> {
+  async busyReason(sessionId: string): Promise<string | undefined> {
     await this.ready;
     if (this.closing) return "Host is stopping";
     if (this.retainedWriterTurns.get(sessionId)?.cleanup)
       return "The previous Host writer retirement is pending or failed. Complete the ownership transfer before continuing.";
     if (this.rewinding.has(sessionId)) return "A conversation change is in progress";
     try {
-      // Queue admission separately verifies that a desktop-only session exists.
-      if (allowDesktopOnly && !(await this.store.sessionAuthority(sessionId))) return undefined;
       const value = await this.store.session(sessionId);
       await this.managedWorkspace(value);
       if (this.switchingProjects.has(value.projectId)) return "A branch switch is in progress";
@@ -1446,7 +1426,6 @@ export class HostEngine {
         this.managedTurns &&
         state.workspaceId &&
         state.status === "idle" &&
-        state.hasDesktop &&
         !state.shellRunning
       ) {
         this.deferredManagedBindings.set(state.id, {
@@ -1461,7 +1440,7 @@ export class HostEngine {
         continue;
       }
       const snapshot =
-        this.managedTurns || state.running || state.shellRunning || !state.hasDesktop
+        this.managedTurns || state.running || state.shellRunning
           ? await store.session(state.id)
           : undefined;
       // The CLI creates the engine before the shared recovery graph. Never run legacy
@@ -1490,7 +1469,7 @@ export class HostEngine {
           continue;
         }
       }
-      if (state.hasDesktop && !state.shellRunning && !state.running) {
+      if (!state.shellRunning && !state.running) {
         if (state.providerSessionId && state.harness)
           this.provider(state.harness).bind(
             state.id,
@@ -1500,15 +1479,6 @@ export class HostEngine {
         continue;
       }
       let value = managedValue ?? (await store.session(state.id));
-      // Sessions started here before they were shared with this machine's
-      // desktop app become shared too, so the app on this machine lists them.
-      if (!value.desktop)
-        value = await this.save(
-          { ...value, desktop: { updatedAt: 0 } },
-          {
-            type: "desktopShared",
-          },
-        );
       // A `!command` cannot outlive the host process that started it.
       if (value.session.blocks.some((block) => block.shell?.running))
         value = await this.save(
@@ -1703,7 +1673,7 @@ export class HostEngine {
     this.provider(command.harness);
     await this.flush(command.sessionId);
     const source = await this.store.session(command.sessionId);
-    const preview = previewContextualSession(source, contextualInput(command), true);
+    const preview = previewContextualSession(source, contextualInput(command));
     if (preview.digest !== command.previewDigest)
       throw new Error("The reviewed context changed. Review it again before continuing.");
     await this.managedWorkspace(source);
@@ -1818,253 +1788,20 @@ export class HostEngine {
     );
   }
 
-  /** Takes over a session the desktop app created: same id, then host-owned. */
-  async adoptSession(snapshot: HostSession): Promise<HostSession> {
+  /** Binds sessions written straight into the store (the desktop import) to their providers.
+   * Sessions present at startup are bound by `initialize`; this covers a later import. */
+  async bindImported(ids: readonly string[]): Promise<void> {
     await this.ready;
-    return this.store.db.scope(() =>
-      this.operations.run(snapshot.session.id, async () => {
-        const id = snapshot.session.id;
-        if (this.rewinding.has(id)) throw new Error("A conversation change is in progress");
-        const managed = await this.managedWorkspace(snapshot);
-        if (managed?.path)
-          snapshot = {
-            ...snapshot,
-            session: { ...snapshot.session, cwd: managed.path, worktreeCwd: managed.path },
-          };
-        if (snapshot.status === "running")
-          throw refuseHost(new LeaseHeldError("desktop"), "LEASE_HELD", "conflict", true);
-        const provider = this.provider(snapshot.session.harness);
-        const saved = await this.store.transaction(async () => {
-          try {
-            return await this.store.session(id);
-          } catch {
-            // The desktop's bookkeeping about its own host copy stays on the desktop.
-            const { adoptedBase: _base, ...session } = snapshot.session;
-            const digests = transcriptDigests(session.blocks);
-            return await this.store.save(
-              {
-                ...snapshot,
-                session,
-                status: "idle",
-                desktop: {
-                  updatedAt: snapshot.updatedAt,
-                  revision: snapshot.revision,
-                  // Both hold this transcript now.
-                  ...(digests ? { base: headOfDigests(digests) } : {}),
-                },
-              },
-              { type: "adopted" },
-            );
-          }
-        });
-        if (saved.session.providerSessionId)
-          provider.bind(
-            id,
-            saved.session.providerSessionId,
-            saved.session.cwd,
-            saved.session.providerAccountId,
-          );
-        return saved;
-      }),
-    );
-  }
-
-  /** Catches an adopted session up with turns the desktop app ran since: both
-   * resume the same provider conversation. A newer desktop copy replaces the
-   * host transcript only when it still contains the host's turns or the host
-   * has not changed since it last matched; otherwise the host keeps its turns
-   * and the desktop reports the divergence. Leaves a session alone while
-   * either side is running a turn.
-   */
-  /** Whether `refreshFromDesktop` would leave `id` alone right now, checked
-   * before the desktop transcript is read. */
-  desktopRefreshBlocked(id: string): boolean {
-    return this.rewinding.has(id) || this.live.has(id);
-  }
-
-  async refreshFromDesktop(snapshot: HostSession): Promise<HostSession | undefined> {
-    await this.ready;
-    return this.store.db.scope(() =>
-      this.operations.run(snapshot.session.id, async () => {
-        const id = snapshot.session.id;
-        if (this.rewinding.has(id)) return undefined;
-        if (snapshot.status === "running" || this.live.has(id)) return undefined;
-        const current = await this.store.session(id);
-        if (current.authorityGeneration !== undefined) return undefined;
-        const managed = await this.managedWorkspace(current);
-        if (!current.desktop || current.status === "running") return undefined;
-        if (snapshot.updatedAt <= current.desktop.updatedAt) return undefined;
-        const { session } = snapshot;
-        // The desktop decides where an unmanaged conversation works: a worktree switch or a
-        // recovery from a deleted worktree moves it. A managed workspace keeps the Host's path.
-        const location = managed?.path
-          ? {}
-          : { cwd: session.cwd, worktreeCwd: session.worktreeCwd, branch: session.branch };
-        const sameLocation =
-          !!managed?.path ||
-          (session.cwd === current.session.cwd &&
-            session.worktreeCwd === current.session.worktreeCwd &&
-            session.branch === current.session.branch);
-        // A copy the desktop saved before this host's latest change, e.g. while
-        // the host was still running the turn, holds nothing newer; replacing the
-        // transcript with it would drop the turn's output.
-        const stale = snapshot.updatedAt <= current.updatedAt;
-        // This revision is host-owned. Desktop snapshot revisions are timestamps,
-        // not host sequence numbers, so even equal revisions cannot prove equality.
-        const synced = current.desktop.revision === current.revision;
-        // Pure; the fast path of `sameBlocks` relies on it having run for this snapshot.
-        const mine = desktopDigests(this, id, session.blocks, snapshot.blockRevisions);
-        const sameBlocks = () => {
-          if (sameByRevisions(this, id, current, snapshot)) return true;
-          const incoming = session.blocks;
-          const existing = current.session.blocks;
-          if (incoming.length !== existing.length) return false;
-          const tail = incoming.at(-1);
-          const previousTail = existing.at(-1);
-          if (
-            tail?.id !== previousTail?.id ||
-            tail?.role !== previousTail?.role ||
-            tail?.text !== previousTail?.text ||
-            tail?.streaming !== previousTail?.streaming
-          )
-            return false;
-          // Matching tail metadata (or revisions) says nothing about earlier edits,
-          // tool payloads or attachments. Retain the structural fallback for them.
-          return JSON.stringify(incoming) === JSON.stringify(existing);
-        };
-        const same =
-          stale ||
-          (sameLocation &&
-            session.title === current.session.title &&
-            session.harness === current.session.harness &&
-            session.providerSessionId === current.session.providerSessionId &&
-            session.providerAccountId === current.session.providerAccountId &&
-            session.model === current.session.model &&
-            JSON.stringify(session.modelSettings ?? {}) ===
-              JSON.stringify(current.session.modelSettings ?? {}) &&
-            session.runtimeMode === current.session.runtimeMode &&
-            session.pendingContextReplay === current.session.pendingContextReplay &&
-            JSON.stringify(session.pendingSwitch) ===
-              JSON.stringify(current.session.pendingSwitch) &&
-            sameBlocks());
-        // A remote turn or failure recorded here may be absent from a desktop copy
-        // saved before it mirrored them. Newer is not enough to replace them; only
-        // a failure notice the desktop never saw and has continued past is
-        // superseded rather than lost.
-        const seen = new Set(session.blocks.map((block) => block.id));
-        const unseenFailures = new Set(
-          current.session.blocks.filter(
-            (block) => isSessionErrorBlock(block) && !seen.has(block.id),
-          ),
-        );
-        // Which side changed since both last held the same transcript, from the
-        // digests of the full blocks. Unreadable content falls back to comparing it.
-        const held = heldDigests(current.session.blocks);
-        const keptBlocks = current.session.blocks.filter((block) => !unseenFailures.has(block));
-        // The desktop names the host transcript it last agreed on (and, when the user
-        // kept its version of a divergence, the one it replaced); the host remembers
-        // the same. A host that has not moved since one of them has nothing to add.
-        // Before the host recorded one, an unchanged revision says the same.
-        const base = held
-          ? (chooseBase(held, session.adoptedBase, current.desktop.base) ??
-            (synced ? headOfDigests(held) : undefined))
-          : undefined;
-        const hostUnchanged = !!held && !!base && atHead(held, base);
-        let verdict: Reconciled | undefined;
-        if (mine && held) {
-          const compared =
-            hostUnchanged || unseenFailures.size === 0 ? held : transcriptDigests(keptBlocks);
-          verdict = compared ? reconcile(mine, compared, base) : undefined;
-          // The host's own failure notice, which the desktop has not seen, is host content.
-          if (verdict === "equal" && compared !== held) verdict = "hostAhead";
-        }
-        // Content the digests cannot judge, or tell apart (a turn sealed at quit), is
-        // compared block by block as before.
-        const compare = !same && !synced && (verdict === undefined || verdict === "conflict");
-        const lead = compare
-          ? adoptedTranscriptLead(session, { ...current.session, blocks: keptBlocks })
-          : undefined;
-        const accepted =
-          !same &&
-          (verdict === undefined || verdict === "conflict"
-            ? synced || lead === "local" || (lead === "same" && unseenFailures.size === 0)
-            : verdict === "localAhead" || (verdict === "equal" && unseenFailures.size === 0));
-        if (!same && !accepted) {
-          const behind = verdict === undefined || verdict === "conflict" ? lead : verdict;
-          console.warn(
-            `Kept host transcript for session ${id}: the desktop copy ${behind ? "is behind it" : "diverged"}`,
-          );
-        }
-        const agreed =
-          (accepted || verdict === "equal") && mine ? headOfDigests(mine) : current.desktop.base;
-        if (accepted) assertModelProvider(session.harness, session.model);
-        const saved = await this.save(
-          {
-            ...current,
-            ...(!accepted
-              ? {}
-              : {
-                  status: "idle" as const,
-                  session: {
-                    ...current.session,
-                    ...location,
-                    title: session.title,
-                    harness: session.harness,
-                    model: session.model,
-                    modelSettings: session.modelSettings,
-                    runtimeMode: session.runtimeMode,
-                    blocks: session.blocks,
-                    providerSessionId: session.providerSessionId,
-                    providerAccountId: session.providerAccountId,
-                    pendingSwitch: session.pendingSwitch,
-                    pendingContextReplay: session.pendingContextReplay,
-                    ...(session.harness !== current.session.harness ||
-                    session.model !== current.session.model
-                      ? { context: session.context, usageLimit: undefined }
-                      : {}),
-                  },
-                }),
-            desktop: {
-              updatedAt: snapshot.updatedAt,
-              // Matching again only when both transcripts are now the same one.
-              revision:
-                accepted || synced || (same && !stale)
-                  ? current.revision + 1
-                  : current.desktop.revision,
-              // Where both last agreed: the desktop's transcript once taken, or the
-              // host's own when the desktop holds the same one.
-              ...(agreed ? { base: agreed } : {}),
-            },
-          },
-          { type: accepted ? "desktopRefreshed" : same ? "desktopSeen" : "desktopDiverged" },
-        );
-        // The saved host transcript equals the snapshot's blocks when accepted, or when
-        // the comparison above found them equal (a stale copy is not compared).
-        if (accepted || (same && !stale)) recordAgreed(this, id, saved.revision, snapshot);
-        // The next refresh holds the transcript just saved: seed its digests.
-        if (accepted && mine && saved.session.blocks === session.blocks)
-          rememberHeld(saved.session.blocks, mine);
-        if (accepted) {
-          // A desktop provider switch must move its resume identity with its
-          // adapter. Otherwise the next mirror sees a third, mixed identity.
-          if (
-            current.session.harness !== saved.session.harness ||
-            current.session.cwd !== saved.session.cwd ||
-            current.session.providerSessionId !== saved.session.providerSessionId ||
-            current.session.providerAccountId !== saved.session.providerAccountId
-          )
-            await this.provider(current.session.harness).stop(id);
-          if (saved.session.providerSessionId)
-            this.provider(saved.session.harness).bind(
-              id,
-              saved.session.providerSessionId,
-              saved.session.cwd,
-              saved.session.providerAccountId,
-            );
-        }
-        return saved;
-      }),
-    );
+    for (const id of ids) {
+      const value = await this.store.session(id);
+      if (value.status === "running" || !value.session.providerSessionId) continue;
+      this.provider(value.session.harness).bind(
+        id,
+        value.session.providerSessionId,
+        value.session.cwd,
+        value.session.providerAccountId,
+      );
+    }
   }
 
   private async regenerateTitleCommand(
@@ -2782,9 +2519,6 @@ export class HostEngine {
             value = {
               projectId: project.id,
               autoWorktreeBranch: managed ? undefined : command.autoWorktreeBranch,
-              // Shared with this machine's desktop app from the start: it lists
-              // the session in its project, and turns it runs come back here.
-              desktop: { updatedAt: 0 },
               revision: 0,
               status: "idle",
               createdAt: now,
@@ -4169,7 +3903,6 @@ export class HostEngine {
       throw error;
     } finally {
       this.rewinding.delete(command.sessionId);
-      forgetDesktopDigests(this, command.sessionId);
       this.onUnblocked?.();
     }
   }

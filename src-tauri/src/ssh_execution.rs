@@ -514,7 +514,7 @@ impl SshExecutions {
             limits,
             persistence,
             runner,
-            NativeWriteAdmission::Unqualified,
+            NativeWriteAdmission,
         )
     }
     fn start_admitted_with_runner(
@@ -598,12 +598,7 @@ impl SshExecutions {
             if observed.is_err() {
                 work.batch.fail_unfinished("supervisor_panicked");
             }
-            let observation = if work.batch.observation_failed.load(Ordering::Acquire) {
-                Err(())
-            } else {
-                Ok(())
-            };
-            let _: Result<(), ()> = admission.finish_observed(Ok(()), observation);
+            let _ = admission.finish(Ok(()));
             work.batch.workers_finished.store(true, Ordering::Release);
         }));
         match launched {

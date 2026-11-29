@@ -3,11 +3,8 @@ import {
   reserveSessionWindow,
 } from "../../model/sessionWindowOwnership";
 import { useCallback, type Dispatch, type SetStateAction } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { routeWindowDestination } from "../../model/windowNavigation";
 import type { ToolWindow } from "../../model/toolWindows";
-import { ADOPTED_SESSION_ADDED } from "../../../features/connections/model/adoptedSessions";
-import { openLocalHostSession } from "../../../features/connections/model/openLocalHostSession";
 import {
   loadRemoteSession,
   remoteRequest,
@@ -23,17 +20,8 @@ import {
 } from "../../../features/connections/model/remoteProjects";
 import type { HostProject } from "../../../features/connections/model/protocol";
 import type { BackgroundSessionTarget } from "../../../features/tasks/model/backgroundSession";
-import { bindHarnessSession, isLiveHarness } from "../../../integrations/harness";
-import {
-  persistFingerprint,
-  upsertSessionIfUnchanged,
-} from "../../../features/sessions/data/sessionStore";
 import { loadRecents, rememberProject } from "../../../features/projects/model/recents";
-import {
-  newDefaultSession,
-  sessionWorkCwd,
-  type Session,
-} from "../../../features/sessions/model/session";
+import { newDefaultSession, type Session } from "../../../features/sessions/model/session";
 import { sameProjectPath } from "../../../features/projects/model/recents";
 import { sessionsRef, setSessions } from "../../../features/sessions/model/sessionsStore";
 import type { SidebarTabId } from "../../../features/settings/model/appearance";
@@ -43,10 +31,7 @@ export interface AutomationSessionOpenersDeps {
   ensureOpenSession: (sessionId: string) => Promise<Session | null>;
   onSelectHistorySession: (sessionId: string) => Promise<unknown>;
   onSelectRemoteSession: (projectKey: string, sessionId: string) => unknown;
-  invalidateLoadedSession: (sessionId: string) => void;
-  onRefreshAdoptedSession: Parameters<typeof openLocalHostSession>[1]["refresh"];
   promptAddedProjectNames: (knownBefore: string[]) => void;
-  lastPersisted: { current: Map<string, string> };
   setAutomationsViewOpen: (open: boolean) => void;
   setServersViewOpen?: (open: boolean) => void;
   setSearchViewOpen: (open: boolean) => void;
@@ -65,10 +50,7 @@ export function useAutomationSessionOpeners({
   ensureOpenSession,
   onSelectHistorySession,
   onSelectRemoteSession,
-  invalidateLoadedSession,
-  onRefreshAdoptedSession,
   promptAddedProjectNames,
-  lastPersisted,
   setAutomationsViewOpen,
   setServersViewOpen,
   setSearchViewOpen,
@@ -136,37 +118,10 @@ export function useAutomationSessionOpeners({
         if (!release) return;
         let retained = false;
         try {
-          const opened = await openLocalHostSession(target, {
-            machines: () => invoke("remote_machines"),
-            projects: (machineId) => remoteRequest<HostProject[]>(machineId, "projects.list"),
-            load: (machineId, sessionId) => loadRemoteSession(machineId, sessionId),
-            find: ensureOpenSession,
-            refresh: onRefreshAdoptedSession,
-            create: async (copy) => {
-              if (sessionsRef.current.some((session) => session.id === copy.id)) return false;
-              if (!(await upsertSessionIfUnchanged(copy, null))) return false;
-              if (sessionsRef.current.some((session) => session.id === copy.id)) return false;
-              invalidateLoadedSession(copy.id);
-              if (!copy.worktreeRemoved && copy.providerSessionId && isLiveHarness(copy.harness)) {
-                bindHarnessSession(
-                  copy.harness,
-                  copy.id,
-                  copy.providerSessionId,
-                  sessionWorkCwd(copy),
-                  copy.providerAccountId,
-                  copy.blocks,
-                );
-              }
-              lastPersisted.current.set(copy.id, persistFingerprint(copy));
-              const next = [...sessionsRef.current, copy];
-              sessionsRef.current = next;
-              setSessions(next);
-              window.dispatchEvent(
-                new CustomEvent<string>(ADOPTED_SESSION_ADDED, { detail: copy.cwd }),
-              );
-              return true;
-            },
-          });
+          // This computer's Host owns the conversation; the tab shell comes from its session list.
+          const shell = await ensureOpenSession(target.sessionId);
+          if (!shell) throw new Error("This conversation is no longer available.");
+          const opened = { sessionId: shell.id, cwd: shell.cwd };
           if (embedded) {
             retained = true;
             return;
@@ -248,15 +203,12 @@ export function useAutomationSessionOpeners({
     },
     [
       ensureOpenSession,
-      invalidateLoadedSession,
-      onRefreshAdoptedSession,
       onSelectHistorySession,
       onSelectRemoteSession,
       promptAddedProjectNames,
       toolWindow,
       setRecents,
       setInboxViewOpen,
-      lastPersisted,
       setServersViewOpen,
       setSettingsOpen,
       setNotesViewOpen,

@@ -1,10 +1,8 @@
 import { StoreDatabase } from "../store-db";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { isTransientDrainError, QueueDrainer, queueRowCommands } from "./queue-drainer";
-import { CLAIM_GRACE_MS, QUEUE_STALL_MS, SessionQueues } from "./session-queue";
-import { RunLeases } from "../execution/run-lease";
+import { CLAIM_GRACE_MS, SessionQueues } from "./session-queue";
 import { QUEUE_LEASE_TTL_MS } from "../../src/features/connections/model/sharedQueue";
-import { RUN_LEASE_TTL_MS } from "../../src/features/sync/model/runLease";
 
 const row = (id: string, extra: object = {}) => ({ id, text: id, attachments: [], ...extra });
 const databases: StoreDatabase[] = [];
@@ -320,31 +318,6 @@ it("drains six distinct targets in insertion order after each successful turn", 
   }
 });
 
-it("waits while a desktop window runs the conversation and sends when its run lease ends, with the same one timer", async () => {
-  const db = new StoreDatabase(":memory:");
-  databases.push(db);
-  const queues = new SessionQueues(db);
-  const runs = new RunLeases();
-  const sent: string[] = [];
-  const drainer = new QueueDrainer(queues, {
-    ready: () => !runs.holder("chat"),
-    send: (_id, message) => void sent.push(message.id),
-    transaction: async (action) => await action(),
-    wakeAt: () => runs.nextExpiry(),
-    expired: () => void runs.takeExpired(),
-  });
-  drainers.push(drainer);
-  runs.acquire("chat", "desktop:a");
-  await queues.change("chat", { messages: [] }, { messages: [row("a")], status: "active" });
-  expect(await timerCount(queues)).toBe(1);
-  expect(sent).toEqual([]);
-  // Advance only to the drainer wake so real worker replies can settle before more fake time passes.
-  await vi.advanceTimersByTimeAsync(RUN_LEASE_TTL_MS + 1);
-  await settle();
-  expect(sent).toEqual(["a"]);
-  expect(await timerCount(queues)).toBe(0);
-});
-
 // H1: a steer or "send now" claim carries no lease; the drainer must not mistake it for a dead sender.
 it("leaves a fresh leaseless claim alone and gives up on it only after the grace", async () => {
   const { world, queues, drainer, enqueue } = setup();
@@ -487,34 +460,6 @@ it("holds the queue with the reason when the host refuses a message for good", a
 });
 
 // M5: a holder that could send but does not is not kept alive.
-it("tells a lease holder that makes no progress apart from one waiting on a busy conversation", async () => {
-  const { world, queues, drainer, enqueue } = setup();
-  const owned = await enqueue("chat", "desktop:a");
-  const epoch = owned.drain!.epoch;
-  await settle();
-  const keepAlive = async (ms: number) => {
-    for (let waited = 0; waited < ms; waited += 5_000) {
-      await vi.advanceTimersByTimeAsync(Math.min(5_000, ms - waited));
-      await queues.renew("chat", "desktop:a", epoch);
-    }
-  };
-  // Its conversation runs a turn for much longer than the limit: waiting is not a stall,
-  // and the end of that turn gives the holder the whole limit again to send.
-  world.ready = false;
-  await keepAlive(QUEUE_STALL_MS * 2);
-  expect(await drainer.holderStalled("chat")).toBe(false);
-  world.ready = true;
-  expect(await drainer.holderStalled("chat")).toBe(false); // the first free look starts the clock
-  await keepAlive(QUEUE_STALL_MS - 5_000);
-  expect(await drainer.holderStalled("chat")).toBe(false);
-  await keepAlive(5_000);
-  expect(await drainer.holderStalled("chat")).toBe(true);
-  // The host stops renewing and takes the lease: the row is sent by the host.
-  await queues.release("chat", "desktop:a", epoch);
-  await settle();
-  expect(world.sent).toEqual(["a"]);
-});
-
 it("classifies refusals that only mean the conversation is busy", () => {
   for (const text of [
     "This session is already running",
@@ -528,46 +473,4 @@ it("classifies refusals that only mean the conversation is busy", () => {
     expect(isTransientDrainError(new Error(text))).toBe(true);
   for (const text of ["Draft not found", "The host cannot send this queued message."])
     expect(isTransientDrainError(new Error(text))).toBe(false);
-});
-
-// A holder that cannot send for a reason of its own is neither stalled nor replaced.
-it("does not count a holder that reports it cannot send, and does not send on the host's own copy meanwhile", async () => {
-  const { world, queues, drainer, enqueue } = setup();
-  const owned = await enqueue("chat", "desktop:a");
-  const epoch = owned.drain!.epoch;
-  await settle();
-  world.ready = true;
-  drainer.noteBlocked("chat", "desktop:a", true);
-  expect(await drainer.holderStalled("chat")).toBe(false);
-  for (let waited = 0; waited < QUEUE_STALL_MS * 3; waited += 5_000) {
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(await queues.renew("chat", "desktop:a", epoch)).not.toBeNull();
-    drainer.noteBlocked("chat", "desktop:a", true); // every beat says so again
-    expect(await drainer.holderStalled("chat")).toBe(false);
-  }
-  expect(world.sent).toEqual([]);
-  // Beats stop (the window closed): the lease and the mark run out, and the host takes over.
-  await vi.advanceTimersByTimeAsync(QUEUE_LEASE_TTL_MS + 2_000);
-  await settle();
-  expect(world.sent).toEqual(["a"]);
-});
-
-it("ends the block with the beat that no longer reports it, and counts the holder again", async () => {
-  const { world, queues, drainer, enqueue } = setup();
-  const epoch = (await enqueue("chat", "desktop:a")).drain!.epoch;
-  await settle();
-  world.ready = true;
-  const beats = async (ms: number, blocked: boolean) => {
-    for (let waited = 0; waited < ms; waited += 5_000) {
-      await vi.advanceTimersByTimeAsync(5_000);
-      await queues.renew("chat", "desktop:a", epoch);
-      drainer.noteBlocked("chat", "desktop:a", blocked);
-    }
-  };
-  await beats(QUEUE_STALL_MS + 5_000, true);
-  expect(await drainer.holderStalled("chat")).toBe(false);
-  await beats(5_000, false);
-  expect(await drainer.holderStalled("chat")).toBe(false); // the clock starts now
-  await beats(QUEUE_STALL_MS, false);
-  expect(await drainer.holderStalled("chat")).toBe(true);
 });

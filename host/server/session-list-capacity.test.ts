@@ -21,18 +21,14 @@ it("serves a second pass over many projects from cache without rereading the reg
   const ids: string[] = [];
   for (let index = 0; index < 60; index++)
     ids.push((await store.addProject(`/capacity-${index}`, `P${index}`)).id);
-  const listSnapshotAsync = vi.fn(async () => ({ sessions: [], fingerprint: "fixed" }));
   let runtime!: Awaited<ReturnType<typeof createSessionListRuntime>>;
   await createSessionListRuntime(
     {
       engine: { store },
       desktop: {
-        listSnapshotAsync,
         samePath: (a: string, b: string) => a === b,
         pathKey: (path: string) => path,
       },
-      desktopWatch: async () => false,
-      catchUp: async () => undefined,
       tasks: { changeEtag: async () => "tasks" },
       providers: [],
       pullRequestWatch: { wakeSources: () => new Map() },
@@ -60,7 +56,26 @@ it("reads an unchanged session source epoch without opening a write transaction"
     await store.close();
     rmSync(directory, { recursive: true, force: true });
   });
-  let sourceEpoch = "a";
+  const project = await store.addProject(directory, "Epoch");
+  await store.save(
+    {
+      projectId: project.id,
+      revision: 1,
+      status: "idle",
+      updatedAt: 1,
+      session: {
+        id: "s1",
+        cwd: directory,
+        title: "Epoch",
+        harness: "codex",
+        model: "test",
+        modelSettings: {},
+        runtimeMode: "auto",
+        blocks: [],
+      },
+    },
+    {},
+  );
   let runtime!: Awaited<ReturnType<typeof createSessionListRuntime>>;
   await createSessionListRuntime(
     {
@@ -69,10 +84,7 @@ it("reads an unchanged session source epoch without opening a write transaction"
         listSnapshotAsync: async () => ({ sessions: [], fingerprint: "fixed" }),
         samePath: (a: string, b: string) => a === b,
         pathKey: (path: string) => path,
-        live: { overlay: () => ({ sourceEpoch }) },
       },
-      desktopWatch: async () => true,
-      catchUp: async () => undefined,
       tasks: { changeEtag: async () => "tasks" },
       providers: [],
       pullRequestWatch: { wakeSources: () => new Map() },
@@ -87,7 +99,7 @@ it("reads an unchanged session source epoch without opening a write transaction"
   expect(await runtime.sessionSourceEpoch("s1")).toBe(first);
   expect(await runtime.sessionSourceEpoch("s1")).toBe(first);
   expect(transaction).toHaveBeenCalledTimes(1);
-  sourceEpoch = "b";
+  runtime.invalidateSessionSource("s1");
   const changed = await runtime.sessionSourceEpoch("s1");
   expect(changed).not.toBe(first);
   expect(transaction).toHaveBeenCalledTimes(2);

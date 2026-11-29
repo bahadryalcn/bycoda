@@ -239,8 +239,8 @@ export class HostCrews {
   }
   private async coordinatorStatus(id: string, projectId: string) {
     const hosted = await this.store.sessionStateMetadata(id);
-    if (hosted && !hosted.desktop) return hosted.status;
-    if (!this.sessions) return hosted?.status;
+    if (hosted) return hosted.status;
+    if (!this.sessions) return undefined;
     try {
       return (await this.coordinatorSession(id, projectId)).status;
     } catch (error) {

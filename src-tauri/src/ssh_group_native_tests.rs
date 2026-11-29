@@ -1,4 +1,4 @@
-//! Explicit disposable SSH acceptance; never opens the owner's application DB.
+//! Explicit disposable SSH acceptance; never opens the owner's group file.
 use super::*;
 use crate::ssh_group_defaults as groups;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -14,8 +14,7 @@ fn actual_inherited_route_and_literal_environment_are_review_bound() {
     let client = key(&root, "client");
     let host = key(&root, "host");
     let (_daemon, target_port, trust) = server(&root, 0, &client, &host, &user);
-    let connection = rusqlite::Connection::open_in_memory().unwrap();
-    groups::migrate(&connection).unwrap();
+    let groups_path = root.join("ssh-group-defaults.json");
     let saved_endpoint = crate::ssh_security::SshEndpoint {
         host: "127.0.0.1".into(),
         user: Some("must-be-overridden".into()),
@@ -68,11 +67,11 @@ fn actual_inherited_route_and_literal_environment_are_review_bound() {
             shell_kind: Some(shell),
         };
         if index > 0 {
-            let old = groups::get(&connection, "owned-fixture").unwrap().unwrap();
+            let old = groups::get(&groups_path, "owned-fixture").unwrap().unwrap();
             group.revision = old.revision;
         }
         let expected = (index > 0).then_some(group.revision);
-        let group = groups::save_cas(&connection, &group, expected).unwrap();
+        let group = groups::save_cas(&groups_path, &group, expected).unwrap();
         let effective = groups::resolve(&saved_endpoint, Some(&inheritance), Some(&group)).unwrap();
         assert_eq!(effective.endpoint.user.as_deref(), Some(user.as_str()));
         assert_eq!(effective.endpoint.port, target_port);
@@ -138,7 +137,7 @@ fn actual_inherited_route_and_literal_environment_are_review_bound() {
 
         let mut changed = group.clone();
         changed.environment[0].value.push_str(" changed");
-        let changed = groups::save_cas(&connection, &changed, Some(group.revision)).unwrap();
+        let changed = groups::save_cas(&groups_path, &changed, Some(group.revision)).unwrap();
         let fresh = groups::resolve(&saved_endpoint, Some(&inheritance), Some(&changed)).unwrap();
         assert_ne!(fresh.digest, reviewed_digest);
         let changed_endpoint = crate::ssh_configuration::runtime_endpoint(fresh);

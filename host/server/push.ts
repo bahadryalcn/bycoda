@@ -14,7 +14,6 @@ export function createPushRuntime(
     ServerBindings,
     | "assistant"
     | "engine"
-    | "desktop"
     | "projectSessionList"
     | "social"
     | "assistantPorts"
@@ -34,28 +33,12 @@ export function createPushRuntime(
     .prepare()
     .catch((error) => console.error("Social push ledger is unavailable:", error));
   const approvals = new ApprovalRegistry(Date.now, new ApprovalStore(dependencies.engine.store.db));
-  // Project lists are re-read only after a store/desktop change or the safety interval.
+  // Project lists are re-read only after a store change or the safety interval.
   const sessionInventory = createPushSessionInventory({
     projectIds: async () =>
       (await dependencies.engine.store.projects()).map((project) => project.id),
     list: async (projectId) => (await dependencies.projectSessionList(projectId)).list,
-    watch: (changed) => {
-      const unsubscribe = dependencies.engine.store.subscribeChanges(changed);
-      // Chained like the subscription hub's own hook, so desktop live changes also reach both.
-      const live = dependencies.desktop.live;
-      const previous = live.onChange;
-      let active = true;
-      const handler = (sessionIds: string[]) => {
-        previous?.(sessionIds);
-        if (active) changed();
-      };
-      live.onChange = handler;
-      return () => {
-        active = false;
-        unsubscribe();
-        if (live.onChange === handler) live.onChange = previous;
-      };
-    },
+    watch: (changed) => dependencies.engine.store.subscribeChanges(changed),
   });
   const pushNotifications = new PushNotifications({
     store,

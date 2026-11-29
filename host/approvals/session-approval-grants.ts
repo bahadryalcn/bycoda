@@ -8,13 +8,7 @@ import {
 
 export function sessionApprovalOwner(value: HostSession, cwd: string): string | undefined {
   const { session } = value;
-  if (
-    value.archived ||
-    value.executionOwner === "desktop" ||
-    session.harness !== "claude" ||
-    !isAbsolute(cwd)
-  )
-    return undefined;
+  if (value.archived || session.harness !== "claude" || !isAbsolute(cwd)) return undefined;
   return JSON.stringify([
     session.id,
     value.authorityGeneration,

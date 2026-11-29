@@ -1,17 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  invoke: vi.fn(),
+  hostCommand: vi.fn(),
 }));
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
+vi.mock("../../../platform/tauri/hostCommand", () => ({ hostCommand: mocks.hostCommand }));
 
 import { loadProviderBinaryPath, saveProviderBinaryPath } from "./providerBinaryPaths";
 
-const key = "bycoda.providerBinaryPaths.v1";
-
 beforeEach(() => {
-  mocks.invoke.mockReset();
+  mocks.hostCommand.mockReset();
+  mocks.hostCommand.mockResolvedValue(undefined);
   vi.stubGlobal("localStorage", {
     getItem: vi.fn(() => null),
     setItem: vi.fn(),
@@ -23,7 +22,7 @@ afterEach(() => {
 });
 
 describe("provider binary paths", () => {
-  it("repairs malformed storage when saving a path", () => {
+  it("repairs malformed storage when saving a path and forwards it to the Host", () => {
     let stored = "not json";
     vi.mocked(localStorage.getItem).mockImplementation(() => stored);
     vi.mocked(localStorage.setItem).mockImplementation((_key, value) => {
@@ -31,31 +30,41 @@ describe("provider binary paths", () => {
     });
     expect(saveProviderBinaryPath("codex", "/opt/codex")).toBe(true);
     expect(loadProviderBinaryPath("codex")).toBe("/opt/codex");
+    expect(mocks.hostCommand).toHaveBeenCalledWith("binary.paths.save", {
+      provider: "codex",
+      path: "/opt/codex",
+    });
   });
 
-  it("filters non-string paths before runtime initialization", async () => {
-    const stored = JSON.stringify({ cursor: null, codex: "/opt/codex" });
-    vi.mocked(localStorage.getItem).mockImplementation(() => stored);
-    mocks.invoke.mockResolvedValue({ codex: "/opt/codex" });
+  it("takes the saved and active paths from the Host before runtime initialization", async () => {
+    mocks.hostCommand.mockResolvedValue({
+      saved: { codex: "/opt/codex" },
+      active: { codex: "/opt/codex" },
+    });
 
     vi.resetModules();
     const providerPaths = await import("./providerBinaryPaths");
     await providerPaths.initializeProviderBinaryPaths();
 
-    expect(mocks.invoke).toHaveBeenCalledWith("harness_runtime_binary_paths", {
-      paths: { codex: "/opt/codex" },
-    });
+    expect(mocks.hostCommand).toHaveBeenCalledWith("binary.paths.read", {});
+    expect(localStorage.setItem).toHaveBeenCalledWith(
+      "bycoda.providerBinaryPaths.v1",
+      JSON.stringify({ codex: "/opt/codex" }),
+    );
     expect(providerPaths.runtimeProviderBinaryPath("cursor")).toBeNull();
     expect(providerPaths.runtimeProviderBinaryPath("codex")).toBe("/opt/codex");
   });
 
-  it("keeps the active path unchanged across windows until restart", async () => {
+  it("keeps the active path unchanged until the Host reports the new one after restart", async () => {
     let stored = JSON.stringify({ cursor: "/opt/cursor/old" });
     vi.mocked(localStorage.getItem).mockImplementation(() => stored);
     vi.mocked(localStorage.setItem).mockImplementation((_key, value) => {
       stored = value;
     });
-    mocks.invoke.mockResolvedValue({ cursor: "/opt/cursor/old" });
+    mocks.hostCommand.mockResolvedValue({
+      saved: { cursor: "/opt/cursor/old" },
+      active: { cursor: "/opt/cursor/old" },
+    });
 
     vi.resetModules();
     const firstWindow = await import("./providerBinaryPaths");
@@ -66,13 +75,20 @@ describe("provider binary paths", () => {
     expect(firstWindow.runtimeProviderBinaryPath("cursor")).toBe("/opt/cursor/old");
     expect(firstWindow.providerBinaryPathChangePending("cursor")).toBe(true);
 
+    mocks.hostCommand.mockResolvedValue({
+      saved: { cursor: "/opt/cursor/new" },
+      active: { cursor: "/opt/cursor/old" },
+    });
     vi.resetModules();
     const secondWindow = await import("./providerBinaryPaths");
     await secondWindow.initializeProviderBinaryPaths();
     expect(secondWindow.runtimeProviderBinaryPath("cursor")).toBe("/opt/cursor/old");
     expect(secondWindow.providerBinaryPathChangePending("cursor")).toBe(true);
 
-    mocks.invoke.mockResolvedValue({ cursor: "/opt/cursor/new" });
+    mocks.hostCommand.mockResolvedValue({
+      saved: { cursor: "/opt/cursor/new" },
+      active: { cursor: "/opt/cursor/new" },
+    });
     vi.resetModules();
     const restartedWindow = await import("./providerBinaryPaths");
     await restartedWindow.initializeProviderBinaryPaths();
@@ -85,5 +101,6 @@ describe("provider binary paths", () => {
       throw new Error("storage full");
     });
     expect(saveProviderBinaryPath("opencode", "/opt/opencode")).toBe(false);
+    expect(mocks.hostCommand).not.toHaveBeenCalled();
   });
 });

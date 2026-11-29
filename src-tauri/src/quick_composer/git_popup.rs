@@ -446,8 +446,6 @@ pub(super) fn prepare(app: &AppHandle, parent: &WebviewWindow) -> tauri::Result<
     if let Some(popup) = app.get_webview_window(QUICK_COMPOSER_GIT_LABEL) {
         return Ok(popup);
     }
-    let creation = crate::native_window_lifecycle::admit_window(app, QUICK_COMPOSER_GIT_LABEL)
-        .map_err(std::io::Error::other)?;
     let builder = crate::webview_args::new_app_window(
         app,
         QUICK_COMPOSER_GIT_LABEL,
@@ -466,7 +464,6 @@ pub(super) fn prepare(app: &AppHandle, parent: &WebviewWindow) -> tauri::Result<
     .focused(false)
     .parent(parent)?;
     let popup = super::panel_effects(builder, 12.0).build()?;
-    creation.created(&popup);
     let identity = QuickWindowOwner::install(&mut popup.as_ref().window().resources_table())
         .map_err(std::io::Error::other)?;
     #[cfg(target_os = "macos")]

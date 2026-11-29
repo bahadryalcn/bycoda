@@ -279,9 +279,6 @@ fn offer_quit(app: AppHandle) {
 fn has_interruptible_work(app: &AppHandle) -> bool {
     crate::host_lifecycle::owned_pid().is_some()
         || app
-            .try_state::<crate::harness::HarnessHost>()
-            .is_some_and(|host| host.has_live_children())
-        || app
             .try_state::<crate::pty::PtyHost>()
             .is_some_and(|host| host.has_sessions())
 }

@@ -1,5 +1,6 @@
 import { normalizeLineBreaks } from "../editor/editorDoc";
-import { invoke as invokeLocal, isTauri } from "@tauri-apps/api/core";
+import { isTauri } from "@tauri-apps/api/core";
+import { hostEditorDraftInvoke } from "./editorDraftHost";
 import { z } from "zod";
 import {
   bindEditorDraftDocument,
@@ -228,7 +229,7 @@ export function createEditorDraftRecovery(options: Options = {}) {
   return implement(options, runtime());
 }
 function implement(options: Options, state: Runtime) {
-  const invoke = options.invoke ?? invokeLocal;
+  const invoke = options.invoke ?? hostEditorDraftInvoke;
   const available = options.available ?? isTauri;
   const persistence = options.persistence ?? { bindDocument: bindEditorDraftDocument };
   const timeoutMs = options.timeoutMs ?? 10_000;

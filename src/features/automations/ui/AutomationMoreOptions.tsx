@@ -3,14 +3,10 @@ import { t, useLocale } from "../../../shared/i18n";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
-import { Switch } from "../../../shared/ui/Switch";
 import { Text } from "../../../shared/ui/Text";
 import { Row } from "../../../shared/ui/settings";
 import { canOrganizeSessions } from "../../sessions/public/sessionOrganizationOperations";
-import {
-  DEFAULT_MISSED_RUN_GRACE_MINUTES,
-  withBackgroundChoice,
-} from "../model/automationDraftRules";
+import { DEFAULT_MISSED_RUN_GRACE_MINUTES } from "../model/automationDraftRules";
 import {
   GRACE_OPTIONS,
   RUN_TIME_LIMIT_OPTIONS,
@@ -95,17 +91,6 @@ export function AutomationMoreOptions({
       }
     >
       <div>
-        {background ? (
-          <Row label={t("In the background on {p0}", { p0: background.machineName })}>
-            <Switch
-              aria-label={t("In the background on {p0}", { p0: background.machineName })}
-              checked={draft.runInBackground}
-              onCheckedChange={(runInBackground) =>
-                onChange(withBackgroundChoice(draft, runInBackground))
-              }
-            />
-          </Row>
-        ) : null}
         {draft.runInBackground ? null : (
           <>
             <Row

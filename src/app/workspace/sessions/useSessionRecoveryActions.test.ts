@@ -4,13 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { newSession } from "../../../features/sessions/model/session";
 import { sessionsRef } from "../../../features/sessions/model/sessionsStore";
-import {
-  getSession,
-  isPrimaryWorkspaceWindow,
-  saveWorkspaceSnapshot,
-} from "../../../features/sessions/data/sessionStore";
-import { invoke } from "@tauri-apps/api/core";
-import { listenWindow } from "../../../platform/tauri/listenWindow";
+import { saveWorkspaceSnapshot } from "../../../features/sessions/data/sessionStore";
 import { newTab } from "../../../features/workspace/model/layout";
 import { collectWorkspaceSnapshot } from "../../../features/workspace/model/workspaceSnapshot";
 import {
@@ -32,14 +26,7 @@ import {
 vi.mock("../../../features/sessions/data/sessionStore", async (original) => ({
   ...(await original<typeof import("../../../features/sessions/data/sessionStore")>()),
   saveWorkspaceSnapshot: vi.fn(),
-  getSession: vi.fn(),
-  isPrimaryWorkspaceWindow: vi.fn(() => false),
 }));
-vi.mock("@tauri-apps/api/core", async (original) => ({
-  ...(await original<typeof import("@tauri-apps/api/core")>()),
-  invoke: vi.fn(),
-}));
-vi.mock("../../../platform/tauri/listenWindow", () => ({ listenWindow: vi.fn(() => vi.fn()) }));
 
 let root: Root;
 let actions: SessionRecoveryActions;
@@ -47,7 +34,6 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
   vi.mocked(saveWorkspaceSnapshot).mockReset();
-  vi.mocked(isPrimaryWorkspaceWindow).mockReturnValue(false);
   root = createRoot(document.createElement("div"));
 });
 afterEach(async () => {
@@ -210,108 +196,6 @@ it("does not resurrect a newer confirmed acknowledgment when an older removal fa
   });
   expect(getSessionRecovery()!.workspace.sessions).toEqual([]);
   expect(getSessionRecovery()!.resolvedIds).toEqual(expect.arrayContaining([a.id, b.id]));
-});
-
-it("queues a retirement receipt and latest journal behind a pending dismissal save", async () => {
-  vi.mocked(isPrimaryWorkspaceWindow).mockReturnValue(true);
-  vi.mocked(invoke).mockResolvedValue({ sessions: [], pending: false });
-  const a = newSession("codex", "/a");
-  const b = newSession("codex", "/b");
-  await mountActions(recoveryFor(a));
-  const save = Promise.withResolvers<void>();
-  vi.mocked(saveWorkspaceSnapshot).mockReturnValueOnce(save.promise);
-  await act(async () => actions.closeRecovery());
-  vi.mocked(getSession).mockResolvedValue(b);
-  vi.mocked(invoke).mockResolvedValue({
-    sessions: [{ sessionId: b.id, cwd: b.cwd }],
-    pending: false,
-    receipt: "exact-retirement",
-  });
-  const notify = vi.mocked(listenWindow).mock.calls.at(-1)![1];
-  await act(async () => notify({ event: "session-recovery-changed", id: 1, payload: null }));
-  expect(saveWorkspaceSnapshot).toHaveBeenCalledOnce();
-  expect(getSessionRecovery()!.workspace.sessions.some((stub) => stub.id === b.id)).toBe(true);
-  await act(async () => save.resolve());
-  expect(saveWorkspaceSnapshot).toHaveBeenCalledTimes(2);
-  expect(vi.mocked(saveWorkspaceSnapshot).mock.calls[1][1]).toBe("exact-retirement");
-});
-
-it("retains a failed exact receipt when a different retirement save succeeds", async () => {
-  vi.mocked(isPrimaryWorkspaceWindow).mockReturnValue(true);
-  vi.mocked(invoke).mockResolvedValue({ sessions: [], pending: false });
-  await mountActions(recoveryFor(newSession("codex", "/a")));
-  const notify = vi.mocked(listenWindow).mock.calls.at(-1)![1];
-  const first = newSession("codex", "/first");
-  const second = newSession("codex", "/second");
-  for (const [session, receipt] of [
-    [first, "first-receipt"],
-    [second, "second-receipt"],
-  ] as const) {
-    vi.mocked(getSession).mockResolvedValue(session);
-    vi.mocked(invoke).mockResolvedValue({
-      sessions: [{ sessionId: session.id, cwd: session.cwd }],
-      pending: false,
-      receipt,
-    });
-    if (session === first)
-      vi.mocked(saveWorkspaceSnapshot).mockRejectedValueOnce(new Error("offline"));
-    await act(async () => notify({ event: "session-recovery-changed", id: 1, payload: null }));
-  }
-  expect(vi.mocked(saveWorkspaceSnapshot).mock.calls.map((call) => call[1])).toEqual([
-    "first-receipt",
-    "second-receipt",
-  ]);
-  expect(getRecoverySaveFailure()).not.toBeNull();
-  await act(async () => getRecoverySaveFailure()!.retry());
-  expect(vi.mocked(saveWorkspaceSnapshot).mock.calls[2][1]).toBe("first-receipt");
-  expect(getRecoverySaveFailure()).toBeNull();
-});
-
-it("merges a page that retires after boot once and stops polling after native proof settles", async () => {
-  vi.useFakeTimers();
-  vi.mocked(isPrimaryWorkspaceWindow).mockReturnValue(true);
-  const session = newSession("codex", "/retired");
-  const tab = newTab(session.id);
-  const candidates = { sessions: [{ sessionId: session.id, cwd: session.cwd }], pending: false };
-  vi.mocked(invoke).mockReset();
-  vi.mocked(invoke)
-    .mockResolvedValue(candidates)
-    .mockResolvedValueOnce({ sessions: [], pending: true });
-  vi.mocked(getSession).mockResolvedValue(session);
-  vi.mocked(saveWorkspaceSnapshot).mockResolvedValue(undefined);
-  setSessionRecovery(null);
-  const update = vi.fn();
-  const open = vi.fn();
-  const deps: SessionRecoveryActionsDeps = {
-    sessionRecovery: null,
-    updateSessionRecovery: update,
-    setRecoveryOpen: open,
-    projectCwd: session.cwd,
-    projectReturnRef: { current: new Map() },
-    projectTerminals: [],
-    lastDockSide: null,
-    keepWorkspaceTab: () => true,
-    lockSnapshot: { lockedProjectKeys: new Set() } as SessionRecoveryActionsDeps["lockSnapshot"],
-    tabsRef: { current: [tab] },
-    activeTabIdRef: { current: tab.id },
-  };
-  function Harness() {
-    useSessionRecoveryActions(deps);
-    return null;
-  }
-  await act(async () => root.render(createElement(Harness)));
-  expect(update).not.toHaveBeenCalled();
-  await act(async () => vi.advanceTimersByTimeAsync(1000));
-  expect(update).toHaveBeenCalledOnce();
-  expect(open).toHaveBeenCalledWith(true);
-  expect(saveWorkspaceSnapshot).toHaveBeenCalledOnce();
-  const reads = vi.mocked(invoke).mock.calls.length;
-  await act(async () => vi.advanceTimersByTimeAsync(60_000));
-  expect(vi.mocked(invoke).mock.calls).toHaveLength(reads);
-  const notify = vi.mocked(listenWindow).mock.calls.at(-1)![1];
-  await act(async () => notify({ event: "session-recovery-changed", id: 1, payload: null }));
-  expect(update).toHaveBeenCalledOnce();
-  expect(saveWorkspaceSnapshot).toHaveBeenCalledOnce();
 });
 
 it("closes immediately, retries the latest snapshot context, and retires retries on unmount", async () => {

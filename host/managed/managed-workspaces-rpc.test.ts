@@ -65,9 +65,8 @@ async function fixture(buildIdentity: BuildIdentity | null = null) {
   const engine = new HostEngine(store, { codex: provider });
   const project = await engine.openProject(target);
   const desktop = new DesktopSessions(
-    () => [],
-    process.platform,
     new DesktopLive(Date.now, false, async () => {}),
+    process.platform,
   );
   const server = await createHostServer(
     engine,

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   leafIds,
   newFileTab,
@@ -12,12 +12,20 @@ import { newSession, type Session } from "./session";
 import type { SessionWorkspaceRemoval } from "./sessionWorkspaceLifecycle";
 import { createSessionRemover } from "./sessionRemoval";
 
-const mocks = vi.hoisted(() => ({ invoke: vi.fn() }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke, isTauri: () => false }));
-vi.mock("../../connections/model/sessionExecutionBinding", async (original) => ({
-  ...(await original<typeof import("../../connections/model/sessionExecutionBinding")>()),
-  flushHostSessionBindings: vi.fn(async () => {}),
+const mocks = vi.hoisted(() => ({
+  archive: vi.fn(async (_id: string, _archived: boolean) => {}),
+  remove: vi.fn(async (_id: string) => {}),
 }));
+vi.mock("../data/sessionStore", () => ({
+  setSessionArchived: mocks.archive,
+  deleteSession: mocks.remove,
+}));
+beforeEach(() => {
+  mocks.archive.mockReset().mockResolvedValue(undefined);
+  mocks.remove.mockReset().mockResolvedValue(undefined);
+});
+
+const storage = (mode: "archive" | "delete") => (mode === "archive" ? mocks.archive : mocks.remove);
 
 function deferred() {
   let resolve!: () => void;
@@ -53,11 +61,6 @@ function fixture(mode: "archive" | "delete") {
   const stoppedSessions: Session[] = [];
   const commit = vi.fn((removal: SessionWorkspaceRemoval) => {
     state = { ...state, ...removal };
-  });
-  mocks.invoke.mockImplementation(async (command, args) => {
-    if (command === "session_upsert") {
-      return { ...args.session, createdAt: 1, updatedAt: 1 };
-    }
   });
   return {
     closing,
@@ -102,8 +105,6 @@ function fixture(mode: "archive" | "delete") {
     },
   };
 }
-
-afterEach(() => mocks.invoke.mockReset());
 
 describe.each(["archive", "delete"] as const)("%s lifecycle", (mode) => {
   it("reports the pending step while shutdown is blocked and does not remove early", async () => {
@@ -160,11 +161,9 @@ describe.each(["archive", "delete"] as const)("%s lifecycle", (mode) => {
       await confirm.promise;
       return true;
     });
-    mocks.invoke.mockImplementation(async (command, args) => {
+    storage(mode).mockImplementation(async () => {
       await saving.promise;
-      return command === "session_upsert"
-        ? { ...args.session, createdAt: 1, updatedAt: 1 }
-        : undefined;
+      return undefined;
     });
     const pending = f.run();
     const updated = {
@@ -174,7 +173,7 @@ describe.each(["archive", "delete"] as const)("%s lifecycle", (mode) => {
     };
     f.write({ ...f.read(), sessions: [f.closing, updated] });
     confirm.resolve();
-    await vi.waitFor(() => expect(mocks.invoke).toHaveBeenCalled());
+    await vi.waitFor(() => expect(storage(mode)).toHaveBeenCalled());
     const added = newSession("cursor", "/tmp/project");
     const addedTab = newTab(added.id);
     f.write({
@@ -192,7 +191,8 @@ describe.each(["archive", "delete"] as const)("%s lifecycle", (mode) => {
 
   it("retains a stopped session and paused queue when storage fails", async () => {
     const f = fixture(mode);
-    mocks.invoke.mockRejectedValue(new Error("disk unavailable"));
+    mocks.archive.mockRejectedValue(new Error("disk unavailable"));
+    mocks.remove.mockRejectedValue(new Error("disk unavailable"));
     await expect(f.run()).rejects.toThrow("disk unavailable");
     expect(f.stop).toHaveBeenCalledOnce();
     expect(f.commit).not.toHaveBeenCalled();
@@ -226,7 +226,7 @@ describe.each(["archive", "delete"] as const)("%s lifecycle", (mode) => {
     f.confirmClose.mockResolvedValue(false);
     expect(await f.run()).toBe(false);
     expect(f.stop).not.toHaveBeenCalled();
-    expect(mocks.invoke).not.toHaveBeenCalled();
+    expect(storage(mode)).not.toHaveBeenCalled();
     expect(f.read().sessions[0].busy).toBe(true);
   });
 
@@ -237,11 +237,9 @@ describe.each(["archive", "delete"] as const)("%s lifecycle", (mode) => {
       ...f.read(),
       tabs: [openEditorTab(f.read().tabs[0], file, { pin: true }), f.read().tabs[1]],
     });
-    mocks.invoke.mockImplementation(async (command, args) => {
+    storage(mode).mockImplementation(async () => {
       f.write({ ...f.read(), dirtyFiles: new Set([file.id]) });
-      return command === "session_upsert"
-        ? { ...args.session, createdAt: 1, updatedAt: 1 }
-        : undefined;
+      return undefined;
     });
     await f.run();
     expect(f.read().sessions.map((s) => s.id)).not.toContain(f.closing.id);
@@ -264,40 +262,4 @@ describe.each(["archive", "delete"] as const)("%s lifecycle", (mode) => {
     expect(f.read().tabs[0].terminalPanes[0].files).toContain(terminal);
     expect(f.commit.mock.calls[0][0].closedTabs).toEqual([]);
   });
-});
-
-it("archives the flushed transcript after cancellation, with streaming stopped", async () => {
-  const f = fixture("archive");
-  f.stop.mockImplementation(async () => {
-    f.write({
-      ...f.read(),
-      sessions: f.read().sessions.map((s) =>
-        s.id === f.closing.id
-          ? {
-              ...s,
-              blocks: [
-                ...s.blocks,
-                {
-                  id: "buffered",
-                  role: "assistant",
-                  text: "last buffered output",
-                  streaming: true,
-                },
-              ],
-            }
-          : s,
-      ),
-    });
-  });
-  await f.run();
-  const [command, args] = mocks.invoke.mock.calls[0];
-  expect(command).toBe("session_upsert");
-  expect(args.session.blocks.at(-1)).toMatchObject({
-    text: "last buffered output",
-  });
-  expect(args.session.blocks.at(-1).streaming).toBeFalsy();
-  expect(mocks.invoke.mock.calls.map(([name]) => name)).toEqual([
-    "session_upsert",
-    "session_set_archived",
-  ]);
 });

@@ -1,6 +1,4 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { isTauri } from "@tauri-apps/api/core";
-import { listenWindow } from "../../../platform/tauri/listenWindow";
 import type { HostCommand } from "./protocol";
 import { t } from "../../../shared/i18n/core";
 import { canonicalJson } from "../../sync/model/canonicalJson";
@@ -326,17 +324,6 @@ export async function archiveDurableRemoteOutboxIssue(key: string) {
 
 export function subscribeOutbox(listener: () => void) {
   ensureOutboxChannel();
-  let nativeTimer: number | undefined;
-  const unsubscribeNative = isTauri()
-    ? listenWindow<{ scope?: string }>("canonical-store-changed", (event) => {
-        if (event.payload?.scope !== "remote-outbox.v2") return;
-        if (nativeTimer !== undefined) window.clearTimeout(nativeTimer);
-        nativeTimer = window.setTimeout(() => {
-          nativeTimer = undefined;
-          listener();
-        }, 100);
-      })
-    : () => {};
   const storage = (event: StorageEvent) => {
     if (event.key === null || event.key.startsWith(PREFIX) || event.key.startsWith(ARCHIVE_PREFIX))
       listener();
@@ -345,8 +332,6 @@ export function subscribeOutbox(listener: () => void) {
   window.addEventListener("storage", storage);
   window.addEventListener("focus", listener);
   return () => {
-    unsubscribeNative();
-    if (nativeTimer !== undefined) window.clearTimeout(nativeTimer);
     window.removeEventListener(CHANGE, listener);
     window.removeEventListener("storage", storage);
     window.removeEventListener("focus", listener);
@@ -364,7 +349,6 @@ function changed() {
 
 /** Only called after the person checked the host; archive first, then release. */
 export function archiveRemoteOutboxIssue(key: string) {
-  if (isTauri()) throw new Error("Use durable remote request recovery.");
   if (!remoteOutboxIssues().some((issue) => issue.key === key))
     throw new Error("This request no longer needs recovery.");
   const value = localStorage.getItem(key);
@@ -482,7 +466,6 @@ export function savePendingRemoteCommand(
   shellId?: string,
   followup?: HostCommand,
 ) {
-  if (isTauri()) throw new Error("Use durable remote request admission.");
   if (remoteOutboxIssues(project, environment).length)
     throw new Error(
       t(
@@ -561,7 +544,6 @@ export function markRemoteCommandStopped(
   environment: string,
   commandId: string,
 ): void {
-  if (isTauri()) throw new Error("Use durable remote request settlement.");
   const key = `${pendingPrefix(project, environment)}${commandId}`;
   const entry = readPendingEntry(localStorage.getItem(key) ?? "", commandId);
   if (!entry) return;
@@ -579,7 +561,6 @@ export function remoteCommandWasStopped(
   )?.stopRequested;
 }
 export function clearPendingRemoteCommand(project: string, environment: string, commandId: string) {
-  if (isTauri()) throw new Error("Use durable remote request settlement.");
   localStorage.removeItem(`${pendingPrefix(project, environment)}${commandId}`);
   changed();
 }

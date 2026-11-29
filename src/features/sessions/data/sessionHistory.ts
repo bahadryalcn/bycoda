@@ -24,7 +24,7 @@ import {
   sessionNeedsInput,
   type Session,
 } from "../model/session";
-import { shouldPersistSession, type SessionSummary } from "./sessionStore";
+import type { SessionSummary } from "./sessionStore";
 import { compareSessionSummaries } from "../model/compareSessionSummaries";
 export { compareSessionSummaries } from "../model/compareSessionSummaries";
 
@@ -193,7 +193,7 @@ export function historyWithLiveSessions(
     if (!sameProjectPath(session.cwd, cwd)) continue;
     // A blank conversation with unsent composer text is listed as a draft.
     const live = session.busy || sessionNeedsInput(session) || composerDraftIds.has(session.id);
-    if (!shouldPersistSession(session) && !live) continue;
+    if (!live) continue;
     const storedIndex = rowIndex.get(session.id);
     if (storedIndex !== undefined) {
       const stored = rows[storedIndex];

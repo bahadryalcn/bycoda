@@ -15389,5 +15389,7 @@
   "Animated chat and live backgrounds hold still while another app is in front.": "Animierte Chat- und Live-Hintergründe halten an, während eine andere App im Vordergrund ist.",
   "Decorative animations are off.": "Dekorative Animationen sind aus.",
   "Panel and menu blur": "Unschärfe für Panels und Menüs",
-  "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Milchglas-Unschärfe hinter Menüs, Popovern, Dialogen und schwebenden Panels. Bei 0 werden sie deckend angezeigt."
+  "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Milchglas-Unschärfe hinter Menüs, Popovern, Dialogen und schwebenden Panels. Bei 0 werden sie deckend angezeigt.",
+  "The workspace is switching. Send again in a moment.": "Der Arbeitsbereich wird gewechselt. Sende gleich noch einmal.",
+  "Refresh this note before linking it.": "Aktualisiere diese Notiz, bevor du sie verknüpfst."
 }

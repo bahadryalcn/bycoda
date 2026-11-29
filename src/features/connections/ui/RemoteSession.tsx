@@ -28,9 +28,10 @@ import {
   hostExecutionProject,
   hostSessionBinding,
   saveHostSessionBinding,
-  flushHostSessionBindings,
 } from "../model/sessionExecutionBinding";
 import { applyStreamSync, providerSteerCapability } from "../model/protocol";
+import { useHostSessionBinding } from "../model/useHostSessionBinding";
+import { isLocalProjectCwd } from "../model/localHostState";
 import { mergePreviewBlocks } from "../model/mergePreviewBlocks";
 import { resolveQuestionDraft } from "../../sessions/public/questionDrafts";
 import {
@@ -297,9 +298,16 @@ export function RemoteSession({
   compactPresentation?: boolean;
 }) {
   useLocale();
-  const owner = hostSessionBinding(shell);
+  const owner = useHostSessionBinding(shell);
   const project = hostExecutionProject(shell) ?? remoteSessionProject(shell);
   const { machines, loaded } = useRemoteMachines(!!project);
+  // A local folder's owner is this computer's Host; it is known once the Host answered.
+  if (!project && (isLocalProjectCwd(shell.cwd) || shell.cwd === "~"))
+    return (
+      <div className="grid h-full place-items-center">
+        <LoadingText>{t("Connecting to the machine…")}</LoadingText>
+      </div>
+    );
   const machine = project
     ? machines.find(
         (entry) =>
@@ -370,7 +378,7 @@ function DurableRemoteSessionGate(props: Parameters<typeof ConnectedRemoteSessio
   const issues = useDurableRemoteOutboxIssues(project.key, machine.environmentId);
   useEffect(() => {
     let active = true;
-    void flushHostSessionBindings(shell.id)
+    void Promise.resolve()
       .then(() => {
         const owner = hostSessionBinding(shell);
         const session = owner?.created ? owner.sessionId : remoteSessionFor(shell.id);
@@ -818,8 +826,7 @@ function ConnectedRemoteSession({
     hostSession?.harness === "claude" &&
     sessionApprovalGrantsSupported &&
     !pageCacheOnly &&
-    !remoteDeleted &&
-    snapshot?.executionOwner !== "desktop"
+    !remoteDeleted
       ? JSON.stringify([machine.environmentId, hostSession.id, snapshot?.authorityGeneration])
       : null;
   const questionDraftScope = `${shell.id}:${machine.id}:${sessionId ?? ""}`;
@@ -912,14 +919,7 @@ function ConnectedRemoteSession({
   // A queued row the owner steered that needs another model: it is sent alone, after the
   // stopped turn ends and the host switched to its saved model. Stop forgets it.
   const [steeredId, setSteeredId] = useState<string>();
-  // `desktop` records transcript synchronization, including host-created chats.
-  // Older hosts identify a desktop-owned run with the reserved `desktop` run id.
-  const desktopRun =
-    snapshot?.status === "running" &&
-    (snapshot.executionOwner === "desktop" ||
-      (!snapshot.executionOwner && snapshot.runId === "desktop"));
   const remoteCanSteer =
-    !desktopRun &&
     !!hostSession &&
     !!descriptor?.capabilities.includes(providerSteerCapability(hostSession.harness));
   // A removed draft leaves the transcript at once and returns if the host refuses.
@@ -1790,7 +1790,6 @@ function ConnectedRemoteSession({
     // response is retried explicitly instead of silently sending a new prompt.
     try {
       if (!recoveredReceipt) {
-        await flushHostSessionBindings();
         await admitDurableRemoteCommand(
           project.key,
           machine.environmentId,
@@ -1841,7 +1840,6 @@ function ConnectedRemoteSession({
       }
       if (owner)
         acknowledgeHostSessionBinding(shell, receipt.sessionId, receipt.authorityGeneration);
-      if (owner) await flushHostSessionBindings();
       if (command.type === "create" && command.sessionId && receipt.sessionId !== command.sessionId)
         throw new Error(t("The host did not confirm the request."));
       recordPerformanceEvent("host-ack", { revision: receipt.revision }, traceId);

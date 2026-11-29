@@ -4,7 +4,6 @@ import "./app/model/legacyStorageMigration";
 import "./app/model/fileUiAdapters";
 import "./features/model-routing/public/rendererBootstrap";
 import "./features/settings/public/agentDefaultsSync";
-import "./features/connections/public/storedBlockForm";
 import { describeActionFailure } from "./features/connections/public/transientFailure";
 import { registerFailurePolicy } from "./shared/ui/reportFailure";
 import { readToolWindow } from "./app/model/toolWindows";
@@ -33,7 +32,8 @@ import {
   reportQuitPoll,
 } from "./app/model/appLifecycle";
 import { hydrateComposerDrafts } from "./features/sessions/data/composerDraftStore";
-import { installNativeProjectionCheckpointReceiver } from "./features/sessions/data/nativeProjectionCheckpoint";
+import { configureHostCommand } from "./platform/tauri/hostCommand";
+import { localHostRequest } from "./features/connections/public/localHost";
 import { homeDir, pathEnvironment } from "./platform/tauri/fs";
 import { setHomeDir, setPathEnvironment } from "./shared/lib/paths";
 import { setCanvasWorkerEnabled } from "./shared/lib/canvas-worker/host";
@@ -50,12 +50,10 @@ const removeContextMenuGuard = installNativeContextMenuGuard();
 if (import.meta.hot) import.meta.hot.dispose(removeContextMenuGuard);
 const removeInputModality = installInputModality();
 if (import.meta.hot) import.meta.hot.dispose(removeInputModality);
-const nativeProjectionReceiver = installNativeProjectionCheckpointReceiver();
-void nativeProjectionReceiver.ready.catch(() => undefined);
-if (import.meta.hot)
-  import.meta.hot.dispose(() => {
-    void nativeProjectionReceiver.dispose();
-  });
+// The renderer runs no provider: CLI probes, catalogs and sign-in checks go to this computer's Host.
+configureHostCommand((command, args) =>
+  localHostRequest("harness.command", { command, args: args ?? {} }, true),
+);
 import { bootstrap } from "./app/model/bootstrap";
 import { BootFailure } from "./app/shell/BootFailure";
 import { RecoveryBoundary } from "./shared/ui/RecoveryBoundary";

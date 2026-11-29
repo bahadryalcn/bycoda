@@ -86,7 +86,6 @@ import {
 import { applyHarnessEvent } from "../../core/apply";
 import { ACP_PROMPT_TIMEOUT_MS } from "../../core/acpPromptDeadline";
 import { newSession } from "../../../../features/sessions/model/session";
-import { sanitizeSessionForPersist } from "../../../../features/sessions/data/sessionStore";
 
 const events: HarnessEvent[] = [];
 const input = (intent: SendTurnInput["intent"]): SendTurnInput => ({
@@ -252,27 +251,23 @@ it("captures provider-authored plan text", async () => {
   expect(events).toContainEqual({ type: "plan", text: "# Plan\n\n1. Build" });
 });
 
-it.each(["completed", "failed"])(
-  "persists standard ACP tool result content (%s)",
-  async (status) => {
-    await sendGenericAcpTurn(input("build"));
-    for (const update of [
-      { sessionUpdate: "tool_call", toolCallId: "T", title: "Check", status: "running" },
-      {
-        sessionUpdate: "tool_call_update",
-        toolCallId: "T",
-        status,
-        content: [{ type: "content", content: { type: "text", text: "42 checks passed" } }],
-      },
-    ])
-      mock.handlers.onNotification!("session/update", { update });
-    const session = events.reduce(applyHarnessEvent, newSession("acp", "/repo"));
-    expect(session.blocks.find((block) => block.role === "tool")?.tool?.detail).toBe(
-      "42 checks passed",
-    );
-    expect(JSON.stringify(sanitizeSessionForPersist(session))).toContain("42 checks passed");
-  },
-);
+it.each(["completed", "failed"])("keeps standard ACP tool result content (%s)", async (status) => {
+  await sendGenericAcpTurn(input("build"));
+  for (const update of [
+    { sessionUpdate: "tool_call", toolCallId: "T", title: "Check", status: "running" },
+    {
+      sessionUpdate: "tool_call_update",
+      toolCallId: "T",
+      status,
+      content: [{ type: "content", content: { type: "text", text: "42 checks passed" } }],
+    },
+  ])
+    mock.handlers.onNotification!("session/update", { update });
+  const session = events.reduce(applyHarnessEvent, newSession("acp", "/repo"));
+  expect(session.blocks.find((block) => block.role === "tool")?.tool?.detail).toBe(
+    "42 checks passed",
+  );
+});
 
 it("suppresses session/load history and keeps prompt output", async () => {
   bindGenericAcpSession("generic-plan", "stored", "/repo");

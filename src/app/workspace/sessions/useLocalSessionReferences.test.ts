@@ -14,10 +14,7 @@ import {
   setComposerDraft,
 } from "../../../features/sessions/model/draftCache";
 import { leafIds, newTab, type WorkspaceTab } from "../../../features/workspace/model/layout";
-import {
-  restoreHostSessionShell,
-  saveHostSessionBinding,
-} from "../../../features/connections/model/sessionExecutionBinding";
+import { saveHostSessionBinding } from "../../../features/connections/model/sessionExecutionBinding";
 import {
   clearTranscriptJump,
   peekTranscriptJump,
@@ -27,7 +24,6 @@ import type { LocalSessionReference } from "../../../features/sessions/model/loc
 import { useOpenSessionActions, type OpenSessionActionsDeps } from "./useOpenSessionActions";
 import { useOrchestrationWorkerPanes } from "../bridges/useOrchestrationWorkerPanes";
 import type { WorkerDetailRequest } from "../bridges/useOrchestrationState";
-import { hostSessionShellSummaries } from "../../../features/connections/model/sessionExecutionBinding";
 
 const mocks = vi.hoisted(() => ({
   resolve: vi.fn(),
@@ -179,8 +175,7 @@ beforeEach(() => {
     },
     insertBesideActive: (tabs, tab) => [...tabs, tab],
     ensureOpenSession: vi.fn(
-      async (id) =>
-        getSessions().find((session) => session.id === id) ?? restoreHostSessionShell(id) ?? null,
+      async (id) => getSessions().find((session) => session.id === id) ?? null,
     ),
     focusOpenSession: (id) => {
       const tab = tabsRef.current.find((entry) => leafIds(entry.layout).includes(id));
@@ -331,11 +326,11 @@ it("jumps only to a proven Native user turn and leaves missing citations recover
   expect(deps.tabsRef.current).toHaveLength(2);
 });
 
-it("reuses the persisted Host shell by environment and canonical id even when it is not open", async () => {
+it("reuses the open Host shell by environment and canonical id", async () => {
   const shell = saveHostSessionBinding(
     {
       ...newDefaultSession("/project"),
-      id: "saved-shell",
+      id: "host-target",
       title: "Saved shell",
     },
     {
@@ -348,11 +343,12 @@ it("reuses the persisted Host shell by environment and canonical id even when it
       created: true,
     },
   );
+  resetSessionsStore([source, target, shell]);
   mocks.resolve.mockResolvedValue(hostTarget());
   await open({ locator: hostTarget().locator, turnId: "user-turn" });
   expect(vi.mocked(deps.ensureOpenSession)).toHaveBeenCalledWith(shell.id);
   expect(deps.tabsRef.current.find((tab) => tab.id === active)?.focusedId).toBe(shell.id);
-  expect(getSessions()).toHaveLength(2);
+  expect(getSessions()).toHaveLength(3);
   expect(mocks.loadRemoteBlock).toHaveBeenCalledWith(
     "machine",
     "host-target",
@@ -374,7 +370,7 @@ it("creates one display-only Host shell and rejects a missing cited block before
   expect(getSessions()).toHaveLength(3);
   const shell = getSessions().find((session) => session.hostBinding?.sessionId === "host-target")!;
   expect(shell.blocks).toEqual([]);
-  expect(shell.id).not.toBe("host-target");
+  expect(shell.id).toBe("host-target");
   await open({ locator: hostTarget().locator });
   expect(getSessions()).toHaveLength(3);
   expect(deps.tabsRef.current).toHaveLength(2);
@@ -426,8 +422,8 @@ it("maps a canonical Host worker and lead to distinct local shells before using 
   const leadShell = getSessions().find(
     (session) => session.hostBinding?.sessionId === "canonical-lead",
   )!;
-  expect(workerShell.id).not.toBe("host-target");
-  expect(leadShell.id).not.toBe("canonical-lead");
+  expect(workerShell.id).toBe("host-target");
+  expect(leadShell.id).toBe("canonical-lead");
   expect(workerShell.orchestrationLeadId).toBe(leadShell.id);
   expect(leafIds(deps.tabsRef.current.find((tab) => tab.id === active)!.layout)).toContain(
     leadShell.id,
@@ -609,23 +605,6 @@ it("does not publish worker panes or a jump after the target is locked during wo
   deps.ensureOpenSession = originalEnsure;
 });
 
-it("refreshes only Host shell archive presentation from the verified owner when reusing a shell", async () => {
-  mocks.resolve.mockResolvedValue(hostTarget());
-  await open({ locator: hostTarget().locator });
-  expect(hostSessionShellSummaries().find((entry) => entry.title === "Host target")?.archived).toBe(
-    true,
-  );
-  const unarchived = hostTarget();
-  unarchived.archived = false;
-  mocks.resolve.mockResolvedValue(unarchived);
-  await open({ locator: unarchived.locator });
-  expect(hostSessionShellSummaries().find((entry) => entry.title === "Host target")?.archived).toBe(
-    false,
-  );
-  expect(mocks.loadRemoteBlock).not.toHaveBeenCalled();
-  expect(deps.tabsRef.current).toHaveLength(2);
-});
-
 it("rejects cyclic Host lead relationships before saving shells or opening tabs", async () => {
   const worker = hostTarget();
   worker.host!.snapshot.session.orchestrationLeadId = "canonical-lead";
@@ -660,7 +639,7 @@ it("rejects cyclic Host lead relationships before saving shells or opening tabs"
 
 it("clears an obsolete Host lead mapping before the existing tab opener runs", async () => {
   const shell = saveHostSessionBinding(
-    { ...newDefaultSession("/project"), id: "old-worker-shell", orchestrationLeadId: target.id },
+    { ...newDefaultSession("/project"), id: "host-target", orchestrationLeadId: target.id },
     {
       kind: "local-host",
       machineId: "machine",
@@ -671,31 +650,12 @@ it("clears an obsolete Host lead mapping before the existing tab opener runs", a
       created: true,
     },
   );
+  resetSessionsStore([source, target, shell]);
   mocks.resolve.mockResolvedValue(hostTarget());
   await open({ locator: hostTarget().locator });
-  expect(restoreHostSessionShell(shell.id)?.orchestrationLeadId).toBeUndefined();
   expect(getSessions().find((entry) => entry.id === shell.id)?.orchestrationLeadId).toBeUndefined();
   expect(deps.tabsRef.current.find((tab) => tab.id === active)?.focusedId).toBe(shell.id);
   expect(deps.setInspectedWorkerId).not.toHaveBeenCalled();
-});
-
-it("never focuses a same-id Host shell for a verified Native reference", async () => {
-  saveHostSessionBinding(
-    { ...newDefaultSession("/project"), id: target.id },
-    {
-      kind: "local-host",
-      machineId: "machine",
-      environmentId: "other-origin",
-      projectId: "project",
-      sessionId: "different-host-conversation",
-      authorityGeneration: null,
-      created: true,
-    },
-  );
-  await expect(open(reference)).rejects.toThrow("unavailable");
-  expect(deps.ensureOpenSession).not.toHaveBeenCalled();
-  expect(showSessions).not.toHaveBeenCalled();
-  expect(deps.tabsRef.current).toHaveLength(1);
 });
 
 it("does not post a pending turn jump after delegated tab opening loses navigation ownership", async () => {
@@ -741,5 +701,23 @@ it("keeps a cited Host child's lineage on its display shell so no session list s
   await open({ locator: child.locator }).catch(() => undefined);
   const shell = getSessions().find((session) => session.hostBinding?.sessionId === "host-target");
   expect(shell?.modelSettings.delegationParent).toBe(lineage);
-  expect(hostSessionShellSummaries().some((entry) => entry.title === "Host target")).toBe(false);
+});
+
+it("never focuses a same-id Host shell for a verified Native reference", async () => {
+  saveHostSessionBinding(
+    { ...newDefaultSession("/project"), id: target.id },
+    {
+      kind: "local-host",
+      machineId: "machine",
+      environmentId: "other-origin",
+      projectId: "project",
+      sessionId: "different-host-conversation",
+      authorityGeneration: null,
+      created: true,
+    },
+  );
+  await expect(open(reference)).rejects.toThrow("unavailable");
+  expect(deps.ensureOpenSession).not.toHaveBeenCalled();
+  expect(showSessions).not.toHaveBeenCalled();
+  expect(deps.tabsRef.current).toHaveLength(1);
 });

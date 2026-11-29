@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { readRecordedTurns } from "../../usage/public/usageReport";
 import {
   PROVIDER_ACCOUNT_PROVIDERS,
   providerAccounts,
@@ -55,10 +55,7 @@ export async function fetchTodaySources(
         }
       }),
     ),
-    invoke<UsageTurnReport>("session_usage_report", {
-      sinceMs: since,
-      untilMs: now + 900_000,
-    }).catch(() => null),
+    readRecordedTurns(since, now + 900_000).catch(() => null),
     fetchModelPrices().catch(() => null),
   ]);
   return {

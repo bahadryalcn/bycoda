@@ -1,33 +1,23 @@
 import { invokeWorkspace } from "../../../platform/tauri/fs";
 import { remoteSessionFor } from "../../connections/public/connections";
-import type { HarnessFileChange } from "../../../integrations/harness/core/types";
+import { localHostRequest } from "../../connections/public/localHost";
 
+/** Review commands run on the Host that owns the project: a connected machine, or this computer's. */
 function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  if (
-    typeof args?.cwd === "string" &&
-    args.cwd.startsWith("remote://") &&
-    typeof args.sessionId === "string"
-  ) {
-    args = { ...args, sessionId: remoteSessionFor(args.sessionId) ?? args.sessionId };
+  if (typeof args?.cwd === "string" && args.cwd.startsWith("remote://")) {
+    if (typeof args.sessionId === "string")
+      args = { ...args, sessionId: remoteSessionFor(args.sessionId) ?? args.sessionId };
+    return invokeWorkspace<T>(command, args);
   }
-  return invokeWorkspace<T>(command, args);
+  return localHostRequest<T>("workspace.run", { command, args: args ?? {} });
 }
 import {
   startPerformanceSpan,
   sessionPerformanceTrace,
 } from "../../../shared/lib/performanceTrace";
 
-import type {
-  CheckpointStatus,
-  CheckpointFileDiff,
-  CheckpointApplyResult,
-} from "./checkpoint-types";
-export type {
-  CheckpointFile,
-  CheckpointStatus,
-  CheckpointFileDiff,
-  CheckpointApplyResult,
-} from "./checkpoint-types";
+import type { CheckpointStatus, CheckpointFileDiff } from "./checkpoint-types";
+export type { CheckpointFile, CheckpointStatus, CheckpointFileDiff } from "./checkpoint-types";
 
 const REVIEW_CHANGED = "bycoda-review-changed";
 const checkpointQueues = new Map<string, Promise<void>>();
@@ -72,138 +62,12 @@ export function subscribeReviewChanged(listener: (sessionId: string) => void): (
   return () => window.removeEventListener(REVIEW_CHANGED, handler);
 }
 
-export function ensureSessionCheckpoint(sessionId: string, cwd: string): Promise<void> {
-  return enqueueCheckpoint(sessionId, async () => {
-    const finish = startPerformanceSpan(
-      "checkpoint",
-      { phase: 3 },
-      sessionPerformanceTrace(sessionId),
-    );
-    try {
-      const timings = await invoke<{ checkpointWaitMs: number; gitMs: number; diskMs: number }>(
-        "session_checkpoint_ensure",
-        { sessionId, cwd },
-      );
-      finish(timings);
-    } catch (error) {
-      finish();
-      throw error;
-    }
-  });
-}
-
-/** Begin bounded per-message file history; whole-tree capture requires explicit opt-in. */
-export async function beginSessionTurn(
-  sessionId: string,
-  cwd: string,
-  turnId = crypto.randomUUID(),
-  userBlockId: string = turnId,
-  experimentalExactGitRewind = false,
-): Promise<void> {
-  if (!cwd || cwd === "~") return;
-  await enqueueCheckpoint(sessionId, () =>
-    invoke<void>("session_checkpoint_begin_turn", {
-      sessionId,
-      cwd,
-      turnId,
-      userBlockId,
-      experimentalExactGitRewind,
-    }),
-  );
-  notifyReviewChanged(sessionId);
-}
-
-export function finishSessionTurn(
-  sessionId: string,
-  cwd: string,
-  turnId: string,
-  interrupted = false,
-): Promise<void> {
-  return enqueueCheckpoint(sessionId, () =>
-    invoke<void>("session_checkpoint_finish_turn", { sessionId, cwd, turnId, interrupted }),
-  ).finally(() => notifyReviewChanged(sessionId));
-}
-
-/** Capture a file immediately before a structured edit starts. */
-export function prepareSessionCheckpoint(
-  sessionId: string,
-  cwd: string,
-  paths: string[],
-): Promise<void> {
-  if (paths.length === 0) return Promise.resolve();
-  return enqueueCheckpoint(sessionId, () =>
-    invoke<void>("session_checkpoint_prepare", {
-      sessionId,
-      cwd,
-      paths,
-    }),
-  );
-}
-
-export function captureSessionCheckpoint(
-  sessionId: string,
-  cwd: string,
-  paths: string[],
-): Promise<void> {
-  if (paths.length === 0) return Promise.resolve();
-  return enqueueCheckpoint(sessionId, () =>
-    invoke<void>("session_checkpoint_capture", {
-      sessionId,
-      cwd,
-      paths,
-    }),
-  );
-}
-
-/** Record successful post-write provider evidence without sampling a late baseline. */
-export function captureSessionFileChanges(
-  sessionId: string,
-  cwd: string,
-  callId: string,
-  changes: HarnessFileChange[],
-): Promise<void> {
-  // Empty evidence on a completed post-write edit means the runtime must mark
-  // its history unavailable, rather than infer ownership from a disk baseline.
-  if (!cwd || cwd === "~") return Promise.resolve();
-  return enqueueCheckpoint(sessionId, () =>
-    invoke<void>("session_checkpoint_file_changes", { sessionId, cwd, callId, changes }),
-  );
-}
-
 export function sessionCheckpointStatus(sessionId: string, cwd: string): Promise<CheckpointStatus> {
   return enqueueCheckpoint(sessionId, () =>
     invoke<CheckpointStatus>("session_checkpoint_status", {
       sessionId,
       cwd,
     }),
-  );
-}
-
-/** Apply one isolated worker's captured delta to its lead checkout. */
-export function applySessionCheckpoint(
-  sessionId: string,
-  fromCwd: string,
-  toCwd: string,
-): Promise<CheckpointApplyResult> {
-  return enqueueCheckpoint(sessionId, () =>
-    invoke<CheckpointApplyResult>("session_checkpoint_apply", {
-      sessionId,
-      fromCwd,
-      toCwd,
-    }),
-  );
-}
-
-/** True only when the checkout still matches its seeded, pre-worker state. */
-export function sessionCheckpointCleanupSafe(sessionId: string, cwd: string): Promise<boolean> {
-  return enqueueCheckpoint(sessionId, () =>
-    invoke<boolean>("session_checkpoint_cleanup_safe", { sessionId, cwd }),
-  );
-}
-
-export function forgetSessionCheckpoint(sessionId: string): Promise<void> {
-  return enqueueCheckpoint(sessionId, () =>
-    invoke<void>("session_checkpoint_forget", { sessionId }),
   );
 }
 
@@ -219,6 +83,13 @@ export function sessionCheckpointFileDiff(
       cwd,
       relative,
     }),
+  );
+}
+
+/** True only when the checkout still matches its seeded, pre-worker state. */
+export function sessionCheckpointCleanupSafe(sessionId: string, cwd: string): Promise<boolean> {
+  return enqueueCheckpoint(sessionId, () =>
+    invoke<boolean>("session_checkpoint_cleanup_safe", { sessionId, cwd }),
   );
 }
 

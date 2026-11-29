@@ -6,6 +6,7 @@ import { HostStore } from "../../store";
 import { HostEngine } from "../../engine";
 import { HostTasks } from "../../tasks/tasks";
 import { HostStewards } from "../../stewards/stewards";
+import { HostAutomations } from "../../automations/automations";
 import * as dto from "../../../src/shared/model/host-contracts/stewards";
 import { createHostStewardsService } from "./service";
 
@@ -50,6 +51,10 @@ async function fixture() {
   const stewards = new HostStewards(store, engine, tasks);
   cleanups.push(() => stewards.close());
   await stewards.ready;
+  const automations = new HostAutomations(store, engine);
+  automations.bindTasks(tasks);
+  cleanups.push(() => automations.close());
+  await stewards.bindAutomations(automations);
   const project = await store.addProject(root, "Fixture");
   const input = {
     id: "steward",
@@ -124,7 +129,10 @@ it("shares owner defaults, full saved configuration/CAS, five results and pure l
     .prepare("UPDATE stewards SET value=? WHERE id=?")
     .run(JSON.stringify(running), saved.id);
   const version = f.store.db.dataMutationVersion;
-  expect(await f.service.list({}, f.context)).toEqual([running]);
+  // The schedule lives on the bound automation, so the list carries its next run.
+  expect(await f.service.list({}, f.context)).toEqual([
+    { ...running, nextRunAt: expect.any(Number) },
+  ]);
   expect(f.store.db.dataMutationVersion).toBe(version);
   expect(f.provider.send).not.toHaveBeenCalled();
   await f.store.db

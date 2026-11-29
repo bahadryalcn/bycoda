@@ -16,7 +16,6 @@ import {
 import { notifyRemoteRecovered } from "../../connections/model/remoteHealth";
 import { remotePath } from "../../connections/model/remoteProjects";
 import { projectlessMachineProject } from "../../connections/model/sessionMachineTarget";
-import { shouldPersistSession, upsertSession } from "../../sessions/data/sessionStore";
 
 const connection = vi.hoisted(() => ({ status: "connected", reconnecting: false }));
 vi.mock("../../connections/model/useRemoteConnection", () => ({
@@ -35,11 +34,6 @@ vi.mock("../model/workspaceClient", async (importOriginal) => ({
     cwd: "/project",
     machineId: "host",
   }),
-}));
-vi.mock("../../sessions/data/sessionStore", () => ({
-  shouldPersistSession: vi.fn(() => false),
-  // The real store write is async; a `.catch` on its result must not throw inside the store update.
-  upsertSession: vi.fn(async () => undefined),
 }));
 const workspace: ManagedWorkspace = {
   id: "workspace",
@@ -211,26 +205,6 @@ it("keeps the workspace actions while the same session reloads, and drops them f
   expect(container.textContent).toContain("Resume");
   await render(remotePath("env", "/other"));
   expect(container.textContent).not.toContain("Resume");
-});
-
-it("does not save the session again when a reload finds the same workspace", async () => {
-  vi.mocked(shouldPersistSession).mockReturnValue(true);
-  try {
-    await act(async () =>
-      root.render(
-        createElement(SessionWorkspaceActions, {
-          sessionId: "session",
-          cwd: remotePath("env", "/project"),
-        }),
-      ),
-    );
-    expect(upsertSession).toHaveBeenCalledTimes(1);
-    await act(async () => notifyRemoteRecovered("env"));
-    await act(async () => notifyRemoteRecovered("env"));
-    expect(upsertSession).toHaveBeenCalledTimes(1);
-  } finally {
-    vi.mocked(shouldPersistSession).mockReturnValue(false);
-  }
 });
 
 it("backs off temporary read failures and stops after a bounded number of attempts", async () => {

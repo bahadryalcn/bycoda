@@ -10,8 +10,6 @@ export function clearConversationBlocker(session: Session): string | undefined {
     );
   if (session.historyLoading || session.historyPartial)
     return t("The conversation is still loading. Clear it once it has loaded.");
-  if (session.adoptedSyncConflict)
-    return t("This conversation has a sync conflict. Resolve it before clearing.");
   if (session.worktreePreparing)
     return t("The workspace is still being prepared. Clear the conversation afterwards.");
   if (session.orchestrationLeadId || session.automationId)

@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { hostCommand } from "../../../platform/tauri/hostCommand";
 import type { HarnessId } from "../../sessions/model/session";
 
 export type ConfigurableBinaryProvider = HarnessId;
@@ -24,9 +24,17 @@ function readProviderBinaryPaths(): StoredBinaryPaths {
 const runtimeBinaryPaths = readProviderBinaryPaths();
 
 export async function initializeProviderBinaryPaths(): Promise<void> {
-  const active = await invoke<StoredBinaryPaths>("harness_runtime_binary_paths", {
-    paths: readProviderBinaryPaths(),
-  });
+  // The Host owns the saved overrides and the ones its running providers use; the local copy
+  // only keeps the settings screen synchronous.
+  const { saved, active } = await hostCommand<{
+    saved: StoredBinaryPaths;
+    active: StoredBinaryPaths;
+  }>("binary.paths.read", {});
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+  } catch {
+    // The settings screen then shows the last copy; the Host value stays authoritative.
+  }
   for (const provider of Object.keys(runtimeBinaryPaths)) {
     delete runtimeBinaryPaths[provider as ConfigurableBinaryProvider];
   }
@@ -57,6 +65,10 @@ export function saveProviderBinaryPath(
     if (value) stored[provider] = value;
     else delete stored[provider];
     localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
+    // The Host validates and stores the override; it applies to running providers after a restart.
+    void hostCommand("binary.paths.save", { provider, path: value || null }).catch(
+      (error: unknown) => console.warn("[bycoda] provider binary path was not saved", error),
+    );
     return true;
   } catch {
     return false;

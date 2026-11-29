@@ -43,25 +43,6 @@ beforeEach(() => {
   );
 });
 
-it("previews native session-owned file edits without requiring a Host", async () => {
-  await expect(planSessionFilesRevert(session, "message")).resolves.toEqual(plan);
-  expect(native).toHaveBeenCalledWith("session_files_revert_plan", {
-    sessionId: "shell",
-    userBlockId: "message",
-  });
-  expect(capabilities).not.toHaveBeenCalled();
-  expect(remote).not.toHaveBeenCalled();
-});
-
-it("applies native history once and preserves skipped-file reasons", async () => {
-  await expect(revertSessionFiles(session, "message", plan.planToken)).resolves.toEqual(result);
-  expect(native).toHaveBeenCalledExactlyOnceWith("session_files_revert", {
-    sessionId: "shell",
-    userBlockId: "message",
-    planToken: "reviewed-history",
-  });
-});
-
 it("routes a remote shell to the authoritative Host session", async () => {
   binding.mockReturnValue("host-session");
   const remoteSession = { ...session, cwd: "remote://env/G:/repo" };

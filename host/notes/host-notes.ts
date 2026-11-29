@@ -1,6 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
-import { desktopDatabasePaths } from "../desktop/desktopSessions";
-import type { HostNotesDatabaseFactory } from "../host-notes-admission";
+import type { HostStore } from "../store";
+import { discardNoteImages } from "./note-assets";
+import { noteIdentifier } from "./note-id";
+import { initializeNotesStore } from "./notes-schema";
 
 export type HostNote = {
   id: string;
@@ -17,6 +18,7 @@ export type HostNote = {
 };
 export type HostNoteDeleted = Pick<HostNote, "id" | "sourceCwd" | "sourceSessionId">;
 type Row = Record<string, unknown>;
+type Authorization = () => boolean | Promise<boolean>;
 const noteFromRow = (row: Row): HostNote => ({
   id: String(row.id),
   slug: String(row.slug),
@@ -37,11 +39,6 @@ const noteFromRow = (row: Row): HostNote => ({
   updatedAt: Number(row.updated_at),
   contentUpdatedAt: Number(row.content_updated_at ?? row.updated_at),
 });
-function identifier(value: unknown): string {
-  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,200}$/.test(value))
-    throw new Error("Invalid note ID");
-  return value;
-}
 const words = (title: string) =>
   title
     .replace(/[A-Z]/g, (character) => character.toLowerCase())
@@ -49,56 +46,44 @@ const words = (title: string) =>
     .replace(/^-|-$/g, "");
 const placeholder = (title: string) => /^untitled(?:-\d+)?$/.test(words(title));
 const cut = (text: string, length: number) => Array.from(text).slice(0, length).join("");
+const NOTE_COLUMNS =
+  "id,slug,title,body,tags_json,source_session_id,source_cwd,slug_pending,created_at,updated_at,content_updated_at";
 
-/** Uses the desktop's note table, including its shared content-order migration. */
+/** Notes live in host.db: one owner for every client of this Host. */
 export class HostNotes {
   onDelete?: (note: HostNoteDeleted) => void;
-  declare private readonly paths: typeof desktopDatabasePaths;
+  declare private readonly store: HostStore;
   declare private readonly now: typeof Date.now;
-  declare private readonly authorizeWrite: (() => boolean) | undefined;
-  declare private readonly openDatabase: HostNotesDatabaseFactory;
-  constructor(
-    paths = desktopDatabasePaths,
-    now = Date.now,
-    authorizeWrite?: () => boolean,
-    openDatabase: HostNotesDatabaseFactory = (path, options) => new DatabaseSync(path, options),
-  ) {
-    this.paths = paths;
-    this.now = now;
-    this.authorizeWrite = authorizeWrite;
-    this.openDatabase = openDatabase;
-  }
+  declare private readonly dataDir: string | undefined;
+  /** Resolves once the notes tables exist; every operation waits for it. */
+  readonly ready: Promise<void>;
   // Distinguishes a new host instance from an older instance with the same write count.
   private version = Date.now();
+  /** `dataDir`: the Host data directory whose `note-assets/` holds note images. */
+  constructor(store: HostStore, now = Date.now, dataDir?: string) {
+    this.store = store;
+    this.now = now;
+    this.dataDir = dataDir;
+    this.ready = store.db.scope(() => initializeNotesStore(store.db));
+    void this.ready.catch(() => undefined);
+  }
   get revision() {
     return this.version;
   }
-
-  private databases<T>(run: (db: DatabaseSync, path: string) => T, write = false): T[] {
-    const paths = this.paths();
-    if (!paths.length)
-      throw new Error("Notes require an existing bycoda desktop database on this computer.");
-    const results: T[] = [];
-    for (const path of paths) {
-      const db = this.openDatabase(path, { readOnly: !write });
-      try {
-        db.exec("PRAGMA busy_timeout=2000");
-        if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='notes'").get())
-          continue;
-        results.push(run(db, path));
-      } finally {
-        db.close();
-      }
-    }
-    if (!results.length)
-      throw new Error(
-        "This computer's desktop database does not support notes. Update bycoda desktop.",
-      );
-    return results;
+  /** Writes are transactions of the Host store; nothing is queued here. */
+  settled(): Promise<void> {
+    return this.ready.then(
+      () => undefined,
+      () => undefined,
+    );
+  }
+  close(): Promise<void> {
+    return this.settled();
   }
 
-  list(sourceCwd?: string, sourceSessionId?: string) {
-    if (sourceSessionId !== undefined) identifier(sourceSessionId);
+  async list(sourceCwd?: string, sourceSessionId?: string) {
+    if (sourceSessionId !== undefined) noteIdentifier(sourceSessionId);
+    await this.ready;
     const clauses: string[] = [];
     const bindings: string[] = [];
     if (sourceCwd !== undefined) {
@@ -110,90 +95,78 @@ export class HostNotes {
       bindings.push(sourceSessionId);
     }
     const where = clauses.length ? ` WHERE ${clauses.join(" AND ")}` : "";
-    const results = this.databases((db) => {
-      const orderColumn = db
-        .prepare("SELECT 1 FROM pragma_table_info('notes') WHERE name='content_updated_at'")
-        .get()
-        ? "content_updated_at"
-        : "updated_at";
-      return {
-        total: Number(
-          db.prepare(`SELECT count(*) AS total FROM notes${where}`).get(...bindings)?.total ?? 0,
-        ),
-        notes: db
-          .prepare(
-            `SELECT id,slug,title,substr(body,1,500) AS body,tags_json,source_session_id,source_cwd,slug_pending,created_at,updated_at,${orderColumn} AS content_updated_at FROM notes${where} ORDER BY ${orderColumn} DESC,id ASC LIMIT 500`,
-          )
-          .all(...bindings)
-          .map(noteFromRow),
-      };
-    });
-    const notes = results.flatMap((result) => result.notes);
-    const seen = new Set<string>();
-    for (const note of notes) {
-      if (seen.has(note.id))
-        throw new Error(
-          "A note ID exists in multiple desktop databases; open the intended desktop profile.",
-        );
-      seen.add(note.id);
-    }
-    const filtered = notes
-      .filter(
-        (note) =>
-          (sourceCwd === undefined || note.sourceCwd === sourceCwd) &&
-          (sourceSessionId === undefined || note.sourceSessionId === sourceSessionId),
+    const total = Number(
+      (await this.store.db.prepare(`SELECT count(*) AS total FROM notes${where}`).get(...bindings))
+        ?.total ?? 0,
+    );
+    const rows = await this.store.db
+      .prepare(
+        `SELECT id,slug,title,substr(body,1,500) AS body,tags_json,source_session_id,source_cwd,slug_pending,created_at,updated_at,content_updated_at FROM notes${where} ORDER BY content_updated_at DESC,id ASC LIMIT 500`,
       )
-      .sort((a, b) => (b.contentUpdatedAt ?? b.updatedAt) - (a.contentUpdatedAt ?? a.updatedAt));
+      .all(...bindings);
     return {
-      notes: filtered
-        .slice(0, 500)
+      notes: rows
+        .map(noteFromRow)
         .map((note) => ({ ...note, body: cut(note.body, 500), preview: true as const })),
-      total: results.reduce((sum, result) => sum + result.total, 0),
+      total,
     };
   }
 
-  get(raw: unknown, sourceCwd?: string): HostNote | null {
-    const id = identifier(raw);
-    const matches = this.databases((db) =>
-      db.prepare("SELECT * FROM notes WHERE id=?").get(id),
-    ).flatMap((row) => (row ? [row] : []));
-    if (matches.length > 1) throw new Error("Ambiguous note ID across desktop profiles.");
-    const note = matches[0] ? noteFromRow(matches[0]) : null;
+  async get(raw: unknown, sourceCwd?: string): Promise<HostNote | null> {
+    const id = noteIdentifier(raw);
+    await this.ready;
+    const row = await this.store.db.prepare(`SELECT ${NOTE_COLUMNS} FROM notes WHERE id=?`).get(id);
+    const note = row ? noteFromRow(row) : null;
     if (note && sourceCwd !== undefined && note.sourceCwd !== sourceCwd)
       throw new Error("Note belongs to another project.");
     return note;
   }
 
-  private mutate<T>(
+  /** Ids of the notes containing `query` as a literal substring, newest content first. */
+  async search(raw: unknown): Promise<string[]> {
+    const query = typeof raw === "string" ? raw.trim() : "";
+    if (!query || query.length > 500) return [];
+    await this.ready;
+    if (Array.from(query).length >= 3) {
+      // The whole user value is one quoted literal: it cannot become MATCH operators.
+      const phrase = `"${query.replaceAll('"', '""')}"`;
+      const rows = await this.store.db
+        .prepare(
+          "SELECT notes.id AS id FROM notes_search_index JOIN notes ON notes.rowid=notes_search_index.rowid WHERE notes_search_index MATCH ? ORDER BY notes.content_updated_at DESC, notes.id ASC LIMIT 500",
+        )
+        .all(phrase);
+      return rows.map((row) => String(row.id));
+    }
+    // An index needs at least one trigram; one or two characters scan the rows.
+    const needle = query.toLowerCase();
+    const rows = await this.store.db
+      .prepare(
+        "SELECT id,title,body,slug,coalesce(source_cwd,'') AS source_cwd,tags_json FROM notes ORDER BY content_updated_at DESC, id ASC",
+      )
+      .all();
+    return rows
+      .filter((row) =>
+        [row.title, row.body, row.slug, row.source_cwd, row.tags_json].some((value) =>
+          String(value).toLowerCase().includes(needle),
+        ),
+      )
+      .slice(0, 500)
+      .map((row) => String(row.id));
+  }
+
+  private async mutate<T>(
     id: string,
     expected: unknown,
-    run: (db: DatabaseSync, existing: HostNote | null) => T,
-    create = false,
+    authorize: Authorization | undefined,
+    run: (existing: HostNote | null) => Promise<T>,
     sourceCwd?: string,
-  ): T {
-    const locations = this.databases((db, path) => ({
-      path,
-      row: db.prepare("SELECT * FROM notes WHERE id=?").get(id),
-    }));
-    const matches = locations.filter((entry) => entry.row);
-    if (matches.length > 1) throw new Error("Ambiguous note ID across desktop profiles.");
-    const location = matches[0] ?? (create ? locations[0] : undefined);
-    if (!location) throw new Error("Note no longer exists.");
-    const db = this.openDatabase(location.path, { readOnly: false });
-    try {
-      db.exec("PRAGMA busy_timeout=2000; BEGIN IMMEDIATE");
-      if (this.authorizeWrite && !this.authorizeWrite())
-        throw new Error("Session authority revoked.");
-      if (
-        !db
-          .prepare("SELECT 1 FROM pragma_table_info('notes') WHERE name='content_updated_at'")
-          .get()
-      ) {
-        db.exec(
-          "ALTER TABLE notes ADD COLUMN content_updated_at INTEGER NOT NULL DEFAULT 0; UPDATE notes SET content_updated_at=updated_at; CREATE INDEX IF NOT EXISTS notes_content_updated_idx ON notes(content_updated_at DESC,id)",
-        );
-      }
-      const row = db.prepare("SELECT * FROM notes WHERE id=?").get(id);
+  ): Promise<T> {
+    await this.ready;
+    return this.store.transaction(async () => {
+      if (authorize && !(await authorize())) throw new Error("Session authority revoked.");
+      const row = await this.store.db
+        .prepare(`SELECT ${NOTE_COLUMNS} FROM notes WHERE id=?`)
+        .get(id);
       const note = row ? noteFromRow(row) : null;
       if (note && sourceCwd !== undefined && note.sourceCwd !== sourceCwd)
         throw new Error("Note belongs to another project.");
@@ -201,25 +174,19 @@ export class HostNotes {
         throw new Error("This note changed on the computer. Refresh it before saving.");
       if (!note && expected !== 0)
         throw new Error("This note was deleted on the computer. Refresh your notes.");
-      const result = run(db, note);
-      db.exec("COMMIT");
-      return result;
-    } catch (error) {
-      try {
-        db.exec("ROLLBACK");
-      } catch {
-        /* transaction may not have started */
-      }
-      throw error;
-    } finally {
-      db.close();
-    }
+      return run(note);
+    }, "critical");
   }
 
-  save(raw: unknown, expectedUpdatedAt: unknown, scopedCwd?: string): HostNote {
+  async save(
+    raw: unknown,
+    expectedUpdatedAt: unknown,
+    scopedCwd?: string,
+    authorize?: Authorization,
+  ): Promise<HostNote> {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Invalid note");
     const v = raw as Record<string, unknown>;
-    const id = identifier(v.id);
+    const id = noteIdentifier(v.id);
     if (
       typeof v.title !== "string" ||
       typeof v.body !== "string" ||
@@ -228,7 +195,8 @@ export class HostNotes {
       v.tags.some((tag) => typeof tag !== "string")
     )
       throw new Error("Invalid note content");
-    if (v.sourceSessionId !== undefined && v.sourceSessionId !== "") identifier(v.sourceSessionId);
+    if (v.sourceSessionId !== undefined && v.sourceSessionId !== "")
+      noteIdentifier(v.sourceSessionId);
     if (
       v.sourceCwd !== undefined &&
       (typeof v.sourceCwd !== "string" || v.sourceCwd.length > 16_384 || v.sourceCwd.includes("\0"))
@@ -249,10 +217,11 @@ export class HostNotes {
       ),
     ].slice(0, 20);
     let effectiveChange = false;
-    const result = this.mutate(
+    const result = await this.mutate(
       id,
       expectedUpdatedAt,
-      (db, existing) => {
+      authorize,
+      async (existing) => {
         const now = this.now();
         let slug = existing?.slug;
         const pending = existing
@@ -261,7 +230,11 @@ export class HostNotes {
         if (!slug || (existing?.slugPending && !pending)) {
           const base = words(title).slice(0, 48).replace(/-$/, "") || "note";
           slug = base;
-          for (let index = 1; db.prepare("SELECT 1 FROM notes WHERE slug=?").get(slug); index++)
+          for (
+            let index = 1;
+            await this.store.db.prepare("SELECT 1 FROM notes WHERE slug=?").get(slug);
+            index++
+          )
             slug = index < 1000 ? `${base}-${index + 1}` : `${base}-${now}-${index}`;
         }
         const sourceCwd =
@@ -273,11 +246,14 @@ export class HostNotes {
           : typeof v.sourceSessionId === "string" && v.sourceSessionId.trim()
             ? v.sourceSessionId.trim()
             : undefined;
-        const changed =
+        const contentChanged =
           !existing ||
           title !== existing.title ||
           body !== existing.body ||
-          JSON.stringify(tags) !== JSON.stringify(existing.tags) ||
+          JSON.stringify(tags) !== JSON.stringify(existing.tags);
+        const changed =
+          !existing ||
+          contentChanged ||
           slug !== existing.slug ||
           pending !== existing.slugPending ||
           sourceCwd !== existing.sourceCwd;
@@ -292,66 +268,84 @@ export class HostNotes {
           slugPending: pending,
           createdAt: existing?.createdAt ?? now,
           contentUpdatedAt:
-            !existing ||
-            title !== existing.title ||
-            body !== existing.body ||
-            JSON.stringify(tags) !== JSON.stringify(existing.tags)
+            contentChanged || !existing
               ? Math.max(now, (existing?.contentUpdatedAt ?? 0) + 1)
               : existing.contentUpdatedAt,
-          updatedAt: changed ? Math.max(now, (existing?.updatedAt ?? 0) + 1) : existing!.updatedAt,
+          updatedAt:
+            changed || !existing
+              ? Math.max(now, (existing?.updatedAt ?? 0) + 1)
+              : existing.updatedAt,
         };
-        effectiveChange =
-          changed ||
-          existing?.slug !== slug ||
-          existing?.slugPending !== pending ||
-          existing?.sourceCwd !== sourceCwd;
-        db.prepare(
-          "INSERT INTO notes(id,slug,title,body,tags_json,source_session_id,source_cwd,slug_pending,created_at,updated_at,content_updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET slug=excluded.slug,title=excluded.title,body=excluded.body,tags_json=excluded.tags_json,source_cwd=excluded.source_cwd,slug_pending=excluded.slug_pending,updated_at=excluded.updated_at,content_updated_at=excluded.content_updated_at",
-        ).run(
-          id,
-          slug,
-          title,
-          body,
-          JSON.stringify(tags),
-          sourceSessionId ?? null,
-          sourceCwd ?? null,
-          pending ? 1 : 0,
-          note.createdAt,
-          note.updatedAt,
-          note.contentUpdatedAt!,
-        );
+        effectiveChange = changed;
+        await this.store.db
+          .prepare(
+            "INSERT INTO notes(id,slug,title,body,tags_json,source_session_id,source_cwd,slug_pending,created_at,updated_at,content_updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET slug=excluded.slug,title=excluded.title,body=excluded.body,tags_json=excluded.tags_json,source_cwd=excluded.source_cwd,slug_pending=excluded.slug_pending,updated_at=excluded.updated_at,content_updated_at=excluded.content_updated_at",
+          )
+          .run(
+            id,
+            slug,
+            title,
+            body,
+            JSON.stringify(tags),
+            sourceSessionId ?? null,
+            sourceCwd ?? null,
+            pending ? 1 : 0,
+            note.createdAt,
+            note.updatedAt,
+            note.contentUpdatedAt!,
+          );
         return note;
       },
-      true,
       scopedCwd,
     );
     if (effectiveChange) this.version++;
     return result;
   }
 
-  delete(raw: unknown, expectedUpdatedAt: unknown, scopedCwd?: string) {
-    const id = identifier(raw);
+  async delete(
+    raw: unknown,
+    expectedUpdatedAt: unknown,
+    scopedCwd?: string,
+    authorize?: Authorization,
+  ) {
+    const id = noteIdentifier(raw);
     let deleted: HostNoteDeleted | undefined;
-    const result = this.mutate(
+    const result = await this.mutate(
       id,
       expectedUpdatedAt,
-      (db, existing) => {
-        db.prepare("DELETE FROM notes WHERE id=?").run(id);
-        if (existing)
-          deleted = {
-            id,
-            sourceCwd: existing.sourceCwd,
-            sourceSessionId: existing.sourceSessionId,
-          };
-        return { deleted: true };
+      authorize,
+      async (existing) => {
+        if (!existing) throw new Error("Note no longer exists.");
+        await this.store.db.prepare("DELETE FROM notes WHERE id=?").run(id);
+        deleted = {
+          id,
+          sourceCwd: existing.sourceCwd,
+          sourceSessionId: existing.sourceSessionId,
+        };
+        return { deleted: true as const };
       },
-      false,
       scopedCwd,
     );
     this.version++;
-    // mutate has committed its own SQLite transaction; an outer HostDB rollback
-    // cannot undo this Notes deletion and must not defer invalidation.
-    if (deleted) this.onDelete?.(deleted);
+    if (deleted) {
+      // The row is gone; its images are best-effort cleanup that must not fail the delete.
+      if (this.dataDir)
+        void discardNoteImages(this.dataDir, id).catch((error) => {
+          console.warn("[bycoda] could not remove the images of a deleted note", error);
+        });
+      try {
+        this.onDelete?.(deleted);
+      } catch (cause) {
+        // The deletion has committed: report it honestly and never replay the mutation.
+        throw Object.assign(
+          new Error(
+            "The note was deleted, but its update notification failed. Refresh before continuing.",
+            { cause },
+          ),
+          { code: "NOTES_DELETE_NOTIFICATION_FAILED", committed: true, uncertain: true },
+        );
+      }
+    }
     return result;
   }
 }

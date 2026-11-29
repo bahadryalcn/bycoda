@@ -2,7 +2,7 @@ import type { QueuedMessage } from "../../src/features/sessions/model/session";
 import { sameQueuedModelTarget } from "../../src/features/sessions/model/messageQueue";
 import { isClearSessionCommand } from "../../src/features/sessions/model/newSessionCommand";
 import { isLeaseHeld } from "../../src/features/sync/model/runLease";
-import { QUEUE_STALL_MS, type SessionQueues } from "./session-queue";
+import type { SessionQueues } from "./session-queue";
 
 /** How a host turn ended, as far as its queue is concerned. */
 export type SettleOutcome = {
@@ -24,9 +24,6 @@ export const isTransientDrainError = (error: unknown): boolean => {
   return isLeaseHeld(text) || TRANSIENT.test(text);
 };
 
-/** How long a holder's "cannot send" report is believed without another beat. */
-const BLOCK_MARK_MS = 90_000;
-
 /** What the host needs to know and do to send a queued message itself. */
 export type QueueDrainHost = {
   /** The conversation is free: no turn runs here or in the desktop app. */
@@ -35,10 +32,6 @@ export type QueueDrainHost = {
   send(sessionId: string, row: QueuedMessage): void | Promise<void>;
   transaction<T>(action: () => T | Promise<T>, sessionId?: string): T | Promise<T>;
   outsideScope?<T>(action: () => T): T;
-  /** When a desktop's hold on a conversation (its run lease) ends if not renewed. */
-  wakeAt?(): number | undefined;
-  /** Forgets the holds that ended; the drainer then looks again. */
-  expired?(): void | Promise<void>;
   /** Whether a failed send only means the conversation is busy right now. */
   transient?(error: unknown): boolean;
 };
@@ -54,10 +47,6 @@ export class QueueDrainer {
   private readonly pending = new Set<string>();
   /** Queues with rows that could not be sent yet, looked at again when the host's state moves. */
   private readonly waiting = new Set<string>();
-  /** Since when a queue has been free to send without its holder doing so. */
-  private readonly freeSince = new Map<string, number>();
-  /** Queues whose holder reports it cannot send right now (a sync conflict), until when. */
-  private readonly blocked = new Map<string, { holder: string; until: number }>();
   private scheduled = false;
   private flushing?: Promise<void>;
   private waking?: Promise<void>;
@@ -125,54 +114,6 @@ export class QueueDrainer {
       console.warn("Host queue hold failed", error);
     }
   }
-  /**
-   * Whether the holder of the drain lease makes no progress: the queue could be
-   * sent right now and has been for a while (a conversation that is busy, or a
-   * row being sent or edited, does not count). The holder's lease is then not
-   * renewed, so it ends and the host sends the row itself.
-   */
-  async holderStalled(id: string): Promise<boolean> {
-    try {
-      if (this.isBlocked(id) || !(await this.queues.sendable(id)) || !(await this.host.ready(id))) {
-        this.freeSince.delete(id);
-        return false;
-      }
-      const since = this.freeSince.get(id) ?? this.now();
-      this.freeSince.set(id, since);
-      while (this.freeSince.size > 256) this.freeSince.delete(this.freeSince.keys().next().value!);
-      return this.now() - since >= QUEUE_STALL_MS;
-    } catch {
-      return false;
-    }
-  }
-  /**
-   * The holder of a queue's lease says whether it cannot send right now for a
-   * reason of its own (its copy of the conversation is in sync conflict). Such a
-   * holder is not stalled, and the host does not send on its own copy either:
-   * the mark ends with the next beat that does not report it, or when beats stop.
-   */
-  noteBlocked(id: string, holder: string, blocked: boolean): void {
-    const known = this.blocked.get(id);
-    if (!blocked) {
-      if (known?.holder === holder) {
-        this.blocked.delete(id);
-        this.kick(id);
-      }
-      return;
-    }
-    if (known && known.holder !== holder && known.until > this.now()) return;
-    this.blocked.set(id, { holder, until: this.now() + BLOCK_MARK_MS });
-    while (this.blocked.size > 256) this.blocked.delete(this.blocked.keys().next().value!);
-    this.freeSince.delete(id);
-    this.arm();
-  }
-  private isBlocked(id: string): boolean {
-    const known = this.blocked.get(id);
-    if (!known) return false;
-    if (known.until > this.now()) return true;
-    this.blocked.delete(id);
-    return false;
-  }
   /** Look at one queue after the current call stack, outside any open transaction. */
   kick(id: string): void {
     if (this.closed) return;
@@ -224,30 +165,20 @@ export class QueueDrainer {
     await this.waking?.catch(() => {});
     await this.flushing?.catch(() => {});
   }
-  /** One timer at the earliest live lease (drain or run). It looks again when it fires. */
+  /** One timer at the earliest live queue lease. It looks again when it fires. */
   private arm(): void {
     if (this.closed || !this.started) return;
     const generation = ++this.armGeneration;
     clearTimeout(this.timer);
     this.timer = undefined;
-    let blockEnds: number | undefined;
-    for (const { until } of this.blocked.values())
-      if (until > this.now()) blockEnds = Math.min(blockEnds ?? until, until);
-    const times = [this.queues.nextLeaseExpiry(), this.host.wakeAt?.(), blockEnds].filter(
-      (time): time is number => time !== undefined,
-    );
-    const at = times.length ? Math.min(...times) : undefined;
+    const at = this.queues.nextLeaseExpiry();
     if (this.closed || generation !== this.armGeneration || at === undefined) return;
     const schedule = () =>
       setTimeout(
         () => {
           const current = (async () => {
             this.timer = undefined;
-            for (const [id, { until }] of Array.from(this.blocked))
-              if (until <= this.now()) this.blocked.delete(id);
             for (const id of await this.queues.takeExpired()) this.kick(id);
-            // A desktop that stopped renewing no longer holds the conversation.
-            await this.host.expired?.();
             this.kickWaiting();
             await this.arm();
           })();
@@ -279,8 +210,7 @@ export class QueueDrainer {
       if (queue.claim || queue.editingId) return;
       if (this.queues.live(queue)) return; // the holder drains
       const row = queue.messages[0];
-      if (row.deliveryUnknown || this.isBlocked(id) || !(await this.host.ready(id)) || this.closed)
-        return;
+      if (row.deliveryUnknown || !(await this.host.ready(id)) || this.closed) return;
       try {
         await this.host.transaction(async () => {
           if (this.closed) return;
@@ -294,7 +224,6 @@ export class QueueDrainer {
             current.editingId ||
             this.queues.live(current) ||
             head.deliveryUnknown ||
-            this.isBlocked(id) ||
             !(await this.host.ready(id))
           )
             return;

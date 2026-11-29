@@ -32,11 +32,6 @@ vi.mock("./socialBridge", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./socialBridge")>()),
   socialBridge: socialBridgeMock,
 }));
-const writerHandoffMock = vi.hoisted(() => vi.fn(async (_sessionId: string) => true));
-vi.mock("./writerHandoff", () => ({
-  serveWriterHandoff: vi.fn(),
-  requestWriterHandoff: writerHandoffMock,
-}));
 vi.mock("./runtimeLogsBridge", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./runtimeLogsBridge")>()),
   runtimeLogsBridge: runtimeLogsBridgeMock,
@@ -70,16 +65,21 @@ import {
   sendHarnessTurn,
   steerHarnessTurn,
   cancelHarnessTurn,
-  captureHarnessControlTurn,
   stopHarnessBackgroundWork,
   retainedHarnessWriters,
   retireHarnessWriter,
   type HarnessAdapter,
 } from "./registry";
 import type { HarnessEvent, HarnessOperationContext, SendTurnInput, SteerTurnInput } from "./types";
-import { createChildProcessHandle, spawnChild, killChild, type ChildProcessHandle } from "./child";
-import { nativeControlTurnReceipt, nativeSessionCapability } from "./controlTurn";
-import { resolveOpenCodeV2Service } from "../providers/opencode/opencodeService";
+import {
+  configureChildBackend,
+  createChildProcessHandle,
+  spawnChild,
+  killChild,
+  type ChildProcessHandle,
+} from "./child";
+
+configureChildBackend({ invoke: nativeInvoke as never, listen: async () => () => {} });
 import { claudeAdapter } from "../providers/claude/claudeAdapter";
 import { codexAdapter } from "../providers/codex/codexAdapter";
 import { genericAcpAdapter } from "../providers/generic-acp/genericAcpAdapter";
@@ -232,7 +232,7 @@ describe("harness registry", () => {
         const args = raw as { sessionId: string };
         return {
           version: 1,
-          backend: "native",
+          backend: "host",
           sessionId: args.sessionId,
           pid: 42,
           constructionId: `00000000-0000-4000-8000-${String(++next).padStart(12, "0")}`,
@@ -280,39 +280,6 @@ describe("harness registry", () => {
     );
     expect(sendTurn).toHaveBeenCalledOnce();
     expect(nativeInvoke.mock.calls.some(([command]) => command === "skill_policy_set")).toBe(false);
-  });
-
-  it("takes over a conversation writer another window holds and retries after a refused handoff", async () => {
-    nativeReceipts();
-    const fixture = nativeInvoke.getMockImplementation()!;
-    let held = 2;
-    nativeInvoke.mockImplementation(async (command, raw) => {
-      const claim = (raw as { claim?: { mode: string } } | undefined)?.claim;
-      if (command === "canonical_store_transaction" && claim?.mode === "acquire" && held > 0) {
-        held -= 1;
-        throw "CANONICAL_CLAIM_HELD";
-      }
-      return fixture(command, raw);
-    });
-    const sendTurn = vi.fn(async (_input: SendTurnInput) => {});
-    registerHarness(stub("claude", { sendTurn }));
-    const input = {
-      harness: "claude" as const,
-      sessionId: "window-handoff",
-      cwd: "/tmp",
-      model: "claude:test",
-      runtimeMode: "supervised" as const,
-      text: "Continue.",
-      onEvent: vi.fn(),
-    };
-    // No window answered: the refusal is not cached, so the next send asks again.
-    writerHandoffMock.mockResolvedValueOnce(false);
-    await expect(sendHarnessTurn(input)).rejects.toThrow("Another window still holds");
-    expect(sendTurn).not.toHaveBeenCalled();
-    await sendHarnessTurn(input);
-    expect(writerHandoffMock).toHaveBeenCalledWith("window-handoff");
-    expect(writerHandoffMock).toHaveBeenCalledTimes(2);
-    expect(sendTurn).toHaveBeenCalledOnce();
   });
 
   it("refuses a queued follow-up after its original preparation fails without entering the provider", async () => {
@@ -515,13 +482,6 @@ describe("harness registry", () => {
         cwd: "/a",
         modelSettings: { effort: "low" },
       });
-      const authorizations = nativeInvoke.mock.calls.filter(
-        ([command]) => command === "control_authorize_turn",
-      );
-      expect(authorizations.map(([, args]) => (args as { sessionId: string }).sessionId)).toEqual([
-        input.sessionId,
-        input.sessionId,
-      ]);
     },
   );
 
@@ -571,7 +531,6 @@ describe("harness registry", () => {
       );
       input.onOriginalProcess?.(first);
       input.onOriginalProcess?.(fallback);
-      expect(captureHarnessControlTurn(input.sessionId, fallback)).toBe(input.nativeControlTurn);
       await new Promise<void>((resolve) => {
         finish = resolve;
       });
@@ -591,7 +550,6 @@ describe("harness registry", () => {
     await cancelHarnessTurn("claude", "actual-logical-aliases");
     const context = cancelTurn.mock.calls[0]?.[1];
     expect(context?.operation).toBe(entered.operationContext?.operation);
-    expect(context?.nativeControlTurn).toBe(entered.nativeControlTurn);
     expect(context?.originalProcess).toBeUndefined();
     expect(context?.originalProcesses?.map((process) => process.sessionId)).toEqual([
       "actual-logical-aliases#first",
@@ -662,9 +620,7 @@ describe("harness registry", () => {
     await cancelHarnessTurn("claude", input.sessionId);
     expect(cancelTurn.mock.calls[0]?.[1]?.originalProcesses).toEqual(selected);
     expect(selected[0]).not.toBe(selected[1]);
-    const writes = nativeInvoke.mock.calls.filter(
-      ([command]) => command === "harness_write_controlled",
-    );
+    const writes = nativeInvoke.mock.calls.filter(([command]) => command === "harness_write");
     expect(writes.map(([, raw]) => JSON.parse((raw as { line: string }).line).method)).toEqual([
       "startup-1",
       "startup-2",
@@ -674,7 +630,7 @@ describe("harness registry", () => {
     await killChild(selected[1]!);
   });
 
-  it("captures a follow-up's submitted Native turn before startup awaits and never borrows the next turn", async () => {
+  it("captures a follow-up's submitted operation before startup awaits", async () => {
     nativeReceipts();
     let begin!: () => void;
     let finish!: () => void;
@@ -722,46 +678,10 @@ describe("harness registry", () => {
     });
     expect(original?.text).not.toContain("changed after queueing");
     expect(original?.text).toContain("bycoda skill restrictions");
-    expect(original?.nativeControlTurn).toBe(sends[0]?.nativeControlTurn);
     expect(original?.operationContext?.operation).toBe(sends[0]?.operationContext?.operation);
     finish();
     await first;
     await sendHarnessTurn({ ...input, text: "second" });
-    expect(sends[1]?.nativeControlTurn).not.toBe(original?.nativeControlTurn);
-    expect(nativeControlTurnReceipt(original!.nativeControlTurn!).turnId).not.toBe(
-      nativeControlTurnReceipt(sends[1]!.nativeControlTurn!).turnId,
-    );
-  });
-
-  it("authorizes and finishes standalone compaction and edit with their own Native control", async () => {
-    nativeReceipts();
-    const compactContext = vi.fn(async (_input: import("./types").CompactContextInput) => {});
-    const rewindLastTurn = vi.fn(async (_input: import("./types").RewindLastTurnInput) => ({
-      submitted: false,
-    }));
-    registerHarness(stub("codex", { compactContext, rewindLastTurn }));
-    const input = {
-      harness: "codex" as const,
-      sessionId: "standalone-native-operations",
-      cwd: "/tmp",
-      model: "codex:test",
-      runtimeMode: "supervised" as const,
-      onEvent: vi.fn(),
-    };
-    await compactHarnessContext(input);
-    await rewindHarnessLastTurn(input);
-    const compact = compactContext.mock.calls[0]![0];
-    const edit = rewindLastTurn.mock.calls[0]![0];
-    expect(compact.nativeControlTurn).toBeDefined();
-    expect(edit.nativeControlTurn).toBeDefined();
-    expect(compact.nativeControlTurn).not.toBe(edit.nativeControlTurn);
-    const finished = nativeInvoke.mock.calls.filter(
-      ([command]) => command === "control_turn_finished",
-    );
-    expect(finished.map(([, args]) => args)).toEqual([
-      { receipt: nativeControlTurnReceipt(compact.nativeControlTurn!) },
-      { receipt: nativeControlTurnReceipt(edit.nativeControlTurn!) },
-    ]);
   });
   it.each(["codex", "claude"] as const)(
     "prepares %s text after adding runtime and skill guidance exactly once",
@@ -1247,7 +1167,7 @@ describe("harness registry", () => {
     expect(stopSession).toHaveBeenCalledExactlyOnceWith(input.sessionId);
   });
 
-  it("retires a warm lightweight writer on transfer with a best-effort stop and native retire", async () => {
+  it("retires a warm lightweight writer on transfer with a best-effort stop", async () => {
     vi.useFakeTimers();
     const stopSession = vi.fn(async () => {});
     registerHarness(stub("codex", { stopSession }));
@@ -1265,58 +1185,7 @@ describe("harness registry", () => {
     expect(retainedHarnessWriters()).toContain("lightweight-transfer");
     await retireHarnessWriter("lightweight-transfer");
     expect(stopSession).toHaveBeenCalledOnce();
-    expect(nativeInvoke).toHaveBeenCalledWith("harness_retire", {
-      sessionId: "lightweight-transfer",
-    });
     expect(retainedHarnessWriters()).not.toContain("lightweight-transfer");
-  });
-
-  it("releases a parked OpenCode service reference and reacquires on the next turn", async () => {
-    vi.useFakeTimers();
-    nativeReceipts();
-    const fixture = nativeInvoke.getMockImplementation()!;
-    let acquired = 0;
-    nativeInvoke.mockImplementation(async (command, raw) => {
-      if (command === "owned_opencode_acquire")
-        return {
-          serviceId: "service",
-          referenceId: `reference-${++acquired}`,
-          endpoint: "http://127.0.0.1:1",
-        };
-      if (command === "owned_opencode_release") return true;
-      return fixture(command, raw);
-    });
-    const sendTurn = vi.fn(async (turn: SendTurnInput) => {
-      await resolveOpenCodeV2Service(
-        "opencode",
-        turn.cwd,
-        nativeSessionCapability(turn.nativeControlTurn!),
-      );
-    });
-    const stopSession = vi.fn(async () => {});
-    registerHarness(stub("opencode", { sendTurn, stopSession }));
-    const input = {
-      harness: "opencode" as const,
-      sessionId: "opencode-park",
-      cwd: "/tmp",
-      model: "opencode:test",
-      runtimeMode: "supervised" as const,
-      text: "hello",
-      onEvent: vi.fn(),
-    };
-    const releases = () =>
-      nativeInvoke.mock.calls.filter(([command]) => command === "owned_opencode_release");
-
-    await sendHarnessTurn(input);
-    await vi.advanceTimersByTimeAsync(HARNESS_IDLE_PARK_MS - 1);
-    expect(releases()).toHaveLength(0);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(stopSession).toHaveBeenCalledOnce();
-    expect(releases()).toHaveLength(1);
-    expect(releases()[0][1]).toMatchObject({ referenceId: "reference-1" });
-
-    await sendHarnessTurn(input);
-    expect(acquired).toBe(2);
   });
 
   it("retains the writer record when stop and native retire both fail", async () => {

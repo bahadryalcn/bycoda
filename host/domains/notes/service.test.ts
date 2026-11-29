@@ -1,28 +1,25 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AsyncHostNotes } from "../../host-notes-async";
+import { HostNotes } from "../../notes/host-notes";
+import { HostStore } from "../../store";
 import { createHostNotesService } from "./service";
 
-const resources: Array<{ root: string; notes: AsyncHostNotes }> = [];
+const resources: Array<{ root: string; notes: HostNotes; store: HostStore }> = [];
 afterEach(async () => {
   for (const resource of resources.splice(0)) {
     await resource.notes.close();
+    await resource.store.close();
     rmSync(resource.root, { recursive: true, force: true });
   }
 });
-function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "bycoda-notes-domain-")),
-    path = join(root, "desktop.db");
-  const db = new DatabaseSync(path);
-  db.exec(
-    `CREATE TABLE notes(id TEXT PRIMARY KEY,slug TEXT NOT NULL UNIQUE,title TEXT NOT NULL,body TEXT NOT NULL DEFAULT '',tags_json TEXT NOT NULL DEFAULT '[]',source_session_id TEXT,source_cwd TEXT,slug_pending INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,content_updated_at INTEGER NOT NULL DEFAULT 0)`,
-  );
-  db.close();
-  const notes = new AsyncHostNotes(() => [path]);
-  resources.push({ root, notes });
+async function fixture() {
+  const root = mkdtempSync(join(tmpdir(), "bycoda-notes-domain-"));
+  const store = new HostStore(join(root, "host.db"));
+  await store.ready;
+  const notes = new HostNotes(store);
+  resources.push({ root, notes, store });
   const context = { authorized: vi.fn(async () => true) };
   const ports = {
     notes,
@@ -40,7 +37,7 @@ const input = {
   sourceSessionId: "session",
 };
 it("preserves a committed deletion when its worker notification fails", async () => {
-  const f = fixture();
+  const f = await fixture();
   const saved = await f.service.upsert({ note: input, expectedUpdatedAt: 0 }, f.context);
   f.notes.onDelete = () => {
     throw new Error("private callback diagnostic");
@@ -56,7 +53,7 @@ it("preserves a committed deletion when its worker notification fails", async ()
 });
 
 it("delegates full storage CAS and preview scoped reads", async () => {
-  const f = fixture();
+  const f = await fixture();
   const saved = await f.service.upsert({ note: input, expectedUpdatedAt: 0 }, f.context);
   const updated = await f.service.upsert(
     { note: { ...input, body: "next" }, expectedUpdatedAt: saved.updatedAt },
@@ -75,7 +72,7 @@ it("delegates full storage CAS and preview scoped reads", async () => {
   ).toEqual({ deleted: true });
 });
 it("does not replace the RPC's missing CAS token with embedded note metadata", async () => {
-  const f = fixture();
+  const f = await fixture();
   for (const options of [{}, { legacy: true }])
     await expect(
       f.service.upsert({ note: { ...input, expectedUpdatedAt: 0 } }, f.context, options),
@@ -83,7 +80,7 @@ it("does not replace the RPC's missing CAS token with embedded note metadata", a
   expect(await f.notes.get(input.id)).toBeNull();
 });
 it("preserves session/project and note/source-session boundaries", async () => {
-  const f = fixture();
+  const f = await fixture();
   await f.service.upsert({ note: input, expectedUpdatedAt: 0 }, f.context);
   await expect(
     f.service.list({ sessionId: "session", projectId: "other" }, f.context),
@@ -95,7 +92,7 @@ it("preserves session/project and note/source-session boundaries", async () => {
   expect(f.ports.project).not.toHaveBeenCalled();
 });
 it("rejects a revoked queued worker write before the storage commit", async () => {
-  const f = fixture();
+  const f = await fixture();
   let release!: () => void, entered!: () => void;
   const gate = new Promise<void>((done) => {
     release = done;
@@ -118,7 +115,7 @@ it("rejects a revoked queued worker write before the storage commit", async () =
   expect(await f.notes.get("note")).toBeNull();
 });
 it("suppresses delayed disclosure and keeps strict WS versus legacy extension tolerance", async () => {
-  const f = fixture();
+  const f = await fixture();
   await f.service.upsert({ note: input, expectedUpdatedAt: 0 }, f.context);
   await expect(f.service.get({ id: "note", extension: true }, f.context)).rejects.toThrow();
   expect(

@@ -58,9 +58,8 @@ async function fixture() {
   });
   const project = await engine.openProject(cwd);
   const desktop = new DesktopSessions(
-    () => [],
-    process.platform,
     new DesktopLive(Date.now, false, async () => {}),
+    process.platform,
   );
   const server = await createHostServer(
     engine,

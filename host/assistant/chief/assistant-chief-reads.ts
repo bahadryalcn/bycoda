@@ -10,7 +10,7 @@ import type {
 } from "../../../src/shared/model/host-contracts/assistant";
 import type { HostEpic } from "../../../src/features/tasks/model/hostEpics";
 import type { HostTask } from "../../../src/features/tasks/model/hostTasks";
-import type { AsyncHostNotes } from "../../host-notes-async";
+import type { HostNotes } from "../../notes/host-notes";
 import { assistantJobProjectIds } from "../../../src/shared/model/assistantProjects";
 import {
   assertAssistantEpicProjects,
@@ -115,7 +115,7 @@ export class AssistantChiefReads {
   private readonly projectReads: AssistantChiefProjectReads;
   constructor(
     private readonly store: HostStore,
-    private readonly notes?: () => Pick<AsyncHostNotes, "list" | "get">,
+    private readonly notes?: () => Pick<HostNotes, "list" | "get">,
   ) {
     this.projectReads = new AssistantChiefProjectReads(store, (id) => this.job(id));
     this.ready = store.ready.then(() =>

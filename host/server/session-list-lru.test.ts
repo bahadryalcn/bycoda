@@ -27,21 +27,38 @@ async function setup() {
     (await store.addProject("/lru-b", "B")).id,
     (await store.addProject("/lru-c", "C")).id,
   ];
-  const fingerprints = new Map<string, string>();
+  let moves = 0;
+  /** A stored session change: the input a rebuilt list follows. */
+  const touch = async (projectId: string) => {
+    const project = await store.project(projectId);
+    await store.save(
+      {
+        projectId,
+        revision: 1,
+        status: "idle",
+        updatedAt: ++moves,
+        session: {
+          id: `moved-${moves}`,
+          cwd: project.cwd,
+          title: "Moved",
+          harness: "codex",
+          model: "test",
+          modelSettings: {},
+          runtimeMode: "auto",
+          blocks: [],
+        },
+      },
+      {},
+    );
+  };
   let runtime!: Awaited<ReturnType<typeof createSessionListRuntime>>;
   await createSessionListRuntime(
     {
       engine: { store },
       desktop: {
-        listSnapshotAsync: async (_cwd: string, projectId: string) => ({
-          sessions: [],
-          fingerprint: fingerprints.get(projectId) ?? "fixed",
-        }),
         samePath: (x: string, y: string) => x === y,
         pathKey: (path: string) => path,
       },
-      desktopWatch: async () => false,
-      catchUp: async () => undefined,
       tasks: { changeEtag: async () => "tasks" },
       providers: [],
       pullRequestWatch: { wakeSources: () => new Map() },
@@ -50,7 +67,7 @@ async function setup() {
       runtime = value;
     },
   );
-  return { store, runtime, a, b, c, fingerprints };
+  return { store, runtime, a, b, c, touch };
 }
 
 /** The project polled on every request must outlive projects nobody reads. */
@@ -68,10 +85,10 @@ it("keeps a project served from cache when the byte budget evicts", async () => 
 
 /** A project rebuilt because an input moved is as recent as one served from cache. */
 it("moves a rebuilt project to the newest position before evicting", async () => {
-  const { runtime, a, b, c, fingerprints } = await setup();
+  const { runtime, a, b, c, touch } = await setup();
   await runtime.projectSessionList(a);
   await runtime.projectSessionList(b);
-  fingerprints.set(a, "moved");
+  await touch(a);
   await runtime.projectSessionList(a);
   await runtime.projectSessionList(c);
   expect([...runtime.projectChangeCache.keys()]).toEqual([a, c]);
@@ -79,12 +96,12 @@ it("moves a rebuilt project to the newest position before evicting", async () =>
 
 /** Reordering must not weaken invalidation: a changed input still rebuilds the list. */
 it("still rebuilds a cached project when its inputs change", async () => {
-  const { store, runtime, a, fingerprints } = await setup();
+  const { store, runtime, a, touch } = await setup();
   await runtime.projectSessionList(a);
   const summaries = vi.spyOn(store, "summaries");
   await runtime.projectSessionList(a);
   expect(summaries).not.toHaveBeenCalled();
-  fingerprints.set(a, "moved");
+  await touch(a);
   await runtime.projectSessionList(a);
   expect(summaries).toHaveBeenCalledTimes(1);
 });

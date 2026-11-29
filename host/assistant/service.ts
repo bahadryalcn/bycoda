@@ -123,7 +123,7 @@ import { assistantModelPoolOp } from "./models/assistant-model-pool";
 import { readAlwaysOn, type PushPhoneReader } from "./core/assistant-always-on";
 import { assistantFoldersOp } from "./folders/assistant-folders";
 import type { HostAssistantJobDeletion } from "./work/assistant-job-deletion";
-import type { AsyncHostNotes } from "../host-notes-async";
+import type { HostNotes } from "../notes/host-notes";
 import {
   assistantQuestionToken,
   type AssistantQuestionAnswer,
@@ -418,7 +418,7 @@ export interface AssistantPorts {
   /** This Host's board tasks, read-only: the briefing counts the daily-summary population. */
   listBoardTasks?(): Promise<readonly HostTask[]>;
   getNote?(id: string): Promise<AssistantNote | null>;
-  quickNotes?(): Pick<AsyncHostNotes, "get" | "save">;
+  quickNotes?(): Pick<HostNotes, "get" | "save">;
   quickAutomations?(): AssistantQuickAutomationService;
   jobDeletion?: HostAssistantJobDeletion;
   saveNote?(

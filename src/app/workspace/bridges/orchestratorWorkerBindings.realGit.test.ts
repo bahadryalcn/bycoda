@@ -77,7 +77,10 @@ vi.mock("../../../features/sessions/model/checkpoint", () => ({
 import { newSession } from "../../../features/sessions/model/session";
 import { workspaceIdentity } from "../../../features/orchestration/model/orchestration";
 import { createOrchestratorWorkerBindings } from "./orchestratorWorkerBindings";
-import { createChildProcessHandle } from "../../../integrations/harness/core/child";
+import {
+  configureChildBackend,
+  createChildProcessHandle,
+} from "../../../integrations/harness/core/child";
 import {
   beginNativeControlTurn,
   finishNativeControlTurn,
@@ -85,6 +88,8 @@ import {
   type NativeControlInvoke,
 } from "../../../integrations/harness/core/controlTurn";
 
+// Providers run on the Host; the child backend is only a process-I/O fixture here.
+configureChildBackend({ invoke: vi.fn() as never, listen: async () => () => {} });
 let fixtureControl: ControlTurnHandle;
 beforeEach(async () => {
   // Native transport remains a fixture; actual Host/Git delivery below is unchanged.

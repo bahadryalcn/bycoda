@@ -15,7 +15,7 @@ import {
 } from "../../../features/group-lock/model/roomPrivacyProjection";
 import { localReferenceForSession } from "../../../features/sessions/model/localSessionNavigation";
 import { isProjectLockedIn } from "../../../features/group-lock/model/lockState";
-import { NOTES_CHANGED_EVENT, upsertNote } from "../../../features/notes";
+import { getNote, loadNotes, NOTES_CHANGED_EVENT, upsertNote } from "../../../features/notes";
 import { orchestrator } from "../../../features/orchestration/model/orchestration";
 import { sameProjectPath } from "../../../features/projects/model/recents";
 import { hostSessionBinding } from "../../../features/connections/model/sessionExecutionBinding";
@@ -930,8 +930,8 @@ export function useAppControlRequests({
           worktrees: (cwd) => listWorktrees(cwd),
           createWorktree: (cwd, branch, base, existing) =>
             createProjectWorktree(cwd, branch, base, existing),
-          notes: () => invoke("notes_list"),
-          note: (id) => invoke("notes_get", { id }),
+          notes: () => loadNotes(true),
+          note: (id) => getNote(id),
           saveNote: async (note) => {
             const saved = await upsertNote(note);
             window.dispatchEvent(new Event(NOTES_CHANGED_EVENT));

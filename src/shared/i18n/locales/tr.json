@@ -15389,5 +15389,7 @@
   "Animated chat and live backgrounds hold still while another app is in front.": "Başka bir uygulama öndeyken hareketli sohbet ve canlı arka planlar durağan kalır.",
   "Decorative animations are off.": "Dekoratif animasyonlar kapalı.",
   "Panel and menu blur": "Panel ve menü bulanıklığı",
-  "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Menülerin, açılır pencerelerin, iletişim kutularının ve kayan panellerin arkasındaki buzlu cam bulanıklığı. 0 olduğunda opak görünürler."
+  "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Menülerin, açılır pencerelerin, iletişim kutularının ve kayan panellerin arkasındaki buzlu cam bulanıklığı. 0 olduğunda opak görünürler.",
+  "The workspace is switching. Send again in a moment.": "Çalışma alanı değişiyor. Birazdan tekrar gönderebilirsin.",
+  "Refresh this note before linking it.": "Bu notu bağlamadan önce yenile."
 }

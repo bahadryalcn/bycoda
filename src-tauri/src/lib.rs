@@ -3,24 +3,16 @@ use tauri::{Emitter, Manager};
 mod account;
 mod account_identity;
 mod app_update;
-#[path = "assistant/assistant_observation_outbox.rs"]
-mod assistant_observation_outbox;
 #[path = "assistant/assistant_presence.rs"]
 mod assistant_presence;
-#[path = "assistant/assistant_server_observation.rs"]
-mod assistant_server_observation;
-#[path = "assistant/assistant_session_observation.rs"]
-pub(crate) mod assistant_session_observation;
 #[path = "assistant/standing_consent.rs"]
 mod assistant_standing_consent;
 mod attachment_export;
-mod automations;
 mod azure_devops;
 pub mod build_info;
 mod bundled_host;
 mod chat_background;
 mod chat_background_library;
-mod checkpoint;
 mod claude_commands;
 mod control;
 pub mod control_cli;
@@ -36,7 +28,6 @@ mod diagnostics;
 mod external_editor;
 mod file_access;
 mod fs;
-mod generic_acp;
 mod git_conflicts;
 mod git_submodules;
 mod git_watch;
@@ -46,7 +37,6 @@ mod github_review;
 mod gitlab;
 mod handoff_history;
 mod harness;
-mod harness_updates;
 mod host_lifecycle;
 mod host_ws;
 mod html_preview;
@@ -54,6 +44,7 @@ mod inbox_media;
 mod inline_visual;
 mod integrations;
 mod jira;
+mod json_store;
 mod keep_awake;
 mod linear;
 mod link_preview;
@@ -70,22 +61,8 @@ mod local_browser_preview;
 mod menu;
 mod messaging;
 mod mobile_pty;
-mod native_authority_bootstrap;
-mod native_authority_channel;
-mod native_authority_checkpoint;
-mod native_authority_deployment;
-mod native_authority_helper;
-mod native_authority_peer;
-mod native_authority_pipe;
-mod native_authority_runtime;
-mod native_authority_source;
-mod native_editor_drafts;
 mod native_language;
-mod native_projection_coordinator;
-mod native_provider_output;
 mod native_window_lifecycle;
-mod native_workspace;
-mod notes;
 mod notifications;
 mod oauth_loopback;
 mod oauth_loopback_page;
@@ -107,7 +84,6 @@ mod quick_composer;
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
 mod quick_native;
 mod rate_limits;
-mod reminders;
 mod remote;
 mod remote_files;
 mod remote_routes;
@@ -122,7 +98,6 @@ mod server_inventory;
 mod session_folder;
 mod session_import;
 mod session_links;
-mod session_store;
 mod session_tools_bridge;
 mod session_transfer;
 mod session_window_ownership;
@@ -146,7 +121,6 @@ mod ssh_sftp;
 mod ssh_shell_integration;
 mod ssh_terminal;
 mod ssh_window_lifecycle;
-mod sync_owner;
 mod system_permissions;
 mod terminal_completion;
 mod terminal_profiles;
@@ -170,14 +144,9 @@ mod window_transfer;
 mod windows;
 #[cfg(windows)]
 mod windows_instance;
+mod workspace_snapshot;
 mod worktree_lifecycle;
 mod worktrees;
-
-/// Headless private transport entrypoint. The executable checks this before any
-/// GUI, Store, provider, control server or process-reaping initialization.
-pub fn maybe_run_native_authority_helper() -> Option<i32> {
-    native_authority_helper::maybe_run()
-}
 
 // Phase 1 seam: spawn / kill harness children per bycoda thread.
 // Adapters own the protocol; this host only supervises processes.
@@ -460,7 +429,6 @@ pub fn run() {
     let app = builder
         .plugin(tauri_plugin_deep_link::init())
         .plugin(session_links::init())
-        .plugin(native_window_lifecycle::init())
         .plugin(webview_recovery::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -480,7 +448,6 @@ pub fn run() {
                 })
                 .build(),
         )
-        .manage(harness::HarnessHost::new())
         .manage(keep_awake::KeepAwakeState::new())
         .manage(git_watch::GitWatchHost::default())
         .manage(pty::PtyHost::new())
@@ -492,8 +459,6 @@ pub fn run() {
         .manage(ssh_execution::SshExecutionReviews::default())
         .manage(std::sync::Arc::new(ssh_execution::SshExecutions::default()))
         .manage(window_transfer::WindowTransferState::new())
-        .manage(native_workspace::editor_buffers::EditorBuffers::default())
-        .manage(session_store::window_barrier::WindowBarrier::new())
         .on_page_load(|webview, payload| {
             native_window_lifecycle::on_page_load(webview, payload);
             package_smoke::on_page_load(webview, payload);
@@ -505,13 +470,11 @@ pub fn run() {
             if let Ok(directory) = app.path().app_log_dir() {
                 diagnostics::install_file_logger(&directory);
             }
-            native_window_lifecycle::observe_existing(app.handle());
+
             for window in window::workspace_windows(app.handle()) {
                 ssh_window_lifecycle::register(window.label())?;
             }
-            if !package_smoke::active() {
-                harness::reap_orphaned_harness_processes();
-            }
+
             app.state::<remote::RemoteConnections>()
                 .emit_tunnel_exits(app.handle().clone());
             if let Ok(directory) = app.path().app_data_dir() {
@@ -521,17 +484,16 @@ pub fn run() {
             remote_files::sweep_in_background(app.handle().clone());
             file_access::init(app.handle())?;
             package_smoke::prepare(app.handle())?;
-            session_store::init(app.handle())?;
+            worktrees::block_pending_removals(app.handle())?;
+            worktrees::start_removal_recovery(app.handle());
             package_smoke::start(app.handle())?;
             control::init(app.handle())?;
-            reminders::init(app.handle());
             // Keep this computer's host in step with the desktop it shipped with.
             if !package_smoke::active() {
                 host_lifecycle::start(app.handle());
                 bundled_host::start(app.handle());
             }
             conversation_tools_bridge::start_desktop_relay(app.handle().clone());
-            checkpoint::init(app.handle())?;
             menu::install(app.handle())?;
             tray::install(app.handle())?;
             desktop_shortcut::init(app.handle())?;
@@ -539,6 +501,7 @@ pub fn run() {
                 desktop_control_window::init(app.handle());
                 assistant_presence::init(app.handle()).map_err(std::io::Error::other)?;
             }
+
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             quick_composer::init(app.handle())?;
             #[cfg(target_os = "macos")]
@@ -556,9 +519,6 @@ pub fn run() {
                     #[cfg(target_os = "linux")]
                     voice_media_origin::enable(&window);
                 }
-            }
-            if !package_smoke::active() {
-                native_authority_runtime::start(app.handle());
             }
             Ok(())
         })
@@ -578,28 +538,61 @@ pub fn run() {
             local_browser_preview::local_browser_preview_close,
             package_smoke::package_smoke_dom_proof,
             build_info::build_identity,
-            native_authority_checkpoint::native_renderer_checkpoint,
-            native_authority_checkpoint::native_renderer_checkpoint_status,
-            native_projection_coordinator::native_projection_checkpoint_prepared,
-            native_projection_coordinator::native_projection_checkpoint_verify,
-            native_projection_coordinator::native_projection_checkpoint_raw_status,
-            native_projection_coordinator::native_projection_checkpoint_release,
-            session_store::rewind::managed_turn_begin,
-            session_store::rewind::managed_turn_end,
-            session_store::rewind::managed_rewind_plan,
-            session_store::rewind::managed_rewind_apply,
-            session_store::rewind::managed_rewind_undo,
-            session_store::rewind::managed_rewind_reconcile,
-            worktrees::managed_worktree_removal_plan,
-            worktrees::managed_worktree_removal_apply,
-            native_workspace::managed_workspace_buffers,
-            native_editor_drafts::native_editor_draft_put,
-            native_editor_drafts::native_editor_draft_open,
-            native_editor_drafts::native_editor_draft_read_current,
-            native_editor_drafts::native_editor_draft_read_recovery,
-            native_editor_drafts::native_editor_draft_hide_recovery,
-            native_editor_drafts::native_editor_draft_inventory,
-            native_editor_drafts::native_editor_draft_clear_saved,
+            remote::dev_access::remote_dev_server_url,
+            remote::social_authority_status,
+            remote::social_authority_connect,
+            remote::assistant_room_delegation::room_delegation_issue,
+            remote::assistant_room_delegation::room_delegation_call,
+            remote::assistant_room_delegation::room_delegation_revoke,
+            remote::assistant_room_delegation::room_delegation_native_identity,
+            remote::assistant_room_delegation::room_delegation_issue_status,
+            remote::assistant_room_delegation::room_delegation_revoke_retained,
+            conversation_tools_bridge::voice_generation_retirement::voice_runtime_birth,
+            conversation_tools_bridge::voice_generation_retirement::voice_generation_bind,
+            conversation_tools_bridge::voice_generation_retirement::voice_runtime_closed,
+            conversation_tools_bridge::ssh_execution::server_ssh_session_activity,
+            conversation_tools_bridge::harness_conversation_tools_bridge,
+            social_bridge::harness_social_bridge,
+            runtime_logs_bridge::harness_runtime_logs_bridge,
+            control::control_enable,
+            control::control_grant_capture,
+            control::control_disable_captured,
+            control::control_disable,
+            control::control_desktop_authorize_effect,
+            control::control_scopes,
+            control::control_write_path,
+            control::control_attach_worker,
+            control::control_authorize_turn,
+            control::control_turn_finished,
+            control::control_assistant_source,
+            control::control_assistant_source_v2,
+            control::control_assistant_visibility,
+            privacy_projection::control_privacy_projection_read,
+            privacy_projection::control_privacy_projection_begin,
+            privacy_projection::control_privacy_projection_transition,
+            room_browser_panel::control_room_browser_panel_request,
+            assistant_presence::assistant_presence_state,
+            assistant_presence::assistant_presence_refresh,
+            assistant_presence::assistant_presence_set,
+            assistant_standing_consent::assistant_consent_get,
+            assistant_standing_consent::assistant_consent_set,
+            desktop_control_window::desktop_control_indicator_state,
+            desktop_control_window::desktop_control_indicator_stop,
+            desktop_control_window::desktop_control_indicator_dismiss,
+            desktop_control_window::desktop_control_indicator_fit,
+            desktop_control_window::desktop_control_indicator_watch,
+            desktop_inbox_review::desktop_inbox_review,
+            session_import::import_discover,
+            session_import::import_read_claude,
+            session_import::import_read_codex,
+            session_import::import_read_entries,
+            session_import::import_placeholder_dir,
+            session_transfer::provider_transfer_session,
+            turn_probe::probe_turn_tail,
+            turn_steps::read_turn_steps,
+            cursor_store::cursor_tool_calls,
+            cursor_store::cursor_subagent_runs,
+            fs::format_text_file,
             remote::remote_machines,
             machine_discovery::discover_machine_candidates,
             server_inventory::server_inventory_list,
@@ -665,12 +658,6 @@ pub fn run() {
             bundled_host::local_host_bundle_status,
             bundled_host::local_host_update_activity,
             bundled_host::local_host_bundle_update,
-            generic_acp::generic_acp_list,
-            generic_acp::generic_acp_save,
-            generic_acp::generic_acp_remove,
-            generic_acp::generic_acp_registry,
-            generic_acp::generic_acp_install,
-            generic_acp::generic_acp_cancel_install,
             handoff_history::handoff_history_save,
             handoff_history::handoff_history_read,
             remote::remote_disconnect,
@@ -679,15 +666,11 @@ pub fn run() {
             remote::browser_frames::remote_browser_frames_open,
             remote::browser_frames::remote_browser_frames_read,
             remote::browser_frames::remote_browser_frames_close,
-            remote::assistant_native_send,
-            remote::assistant_native_finish,
-            remote::assistant_native_reconcile,
             remote::host_connection_attach,
             remote::host_connection_detach,
             remote::host_connection_request,
             remote::host_connection_cancel,
             remote::host_connection_bulk,
-            remote::dev_access::remote_dev_server_url,
             remote::folder_access::remote_open_live_folder,
             remote::folder_access::remote_media_url,
             remote::folder_access::remote_media_release,
@@ -697,17 +680,6 @@ pub fn run() {
             remote_files::finish_remote_file_copy,
             remote_files::cancel_remote_file_copy,
             remote_files::prepare_local_file,
-            remote::social_authority_status,
-            remote::social_authority_connect,
-            remote::assistant_room_delegation::room_delegation_issue,
-            remote::assistant_room_delegation::room_delegation_call,
-            remote::assistant_room_delegation::room_delegation_revoke,
-            remote::assistant_room_delegation::room_delegation_native_identity,
-            conversation_tools_bridge::voice_generation_retirement::voice_runtime_birth,
-            conversation_tools_bridge::voice_generation_retirement::voice_generation_bind,
-            conversation_tools_bridge::voice_generation_retirement::voice_runtime_closed,
-            remote::assistant_room_delegation::room_delegation_issue_status,
-            remote::assistant_room_delegation::room_delegation_revoke_retained,
             remote::remote_ssh_begin,
             remote::remote_ssh_reconnect,
             remote::remote_machine_update,
@@ -720,33 +692,10 @@ pub fn run() {
             remote::remote_ssh_poll,
             remote::remote_ssh_answer,
             remote::remote_ssh_cancel,
-            control::control_enable,
-            control::control_grant_capture,
-            control::control_disable_captured,
-            control::control_disable,
             control::control_reply,
-            control::control_desktop_authorize_effect,
-            control::control_save,
-            control::control_load,
-            control::control_scopes,
-            control::control_write_path,
-            control::control_attach_worker,
-            control::control_authorize_turn,
-            control::control_turn_finished,
             control::control_history_sources,
-            control::control_assistant_source,
-            control::control_assistant_source_v2,
-            control::control_assistant_visibility,
-            privacy_projection::control_privacy_projection_read,
-            room_browser_panel::control_room_browser_panel_request,
-            privacy_projection::control_privacy_projection_begin,
-            privacy_projection::control_privacy_projection_transition,
             mobile_pty::mobile_pty_call,
             control::app_cli_path,
-            social_bridge::harness_social_bridge,
-            runtime_logs_bridge::harness_runtime_logs_bridge,
-            conversation_tools_bridge::harness_conversation_tools_bridge,
-            conversation_tools_bridge::ssh_execution::server_ssh_session_activity,
             default_cwd,
             home_dir,
             path_environment,
@@ -767,25 +716,6 @@ pub fn run() {
             privacy_settings::open_privacy_settings,
             notifications::set_taskbar_attention,
             tray::tray_sessions_update,
-            reminders::reminder_list,
-            reminders::reminder_set,
-            reminders::reminder_clear,
-            reminders::reminder_configure,
-            reminders::reminder_take_open,
-            reminders::reminder_register_window,
-            reminders::reminder_open,
-            automations::automations_list,
-            automations::host_migration::automations_host_prepare,
-            automations::host_migration::automations_host_commit,
-            automations::host_migration::automations_host_migrations_list,
-            automations::automations_upsert,
-            automations::automations_delete,
-            automations::automation_runs_list,
-            automations::automation_runs_recover,
-            automations::automation_run_now,
-            automations::automations_claim_due,
-            automations::automations_claim_event,
-            automations::automation_run_update,
             external_editor::list_external_editors,
             external_editor::open_in_external_editor,
             html_preview::open_html_in_chrome,
@@ -802,7 +732,6 @@ pub fn run() {
             file_access::dismiss_file_access_recovery,
             fs::open_path_with_default_app,
             fs::claude_sessions,
-            session_transfer::provider_transfer_session,
             fs::list_dir,
             fs::list_dir_stamp,
             fs::list_project_files,
@@ -848,7 +777,6 @@ pub fn run() {
             github_review::management::git_github_pr_reaction,
             github_mentions::github_mention_prefix,
             github_review::git_github_pr_review,
-            desktop_inbox_review::desktop_inbox_review,
             fs::git_github_pr_action,
             fs::git_github_pr_diff,
             fs::git_github_pr_checks,
@@ -1003,7 +931,6 @@ pub fn run() {
             fs::delete_generated_images,
             fs::large_text::read_text_file,
             fs::large_text::read_text_file_slice,
-            fs::format_text_file,
             fs::omp_session_interjections,
             fs::omp_active_assistant_texts,
             fs::claude_shell_commands,
@@ -1018,18 +945,6 @@ pub fn run() {
             search::search_project,
             search::replace::replace_project,
             search::cancel_project_search,
-            cursor_store::cursor_tool_calls,
-            cursor_store::cursor_subagent_runs,
-            harness::harness_resolve_cursor,
-            harness::harness_resolve_codex,
-            harness::harness_resolve_opencode,
-            harness::harness_resolve_configured,
-            harness::harness_runtime_binary_paths,
-            harness::harness_resolve_claude,
-            harness::claude_workflow::harness_claude_workflow_artifacts,
-            harness::claude_workflow::harness_claude_workflow_resolve,
-            harness::claude_mcp_list,
-            harness::codex_mcp_list,
             mcp::mcp_discover,
             mcp::oauth_callback::mcp_oauth_callback_bind,
             mcp::oauth_callback::mcp_oauth_callback_wait,
@@ -1038,45 +953,13 @@ pub fn run() {
             mcp::mcp_add,
             mcp::server_config::mcp_server_config_read,
             mcp::server_config::mcp_server_config_write,
-            harness::claude_mcp_add,
-            harness::claude_mcp_remove,
-            harness::mcp_provider_login,
-            harness::harness_resolve_omp,
-            harness::harness_resolve_pi,
-            harness::harness_resolve_fx,
-            harness::harness_resolve_grok,
-            harness::harness_resolve_hermes,
-            harness::harness_resolve_antigravity,
-            harness::harness_free_port,
-            harness::harness_spawn,
             session_window_ownership::claim_session_windows,
             session_window_ownership::release_session_windows,
             session_window_ownership::verify_session_window_owner,
-            harness::harness_write,
-            harness::turn_writes::harness_bind_turn,
-            harness::turn_writes::harness_write_controlled,
-            harness::harness_kill,
-            harness::harness_retire,
-            harness::harness_kill_all,
-            harness::harness_set_owner,
-            harness::harness_http,
-            harness::harness_sse_open,
-            harness::harness_sse_close,
-            harness::harness_exec,
-            harness::harness_auth_status,
-            harness::harness_prepare_text_workspace,
-            harness::harness_remove_text_workspace,
-            harness::harness_read_task_output,
-            harness::run_shell_command,
             terminal_profiles::terminal_profiles,
             terminal_profiles::set_terminal_profile,
             session_folder::session_folder,
             session_folder::set_session_folder,
-            harness_updates::harness_latest_version,
-            harness_updates::harness_update_check_claim,
-            harness_updates::harness_update,
-            harness_updates::harness_update_cancel,
-            harness::provider_account_remove,
             account_identity::provider_account_identity,
             account::commands::account_status,
             account::commands::account_sign_in_start,
@@ -1097,8 +980,6 @@ pub fn run() {
             rate_limits::consume_claude_limit_reset,
             rate_limits::fetch_opencode_go_usage,
             provider_usage::provider_usage_report,
-            session_store::usage::session_usage_report,
-            session_store::usage::session_worked_ms,
             provider_usage::provider_model_prices,
             pty::pty_spawn,
             pty::desktop_worktree_removal_lease,
@@ -1112,107 +993,11 @@ pub fn run() {
             pty::pty_suggestions,
             pty::pty_kill,
             pty::pty_kill_all,
-            session_import::import_discover,
-            session_import::import_read_claude,
-            session_import::import_read_codex,
-            session_import::import_read_entries,
-            session_import::import_placeholder_dir,
-            session_store::session_upsert,
-            sync_owner::sync_cycle_begin,
-            sync_owner::sync_cycle_complete,
-            harness::management_authority::harness_management_grant,
-            harness::management_authority::harness_utility_cleanup_grant,
-            harness::management_authority::harness_management_spawn_grant,
-            harness::owned_opencode::owned_opencode_acquire,
-            harness::owned_opencode::owned_opencode_catalog_acquire,
-            harness::owned_opencode::owned_opencode_utility_acquire,
-            harness::owned_opencode::owned_opencode_release,
-            session_store::canonical_store::canonical_store_get,
-            session_store::canonical_store::canonical_store_receipt,
-            session_store::canonical_store::canonical_store_legacy_list,
-            session_store::canonical_store::assistant_draft_backup_list,
-            session_store::canonical_store::assistant_draft_backup_read,
-            session_store::canonical_store::canonical_store_page_token,
-            session_store::canonical_store::canonical_store_session_guard_ready,
-            session_store::canonical_store::canonical_store_read,
-            session_store::canonical_store::canonical_store_list,
-            session_store::canonical_store::canonical_store_list_bounded,
-            session_store::canonical_store::outbox_export_oversize,
-            session_store::canonical_store::canonical_store_transaction,
-            session_store::canonical_store::canonical_store_claim,
-            session_store::canonical_store::canonical_store_mark_submitted,
-            session_store::canonical_store::canonical_store_settle,
-            session_store::canonical_store::canonical_store_recover,
-            session_store::incremental::session_apply_delta,
-            session_store::incremental::session_get_page,
-            session_store::session_import,
-            session_store::session_import_keys,
-            session_store::session_list_by_project,
-            session_store::project_sessions::session_ids_by_project,
-            session_store::project_sessions::session_delete_by_project,
-            session_store::session_rebase_project,
-            session_store::session_list_linked,
-            session_store::session_list_recent,
-            session_store::session_list_recent_since,
-            session_store::session_list_recent_since_page,
-            session_store::list_feed::session_list_page,
-            session_store::list_feed::session_list_counts,
-            session_store::list_feed::session_list_feed_revision,
-            session_store::session_search,
-            session_store::session_search_content,
-            session_store::cancel_session_search,
-            session_store::session_get,
-            session_store::session_deleted_ids,
-            session_store::references::session_reference_get,
-            session_store::references::session_reference_resolve,
             session_links::session_links_take_pending,
-            session_store::session_delete,
-            session_store::session_set_archived,
-            session_store::session_set_pinned,
-            session_store::pin_receipts::session_pin_state,
-            session_store::pin_receipts::session_pin_receipt,
-            session_store::pin_receipts::session_pin_apply,
-            session_store::session_set_linked_work_item,
-            session_store::session_set_queue,
-            turn_probe::probe_turn_tail,
-            turn_steps::read_turn_steps,
-            session_store::session_get_queue,
-            session_store::session_set_draft,
-            session_store::session_list_drafts,
-            session_store::session_attachment_references,
-            session_store::session_set_in_flight,
-            session_store::session_list_in_flight,
-            session_store::session_recovery_candidates,
-            session_store::session_take_in_flight,
-            session_store::workspace_set_snapshot,
-            session_store::workspace_get_snapshot,
-            notes::notes_list,
-            notes::notes_list_summaries,
-            notes::notes_search,
-            notes::notes_get,
-            notes::notes_upsert,
-            notes::notes_link_session,
-            notes::notes_delete,
-            notes::notes_discard_recovery_assets,
-            notes::notes_save_image,
-            notes::notes_image_path,
-            checkpoint::session_checkpoint_ensure,
-            checkpoint::file_revert::session_files_revert_plan,
-            checkpoint::file_revert::session_files_revert,
-            checkpoint::file_revert::session_files_forget_from_message,
-            checkpoint::file_revert::session_checkpoint_file_changes,
+            workspace_snapshot::workspace_set_snapshot,
+            workspace_snapshot::workspace_get_snapshot,
+            harness::run_shell_command,
             trackpad_zoom::set_trackpad_zoom_enabled,
-            checkpoint::turn::session_checkpoint_begin_turn,
-            checkpoint::turn::session_checkpoint_finish_turn,
-            checkpoint::session_checkpoint_prepare,
-            checkpoint::session_checkpoint_capture,
-            checkpoint::session_checkpoint_status,
-            checkpoint::session_checkpoint_apply,
-            checkpoint::session_checkpoint_cleanup_safe,
-            checkpoint::session_checkpoint_forget,
-            checkpoint::session_checkpoint_file_diff,
-            checkpoint::session_checkpoint_undo,
-            checkpoint::session_checkpoint_keep,
             set_traffic_lights_visible,
             set_window_background_blur,
             set_dock_badge,
@@ -1221,16 +1006,6 @@ pub fn run() {
             native_language::native_language_set,
             desktop_shortcut::desktop_shortcut_configure,
             desktop_talk_shortcut::desktop_talk_shortcut_configure,
-            desktop_control_window::desktop_control_indicator_state,
-            assistant_presence::assistant_presence_state,
-            assistant_standing_consent::assistant_consent_get,
-            assistant_standing_consent::assistant_consent_set,
-            assistant_presence::assistant_presence_refresh,
-            assistant_presence::assistant_presence_set,
-            desktop_control_window::desktop_control_indicator_stop,
-            desktop_control_window::desktop_control_indicator_dismiss,
-            desktop_control_window::desktop_control_indicator_fit,
-            desktop_control_window::desktop_control_indicator_watch,
             #[cfg(target_os = "macos")]
             menu::autosave_set_enabled,
             open_new_window,
@@ -1470,9 +1245,7 @@ pub fn run() {
 }
 
 /// The ordered exit teardown, run on one thread by `window::exit_shutdown`. The
-/// order matters: provider output and the native authority stop before the native
-/// buffers retire, and buffer retirement needs the Host transport, so
-/// `RemoteConnections::shutdown` stays last.
+/// order matters: `RemoteConnections::shutdown` stays last.
 fn teardown_on_exit(handle: &tauri::AppHandle) {
     diagnostics::clear_recovered_on_exit();
     diagnostics::flush_logs();
@@ -1485,10 +1258,6 @@ fn teardown_on_exit(handle: &tauri::AppHandle) {
     {
         desktop_control_window::shutdown(handle);
     }
-    if let Some(host) = handle.try_state::<harness::HarnessHost>() {
-        host.shutdown_provider_output();
-    }
-    native_authority_runtime::shutdown(handle);
     ssh_window_lifecycle::shutdown();
     if let Some(state) = handle.try_state::<keep_awake::KeepAwakeState>() {
         state.shutdown();
@@ -1509,12 +1278,9 @@ fn teardown_on_exit(handle: &tauri::AppHandle) {
     handle.state::<remote::RemoteConnections>().shutdown();
 }
 
-/// Kills every harness and terminal child. Blocks on taskkill, so callers
+/// Kills every terminal child. Blocks on taskkill, so callers
 /// either run it off the event loop or accept the wait (exit).
 fn reap_harness_children(handle: &tauri::AppHandle) {
-    if let Some(host) = handle.try_state::<harness::HarnessHost>() {
-        host.kill_all();
-    }
     if let Some(host) = handle.try_state::<pty::PtyHost>() {
         host.kill_all();
     }

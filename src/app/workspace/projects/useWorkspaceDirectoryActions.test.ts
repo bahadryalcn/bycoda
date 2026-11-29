@@ -29,7 +29,6 @@ const effects = vi.hoisted(() => ({
   keep: vi.fn(),
   review: vi.fn(),
   git: vi.fn(),
-  persist: vi.fn(),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));
 vi.mock("../../../integrations/harness", async (original) => ({
@@ -126,7 +125,6 @@ async function mount(session: Session) {
       activeTabIdRef.current = id;
     }),
     setComposerFocused: vi.fn(),
-    persistSession: effects.persist,
     sidebarCwdRef: { current: session.cwd },
     workspaceNavigation: { selectWorkspace: vi.fn() },
   };
@@ -173,7 +171,6 @@ function expectHostUntouched(source: Session) {
   expect(hostSessionBinding(source)?.projectId).toBe("host-alpha");
   expect(effects.forget).not.toHaveBeenCalled();
   expect(effects.keep).not.toHaveBeenCalled();
-  expect(effects.persist).not.toHaveBeenCalled();
   expect(invoke).not.toHaveBeenCalled();
 }
 
@@ -284,14 +281,6 @@ it("retains Native branch retirement and workspace mode/base callbacks", async (
   await mount(source);
   await act(async () => directory.onBranchChange(source.id));
   expect(effects.forget).toHaveBeenCalledWith("codex", source.id);
-  expect(effects.persist).toHaveBeenCalledWith(
-    expect.objectContaining({
-      id: source.id,
-      providerSessionId: undefined,
-      branch: undefined,
-      context: undefined,
-    }),
-  );
   await act(async () => {
     directory.onWorkspaceModeChange(source.id, "worktree", "main");
     directory.onWorktreeBaseChange(source.id, "develop");

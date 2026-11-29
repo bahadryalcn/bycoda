@@ -144,7 +144,6 @@ it("offers session consent in a tool toast only with the verified Host source", 
     revision: 4,
     updatedAt: 1,
     status: "running",
-    executionOwner: "desktop",
     runId: "grant-run",
     session: { ...session, id: "grant-session" },
   };
@@ -183,9 +182,7 @@ it("offers session consent in a tool toast only with the verified Host source", 
         }),
       ),
     );
-    expect(always()).toBeUndefined();
     act(() => {
-      snapshot.executionOwner = "host";
       publishRemoteSessionActionSource(session.id, actions);
     });
     expect(always()).toBeDefined();

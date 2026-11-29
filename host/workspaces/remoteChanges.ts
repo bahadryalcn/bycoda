@@ -52,17 +52,11 @@ export type RemoteChangesValue = {
 const DELETED_REPEAT_MS = 2_000;
 const INITIAL_SAFETY_MS = 1000;
 const MAX_SAFETY_MS = 5000;
-type SessionRead =
-  | number
-  | { revision: number; sourceEpoch: string; desktopRunning?: boolean }
-  | undefined;
+type SessionRead = number | { revision: number; sourceEpoch: string } | undefined;
 
 /** One bounded metadata poll for a set of session and project cursors. */
 export class RemoteChanges {
-  constructor(
-    private readonly signal = new ChangeSignal(),
-    private readonly desktopRecheckMs = Infinity,
-  ) {}
+  constructor(private readonly signal = new ChangeSignal()) {}
   readonly instanceId = randomUUID();
   private active = 0;
   private sessionCache = new Map<string, { at: number; revision: SessionRead }>();
@@ -200,19 +194,12 @@ export class RemoteChanges {
         this.sessionCache.delete(this.sessionCache.keys().next().value!);
       return revision;
     };
-    const runningDesktop = new Set<string>();
-    const changed = async (desktopOnly = false): Promise<RemoteChangesValue> => {
+    const changed = async (): Promise<RemoteChangesValue> => {
       if (authorized && !(await authorized())) throw new Error("Device authorization was revoked");
-      const cursors = desktopOnly
-        ? sessions.filter(({ sessionId }) => runningDesktop.has(sessionId))
-        : sessions;
       const sessionValues = (
         await Promise.all(
-          cursors.map(async ({ sessionId, revision, sourceEpoch }) => {
+          sessions.map(async ({ sessionId, revision, sourceEpoch }) => {
             const current = await readCachedSession(sessionId);
-            if (typeof current === "object" && current.desktopRunning)
-              runningDesktop.add(sessionId);
-            else runningDesktop.delete(sessionId);
             if (current === undefined) {
               if (reset) return [{ sessionId, revision: 0, deleted: true }];
               const key = `${sessionId}\0${revision}`;
@@ -241,9 +228,6 @@ export class RemoteChanges {
           }),
         )
       ).flat();
-      if (desktopOnly)
-        return { instanceId: this.instanceId, reset, sessions: sessionValues, projects: [] };
-
       const projectValues: ProjectRef[] = [];
       // Independent project reads may touch transcripts. Bound IO concurrency
       // while keeping the response in subscription order.
@@ -369,12 +353,9 @@ export class RemoteChanges {
     let latest = first;
     let safetyMs = INITIAL_SAFETY_MS;
     let nextSafety = Date.now() + safetyMs;
-    let nextDesktop = Date.now() + this.desktopRecheckMs;
     try {
       while (!cancelled() && Date.now() < deadline) {
-        const safetyAt = Math.min(deadline, nextSafety);
-        const desktopAt = runningDesktop.size ? nextDesktop : Infinity;
-        const waitUntil = Math.min(safetyAt, desktopAt);
+        const waitUntil = Math.min(deadline, nextSafety);
         if (owner) {
           const pending = new AbortController();
           try {
@@ -393,19 +374,15 @@ export class RemoteChanges {
         const currentVersion = this.signal.version;
         const signalled = currentVersion !== version;
         const now = Date.now();
-        const full = signalled || now >= safetyAt;
         // ChangeSignal also wakes to check cancellation before the next scheduled read.
-        if (!full && now < desktopAt) continue;
+        if (!signalled && now < Math.min(deadline, nextSafety)) continue;
         version = currentVersion;
-        latest = await changed(!full);
+        latest = await changed();
         if (latest.sessions.length || latest.projects.length || latest.tasks || latest.git)
           return latest;
-        nextDesktop = Date.now() + this.desktopRecheckMs;
-        // External desktop writes and unwatched checkouts still need a bounded safety read.
-        if (full) {
-          safetyMs = signalled ? INITIAL_SAFETY_MS : Math.min(safetyMs * 2, MAX_SAFETY_MS);
-          nextSafety = Date.now() + safetyMs;
-        }
+        // Unwatched checkouts still need a bounded safety read.
+        safetyMs = signalled ? INITIAL_SAFETY_MS : Math.min(safetyMs * 2, MAX_SAFETY_MS);
+        nextSafety = Date.now() + safetyMs;
       }
       return latest;
     } finally {

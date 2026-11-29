@@ -64,7 +64,6 @@ export interface WorkspaceDirectoryActionsDeps {
   appendTab: (tab: WorkspaceTab, cwd?: string) => void;
   setActiveTabId: (id: string) => void;
   setComposerFocused: Dispatch<SetStateAction<boolean>>;
-  persistSession: (session: Session | undefined) => void;
   sidebarCwdRef: MutableRefObject<string>;
   workspaceNavigation: { selectWorkspace: (project: string, focus?: WorktreeFocus) => void };
 }
@@ -85,7 +84,6 @@ export function useWorkspaceDirectoryActions({
   appendTab,
   setActiveTabId,
   setComposerFocused,
-  persistSession,
   sidebarCwdRef,
   workspaceNavigation,
 }: WorkspaceDirectoryActionsDeps) {
@@ -234,10 +232,9 @@ export function useWorkspaceDirectoryActions({
       };
       sessionsRef.current = sessionsRef.current.map((s) => (s.id === sessionId ? next : s));
       setSessions((prev) => prev.map((s) => (s.id === sessionId ? next : s)));
-      persistSession(next);
       notifyReviewChanged(sessionId);
     },
-    [persistSession, sessionsRef, setSessions],
+    [sessionsRef, setSessions],
   );
 
   const onWorkspaceModeChange = useCallback(

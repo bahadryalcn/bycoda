@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  configureChildBackend,
   createChildProcessHandle,
   type ChildProcessHandle,
 } from "../src/integrations/harness/core/child";
@@ -14,6 +15,9 @@ import type { HostProvider } from "./providers/providers";
 import { handleSessionsRpc } from "./server/rpc-sessions";
 import { HostStore } from "./store";
 import { SessionRevisionConflictError } from "./storage/session-revision";
+
+// Providers run only behind a configured backend; these tests only need the handle ledger.
+configureChildBackend({ invoke: async () => undefined as never, listen: async () => () => {} });
 
 // Settlement recovery keeps its real exponential schedule; a test may run it faster.
 const { recoveryDelays, clock } = vi.hoisted(() => ({

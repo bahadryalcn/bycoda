@@ -127,11 +127,6 @@ export interface WorkspaceToolPanelsProps {
   onOpenBackgroundSession: AutomationsProps["onOpenBackgroundSession"];
   onOpenAutomationSession: AutomationsProps["onOpenSession"];
   onLaunchAutomationAssistant?: AutomationsProps["onLaunchAssistant"];
-  launchAutomation: (
-    automation: Parameters<AutomationsProps["onLaunch"]>[0],
-    run: Parameters<AutomationsProps["onLaunch"]>[1],
-    reveal: boolean,
-  ) => Promise<void>;
 }
 
 function WorkspaceToolPanelsComponent({
@@ -189,7 +184,6 @@ function WorkspaceToolPanelsComponent({
   onLeaveAutomations: leaveAutomations,
   onOpenBackgroundSession,
   onOpenAutomationSession,
-  launchAutomation,
   onLaunchAutomationAssistant,
 }: WorkspaceToolPanelsProps) {
   const crewsOpen = useCrewsPageOpen();
@@ -661,7 +655,6 @@ function WorkspaceToolPanelsComponent({
                 cwd={projectCwd}
                 recents={visibleRecents}
                 onLaunchAssistant={onLaunchAutomationAssistant}
-                onLaunch={(automation, run) => launchAutomation(automation, run, true)}
                 onOpenSession={onOpenAutomationSession}
                 onOpenBackgroundSession={onOpenBackgroundSession}
               />

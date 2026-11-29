@@ -49,7 +49,7 @@ export async function startupSessionStates(
   candidateWorkspaceId?: string,
   candidatePath?: string,
 ) {
-  const columns = `SELECT id, project_id, revision, has_desktop, status, shell_running, provider_session_id, harness, session_cwd,
+  const columns = `SELECT id, project_id, revision, status, shell_running, provider_session_id, harness, session_cwd,
     json_valid(summary) AS summary_valid,
     CASE WHEN json_valid(summary) THEN json_extract(summary, '$.workspaceId') END AS workspace_id,
     CASE WHEN json_valid(summary) THEN json_extract(summary, '$.worktreeCwd') END AS worktree_cwd,
@@ -80,7 +80,6 @@ export async function startupSessionStates(
         revision: unwritten.revision,
         status: unwritten.status,
         hasAuthority: unwritten.authorityGeneration !== undefined || !!Number(row.has_authority),
-        hasDesktop: unwritten.desktop != null,
         running: unwritten.status === "running",
         shellRunning: unwritten.session.blocks.some(
           (block) => block.shell?.running || block.shell?.terminationFailed,
@@ -97,7 +96,6 @@ export async function startupSessionStates(
       revision: Number(row.revision),
       status: String(row.status) as HostSession["status"],
       hasAuthority: !!Number(row.has_authority),
-      hasDesktop: !!Number(row.has_desktop),
       running: row.status === "running",
       shellRunning: !!Number(row.shell_running),
       workspaceId: row.workspace_id == null ? undefined : String(row.workspace_id),

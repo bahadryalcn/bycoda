@@ -414,9 +414,7 @@ pub async fn quick_composer_submit(
     validate_workspace(&request)?;
     validate_attachments(&request.attachments, &request.harness)?;
     let owner = launch_owner(&window)?;
-    let instance = app
-        .state::<crate::session_store::SessionStore>()
-        .native_instance_id();
+    let instance = crate::quick_native::instance_id();
     let scope = owner.scope(instance)?.scope;
     let presentation = presentation_stamp(&app);
     let admission =
@@ -483,11 +481,7 @@ fn current_launch_scope(
     instance: uuid::Uuid,
 ) -> Result<(), String> {
     if !owner.matches(&window.as_ref().window().resources_table())
-        || window
-            .app_handle()
-            .state::<crate::session_store::SessionStore>()
-            .native_instance_id()
-            != instance
+        || crate::quick_native::instance_id() != instance
     {
         return Err("QUICK_NATIVE_SCOPE_UNAVAILABLE".into());
     }
@@ -499,12 +493,7 @@ pub fn quick_composer_launch_scope(
     window: WebviewWindow,
 ) -> Result<crate::quick_native::LaunchScopeView, String> {
     let owner = launch_owner(&window)?;
-    owner.scope(
-        window
-            .app_handle()
-            .state::<crate::session_store::SessionStore>()
-            .native_instance_id(),
-    )
+    owner.scope(crate::quick_native::instance_id())
 }
 
 #[tauri::command]
@@ -514,10 +503,7 @@ pub fn quick_composer_submit_status(
 ) -> Result<Receipt, String> {
     let digest = query.digest()?;
     let owner = launch_owner(&window)?;
-    let instance = window
-        .app_handle()
-        .state::<crate::session_store::SessionStore>()
-        .native_instance_id();
+    let instance = crate::quick_native::instance_id();
     if current_launch_scope(&window, &owner, &query.scope, instance).is_err() {
         return Ok(Receipt::unavailable(&query, &digest));
     }
@@ -541,9 +527,7 @@ pub async fn quick_composer_submit_intent(
 ) -> Result<Receipt, String> {
     let digest = submission.digest()?;
     let owner = launch_owner(&window)?;
-    let instance = app
-        .state::<crate::session_store::SessionStore>()
-        .native_instance_id();
+    let instance = crate::quick_native::instance_id();
     if current_launch_scope(&window, &owner, &submission.scope, instance).is_err() {
         return Ok(Receipt::unavailable(&submission, &digest));
     }
@@ -758,7 +742,7 @@ fn capture_screenshot() -> Result<Option<String>, String> {
         .output();
     if path.is_file() {
         // File bytes are flushed; this is still an ephemeral capture, not a
-        // profile/directory durability or Native migration checkpoint receipt.
+        // profile/directory durability receipt.
         std::fs::OpenOptions::new()
             .write(true)
             .open(&path)
@@ -792,10 +776,7 @@ pub fn quick_composer_take(
         .map_err(|err| err.to_string())?
         .claim_for_store(
             window.label(),
-            Some(
-                app.state::<crate::session_store::SessionStore>()
-                    .native_instance_id(),
-            ),
+            Some(crate::quick_native::instance_id()),
             |label| app.get_webview_window(label).is_some(),
         ))
 }
@@ -816,12 +797,7 @@ pub fn quick_composer_ack(
         .acknowledge_in_store(
             window.label(),
             &id,
-            Some(
-                window
-                    .app_handle()
-                    .state::<crate::session_store::SessionStore>()
-                    .native_instance_id(),
-            ),
+            Some(crate::quick_native::instance_id()),
         );
     if acknowledged {
         state
@@ -889,8 +865,6 @@ fn toggle(app: &AppHandle) {
 }
 
 fn build(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    let creation = crate::native_window_lifecycle::admit_window(app, QUICK_COMPOSER_LABEL)
-        .map_err(std::io::Error::other)?;
     let builder =
         crate::webview_args::new_app_window(app, QUICK_COMPOSER_LABEL, "quick-composer.html")
             .title(&app.package_info().name)
@@ -910,7 +884,6 @@ fn build(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             .focused(false);
     let panel = panel_effects(builder, CORNER_RADIUS).build()?;
 
-    creation.created(&panel);
     let identity = QuickWindowOwner::install(&mut panel.as_ref().window().resources_table())
         .map_err(std::io::Error::other)?;
     let handle = app.clone();

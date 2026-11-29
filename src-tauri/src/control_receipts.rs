@@ -107,22 +107,6 @@ impl WindowIssuer {
         }
         work()
     }
-
-    /// Avoid waiting for a page admission while holding a database writer
-    /// lock. The short commit itself remains serialized with page retirement.
-    pub(crate) fn try_with_live<T>(
-        &self,
-        work: impl FnOnce() -> Result<T, String>,
-    ) -> Result<T, String> {
-        let _guard = self
-            .admission
-            .try_lock()
-            .map_err(|_| "NATIVE_CONTROL_WINDOW_BUSY")?;
-        if !self.is_live() {
-            return Err("NATIVE_CONTROL_WINDOW_CLOSED".into());
-        }
-        work()
-    }
 }
 
 fn issuer(resources: &ResourceTable) -> Option<Arc<WindowIssuer>> {
@@ -140,11 +124,9 @@ pub(crate) fn capture(window: &WebviewWindow) -> Result<Arc<WindowIssuer>, Strin
     };
     if created {
         let original = owner.clone();
-        let app = window.app_handle().clone();
         window.on_window_event(move |event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 Resource::close(original.clone());
-                crate::harness::page_retired(&app, &original);
                 crate::session_window_ownership::release_issuer(&original);
             }
         });
@@ -379,150 +361,5 @@ mod tests {
         assert_eq!(inner.turn_writes.completed_count(), 511);
         assert!(inner.finish_turn("same-label", &issuer, &a).is_err());
         assert_eq!(inner.active["session"].receipt, b);
-    }
-
-    #[test]
-    fn missing_child_receipt_supplies_no_app_grant_and_stale_capture_cannot_spawn() {
-        use crate::control::{configure_child_grants, Grant};
-        let mut resources = ResourceTable::default();
-        let issuer = capture_resources(&mut resources).unwrap();
-        let mut inner = Inner::default();
-        inner.prepare_app_grant("session", "same-label", "/repo");
-        let a = activate(&mut inner, &issuer, "session");
-        let source = inner
-            .capture_child_source(&issuer, "same-label", "session", "/repo".into(), a.clone())
-            .unwrap();
-        let mut unbound = std::process::Command::new("unused");
-        configure_child_grants(&inner, "loopback", "session", &mut unbound, None);
-        assert!(!unbound
-            .get_envs()
-            .any(|(name, _)| name == "BYCODA_APP_TOKEN" || name == "BYCODA_CONTROL_TOKEN"));
-        let mut bound = std::process::Command::new("unused");
-        configure_child_grants(&inner, "loopback", "session", &mut bound, Some(&source));
-        assert!(bound
-            .get_envs()
-            .any(|(name, value)| name == "BYCODA_APP_TOKEN" && value.is_some()));
-        inner.grants.insert(
-            "explicit-admin".into(),
-            Grant {
-                window: "same-label".into(),
-                session: "explicit-admin".into(),
-                cwd: "/repo".into(),
-                token: "admin-token".into(),
-                generation: uuid::Uuid::new_v4().to_string(),
-                issuer: None,
-            },
-        );
-        let mut admin = std::process::Command::new("unused");
-        configure_child_grants(&inner, "loopback", "explicit-admin", &mut admin, None);
-        assert!(admin
-            .get_envs()
-            .any(|(name, value)| name == "BYCODA_CONTROL_TOKEN"
-                && value == Some(std::ffi::OsStr::new("admin-token"))));
-        let b = activate(&mut inner, &issuer, "session");
-        let called = std::sync::atomic::AtomicBool::new(false);
-        assert!(inner
-            .with_child_source(&source, || {
-                called.store(true, std::sync::atomic::Ordering::SeqCst);
-                Ok(())
-            })
-            .is_err());
-        assert!(!called.load(std::sync::atomic::Ordering::SeqCst));
-        assert!(inner
-            .capture_child_source(&issuer, "same-label", "session", "/repo".into(), a)
-            .is_err());
-        assert!(inner
-            .capture_child_source(
-                &issuer,
-                "same-label",
-                "wrong-target",
-                "/repo".into(),
-                b.clone()
-            )
-            .is_err());
-        assert!(inner
-            .capture_child_source(&issuer, "same-label", "session", "/other".into(), b.clone())
-            .is_ok());
-        assert_eq!(inner.active["session"].receipt, b);
-    }
-
-    #[test]
-    fn original_turn_keeps_actual_output_construction_while_late_spawn_is_denied() {
-        use crate::harness::process_lifecycle::OwnedChild;
-        use crate::native_provider_output::{NativeProviderOutputRegistry, OutputSource};
-        use std::process::{Command, Stdio};
-        let mut resources = ResourceTable::default();
-        let issuer = capture_resources(&mut resources).unwrap();
-        let mut inner = Inner::default();
-        let a = activate(&mut inner, &issuer, "session");
-        let source = inner
-            .capture_child_source(&issuer, "same-label", "session", "/repo".into(), a)
-            .unwrap();
-        let marker = std::env::temp_dir().join(format!(
-            "bycoda-control-source-{}.txt",
-            uuid::Uuid::new_v4()
-        ));
-        let blocked_marker = marker.with_extension("blocked");
-        let command = |path: &std::path::Path| {
-            let mut cmd = Command::new(std::env::current_exe().unwrap());
-            cmd.args([
-                "--exact",
-                "harness::process_construction_tests::owned_stdin_child",
-                "--ignored",
-                "--nocapture",
-            ])
-            .env("BYCODA_PROCESS_CONSTRUCTION_CAPTURE", path)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-            #[cfg(unix)]
-            {
-                use std::os::unix::process::CommandExt;
-                cmd.process_group(0);
-            }
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                cmd.creation_flags(0x08000000);
-            }
-            cmd
-        };
-        let child = inner
-            .with_child_source(&source, || {
-                OwnedChild::spawn(&mut command(&marker)).map_err(|e| e.to_string())
-            })
-            .unwrap();
-        let registry = NativeProviderOutputRegistry::new();
-        let (output, process) = registry.begin_process(
-            OutputSource::fixture("session"),
-            child,
-            Arc::new(|| true),
-            Arc::new(|_| true),
-        );
-        output.reader(0).finish(true, false);
-        output.reader(1).finish(true, false);
-        source.bind_output(output.clone()).unwrap();
-        let b = activate(&mut inner, &issuer, "session");
-        let result = inner.with_child_source(&source, || {
-            OwnedChild::spawn(&mut command(&blocked_marker)).map_err(|e| e.to_string())
-        });
-        assert!(result.is_err());
-        assert!(!blocked_marker.exists());
-        assert!(Arc::ptr_eq(
-            source.output.lock().unwrap().as_ref().unwrap(),
-            &output
-        ));
-        assert_eq!(
-            source.output.lock().unwrap().as_ref().unwrap().epoch(),
-            output.epoch()
-        );
-        assert!(source.bind_output(output.clone()).is_err());
-        assert_eq!(inner.active["session"].receipt, b);
-        process.wait(&output, false).unwrap();
-        process.retirement().require_verified().unwrap();
-        assert!(marker.exists());
-        output.terminal_delivery(false);
-        registry.shutdown();
-        std::fs::remove_file(marker).unwrap();
     }
 }

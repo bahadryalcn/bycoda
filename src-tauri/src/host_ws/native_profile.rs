@@ -5,7 +5,6 @@ use super::*;
 use std::sync::Weak;
 
 const MAX_CALLERS: usize = 128;
-const ANCHOR: &str = "native-profile-owner";
 
 struct Scope {
     valid: AtomicBool,
@@ -102,10 +101,6 @@ fn unavailable() -> WsFailure {
     )
 }
 impl NativeProfileBroker {
-    pub(crate) fn supports_workspace_params(method: &str, params: &Value) -> bool {
-        Self::supports_scoped_params(method, params, RequestScope::NativeWorkspace)
-    }
-
     pub(crate) fn supports_gateway_params(method: &str, params: &Value) -> bool {
         Self::supports_scoped_params(method, params, RequestScope::NativeGateway)
     }
@@ -124,7 +119,6 @@ impl NativeProfileBroker {
 
     fn supports_scoped_params(method: &str, params: &Value, scope: RequestScope) -> bool {
         let allowed = match scope {
-            RequestScope::NativeWorkspace => native_workspace_method(method),
             RequestScope::NativeGateway => native_gateway_method(method),
             RequestScope::NativeService => native_service_method(method),
             RequestScope::NativePeerService => native_peer_service_method(method),
@@ -145,13 +139,6 @@ impl NativeProfileBroker {
                     )
                     .is_some()
             })
-    }
-
-    pub(crate) fn capture_workspace(
-        &self,
-        route: NativeRoute,
-    ) -> Result<Arc<NativeProfileCaller>, WsFailure> {
-        self.capture_scoped(route, RequestScope::NativeWorkspace)
     }
 
     pub(crate) fn capture_gateway(
@@ -213,11 +200,6 @@ impl NativeProfileBroker {
             machine: route.machine_id.clone(),
             environment: route.environment_id.clone(),
         });
-        // Keep one physical connection for this context across short Native
-        // requests. Only route retirement/shutdown removes this private owner.
-        if matches!(request_scope, RequestScope::NativeWorkspace) {
-            self.state.broker.connection(&route, ANCHOR)?;
-        }
         lifecycle.callers.push(Arc::downgrade(&scope));
         Ok(Arc::new(NativeProfileCaller {
             state: self.state.clone(),
@@ -361,39 +343,6 @@ impl NativeProfileCaller {
             return Err(WsFailure::unsupported());
         }
         self.prepare(method, params, options)
-    }
-    /// Finite post-consumption cleanup admission. Only enqueue is enclosed by
-    /// the real lifecycle/reply gates; callers wait after those gates are gone.
-    pub(crate) fn begin_service_with_guards(
-        self: &Arc<Self>,
-        guards: &[&NativeProfileGuard],
-        method: &str,
-        params: Value,
-        options: RequestOptions,
-    ) -> Result<NativeProfilePending, WsFailure> {
-        if !matches!(self.request_scope, RequestScope::NativeService)
-            || method != "native.services.delivery.ack"
-        {
-            return Err(WsFailure::unsupported());
-        }
-        self.begin_delivery_ack(guards, method, params, options)
-    }
-
-    fn begin_delivery_ack(
-        self: &Arc<Self>,
-        guards: &[&NativeProfileGuard],
-        method: &str,
-        params: Value,
-        options: RequestOptions,
-    ) -> Result<NativeProfilePending, WsFailure> {
-        let mut prepared = self.prepare(method, params, options)?;
-        let outcome =
-            NativeProfileGuard::admit_callers(&[self.as_ref()], guards, self.request_scope, || {
-                Ok(prepared.enqueue())
-            });
-        // `prepared` (including any failed Request/Slot) outlives every gate
-        // acquired by admit_callers, even when admission or try_send fails.
-        outcome.map_err(|_| unavailable())?
     }
 }
 impl Drop for NativeProfileCaller {
@@ -567,103 +516,11 @@ impl NativeProfileGuard {
         let replies = guards.iter().map(|g| &g.guard).collect::<Vec<_>>();
         ReplyGuard::commit_many(&replies, admit)
     }
-
-    pub(crate) fn commit_many<T>(
-        guards: &[&Self],
-        consume: impl FnOnce() -> Result<T, String>,
-    ) -> Result<T, String> {
-        let Some(first) = guards.first() else {
-            return consume();
-        };
-        if guards.iter().any(|guard| {
-            !Arc::ptr_eq(&first.caller.state, &guard.caller.state)
-                || first.caller.route.key != guard.caller.route.key
-                || std::mem::discriminant(&first.caller.request_scope)
-                    != std::mem::discriminant(&guard.caller.request_scope)
-        }) {
-            return Err("Native projections belong to different caller contexts".into());
-        }
-        // One shared lock for all nested replies. Individual caller scopes are
-        // checked under it; locking per reply would recursively deadlock.
-        let lifecycle = first
-            .caller
-            .state
-            .lifecycle
-            .lock()
-            .map_err(|_| "Native caller commit fence is unavailable".to_owned())?;
-        if lifecycle.closed {
-            return Err(unavailable().to_string());
-        }
-        for guard in guards {
-            guard.caller.check().map_err(|error| error.to_string())?;
-        }
-        let replies = guards.iter().map(|guard| &guard.guard).collect::<Vec<_>>();
-        ReplyGuard::commit_many(&replies, consume)
-    }
-
-    pub(crate) fn check(&self) -> Result<(), WsFailure> {
-        self.caller.check()?;
-        self.guard.check()
-    }
 }
 
 #[cfg(test)]
 mod commit_tests {
     use super::*;
-    use std::thread;
-
-    #[test]
-    fn guarded_delivery_cleanup_cannot_cross_private_scopes_or_admit_other_effects() {
-        let pool = NativeProfileBroker::default();
-        let route = NativeRoute::new(
-            "local",
-            "env",
-            "http://127.0.0.1:9",
-            "fixture-token",
-            "principal",
-        )
-        .unwrap();
-        let service = pool.capture_service(route.clone()).unwrap();
-        let workspace = pool.capture_workspace(route.clone()).unwrap();
-        let device = pool.capture_device(route).unwrap();
-        for caller in [&workspace, &device] {
-            assert!(
-                caller
-                    .begin_service_with_guards(
-                        &[],
-                        "native.services.delivery.ack",
-                        json!({}),
-                        RequestOptions::default()
-                    )
-                    .err()
-                    .unwrap()
-                    .unsupported
-            );
-        }
-        assert!(
-            service
-                .begin_service_with_guards(
-                    &[],
-                    "native.services.delivery.apply",
-                    json!({}),
-                    RequestOptions::default()
-                )
-                .err()
-                .unwrap()
-                .unsupported
-        );
-        pool.invalidate_machine("local");
-        let failure = service
-            .begin_service_with_guards(
-                &[],
-                "native.services.delivery.ack",
-                json!({}),
-                RequestOptions::default(),
-            )
-            .err()
-            .unwrap();
-        assert_eq!(failure.code, "RPC_NATIVE_PROFILE_RETIRED");
-    }
 
     #[test]
     fn device_admission_requires_original_scope_and_cannot_enqueue_for_another_target() {
@@ -841,7 +698,7 @@ mod commit_tests {
                 scope,
                 route: route.clone(),
                 consumer: uuid::Uuid::new_v4().to_string(),
-                request_scope: RequestScope::NativeWorkspace,
+                request_scope: RequestScope::NativeService,
             }),
         }
     }
@@ -910,168 +767,6 @@ mod commit_tests {
         assert!(error.request_id.is_none());
         assert!(error.command_id.is_none());
         assert!(error.generation.is_none());
-    }
-
-    #[test]
-    fn native_commit_shared_caller_lifecycle_locks_once_and_retirement_waits() {
-        let broker = NativeProfileBroker::default();
-        let route = NativeRoute::new(
-            "local",
-            "env",
-            "http://127.0.0.1:3774",
-            "fixture-token",
-            "principal",
-        )
-        .unwrap();
-        let outer = guard(&broker.state, &route);
-        let inner = guard(&broker.state, &route);
-        let (entered_tx, entered_rx) = std::sync::mpsc::sync_channel(1);
-        let (release_tx, release_rx) = std::sync::mpsc::sync_channel(1);
-        let (retired_tx, retired_rx) = std::sync::mpsc::sync_channel(1);
-        std::thread::scope(|threads| {
-            let outer = &outer;
-            let inner = &inner;
-            let sql = threads.spawn(move || {
-                NativeProfileGuard::commit_many(&[outer, inner, outer], || {
-                    entered_tx.send(()).unwrap();
-                    release_rx.recv_timeout(Duration::from_secs(5)).unwrap();
-                    Ok(())
-                })
-            });
-            entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
-            let broker = &broker;
-            let retired = threads.spawn(move || {
-                broker.invalidate_machine("local");
-                retired_tx.send(()).unwrap();
-            });
-            let blocked = retired_rx.recv_timeout(Duration::from_millis(40)).is_err();
-            release_tx.send(()).unwrap();
-            sql.join().unwrap().unwrap();
-            retired.join().unwrap();
-            assert!(blocked);
-        });
-        assert!(NativeProfileGuard::commit_many(&[&outer, &inner], || Ok(())).is_err());
-    }
-
-    #[test]
-    fn guarded_ack_prepares_before_resource_gate_and_rejects_concurrent_retirement() {
-        use crate::host_ws::tests::{accept, hello, next, result, Server};
-        use futures_util::StreamExt;
-        let status_method = "native.services.delivery.status";
-        let ack_method = "native.services.delivery.ack";
-        let (done, finished) = mpsc::channel();
-        let (verified, verification) = mpsc::channel();
-        let server = Server::spawn(move |listener| async move {
-            let mut socket = accept(&listener).await;
-            hello(&mut socket, &[status_method, ack_method], "host.1").await;
-            let warm = next(&mut socket).await;
-            let mut recorded = warm["params"].clone();
-            recorded["state"] = json!("recorded");
-            recorded["result"] = json!({"accepted":true});
-            result(&mut socket, &warm, recorded).await;
-            let mut stop = tokio::task::spawn_blocking(move || {
-                finished.recv_timeout(Duration::from_secs(5)).unwrap()
-            });
-            tokio::select! {
-                _ = &mut stop => {verified.send(false).unwrap();}
-                message = socket.next() => {
-                    let mut saw_ack = false;
-                    if let Some(Ok(tokio_tungstenite::tungstenite::Message::Text(text))) = message {
-                        let request:Value = serde_json::from_str(&text).unwrap();
-                        assert_eq!(request["method"], ack_method);
-                        saw_ack = true;
-                        let mut receipt = request["params"].clone();
-                        receipt["state"] = json!("retired");
-                        result(&mut socket, &request, receipt).await;
-                    }
-                    stop.await.unwrap();
-                    verified.send(saw_ack).unwrap();
-                }
-            }
-        });
-        let broker = NativeProfileBroker::default();
-        let route = NativeRoute::new(
-            "local",
-            "host.1",
-            &server.endpoint,
-            "secret-native-token",
-            "race-fixture",
-        )
-        .unwrap();
-        let caller = broker.capture_service(route.clone()).unwrap();
-        let mut params = json!({"originalId":"11111111-1111-4111-8111-111111111111","sha256":"a".repeat(64),"byteLength":2,
-            "target":"native.services.conversation.desktop.finish"});
-        let (_, guard) = caller
-            .begin(status_method, params.clone(), RequestOptions::default())
-            .unwrap()
-            .wait()
-            .unwrap()
-            .into_guarded();
-        let resource = guard.guard.disclosure.as_ref().unwrap().resource.clone();
-        let handle = caller
-            .state
-            .broker
-            .connections
-            .lock()
-            .unwrap()
-            .get(&route.key)
-            .unwrap()
-            .clone();
-        params["consumedResult"] = json!({"sha256":"b".repeat(64),"byteLength":17});
-        let ack_caller = caller.clone();
-        let ids = handle.shared.ids.clone();
-        let mut worker = None;
-        let mut reached_ids = false;
-        let resource_was_free = handle.shared.permits.with_state_lock_for_test(|revoke| {
-            worker = Some(thread::spawn(move || {
-                let options = RequestOptions {
-                    request_id: Some("ack-lock-order".into()),
-                    ..RequestOptions::default()
-                };
-                ack_caller.begin_service_with_guards(&[&guard], ack_method, params, options)
-            }));
-            let bound = Instant::now() + Duration::from_secs(3);
-            loop {
-                if ids.lock().unwrap().contains_key("ack-lock-order") {
-                    reached_ids = true;
-                    break;
-                }
-                if Instant::now() >= bound {
-                    break;
-                }
-                thread::yield_now();
-            }
-            // Positive Core ID admission is before Permits.scope. While
-            // that scope allocation is blocked on this real state lock,
-            // the old resource must still be free to retire, not held by
-            // the guarded wrapper. No elapsed timeout is success evidence.
-            let free = reached_ids && resource.commit.try_lock().is_ok();
-            if free {
-                revoke(&json!({"kind":"environment"}));
-            }
-            free
-        });
-        let outcome = worker.take().unwrap().join().unwrap();
-        let rejected = outcome.is_err();
-        if let Ok(pending) = outcome {
-            let _ = pending.wait();
-        }
-        done.send(()).unwrap();
-        let sent = verification.recv_timeout(Duration::from_secs(3)).unwrap();
-        assert!(
-            reached_ids && resource_was_free,
-            "ACK allocated Core state while already holding its retained resource gate"
-        );
-        assert!(
-            rejected && !sent,
-            "retirement before guarded enqueue must reject without dispatch"
-        );
-        assert!(!handle
-            .shared
-            .ids
-            .lock()
-            .unwrap()
-            .contains_key("ack-lock-order"));
     }
 }
 

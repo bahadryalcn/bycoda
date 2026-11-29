@@ -39,12 +39,18 @@ import { resetNoteInputWindowForTest } from "../testing/noteInputWindow.test-sup
 // 5s budget is not enough, so give the whole file the same 20s the Notes view uses.
 vi.setConfig({ testTimeout: 20_000 });
 
+// One fake serves the native commands (file picking) and the Host RPCs (notes).
 const invoke = vi.hoisted(() => vi.fn());
+const IMAGE_URL = "data:image/png;base64,aW1hZ2U=";
 const openDialog = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: openDialog }));
 vi.mock("@tauri-apps/api/core", async (original) => ({
   ...(await original<typeof import("@tauri-apps/api/core")>()),
   invoke,
+}));
+vi.mock("../../connections/public/localHost", async (original) => ({
+  ...(await original<typeof import("../../connections/public/localHost")>()),
+  localHostRequest: invoke,
 }));
 vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
@@ -144,10 +150,10 @@ beforeEach(() => {
   invoke
     .mockReset()
     .mockImplementation(
-      async (command: string, args?: { note: NoteUpsert; id: string; sourcePath: string }) => {
-        if (command === "notes_list" || command === "notes_list_summaries") return [{ ...stored }];
-        if (command === "notes_get") return args?.id === stored.id ? { ...stored } : null;
-        if (command === "notes_upsert") {
+      async (command: string, args?: { note: NoteUpsert; id: string; fileName: string }) => {
+        if (command === "notes.list") return { notes: [{ ...stored }] };
+        if (command === "notes.get") return args?.id === stored.id ? { ...stored } : null;
+        if (command === "notes.upsert") {
           if (
             args!.note.expectedUpdatedAt !== stored.updatedAt &&
             args!.note.expectedUpdatedAt !== 0
@@ -156,9 +162,10 @@ beforeEach(() => {
           stored = { ...stored, ...args!.note, updatedAt: stored.updatedAt + 1 };
           return { ...stored };
         }
-        if (command === "notes_save_image")
+        if (command === "notes.images.save")
           return { name: "image.png", markdownPath: `/note-assets/${stored.id}/image.png` };
-        if (command === "notes_image_path") return "/isolated/image.png";
+        if (command === "notes.images.read")
+          return { mimeType: "image/png", dataBase64: "aW1hZ2U=" };
         return [];
       },
     );
@@ -302,7 +309,7 @@ it("captures actual canonical bytes and hidden Source, blocking direct CM bypass
   });
   expect(actual.state.doc.toString()).toBe(original);
   expect(gate.current()).toBe(true);
-  expect(invoke.mock.calls.some(([command]) => command === "notes_upsert")).toBe(false);
+  expect(invoke.mock.calls.some(([command]) => command === "notes.upsert")).toBe(false);
   data.release();
 });
 
@@ -341,7 +348,7 @@ it("captures an uncommitted private session title without blur or Native save", 
       expect.objectContaining({ source: "inline-edit", draft: "Private unsaved title" }),
     ]),
   );
-  expect(invoke.mock.calls.some(([command]) => command === "notes_upsert")).toBe(false);
+  expect(invoke.mock.calls.some(([command]) => command === "notes.upsert")).toBe(false);
   expect(inline[inline.length - 1].value).toBe("Private unsaved title");
   data.release();
 });
@@ -360,7 +367,7 @@ it("captures an uncommitted private library tag without blur or Native save", as
       expect.objectContaining({ source: "tag-input", draft: "private-tag-draft" }),
     ]),
   );
-  expect(invoke.mock.calls.some(([command]) => command === "notes_upsert")).toBe(false);
+  expect(invoke.mock.calls.some(([command]) => command === "notes.upsert")).toBe(false);
   data.release();
 });
 
@@ -371,7 +378,7 @@ it("keeps an actual pre-close autosave charged until Native settles and refuses 
   const result = deferred<void>();
   const actual = invoke.getMockImplementation()!;
   invoke.mockImplementation(async (command, args) => {
-    if (command === "notes_upsert") await result.promise;
+    if (command === "notes.upsert") await result.promise;
     return actual(command, args);
   });
   act(() => source().dispatch({ changes: { from: 0, insert: "accepted " } }));
@@ -384,7 +391,7 @@ it("keeps an actual pre-close autosave charged until Native settles and refuses 
   void capturing.catch(() => {});
   try {
     await vi.waitFor(() =>
-      expect(invoke.mock.calls.filter(([command]) => command === "notes_upsert")).toHaveLength(1),
+      expect(invoke.mock.calls.filter(([command]) => command === "notes.upsert")).toHaveLength(1),
     );
     expect(finished).toBe(false);
     await expect(
@@ -409,7 +416,7 @@ it("keeps an actual pre-close autosave charged until Native settles and refuses 
     ]),
   );
   expect(stored.body).toContain("accepted Original.");
-  expect(invoke.mock.calls.filter(([command]) => command === "notes_upsert")).toHaveLength(1);
+  expect(invoke.mock.calls.filter(([command]) => command === "notes.upsert")).toHaveLength(1);
   await expect(
     upsertNote({ id: "still-closed", expectedUpdatedAt: 0, title: "No", body: "no", tags: [] }),
   ).rejects.toThrow("Preparing checkpoint");
@@ -426,7 +433,7 @@ it("retains a failed original save after unmount and gates detached recovery ret
   const result = deferred<void>();
   const actual = invoke.getMockImplementation()!;
   invoke.mockImplementation(async (command, args) => {
-    if (command === "notes_upsert") await result.promise;
+    if (command === "notes.upsert") await result.promise;
     return actual(command, args);
   });
   act(() => source().dispatch({ changes: { from: 0, insert: "retained " } }));
@@ -448,7 +455,7 @@ it("retains a failed original save after unmount and gates detached recovery ret
   await act(async () => root.render(createElement(NoteDraftRecoveryNotice)));
   const recoveryGate = close();
   await act(async () => button("Retry save").click());
-  expect(invoke.mock.calls.filter(([command]) => command === "notes_upsert")).toHaveLength(1);
+  expect(invoke.mock.calls.filter(([command]) => command === "notes.upsert")).toHaveLength(1);
   await act(async () => recoveryGate.release());
 });
 
@@ -507,14 +514,14 @@ it("retains independently divergent library and dock bodies when both actual CAS
   baseline.release();
   const actual = invoke.getMockImplementation()!;
   invoke.mockImplementation((command, args) =>
-    command === "notes_upsert"
+    command === "notes.upsert"
       ? Promise.reject(new Error("original divergent conflict"))
       : actual(command, args),
   );
   act(() => source().dispatch({ changes: { from: 0, insert: "library-only " } }));
   await dockInput("dock-only exact body");
   await vi.waitFor(() =>
-    expect(invoke.mock.calls.filter(([command]) => command === "notes_upsert")).toHaveLength(2),
+    expect(invoke.mock.calls.filter(([command]) => command === "notes.upsert")).toHaveLength(2),
   );
   const data = await ready();
   const rows = data.snapshots.filter((row) => row.snapshot.noteId === stored.id);
@@ -549,10 +556,12 @@ it("carries an original image picker through conversion and late body insertion 
   expect(openDialog).toHaveBeenCalledOnce();
   await act(async () => selected.resolve(["/incoming/image.png"]));
   await vi.waitFor(() =>
-    expect(invoke.mock.calls.filter(([command]) => command === "notes_save_image")).toHaveLength(1),
+    expect(invoke.mock.calls.filter(([command]) => command === "notes.images.save")).toHaveLength(
+      1,
+    ),
   );
   await vi.waitFor(() =>
-    expect(invoke.mock.calls.filter(([command]) => command === "notes_upsert")).toHaveLength(1),
+    expect(invoke.mock.calls.filter(([command]) => command === "notes.upsert")).toHaveLength(1),
   );
   expect(stored.body).toContain(`/note-assets/${stored.id}/image.png`);
   const closed = await capturing;
@@ -561,18 +570,14 @@ it("carries an original image picker through conversion and late body insertion 
   expect(
     closed.snapshots.find((row) => row.snapshot.noteId === stored.id)!.snapshot.canonical,
   ).toMatchObject({ body: stored.body });
-  expect(invoke.mock.calls.filter(([command]) => command === "notes_image_path")).toHaveLength(1);
+  expect(invoke.mock.calls.filter(([command]) => command === "notes.images.read")).toHaveLength(1);
   const effectCount = invoke.mock.calls.length;
-  expect(await resolveNoteImagePath(`/note-assets/${stored.id}/image.png`)).toBe(
-    "/isolated/image.png",
-  );
+  expect(await resolveNoteImagePath(`/note-assets/${stored.id}/image.png`)).toBe(IMAGE_URL);
   expect(invoke.mock.calls).toHaveLength(effectCount);
   expect(gate.current()).toBe(true);
   closed.release();
   await act(async () => gate.release());
-  expect(await resolveNoteImagePath(`/note-assets/${stored.id}/image.png`)).toBe(
-    "/isolated/image.png",
-  );
+  expect(await resolveNoteImagePath(`/note-assets/${stored.id}/image.png`)).toBe(IMAGE_URL);
   expect(invoke.mock.calls).toHaveLength(effectCount);
   const data = await ready();
   data.release();
@@ -586,7 +591,7 @@ it("retains the actual saved image and original request on display-grant failure
   invoke.mockImplementation(async (command, args) => {
     if (command === "inspect_paths")
       return [{ path: "/incoming/image.png", name: "image.png", size: 7, isDir: false }];
-    if (command === "notes_image_path") throw new Error("Original asset grant refused");
+    if (command === "notes.images.read") throw new Error("Original asset grant refused");
     return actual(command, args);
   });
   const selected = deferred<string[]>();
@@ -629,9 +634,9 @@ it("retains the actual saved image and original request on display-grant failure
   ).toHaveLength(1);
   retained.release();
   expect(stored.body).toBe(initialBody);
-  expect(invoke.mock.calls.filter(([command]) => command === "notes_save_image")).toHaveLength(1);
-  expect(invoke.mock.calls.filter(([command]) => command === "notes_image_path")).toHaveLength(1);
-  expect(invoke.mock.calls.some(([command]) => command === "notes_upsert")).toBe(false);
+  expect(invoke.mock.calls.filter(([command]) => command === "notes.images.save")).toHaveLength(1);
+  expect(invoke.mock.calls.filter(([command]) => command === "notes.images.read")).toHaveLength(1);
+  expect(invoke.mock.calls.some(([command]) => command === "notes.upsert")).toBe(false);
 });
 
 it("keeps the actual library draft and owner through StrictEffects replay and a retained failure", async () => {
@@ -640,7 +645,7 @@ it("keeps the actual library draft and owner through StrictEffects replay and a 
   baseline.release();
   const actual = invoke.getMockImplementation()!;
   invoke.mockImplementation((command, args) =>
-    command === "notes_upsert"
+    command === "notes.upsert"
       ? Promise.reject(new Error("StrictEffects original failure"))
       : actual(command, args),
   );
@@ -672,7 +677,7 @@ it("keeps an actual deferred InlineEdit submit in its original owner across clos
   const result = deferred<void>();
   const actual = invoke.getMockImplementation()!;
   invoke.mockImplementation(async (command, args) => {
-    if (command === "notes_upsert") await result.promise;
+    if (command === "notes.upsert") await result.promise;
     return actual(command, args);
   });
   let gate!: NotesInputClosure;
@@ -685,7 +690,7 @@ it("keeps an actual deferred InlineEdit submit in its original owner across clos
   void capturing.catch(() => {});
   try {
     await vi.waitFor(() =>
-      expect(invoke.mock.calls.filter(([command]) => command === "notes_upsert")).toHaveLength(1),
+      expect(invoke.mock.calls.filter(([command]) => command === "notes.upsert")).toHaveLength(1),
     );
     expect(stored.title).toBe("Exact note");
   } finally {
@@ -717,7 +722,7 @@ it("keeps an actual deferred InlineEdit submit in its original owner across clos
   ).rejects.toThrow("Preparing checkpoint");
   data.release();
   expect(stored.title).toBe("Original deferred title");
-  expect(invoke.mock.calls.filter(([command]) => command === "notes_upsert")).toHaveLength(1);
+  expect(invoke.mock.calls.filter(([command]) => command === "notes.upsert")).toHaveLength(1);
 });
 
 it("treats a real committed equal-byte unmarked canonical refresh and ABA as external during owned-result drain", async () => {
@@ -744,7 +749,7 @@ it("treats a real committed equal-byte unmarked canonical refresh and ABA as ext
     await act(async () => root.render(createElement(CanonicalView, { value: saved })));
     expect(gate.current()).toBe(false);
     await expect(gate.capture()).rejects.toMatchObject({ code: "busy" });
-    expect(invoke.mock.calls.some(([command]) => command === "notes_upsert")).toBe(false);
+    expect(invoke.mock.calls.some(([command]) => command === "notes.upsert")).toBe(false);
   } finally {
     await act(async () => root.render(null));
     inputOwner.retire();
@@ -795,7 +800,7 @@ it("applies changed external canonical Markdown after a stale private proof with
       ]),
     );
     data.release();
-    expect(invoke.mock.calls.some(([command]) => command === "notes_upsert")).toBe(false);
+    expect(invoke.mock.calls.some(([command]) => command === "notes.upsert")).toBe(false);
   } finally {
     finishOriginal();
     await act(async () => root.render(null));
@@ -858,10 +863,9 @@ it("continues one original bulk-delete across closure for twenty undrafted rows 
   const firstResult = deferred<void>();
   const deleted: string[] = [];
   invoke.mockImplementation(async (command, args) => {
-    if (command === "notes_list" || command === "notes_list_summaries")
-      return all.map((note) => ({ ...note }));
-    if (command === "notes_get") return all.find((note) => note.id === args.id) ?? null;
-    if (command === "notes_delete") {
+    if (command === "notes.list") return { notes: all.map((note) => ({ ...note })) };
+    if (command === "notes.get") return all.find((note) => note.id === args.id) ?? null;
+    if (command === "notes.delete") {
       if (!deleted.length) await firstResult.promise;
       if (args.id === failedId) throw new Error("Original selected row denied");
       deleted.push(args.id);
@@ -890,14 +894,14 @@ it("continues one original bulk-delete across closure for twenty undrafted rows 
     expect(confirm!.disabled).toBe(false);
     await act(async () => confirm!.click());
     await vi.waitFor(() =>
-      expect(invoke.mock.calls.filter(([command]) => command === "notes_delete")).toHaveLength(1),
+      expect(invoke.mock.calls.filter(([command]) => command === "notes.delete")).toHaveLength(1),
     );
     close();
     await expect(captureNotesInputs("target")).rejects.toMatchObject({ code: "busy" });
     await expect(deleteNote("fresh-closed-row", 1)).rejects.toThrow("Preparing checkpoint");
     await act(async () => firstResult.resolve());
     await vi.waitFor(() =>
-      expect(invoke.mock.calls.filter(([command]) => command === "notes_delete")).toHaveLength(21),
+      expect(invoke.mock.calls.filter(([command]) => command === "notes.delete")).toHaveLength(21),
     );
     await vi.waitFor(() => expect(host.textContent).toContain("1 selected"));
     expect(all.map((note) => note.id)).toEqual([failedId]);
@@ -910,7 +914,7 @@ it("continues one original bulk-delete across closure for twenty undrafted rows 
     ).not.toBeNull();
     expect(document.body.textContent).toContain("Could not load or update notes.");
     await expect(deleteNote("still-closed-row", 1)).rejects.toThrow("Preparing checkpoint");
-    expect(invoke.mock.calls.filter(([command]) => command === "notes_delete")).toHaveLength(21);
+    expect(invoke.mock.calls.filter(([command]) => command === "notes.delete")).toHaveLength(21);
   } finally {
     await act(async () => firstResult.resolve());
   }
@@ -926,7 +930,7 @@ it("preserves an original clean-draft image insertion after unmount until its la
   invoke.mockImplementation(async (command, args) => {
     if (command === "inspect_paths")
       return [{ path: "/incoming/image.png", name: "image.png", size: 7, isDir: false }];
-    if (command === "notes_upsert") throw new Error("Original late image save failed");
+    if (command === "notes.upsert") throw new Error("Original late image save failed");
     return actual(command, args);
   });
   try {
@@ -938,7 +942,7 @@ it("preserves an original clean-draft image insertion after unmount until its la
     expect(drafts.has(stored.id)).toBe(true);
     await act(async () => selected.resolve(["/incoming/image.png"]));
     await vi.waitFor(() =>
-      expect(invoke.mock.calls.filter(([command]) => command === "notes_upsert")).toHaveLength(1),
+      expect(invoke.mock.calls.filter(([command]) => command === "notes.upsert")).toHaveLength(1),
     );
     const data = await ready();
     expect(data.snapshots.find((row) => row.snapshot.noteId === stored.id)?.snapshot).toMatchObject(
@@ -948,7 +952,9 @@ it("preserves an original clean-draft image insertion after unmount until its la
         canonical: { body: expect.stringContaining(`/note-assets/${stored.id}/image.png`) },
       },
     );
-    expect(invoke.mock.calls.filter(([command]) => command === "notes_save_image")).toHaveLength(1);
+    expect(invoke.mock.calls.filter(([command]) => command === "notes.images.save")).toHaveLength(
+      1,
+    );
     expect(openDialog).toHaveBeenCalledOnce();
     data.release();
   } finally {
@@ -972,7 +978,7 @@ it.each(["match", "different", "missing", "failed"])(
     if (outcome === "missing" || outcome === "failed") {
       const actual = invoke.getMockImplementation()!;
       invoke.mockImplementation(async (command, args) => {
-        if (command === "notes_get") {
+        if (command === "notes.get") {
           if (outcome === "failed") throw new Error("Note unavailable");
           return null;
         }
@@ -1096,7 +1102,7 @@ it("keeps exact private tags through actual Escape, visible Copy/Open recovery, 
     after.release();
     expect(
       invoke.mock.calls.some(([command]) =>
-        ["notes_upsert", "notes_save_image", "notes_delete"].includes(command),
+        ["notes.upsert", "notes.images.save", "notes.delete"].includes(command),
       ),
     ).toBe(false);
   } finally {
@@ -1132,7 +1138,7 @@ it("retains an empty unsubmitted session title on actual view retirement without
   );
   expect(document.body.textContent).toContain("Review changes");
   expect(document.body.textContent).toContain("Empty input");
-  expect(invoke.mock.calls.some(([command]) => command === "notes_upsert")).toBe(false);
+  expect(invoke.mock.calls.some(([command]) => command === "notes.upsert")).toBe(false);
   data.release();
 });
 
@@ -1158,7 +1164,7 @@ it("refuses an oversized private paste and a direct filter:false CM document bef
     }),
   );
   expect(view.state.doc.toString()).toBe(original);
-  expect(invoke.mock.calls.some(([command]) => command === "notes_upsert")).toBe(false);
+  expect(invoke.mock.calls.some(([command]) => command === "notes.upsert")).toBe(false);
 });
 
 it("admits each keystroke from the tracked document size without encoding the whole note", async () => {
@@ -1281,7 +1287,7 @@ it("preserves unadmitted native title/body callbacks, invalidates the cut and ho
     body.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
   });
   await act(async () => new Promise((resolve) => setTimeout(resolve, 450)));
-  expect(invoke.mock.calls.some(([command]) => command === "notes_upsert")).toBe(false);
+  expect(invoke.mock.calls.some(([command]) => command === "notes.upsert")).toBe(false);
   const data = await ready();
   const rows = data.snapshots.filter((row) => row.snapshot.noteId === stored.id);
   expect(rows.map((row) => row.snapshot.unadmittedInputs)).toEqual(
@@ -1308,7 +1314,7 @@ it("preserves an oversized direct native body callback as unadmitted data withou
   await act(async () =>
     Promise.allSettled([...noteSaveQueues.values()].map((queue) => queue.pending)),
   );
-  expect(invoke.mock.calls.some(([command]) => command === "notes_upsert")).toBe(false);
+  expect(invoke.mock.calls.some(([command]) => command === "notes.upsert")).toBe(false);
   const data = await ready();
   expect(
     data.snapshots.find((row) => row.snapshot.sourceSurface === "session-dock")!.snapshot,

@@ -1,24 +1,55 @@
 import { EventEmitter } from "node:events";
 import { fork, type ChildProcess } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { HostStore } from "./store";
 import { SessionReadProcesses, type SessionReadRequest } from "./session-read-process";
 import { SessionReadError } from "./domains/sessions/read-errors";
 const request: SessionReadRequest = {
-  kind: "desktop",
-  paths: [],
-  platform: process.platform,
-  method: "snapshot",
+  kind: "host",
+  path: join(tmpdir(), "session-read-process-fixture.db"),
   sessionId: "original",
-  projectId: "project",
 };
 afterEach(() => vi.useRealTimers());
 
 it("reads through the real source helper using Node's built-in type stripping", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "bycoda-session-read-"));
+  const path = join(directory, "host.db");
+  const store = new HostStore(path);
+  const project = await store.addProject(directory, "Read");
+  await store.save(
+    {
+      projectId: project.id,
+      revision: 1,
+      status: "idle",
+      updatedAt: 1,
+      session: {
+        id: "original",
+        cwd: directory,
+        title: "Read",
+        harness: "codex",
+        model: "test",
+        modelSettings: {},
+        runtimeMode: "auto",
+        blocks: [],
+      },
+    },
+    {},
+  );
+  await store.close();
   const processes = new SessionReadProcesses();
   try {
-    await expect(processes.read(request, new AbortController().signal)).resolves.toBeUndefined();
+    await expect(
+      processes.read({ kind: "host", path, sessionId: "original" }, new AbortController().signal),
+    ).resolves.toMatchObject({ revision: 1, session: { id: "original" } });
+    await expect(
+      processes.read({ kind: "host", path, sessionId: "absent" }, new AbortController().signal),
+    ).resolves.toBeUndefined();
   } finally {
     await processes.close();
+    rmSync(directory, { recursive: true, force: true });
   }
 });
 

@@ -6,7 +6,6 @@ import { InlineError } from "../../../shared/ui/InlineError";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { MoreHorizontal } from "../../../shared/ui/icons";
-import { shouldPersistSession, upsertSession } from "../../sessions/data/sessionStore";
 import { setSessions, useSession } from "../../sessions/model/sessionsStore";
 import { remotePath, parseRemotePath } from "../../connections/model/remoteProjects";
 import { hostSessionBinding } from "../../connections/model/sessionExecutionBinding";
@@ -187,11 +186,6 @@ export function SessionWorkspaceActions({
           !!current.worktreeRemoved === updated.worktreeRemoved
         )
           return current;
-        if (shouldPersistSession(updated))
-          void upsertSession(updated).catch((reason: unknown) => {
-            const message = presentRemoteError(reason);
-            if (message) setError(message);
-          });
         return updated;
       }),
     );

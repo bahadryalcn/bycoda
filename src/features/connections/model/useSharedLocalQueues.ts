@@ -100,27 +100,14 @@ export function heldSharedQueueLeases(): {
   epoch: number;
   /** The window cannot send. Older Hosts treat every such report as a hard block. */
   blocked?: true;
-  syncPending?: true;
 }[] {
   return [...localQueues.entries()].flatMap(([id, entry]) => {
     const lease = inThisWindow(id) ? entry.client.heldLease() : undefined;
     if (!lease) return [];
-    const session = windowSessions ? sessionById(windowSessions(), id) : undefined;
     if (lateSettlementPossible(id) || entry.client.snapshot().recovery)
       return [{ ...lease, blocked: true as const }];
-    if (session?.adoptedSyncConflict)
-      return [
-        {
-          ...lease,
-          blocked: true as const,
-          ...(mirrorSyncPending(session) ? { syncPending: true as const } : {}),
-        },
-      ];
     return [lease];
   });
-}
-function mirrorSyncPending(session: Session): boolean {
-  return !!session.adoptedSyncConflict && !session.adoptedDivergence;
 }
 /** The host's answer to the heartbeat: a lease that was lost is looked at again at once. */
 export function noteSharedQueueLeases(
@@ -737,15 +724,7 @@ export function useSharedLocalQueues(
               session.id,
               desktopQueueClientId,
             );
-            client.allowAutomaticLease = () => {
-              const latest = sessionById(sessionsRef.current, session.id);
-              return (
-                !!latest &&
-                (!mirrorSyncPending(latest) ||
-                  lateSettlementPossible(session.id) ||
-                  !!client.snapshot().recovery)
-              );
-            };
+            client.allowAutomaticLease = () => !!sessionById(sessionsRef.current, session.id);
             entry = {
               client,
               observed: fields(session),
@@ -759,12 +738,7 @@ export function useSharedLocalQueues(
               read: () => fields(sessionById(sessionsRef.current, session.id) ?? session),
               held: (steer) => {
                 const latest = sessionById(sessionsRef.current, session.id);
-                return (
-                  !!latest &&
-                  ((!steer && !!latest.busy) ||
-                    !!latest.continuingElsewhere ||
-                    !!latest.adoptedSyncConflict)
-                );
+                return !!latest && ((!steer && !!latest.busy) || !!latest.continuingElsewhere);
               },
             };
             const current = entry;

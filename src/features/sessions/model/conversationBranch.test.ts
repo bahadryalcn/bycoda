@@ -122,18 +122,3 @@ describe("branch from a reply", () => {
     });
   });
 });
-
-describe("branch origin persistence", () => {
-  it("survives the session store sanitizer and drops a malformed origin", async () => {
-    const { sanitizeSessionForPersist } = await import("../data/sessionStore");
-    const original = source();
-    const branch = branchSessionFromReply(original, turnOf(original, "u1", "a1"))!;
-    const saved = sanitizeSessionForPersist(branch);
-    expect(saved.blocks[0].branchOrigin).toEqual(branch.blocks[0].branchOrigin);
-    const broken = {
-      ...branch,
-      blocks: [{ ...branch.blocks[0], branchOrigin: { sessionId: "", blockId: "a1", title: "x" } }],
-    };
-    expect(sanitizeSessionForPersist(broken).blocks[0].branchOrigin).toBeUndefined();
-  });
-});

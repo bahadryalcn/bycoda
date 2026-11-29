@@ -16,7 +16,16 @@ use tauri::AppHandle;
 
 use crate::fs::{claude_project_dir, expand_home};
 use crate::provider_usage::account_config_dir;
-use crate::session_store::validate_id;
+pub(crate) fn validate_id(value: &str, label: &str) -> Result<(), String> {
+    if value.is_empty()
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    {
+        return Err(format!("Invalid {label} id"));
+    }
+    Ok(())
+}
 
 /// How much of a transcript's end is read. Tool results can be large, so this
 /// is generous; a last record bigger than the window reads as `unknown`.

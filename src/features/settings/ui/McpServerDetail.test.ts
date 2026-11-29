@@ -12,6 +12,9 @@ vi.mock("../../sessions", () => import("../../sessions/ui/HarnessIcon"));
 vi.mock("../../../platform/tauri/fs", () => ({ revealPath: vi.fn(async () => {}) }));
 
 const invoke = vi.fn();
+vi.mock("../model/mcpConfigTarget", () => ({
+  invokeMcpConfig: (command: string, params: unknown) => invoke(command, params),
+}));
 vi.mock("@tauri-apps/api/core", () => ({
   isTauri: () => false,
   invoke: (...args: unknown[]) => invoke(...args),

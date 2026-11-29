@@ -14,7 +14,7 @@ import { assistantExecutionPorts, readManualSessionUsage } from "./assistant-run
 import type { HostStore } from "../../store";
 import type { HostEpics } from "../../epics/epics";
 import type { HostTasks } from "../../tasks/tasks";
-import type { AsyncHostNotes } from "../../host-notes-async";
+import type { HostNotes } from "../../notes/host-notes";
 import type {
   AssistantProfile,
   AssistantJob,
@@ -238,7 +238,7 @@ it("refuses to overwrite an owner or project note through an assistant id", asyn
     get: vi.fn(async () => ({ id: "owner", tags: [], sourceCwd: undefined })),
     save: vi.fn(),
     delete: vi.fn(),
-  } as unknown as AsyncHostNotes;
+  } as unknown as HostNotes;
   const ports = assistantExecutionPorts(f.store, f.epics, f.tasks, () => notes);
   await expect(
     ports.saveNote!({

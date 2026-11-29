@@ -52,13 +52,6 @@ function setup() {
       session: vi.fn(async () => value),
       sessionSync: vi.fn(async () => ({ current: value, sync })),
       readView: vi.fn(async () => value),
-      catchUp: vi.fn(async () => {}),
-    },
-    nativeProjection: {
-      watch: vi.fn(async () => undefined),
-      view: vi.fn(async () => undefined),
-      sync: vi.fn(() => sync),
-      recheckMs: vi.fn(async () => 1000),
     },
     transcript: {
       page: vi.fn(async (load) => ({ value: await load(), revision: 8, totalBlocks: 4 })),
@@ -98,20 +91,14 @@ describe("session read domain", () => {
       "Device authorization was revoked",
     );
   });
-  it("resolves an attachment download against a desktop-owned session the host store lacks", async () => {
+  it("resolves an attachment download from the store and discloses nothing after revocation", async () => {
     const { service, ports, auth, value } = setup();
-    const desktop = { ...value, session: { ...value.session, title: "desktop" } };
-    vi.mocked(ports.nativeProjection.watch).mockResolvedValue({ projectId: "p", revision: 8 });
-    vi.mocked(ports.nativeProjection.view).mockResolvedValue(desktop);
-    vi.mocked(ports.repository.session).mockRejectedValue(new Error("Session not found on this machine"));
-    await expect(service.attachmentView("desktop-session", auth)).resolves.toBe(desktop);
-    expect(ports.nativeProjection.view).toHaveBeenCalledWith("desktop-session", "p");
-    // A host-owned session still reads from the store, and revoked access discloses nothing.
-    vi.mocked(ports.nativeProjection.watch).mockResolvedValue(undefined);
     vi.mocked(ports.repository.session).mockResolvedValue(value);
     await expect(service.attachmentView("host-session", auth)).resolves.toBe(value);
     vi.mocked(auth.authorized).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-    await expect(service.attachmentView("host-session", auth)).rejects.toThrow("Device authorization was revoked");
+    await expect(service.attachmentView("host-session", auth)).rejects.toThrow(
+      "Device authorization was revoked",
+    );
   });
   it("checks an explicit reference before reading and again before disclosure", async () => {
     const { service, ports, auth } = setup();
@@ -193,27 +180,15 @@ describe("session read domain", () => {
     ).rejects.toThrow("cancelled");
     expect(ports.repository.readView).not.toHaveBeenCalled();
   });
-  it("pages the desktop projection and preserves executor identity and extension fields", async () => {
-    const { service, ports, value, auth } = setup();
-    vi.mocked(ports.nativeProjection.watch).mockResolvedValue({ projectId: "p", revision: 8 });
-    vi.mocked(ports.nativeProjection.view).mockResolvedValue(value);
+  it("pages the stored session and preserves extension fields", async () => {
+    const { service, ports, auth } = setup();
     const result = await service.page(
       { sessionId: "s", before: 2, revision: 8, preview: true, digests: true },
       auth,
     );
     expect(ports.transcript.page).toHaveBeenCalledWith(expect.any(Function), "s", 2, 8, true, true);
-    expect(result).toMatchObject({
-      sync: {
-        kind: "snapshot",
-        value: {
-          executionOwner: "desktop",
-          secretExtension: "keep",
-          session: { extension: "keep" },
-        },
-      },
-    });
-    expect(result).not.toHaveProperty("value");
-    expect(ports.repository.session).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ revision: 8, totalBlocks: 4 });
+    expect(ports.repository.session).toHaveBeenCalledWith("s");
   });
   it("checks authorization again when a revision wait ends", async () => {
     const { service, ports, auth } = setup();
@@ -224,7 +199,6 @@ describe("session read domain", () => {
     await expect(service.sync({ sessionId: "s", revision: 8, waitMs: 500 }, auth)).rejects.toThrow(
       "revoked",
     );
-    expect(ports.repository.catchUp).not.toHaveBeenCalled();
   });
   it("propagates request cancellation to the revision waiter", async () => {
     const { service, ports, auth } = setup();
@@ -236,24 +210,6 @@ describe("session read domain", () => {
     await expect(
       service.sync({ sessionId: "s", revision: 8, waitMs: 500 }, { ...auth, signal: abort.signal }),
     ).rejects.toThrow("cancelled");
-  });
-  it("skips transcript IO for an unchanged desktop revision", async () => {
-    const { service, ports, auth } = setup();
-    vi.mocked(ports.nativeProjection.watch).mockResolvedValue({ projectId: "p", revision: 8 });
-    expect(await service.sync({ sessionId: "s", revision: 8 }, auth)).toEqual({
-      kind: "unchanged",
-      revision: 8,
-    });
-    expect(ports.nativeProjection.view).not.toHaveBeenCalled();
-    expect(ports.repository.catchUp).not.toHaveBeenCalled();
-  });
-  it("catches up when a desktop projection disappears and retains its current owner projection", async () => {
-    const { service, ports, auth } = setup();
-    vi.mocked(ports.nativeProjection.watch).mockResolvedValue({ projectId: "p", revision: 9 });
-    const result = await service.sync({ sessionId: "s", revision: 7 }, auth);
-    expect(ports.repository.catchUp).toHaveBeenCalledWith("s");
-    // A surviving desktop watch remains the owner projection, matching legacy behavior.
-    expect(result).toMatchObject({ kind: "snapshot", value: { executionOwner: "desktop" } });
   });
   it("loads the stored view and its sync through one cancellable read", async () => {
     const { service, ports, auth } = setup();
@@ -310,7 +266,7 @@ describe("session read domain", () => {
     });
     expect(await service.sync({ sessionId: "s", revision: 7, digests: true }, auth)).toMatchObject({
       kind: "delta",
-      value: { executionOwner: "host", head: { count: 4, chain: "hash" } },
+      value: { head: { count: 4, chain: "hash" } },
     });
     expect(ports.transcript.previewRewindHistory).toHaveBeenCalledWith({ title: "new" });
   });
@@ -343,21 +299,6 @@ describe("session read domain", () => {
     vi.mocked(ports.repository.readView).mockRejectedValue(new Error("unavailable"));
     await expect(service.get({ sessionId: "s" }, auth)).rejects.toThrow("unavailable");
   });
-});
-
-it("forwards original read cancellation through full stream ports and stops after accepted catch-up settles", async () => {
-  const f = setup();
-  const controller = new AbortController();
-  vi.mocked(f.ports.nativeProjection.watch).mockResolvedValue(undefined);
-  vi.mocked(f.ports.repository.catchUp).mockImplementation(async () => {
-    controller.abort();
-  });
-  await expect(
-    f.service.stream({ sessionId: "session" }, { ...f.auth, signal: controller.signal }),
-  ).rejects.toThrow();
-  expect(f.ports.nativeProjection.watch).toHaveBeenCalledWith("session", false, controller.signal);
-  expect(f.ports.repository.catchUp).toHaveBeenCalledWith("session", controller.signal);
-  expect(f.ports.repository.session).not.toHaveBeenCalled();
 });
 
 it("opens a tail stream with the newest page only when the transcript does not fit one", async () => {

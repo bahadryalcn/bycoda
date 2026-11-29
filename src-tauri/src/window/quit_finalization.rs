@@ -103,9 +103,6 @@ fn finalize(app: AppHandle) {
     // reach it — and `kill_all`'s SIGKILL wait only works while we're alive.
     std::thread::spawn(move || {
         crate::host_lifecycle::finish_quit();
-        if let Some(host) = app.try_state::<crate::harness::HarnessHost>() {
-            host.kill_all();
-        }
         if let Some(host) = app.try_state::<crate::pty::PtyHost>() {
             host.kill_all();
         }

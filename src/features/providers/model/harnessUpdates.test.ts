@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { invoke } from "@tauri-apps/api/core";
+import { hostCommand } from "../../../platform/tauri/hostCommand";
 import type { HarnessId } from "../../sessions/model/session";
 import {
   announceHarnessUpdated,
@@ -27,7 +27,7 @@ const events = vi.hoisted(() => {
   };
 });
 vi.mock("@tauri-apps/api/event", () => events);
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("../../../platform/tauri/hostCommand", () => ({ hostCommand: vi.fn() }));
 
 const INSTALLED: Partial<Record<HarnessId, string>> = {
   claude: "2.1.284 (Claude Code)",
@@ -73,10 +73,10 @@ describe("harness update check", () => {
     );
   });
 
-  it("passes the installed version to the native release-feed lookup", async () => {
-    vi.mocked(invoke).mockResolvedValueOnce("1.19.0");
+  it("passes the installed version to the Host release-feed lookup", async () => {
+    vi.mocked(hostCommand).mockResolvedValueOnce("1.19.0");
     await expect(fetchLatestHarnessVersion("opencode", "1.18.33")).resolves.toBe("1.19.0");
-    expect(invoke).toHaveBeenCalledWith("harness_latest_version", {
+    expect(hostCommand).toHaveBeenCalledWith("update.latestVersion", {
       provider: "opencode",
       installedVersion: "1.18.33",
     });

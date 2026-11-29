@@ -89,7 +89,6 @@ export function createNativeRuntime(
     | "visibilityAdmission"
     | "workspace"
     | "inHost"
-    | "desktop"
     | "mcpBridgeMetadata"
   >,
 ) {
@@ -384,7 +383,6 @@ export function createNativeRuntime(
         },
         workspace: dependencies.workspace,
         inHost: dependencies.inHost,
-        desktopProjectCwd: (id) => dependencies.desktop.projectCwdAsync(id),
         describe: dependencies.mcpBridgeMetadata,
       },
       createHash("sha256").update(token).digest("hex"),

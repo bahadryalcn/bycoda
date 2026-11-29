@@ -1,3 +1,4 @@
+import { isEqualOrInside } from "../src/shared/lib/paths";
 import { isProjectlessScope, PROJECTLESS_SCOPE } from "./sessions/projectless-scope";
 import { sessionWidgetContext } from "./sessions/session-widget-context";
 import { sessionMetadataUpdate, type SessionMetadataPatch } from "./sessions/session-metadata";
@@ -27,7 +28,6 @@ import { SessionReadProcesses } from "./session-read-process";
 import {
   compactCommandReceipts,
   initializeCommandReceiptRetention,
-  assertWithinReplayHorizon,
   deleteExpiredReceiptFences,
   readCommandReceipt,
   readWorkspaceReceipt,
@@ -89,8 +89,6 @@ import type {
 } from "./workspaces/workspace-contracts";
 import type { WorkspaceActivityPersistence } from "./workspaces/workspace-activity-store";
 import { replaceControlCharacters } from "../src/shared/lib/controlCharacters";
-import type { DesktopCommandAcceptance } from "./domains/commands/service";
-export type { DesktopCommandAcceptance } from "./domains/commands/service";
 export { blockRevisions } from "./sessions/block-revisions";
 // A machine can register over a hundred projects, and the phone reads them all every few seconds;
 // the row budget below bounds memory, so this count must not evict projects a poll still needs.
@@ -120,7 +118,6 @@ type SummaryEntry = {
 // deleted only after their request id leaves the replay horizon (see command-receipt-retention).
 const RECEIPT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const RECEIPT_PRUNE_EVERY = 500;
-const MAX_DESKTOP_COMMAND_RECEIPTS = 4096;
 /** Sync replay needs only a recent suffix of a session's events: a client further behind
  * gets the snapshot. Streaming `tool.updated` events carry whole tool blocks, so the row
  * count alone let one busy session keep megabytes (all of host.db: 185 MB of events). */
@@ -274,21 +271,19 @@ export type HostAuthorityChange = Readonly<{
 type SessionStateMetadata = Pick<
   HostSession,
   "projectId" | "revision" | "status" | "authorityGeneration" | "createdAt"
-> & { desktop: boolean };
+>;
 
 function stateMetadataOf(value: HostSession): SessionStateMetadata {
   return {
     projectId: value.projectId,
     revision: value.revision,
     status: value.status,
-    desktop: value.desktop != null,
     authorityGeneration: value.authorityGeneration,
     createdAt: value.createdAt ?? value.updatedAt,
   };
 }
 
 export class HostStore {
-  private readonly desktopCommandInstance = randomUUID();
   private readonly authorityContexts = new AsyncLocalStorage<ReadonlyMap<string, number>>();
   assertAuthority(sessionId: string, expectedGeneration?: number): Promise<boolean> {
     return this.db.scope(() => assertHostAuthority(this.db, sessionId, expectedGeneration));
@@ -810,18 +805,16 @@ export class HostStore {
     const columns = await this.db.prepare("PRAGMA table_info(sessions)").all();
     if (!columns.some((column) => column.name === "summary"))
       await this.db.exec("ALTER TABLE sessions ADD COLUMN summary TEXT");
-    // Plain columns mirroring snapshot fields so adopted() never parses
+    // Plain columns mirroring snapshot fields so listings never parse
     // transcripts. save() is the only snapshot writer and keeps them in sync.
-    if (!columns.some((column) => column.name === "has_desktop")) {
-      // One transaction: a crash midway must not leave has_desktop without
+    if (!columns.some((column) => column.name === "revision")) {
+      // One transaction: a crash midway must not leave a column without
       // the other columns or the backfill.
       await this.db.exec(`BEGIN;
-        ALTER TABLE sessions ADD COLUMN has_desktop INTEGER NOT NULL DEFAULT 0;
         ALTER TABLE sessions ADD COLUMN revision INTEGER;
         ALTER TABLE sessions ADD COLUMN updated_at INTEGER;
         ALTER TABLE sessions ADD COLUMN status TEXT;
         UPDATE sessions SET
-          has_desktop = json_extract(snapshot, '$.desktop') IS NOT NULL,
           revision = json_extract(snapshot, '$.revision'),
           updated_at = json_extract(snapshot, '$.updatedAt'),
           status = json_extract(snapshot, '$.status');
@@ -877,13 +870,6 @@ export class HostStore {
     await initializeCommandReceiptRetention(this.db);
     await this.pruneReceipts();
     await this.migrateSessionState();
-    // Covering partial index: adopted() is answered from the index alone.
-    await this.db.exec(
-      "CREATE INDEX IF NOT EXISTS sessions_adopted ON sessions(id, project_id, revision, updated_at, status) WHERE has_desktop=1",
-    );
-    await this.db.exec(
-      "CREATE INDEX IF NOT EXISTS session_state_adopted ON session_state(id, project_id, revision, updated_at, status, desktop_updated_at) WHERE has_desktop=1",
-    );
     // Sync pulls read records by revision range.
     await this.db.exec("CREATE INDEX IF NOT EXISTS sync_records_rev ON sync_records(rev)");
     await this.db
@@ -909,8 +895,6 @@ export class HostStore {
       revision INTEGER,
       updated_at INTEGER,
       status TEXT,
-      has_desktop INTEGER NOT NULL DEFAULT 0,
-      desktop_updated_at INTEGER,
       provider_session_id TEXT,
       harness TEXT,
       session_cwd TEXT,
@@ -922,47 +906,51 @@ export class HostStore {
     CREATE INDEX IF NOT EXISTS session_state_workspace_probe ON session_state(json_extract(summary, '$.workspaceId')) WHERE json_valid(summary);
     CREATE INDEX IF NOT EXISTS session_state_worktree_probe ON session_state(json_extract(summary, '$.worktreeCwd')) WHERE json_valid(summary) AND json_extract(summary, '$.worktreeCwd') IS NOT NULL;`);
     await initializeWorkspaceSessionProbe(this.db);
+    // The desktop-ownership columns are gone. SQLite refuses to drop a column an index or
+    // trigger still names, so those go first, in one transaction with the drops; the triggers
+    // are recreated below without the columns. Each step is skipped once its column is gone.
+    const droppedColumns = [
+      ...(await this.legacyDesktopColumns("sessions", ["has_desktop"])),
+      ...(await this.legacyDesktopColumns("session_state", ["has_desktop", "desktop_updated_at"])),
+    ];
+    if (droppedColumns.length) {
+      await this.db.exec(`BEGIN;
+        DROP INDEX IF EXISTS sessions_adopted;
+        DROP INDEX IF EXISTS session_state_adopted;
+        DROP TRIGGER IF EXISTS session_state_insert;
+        DROP TRIGGER IF EXISTS session_state_update;
+        ${droppedColumns.map(({ table, column }) => `ALTER TABLE ${table} DROP COLUMN ${column};`).join("\n        ")}
+        COMMIT;`);
+    }
     // An older host binary only knows `sessions`; these keep the side table
     // current when it writes there after a rollback. The update trigger covers
     // every column a save changes, so saves write `sessions` only.
-    const sessionStateUpdate = `CREATE TRIGGER session_state_update AFTER UPDATE OF snapshot, project_id, summary, revision, updated_at, status, has_desktop, provider_session_id, harness, session_cwd, shell_running ON sessions BEGIN
+    await this.db
+      .exec(`CREATE TRIGGER IF NOT EXISTS session_state_update AFTER UPDATE OF snapshot, project_id, summary, revision, updated_at, status, provider_session_id, harness, session_cwd, shell_running ON sessions BEGIN
       UPDATE session_state SET project_id=NEW.project_id, summary=NEW.summary, revision=NEW.revision, updated_at=NEW.updated_at, status=NEW.status,
-        has_desktop=COALESCE(NEW.has_desktop, 0), desktop_updated_at=json_extract(NEW.snapshot, '$.desktop.updatedAt'),
         provider_session_id=NEW.provider_session_id, harness=NEW.harness,
         session_cwd=NEW.session_cwd, shell_running=COALESCE(NEW.shell_running, 0)
       WHERE id=NEW.id;
-    END;`;
-    await this.db
-      .exec(`CREATE TRIGGER IF NOT EXISTS session_state_insert AFTER INSERT ON sessions BEGIN
+    END;
+    CREATE TRIGGER IF NOT EXISTS session_state_insert AFTER INSERT ON sessions BEGIN
       INSERT OR REPLACE INTO session_state
-        (id, project_id, summary, revision, updated_at, status, has_desktop, desktop_updated_at, provider_session_id, harness, session_cwd, shell_running)
-      VALUES (NEW.id, NEW.project_id, NEW.summary, NEW.revision, NEW.updated_at, NEW.status, COALESCE(NEW.has_desktop, 0),
-        json_extract(NEW.snapshot, '$.desktop.updatedAt'),
+        (id, project_id, summary, revision, updated_at, status, provider_session_id, harness, session_cwd, shell_running)
+      VALUES (NEW.id, NEW.project_id, NEW.summary, NEW.revision, NEW.updated_at, NEW.status,
         NEW.provider_session_id, NEW.harness, NEW.session_cwd, COALESCE(NEW.shell_running, 0));
     END;`);
-    // CREATE TRIGGER IF NOT EXISTS would keep an older definition, so replace it
-    // once. The backfill runs in the same transaction, so a crash cannot leave
-    // the new trigger without the rows it was meant to correct.
-    const installedUpdate = await this.db
-      .prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='session_state_update'")
-      .get();
-    if (!String(installedUpdate?.sql ?? "").includes("desktop_updated_at")) {
-      await this.db.exec(`BEGIN;
-        DROP TRIGGER IF EXISTS session_state_update;
-        ${sessionStateUpdate}
-        UPDATE session_state SET
-          project_id = (SELECT project_id FROM sessions WHERE sessions.id = session_state.id),
-          desktop_updated_at = (SELECT json_extract(snapshot, '$.desktop.updatedAt') FROM sessions WHERE sessions.id = session_state.id)
-        WHERE id IN (SELECT id FROM sessions);
-        COMMIT;`);
-    }
     // Idempotent: also adopts rows added while the triggers did not exist.
     await this.db.exec(`INSERT OR IGNORE INTO session_state
-      (id, project_id, summary, revision, updated_at, status, has_desktop, desktop_updated_at, provider_session_id, harness, session_cwd, shell_running)
-      SELECT id, project_id, summary, revision, updated_at, status, has_desktop,
-        json_extract(snapshot, '$.desktop.updatedAt'),
+      (id, project_id, summary, revision, updated_at, status, provider_session_id, harness, session_cwd, shell_running)
+      SELECT id, project_id, summary, revision, updated_at, status,
         provider_session_id, harness, session_cwd, shell_running
       FROM sessions WHERE id NOT IN (SELECT id FROM session_state)`);
+  }
+  /** The retired desktop-ownership columns of `table` that still exist. */
+  private async legacyDesktopColumns(table: "sessions" | "session_state", names: string[]) {
+    const present = await this.db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all();
+    return names
+      .filter((column) => present.some((row) => row.name === column))
+      .map((column) => ({ table, column }));
   }
   /**
    * `admitBefore` is the caller's original ingress deadline (`monotonicNow()` instant). It is
@@ -1785,6 +1773,69 @@ export class HostStore {
         .get(cwd)) as unknown as HostProject;
     });
   }
+  /** The subset of `ids` this Host knows as deleted; ids are never reused. */
+  async deletedSessionIds(ids: readonly string[]): Promise<string[]> {
+    if (!ids.length) return [];
+    return this.db.readScope(async () => {
+      const rows = await this.db
+        .prepare(`SELECT id FROM deleted_sessions WHERE id IN (${ids.map(() => "?").join(",")})`)
+        .all(...ids);
+      return rows.map((row) => String(row.id));
+    });
+  }
+  /**
+   * A project folder moved: the registered project follows it (keeping its id and feature data),
+   * or, when the new folder is already registered, its sessions move there. Sessions whose own
+   * folder was the old one follow too; a running session is left as it is.
+   */
+  async rebaseProject(fromCwd: string, toCwd: string): Promise<void> {
+    const from = normalizeProjectPath(fromCwd);
+    const to = normalizeProjectPath(toCwd);
+    if (from === to) return;
+    await this.db.storeScope(async () => {
+      const all = await this.projects();
+      const sources = all.filter((project) => normalizeProjectPath(project.cwd) === from);
+      if (!sources.length) return;
+      let target = all.find((project) => normalizeProjectPath(project.cwd) === to);
+      await this.transaction(async () => {
+        if (!target) {
+          target = sources[0]!;
+          await this.db.prepare("UPDATE projects SET cwd=? WHERE id=?").run(toCwd, target.id);
+        }
+        this.touchProject(target.id);
+        this.afterCommit(() => {
+          this.projectRegistryVersion++;
+          this.changes.notify();
+        });
+      });
+      const owner = target!;
+      // The session snapshot carries its project id, so a move is a save, not a column update.
+      for (const project of [owner, ...sources.filter((source) => source.id !== owner.id)]) {
+        const rows = await this.db
+          .prepare("SELECT id, session_cwd FROM session_state WHERE project_id=?")
+          .all(project.id);
+        for (const row of rows) {
+          const follows =
+            row.session_cwd != null && normalizeProjectPath(String(row.session_cwd)) === from;
+          if (project.id === owner.id && !follows) continue;
+          const id = String(row.id);
+          await this.withAuthorityGeneration(id, undefined, async () => {
+            const current = await this.session(id);
+            if (current.status === "running") return;
+            await this.save(
+              {
+                ...current,
+                projectId: owner.id,
+                revision: current.revision + 1,
+                session: follows ? { ...current.session, cwd: toCwd } : current.session,
+              },
+              { type: "session.metadata", patch: {} },
+            );
+          });
+        }
+      }
+    });
+  }
   private remember(value: HostSession, weight?: number): HostSession {
     if (weight === undefined && this.cache.get(value.session.id) === value)
       weight = this.cacheWeights.get(value.session.id);
@@ -2235,67 +2286,6 @@ export class HostStore {
   async sync(id: string, revision?: number, signal?: AbortSignal): Promise<SessionSync> {
     return (await this.sessionSync(id, revision, signal)).sync;
   }
-  /** Sessions taken over from this machine's desktop app, without parsing
-   * their transcripts. */
-  async adopted(projectId?: string): Promise<
-    {
-      authorityGeneration?: number;
-      id: string;
-      projectId: string;
-      revision: number;
-      updatedAt: number;
-      status: HostSession["status"];
-      /** The desktop copy's `updated_at` the host has caught up with. */
-      desktopUpdatedAt: number;
-    }[]
-  > {
-    return this.readScope(async () => {
-      const rows = new Map(
-        (
-          await this.db
-            .prepare(
-              `SELECT id, project_id, revision, updated_at, status, desktop_updated_at,
-              json_extract(summary, '$.authorityGeneration') AS authority_generation
-        FROM session_state WHERE has_desktop=1${projectId === undefined ? "" : " AND project_id=?"}`,
-            )
-            .all(...(projectId === undefined ? [] : [projectId]))
-        ).map((row) => [
-          String(row.id),
-          {
-            id: String(row.id),
-            projectId: String(row.project_id),
-            revision: Number(row.revision),
-            updatedAt: Number(row.updated_at),
-            status: String(row.status) as HostSession["status"],
-            desktopUpdatedAt: Number(row.desktop_updated_at ?? 0),
-            ...(row.authority_generation == null
-              ? {}
-              : { authorityGeneration: Number(row.authority_generation) }),
-          },
-        ]),
-      );
-      for (const [id, { value }] of this.readPending) {
-        if (projectId !== undefined && value.projectId !== projectId) {
-          rows.delete(id);
-          continue;
-        }
-        if (value.desktop == null) rows.delete(id);
-        else
-          rows.set(id, {
-            id,
-            projectId: value.projectId,
-            revision: value.revision,
-            updatedAt: value.updatedAt,
-            status: value.status,
-            desktopUpdatedAt: value.desktop.updatedAt,
-            ...(value.authorityGeneration === undefined
-              ? {}
-              : { authorityGeneration: value.authorityGeneration }),
-          });
-      }
-      return [...rows.values()];
-    });
-  }
   /** Everything startup needs per session, without parsing transcripts. */
   async startupStates(candidateWorkspaceId?: string, candidatePath?: string) {
     return this.db.storeScope(() =>
@@ -2339,6 +2329,10 @@ export class HostStore {
         .slice(0, limit)
         .map(([id]) => id);
     });
+  }
+  /** Sessions whose latest state is still in memory, for readers that query SQLite directly. */
+  pendingSessionValues(): HostSession[] {
+    return [...this.pending.values()].map((entry) => entry.value);
   }
   /** Usage reads expose only timing/token metadata. SQLite projects persisted JSON;
    * no transcript text or full snapshot is parsed into JS on this read path. */
@@ -2477,7 +2471,7 @@ export class HostStore {
   private async storedStateMetadata(id: string): Promise<SessionStateMetadata | undefined> {
     const row = await this.db
       .prepare(
-        `SELECT project_id, revision, status, has_desktop,
+        `SELECT project_id, revision, status,
           json_extract(summary, '$.authorityGeneration') AS authority_generation,
           COALESCE(json_extract(summary, '$.createdAt'), updated_at) AS created_at
         FROM session_state WHERE id=?`,
@@ -2488,7 +2482,6 @@ export class HostStore {
       projectId: String(row.project_id),
       revision: Number(row.revision),
       status: row.status as HostSession["status"],
-      desktop: !!Number(row.has_desktop),
       authorityGeneration:
         row.authority_generation == null ? undefined : Number(row.authority_generation),
       createdAt: row.created_at == null ? undefined : Number(row.created_at),
@@ -2770,8 +2763,8 @@ export class HostStore {
     const run = async () => {
       await this.db
         .prepare(
-          `INSERT INTO sessions (id, project_id, snapshot, summary, has_desktop, revision, updated_at, status, provider_session_id, harness, session_cwd, shell_running) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET project_id=excluded.project_id, snapshot=excluded.snapshot, summary=excluded.summary, has_desktop=excluded.has_desktop, revision=excluded.revision, updated_at=excluded.updated_at, status=excluded.status, provider_session_id=excluded.provider_session_id, harness=excluded.harness, session_cwd=excluded.session_cwd, shell_running=excluded.shell_running`,
+          `INSERT INTO sessions (id, project_id, snapshot, summary, revision, updated_at, status, provider_session_id, harness, session_cwd, shell_running) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET project_id=excluded.project_id, snapshot=excluded.snapshot, summary=excluded.summary, revision=excluded.revision, updated_at=excluded.updated_at, status=excluded.status, provider_session_id=excluded.provider_session_id, harness=excluded.harness, session_cwd=excluded.session_cwd, shell_running=excluded.shell_running`,
         )
         .run(
           value.session.id,
@@ -2782,7 +2775,6 @@ export class HostStore {
               : value,
           ),
           summaryJson,
-          value.desktop == null ? 0 : 1,
           value.revision,
           value.updatedAt,
           value.status,
@@ -2940,6 +2932,42 @@ export class HostStore {
           return result;
         }),
       "critical",
+    );
+  }
+  /**
+   * Host-internal: a worktree was removed. The conversation keeps its transcript but no longer
+   * points into the folder or at its provider thread (`worktreeRemoved`), and its queue stays
+   * paused. A session that already is detached is left alone.
+   */
+  async detachWorktreeSession(id: string, projectCwd: string, path: string): Promise<void> {
+    await this.db.storeScope(() =>
+      this.withAuthorityGeneration(id, undefined, async () => {
+        const current = await this.session(id);
+        const value = current.session;
+        if (value.worktreeRemoved) return;
+        await this.save(
+          {
+            ...current,
+            revision: current.revision + 1,
+            session: {
+              ...value,
+              // A session bound to a worktree runs in it; the caller matched it to `path`
+              // by canonical identity, which a differently spelled `cwd` may not equal textually.
+              cwd: value.worktreeCwd || isEqualOrInside(value.cwd, path) ? projectCwd : value.cwd,
+              worktreeCwd: value.worktreeCwd || value.cwd,
+              worktreeRemoved: true,
+              branch: undefined,
+              providerSessionId: undefined,
+              context: undefined,
+              pendingSwitch: undefined,
+              pendingQuestion: undefined,
+              busy: false,
+              queueStatus: "paused",
+            },
+          },
+          { type: "session.metadata", patch: {} },
+        );
+      }),
     );
   }
   /** Host-internal: moves a session that has no turns yet into its own scratch folder. */
@@ -3195,152 +3223,6 @@ export class HostStore {
     );
   }
 
-  /** Atomically preserve the exact accepted command and its global receipt. */
-  async acceptDesktopCommand(
-    input: DesktopCommandAcceptance,
-    revalidate: () => Promise<void>,
-  ): Promise<CommandReceipt> {
-    input = { ...input, receipt: JSON.parse(JSON.stringify(input.receipt)) as CommandReceipt };
-    if (
-      !input.commandId ||
-      !input.sessionId ||
-      !input.signature ||
-      !input.principalId ||
-      !input.ownerId ||
-      !input.delivery ||
-      input.delivery.length > 1024 * 1024 ||
-      input.receipt.commandId !== input.commandId ||
-      input.receipt.sessionId !== input.sessionId
-    )
-      throw new Error("Invalid desktop command identity.");
-    return this.db.storeScope(() =>
-      this.transaction(async () => {
-        this.db.assertCriticalScope();
-        const existing = await this.db
-          .prepare("SELECT * FROM desktop_command_delivery WHERE id=?")
-          .get(input.commandId);
-        const receipt = await this.db
-          .prepare("SELECT signature, receipt FROM receipts WHERE id=?")
-          .get(input.commandId);
-        await revalidate();
-        if (existing) {
-          if (
-            !receipt ||
-            existing.session_id !== input.sessionId ||
-            existing.signature !== input.signature ||
-            existing.principal_id !== input.principalId ||
-            existing.owner_id !== input.ownerId ||
-            existing.delivery !== input.delivery ||
-            receipt.signature !== input.signature
-          )
-            throw new Error("Command ID already belongs to a different desktop control.");
-          return JSON.parse(String(receipt.receipt)) as CommandReceipt;
-        }
-        if (receipt) throw new Error("Command ID already belongs to another command.");
-        assertWithinReplayHorizon(input.commandId);
-        const count = await this.db
-          .prepare("SELECT COUNT(*) AS count FROM desktop_command_delivery")
-          .get();
-        if (Number(count?.count) >= MAX_DESKTOP_COMMAND_RECEIPTS)
-          throw new Error("Desktop command receipt storage is full.");
-        await this.db
-          .prepare("INSERT INTO receipts (id, signature, receipt, created_at) VALUES (?, ?, ?, ?)")
-          .run(input.commandId, input.signature, JSON.stringify(input.receipt), Date.now());
-        await this.db
-          .prepare(
-            "INSERT INTO desktop_command_delivery (id, session_id, signature, principal_id, owner_id, delivery, host_instance, state) VALUES (?, ?, ?, ?, ?, ?, ?, 'accepted')",
-          )
-          .run(
-            input.commandId,
-            input.sessionId,
-            input.signature,
-            input.principalId,
-            input.ownerId,
-            input.delivery,
-            this.desktopCommandInstance,
-          );
-        return input.receipt;
-      }, "critical"),
-    );
-  }
-
-  async desktopCommandStatus(
-    commandId: string,
-    principalId: string | undefined,
-    signature?: string,
-  ): Promise<CommandReceipt | undefined> {
-    return this.db.storeScope(async () => {
-      const row = await this.db
-        .prepare(
-          "SELECT d.principal_id, d.signature, r.receipt FROM desktop_command_delivery d LEFT JOIN receipts r ON r.id=d.id WHERE d.id=?",
-        )
-        .get(commandId);
-      if (!row) return undefined;
-      if (!principalId) throw new Error("Authenticated desktop command principal is required.");
-      if (row.principal_id !== principalId)
-        throw new Error("Desktop command belongs to another principal.");
-      if (signature !== undefined && row.signature !== signature)
-        throw new Error("Command ID already belongs to a different desktop control.");
-      if (typeof row.receipt !== "string")
-        throw new Error("Desktop command receipt is unavailable.");
-      return JSON.parse(row.receipt) as CommandReceipt;
-    });
-  }
-
-  /** The offer marker commits before its payload leaves this method. */
-  async offerDesktopCommand(
-    commandId: string,
-    ownerId: string,
-    revalidate: () => Promise<void>,
-  ): Promise<string | undefined> {
-    if (!ownerId) throw new Error("Original desktop owner is required.");
-    return this.db.storeScope(() =>
-      this.transaction(async () => {
-        this.db.assertCriticalScope();
-        const row = await this.db
-          .prepare(
-            "SELECT owner_id, delivery, state, host_instance FROM desktop_command_delivery WHERE id=?",
-          )
-          .get(commandId);
-        if (!row || row.owner_id !== ownerId)
-          throw new Error("Original desktop command owner is unavailable.");
-        if (row.state !== "accepted") return undefined;
-        if (row.host_instance !== this.desktopCommandInstance) return undefined;
-        await revalidate();
-        await this.db
-          .prepare(
-            "UPDATE desktop_command_delivery SET state='offered_unknown' WHERE id=? AND state='accepted'",
-          )
-          .run(commandId);
-        return String(row.delivery);
-      }, "critical"),
-    );
-  }
-
-  async ackDesktopCommand(
-    commandId: string,
-    ownerId: string,
-    revalidate: () => Promise<void>,
-  ): Promise<void> {
-    if (!ownerId) throw new Error("Original desktop owner is required.");
-    return this.db.storeScope(() =>
-      this.transaction(async () => {
-        this.db.assertCriticalScope();
-        const row = await this.db
-          .prepare("SELECT owner_id, state FROM desktop_command_delivery WHERE id=?")
-          .get(commandId);
-        if (!row || row.owner_id !== ownerId)
-          throw new Error("Original desktop command owner is unavailable.");
-        await revalidate();
-        if (row.state === "offered_unknown")
-          await this.db
-            .prepare(
-              "UPDATE desktop_command_delivery SET state='acknowledged' WHERE id=? AND state='offered_unknown'",
-            )
-            .run(commandId);
-      }, "critical"),
-    );
-  }
   /** Clients retry a command for seconds to minutes, never days. */
   /** Event payload written per session since its byte cap was last applied. */
   private eventBytes = new Map<string, number>();

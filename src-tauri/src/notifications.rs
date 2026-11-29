@@ -20,11 +20,7 @@ pub const CLICK_EVENT: &str = "bycoda:notification-click";
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 fn handle_click(app: &AppHandle, identifier: &str) {
     use tauri::Emitter;
-    if let Some(reminder) = identifier.strip_prefix(crate::reminders::NOTIFICATION_PREFIX) {
-        crate::reminders::open_from_notification(app, reminder);
-    } else {
-        let _ = app.emit(CLICK_EVENT, identifier);
-    }
+    let _ = app.emit(CLICK_EVENT, identifier);
 }
 
 #[cfg(target_os = "macos")]

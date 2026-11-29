@@ -14,6 +14,9 @@ async function detailsText() {
   return [...document.querySelectorAll('[role="dialog"]')].at(-1)?.textContent ?? "";
 }
 const invoke = vi.fn();
+vi.mock("../model/mcpConfigTarget", () => ({
+  invokeMcpConfig: (command: string, params: unknown) => invoke(command, params),
+}));
 vi.mock("@tauri-apps/api/core", () => ({
   isTauri: () => false,
   invoke: (...args: unknown[]) => invoke(...args),

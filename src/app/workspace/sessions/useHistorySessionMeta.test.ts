@@ -2,25 +2,21 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { newSession } from "../../../features/sessions/model/session";
 import { useHistorySessionMeta, type HistorySessionMetaDeps } from "./useHistorySessionMeta";
 
-const storage = vi.hoisted(() => ({ pin: vi.fn(), save: vi.fn(), message: vi.fn() }));
+const storage = vi.hoisted(() => ({ pin: vi.fn(), message: vi.fn() }));
 vi.mock("../../../shared/ui/ToastRegion", () => ({ toast: { show: storage.message } }));
 vi.mock("../../../features/sessions/data/sessionStore", () => ({
   setSessionPinned: storage.pin,
-  upsertSession: storage.save,
   shouldPersistSession: () => true,
   setSessionLinkedWorkItem: vi.fn(),
 }));
 let root: Root;
 let deps: HistorySessionMetaDeps;
 let actions: ReturnType<typeof useHistorySessionMeta>;
-const session = { ...newSession("claude", "/repo"), id: "one" };
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   storage.pin.mockReset().mockResolvedValue(undefined);
-  storage.save.mockReset().mockResolvedValue({ id: session.id });
   storage.message.mockReset().mockResolvedValue(undefined);
   deps = {
     sessionsRef: { current: [] },
@@ -83,14 +79,5 @@ it("retains successful bulk pins while failed IDs remain available for retry", a
   await actions.onPinHistorySessions(["one", "two"], true);
   expect(deps.history.find((entry) => entry.id === "one")?.pinned).toBe(true);
   expect(deps.history.find((entry) => entry.id === "two")?.pinned).toBe(false);
-  expect(storage.message).toHaveBeenCalledOnce();
-});
-
-it("does not pin an open session whose required initial persistence fails", async () => {
-  deps.sessionsRef.current = [session];
-  storage.save.mockRejectedValueOnce(new Error("Disk unavailable"));
-  await actions.onPinHistorySession("one", true);
-  expect(storage.pin).not.toHaveBeenCalled();
-  expect(deps.history[0].pinned).toBe(false);
   expect(storage.message).toHaveBeenCalledOnce();
 });

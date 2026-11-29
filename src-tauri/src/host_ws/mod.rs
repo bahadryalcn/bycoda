@@ -184,26 +184,6 @@ pub(crate) fn native_peer_service_method(method: &str) -> bool {
     )
 }
 
-fn native_workspace_method(method: &str) -> bool {
-    matches!(
-        method,
-        "native.turn.begin"
-            | "native.turn.end"
-            | "native.activity.start"
-            | "native.activity.end"
-            | "native.rewind.plan"
-            | "native.rewind.prepare"
-            | "native.rewind.apply"
-            | "native.rewind.status"
-            | "native.rewind.lookup"
-            | "native.rewind.cancelPreparation"
-            | "native.rewind.ack"
-            | "workspaces.cleanup.plan"
-            | "workspaces.cleanup.apply"
-            | "workspaces.cleanup.status"
-    )
-}
-
 #[derive(Serialize)]
 struct BorrowedRequestEnvelope<'a> {
     jsonrpc: &'static str,
@@ -980,7 +960,6 @@ pub struct HostWsBroker {
 #[derive(Clone, Copy)]
 enum RequestScope {
     Window,
-    NativeWorkspace,
     NativeGateway,
     NativeService,
     NativePeerService,
@@ -1264,7 +1243,6 @@ impl HostWsBroker {
         let method = contracts.wire_method(method);
         if match scope {
             RequestScope::Window => private_native_method(method),
-            RequestScope::NativeWorkspace => !native_workspace_method(method),
             RequestScope::NativeGateway => !native_gateway_method(method),
             RequestScope::NativeService => !native_service_method(method),
             RequestScope::NativePeerService => !native_peer_service_method(method),

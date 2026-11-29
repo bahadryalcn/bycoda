@@ -28,7 +28,6 @@ it("reconciles a lost accepted reply through the domain after another client adv
     environmentId: "environment",
     transaction: async (work) => work(),
     sessionStatus: async () => "idle",
-    desktopWatch: async () => undefined,
     queues: { get: async () => advanced, serve },
     attachments: { validateExposure: async () => {}, normalize: async () => [] },
   });

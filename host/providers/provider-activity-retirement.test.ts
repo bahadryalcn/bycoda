@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import {
+  configureChildBackend,
   createChildProcessHandle,
   type ChildProcessHandle,
 } from "../../src/integrations/harness/core/child";
@@ -10,6 +11,9 @@ import {
   ProviderActivityRetirements,
   stopCapturedProvider,
 } from "./provider-activity-retirement";
+
+// Providers run only behind a configured backend; these tests only need the handle ledger.
+configureChildBackend({ invoke: async () => undefined as never, listen: async () => () => {} });
 
 function deferred<T = void>() {
   let resolve!: (value: T | PromiseLike<T>) => void;

@@ -7,14 +7,14 @@ import { HarnessUpdateNotice } from "./HarnessUpdateNotice";
 import { updateHarnessCli } from "../../../integrations/harness/core/child";
 
 let claimed = false;
-vi.mock("@tauri-apps/api/core", () => ({
-  invoke: vi.fn(async (command: string, args?: { provider: string }) => {
-    if (command === "harness_update_check_claim") {
+vi.mock("../../../platform/tauri/hostCommand", () => ({
+  hostCommand: vi.fn(async (command: string, args?: { provider: string }) => {
+    if (command === "update.claimLaunchCheck") {
       const first = !claimed;
       claimed = true;
       return first;
     }
-    if (command === "harness_latest_version")
+    if (command === "update.latestVersion")
       return args?.provider === "opencode" ? "2.0.26" : "2.1.285";
     throw new Error(`unexpected ${command}`);
   }),

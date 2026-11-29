@@ -5,7 +5,6 @@ import {
   type ClaudeImportTarget,
 } from "./claudeSessionImport";
 import { newSession, type Session } from "./session";
-import { sanitizeSessionForPersist } from "../data/sessionStore";
 
 function jsonl(records: Array<Record<string, unknown>>): string {
   return records.map((record) => JSON.stringify(record)).join("\n");
@@ -55,11 +54,6 @@ describe("importing a stored Claude conversation", () => {
         size: 3,
       });
     expect(users[2].text).toContain("image content is unavailable");
-    const saved = JSON.parse(JSON.stringify(sanitizeSessionForPersist(session)));
-    expect(JSON.stringify(saved)).not.toContain("YWJj");
-    expect(
-      JSON.stringify(saved).match(/embedded image unavailable in saved history/g),
-    ).toHaveLength(2);
     expect(session.blocks.map((block) => block.role)).toEqual([
       "user",
       "assistant",

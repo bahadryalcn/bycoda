@@ -9,9 +9,7 @@ import { useSessionRename, type SessionRenameDeps } from "./useSessionRename";
 const storage = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn() }));
 vi.mock("../../../features/sessions/data/sessionStore", () => ({
   getSession: storage.get,
-  upsertSession: storage.save,
-  shouldPersistSession: () => true,
-  persistFingerprint: () => "saved-fingerprint",
+  updateOwnedSessionMetadata: storage.save,
 }));
 let root: Root;
 let deps: SessionRenameDeps;
@@ -20,7 +18,7 @@ const session = { ...newSession("claude", "/repo"), id: "session", title: "Origi
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   storage.get.mockReset().mockResolvedValue(session);
-  storage.save.mockReset().mockResolvedValue({ id: session.id });
+  storage.save.mockReset().mockResolvedValue(true);
   deps = {
     sessionsRef: { current: [] },
     setSessions: (update) => {
@@ -56,11 +54,9 @@ it.each(["open", "history"])(
     );
     expect(deps.sessionsRef.current[0]?.title ?? session.title).toBe("Original");
     expect(deps.refreshHistory).not.toHaveBeenCalled();
-    expect(deps.lastPersisted.current.size).toBe(0);
     await actions.onRenameHistorySession(session.id, "New title");
     expect(storage.save).toHaveBeenCalledTimes(2);
     expect(deps.refreshHistory).toHaveBeenCalledWith("/repo");
-    expect(deps.lastPersisted.current.get(session.id)).toBe("saved-fingerprint");
   },
 );
 
@@ -82,7 +78,7 @@ it("updates cached Last sessions titles for the selected project only", async ()
 
 it("keeps concurrent open-session updates when rename persistence finishes", async () => {
   deps.sessionsRef.current = [session];
-  let release!: (value: { id: string }) => void;
+  let release!: (value: boolean) => void;
   storage.save.mockReturnValueOnce(
     new Promise((resolve) => {
       release = resolve;
@@ -90,7 +86,7 @@ it("keeps concurrent open-session updates when rename persistence finishes", asy
   );
   const pending = actions.onRenameHistorySession(session.id, "New title");
   deps.sessionsRef.current = [{ ...session, busy: true, activity: "New activity" }];
-  release({ id: session.id });
+  release(true);
   await pending;
   expect(deps.sessionsRef.current[0]).toMatchObject({ busy: true, activity: "New activity" });
   expect(deps.sessionsRef.current[0].title).toContain("New title");
@@ -101,7 +97,7 @@ it("reports missing history and null writes instead of accepting the rename", as
   await expect(actions.onRenameHistorySession(session.id, "New title")).rejects.toThrow(
     "Could not save changes",
   );
-  storage.save.mockResolvedValueOnce(null);
+  storage.save.mockResolvedValueOnce(false);
   await expect(actions.onRenameHistorySession(session.id, "New title")).rejects.toThrow(
     "Could not save changes",
   );

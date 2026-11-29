@@ -1,5 +1,5 @@
 import { withTimeout } from "../../../../shared/lib/withTimeout";
-import { invokeProviderCommand } from "../../core/child";
+import { runProviderCommand } from "../../core/child";
 import type { HarnessEvent } from "../../core/types";
 import {
   asRecord,
@@ -87,13 +87,24 @@ export async function loadClaudeWorkflowArtifacts(input: {
   snapshotCache?: Map<string, string>;
 }): Promise<void> {
   const artifacts = await withTimeout(
-    invokeProviderCommand<Array<{ agentId: string; metadata: string; transcript: string }>>(
-      "harness_claude_workflow_artifacts",
+    runProviderCommand<Array<{ agentId: string; metadata: string; transcript: string }>>(
       {
-        cwd: input.cwd,
-        providerAccountId: input.providerAccountId,
-        providerSessionId: input.providerSessionId,
-        runId: input.runId,
+        command: "harness_claude_workflow_artifacts",
+        args: {
+          cwd: input.cwd,
+          providerAccountId: input.providerAccountId,
+          providerSessionId: input.providerSessionId,
+          runId: input.runId,
+        },
+      },
+      {
+        command: "claude.workflow.artifacts",
+        args: {
+          cwd: input.cwd,
+          providerAccountId: input.providerAccountId,
+          providerSessionId: input.providerSessionId,
+          runId: input.runId,
+        },
       },
     ),
     15_000,

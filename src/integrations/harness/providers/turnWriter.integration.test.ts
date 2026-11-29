@@ -30,7 +30,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 const uuid = (value: number) => `00000000-0000-4000-8000-${value.toString(16).padStart(12, "0")}`;
 
-async function fixture(mode: "host" | "native" = "host") {
+async function fixture() {
   let sequence = 0;
   const writes: Array<Record<string, unknown>> = [];
   let reply: ((frame: Record<string, unknown>) => void) | undefined;
@@ -41,7 +41,7 @@ async function fixture(mode: "host" | "native" = "host") {
       if (command === "harness_spawn")
         return {
           version: 1,
-          backend: mode,
+          backend: "host",
           sessionId: args.sessionId,
           constructionId: uuid(++sequence),
           pid: 42,
@@ -67,14 +67,9 @@ async function fixture(mode: "host" | "native" = "host") {
   );
   const core = await import("../core/child");
   const source = await import("./turnWriter");
-  const controls = await import("../core/controlTurn");
-  if (mode === "host")
-    core.configureChildBackend({ invoke: transport.invoke, listen: vi.fn(async () => () => {}) });
-  const control =
-    mode === "native"
-      ? await controls.beginNativeControlTurn("logical", "/project", false, transport.invoke)
-      : undefined;
-  const process = core.createChildProcessHandle("physical#1", control);
+  core.configureChildBackend({ invoke: transport.invoke, listen: vi.fn(async () => () => {}) });
+  const control = undefined;
+  const process = core.createChildProcessHandle("physical#1");
   await core.spawnChild(process, "fixture", [], "/project");
   const context = (label: string): HarnessOperationContext =>
     Object.freeze({
@@ -221,26 +216,5 @@ describe("provider operation source with actual shared Core clients", () => {
     expect(f.writes.map((frame) => frame.method)).toEqual(["B"]);
     f.source.finishProviderOperation(b);
     acp.close();
-  });
-
-  it("refuses a mismatched actual RPC process before a Native binding can mutate its source", async () => {
-    const f = await fixture("native");
-    const { JsonRpcClient } = await import("../core/jsonRpc");
-    const clientA = new JsonRpcClient(f.process, {});
-    const second = f.core.createChildProcessHandle("physical#2", f.control);
-    await f.core.spawnChild(second, "fixture", [], "/project");
-    const context = Object.freeze({
-      operation: Object.freeze({}),
-      nativeControlTurn: f.control,
-      originalProcess: second,
-      originalProcesses: Object.freeze([second]),
-    });
-    f.source.beginProviderOperation(context, second);
-    await expect(f.source.rpcTurnWriter(second, clientA, f.control, context)).rejects.toThrow();
-    expect(f.calls("harness_bind_turn")).toHaveLength(0);
-    expect(f.calls("harness_write")).toHaveLength(0);
-    expect(f.calls("harness_write_controlled")).toHaveLength(0);
-    f.source.finishProviderOperation(context);
-    clientA.close();
   });
 });

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { RemoteMachine } from "../../connections";
+import { localHostRequest } from "../../connections/public/localHost";
 import { useReloadOnMachineReconnect } from "../../connections/public/useReloadOnReconnect";
 import {
   composerDraftsLoaded,
@@ -61,7 +62,9 @@ export function useDraftPresenceReporter(): void {
       try {
         if (!loaded) {
           await flushComposerDrafts();
-          const rows = await invoke<Array<{ sessionId: string }>>("session_list_drafts");
+          const { drafts: rows } = await localHostRequest<{
+            drafts: Array<{ sessionId: string }>;
+          }>("composerDrafts.list");
           if (!Array.isArray(rows) || rows.some((row) => typeof row?.sessionId !== "string"))
             return;
           for (const row of rows) known.add(row.sessionId);

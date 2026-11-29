@@ -1,12 +1,11 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HostStore } from "../../store";
 import { HostTasks } from "../../tasks/tasks";
 import { HostEpics } from "../../epics/epics";
-import { AsyncHostNotes } from "../../host-notes-async";
+import { HostNotes } from "../../notes/host-notes";
 import { assistantExecutionPorts } from "./assistant-runtime";
 import { HostAssistant } from "../service";
 import { assistantDomain } from "../../domains/assistant/service";
@@ -16,14 +15,8 @@ const closes: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const close of closes.splice(0).reverse()) await close();
 });
-it("creates an assistant Room note without an id using real AsyncHostNotes while retaining update, deletion and ownership gates", async () => {
-  const folder = mkdtempSync(join(tmpdir(), "assistant-room-note-")),
-    path = join(folder, "desktop.db"),
-    db = new DatabaseSync(path);
-  db.exec(
-    "CREATE TABLE notes(id TEXT PRIMARY KEY,slug TEXT NOT NULL UNIQUE,title TEXT NOT NULL,body TEXT NOT NULL DEFAULT '',tags_json TEXT NOT NULL DEFAULT '[]',source_session_id TEXT,source_cwd TEXT,slug_pending INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,content_updated_at INTEGER NOT NULL DEFAULT 0)",
-  );
-  db.close();
+it("creates an assistant Room note without an id using real HostNotes while retaining update, deletion and ownership gates", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "assistant-room-note-"));
   const store = new HostStore(join(folder, "host.db"));
   await store.ready;
   const engine = {
@@ -38,7 +31,7 @@ it("creates an assistant Room note without an id using real AsyncHostNotes while
   await tasks.ready;
   const epics = new HostEpics(store, engine, tasks);
   await epics.ready;
-  const notes = new AsyncHostNotes(() => [path]),
+  const notes = new HostNotes(store),
     ports = assistantExecutionPorts(store, epics, tasks, () => notes),
     service = new HostAssistant(store, ports);
   await service.ready;

@@ -34,18 +34,6 @@ import {
   saveSessionOrder,
   type SessionOrder,
 } from "../../sessions/public/sessionOrder";
-import {
-  executeOrganizationOperation,
-  organizationFoldersForProject,
-  organizationOrderForProject,
-  type OrganizationOperation,
-} from "../../sessions/public/sessionOrganizationOperations";
-import {
-  hydrateSessionOrganization,
-  listSessionOrganizationGestures,
-  NATIVE_SESSION_ORGANIZATION_ACTIVE,
-  reconcileSessionOrganizationReceipt,
-} from "../../sessions/public/sessionOrganizationStore";
 
 export type ProjectOrganizationContext = {
   environmentId: string;
@@ -187,13 +175,7 @@ function rawMetadata() {
 }
 
 async function reviewedMetadata() {
-  const raw = rawMetadata();
-  if (!NATIVE_SESSION_ORGANIZATION_ACTIVE) return raw;
-  const organization = await hydrateSessionOrganization();
-  const combined = JSON.stringify([raw, organization.folders, organization.order]);
-  if (combined.length > 4 * 1024 * 1024)
-    throw new Error("Organization metadata exceeds the review budget");
-  return combined;
+  return rawMetadata();
 }
 
 function privacySignature() {
@@ -234,9 +216,6 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
     assert(context);
     const privacy = privacySignature();
     const raw = await reviewedMetadata();
-    const nativeOrganization = NATIVE_SESSION_ORGANIZATION_ACTIVE
-      ? await hydrateSessionOrganization()
-      : undefined;
     const stored = await deps.sessions(context.projectCwd);
     assert(context);
     if (stored.length > 500)
@@ -250,12 +229,8 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
       .filter((row) => !row.orchestrationLeadId && pathKey(row.cwd) === pathKey(context.projectCwd))
       .map((row) => ({ id: row.id, title: row.title.slice(0, 1000) }));
     const ownIds = new Set(sessions.map((row) => row.id));
-    const folders = nativeOrganization
-      ? organizationFoldersForProject(nativeOrganization, context.projectCwd)
-      : loadSessionFolders(context.projectCwd);
-    const sessionOrder = nativeOrganization
-      ? organizationOrderForProject(nativeOrganization, context.projectCwd)
-      : loadSessionOrder(context.projectCwd);
+    const folders = loadSessionFolders(context.projectCwd);
+    const sessionOrder = loadSessionOrder(context.projectCwd);
     if (folders.length > 500 || folders.some((folder) => folder.sessionIds.length > 500))
       throw new Error("Project folders exceed the organization review budget");
     const groupIds = new Set(directory.groups.map((row) => row.id));
@@ -326,25 +301,6 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
       exact(input, ["operationId"]);
       if (!id(input.operationId)) throw new Error("Invalid organization operation");
       const receipt = receipts.get(input.operationId);
-      if ((!receipt || receipt.status.state === "unknown") && NATIVE_SESSION_ORGANIZATION_ACTIVE) {
-        const saved = (await listSessionOrganizationGestures()).find(
-          (entry) => entry.id === input.operationId,
-        );
-        const descriptor = saved?.descriptor;
-        if (
-          saved &&
-          record(descriptor) &&
-          descriptor.kind === "reviewed" &&
-          descriptor.authorityScope === scope(context)
-        ) {
-          if (saved.state === "applied") return { state: "applied" };
-          if (saved.state === "rejected") return { state: "failed" };
-          const outcome = await reconcileSessionOrganizationReceipt(
-            `${saved.id}:effect:${saved.attempt}`,
-          );
-          return outcome ? { state: outcome.applied ? "applied" : "failed" } : { state: "unknown" };
-        }
-      }
       return receipt?.scope === scope(context)
         ? visibleStatus(context, receipt.status)
         : { state: "unknown" };
@@ -375,7 +331,6 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
       status: { state: "unknown" } as ProjectOrganizationStatus,
     };
     receipts.set(input.operationId, receipt);
-    let nativeOutcome: "unknown" | "applied" | undefined;
     try {
       const current = await capture(context);
       if (current.snapshot.revision !== input.expectedRevision)
@@ -383,27 +338,6 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
       const change = input.change as Change;
       let save: () => void | Promise<void>;
       let verify: () => boolean | Promise<boolean>;
-      const saveNative = async (operation: OrganizationOperation) => {
-        const result = await executeOrganizationOperation(input.operationId as string, {
-          kind: "reviewed",
-          cwd: context.projectCwd,
-          authorityScope: scope(context),
-          expectedFolders: JSON.stringify(current.folders),
-          expectedOrder: JSON.stringify(current.sessionOrder),
-          operation,
-        });
-        if (result.state === "unknown") {
-          nativeOutcome = "unknown";
-          throw new Error("Organization outcome is unknown.");
-        }
-        if (result.state === "applied-unavailable") {
-          nativeOutcome = "applied";
-          throw new Error("Organization was applied, but refresh failed.");
-        }
-        if (result.state !== "applied")
-          throw new Error("Desktop organization changed; review it again.");
-        nativeOutcome = "applied";
-      };
       const folder = (value: unknown) => {
         if (!id(value)) throw new Error("Invalid folder selection");
         const found = current.folders.find((row) => row.id === value);
@@ -416,19 +350,10 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
           throw new Error("Conversation is not in this project");
         return chosen;
       };
-      const saveFolders = (next: SessionFolder[], operation: OrganizationOperation) => {
-        save = NATIVE_SESSION_ORGANIZATION_ACTIVE
-          ? () => saveNative(operation)
-          : () => saveSessionFolders(context.projectCwd, next);
-        verify = NATIVE_SESSION_ORGANIZATION_ACTIVE
-          ? async () =>
-              JSON.stringify(
-                organizationFoldersForProject(
-                  await hydrateSessionOrganization(),
-                  context.projectCwd,
-                ),
-              ) === JSON.stringify(next)
-          : () => JSON.stringify(loadSessionFolders(context.projectCwd)) === JSON.stringify(next);
+      const saveFolders = (next: SessionFolder[]) => {
+        save = () => saveSessionFolders(context.projectCwd, next);
+        verify = () =>
+          JSON.stringify(loadSessionFolders(context.projectCwd)) === JSON.stringify(next);
       };
       switch (change.kind) {
         case "projectName": {
@@ -523,14 +448,6 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
               parentId: parent?.id,
               id: folderId,
             }).folders,
-            {
-              kind: "create",
-              cwd: context.projectCwd,
-              folderId,
-              sessionIds: chosen,
-              name: label,
-              parentId: parent?.id,
-            },
           );
           break;
         }
@@ -538,12 +455,7 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
           exact(change, ["kind", "folderId", "name"]);
           const target = folder(change.folderId);
           const label = name(change.name);
-          saveFolders(renameFolder(current.folders, target.id, label), {
-            kind: "rename",
-            cwd: context.projectCwd,
-            folderId: target.id,
-            name: label,
-          });
+          saveFolders(renameFolder(current.folders, target.id, label));
           break;
         }
         case "folderMove": {
@@ -568,43 +480,24 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
             throw new Error("Invalid folder placement");
           if (!canMoveFolder(current.folders, targetFolder.id, target as FolderMoveTarget))
             throw new Error("Folder move would create a cycle or exceed nesting");
-          saveFolders(moveFolder(current.folders, targetFolder.id, target as FolderMoveTarget), {
-            kind: "moveFolder",
-            cwd: context.projectCwd,
-            folderId: targetFolder.id,
-            target: target as FolderMoveTarget,
-          });
+          saveFolders(moveFolder(current.folders, targetFolder.id, target as FolderMoveTarget));
           break;
         }
         case "folderOrder": {
           exact(change, ["kind", "folderIds"]);
           const selected = ids(change.folderIds);
           selected.forEach(folder);
-          saveFolders(reorderSessionFolders(current.folders, selected), {
-            kind: "folderOrder",
-            cwd: context.projectCwd,
-            folderIds: selected,
-          });
+          saveFolders(reorderSessionFolders(current.folders, selected));
           break;
         }
         case "sessionMove": {
           exact(change, ["kind", "sessionId", "folderId"]);
           const [sessionId] = sessions([change.sessionId]);
           if (change.folderId === null) {
-            saveFolders(removeSessionFromFolder(current.folders, sessionId), {
-              kind: "assign",
-              cwd: context.projectCwd,
-              folderId: null,
-              sessionIds: [sessionId],
-            });
+            saveFolders(removeSessionFromFolder(current.folders, sessionId));
           } else {
             const to = folder(change.folderId);
-            saveFolders(addSessionToFolder(current.folders, to.id, sessionId), {
-              kind: "assign",
-              cwd: context.projectCwd,
-              folderId: to.id,
-              sessionIds: [sessionId],
-            });
+            saveFolders(addSessionToFolder(current.folders, to.id, sessionId));
           }
           break;
         }
@@ -613,13 +506,7 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
           const target = folder(change.folderId);
           const chosen = sessions(change.sessionIds);
           const unknown = target.sessionIds.filter((id) => !current.ownIds.has(id));
-          saveFolders(arrangeFolderSessions(current.folders, target.id, [...chosen, ...unknown]), {
-            kind: "reviewedFolderSessions",
-            cwd: context.projectCwd,
-            folderId: target.id,
-            sessionIds: chosen,
-            knownIds: [...current.ownIds],
-          });
+          saveFolders(arrangeFolderSessions(current.folders, target.id, [...chosen, ...unknown]));
           break;
         }
         case "sessionOrder": {
@@ -634,24 +521,9 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
             ...before,
             [list]: [...chosen, ...existing.filter((id) => !chosen.includes(id))],
           };
-          save = NATIVE_SESSION_ORGANIZATION_ACTIVE
-            ? () =>
-                saveNative({
-                  kind: "reviewedOrder",
-                  cwd: context.projectCwd,
-                  list,
-                  sessionIds: chosen,
-                })
-            : () => saveSessionOrder(context.projectCwd, next);
-          verify = NATIVE_SESSION_ORGANIZATION_ACTIVE
-            ? async () =>
-                JSON.stringify(
-                  organizationOrderForProject(
-                    await hydrateSessionOrganization(),
-                    context.projectCwd,
-                  ),
-                ) === JSON.stringify(next)
-            : () => JSON.stringify(loadSessionOrder(context.projectCwd)) === JSON.stringify(next);
+          save = () => saveSessionOrder(context.projectCwd, next);
+          verify = () =>
+            JSON.stringify(loadSessionOrder(context.projectCwd)) === JSON.stringify(next);
           break;
         }
         default:
@@ -672,7 +544,7 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
       receipt.status = { state: "applied", snapshot: (await capture(context)).snapshot };
     } catch {
       receipt.status = {
-        state: nativeOutcome ?? "failed",
+        state: "failed",
         message:
           "The organization change could not be verified. Refresh the desktop state before another change.",
       };

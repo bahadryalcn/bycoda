@@ -261,8 +261,7 @@ impl WindowTransferState {
                 .ownership
                 .as_ref()
                 .ok_or("Transfer ownership is unavailable")?;
-            let ids = ownership.tokens.keys().cloned().collect::<Vec<_>>();
-            crate::harness::with_quiescent_sessions(window.app_handle(), &ids, || {
+            (|| -> Result<(), String> {
                 pending
                     .gate
                     .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
@@ -284,7 +283,7 @@ impl WindowTransferState {
                     return Err("The source did not receive the transfer result.".into());
                 }
                 Ok(())
-            })?;
+            })()?;
             pending.sender.take();
             self.completed
                 .lock()

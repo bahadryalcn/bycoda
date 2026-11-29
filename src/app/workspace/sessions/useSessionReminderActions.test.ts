@@ -37,7 +37,6 @@ async function mount(openSession: (id: string) => Promise<boolean>, found: boole
   function Fixture() {
     useSessionReminderActions({
       sessions: [],
-      sessionsRef: { current: [] },
       ensureOpenSession: async () => (found ? session : null),
       openSession,
       ...setters,

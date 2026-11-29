@@ -6,7 +6,10 @@ import { newSession } from "../../../features/sessions/model/session";
 import { resetSessionsStore, setSessions } from "../../../features/sessions/model/sessionsStore";
 import { useOrchestratorBinding, type OrchestratorBindingDeps } from "./useOrchestratorBinding";
 import type { OrchestrationHost } from "../../../features/orchestration/model/orchestration";
-import { createChildProcessHandle } from "../../../integrations/harness/core/child";
+import {
+  configureChildBackend,
+  createChildProcessHandle,
+} from "../../../integrations/harness/core/child";
 import {
   beginNativeControlTurn,
   nativeControlTurnReceipt,
@@ -27,6 +30,12 @@ const ports = vi.hoisted(() => ({
   captureProcess: vi.fn(),
   killProcess: vi.fn(),
 }));
+// Providers run on the Host; the child backend is only a process-I/O fixture here.
+configureChildBackend({
+  invoke: ((command: string, args?: Record<string, unknown>) =>
+    (ports.invoke as (...a: unknown[]) => Promise<unknown>)(command, args)) as never,
+  listen: async () => () => {},
+});
 async function controlledProcess(sessionId: string) {
   const receipt = { version: 1 as const, sessionId, turnId: crypto.randomUUID() };
   const originalInvoke = ports.invoke;

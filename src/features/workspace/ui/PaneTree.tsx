@@ -133,10 +133,6 @@ type Shared = {
   onSessionInteraction?: (sessionId: string) => void;
   onClose: (sessionId: string) => void;
   onRemoteSnapshot?: SessionPaneProps["onRemoteSnapshot"];
-  onRefreshAdoptedSession?: SessionPaneProps["onRefreshAdoptedSession"];
-  onRetrySessionHistory?: SessionPaneProps["onRetrySessionHistory"];
-  onLoadSessionHistory?: SessionPaneProps["onLoadSessionHistory"];
-  onPrepareSessionHistory?: SessionPaneProps["onPrepareSessionHistory"];
   onSelectFile: (paneId: string, fileId: string) => void;
   onCloseFile: (paneId: string, fileId: string) => void;
   onCloseOtherFiles: (paneId: string, fileId: string, direction?: "left" | "right") => void;
@@ -289,10 +285,6 @@ function PaneTreeComponent({
   onSessionInteraction,
   onClose,
   onRemoteSnapshot,
-  onRefreshAdoptedSession,
-  onRetrySessionHistory,
-  onLoadSessionHistory,
-  onPrepareSessionHistory,
   onSelectFile,
   onCloseFile,
   onCloseOtherFiles,
@@ -917,10 +909,6 @@ function PaneTreeComponent({
                           onFocus={onFocus}
                           onClose={onClose}
                           onRemoteSnapshot={onRemoteSnapshot}
-                          onRefreshAdoptedSession={onRefreshAdoptedSession}
-                          onRetrySessionHistory={onRetrySessionHistory}
-                          onLoadSessionHistory={onLoadSessionHistory}
-                          onPrepareSessionHistory={onPrepareSessionHistory}
                           onCwdChange={onCwdChange}
                           onSessionMachineChange={onSessionMachineChange}
                           onBranchChange={onBranchChange}

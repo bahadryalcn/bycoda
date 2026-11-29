@@ -15,6 +15,17 @@ import {
   pathKey,
   parentPath,
 } from "../../../shared/lib/paths";
+import {
+  ensureLocalHostProject,
+  isLocalProjectCwd,
+  localHostRequest,
+  localHostSessionRows,
+  refreshLocalHostSessions,
+} from "../../connections/public/localHost";
+import {
+  WORKTREE_SESSIONS_METHOD,
+  type WorktreeSessionsResult,
+} from "../../../shared/model/host-contracts/worktree-sessions";
 import { isBlankSession } from "../../projects/public/projectReturn";
 import { t } from "../../../shared/i18n/gitCore";
 
@@ -44,9 +55,32 @@ export type WorktreeRemovalReview = {
   hasTerminals: boolean;
   hasAgents: boolean;
 };
+/** Sessions of this computer's Host whose recorded working copy is `path` or inside it. */
+function hostSessionIdsInWorktree(path: string): string[] {
+  const ids: string[] = [];
+  for (const [id, row] of localHostSessionRows())
+    if (row.summary.worktreeCwd && isEqualOrInside(row.summary.worktreeCwd, path)) ids.push(id);
+  return ids;
+}
+
+const withHostSessionIds = (ids: readonly string[], path: string) =>
+  [...new Set([...ids, ...hostSessionIdsInWorktree(path)])].sort();
+
 export const reviewWorktreeRemoval = async (cwd: string, path: string) => {
   assertLocalRemoval(cwd, path);
-  return invoke<WorktreeRemovalReview>("git_worktree_removal_review", { cwd, path });
+  const [review, used] = await Promise.all([
+    invoke<WorktreeRemovalReview>("git_worktree_removal_review", { cwd, path }),
+    // The Rust review no longer knows sessions, agents or terminals: the Host does.
+    localHostRequest<WorktreeSessionsResult>(WORKTREE_SESSIONS_METHOD, { path }),
+  ]);
+  return {
+    ...review,
+    sessionIds: [
+      ...new Set([...review.sessionIds, ...used.sessions.map((row) => row.sessionId)]),
+    ].sort(),
+    hasTerminals: review.hasTerminals || used.hasTerminals,
+    hasAgents: review.hasAgents || used.hasAgents,
+  };
 };
 
 /**
@@ -78,14 +112,23 @@ export function normalizeWorktrees(listed: {
 export const listWorktrees = async (
   cwd: string,
   options: { background?: boolean; light?: boolean } = {},
-) =>
-  normalizeWorktrees(
+) => {
+  const listed = normalizeWorktrees(
     await invokeWorkspace<Parameters<typeof normalizeWorktrees>[0]>("git_worktrees", {
       cwd,
       ...(options.background ? { background: true } : {}),
       ...(options.light ? { light: true } : {}),
     }),
   );
+  // A connected machine's Host lists its own sessions; this computer's come from its Host index.
+  if (!isLocalProjectCwd(cwd)) return listed;
+  return {
+    ...listed,
+    worktrees: listed.worktrees.map((tree) =>
+      tree.isMain ? tree : { ...tree, sessionIds: withHostSessionIds(tree.sessionIds, tree.path) },
+    ),
+  };
+};
 
 /** A missing parent may be an unmounted volume, not a deleted worktree. */
 export async function worktreeDeletedExternally(path: string): Promise<boolean> {
@@ -142,13 +185,7 @@ export function orchestrationWorktreeBranchName(id: string): string {
   return `by/orch-${token || Date.now().toString(36)}`;
 }
 
-export function namedWorktreeBranch(fragment: string): string | null {
-  const clean = fragment
-    .trim()
-    .replace(/^(?:by|mc|bycoda)\/+/, "")
-    .replace(/^\/+|\/+$/g, "");
-  return clean ? `by/${clean}` : null;
-}
+export { namedWorktreeBranch } from "./worktreeBranchName";
 
 /** Native removal accepts only local paths. Remote removal routes through the owning Host. */
 function assertLocalRemoval(...paths: string[]) {
@@ -170,18 +207,38 @@ export async function removeWorktree(
   deleteBranch = false,
 ) {
   assertLocalRemoval(cwd, path);
-  const result = await invoke<{ sessionIds: string[]; projectCwd: string; branchNotice?: string }>(
-    "git_worktree_remove",
+  // This computer's Host removes the worktree and detaches the sessions that used it, like any
+  // machine's Host; its review token is the one the removal needs.
+  const project = await ensureLocalHostProject(cwd);
+  const reviewed = (expectedReview as { token?: string } | undefined)?.token;
+  const token =
+    reviewed ??
+    (
+      await localHostRequest<{ token: string }>(
+        "git.worktreeRemovalReview",
+        { projectId: project.id, path },
+        true,
+      )
+    ).token;
+  const result = await localHostRequest<{
+    sessionIds: string[];
+    projectCwd: string;
+    branchNotice?: string;
+  }>(
+    "git.worktreeRemove",
     {
-      cwd,
+      projectId: project.id,
       path,
+      token,
       force,
       keepSessions,
-      ...(expectedReview ? { expectedReview } : {}),
       ...(deleteBranch ? { deleteBranch } : {}),
     },
+    true,
   );
   notifyGitChanged();
+  // The detached conversations changed on the Host: the session index must show them so.
+  await refreshLocalHostSessions().catch(() => undefined);
   return result;
 }
 

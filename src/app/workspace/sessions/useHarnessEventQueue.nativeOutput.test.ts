@@ -43,6 +43,8 @@ async function fixture(includeSession = true) {
   vi.stubGlobal("crypto", webcrypto);
   const { useHarnessEventQueue } = await import("./useHarnessEventQueue");
   const child = await import("../../../integrations/harness/core/child");
+  const events = await import("@tauri-apps/api/event");
+  child.configureChildBackend({ invoke: mocks.invoke as never, listen: events.listen as never });
   const audit = await import("../../../integrations/harness/core/nativeOutputDelivery");
   const store = await import("../../../features/sessions/model/sessionsStore");
   const session: Session = {
@@ -72,7 +74,7 @@ async function fixture(includeSession = true) {
   const constructionId = "00000000-0000-4000-8000-000000000042";
   mocks.invoke.mockImplementation(async (command: string) =>
     command === "harness_spawn"
-      ? { version: 1, backend: "native", sessionId: "session", pid: 42, constructionId }
+      ? { version: 1, backend: "host", sessionId: "session", pid: 42, constructionId }
       : undefined,
   );
   await child.spawnChild(handle, "fixture-agent", [], "/fixture");

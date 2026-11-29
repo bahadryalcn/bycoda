@@ -53,7 +53,6 @@ beforeEach(async () => {
   confirms.terminals.mockReset().mockResolvedValue(true);
   deps = {
     activateTab: vi.fn(),
-    persistSession: vi.fn(),
     refreshHistory: vi.fn(async () => undefined),
     sidebarCwd: "/project",
     tabCloseScope: "workspace",
@@ -175,7 +174,6 @@ it.each(["removed", "last", "moving", "transferring"])(
     const latest = deps.tabsRef.current;
     await act(async () => pending.resolve(true));
     expect(deps.tabsRef.current).toBe(latest);
-    expect(deps.persistSession).not.toHaveBeenCalled();
     expect(deps.activateTab).not.toHaveBeenCalled();
     expect(deps.dirtyFilesRef.current.has("dirty")).toBe(true);
   },
@@ -212,7 +210,6 @@ it.each(["single", "batch"])(
     expect(deferredUpdates).toHaveLength(1);
     expect(deps.dirtyFilesRef.current.has("dirty")).toBe(true);
     expect(deps.activateTab).not.toHaveBeenCalled();
-    expect(deps.persistSession).not.toHaveBeenCalled();
     // The state queue has a newer tab snapshot than the callback saw.
     const updated = withFile(deps.tabsRef.current[0], file("new-dirty"));
     deps.dirtyFilesRef.current.add("new-dirty");
@@ -225,7 +222,6 @@ it.each(["single", "batch"])(
     expect(deps.tabsRef.current.map((value) => value.id)).toEqual(["a", "c"]);
     expect(deps.dirtyFilesRef.current).toEqual(new Set(["dirty", "new-dirty"]));
     expect(deps.activateTab).not.toHaveBeenCalled();
-    expect(deps.persistSession).not.toHaveBeenCalled();
     expect(deps.refreshHistory).not.toHaveBeenCalled();
   },
 );

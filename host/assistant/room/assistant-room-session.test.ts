@@ -179,7 +179,7 @@ it("creates unsent Host sessions and transfers one reviewed submit to the exact 
     }),
   ).toMatchObject({ state: "unknown" });
 });
-it("rejects changed revisions, drafts, native ownership and revoked Room authority before submit", async () => {
+it("rejects changed revisions, drafts and revoked Room authority before submit", async () => {
   const f = await fixture();
   const created = await f.call("sessions.create", create);
   const session = await f.store.session(created.sessionId);
@@ -205,13 +205,6 @@ it("rejects changed revisions, drafts, native ownership and revoked Room authori
       expectedRevision: drafted.revision,
     }),
   ).rejects.toThrow("unsent draft");
-  await f.store.save(
-    { ...drafted, revision: drafted.revision + 1, executionOwner: "desktop" },
-    "session.updated",
-  );
-  await expect(
-    f.call("sessions.submit", { ...submit, expectedRevision: drafted.revision }),
-  ).rejects.toThrow("native desktop owner");
   f.revoke();
   await expect(f.call("sessions.create", { ...create, requestId: "revoked" })).rejects.toThrow(
     "authority revoked",

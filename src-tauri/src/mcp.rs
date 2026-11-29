@@ -2,7 +2,6 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::Value;
-use tauri::State;
 
 use crate::dirs_home;
 use crate::fs::expand_home;
@@ -104,15 +103,13 @@ fn server_from_json(provider: &str, name: &str, config: &str) -> Result<(String,
 
 #[tauri::command]
 pub async fn mcp_add(
-    host: State<'_, crate::harness::HarnessHost>,
     cwd: String,
     provider: String,
     scope: String,
     name: String,
     config: String,
 ) -> Result<(), String> {
-    let binary_path = host.runtime_binary_path(&provider);
-    add(cwd, provider, scope, name, config, binary_path).await
+    add(cwd, provider, scope, name, config, None).await
 }
 
 async fn add(

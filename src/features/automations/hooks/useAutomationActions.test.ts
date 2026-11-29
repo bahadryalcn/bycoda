@@ -3,15 +3,11 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { FormEvent } from "react";
-import type { Automation, AutomationDraft, AutomationRun } from "../model/automations";
+import type { Automation, AutomationDraft } from "../model/automations";
 import { automationKey } from "../model/automationKey";
 import { useAutomationActions } from "./useAutomationActions";
 
-const api = vi.hoisted(() => ({ manual: vi.fn(), host: vi.fn(), pause: vi.fn(), save: vi.fn() }));
-vi.mock("../model/automations", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../model/automations")>()),
-  createManualAutomationRun: api.manual,
-}));
+const api = vi.hoisted(() => ({ host: vi.fn(), pause: vi.fn(), save: vi.fn() }));
 vi.mock("../model/hostAutomationClient", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../model/hostAutomationClient")>()),
   runHostAutomationNow: api.host,
@@ -23,7 +19,6 @@ let root: Root;
 let actions: ReturnType<typeof useAutomationActions>;
 let deps: Parameters<typeof useAutomationActions>[0];
 const automation = { id: "job", name: "Job", cwd: "/repo" } as Automation;
-const run = { id: "run", automationId: "job", trigger: "manual" } as AutomationRun;
 
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -40,7 +35,6 @@ beforeEach(async () => {
     confirm: vi.fn(async () => false),
     setDraft: vi.fn(),
     setSelectedId: vi.fn(),
-    onLaunch: vi.fn(),
   };
   function Probe() {
     actions = useAutomationActions(deps);
@@ -57,10 +51,10 @@ afterEach(async () => {
 
 it("admits one manual run for synchronous duplicate requests", async () => {
   let finish!: () => void;
-  api.manual.mockImplementation(
+  api.host.mockImplementation(
     () =>
-      new Promise<AutomationRun>((resolve) => {
-        finish = () => resolve(run);
+      new Promise<void>((resolve) => {
+        finish = () => resolve();
       }),
   );
   let first!: Promise<void>;
@@ -69,12 +63,11 @@ it("admits one manual run for synchronous duplicate requests", async () => {
     first = actions.onRun(automation);
     second = actions.onRun(automation);
   });
-  expect(api.manual).toHaveBeenCalledExactlyOnceWith("job");
+  expect(api.host).toHaveBeenCalledExactlyOnceWith(automation);
   await act(async () => {
     finish();
     await Promise.all([first, second]);
   });
-  expect(deps.onLaunch).toHaveBeenCalledExactlyOnceWith(automation, run);
   expect(actions.running).toBeNull();
 });
 
@@ -113,13 +106,14 @@ it("keeps different Host targets independent and preserves the newer target's pe
 });
 
 it("releases a rejected manual request for retry and retains its error feedback", async () => {
-  api.manual.mockRejectedValueOnce(new Error("Admission unavailable")).mockResolvedValueOnce(run);
+  api.host
+    .mockRejectedValueOnce(new Error("Admission unavailable"))
+    .mockResolvedValueOnce(undefined);
   await act(async () => actions.onRun(automation));
   expect(actions.actionError).toBe("Admission unavailable");
   expect(actions.running).toBeNull();
   await act(async () => actions.onRun(automation));
-  expect(api.manual).toHaveBeenCalledTimes(2);
-  expect(deps.onLaunch).toHaveBeenCalledExactlyOnceWith(automation, run);
+  expect(api.host).toHaveBeenCalledTimes(2);
   expect(actions.running).toBeNull();
 });
 

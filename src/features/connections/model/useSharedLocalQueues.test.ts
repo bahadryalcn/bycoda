@@ -24,7 +24,6 @@ import { setImmediate as nextWorkerTurn } from "node:timers/promises";
 import { SessionQueues } from "../../../../host/sessions/session-queue";
 import {
   heldSharedQueueLeases,
-  noteSharedQueueLeases,
   QUEUE_SYNC_DEADLINE_MS,
   sharedLocalQueueReady,
   resumeSharedLocalQueue,
@@ -181,11 +180,13 @@ it("drains a restored inline image without copying its bytes into a full WebView
   ];
   // The saved record never holds image bytes: a write that carries them is refused.
   const save = durable.store.write.bind(durable.store);
-  const storage = vi.spyOn(durable.store, "write").mockImplementation(async (key, value, version) => {
-    if (JSON.stringify(value).includes('"data":"YWJj"'))
-      throw new DOMException("Storage quota exceeded", "QuotaExceededError");
-    return save(key, value, version);
-  });
+  const storage = vi
+    .spyOn(durable.store, "write")
+    .mockImplementation(async (key, value, version) => {
+      if (JSON.stringify(value).includes('"data":"YWJj"'))
+        throw new DOMException("Storage quota exceeded", "QuotaExceededError");
+      return save(key, value, version);
+    });
   try {
     await mount();
     expect(sharedLocalQueueReady("chat")).toBe(true);
@@ -1034,39 +1035,6 @@ it("does not resume while a given-up send may still be answered, and resumes onc
   });
   expect(await resumeSharedLocalQueue("chat")).toBe("resumed");
   expect(queue.status).toBe("active");
-});
-
-it("yields a stale mirror's queue to the host but keeps a divergence blocked", async () => {
-  const { queues } = useRealHostQueue();
-  await mount();
-  expect(heldSharedQueueLeases()).toEqual([{ sessionId: "chat", epoch: 1 }]);
-  await act(async () => {
-    sessionsRef.current = sessionsRef.current.map((session) => ({
-      ...session,
-      adoptedSyncConflict: true,
-    })) as Session[];
-  });
-  expect(heldSharedQueueLeases()).toEqual([
-    { sessionId: "chat", epoch: 1, blocked: true, syncPending: true },
-  ]);
-  await act(async () => {
-    sessionsRef.current = sessionsRef.current.map((session) => ({
-      ...session,
-      adoptedDivergence: { key: "diverged" },
-    })) as Session[];
-  });
-  expect(heldSharedQueueLeases()).toEqual([{ sessionId: "chat", epoch: 1, blocked: true }]);
-  await act(async () => {
-    sessionsRef.current = sessionsRef.current.map((session) => ({
-      ...session,
-      adoptedDivergence: undefined,
-    })) as Session[];
-    const lease = (await queues.get("chat")).drain!;
-    await queues.release("chat", lease.holder, lease.epoch);
-    noteSharedQueueLeases({ chat: null });
-    for (let i = 0; i < 20; i++) await flushTurn();
-  });
-  expect(queues.live(await queues.get("chat"))).toBe(false);
 });
 
 function releasing() {

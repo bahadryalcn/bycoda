@@ -1,10 +1,10 @@
-//! Canonical personal SSH group defaults in the existing application SQLite DB.
-//! No connection copies, process launch, filesystem store or environment mutation.
+//! Canonical personal SSH group defaults in `ssh-group-defaults.json`.
+//! No connection copies, process launch or environment mutation.
 use crate::ssh_security::SshEndpoint;
-use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
+use std::path::{Path, PathBuf};
 
 const MAX_GROUPS: usize = 256;
 const MAX_RECORD_BYTES: usize = 32 * 1024;
@@ -286,54 +286,62 @@ pub(crate) fn validate(group: &GroupDefaults) -> Result<(), String> {
     }
     Ok(())
 }
+/// Serializes read-modify-write of the group file inside this process.
+static FILE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-pub(crate) fn migrate(connection: &Connection) -> Result<(), String> {
-    connection.execute_batch("CREATE TABLE IF NOT EXISTS ssh_group_defaults (id TEXT PRIMARY KEY, revision INTEGER NOT NULL CHECK(revision>0), value TEXT NOT NULL);").map_err(|error| error.to_string())
+#[derive(Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GroupFile {
+    groups: Vec<GroupDefaults>,
 }
-fn decode_row(id: String, revision: i64, value: Option<String>) -> Result<GroupDefaults, String> {
-    let value = value.ok_or("Saved SSH group exceeds its size limit")?;
-    let group: GroupDefaults =
-        serde_json::from_str(&value).map_err(|_| "Invalid saved SSH group configuration")?;
-    if revision <= 0 || group.id != id || group.revision != revision as u64 {
-        return Err("Saved SSH group identity or revision is inconsistent".into());
-    }
-    validate(&group)?;
-    Ok(group)
+
+/// `ssh-group-defaults.json` in the app data directory.
+pub(crate) fn file_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    crate::json_store::state_path(app, "ssh-group-defaults.json")
 }
-pub(crate) fn list(connection: &Connection) -> Result<Vec<GroupDefaults>, String> {
-    let mut statement=connection.prepare("SELECT id,revision,CASE WHEN length(CAST(value AS BLOB))<=?1 THEN value ELSE NULL END FROM ssh_group_defaults ORDER BY id LIMIT ?2").map_err(|error| error.to_string())?;
-    let rows = statement
-        .query_map(
-            params![MAX_RECORD_BYTES as i64, (MAX_GROUPS + 1) as i64],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, i64>(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                ))
-            },
-        )
-        .map_err(|error| error.to_string())?;
-    let mut groups = Vec::new();
-    for row in rows {
-        let (id, revision, value) = row.map_err(|error| error.to_string())?;
-        groups.push(decode_row(id, revision, value)?);
-    }
-    if groups.len() > MAX_GROUPS {
+
+fn lock() -> std::sync::MutexGuard<'static, ()> {
+    FILE_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn load(path: &Path) -> Result<Vec<GroupDefaults>, String> {
+    let file: GroupFile = crate::json_store::read(path)?.unwrap_or_default();
+    if file.groups.len() > MAX_GROUPS {
         return Err("Too many SSH groups".into());
     }
+    let mut seen = HashSet::new();
+    for group in &file.groups {
+        validate(group)?;
+        if group.revision == 0 || !seen.insert(group.id.clone()) {
+            return Err("Saved SSH group identity or revision is inconsistent".into());
+        }
+    }
+    let mut groups = file.groups;
+    groups.sort_by(|left, right| left.id.cmp(&right.id));
     Ok(groups)
 }
-pub(crate) fn get(connection: &Connection, id: &str) -> Result<Option<GroupDefaults>, String> {
+
+fn store(path: &Path, groups: Vec<GroupDefaults>) -> Result<(), String> {
+    crate::json_store::write(path, &GroupFile { groups })
+}
+
+pub(crate) fn list(path: &Path) -> Result<Vec<GroupDefaults>, String> {
+    let _guard = lock();
+    load(path)
+}
+
+pub(crate) fn get(path: &Path, id: &str) -> Result<Option<GroupDefaults>, String> {
     if !valid_id(id) {
         return Err("Invalid SSH group ID".into());
     }
-    let row=connection.query_row("SELECT revision,CASE WHEN length(CAST(value AS BLOB))<=?2 THEN value ELSE NULL END FROM ssh_group_defaults WHERE id=?1",params![id,MAX_RECORD_BYTES as i64],|row| Ok((row.get::<_,i64>(0)?,row.get::<_,Option<String>>(1)?))).optional().map_err(|error| error.to_string())?;
-    row.map(|(revision, value)| decode_row(id.to_string(), revision, value))
-        .transpose()
+    let _guard = lock();
+    Ok(load(path)?.into_iter().find(|group| group.id == id))
 }
+
 pub(crate) fn save_cas(
-    connection: &Connection,
+    path: &Path,
     value: &GroupDefaults,
     expected_revision: Option<u64>,
 ) -> Result<GroupDefaults, String> {
@@ -348,36 +356,34 @@ pub(crate) fn save_cas(
     saved
         .environment
         .sort_by(|left, right| left.name.cmp(&right.name));
-    let json = serde_json::to_string(&saved).map_err(|_| "Invalid SSH group")?;
-    let count=if let Some(expected)=expected_revision {
-        connection.execute("UPDATE ssh_group_defaults SET revision=?2,value=?3 WHERE id=?1 AND revision=?4",params![saved.id,saved.revision as i64,json,expected as i64])
-    } else {
-        connection.execute("INSERT INTO ssh_group_defaults(id,revision,value) SELECT ?1,?2,?3 WHERE (SELECT count(*) FROM ssh_group_defaults)<?4 ON CONFLICT(id) DO NOTHING",params![saved.id,saved.revision as i64,json,MAX_GROUPS as i64])
-    }.map_err(|error| error.to_string())?;
-    if count != 1 {
-        return Err("SSH group changed or its collection is full; reload before saving".into());
+    let _guard = lock();
+    let mut groups = load(path)?;
+    let existing = groups.iter().position(|group| group.id == saved.id);
+    match (existing, expected_revision) {
+        (Some(index), Some(expected)) if groups[index].revision == expected => {
+            groups[index] = saved.clone();
+        }
+        (None, None) if groups.len() < MAX_GROUPS => groups.push(saved.clone()),
+        _ => {
+            return Err("SSH group changed or its collection is full; reload before saving".into())
+        }
     }
+    store(path, groups)?;
     Ok(saved)
 }
-pub(crate) fn delete_cas(
-    connection: &Connection,
-    id: &str,
-    expected_revision: u64,
-) -> Result<(), String> {
+
+pub(crate) fn delete_cas(path: &Path, id: &str, expected_revision: u64) -> Result<(), String> {
     if !valid_id(id) || expected_revision == 0 || expected_revision > i64::MAX as u64 {
         return Err("Invalid SSH group ID or revision".into());
     }
-    if connection
-        .execute(
-            "DELETE FROM ssh_group_defaults WHERE id=?1 AND revision=?2",
-            params![id, expected_revision as i64],
-        )
-        .map_err(|error| error.to_string())?
-        != 1
-    {
+    let _guard = lock();
+    let mut groups = load(path)?;
+    let before = groups.len();
+    groups.retain(|group| !(group.id == id && group.revision == expected_revision));
+    if groups.len() == before {
         return Err("SSH group changed; reload it before deleting".into());
     }
-    Ok(())
+    store(path, groups)
 }
 
 pub(crate) fn resolve(

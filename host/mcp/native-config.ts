@@ -3,15 +3,14 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
+import { PROVIDER_MCP_COMMANDS } from "./provider-mcp";
 
 const commands = z.enum([
   "mcp_discover",
-  "codex_mcp_list",
   "mcp_add",
   "mcp_set_enabled",
   "mcp_server_config_read",
   "mcp_server_config_write",
-  "claude_mcp_remove",
 ]);
 const text = z.string().min(1).max(4096);
 const scope = z.enum(["user", "local", "project"]);
@@ -22,7 +21,6 @@ const config = z
   .max(512 * 1024);
 const schemas = {
   mcp_discover: z.strictObject({}),
-  codex_mcp_list: z.strictObject({}),
   mcp_add: z.strictObject({
     provider: text,
     scope,
@@ -32,11 +30,11 @@ const schemas = {
   mcp_set_enabled: z.strictObject({ ...entry, enabled: z.boolean(), expectedEnabled: z.boolean() }),
   mcp_server_config_read: z.strictObject(entry),
   mcp_server_config_write: z.strictObject({ ...entry, config, expectedRevision: text }),
-  claude_mcp_remove: z.strictObject({ scope, name: text, configPath: text }),
 };
 export const nativeMcpConfigInput = z.strictObject({
   projectId: z.string().min(1).max(256).optional(),
-  command: commands,
+  // The provider-CLI commands (`provider-mcp.ts`) never reach the desktop helper.
+  command: z.enum([...commands.options, ...PROVIDER_MCP_COMMANDS]),
   args: z.record(z.string(), z.unknown()),
 });
 type Command = z.infer<typeof commands>;

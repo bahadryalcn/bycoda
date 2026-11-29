@@ -211,25 +211,3 @@ it("moves a nested request to its new parent's row and clears it when answered",
   act(() => setSessions([parent, first, second, { ...moved, pendingOwnerApproval: false }]));
   expect(container.textContent).toBe("first\nsecond");
 });
-
-it("rechecks ownership when another window changes a Host binding", () => {
-  const parent = { ...newSession("codex", "/repo"), id: "parent" };
-  const run = child("worker", parent.id);
-  resetSessionsStore([parent, run]);
-  act(() => root.render(createElement(Dock, { parentId: parent.id })));
-  expect(container.textContent).toContain(run.id);
-  const key = "bycoda.host-session-binding.v1:" + run.id;
-  try {
-    act(() => {
-      localStorage.setItem(key, "invalid");
-      window.dispatchEvent(new StorageEvent("storage", { key }));
-    });
-    expect(container.textContent).not.toContain(run.id);
-  } finally {
-    act(() => {
-      localStorage.removeItem(key);
-      window.dispatchEvent(new StorageEvent("storage", { key }));
-    });
-  }
-  expect(container.textContent).toContain(run.id);
-});

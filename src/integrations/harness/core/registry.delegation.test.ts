@@ -56,6 +56,9 @@ import {
 import type { SendTurnInput, SteerTurnInput } from "./types";
 import { providerTurnInput } from "./providerInput";
 import { resetDelegationRespawns } from "./delegationReadiness";
+import { configureChildBackend } from "./child";
+
+configureChildBackend({ invoke: nativeInvoke as never, listen: async () => () => {} });
 
 function stub(id: HarnessId, extra: Partial<HarnessAdapter> = {}): HarnessAdapter {
   return {

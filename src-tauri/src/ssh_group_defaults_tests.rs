@@ -46,56 +46,53 @@ fn selection(fields: Vec<InheritedField>, environment: bool) -> Inheritance {
     }
 }
 
-#[test]
-fn sqlite_cas_preserves_identity_rejects_stale_writes_and_delete() {
-    let connection = Connection::open_in_memory().unwrap();
-    migrate(&connection).unwrap();
-    migrate(&connection).unwrap();
-    let first = save_cas(&connection, &group(), None).unwrap();
-    assert_eq!(first.revision, 1);
-    assert_eq!(list(&connection).unwrap(), vec![first.clone()]);
-    assert!(save_cas(&connection, &group(), None).is_err());
-    let mut edit = first.clone();
-    edit.name = "Production renamed".into();
-    let second = save_cas(&connection, &edit, Some(1)).unwrap();
-    assert_eq!(second.id, first.id);
-    assert_eq!(second.revision, 2);
-    assert!(save_cas(&connection, &edit, Some(1)).is_err());
-    assert!(delete_cas(&connection, &first.id, 1).is_err());
-    assert_eq!(get(&connection, &first.id).unwrap(), Some(second));
-    delete_cas(&connection, &first.id, 2).unwrap();
-    assert!(get(&connection, &first.id).unwrap().is_none());
+fn temp_groups_path() -> PathBuf {
+    std::env::temp_dir()
+        .join(format!("bycoda-ssh-groups-{}", uuid::Uuid::new_v4()))
+        .join("ssh-group-defaults.json")
 }
 
 #[test]
-fn two_native_writers_cannot_overwrite_the_same_revision() {
-    let uri = format!(
-        "file:ssh-group-{}?mode=memory&cache=shared",
-        uuid::Uuid::new_v4()
-    );
-    let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE
-        | rusqlite::OpenFlags::SQLITE_OPEN_CREATE
-        | rusqlite::OpenFlags::SQLITE_OPEN_URI;
-    let first = Connection::open_with_flags(&uri, flags).unwrap();
-    migrate(&first).unwrap();
-    let saved = save_cas(&first, &group(), None).unwrap();
-    let second = Connection::open_with_flags(&uri, flags).unwrap();
+fn file_cas_preserves_identity_rejects_stale_writes_and_delete() {
+    let path = temp_groups_path();
+    assert!(list(&path).unwrap().is_empty());
+    let first = save_cas(&path, &group(), None).unwrap();
+    assert_eq!(first.revision, 1);
+    assert_eq!(list(&path).unwrap(), vec![first.clone()]);
+    assert!(save_cas(&path, &group(), None).is_err());
+    let mut edit = first.clone();
+    edit.name = "Production renamed".into();
+    let second = save_cas(&path, &edit, Some(1)).unwrap();
+    assert_eq!(second.id, first.id);
+    assert_eq!(second.revision, 2);
+    assert!(save_cas(&path, &edit, Some(1)).is_err());
+    assert!(delete_cas(&path, &first.id, 1).is_err());
+    assert_eq!(get(&path, &first.id).unwrap(), Some(second));
+    delete_cas(&path, &first.id, 2).unwrap();
+    assert!(get(&path, &first.id).unwrap().is_none());
+}
+
+#[test]
+fn two_writers_cannot_overwrite_the_same_revision() {
+    let path = temp_groups_path();
+    let saved = save_cas(&path, &group(), None).unwrap();
     let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
     let other = barrier.clone();
     let copy = saved.clone();
+    let other_path = path.clone();
     let writer = std::thread::spawn(move || {
         let mut edit = copy;
         edit.name = "Writer two".into();
         other.wait();
-        save_cas(&second, &edit, Some(1))
+        save_cas(&other_path, &edit, Some(1))
     });
     let mut edit = saved;
     edit.name = "Writer one".into();
     barrier.wait();
-    let own = save_cas(&first, &edit, Some(1));
+    let own = save_cas(&path, &edit, Some(1));
     let other = writer.join().unwrap();
     assert_eq!(usize::from(own.is_ok()) + usize::from(other.is_ok()), 1);
-    assert_eq!(get(&first, "production").unwrap().unwrap().revision, 2);
+    assert_eq!(get(&path, "production").unwrap().unwrap().revision, 2);
 }
 
 #[test]
@@ -308,23 +305,15 @@ fn strict_schema_and_corrupt_saved_rows_never_become_defaults() {
         serde_json::json!({"groupId":"production","fields":["host"],"environment":false})
     )
     .is_err());
-    let connection = Connection::open_in_memory().unwrap();
-    migrate(&connection).unwrap();
-    let saved = save_cas(&connection, &group(), None).unwrap();
-    connection
-        .execute(
-            "UPDATE ssh_group_defaults SET revision=2 WHERE id=?1",
-            params![saved.id],
-        )
-        .unwrap();
-    assert!(get(&connection, "production").is_err());
-    connection
-        .execute(
-            "UPDATE ssh_group_defaults SET value=?1",
-            params!["x".repeat(MAX_RECORD_BYTES + 1)],
-        )
-        .unwrap();
-    assert!(list(&connection).is_err());
+    let path = temp_groups_path();
+    let saved = save_cas(&path, &group(), None).unwrap();
+    let mut stored: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    stored["groups"][0]["revision"] = serde_json::json!(0);
+    std::fs::write(&path, serde_json::to_vec(&stored).unwrap()).unwrap();
+    assert!(get(&path, &saved.id).is_err());
+    std::fs::write(&path, b"{not json").unwrap();
+    assert!(list(&path).unwrap_err().contains("corrupt"));
 }
 
 #[test]

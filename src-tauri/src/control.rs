@@ -6,7 +6,6 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
@@ -18,41 +17,12 @@ pub(crate) mod owner_approval;
 #[path = "control_receipts.rs"]
 pub(crate) mod receipts;
 mod scratch;
-#[path = "control_writes.rs"]
-pub(crate) mod writes;
+#[path = "control_turns.rs"]
+pub(crate) mod turns;
 pub use receipts::ControlTurnReceipt;
 use receipts::WindowIssuer;
 #[path = "workspace_effect_receipts.rs"]
 pub(crate) mod workspace_effect_receipts;
-
-/// Private source capture. This is not a public completion/retirement proof.
-pub(crate) struct ChildControlTurn {
-    receipt: ControlTurnReceipt,
-    issuer: Arc<WindowIssuer>,
-    window: String,
-    cwd: String,
-    output: Mutex<Option<Arc<crate::native_provider_output::NativeOutputStream>>>,
-}
-
-impl ChildControlTurn {
-    pub(crate) fn bind_output(
-        &self,
-        output: Arc<crate::native_provider_output::NativeOutputStream>,
-    ) -> Result<(), String> {
-        if output.target() != self.receipt.session_id {
-            return Err("NATIVE_CONTROL_SOURCE_TARGET_CHANGED".into());
-        }
-        let mut original = self
-            .output
-            .lock()
-            .map_err(|_| "NATIVE_CONTROL_SOURCE_UNAVAILABLE")?;
-        if original.is_some() {
-            return Err("NATIVE_CONTROL_SOURCE_ALREADY_BOUND".into());
-        }
-        *original = Some(output);
-        Ok(())
-    }
-}
 
 const APP_TURN_INACTIVE: &str = "bycoda app access is inactive. Use /operator once in this thread to enable it, then call the CLI during an active agent turn. Retrying this request now will not enable access.";
 static ASSISTANT_VISIBILITY_SEQUENCE: AtomicU64 = AtomicU64::new(1);
@@ -149,7 +119,6 @@ struct ActiveTurn {
     app_allowed: bool,
     receipt: ControlTurnReceipt,
     issuer: Arc<WindowIssuer>,
-    processes: Vec<Arc<ChildControlTurn>>,
 }
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -299,7 +268,7 @@ struct Inner {
     scratch: HashMap<String, Arc<scratch::Scratch>>,
     active: HashMap<String, ActiveTurn>,
     /// Original turn work, including superseded/pending/unknown originals.
-    turn_writes: writes::TurnLedger,
+    turn_writes: turns::TurnLedger,
     history_sources: HashMap<String, HistoryWindow>,
     assistant_sources: HashMap<String, AssistantWindow>,
 }
@@ -317,14 +286,13 @@ impl Inner {
         self.turn_writes.close_abandoned(window, issuer);
         self.turn_writes.capacity()?;
         let receipt = ControlTurnReceipt::issue(session_id.clone());
-        let work =
-            writes::TurnWork::new(receipt.clone(), issuer.clone(), window.into(), cwd.clone());
+        let work = turns::TurnWork::new(receipt.clone(), issuer.clone(), window.into());
         if let Some(previous) = self
             .active
             .get(&session_id)
             .and_then(|turn| self.turn_writes.find(&turn.receipt))
         {
-            previous.writes.close();
+            previous.close();
         }
         self.turn_writes.insert(work);
         let eligible = self.prepare_app_grant(&session_id, window, &cwd);
@@ -336,103 +304,17 @@ impl Inner {
                 app_allowed: app_access && eligible,
                 receipt: receipt.clone(),
                 issuer: issuer.clone(),
-                processes: Vec::new(),
             },
         );
         Ok(receipt)
     }
-    fn capture_child_source(
+    fn finish_turn(
         &mut self,
-        issuer: &Arc<WindowIssuer>,
-        label: &str,
-        target: &str,
-        cwd: String,
-        receipt: ControlTurnReceipt,
-    ) -> Result<Arc<ChildControlTurn>, String> {
-        if receipt.session_id != target {
-            return Err("NATIVE_CONTROL_TURN_TARGET_CHANGED".into());
-        }
-        self.check_turn(label, issuer, &receipt)?;
-        let active = self.active.get_mut(&receipt.session_id).unwrap();
-        if active.cwd != cwd {
-            log::info!("process cwd differs; using authorized turn cwd");
-        }
-        if active.processes.len() >= 512 {
-            return Err("NATIVE_CONTROL_SOURCE_CAPACITY".into());
-        }
-        let captured = Arc::new(ChildControlTurn {
-            receipt,
-            issuer: issuer.clone(),
-            window: label.into(),
-            cwd: active.cwd.clone(),
-            output: Mutex::new(None),
-        });
-        active.processes.push(captured.clone());
-        Ok(captured)
-    }
-
-    fn with_child_source<T>(
-        &self,
-        turn: &ChildControlTurn,
-        spawn: impl FnOnce() -> Result<T, String>,
-    ) -> Result<T, String> {
-        self.check_turn(&turn.window, &turn.issuer, &turn.receipt)?;
-        if self.active[&turn.receipt.session_id].cwd != turn.cwd {
-            log::info!("process cwd differs; using authorized turn cwd");
-        }
-        spawn()
-    }
-    fn check_turn(
-        &self,
         window: &str,
         issuer: &Arc<WindowIssuer>,
         receipt: &ControlTurnReceipt,
     ) -> Result<(), String> {
         receipt.validate()?;
-        let active = self
-            .active
-            .get(&receipt.session_id)
-            .ok_or("NATIVE_CONTROL_TURN_STALE")?;
-        if active.receipt != *receipt
-            || active.window != window
-            || !Arc::ptr_eq(&active.issuer, issuer)
-        {
-            return Err("NATIVE_CONTROL_TURN_STALE".into());
-        }
-        Ok(())
-    }
-    fn capture_write_turn(
-        &mut self,
-        window: &str,
-        issuer: &Arc<WindowIssuer>,
-        target: &str,
-        cwd: &str,
-        receipt: &ControlTurnReceipt,
-    ) -> Result<Arc<writes::TurnWork>, String> {
-        self.check_turn(window, issuer, receipt)?;
-        if receipt.session_id != target {
-            return Err("NATIVE_CONTROL_TURN_SOURCE_CHANGED".into());
-        }
-        let work = self
-            .turn_writes
-            .find(receipt)
-            .ok_or("NATIVE_CONTROL_TURN_SOURCE_MISSING")?;
-        if work.cwd != cwd {
-            log::info!("process cwd differs; using authorized turn cwd");
-        }
-        if !work.matches(window, issuer, receipt) {
-            return Err("NATIVE_CONTROL_TURN_SOURCE_CHANGED".into());
-        }
-        Ok(work)
-    }
-
-    fn begin_finish_turn(
-        &mut self,
-        window: &str,
-        issuer: &Arc<WindowIssuer>,
-        receipt: &ControlTurnReceipt,
-    ) -> Result<Arc<writes::TurnWork>, String> {
-        receipt.validate()?;
         let work = self
             .turn_writes
             .find(receipt)
@@ -440,8 +322,8 @@ impl Inner {
         if !work.matches(window, issuer, receipt) {
             return Err("NATIVE_CONTROL_TURN_STALE".into());
         }
-        // Permission ends before waiting. A late exact A finish never removes B.
-        work.writes.close();
+        // A late exact A finish never removes B.
+        work.complete();
         if self
             .active
             .get(&receipt.session_id)
@@ -449,19 +331,7 @@ impl Inner {
         {
             self.active.remove(&receipt.session_id);
         }
-        Ok(work)
-    }
-
-    #[cfg(test)]
-    fn finish_turn(
-        &mut self,
-        window: &str,
-        issuer: &Arc<WindowIssuer>,
-        receipt: &ControlTurnReceipt,
-    ) -> Result<(), String> {
-        let work = self.begin_finish_turn(window, issuer, receipt)?;
-        work.writes.drain()?;
-        work.complete()
+        Ok(())
     }
     // Provider processes can stay alive between turns, so install the token
     // before their first spawn. Writes still require an opted-in active turn;
@@ -551,7 +421,6 @@ impl Inner {
     }
 }
 pub struct ControlHost {
-    endpoint: String,
     inner: Arc<Mutex<Inner>>,
 }
 
@@ -637,14 +506,9 @@ fn request_grant_for_action(
 
 pub fn init(app: &AppHandle) -> Result<(), String> {
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
-    let endpoint = listener
-        .local_addr()
-        .map_err(|e| e.to_string())?
-        .to_string();
     scratch::start_retired_sweep();
     let inner = Arc::new(Mutex::new(Inner::default()));
     app.manage(ControlHost {
-        endpoint,
         inner: inner.clone(),
     });
     let app = app.clone();
@@ -2174,12 +2038,6 @@ fn create_worker_scratch_in(root: &Path) -> Result<PathBuf, String> {
     std::fs::canonicalize(path).map_err(|e| e.to_string())
 }
 
-fn configure_worker_scratch(cmd: &mut Command, path: &Path) {
-    // Native temp-file helpers and shell mktemp use the same private scope
-    // that is named in the worker's assignment prompt.
-    cmd.env("TMPDIR", path).env("TMP", path).env("TEMP", path);
-}
-
 #[tauri::command]
 pub async fn control_authorize_turn(
     window: WebviewWindow,
@@ -2235,45 +2093,12 @@ pub(crate) fn finish_original_turn(
     window: &str,
     receipt: &ControlTurnReceipt,
 ) -> Result<(), String> {
-    let work = issuer.with_live(|| {
+    issuer.with_live(|| {
         host.inner
             .lock()
             .map_err(|_| "Control service unavailable".to_string())?
-            .begin_finish_turn(window, issuer, receipt)
-    })?;
-    // No issuer/ControlHost/registry lock is held over actual writer closure.
-    // This waits byte IO and its admitted callback tail, never kills a warm P.
-    if let Err(error) = work.writes.drain() {
-        log::warn!("turn settlement: {error}");
-    }
-    work.complete()
-}
-
-/// Original active authorization captured under the actual issuer and retained
-/// through an operation. The callback must not wait or acquire an issuer lock.
-pub(crate) fn with_write_turn<T>(
-    host: &ControlHost,
-    issuer: &Arc<WindowIssuer>,
-    window: &str,
-    target: &str,
-    cwd: &str,
-    receipt: &ControlTurnReceipt,
-    action: impl FnOnce(Arc<writes::TurnWork>) -> Result<T, String>,
-) -> Result<T, String> {
-    issuer.with_live(|| {
-        let mut inner = host
-            .inner
-            .lock()
-            .map_err(|_| "NATIVE_CONTROL_SERVICE_UNAVAILABLE")?;
-        let work = inner.capture_write_turn(window, issuer, target, cwd, receipt)?;
-        action(work)
+            .finish_turn(window, issuer, receipt)
     })
-}
-
-pub(crate) fn canonical_child_cwd(cwd: &Path) -> Result<String, String> {
-    Ok(comparison_path(
-        &std::fs::canonicalize(cwd).map_err(|e| e.to_string())?,
-    ))
 }
 
 pub(crate) fn page_reloaded(app: &AppHandle, issuer: &Arc<WindowIssuer>) {
@@ -2291,119 +2116,10 @@ pub(crate) fn page_reloaded(app: &AppHandle, issuer: &Arc<WindowIssuer>) {
 
 pub fn window_closed(app: &AppHandle, label: &str) {
     let host = app.state::<ControlHost>();
-    let ids = {
-        let Ok(inner) = host.inner.lock() else { return };
-        inner.window_sessions(label)
-    };
-    // Each kill waits for taskkill, so run them off the event loop. The reaper
-    // is tracked, so exit still waits for these children to die.
-    if !ids.is_empty() {
-        crate::spawn_tracked_reap(app, move |handle| {
-            for id in &ids {
-                let _ = crate::harness::kill_current_harness(
-                    &handle.state::<crate::harness::HarnessHost>(),
-                    id,
-                );
-            }
-        });
-    }
+    // The Host owns provider processes; the desktop only drops its grants.
     if let Ok(mut inner) = host.inner.lock() {
         inner.close_window(label);
     };
-}
-
-pub(crate) fn capture_child_turn(
-    app: &AppHandle,
-    issuer: &Arc<WindowIssuer>,
-    label: &str,
-    target: &str,
-    cwd: &Path,
-    receipt: Option<ControlTurnReceipt>,
-) -> Result<Option<Arc<ChildControlTurn>>, String> {
-    let Some(receipt) = receipt else {
-        return Ok(None);
-    };
-    if receipt.session_id != target {
-        return Err("NATIVE_CONTROL_TURN_TARGET_CHANGED".into());
-    }
-    let cwd = comparison_path(&std::fs::canonicalize(cwd).map_err(|e| e.to_string())?);
-    let host = app
-        .try_state::<ControlHost>()
-        .ok_or("NATIVE_CONTROL_SERVICE_UNAVAILABLE")?;
-    issuer.with_live(|| {
-        let mut inner = host
-            .inner
-            .lock()
-            .map_err(|_| "NATIVE_CONTROL_SERVICE_UNAVAILABLE")?;
-        inner
-            .capture_child_source(issuer, label, target, cwd, receipt)
-            .map(Some)
-    })
-}
-
-/// Hold the exact turn check through actual process creation. No later current
-/// lookup may replace this captured source after command/environment setup.
-pub(crate) fn with_child_turn<T>(
-    app: &AppHandle,
-    turn: Option<&Arc<ChildControlTurn>>,
-    spawn: impl FnOnce() -> Result<T, String>,
-) -> Result<T, String> {
-    let Some(turn) = turn else {
-        return spawn();
-    };
-    let host = app
-        .try_state::<ControlHost>()
-        .ok_or("NATIVE_CONTROL_SERVICE_UNAVAILABLE")?;
-    turn.issuer.with_live(|| {
-        let inner = host
-            .inner
-            .lock()
-            .map_err(|_| "NATIVE_CONTROL_SERVICE_UNAVAILABLE")?;
-        inner.with_child_source(turn, spawn)
-    })
-}
-
-pub(crate) fn configure_child(
-    app: &AppHandle,
-    session_id: &str,
-    cmd: &mut Command,
-    turn: Option<&Arc<ChildControlTurn>>,
-) -> Option<scratch::ProcessScratch> {
-    cmd.env_remove("BYCODA_CONTROL_ENDPOINT")
-        .env_remove("BYCODA_CONTROL_TOKEN")
-        .env_remove("BYCODA_APP_ENDPOINT")
-        .env_remove("BYCODA_APP_TOKEN");
-    let host = app.try_state::<ControlHost>()?;
-    let inner = host.inner.lock().ok()?;
-    configure_child_grants(&inner, &host.endpoint, session_id, cmd, turn);
-    inner
-        .scratch
-        .get(session_id)
-        .cloned()
-        .map(scratch::ProcessScratch::new)
-}
-
-fn configure_child_grants(
-    inner: &Inner,
-    endpoint: &str,
-    session_id: &str,
-    cmd: &mut Command,
-    turn: Option<&Arc<ChildControlTurn>>,
-) {
-    if let Some(grant) = inner.grants.get(session_id) {
-        cmd.env("BYCODA_CONTROL_ENDPOINT", endpoint)
-            .env("BYCODA_CONTROL_TOKEN", &grant.token);
-    }
-    // Orchestrator grants above are separately authorized. Ordinary app
-    // access is attached only to the caller's exact captured Native turn.
-    let app_session = turn.map(|turn| turn.receipt.session_id.as_str());
-    if let Some(grant) = app_session.and_then(|id| inner.app_grants.get(id)) {
-        cmd.env("BYCODA_APP_ENDPOINT", endpoint)
-            .env("BYCODA_APP_TOKEN", &grant.token);
-    }
-    if let Some(scratch) = inner.scratch.get(session_id) {
-        configure_worker_scratch(cmd, scratch.path());
-    }
 }
 
 #[tauri::command]
@@ -2702,58 +2418,6 @@ pub fn control_desktop_authorize_effect(
     Ok(allowed)
 }
 
-#[tauri::command]
-pub async fn control_save(
-    window: tauri::Window,
-    lead_id: String,
-    state: String,
-) -> Result<(), String> {
-    let app = window.app_handle().clone();
-    let admission = crate::native_window_lifecycle::admit_window_persistence(&window)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let store = app.state::<crate::session_store::SessionStore>();
-        admission.finish(control_save_with(&store, &lead_id, &state))
-    })
-    .await
-    .map_err(|error| error.to_string())?
-}
-
-fn control_save_with(
-    store: &crate::session_store::SessionStore,
-    lead_id: &str,
-    state: &str,
-) -> Result<(), String> {
-    if state.len() > 8_000_000 {
-        return Err("Orchestration history is too large".into());
-    }
-    let run: Value = serde_json::from_str(state).map_err(|_| "Invalid run state")?;
-    let conn = store.lock_conn()?;
-    crate::session_store::save_orchestration(&conn, lead_id, &run).map_err(|e| e.to_string())?;
-    drop(conn);
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn control_load(app: AppHandle, lead_id: String) -> Result<Option<String>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let store = app.state::<crate::session_store::SessionStore>();
-
-        use rusqlite::OptionalExtension;
-        let result = store
-            .lock_conn()?
-            .query_row(
-                "SELECT state FROM orchestration_runs WHERE lead_id=?1",
-                [lead_id],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(|e| e.to_string());
-        result
-    })
-    .await
-    .map_err(|error| error.to_string())?
-}
-
 mod fs_commands;
 #[cfg(test)]
 use fs_commands::resolve_scope;
@@ -2772,9 +2436,6 @@ pub async fn control_scopes(cwd: String, files: Vec<String>) -> Result<Vec<Strin
         .await
         .map_err(|error| error.to_string())?
 }
-
-#[cfg(test)]
-mod admission_tests;
 
 #[cfg(test)]
 mod tests {
@@ -3647,7 +3308,6 @@ mod tests {
                 app_allowed: true,
                 receipt: ControlTurnReceipt::issue("session".into()),
                 issuer: issuer.clone(),
-                processes: Vec::new(),
             },
         );
         // The query may run within original admission without re-locking that
@@ -3690,7 +3350,6 @@ mod tests {
                 app_allowed: true,
                 receipt: ControlTurnReceipt::issue("session".into()),
                 issuer: issuer.clone(),
-                processes: Vec::new(),
             },
         );
         let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -3714,7 +3373,6 @@ mod tests {
                 app_allowed: false,
                 receipt: ControlTurnReceipt::issue("session".into()),
                 issuer: Arc::new(WindowIssuer::default()),
-                processes: Vec::new(),
             },
         );
         assert_eq!(
@@ -3760,7 +3418,6 @@ mod tests {
                 app_allowed: true,
                 receipt: ControlTurnReceipt::issue("ordinary".into()),
                 issuer: Arc::new(WindowIssuer::default()),
-                processes: Vec::new(),
             },
         );
         assert!(request_grant(&inner, "app", "app-token").is_ok());
@@ -3798,7 +3455,6 @@ mod tests {
                 app_allowed: false,
                 receipt: ControlTurnReceipt::issue("ordinary".into()),
                 issuer: Arc::new(WindowIssuer::default()),
-                processes: Vec::new(),
             },
         );
         assert!(request_grant(&inner, "app", &token).is_err());
@@ -3850,13 +3506,6 @@ mod tests {
                 0o700
             );
         }
-        let mut cmd = Command::new("unused");
-        configure_worker_scratch(&mut cmd, &first);
-        for key in ["TMPDIR", "TMP", "TEMP"] {
-            assert!(cmd
-                .get_envs()
-                .any(|(name, value)| name == key && value == Some(first.as_os_str())));
-        }
         let new_file = first.join("new/helper.py");
         assert_eq!(
             control_write_path_inner(new_file.to_string_lossy().into_owned()).unwrap(),
@@ -3903,7 +3552,6 @@ mod tests {
                     app_allowed: false,
                     receipt: ControlTurnReceipt::issue(id.into()),
                     issuer: Arc::new(WindowIssuer::default()),
-                    processes: Vec::new(),
                 },
             );
         }

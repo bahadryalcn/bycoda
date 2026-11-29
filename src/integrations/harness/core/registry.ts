@@ -1,11 +1,10 @@
-import { errorText } from "../../../shared/lib/errors";
 import type {
   Block,
   HarnessId,
   TaskListMeta,
   TurnIntent,
 } from "../../../features/sessions/model/session";
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { isTauri } from "@tauri-apps/api/core";
 import {
   forgetRuntimeHint,
   harnessRuntimeHints,
@@ -36,20 +35,8 @@ import { loadSkillRestrictions } from "../../../features/skills/model/skillPrefe
 import { withInstalledSkillScope } from "../../../features/skills/model/skillProviderScope";
 import { loadProviderSkillCandidates } from "./skillCandidates";
 import { withSkillPolicy } from "./skillPolicy";
+import { captureChildProcess, captureChildControlTurn, type ChildProcessHandle } from "./child";
 import {
-  captureChildProcess,
-  captureChildControlTurn,
-  hasHeadlessChildBackend,
-  type ChildProcessHandle,
-} from "./child";
-import { flushHostSessionBindings } from "../../../features/connections/model/sessionExecutionBinding";
-import {
-  acquireNativeSessionClaim,
-  markNativeSessionClaim,
-  settleNativeSessionClaim,
-} from "../../../features/connections/model/hostSessionBindingDatabase";
-import {
-  beginNativeControlTurn,
   finishNativeControlTurn,
   nativeControlTurnReceipt,
   type ControlTurnHandle,
@@ -60,13 +47,11 @@ import {
   preserveProviderFailure,
 } from "./providerRetirement";
 import { beginHandoffPhase } from "./handoffPhase";
-import { requestWriterHandoff, serveWriterHandoff } from "./writerHandoff";
 import { formatDuration } from "../../../shared/i18n/format";
 import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
 import { t } from "../../../shared/i18n/core";
 import { TurnNotReadyError } from "./types";
 import { retireProviderEpoch, retireProviderOwnerAndCommands } from "./providerEpoch";
-import { releaseOwnedOpenCodeForCapability } from "../providers/opencode/opencodeService";
 
 async function operationSkillPolicy(cwd: string, provider: string) {
   const policy = await loadSkillRestrictions(cwd);
@@ -285,79 +270,6 @@ const adapters = new Map<HarnessId, HarnessAdapter>();
 export const HARNESS_IDLE_PARK_MS = 5 * 60_000;
 const idleParkTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const retainedWriters = new Map<string, HarnessId>();
-// A claim survives turn completion and follows the warm physical writer. A
-// rejected/unknown acquisition stays in this map: silently issuing another ID
-// could overlap an accepted original request.
-const nativeSessionClaims = new Map<
-  string,
-  Promise<import("./controlTurn").NativeSessionCapability | null>
->();
-function captureNativeSessionClaim(
-  sessionId: string,
-): Promise<import("./controlTurn").NativeSessionCapability | null> | undefined {
-  if (!(typeof isTauri === "function" && isTauri()) || hasHeadlessChildBackend()) return undefined;
-  const existing = nativeSessionClaims.get(sessionId);
-  if (existing) return existing;
-  serveWriterHandoff(releaseWriterForHandoff);
-  let acquisitionStarted = false;
-  let refused = false;
-  const claim: Promise<import("./controlTurn").NativeSessionCapability | null> = (async () => {
-    await flushHostSessionBindings(sessionId);
-    acquisitionStarted = true;
-    let capability: Awaited<ReturnType<typeof acquireNativeSessionClaim>>;
-    try {
-      capability = await acquireNativeSessionClaim(sessionId);
-    } catch (error) {
-      if (!isClaimHeld(error)) throw error;
-      // Another desktop window holds this conversation's writer; take it over
-      // the way a Host takeover does once that window confirms retirement.
-      refused = true;
-      if (!(await requestWriterHandoff(sessionId)))
-        throw new Error("Another window still holds this conversation. Retry after it finishes.");
-      try {
-        capability = await acquireNativeSessionClaim(sessionId);
-      } catch (retry) {
-        if (!isClaimHeld(retry)) refused = false;
-        throw retry;
-      }
-    }
-    refused = false;
-    if (capability) await markNativeSessionClaim(capability);
-    return capability;
-  })().catch((error: unknown) => {
-    // A failure before native admission, or a held-claim refusal (rolled back
-    // before commit), is known unstarted and can be retried.
-    if ((!acquisitionStarted || refused) && nativeSessionClaims.get(sessionId) === claim)
-      nativeSessionClaims.delete(sessionId);
-    throw error;
-  });
-  // The caller can be cancelled before reaching its queued operation.
-  void claim.catch(() => undefined);
-  nativeSessionClaims.set(sessionId, claim);
-  return claim;
-}
-function isClaimHeld(error: unknown): boolean {
-  return errorText(error) === "CANONICAL_CLAIM_HELD";
-}
-/** Another window asked for this window's writer; only an idle one is handed over. */
-async function releaseWriterForHandoff(sessionId: string): Promise<boolean> {
-  if (!nativeSessionClaims.has(sessionId)) return false;
-  if (activeTurnSessions.has(sessionId) || adapterOperations.has(sessionId))
-    throw new Error(
-      "This conversation is still running in another window. Retry after it finishes.",
-    );
-  await retireHarnessWriter(sessionId);
-  return true;
-}
-async function confirmCapturedNativeClaim(
-  sessionId: string,
-  claim: Promise<import("./controlTurn").NativeSessionCapability | null> | undefined,
-): Promise<void> {
-  if (!claim) return;
-  await claim;
-  if (nativeSessionClaims.get(sessionId) !== claim)
-    throw new Error("The captured Native session owner retired before this operation started.");
-}
 const sessionOperationTails = new Map<string, Promise<void>>();
 /** Idle releases the last turn left running; joined by the session's queue tail. */
 const deferredIdleReleases = new Map<string, Promise<void>>();
@@ -493,30 +405,15 @@ function operationInput<I extends HarnessSessionInput>(
   };
 }
 
-async function beginOperationControl(
-  input: HarnessSessionInput,
-  claim: Promise<import("./controlTurn").NativeSessionCapability | null> | undefined,
-): Promise<{
+async function beginOperationControl(input: HarnessSessionInput): Promise<{
   control?: ControlTurnHandle;
   processes: Set<ChildProcessHandle>;
 }> {
   const processes = new Set<ChildProcessHandle>();
   const original = captureChildProcess(input.sessionId);
   if (original) processes.add(original);
-  const capability = await claim;
-  const control =
-    typeof isTauri === "function" && isTauri()
-      ? await beginNativeControlTurn(
-          input.sessionId,
-          input.cwd,
-          input.appAccess === true,
-          invoke,
-          capability ?? undefined,
-        )
-      : undefined;
-  if (control) nativeControlTurns.set(input.sessionId, { handle: control, processes });
   activeTurnSessions.add(input.sessionId);
-  return { control, processes };
+  return { control: undefined, processes };
 }
 
 const CONTROL_FINISH_WAIT_MS = 15_000;
@@ -645,8 +542,6 @@ async function parkIdleSession(harness: HarnessId, sessionId: string): Promise<v
   if (harness !== "opencode") return;
   // A parked conversation resumes by its provider session id, so it must not keep
   // the shared service alive. The next turn acquires a new reference.
-  const capability = await nativeSessionClaims.get(sessionId);
-  if (capability) await releaseOwnedOpenCodeForCapability(capability);
 }
 
 async function releaseIdleHarness(
@@ -723,7 +618,6 @@ export function sendHarnessTurn(
   },
 ) {
   const { prepareText, lightweightWorktree, onReplyEnded, ...input } = request;
-  const nativeClaim = captureNativeSessionClaim(input.sessionId);
   const epoch = cancellationEpoch.get(input.sessionId) ?? 0;
   let ready!: () => void;
   const started = new Promise<void>((resolve) => {
@@ -740,7 +634,6 @@ export function sendHarnessTurn(
   turnSubmissions.set(input.sessionId, submission);
   return queueSessionOperation(input.sessionId, async () => {
     try {
-      await confirmCapturedNativeClaim(input.sessionId, nativeClaim);
       assertHarnessModel(input.harness, input);
       if ((cancellationEpoch.get(input.sessionId) ?? 0) !== epoch)
         throw new Error("Turn cancelled before it started");
@@ -764,7 +657,7 @@ export function sendHarnessTurn(
           : Promise.resolve(true),
         operationSkillPolicy(input.cwd, input.harness),
       ]);
-      const { control: controlTurn, processes } = await beginOperationControl(input, nativeClaim);
+      const { control: controlTurn, processes } = await beginOperationControl(input);
       submission.resolveControl(controlTurn);
       try {
         const [readiness, policy] = await guidance;
@@ -899,10 +792,8 @@ export function compactHarnessContext(
   request: CompactContextInput & { harness: HarnessId },
 ): Promise<void> {
   const input = providerInputCopy(request);
-  const nativeClaim = captureNativeSessionClaim(input.sessionId);
   const epoch = cancellationEpoch.get(input.sessionId) ?? 0;
   return queueSessionOperation(input.sessionId, async () => {
-    await confirmCapturedNativeClaim(input.sessionId, nativeClaim);
     assertHarnessModel(input.harness, input);
     if ((cancellationEpoch.get(input.sessionId) ?? 0) !== epoch)
       throw new Error("Compaction cancelled before it started");
@@ -916,7 +807,7 @@ export function compactHarnessContext(
     cancelIdlePark(input.sessionId);
     assertAdapterOperationReady(input.sessionId);
     await drainRetirementsBestEffort(input.sessionId, input.harness);
-    const { control, processes } = await beginOperationControl(input, nativeClaim);
+    const { control, processes } = await beginOperationControl(input);
     try {
       const owner = beginAdapterOperation(input.sessionId, adapter, control, processes);
       try {
@@ -965,10 +856,8 @@ export function rewindHarnessLastTurn(
     modelSettings: request.modelSettings ? { ...request.modelSettings } : undefined,
     attachments: request.attachments?.map((attachment) => ({ ...attachment })),
   };
-  const nativeClaim = captureNativeSessionClaim(input.sessionId);
   const epoch = cancellationEpoch.get(input.sessionId) ?? 0;
   return queueSessionOperation(input.sessionId, async () => {
-    await confirmCapturedNativeClaim(input.sessionId, nativeClaim);
     assertHarnessModel(input.harness, input);
     if ((cancellationEpoch.get(input.sessionId) ?? 0) !== epoch)
       throw new Error("Edit cancelled before it started");
@@ -979,7 +868,7 @@ export function rewindHarnessLastTurn(
     cancelIdlePark(input.sessionId);
     assertAdapterOperationReady(input.sessionId);
     await drainRetirementsBestEffort(input.sessionId, input.harness);
-    const { control, processes } = await beginOperationControl(input, nativeClaim);
+    const { control, processes } = await beginOperationControl(input);
     try {
       const owner = beginAdapterOperation(input.sessionId, adapter, control, processes);
       try {
@@ -1340,8 +1229,7 @@ export function retireHarnessWriter(sessionId: string): Promise<void> {
     if (activeTurnSessions.has(sessionId) || adapterOperations.has(sessionId))
       throw new Error("The desktop session is still running. Retry after it finishes.");
     const harness = retainedWriters.get(sessionId);
-    const claim = nativeSessionClaims.get(sessionId);
-    if (!harness && !claim) return;
+    if (!harness) return;
     cancelIdlePark(sessionId);
     try {
       // Mute intentional exit events first; the native receipt survives kill.
@@ -1352,15 +1240,6 @@ export function retireHarnessWriter(sessionId: string): Promise<void> {
     }
     try {
       await retireProviderOwner(sessionId);
-      await invoke("harness_retire", { sessionId });
-      if (claim) {
-        const capability = await claim;
-        if (capability) {
-          await releaseOwnedOpenCodeForCapability(capability);
-          await settleNativeSessionClaim(capability);
-        }
-        if (nativeSessionClaims.get(sessionId) === claim) nativeSessionClaims.delete(sessionId);
-      }
       retainedWriters.delete(sessionId);
     } catch (error) {
       warnCleanup("writer retire", error);

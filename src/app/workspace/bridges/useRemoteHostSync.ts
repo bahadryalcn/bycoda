@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
 import { startProviderAccountHostSync } from "../../../features/providers/public/providerAccountHostSync";
-import { WorkspaceActionError } from "../../model/workspaceActionError";
 import { startModelEnabledHostSync } from "../../../features/sessions/model/modelEnabledHostSync";
 import { startMachineProviderDefaultsSync } from "../../../features/sessions/model/machineProviderDefaultsSync";
 import { startBykitHostSync } from "../../../features/host-tools/public/bykitHostSync";
@@ -12,14 +11,12 @@ import {
   subscribeShell,
 } from "../../../features/sessions/model/sessionsStore";
 import type { Session } from "../../../features/sessions/model/session";
-import {
-  useAdoptedSessions,
-  type RefreshAdoptedSession,
-} from "../../../features/connections/model/useAdoptedSessions";
+import { useLocalHostReachable } from "../../../features/connections/model/useLocalHostReachable";
 import { useDesktopLive } from "../../../features/connections/model/useDesktopLive";
 import { startOwnerActivityReports } from "../../../features/connections/model/ownerActivity";
+import { startLocalHostIndex } from "../../../features/connections/model/localHost";
+import { registerOpenSessionFolders } from "../../../features/connections/model/sessionExecutionBinding";
 import { useSharedLocalQueues } from "../../../features/connections/model/useSharedLocalQueues";
-import type { DesktopLiveHandlers } from "../../../features/connections/model/desktopLive";
 import type { HostSession } from "../../../features/connections/model/protocol";
 import { remoteSessionFor } from "../../../features/connections/model/connections";
 import {
@@ -46,11 +43,7 @@ import type { LinkedSessionUpdate } from "../../../features/inbox/model/linkedSe
 import { t } from "../../../shared/i18n";
 
 export interface RemoteHostSync {
-  hydrateAdoptedHistoryRef: MutableRefObject<((id: string) => Promise<boolean>) | undefined>;
   localHostReachable: MutableRefObject<boolean>;
-  loadRunningOnHostRef: MutableRefObject<((ids: string[]) => void) | undefined>;
-  onRefreshAdoptedSession: RefreshAdoptedSession;
-  desktopLiveHandlers: MutableRefObject<DesktopLiveHandlers>;
   linkedSessionUpdatesRef: MutableRefObject<ReadonlyMap<string, LinkedSessionUpdate>>;
   onRemoteSnapshot: (shellId: string, snapshot?: HostSession) => void;
   applyListedRunStates: (listed: readonly RemoteRailSession[]) => void;
@@ -66,12 +59,8 @@ export function pruneClosedSnapshots(
   for (const shellId of snapshots.keys()) if (!open.has(shellId)) snapshots.delete(shellId);
 }
 
-/** Adopted-host and remote-snapshot wiring. The handler table for the desktop
- * live channel is assigned by the caller, since it closes over workspace state. */
+/** This computer's Host wiring (index, reachability, heartbeat) and the remote-snapshot handlers. */
 export function useRemoteHostSync(): RemoteHostSync {
-  const hydrateAdoptedHistoryRef = useRef<(id: string) => Promise<boolean>>(undefined);
-  const loadRunningOnHostRef = useRef<(ids: string[]) => void>(undefined);
-  const refreshAdoptedSessionRef = useRef<RefreshAdoptedSession>(undefined);
   useEffect(() => startProviderAccountHostSync(), []);
   useEffect(() => startModelEnabledHostSync(), []);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps this machine's provider defaults on its own Host so other devices start drafts with them
@@ -82,31 +71,16 @@ export function useRemoteHostSync(): RemoteHostSync {
   useEffect(() => startBykitHostSync(), []);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- timer reporting owner input to other connected Hosts while the workspace is mounted
   useEffect(() => startOwnerActivityReports(), []);
-  const localHostReachable = useAdoptedSessions(
-    sessionsRef,
-    setSessions,
-    loadRunningOnHostRef,
-    refreshAdoptedSessionRef,
-    subscribeShell,
-    hydrateAdoptedHistoryRef,
-  );
-  const onRefreshAdoptedSession = useCallback<RefreshAdoptedSession>(
-    (sessionId, target, resolution) => {
-      const refresh = refreshAdoptedSessionRef.current;
-      if (!refresh)
-        return Promise.reject(
-          new WorkspaceActionError("hostUnavailable", "Host unavailable. Try again."),
-        );
-      return refresh(sessionId, target, resolution);
-    },
-    [],
-  );
-  const desktopLiveHandlers = useRef<DesktopLiveHandlers>({
-    stop: () => undefined,
-    approve: () => undefined,
-    answer: () => undefined,
-  });
-  useDesktopLive(sessionsRef, desktopLiveHandlers, localHostReachable);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- resolves this computer's Host and indexes its sessions while the workspace is mounted, so every local session has its owner
+  useEffect(() => {
+    registerOpenSessionFolders((id) => sessionsRef.current.find((s) => s.id === id)?.cwd);
+    return startLocalHostIndex(
+      () => getShellSessions().map((session) => session.cwd),
+      subscribeShell,
+    );
+  }, []);
+  const localHostReachable = useLocalHostReachable();
+  useDesktopLive(sessionsRef, localHostReachable);
   useSharedLocalQueues(sessionsRef, setSessions, localHostReachable, subscribeShell);
   const linkedSessionUpdatesRef = useRef<ReadonlyMap<string, LinkedSessionUpdate>>(new Map());
 
@@ -236,11 +210,7 @@ export function useRemoteHostSync(): RemoteHostSync {
   }, []);
 
   return {
-    hydrateAdoptedHistoryRef,
     localHostReachable,
-    loadRunningOnHostRef,
-    onRefreshAdoptedSession,
-    desktopLiveHandlers,
     linkedSessionUpdatesRef,
     onRemoteSnapshot,
     applyListedRunStates,

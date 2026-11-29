@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HostStore } from "../store";
+import type { HostSession } from "../../src/features/connections/model/protocol";
 import { createSessionListRuntime } from "./session-list";
 
 const branch = vi.hoisted(() => ({ name: "main" }));
@@ -10,6 +11,28 @@ vi.mock("../git/git-actions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../git/git-actions")>()),
   branchCache: { get: async () => branch.name },
 }));
+
+const hostSession = (
+  id: string,
+  project: { id: string; cwd: string },
+  title: string,
+  updatedAt: number,
+): HostSession => ({
+  projectId: project.id,
+  revision: 1,
+  status: "idle",
+  updatedAt,
+  session: {
+    id,
+    cwd: project.cwd,
+    title,
+    harness: "codex",
+    model: "test",
+    modelSettings: {},
+    runtimeMode: "auto",
+    blocks: [],
+  },
+});
 
 const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
@@ -30,12 +53,9 @@ it("rebuilds a decorated session row when its branch or project name changes, an
     {
       engine: { store },
       desktop: {
-        listSnapshotAsync: async () => ({ sessions: [], fingerprint: "fixed" }),
         samePath: (a: string, b: string) => a === b,
         pathKey: (path: string) => path,
       },
-      desktopWatch: async () => false,
-      catchUp: async () => undefined,
       tasks: { changeEtag: async () => "tasks" },
       providers: [],
       pullRequestWatch: { wakeSources: () => new Map() },
@@ -44,8 +64,8 @@ it("rebuilds a decorated session row when its branch or project name changes, an
       runtime = value;
     },
   );
-  const session = { id: "s1", status: "idle", updatedAt: 1, title: "S" } as never;
-  const build = () => runtime.buildProjectSessionList(project, [session], "t", new Map());
+  await store.save(hostSession("s1", project, "S", 1), {});
+  const build = () => runtime.buildProjectSessionList(project, "t", new Map());
 
   const first = await build();
   expect(first.list[0].branch).toBe("main");
@@ -78,12 +98,9 @@ it("marks rows whose unsent draft another device reported", async () => {
     {
       engine: { store },
       desktop: {
-        listSnapshotAsync: async () => ({ sessions: [], fingerprint: "fixed" }),
         samePath: (a: string, b: string) => a === b,
         pathKey: (path: string) => path,
       },
-      desktopWatch: async () => false,
-      catchUp: async () => undefined,
       tasks: { changeEtag: async () => "tasks" },
       providers: [],
       pullRequestWatch: { wakeSources: () => new Map() },
@@ -93,11 +110,9 @@ it("marks rows whose unsent draft another device reported", async () => {
       runtime = value;
     },
   );
-  const rows = [
-    { id: "s1", status: "idle", updatedAt: 2, title: "Typed on the Mac" },
-    { id: "s2", status: "idle", updatedAt: 1, title: "Untouched" },
-  ] as never;
-  const build = () => runtime.buildProjectSessionList(project, rows, "t", new Map());
+  await store.save(hostSession("s1", project, "Typed on the Mac", 2), {});
+  await store.save(hostSession("s2", project, "Untouched", 1), {});
+  const build = () => runtime.buildProjectSessionList(project, "t", new Map());
   const marked = await build();
   expect(marked.list.map((row) => [row.id, row.unsentDraft])).toEqual([
     ["s1", true],
@@ -121,12 +136,9 @@ it("re-reads the registered folders only after a project is added", async () => 
     {
       engine: { store },
       desktop: {
-        listSnapshotAsync: async () => ({ sessions: [], fingerprint: "fixed" }),
         samePath: (a: string, b: string) => a === b,
         pathKey: (path: string) => path,
       },
-      desktopWatch: async () => false,
-      catchUp: async () => undefined,
       tasks: { changeEtag: async () => "tasks" },
       providers: [],
       pullRequestWatch: { wakeSources: () => new Map() },
@@ -136,7 +148,7 @@ it("re-reads the registered folders only after a project is added", async () => 
     },
   );
   const registry = vi.spyOn(store, "projects");
-  const build = () => runtime.buildProjectSessionList(project, [], "t", new Map());
+  const build = () => runtime.buildProjectSessionList(project, "t", new Map());
 
   await build();
   await build();
@@ -169,12 +181,9 @@ it("lists a folder's legacy duplicate ids without re-normalizing every registere
     {
       engine: { store },
       desktop: {
-        listSnapshotAsync: async () => ({ sessions: [], fingerprint: "fixed" }),
         samePath: (a: string, b: string) => pathKey(a) === pathKey(b),
         pathKey,
       },
-      desktopWatch: async () => false,
-      catchUp: async () => undefined,
       tasks: { changeEtag: async () => "tasks" },
       providers: [],
       pullRequestWatch: { wakeSources: () => new Map() },
@@ -184,11 +193,11 @@ it("lists a folder's legacy duplicate ids without re-normalizing every registere
     },
   );
   const summaries = vi.spyOn(store, "summaries");
-  await runtime.buildProjectSessionList(project, [], "t", new Map());
+  await runtime.buildProjectSessionList(project, "t", new Map());
   expect(summaries.mock.calls.map(([id]) => id).sort()).toEqual([legacy.id, project.id].sort());
   pathKey.mockClear();
   for (let round = 0; round < 5; round++)
-    await runtime.buildProjectSessionList(project, [], "t", new Map());
+    await runtime.buildProjectSessionList(project, "t", new Map());
   // One key per build for the asking project; the registered rows stay keyed.
   expect(pathKey.mock.calls.filter(([path]) => path === "/other")).toHaveLength(0);
 });

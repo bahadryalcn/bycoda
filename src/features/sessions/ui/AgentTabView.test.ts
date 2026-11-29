@@ -3,7 +3,7 @@ import { visibleSessionTestText } from "./sessionUiTestText";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { invoke } from "@tauri-apps/api/core";
+import { localHostRequest } from "../../connections/public/localHost";
 import { newSession } from "../model/session";
 import { AgentTabView } from "./AgentTabView";
 import { AgentTranscript } from "./AgentTranscript";
@@ -17,17 +17,19 @@ async function rawDetails(scope: ParentNode = document): Promise<string> {
   );
 }
 
-vi.mock("@tauri-apps/api/core", () => ({
-  isTauri: () => false,
-  invoke: vi.fn(async (_command, args) => args?.note),
+vi.mock("../../connections/public/localHost", async (original) => ({
+  ...(await original<typeof import("../../connections/public/localHost")>()),
+  localHostRequest: vi.fn(
+    async (_method: string, args?: unknown) => (args as { note?: never })?.note,
+  ),
 }));
 
 it("waits for note storage, reports failure, and lets the user retry", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
   let rejectSave!: (error: Error) => void;
-  vi.mocked(invoke).mockImplementation(async (command, args) => {
-    if (command !== "notes_upsert") return undefined;
+  vi.mocked(localHostRequest).mockImplementation(async (command: string) => {
+    if (command !== "notes.upsert") return undefined;
     return new Promise((_resolve, reject) => {
       rejectSave = reject;
     });
@@ -55,14 +57,16 @@ it("waits for note storage, reports failure, and lets the user retry", async () 
     expect(button.getAttribute("aria-busy")).toBe("true");
     await act(async () => button.click());
     expect(
-      vi.mocked(invoke).mock.calls.filter(([command]) => command === "notes_upsert"),
+      vi.mocked(localHostRequest).mock.calls.filter(([command]) => command === "notes.upsert"),
     ).toHaveLength(1);
     await act(async () => rejectSave(new Error("Storage unavailable")));
     const alert = container.querySelector<HTMLElement>('[role="alert"]');
     expect(alert?.textContent).toContain("Could not save note");
     expect(await rawDetails(alert!)).toContain("Storage unavailable");
     expect(button.disabled).toBe(false);
-    vi.mocked(invoke).mockImplementation(async (_command, args) => args?.note);
+    vi.mocked(localHostRequest).mockImplementation(
+      async (_command: string, args?: unknown) => (args as { note?: unknown })?.note as never,
+    );
     await act(async () => button.click());
     expect(button.getAttribute("aria-label")).toBe("Saved to Notes");
     expect(container.querySelector('[role="alert"]')).toBeNull();
@@ -129,12 +133,16 @@ it.each(["worker", "main"])("offers the correct selection actions in %s chat", a
     await act(async () => notes.click());
     if (view === "main") expect(save).toHaveBeenCalledWith("Keep this sentence");
     else
-      expect(invoke).toHaveBeenCalledWith("notes_upsert", {
-        note: expect.objectContaining({
-          body: "Keep this sentence",
-          sourceSessionId: session.id,
-        }),
-      });
+      expect(localHostRequest).toHaveBeenCalledWith(
+        "notes.upsert",
+        {
+          note: expect.objectContaining({
+            body: "Keep this sentence",
+            sourceSessionId: session.id,
+          }),
+        },
+        true,
+      );
   } finally {
     act(() => root.unmount());
     window.getSelection()?.removeAllRanges();
@@ -207,14 +215,18 @@ it("saves worker prompts and responses with their source session and project", a
     expect(buttons).toHaveLength(2);
     for (const button of buttons) await act(async () => button.click());
     for (const body of ["Check notifications", "Notifications work."]) {
-      expect(invoke).toHaveBeenCalledWith("notes_upsert", {
-        note: expect.objectContaining({
-          body,
-          title: "Inspect notifications",
-          sourceSessionId: session.id,
-          sourceCwd: session.cwd,
-        }),
-      });
+      expect(localHostRequest).toHaveBeenCalledWith(
+        "notes.upsert",
+        {
+          note: expect.objectContaining({
+            body,
+            title: "Inspect notifications",
+            sourceSessionId: session.id,
+            sourceCwd: session.cwd,
+          }),
+        },
+        true,
+      );
     }
   } finally {
     act(() => root.unmount());

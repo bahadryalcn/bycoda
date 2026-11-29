@@ -25,7 +25,7 @@ vi.mock("../../files/ui/FilePane", () => ({ FilePane: () => null }));
 vi.mock("../../sessions/ui/SessionPane", async () => {
   const { createElement } = await import("react");
   return {
-    SessionPane: ({ session, visible, onPaneDragStart, onRefreshAdoptedSession }: any) =>
+    SessionPane: ({ session, visible, onPaneDragStart }: any) =>
       createElement(
         "div",
         {
@@ -33,16 +33,6 @@ vi.mock("../../sessions/ui/SessionPane", async () => {
           "data-visible": String(visible),
         },
         createElement("input", { "data-draft": session.id }),
-        session.adoptedSyncConflict && onRefreshAdoptedSession
-          ? createElement(
-              "button",
-              {
-                "data-refresh-session": session.id,
-                onClick: () => onRefreshAdoptedSession(session.id),
-              },
-              "Refresh from host",
-            )
-          : null,
         createElement(
           "button",
           {
@@ -154,23 +144,6 @@ describe("pane docking UI", () => {
       act(() => input.dispatchEvent(event));
       expect(keep).toHaveBeenCalledExactlyOnceWith("a");
     }
-  });
-
-  it("offers host refresh for a conflicted conversation in the pane tree", () => {
-    const refresh = vi.fn(async () => true);
-    render(splitPane(leaf("a"), "a", "right", "b"), vi.fn(), vi.fn(), {
-      sessions: ["a", "b"].map((id) => ({
-        ...newSession("codex", "/repo"),
-        id,
-        adoptedSyncConflict: id === "a" || undefined,
-      })),
-      onRefreshAdoptedSession: refresh,
-    });
-    const button = container.querySelector<HTMLButtonElement>('[data-refresh-session="a"]');
-    expect(button?.textContent).toBe("Refresh from host");
-    act(() => button!.click());
-    expect(refresh).toHaveBeenCalledExactlyOnceWith("a");
-    expect(container.querySelector('[data-refresh-session="b"]')).toBeNull();
   });
 
   function dragStart() {

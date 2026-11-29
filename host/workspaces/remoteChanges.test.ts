@@ -197,48 +197,6 @@ it("backs off idle sweeps and still detects a change without a signal", async ()
   }
 });
 
-it("rechecks only running desktop cursors at the fast interval", async () => {
-  vi.useFakeTimers();
-  try {
-    const changes = new RemoteChanges(undefined, 200);
-    let revision = 1;
-    const session = vi.fn((id: string) =>
-      id === "desktop" ? { revision, sourceEpoch: "desktop", desktopRunning: true } : 1,
-    );
-    const project = vi.fn(async () => ({ etag: "p1", sessions: [] }));
-    const tasks = vi.fn(async () => "t1");
-    const git = vi.fn(async () => ({ etag: "1.1", watching: true }));
-    const pending = changes.read(
-      {
-        instanceId: changes.instanceId,
-        sessions: [
-          { sessionId: "host", revision: 1 },
-          { sessionId: "desktop", revision: 1 },
-        ],
-        projects: [{ projectId: "p", known: "p1" }],
-        tasksKnown: "t1",
-        git: [{ cwd: "/repo", known: "1.1" }],
-        waitMs: 10_000,
-      },
-      session,
-      project,
-      undefined,
-      tasks,
-      git,
-    );
-    await vi.advanceTimersByTimeAsync(400);
-    expect(session.mock.calls).toEqual([["host"], ["desktop"], ["desktop"], ["desktop"]]);
-    for (const read of [project, tasks, git]) expect(read).toHaveBeenCalledTimes(1);
-    revision = 2;
-    await vi.advanceTimersByTimeAsync(200);
-    expect((await pending).sessions).toEqual([
-      { sessionId: "desktop", revision: 2, sourceEpoch: "desktop" },
-    ]);
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
 it("overlaps project IO with a bounded pool and preserves response order", async () => {
   const changes = new RemoteChanges();
   let active = 0;

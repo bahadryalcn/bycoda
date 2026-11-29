@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { readRecordedTurns } from "../../usage/public/usageReport";
 import { AnonymousUsage, createAccountClient } from "@bycoda/account-contracts";
 import { createStoredSetting } from "../../../shared/lib/storedSetting";
 import { utcDay } from "../../../shared/lib/time/timestamps";
@@ -97,10 +97,7 @@ async function sendCompletedDays(
   const installId = installationId();
   if (!installId) return false;
   const start = Math.max(since, end - 7 * DAY_MS);
-  const report = await invoke<UsageTurnReport>("session_usage_report", {
-    sinceMs: start,
-    untilMs: end,
-  });
+  const report = await readRecordedTurns(start, end);
   if (report.truncated || signal.aborted) return false;
   const prices = report.turns.length > 0 ? await fetchModelPrices() : null;
   const days = summarizeAnonymousUsage(report, start, end, createUsagePricing(prices?.models));

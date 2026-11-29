@@ -1,6 +1,5 @@
 import { errorText } from "../../../shared/lib/errors";
 import { hostSessionBinding } from "../../../features/connections/model/sessionExecutionBinding";
-import type { DesktopControlGuard } from "../../../features/connections/model/desktopLive";
 import {
   useCallback,
   useEffect,
@@ -36,9 +35,11 @@ import {
 } from "../../../features/workspace/model/tabKeys";
 import { type WorkspaceTab } from "../../../features/workspace/model/layout";
 import { notifyFinishedWorkspace } from "../helpers/workspaceNotify";
-import { isSendStarting } from "./submit/submitStarting";
 import { crewManagedSession } from "../../../features/crews/public/managed";
 import { refuseCrewManagedSession } from "./crewManagedGuard";
+
+/** Reports whether a stop requested for an orchestrated run is still the current one. */
+type StopGuard = (() => boolean) & { stopOrchestration?: () => Promise<void> };
 
 export interface SessionStopDeps {
   sessionsRef: MutableRefObject<Session[]>;
@@ -70,7 +71,7 @@ export function useSessionStop(deps: SessionStopDeps) {
   } = deps;
 
   const onStop = useCallback(
-    (sessionId: string, managed = false, current?: DesktopControlGuard, awaitOutcome = false) => {
+    (sessionId: string, managed = false, current?: StopGuard, awaitOutcome = false) => {
       if (current && !current()) return;
       // Crew conversations are stopped from Crews only.
       if (refuseCrewManagedSession(sessionId)) return;
@@ -155,9 +156,6 @@ export function useSessionStop(deps: SessionStopDeps) {
       const stoppingMarker = -generation - 1;
       retiringTurns.current.set(sessionId, stoppingMarker);
       const failureBlockId = `stop-error:${sessionId}`;
-      // A send still starting has no turn yet; the last answered message is not
-      // the one being stopped, so it must not be marked "Stopped by you".
-      const noTurnYet = isSendStarting(sessionId);
       const operation = (async () => {
         try {
           // Keep the current event generation live until cancellation is delivered.
@@ -206,10 +204,9 @@ export function useSessionStop(deps: SessionStopDeps) {
           setSessions((prev) =>
             prev.map((s) => {
               if (s.id !== sessionId) return s;
-              const stopped =
-                s.busy && !noTurnYet
-                  ? markConversationTurnStopped(stopStreaming(s))
-                  : stopStreaming(s);
+              const stopped = s.busy
+                ? markConversationTurnStopped(stopStreaming(s))
+                : stopStreaming(s);
               const completed = isPreparingHandoff(stopped) ? cancelHandoff(stopped) : stopped;
               const ready = {
                 ...completed,

@@ -146,10 +146,10 @@ fn string<'a>(object: &'a Value, key: &str, max: usize) -> Result<&'a str, Strin
 /// slash, Windows case). The Host checks its own spelling against the signed scope, so the
 /// matching visible entry is recorded with the target's spelling.
 fn admit_visible_target(visible: &mut [String], cwd: &str) -> Result<(), String> {
-    let key = crate::session_store::project_path_key(cwd);
+    let key = project_path_key(cwd);
     let entry = visible
         .iter_mut()
-        .find(|path| crate::session_store::project_path_key(path) == key)
+        .find(|path| project_path_key(path) == key)
         .ok_or("Target project is unavailable or private")?;
     cwd.clone_into(entry);
     Ok(())
@@ -157,14 +157,30 @@ fn admit_visible_target(visible: &mut [String], cwd: &str) -> Result<(), String>
 
 /// Whether a privacy snapshot lists `cwd` as visible under the same path identity.
 pub(crate) fn visible_projects_include(snapshot: &Value, cwd: &str) -> bool {
-    let key = crate::session_store::project_path_key(cwd);
+    let key = project_path_key(cwd);
     snapshot["visibleProjects"].as_array().is_some_and(|items| {
         items.iter().any(|item| {
             item["cwd"]
                 .as_str()
-                .is_some_and(|path| crate::session_store::project_path_key(path) == key)
+                .is_some_and(|path| project_path_key(path) == key)
         })
     })
+}
+
+/// Path identity as the frontend's `pathKey`: slashes, no trailing slash, and
+/// case-insensitive for Windows drive and UNC paths.
+fn project_path_key(path: &str) -> String {
+    let slashed = path.replace('\\', "/");
+    let trimmed = slashed.trim_end_matches('/');
+    let trimmed = if trimmed.is_empty() { "/" } else { trimmed };
+    let bytes = trimmed.as_bytes();
+    let windows = (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
+        || trimmed.starts_with("//");
+    if windows {
+        trimmed.to_lowercase()
+    } else {
+        trimmed.to_owned()
+    }
 }
 
 fn hash_valid(value: &str) -> bool {

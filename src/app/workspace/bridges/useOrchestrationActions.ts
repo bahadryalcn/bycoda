@@ -8,7 +8,6 @@ import {
 } from "../../../features/orchestration/model/orchestrationPlan";
 import { sessionsRef, setSessions } from "../../../features/sessions/model/sessionsStore";
 import { orchestrator } from "../../../features/orchestration/model/orchestration";
-import { upsertSession } from "../../../features/sessions/data/sessionStore";
 
 export interface OrchestrationActionsDeps {
   onOpenApprovalSession: (sessionId: string) => Promise<boolean>;
@@ -75,12 +74,7 @@ export function useOrchestrationActions({
             throw new Error(
               "The lead model has changed. Switch back to the model shown on this card, or generate a new proposal.",
             );
-          const starting = updateOrchestrationCard(leadId, blockId, {
-            ...proposal,
-            status: "starting",
-          })!;
-          // Save the edited card before anything can execute.
-          await upsertSession(starting);
+          updateOrchestrationCard(leadId, blockId, { ...proposal, status: "starting" });
           await orchestrator.startApproved(leadId, blockId, proposal);
           updateOrchestrationCard(leadId, blockId, {
             ...proposal,
