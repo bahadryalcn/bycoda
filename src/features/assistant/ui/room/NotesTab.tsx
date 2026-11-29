@@ -278,6 +278,7 @@ export function NotesTab({ snapshot }: { snapshot: AssistantSnapshot }) {
               <EmptyState
                 context="panel"
                 kind="empty"
+                illustration="no-notes"
                 title={t("No notes yet")}
                 description={t("Notes the assistant takes and notes you add appear here.")}
               />

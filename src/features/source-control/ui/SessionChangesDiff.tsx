@@ -264,6 +264,7 @@ export function SessionChangesDiff({ cwd, sessionId, focusPath }: Props) {
         <FailureState
           key="load-error"
           context="panel"
+          illustration="load-failed"
           title={t("Couldn’t load session changes")}
           error={error}
           onRetry={reload}
@@ -282,7 +283,7 @@ export function SessionChangesDiff({ cwd, sessionId, focusPath }: Props) {
         <div className="flex min-h-0 flex-1 flex-col">
           <EmptyState
             context="panel"
-            illustration="inbox-empty"
+            illustration="clean-tree"
             title={t("No session changes")}
             description={t("Files this session edits appear here for review.")}
           />

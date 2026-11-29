@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { HostStore } from "../../store";
 import type { AssistantJob } from "../../../src/shared/model/host-contracts/assistant";
-import type { HostGoal } from "../../../src/features/tasks/model/hostGoals";
+import type { HostEpic } from "../../../src/features/tasks/model/hostEpics";
 import type { HostTask } from "../../../src/features/tasks/model/hostTasks";
-import { assertAssistantGoalProjects } from "../work/assistant-job-scope";
+import { assertAssistantEpicProjects } from "../work/assistant-job-scope";
 import { assistantJobProjectIds } from "../../../src/shared/model/assistantProjects";
 import {
   AssistantOwnerQuestionAskSchema,
@@ -76,7 +76,7 @@ export class HostAssistantOwnerQuestions {
     if (
       !job ||
       job.kind === "quick" ||
-      job.goalId !== `assistant-${job.id}` ||
+      job.epicId !== `assistant-${job.id}` ||
       ["done", "failed", "cancelled", "paused"].includes(job.status) ||
       job.pendingTaskDeletion ||
       job.awaitingOwnerRestart
@@ -84,36 +84,36 @@ export class HostAssistantOwnerQuestions {
       throw new Error(
         "Only a current project job assigned to this assistant can request a decision.",
       );
-    const goalRow = await this.store.db
+    const epicRow = await this.store.db
       .prepare("SELECT value FROM goals WHERE id=?")
-      .get(job.goalId);
-    if (!goalRow) throw new Error("The canonical assistant goal is unavailable.");
-    const goal = JSON.parse(goalRow.value) as HostGoal;
-    assertAssistantGoalProjects(job, goal);
-    if (goal.awaitingOwnerRestart || ["done", "cancelled"].includes(goal.status))
-      throw new Error("The original goal no longer accepts this decision.");
+      .get(job.epicId);
+    if (!epicRow) throw new Error("The canonical assistant epic is unavailable.");
+    const epic = JSON.parse(epicRow.value) as HostEpic;
+    assertAssistantEpicProjects(job, epic);
+    if (epic.awaitingOwnerRestart || ["done", "cancelled"].includes(epic.status))
+      throw new Error("The original epic no longer accepts this decision.");
     const rows = await this.store.db
         .prepare("SELECT value FROM tasks WHERE json_extract(value,'$.goalId')=? ORDER BY id")
-        .all(goal.id),
+        .all(epic.id),
       tasks = rows.map((row) => JSON.parse(row.value) as HostTask),
       projects = assistantJobProjectIds(job);
     if (
-      new Set(goal.taskIds).size !== goal.taskIds.length ||
-      tasks.length !== goal.taskIds.length ||
-      tasks.some((task) => !goal.taskIds.includes(task.id) || !projects.includes(task.projectId))
+      new Set(epic.taskIds).size !== epic.taskIds.length ||
+      tasks.length !== epic.taskIds.length ||
+      tasks.some((task) => !epic.taskIds.includes(task.id) || !projects.includes(task.projectId))
     )
-      throw new Error("The actual goal/task scope changed; review its canonical records.");
+      throw new Error("The actual epic/task scope changed; review its canonical records.");
     for (const id of projects) await this.store.project(id);
     const sessionSources = [
-      ...(goal.plannerSessionId
-        ? [{ id: goal.plannerSessionId, runId: goal.plannerRunId, projectId: goal.leadProjectId }]
+      ...(epic.plannerSessionId
+        ? [{ id: epic.plannerSessionId, runId: epic.plannerRunId, projectId: epic.leadProjectId }]
         : []),
-      ...(goal.finalAcceptance?.sessionId
+      ...(epic.finalAcceptance?.sessionId
         ? [
             {
-              id: goal.finalAcceptance.sessionId,
-              runId: goal.finalAcceptance.runId,
-              projectId: goal.leadProjectId,
+              id: epic.finalAcceptance.sessionId,
+              runId: epic.finalAcceptance.runId,
+              projectId: epic.leadProjectId,
             },
           ]
         : []),
@@ -150,16 +150,16 @@ export class HostAssistantOwnerQuestions {
       projectIds: projects,
       sourceToken: hash({
         jobId,
-        goalId: goal.id,
-        goalPrompt: hash(goal.prompt),
-        harness: goal.harness,
-        model: goal.model,
-        modelSettings: goal.modelSettings,
-        plannerExecution: goal.plannerExecution,
-        runtimeMode: goal.runtimeMode,
+        epicId: epic.id,
+        epicPrompt: hash(epic.prompt),
+        harness: epic.harness,
+        model: epic.model,
+        modelSettings: epic.modelSettings,
+        plannerExecution: epic.plannerExecution,
+        runtimeMode: epic.runtimeMode,
         projectIds: projects,
-        leadProjectId: goal.leadProjectId,
-        taskIds: [...goal.taskIds].sort(),
+        leadProjectId: epic.leadProjectId,
+        taskIds: [...epic.taskIds].sort(),
         tasks: tasks.map((task) => ({
           id: task.id,
           projectId: task.projectId,

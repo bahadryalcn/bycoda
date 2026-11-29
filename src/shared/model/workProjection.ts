@@ -9,7 +9,7 @@ import {
 
 /**
  * The one status projection: where a piece of work stands (`phase`) and, when it is stopped or
- * waiting, why (`stop`, `wait`). Task cards, goals, automation occurrences, the assistant's
+ * waiting, why (`stop`, `wait`). Task cards, epics, automation occurrences, the assistant's
  * tracked-work reader and voice status answers all read it; none derives its own state.
  */
 
@@ -55,24 +55,24 @@ export function projectTask(task: TaskStopSummaryInput): WorkProjection {
     : { phase, wait: summary };
 }
 
-/** A goal as the projection reads it. */
-export type GoalProjectionInput = {
+/** An epic as the projection reads it. */
+export type EpicProjectionInput = {
   status: "planning" | "awaiting-approval" | "running" | "done" | "blocked" | "cancelled";
   error?: string;
   planError?: string;
   unstoppedTaskIds?: readonly string[];
 };
 
-/** Phase of a goal from its own status and its tasks; a blocked goal shows its first blocked task's stop. */
-export function projectGoal(
-  goal: GoalProjectionInput,
+/** Phase of an epic from its own status and its tasks; a blocked epic shows its first blocked task's stop. */
+export function projectEpic(
+  epic: EpicProjectionInput,
   tasks: readonly TaskStopSummaryInput[],
 ): WorkProjection {
-  switch (goal.status) {
+  switch (epic.status) {
     case "done":
       return { phase: "done" };
     case "cancelled":
-      if (!goal.unstoppedTaskIds?.length) return { phase: "cancelled" };
+      if (!epic.unstoppedTaskIds?.length) return { phase: "cancelled" };
       return {
         phase: "stopped",
         stop: {
@@ -94,7 +94,7 @@ export function projectGoal(
         stop: {
           code: "unrecorded",
           title: t("Blocked"),
-          reason: firstSentence(goal.error ?? goal.planError),
+          reason: firstSentence(epic.error ?? epic.planError),
           tone: "danger",
         },
       };
@@ -108,7 +108,7 @@ export function projectGoal(
   }
 }
 
-/** A Room job as the projection reads it; the job's own status, never its goal's tasks. */
+/** A Room job as the projection reads it; the job's own status, never its epic's tasks. */
 export type JobProjectionInput = {
   status:
     | "queued"
@@ -208,8 +208,8 @@ export function automationRunStatusOf(
 
 type ProgressTask = { id: string; title: string; status: string; dependsOn?: string[] };
 
-/** Array consumers only need to index this goal, rather than the archive. */
-function indexGoalTasks<T extends { id: string }>(ids: readonly string[], all: readonly T[]) {
+/** Array consumers only need to index this epic, rather than the archive. */
+function indexEpicTasks<T extends { id: string }>(ids: readonly string[], all: readonly T[]) {
   const wanted = new Set(ids);
   const byId = new Map<string, T>();
   for (const task of all) {
@@ -249,13 +249,13 @@ export function summaryPopulation<T extends SummaryPopulationTask>(
   };
 }
 
-/** How far a goal's tasks have got. */
-export function goalProgress(
-  goal: { taskIds: readonly string[] },
+/** How far an epic's tasks have got. */
+export function epicProgress(
+  epic: { taskIds: readonly string[] },
   tasks: readonly { id: string; status: string }[],
 ): { done: number; total: number } {
-  const byId = indexGoalTasks(goal.taskIds, tasks);
-  const own = goal.taskIds.flatMap((id) => {
+  const byId = indexEpicTasks(epic.taskIds, tasks);
+  const own = epic.taskIds.flatMap((id) => {
     const task = byId.get(id);
     return task ? [task] : [];
   });
@@ -265,26 +265,26 @@ export function goalProgress(
   };
 }
 
-/** Where a goal that has tasks stands: done once every task is done; blocked
+/** Where an epic that has tasks stands: done once every task is done; blocked
  * while some task is blocked and none can make progress, i.e. nothing runs,
  * waits in review, or waits in the queue on dependencies that can still
  * finish; running otherwise. */
-export function goalStateFromTasks(
-  goal: { taskIds: readonly string[] },
+export function epicStateFromTasks(
+  epic: { taskIds: readonly string[] },
   all: readonly ProgressTask[] | ReadonlyMap<string, ProgressTask>,
 ): { status: "running" | "done" | "blocked"; error?: string } {
   const byId: ReadonlyMap<string, ProgressTask> = Array.isArray(all)
-    ? indexGoalTasks(goal.taskIds, all)
+    ? indexEpicTasks(epic.taskIds, all)
     : (all as ReadonlyMap<string, ProgressTask>);
   let dependencies = byId;
-  const tasks = goal.taskIds.flatMap((id) => {
+  const tasks = epic.taskIds.flatMap((id) => {
     const task = byId.get(id);
     return task ? [task] : [];
   });
   if (tasks.length === 0)
     return {
       status: "blocked",
-      error: "All of this goal’s tasks were deleted.",
+      error: "All of this epic’s tasks were deleted.",
     };
   if (tasks.every((task) => task.status === "done")) return { status: "done" };
   const blocked = tasks.filter((task) => task.status === "blocked");
@@ -300,7 +300,7 @@ export function goalStateFromTasks(
     if (seen.has(task.id)) return true;
     seen.add(task.id);
     const result = (task.dependsOn ?? []).some((id) => {
-      // Cross-goal dependencies need the complete pass index. Array callers
+      // Cross-epic dependencies need the complete pass index. Array callers
       // build it lazily once; host callers already supply that complete index.
       if (!dependencies.has(id) && dependencies === byId && Array.isArray(all))
         dependencies = new Map(all.map((entry) => [entry.id, entry]));

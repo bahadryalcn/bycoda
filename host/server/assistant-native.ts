@@ -26,7 +26,7 @@ import { AssistantObservationPages } from "../assistant/observations/assistant-o
 import { installAssistantObservationProducers } from "../assistant/observations/assistant-observation-producers";
 import {
   AssistantObservationProjectPages,
-  collectGoalObservationProjects,
+  collectEpicObservationProjects,
 } from "../assistant/observations/assistant-observation-project-pages";
 import { observationRoomConsumer } from "../assistant/observations/assistant-observation-tools";
 import { createRoomBrowserTools } from "../assistant/room/assistant-room-browser";
@@ -436,19 +436,19 @@ export function createAssistantNativeRuntime(
           snapshot.coverage[0] !== selected
         )
           throw new Error("Observation page project provenance is unavailable.");
-        const goalProofs =
+        const epicProofs =
           selected === "goal"
-            ? await collectGoalObservationProjects(dependencies.engine.store, source.projectId)
+            ? await collectEpicObservationProjects(dependencies.engine.store, source.projectId)
             : undefined;
         if (
-          goalProofs?.some(
+          epicProofs?.some(
             (expected) =>
               !projectProofs.some(
                 (actual) => actual.projectId === expected.projectId && actual.cwd === expected.cwd,
               ),
           )
         )
-          throw new Error("Goal observation disclosure scope changed.");
+          throw new Error("Epic observation disclosure scope changed.");
         await observationProjectPages.delivered(
           {
             threadId,
@@ -460,7 +460,7 @@ export function createAssistantNativeRuntime(
           Number(snapshot.offset),
           Number(snapshot.nextOffset),
           valid,
-          goalProofs,
+          epicProofs,
         );
         continue;
       }

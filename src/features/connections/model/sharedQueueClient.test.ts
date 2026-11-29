@@ -5,7 +5,11 @@ import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import { SessionQueues } from "../../../../host/sessions/session-queue";
 import { invoke } from "@tauri-apps/api/core";
-import { SharedQueueClient, type QueueTransport } from "./sharedQueueClient";
+import {
+  pruneDeadWindowQueues,
+  SharedQueueClient,
+  type QueueTransport,
+} from "./sharedQueueClient";
 import type { Attachment } from "../../sessions/model/session";
 import {
   queuePayloads,
@@ -14,12 +18,14 @@ import {
   type QueuePayloadStore,
 } from "./sharedQueuePayloads";
 import {
-  refreshLiveDesktopInstances,
-  setQueueStorageOwner,
-  STORAGE_FULL_MESSAGE,
-  sweepQueueStorage,
-  writeQueueStorage,
-} from "./sharedQueueStorage";
+  createMemoryDurableStore,
+  type DurableClientStore,
+} from "./durableClientStore";
+const durable = vi.hoisted(() => ({ store: undefined as unknown as DurableClientStore }));
+vi.mock("./durableClientStore", async (original) => ({
+  ...(await original<typeof import("./durableClientStore")>()),
+  durableClientStore: () => durable.store,
+}));
 import { mergeQueueChange, QUEUE_LEASE_TTL_MS, type SharedQueue } from "./sharedQueue";
 // These queue fixtures contain no persisted remote command attachments. Durable
 // outbox inventories have their own transaction/recovery regression suites.
@@ -64,7 +70,9 @@ afterEach(async () => {
 });
 
 const message = (id: string, text = id) => ({ id, text, attachments: [] });
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  durable.store = createMemoryDurableStore();
+});
 function fixture() {
   let queue: SharedQueue = { messages: [], revision: 0 };
   let offline = false;
@@ -288,7 +296,7 @@ it("reconciles a superseded attachment export without adopting its stale cache",
     attachmentOwnerId("desktop-queue", "attachment-chat"),
     request,
   );
-  expect(scope.claimId("stale-file")).toBeUndefined();
+  expect(await scope.claimId("stale-file")).toBeUndefined();
   expect(client.snapshot().queue.messages.map((row) => row.id)).toEqual(["a"]);
 });
 
@@ -753,8 +761,7 @@ describe("acknowledgement replay", () => {
         new SharedQueueClient("machine", "host", "chat", id, request, async (_m, files) => files),
     };
   }
-  const sendKey = (id: string) =>
-    `bycoda:shared-queue:v2:${JSON.stringify(["host", "chat", id])}:send`;
+  const sendKey = (id: string) => `${JSON.stringify(["host", "chat", id])}:send`;
   const twoRows = (queue: { messages: unknown[] }) => ({
     ...queue,
     messages: [waitingRow("a"), waitingRow("b")],
@@ -834,7 +841,100 @@ describe("acknowledgement replay", () => {
     await restarted.initialize();
     expect(restarted.snapshot().error).toBeUndefined();
     expect(restarted.snapshot().recovery).toBeUndefined();
-    expect(localStorage.getItem(sendKey("desktop:win"))).toBeNull();
+    expect(await durable.store.read(sendKey("desktop:win"))).toBeUndefined();
+  });
+
+  it("makes the send journal durable before the claim request reaches the host", async () => {
+    const host = lossyHost();
+    const client = host.client("desktop:win");
+    await client.initialize();
+    client.update(twoRows);
+    await client.sync();
+    const order: string[] = [];
+    const write = durable.store.write.bind(durable.store);
+    vi.spyOn(durable.store, "write").mockImplementation(async (key, value, version) => {
+      const next = await write(key, value, version);
+      if (key === sendKey("desktop:win")) order.push("journal");
+      return next;
+    });
+    const serve = host.queues.serve.bind(host.queues);
+    vi.spyOn(host.queues, "serve").mockImplementation((...args: Parameters<typeof serve>) => {
+      if (args[0] === "claim") order.push("claim");
+      return serve(...args);
+    });
+    await client.claim("a", false);
+    expect(order.slice(0, 2)).toEqual(["journal", "claim"]);
+  });
+
+  it("retries a journal delete that failed on the next sync", async () => {
+    const host = lossyHost();
+    const client = host.client("desktop:win");
+    await client.initialize();
+    client.update(twoRows);
+    await client.sync();
+    const token = await client.claim("a", false);
+    const real = durable.store.write.bind(durable.store);
+    let failed = false;
+    vi.spyOn(durable.store, "write").mockImplementation(async (key, value, version) => {
+      if (key === sendKey("desktop:win") && value === null && !failed) {
+        failed = true;
+        throw new Error("disk busy");
+      }
+      return real(key, value, version);
+    });
+    await client.finish(token!, true);
+    expect(failed).toBe(true);
+    expect(await durable.store.read(sendKey("desktop:win"))).toBeDefined();
+    await client.sync(true);
+    expect(await durable.store.read(sendKey("desktop:win"))).toBeUndefined();
+  });
+
+  it("keeps a known verdict when its journal write fails, instead of reporting an unknown delivery", async () => {
+    const host = lossyHost();
+    const client = host.client("desktop:win");
+    await client.initialize();
+    client.update(twoRows);
+    await client.sync();
+    const token = await client.claim("a", false);
+    const real = durable.store.write.bind(durable.store);
+    let failed = false;
+    vi.spyOn(durable.store, "write").mockImplementation(async (key, value, version) => {
+      if (
+        key === sendKey("desktop:win") &&
+        (value as { accepted?: boolean } | null)?.accepted === true &&
+        !failed
+      ) {
+        failed = true;
+        throw new Error("disk busy");
+      }
+      return real(key, value, version);
+    });
+    await expect(client.finish(token!, true)).rejects.toThrow("disk busy");
+    await client.sync(true);
+    expect(client.snapshot().recovery).toBeUndefined();
+    expect(client.snapshot().error).toBeUndefined();
+    expect((await host.queues.get("chat")).messages.map((row) => row.id)).toEqual(["b"]);
+  });
+
+  it("does not keep a pre-claim journal in memory when its write fails", async () => {
+    const host = lossyHost();
+    const client = host.client("desktop:win");
+    await client.initialize();
+    client.update(twoRows);
+    await client.sync();
+    const real = durable.store.write.bind(durable.store);
+    let failed = false;
+    vi.spyOn(durable.store, "write").mockImplementation(async (key, value, version) => {
+      if (key === sendKey("desktop:win") && !failed) {
+        failed = true;
+        throw new Error("disk busy");
+      }
+      return real(key, value, version);
+    });
+    await expect(client.claim("a", false)).rejects.toThrow("disk busy");
+    expect((await host.queues.get("chat")).claim).toBeUndefined();
+    await client.sync(true);
+    expect(client.snapshot().recovery).toBeUndefined();
   });
 
   it("takes the queue over from a live holder on request, without changing it", async () => {
@@ -1000,64 +1100,40 @@ describe("drain lease", () => {
   });
 });
 
-describe("desktop window storage", () => {
-  beforeEach(() => localStorage.clear());
-  it("keeps one saved queue per window, and hands the old shared one to the first window that starts", async () => {
-    const f = fixture();
-    const oldKey = `bycoda:shared-queue:v1:${JSON.stringify(["host", "chat", "desktop"])}`;
-    const saved = { base: { messages: [], revision: 0 }, desired: { messages: [message("kept")] } };
-    localStorage.setItem(oldKey, JSON.stringify(saved));
-    const first = f.client("desktop:one");
-    expect(first.snapshot().queue.messages).toEqual([message("kept")]);
-    // A second window does not read the first one's pending edits.
-    const second = f.client("desktop:two");
-    expect(second.snapshot().queue.messages).toEqual([]);
-  });
+describe("durable queue record", () => {
+  const recordKey = (id: string, session = "chat") => JSON.stringify(["host", session, id]);
+  const saved = async (id: string) =>
+    (await durable.store.read<{ base: SharedQueue; desired: SharedQueue }>(recordKey(id)))?.value;
 
-  const oldKey = `bycoda:shared-queue:v1:${JSON.stringify(["host", "chat", "desktop"])}`;
-  const v2Key = (id: string) => `bycoda:shared-queue:v2:${JSON.stringify(["host", "chat", id])}`;
-  const savedOld = {
-    base: { messages: [], revision: 0 },
-    desired: { messages: [message("kept")] },
-  };
-  const journalOld = { token: "t", clientId: "desktop", accepted: null };
-
-  it("moves an unmarked old queue and send journal to the first window and removes the old keys", async () => {
-    const f = fixture();
-    localStorage.setItem(oldKey, JSON.stringify(savedOld));
-    localStorage.setItem(`${oldKey}:send`, JSON.stringify(journalOld));
-    f.client("desktop:one");
-    f.client("desktop:two");
-    for (const suffix of ["", ":send", ":adopted"])
-      expect(localStorage.getItem(oldKey + suffix)).toBeNull();
-    expect(localStorage.getItem(v2Key("desktop:one"))).toEqual(JSON.stringify(savedOld));
-    expect(localStorage.getItem(`${v2Key("desktop:one")}:send`)).toEqual(
-      JSON.stringify(journalOld),
-    );
-    expect(localStorage.getItem(v2Key("desktop:two"))).toBeNull();
-  });
-
-  it("never copies an old record an earlier build already marked as adopted", async () => {
-    const f = fixture();
-    localStorage.setItem(oldKey, JSON.stringify(savedOld));
-    localStorage.setItem(`${oldKey}:send`, JSON.stringify(journalOld));
-    localStorage.setItem(`${oldKey}:adopted`, "desktop:previous");
-    const other = f.client("desktop:other");
-    expect(other.snapshot().queue.messages).toEqual([]);
-    expect(localStorage.getItem(v2Key("desktop:other"))).toBeNull();
-    expect(localStorage.getItem(`${v2Key("desktop:other")}:send`)).toBeNull();
-    for (const suffix of ["", ":send", ":adopted"])
-      expect(localStorage.getItem(oldKey + suffix)).toBeNull();
-  });
-
-  it("keeps non-desktop clients on their own v1 key", async () => {
+  it("keeps non-desktop clients on their own key", async () => {
     const f = fixture();
     const client = f.client("remote:abc");
     await client.initialize();
+    f.offline(true);
     client.update((queue) => enqueueRemoteMessage(queue, message("r")));
-    expect(
-      localStorage.getItem(`bycoda:shared-queue:v1:${JSON.stringify(["host", "chat", "remote"])}`),
-    ).not.toBeNull();
+    await client.sync().catch(() => {});
+    expect(await durable.store.read(recordKey("remote"))).toBeDefined();
+    expect(await durable.store.read(recordKey("remote:abc"))).toBeUndefined();
+  });
+
+  it("keeps one saved queue per window and loads it only when the window initializes", async () => {
+    const f = fixture();
+    const first = f.client("desktop:one");
+    await first.initialize();
+    f.offline(true);
+    first.update((queue) => enqueueRemoteMessage(queue, message("kept")));
+    await first.sync().catch(() => {});
+    const restarted = f.client("desktop:one");
+    expect(restarted.snapshot()).toMatchObject({ loaded: false, queue: { messages: [] } });
+    f.offline(false);
+    await restarted.initialize();
+    expect(restarted.snapshot().queue.messages.map((row) => row.id)).toEqual(["kept"]);
+    // A second window does not read the first one's pending edits.
+    const second = f.client("desktop:two");
+    await second.initialize();
+    expect(f.queue().messages.map((row) => row.id)).toEqual(["kept"]);
+    expect(second.snapshot().queue.messages.map((row) => row.id)).toEqual(["kept"]);
+    expect(JSON.stringify(await saved("desktop:one"))).toContain("kept");
   });
 
   it("saves the host copy without attachment bytes", async () => {
@@ -1069,58 +1145,146 @@ describe("desktop window storage", () => {
     } as SharedQueue);
     const client = f.client("desktop:win");
     await client.initialize();
-    const saved = JSON.parse(
-      localStorage.getItem(
-        `bycoda:shared-queue:v2:${JSON.stringify(["host", "chat", "desktop:win"])}`,
-      )!,
-    );
-    expect(saved.base.messages[0].attachments[0]).toEqual({ ...file, path: "/p/a.png" });
-  });
-});
-
-describe("a full local storage", () => {
-  const key = (session: string, id: string) =>
-    `bycoda:shared-queue:v2:${JSON.stringify(["host", session, id])}`;
-  const empty = { base: { messages: [], revision: 1 }, desired: { messages: [] } };
-  const held = {
-    base: { messages: [message("m")], revision: 1 },
-    desired: { messages: [message("m")] },
-  };
-  const dirty = {
-    base: { messages: [], revision: 1 },
-    desired: { messages: [message("unsent")] },
-  };
-  /** A store whose only free space is what `occupied` holds: writes fail while it exists. */
-  function fullWhile(occupied: string | null) {
-    const real = Storage.prototype.setItem;
-    return vi.spyOn(localStorage, "setItem").mockImplementation((name, value) => {
-      if (name.startsWith("bycoda:shared-queue:") && (!occupied || localStorage.getItem(occupied)))
-        throw new DOMException("quota", "QuotaExceededError");
-      real.call(localStorage, name, value);
-    });
-  }
-
-  it("sweeps empty records and retries the write once", () => {
-    const stale = key("gone", "desktop:old");
-    localStorage.setItem(stale, JSON.stringify(empty));
-    const spy = fullWhile(stale);
-    writeQueueStorage(key("chat", "desktop:win"), "{}");
-    spy.mockRestore();
-    expect(localStorage.getItem(stale)).toBeNull();
-    expect(localStorage.getItem(key("chat", "desktop:win"))).toBe("{}");
+    f.offline(true);
+    client.update((queue) => enqueueRemoteMessage(queue, message("b")));
+    await client.sync().catch(() => {});
+    const record = await saved("desktop:win");
+    expect(record?.base.messages[0].attachments[0]).toEqual({ ...file, path: "/p/a.png" });
   });
 
-  it("explains a store that is still full, keeping the quota error name", () => {
-    const spy = fullWhile(null);
-    let caught: Error | undefined;
+  it("keeps the record as the baseline once the host holds the same queue", async () => {
+    const f = fixture();
+    const client = f.client("desktop:win");
+    await client.initialize();
+    f.offline(true);
+    client.update((queue) => enqueueRemoteMessage(queue, message("a")));
+    await client.sync().catch(() => {});
+    expect((await saved("desktop:win"))?.desired.messages).toHaveLength(1);
+    f.offline(false);
+    await client.sync();
+    const record = await saved("desktop:win");
+    expect(record?.base.messages.map((row) => row.id)).toEqual(["a"]);
+    expect(record?.desired.messages.map((row) => row.id)).toEqual(["a"]);
+  });
+
+  it("writes nothing when a poll changes nothing", async () => {
+    const f = fixture();
+    const client = f.client("desktop:win");
+    await client.initialize();
+    client.update((queue) => enqueueRemoteMessage(queue, message("a")));
+    await client.sync();
+    const write = vi.spyOn(durable.store, "write");
+    await client.sync();
+    await client.sync();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing when a poll of a leasing host only moves its clock and lease", async () => {
+    vi.useFakeTimers();
     try {
-      writeQueueStorage(key("chat", "desktop:win"), "{}");
-    } catch (error) {
-      caught = error as Error;
+      const host = leasedHost();
+      const client = host.client("desktop:win");
+      await client.initialize();
+      client.update((queue) => ({ ...queue, messages: [waitingRow("a")], status: "active" }));
+      await client.sync();
+      const write = vi.spyOn(durable.store, "write");
+      host.clock.at += 10_000;
+      await client.sync();
+      host.clock.at += 10_000;
+      await client.sync();
+      expect(write).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
     }
-    spy.mockRestore();
-    expect(caught?.name).toBe("QuotaExceededError");
-    expect(caught?.message).toBe(STORAGE_FULL_MESSAGE);
+  });
+
+  it("prunes the clean records of dead hidden windows and nothing else", async () => {
+    localStorage.clear();
+    const instance = (label: string, id: string) =>
+      localStorage.setItem(`bycoda:desktop-instance:v1:${label}`, id);
+    instance("quick-session-live", "livewin");
+    instance("quick-session-gone", "deadwin");
+    instance("main", "mainwin");
+    const clean = { base: { messages: [], revision: 1 }, desired: { messages: [] } };
+    const dirty = { ...clean, desired: { messages: [message("unsent")] } };
+    const put = (owner: string, value: object, session = "chat") =>
+      durable.store.write(JSON.stringify(["host", session, `desktop:${owner}`]), value, undefined);
+    await put("deadwin", clean);
+    await put("orphan", clean, "s2");
+    await put("deadwin", dirty, "s3");
+    await put("deadwin", clean, "s4");
+    await durable.store.write(
+      `${JSON.stringify(["host", "s4", "desktop:deadwin"])}:send`,
+      { id: "x", clientId: "desktop:deadwin", accepted: null },
+      undefined,
+    );
+    await put("livewin", clean, "s5");
+    await put("mainwin", clean, "s6");
+    await expect(pruneDeadWindowQueues(undefined)).resolves.toBe(0);
+    expect(await durable.store.list("")).toHaveLength(7);
+    await expect(pruneDeadWindowQueues(["quick-session-live"])).resolves.toBe(2);
+    const left = (await durable.store.list<object>("")).map((entry) => entry.key).sort();
+    expect(left).toEqual(
+      [
+        JSON.stringify(["host", "s3", "desktop:deadwin"]),
+        JSON.stringify(["host", "s4", "desktop:deadwin"]),
+        `${JSON.stringify(["host", "s4", "desktop:deadwin"])}:send`,
+        JSON.stringify(["host", "s5", "desktop:livewin"]),
+        JSON.stringify(["host", "s6", "desktop:mainwin"]),
+      ].sort(),
+    );
+    expect(localStorage.getItem("bycoda:desktop-instance:v1:quick-session-gone")).toBeNull();
+    expect(localStorage.getItem("bycoda:desktop-instance:v1:main")).toBe("mainwin");
+    expect(localStorage.getItem("bycoda:desktop-instance:v1:quick-session-live")).toBe("livewin");
+  });
+
+  it("holds the sync and shows the reason when the record cannot be saved, then retries", async () => {
+    const f = fixture();
+    const client = f.client("desktop:win");
+    await client.initialize();
+    const write = vi.spyOn(durable.store, "write").mockRejectedValue(new Error("disk full"));
+    // Write-behind: the row is accepted, nothing reaches the host before it is durable.
+    expect(client.update((queue) => enqueueRemoteMessage(queue, message("a")))).toBe(true);
+    await expect(client.sync()).rejects.toThrow(/Could not save the queued message.*disk full/);
+    expect(client.snapshot().queue.messages.map((row) => row.id)).toEqual(["a"]);
+    expect(client.snapshot().error).toMatch(/Could not save the queued message/);
+    expect(f.queue().messages).toEqual([]);
+    write.mockRestore();
+    await client.retry();
+    expect(f.queue().messages.map((row) => row.id)).toEqual(["a"]);
+    expect(client.snapshot().error).toBeUndefined();
+  });
+
+  it("still loads the queue when the attachment ledger cannot be written", async () => {
+    const environment = "ledger-full-host";
+    recordRemoteCapabilities(environment, [ATTACHMENT_OWNERSHIP_CAPABILITY]);
+    const calls: string[] = [];
+    const request: QueueTransport = async (method) => {
+      calls.push(method);
+      if (method === "attachments.claims") return { claims: [] } as never;
+      if (method.startsWith("attachments.")) return undefined as never;
+      return structuredClone({ messages: [message("a")], revision: 1 }) as never;
+    };
+    const full: DurableClientStore = {
+      ...createMemoryDurableStore(),
+      write: async () => {
+        throw new Error("ledger full");
+      },
+    };
+    attachmentOwnershipScope(
+      "machine",
+      environment,
+      attachmentOwnerId("desktop-queue", "chat"),
+      request,
+      full,
+    );
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const client = new SharedQueueClient("machine", environment, "chat", "desktop:win", request);
+    await client.initialize();
+    expect(client.snapshot().loaded).toBe(true);
+    expect(client.snapshot().error).toBeUndefined();
+    expect(client.snapshot().queue.messages.map((row) => row.id)).toEqual(["a"]);
+    expect(calls.some((method) => method.endsWith(".release"))).toBe(false);
   });
 
   it("does not pause the queue when a write was applied but its reply was lost", async () => {
@@ -1158,38 +1322,6 @@ describe("a full local storage", () => {
     expect(client.snapshot().error).toBeUndefined();
     expect(client.snapshot().queue.status).not.toBe("paused");
     expect(client.snapshot().queue.messages.map((row) => row.id)).toEqual(["a"]);
-  });
-
-  it("never sweeps a record with queued edits, an unsettled send, or a live queue", async () => {
-    setQueueStorageOwner({ hasSession: (id) => id === "chat", clientId: "desktop:own" });
-    await refreshLiveDesktopInstances("desktop:own");
-    localStorage.setItem(key("chat", "desktop:own"), JSON.stringify(held));
-    localStorage.setItem(key("other", "desktop:dead"), JSON.stringify(dirty));
-    localStorage.setItem(key("other2", "desktop:dead"), JSON.stringify(empty));
-    localStorage.setItem(`${key("other2", "desktop:dead")}:send`, JSON.stringify({ id: "x" }));
-    localStorage.setItem(key("other3", "desktop:dead"), JSON.stringify(held));
-    localStorage.setItem(key("gone", "desktop:own"), JSON.stringify(held));
-    const ledger = (id: string, ledger: object) =>
-      localStorage.setItem(
-        `bycoda:attachment-ownership:v1:${JSON.stringify(["scope", id])}`,
-        JSON.stringify(ledger),
-      );
-    ledger("retired", { held: [], sources: { queue: [] }, releases: [], claims: {} });
-    ledger("busy", { held: ["f"], sources: {}, releases: [], claims: {} });
-    sweepQueueStorage();
-    // Edits not yet on the host and an unsettled send survive.
-    expect(localStorage.getItem(key("other", "desktop:dead"))).not.toBeNull();
-    expect(localStorage.getItem(key("other2", "desktop:dead"))).not.toBeNull();
-    // A live session's queue in this window survives.
-    expect(localStorage.getItem(key("chat", "desktop:own"))).not.toBeNull();
-    // A window that no longer exists and a session that is gone: the host holds the copy.
-    expect(localStorage.getItem(key("other3", "desktop:dead"))).toBeNull();
-    expect(localStorage.getItem(key("gone", "desktop:own"))).toBeNull();
-    const ledgerKey = (id: string) =>
-      `bycoda:attachment-ownership:v1:${JSON.stringify(["scope", id])}`;
-    expect(localStorage.getItem(ledgerKey("retired"))).toBeNull();
-    expect(localStorage.getItem(ledgerKey("busy"))).not.toBeNull();
-    setQueueStorageOwner(undefined);
   });
 });
 
@@ -1355,9 +1487,10 @@ it("reports a conversation the host does not store as absent, except while a sen
   expect(offline.absent()).toBe(false);
 
   // A claim was written before the host forgot the conversation: its outcome is still owed.
-  localStorage.setItem(
-    `bycoda:shared-queue:v2:${JSON.stringify(["host", "claimed-chat", "desktop:a"])}:send`,
-    JSON.stringify({ id: "a", clientId: "desktop:a", accepted: false, held: false }),
+  await durable.store.write(
+    `${JSON.stringify(["host", "claimed-chat", "desktop:a"])}:send`,
+    { id: "a", clientId: "desktop:a", accepted: false, held: false },
+    undefined,
   );
   const claimed = new SharedQueueClient("machine", "host", "claimed-chat", "desktop:a", unknown);
   await claimed.initialize();
@@ -1367,6 +1500,9 @@ it("reports a conversation the host does not store as absent, except while a sen
 
 describe("pasted images of queued messages", () => {
   const owner = (id: string) => `bycoda:shared-queue:v2:${JSON.stringify(["host", "chat", id])}`;
+  /** The saved record of a window, as the durable store holds it. */
+  const savedRecord = async (id: string) =>
+    (await durable.store.read<{ desired: { messages: { attachments: object[] }[] } }>(JSON.stringify(["host", "chat", id])))?.value;
   const paste = (id: string, data: string) => ({
     id,
     name: `${id}.png`,
@@ -1413,13 +1549,13 @@ describe("pasted images of queued messages", () => {
     return client;
   }
 
-  it("keeps a 6 MB paste out of localStorage and restores it after a restart", async () => {
+  it("keeps a 6 MB paste out of the saved record and restores it after a restart", async () => {
     const payloads = memoryStore();
     const f = fixture();
     const big = "A".repeat(6_000_000);
     await pasted(f, big);
     await vi.waitFor(() => expect(payloads.rows.get(`${owner("desktop:win")}|img`)).toBe(big));
-    const raw = localStorage.getItem(owner("desktop:win"))!;
+    const raw = JSON.stringify(await savedRecord("desktop:win"));
     expect(raw.length).toBeLessThan(20_000);
     expect(JSON.parse(raw).desired.messages[0].attachments[0]).toMatchObject({
       id: "img",
@@ -1476,9 +1612,9 @@ describe("pasted images of queued messages", () => {
     await restarted.initialize();
     expect(f.upload).toHaveBeenCalled();
     await vi.waitFor(() => expect(payloads.rows.size).toBe(0));
-    const saved = JSON.parse(localStorage.getItem(owner("desktop:win"))!);
-    expect(saved.desired.messages[0].attachments[0]).toMatchObject({ path: "/host/img.png" });
-    expect(saved.desired.messages[0].attachments[0]).not.toHaveProperty("externalPayload");
+    const saved = await savedRecord("desktop:win");
+    expect(saved!.desired.messages[0].attachments[0]).toMatchObject({ path: "/host/img.png" });
+    expect(saved!.desired.messages[0].attachments[0]).not.toHaveProperty("externalPayload");
   });
 
   it("deletes the payload when the row is removed", async () => {
@@ -1498,7 +1634,8 @@ describe("pasted images of queued messages", () => {
     payloads.rows.set(`${owner("desktop:closed")}|other`, "BBBB");
     await sweepOrphanQueuePayloads();
     expect([...payloads.rows.keys()]).toEqual([`${owner("desktop:win")}|img`]);
-    localStorage.removeItem(owner("desktop:win"));
+    const recordKey = JSON.stringify(["host", "chat", "desktop:win"]);
+    await durable.store.write(recordKey, null, (await durable.store.read(recordKey))?.version);
     await sweepOrphanQueuePayloads();
     expect(payloads.rows.size).toBe(0);
   });
@@ -1550,9 +1687,9 @@ describe("pasted images of queued messages", () => {
     vi.spyOn(queuePayloads(), "put").mockRejectedValue(new Error("idb full"));
     const f = fixture();
     await pasted(f, "AAAA");
-    await vi.waitFor(() => {
-      const saved = JSON.parse(localStorage.getItem(owner("desktop:win"))!);
-      expect(saved.desired.messages[0].attachments[0]).toMatchObject({ data: "AAAA" });
+    await vi.waitFor(async () => {
+      const saved = await savedRecord("desktop:win");
+      expect(saved!.desired.messages[0].attachments[0]).toMatchObject({ data: "AAAA" });
     });
     expect(payloads.rows.size).toBe(0);
   });
@@ -1574,8 +1711,8 @@ describe("pasted images of queued messages", () => {
     );
     await vi.waitFor(() => expect(put).toHaveBeenCalled());
     await vi.waitFor(() => expect(messages.some((error) => /idb full/.test(error))).toBe(true));
-    const saved = JSON.parse(localStorage.getItem(owner("desktop:win"))!);
-    expect(saved.desired.messages[0].attachments[0]).not.toHaveProperty("data");
+    const saved = await savedRecord("desktop:win");
+    expect(saved!.desired.messages[0].attachments[0]).not.toHaveProperty("data");
   });
 
   it("does not delete another pane's payloads that share the saved record", async () => {

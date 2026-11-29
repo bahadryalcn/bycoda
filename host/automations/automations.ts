@@ -2,11 +2,11 @@ import { importNativeAutomation } from "./native-migration";
 import { AutomationEventOutbox } from "./event-outbox";
 import type { HostTasks } from "../tasks/service";
 import {
-  createAutomationGoal,
+  createAutomationEpic,
   createAutomationTask,
-  automationGoalProjection,
+  automationEpicProjection,
   automationTaskProjection,
-  type AutomationGoals,
+  type AutomationEpics,
   assertAutomationTaskOwnership,
   assertUnstartedAutomationTaskRetired,
   stopAutomationTask,
@@ -137,10 +137,10 @@ export class HostAutomations {
     /** Its automation was deleted; remove the steward definition with it. */
     deleted(stewardId: string): Promise<void>;
   };
-  private goals?: AutomationGoals;
-  /** The goals service that plan automations create their epics through. */
-  bindGoals(goals: AutomationGoals): void {
-    this.goals = goals;
+  private epics?: AutomationEpics;
+  /** The epics service that plan automations create their epics through. */
+  bindEpics(epics: AutomationEpics): void {
+    this.epics = epics;
   }
   /** Canonical Task service, shared with project boards and delivery review. */
   bindTasks(tasks: HostTasks): void {
@@ -521,10 +521,10 @@ export class HostAutomations {
       });
       return { requested: true, run: stopped };
     }
-    if (run.goalId) {
-      if (!this.goals) throw new Error("Epic service is unavailable.");
+    if (run.epicId) {
+      if (!this.epics) throw new Error("Epic service is unavailable.");
       // The epic's own cancel stops its planner and tasks, and reports any it could not stop.
-      await this.goals.cancel(run.goalId);
+      await this.epics.cancel(run.epicId);
       const stopped = await this.store.transaction(async () => {
         const row = await this.store.db
           .prepare("SELECT value FROM automation_runs WHERE id=? AND automation_id=?")
@@ -981,8 +981,8 @@ export class HostAutomations {
           now,
         );
       if (automation.action === "plan") {
-        if (!this.goals) throw new Error("Epic service is unavailable.");
-        return await createAutomationGoal(this.store, this.goals, automation, run, now);
+        if (!this.epics) throw new Error("Epic service is unavailable.");
+        return await createAutomationEpic(this.store, this.epics, automation, run, now);
       }
       if (!this.tasks) throw new Error("Canonical Task service is unavailable.");
       if (automation.template?.kind === "project-scan") {
@@ -1055,9 +1055,9 @@ export class HostAutomations {
       await this.settleRecipe(run, now);
       return;
     }
-    if (run.goalId) {
-      if (!this.goals) throw new Error("Epic service is unavailable.");
-      const goal = await this.goals.read(run.goalId);
+    if (run.epicId) {
+      if (!this.epics) throw new Error("Epic service is unavailable.");
+      const epic = await this.epics.read(run.epicId);
       await this.store.transaction(async () => {
         const row = await this.store.db
           .prepare("SELECT value FROM automation_runs WHERE id=? AND automation_id=?")
@@ -1065,11 +1065,11 @@ export class HostAutomations {
         if (!row) return;
         const current = JSON.parse(String(row.value)) as HostAutomationRun;
         if (!["pending", "running"].includes(current.status)) return;
-        if (!goal) {
+        if (!epic) {
           await this.finish(current, "failed", "Automation epic is missing; refusing to recreate it.", now);
           return;
         }
-        const projection = automationGoalProjection(goal);
+        const projection = automationEpicProjection(epic);
         if (projection.status === "running") {
           if (projection.needsInput !== current.needsInput)
             await this.writeRun({ ...current, needsInput: projection.needsInput });

@@ -52,15 +52,23 @@ Every computer and phone signed in to your account. This computer is marked. Ren
 by clicking its name. **Sign out** next to a device removes it from your account; it is signed
 out the next time it connects. Signing out this computer from here also signs it out locally.
 
-### Let phones find this computer
+### Let signed-in devices find this computer
 
-In Settings → Machines → Phone, **Let my signed-in devices find this computer**
+In **Settings → Connections → Devices**, **Let my signed-in devices find this computer**
 (off by default) stores this computer's name, its Host environment id and its phone route
 addresses (a private local-network address with its public key, and a Tailscale address with its public key; while a Host tunnel runs, also its public address, which your other computers pair over and which is flagged as public for phones only when you allow phones over the public internet) in
 your account so your signed-in phones and computers can ask to connect. These are new stored data: route
 hints only, never sessions, prompts, code or credentials. The entry is removed when you turn the
 switch off or remove the device, and every connection still needs your approval on the computer
 ([details](mobile-connections.md)).
+
+To add this computer from another desktop signed in to the same account, open **Sharing**
+on this computer and create a **Remote access** link. On the other desktop, open
+**Connections → Computers → Add a computer → Found**, choose **Use account**, then approve
+the pairing request on this computer.
+
+For a computer added over SSH, expand its routes to edit the SSH address or add, edit, or
+remove the backup address. Host-discovered addresses can be enabled or disabled in the list.
 
 Keep the computer's bycoda window visible when you request a connection. It checks again as soon
 as it returns from being hidden or minimized. Pairing controls check every few seconds. A visible

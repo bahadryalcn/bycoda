@@ -99,7 +99,7 @@
       "aria-label-without-role": 1
     },
     "src/features/notes/ui/notes.css": {
-      "shared-internal-selector": 5
+      "shared-internal-selector": 3
     },
     "src/features/notifications/ui/InboxApprovalPreview.tsx": {
       "surface-style": 1
@@ -351,9 +351,9 @@
     "src/features/tasks/ui/task-form.css": {
       "shared-internal-selector": 2
     },
-    "src/features/tasks/ui/task-goals.css": {
+    "src/features/tasks/ui/task-epics.css": {
       "feature-typography": 1,
-      "shared-internal-selector": 9
+      "shared-internal-selector": 7
     },
     "src/features/tasks/ui/task-ops.css": {
       "shared-internal-selector": 2

@@ -2,8 +2,8 @@ import { t } from "../../../shared/i18n";
 import { projectDisplayName } from "../../projects/model/projectNames";
 
 import { taskStopText } from "../../../shared/model/taskStopSummary";
-import type { BoardGoal } from "./goalClient";
-import { goalProgress, summaryPopulation } from "../../../shared/model/workProjection";
+import type { BoardEpic } from "./epicClient";
+import { epicProgress, summaryPopulation } from "../../../shared/model/workProjection";
 import type { BoardTask } from "./taskClient";
 
 /** A task as the summary lists it. `key` opens it on the board. */
@@ -16,7 +16,7 @@ export type SummaryTask = {
   detail?: string;
 };
 
-export type SummaryGoal = {
+export type SummaryEpic = {
   title: string;
   machineName: string;
   done: number;
@@ -39,8 +39,8 @@ export type DailySummary = {
   blocked: SummaryTask[];
   waiting: SummaryTask[];
   suggestions: SummaryTask[];
-  goals: SummaryGoal[];
-  goalsFinished: SummaryGoal[];
+  epics: SummaryEpic[];
+  epicsFinished: SummaryEpic[];
   usage: SummaryUsage[];
   /** Machines whose work is not included: offline, or with an older host. */
   unreachable: string[];
@@ -51,7 +51,7 @@ export type DailySummaryInput = {
   since: number;
   now: number;
   tasks: readonly BoardTask[];
-  goals: readonly BoardGoal[];
+  epics: readonly BoardEpic[];
   usageByMachine: readonly SummaryUsage[];
   unreachable: readonly string[];
   outdated: readonly string[];
@@ -94,13 +94,13 @@ export function buildDailySummary(input: DailySummaryInput): DailySummary {
     else if (needsInput.has(task))
       waiting.set(summaryTaskKey(task), entry(task, t("Needs your input")));
   }
-  const goals = input.goals.filter((goal) => !goal.stale);
-  const progress = (goal: BoardGoal): SummaryGoal => ({
-    title: goal.title,
-    machineName: goal.machineName,
-    ...goalProgress(
-      goal,
-      tasks.filter((task) => task.machineId === goal.machineId),
+  const epics = input.epics.filter((epic) => !epic.stale);
+  const progress = (epic: BoardEpic): SummaryEpic => ({
+    title: epic.title,
+    machineName: epic.machineName,
+    ...epicProgress(
+      epic,
+      tasks.filter((task) => task.machineId === epic.machineId),
     ),
   });
   return {
@@ -118,11 +118,11 @@ export function buildDailySummary(input: DailySummaryInput): DailySummary {
           inPeriod(task.createdAt, since, now),
       )
       .map((task) => entry(task)),
-    goals: goals
-      .filter((goal) => goal.status !== "done" && goal.status !== "cancelled")
+    epics: epics
+      .filter((epic) => epic.status !== "done" && epic.status !== "cancelled")
       .map(progress),
-    goalsFinished: goals
-      .filter((goal) => goal.status === "done" && inPeriod(goal.updatedAt, since, now))
+    epicsFinished: epics
+      .filter((epic) => epic.status === "done" && inPeriod(epic.updatedAt, since, now))
       .map(progress),
     usage: [...input.usageByMachine],
     unreachable: [...input.unreachable],

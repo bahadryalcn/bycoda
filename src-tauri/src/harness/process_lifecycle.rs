@@ -100,6 +100,11 @@ fn record_completion(
 ) {
     if result.is_ok() && retirement.is_ok() {
         state.child.workspace.take();
+        // The verified outcome is recorded; nothing reads the job afterwards.
+        // Retained `Retirement` evidence would otherwise keep the job, its
+        // notification port and its member HANDLEs open for the owner's life.
+        #[cfg(windows)]
+        state.child.job.take();
     }
     state.result = Some(result.map_err(Failure::from));
     state.retirement = Some(retirement);
@@ -673,6 +678,9 @@ mod retirement_tests {
         let status = owner.wait().unwrap();
         assert!(status.success());
         assert!(owner.retirement().require_verified().is_ok());
+        // Verified completion releases the job; retained evidence must not pin it.
+        #[cfg(windows)]
+        assert!(owner.state.lock().unwrap().child.job.is_none());
         record_completion(
             &mut owner.state.lock().unwrap(),
             Ok(status),

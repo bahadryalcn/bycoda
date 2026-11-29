@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { HostStore } from "../../store";
 import { HostEngine } from "../../engine";
 import { HostTasks } from "../../tasks/tasks";
-import { HostGoals } from "../../goals/goals";
+import { HostEpics } from "../../epics/epics";
 import { HostAssistant } from "../service";
 import { assistantExecutionPorts } from "../core/assistant-runtime";
 import { assistantSessionRuntime } from "../sessions/assistant-session-runtime";
@@ -55,9 +55,9 @@ async function fixture() {
   await engine.ready;
   const tasks = new HostTasks(store, engine, () => clock.now);
   await tasks.ready;
-  const goals = new HostGoals(store, engine, tasks, () => clock.now);
-  await goals.ready;
-  const ports = assistantExecutionPorts(store, goals, tasks);
+  const epics = new HostEpics(store, engine, tasks, () => clock.now);
+  await epics.ready;
+  const ports = assistantExecutionPorts(store, epics, tasks);
   ports.now = () => clock.now;
   ports.chiefWake = async () => ({ actions: [], tokens: 0 });
   ports.onError = () => {};
@@ -234,7 +234,7 @@ async function fixture() {
     store,
     engine,
     tasks,
-    goals,
+    epics,
     service,
     managed,
     provider,
@@ -378,7 +378,7 @@ it("retires the exact worker after two nudges, queues the same retained task onc
   );
   const restarted = (await f.tasks.get("canonical-task"))!;
   expect(restarted.sessionId).not.toBe(f.sessionId);
-  expect(restarted.goalId).toBe(`assistant-${f.job.id}`);
+  expect(restarted.epicId).toBe(`assistant-${f.job.id}`);
   expect(restarted.projectId).toBe(f.project.id);
   const receipt = await readAssistantRecovery(f.store, restarted.id);
   expect(restarted.ownerNotices?.some((notice) => notice.id === receipt?.operationId)).toBe(true);
@@ -533,7 +533,7 @@ it("preserves questions, approvals, drafts and saved pauses instead of using rec
       { ...record, revision: record.revision + 1, session },
       { type: "fixture.ownerInput" },
     );
-    if (kind === "pause") await f.tasks.setGoalPaused(`assistant-${f.job.id}`, true);
+    if (kind === "pause") await f.tasks.setEpicPaused(`assistant-${f.job.id}`, true);
     const attempt = f.nudge(`owner-required-${kind}`);
     if (kind === "pause") expect((await attempt).recovery?.state).toBe("unknown");
     else await expect(attempt).rejects.toThrow(/owner|approval|question/i);

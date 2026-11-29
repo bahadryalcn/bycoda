@@ -15,7 +15,7 @@ export interface HostSprintsServicePorts {
     plan(input: dto.SprintPlanInput): Promise<dto.SprintPlanItem>;
     report(id: string): Promise<dto.SprintReport>;
     ingest(input: dto.SprintIngestInput): Promise<dto.SprintSourceState>;
-    setGoalContext(input: dto.SprintGoalContextInput): Promise<dto.SprintGoalContext>;
+    setEpicContext(input: dto.SprintEpicContextInput): Promise<dto.SprintEpicContext>;
   };
 }
 type Options = { legacy?: boolean };
@@ -83,9 +83,9 @@ export function createHostSprintsService({ sprints }: HostSprintsServicePorts) {
       execute(dto.SprintsIdParamsSchema, p, c, o, false, (v) => sprints.report(v.id)),
     ingest: (p: unknown, c: HostDomainContext, o: Options = {}) =>
       execute(dto.SprintsIngestParamsSchema, p, c, o, true, (v) => sprints.ingest(v.input)),
-    setGoalContext: (p: unknown, c: HostDomainContext, o: Options = {}) =>
-      execute(dto.SprintsGoalContextParamsSchema, p, c, o, true, (v) =>
-        sprints.setGoalContext(v.input),
+    setEpicContext: (p: unknown, c: HostDomainContext, o: Options = {}) =>
+      execute(dto.SprintsEpicContextParamsSchema, p, c, o, true, (v) =>
+        sprints.setEpicContext(v.input),
       ),
   };
 }

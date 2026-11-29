@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HostStore } from "../../store";
 import { HostTasks } from "../../tasks/tasks";
-import { HostGoals } from "../../goals/goals";
+import { HostEpics } from "../../epics/epics";
 import { AsyncHostNotes } from "../../host-notes-async";
 import { assistantExecutionPorts } from "../core/assistant-runtime";
 import { HostAssistant } from "../service";
@@ -18,7 +18,7 @@ import {
 } from "../../../src/shared/model/host-contracts/assistant";
 import { assistantJobProjectIds } from "../../../src/shared/model/assistantProjects";
 import { normalizeAssistantQuickNoteAction } from "../../../src/shared/model/assistantQuick";
-import { assertAssistantGoalProjects } from "./assistant-job-scope";
+import { assertAssistantEpicProjects } from "./assistant-job-scope";
 
 const closes: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -60,14 +60,14 @@ async function fixture() {
   };
   let tasks = new HostTasks(store, engine);
   await tasks.ready;
-  let goals = new HostGoals(store, engine, tasks);
-  await goals.ready;
+  let epics = new HostEpics(store, engine, tasks);
+  await epics.ready;
   const notes = new AsyncHostNotes(() => [path]);
   const save = vi.fn<AsyncHostNotes["save"]>((...args) => notes.save(...args));
   const overrides = {
     quickNotes: () => ({ get: (id: string) => notes.get(id), save }),
-    createGoal: vi.fn(async () => {
-      throw new Error("A quick note must not create a Goal");
+    createEpic: vi.fn(async () => {
+      throw new Error("A quick note must not create an Epic");
     }),
     chiefWake: vi.fn(async () => {
       throw new Error("A quick note must not wake Chief");
@@ -78,7 +78,7 @@ async function fixture() {
   };
   const openAssistant = () =>
     new HostAssistant(store, {
-      ...assistantExecutionPorts(store, goals, tasks, () => notes),
+      ...assistantExecutionPorts(store, epics, tasks, () => notes),
       ...overrides,
     });
   let service = openAssistant();
@@ -124,8 +124,8 @@ async function fixture() {
       await store.ready;
       tasks = new HostTasks(store, engine);
       await tasks.ready;
-      goals = new HostGoals(store, engine, tasks);
-      await goals.ready;
+      epics = new HostEpics(store, engine, tasks);
+      await epics.ready;
       service = openAssistant();
       await service.ready;
     },
@@ -136,7 +136,7 @@ async function fixture() {
   };
 }
 
-it("executes one owner-reviewed global note in Report mode through real Notes without Goal, Task, session or model effects", async () => {
+it("executes one owner-reviewed global note in Report mode through real Notes without Epic, Task, session or model effects", async () => {
   const f = await fixture(),
     raw = input();
   raw.quickAction.title = `  ${"A".repeat(210)}  `;
@@ -149,7 +149,7 @@ it("executes one owner-reviewed global note in Report mode through real Notes wi
   expect(assistantJobProjectIds(job)).toEqual([]);
   expect(job.taskIds).toEqual([]);
   expect(job.sessionIds).toEqual([]);
-  expect(job.goalId).toBeUndefined();
+  expect(job.epicId).toBeUndefined();
   expect(job.tokens).toBe(0);
   expect(job.tokensComplete).toBe(true);
   expect(job.progress).toEqual({ done: 1, total: 1 });
@@ -167,7 +167,7 @@ it("executes one owner-reviewed global note in Report mode through real Notes wi
   expect(snapshot.snapshot!.capabilities.quickNotes).toBe(true);
   await f.service.tick();
   expect(f.save).toHaveBeenCalledTimes(1);
-  expect(f.ports.createGoal).not.toHaveBeenCalled();
+  expect(f.ports.createEpic).not.toHaveBeenCalled();
   expect(f.ports.chiefWake).not.toHaveBeenCalled();
   expect(f.ports.reply).not.toHaveBeenCalled();
   expect(f.engine.command).not.toHaveBeenCalled();
@@ -180,7 +180,7 @@ it("executes one owner-reviewed global note in Report mode through real Notes wi
   await expect(f.service.request(input("model-attempt"), "chief")).rejects.toThrow("owner");
   await expect(f.service.request(input("assistant-attempt"), "assistant")).rejects.toThrow("owner");
   expect(() =>
-    assertAssistantGoalProjects(job, {
+    assertAssistantEpicProjects(job, {
       id: `assistant-${job.id}`,
       projectIds: ["fake-project"],
       leadProjectId: "fake-project",

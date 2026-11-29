@@ -92,6 +92,7 @@ Component stack:${componentStack}`)
     return (
       <FailureState
         fullScreen={this.props.fullScreen}
+        illustration="crash"
         title={t("This view could not be displayed")}
         description={
           moduleError

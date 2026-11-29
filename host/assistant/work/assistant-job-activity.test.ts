@@ -37,8 +37,8 @@ it("reads job activity filtered by jobId, newest first, with a bounded limit", a
 });
 
 it("summarizes a status failure with its message on one line", () => {
-  expect(jobStatusFailureSummary(new Error("goal\n  missing"))).toBe(
-    "Job status check failed: goal missing",
+  expect(jobStatusFailureSummary(new Error("epic\n  missing"))).toBe(
+    "Job status check failed: epic missing",
   );
   expect(jobStatusFailureSummary("plain")).toBe("Job status check failed: plain");
 });

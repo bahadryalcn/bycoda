@@ -15,6 +15,7 @@ export function BootFailure({ error, onRetry }: { error: unknown; onRetry: () =>
             <BrandMark variant="wordmark" className="bycoda-brand-lettering" draggable={false} />
           </div>
         }
+        illustration="crash"
         title={t("Couldn’t start")}
         description={
           isModuleLoadError(error)

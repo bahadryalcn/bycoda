@@ -125,7 +125,7 @@ export class AssistantActionJournal {
       [
         call.projectId ?? (call.accountId ? "account" : "application"),
         call.input.taskId ??
-          call.input.goalId ??
+          call.input.epicId ??
           call.input.automationId ??
           call.input.workspaceId ??
           call.input.noteId ??
@@ -196,7 +196,7 @@ export class AssistantActionJournal {
     effect: () => Promise<T>,
   ): Promise<T> {
     return this.runAutonomous(
-      { operationId: `${jobId}:goals.create`, action: "goals.create", jobId, projectIds, target },
+      { operationId: `${jobId}:epics.create`, action: "epics.create", jobId, projectIds, target },
       effect,
     );
   }

@@ -89,7 +89,7 @@ export async function settleVerification(
         latest.reviewer?.runId === task.reviewer!.runId &&
         latest.updatedAt === task.updatedAt &&
         !taskAwaitsRestart(latest) &&
-        !(latest.goalId && context.isAssistantDeletionHeld(latest.goalId))
+        !(latest.epicId && context.isAssistantDeletionHeld(latest.epicId))
       )
         await context.write({
           ...latest,
@@ -477,7 +477,7 @@ export async function resumeReviewer(
         const latest = await context.find(task.id);
         return (
           !context.closing &&
-          (await context.goalExecutionAllowed(task.goalId)) &&
+          (await context.epicExecutionAllowed(task.epicId)) &&
           latest?.status === "verifying" &&
           latest.reviewer?.sessionId === sessionId &&
           latest.workInvocationId === task.workInvocationId &&

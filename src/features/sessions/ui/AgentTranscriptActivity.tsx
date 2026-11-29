@@ -1430,9 +1430,8 @@ function ToolCallSummary({
             cwd={cwd}
             onOpen={openFile && filePath ? () => openFile(filePath) : undefined}
             onOpenFile={onOpenFile}
-            className={`-my-0.5 flex min-w-0 cursor-pointer items-center gap-1 rounded py-0.5 text-start hover:text-(--ui-tone-info-fg) ${
-              chip ? `max-w-full ${toolTone}` : `flex-1 ${toolTone}`
-            }`}
+            // The chip hugs its path: the rest of the row stays the disclosure's toggle.
+            className={`-my-0.5 flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded py-0.5 text-start hover:text-(--ui-tone-info-fg) ${toolTone}`}
           >
             <FileTypeIcon name={fileName} isDir={false} />
             <span className="min-w-0 truncate">{target}</span>
@@ -1440,11 +1439,9 @@ function ToolCallSummary({
         ) : canOpen ? (
           <Button
             motion="none"
-            className="-my-0.5 min-w-0 text-start max-w-full flex-1"
-            fullWidth
+            className="-my-0.5 w-auto min-w-0 max-w-full text-start"
             variant="item"
             type="button"
-
             tooltip={target}
             tooltipWhen="overflow"
             onClick={(event) => {

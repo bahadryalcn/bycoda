@@ -28,7 +28,7 @@ export function resolveTaskMachineId(
   );
 }
 
-/** Machine and project choices shared by the task and goal forms. `cwd` is the
+/** Machine and project choices shared by the task and epic forms. `cwd` is the
  * draft's first project; `discover` turns host project discovery on or off. */
 export function useTaskTargetMachine({
   machines,

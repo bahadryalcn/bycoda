@@ -56,9 +56,21 @@ type Dependencies = {
   records: DelegationStore;
   inspect: (id: string) => Promise<{ projectId: string; runtimeMode: string; status: string }>;
   deliver: (message: AgentDelivery) => Promise<AgentDeliveryOutcome>;
+  /** Follows an owner follow-up turn and reads the run status; never loads the transcript. */
+  status: (record: DelegationRecord) => Promise<{ record: DelegationRecord; status: string }>;
   result: (
     record: DelegationRecord,
   ) => Promise<{ status: string; result?: string; error?: string }>;
+  /** In-memory counter that moves on every save of this session, and only of this session. */
+  sessionVersion: (sessionId: string) => number;
+};
+
+const FINISHED = ["succeeded", "failed", "cancelled"];
+
+/** Receipts read without a copy; `edit` makes the writable copy once, on first use. */
+type Outbox = {
+  view: () => ReadonlyArray<Readonly<AgentMessage>>;
+  edit: () => Promise<AgentMessage[]>;
 };
 
 /** Thrown before any effect when the group or recipient was stopped: a cancelled send. */
@@ -164,6 +176,12 @@ export class AgentCommunication {
   private resuming?: Promise<void>;
   private resumeAgain = false;
   private readonly listeners = new Set<(sessionId: string) => void>();
+  /**
+   * Runs whose completion notice exists, with the child turn and session version it was
+   * checked at. Every store commit wakes the tick; a settled run is skipped until its child
+   * saves again (an owner follow-up), so finished children cost no store reads per commit.
+   */
+  private readonly settled = new Map<string, { childRunId?: string; version: number }>();
   constructor(private readonly deps: Dependencies) {
     this.messages = new AgentMessageStore(deps.directory);
   }
@@ -458,11 +476,7 @@ export class AgentCommunication {
       if (target?.status === "cancelled") throw cancelled("Recipient was cancelled.");
       // A sibling's message must not wake a finished child: that would start a new turn,
       // a new completion and another parent turn. Only the parent or owner restarts it.
-      if (
-        target &&
-        source &&
-        ["succeeded", "failed", "cancelled"].includes((await this.deps.result(target)).status)
-      )
+      if (target && source && FINISHED.includes((await this.deps.status(target)).status))
         throw new Error(
           "Recipient already finished. Only the parent assistant can ask it for another turn.",
         );
@@ -485,7 +499,8 @@ export class AgentCommunication {
         return;
       // A continuation moves the child to a new turn; report the finished turn first, or
       // its completion notice would never be discovered.
-      if (target && recipient.status !== "running") await this.notifyCompletion(target, messages);
+      if (target && recipient.status !== "running")
+        await this.notifyCompletion(target, { view: () => messages, edit: async () => messages });
       message.state = "dispatching";
       await this.commit(messages, message);
       const outcome = await this.deps.deliver({
@@ -533,16 +548,27 @@ export class AgentCommunication {
    * Queue the parent's completion notice for a finished opted-in child turn, once. A queued
    * launch the Host gave up on counts as one: the parent ended its turn to wait for it.
    */
-  private async notifyCompletion(record: DelegationRecord, messages: AgentMessage[]) {
+  private async notifyCompletion(record: DelegationRecord, outbox: Outbox) {
     if (!record.notifyOnCompletion || record.communicationClosed) return;
     const unstarted =
       !record.childSessionId && record.finishedAt !== undefined && record.status === "failed";
     if (!record.childRunId && !unstarted) return;
+    // Read before any await: a save during the check moves it, and the next wake looks again.
+    const version = record.childSessionId ? this.deps.sessionVersion(record.childSessionId) : 0;
+    const settled = this.settled.get(record.runId);
+    if (settled && settled.childRunId === record.childRunId && settled.version === version) return;
     // A read error leaves the notice undecided; the next tick looks again.
-    const result = await this.deps.result(record).catch(() => undefined);
-    if (!result || !["succeeded", "failed", "cancelled"].includes(result.status)) return;
-    const requestKey = `completion:${record.runId}:${record.childRunId ?? "unstarted"}`;
-    if (messages.some((message) => message.requestKey === requestKey)) return;
+    const checked = await this.deps.status(record).catch(() => undefined);
+    if (!checked || !FINISHED.includes(checked.status)) return;
+    // Following an owner follow-up can move the record to the child's newer turn.
+    const current = checked.record;
+    const remember = () =>
+      this.settled.set(record.runId, { childRunId: current.childRunId, version });
+    const requestKey = `completion:${record.runId}:${current.childRunId ?? "unstarted"}`;
+    // Checked before the result: only an unreported turn pays for reading its transcript.
+    if (outbox.view().some((message) => message.requestKey === requestKey)) return remember();
+    const result = await this.deps.result(current).catch(() => undefined);
+    if (!result || !FINISHED.includes(result.status)) return;
     const parent = await this.deps.inspect(record.parentSessionId).catch(() => undefined);
     if (!parent) return;
     // Each result wakes the parent while its siblings still run: saying how many are left
@@ -578,29 +604,46 @@ export class AgentCommunication {
       delivery: "queued",
       createdAt: Date.now(),
     };
+    const messages = await outbox.edit();
     messages.push(message);
     await this.commit(messages, message);
+    remember();
     await this.dispatch(message, messages);
   }
 
   /** Event-driven recovery/drain; no periodic polling or replay of uncertain sends. */
   tick() {
     return this.serial(async () => {
-      const messages = await this.messages.list();
-      for (const message of messages)
-        if (message.state === "dispatching") {
-          message.state = "settled";
-          message.delivery = "unknown";
-          message.error =
-            "Host stopped before delivery acknowledgement; inspect the recipient before retrying.";
-          await this.commit(messages, message);
-        }
+      // Every store commit runs this, and most find nothing to change: scan the cached
+      // receipts and copy them (up to 1000) only when one must change.
+      const cached = await this.messages.peek();
+      let writable: AgentMessage[] | undefined;
+      const outbox: Outbox = {
+        view: () => writable ?? cached,
+        edit: async () => (writable ??= await this.messages.list()),
+      };
+      if (cached.some((message) => message.state === "dispatching")) {
+        const messages = await outbox.edit();
+        for (const message of messages)
+          if (message.state === "dispatching") {
+            message.state = "settled";
+            message.delivery = "unknown";
+            message.error =
+              "Host stopped before delivery acknowledgement; inspect the recipient before retrying.";
+            await this.commit(messages, message);
+          }
+      }
       // Completions first: draining a queued continuation advances the child's turn.
-      for (const record of await this.deps.records.list())
-        await this.notifyCompletion(record, messages);
+      const records = await this.deps.records.list();
+      const known = new Set(records.map((record) => record.runId));
+      for (const runId of this.settled.keys()) if (!known.has(runId)) this.settled.delete(runId);
+      for (const record of records) await this.notifyCompletion(record, outbox);
       // Persisting a delivery can evict settled receipts from the source array.
-      for (const message of messages.slice())
-        if (message.state === "pending") await this.dispatch(message, messages);
+      if (outbox.view().some((message) => message.state === "pending")) {
+        const messages = await outbox.edit();
+        for (const message of messages.slice())
+          if (message.state === "pending") await this.dispatch(message, messages);
+      }
     });
   }
 }

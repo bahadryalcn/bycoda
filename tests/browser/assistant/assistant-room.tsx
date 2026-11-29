@@ -617,7 +617,7 @@ function VoiceDeleteReviewFixture() {
             jobId: "fixture-job",
             jobVersion: 2,
             sourceToken: "a".repeat(64),
-            goalId: "assistant-fixture-job",
+            epicId: "assistant-fixture-job",
             projectIds: ["one", "two"],
             tasks: [
               {
@@ -754,8 +754,8 @@ function AssistantRoomFixture() {
           document.body.dataset.reviewedJob = target.jobId;
           document.body.dataset.reviewedJobEnvironment = target.environmentId;
         }}
-        onOpenGoal={(target) => {
-          document.body.dataset.openedGoal = target.goalId;
+        onOpenEpic={(target) => {
+          document.body.dataset.openedEpic = target.epicId;
         }}
       />
       {params.has("chat-launcher") && (

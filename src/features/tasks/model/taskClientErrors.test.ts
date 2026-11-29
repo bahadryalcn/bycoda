@@ -13,24 +13,14 @@ describe("task and epic client errors", () => {
     ["machine", taskClientErrors.machine],
     ["agent", taskClientErrors.agent],
     ["sessionGone", taskClientErrors.sessionGone],
-    ["epicChecking", taskClientErrors.epicChecking],
-    ["epicReconnect", taskClientErrors.epicReconnect],
-    ["epicUnchecked", taskClientErrors.epicUnchecked],
-    ["epicScope", taskClientErrors.epicScope],
-    ["epicUnresolved", taskClientErrors.epicUnresolved],
-    ["epicAcknowledgement", taskClientErrors.epicAcknowledgement],
-    ["chooseProject", taskClientErrors.chooseProject],
-    ["goalMachine", taskClientErrors.goalMachine],
-    ["goalVerifyHost", taskClientErrors.goalVerifyHost],
-    ["goalDirectHost", taskClientErrors.goalDirectHost],
   ])("%s has a Turkish translation", (_name, message) => {
     const english = message();
     expect(translateAt("tr", english)).not.toBe(english);
   });
 
   it("keeps the English text when the locale has no translation", () => {
-    expect(translateAt("en", taskClientErrors.epicChecking())).toBe(
-      "Epic creation is already being checked.",
+    expect(translateAt("en", taskClientErrors.sessionGone())).toBe(
+      "This session is no longer available.",
     );
   });
 });

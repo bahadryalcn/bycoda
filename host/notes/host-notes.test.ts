@@ -205,7 +205,7 @@ describe("host attention inbox", () => {
       {
         sessions: [session],
         tasks: [task],
-        goals: [],
+        epics: [],
         automations: [],
         threads: [
           {

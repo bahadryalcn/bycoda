@@ -78,7 +78,7 @@ for (const theme of ["light", "dark"]) {
       await expect(help).toHaveAttribute("aria-expanded", "false");
       await addDialog.getByText("More options", { exact: true }).click();
       await expect(
-        addDialog.getByRole("textbox", { name: "Other address (optional)", exact: true }),
+        addDialog.getByRole("textbox", { name: "Backup address (optional)", exact: true }),
       ).toBeVisible();
       await page.screenshot({ path: `${evidence}/${theme}-${width}-add.png` });
       await help.click();

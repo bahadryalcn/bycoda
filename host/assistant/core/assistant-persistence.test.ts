@@ -18,8 +18,8 @@ it("keeps Host provenance through metadata edits, sparse saves, summaries and re
   const project = await store.addProject(dir, "Test");
   const core = new HostAssistant(store, {
     listProjects: async () => [{ id: project.id, path: dir, name: "Test" }],
-    createGoal: async ({ job }) => ({ goalId: `assistant-${job.id}` }),
-    goalStatus: async () => ({
+    createEpic: async ({ job }) => ({ epicId: `assistant-${job.id}` }),
+    epicStatus: async () => ({
       status: "running",
       taskIds: ["task"],
       sessionIds: ["owned"],
@@ -99,9 +99,9 @@ it("keeps Host provenance through metadata edits, sparse saves, summaries and re
     "CREATE TABLE goals(id TEXT PRIMARY KEY,value TEXT NOT NULL);CREATE TABLE tasks(id TEXT PRIMARY KEY,value TEXT NOT NULL)",
   );
   await store.db.prepare("INSERT INTO goals(id,value) VALUES(?,?)").run(
-    job.goalId,
+    job.epicId,
     JSON.stringify({
-      id: job.goalId,
+      id: job.epicId,
       projectIds: [project.id],
       leadProjectId: project.id,
       taskIds: ["task"],
@@ -111,7 +111,7 @@ it("keeps Host provenance through metadata edits, sparse saves, summaries and re
     .prepare("INSERT INTO tasks(id,value) VALUES(?,?)")
     .run(
       "task",
-      JSON.stringify({ id: "task", goalId: job.goalId, projectId: project.id, sessionId: "owned" }),
+      JSON.stringify({ id: "task", epicId: job.epicId, projectId: project.id, sessionId: "owned" }),
     );
   const managed = await store.markAssistantManagedSession("owned", job.id);
   expect(managed.managedBy?.jobId).toBe(job.id);

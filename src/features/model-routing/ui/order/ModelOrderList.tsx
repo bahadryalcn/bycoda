@@ -319,6 +319,7 @@ export function ModelOrderList({
       {!empty && status.error ? (
         <FailureState
           size="inline"
+          illustration="load-failed"
           title={t("Model limits could not be read.")}
           description=""
           error={status.error}

@@ -407,7 +407,8 @@ export function FloatingButtonGroup({
         selectionIndicator={selectionIndicator}
         iconOnly={iconOnly}
         label={name}
-        tooltip={tooltip}
+        // An icon-only item has no visible name, so its label is the hover hint (Button would keep it accessible-only).
+        tooltip={tooltip ?? (iconOnly ? name : undefined)}
         shortcut={shortcut}
         onMouseDown={preserveSelection ? (event) => event.preventDefault() : undefined}
         ref={(node) => setNode(id, node, trigger?.ref)}

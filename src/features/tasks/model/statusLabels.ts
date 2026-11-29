@@ -1,12 +1,12 @@
 import { t } from "../../../shared/i18n";
-import type { GoalStatus } from "./hostGoals";
+import type { EpicStatus } from "./hostEpics";
 import type { HostSprint } from "./hostSprints";
 import type { StewardRunStatus } from "./hostStewards";
 import type { TaskStatus } from "./hostTasks";
 
 // One literal key per status, so the locale check sees every label.
 
-export function goalStatusLabel(status: GoalStatus): string {
+export function epicStatusLabel(status: EpicStatus): string {
   switch (status) {
     case "planning":
       return t("Planning");

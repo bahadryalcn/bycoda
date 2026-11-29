@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { LOCAL_SYNC_MACHINE_NAME } from "../../connections/model/localSync";
-import type { HostGoal } from "../model/hostGoals";
+import type { HostEpic } from "../model/hostEpics";
 import type { HostSettingsState } from "../model/hostSettings";
 import type { HostSteward } from "../model/hostStewards";
 import type { HostTask } from "../model/hostTasks";
@@ -75,7 +75,7 @@ const task = (overrides: Partial<HostTask>): HostTask => ({
   ...overrides,
 });
 
-const goal = (overrides: Partial<HostGoal>): HostGoal => ({
+const epic = (overrides: Partial<HostEpic>): HostEpic => ({
   id: "launch",
   title: "Launch the beta",
   prompt: "Ship the beta",
@@ -99,14 +99,14 @@ const goal = (overrides: Partial<HostGoal>): HostGoal => ({
 function host(
   tasks: HostTask[],
   capabilities = ["tasks", "tasks.todo"],
-  goals: HostGoal[] = [],
+  epics: HostEpic[] = [],
   stewards: HostSteward[] = [],
   limits?: HostSettingsState,
 ) {
   const requests: Array<{ method: string; params: unknown }> = [];
   const fixtureTrees = [
     { path: "/work/project", branch: "main" },
-    { path: "/work/integration", branch: "goal/settings" },
+    { path: "/work/integration", branch: "epic/settings" },
   ];
   invoke.mockImplementation(async (command: string, args?: any) => {
     if (command === "remote_machines")
@@ -125,8 +125,8 @@ function host(
         capabilities: [
           ...capabilities,
           "tasks.continue-until-done",
-          "goals.direct-checkout",
-          "goals.final-review",
+          "epics.direct-checkout",
+          "epics.final-review",
         ],
       };
     if (args.method === "projects.list")
@@ -169,21 +169,21 @@ function host(
         target.position = position;
         return target;
       });
-    if (args.method === "goals.list") return goals;
-    if (args.method === "goals.update") {
-      const target = goals.find((goal) => goal.id === args.params.goalId)!;
+    if (args.method === "epics.list") return epics;
+    if (args.method === "epics.update") {
+      const target = epics.find((epic) => epic.id === args.params.epicId)!;
       Object.assign(target, args.params.settings, { updatedAt: 2 });
       return target;
     }
-    if (args.method === "goals.create") {
+    if (args.method === "epics.create") {
       const created = {
-        ...args.params.goal,
+        ...args.params.epic,
         status: "planning",
         taskIds: [],
         createdAt: 1,
         updatedAt: 1,
       };
-      goals.push(created);
+      epics.push(created);
       return created;
     }
     if (args.method === "work.compose") {
@@ -192,8 +192,8 @@ function host(
         draft.when.kind === "repeat" ? "automation" : draft.shape === "plan" ? "goal" : "task";
       const id = `work-${draft.requestId}`;
       if (kind === "goal")
-        goals.push(
-          goal({
+        epics.push(
+          epic({
             id,
             title: draft.title ?? draft.request,
             projectIds: draft.projectIds,
@@ -225,8 +225,8 @@ function host(
       tasks.splice(0);
       return { deleted: true };
     }
-    if (args.method === "goals.approve") {
-      const target = goals.find((goal) => goal.id === args.params.goalId)!;
+    if (args.method === "epics.approve") {
+      const target = epics.find((epic) => epic.id === args.params.epicId)!;
       target.status = "running";
       return target;
     }
@@ -441,10 +441,10 @@ it("applies a Crews or assistant link as the board's source filter", async () =>
 });
 
 it("opens New epic in the work composer on Plan first, with its plan options", async () => {
-  host([], ["tasks", "tasks.todo", "goals", "tasks.workspaces", WORK_COMPOSE_CAPABILITY]);
+  host([], ["tasks", "tasks.todo", "epics", "tasks.workspaces", WORK_COMPOSE_CAPABILITY]);
   await render();
   await pickAction(container, "New epic");
-  expect(document.body.textContent).not.toContain("New goal");
+  expect(document.body.textContent).not.toContain("New epic");
   const form = document.querySelector('[role="dialog"] form[aria-label="New plan"]')!;
   expect(form).toBeTruthy();
   expect(taskSwitch(form, "Review the plan before starting").getAttribute("aria-checked")).toBe(
@@ -562,8 +562,8 @@ it("creates and selects a delivery worktree without restarting the completed wor
   const dialog = document.querySelector('[role="dialog"]')!;
   await act(async () =>
     type(
-      dialog.querySelector<HTMLInputElement>('input[placeholder="goal/settings"]')!,
-      "goal/owner",
+      dialog.querySelector<HTMLInputElement>('input[placeholder="epic/settings"]')!,
+      "epic/owner",
     ),
   );
   await act(async () => button(dialog, "Create a separate worktree")!.click());
@@ -572,19 +572,19 @@ it("creates and selects a delivery worktree without restarting the completed wor
     method: "tasks.retarget",
     params: {
       taskId: "main",
-      workspace: { checkoutCwd: "/work/new-integration", baseBranch: "goal/owner" },
+      workspace: { checkoutCwd: "/work/new-integration", baseBranch: "epic/owner" },
       autoMerge: undefined,
     },
   });
   expect(requests.some((request) => request.method === "tasks.start")).toBe(false);
 });
 
-it("lists the goal's worker sessions and preserves their host bindings", async () => {
+it("lists the epic's worker sessions and preserves their host bindings", async () => {
   const open = vi.fn();
   host(
-    [task({ goalId: "launch", status: "running", sessionId: "worker" })],
-    ["tasks", "tasks.todo", "goals"],
-    [goal({ status: "running", taskIds: ["main"] })],
+    [task({ epicId: "launch", status: "running", sessionId: "worker" })],
+    ["tasks", "tasks.todo", "epics"],
+    [epic({ status: "running", taskIds: ["main"] })],
   );
   await render(open);
   await pickAction(card("Launch the beta"), "Task sessions");
@@ -665,14 +665,14 @@ it("lays tasks out in six columns with the actions each status allows", async ()
   expect(column("queued").textContent).not.toContain("on this computer");
 });
 
-it("searches goal filters in the compact popover, marks active scope and resets without writes", async () => {
+it("searches epic filters in the compact popover, marks active scope and resets without writes", async () => {
   const requests = host(
     [
-      task({ id: "goal-task", title: "Goal task", goalId: "launch", status: "todo" }),
+      task({ id: "epic-task", title: "Epic task", epicId: "launch", status: "todo" }),
       task({ id: "independent", title: "Independent task", status: "todo" }),
     ],
-    ["tasks", "tasks.todo", "goals"],
-    [goal({ status: "running" })],
+    ["tasks", "tasks.todo", "epics"],
+    [epic({ status: "running" })],
   );
   await render();
   const trigger = button(container, "Filter")!;
@@ -686,7 +686,7 @@ it("searches goal filters in the compact popover, marks active scope and resets 
     (option) => option.dataset.value !== "all",
   )!;
   await act(async () => choice.click());
-  expect(card("Goal task")).toBeTruthy();
+  expect(card("Epic task")).toBeTruthy();
   expect(card("Independent task")).toBeNull();
   expect(trigger.closest("[data-filter-active]")).toBeTruthy();
   await act(async () => button(container, "Reset filters")!.click());
@@ -698,14 +698,14 @@ it("searches goal filters in the compact popover, marks active scope and resets 
   );
 });
 
-it("keeps a goal filter when the task tool is reopened without retaining its open menu", async () => {
+it("keeps an epic filter when the task tool is reopened without retaining its open menu", async () => {
   host(
     [
-      task({ id: "goal-task", title: "Goal task", goalId: "launch", status: "todo" }),
+      task({ id: "epic-task", title: "Epic task", epicId: "launch", status: "todo" }),
       task({ id: "independent", title: "Independent task", status: "todo" }),
     ],
-    ["tasks", "tasks.todo", "goals"],
-    [goal({ status: "running" })],
+    ["tasks", "tasks.todo", "epics"],
+    [epic({ status: "running" })],
   );
   await render();
   await act(async () => button(container, "Filter")!.click());
@@ -723,7 +723,7 @@ it("keeps a goal filter when the task tool is reopened without retaining its ope
   await act(async () => root.unmount());
   root = createRoot(container);
   await render();
-  expect(card("Goal task")).toBeTruthy();
+  expect(card("Epic task")).toBeTruthy();
   expect(card("Independent task")).toBeNull();
   expect(button(container, "Filter")!.closest("[data-filter-active]")).toBeTruthy();
   expect(document.querySelector('[role="dialog"][aria-label="Filter"]')).toBeNull();
@@ -825,10 +825,10 @@ it("keeps last-known cards visible on a failed refresh and retries the network r
   expect(card("Ship the report")).toBeTruthy();
 });
 
-it.each(["environment.describe", "goals.list"])(
+it.each(["environment.describe", "epics.list"])(
   "shows local tasks before a slow remote %s finishes",
   async (delayedMethod) => {
-    host([task({ title: "Fast local task", status: "todo" })], ["tasks", "tasks.todo", "goals"]);
+    host([task({ title: "Fast local task", status: "todo" })], ["tasks", "tasks.todo", "epics"]);
     const normal = invoke.getMockImplementation()!;
     let releaseRemote!: (value: unknown) => void;
     const delayed = new Promise<unknown>((resolve) => {
@@ -863,11 +863,11 @@ it.each(["environment.describe", "goals.list"])(
         ([command, args]) =>
           command === "remote_request" &&
           (args as any)?.machineId === remote.id &&
-          ["tasks.list", "goals.list", "stewards.list", "settings.get"].includes(
+          ["tasks.list", "epics.list", "stewards.list", "settings.get"].includes(
             (args as any)?.method,
           ),
       ),
-    ).toBe(delayedMethod === "goals.list");
+    ).toBe(delayedMethod === "epics.list");
     await allProjects();
     expect(container.querySelector('[data-remote-data-state="refreshing"]')).toBeTruthy();
     expect(container.querySelector('[data-remote-data-state="empty"]')).toBeNull();
@@ -875,7 +875,7 @@ it.each(["environment.describe", "goals.list"])(
     await act(async () => {
       releaseRemote(
         delayedMethod === "environment.describe"
-          ? { capabilities: ["tasks", "tasks.todo", "goals"] }
+          ? { capabilities: ["tasks", "tasks.todo", "epics"] }
           : [],
       );
     });
@@ -1293,9 +1293,9 @@ it("does not silently use a remote host in global scope when this computer is un
 });
 
 it.each(["local", "remote"])(
-  "pins a goal to an explicit %s machine from a remote workspace",
+  "pins an epic to an explicit %s machine from a remote workspace",
   async (destination) => {
-    host([], ["tasks", "tasks.todo", "goals", WORK_COMPOSE_CAPABILITY]);
+    host([], ["tasks", "tasks.todo", "epics", WORK_COMPOSE_CAPABILITY]);
     const original = invoke.getMockImplementation()!;
     const creates: Array<{ machineId: string; draft: any }> = [];
     invoke.mockImplementation(async (command: string, args?: any) => {
@@ -1324,7 +1324,7 @@ it.each(["local", "remote"])(
         ];
       if (command === "remote_request" && args.method === "work.compose") {
         creates.push({ machineId: args.machineId, draft: args.params.draft });
-        return { kind: "goal", id: "created-goal" };
+        return { kind: "goal", id: "created-epic" };
       }
       return original(command, args);
     });
@@ -1445,11 +1445,11 @@ it("suspends retained automatic delivery until the owner reviews changes again",
   ).toBeTruthy();
 });
 
-it("edits an existing goal on its own host without replanning", async () => {
+it("edits an existing epic on its own host without replanning", async () => {
   const requests = host(
     [],
-    ["tasks", "goals", "goals.settings"],
-    [goal({ status: "running", isolate: true, autoMerge: true })],
+    ["tasks", "epics", "epics.settings"],
+    [epic({ status: "running", isolate: true, autoMerge: true })],
   );
   await render();
   await pickAction(card("Launch the beta"), "Edit");
@@ -1463,7 +1463,7 @@ it("edits an existing goal on its own host without replanning", async () => {
     "Delivery requires approval of the reviewed source and target.",
   );
   await escape();
-  // Only what goals.update changes is offered; the plan's own words stay as they were.
+  // Only what epics.update changes is offered; the plan's own words stay as they were.
   expect(form.querySelector('textarea')).toBeNull();
   expect(form.textContent).not.toContain("Review each task with a second agent");
   await openAgentSettings(form);
@@ -1472,9 +1472,9 @@ it("edits an existing goal on its own host without replanning", async () => {
   await chooseOption(form, "Time limit", "30 minutes");
   await act(async () => button(document.body, "Save")!.click());
   expect(requests).toContainEqual({
-    method: "goals.update",
+    method: "epics.update",
     params: {
-      goalId: "launch",
+      epicId: "launch",
       expectedUpdatedAt: 1,
       settings: {
         autoMerge: true,
@@ -1486,21 +1486,21 @@ it("edits an existing goal on its own host without replanning", async () => {
   });
   expect(
     requests.some(
-      (request) => request.method === "goals.create" || request.method === "goals.replan",
+      (request) => request.method === "epics.create" || request.method === "epics.replan",
     ),
   ).toBe(false);
   expect(document.querySelector('form[aria-label="Edit epic settings"]')).toBeNull();
 });
 
-it("keeps goal settings and reports a failed save inline", async () => {
+it("keeps epic settings and reports a failed save inline", async () => {
   host(
     [],
-    ["tasks", "goals", "goals.settings"],
-    [goal({ status: "running", isolate: true, autoMerge: true })],
+    ["tasks", "epics", "epics.settings"],
+    [epic({ status: "running", isolate: true, autoMerge: true })],
   );
   const originalInvoke = invoke.getMockImplementation()!;
   invoke.mockImplementation(async (command, args: any) => {
-    if (command === "remote_request" && args?.method === "goals.update")
+    if (command === "remote_request" && args?.method === "epics.update")
       throw new Error("This epic changed. Close and reopen settings before saving.");
     return originalInvoke(command, args);
   });
@@ -1518,8 +1518,8 @@ it("keeps goal settings and reports a failed save inline", async () => {
   expect(isDisabled(button(document.body, "Save")!)).toBe(false);
 });
 
-it("disables goal settings on hosts without the update capability", async () => {
-  host([], ["tasks", "goals"], [goal({ status: "running" })]);
+it("disables epic settings on hosts without the update capability", async () => {
+  host([], ["tasks", "epics"], [epic({ status: "running" })]);
   await render();
   await act(async () => button(card("Launch the beta"), "More actions")!.click());
   const menu = document.body.querySelector('[role="menu"]')!;
@@ -1527,13 +1527,13 @@ it("disables goal settings on hosts without the update capability", async () => 
   expect(menu.textContent).toContain("Update the selected host to edit epic settings.");
 });
 
-it("reveals an explicitly requested goal without issuing an approval", async () => {
+it("reveals an explicitly requested epic without issuing an approval", async () => {
   const requests = host(
     [],
-    ["tasks", "goals"],
+    ["tasks", "epics"],
     [
-      goal({ status: "awaiting-approval", plan: { tasks: [] } }),
-      goal({ id: "other", title: "Other goal" }),
+      epic({ status: "awaiting-approval", plan: { tasks: [] } }),
+      epic({ id: "other", title: "Other epic" }),
     ],
   );
   await act(async () =>
@@ -1543,24 +1543,24 @@ it("reveals an explicitly requested goal without issuing an approval", async () 
         recents: [],
         onClose: vi.fn(),
         onOpenBackgroundSession: vi.fn(),
-        goalReveal: { machineId: "machine-local", goalId: "launch", token: 1 },
+        epicReveal: { machineId: "machine-local", epicId: "launch", token: 1 },
       }),
     ),
   );
   await vi.waitFor(() => {
     const epics = [...container.querySelectorAll(".epic-row")].map((row) => row.textContent);
     expect(epics.join(" ")).toContain("Launch the beta");
-    expect(epics.join(" ")).not.toContain("Other goal");
+    expect(epics.join(" ")).not.toContain("Other epic");
   });
-  expect(requests.some((value) => value.method === "goals.approve")).toBe(false);
+  expect(requests.some((value) => value.method === "epics.approve")).toBe(false);
 });
 
-it("shows a plan waiting for approval and asks the goal's machine to approve it", async () => {
+it("shows a plan waiting for approval and asks the epic's machine to approve it", async () => {
   const requests = host(
     [],
-    ["tasks", "goals"],
+    ["tasks", "epics"],
     [
-      goal({
+      epic({
         status: "awaiting-approval",
         plan: {
           tasks: [
@@ -1611,32 +1611,32 @@ it("shows a plan waiting for approval and asks the goal's machine to approve it"
   expect(feedback).toBeTruthy();
   await act(async () => button(card, "Approve")!.click());
   expect(requests).toContainEqual({
-    method: "goals.approve",
-    params: { goalId: "launch" },
+    method: "epics.approve",
+    params: { epicId: "launch" },
   });
   // An approved epic moves to the column of its new state.
   expect(
     column("running")
       .querySelector('article[aria-label="Launch the beta"]')
-      ?.getAttribute("data-goal-status"),
+      ?.getAttribute("data-epic-status"),
   ).toBe("running");
 });
 
-it("keeps goal and dependency details reachable from a compact task card", async () => {
+it("keeps epic and dependency details reachable from a compact task card", async () => {
   host(
     [
       task({
         id: "a",
         title: "Add the endpoint",
         status: "review",
-        goalId: "launch",
+        epicId: "launch",
         completedAt: 2,
       }),
-      task({ id: "b", title: "Call the endpoint", goalId: "launch", dependsOn: ["a"] }),
+      task({ id: "b", title: "Call the endpoint", epicId: "launch", dependsOn: ["a"] }),
       task({ id: "c", title: "Unrelated" }),
     ],
-    ["tasks", "goals"],
-    [goal({ status: "running", taskIds: ["a", "b"] })],
+    ["tasks", "epics"],
+    [epic({ status: "running", taskIds: ["a", "b"] })],
   );
   await render();
   const card = container.querySelector<HTMLElement>('article[aria-label="Launch the beta"]')!;
@@ -1651,8 +1651,8 @@ it("keeps goal and dependency details reachable from a compact task card", async
   expect(panel()!.textContent).toContain("Add the endpoint");
 });
 
-it("defaults a new goal to direct work with final acceptance on and plan/task review off", async () => {
-  host([], ["tasks", "goals", WORK_COMPOSE_CAPABILITY]);
+it("defaults a new epic to direct work with final acceptance on and plan/task review off", async () => {
+  host([], ["tasks", "epics", WORK_COMPOSE_CAPABILITY]);
   await render();
   await pickAction(container, "New epic");
   const form = document.querySelector('form[aria-label="New plan"]')!;
@@ -1762,7 +1762,7 @@ it("discards a preparation display when its resource requirements change", async
 });
 
 it("asks to update an older Host before planning, and creates nothing there", async () => {
-  const requests = host([], ["tasks", "goals"]);
+  const requests = host([], ["tasks", "epics"]);
   await render();
   await pickAction(container, "New epic");
   const form = document.querySelector('form[aria-label="New plan"]')!;
@@ -1776,7 +1776,7 @@ it("asks to update an older Host before planning, and creates nothing there", as
   );
   expect(
     requests.some((request) =>
-      ["goals.create", "work.compose", "tasks.save", "projects.open"].includes(request.method),
+      ["epics.create", "work.compose", "tasks.save", "projects.open"].includes(request.method),
     ),
   ).toBe(false);
 });
@@ -2481,8 +2481,8 @@ it("does not enable automatic delivery from a new task preference", async () => 
   expect((saved.params as any).task.autoMerge).not.toBe(true);
 });
 
-it("sends direct goal execution without automatic merge for the selected checkout", async () => {
-  const requests = host([], ["tasks", "goals", "goals.direct-checkout", WORK_COMPOSE_CAPABILITY]);
+it("sends direct epic execution without automatic merge for the selected checkout", async () => {
+  const requests = host([], ["tasks", "epics", "epics.direct-checkout", WORK_COMPOSE_CAPABILITY]);
   await render();
   await pickAction(container, "New epic");
   const form = document.querySelector('form[aria-label="New plan"]')!;
@@ -2500,19 +2500,19 @@ it("sends direct goal execution without automatic merge for the selected checkou
   expect((created.params as any).draft.autoMerge).toBeUndefined();
 });
 
-it("does not enable automatic delivery from goal or steward preferences", async () => {
-  const requests = host([], ["tasks", "goals", "stewards", WORK_COMPOSE_CAPABILITY]);
+it("does not enable automatic delivery from epic or steward preferences", async () => {
+  const requests = host([], ["tasks", "epics", "stewards", WORK_COMPOSE_CAPABILITY]);
   await render();
   await pickAction(container, "New epic");
-  const goalForm = document.querySelector('form[aria-label="New plan"]')!;
-  const workspace = await openWorkspace(goalForm);
+  const epicForm = document.querySelector('form[aria-label="New plan"]')!;
+  const workspace = await openWorkspace(epicForm);
   await chooseExecutionMode(workspace, "Separate worktree");
   expect(workspace.textContent).not.toContain("Merge automatically");
   await escape();
   await act(async () =>
-    type(goalForm.querySelector<HTMLInputElement>('input[aria-label="Title"]')!, "Launch"),
+    type(epicForm.querySelector<HTMLInputElement>('input[aria-label="Title"]')!, "Launch"),
   );
-  await act(async () => type(textbox(goalForm, "Description"), "Ship it"));
+  await act(async () => type(textbox(epicForm, "Description"), "Ship it"));
   await act(async () => button(document.body, "Plan")!.click());
   const created = requests.find((request) => request.method === "work.compose")!;
   expect((created.params as any).draft.autoMerge).not.toBe(true);
@@ -2608,7 +2608,7 @@ it.each([
     // A Host with work.compose also takes task creates through it; the task row keeps tasks.save.
     host(
       [],
-      ["tasks", "tasks.todo", "goals", "stewards"].concat(
+      ["tasks", "tasks.todo", "epics", "stewards"].concat(
         method === "work.compose" ? [WORK_COMPOSE_CAPABILITY] : [],
       ),
     );
@@ -2756,7 +2756,7 @@ it("keeps a successfully saved task's identity when its separate start fails", a
   expect(savedTasks[0].status).toBe("running");
 });
 
-it("disables unrelated task, goal, steward and note mutations while a board action is pending", async () => {
+it("disables unrelated task, epic, steward and note mutations while a board action is pending", async () => {
   host(
     [
       task({ id: "a", title: "Running A", status: "running" }),
@@ -2777,8 +2777,8 @@ it("disables unrelated task, goal, steward and note mutations while a board acti
         ],
       }),
     ],
-    ["tasks", "tasks.todo", "goals", "stewards"],
-    [goal({ status: "awaiting-approval" })],
+    ["tasks", "tasks.todo", "epics", "stewards"],
+    [epic({ status: "awaiting-approval" })],
     [steward()],
   );
   const original = invoke.getMockImplementation()!;
@@ -2803,8 +2803,8 @@ it("disables unrelated task, goal, steward and note mutations while a board acti
   const notes = panel()!.querySelector('[aria-label="Review notes"]')!;
   expect(button(notes, "Mark 1 as read")!.getAttribute("aria-disabled")).toBe("true");
   expect(button(notes, "Mark fixed")!.getAttribute("aria-disabled")).toBe("true");
-  const goalCard = container.querySelector('article[aria-label="Launch the beta"]')!;
-  expect(button(goalCard, "Approve")!.disabled).toBe(true);
+  const epicCard = container.querySelector('article[aria-label="Launch the beta"]')!;
+  expect(button(epicCard, "Approve")!.disabled).toBe(true);
   await pickAction(container, "Repeats");
   const stewardRow = stewardCard()!;
   expect(button(stewardRow, "Run now")!.disabled).toBe(true);
@@ -2950,18 +2950,18 @@ async function chooseExecutionMode(scope: ParentNode, label: string) {
   await act(async () => option.click());
 }
 
-it("keeps a successfully empty local board available when optional goals fail", async () => {
-  host([], ["tasks", "tasks.todo", "goals"]);
+it("keeps a successfully empty local board available when optional epics fail", async () => {
+  host([], ["tasks", "tasks.todo", "epics"]);
   const normal = invoke.getMockImplementation()!;
   invoke.mockImplementation(async (command: string, args?: any) => {
-    if (command === "remote_request" && args.method === "goals.list")
-      throw new Error("Goals unavailable");
+    if (command === "remote_request" && args.method === "epics.list")
+      throw new Error("Epics unavailable");
     return normal(command, args);
   });
   await render();
   expect(container.textContent).not.toContain("Tasks unavailable");
   await act(async () => button(container, "Connection issue")!.click());
-  expect(document.body.textContent).toContain("Goals unavailable");
+  expect(document.body.textContent).toContain("Epics unavailable");
 });
 
 it("keeps the sprint collection separate from an unscoped backlog", async () => {

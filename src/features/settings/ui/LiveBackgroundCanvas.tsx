@@ -3,7 +3,7 @@ import "./LiveBackgroundCanvas.css";
 import {
   decorativeMotionEnabled,
   subscribeDecorativeMotion,
-  motionWindowVisible,
+  backgroundMotionVisible,
 } from "../model/decorativeMotion";
 import {
   useLiveBackground,
@@ -207,8 +207,9 @@ export function LiveBackgroundCanvas({
     };
     // Refresh on gate notifications, not every frame (the snapshot reads storage).
     let animate = decorativeMotionEnabled();
-    // Keep the last painted frame while the window is hidden or minimized.
-    let windowVisible = motionWindowVisible();
+    // Keep the last painted frame while the window is hidden or minimized (or unfocused,
+    // when "Pause backgrounds when unfocused" is on).
+    let windowVisible = backgroundMotionVisible();
     const signal = createLiveSignalDriver();
     // A scene on screen holds through output pauses and after the turn ends.
     const awake = () => busy() || (animate && signal.awake());
@@ -302,7 +303,7 @@ export function LiveBackgroundCanvas({
     updateLoopRef.current = updateLoop;
     const syncMotion = () => {
       animate = decorativeMotionEnabled();
-      windowVisible = motionWindowVisible();
+      windowVisible = backgroundMotionVisible();
       updateLoop();
     };
     const unsubscribe = subscribeDecorativeMotion(syncMotion);

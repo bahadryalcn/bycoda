@@ -112,11 +112,11 @@ A review with acceptance criteria is bound to the working-copy contents it inspe
 
 An epic runs only the reviews its plan needs. A plan with one task skips the final epic review, because that task's own review already covered the whole job. When the planner marks a small, low-risk job as simple, its tasks run their configured checks without a separate reviewer. Neither rule adds a review you turned off.
 
-An epic is a planned outcome split into tasks for owner approval. Existing saved goal records and Host API identifiers continue to work. For a native Codex `/goal`, open **Goal** in the conversation activity bar to see the full objective, usage and available actions.
+An epic is a planned outcome split into tasks for owner approval. Existing saved records continue to work. For a native Codex `/goal`, open **Goal** in the conversation activity bar to see the full objective, usage and available actions.
 
 Epic progress and budget totals reflect the Host scheduler's latest recorded state and can take a scheduler tick to catch up with task changes.
 
-Open **Goal** beside the current work above the message input to see the provider's goal status, objective, reported token usage and elapsed time. **Pause** pauses an active goal. **Resume goal** continues a paused, blocked or limited goal. **Clear goal** removes it. These actions preserve the input draft and follow the conversation's messaging permissions. Wait for the current turn to finish before changing the goal. Current work and subagents can still be running while a goal is blocked. The panel shows when Codex has provided no reason for that state.
+Open **Epic** beside the current work above the message input to see the provider's epic status, objective, reported token usage and elapsed time. **Pause** pauses an active epic. **Resume epic** continues a paused, blocked or limited epic. **Clear epic** removes it. These actions preserve the input draft and follow the conversation's messaging permissions. Wait for the current turn to finish before changing the epic. Current work and subagents can still be running while an epic is blocked. The panel shows when Codex has provided no reason for that state.
 
 ## One row per piece of work
 

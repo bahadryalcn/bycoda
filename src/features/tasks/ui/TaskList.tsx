@@ -21,7 +21,7 @@ import {
   taskGroupLabel,
   type TaskGroup,
 } from "../model/taskGroups";
-import { goalKey, type BoardGoal } from "../model/goalClient";
+import { epicKey, type BoardEpic } from "../model/epicClient";
 import { useState, type ReactNode } from "react";
 import { canTakeOverBlockedTask, taskRequiresInstructions } from "../model/taskRules";
 import {
@@ -51,7 +51,7 @@ export type TaskSprintNotice = { message: string; onRetry: () => void; retrying?
 
 type ListItem =
   | { kind: "task"; key: string; group: TaskGroup; task: BoardTask; depth: 0 | 1 }
-  | { kind: "epic"; key: string; group: TaskGroup; goal: BoardGoal };
+  | { kind: "epic"; key: string; group: TaskGroup; epic: BoardEpic };
 
 /**
  * The task list: tasks and epics in sections by state (needs you, blocked, running, to do, done),
@@ -81,11 +81,11 @@ export function TaskList({
 }: {
   stateKey?: string;
   /** Epics listed as parent rows, each in the section of its own state. */
-  epics?: readonly BoardGoal[];
+  epics?: readonly BoardEpic[];
   /** An epic's tasks, in plan order, listed under it while it is open. */
-  epicTasks?: (goal: BoardGoal) => readonly BoardTask[];
+  epicTasks?: (epic: BoardEpic) => readonly BoardTask[];
   /** The epic's own row: title, state, progress, actions and, while open, its details. */
-  renderEpic?: (goal: BoardGoal, state: { open: boolean; onToggle: () => void }) => ReactNode;
+  renderEpic?: (epic: BoardEpic, state: { open: boolean; onToggle: () => void }) => ReactNode;
   sprintNotice?: (task: BoardTask) => TaskSprintNotice | undefined;
   /** Re-queues a blocked task from its row when `actionsFor` is not given. */
   onRetry?: (task: BoardTask) => void;
@@ -114,12 +114,12 @@ export function TaskList({
   const sectionCounts = new Map<string, { group: TaskGroup; count: number }>();
   for (const group of TASK_GROUPS) {
     const start = items.length;
-    for (const goal of epics) {
-      if (epicGroup(goal) !== group) continue;
-      const key = `epic:${goalKey(goal.machineId, goal.id)}`;
-      items.push({ kind: "epic", key, group, goal });
+    for (const epic of epics) {
+      if (epicGroup(epic) !== group) continue;
+      const key = `epic:${epicKey(epic.machineId, epic.id)}`;
+      items.push({ kind: "epic", key, group, epic });
       if (!(chosenOpen.get(key) ?? group === "needsYou")) continue;
-      for (const task of epicTasks?.(goal) ?? [])
+      for (const task of epicTasks?.(epic) ?? [])
         items.push({ kind: "task", key: `${key}:${bulkTaskKey(task)}`, group, task, depth: 1 });
     }
     for (const task of tasks)
@@ -283,7 +283,7 @@ export function TaskList({
               ) : null}
               {item.kind === "task"
                 ? renderTask(item.task, item.depth)
-                : renderEpic?.(item.goal, {
+                : renderEpic?.(item.epic, {
                     open: chosenOpen.get(item.key) ?? item.group === "needsYou",
                     onToggle: () =>
                       setChosenOpen((current) =>

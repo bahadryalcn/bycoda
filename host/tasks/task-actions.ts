@@ -144,7 +144,7 @@ export async function save(context: TaskContext, raw: unknown): Promise<HostTask
             // An edited prompt is no longer the owner's original request.
             request: undefined,
             stop: restartHold(now),
-            // Zero records owner input; undefined lets legacy goal recovery run.
+            // Zero records owner input; undefined lets legacy epic recovery run.
             repairAttempts: 0,
             repairNote: undefined,
             checkFailureFingerprint: undefined,
@@ -489,11 +489,11 @@ export async function startTask(
       throw new Error("Task changed after review. Read it again.");
   }
   if (task.status === "queued") await context.resolveAssistantRecoveryForOwner(task);
-  if (task.goalId && context.pausedGoals.has(task.goalId))
-    throw new Error("This goal is paused. Resume it before starting its tasks.");
-  if (task.goalId) {
-    if ((await context.owningGoal(task.goalId))?.status === "cancelled")
-      throw new Error("This goal was cancelled. Create a new task to continue its retained work.");
+  if (task.epicId && context.pausedEpics.has(task.epicId))
+    throw new Error("This epic is paused. Resume it before starting its tasks.");
+  if (task.epicId) {
+    if ((await context.owningEpic(task.epicId))?.status === "cancelled")
+      throw new Error("This epic was cancelled. Create a new task to continue its retained work.");
   }
   if (task.status !== "queued") {
     task = await context.move(id, "queued", reviewed ?? task, generation);
@@ -743,7 +743,7 @@ export async function validateTransfer(
     task.sessionId ||
     task.branch ||
     task.worktreeCwd ||
-    task.goalId ||
+    task.epicId ||
     task.stewardId ||
     workCrewId(task) ||
     task.crewRunId ||

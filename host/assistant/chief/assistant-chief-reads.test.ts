@@ -39,7 +39,7 @@ async function fixture() {
     status: "running",
     projectId: project.id,
     projectIds: [project.id],
-    goalId: "assistant-job",
+    epicId: "assistant-job",
     taskIds: ["task"],
     sessionIds: ["worker"],
     progress: { done: 0, total: 1 },
@@ -49,18 +49,18 @@ async function fixture() {
     dispatchState: "submitted",
   } as AssistantJob;
   await repository.put("jobs", job, 0);
-  const goal = {
+  const epic = {
     id: "assistant-job",
     leadProjectId: project.id,
     projectIds: [project.id],
     taskIds: ["task"],
     status: "running",
     updatedAt: 5,
-    prompt: "Goal source",
+    prompt: "Epic source",
   };
   const task = {
     id: "task",
-    goalId: goal.id,
+    epicId: epic.id,
     projectId: project.id,
     sessionId: "worker",
     runId: "run",
@@ -69,7 +69,7 @@ async function fixture() {
     title: "Task",
     prompt: "Task source",
   };
-  await store.db.prepare("INSERT INTO goals VALUES(?,?)").run(goal.id, JSON.stringify(goal));
+  await store.db.prepare("INSERT INTO goals VALUES(?,?)").run(epic.id, JSON.stringify(epic));
   await store.db.prepare("INSERT INTO tasks VALUES(?,?)").run(task.id, JSON.stringify(task));
   const record = {
     projectId: project.id,
@@ -120,7 +120,7 @@ async function fixture() {
     store,
     repository,
     job,
-    goal,
+    epic,
     task,
     record,
     session,
@@ -133,13 +133,13 @@ async function fixture() {
       store.db.prepare("UPDATE tasks SET value=? WHERE id=?").run(JSON.stringify(task), task.id),
   };
 }
-it("injects cheap canonical goal/task/status/note metadata before any transcript reads", async () => {
+it("injects cheap canonical epic/task/status/note metadata before any transcript reads", async () => {
   const f = await fixture(),
     card = await f.snapshot();
   expect(card.jobs).toMatchObject([
     {
       jobId: "job",
-      goal: { id: "assistant-job", updatedAt: 5 },
+      epic: { id: "assistant-job", updatedAt: 5 },
       tasks: [{ id: "task", updatedAt: 7 }],
     },
   ]);
@@ -229,13 +229,13 @@ it("does not re-read an interrupted original read or retarget it after pending r
     ),
   ).toContain("Original read outcome is unknown");
 });
-it("refuses arbitrary projects, manual session IDs, owner notes and task/goal version changes", async () => {
+it("refuses arbitrary projects, manual session IDs, owner notes and task/epic version changes", async () => {
   const f = await fixture(),
     requests: any[] = [
       { op: "sessions.status", jobId: "job", sessionId: "owner-session" },
       { op: "sessions.status", jobId: "foreign", sessionId: "worker" },
       { op: "tasks.read", jobId: "job", taskId: "task", expectedUpdatedAt: 99 },
-      { op: "goals.read", jobId: "job", expectedUpdatedAt: 99 },
+      { op: "epics.read", jobId: "job", expectedUpdatedAt: 99 },
     ];
   for (const [index, request] of requests.entries())
     expect(
@@ -342,7 +342,7 @@ it("bounds real status attempts even when sources fail and distinguishes unavail
   expect(card.omittedSessions).toBe(40);
   expect(card.notesAvailable).toBe(false);
 });
-it("provides bounded own-note/task/goal reads and enforces whole-batch retry identity", async () => {
+it("provides bounded own-note/task/epic reads and enforces whole-batch retry identity", async () => {
   const f = await fixture();
   f.note.body = "n".repeat(10000);
   const requests = [
@@ -353,12 +353,12 @@ it("provides bounded own-note/task/goal reads and enforces whole-batch retry ide
       taskId: "task",
       expectedUpdatedAt: 7,
     },
-    { op: "goals.read" as const, jobId: "job", expectedUpdatedAt: 5 },
+    { op: "epics.read" as const, jobId: "job", expectedUpdatedAt: 5 },
   ];
   const result = await f.reads.execute({ operationId: "scoped", requests }, () => true);
   expect((result.results[0].data as any).body).toHaveLength(4000);
   expect(JSON.stringify(result.results)).toContain("Task source");
-  expect(JSON.stringify(result.results)).toContain("Goal source");
+  expect(JSON.stringify(result.results)).toContain("Epic source");
   expect(JSON.stringify(result.results).length).toBeLessThanOrEqual(CHIEF_READ_LIMITS.resultChars);
   await expect(
     f.reads.execute({ operationId: "scoped", requests: requests.slice(0, 1) }, () => true),
@@ -416,7 +416,7 @@ it("runs one reasoning call per wake, persists scoped reads and supplies them on
     chiefWake: wake,
     chiefReadSnapshot: (profile, auth) => f.reads.snapshot(profile, auth),
     chiefRead: (input, auth) => f.reads.execute(input, auth),
-    goalStatus: async () => ({
+    epicStatus: async () => ({
       status: "running",
       taskIds: ["task"],
       sessionIds: ["worker"],

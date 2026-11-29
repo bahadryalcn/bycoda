@@ -199,7 +199,7 @@ describe("explicit assistant authority", () => {
         "computerUse",
       ] as ("pushMain" | "deleteProject" | "deleteSession" | "sendMessages" | "computerUse")[],
     };
-    for (const action of ["tasks.start", "goals.create", "automations.runNow", "crews.start"])
+    for (const action of ["tasks.start", "epics.create", "automations.runNow", "crews.start"])
       expect(assistantCriticalApprovalRequired(profile, { action })).toBe(false);
     for (const action of [
       "sessions.message",

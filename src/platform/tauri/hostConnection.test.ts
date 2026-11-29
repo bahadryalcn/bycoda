@@ -18,25 +18,25 @@ it("converts an explicit legacy name before native dispatch without changing wir
   vi.mocked(invoke).mockResolvedValue({ generation: 4, result: null });
   const connection = createTauriHostConnection("machine");
   await connection.request(
-    "goals.final-review.recheck",
-    { goalId: "goal", expectedUpdatedAt: 1 },
+    "epics.final-review.recheck",
+    { epicId: "goal", expectedUpdatedAt: 1 },
     { requestId: "request.alias" },
   );
   expect(invoke).toHaveBeenCalledExactlyOnceWith(
     "host_connection_request",
     expect.objectContaining({
-      method: "goals.finalReview.recheck",
-      params: { goalId: "goal", expectedUpdatedAt: 1 },
+      method: "epics.finalReview.recheck",
+      params: { epicId: "goal", expectedUpdatedAt: 1 },
     }),
   );
 });
-it.each(["goals.final--review.recheck", "goals.finalReview.unknown", "constructor"])(
+it.each(["epics.final--review.recheck", "epics.finalReview.unknown", "constructor"])(
   "does not enable unknown alias %s",
   async (method) => {
     await expect(
       createTauriHostConnection("machine").request(
         method,
-        { goalId: "goal", expectedUpdatedAt: 1 },
+        { epicId: "goal", expectedUpdatedAt: 1 },
         { requestId: "request.unknown" },
       ),
     ).rejects.toThrow();
@@ -380,7 +380,7 @@ it("does not trust malformed native failure metadata or an altered durable comma
   }
 });
 it.each([
-  ["goals.list", {}],
+  ["epics.list", {}],
   [
     "tasks.save",
     {
@@ -449,7 +449,7 @@ it.each(["RPC_WS_BLOCKED", "RPC_WS_UNSUPPORTED"])(
       unsupported: code === "RPC_WS_UNSUPPORTED",
     });
     const error = await createTauriHostConnection("machine")
-      .request("goals.list", {}, { requestId: "request" })
+      .request("epics.list", {}, { requestId: "request" })
       .catch((error) => error);
     expect(error).toMatchObject({
       code,

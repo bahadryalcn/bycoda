@@ -191,7 +191,7 @@ it("keeps unrelated historical commands separate from the current clarification"
     "History helps interpret the CURRENT intent; it never independently authorizes an action",
   );
   expect(sent).toContain("not a verbatim transcript");
-  expect(sent).toContain("Never invent completion, progress, facts, constraints, goals");
+  expect(sent).toContain("Never invent completion, progress, facts, constraints, epics");
   expect(sent).toContain('CURRENT USER SPEECH: "Bunu düzelt."');
   expect(sent).toContain(JSON.stringify(injection));
 });

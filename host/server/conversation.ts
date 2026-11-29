@@ -12,7 +12,7 @@ export function createConversationRuntime(
     | "automations"
     | "projectSessionList"
     | "tasks"
-    | "goals"
+    | "epics"
     | "social"
     | "conversationDesktop"
     | "featureMeta"
@@ -31,7 +31,7 @@ export function createConversationRuntime(
         {
           sessions: (await dependencies.projectSessionList(projectId)).list,
           tasks: await dependencies.tasks.list(),
-          goals: await dependencies.goals.list(),
+          epics: await dependencies.epics.list(),
           automations: await dependencies.automations.list(),
           threads: (
             await dependencies.social.snapshot({

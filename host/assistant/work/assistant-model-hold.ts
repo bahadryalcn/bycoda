@@ -9,7 +9,7 @@ export type AssistantModelHold = {
   at: number;
 };
 type Choice = { rowId: string; model: string; providerAccountId?: string; reason: string };
-export type AssistantGoalSubmission = { goalId: string; modelChoice?: Choice };
+export type AssistantEpicSubmission = { epicId: string; modelChoice?: Choice };
 
 export const modelHoldKey = (jobId: string) => `modelHold:${jobId}`;
 
@@ -62,8 +62,8 @@ export function modelHoldNotification(
   };
 }
 
-export const goalSubmittedText = (goal: AssistantGoalSubmission) =>
-  `The job was submitted to the goal planner.${modelChoiceText(goal.modelChoice)}`;
+export const epicSubmittedText = (epic: AssistantEpicSubmission) =>
+  `The job was submitted to the epic planner.${modelChoiceText(epic.modelChoice)}`;
 
 /** Appended to the start activity so the owner sees which model the job got. */
 function modelChoiceText(choice: Choice | undefined): string {
@@ -121,7 +121,7 @@ export async function handleJobSubmitFailure(
   const { error, job, now } = input;
   if (error instanceof AssistantModelsHeldError) return holdJobForModels({ ...input, error });
   // The effect might have committed before transport/storage failed.
-  // Keep its stable identity and reconcile it via findGoal on next tick.
+  // Keep its stable identity and reconcile it via findEpic on next tick.
   await input.store.transaction(async () => {
     await input.repository.put(
       "jobs",

@@ -87,7 +87,7 @@ describe("voice work admission", () => {
   });
 
   it("keeps exact intent for tracked work families", () => {
-    for (const action of ["goals.create", "tasks.create", "automations.create", "crews.start"])
+    for (const action of ["epics.create", "tasks.create", "automations.create", "crews.start"])
       expect(
         voiceWorkRefusal(
           "evet",

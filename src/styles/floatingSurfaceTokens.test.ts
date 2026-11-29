@@ -65,7 +65,9 @@ it("paints every in-window popup backdrop with the theme glass and keeps fallbac
     expect(start, marker).toBeGreaterThanOrEqual(0);
     return indexCss.slice(start, indexCss.indexOf("}", start));
   };
-  const glass = after("html:not([data-performance-no-blur]) :is(.popover-backdrop");
+  const glass = after(
+    "html:not([data-performance-no-blur], .glass-blur-off) :is(.popover-backdrop",
+  );
   expect(glass).toContain("background: var(--ui-floating-glass);");
   expect(glass).toContain("backdrop-filter: var(--ui-floating-glass-filter);");
   const fallback = after("  html :is(.popover-backdrop, .popover-frosted) {");

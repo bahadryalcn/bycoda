@@ -128,7 +128,7 @@ export function registerAssistantSessionExecutor(
                 rootWorkId: record.rootWorkId,
                 role: "worker",
                 ...(record.payload.budgetScope as
-                  | Pick<BudgetRunRegistration, "taskId" | "goalId" | "parentTaskId">
+                  | Pick<BudgetRunRegistration, "taskId" | "epicId" | "parentTaskId">
                   | undefined),
                 sessionId: receipt.sessionId,
                 runId: receipt.runId,
@@ -203,7 +203,7 @@ export async function runAssistantSessionWork(
     admitted: Invocation["admitted"];
     run: Invocation["run"];
     signal?: AbortSignal;
-    budgetScope?: Pick<BudgetRunRegistration, "taskId" | "goalId" | "parentTaskId">;
+    budgetScope?: Pick<BudgetRunRegistration, "taskId" | "epicId" | "parentTaskId">;
   },
 ): Promise<CommandReceipt> {
   const runtime = registerAssistantSessionExecutor(store, engine);

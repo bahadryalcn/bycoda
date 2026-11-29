@@ -361,6 +361,7 @@ function PlanSurface({
       <div className="grid h-full place-items-center p-4">
         <EmptyState
           context="panel"
+          illustration="not-found"
           title={t("This plan is no longer in the session.")}
           description={t("Open the session that created it to see the plan.")}
         />

@@ -32,7 +32,7 @@ export type SessionRunSpec = {
   /** Stamped on a newly created session so lists hide it; derived from `work` by the Host. */
   backgroundOwner?: BackgroundOwner;
   workRootWorkId?: string;
-  workBudgetScope?: Pick<BudgetRunRegistration, "taskId" | "parentTaskId" | "goalId" | "role">;
+  workBudgetScope?: Pick<BudgetRunRegistration, "taskId" | "parentTaskId" | "epicId" | "role">;
   /** Continue an existing, producer-validated conversation through Work admission. */
   resumeSessionId?: string;
   author?: SessionMessageAuthor;

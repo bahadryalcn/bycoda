@@ -19,6 +19,7 @@ export function DesignPreview({ draft }: { draft: DesignDraft | null }) {
       {!draft ? (
         <EmptyState
           context="panel"
+          illustration="preview-waiting"
           title={t("Your preview appears here")}
           description={t("Describe a background or try the mountain lake example.")}
         />

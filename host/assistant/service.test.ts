@@ -8,15 +8,15 @@ import { AssistantResponseSchema } from "../../src/shared/model/host-contracts/a
 import { chiefContextAction, tokenBudgetMode, workerContextAction } from "./cost";
 import { AssistantModelsHeldError } from "./models/assistant-model-execution";
 import { AssistantTextPreflightError } from "./core/assistant-text-budget";
-import { AssistantGoalMissingError } from "./work/assistant-goal-recovery";
+import { AssistantEpicMissingError } from "./work/assistant-epic-recovery";
 
 it("keeps job planning separate, durable and text-only before explicit job admission", async () => {
   const reply = vi.fn(async () => ({ text: "Brief: revise the release notes.", tokens: 12 }));
-  const createGoal = vi.fn(async () => ({ goalId: "never" }));
+  const createEpic = vi.fn(async () => ({ epicId: "never" }));
   const roomManagement = vi.fn(async () => {
     throw new Error("Planning must not run tools");
   });
-  const f = await setup({ reply, createGoal, roomManagement });
+  const f = await setup({ reply, createEpic, roomManagement });
   await f.configure();
   const global = (await f.request({ op: "threads.open" })).thread!;
   const input = { op: "threads.open", purpose: "job-planning", projectId: "project" };
@@ -35,7 +35,7 @@ it("keeps job planning separate, durable and text-only before explicit job admis
     { environmentId: "test-host", deviceHash: "owner", authorized: async () => true },
   );
   expect(reply).toHaveBeenCalledTimes(1);
-  expect(createGoal).not.toHaveBeenCalled();
+  expect(createEpic).not.toHaveBeenCalled();
   expect(roomManagement).not.toHaveBeenCalled();
   expect((await f.request({ op: "snapshot" })).snapshot!.jobs).toEqual([]);
   await f.restart();
@@ -369,14 +369,14 @@ async function setup(ports: AssistantPorts = {}) {
   return f;
 }
 describe("durable assistant ownership and supervision", () => {
-  it("returns jobs.create once the job is persisted, before the goal and planner exist", async () => {
+  it("returns jobs.create once the job is persisted, before the epic and planner exist", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
-    const createGoal = vi.fn(async () => {
+    const createEpic = vi.fn(async () => {
       await gate;
-      return { goalId: "late-goal" };
+      return { epicId: "late-epic" };
     });
-    const f = await setup({ createGoal });
+    const f = await setup({ createEpic });
     await f.configure();
     const { job } = await f.request({
       op: "jobs.create",
@@ -386,24 +386,24 @@ describe("durable assistant ownership and supervision", () => {
       idempotencyKey: "slow-planner",
     });
     expect(job).toMatchObject({ status: "queued", dispatchState: "pending" });
-    expect(job!.goalId).toBeUndefined();
+    expect(job!.epicId).toBeUndefined();
     const stored = (await f.store.db
       .prepare("SELECT value FROM assistant_jobs WHERE id=?")
       .get(job!.id)) as {
       value: string;
     };
     expect(JSON.parse(stored.value)).toMatchObject({ idempotencyKey: "slow-planner" });
-    await vi.waitFor(() => expect(createGoal).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(createEpic).toHaveBeenCalledOnce());
     release();
     await f.request({ op: "tick" });
     expect((await f.request({ op: "snapshot" })).snapshot!.jobs[0]).toMatchObject({
-      goalId: "late-goal",
+      epicId: "late-epic",
       dispatchState: "submitted",
     });
   });
   it("records a background dispatch failure on the job instead of leaving an unhandled rejection", async () => {
     const onError = vi.fn();
-    const f = await setup({ onError, createGoal: async () => ({ goalId: "goal" }) });
+    const f = await setup({ onError, createEpic: async () => ({ epicId: "goal" }) });
     await f.configure();
     vi.spyOn(
       f.service as unknown as { cleanupDeletedRecords(): Promise<void> },
@@ -428,14 +428,14 @@ describe("durable assistant ownership and supervision", () => {
     ).toBe(true);
   });
   it("ticks without loading settled job history and still reconciles incomplete usage", async () => {
-    const goalStatus = vi.fn(async (_id: string) => ({
+    const epicStatus = vi.fn(async (_id: string) => ({
       status: "done" as const,
       tokens: 12,
       taskIds: [],
       sessionIds: [],
       progress: { done: 1, total: 1 },
     }));
-    const f = await setup({ goalStatus });
+    const f = await setup({ epicStatus });
     await f.configure();
     await f.request({ op: "briefing.schedule", enabled: false, time: "09:00" });
     const insert = f.store.db.prepare(
@@ -456,14 +456,14 @@ describe("durable assistant ownership and supervision", () => {
           kind: "project",
           title: id,
           projectId: "project",
-          goalId: `assistant-${id}`,
+          epicId: `assistant-${id}`,
           tokens: 0,
           tokensComplete,
         }),
       );
     const prepare = vi.spyOn(f.store.db, "prepare");
     await f.service.tick();
-    expect(goalStatus.mock.calls.map(([id]) => id)).toEqual(["assistant-incomplete"]);
+    expect(epicStatus.mock.calls.map(([id]) => id)).toEqual(["assistant-incomplete"]);
     expect(
       prepare.mock.calls
         .filter(
@@ -526,21 +526,21 @@ describe("durable assistant ownership and supervision", () => {
     await f.request({ op: "trash.restore", id: trash.id });
     expect(await f.service.instructions("voice")).toContain("Avoid forbidden fruit");
   });
-  it("deduplicates submitted jobs across restarts and stops linked goals before deletion", async () => {
+  it("deduplicates submitted jobs across restarts and stops linked epics before deletion", async () => {
     const submitted: string[] = [];
     const controls: string[] = [];
     const f = await setup({
-      createGoal: async ({ job }) => {
+      createEpic: async ({ job }) => {
         submitted.push(job.id);
-        return { goalId: `assistant-${job.id}` };
+        return { epicId: `assistant-${job.id}` };
       },
-      goalStatus: async () => ({
+      epicStatus: async () => ({
         status: "running",
         taskIds: ["task"],
         sessionIds: ["session"],
         progress: { done: 0, total: 1 },
       }),
-      controlGoal: async (id, action) => {
+      controlEpic: async (id, action) => {
         controls.push(`${id}:${action}`);
       },
     });
@@ -569,12 +569,12 @@ describe("durable assistant ownership and supervision", () => {
     expect(controls).toEqual([`assistant-${job.id}:stop`]);
     expect((await f.request({ op: "snapshot" })).snapshot!.jobs).toHaveLength(0);
   });
-  it("stops and deletes a job whose goal row is gone without asking the missing goal", async () => {
-    let goalGone = false;
+  it("stops and deletes a job whose epic row is gone without asking the missing epic", async () => {
+    let epicGone = false;
     const f = await setup({
-      createGoal: async ({ job }) => ({ goalId: `assistant-${job.id}` }),
-      goalStatus: async (id) => {
-        if (goalGone) throw new AssistantGoalMissingError(id);
+      createEpic: async ({ job }) => ({ epicId: `assistant-${job.id}` }),
+      epicStatus: async (id) => {
+        if (epicGone) throw new AssistantEpicMissingError(id);
         return {
           status: "running",
           taskIds: ["task"],
@@ -582,8 +582,8 @@ describe("durable assistant ownership and supervision", () => {
           progress: { done: 0, total: 1 },
         };
       },
-      controlGoal: async (id) => {
-        if (goalGone) throw new AssistantGoalMissingError(id);
+      controlEpic: async (id) => {
+        if (epicGone) throw new AssistantEpicMissingError(id);
       },
     });
     await f.configure();
@@ -596,7 +596,7 @@ describe("durable assistant ownership and supervision", () => {
         idempotencyKey: key,
       });
     await f.request({ op: "tick" });
-    goalGone = true;
+    epicGone = true;
     const jobs = (await f.request({ op: "snapshot" })).snapshot!.jobs;
     const [stopJob, deleteJob] = ["orphan-stop", "orphan-delete"].map((title) =>
       jobs.find((job) => job.title === title)!,
@@ -609,7 +609,7 @@ describe("durable assistant ownership and supervision", () => {
     });
     expect(stopped.job).toMatchObject({
       status: "cancelled",
-      summary: "Goal missing; job closed.",
+      summary: "Epic missing; job closed.",
     });
     await f.request({
       op: "jobs.control",
@@ -621,12 +621,12 @@ describe("durable assistant ownership and supervision", () => {
       stopJob.id,
     ]);
   });
-  it("fails a job after three ticks without its goal row and notifies the owner", async () => {
-    let goalGone = false;
+  it("fails a job after three ticks without its epic row and notifies the owner", async () => {
+    let epicGone = false;
     const f = await setup({
-      createGoal: async ({ job }) => ({ goalId: `assistant-${job.id}` }),
-      goalStatus: async (id) => {
-        if (goalGone) throw new AssistantGoalMissingError(id);
+      createEpic: async ({ job }) => ({ epicId: `assistant-${job.id}` }),
+      epicStatus: async (id) => {
+        if (epicGone) throw new AssistantEpicMissingError(id);
         return {
           status: "running",
           taskIds: ["task"],
@@ -645,7 +645,7 @@ describe("durable assistant ownership and supervision", () => {
     };
     await f.request(create);
     await f.request({ op: "tick" });
-    goalGone = true;
+    epicGone = true;
     await f.request({ op: "tick" });
     await f.request({ op: "tick" });
     expect((await f.request({ op: "snapshot" })).snapshot!.jobs[0].status).toBe("running");
@@ -653,21 +653,21 @@ describe("durable assistant ownership and supervision", () => {
     const snapshot = (await f.request({ op: "snapshot" })).snapshot!;
     expect(snapshot.jobs[0]).toMatchObject({
       status: "failed",
-      summary: "Goal missing; job closed.",
+      summary: "Epic missing; job closed.",
     });
     expect(snapshot.notifications?.map((n) => n.kind)).toContain("job.failed");
     // The orphan no longer blocks the same request from starting again.
     const again = await f.request({ ...create, idempotencyKey: "orphan-again" });
     expect(again.job!.id).not.toBe(snapshot.jobs[0].id);
   });
-  it("stops reading the goal of a job closed for its missing goal row", async () => {
-    let goalGone = false;
+  it("stops reading the epic of a job closed for its missing epic row", async () => {
+    let epicGone = false;
     let reads = 0;
     const f = await setup({
-      createGoal: async ({ job }) => ({ goalId: `assistant-${job.id}` }),
-      goalStatus: async (id) => {
+      createEpic: async ({ job }) => ({ epicId: `assistant-${job.id}` }),
+      epicStatus: async (id) => {
         reads++;
-        if (goalGone) throw new AssistantGoalMissingError(id);
+        if (epicGone) throw new AssistantEpicMissingError(id);
         return {
           status: "running",
           taskIds: ["task"],
@@ -685,7 +685,7 @@ describe("durable assistant ownership and supervision", () => {
       idempotencyKey: "orphan-reads",
     });
     await f.request({ op: "tick" });
-    goalGone = true;
+    epicGone = true;
     for (let tick = 0; tick < 3; tick++) await f.request({ op: "tick" });
     expect((await f.request({ op: "snapshot" })).snapshot!.jobs[0].status).toBe("failed");
     const closedAt = reads;
@@ -693,15 +693,15 @@ describe("durable assistant ownership and supervision", () => {
     await f.request({ op: "tick" });
     expect(reads).toBe(closedAt);
   });
-  it("fails a planning job whose goal row never appears, after three ticks", async () => {
+  it("fails a planning job whose epic row never appears, after three ticks", async () => {
     let submissions = 0;
     const f = await setup({
-      createGoal: async ({ job }) => {
+      createEpic: async ({ job }) => {
         submissions++;
-        return { goalId: `assistant-${job.id}` };
+        return { epicId: `assistant-${job.id}` };
       },
-      goalStatus: async (id) => {
-        throw new AssistantGoalMissingError(id);
+      epicStatus: async (id) => {
+        throw new AssistantEpicMissingError(id);
       },
     });
     await f.configure();
@@ -716,7 +716,7 @@ describe("durable assistant ownership and supervision", () => {
     const snapshot = (await f.request({ op: "snapshot" })).snapshot!;
     expect(snapshot.jobs[0]).toMatchObject({
       status: "failed",
-      summary: "Goal missing; job closed.",
+      summary: "Epic missing; job closed.",
     });
     expect(snapshot.notifications?.map((n) => n.kind)).toContain("job.failed");
     // The first submission plus one resubmission per counted tick before the close.
@@ -726,11 +726,11 @@ describe("durable assistant ownership and supervision", () => {
     let creates = 0;
     let recovered = false;
     const f = await setup({
-      createGoal: async () => {
+      createEpic: async () => {
         creates++;
         throw new Error("transport lost after commit");
       },
-      findGoal: async () => (recovered ? { goalId: "stable-goal" } : undefined),
+      findEpic: async () => (recovered ? { epicId: "stable-epic" } : undefined),
     });
     await f.configure();
     await f.request({
@@ -746,7 +746,7 @@ describe("durable assistant ownership and supervision", () => {
     recovered = true;
     await f.service.tick();
     expect(creates).toBe(1);
-    expect((await f.request({ op: "snapshot" })).snapshot!.jobs[0].goalId).toBe("stable-goal");
+    expect((await f.request({ op: "snapshot" })).snapshot!.jobs[0].epicId).toBe("stable-epic");
   });
   it("persists scoped transcripts and enforces message authorship and retry identity", async () => {
     const f = await setup();
@@ -878,8 +878,8 @@ describe("durable assistant ownership and supervision", () => {
   it("uses the budget at 80% to prevent new dispatch and counts worker deltas once", async () => {
     let launches = 0;
     const f = await setup({
-      createGoal: async () => ({ goalId: `goal-${++launches}` }),
-      goalStatus: async () => ({
+      createEpic: async () => ({ epicId: `epic-${++launches}` }),
+      epicStatus: async () => ({
         status: "running",
         taskIds: [],
         sessionIds: [],
@@ -949,7 +949,7 @@ describe("durable assistant ownership and supervision", () => {
       await woke;
       return { tokens: 1, actions: [] };
     });
-    const f = await setup({ createGoal: async () => ({ goalId: "goal" }), chiefWake });
+    const f = await setup({ createEpic: async () => ({ epicId: "goal" }), chiefWake });
     await f.configure("chief");
     await f.request({
       op: "jobs.create",
@@ -964,14 +964,14 @@ describe("durable assistant ownership and supervision", () => {
   it("applies a Chief's narrow replan action but rejects approval escalation", async () => {
     let actions = 0;
     const f = await setup({
-      createGoal: async () => ({ goalId: "goal" }),
-      goalStatus: async () => ({
+      createEpic: async () => ({ epicId: "goal" }),
+      epicStatus: async () => ({
         status: "waiting",
         taskIds: [],
         sessionIds: [],
         progress: { done: 0, total: 1 },
       }),
-      replanGoal: async () => {
+      replanEpic: async () => {
         actions++;
       },
       chiefWake: async ({ events }) => {
@@ -1021,8 +1021,8 @@ describe("job attention", () => {
     let now = 1_000_000;
     const f = await setup({
       now: () => now,
-      createGoal: async () => ({ goalId: "goal" }),
-      goalStatus: async () => ({
+      createEpic: async () => ({ epicId: "goal" }),
+      epicStatus: async () => ({
         status: "running",
         taskIds: [],
         sessionIds: [],
@@ -1043,10 +1043,10 @@ describe("job attention", () => {
     await f.service.tick();
     expect(await kinds(f)).toHaveLength(1);
   });
-  it("says why a blocked goal is waiting", async () => {
+  it("says why a blocked epic is waiting", async () => {
     const f = await setup({
-      createGoal: async () => ({ goalId: "goal" }),
-      goalStatus: async () => ({
+      createEpic: async () => ({ epicId: "goal" }),
+      epicStatus: async () => ({
         status: "waiting",
         waitingReason: "error",
         summary: "Planner crashed",
@@ -1061,7 +1061,7 @@ describe("job attention", () => {
     expect(await kinds(f)).toEqual([["job.waiting", "Stopped with an error: Planner crashed"]]);
   });
   it("reports why a queued job is not starting", async () => {
-    const f = await setup({ createGoal: async () => ({ goalId: "goal" }) });
+    const f = await setup({ createEpic: async () => ({ epicId: "goal" }) });
     await f.configure("report");
     const job = (await f.request(create)).job!;
     const asked = (await f.request({ op: "snapshot" })).snapshot!;
@@ -1075,10 +1075,10 @@ describe("job attention", () => {
       let error: Error | null = new AssistantModelsHeldError("limits", 2_000_000);
       const f = await setup({
         now: () => now,
-        createGoal: async () => {
+        createEpic: async () => {
           if (error) throw error;
           return {
-            goalId: "goal",
+            epicId: "goal",
             modelChoice: {
               rowId: "b",
               reason: "skipped:a,c",
@@ -1087,7 +1087,7 @@ describe("job attention", () => {
             },
           };
         },
-        goalStatus: async () => ({
+        epicStatus: async () => ({
           status: "running",
           taskIds: [],
           sessionIds: [],
@@ -1122,7 +1122,7 @@ describe("job attention", () => {
     });
     it("reports noModel when the pool has no row for the role", async () => {
       const f = await setup({
-        createGoal: async () => {
+        createEpic: async () => {
           throw new AssistantModelsHeldError("noRow");
         },
       });

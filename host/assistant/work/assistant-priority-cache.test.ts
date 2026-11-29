@@ -85,10 +85,10 @@ async function fixture(ports: AssistantPorts = {}) {
 it("persists owner priority with exact-version admission order across restart and preserves pause", async () => {
   const dispatched: string[] = [];
   const f = await fixture({
-    controlGoal: async () => {},
-    createGoal: async ({ job }) => {
+    controlEpic: async () => {},
+    createEpic: async ({ job }) => {
       dispatched.push(job.title);
-      return { goalId: `assistant-${job.id}` };
+      return { epicId: `assistant-${job.id}` };
     },
   });
   await f.configure();
@@ -159,8 +159,8 @@ it("reports durable actual cache measurements without duplicating polls or conti
   let incomplete = false;
   const f = await fixture({
     now: () => now,
-    createGoal: async ({ job }) => ({ goalId: `assistant-${job.id}` }),
-    goalStatus: async () => ({
+    createEpic: async ({ job }) => ({ epicId: `assistant-${job.id}` }),
+    epicStatus: async () => ({
       status: "running",
       taskIds: [],
       sessionIds: [],
@@ -288,8 +288,8 @@ it("requires an owner and the exact linked source before dispatching session wit
   const detached = vi.fn(async () => ({ detached: true as const }));
   const f = await fixture({
     detachSession: detached,
-    createGoal: async ({ job }) => ({ goalId: `assistant-${job.id}` }),
-    goalStatus: async () => ({
+    createEpic: async ({ job }) => ({ epicId: `assistant-${job.id}` }),
+    epicStatus: async () => ({
       status: "running",
       taskIds: ["task"],
       sessionIds: ["worker"],

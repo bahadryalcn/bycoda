@@ -71,7 +71,7 @@ export function createWebsocketRuntime(
       "transport.ws.git.v2",
       "transport.ws.notes.v2",
       "transport.ws.tasks.v2",
-      "transport.ws.goals.v2",
+      "transport.ws.epics.v2",
       "transport.ws.devServers.v2",
       "transport.ws.sprints.v2",
       "transport.ws.automations.v2",

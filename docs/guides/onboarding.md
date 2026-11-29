@@ -195,7 +195,7 @@ are used as permanent URLs and as links from the interactive Guide.
   says why and offers the action that opens it, plus "Check again". For the pin, the
   help also explains how to make a group (a project's … menu → Move to group → New group…).
 - **Quick tours.** Projects, Chat with agents, Changes & Git, Files & search, Terminal
-  and Tasks & goals have a Quick tour of three to five steps. Continue / Back, the
+  and Tasks & epics have a Quick tour of three to five steps. Continue / Back, the
   arrow keys, Skip tour and Esc all work. Esc or Skip leaves without ticking steps off.
 - **Try it.** Each topic has one primary button that opens the surface (open a
   project, start a session, open Changes, Explorer, the terminal, Tasks…).

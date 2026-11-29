@@ -61,7 +61,7 @@ function fixture() {
       return task;
     },
     now: () => 10,
-    goalExecutionAllowed: async () => true,
+    epicExecutionAllowed: async () => true,
     assistantTaskAdmission: async () => authorized,
     store: { session: async () => session },
     engine: { command },

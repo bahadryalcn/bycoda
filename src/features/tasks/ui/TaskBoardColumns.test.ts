@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { BoardGoal } from "../model/goalClient";
+import type { BoardEpic } from "../model/epicClient";
 import { TASK_COLUMNS, type TaskColumn } from "../model/hostTasks";
 import type { BoardTask } from "../model/taskClient";
 import { TaskBoardColumns } from "./TaskBoardColumns";
@@ -25,7 +25,7 @@ it("puts each epic card in the column of its own state, with the column count", 
   const epics = [
     { id: "plan", machineId: "m", title: "Approve me", status: "awaiting-approval" },
     { id: "run", machineId: "m", title: "Working", status: "planning" },
-  ] as unknown as BoardGoal[];
+  ] as unknown as BoardEpic[];
   const columns = new Map<TaskColumn, BoardTask[]>(TASK_COLUMNS.map((status) => [status, []]));
   await act(async () =>
     root.render(
@@ -48,7 +48,7 @@ it("puts each epic card in the column of its own state, with the column count", 
         onTaskDrop: async () => {},
         empty: createElement("p", null, "Nothing"),
         epics,
-        renderEpic: (goal: BoardGoal) => createElement("article", null, goal.title),
+        renderEpic: (epic: BoardEpic) => createElement("article", null, epic.title),
       }),
     ),
   );

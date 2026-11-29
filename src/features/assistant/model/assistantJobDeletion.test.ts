@@ -9,13 +9,13 @@ const job = {
   version: 2,
   projectId: "a",
   projectIds: ["a", "b"],
-  goalId: "assistant-job",
+  epicId: "assistant-job",
 } as AssistantJob;
 const review: AssistantJobDeleteReview = {
   jobId: "job",
   jobVersion: 2,
   sourceToken: "a".repeat(64),
-  goalId: "assistant-job",
+  epicId: "assistant-job",
   projectIds: ["a", "b"],
   tasks: [{ id: "task", title: "Actual title", projectId: "b", status: "running", updatedAt: 4 }],
 };
@@ -24,7 +24,7 @@ it("accepts only canonical exact-version task scope when every contributing proj
   for (const changed of [
     { ...review, jobVersion: 1 },
     { ...review, jobId: "other" },
-    { ...review, goalId: "other" },
+    { ...review, epicId: "other" },
     { ...review, projectIds: ["a"] },
     { ...review, sourceToken: "model-token" },
     { ...review, tasks: [...review.tasks, ...review.tasks] },

@@ -2,7 +2,7 @@
 
 Open **Settings > Models** to manage model routing, chat defaults, subagents and providers
 for this computer's Host. Its tabs, in order, are **Providers**, **Defaults** and
-**Automatic models** (the models tasks, goals, automations, crews and helpers use).
+**Automatic models** (the models tasks, epics, automations, crews and helpers use).
 Decision models have their own Settings page.
 
 A provider turned off under **Providers** is never chosen automatically: model order,
@@ -67,7 +67,7 @@ still bind fixed models without building a model order.
   order**, **Groups** and **Limits**. A dot on a tab marks unsaved changes in
   it. When Save is refused for one model, the save bar's **Show** link opens **Models &
   order** and highlights that row.
-  - **Jobs** binds task workers and reviewers, goal planners and final reviews, stewards,
+  - **Jobs** binds task workers and reviewers, epic planners and final reviews, stewards,
     automations, crew members, assistant and voice roles and text helpers to any model in
     order, a group (also one not saved yet) or a fixed model; saved jobs show "Now uses".
     If Cursor rejects the selected model for a text helper, the helper reports the provider
@@ -167,7 +167,7 @@ Account percentages state how much quota is used. A dot beside the account's usa
 indicates that the project's default model is on another account. In the expanded
 account list, the Default model label identifies that account.
 
-Tasks, goals, stewards, automations and crew members expose **Use settings**, **Any model**
+Tasks, epics, stewards, automations and crew members expose **Use settings**, **Any model**
 and **Fixed** choices. Use settings follows the role binding; Any model offers a select
 with **Any model, in order** or a group (shown as **Group: X** elsewhere); Fixed
 keeps the item's chosen model. **Manage models** opens shared

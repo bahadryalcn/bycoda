@@ -1,7 +1,11 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { chatBackgroundKind } from "../../../shared/lib/chatBackgroundKind";
-import { useDecorativeMotionEnabled, useSystemReducedMotion } from "../model/decorativeMotion";
+import {
+  useBackgroundMotionVisible,
+  useDecorativeMotionEnabled,
+  useSystemReducedMotion,
+} from "../model/decorativeMotion";
 import { t } from "../../../shared/i18n";
 
 type BackgroundMediaProps = {
@@ -31,6 +35,8 @@ function BackgroundMedia({
 }: BackgroundMediaProps) {
   const motion = useDecorativeMotionEnabled();
   const reduced = useSystemReducedMotion();
+  // False only while unfocused with "Pause backgrounds when unfocused" on: the still frame shows.
+  const windowActive = useBackgroundMotionVisible();
   const container = useRef<HTMLDivElement>(null);
   const videoElement = useRef<HTMLVideoElement>(null);
   const [visible, setVisible] = useState(false);
@@ -38,7 +44,7 @@ function BackgroundMedia({
   const [frame, setFrame] = useState<{ path: string; url: string } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const kind = chatBackgroundKind(path);
-  const running = active && live && motion && !reduced && visible && pageVisible;
+  const running = active && live && motion && windowActive && !reduced && visible && pageVisible;
   const stillVideo = active && !running && visible && pageVisible && kind === "video";
   const stillScene = active && !running && visible && pageVisible && kind === "html";
   const sceneMode = running ? "live" : stillScene ? "still" : null;

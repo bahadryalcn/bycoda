@@ -8,7 +8,7 @@ import {
   crewAgentBulkDeleteKeys,
   crewDefinitionBulkDeleteKeys,
   crewRunBulkDeleteKeys,
-  goalBulkDeleteKeys,
+  epicBulkDeleteKeys,
   noteBulkDeleteKeys,
   stewardBulkDeleteKeys,
   taskBulkDeleteKeys,
@@ -33,7 +33,7 @@ export function createSubscriptionsRuntime(
     | "deviceProofGate"
     | "deviceHost"
     | "tasks"
-    | "goals"
+    | "epics"
     | "automations"
     | "stewards"
     | "crews"
@@ -61,12 +61,12 @@ export function createSubscriptionsRuntime(
     previousTaskDelete?.(task);
   };
   dependencies.tasks.onDelete = taskDeleted;
-  const previousGoalDelete = dependencies.goals.onDelete;
-  const goalDeleted: NonNullable<typeof dependencies.goals.onDelete> = (goal) => {
-    for (const key of goalBulkDeleteKeys(goal)) bulkTransfers.invalidate(key);
-    previousGoalDelete?.(goal);
+  const previousEpicDelete = dependencies.epics.onDelete;
+  const epicDeleted: NonNullable<typeof dependencies.epics.onDelete> = (epic) => {
+    for (const key of epicBulkDeleteKeys(epic)) bulkTransfers.invalidate(key);
+    previousEpicDelete?.(epic);
   };
-  dependencies.goals.onDelete = goalDeleted;
+  dependencies.epics.onDelete = epicDeleted;
   const previousAutomationDelete = dependencies.automations.onDelete;
   const automationDeleted: NonNullable<typeof dependencies.automations.onDelete> = (automation) => {
     for (const key of automationBulkDeleteKeys(automation)) bulkTransfers.invalidate(key);
@@ -520,8 +520,8 @@ export function createSubscriptionsRuntime(
     bulkTransfers,
     previousTaskDelete,
     taskDeleted,
-    previousGoalDelete,
-    goalDeleted,
+    previousEpicDelete,
+    epicDeleted,
     previousAutomationDelete,
     automationDeleted,
     previousStewardDelete,

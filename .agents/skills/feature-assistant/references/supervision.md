@@ -10,11 +10,11 @@ contracts live in [Room, capture and delivery](room-and-delivery.md).
 - New supervision must retain drafts, task dependencies, budgets, approval gates,
   source identity and uncertain-result recovery.
 
-- Jobs own only exact `assistant-<jobId>` goals and durable session links. Bind
+- Jobs own only exact `assistant-<jobId>` epics and durable session links. Bind
   provider, cwd, authority generation and original run across awaits. Model args
   cannot create authorship or management stamps.
 
-- Direct Room/voice goals, top-level tasks and crew runs are tracked read-only in
+- Direct Room/voice epics, top-level tasks and crew runs are tracked read-only in
   `host/assistant/work/assistant-tracked-work.ts` for done/failed/waiting/stalled notices;
   tracking grants no write authority. Jobs autonomy may nudge its own stalled job worker once
   per stall (the one-time restart gate is `supervisionAllowed(true)`); other supervision stays Chief-only.

@@ -97,8 +97,8 @@ export type PlanAnswer = z.infer<typeof PlanAnswerSchema>;
 const ROLE_PURPOSE: Record<ModelRoutingRole, string> = {
   "task.worker": "implements unattended coding tasks; long, many tokens",
   "task.reviewer": "reviews finished task changes; must catch defects",
-  "goal.planner": "splits a large goal into tasks; needs strong reasoning",
-  "goal.finalReview": "final review of a whole goal",
+  "goal.planner": "splits a large epic into tasks; needs strong reasoning",
+  "goal.finalReview": "final review of a whole epic",
   steward: "recurring maintenance runs in a project",
   automation: "scheduled automation runs",
   "crew.member": "member of a multi-agent crew",

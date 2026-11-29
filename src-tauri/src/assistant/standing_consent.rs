@@ -316,8 +316,8 @@ fn classify(grant: &Grant, request: &Value) -> Option<bool> {
                 | "tasks.start"
                 | "tasks.retry"
                 | "tasks.review.recheck"
-                | "goals.create"
-                | "goals.replan"
+                | "epics.create"
+                | "epics.replan"
                 | "automations.runNow"
                 | "crews.start"
                 | "crews.resume"
@@ -422,11 +422,11 @@ fn classify(grant: &Grant, request: &Value) -> Option<bool> {
         "tasks.start",
         "tasks.stop",
         "tasks.retry",
-        "goals.create",
-        "goals.update",
-        "goals.replan",
-        "goals.cancel",
-        "goals.delete",
+        "epics.create",
+        "epics.update",
+        "epics.replan",
+        "epics.cancel",
+        "epics.delete",
         "automations.create",
         "automations.update",
         "automations.pause",

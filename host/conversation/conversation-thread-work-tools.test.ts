@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ConversationThreadWorkTools } from "./conversation-thread-work-tools";
 import type { HostStore } from "../store";
 import type { HostTasks } from "../tasks/tasks";
-import type { HostGoals } from "../goals/goals";
+import type { HostEpics } from "../epics/epics";
 import type { HostAutomations } from "../automations/automations";
 import type { RuntimeLogSubjectPrincipal } from "../execution/runtime-log-tools";
 import type { AssistantModelPoolRow } from "../../src/shared/model/assistantModelPool";
@@ -55,7 +55,7 @@ function fixture(source = pool) {
     startTask: vi.fn(async () => ({ status: "running" })),
     move: vi.fn(),
   };
-  const goals = {
+  const epics = {
     list: vi.fn(async (): Promise<Array<Record<string, unknown>>> => []),
     create: vi.fn(),
     update: vi.fn(),
@@ -82,7 +82,7 @@ function fixture(source = pool) {
     new ConversationThreadWorkTools(
       store,
       tasks as unknown as HostTasks,
-      goals as unknown as HostGoals,
+      epics as unknown as HostEpics,
       automations as unknown as HostAutomations,
       approve,
       async () => source,
@@ -101,7 +101,7 @@ function fixture(source = pool) {
     principal,
     authorized,
     tasks,
-    goals,
+    epics,
     automations,
     approve,
     receipts,
@@ -238,7 +238,7 @@ it("creates chat automations with the editor defaults, enabled and weekday-9am u
   await create({ scheduleKind: "daily", enabled: false }, "a2");
   expect(f.automations.save).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
 });
-it("passes the reviewed snapshot into execution admission and valid complete goal settings", async () => {
+it("passes the reviewed snapshot into execution admission and valid complete epic settings", async () => {
   const f = fixture();
   const task = { id: "task", projectId: "p", status: "todo", updatedAt: 1 };
   f.records = [task];
@@ -250,7 +250,7 @@ it("passes the reviewed snapshot into execution admission and valid complete goa
     .service()
     .call("automations.runNow", { automationId: "auto" }, f.principal, f.authorized, "run");
   expect(f.automations.runNow).toHaveBeenCalledWith("auto", automation);
-  const goal = {
+  const epic = {
     id: "goal",
     projectIds: ["p"],
     approvePlan: true,
@@ -259,17 +259,17 @@ it("passes the reviewed snapshot into execution admission and valid complete goa
     maxRunningTasks: 2,
     maxRunMinutes: 10,
   };
-  f.goals.list.mockResolvedValue([goal]);
+  f.epics.list.mockResolvedValue([epic]);
   await f
     .service()
     .call(
-      "goals.update",
-      { goalId: "goal", maxRunMinutes: 20 },
+      "epics.update",
+      { epicId: "goal", maxRunMinutes: 20 },
       f.principal,
       f.authorized,
-      "goal-edit",
+      "epic-edit",
     );
-  expect(f.goals.update).toHaveBeenCalledWith(
+  expect(f.epics.update).toHaveBeenCalledWith(
     "goal",
     expect.objectContaining({
       autoMerge: false,
@@ -324,7 +324,7 @@ it("qualifies project state before review and checks scope again before the effe
   expect(captures).toBe(2);
 });
 
-it("rejects a model outside the pool for task, goal and automation creation", async () => {
+it("rejects a model outside the pool for task, epic and automation creation", async () => {
   const f = fixture();
   const outside = { ...input, execution: { harness: "codex", model: "other" } };
   await expect(
@@ -334,8 +334,8 @@ it("rejects a model outside the pool for task, goal and automation creation", as
     f
       .service()
       .call(
-        "goals.create",
-        { goalId: "g", title: "G", prompt: "P", execution: outside.execution },
+        "epics.create",
+        { epicId: "g", title: "G", prompt: "P", execution: outside.execution },
         f.principal,
         f.authorized,
         "g",
@@ -358,7 +358,7 @@ it("rejects a model outside the pool for task, goal and automation creation", as
   ).rejects.toThrow("model pool");
   expect(f.approve).not.toHaveBeenCalled();
   expect(f.tasks.save).not.toHaveBeenCalled();
-  expect(f.goals.create).not.toHaveBeenCalled();
+  expect(f.epics.create).not.toHaveBeenCalled();
   expect(f.automations.save).not.toHaveBeenCalled();
 });
 it("applies the pool row settings to an accepted explicit model", async () => {
@@ -499,16 +499,16 @@ it("tracks only top-level work the thread started, best effort and without extra
     title: "Task",
   });
   await tools.call(
-    "goals.create",
-    { title: "Goal", prompt: "Do", execution: input.execution, goalId: "goal" },
+    "epics.create",
+    { title: "Epic", prompt: "Do", execution: input.execution, epicId: "goal" },
     f.principal,
     f.authorized,
     "g-1",
   );
   expect(track).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "goal", id: "goal" }));
-  // A goal-owned task and a failing tracker never affect the approved work.
+  // An epic-owned task and a failing tracker never affect the approved work.
   track.mockClear();
-  f.records = [{ id: "owned", projectId: "p", goalId: "g", title: "Owned", updatedAt: 1 }];
+  f.records = [{ id: "owned", projectId: "p", epicId: "g", title: "Owned", updatedAt: 1 }];
   await tools.call("tasks.start", { taskId: "owned" }, f.principal, f.authorized, "start-1");
   expect(track).not.toHaveBeenCalled();
   f.records = [{ id: "own", projectId: "p", title: "Own", updatedAt: 1 }];
@@ -535,7 +535,7 @@ it("tasks.create preserves the selected non-default provider account", async () 
   );
 });
 
-describe("goals.create plan approval follows the assistant profile", () => {
+describe("epics.create plan approval follows the assistant profile", () => {
   const create = (
     f: ReturnType<typeof fixture>,
     planApproval?: () => Promise<"always" | "large" | "never">,
@@ -544,8 +544,8 @@ describe("goals.create plan approval follows the assistant profile", () => {
     f
       .service(undefined, planApproval)
       .call(
-        "goals.create",
-        { title: "Goal", prompt: "Do", execution: input.execution, goalId: "goal" },
+        "epics.create",
+        { title: "Epic", prompt: "Do", execution: input.execution, epicId: "goal" },
         f.principal,
         f.authorized,
         requestId,
@@ -555,7 +555,7 @@ describe("goals.create plan approval follows the assistant profile", () => {
     const f = fixture();
     await create(f, async () => "never");
     expect(f.approve).toHaveBeenCalledOnce();
-    expect(f.goals.create).toHaveBeenCalledWith(
+    expect(f.epics.create).toHaveBeenCalledWith(
       expect.objectContaining({
         approvePlan: false,
         manualStart: false,
@@ -569,7 +569,7 @@ describe("goals.create plan approval follows the assistant profile", () => {
   it.each(["large", "always"] as const)("keeps both gates for %s", async (policy) => {
     const f = fixture();
     await create(f, async () => policy);
-    expect(f.goals.create).toHaveBeenCalledWith(
+    expect(f.epics.create).toHaveBeenCalledWith(
       expect.objectContaining({ approvePlan: true, manualStart: true }),
     );
   });
@@ -578,12 +578,12 @@ describe("goals.create plan approval follows the assistant profile", () => {
     const f = fixture();
     await create(f, async () => Promise.reject(new Error("down")), "g-a");
     await create(f, undefined, "g-b");
-    for (const [call] of f.goals.create.mock.calls)
+    for (const [call] of f.epics.create.mock.calls)
       expect(call).toMatchObject({ approvePlan: true, manualStart: true });
   });
 
-  it("allows update of a goal without plan gates only under never", async () => {
-    const goal = {
+  it("allows update of an epic without plan gates only under never", async () => {
+    const epic = {
       id: "goal",
       projectIds: ["p"],
       approvePlan: false,
@@ -591,20 +591,20 @@ describe("goals.create plan approval follows the assistant profile", () => {
       updatedAt: 5,
     };
     const f = fixture();
-    f.goals.list.mockResolvedValue([goal]);
+    f.epics.list.mockResolvedValue([epic]);
     const update = (policy: "large" | "never", requestId: string) =>
       f
         .service(undefined, async () => policy)
         .call(
-          "goals.update",
-          { goalId: "goal", maxRunMinutes: 20 },
+          "epics.update",
+          { epicId: "goal", maxRunMinutes: 20 },
           f.principal,
           f.authorized,
           requestId,
         );
     await expect(update("large", "u-1")).rejects.toThrow("owner UI");
     await update("never", "u-2");
-    expect(f.goals.update).toHaveBeenCalledOnce();
+    expect(f.epics.update).toHaveBeenCalledOnce();
   });
 });
 
@@ -671,9 +671,9 @@ describe("work.compose from voice and Room", () => {
     expect(f.approve).not.toHaveBeenCalled();
   });
 
-  it("routes a plan to goals and a repeat to automations", async () => {
+  it("routes a plan to epics and a repeat to automations", async () => {
     const f = fixture();
-    f.goals.create.mockImplementation(async (goal: { id: string }) => goal);
+    f.epics.create.mockImplementation(async (epic: { id: string }) => epic);
     f.automations.save.mockImplementation(async (automation: { id: string }) => automation);
     const plan = await f
       .service()
@@ -685,7 +685,7 @@ describe("work.compose from voice and Room", () => {
         "plan-1",
       );
     expect(plan).toMatchObject({ kind: "goal" });
-    expect(f.goals.create.mock.calls[0]![0]).toMatchObject({
+    expect(f.epics.create.mock.calls[0]![0]).toMatchObject({
       projectIds: ["p"],
       manualStart: true,
       origin: { kind: "voice", sessionId: "thread" },

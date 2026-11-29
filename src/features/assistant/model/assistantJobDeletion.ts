@@ -6,7 +6,7 @@ import { sameAssistantProjectSet } from "../../../shared/model/assistantProjects
 import { assistantJobProjectIds, assistantJobVisible } from "./assistantJobs";
 export type AssistantJobTasksTarget = {
   jobId: string;
-  goalId: string;
+  epicId: string;
   projectId: string;
   projectIds: string[];
   environmentId: string;
@@ -19,11 +19,11 @@ export function verifiedAssistantJobDeleteReview(
 ): AssistantJobDeleteReview | undefined {
   if (
     job.kind === "quick" ||
-    !job.goalId ||
+    !job.epicId ||
     !review ||
     review.jobId !== job.id ||
     review.jobVersion !== job.version ||
-    review.goalId !== job.goalId ||
+    review.epicId !== job.epicId ||
     !/^[a-f0-9]{64}$/.test(review.sourceToken) ||
     !assistantJobVisible(job, visible) ||
     !sameAssistantProjectSet(review.projectIds, assistantJobProjectIds(job)) ||

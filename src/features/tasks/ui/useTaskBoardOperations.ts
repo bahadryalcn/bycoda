@@ -7,7 +7,7 @@ import type { useTaskBoardQueries } from "../model/useTaskBoardQueries";
 import { describeRemoteError } from "../../connections/public/remoteFailure";
 import { useMinuteNow } from "../../../shared/hooks/useMinuteNow";
 
-/** A sprint assignment that failed after its task or goal was created. */
+/** A sprint assignment that failed after its task or epic was created. */
 export type PlanningRecovery = {
   id: string;
   title: string;
@@ -15,7 +15,7 @@ export type PlanningRecovery = {
   /** Why the assignment failed; shown on the recovery row instead of a board-wide error. */
   reason?: string;
   task?: BoardTask;
-  goal?: { environmentId: string; goalId: string };
+  epic?: { environmentId: string; epicId: string };
 };
 
 /** What the board's owners share while one action runs: the single pending

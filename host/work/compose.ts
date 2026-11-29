@@ -15,7 +15,7 @@ export { workDefaults } from "./defaults";
 export interface WorkComposePorts {
   store: HostStore;
   tasks: Pick<HostTasks, "ready" | "get" | "save">;
-  goals: { create(raw: unknown): Promise<{ id: string }>; exists(id: string): Promise<boolean> };
+  epics: { create(raw: unknown): Promise<{ id: string }>; exists(id: string): Promise<boolean> };
   automations: {
     save(raw: unknown): Promise<{ id: string }>;
     exists(id: string): Promise<boolean>;
@@ -120,7 +120,7 @@ function route(ports: WorkComposePorts, draft: WorkDraft, id: string): Route {
     return {
       kind: "goal",
       create: () =>
-        ports.goals.create({
+        ports.epics.create({
           id,
           title,
           prompt: draft.request,
@@ -209,7 +209,7 @@ export const workKind = (draft: Pick<WorkDraft, "shape" | "when">): WorkComposeR
   draft.when.kind === "repeat" ? "automation" : draft.shape === "plan" ? "goal" : "task";
 
 /**
- * The one creation call every surface uses: routes a parsed draft to `createWork`, the goals
+ * The one creation call every surface uses: routes a parsed draft to `createWork`, the epics
  * service or the automations service. One receipt per `requestId`: the same draft again returns
  * the first result, a different draft under that id is refused. The record id derives from the
  * request, so a restart between the receipt and the creation retries into the same create-only id.
@@ -243,11 +243,11 @@ export async function composeWork(
     plan.kind === "task"
       ? ports.tasks.get(id).then(Boolean)
       : plan.kind === "goal"
-        ? ports.goals.exists(id)
+        ? ports.epics.exists(id)
         : ports.automations.exists(id);
   if (plan.kind !== "task" && (await exists())) return result;
   try {
-    // createWork replays its own receipt; goals and automations are create-only by id.
+    // createWork replays its own receipt; epics and automations are create-only by id.
     await plan.create();
   } catch (error) {
     // A concurrent delivery of the same request created it first.

@@ -15,6 +15,15 @@ import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
 import type { RemoteMachine } from "../model/protocol";
 
 export type MachineMethod = "ssh" | "url";
+export type SshAddressField = "target" | "alternate";
+
+export function sshAddressTitle(field: SshAddressField, hasBackup: boolean): string {
+  return field === "target"
+    ? t("Edit SSH address")
+    : hasBackup
+      ? t("Edit backup address")
+      : t("Add backup address");
+}
 
 /** The SSH fields of the add and edit form. Port fields stay strings while typing. */
 export interface SshDraft {
@@ -146,7 +155,7 @@ function SshFields({
           placeholder={t("Optional, e.g. user@100.64.0.5 (Tailscale)")}
           autoComplete="off"
           spellCheck={false}
-          label={t("Other address (optional)")}
+          label={t("Backup address (optional)")}
           fieldClassName="min-w-0 flex-1"
         />
         <div className="max-w-56">
@@ -170,6 +179,7 @@ function SshFields({
  * The parent owns every draft so switching method or closing the form keeps them. */
 export function MachineForm({
   editing,
+  addressField,
   method,
   onMethodChange,
   draft,
@@ -186,6 +196,7 @@ export function MachineForm({
   onCancel,
 }: {
   editing?: RemoteMachine;
+  addressField?: SshAddressField;
   method: MachineMethod;
   onMethodChange: (method: MachineMethod) => void;
   draft: SshDraft;
@@ -206,7 +217,11 @@ export function MachineForm({
   const [errorReason = "", ...errorRest] = error.split("\n\n");
   const errorCause = errorRest.join("\n\n").trim();
   const ssh = Boolean(editing) || method === "ssh";
-  const title = editing ? t("Edit {p0}", { p0: editing.name }) : t("Add a computer");
+  const title = addressField
+    ? sshAddressTitle(addressField, Boolean(editing?.ssh?.alternate))
+    : editing
+      ? t("Edit {p0}", { p0: editing.name })
+      : t("Add a computer");
   const editAction = saveLabel === "Save" ? t("Save") : t("Save and reconnect");
   const actions = (
     <ModalActions inline={!editing}>
@@ -264,12 +279,37 @@ export function MachineForm({
           {ssh ? <SshHelp editing={false} /> : null}
         </div>
       ) : null}
-      {editing ? (
+      {editing && !addressField ? (
         <div className="flex justify-end">
           <SshHelp editing />
         </div>
       ) : null}
-      {ssh ? (
+      {addressField ? (
+        <div className="flex flex-col gap-2">
+          <TextField
+            autoFocus
+            required={addressField === "target"}
+            disabled={busy}
+            value={draft[addressField]}
+            onChange={(event) => onDraftChange({ [addressField]: event.target.value })}
+            label={addressField === "target" ? t("SSH address") : t("Backup address")}
+            placeholder={t("user@my-mac-mini or an SSH alias")}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          {addressField === "alternate" && editing?.ssh?.alternate && draft.alternate ? (
+            <Button
+              type="button"
+              variant="ghost"
+              className="self-start"
+              disabled={busy}
+              onClick={() => onDraftChange({ alternate: "" })}
+            >
+              {t("Remove backup address")}
+            </Button>
+          ) : null}
+        </div>
+      ) : ssh ? (
         <SshFields
           draft={draft}
           editing={Boolean(editing)}

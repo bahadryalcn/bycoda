@@ -128,9 +128,9 @@ export async function createLifecycleRuntime(
     | "tasks"
     | "taskDeleted"
     | "previousTaskDelete"
-    | "goals"
-    | "goalDeleted"
-    | "previousGoalDelete"
+    | "epics"
+    | "epicDeleted"
+    | "previousEpicDelete"
     | "automations"
     | "automationDeleted"
     | "previousAutomationDelete"
@@ -297,8 +297,8 @@ export async function createLifecycleRuntime(
         dependencies.unsubscribeAuthority();
         if (dependencies.tasks.onDelete === dependencies.taskDeleted)
           dependencies.tasks.onDelete = dependencies.previousTaskDelete;
-        if (dependencies.goals.onDelete === dependencies.goalDeleted)
-          dependencies.goals.onDelete = dependencies.previousGoalDelete;
+        if (dependencies.epics.onDelete === dependencies.epicDeleted)
+          dependencies.epics.onDelete = dependencies.previousEpicDelete;
         if (dependencies.automations.onDelete === dependencies.automationDeleted)
           dependencies.automations.onDelete = dependencies.previousAutomationDelete;
         if (dependencies.stewards.onDelete === dependencies.stewardDeleted)
@@ -413,7 +413,7 @@ export async function createLifecycleRuntime(
             ["mcp-tokens", dependencies.mcpHttp.tokens.ready],
             ["queue-drainer", dependencies.queueDrainer.ready],
             ["tasks", dependencies.tasks.ready],
-            ["goals", dependencies.goals.ready],
+            ["epics", dependencies.epics.ready],
           ] as const
         ).map(([name, ready]) =>
           bootPhase(`recovery-service-${name}`, () =>

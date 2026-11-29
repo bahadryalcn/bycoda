@@ -146,7 +146,12 @@ export class ConversationDelegation {
       directory: deps.directory,
       records: this.store,
       inspect: (id) => inspectAgentSession(deps, id),
+      status: async (record) => {
+        const current = await this.follow(record);
+        return { record: current, status: (await this.statusOf(current)).status };
+      },
       result: (record) => this.describe(record, async () => undefined),
+      sessionVersion: (sessionId) => deps.engine.store.versions.session(sessionId, false),
       deliver: agentMessageDelivery(deps, async (message) => {
         const target = message.target!;
         let blockId: string | undefined;

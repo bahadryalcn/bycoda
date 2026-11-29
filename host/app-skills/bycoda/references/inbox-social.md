@@ -2,7 +2,7 @@
 
 ## Inbox
 
-- The Inbox gathers items that need attention (tasks, sessions, goals, automations)
+- The Inbox gathers items that need attention (tasks, sessions, epics, automations)
   and provider items: GitHub, GitLab, Azure DevOps, Linear and Jira PRs and issues.
 - `inbox.list` is the host attention queue. Resolve the underlying item instead of
   deleting the entry.

@@ -501,15 +501,15 @@ export function DonutChart({
   useEffect(() => {
     if (!shown) return;
     const { drawn: order, slices: now } = latest.current;
-    const goal = layout(now, hidden);
-    targets.current = goal;
+    const epic = layout(now, hidden);
+    targets.current = epic;
     const first = segments.current.size === 0;
     const place = (index: number) => {
       const before = order
         .slice(0, index)
         .reverse()
-        .find((item) => goal.has(item.key));
-      return before ? goal.get(before.key)!.end : 0;
+        .find((item) => epic.has(item.key));
+      return before ? epic.get(before.key)!.end : 0;
     };
     const drop = (key: string) => {
       if (latest.current.slices.some((item) => item.key === key)) return;
@@ -518,8 +518,8 @@ export function DonutChart({
       setDrawn((list) => list.filter((item) => item.key !== key));
     };
     order.forEach((item, index) => {
-      const leaving = !goal.has(item.key);
-      const to = goal.get(item.key) ?? { start: place(index), end: place(index) };
+      const leaving = !epic.has(item.key);
+      const to = epic.get(item.key) ?? { start: place(index), end: place(index) };
       let segment = segments.current.get(item.key);
       if (!segment) {
         // A new segment opens from the edge of the one before it, as it is right now.

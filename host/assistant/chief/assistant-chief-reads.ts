@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { taskStopText } from "../../../src/shared/model/taskStopSummary";
-import { projectGoal, projectTask } from "../../../src/shared/model/workProjection";
+import { projectEpic, projectTask } from "../../../src/shared/model/workProjection";
 import { z } from "zod";
 import type { HostStore } from "../../store";
 import type { HostSession } from "../../../src/features/connections/model/protocol";
@@ -8,12 +8,12 @@ import type {
   AssistantJob,
   AssistantProfile,
 } from "../../../src/shared/model/host-contracts/assistant";
-import type { HostGoal } from "../../../src/features/tasks/model/hostGoals";
+import type { HostEpic } from "../../../src/features/tasks/model/hostEpics";
 import type { HostTask } from "../../../src/features/tasks/model/hostTasks";
 import type { AsyncHostNotes } from "../../host-notes-async";
 import { assistantJobProjectIds } from "../../../src/shared/model/assistantProjects";
 import {
-  assertAssistantGoalProjects,
+  assertAssistantEpicProjects,
   assistantJobSessionBelongs,
 } from "../work/assistant-job-scope";
 import { readAssistantQuestionStatus } from "../core/assistant-questions";
@@ -54,7 +54,7 @@ export const ChiefReadRequestSchema = z.discriminatedUnion("op", [
     expectedUpdatedAt: version,
   }),
   z.strictObject({
-    op: z.literal("goals.read"),
+    op: z.literal("epics.read"),
     jobId: id,
     expectedUpdatedAt: version,
   }),
@@ -75,7 +75,7 @@ export function parseChiefReadRequests(raw: unknown): ChiefReadRequest[] {
         ? `${request.op}:${request.jobId}:${request.sessionId}`
         : request.op === "notes.read"
           ? `note:${request.id}`
-          : request.op === "goals.read"
+          : request.op === "epics.read"
             ? `goal:${request.jobId}`
             : request.op === "tasks.read"
               ? `task:${request.jobId}:${request.taskId}`
@@ -136,16 +136,16 @@ export class AssistantChiefReads {
       .get(id);
     if (!row) throw new Error("Chief read job is unavailable.");
     const job = JSON.parse(row.value) as AssistantJob;
-    if (job.kind === "quick" || job.goalId !== `assistant-${job.id}`)
+    if (job.kind === "quick" || job.epicId !== `assistant-${job.id}`)
       throw new Error("Chief reads require a canonical project job.");
     for (const projectId of assistantJobProjectIds(job)) await this.store.project(projectId);
-    const goalRow = await this.store.db
+    const epicRow = await this.store.db
       .prepare("SELECT value FROM goals WHERE id=?")
-      .get(job.goalId);
-    if (!goalRow) throw new Error("Chief read goal is unavailable.");
-    const goal = JSON.parse(goalRow.value) as HostGoal;
-    assertAssistantGoalProjects(job, goal);
-    return { job, goal };
+      .get(job.epicId);
+    if (!epicRow) throw new Error("Chief read epic is unavailable.");
+    const epic = JSON.parse(epicRow.value) as HostEpic;
+    assertAssistantEpicProjects(job, epic);
+    return { job, epic };
   }
   private async session(jobId: string, sessionId: string) {
     const { job } = await this.job(jobId),
@@ -154,7 +154,7 @@ export class AssistantChiefReads {
       throw new Error("Chief read session is outside its canonical job.");
     const sourceToken = hash({
       jobId,
-      goalId: job.goalId,
+      epicId: job.epicId,
       projects: assistantJobProjectIds(job),
       sessionId,
       projectId: record.projectId,
@@ -288,25 +288,25 @@ export class AssistantChiefReads {
         },
       };
     }
-    const { job, goal } = await this.job(request.jobId);
-    if (request.op === "goals.read") {
-      if (goal.updatedAt !== request.expectedUpdatedAt)
-        throw new Error("The goal changed; take fresh status.");
+    const { job, epic } = await this.job(request.jobId);
+    if (request.op === "epics.read") {
+      if (epic.updatedAt !== request.expectedUpdatedAt)
+        throw new Error("The epic changed; take fresh status.");
       return {
-        source: hash({ jobId: job.id, id: goal.id, updatedAt: goal.updatedAt }),
+        source: hash({ jobId: job.id, id: epic.id, updatedAt: epic.updatedAt }),
         data: () => ({
-          id: goal.id,
-          status: goal.status,
-          phase: projectGoal(goal, []).phase,
-          prompt: cut(goal.prompt, 2000),
-          error: cut(goal.error ?? goal.planError, 500),
-          tasks: goal.plan?.tasks.slice(0, 20).map((task) => ({
+          id: epic.id,
+          status: epic.status,
+          phase: projectEpic(epic, []).phase,
+          prompt: cut(epic.prompt, 2000),
+          error: cut(epic.error ?? epic.planError, 500),
+          tasks: epic.plan?.tasks.slice(0, 20).map((task) => ({
             key: task.key,
             title: cut(task.title, 120),
             projectId: task.projectId,
             dependsOn: task.dependsOn,
           })),
-          truncated: goal.prompt.length > 2000,
+          truncated: epic.prompt.length > 2000,
         }),
       };
     }
@@ -316,8 +316,8 @@ export class AssistantChiefReads {
       task = row ? (JSON.parse(row.value) as HostTask) : undefined;
     if (
       !task ||
-      task.goalId !== goal.id ||
-      !goal.taskIds.includes(task.id) ||
+      task.epicId !== epic.id ||
+      !epic.taskIds.includes(task.id) ||
       !assistantJobProjectIds(job).includes(task.projectId) ||
       task.updatedAt !== request.expectedUpdatedAt
     )
@@ -503,15 +503,15 @@ export class AssistantChiefReads {
         continue;
       }
       try {
-        const { goal } = await this.job(job.id),
+        const { epic } = await this.job(job.id),
           tasks = [];
-        for (const taskId of goal.taskIds.slice(0, 5)) {
+        for (const taskId of epic.taskIds.slice(0, 5)) {
           const value = await this.store.db
             .prepare("SELECT value FROM tasks WHERE id=?")
             .get(taskId);
           if (!value) continue;
           const task = JSON.parse(value.value) as HostTask;
-          if (task.goalId === goal.id && assistantJobProjectIds(job).includes(task.projectId))
+          if (task.epicId === epic.id && assistantJobProjectIds(job).includes(task.projectId))
             tasks.push({
               id: task.id,
               title: cut(task.title, 80),
@@ -522,9 +522,9 @@ export class AssistantChiefReads {
         jobs.push({
           jobId: job.id,
           projectIds: assistantJobProjectIds(job),
-          goal: { id: goal.id, status: goal.status, updatedAt: goal.updatedAt },
+          epic: { id: epic.id, status: epic.status, updatedAt: epic.updatedAt },
           tasks,
-          omittedTasks: Math.max(0, goal.taskIds.length - tasks.length),
+          omittedTasks: Math.max(0, epic.taskIds.length - tasks.length),
         });
         for (const sessionId of job.sessionIds) {
           if (statusCalls >= CHIEF_READ_LIMITS.statuses) {

@@ -50,7 +50,7 @@ import { RUNTIME_MODES, type RuntimeMode } from "../../sessions/model/session";
 /** A backlog of tasks a machine's host works through on its own, whether or
  * not a desktop is open. The host advertises this capability when it has it. */
 export const HOST_TASKS = "tasks";
-/** Explicit local account profiles for unattended task and goal runs. */
+/** Explicit local account profiles for unattended task and epic runs. */
 export const HOST_TASK_ACCOUNTS = "tasks.provider-accounts";
 /** Explicitly clear an independently configured task reviewer on edit. */
 export const HOST_TASK_REVIEWER_PROFILE = "tasks.reviewer-profile";
@@ -202,9 +202,9 @@ export type HostTaskInput = {
   /** Keep correcting actionable failures while work progresses. Owner stops,
    * unchanged attempts and genuinely unavailable resources still require input. */
   continueUntilDone?: boolean;
-  /** The goal this task was planned for. */
-  goalId?: string;
-  /** Where the task came from. Absent counts as manual or planned by a goal. */
+  /** The epic this task was planned for. */
+  epicId?: string;
+  /** Where the task came from. Absent counts as manual or planned by an epic. */
   source?: TaskSource;
   /** The owner's words, unchanged; `prompt` adds any short context after them. */
   request?: string;
@@ -299,7 +299,7 @@ export type HostTask = HostTaskInput & {
   error?: string;
   /** Failed checks carried into the next worker run, including via To do. */
   retryFeedback?: string;
-  /** Automatic correction runs used by a goal/steward task, persisted across restarts. */
+  /** Automatic correction runs used by an epic/steward task, persisted across restarts. */
   repairAttempts?: number;
   /** Host-owned committed-conflict recovery identity; never accepted from task input. */
   conflictRecovery?: {
@@ -596,8 +596,8 @@ export function parseHostTask(input: unknown): HostTaskInput {
     throw new Error("Invalid task position");
   if (typeof check !== "string" || check.length > 4000 || check.includes("\0"))
     throw new Error("Invalid check command");
-  if (v.goalId !== undefined && (typeof v.goalId !== "string" || !ID.test(v.goalId)))
-    throw new Error("Invalid task goal");
+  if (v.epicId !== undefined && (typeof v.epicId !== "string" || !ID.test(v.epicId)))
+    throw new Error("Invalid task epic");
   if (v.source !== undefined && !TASK_SOURCES.some((source) => source === v.source))
     throw new Error("Invalid task source");
   if (v.stewardId !== undefined && (typeof v.stewardId !== "string" || !ID.test(v.stewardId)))
@@ -656,7 +656,7 @@ export function parseHostTask(input: unknown): HostTaskInput {
     review: executor?.kind === "crew" ? false : v.review !== false,
     ...(v.autoMerge === true ? { autoMerge: true } : {}),
     ...(v.continueUntilDone === true ? { continueUntilDone: true } : {}),
-    ...(typeof v.goalId === "string" ? { goalId: v.goalId } : {}),
+    ...(typeof v.epicId === "string" ? { epicId: v.epicId } : {}),
     ...(typeof v.source === "string" ? { source: v.source as TaskSource } : {}),
     ...(typeof v.request === "string" ? { request: v.request } : {}),
     ...(v.origin === undefined ? {} : { origin: parseWorkOrigin(v.origin) }),

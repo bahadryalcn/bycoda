@@ -10,6 +10,12 @@ import {
   useSharedRemoteQueue,
 } from "./useSharedRemoteQueue";
 
+import { createMemoryDurableStore, type DurableClientStore } from "./durableClientStore";
+const durable = vi.hoisted(() => ({ store: undefined as unknown as DurableClientStore }));
+vi.mock("./durableClientStore", async (original) => ({
+  ...(await original<typeof import("./durableClientStore")>()),
+  durableClientStore: () => durable.store,
+}));
 const mocks = vi.hoisted(() => ({ request: vi.fn(), setQueue: vi.fn(async () => {}) }));
 vi.mock("./connections", () => ({
   cachedRemoteCapabilities: () => ["sessions.queue"],
@@ -31,7 +37,7 @@ function Probe() {
 beforeEach(async () => {
   wakeToken = 0;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  localStorage.clear();
+  durable.store = createMemoryDurableStore();
   saved = { messages: [{ id: "a", text: "task", attachments: [] }], status: "paused", revision: 1 };
   mocks.request.mockReset().mockImplementation(async (_machine, method, params) => {
     if (method.endsWith(".change"))

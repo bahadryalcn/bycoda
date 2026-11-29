@@ -11,7 +11,7 @@ import {
   type AutomationSchedule,
 } from "../../automations/model/automationSchedule";
 import { RUNTIME_MODES, type RuntimeMode } from "../../sessions/model/session";
-import { lastJsonBlock } from "./hostGoals";
+import { lastJsonBlock } from "./hostEpics";
 
 /** Project stewards: a per-project agent a machine's host runs on a schedule
  * to propose the next pieces of work as To-do items. The host advertises this

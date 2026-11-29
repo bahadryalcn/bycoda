@@ -16,7 +16,7 @@ export const modelsSettingsEntries: SettingsEntry[] = [
     get label() {
       return t("Who uses what");
     },
-    keywords: "where models are used roles tasks goals crew assistant voice helper models",
+    keywords: "where models are used roles tasks epics crew assistant voice helper models",
   },
   {
     id: "models-chat",

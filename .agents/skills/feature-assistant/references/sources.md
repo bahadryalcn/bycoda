@@ -36,7 +36,10 @@ Paths are repository-root relative. Follow only the lane affected by the change.
   `src/features/sessions/ui/AssistantSessionControl.tsx`, `SessionPane.tsx` there.
 - Decisions: `host/assistant/core/assistant-owner-questions.ts`,
   `src/shared/model/assistantOwnerQuestions.ts`.
-- Quick schedules: `host/assistant/work/assistant-quick-automations.ts`.
+- Quick schedules: `host/assistant/work/assistant-quick-automations.ts`, which creates through
+  `composeWork` (`host/work/compose.ts`). Room and voice create work with the `work.compose` tool
+  (`host/conversation/conversation-thread-work-tools.ts`); scheduled Room runs track it as children
+  in `host/automations/room-children.ts`.
 - Context: `host/assistant/chief/assistant-chief-context.ts`, `host/assistant/core/assistant-text.ts`,
   `host/assistant/summary/assistant-thread-summary.ts`, `src/shared/model/assistantContext.ts`.
 - Room/setup/drafts/notifications: `src/features/assistant/`.

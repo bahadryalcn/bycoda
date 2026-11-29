@@ -268,7 +268,7 @@ describe("taskStatusLine", () => {
         stop: stopped({
           code: "repair_exhausted",
           repair: "limit",
-          message: "Three corrections failed. Clarify the goal.",
+          message: "Three corrections failed. Clarify the epic.",
         }),
       }),
     ).toMatchObject({

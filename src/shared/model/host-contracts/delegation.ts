@@ -32,7 +32,7 @@ export const CREW_MEMBER_KEY = "crewMember";
  */
 export const CREW_TOOLS_KEY = "crewTools";
 /**
- * Set by the Host when background work (a task, goal, automation, steward or crew) creates a
+ * Set by the Host when background work (a task, epic, automation, steward or crew) creates a
  * session. JSON of `BackgroundOwnerSchema`; display only: lists hide the session unless pinned.
  */
 export const BACKGROUND_OWNER_KEY = "backgroundOwner";

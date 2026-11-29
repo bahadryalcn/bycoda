@@ -79,12 +79,25 @@ const INITIAL_SNAPSHOT_MEMBERS: usize = 64;
 const MAX_SNAPSHOT_MEMBERS: usize = 65_536;
 /// Extra room asked for when growing, since members can start between queries.
 const SNAPSHOT_SLACK: usize = 32;
-/// TotalProcesses counts every process the job has ever held, and the settlement
-/// proof needs a handle for each one, so this bounds retained handles per job.
-/// The handles stay on purpose: a held process handle keeps its PID from being
-/// recycled inside the job, which the notification census relies on. Dropping an
-/// exited member's handle early would turn a later PID reuse into Unknown.
-const MAX_LIFETIME_MEMBERS: usize = 16_384;
+/// Bounds the HANDLEs held for concurrently live captured members. An exited
+/// member that left the process list is retired to a count (see `Members`), so
+/// retained HANDLEs scale with live members, not with every lifetime the job held.
+const MAX_LIVE_MEMBERS: usize = 16_384;
+
+/// Captured member lifetimes. A HANDLE is held only while its member can still
+/// run: it pins the PID, so a listed PID that is already live is the same
+/// lifetime. A member seen signaled after it left the job's process list cannot
+/// re-enter the job, so it is counted in `retired` and its HANDLE is closed.
+/// Keeping every exited HANDLE instead pinned one kernel process object per
+/// descendant for the job's whole life (hundreds of thousands in long sessions).
+#[derive(Default)]
+struct Members {
+    live: std::collections::HashMap<(u32, u64), std::sync::Arc<OwnedHandle>>,
+    /// Captured lifetimes that were waited signaled on their original HANDLE.
+    retired: usize,
+    /// Per PID: latest retired creation time and the retired lifetime count.
+    retired_by_pid: std::collections::HashMap<u32, (u64, usize)>,
+}
 
 /// Next process-list buffer size after ERROR_MORE_DATA, or `None` once the
 /// largest buffer was already too small. Always grows, so the retry terminates.
@@ -230,8 +243,11 @@ impl JobNotifications {
             return;
         }
         if message == JOB_OBJECT_MSG_NEW_PROCESS {
-            // Notifications carry no creation time. A repeated PID is ambiguous
-            // even after EXIT: a delayed old event cannot close a later lifetime.
+            // Notifications carry no creation time, so a PID that returns after
+            // its EXIT is only counted. The balanced census stays sound: each
+            // lifetime posts at most one NEW and one EXIT, so births == total and
+            // exits == births mean every lifetime exited, whatever PIDs repeat.
+            // A repeated PID only loses the per-PID waited-handle branch.
             if self.active.len() >= 4096 {
                 self.mark_incomplete("active set full");
                 return;
@@ -244,11 +260,7 @@ impl JobNotifications {
                 self.mark_incomplete("lifetime map full");
                 return;
             }
-            let lifetimes = self.lifetimes_by_pid.entry(pid).or_default();
-            *lifetimes += 1;
-            if *lifetimes != 1 {
-                self.mark_incomplete("pid reused after its EXIT");
-            }
+            *self.lifetimes_by_pid.entry(pid).or_default() += 1;
             self.births += 1;
         } else if self.active.remove(&pid) {
             self.exits += 1;
@@ -332,10 +344,8 @@ struct WaitedMembers {
 pub struct OwnedProcessJob {
     handle: std::os::windows::io::OwnedHandle,
     notifications: std::sync::Mutex<JobNotifications>,
-    /// Shared so a wait can hold handles without holding this lock.
-    members: std::sync::Mutex<
-        std::collections::HashMap<(u32, u64), std::sync::Arc<std::os::windows::io::OwnedHandle>>,
-    >,
+    /// Live HANDLEs are shared so a wait can hold them without holding this lock.
+    members: std::sync::Mutex<Members>,
     uncertain: AtomicBool,
     /// First operational failure. It never clears: later successes cannot
     /// restore the observations that failure lost.
@@ -358,7 +368,7 @@ impl OwnedProcessJob {
         Ok(Self {
             handle,
             notifications: std::sync::Mutex::new(notifications),
-            members: std::sync::Mutex::new(std::collections::HashMap::new()),
+            members: std::sync::Mutex::new(Members::default()),
             uncertain: AtomicBool::new(false),
             operational_failure: std::sync::OnceLock::new(),
             #[cfg(test)]
@@ -472,7 +482,7 @@ impl OwnedProcessJob {
         use windows_sys::Win32::{
             Foundation::{
                 GetLastError, ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, ERROR_MORE_DATA,
-                ERROR_NOT_FOUND, FILETIME,
+                ERROR_NOT_FOUND, FILETIME, WAIT_OBJECT_0,
             },
             System::{
                 JobObjects::{
@@ -480,8 +490,8 @@ impl OwnedProcessJob {
                     JOBOBJECT_BASIC_PROCESS_ID_LIST,
                 },
                 Threading::{
-                    GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-                    PROCESS_SYNCHRONIZE,
+                    GetProcessTimes, OpenProcess, WaitForSingleObject,
+                    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
                 },
             },
         };
@@ -532,11 +542,10 @@ impl OwnedProcessJob {
             .members
             .lock()
             .map_err(|_| CaptureFailure::Api(poisoned()))?;
-        // Every captured lifetime keeps its HANDLE for the job's life, which pins
-        // its PID against recycling. A job member never leaves the job, so a PID
-        // already captured is the same lifetime and re-opening it adds no proof.
+        // A live member's HANDLE pins its PID against recycling, so a listed PID
+        // that is already live is the same lifetime and re-opening it adds no proof.
         let captured: std::collections::HashSet<u32> =
-            members.keys().map(|&(pid, _)| pid).collect();
+            members.live.keys().map(|&(pid, _)| pid).collect();
         for &pid in ids {
             let pid = u32::try_from(pid).map_err(|_| {
                 CaptureFailure::Api(OwnedJobError::State("member pid out of range"))
@@ -606,12 +615,41 @@ impl OwnedProcessJob {
                 pid,
                 ((created.dwHighDateTime as u64) << 32) | created.dwLowDateTime as u64,
             );
-            if !members.contains_key(&key) {
-                if members.len() >= MAX_LIFETIME_MEMBERS {
+            // A retired lifetime left the process list and cannot re-enter it.
+            // Seeing it again means the census would count it twice: no proof.
+            if members
+                .retired_by_pid
+                .get(&pid)
+                .is_some_and(|&(created, _)| created == key.1)
+            {
+                return Err(CaptureFailure::Coverage);
+            }
+            if !members.live.contains_key(&key) {
+                if members.live.len() >= MAX_LIVE_MEMBERS {
                     return Err(CaptureFailure::Coverage);
                 }
-                members.insert(key, std::sync::Arc::new(process));
+                members.live.insert(key, std::sync::Arc::new(process));
             }
+        }
+        // Retire members that left the process list and are signaled on their
+        // own HANDLE. A delisted member that is not yet signaled (termination can
+        // delist before it signals) keeps its HANDLE until a later observation.
+        let listed: std::collections::HashSet<usize> = ids.iter().copied().collect();
+        let exited: Vec<(u32, u64)> = members
+            .live
+            .iter()
+            .filter(|(&(pid, _), process)| {
+                !listed.contains(&(pid as usize))
+                    && unsafe { WaitForSingleObject(process.as_raw_handle(), 0) } == WAIT_OBJECT_0
+            })
+            .map(|(&key, _)| key)
+            .collect();
+        for key in exited {
+            members.live.remove(&key);
+            members.retired += 1;
+            let retired = members.retired_by_pid.entry(key.0).or_default();
+            retired.0 = retired.0.max(key.1);
+            retired.1 += 1;
         }
         Ok(())
     }
@@ -637,15 +675,22 @@ impl OwnedProcessJob {
     ) -> Result<WaitedMembers, OwnedJobError> {
         use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
-        let (handles, lifetimes_by_pid) = {
+        // One lock acquisition: a concurrent retirement moves a member from live
+        // to retired, and reading both together counts it exactly once.
+        let (handles, lifetimes_by_pid, retired) = {
             let members = self.members.lock().map_err(|_| poisoned())?;
-            let mut lifetimes_by_pid = std::collections::HashMap::new();
-            for &(pid, _) in members.keys() {
+            let mut lifetimes_by_pid: std::collections::HashMap<u32, usize> = members
+                .retired_by_pid
+                .iter()
+                .map(|(&pid, &(_, count))| (pid, count))
+                .collect();
+            for &(pid, _) in members.live.keys() {
                 *lifetimes_by_pid.entry(pid).or_default() += 1;
             }
             (
-                members.values().cloned().collect::<Vec<_>>(),
+                members.live.values().cloned().collect::<Vec<_>>(),
                 lifetimes_by_pid,
+                members.retired,
             )
         };
         for process in &handles {
@@ -668,8 +713,9 @@ impl OwnedProcessJob {
                 _ => return Err(api("WaitForSingleObject(member)")),
             }
         }
+        // Retired members were already waited signaled on their own HANDLE.
         Ok(WaitedMembers {
-            count: handles.len(),
+            count: retired + handles.len(),
             lifetimes_by_pid,
         })
     }
@@ -875,9 +921,9 @@ mod tests {
                     .unwrap()
                     .parse::<usize>()
                     .unwrap();
-                // Windows recycles a PID once its last HANDLE closes, and the
-                // product correctly withholds proof for a repeated PID. Keep each
-                // exited descendant's HANDLE open until the burst ends, and detach
+                // Windows recycles a PID once its last HANDLE closes, and a
+                // repeated PID loses the per-PID waited-handle proof branch. Keep
+                // each exited descendant's HANDLE open until the burst ends, and detach
                 // it so no per-child conhost lifetime (whose PID nobody holds) joins
                 // the job. Every descendant still exits before any job snapshot.
                 let mut exited = Vec::with_capacity(count);
@@ -982,10 +1028,26 @@ mod tests {
             notifications.active,
             notifications.incomplete,
             notifications.incomplete_reason,
-            job.members.lock().unwrap().len(),
+            captured(job),
             job.uncertain.load(Ordering::Acquire),
             notifications.observed,
         )
+    }
+
+    /// Captured lifetimes, live and retired.
+    fn captured(job: &OwnedProcessJob) -> usize {
+        let members = job.members.lock().unwrap();
+        members.live.len() + members.retired
+    }
+
+    fn captured_pids(job: &OwnedProcessJob) -> std::collections::HashSet<u32> {
+        let members = job.members.lock().unwrap();
+        members
+            .live
+            .keys()
+            .map(|&(pid, _)| pid)
+            .chain(members.retired_by_pid.keys().copied())
+            .collect()
     }
 
     fn assert_verified(job: &OwnedProcessJob) {
@@ -1078,7 +1140,7 @@ mod tests {
             assert!(output.status.success());
             assert!(String::from_utf8_lossy(&output.stdout)
                 .contains("actual completed descendants: 80"));
-            assert_eq!(job.members.lock().unwrap().len(), 1);
+            assert_eq!(captured(&job), 1);
             if job.drain().unwrap().require_verified().is_ok() {
                 // The verified receipt reconciles every actual birth against the
                 // real kernel total.
@@ -1207,13 +1269,7 @@ mod tests {
         };
         let job = OwnedProcessJob::new().unwrap();
         assert!(burst(&job, 3).status.success());
-        let captured: std::collections::HashSet<_> = job
-            .members
-            .lock()
-            .unwrap()
-            .keys()
-            .map(|&(pid, _)| pid)
-            .collect();
+        let captured = captured_pids(&job);
         let mut notifications = job.notifications.lock().unwrap();
         let mut dropped = None;
         loop {
@@ -1246,12 +1302,7 @@ mod tests {
         drop(notifications);
         let dropped = dropped.expect("actual uncaptured descendant EXIT removed");
         assert!(job.drain().unwrap().require_verified().is_err());
-        assert!(!job
-            .members
-            .lock()
-            .unwrap()
-            .keys()
-            .any(|&(pid, _)| pid == dropped));
+        assert!(!captured_pids(&job).contains(&dropped));
     }
 
     #[test]
@@ -1306,7 +1357,7 @@ mod tests {
             census(&job)
         );
         assert!(job.operational_failure.get().is_none());
-        assert!(job.members.lock().unwrap().len() > INITIAL_SNAPSHOT_MEMBERS);
+        assert!(job.members.lock().unwrap().live.len() > INITIAL_SNAPSHOT_MEMBERS);
         holder
             .stdin
             .take()
@@ -1398,6 +1449,44 @@ mod tests {
             .write_all(b"release\n")
             .unwrap();
         assert!(member.wait().unwrap().success());
+    }
+
+    #[test]
+    fn a_pid_repeated_after_its_exit_is_counted_without_poisoning_the_census() {
+        use windows_sys::Win32::System::SystemServices::{
+            JOB_OBJECT_MSG_EXIT_PROCESS as EXIT, JOB_OBJECT_MSG_NEW_PROCESS as NEW,
+        };
+        // Synthetic packets on a private port: record() only correlates PIDs.
+        let pid = 0x7fff_fff0usize;
+        let job = OwnedProcessJob::new().unwrap();
+        let mut balanced = job.notifications.lock().unwrap();
+        for message in [NEW, EXIT, NEW, EXIT] {
+            balanced.record(message, pid);
+        }
+        assert!(balanced.covers(2), "two recycled lifetimes both exited");
+        assert!(!balanced.covers(3), "a missing birth still withholds proof");
+        drop(balanced);
+
+        let job = OwnedProcessJob::new().unwrap();
+        let mut lost_exit = job.notifications.lock().unwrap();
+        for message in [NEW, EXIT, NEW] {
+            lost_exit.record(message, pid);
+        }
+        assert!(!lost_exit.covers(2));
+        // The PID has two lifetimes, so one waited handle cannot cover its EXIT.
+        let waited = WaitedMembers {
+            count: 1,
+            lifetimes_by_pid: [(pid as u32, 1)].into_iter().collect(),
+        };
+        assert!(!lost_exit.covers_with_waits(2, &waited));
+        drop(lost_exit);
+
+        let job = OwnedProcessJob::new().unwrap();
+        let mut overlapping = job.notifications.lock().unwrap();
+        for message in [NEW, NEW, EXIT] {
+            overlapping.record(message, pid);
+        }
+        assert_eq!(overlapping.incomplete_reason, Some("NEW for an active pid"));
     }
 
     #[test]

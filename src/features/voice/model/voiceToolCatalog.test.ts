@@ -213,7 +213,7 @@ describe("voice tool discovery", () => {
       Sessions: "sessions",
       Automations: "automations",
       Logs: "logs",
-      Goals: "goals",
+      Epics: "goals",
       Skills: "skills",
       Providers: "providers",
       Terminals: "terminals",

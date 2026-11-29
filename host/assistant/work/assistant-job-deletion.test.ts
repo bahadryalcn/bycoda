@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { HostStore } from "../../store";
 import { HostEngine } from "../../engine";
 import { HostTasks } from "../../tasks/tasks";
-import { HostGoals } from "../../goals/goals";
+import { HostEpics } from "../../epics/epics";
 import { HostAssistant } from "../service";
 import { assistantExecutionPorts } from "../core/assistant-runtime";
 import { assistantDomain } from "../../domains/assistant/service";
@@ -14,8 +14,8 @@ import {
   AssistantResponseValidationSchema,
   type AssistantJob,
 } from "../../../src/shared/model/host-contracts/assistant";
-import { HostGoalSchema } from "../../../src/shared/model/host-contracts/goals";
-import type { HostGoal } from "../../../src/features/tasks/model/hostGoals";
+import { HostEpicSchema } from "../../../src/shared/model/host-contracts/epics";
+import type { HostEpic } from "../../../src/features/tasks/model/hostEpics";
 import type { HostTask } from "../../../src/features/tasks/model/hostTasks";
 import type { HostProvider } from "../../providers/providers";
 import type { SendTurnInput } from "../../../src/integrations/harness/core/types";
@@ -58,10 +58,10 @@ async function fixture(mode: "none" | "idle" | "running" = "none", count = 2) {
   await engine.ready;
   const tasks = new HostTasks(store, engine);
   await tasks.ready;
-  const goals = new HostGoals(store, engine, tasks);
-  await goals.ready;
+  const epics = new HostEpics(store, engine, tasks);
+  await epics.ready;
   let now = Date.now();
-  const ports = assistantExecutionPorts(store, goals, tasks);
+  const ports = assistantExecutionPorts(store, epics, tasks);
   ports.now = () => now;
   ports.chiefWake = vi.fn(async () => ({ actions: [], tokens: 0 }));
   let assistant = new HostAssistant(store, ports);
@@ -95,7 +95,7 @@ async function fixture(mode: "none" | "idle" | "running" = "none", count = 2) {
   // Dispatch runs on the request queue after the RPC; this request queues behind it.
   await rpc({ op: "tick" });
   const job = (await rpc({ op: "jobs.get", id: queued.id })).job!,
-    goalId = `assistant-${job.id}`,
+    epicId = `assistant-${job.id}`,
     ids = Array.from({ length: count }, (_, i) => `child-${i}`);
   let sessionId: string | undefined, runId: string | undefined;
   if (mode !== "none") {
@@ -136,7 +136,7 @@ async function fixture(mode: "none" | "idle" | "running" = "none", count = 2) {
     });
     await store.db
       .prepare("UPDATE tasks SET value=json_set(value,'$.goalId',?,'$.status',?) WHERE id=?")
-      .run(goalId, index === 0 && mode === "running" ? "running" : "blocked", id);
+      .run(epicId, index === 0 && mode === "running" ? "running" : "blocked", id);
     if (index === 0 && sessionId)
       await store.db
         .prepare(
@@ -145,10 +145,10 @@ async function fixture(mode: "none" | "idle" | "running" = "none", count = 2) {
         .run(sessionId, runId, now, id);
   }
   await store.db.prepare("INSERT INTO goals(id,value) VALUES(?,?)").run(
-    goalId,
+    epicId,
     JSON.stringify({
       ...execution,
-      id: goalId,
+      id: epicId,
       title: job.title,
       prompt: job.request,
       projectIds: [project.id],
@@ -169,7 +169,7 @@ async function fixture(mode: "none" | "idle" | "running" = "none", count = 2) {
     .prepare(
       "UPDATE assistant_jobs SET value=json_set(value,'$.goalId',?,'$.taskIds',json(?),'$.sessionIds',json(?),'$.status','running') WHERE id=?",
     )
-    .run(goalId, JSON.stringify(ids), JSON.stringify(sessionId ? [sessionId] : []), job.id);
+    .run(epicId, JSON.stringify(ids), JSON.stringify(sessionId ? [sessionId] : []), job.id);
   writeFileSync(join(folder, "retained.txt"), "Owner files remain exactly here");
   closes.push(async () => {
     await assistant.close();
@@ -205,12 +205,12 @@ async function fixture(mode: "none" | "idle" | "running" = "none", count = 2) {
     project,
     engine,
     tasks,
-    goals,
+    epics,
     ports,
     provider,
     turns,
     job,
-    goalId,
+    epicId,
     ids,
     sessionId,
     runId,
@@ -232,7 +232,7 @@ async function fixture(mode: "none" | "idle" | "running" = "none", count = 2) {
   };
 }
 
-it("reviews exact source, stops actual current work and atomically deletes only job/goal/task metadata with seven-day quiescent restore", async () => {
+it("reviews exact source, stops actual current work and atomically deletes only job/epic/task metadata with seven-day quiescent restore", async () => {
   const f = await fixture("running"),
     scope = await f.review();
   expect(scope.tasks.map((task) => task.id)).toEqual(f.ids);
@@ -243,7 +243,7 @@ it("reviews exact source, stops actual current work and atomically deletes only 
   expect(f.provider.cancel).toHaveBeenCalledTimes(1);
   expect(f.engine.hasActiveRun(f.sessionId!)).toBe(false);
   expect(await f.tasks.list()).toEqual([]);
-  expect(await f.goals.list()).toEqual([]);
+  expect(await f.epics.list()).toEqual([]);
   expect((await f.store.session(f.sessionId!)).session.id).toBe(f.sessionId);
   expect(readFileSync(join(f.folder, "retained.txt"), "utf8")).toBe(
     "Owner files remain exactly here",
@@ -263,9 +263,9 @@ it("reviews exact source, stops actual current work and atomically deletes only 
       (task) => task.status === "blocked" && task.stop?.nextAction === "restart",
     ),
   ).toBe(true);
-  const goal = (await f.goals.list())[0];
-  expect(goal.status).toBe("cancelled");
-  expect(HostGoalSchema.safeParse(goal).success).toBe(true);
+  const epic = (await f.epics.list())[0];
+  expect(epic.status).toBe("cancelled");
+  expect(HostEpicSchema.safeParse(epic).success).toBe(true);
   await f.tasks.tick();
   await f.assistant.tick();
   expect((await f.current()).status).toBe("paused");
@@ -289,7 +289,7 @@ it("keeps job-only deletion as the default and rejects task flags outside an exp
     action: "delete",
   });
   expect(await f.tasks.list()).toHaveLength(2);
-  expect(await f.goals.list()).toHaveLength(1);
+  expect(await f.epics.list()).toHaveLength(1);
   expect((await f.rpc({ op: "snapshot" })).snapshot!.trash[0].deletedTaskCount).toBeUndefined();
   for (const raw of [
     { action: "pause", deleteTasks: true, taskDeleteToken: "a".repeat(64) },
@@ -309,7 +309,7 @@ it("keeps job-only deletion as the default and rejects task flags outside an exp
 it("rejects changed review versions and actual task-set changes before any Stop or deletion hold", async () => {
   const f = await fixture("running"),
     scope = await f.review(),
-    cancel = vi.spyOn(f.goals, "cancel");
+    cancel = vi.spyOn(f.epics, "cancel");
   await f.store.db
     .prepare("UPDATE tasks SET value=json_set(value,'$.title','Owner changed the task') WHERE id=?")
     .run(f.ids[0]);
@@ -325,7 +325,7 @@ it("rejects changed review versions and actual task-set changes before any Stop 
   ).rejects.toThrow("reviewed");
   expect(cancel).not.toHaveBeenCalled();
   expect(f.provider.cancel).not.toHaveBeenCalled();
-  expect(f.tasks.isAssistantDeletionHeld(f.goalId)).toBe(false);
+  expect(f.tasks.isAssistantDeletionHeld(f.epicId)).toBe(false);
   expect((await f.current()).version).toBe(scope.jobVersion);
   const fresh = await f.review();
   await f.tasks.save({
@@ -337,7 +337,7 @@ it("rejects changed review versions and actual task-set changes before any Stop 
     maxRunMinutes: 0,
     isolate: false,
     review: false,
-    goalId: f.goalId,
+    epicId: f.epicId,
   });
   await expect(
     f.rpc({
@@ -362,13 +362,13 @@ it("preserves unmerged work and unrelated dependencies, with a reversible Keep j
   await expect(f.remove()).rejects.toThrow("Unmerged");
   expect((await f.tasks.get(f.ids[0]))?.branch).toBe("retained-unmerged");
   expect(await f.tasks.list()).toHaveLength(2);
-  expect(f.tasks.isAssistantDeletionHeld(f.goalId)).toBe(true);
+  expect(f.tasks.isAssistantDeletionHeld(f.epicId)).toBe(true);
   const value = await f.current();
   expect(
     (await f.rpc({ op: "jobs.deleteAbort", id: value.id, expectedVersion: value.version })).job!
       .status,
   ).toBe("paused");
-  expect(f.tasks.isAssistantDeletionHeld(f.goalId)).toBe(false);
+  expect(f.tasks.isAssistantDeletionHeld(f.epicId)).toBe(false);
   expect(readFileSync(join(f.folder, "retained.txt"), "utf8")).toBe(
     "Owner files remain exactly here",
   );
@@ -389,7 +389,7 @@ it("rolls the whole metadata bundle back if canonical dependency protection refu
   });
   await expect(f.remove()).rejects.toThrow("depend");
   expect(await f.tasks.list()).toHaveLength(3);
-  expect(await f.goals.list()).toHaveLength(1);
+  expect(await f.epics.list()).toHaveLength(1);
   expect(
     (await f.rpc({ op: "snapshot" })).snapshot!.trash.filter(
       (item) => item.id === `jobs:${f.job.id}`,
@@ -404,20 +404,20 @@ it("rolls the whole metadata bundle back if canonical dependency protection refu
 
 it("rolls back partial task deletion on durability failure and retries after actual retirement without replaying Stop", async () => {
   const f = await fixture(),
-    cancel = vi.spyOn(f.goals, "cancel");
+    cancel = vi.spyOn(f.epics, "cancel");
   await f.store.db.exec(
     `CREATE TRIGGER fail_selected_delete BEFORE DELETE ON tasks WHEN OLD.id='${f.ids[1]}' BEGIN SELECT RAISE(ABORT,'Fixture atomic deletion failure'); END`,
   );
   await expect(f.remove()).rejects.toThrow("Fixture atomic");
   expect(await f.tasks.list()).toHaveLength(2);
-  expect(await f.goals.list()).toHaveLength(1);
+  expect(await f.epics.list()).toHaveLength(1);
   expect(cancel).toHaveBeenCalledTimes(1);
   await f.store.db.exec("DROP TRIGGER fail_selected_delete");
   await f.restartAssistant();
   await f.remove();
   expect(cancel).toHaveBeenCalledTimes(1);
   expect(await f.tasks.list()).toEqual([]);
-  expect(await f.goals.list()).toEqual([]);
+  expect(await f.epics.list()).toEqual([]);
 });
 
 it.each(["task", "goal"])(
@@ -438,11 +438,11 @@ it.each(["task", "goal"])(
       });
     else
       await f.store.db.prepare("INSERT INTO goals(id,value) VALUES(?,?)").run(
-        f.goalId,
+        f.epicId,
         JSON.stringify({
           ...execution,
-          id: f.goalId,
-          title: "New owner goal",
+          id: f.epicId,
+          title: "New owner epic",
           prompt: "Never overwrite",
           projectIds: [f.project.id],
           leadProjectId: f.project.id,
@@ -461,9 +461,9 @@ it.each(["task", "goal"])(
     expect((await f.rpc({ op: "snapshot" })).snapshot!.jobs).toEqual([]);
     if (kind === "task") {
       expect((await f.tasks.get(f.ids[0]))?.title).toBe("New owner task");
-      expect(await f.goals.list()).toEqual([]);
+      expect(await f.epics.list()).toEqual([]);
     } else {
-      expect((await f.goals.list())[0].title).toBe("New owner goal");
+      expect((await f.epics.list())[0].title).toBe("New owner epic");
       expect(await f.tasks.list()).toEqual([]);
     }
   },
@@ -509,27 +509,27 @@ it("keeps interrupted Stop unknown, then releases only the deletion hold without
     value = await f.current();
   expect(value.status).toBe("waiting");
   expect(value.pendingTaskDeletion).toBe(true);
-  expect(f.tasks.isAssistantDeletionHeld(f.goalId)).toBe(true);
+  expect(f.tasks.isAssistantDeletionHeld(f.epicId)).toBe(true);
   const kept = (
     await f.rpc({ op: "jobs.deleteAbort", id: value.id, expectedVersion: value.version })
   ).job!;
   expect(kept.status).toBe("paused");
   expect(kept.pendingTaskDeletion).toBe(false);
   expect(kept.summary).toContain("retirement is still unknown");
-  expect(f.tasks.isAssistantDeletionHeld(f.goalId)).toBe(false);
+  expect(f.tasks.isAssistantDeletionHeld(f.epicId)).toBe(false);
   expect((await f.store.session(f.sessionId!)).status).toBe("interrupted");
   expect((await f.tasks.list()).every((task) => task.stop?.nextAction === "restart")).toBe(true);
   await f.tasks.tick();
   expect(f.provider.send).toHaveBeenCalledTimes(sends);
   expect(f.provider.cancel).toHaveBeenCalledTimes(cancels);
-  const goalEngine = (
-    f.goals as unknown as {
+  const epicEngine = (
+    f.epics as unknown as {
       engine: { withMessageAuthor: NonNullable<HostEngine["withMessageAuthor"]> };
     }
   ).engine;
   await expect(
-    goalEngine.withMessageAuthor(
-      { kind: "task", id: f.goalId, name: "Original planner", reason: "planning" },
+    epicEngine.withMessageAuthor(
+      { kind: "task", id: f.epicId, name: "Original planner", reason: "planning" },
       () =>
         f.engine.command({
           type: "send",
@@ -554,7 +554,7 @@ it("keeps interrupted Stop unknown, then releases only the deletion hold without
 it("never stops a replacement owner turn after an old deletion review", async () => {
   const f = await fixture("idle"),
     scope = await f.review(),
-    cancel = vi.spyOn(f.goals, "cancel");
+    cancel = vi.spyOn(f.epics, "cancel");
   await f.engine.command({
     type: "send",
     commandId: "replacement-owner-turn",
@@ -579,17 +579,17 @@ it("never stops a replacement owner turn after an old deletion review", async ()
   expect(await f.tasks.list()).toHaveLength(2);
 });
 
-it("fences a captured original Goal command after metadata deletion releases its hold", async () => {
+it("fences a captured original Epic command after metadata deletion releases its hold", async () => {
   const f = await fixture("idle"),
     entered = Promise.withResolvers<void>(),
     release = Promise.withResolvers<void>(),
-    goalEngine = (
-      f.goals as unknown as {
+    epicEngine = (
+      f.epics as unknown as {
         engine: { withMessageAuthor: NonNullable<HostEngine["withMessageAuthor"]> };
       }
     ).engine;
-  const stale = goalEngine.withMessageAuthor(
-    { kind: "task", id: f.goalId, name: "Original planner", reason: "planning" },
+  const stale = epicEngine.withMessageAuthor(
+    { kind: "task", id: f.epicId, name: "Original planner", reason: "planning" },
     async () => {
       entered.resolve();
       await release.promise;
@@ -604,7 +604,7 @@ it("fences a captured original Goal command after metadata deletion releases its
   const observed = stale.catch((error) => error);
   await entered.promise;
   await f.remove();
-  expect(f.tasks.isAssistantDeletionHeld(f.goalId)).toBe(false);
+  expect(f.tasks.isAssistantDeletionHeld(f.epicId)).toBe(false);
   release.resolve();
   expect(String(await observed)).toContain("deleted or awaits");
   expect(f.provider.send).toHaveBeenCalledTimes(1);
@@ -613,7 +613,7 @@ it("fences a captured original Goal command after metadata deletion releases its
 
 it("keeps ordinary new assistant planners functional while persisting their source before provider dispatch", async () => {
   const f = await fixture(),
-    created = await f.goals.create({
+    created = await f.epics.create({
       ...execution,
       id: "assistant-new-planner-fixture",
       title: "New planner source",
@@ -629,7 +629,7 @@ it("keeps ordinary new assistant planners functional while persisting their sour
     });
   expect(created.status).toBe("planning");
   await vi.waitFor(() => expect(f.provider.send).toHaveBeenCalledTimes(1));
-  expect((await f.goals.list()).find((goal) => goal.id === created.id)?.plannerRunId).toBe(
+  expect((await f.epics.list()).find((epic) => epic.id === created.id)?.plannerRunId).toBe(
     created.plannerRunId,
   );
   expect(f.tasks.isAssistantDeletionHeld(created.id)).toBe(false);
@@ -637,7 +637,7 @@ it("keeps ordinary new assistant planners functional while persisting their sour
 
 it("does not restart an assistant planner while its original preparation is still in flight", async () => {
   const f = await fixture(),
-    goal = (await f.goals.list())[0],
+    epic = (await f.epics.list())[0],
     entered = Promise.withResolvers<void>(),
     release = Promise.withResolvers<void>(),
     evaluate = f.tasks.budgets.evaluate.bind(f.tasks.budgets);
@@ -646,10 +646,10 @@ it("does not restart an assistant planner while its original preparation is stil
     await release.promise;
     return evaluate(...args);
   });
-  const internal = f.goals as unknown as { plan(goal: HostGoal): Promise<HostGoal> };
-  const first = internal.plan(goal);
+  const internal = f.epics as unknown as { plan(epic: HostEpic): Promise<HostEpic> };
+  const first = internal.plan(epic);
   await entered.promise;
-  const duplicate = await internal.plan(goal);
+  const duplicate = await internal.plan(epic);
   expect(duplicate.status).toBe("planning");
   expect(f.tasks.budgets.evaluate).toHaveBeenCalledTimes(1);
   release.resolve();
@@ -659,29 +659,29 @@ it("does not restart an assistant planner while its original preparation is stil
 
 it("rejects stale asynchronous metadata callbacks after deletion and quiescent restoration", async () => {
   const f = await fixture(),
-    goal = (await f.goals.list())[0],
+    epic = (await f.epics.list())[0],
     task = (await f.tasks.list())[0];
   await f.remove();
-  const oldGoals = f.goals as unknown as { write(goal: HostGoal): Promise<HostGoal> },
+  const oldEpics = f.epics as unknown as { write(epic: HostEpic): Promise<HostEpic> },
     oldTasks = f.tasks as unknown as { write(task: HostTask): Promise<HostTask> };
   await expect(
-    oldGoals.write({ ...goal, status: "blocked", planError: "Old planner callback" }),
+    oldEpics.write({ ...epic, status: "blocked", planError: "Old planner callback" }),
   ).rejects.toThrow("deleted or awaits");
   await expect(
     oldTasks.write({ ...task, status: "blocked", error: "Old worker callback" }),
   ).rejects.toThrow("stale callbacks");
-  expect(await f.goals.list()).toEqual([]);
+  expect(await f.epics.list()).toEqual([]);
   expect(await f.tasks.list()).toEqual([]);
   await f.rpc({ op: "trash.restore", id: `jobs:${f.job.id}` });
-  await expect(oldGoals.write(goal)).rejects.toThrow("owner restart");
+  await expect(oldEpics.write(epic)).rejects.toThrow("owner restart");
   await expect(oldTasks.write(task)).rejects.toThrow("stale callbacks");
   expect((await f.tasks.get(task.id))?.stop?.nextAction).toBe("restart");
-  expect((await f.goals.list())[0].awaitingOwnerRestart).toBe(true);
+  expect((await f.epics.list())[0].awaitingOwnerRestart).toBe(true);
 });
 
 it("refuses task-deletion review of an orphan job as not-sent, then lets the job alone be stopped and deleted", async () => {
   const f = await fixture("none", 1);
-  await f.store.db.prepare("DELETE FROM goals WHERE id=?").run(f.goalId);
+  await f.store.db.prepare("DELETE FROM goals WHERE id=?").run(f.epicId);
   const value = await f.current();
   await expect(
     f.rpc({ op: "jobs.deleteReview", id: f.job.id, expectedVersion: value.version }),
@@ -692,7 +692,7 @@ it("refuses task-deletion review of an orphan job as not-sent, then lets the job
     expectedVersion: value.version,
     action: "stop",
   });
-  expect(stopped.job).toMatchObject({ status: "cancelled", summary: "Goal missing; job closed." });
+  expect(stopped.job).toMatchObject({ status: "cancelled", summary: "Epic missing; job closed." });
   await f.rpc({
     op: "jobs.control",
     id: f.job.id,

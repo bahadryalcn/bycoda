@@ -238,7 +238,7 @@ export function JobRow({
             ...(onEdit &&
             !isFinished &&
             job.status !== "paused" &&
-            job.goalId &&
+            job.epicId &&
             !job.pendingTaskDeletion &&
             !job.awaitingOwnerRestart
               ? [{ kind: "item" as const, id: "replan", label: t("Replan") }]

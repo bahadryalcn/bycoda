@@ -173,6 +173,7 @@ export function TodayView() {
             <EmptyState
               context="panel"
               kind="empty"
+              illustration="no-data"
               description={
                 loadedPeriod === "today"
                   ? t("No agent activity recorded today.")

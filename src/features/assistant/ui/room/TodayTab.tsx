@@ -60,7 +60,7 @@ export function TodayTab({ snapshot, jobs }: { snapshot: AssistantSnapshot; jobs
           }
           onOpenNotes={() => setView("Notes")}
           onOpenSession={props.onOpenSession}
-          onOpenGoal={props.onOpenGoal}
+          onOpenEpic={props.onOpenEpic}
           onSetupVoice={() => setSetup("voice")}
           onChooseLanguage={() => setSettings(true)}
         />

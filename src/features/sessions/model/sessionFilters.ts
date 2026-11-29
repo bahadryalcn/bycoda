@@ -21,7 +21,7 @@ export type SessionSidebarFilters = {
   /** Lists only the sessions on the Settled shelf of this computer's Host. */
   showSettled: boolean;
   assistantManaged: boolean;
-  /** Lists the sessions tasks, goals, automations, stewards and crews open for their own work. */
+  /** Lists the sessions tasks, epics, automations, stewards and crews open for their own work. */
   showBackground: boolean;
   hiddenHarnesses: HarnessId[];
   time: SessionTimeFilter;

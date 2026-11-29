@@ -25,7 +25,7 @@ beforeEach(() => {
       throw new Error("Native rejected a different Host environment");
     if (input.method === "environment.describe")
       return { environmentId: native.descriptorEnvironmentId, capabilities: native.capabilities };
-    if (input.method === "goals.list") return [];
+    if (input.method === "epics.list") return [];
     if (input.method === "automations.list") return [];
     if (input.method === "sessions.get")
       return { projectId: "project", session: { id: input.params.sessionId } };
@@ -36,7 +36,7 @@ beforeEach(() => {
 });
 it("uses the real default remoteRequest transport with one captured native identity for finite reads", async () => {
   const reader = await captureAssistantHostRead();
-  await reader.goals();
+  await reader.epics();
   await reader.session("session");
   await reader.projects();
   await reader.automations();
@@ -47,7 +47,7 @@ it("uses the real default remoteRequest transport with one captured native ident
   const requests = native.invoke.mock.calls.filter(([command]) => command === "remote_request");
   expect(requests.map(([, input]) => input.method)).toEqual([
     "environment.describe",
-    "goals.list",
+    "epics.list",
     "sessions.get",
     "assistant.request",
     "automations.list",
@@ -62,7 +62,7 @@ it("uses the real default remoteRequest transport with one captured native ident
   expect(Object.keys(reader).sort()).toEqual([
     "automations",
     "environmentId",
-    "goals",
+    "epics",
     "projects",
     "session",
     "snapshot",
@@ -85,7 +85,7 @@ it("refuses descriptor mismatch or a Host without the actual assistant capabilit
   await expect(captureAssistantHostRead()).rejects.toThrow("Update bycoda Host");
   expect(
     native.invoke.mock.calls.filter(
-      ([, input]) => input?.method === "goals.list" || input?.method === "sessions.get",
+      ([, input]) => input?.method === "epics.list" || input?.method === "sessions.get",
     ),
   ).toHaveLength(0);
 });

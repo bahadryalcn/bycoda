@@ -154,7 +154,7 @@ export const voiceWorkspaceTools = [
   ],
   [
     "workspace.projects.create",
-    'Create a brand-new project when the owner asks to start or create one (for example "create a snake game"). Makes a new folder named after the project, adds it to the bycoda project list and shows it. Omit parentPath to use the owner\'s New projects folder setting or the folder their projects already share. Returns the new projectPath; pass it as projectPath to sessions, tasks, goals and crews for the new project. An existing folder is never reused: when the name is taken the result says reason "name-taken" and, if that folder is already a project, its existingProjectPath; ask the owner whether to continue that project or use another name.',
+    'Create a brand-new project when the owner asks to start or create one (for example "create a snake game"). Makes a new folder named after the project, adds it to the bycoda project list and shows it. Omit parentPath to use the owner\'s New projects folder setting or the folder their projects already share. Returns the new projectPath; pass it as projectPath to sessions, tasks, epics and crews for the new project. An existing folder is never reused: when the name is taken the result says reason "name-taken" and, if that folder is already a project, its existingProjectPath; ask the owner whether to continue that project or use another name.',
     {
       name: { type: "string", minLength: 1, maxLength: 120 },
       parentPath: text,

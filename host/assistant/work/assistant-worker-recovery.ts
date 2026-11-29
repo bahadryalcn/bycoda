@@ -4,13 +4,13 @@ import type { HostTasks } from "../../tasks/tasks";
 import type { HostTask } from "../../../src/features/tasks/model/hostTasks";
 import type { AssistantJob } from "../../../src/shared/model/host-contracts/assistant";
 import { assistantJobProjectIds } from "../../../src/shared/model/assistantProjects";
-import { assertAssistantGoalProjects } from "./assistant-job-scope";
+import { assertAssistantEpicProjects } from "./assistant-job-scope";
 import { withoutHelperSettings } from "../../model-routing/helpers";
 
 export type AssistantRecoverySource = {
   taskId: string;
   jobId: string;
-  goalId: string;
+  epicId: string;
   sessionId: string;
   runId: string;
   projectId: string;
@@ -51,7 +51,7 @@ export type AssistantRecoveryRecord = {
 export const assistantRecoveryIdentity = (task: HostTask) =>
   JSON.stringify({
     id: task.id,
-    goalId: task.goalId,
+    epicId: task.epicId,
     projectId: task.projectId,
     harness: task.harness,
     model: task.model,
@@ -218,7 +218,7 @@ export class HostAssistantWorkerRecovery {
       });
       return { taskId: record.taskId, state: "escalated", message: record.message };
     }
-    const operationId = `assistant-worker-recovery-${createHash("sha256").update(`${source.goalId}:${source.taskId}`).digest("hex")}`;
+    const operationId = `assistant-worker-recovery-${createHash("sha256").update(`${source.epicId}:${source.taskId}`).digest("hex")}`;
     let record: AssistantRecoveryRecord = {
       taskId: source.taskId,
       operationId,
@@ -307,19 +307,19 @@ export class HostAssistantWorkerRecovery {
       const row = await this.store.db
           .prepare("SELECT value FROM assistant_jobs WHERE id=? AND deleted_at IS NULL")
           .get(record.source.jobId),
-        goalRow = await this.store.db
+        epicRow = await this.store.db
           .prepare("SELECT value FROM goals WHERE id=?")
-          .get(record.source.goalId);
-      if (!row || !goalRow) throw new Error("The original assistant job or goal is unavailable.");
+          .get(record.source.epicId);
+      if (!row || !epicRow) throw new Error("The original assistant job or epic is unavailable.");
       const job = JSON.parse(row.value) as AssistantJob,
-        goal = JSON.parse(goalRow.value);
-      assertAssistantGoalProjects(job, goal);
+        epic = JSON.parse(epicRow.value);
+      assertAssistantEpicProjects(job, epic);
       if (
-        task.goalId !== goal.id ||
-        !goal.taskIds.includes(task.id) ||
+        task.epicId !== epic.id ||
+        !epic.taskIds.includes(task.id) ||
         !assistantJobProjectIds(job).includes(task.projectId) ||
         ["paused", "cancelled", "done", "failed"].includes(job.status) ||
-        ["cancelled", "done"].includes(goal.status)
+        ["cancelled", "done"].includes(epic.status)
       )
         throw new Error("The original canonical task is no longer active for this job.");
       if (stage?.phase === "provider" && stage.runId && !record.launchStarted)

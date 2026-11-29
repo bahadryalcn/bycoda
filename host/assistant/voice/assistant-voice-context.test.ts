@@ -436,7 +436,7 @@ it("tracks parallel pending tools independently, adds all actual canonical parti
   await f.store.db
     .prepare("INSERT INTO goals(id,value) VALUES(?,?)")
     .run(
-      "actual-multiple-project-goal",
+      "actual-multiple-project-epic",
       JSON.stringify({ projectIds: [f.project.id, f.other.id] }),
     );
   const one = await f.service.beginVoiceToolDisclosure({
@@ -452,7 +452,7 @@ it("tracks parallel pending tools independently, adds all actual canonical parti
     projectId: f.project.id,
     family: "conversation",
     action: "tasks.get",
-    result: { id: "actual-task", projectId: f.project.id, goalId: "actual-multiple-project-goal" },
+    result: { id: "actual-task", projectId: f.project.id, epicId: "actual-multiple-project-epic" },
     projectProofs: [
       { projectId: f.project.id, cwd: f.project.cwd },
       { projectId: f.other.id, cwd: f.other.cwd },
@@ -709,13 +709,13 @@ it("bounds malformed causal cycles rather than trusting a private convenience sc
   expect((await f.read(speech.id)).projectIds).toBeUndefined();
 });
 
-it("retains the complete stored assistant-job participants in an actual task disclosure even when Goal metadata is narrower", async () => {
+it("retains the complete stored assistant-job participants in an actual task disclosure even when Epic metadata is narrower", async () => {
   const f = await fixture(),
     owner = await f.user(),
     context = await f.open(owner.id);
   await f.store.db.exec("CREATE TABLE goals(id TEXT PRIMARY KEY,value TEXT NOT NULL)");
   const jobId = "captured-multiple-job",
-    goalId = `assistant-${jobId}`;
+    epicId = `assistant-${jobId}`;
   await f.store.db
     .prepare("INSERT INTO assistant_jobs(id,value,version,updated_at) VALUES(?,?,1,1)")
     .run(
@@ -724,12 +724,12 @@ it("retains the complete stored assistant-job participants in an actual task dis
         id: jobId,
         projectId: f.project.id,
         projectIds: [f.project.id, f.other.id],
-        goalId,
+        epicId,
       }),
     );
   await f.store.db
     .prepare("INSERT INTO goals(id,value) VALUES(?,?)")
-    .run(goalId, JSON.stringify({ projectIds: [f.project.id] }));
+    .run(epicId, JSON.stringify({ projectIds: [f.project.id] }));
   const ticket = await f.service.beginVoiceToolDisclosure({
       contextId: context.id,
       requestId: "retained-job-participants",
@@ -739,7 +739,7 @@ it("retains the complete stored assistant-job participants in an actual task dis
       projectId: f.project.id,
       family: "conversation",
       action: "tasks.get",
-      result: { id: "actual-task", projectId: f.project.id, goalId },
+      result: { id: "actual-task", projectId: f.project.id, epicId },
       projectProofs: [
         { projectId: f.project.id, cwd: f.project.cwd },
         { projectId: f.other.id, cwd: f.other.cwd },

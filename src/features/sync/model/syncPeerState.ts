@@ -1,4 +1,5 @@
 import { canonicalizeJsonText, canonicalJson } from "./canonicalJson";
+import { readPeerCheckpoint, removePeerCheckpoints, writePeerCheckpoint } from "./syncPeerDatabase";
 import type {
   SyncOp,
   SyncPushResult,
@@ -33,9 +34,9 @@ const recordKey = (table: SyncTable, id: string) => `${table}:${id}`;
 
 type Capture = { state: PeerState; changed: boolean };
 const captures = new Map<string, Capture>();
+const checkpoints = new Map<string, Capture>();
 
-/** One synchronous capture uses one fresh storage snapshot and one durable write.
- * No state survives the callback, so another window's edits are read next time. */
+/** Batch the outbox changes from one synchronous projection of the local library. */
 export function batchLocalChanges(machineId: string, capture: () => void): void {
   if (captures.has(machineId)) {
     capture();
@@ -61,36 +62,93 @@ function emptyState(): PeerState {
   };
 }
 
-function load(machineId: string): PeerState {
-  const capture = captures.get(machineId);
-  if (capture) return capture.state;
+function parseState(parsed: unknown): PeerState {
+  if (!parsed || typeof parsed !== "object") return emptyState();
+  const raw = parsed as Partial<PeerState>;
+  const rev = typeof raw.rev === "number" ? raw.rev : 0;
+  return {
+    rev,
+    pulled: typeof raw.pulled === "boolean" ? raw.pulled : rev > 0,
+    recordRevs: raw.recordRevs && typeof raw.recordRevs === "object" ? raw.recordRevs : {},
+    recordValues: raw.recordValues && typeof raw.recordValues === "object" ? raw.recordValues : {},
+    outbox: Array.isArray(raw.outbox) ? raw.outbox : [],
+    ...(typeof raw.environmentId === "string" ? { environmentId: raw.environmentId } : {}),
+    ...(raw.supportsWorkspaceLayout === true ? { supportsWorkspaceLayout: true } : {}),
+  };
+}
+
+function loadLegacy(machineId: string): PeerState {
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(keyFor(machineId)) ?? "null");
-    if (!parsed || typeof parsed !== "object") return emptyState();
-    const raw = parsed as Partial<PeerState>;
-    const rev = typeof raw.rev === "number" ? raw.rev : 0;
-    return {
-      rev,
-      pulled: typeof raw.pulled === "boolean" ? raw.pulled : rev > 0,
-      recordRevs: raw.recordRevs && typeof raw.recordRevs === "object" ? raw.recordRevs : {},
-      recordValues:
-        raw.recordValues && typeof raw.recordValues === "object" ? raw.recordValues : {},
-      outbox: Array.isArray(raw.outbox) ? raw.outbox : [],
-      ...(typeof raw.environmentId === "string" ? { environmentId: raw.environmentId } : {}),
-      ...(raw.supportsWorkspaceLayout === true ? { supportsWorkspaceLayout: true } : {}),
-    };
+    return parseState(JSON.parse(localStorage.getItem(keyFor(machineId)) ?? "null"));
   } catch {
     return emptyState();
   }
 }
 
+function load(machineId: string): PeerState {
+  return (
+    captures.get(machineId)?.state ?? checkpoints.get(machineId)?.state ?? loadLegacy(machineId)
+  );
+}
+
 function save(machineId: string, state: PeerState): boolean {
+  const checkpoint = checkpoints.get(machineId);
+  if (checkpoint) {
+    checkpoint.state = state;
+    checkpoint.changed = true;
+    return true;
+  }
   try {
     localStorage.setItem(keyFor(machineId), JSON.stringify(state));
     return true;
-  } catch {
-    // private mode / quota: this peer's sync falls behind until storage frees up
+  } catch (error) {
+    console.warn("Library sync peer storage write failed", error);
     return false;
+  }
+}
+
+/** Hydrate once per cycle. The sync window owner is the only desktop writer. */
+export async function openPeerState(
+  machineId: string,
+  requireCurrent: () => void,
+): Promise<() => void> {
+  const key = keyFor(machineId);
+  let state: PeerState;
+  try {
+    const stored = await readPeerCheckpoint(machineId);
+    requireCurrent();
+    const legacy = localStorage.getItem(key);
+    state = stored === undefined ? parseState(JSON.parse(legacy ?? "null")) : parseState(stored);
+    if (legacy !== null) {
+      if (stored === undefined) await writePeerCheckpoint(machineId, state);
+      requireCurrent();
+      if (localStorage.getItem(key) === legacy) localStorage.removeItem(key);
+    }
+  } catch (error) {
+    requireCurrent();
+    console.warn("Library sync peer storage could not be opened", error);
+    throw new Error("Library sync progress could not be saved in this app. Retry sync.", {
+      cause: error,
+    });
+  }
+  const checkpoint = { state, changed: false };
+  checkpoints.set(machineId, checkpoint);
+  return () => {
+    if (checkpoints.get(machineId) === checkpoint) checkpoints.delete(machineId);
+  };
+}
+
+export async function commitPeerState(machineId: string): Promise<void> {
+  const checkpoint = checkpoints.get(machineId);
+  if (!checkpoint?.changed) return;
+  try {
+    await writePeerCheckpoint(machineId, checkpoint.state);
+    checkpoint.changed = false;
+  } catch (error) {
+    console.warn("Library sync peer storage write failed", error);
+    throw new Error("Library sync progress could not be saved in this app. Retry sync.", {
+      cause: error,
+    });
   }
 }
 
@@ -124,6 +182,14 @@ export function forgetRemovedSyncMachines(savedMachineIds: readonly string[]): n
   }
   for (const key of stale) localStorage.removeItem(key);
   return stale.length;
+}
+
+export async function forgetRemovedPeerCheckpoints(
+  savedMachineIds: readonly string[],
+): Promise<void> {
+  if (!savedMachineIds.length || typeof indexedDB === "undefined") return;
+  const saved = new Set(savedMachineIds);
+  await removePeerCheckpoints((id) => saved.has(id) || checkpoints.has(id));
 }
 
 /** This machine's full cached state for one peer, mainly for tests/debugging. */

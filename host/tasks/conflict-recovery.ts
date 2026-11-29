@@ -45,7 +45,7 @@ export async function conflictChildAdmitted(
     parent.deliveryApprovalRequired ||
     !(parent.autoMerge || parent.deliveryRequested) ||
     !parent.worktreeCwd ||
-    !(await context.goalExecutionAllowed(parent.goalId)) ||
+    !(await context.epicExecutionAllowed(parent.epicId)) ||
     (context.assistantTaskAdmission && !(await context.assistantTaskAdmission(parent)))
   )
     return false;
@@ -211,7 +211,7 @@ export async function recoverCommittedConflict(
       providerAccountId: latest.providerAccountId,
       modelChoice: latest.modelChoice,
       reviewerConfig: latest.reviewerConfig,
-      goalId: latest.goalId,
+      epicId: latest.epicId,
       // The parent's origin, so a child of automation work triggers no automation either.
       ...(latest.source ? { source: latest.source } : {}),
       workspace: { checkoutCwd: binding.targetDirectory, baseBranch: binding.targetBranch },

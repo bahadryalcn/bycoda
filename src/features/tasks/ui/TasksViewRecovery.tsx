@@ -4,7 +4,7 @@ import { Button } from "../../../shared/ui/Button";
 import { Text } from "../../../shared/ui/Text";
 import type { PlanningRecovery } from "./useTaskBoardOperations";
 
-/** Sprint assignments that failed after the task or goal was created, each with a retry. */
+/** Sprint assignments that failed after the task or epic was created, each with a retry. */
 export function TasksViewRecovery({
   items,
   retrying,

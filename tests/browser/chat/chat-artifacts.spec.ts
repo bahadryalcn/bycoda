@@ -167,10 +167,22 @@ test("composer activity scrolls back to its first running row", async ({ page },
   await dock.locator("button[data-dock-toggle]").click();
   const first = dock.locator('[data-dock-agent="layout-command-9"]');
   const last = dock.locator("[data-dock-agent]").last();
+  const list = dock.locator(".activity-dock-list");
   await expect(first).toBeInViewport({ ratio: 1 });
-  await notices.evaluate((node) => (node.scrollTop = 100));
+  // The glass dock never runs past the stack's scroll clip: its blur would sample the
+  // composer edge below and flicker as a light band. The rows scroll inside the dock.
+  const fit = await notices.evaluate((node) => {
+    const dockBox = node.querySelector("[data-activity-dock]")!.getBoundingClientRect();
+    const listNode = node.querySelector(".activity-dock-list")!;
+    return {
+      dockInsideStack: dockBox.bottom <= node.getBoundingClientRect().bottom + 0.5,
+      listScrolls: listNode.scrollHeight > listNode.clientHeight + 1,
+    };
+  });
+  expect(fit).toEqual({ dockInsideStack: true, listScrolls: true });
+  await list.evaluate((node) => (node.scrollTop = 100));
   await expect(first).not.toBeInViewport();
-  const box = (await notices.boundingBox())!;
+  const box = (await list.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.wheel(0, -1000);
   await expect(first).toBeInViewport({ ratio: 1, timeout: 3000 });
@@ -183,7 +195,7 @@ test("composer activity scrolls back to its first running row", async ({ page },
     );
     for (const width of [1280, 800]) {
       await page.setViewportSize({ width, height: 800 });
-      await notices.evaluate((node) => (node.scrollTop = 0));
+      await list.evaluate((node) => (node.scrollTop = 0));
       await expect(first).toBeInViewport({ ratio: 1 });
       await notices.screenshot({
         path: `temp/verification/activity-dock-scroll/${info.project.name}-${theme}-${width}.png`,

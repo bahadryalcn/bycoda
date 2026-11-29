@@ -974,8 +974,13 @@ it("keeps the other address when saving a new primary address", async () => {
       .querySelector<HTMLButtonElement>("[data-machine-summary] button[aria-expanded]")!
       .click(),
   );
-  expect(container.textContent).toContain("Other address: me@tailnet");
-  await editMachine("Home Mac");
+  expect(container.querySelector('[data-route="tailnet"]')?.textContent).toContain(
+    "Backup address",
+  );
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Edit SSH address"]')!.click(),
+  );
+  expect(document.querySelectorAll('[role="dialog"] input')).toHaveLength(1);
   await fill(SSH_TARGET, "me@new-home");
   await act(async () => button("Save and reconnect").click());
   expect(invoke).toHaveBeenCalledWith("remote_machine_update", {
@@ -986,6 +991,33 @@ it("keeps the other address when saving a new primary address", async () => {
     remotePort: 3774,
     alternate: "me@tailnet",
   });
+});
+
+it.each([false, true])("changes the backup from the route list (remove: %s)", async (remove) => {
+  machines = [remove ? { ...machine, ssh: { ...machine.ssh!, alternate: "me@tailnet" } } : machine];
+  await render();
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>("[data-machine-summary] button[aria-expanded]")!
+      .click(),
+  );
+  await act(async () =>
+    (remove
+      ? container.querySelector<HTMLButtonElement>('button[aria-label="Edit backup address"]')!
+      : button("Add backup address")
+    ).click(),
+  );
+  if (remove) await act(async () => button("Remove backup address").click());
+  else await fill(SSH_TARGET, "me@backup");
+  await act(async () => button("Save and reconnect").click());
+  expect(invoke).toHaveBeenCalledWith(
+    "remote_machine_update",
+    expect.objectContaining({
+      machineId: machine.id,
+      target: "me@home",
+      alternate: remove ? null : "me@backup",
+    }),
+  );
 });
 
 it("validates the other address before starting setup", async () => {

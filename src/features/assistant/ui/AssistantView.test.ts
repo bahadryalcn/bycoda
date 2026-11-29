@@ -805,7 +805,7 @@ it("defaults to job-only deletion while showing every canonical task beyond the 
     jobId: job().id,
     jobVersion: job().version,
     sourceToken: "a".repeat(64),
-    goalId: job().goalId,
+    epicId: job().epicId,
     projectIds: [job().projectId],
     tasks: [
       {
@@ -845,7 +845,7 @@ it("freezes selected task scope after an uncertain deletion and Keeps the actual
       jobId: job().id,
       jobVersion: job().version,
       sourceToken: "a".repeat(64),
-      goalId: job().goalId,
+      epicId: job().epicId,
       projectIds: [job().projectId],
       tasks: [
         {
@@ -1474,7 +1474,7 @@ it("creates an explicitly reviewed global quick note in Report mode and opens on
         projectId: null,
         projectIds: [],
         status: "done",
-        goalId: undefined,
+        epicId: undefined,
         taskIds: [],
         sessionIds: [],
         quickResult: { noteId: savedNote.id },
@@ -1522,7 +1522,7 @@ it("retains a frozen quick review across cancel/reopen and resolves the original
           projectId: null,
           projectIds: [],
           status: "done",
-          goalId: undefined,
+          epicId: undefined,
           taskIds: [],
           sessionIds: [],
           quickResult: { noteId: "saved-note" },
@@ -1786,7 +1786,7 @@ it("reviews a project-scoped automation with an explicit model, then opens only 
         kind: "quick",
         projectId: "project-one",
         projectIds: ["project-one"],
-        goalId: undefined,
+        epicId: undefined,
         status: "done",
         taskIds: [],
         sessionIds: [],
@@ -1848,7 +1848,7 @@ it.each(["failed", "old-Host"] as const)(
     const quick = {
       ...job(),
       kind: "quick",
-      goalId: undefined,
+      epicId: undefined,
       projectIds: ["project-one"],
       status: "done",
       taskIds: [],
@@ -2281,7 +2281,7 @@ it("keeps priority selection and blocks dispatch until its intent can be saved",
       .priority,
   ).toBe("high");
 });
-it("opens project goal and task links through the canonical job source and excludes quick actions", async () => {
+it("opens project epic and task links through the canonical job source and excludes quick actions", async () => {
   const original = job();
   mock.snapshot!.jobs = [original];
   const review = vi.fn(async () => {});
@@ -2292,7 +2292,7 @@ it("opens project goal and task links through the canonical job source and exclu
   expect(review).toHaveBeenCalledTimes(2);
   expect(review).toHaveBeenLastCalledWith({
     jobId: original.id,
-    goalId: original.goalId,
+    epicId: original.epicId,
     projectId: original.projectId,
     projectIds: [original.projectId],
     environmentId: "room-fixture",
@@ -2304,7 +2304,7 @@ it("opens project goal and task links through the canonical job source and exclu
       kind: "quick",
       projectId: null,
       projectIds: [],
-      goalId: undefined,
+      epicId: undefined,
       taskIds: [],
       sessionIds: [],
       quickAction: { kind: "note", title: "Note", body: "Body" },

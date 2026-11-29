@@ -25,7 +25,14 @@ import { LocalHostUpdateNotice } from "./LocalHostUpdateNotice";
 import { PairedDevicesPanel } from "./PairedDevicesPanel";
 import { ExternalTunnelsPanel } from "./ExternalTunnelsPanel";
 import { RemoteDataStatus } from "./RemoteDataStatus";
-import { EMPTY_SSH_DRAFT, MachineForm, type MachineMethod, type SshDraft } from "./MachineForm";
+import {
+  EMPTY_SSH_DRAFT,
+  MachineForm,
+  sshAddressTitle,
+  type MachineMethod,
+  type SshAddressField,
+  type SshDraft,
+} from "./MachineForm";
 import { MachineRow } from "./MachineRow";
 import { MACHINE_SEARCH_FROM } from "./machineListSearch";
 import { AddComputerDialog } from "./AddComputerDialog";
@@ -97,6 +104,7 @@ export function ConnectionsSettings() {
   const [editing, setEditing] = useState<RemoteMachine>();
   const [addDraft, setAddDraft] = useState<SshDraft>(EMPTY_SSH_DRAFT);
   const [editDraft, setEditDraft] = useState<SshDraft>(EMPTY_SSH_DRAFT);
+  const [addressField, setAddressField] = useState<SshAddressField>();
   const draft = editing ? editDraft : addDraft;
   const submittedAddDraft = useRef<SshDraft | undefined>(undefined);
   const patchDraft = (patch: Partial<SshDraft>) =>
@@ -295,9 +303,10 @@ ${next.error}`
       .catch((reason) => setError(sanitizeConnectionError(errorText(reason))))
       .finally(() => setBusy(false));
   };
-  const startEdit = (machine: RemoteMachine) => {
+  const startEdit = (machine: RemoteMachine, field?: SshAddressField) => {
     setView("machines");
     setEditing(machine);
+    setAddressField(field);
     setEditDraft({
       remotePort: "",
       alternate: "",
@@ -312,6 +321,7 @@ ${next.error}`
   const closeForm = () => {
     setAdding(false);
     setEditing(undefined);
+    setAddressField(undefined);
     setEditDraft(EMPTY_SSH_DRAFT);
   };
   const startAdd = () => {
@@ -410,6 +420,7 @@ ${next.error}`
   const machineForm = adding ? (
     <MachineForm
       editing={editing}
+      addressField={editing ? addressField : undefined}
       method={method}
       onMethodChange={setMethod}
       draft={draft}
@@ -554,6 +565,7 @@ ${next.error}`
                       onUpdateHost={() => void begin(machine, true)}
                       onReconnect={() => void begin(machine)}
                       onPairAgain={() => pairAgain(machine)}
+                      onEditAddress={(field) => startEdit(machine, field)}
                       onSyncNow={() => void syncNow(machine.id)}
                       onToggleDetails={() =>
                         setDetailMachine((current) =>
@@ -594,7 +606,11 @@ ${next.error}`
           </section>
           {editing && view === "machines" ? (
             <Modal
-              title={t("Edit {p0}", { p0: editing.name })}
+              title={
+                addressField
+                  ? sshAddressTitle(addressField, Boolean(editing.ssh?.alternate))
+                  : t("Edit {p0}", { p0: editing.name })
+              }
               size="md"
               closeDisabled={busy}
               onClose={closeForm}

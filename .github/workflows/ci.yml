@@ -641,7 +641,7 @@ jobs:
     timeout-minutes: 75
     strategy:
       fail-fast: false
-      max-parallel: 6
+      max-parallel: 10
       matrix:
         include:
           - { project: chromium, shard: 1, count: 6 }

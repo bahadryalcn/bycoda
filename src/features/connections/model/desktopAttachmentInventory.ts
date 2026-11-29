@@ -13,7 +13,7 @@ export async function desktopAttachmentInventory(
   fallbackQueueId?: string,
 ): Promise<Record<string, string[]>> {
   const queues = new Set(
-    attachmentOwnershipSourceNames(machineId, environmentId, scope.ownerId)
+    (await attachmentOwnershipSourceNames(machineId, environmentId, scope.ownerId))
       .filter((source) => source.startsWith("queue:"))
       .map((source) => source.slice(6)),
   );

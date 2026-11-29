@@ -184,6 +184,24 @@ export const APPEARANCE_SETTINGS_INDEX: SettingsEntry[] = [
     keywords: "motion reduced accessibility mascot particles welcome effects",
   },
   {
+    id: "pause-backgrounds-unfocused",
+    section: "appearance",
+    get label() {
+      return t("Pause backgrounds when unfocused");
+    },
+    keywords:
+      "background scene video live focus unfocused pause performance arka plan odak duraklat",
+  },
+  {
+    id: "glass-blur",
+    section: "appearance",
+    get label() {
+      return t("Panel and menu blur");
+    },
+    keywords:
+      "blur glass frosted menu popover dialog tooltip panel performance bulanıklık cam menü",
+  },
+  {
     id: "accent-color",
     section: "appearance",
     get label() {

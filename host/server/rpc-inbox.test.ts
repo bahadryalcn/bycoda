@@ -40,7 +40,7 @@ function inboxHost(list?: (projectId: string) => Promise<unknown>) {
     engine: { store },
     projectSessionList,
     tasks: { list: vi.fn(async () => []) },
-    goals: { list: vi.fn(async () => []) },
+    epics: { list: vi.fn(async () => []) },
     automations: { list: vi.fn(async () => []) },
     social: { snapshot: vi.fn(async () => ({ threads: [] })) },
   } as unknown as Parameters<typeof handleInboxRpc>[0];

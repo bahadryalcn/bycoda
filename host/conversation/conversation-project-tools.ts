@@ -1,5 +1,5 @@
 import type { HostStore } from "../store";
-import type { HostGoals } from "../goals/goals";
+import type { HostEpics } from "../epics/epics";
 import type { HostCheckpoints } from "../checkpoints/checkpoints";
 import type { HostStewards } from "../stewards/stewards";
 import type { HostAutomations } from "../automations/automations";
@@ -55,14 +55,14 @@ export const PROJECT_CONVERSATION_TOOLS = {
     },
     ["sinceMs", "untilMs"],
   ),
-  "goals.list": object(pageFields),
-  "goals.get": object(
+  "epics.list": object(pageFields),
+  "epics.get": object(
     {
-      goalId: text,
+      epicId: text,
       offset: { type: "integer", minimum: 0 },
       maxChars: { type: "integer", minimum: 200, maximum: 20000 },
     },
-    ["goalId"],
+    ["epicId"],
   ),
   "checkpoints.status": object({ sessionId: text, ...pageFields }),
   "checkpoints.diff": object(
@@ -91,8 +91,8 @@ export function describeProjectConversationTool(action: string): string | undefi
     return "Read this project's scheduled steward and run state. List returns summaries; get returns paginated redacted JSON. Does not save, enable, run, decline proposals or enable automatic task/merge behavior.";
   if (action === "usage.sessions.read")
     return "Read this project's host-observed session usage for a UTC start-inclusive/end-exclusive window of at most 31 days. Cursor pagination and coverage gaps remain explicit. Page totals are not account quota, costs or billing totals; unknown fields remain null.";
-  if (action.startsWith("goals."))
-    return "Read goals wholly scoped to this project. List returns summaries; get returns paginated, redacted JSON text with plan and execution state. Multi-project goals require owner context and are excluded. This does not approve, start, replan, cancel or merge a goal.";
+  if (action.startsWith("epics."))
+    return "Read epics wholly scoped to this project. List returns summaries; get returns paginated, redacted JSON text with plan and execution state. Multi-project epics require owner context and are excluded. This does not approve, start, replan, cancel or merge an epic.";
   if (action.startsWith("checkpoints."))
     return "Read session checkpoints in this project from the owning host or desktop store; defaults to the calling session. Status is paginated; diff returns bounded original/current text with independent truncation offsets. An unavailable desktop is an error, never an empty checkpoint. Read-only: undo and keep require owner action.";
   if (action === "models.list")
@@ -134,7 +134,7 @@ export class ConversationProjectTools {
       HostStore,
       "project" | "session" | "usageMetadataPage" | "environmentId"
     >,
-    private readonly goals: Pick<HostGoals, "list">,
+    private readonly epics: Pick<HostEpics, "list">,
     private readonly checkpoints: Pick<HostCheckpoints, "status" | "fileDiff">,
     private readonly providers: readonly RemoteProvider[],
     private readonly models: (projectId: string, progressive: boolean) => Promise<HostModelCatalog>,
@@ -202,28 +202,28 @@ export class ConversationProjectTools {
         projectId: principal.projectId,
       });
     if (action === "providers.list") return { providers: [...this.providers] };
-    if (action === "goals.list" || action === "goals.get") {
-      const visible = (await this.goals.list()).filter(
-        (goal) => goal.projectIds.length === 1 && goal.projectIds[0] === principal.projectId,
+    if (action === "epics.list" || action === "epics.get") {
+      const visible = (await this.epics.list()).filter(
+        (epic) => epic.projectIds.length === 1 && epic.projectIds[0] === principal.projectId,
       );
-      if (action === "goals.list")
+      if (action === "epics.list")
         return page(
-          visible.map((goal) => ({
-            id: goal.id,
-            title: scrubRuntimeLogText(goal.title ?? "", 200),
-            status: goal.status,
-            createdAt: goal.createdAt,
-            updatedAt: goal.updatedAt,
-            taskIds: goal.taskIds,
-            plannerSessionId: goal.plannerSessionId,
-            plannedTaskCount: goal.plan?.tasks.length ?? 0,
-            hasError: !!(goal.error || goal.planError),
+          visible.map((epic) => ({
+            id: epic.id,
+            title: scrubRuntimeLogText(epic.title ?? "", 200),
+            status: epic.status,
+            createdAt: epic.createdAt,
+            updatedAt: epic.updatedAt,
+            taskIds: epic.taskIds,
+            plannerSessionId: epic.plannerSessionId,
+            plannedTaskCount: epic.plan?.tasks.length ?? 0,
+            hasError: !!(epic.error || epic.planError),
           })),
           input,
         );
-      const goal = visible.find((goal) => goal.id === input.goalId);
-      if (!goal) throw new Error("Goal not found in this project scope.");
-      return { goalId: goal.id, ...jsonPage(goal, input) };
+      const epic = visible.find((epic) => epic.id === input.epicId);
+      if (!epic) throw new Error("Epic not found in this project scope.");
+      return { epicId: epic.id, ...jsonPage(epic, input) };
     }
     if (action === "models.list") {
       const catalog = await this.models(principal.projectId, true);

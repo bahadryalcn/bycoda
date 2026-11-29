@@ -71,7 +71,7 @@ const FOLLOWED_STATES: Record<string, string> = {
 };
 const FOLLOWED_KINDS: Record<string, string> = {
   session: "tracked session",
-  goal: "tracked goal",
+  epic: "tracked epic",
   task: "tracked task",
   crew: "tracked crew run",
   job: "tracked job",
@@ -86,7 +86,7 @@ async function ownerLocale(deps: NarrationSourceDeps): Promise<Locale> {
       : profile.language;
   return resolveLocale(language ? [language] : []);
 }
-/** A followed session, goal, task, crew run or job that finished, failed, stalled or needs the owner. */
+/** A followed session, epic, task, crew run or job that finished, failed, stalled or needs the owner. */
 async function followedWorkSource(
   deps: NarrationSourceDeps,
   eventId: string,
@@ -212,7 +212,7 @@ export async function narrationSource(
       sourceToken: string;
       version: number;
     };
-    // Chief questions derive from the canonical job/goal/task/session graph. Proposal
+    // Chief questions derive from the canonical job/epic/task/session graph. Proposal
     // questions can carry account context and need a separately verified account lease.
     if (
       question.origin !== "chief" ||

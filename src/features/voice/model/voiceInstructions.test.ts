@@ -89,7 +89,7 @@ it("tells the assistant to ask instead of going silent after a failure or a drop
 it("routes build requests to a session by default and answers from recorded work state", () => {
   expect(VOICE_SHARED_POLICY).toContain("goes by default to a normal coding session");
   expect(VOICE_SHARED_POLICY).toContain(
-    "Use give_jobs, tasks, goals or crews only when the owner explicitly asks",
+    "Use give_jobs, tasks, epics or crews only when the owner explicitly asks",
   );
   expect(VOICE_SHARED_POLICY).toContain("Ask at most one clarifying question");
   expect(VOICE_SHARED_POLICY).toContain(

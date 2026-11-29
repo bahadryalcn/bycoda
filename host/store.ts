@@ -2983,7 +2983,7 @@ export class HostStore {
       const current = await this.session(id);
       if (!job || !(await assistantJobSessionBelongs(this, job, id, current.projectId)))
         throw new Error(
-          "Session does not belong to the selected assistant job's canonical goal/task scope.",
+          "Session does not belong to the selected assistant job's canonical epic/task scope.",
         );
       const existing = current.session.managedBy ?? current.managedBy;
       if (existing && (!("jobId" in existing) || existing.jobId !== jobId))

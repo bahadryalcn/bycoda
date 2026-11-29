@@ -51,7 +51,7 @@ describe("voice decision regression corpus", () => {
   ])("admission for %s", (speech, intent) => {
     expect(voiceWorkRefusal(speech, "give_jobs")?.intent).toBe(intent);
     expect(voiceWorkRefusal(speech, "submit_work")?.intent).toBe(intent);
-    expect(voiceWorkRefusal(speech, "app_tool_call", "goals.create")?.intent).toBe(intent);
+    expect(voiceWorkRefusal(speech, "app_tool_call", "epics.create")?.intent).toBe(intent);
     expect(voiceWorkRefusal(speech, "app_tool_call", "sessions.message")?.intent).toBe(intent);
     expect(voiceWorkRefusal(speech, "app_tools_list")).toBeUndefined();
     expect(voiceWorkRefusal(speech, "app_tool_call", "desktop.snapshot")).toBeUndefined();

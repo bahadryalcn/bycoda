@@ -22,7 +22,7 @@ export * from "./projects";
 export * from "./tasks";
 export * from "./task-stop";
 export * from "./work-executor";
-export * from "./goals";
+export * from "./epics";
 export * from "./aliases";
 export * from "./dev-servers";
 export * from "./sprints";

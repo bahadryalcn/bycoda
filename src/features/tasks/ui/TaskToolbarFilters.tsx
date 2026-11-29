@@ -4,9 +4,9 @@ import { LAYER } from "../../../shared/lib/layers";
 import { FilterTrigger } from "../../../shared/ui/FilterTrigger";
 import { Popover } from "../../../shared/ui/Popover";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
-import { goalKey } from "../model/goalClient";
+import { epicKey } from "../model/epicClient";
 import { TASK_COLUMNS } from "../model/hostTasks";
-import { ALL_GOALS } from "./TaskGoals";
+import { ALL_EPICS } from "./TaskEpics";
 import { columnLabel } from "../model/taskColumnLabel";
 import { WORK_SOURCES, workSourceLabel } from "../model/workSource";
 import { NO_SPRINT } from "./TasksViewFilter";
@@ -18,7 +18,7 @@ export type TaskToolbarFilterProps = {
     project: string;
     status: string;
     machine: string;
-    goal: string;
+    epic: string;
     sprint: string;
     source: string;
     crew: string;
@@ -26,7 +26,7 @@ export type TaskToolbarFilterProps = {
   activeCount: number;
   machines: readonly { id: string; name: string }[];
   projects: Option[];
-  goals: readonly { machineId: string; id: string; title: string }[];
+  epics: readonly { machineId: string; id: string; title: string }[];
   sprints: readonly { id: string; name: string }[];
   /** Crew definitions work on the board runs with. */
   crews: readonly { id: string; name: string }[];
@@ -35,7 +35,7 @@ export type TaskToolbarFilterProps = {
   onProject: (value: string) => void;
   onMachine: (value: string) => void;
   onStatus: (value: string) => void;
-  onGoal: (value: string) => void;
+  onEpic: (value: string) => void;
   onSprint: (value: string) => void;
   onReset: () => void;
 };
@@ -46,7 +46,7 @@ export function TaskToolbarFilters({
   activeCount,
   machines,
   projects,
-  goals,
+  epics,
   sprints,
   crews,
   onSource,
@@ -54,7 +54,7 @@ export function TaskToolbarFilters({
   onProject,
   onMachine,
   onStatus,
-  onGoal,
+  onEpic,
   onSprint,
   onReset,
 }: TaskToolbarFilterProps) {
@@ -165,15 +165,15 @@ export function TaskToolbarFilters({
             <SearchableSelect
               label={t("Show epic")}
               layer={LAYER.submenu}
-              value={values.goal}
+              value={values.epic}
               options={[
-                { value: ALL_GOALS, label: t("All tasks") },
-                ...goals.map((goal) => ({
-                  value: goalKey(goal.machineId, goal.id),
-                  label: goal.title,
+                { value: ALL_EPICS, label: t("All tasks") },
+                ...epics.map((epic) => ({
+                  value: epicKey(epic.machineId, epic.id),
+                  label: epic.title,
                 })),
               ]}
-              onChange={onGoal}
+              onChange={onEpic}
             />
           </div>
         </Popover>

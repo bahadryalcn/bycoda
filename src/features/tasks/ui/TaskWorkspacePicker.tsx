@@ -324,7 +324,7 @@ export function TaskWorkspacePicker({
               value={newName}
               disabled={disabled || busy || fetching}
               onChange={(event) => changeNewName(event.target.value)}
-              placeholder="goal/settings"
+              placeholder="epic/settings"
               spellCheck={false}
             />
             <Button

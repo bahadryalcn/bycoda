@@ -68,7 +68,7 @@ export const SprintTaskSnapshotSchema = z.strictObject({
   title: z.string(),
   status: TaskStatusSchema,
   updatedAt: z.number(),
-  goalId: z.string().optional(),
+  epicId: z.string().optional(),
   sprintIntent: TaskSprintIntentSchema.optional(),
 });
 /** A task's sprint intent that has not landed yet, with the coded reason. */
@@ -76,13 +76,13 @@ export const SprintIntentFailureSchema = SprintTaskRefSchema.extend({
   sprintId: z.string(),
   reason: z.enum(["sprint_missing", "sprint_closed", "project_outside"]),
 });
-export const SprintGoalContextSchema = z.strictObject({
+export const SprintEpicContextSchema = z.strictObject({
   environmentId: z.string(),
-  goalId: z.string(),
+  epicId: z.string(),
   sprintId: z.string().nullable(),
   revision: SafeCounterSchema,
 });
-export const SprintGoalContextInputSchema = SprintGoalContextSchema.omit({ revision: true }).extend(
+export const SprintEpicContextInputSchema = SprintEpicContextSchema.omit({ revision: true }).extend(
   SprintCommandSchema.shape,
 );
 export const SprintSourceEventSchema = z.strictObject({
@@ -155,7 +155,7 @@ export const SprintBoardSchema = z.strictObject({
   sprints: z.array(HostSprintSchema),
   planning: z.array(SprintPlanItemSchema),
   sources: z.array(SprintSourceStateSchema),
-  contexts: z.array(SprintGoalContextSchema).optional(),
+  contexts: z.array(SprintEpicContextSchema).optional(),
   intentFailures: z.array(SprintIntentFailureSchema).optional(),
 });
 export const SprintsEmptyParamsSchema = z.strictObject({});
@@ -172,8 +172,8 @@ export const SprintsCompleteParamsSchema = SprintsIdParamsSchema.extend({
 });
 export const SprintsPlanParamsSchema = z.strictObject({ input: SprintPlanInputSchema });
 export const SprintsIngestParamsSchema = z.strictObject({ input: SprintIngestInputSchema });
-export const SprintsGoalContextParamsSchema = z.strictObject({
-  input: SprintGoalContextInputSchema,
+export const SprintsEpicContextParamsSchema = z.strictObject({
+  input: SprintEpicContextInputSchema,
 });
 export const SprintsGetResultSchema = HostSprintSchema.nullable();
 export type HostSprint = z.infer<typeof HostSprintSchema>;
@@ -187,5 +187,5 @@ export type SprintPlanItem = z.infer<typeof SprintPlanItemSchema>;
 export type SprintReport = z.infer<typeof SprintReportSchema>;
 export type SprintIngestInput = z.infer<typeof SprintIngestInputSchema>;
 export type SprintSourceState = z.infer<typeof SprintSourceStateSchema>;
-export type SprintGoalContextInput = z.infer<typeof SprintGoalContextInputSchema>;
-export type SprintGoalContext = z.infer<typeof SprintGoalContextSchema>;
+export type SprintEpicContextInput = z.infer<typeof SprintEpicContextInputSchema>;
+export type SprintEpicContext = z.infer<typeof SprintEpicContextSchema>;

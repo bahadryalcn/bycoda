@@ -1,8 +1,8 @@
 import type { HostStore } from "../store";
 import type { AssistantJob, AssistantNote } from "../../src/shared/model/host-contracts/assistant";
-import type { HostGoal } from "../../src/features/tasks/model/hostGoals";
+import type { HostEpic } from "../../src/features/tasks/model/hostEpics";
 import type { HostTask } from "../../src/features/tasks/model/hostTasks";
-import { assertAssistantGoalProjects } from "./work/assistant-job-scope";
+import { assertAssistantEpicProjects } from "./work/assistant-job-scope";
 import { assistantJobProjectIds } from "../../src/shared/model/assistantProjects";
 import { isoTimestamp } from "../../src/shared/lib/time/timestamps";
 
@@ -23,49 +23,49 @@ export async function readBriefingApprovals(
     seen = new Set<string>();
   let complete = true;
   for (const job of jobs) {
-    if (job.kind === "quick" || !job.goalId || ["done", "cancelled", "failed"].includes(job.status))
+    if (job.kind === "quick" || !job.epicId || ["done", "cancelled", "failed"].includes(job.status))
       continue;
     try {
-      const row = await store.db.prepare("SELECT value FROM goals WHERE id=?").get(job.goalId);
+      const row = await store.db.prepare("SELECT value FROM goals WHERE id=?").get(job.epicId);
       if (!row) {
         complete = false;
         continue;
       }
-      const goal = JSON.parse(row.value) as HostGoal;
-      assertAssistantGoalProjects(job, goal);
+      const epic = JSON.parse(row.value) as HostEpic;
+      assertAssistantEpicProjects(job, epic);
       const rows = await store.db
           .prepare("SELECT value FROM tasks WHERE json_extract(value,'$.goalId')=? ORDER BY id")
-          .all(goal.id),
+          .all(epic.id),
         tasks = rows.map((row) => JSON.parse(row.value) as HostTask),
         projectIds = assistantJobProjectIds(job);
       if (
-        tasks.length !== goal.taskIds.length ||
-        new Set(goal.taskIds).size !== goal.taskIds.length ||
+        tasks.length !== epic.taskIds.length ||
+        new Set(epic.taskIds).size !== epic.taskIds.length ||
         tasks.some(
-          (task) => !goal.taskIds.includes(task.id) || !projectIds.includes(task.projectId),
+          (task) => !epic.taskIds.includes(task.id) || !projectIds.includes(task.projectId),
         )
       ) {
         complete = false;
         continue;
       }
       const sources = [
-        ...(goal.plannerSessionId
+        ...(epic.plannerSessionId
           ? [
               {
-                sessionId: goal.plannerSessionId,
-                runId: goal.plannerRunId,
-                projectId: goal.leadProjectId,
-                title: goal.title,
+                sessionId: epic.plannerSessionId,
+                runId: epic.plannerRunId,
+                projectId: epic.leadProjectId,
+                title: epic.title,
               },
             ]
           : []),
-        ...(goal.finalAcceptance?.sessionId
+        ...(epic.finalAcceptance?.sessionId
           ? [
               {
-                sessionId: goal.finalAcceptance.sessionId,
-                runId: goal.finalAcceptance.runId,
-                projectId: goal.leadProjectId,
-                title: goal.title,
+                sessionId: epic.finalAcceptance.sessionId,
+                runId: epic.finalAcceptance.runId,
+                projectId: epic.leadProjectId,
+                title: epic.title,
               },
             ]
           : []),

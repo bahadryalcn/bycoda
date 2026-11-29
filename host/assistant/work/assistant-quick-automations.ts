@@ -315,7 +315,7 @@ export class HostAssistantQuickAutomations {
             {
               store: this.store,
               tasks: NO_TASKS,
-              goals: {
+              epics: {
                 create: async () => {
                   throw new Error("A quick automation creates no epic.");
                 },

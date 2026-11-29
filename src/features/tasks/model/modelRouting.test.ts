@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { newTaskDraft, hostTaskFromDraft, draftFromTask, type BoardTask } from "./taskClient";
-import { newGoalDraft, hostGoalFromDraft } from "./goalClient";
 import {
   newStewardDraft,
   hostStewardFromDraft,
@@ -8,7 +7,6 @@ import {
   type BoardSteward,
 } from "./stewardClient";
 import { parseHostTask } from "./hostTasks";
-import { parseHostGoal } from "./hostGoals";
 import { parseHostSteward } from "./hostStewards";
 import type { ModelRoutingItemChoice } from "../../../shared/model/host-contracts/model-routing";
 
@@ -28,23 +26,6 @@ const cases = [
         "project",
       ),
     parse: parseHostTask,
-  },
-  {
-    name: "goal",
-    draft: newGoalDraft,
-    payload: (choice?: ModelRoutingItemChoice) =>
-      hostGoalFromDraft(
-        {
-          ...newGoalDraft("/project", "claude", "model"),
-          title: "Goal",
-          prompt: "Work",
-          modelChoice: choice,
-        },
-        "goal",
-        ["project"],
-        "project",
-      ),
-    parse: parseHostGoal,
   },
   {
     name: "steward",

@@ -91,9 +91,9 @@ export function TasksViewEmpty({
     <EmptyState
       context="panel"
       kind="empty"
+      illustration="no-tasks"
       title={t("No tasks yet")}
       description={t("Tasks will appear here once they are created.")}
-      illustration="inbox-empty"
     />
   );
 }

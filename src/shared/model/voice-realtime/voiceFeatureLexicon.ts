@@ -147,7 +147,7 @@ const features: Record<string, string[]> = {
     "ログ",
     "日志",
   ],
-  goals: ["goals", "hedef", "hedefler", "ziele", "metas", "objectifs", "目標", "目标"],
+  epics: ["goals", "hedef", "hedefler", "ziele", "metas", "objectifs", "目標", "目标"],
   skills: [
     "skills",
     "skill",

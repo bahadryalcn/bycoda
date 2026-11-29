@@ -247,7 +247,7 @@ export const HostAutomationRunSchema = z.strictObject({
   nativeSessionId: z.string().optional(),
   taskId: z.string().optional(),
   /** The epic a plan automation's occurrence created. */
-  goalId: z.string().optional(),
+  epicId: z.string().optional(),
   cancellationRequested: z.boolean().optional(),
   sessionId: z.string().optional(),
   runId: z.string().optional(),

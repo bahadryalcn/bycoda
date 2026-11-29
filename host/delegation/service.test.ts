@@ -43,8 +43,11 @@ class FakeHost {
   runIdReads = 0;
   readonly changes = new ChangeSignal();
   private seq = 0;
+  private versionReads = 0;
   readonly store = {
     changes: this.changes,
+    // Tests edit entries in place, so every read reports a save: no settled child is skipped.
+    versions: { session: () => ++this.versionReads },
     session: async (sessionId: string) => {
       const entry = this.entries.get(sessionId);
       if (!entry) throw new Error(`no session ${sessionId}`);

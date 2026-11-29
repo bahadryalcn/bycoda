@@ -12,21 +12,21 @@ const controls = vi.hoisted(() => {
 });
 vi.mock("../automations/automations", () => ({ HostAutomations: class {} }));
 vi.mock("../tasks/tasks", () => ({ HostTasks: class {} }));
-vi.mock("../goals/goals", () => ({ HostGoals: class {} }));
+vi.mock("../epics/epics", () => ({ HostEpics: class {} }));
 vi.mock("../sprints/sprints", () => ({
   HostSprints: class {
     ready = controls.sprintsReady;
-    bindGoals = vi.fn();
+    bindEpics = vi.fn();
   },
 }));
 
 it("publishes original task locals before each readiness wait", async () => {
   let releaseAutomations!: () => void;
   let releaseTasks!: () => void;
-  let releaseGoals!: () => void;
+  let releaseEpics!: () => void;
   const automations = {
     bindTasks: vi.fn(),
-    bindGoals: vi.fn(),
+    bindEpics: vi.fn(),
     ready: new Promise<void>((resolve) => {
       releaseAutomations = resolve;
     }),
@@ -37,11 +37,11 @@ it("publishes original task locals before each readiness wait", async () => {
       releaseTasks = resolve;
     }),
   } as ServerBindings["tasks"];
-  const goals = {
+  const epics = {
     ready: new Promise<void>((resolve) => {
-      releaseGoals = resolve;
+      releaseEpics = resolve;
     }),
-  } as ServerBindings["goals"];
+  } as ServerBindings["epics"];
   const slot = createRuntimeSlot<Awaited<ReturnType<typeof createTasksRuntime>>>();
   let settled = false;
   const ready = createTasksRuntime(
@@ -51,7 +51,7 @@ it("publishes original task locals before each readiness wait", async () => {
       }),
       automationsOverride: automations,
       tasksOverride: tasks,
-      goalsOverride: goals,
+      epicsOverride: epics,
       engine: { store: {} } as ServerBindings["engine"],
       managed: {} as ServerBindings["managed"],
     },
@@ -71,13 +71,13 @@ it("publishes original task locals before each readiness wait", async () => {
   releaseTasks();
   await Promise.resolve();
   expect(slot.current.sprints.ready).toBe(controls.sprintsReady);
-  expect(() => slot.current.goals).toThrow(ReferenceError);
+  expect(() => slot.current.epics).toThrow(ReferenceError);
   controls.releaseSprints();
   await Promise.resolve();
-  expect(slot.current.goals).toBe(goals);
+  expect(slot.current.epics).toBe(epics);
   expect(settled).toBe(false);
 
-  releaseGoals();
+  releaseEpics();
   await ready;
   expect(settled).toBe(true);
 });

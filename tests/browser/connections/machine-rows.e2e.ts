@@ -39,6 +39,16 @@ for (const theme of ["light", "dark"]) {
         .click();
       const panel = root.locator("[data-machine-routes]").first();
       await expect(panel).toContainText("Found by the host");
+      await panel.getByRole("button", { name: "Edit SSH address" }).click();
+      const addressEditor = page.getByRole("dialog", { name: "Edit SSH address" });
+      await expect(addressEditor.getByRole("textbox", { name: "SSH address" })).toBeVisible();
+      await expect(addressEditor.getByRole("textbox")).toHaveCount(1);
+      await addressEditor.getByRole("button", { name: "Cancel" }).click();
+      const backup = panel.getByRole("button", { name: /^(Add|Edit) backup address$/ });
+      await backup.click();
+      const backupEditor = page.getByRole("dialog", { name: /^(Add|Edit) backup address$/ });
+      await expect(backupEditor.getByRole("textbox", { name: "Backup address" })).toBeVisible();
+      await backupEditor.getByRole("button", { name: "Cancel" }).click();
       await summary("Cloud box").getByRole("button", { name: /route/ }).click();
       await expect(root.locator("[data-route='calm-river.trycloudflare.com']")).toContainText(
         "Tunnel · Found automatically",

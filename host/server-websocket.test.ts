@@ -467,22 +467,22 @@ describe("Host HTTP/WS read composition", () => {
       cost: "read",
     });
   });
-  it("preserves the legacy Goal review RPC while exposing a compatible canonical WS name", async () => {
+  it("preserves the legacy Epic review RPC while exposing a compatible canonical WS name", async () => {
     const host = await setup();
     const socket = await host.ready();
-    expect((await host.rpc(socket, "goals.list")).result).toEqual(await host.http("goals.list"));
-    expect(getHostRpcMethod("goals.list")).toMatchObject({
+    expect((await host.rpc(socket, "epics.list")).result).toEqual(await host.http("epics.list"));
+    expect(getHostRpcMethod("epics.list")).toMatchObject({
       retry: "never",
       cancellation: "wait-only",
     });
     const recheck = vi
-      .spyOn(host.server.goals, "recheckFinalReview")
+      .spyOn(host.server.epics, "recheckFinalReview")
       .mockRejectedValue(new Error("Fixture review rejected"));
-    const params = { goalId: "fixture-goal", expectedUpdatedAt: 1 };
-    const canonical = await host.rpc(socket, "goals.finalReview.recheck", params);
+    const params = { epicId: "fixture-epic", expectedUpdatedAt: 1 };
+    const canonical = await host.rpc(socket, "epics.finalReview.recheck", params);
     expect(canonical.error.code).not.toBe(RPC_ERROR_CODES.methodNotFound);
-    expect(recheck).toHaveBeenCalledExactlyOnceWith(params.goalId, params.expectedUpdatedAt);
-    expect((await host.rpc(socket, "goals.final-review.recheck", params)).error).toBeDefined();
+    expect(recheck).toHaveBeenCalledExactlyOnceWith(params.epicId, params.expectedUpdatedAt);
+    expect((await host.rpc(socket, "epics.final-review.recheck", params)).error).toBeDefined();
     expect(recheck).toHaveBeenCalledOnce();
     const legacy = await fetch(`http://127.0.0.1:${host.port}/rpc`, {
       method: "POST",
@@ -490,7 +490,7 @@ describe("Host HTTP/WS read composition", () => {
       body: JSON.stringify({
         version: 1,
         environmentId: host.store.environmentId,
-        method: "goals.final-review.recheck",
+        method: "epics.final-review.recheck",
         params,
       }),
     });

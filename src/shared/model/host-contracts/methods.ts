@@ -62,7 +62,7 @@ import * as notesDto from "./notes";
 import * as projectsDto from "./projects";
 import * as groupLockDto from "./group-lock";
 import * as tasksDto from "./tasks";
-import * as goalsDto from "./goals";
+import * as epicsDto from "./epics";
 import * as workDraftDto from "./work-draft";
 import * as devDto from "./dev-servers";
 import * as sprintsDto from "./sprints";
@@ -248,10 +248,10 @@ const taskOperation = (
   cost: "read",
   requiredCapability: "transport.ws.tasks.v2",
 });
-const goalOperation = (params: z.ZodType, result: z.ZodType): HostRpcMethodDefinition => ({
+const epicOperation = (params: z.ZodType, result: z.ZodType): HostRpcMethodDefinition => ({
   ...control(params, result),
   cost: "read",
-  requiredCapability: "transport.ws.goals.v2",
+  requiredCapability: "transport.ws.epics.v2",
 });
 const devServerOperation = (
   params: z.ZodType,
@@ -776,10 +776,10 @@ export const HOST_RPC_METHODS = Object.freeze({
     sprintsDto.SprintsIngestParamsSchema,
     sprintsDto.SprintSourceStateSchema,
   ),
-  "sprints.goalContext": workflowOperation(
+  "sprints.epicContext": workflowOperation(
     "transport.ws.sprints.v2",
-    sprintsDto.SprintsGoalContextParamsSchema,
-    sprintsDto.SprintGoalContextSchema,
+    sprintsDto.SprintsEpicContextParamsSchema,
+    sprintsDto.SprintEpicContextSchema,
   ),
   "automations.list": workflowOperation(
     "transport.ws.automations.v2",
@@ -882,18 +882,18 @@ export const HOST_RPC_METHODS = Object.freeze({
     devDto.DevServersBridgeStreamParamsSchema,
     devDto.DevServersBridgeCloseResultSchema,
   ),
-  // Keep the Goals RPC family's wait-only transport policy for snapshot reads.
-  "goals.list": goalOperation(goalsDto.GoalsEmptyParamsSchema, goalsDto.GoalsListResultSchema),
-  "goals.create": goalOperation(goalsDto.GoalsCreateParamsSchema, goalsDto.HostGoalSchema),
-  "goals.finalReview.recheck": goalOperation(
-    goalsDto.GoalsRecheckParamsSchema,
-    goalsDto.HostGoalSchema,
+  // Keep the Epics RPC family's wait-only transport policy for snapshot reads.
+  "epics.list": epicOperation(epicsDto.EpicsEmptyParamsSchema, epicsDto.EpicsListResultSchema),
+  "epics.create": epicOperation(epicsDto.EpicsCreateParamsSchema, epicsDto.HostEpicSchema),
+  "epics.finalReview.recheck": epicOperation(
+    epicsDto.EpicsRecheckParamsSchema,
+    epicsDto.HostEpicSchema,
   ),
-  "goals.approve": goalOperation(goalsDto.GoalsApproveParamsSchema, goalsDto.HostGoalSchema),
-  "goals.update": goalOperation(goalsDto.GoalsUpdateParamsSchema, goalsDto.HostGoalSchema),
-  "goals.replan": goalOperation(goalsDto.GoalsReplanParamsSchema, goalsDto.HostGoalSchema),
-  "goals.cancel": goalOperation(goalsDto.GoalsIdParamsSchema, goalsDto.HostGoalSchema),
-  "goals.delete": goalOperation(goalsDto.GoalsDeleteParamsSchema, goalsDto.GoalsDeleteResultSchema),
+  "epics.approve": epicOperation(epicsDto.EpicsApproveParamsSchema, epicsDto.HostEpicSchema),
+  "epics.update": epicOperation(epicsDto.EpicsUpdateParamsSchema, epicsDto.HostEpicSchema),
+  "epics.replan": epicOperation(epicsDto.EpicsReplanParamsSchema, epicsDto.HostEpicSchema),
+  "epics.cancel": epicOperation(epicsDto.EpicsIdParamsSchema, epicsDto.HostEpicSchema),
+  "epics.delete": epicOperation(epicsDto.EpicsDeleteParamsSchema, epicsDto.EpicsDeleteResultSchema),
   // One creation call for tasks, epics and repeats; the Host routes it to their owners.
   "work.compose": workflowOperation(
     workDraftDto.WORK_COMPOSE_CAPABILITY,

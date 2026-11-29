@@ -24,7 +24,7 @@ export async function createSessionQueueRuntime(
     | "withRetiredDesktopWriters"
     | "inHost"
     | "tasks"
-    | "goals"
+    | "epics"
     | "stewards"
     | "automations"
     | "models"
@@ -242,10 +242,10 @@ export async function createSessionQueueRuntime(
     engine: dependencies.engine,
     withWriters: (id, run) => dependencies.withRetiredDesktopWriters(id, run),
     workRecords: async (id) => {
-      const [crew, tasks, goals, stewards, automations] = await Promise.all([
+      const [crew, tasks, epics, stewards, automations] = await Promise.all([
         crewManagedSession(dependencies.engine.store, id),
         dependencies.tasks.list(),
-        dependencies.goals.list(),
+        dependencies.epics.list(),
         dependencies.stewards.list(),
         dependencies.automations.list(),
       ]);
@@ -255,7 +255,7 @@ export async function createSessionQueueRuntime(
       return [
         ...(crew ? [{ sessionId: id }] : []),
         ...tasks,
-        ...goals,
+        ...epics,
         ...stewards,
         ...runs.flat(),
       ];

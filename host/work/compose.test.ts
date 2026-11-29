@@ -18,19 +18,19 @@ async function setup() {
   const project = await store.addProject(process.cwd(), "Compose checks");
   const tasks = new HostTasks(store, new HostEngine(store, {}), () => 1000);
   await tasks.ready;
-  const goals: Record<string, unknown>[] = [];
+  const epics: Record<string, unknown>[] = [];
   const automations: Record<string, unknown>[] = [];
   const ports: WorkComposePorts = {
     store,
     tasks,
-    goals: {
+    epics: {
       create: async (raw) => {
-        const goal = raw as Record<string, unknown>;
-        if (goals.some((item) => item.id === goal.id)) throw new Error("This goal already exists.");
-        goals.push(goal);
-        return { id: String(goal.id) };
+        const epic = raw as Record<string, unknown>;
+        if (epics.some((item) => item.id === epic.id)) throw new Error("This epic already exists.");
+        epics.push(epic);
+        return { id: String(epic.id) };
       },
-      exists: async (id) => goals.some((goal) => goal.id === id),
+      exists: async (id) => epics.some((epic) => epic.id === id),
     },
     automations: {
       save: async (raw) => {
@@ -54,7 +54,7 @@ async function setup() {
       origin: { kind: "board" },
       ...patch,
     });
-  return { store, tasks, goals, automations, ports, draft, projectId: project.id };
+  return { store, tasks, epics, automations, ports, draft, projectId: project.id };
 }
 
 describe("composeWork routing", () => {
@@ -78,14 +78,14 @@ describe("composeWork routing", () => {
     expect((await tasks.get(result.id))?.status).toBe("todo");
   });
 
-  it("plan now creates a goal that plans at once", async () => {
-    const { ports, goals, draft, projectId } = await setup();
+  it("plan now creates an epic that plans at once", async () => {
+    const { ports, epics, draft, projectId } = await setup();
     const result = await composeWork(
       ports,
       draft({ shape: "plan", title: "Login", plan: { approvePlan: true } }),
     );
-    expect(result).toEqual({ kind: "goal", id: goals[0]?.id });
-    expect(goals[0]).toMatchObject({
+    expect(result).toEqual({ kind: "goal", id: epics[0]?.id });
+    expect(epics[0]).toMatchObject({
       title: "Login",
       prompt: "Fix the login button label.\nIt says Sing in.",
       projectIds: [projectId],
@@ -96,13 +96,13 @@ describe("composeWork routing", () => {
       // The epic records where it came from, as a task does.
       origin: { kind: "board" },
     });
-    expect(goals[0]?.manualStart).toBeUndefined();
+    expect(epics[0]?.manualStart).toBeUndefined();
   });
 
-  it("plan later creates a goal that waits for a manual start", async () => {
-    const { ports, goals, draft } = await setup();
+  it("plan later creates an epic that waits for a manual start", async () => {
+    const { ports, epics, draft } = await setup();
     await composeWork(ports, draft({ shape: "plan", when: { kind: "later" } }));
-    expect(goals[0]?.manualStart).toBe(true);
+    expect(epics[0]?.manualStart).toBe(true);
   });
 
   it("repeat task saves a task automation", async () => {
@@ -221,11 +221,11 @@ describe("composeWork idempotency", () => {
     expect(await tasks.list()).toHaveLength(1);
   });
 
-  it("returns the first goal for the same requestId", async () => {
-    const { ports, goals, draft } = await setup();
+  it("returns the first epic for the same requestId", async () => {
+    const { ports, epics, draft } = await setup();
     const first = await composeWork(ports, draft({ shape: "plan" }));
     expect(await composeWork(ports, draft({ shape: "plan" }))).toEqual(first);
-    expect(goals).toHaveLength(1);
+    expect(epics).toHaveLength(1);
   });
 
   it("refuses the same requestId with a different draft", async () => {

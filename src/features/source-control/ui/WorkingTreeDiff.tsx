@@ -557,6 +557,7 @@ export function WorkingTreeDiff({ cwd, focusPath, focusKind, focusRequest }: Pro
         <FailureState
           key="load-error"
           context="panel"
+          illustration="load-failed"
           title={t("Couldn’t load changes")}
           error={error}
           onRetry={reload}

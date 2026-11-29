@@ -11,7 +11,7 @@ import {
   type HostTaskInput,
   type TaskStatus,
 } from "../../../src/features/tasks/model/hostTasks";
-import type { HostGoal, HostGoalInput } from "../../../src/features/tasks/model/hostGoals";
+import type { HostEpic, HostEpicInput } from "../../../src/features/tasks/model/hostEpics";
 import {
   parseWorkDraft,
   WORK_COMPOSE_CAPABILITY,
@@ -76,7 +76,7 @@ const tasks: Record<string, HostTask[]> = {
   "machine-local": [],
   "machine-remote": [],
 };
-const goals: Record<string, HostGoal[]> = {
+const epics: Record<string, HostEpic[]> = {
   "machine-local": [],
   "machine-remote": [],
 };
@@ -434,11 +434,11 @@ if (query.has("boardControls")) {
       },
     };
   }
-  goals["machine-local"] = [
+  epics["machine-local"] = [
     {
-      id: "controls-goal",
-      title: "Settings goal",
-      prompt: "Fixture goal",
+      id: "controls-epic",
+      title: "Settings epic",
+      prompt: "Fixture epic",
       projectIds: ["local-project"],
       leadProjectId: "local-project",
       harness: "claude",
@@ -490,10 +490,10 @@ if (query.has("boardControls")) {
       task.status = "done";
       delete task.mergeError;
     }
-    const goal = goals["machine-local"][0];
-    goal.finalReview = true;
-    goal.status = query.has("finalFailure") ? "blocked" : "running";
-    goal.finalAcceptance = {
+    const epic = epics["machine-local"][0];
+    epic.finalReview = true;
+    epic.status = query.has("finalFailure") ? "blocked" : "running";
+    epic.finalAcceptance = {
       status: query.has("finalFailure") ? "failed" : "pending",
       taskFingerprint: "fixture-delivered-result",
       ...(query.has("finalFailure")
@@ -502,11 +502,11 @@ if (query.has("boardControls")) {
     };
   }
   // Epic tasks open from their epic; this variant plans every fixture task into it.
-  if (query.has("goalTasks"))
-    for (const task of tasks["machine-local"]) task.goalId = "controls-goal";
+  if (query.has("epicTasks"))
+    for (const task of tasks["machine-local"]) task.epicId = "controls-epic";
   if (query.has("uiFilters")) {
     // An epic's planned task opens from its epic and shows on the board only under the epic filter.
-    goals["machine-local"][0].taskIds.push("epic-planned");
+    epics["machine-local"][0].taskIds.push("epic-planned");
     tasks["machine-local"].push(
       {
         ...defaults,
@@ -520,7 +520,7 @@ if (query.has("boardControls")) {
         ...defaults,
         id: "epic-planned",
         title: "Epic planned task",
-        goalId: "controls-goal",
+        epicId: "controls-epic",
         status: "todo",
         createdAt: 5,
         updatedAt: 5,
@@ -535,7 +535,7 @@ if (query.has("bulk")) {
     id: `bulk-${index}`,
     title: `Cleanup task ${index}`,
     status: "done",
-    goalId: undefined,
+    epicId: undefined,
     createdAt: index + 1,
     updatedAt: index + 1,
   }));
@@ -545,7 +545,7 @@ if (query.has("bulk")) {
       id: "protected",
       title: "Protected unmerged work",
       status: "review",
-      goalId: undefined,
+      epicId: undefined,
       branch: "mc/protected",
       merged: false,
       createdAt: 101,
@@ -556,7 +556,7 @@ if (query.has("bulk")) {
       id: "active",
       title: "Active work",
       status: "running",
-      goalId: undefined,
+      epicId: undefined,
       createdAt: 102,
       updatedAt: 102,
     },
@@ -579,13 +579,13 @@ if (query.has("tasksUx")) {
     prompt:
       "Responsibilities\nImprove reproducible builds, CI, packaging and reliability.\n\nCurrent working method\nPreserve caches, credentials and active work.",
     crewRunId: "fixture-crew-run",
-    goalId: undefined,
+    epicId: undefined,
     status: index === 0 ? "todo" : "blocked",
     error: index ? "Stopped by you" : undefined,
     createdAt: Date.now() - 86_400_000,
     updatedAt: Date.now() - 3_600_000,
   }));
-  goals["machine-local"] = [];
+  epics["machine-local"] = [];
 }
 if (query.has("tasksActions")) {
   projects["machine-local"].push(
@@ -595,7 +595,7 @@ if (query.has("tasksActions")) {
       cwd: `C:/fixture/workspace-${index}`,
     })),
   );
-  goals["machine-local"] = [
+  epics["machine-local"] = [
     {
       id: "cancelled-epic",
       title: "Mobile workspace refresh",
@@ -766,14 +766,14 @@ Object.assign(window, {
               "tasks.todo",
               ...(sprintFixture ? ["tasks.sprints.v1", "tasks.history.v1"] : []),
               "tasks.workspaces",
-              "goals.direct-checkout",
-              "goals.settings",
-              "goals.final-review",
+              "epics.direct-checkout",
+              "epics.settings",
+              "epics.final-review",
               "tasks.run-budget",
               "tasks.preflight",
               "tasks.evaluation",
               "tasks.reviewer-profile",
-              "goals",
+              "epics",
               "host.settings",
               "tasks.continue-until-done",
               ...(query.has("changes") ? ["machine.changes"] : []),
@@ -850,8 +850,8 @@ Object.assign(window, {
           tasks["machine-local"][0].status = "done";
           return structuredClone(managedWorkspace);
         }
-        case "goals.list":
-          return structuredClone(goals[machineId]);
+        case "epics.list":
+          return structuredClone(epics[machineId]);
         case "tasks.preflight": {
           const input = params.task as HostTaskInput;
           return {
@@ -891,20 +891,20 @@ Object.assign(window, {
           task.updatedAt++;
           return structuredClone(task);
         }
-        case "goals.final-review.recheck": {
-          const goal = goals[machineId].find((entry) => entry.id === params.goalId)!;
-          if (goal.updatedAt !== params.expectedUpdatedAt)
-            throw new Error("Goal changed before recheck.");
-          goal.finalAcceptance = { status: "pending", taskFingerprint: "fixture-rechecked-result" };
-          goal.status = "running";
-          goal.updatedAt++;
-          return structuredClone(goal);
+        case "epics.final-review.recheck": {
+          const epic = epics[machineId].find((entry) => entry.id === params.epicId)!;
+          if (epic.updatedAt !== params.expectedUpdatedAt)
+            throw new Error("Epic changed before recheck.");
+          epic.finalAcceptance = { status: "pending", taskFingerprint: "fixture-rechecked-result" };
+          epic.status = "running";
+          epic.updatedAt++;
+          return structuredClone(epic);
         }
-        case "goals.update": {
-          if (query.has("goalSaveError")) throw new Error("Fixture goal save failed");
-          const goal = goals[machineId].find((entry) => entry.id === params.goalId)!;
-          Object.assign(goal, params.settings, { updatedAt: goal.updatedAt + 1 });
-          return structuredClone(goal);
+        case "epics.update": {
+          if (query.has("epicSaveError")) throw new Error("Fixture epic save failed");
+          const epic = epics[machineId].find((entry) => entry.id === params.epicId)!;
+          Object.assign(epic, params.settings, { updatedAt: epic.updatedAt + 1 });
+          return structuredClone(epic);
         }
         case "host.settings.get":
           return {
@@ -1017,49 +1017,49 @@ Object.assign(window, {
           else tasks[machineId].push(task);
           return structuredClone(task);
         }
-        case "goals.delete": {
+        case "epics.delete": {
           if (query.has("epicDeleteError")) {
             query.delete("epicDeleteError");
-            throw new Error("Stop this goal’s running tasks before deleting it.");
+            throw new Error("Stop this epic’s running tasks before deleting it.");
           }
-          goals[machineId] = goals[machineId].filter((goal) => goal.id !== params.goalId);
+          epics[machineId] = epics[machineId].filter((epic) => epic.id !== params.epicId);
           return null;
         }
-        case "goals.create": {
-          const input = params.goal as HostGoalInput;
+        case "epics.create": {
+          const input = params.epic as HostEpicInput;
           if (
             !input.projectIds.every((id) =>
               projects[machineId].some((project) => project.id === id),
             )
           )
-            throw new Error("Goal project belongs to another machine");
+            throw new Error("Epic project belongs to another machine");
           const now = Date.now();
-          const goal: HostGoal = {
+          const epic: HostEpic = {
             ...input,
             status: "planning",
             taskIds: [],
             createdAt: now,
             updatedAt: now,
           };
-          goals[machineId].push(goal);
-          return structuredClone(goal);
+          epics[machineId].push(epic);
+          return structuredClone(epic);
         }
         case "work.compose": {
           const draft = parseWorkDraft(params.draft);
           if (draft.shape !== "plan" || draft.when.kind === "repeat")
             throw new Error("The fixture composes plans only");
           if (!draft.projectIds.every((id) => projects[machineId].some((p) => p.id === id)))
-            throw new Error("Goal project belongs to another machine");
+            throw new Error("Epic project belongs to another machine");
           const now = Date.now();
           const id = `work-${draft.requestId}`;
-          if (!goals[machineId].some((goal) => goal.id === id))
-            goals[machineId].push({
+          if (!epics[machineId].some((epic) => epic.id === id))
+            epics[machineId].push({
               id,
               title: draft.title ?? draft.request.split("\n")[0]!,
               prompt: draft.request,
               projectIds: draft.projectIds,
               leadProjectId: draft.projectIds[0]!,
-              harness: draft.execution.harness as HostGoal["harness"],
+              harness: draft.execution.harness as HostEpic["harness"],
               model: draft.execution.model,
               modelSettings: draft.execution.modelSettings ?? {},
               runtimeMode: draft.execution.runtimeMode,
@@ -1187,7 +1187,7 @@ async function seedSprintHistory() {
   const sprint = async (
     id: string,
     name: string,
-    goal: string,
+    epic: string,
     capacity: number,
     startDay: number,
     endDay: number,
@@ -1198,7 +1198,7 @@ async function seedSprintHistory() {
     await call("sprints.create", id, {
       id,
       name,
-      goal,
+      epic,
       projects: projectRefs,
       capacityPoints: capacity,
       projectCapacities: {},
@@ -1269,7 +1269,7 @@ async function seedSprintHistory() {
   await sprint(
     "sprint-43",
     "Sprint 43",
-    "Ship onboarding and keep the API stable. This goal is intentionally long so the heading, the report and the sprint list all have to cope with a sentence that keeps going past one line.",
+    "Ship onboarding and keep the API stable. This epic is intentionally long so the heading, the report and the sprint list all have to cope with a sentence that keeps going past one line.",
     21,
     -6,
     8,

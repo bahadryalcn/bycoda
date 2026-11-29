@@ -103,7 +103,7 @@ export const voiceTools = [
   {
     name: "app_tools_list",
     description:
-      'Discover available bycoda tools and their exact schemas and authority requirements. Use category conversation:desktop for real computer use. Search for crews, projects, notes, tasks, goals, automations, social, logs, browser, devices or workspace actions before using them. Pass projectPath to list a specific project\'s tools from Global scope. Results marked requiresProject must be called with an explicit visible projectPath. To answer "try every tool" or "what can you use", call app_tool_call family conversation action tools.selfCheck once (read-only, 25 tools per page, follow nextCursor: allowed, requiresProject, approvalRequired, portPresent, lastError per tool) instead of calling the tools themselves; never invent family/action pairs.',
+      'Discover available bycoda tools and their exact schemas and authority requirements. Use category conversation:desktop for real computer use. Search for crews, projects, notes, tasks, epics, automations, social, logs, browser, devices or workspace actions before using them. Pass projectPath to list a specific project\'s tools from Global scope. Results marked requiresProject must be called with an explicit visible projectPath. To answer "try every tool" or "what can you use", call app_tool_call family conversation action tools.selfCheck once (read-only, 25 tools per page, follow nextCursor: allowed, requiresProject, approvalRequired, portPresent, lastError per tool) instead of calling the tools themselves; never invent family/action pairs.',
     properties: {
       projectPath: { type: "string", maxLength: 4096 },
       sessionId: { type: "string", maxLength: 300 },
@@ -174,7 +174,7 @@ export const voiceTools = [
         minLength: 1,
         maxLength: 16000,
         description:
-          "Clear work brief: the problem and desired outcome, user-stated constraints and appropriate focused validation where relevant. Preserve intent and corrections; never invent facts, constraints, goals or permissions.",
+          "Clear work brief: the problem and desired outcome, user-stated constraints and appropriate focused validation where relevant. Preserve intent and corrections; never invent facts, constraints, epics or permissions.",
       },
     },
     required: ["text"],

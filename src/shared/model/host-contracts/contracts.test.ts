@@ -33,12 +33,12 @@ const request = (method: string, params: Record<string, unknown> = {}) => ({
 
 describe("Host WS method contracts", () => {
   it("preserves the original wire-name grammar with an explicit pre-dispatch alias", () => {
-    const legacy = "goals.final-review.recheck",
+    const legacy = "epics.final-review.recheck",
       wire = hostRpcWireMethod(legacy);
-    expect(wire).toBe("goals.finalReview.recheck");
+    expect(wire).toBe("epics.finalReview.recheck");
     expect(hostRpcWireMethod("constructor")).toBe("constructor");
     expect(hostRpcWireMethod("unknown.operation")).toBe("unknown.operation");
-    const params = { goalId: "goal", expectedUpdatedAt: 1 };
+    const params = { epicId: "goal", expectedUpdatedAt: 1 };
     expect(parseRpcRequest(request(wire, params)).method).toBe(wire);
     expect(() => parseRpcRequest(request(legacy, params))).toThrow();
     expect(getHostRpcMethod(legacy)).toBeUndefined();
@@ -48,7 +48,7 @@ describe("Host WS method contracts", () => {
     };
     expect(manifest.aliases[legacy]).toBe(wire);
     expect(manifest.methods[legacy]).toBeUndefined();
-    expect(getHostRpcMethod("goals.list")).toMatchObject({
+    expect(getHostRpcMethod("epics.list")).toMatchObject({
       retry: "never",
       cancellation: "wait-only",
       cost: "read",

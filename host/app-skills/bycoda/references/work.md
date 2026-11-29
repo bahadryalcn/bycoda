@@ -1,4 +1,4 @@
-# Sessions, tasks, goals, crews, notes, automations, stewards
+# Sessions, tasks, epics, crews, notes, automations, stewards
 
 ## Sessions
 
@@ -31,18 +31,18 @@
 - `tasks.delete`, `tasks.transfer` and `tasks.notes.resolve` require a current
   `expectedUpdatedAt` and in-app owner approval of the exact operation. Delete
   preserves unmerged branches by refusing their deletion. Transfer accepts an
-  existing `targetProjectId` only for independent, unstarted to-do work; goal,
+  existing `targetProjectId` only for independent, unstarted to-do work; epic,
   steward, crew, dependency and retained-work tasks cannot move. A task moved to
   another project is no longer accessible through the old project's grant.
   Note resolution changes one note's acknowledgement, not review/check results.
 
-## Goals (bycoda Epics)
+## Epics (bycoda Epics)
 
-- `goals.*` manage bycoda Epics: a planned parent split into board tasks. `goals.create`
-  makes a plan; the owner approves it and starts its tasks. Read with `goals.list` /
-  `goals.get`. Call `goals.create` only when the owner explicitly asks for an Epic,
+- `epics.*` manage bycoda Epics: a planned parent split into board tasks. `epics.create`
+  makes a plan; the owner approves it and starts its tasks. Read with `epics.list` /
+  `epics.get`. Call `epics.create` only when the owner explicitly asks for an Epic,
   planned board tasks or `/epic`. The word "goal" or `/goal` means the provider-native
-  goal, never `goals.create`. If `/goal` appears anywhere except the start of the
+  goal, never `epics.create`. If `/goal` appears anywhere except the start of the
   message, create no task, Epic or plan: do the work in this session and tell the owner
   native `/goal` only takes effect as the first word of a message.
 - Pull requests: `pullRequests.watch` (by `number`, `url`, or the session branch's PR)

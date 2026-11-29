@@ -21,7 +21,7 @@ it("admits autonomous session send once and keeps its exact receipt in the canon
     target: assistantSessionWorkTarget(current, "grant-one"),
     commandId: "original-send",
     promptHash: "same-input",
-    budgetScope: { taskId: "original-task", goalId: "original-goal" },
+    budgetScope: { taskId: "original-task", epicId: "original-epic" },
     admitted: async () => undefined,
     run: () =>
       f.engine.command({
@@ -43,7 +43,7 @@ it("admits autonomous session send once and keeps its exact receipt in the canon
     sessionId: f.id,
     runId: receipt.runId,
     taskId: "original-task",
-    goalId: "original-goal",
+    epicId: "original-epic",
     rootWorkId: "task:original-task",
   });
   f.turns[0]!.finish();

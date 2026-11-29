@@ -1,7 +1,7 @@
 import { t, useLocale } from "../../../shared/i18n";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import type { ComposerPlan, ComposerShape } from "../model/workComposerDraft";
-import { GoalConcurrencyOption } from "./GoalFormParts";
+import { EpicConcurrencyOption } from "./EpicFormParts";
 import { TaskFormRow, TaskFormSwitch } from "./TaskFormFields";
 
 /** How the work runs: done directly, or planned first into an epic with its own options (K1). */
@@ -48,7 +48,7 @@ export function WorkComposerShape({
             disabled={disabled}
             onChange={(approvePlan) => onPlanChange({ ...plan, approvePlan })}
           />
-          <GoalConcurrencyOption
+          <EpicConcurrencyOption
             value={plan.maxRunningTasks ?? 0}
             onChange={(value) => onPlanChange({ ...plan, maxRunningTasks: value || undefined })}
             onValidityChange={onPlanValidityChange}

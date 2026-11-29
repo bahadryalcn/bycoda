@@ -348,7 +348,7 @@ it("loads the job activity log newest first in the details sheet", async () => {
             createdAt: 3,
             updatedAt: 3,
             kind: "job.failed",
-            summary: "Host rejected request: The linked goal is unavailable.",
+            summary: "Host rejected request: The linked epic is unavailable.",
             jobId: "job-one",
           },
           {

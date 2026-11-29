@@ -382,7 +382,7 @@ export function guideTopics(): GuideTopic[] {
     {
       id: "tasks",
       group: work,
-      title: t("Tasks & goals"),
+      title: t("Tasks & epics"),
       summary: t("Hand off work that runs in the background, even while the app is closed."),
       steps: [
         {
@@ -394,9 +394,9 @@ export function guideTopics(): GuideTopic[] {
         },
         {
           id: "tasks.goal",
-          title: t("Create a goal"),
+          title: t("Create an epic"),
           text: t(
-            "For larger work, create a goal. It is split into tasks; review the plan before approving it.",
+            "For larger work, create an epic. It is split into tasks; review the plan before approving it.",
           ),
         },
         {

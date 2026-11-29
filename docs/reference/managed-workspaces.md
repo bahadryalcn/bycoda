@@ -13,7 +13,7 @@ reconciles provably stopped Host activities and recovers creation, rewind,
 delivery and removal journals before admitting new writers. A creation blocked
 before Git ran (no folder, branch or registration) is not retried at startup:
 it stays recorded, fenced and listed for its owner's retry or cleanup. Sessions, tasks,
-goals, automations and stewards use authoritative registry execution paths.
+epics, automations and stewards use authoritative registry execution paths.
 Providers, shells, terminals, editor writes and development servers participate
 in shared durable activity/reservation admission. Uncertain activity remains
 blocked instead of expiring by age.
@@ -69,7 +69,7 @@ that boundary are valid, including macOS temporary-directory ancestors. Missing
 descendants in interrupted-removal recovery retain that same boundary. Windows
 canonical paths are exposed to Git and UI consumers without verbatim prefixes.
 
-New sessions, tasks, goal tasks, writing automation runs and steward runs default
+New sessions, tasks, epic tasks, writing automation runs and steward runs default
 to the current checkout. Policy precedence is explicit owner creation choice,
 then stored project policy, then execution-host default (`current`). Existing
 project policies retain their explicit values, including `worktree`; existing
@@ -328,7 +328,7 @@ alone do not establish inclusion.
 | S0     | Contract freeze and this initial reference                                                   |
 | S1     | `WorkspaceRegistry`, policy resolution, feature claims; Host RPC/capability integration      |
 | S2     | `TurnGitHistory`, `SessionRewindService`, native receipt/recovery bridge                     |
-| S3     | `BranchDeliveryService`; task/goal/automation/steward execution adapters                     |
+| S3     | `BranchDeliveryService`; task/epic/automation/steward execution adapters                     |
 | S4     | `WorkspaceRemovalService`, `RetentionScheduler`, storage and execution-activity reservations |
 | S5     | Session/task/settings clients and UI against versioned contracts                             |
 | S6     | `WorkspaceBootstrap`, `PortLeases`, `BuildIdentity` and isolated development runs            |
@@ -377,7 +377,7 @@ See the
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Registry/policy/claims / S1  | Idempotent creation, immutable committed base, explicit/project/Host precedence, full-ID collision checks, no fallback to main; duplicate writer/feature conflicts and explicit old-Host update state                                                    | Fake Git repositories and Host RPC tests; actual routed capability checks after integration                                 |
 | Rewind / S2                  | Multiple agent commits plus staged/unstaged/untracked state restore exactly; Undo restores rescue state; displaced commits retained; siblings unchanged; external drift rejects; each journal phase recovers                                             | Temporary repos plus crash/restart cases; native/Host parity checked separately from transcript fixtures                    |
-| Execution/delivery / S3      | Sessions, tasks, goals, automations, stewards and parallel children use assigned independent workspaces; old auto-approval suspended; SHA/fingerprint-bound owner approval; dirty non-overlap preserved and overlap rejected; push/PR receipts reconcile | Orchestrator/tool tests and authenticated UI integration; no live publication needed for fake-provider tests                |
+| Execution/delivery / S3      | Sessions, tasks, epics, automations, stewards and parallel children use assigned independent workspaces; old auto-approval suspended; SHA/fingerprint-bound owner approval; dirty non-overlap preserved and overlap rejected; push/PR receipts reconcile | Orchestrator/tool tests and authenticated UI integration; no live publication needed for fake-provider tests                |
 | Lifecycle/removal / S4       | Startup/transition/hourly eligibility, timers/pins/Never, active/dirty/unknown/in-use blocking, Windows no-follow dependency detachment, blocked-handle recovery, evidence preservation, resume after removal, branch/ref retention                      | Temporary repos/link targets, with target content checked unchanged; actual Windows handle scenario distinct from mocks     |
 | UI / S5                      | Creation/defaults, workspace identity, review/delivery/retirement, rewind/Undo preview, settings policy/storage/retention and update explanations; local pending/error/retry/cancel feedback and keyboard use                                            | Every affected surface at 1280/800, light/dark, opened screenshots; fixtures separate from isolated native/Host integration |
 | Development/build / S6       | Own dependency links, deduplicated cancellable bootstrap, cache lease feedback, isolated Host/desktop data and executable run dirs, Vite/HMR/Host/CDP bind-race handling, consistent URLs/CSP, immutable frozen manifest and comparison                  | Concurrent isolated runs plus provenance checks; unstamped or unresponsive runtime remains unknown                          |

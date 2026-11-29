@@ -1,9 +1,9 @@
 import type { HostStore } from "../../store";
-import type { HostGoals } from "../../goals/goals";
+import type { HostEpics } from "../../epics/epics";
 import type { HostTasks } from "../../tasks/tasks";
 import type { HostAutomations } from "../../automations/automations";
 import { HostAssistantJobDeletion } from "../work/assistant-job-deletion";
-import type { AssistantGoalStatus, AssistantPorts, AssistantUsageTurn } from "../service";
+import type { AssistantEpicStatus, AssistantPorts, AssistantUsageTurn } from "../service";
 import type { AsyncHostNotes } from "../../host-notes-async";
 import { randomUUID } from "node:crypto";
 import { dirname } from "node:path";
@@ -16,13 +16,13 @@ import {
 import { assistantTextLimits } from "./assistant-text-budget";
 import { createAssistantChiefContext } from "../chief/assistant-chief-context";
 import { sessionBudgetTokens } from "../../../src/features/usage/model/usageBudgets";
-import { describeVerification } from "../work/assistant-goal-verification";
+import { describeVerification } from "../work/assistant-epic-verification";
 import { sessionNeedsInput } from "../../../src/features/sessions/model/session";
 import { assistantJobProjectIds } from "../../../src/shared/model/assistantProjects";
 import {
   AssistantJobScopeError,
-  assertAssistantGoalProjects,
-  assistantGoalSessionIds as goalSessionIds,
+  assertAssistantEpicProjects,
+  assistantEpicSessionIds as epicSessionIds,
   assistantJobCurrentSessionIds,
 } from "../work/assistant-job-scope";
 import { hostWarnDeduped } from "../../diagnostics/log-dedupe";
@@ -37,8 +37,8 @@ import { readAssistantQuestionStatus, type AssistantQuestionStatus } from "./ass
 import { AssistantChiefReads } from "../chief/assistant-chief-reads";
 import { assistantWorkerModelSettings } from "../work/assistant-worker-settings";
 import { assistantCacheMeasurement } from "../work/assistant-cache-usage";
-import { AssistantGoalMissingError } from "../work/assistant-goal-recovery";
-import { repointUnstartedGoalTasks } from "../models/assistant-task-repoint";
+import { AssistantEpicMissingError } from "../work/assistant-epic-recovery";
+import { repointUnstartedEpicTasks } from "../models/assistant-task-repoint";
 import { isoTimestamp } from "../../../src/shared/lib/time/timestamps";
 import { assistantProjectMutationAllowed } from "../management/assistant-permissions";
 import { AssistantActionJournal } from "../management/assistant-action-journal";
@@ -114,7 +114,7 @@ export type SessionWriteOrder = <T>(sessionId: string, write: () => Promise<T>) 
 /** Compose existing execution owners; the assistant never gains merge authority. */
 export function assistantExecutionPorts(
   store: HostStore,
-  goals: HostGoals,
+  epics: HostEpics,
   tasks: HostTasks,
   notes?: () => AsyncHostNotes,
   automations?: () => HostAutomations,
@@ -128,10 +128,10 @@ export function assistantExecutionPorts(
   const chief = createAssistantChiefContext(store, chiefText);
   const chiefReads = new AssistantChiefReads(store, notes);
   const knownJobProjects = async (
-    job: NonNullable<Parameters<NonNullable<AssistantPorts["findGoal"]>>[1]>,
+    job: NonNullable<Parameters<NonNullable<AssistantPorts["findEpic"]>>[1]>,
   ) => {
     if (job.kind === "quick")
-      throw new AssistantJobScopeError("Global quick jobs cannot launch or recover a goal.");
+      throw new AssistantJobScopeError("Global quick jobs cannot launch or recover an epic.");
     const ids = assistantJobProjectIds(job),
       known = new Set((await store.projects()).map((project) => project.id));
     if (ids.length > 20 || ids.some((id) => !known.has(id)))
@@ -140,19 +140,19 @@ export function assistantExecutionPorts(
       );
     return ids;
   };
-  const savedGoal = async (
+  const savedEpic = async (
     id: string,
-    job: Parameters<NonNullable<AssistantPorts["findGoal"]>>[1],
+    job: Parameters<NonNullable<AssistantPorts["findEpic"]>>[1],
   ) => {
-    if (!job || job.goalId !== id)
-      throw new Error("Goal control requires the exact saved assistant job.");
-    const goal = (await goals.list()).find((value) => value.id === id);
-    if (!goal) throw new AssistantGoalMissingError(id);
-    assertAssistantGoalProjects(job, goal);
-    return goal;
+    if (!job || job.epicId !== id)
+      throw new Error("Epic control requires the exact saved assistant job.");
+    const epic = (await epics.list()).find((value) => value.id === id);
+    if (!epic) throw new AssistantEpicMissingError(id);
+    assertAssistantEpicProjects(job, epic);
+    return epic;
   };
   return {
-    jobDeletion: new HostAssistantJobDeletion(store, goals, tasks),
+    jobDeletion: new HostAssistantJobDeletion(store, epics, tasks),
     ...(automations ? { quickAutomations: automations } : {}),
     manualUsage: (grant) => readManualSessionUsage(store, grant),
     // The same failure recurs on every maintenance tick until its cause is repaired.
@@ -223,10 +223,10 @@ export function assistantExecutionPorts(
       }),
     chiefReadSnapshot: (profile, authorized) => chiefReads.snapshot(profile, authorized),
     chiefRead: (input, authorized) => chiefReads.execute(input, authorized),
-    replanGoal: async (id, feedback, job) => {
-      await savedGoal(id, job);
+    replanEpic: async (id, feedback, job) => {
+      await savedEpic(id, job);
       await knownJobProjects(job!);
-      await goals.replan(id, feedback);
+      await epics.replan(id, feedback);
     },
     ...(notes
       ? {
@@ -295,17 +295,17 @@ export function assistantExecutionPorts(
         path: project.cwd,
         name: project.name,
       })),
-    createGoal: async ({ job, profile }) => {
+    createEpic: async ({ job, profile }) => {
       if (!profile.execution)
         throw new Error("Choose an execution provider and model before starting jobs.");
       const projectIds = await knownJobProjects(job);
       if (!assistantProjectMutationAllowed(profile, projectIds))
         throw new Error("Assistant permission does not allow work in these projects.");
       const id = `assistant-${job.id}`;
-      const existing = (await goals.list()).find((goal) => goal.id === id);
+      const existing = (await epics.list()).find((epic) => epic.id === id);
       if (existing) {
-        assertAssistantGoalProjects(job, existing);
-        return { goalId: existing.id };
+        assertAssistantEpicProjects(job, existing);
+        return { epicId: existing.id };
       }
       // Routing picks worker and planner by their role bindings and remaining limits;
       // without one the profile's own role fields apply exactly as before.
@@ -321,8 +321,8 @@ export function assistantExecutionPorts(
       const planning =
         planner?.execution ??
         (profile.planningExecution ? assistantRoleExecution(profile, "planning") : null);
-      const goal = await actionJournal.runJob(job.id, projectIds, id, () =>
-        goals.create({
+      const epic = await actionJournal.runJob(job.id, projectIds, id, () =>
+        epics.create({
           ...execution,
           modelSettings: assistantWorkerModelSettings(profile, execution),
           ...(planning
@@ -355,7 +355,7 @@ export function assistantExecutionPorts(
         }),
       );
       return {
-        goalId: goal.id,
+        epicId: epic.id,
         ...(worker
           ? {
               modelChoice: {
@@ -370,70 +370,70 @@ export function assistantExecutionPorts(
           : {}),
       };
     },
-    findGoal: async (jobId, job) => {
-      const found = (await goals.list()).find((goal) => goal.id === `assistant-${jobId}`);
+    findEpic: async (jobId, job) => {
+      const found = (await epics.list()).find((epic) => epic.id === `assistant-${jobId}`);
       if (found) {
         if (!job || job.id !== jobId)
-          throw new Error("Recovering a goal requires its exact saved assistant job.");
+          throw new Error("Recovering an epic requires its exact saved assistant job.");
         await knownJobProjects(job);
-        assertAssistantGoalProjects(job, found);
+        assertAssistantEpicProjects(job, found);
       }
-      return found ? { goalId: found.id } : undefined;
+      return found ? { epicId: found.id } : undefined;
     },
-    syncGoalHolds: (reason, goalIds) => tasks.syncGoalPauseReason(reason, goalIds),
+    syncEpicHolds: (reason, epicIds) => tasks.syncEpicPauseReason(reason, epicIds),
     hasRunningChildren: async (ids) => {
-      if (await tasks.hasRunningGoalWork(ids)) return true;
+      if (await tasks.hasRunningEpicWork(ids)) return true;
       const selected = new Set(ids),
         allTasks = await tasks.list(undefined, false);
-      for (const goal of (await goals.list()).filter((goal) => selected.has(goal.id))) {
-        for (const id of goalSessionIds(
-          goal,
-          allTasks.filter((task) => goal.taskIds.includes(task.id)),
+      for (const epic of (await epics.list()).filter((epic) => selected.has(epic.id))) {
+        for (const id of epicSessionIds(
+          epic,
+          allTasks.filter((task) => epic.taskIds.includes(task.id)),
         )) {
           if ((await store.session(id)).status === "running") return true;
         }
       }
       return false;
     },
-    goalStatus: async (id, profile, knownSessionIds, job) => {
-      let goal = (await goals.list()).find((value) => value.id === id);
-      if (!goal) throw new AssistantGoalMissingError(id);
+    epicStatus: async (id, profile, knownSessionIds, job) => {
+      let epic = (await epics.list()).find((value) => value.id === id);
+      if (!epic) throw new AssistantEpicMissingError(id);
       if (job) {
         await knownJobProjects(job);
-        assertAssistantGoalProjects(job, goal);
-      } else if (profile) throw new Error("Goal admission requires its exact saved assistant job.");
+        assertAssistantEpicProjects(job, epic);
+      } else if (profile) throw new Error("Epic admission requires its exact saved assistant job.");
       const children = (await tasks.list(undefined, false)).filter((task) =>
-        goal!.taskIds.includes(task.id),
+        epic!.taskIds.includes(task.id),
       );
       if (
         children.some(
-          (task) => task.goalId !== goal!.id || !goal!.projectIds.includes(task.projectId),
+          (task) => task.epicId !== epic!.id || !epic!.projectIds.includes(task.projectId),
         )
       )
         throw new AssistantJobScopeError(
-          "A canonical goal task moved outside its assistant job scope.",
+          "A canonical epic task moved outside its assistant job scope.",
         );
       // Work that has not started follows the owner's pool order past a limited model;
       // started work keeps its model and resumes on it when the limit resets.
-      if (profile && !["done", "cancelled"].includes(goal.status))
-        await repointUnstartedGoalTasks({ tasks, selector: models, profile, children }).catch(
-          (error) => console.error("Could not re-point unstarted goal tasks:", String(error)),
+      if (profile && !["done", "cancelled"].includes(epic.status))
+        await repointUnstartedEpicTasks({ tasks, selector: models, profile, children }).catch(
+          (error) => console.error("Could not re-point unstarted epic tasks:", String(error)),
         );
-      // Admission uses the policy saved on the canonical goal. Status reads
+      // Admission uses the policy saved on the canonical epic. Status reads
       // cannot approve a plan after the assistant's current profile changes.
       const status =
-        goal.status === "done"
+        epic.status === "done"
           ? "done"
-          : goal.status === "blocked"
+          : epic.status === "blocked"
             ? "waiting"
-            : goal.status === "cancelled"
+            : epic.status === "cancelled"
               ? "cancelled"
-              : goal.status === "awaiting-approval"
+              : epic.status === "awaiting-approval"
                 ? "waiting"
-                : goal.status === "planning"
+                : epic.status === "planning"
                   ? "planning"
                   : "running";
-      const sessionIds = goalSessionIds(goal, children, knownSessionIds);
+      const sessionIds = epicSessionIds(epic, children, knownSessionIds);
       const usageTurns: AssistantUsageTurn[] = [];
       const sessionQuestions: AssistantQuestionStatus[] = [];
       let usageIncomplete = false,
@@ -447,9 +447,9 @@ export function assistantExecutionPorts(
       for (const sessionId of sessionIds) {
         try {
           const record = await store.session(sessionId);
-          if (!goal.projectIds.includes(record.projectId))
+          if (!epic.projectIds.includes(record.projectId))
             throw new AssistantJobScopeError(
-              "A goal session moved outside its saved project scope.",
+              "An epic session moved outside its saved project scope.",
             );
           const activity = record.runActivity;
           const knownActivity =
@@ -529,9 +529,9 @@ export function assistantExecutionPorts(
         }
       }
       if (!sessionIds.length && ["planning", "running"].includes(status)) usageIncomplete = true;
-      runningChildren ||= await tasks.hasRunningGoalWork([goal.id]);
+      runningChildren ||= await tasks.hasRunningEpicWork([epic.id]);
       let recoveryAttention: string | undefined;
-      if (!["done", "cancelled"].includes(goal.status))
+      if (!["done", "cancelled"].includes(epic.status))
         for (const child of children) {
           const recovery = await readAssistantRecovery(store, child.id);
           if (
@@ -544,15 +544,15 @@ export function assistantExecutionPorts(
           )
             recoveryAttention = recovery.message;
         }
-      const waitingReason: AssistantGoalStatus["waitingReason"] =
-        goal.status === "blocked"
+      const waitingReason: AssistantEpicStatus["waitingReason"] =
+        epic.status === "blocked"
           ? "error"
-          : goal.status === "awaiting-approval"
+          : epic.status === "awaiting-approval"
             ? "planApproval"
             : recoveryAttention || (status === "running" && needsOwner)
               ? "owner"
               : undefined;
-      // Every running worker is stopped by a provider limit: the goal waits for the reset.
+      // Every running worker is stopped by a provider limit: the epic waits for the reset.
       const limitWait =
         status === "running" && !waitingReason && !sessionRunning && limited.length
           ? limited.reduce((first, next) =>
@@ -574,7 +574,7 @@ export function assistantExecutionPorts(
               summary: `Waiting for the ${limitWait.model} limit to reset${isoTimestamp(limitWait.resetsAt) === undefined ? "" : ` at ${isoTimestamp(limitWait.resetsAt)}`}.`,
             }
           : {}),
-        taskIds: goal.taskIds,
+        taskIds: epic.taskIds,
         sessionIds,
         tokens,
         tokensComplete: !usageIncomplete,
@@ -582,28 +582,28 @@ export function assistantExecutionPorts(
         usageIncomplete,
         runningChildren,
         ...(lastActivityAt && !activityIncomplete ? { lastActivityAt } : {}),
-        ...(goal.status === "blocked"
+        ...(epic.status === "blocked"
           ? {
-              summary: (goal.error ?? goal.planError ?? "The goal needs attention.").slice(0, 4000),
+              summary: (epic.error ?? epic.planError ?? "The epic needs attention.").slice(0, 4000),
             }
           : {}),
         ...(recoveryAttention ? { summary: recoveryAttention.slice(0, 4000) } : {}),
         progress: {
           done: children.filter((task) => task.status === "done").length,
-          total: goal.taskIds.length,
+          total: epic.taskIds.length,
         },
         ...(sessionQuestions.length ? { sessionQuestions } : {}),
-        ...(status === "done" ? { verification: describeVerification(goal, children) } : {}),
+        ...(status === "done" ? { verification: describeVerification(epic, children) } : {}),
       };
     },
-    controlGoal: async (id, action, job) => {
-      await savedGoal(id, job);
+    controlEpic: async (id, action, job) => {
+      await savedEpic(id, job);
       if (action === "resume") await knownJobProjects(job!);
       if (action === "stop") {
-        await goals.cancel(id);
+        await epics.cancel(id);
         return;
       }
-      await tasks.setGoalPaused(id, action === "pause");
+      await tasks.setEpicPaused(id, action === "pause");
     },
   };
 }

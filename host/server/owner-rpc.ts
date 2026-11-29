@@ -348,13 +348,13 @@ type Dependencies = Pick<
   | "desktopWatch"
   | "notesService"
   | "projectSessionList"
-  | "goals"
+  | "epics"
   | "automations"
   | "social"
   | "automationsService"
   | "sprintsService"
   | "tasksService"
-  | "goalsService"
+  | "epicsService"
   | "stewardsService"
   | "crewsService"
   | "gitService"
@@ -825,7 +825,7 @@ const handlers: Record<
   "sprints.plan": handleTasksRpc,
   "sprints.report": handleTasksRpc,
   "sprints.ingest": handleTasksRpc,
-  "sprints.goalContext": handleTasksRpc,
+  "sprints.epicContext": handleTasksRpc,
   "tasks.snapshotWithCursor": handleTasksRpc,
   "tasks.events": handleTasksRpc,
   "tasks.list": handleTasksRpc,
@@ -838,17 +838,17 @@ const handlers: Record<
   "tasks.notes.read": handleTasksRpc,
   "tasks.notes.resolve": handleTasksRpc,
   "tasks.delete": handleTasksRpc,
-  "goals.list": handleTasksRpc,
-  "goals.create": handleTasksRpc,
-  "goals.final-review.recheck": handleTasksRpc,
+  "epics.list": handleTasksRpc,
+  "epics.create": handleTasksRpc,
+  "epics.final-review.recheck": handleTasksRpc,
   "tasks.preflight": handleTasksRpc,
   "tasks.helpers": handleTasksRpc,
   "tasks.evaluation.save": handleTasksRpc,
-  "goals.approve": handleTasksRpc,
-  "goals.update": handleTasksRpc,
-  "goals.replan": handleTasksRpc,
-  "goals.cancel": handleTasksRpc,
-  "goals.delete": handleTasksRpc,
+  "epics.approve": handleTasksRpc,
+  "epics.update": handleTasksRpc,
+  "epics.replan": handleTasksRpc,
+  "epics.cancel": handleTasksRpc,
+  "epics.delete": handleTasksRpc,
   "stewards.list": handleTasksRpc,
   "stewards.save": handleTasksRpc,
   "stewards.delete": handleTasksRpc,

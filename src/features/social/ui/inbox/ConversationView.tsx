@@ -98,6 +98,7 @@ export function ConversationView({
     return (
       <FailureState
         context="panel"
+        illustration="load-failed"
         title={t("This conversation could not be opened.")}
         onRetry={async () => {
           await thread.refetch().catch(() => undefined);

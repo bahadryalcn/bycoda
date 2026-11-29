@@ -210,6 +210,7 @@ export function CrewWorkManager({
             {state.visibleError ? (
               <FailureState
                 context="panel"
+                illustration="load-failed"
                 title={t("Could not load crews")}
                 description={loadNotice}
                 error={state.errorDetails}
@@ -237,6 +238,7 @@ export function CrewWorkManager({
             <EmptyState
               context="panel"
               kind="empty"
+              illustration="no-tasks"
               title={t("No crew work yet")}
               description={t("Start work with a crew and its progress appears here.")}
             />

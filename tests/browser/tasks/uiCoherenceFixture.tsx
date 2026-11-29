@@ -1,5 +1,5 @@
-import { GoalCard } from "../../../src/features/tasks/ui/GoalCard";
-import type { BoardGoal } from "../../../src/features/tasks/model/goalClient";
+import { EpicCard } from "../../../src/features/tasks/ui/EpicCard";
+import type { BoardEpic } from "../../../src/features/tasks/model/epicClient";
 import { Group, Row } from "../../../src/shared/ui/settings";
 import { MachineRow } from "../../../src/features/connections/ui/MachineRow";
 import { Button } from "../../../src/shared/ui/Button";
@@ -23,8 +23,8 @@ export function UiCoherenceFixture() {
       ? "https://research-development-workstation.northwind-industries-holdings.example.com:3774"
       : "https://development.example.com:3774",
   };
-  const goal: BoardGoal = {
-    id: "coherence-goal",
+  const epic: BoardEpic = {
+    id: "coherence-epic",
     title: worst
       ? "İstanbul araştırma ortamının erişilebilirlik denetimi مختبر 🧪"
       : "Check workspace accessibility",
@@ -64,8 +64,8 @@ export function UiCoherenceFixture() {
             <Button variant="secondary">Configure</Button>
           </Row>
         </Group>
-        <GoalCard
-          goal={goal}
+        <EpicCard
+          epic={epic}
           tasks={[]}
           busy={false}
           pending={false}

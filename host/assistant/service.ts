@@ -143,7 +143,7 @@ import * as jobAfter from "./work/assistant-job-after";
 import { createAssistantProjectJob } from "./work/assistant-project-job";
 import { assistantReminderOp, fireDueReminders } from "./work/assistant-reminders";
 import * as modelHold from "./work/assistant-model-hold";
-import * as goalAdmission from "./work/assistant-goal-admission";
+import * as epicAdmission from "./work/assistant-epic-admission";
 import { AssistantTrackedWork, type TrackedWorkInput } from "./work/assistant-tracked-work";
 import { followedSessionTitle } from "./work/assistant-tracked-work-reader";
 import {
@@ -152,18 +152,18 @@ import {
 } from "./management/assistant-permissions";
 import { AssistantActionJournal } from "./management/assistant-action-journal";
 import {
-  assistantOwnedGoalAllowed,
+  assistantOwnedEpicAllowed,
   assistantOwnedSessionAllowed,
   assistantOwnedTaskAllowed,
 } from "./work/assistant-owned-work";
 import type { HostTask } from "../../src/features/tasks/model/hostTasks";
 import { stallRecoveryAutonomy } from "./work/assistant-jobs-stall";
 import {
-  GOAL_MISSING_CLOSED,
-  GOAL_RESENT,
+  EPIC_MISSING_CLOSED,
+  EPIC_RESENT,
   hasErrorCode,
-  resubmitGoal,
-} from "./work/assistant-goal-recovery";
+  resubmitEpic,
+} from "./work/assistant-epic-recovery";
 import {
   HostAssistantVoiceContexts,
   type AssistantVoiceToolSource,
@@ -198,7 +198,7 @@ export type AssistantUsageTurn = {
   settled: boolean;
   cacheMetrics?: AssistantCacheMeasurement;
 };
-export type AssistantGoalStatus = {
+export type AssistantEpicStatus = {
   status: AssistantJobStatus;
   taskIds: string[];
   sessionIds: string[];
@@ -212,7 +212,7 @@ export type AssistantGoalStatus = {
   waitingReason?: "error" | "planApproval" | "owner" | "limits";
   runningChildren?: boolean;
   sessionQuestions?: AssistantQuestionStatus[];
-  /** One line of recorded verification, set once the goal is done. */
+  /** One line of recorded verification, set once the epic is done. */
   verification?: string;
 };
 export interface AssistantPorts {
@@ -319,29 +319,29 @@ export interface AssistantPorts {
   readSessionSummaries?(
     projectId: string,
   ): Promise<readonly import("../../src/features/connections/model/protocol").HostSessionSummary[]>;
-  createGoal?(input: {
+  createEpic?(input: {
     job: AssistantJob;
     profile: AssistantProfile;
-  }): Promise<modelHold.AssistantGoalSubmission>;
-  findGoal?(jobId: string, job?: AssistantJob): Promise<{ goalId: string } | undefined>;
-  goalStatus?(
-    goalId: string,
+  }): Promise<modelHold.AssistantEpicSubmission>;
+  findEpic?(jobId: string, job?: AssistantJob): Promise<{ epicId: string } | undefined>;
+  epicStatus?(
+    epicId: string,
     profile?: AssistantProfile,
     knownSessionIds?: string[],
     job?: AssistantJob,
-  ): Promise<AssistantGoalStatus>;
-  syncGoalHolds?(
+  ): Promise<AssistantEpicStatus>;
+  syncEpicHolds?(
     reason: "assistant-budget" | "assistant-hours",
-    goalIds: readonly string[],
+    epicIds: readonly string[],
   ): Promise<void>;
-  hasRunningChildren?(goalIds: string[]): Promise<boolean>;
+  hasRunningChildren?(epicIds: string[]): Promise<boolean>;
   readPresence?(): Promise<{ supported: boolean; locked: boolean; idleMs?: number }>;
-  controlGoal?(
-    goalId: string,
+  controlEpic?(
+    epicId: string,
     action: "pause" | "resume" | "stop",
     job?: AssistantJob,
   ): Promise<void>;
-  replanGoal?(goalId: string, feedback: string, job?: AssistantJob): Promise<void>;
+  replanEpic?(epicId: string, feedback: string, job?: AssistantJob): Promise<void>;
   manageSession?(input: {
     jobId: string;
     sessionId: string;
@@ -479,7 +479,7 @@ type ChiefIntent = {
 };
 const DAY = 86400000;
 const HOUR = 3600000;
-const GOAL_MISSING_TICK_LIMIT = 3;
+const EPIC_MISSING_TICK_LIMIT = 3;
 /** A narration claim that never settles stops suppressing the phone push after this long. */
 const NARRATION_CLAIM_GRACE_MS = 90_000;
 /** A job request refused before anything ran: clients see "not sent", never an unknown outcome. */
@@ -488,7 +488,7 @@ const refuseJob = (message: string) =>
 
 /** One Host-owned supervisor. All requests and ticks share admission. SQLite
  * transactions contain only local durable work; external effects use durable
- * dispatch intent and a stable goal id. Ambiguous effects are read, never replayed. */
+ * dispatch intent and a stable epic id. Ambiguous effects are read, never replayed. */
 export class HostAssistant {
   private readonly nativeSendInstance = randomUUID();
   private readonly pendingJobStops = new Set<string>();
@@ -1492,18 +1492,18 @@ export class HostAssistant {
     return this.voiceContexts.actionsForMessage(id);
   }
   /** Read-only final admission; this restricts canonical assistant work and grants nothing. */
-  async autonomousJobAllowed(goalId: string): Promise<boolean> {
+  async autonomousJobAllowed(epicId: string): Promise<boolean> {
     await this.ready;
     if (
-      !(await assistantOwnedGoalAllowed(
+      !(await assistantOwnedEpicAllowed(
         this.store,
-        goalId,
+        epicId,
         await this.profile(),
         this.closing || this.emergencyStop || (await this.runtime("paused", false)),
       ))
     )
       return false;
-    return goalAdmission.autonomousJobAllowed(
+    return epicAdmission.autonomousJobAllowed(
       {
         store: this.store,
         repository: this.repository,
@@ -1513,7 +1513,7 @@ export class HostAssistant {
         paused: () => this.runtime("paused", false),
         stopping: (jobId) => this.closing || this.emergencyStop || this.pendingJobStops.has(jobId),
       },
-      goalId,
+      epicId,
     );
   }
   async manualPolicy(): Promise<ManualSupervisionPolicy> {
@@ -3405,7 +3405,7 @@ export class HostAssistant {
         return {
           snapshot: withJobHolds(snapshot, {
             emergencyStop: this.emergencyStop,
-            canCreateGoal: !!this.ports.createGoal,
+            canCreateEpic: !!this.ports.createEpic,
             ...holds,
           }),
         };
@@ -4797,7 +4797,7 @@ export class HostAssistant {
           input,
           projectIds,
         );
-        // The receipt is persisted; dispatch (goal and planner creation) can take seconds, so it
+        // The receipt is persisted; dispatch (epic and planner creation) can take seconds, so it
         // runs on the request queue after this RPC and the job reports `queued` until it does.
         this.later(async () => {
           try {
@@ -5001,13 +5001,13 @@ export class HostAssistant {
         const usage = await this.usage(profile);
         if (usage.mode !== "run" || (await this.runtime("paused", false)))
           throw refuseJob("The supervisor is paused or restricted by its budget.");
-        if (!this.ports.replanGoal) throw refuseJob("Goal replanning is unavailable.");
+        if (!this.ports.replanEpic) throw refuseJob("Epic replanning is unavailable.");
         const job = await this.require<AssistantJob>("jobs", input.id);
-        if (job.kind === "quick") throw refuseJob("Quick actions do not use goal replanning.");
+        if (job.kind === "quick") throw refuseJob("Quick actions do not use epic replanning.");
         if (job.version !== input.expectedVersion)
           throw refuseJob("Job changed; reload before replanning.");
-        if (!job.goalId || terminal.has(job.status) || job.status === "paused")
-          throw refuseJob("Only an active unpaused linked goal may be replanned.");
+        if (!job.epicId || terminal.has(job.status) || job.status === "paused")
+          throw refuseJob("Only an active unpaused linked epic may be replanned.");
         const attempts = await this.runtime<number>(`replans:${job.id}`, 0);
         if (attempts >= 3)
           throw refuseJob("Automatic replan limit reached; the owner must review this job.");
@@ -5018,14 +5018,14 @@ export class HostAssistant {
         }, "critical");
         if (principal === "chief" && !(await this.supervisionAllowed()))
           throw new Error("Automatic replanning requires current Chief autonomy.");
-        await this.ports.replanGoal(job.goalId, input.feedback, job);
+        await this.ports.replanEpic(job.epicId, input.feedback, job);
         const next = await this.store.transaction(async () => {
           const next = await this.repository.put<AssistantJob>(
             "jobs",
             { ...job, status: "planning", updatedAt: this.now() },
             job.version,
           );
-          await this.activity("job.replanned", "The goal was sent for replanning.", {
+          await this.activity("job.replanned", "The epic was sent for replanning.", {
             jobId: job.id,
           });
           return next;
@@ -5431,20 +5431,20 @@ export class HostAssistant {
       );
     if (action === "resume" && terminal.has(job.status))
       throw refuseJob("A finished or cancelled job cannot restart; submit a new job.");
-    let goalMissing = false;
-    if (job.goalId && !terminal.has(job.status)) {
-      if (!this.ports.controlGoal)
-        throw refuseJob("Goal control is unavailable; this job has not been stopped.");
+    let epicMissing = false;
+    if (job.epicId && !terminal.has(job.status)) {
+      if (!this.ports.controlEpic)
+        throw refuseJob("Epic control is unavailable; this job has not been stopped.");
       try {
-        await this.ports.controlGoal(job.goalId, action === "delete" ? "stop" : action, job);
+        await this.ports.controlEpic(job.epicId, action === "delete" ? "stop" : action, job);
       } catch (error) {
-        if (!hasErrorCode(error, "ASSISTANT_GOAL_MISSING")) throw error;
-        // Nothing runs behind a goal row that is gone: closing the job is the whole stop.
+        if (!hasErrorCode(error, "ASSISTANT_EPIC_MISSING")) throw error;
+        // Nothing runs behind an epic row that is gone: closing the job is the whole stop.
         if (action !== "stop" && action !== "delete")
           throw refuseJob(
             `${error instanceof Error ? error.message : String(error)} Stop or delete the job instead.`,
           );
-        goalMissing = true;
+        epicMissing = true;
       }
     }
     return this.store.transaction(async () => {
@@ -5452,7 +5452,7 @@ export class HostAssistant {
         action === "pause"
           ? "paused"
           : action === "resume"
-            ? job.goalId
+            ? job.epicId
               ? "running"
               : "queued"
             : "cancelled";
@@ -5471,7 +5471,7 @@ export class HostAssistant {
           ? {
               ...job,
               status,
-              ...(goalMissing ? { summary: GOAL_MISSING_CLOSED } : {}),
+              ...(epicMissing ? { summary: EPIC_MISSING_CLOSED } : {}),
               updatedAt: this.now(),
             }
           : job.projectId === null
@@ -5872,16 +5872,16 @@ export class HostAssistant {
           }),
         "critical",
       );
-    await this.syncGoalHolds("assistant-budget", hold);
+    await this.syncEpicHolds("assistant-budget", hold);
   }
-  private async syncGoalHolds(reason: "assistant-budget" | "assistant-hours", hold: boolean) {
-    if (!this.ports.syncGoalHolds) return;
-    await this.ports.syncGoalHolds(reason, hold ? await this.repository.projectGoalIds(true) : []);
+  private async syncEpicHolds(reason: "assistant-budget" | "assistant-hours", hold: boolean) {
+    if (!this.ports.syncEpicHolds) return;
+    await this.ports.syncEpicHolds(reason, hold ? await this.repository.projectEpicIds(true) : []);
   }
   private async syncHoursHolds(profile: AssistantProfile): Promise<void> {
     const closed =
       !profile.enabled || !profile.setupComplete || !assistantActiveHours(profile, this.now());
-    await this.syncGoalHolds("assistant-hours", closed);
+    await this.syncEpicHolds("assistant-hours", closed);
     if (closed) {
       this.queue.abortTurns();
       this.ports.onPause?.();
@@ -5902,17 +5902,17 @@ export class HostAssistant {
       "critical",
     );
   }
-  /** Counts one more tick that found the job's goal row gone; the third closes the job as failed. */
-  private countGoalMissing(job: AssistantProjectJob) {
-    const ticks = (job.goalMissingTicks ?? 0) + 1;
+  /** Counts one more tick that found the job's epic row gone; the third closes the job as failed. */
+  private countEpicMissing(job: AssistantProjectJob) {
+    const ticks = (job.epicMissingTicks ?? 0) + 1;
     return this.store.transaction(async () => {
-      if (ticks < GOAL_MISSING_TICK_LIMIT) {
+      if (ticks < EPIC_MISSING_TICK_LIMIT) {
         await this.repository.put(
           "jobs",
-          { ...job, goalMissingTicks: ticks, updatedAt: this.now() },
+          { ...job, epicMissingTicks: ticks, updatedAt: this.now() },
           job.version,
         );
-        return this.activity("job.goalMissing", "The job's goal row is unavailable.", {
+        return this.activity("job.epicMissing", "The job's epic row is unavailable.", {
           jobId: job.id,
         });
       }
@@ -5920,19 +5920,19 @@ export class HostAssistant {
         "jobs",
         {
           ...job,
-          goalMissingTicks: ticks,
+          epicMissingTicks: ticks,
           status: "failed",
-          summary: GOAL_MISSING_CLOSED,
+          summary: EPIC_MISSING_CLOSED,
           updatedAt: this.now(),
         },
         job.version,
       );
-      const event = await this.activity("job.failed", GOAL_MISSING_CLOSED, { jobId: job.id });
+      const event = await this.activity("job.failed", EPIC_MISSING_CLOSED, { jobId: job.id });
       await this.queueNotification({
         id: event.id,
         kind: "job.failed",
         title: job.title,
-        body: GOAL_MISSING_CLOSED,
+        body: EPIC_MISSING_CLOSED,
         createdAt: this.now(),
         jobId: job.id,
         projectId: job.projectId,
@@ -5942,7 +5942,7 @@ export class HostAssistant {
     }, "critical");
   }
   private async holdJobScope(job: AssistantJob, error: unknown) {
-    const summary = `Goal source needs owner attention: ${String(error).slice(0, 1000)}`;
+    const summary = `Epic source needs owner attention: ${String(error).slice(0, 1000)}`;
     if (job.status === "waiting" && job.summary === summary) return;
     await this.store.transaction(async () => {
       await this.repository.put(
@@ -6359,7 +6359,7 @@ export class HostAssistant {
     if (working && !away) {
       try {
         running = this.ports.hasRunningChildren
-          ? await this.ports.hasRunningChildren(await this.repository.projectGoalIds())
+          ? await this.ports.hasRunningChildren(await this.repository.projectEpicIds())
           : await this.repository.hasProjectJob("working");
         if (!running) running = await this.hasRunningManualTurn();
         if (!running) queuedJobs = await this.repository.hasProjectJob("queued");
@@ -6694,8 +6694,8 @@ export class HostAssistant {
       let job: AssistantProjectJob = { ...original, projectIds: assistantJobProjectIds(original) };
       if (
         terminal.has(job.status) &&
-        // A job whose goal row is gone has no usage left to read.
-        (job.tokensComplete !== false || (job.goalMissingTicks ?? 0) >= GOAL_MISSING_TICK_LIMIT)
+        // A job whose epic row is gone has no usage left to read.
+        (job.tokensComplete !== false || (job.epicMissingTicks ?? 0) >= EPIC_MISSING_TICK_LIMIT)
       )
         continue;
       if (job.status === "queued" && (await jobAfter.holdForDependency(this.afterDeps(), job)))
@@ -6707,7 +6707,7 @@ export class HostAssistant {
         assistantActiveHours(profile, this.now()) &&
         assistantProjectMutationAllowed(profile, assistantJobProjectIds(job))
       ) {
-        if (!profile.execution || !this.ports.createGoal) continue;
+        if (!profile.execution || !this.ports.createEpic) continue;
         job = await this.store.transaction(
           () =>
             this.repository.put(
@@ -6720,15 +6720,15 @@ export class HostAssistant {
         try {
           await this.store.db.checkAuthorization();
           for (const id of assistantJobProjectIds(job)) await this.assertProject(id);
-          const goal = await this.ports.createGoal({ job, profile });
+          const epic = await this.ports.createEpic({ job, profile });
           job = await this.store.transaction(async () => {
             const next = await this.repository.put<AssistantProjectJob>(
               "jobs",
-              { ...job, goalId: goal.goalId, dispatchState: "submitted", updatedAt: this.now() },
+              { ...job, epicId: epic.epicId, dispatchState: "submitted", updatedAt: this.now() },
               job.version,
             );
             events.push(
-              await this.activity("job.started", modelHold.goalSubmittedText(goal), {
+              await this.activity("job.started", modelHold.epicSubmittedText(epic), {
                 jobId: job.id,
               }),
             );
@@ -6750,10 +6750,10 @@ export class HostAssistant {
           continue;
         }
       }
-      if (job.dispatchState === "unknown" && !job.goalId) {
+      if (job.dispatchState === "unknown" && !job.epicId) {
         let recovered;
         try {
-          recovered = await this.ports.findGoal?.(job.id, job);
+          recovered = await this.ports.findEpic?.(job.id, job);
         } catch (error) {
           incompleteUsage = true;
           await this.holdJobScope(job, error);
@@ -6769,7 +6769,7 @@ export class HostAssistant {
               "jobs",
               {
                 ...job,
-                goalId: recovered.goalId,
+                epicId: recovered.epicId,
                 dispatchState: "submitted",
                 status: "planning",
                 updatedAt: this.now(),
@@ -6779,32 +6779,32 @@ export class HostAssistant {
           "critical",
         );
       }
-      if (job.goalId && this.ports.goalStatus) {
-        let status: Awaited<ReturnType<NonNullable<AssistantPorts["goalStatus"]>>>;
+      if (job.epicId && this.ports.epicStatus) {
+        let status: Awaited<ReturnType<NonNullable<AssistantPorts["epicStatus"]>>>;
         try {
-          status = await this.ports.goalStatus(job.goalId, profile, job.sessionIds, job);
+          status = await this.ports.epicStatus(job.epicId, profile, job.sessionIds, job);
         } catch (error) {
           incompleteUsage = true;
           if (hasErrorCode(error, "ASSISTANT_JOB_SCOPE")) await this.holdJobScope(job, error);
-          else if (hasErrorCode(error, "ASSISTANT_GOAL_MISSING")) {
+          else if (hasErrorCode(error, "ASSISTANT_EPIC_MISSING")) {
             if (terminal.has(job.status)) {
               // Its usage can never be completed: mark the row so later ticks skip it.
               await this.store.transaction(
                 () =>
                   this.repository.put(
                     "jobs",
-                    { ...job, goalMissingTicks: GOAL_MISSING_TICK_LIMIT },
+                    { ...job, epicMissingTicks: EPIC_MISSING_TICK_LIMIT },
                     job.version,
                   ),
                 "critical",
               );
             } else {
               // A planning job with no work yet is resubmitted, but only until the tick that
-              // closes it: a goal row that never appears fails the job like any other orphan.
-              const closing = (job.goalMissingTicks ?? 0) + 1 >= GOAL_MISSING_TICK_LIMIT;
-              if (!closing && (await resubmitGoal(error, job, profile, this.ports)))
-                events.push(await this.activity("job.resubmitted", GOAL_RESENT, { jobId: job.id }));
-              events.push(await this.countGoalMissing(job));
+              // closes it: an epic row that never appears fails the job like any other orphan.
+              const closing = (job.epicMissingTicks ?? 0) + 1 >= EPIC_MISSING_TICK_LIMIT;
+              if (!closing && (await resubmitEpic(error, job, profile, this.ports)))
+                events.push(await this.activity("job.resubmitted", EPIC_RESENT, { jobId: job.id }));
+              events.push(await this.countEpicMissing(job));
             }
           } else await this.recordJobProblem(job.id, jobLog.jobStatusFailureSummary(error));
           continue;
@@ -6869,7 +6869,7 @@ export class HostAssistant {
           stateChanged ||
           charged !== job.tokens ||
           tokensComplete !== job.tokensComplete ||
-          job.goalMissingTicks !== undefined
+          job.epicMissingTicks !== undefined
         ) {
           job = await this.store.transaction(async () => {
             const next = await this.repository.put(
@@ -6883,7 +6883,7 @@ export class HostAssistant {
                 summary,
                 tokens: charged,
                 tokensComplete,
-                goalMissingTicks: undefined,
+                epicMissingTicks: undefined,
                 updatedAt: this.now(),
               },
               job.version,
@@ -7065,7 +7065,7 @@ export class HostAssistant {
       effectivePresence: await this.effectivePresence(),
       notifications: await this.notifications(profile),
       capabilities: {
-        jobs: !!this.ports.createGoal,
+        jobs: !!this.ports.createEpic,
         chief: !!this.ports.chiefWake,
         notes: !!this.ports.listNotes && !notesError,
         quickNotes: !!this.ports.quickNotes && !notesError,

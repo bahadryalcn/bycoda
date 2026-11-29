@@ -28,7 +28,7 @@ export const COMPOSER_TIPS = [
   "Send steers the active turn. Use the queue button to send after it finishes. If steering is unavailable, the message waits in the queue.",
   "Use Machines to set up another machine, then select its project to work remotely.",
   "When creating a task, check its machine, branch and worktree to choose where the work runs.",
-  "Use Goals to plan a larger job as tasks; review the proposed plan before approving it.",
+  "Use Epics to plan a larger job as tasks; review the proposed plan before approving it.",
   "In Social Media, review drafts before publishing; saving a draft does not authorize sending it.",
   "Customize your shortcuts in Settings → Shortcuts and see the current keys in the usage guide.",
   "Open View → Usage guide for a walkthrough of sending, queuing and reviewing agent work.",

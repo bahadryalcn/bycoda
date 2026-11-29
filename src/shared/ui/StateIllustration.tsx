@@ -21,6 +21,17 @@ const SCENES = {
   locked: 559 / 668,
   permission: 520 / 657,
   offline: 424 / 788,
+  "select-item": 680 / 645,
+  "not-found": 680 / 645,
+  crash: 680 / 645,
+  "load-failed": 680 / 645,
+  "no-tasks": 680 / 645,
+  "no-notes": 680 / 645,
+  "clean-tree": 680 / 645,
+  "no-automations": 680 / 645,
+  "no-team": 680 / 645,
+  "no-data": 680 / 645,
+  "preview-waiting": 680 / 645,
 } as const;
 
 export type IllustrationName = keyof typeof SCENES;

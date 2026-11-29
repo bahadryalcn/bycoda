@@ -32,7 +32,7 @@ import {
 } from "../model/hostStewards";
 import type { StewardDraft } from "../model/stewardClient";
 import { taskClientErrors } from "../model/taskClientErrors";
-import { TaskMoreOptions } from "./GoalFormParts";
+import { TaskMoreOptions } from "./EpicFormParts";
 import { TaskAccountPicker } from "./TaskAccountPicker";
 import { TaskFormRow, TaskFormSwitch } from "./TaskFormFields";
 import { TaskModelChoiceField, useTaskModelRouting } from "./TaskModelChoiceField";

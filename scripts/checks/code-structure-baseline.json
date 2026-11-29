@@ -132,7 +132,7 @@
       "cross-feature-deep-import": 3
     },
     "src/features/assistant/ui/AssistantQuickAutomationFields.tsx": {
-      "cross-feature-deep-import": 5
+      "cross-feature-deep-import": 4
     },
     "src/features/assistant/ui/AssistantRemoteAccess.tsx": {
       "cross-feature-deep-import": 1
@@ -190,8 +190,7 @@
       "cross-feature-deep-import": 5
     },
     "src/features/automations/ui/AutomationsView.tsx": {
-      "cross-feature-deep-import": 9,
-      "feature-imports-app": 3
+      "cross-feature-deep-import": 9
     },
     "src/features/automations/ui/TriggerEditor.tsx": {
       "cross-feature-deep-import": 2
@@ -1271,10 +1270,10 @@
     "src/features/tasks/model/dailySummaryClient.ts": {
       "cross-feature-deep-import": 2
     },
-    "src/features/tasks/model/goalClient.ts": {
-      "cross-feature-deep-import": 4
+    "src/features/tasks/model/epicClient.ts": {
+      "cross-feature-deep-import": 2
     },
-    "src/features/tasks/model/hostGoals.ts": {
+    "src/features/tasks/model/hostEpics.ts": {
       "cross-feature-deep-import": 2
     },
     "src/features/tasks/model/hostStewards.ts": {
@@ -1297,9 +1296,6 @@
     },
     "src/features/tasks/model/useTaskBoardQueries.ts": {
       "cross-feature-deep-import": 4
-    },
-    "src/features/tasks/ui/TaskForm.tsx": {
-      "cross-feature-deep-import": 1
     },
     "src/features/tasks/ui/TaskFormFields.tsx": {
       "cross-feature-deep-import": 1

@@ -60,7 +60,7 @@ describe("one stop summary for every surface", () => {
         since: 1000,
         now: 2000,
         tasks: [blocked],
-        goals: [],
+        epics: [],
         usageByMachine: [],
         unreachable: [],
         outdated: [],

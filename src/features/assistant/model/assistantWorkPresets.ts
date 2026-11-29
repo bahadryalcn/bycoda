@@ -83,7 +83,7 @@ export function assistantWorkPresetText(name: AssistantWorkPreset): {
       return {
         label: t("Full autonomy"),
         description: t(
-          "Starts jobs, tasks, goals and crews without asking. Messaging sessions, commands, terminals, dev servers, deleting, pushing to main, sending and Computer use still ask.",
+          "Starts jobs, tasks, epics and crews without asking. Messaging sessions, commands, terminals, dev servers, deleting, pushing to main, sending and Computer use still ask.",
         ),
       };
   }

@@ -59,13 +59,13 @@ export async function managedSessionCommand(
     throw new Error("Guarded worker commands require the original engine run.");
   const matches = (await context.list(input.source.projectId, false)).filter(
     (task) =>
-      task.goalId === `assistant-${input.jobId}` &&
+      task.epicId === `assistant-${input.jobId}` &&
       task.sessionId === input.sessionId &&
       task.runId === input.source.runId,
   );
   if (matches.length !== 1)
     throw new Error(
-      "Supervisor writes support only the job's current worker. Planner repair uses goal replanning; independent review remains with its review owner.",
+      "Supervisor writes support only the job's current worker. Planner repair uses epic replanning; independent review remains with its review owner.",
     );
   let task = matches[0],
     expected = await context.taskValue(task.id);
@@ -90,7 +90,7 @@ export async function managedSessionCommand(
       stage.sessionId !== input.sessionId ||
       context.closing ||
       task.status !== "running" ||
-      context.pausedGoals.has(task.goalId!) ||
+      context.pausedEpics.has(task.epicId!) ||
       task.crewRunId ||
       workCrewId(task) ||
       task.error ||
@@ -179,7 +179,7 @@ export async function managedSessionCommand(
       commandId: typed.commandId,
       promptHash: createHash("sha256").update(JSON.stringify(command)).digest("hex"),
       signal: input.signal,
-      budgetScope: { taskId: task.id, ...(task.goalId ? { goalId: task.goalId } : {}) },
+      budgetScope: { taskId: task.id, ...(task.epicId ? { epicId: task.epicId } : {}) },
       admitted: async () => {
         input.signal.throwIfAborted();
         await input.recheck();
@@ -212,7 +212,7 @@ export async function continueManagedSession(
   if (!context.continueHistory) throw new Error("Worker history continuation is unavailable.");
   const matches = (await context.list(input.source.projectId, false)).filter(
     (task) =>
-      task.goalId === `assistant-${input.jobId}` &&
+      task.epicId === `assistant-${input.jobId}` &&
       task.sessionId === input.sessionId &&
       task.runId === input.source.runId,
   );
@@ -231,7 +231,7 @@ export async function continueManagedSession(
       if (
         context.closing ||
         task.status !== "running" ||
-        context.pausedGoals.has(task.goalId!) ||
+        context.pausedEpics.has(task.epicId!) ||
         task.crewRunId ||
         workCrewId(task) ||
         task.error ||
@@ -310,7 +310,7 @@ export async function continueManagedSession(
         .update(JSON.stringify({ text: input.text, source: input.source }))
         .digest("hex"),
       signal: input.signal,
-      budgetScope: { taskId: task.id, ...(task.goalId ? { goalId: task.goalId } : {}) },
+      budgetScope: { taskId: task.id, ...(task.epicId ? { epicId: task.epicId } : {}) },
       admitted,
       run: continueHistory,
     });

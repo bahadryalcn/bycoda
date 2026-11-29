@@ -3,7 +3,7 @@ import { openDevServerBrowser } from "../dev-servers/dev-server-browser";
 import { createDevServersService } from "../domains/dev-servers/service";
 import { createFileService } from "../domains/files/service";
 import { createHostGitService } from "../domains/git/service";
-import { createHostGoalsService } from "../domains/goals/service";
+import { createHostEpicsService } from "../domains/epics/service";
 import { createHostNotesService } from "../domains/notes/service";
 import { createHostSprintsService } from "../domains/sprints/service";
 import { createHostTasksService } from "../domains/tasks/service";
@@ -51,7 +51,7 @@ export function createGitRuntime(
     | "featureSession"
     | "hostNotes"
     | "tasks"
-    | "goals"
+    | "epics"
     | "automations"
     | "workspaceForOwnerRpc"
     | "managed"
@@ -167,7 +167,7 @@ export function createGitRuntime(
       return context.retargetTask(id, target, autoMerge) as ReturnType<HostTasks["retarget"]>;
     },
   });
-  const goalsService = createHostGoalsService({ goals: dependencies.goals });
+  const epicsService = createHostEpicsService({ epics: dependencies.epics });
   // One creation call routed to the existing owners; each keeps its own checks and receipts.
   const workService = createHostWorkService({
     withAuthorization: (authorized, work) =>
@@ -177,9 +177,9 @@ export function createGitRuntime(
         {
           store: dependencies.engine.store,
           tasks: dependencies.tasks,
-          goals: {
-            create: (raw) => dependencies.goals.create(raw),
-            exists: async (id) => Boolean(await dependencies.goals.read(id)),
+          epics: {
+            create: (raw) => dependencies.epics.create(raw),
+            exists: async (id) => Boolean(await dependencies.epics.read(id)),
           },
           automations: {
             save: (raw) => dependencies.automations.save(raw),
@@ -208,7 +208,7 @@ export function createGitRuntime(
     gitService,
     notesService,
     tasksService,
-    goalsService,
+    epicsService,
     devServersService,
     sprintsService,
     workService,

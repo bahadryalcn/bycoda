@@ -138,7 +138,7 @@ export function ImageCompare({
   const beforeChip = useRef<HTMLSpanElement>(null);
   const afterChip = useRef<HTMLSpanElement>(null);
   const latest = useRef(current);
-  const goal = useRef(current);
+  const epic = useRef(current);
   const drag = useRef<Drag | null>(null);
   const pressedHandle = useRef(false);
   const [dragging, setDragging] = useState(false);
@@ -285,8 +285,8 @@ export function ImageCompare({
   // Positions that arrive from outside a drag (props, keys, a double-click) spring the divider there.
   useLayoutEffect(() => {
     latest.current = current;
-    if (drag.current?.started || goal.current === current) return;
-    goal.current = current;
+    if (drag.current?.started || epic.current === current) return;
+    epic.current = current;
     const from = pos.get() + lag.get();
     lag.jump(0);
     pos.jump(from);
@@ -399,7 +399,7 @@ export function ImageCompare({
     const target = clamp(lag.get() !== 0 ? state.raw : from, 0, 100);
     lag.jump(0);
     pos.jump(from);
-    goal.current = Number(target.toFixed(2));
+    epic.current = Number(target.toFixed(2));
     if (from !== target) {
       if (reduced) pos.jump(target);
       else animate(pos, target, { ...moveSpring, velocity });
@@ -438,7 +438,7 @@ export function ImageCompare({
     const clamped = clamp(next, 0, 100);
     if (clamped === latest.current) {
       if (!reduced && next !== clamped)
-        animate(pos, goal.current, {
+        animate(pos, epic.current, {
           ...kickSpring,
           velocity: ((Math.sign(next - clamped) * BUMP_PX) / axisSize()) * 100,
         });

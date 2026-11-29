@@ -16,7 +16,7 @@ describe("work source", () => {
     expect([...workSources(task({ origin: { kind: "room" } }))]).toEqual(["assistant"]);
     expect([...workSources(task({ origin: { kind: "voice" } }))]).toEqual(["assistant"]);
     expect([...workSources(task({ origin: { kind: "assistant" } }))]).toEqual(["assistant"]);
-    expect([...workSources(task({ goalId: "assistant-job1" }))]).toEqual(["assistant"]);
+    expect([...workSources(task({ epicId: "assistant-job1" }))]).toEqual(["assistant"]);
     expect([...workSources(task({ source: "automation" }))]).toEqual(["repeat"]);
     expect([...workSources(task({ automationId: "a" }))]).toEqual(["repeat"]);
     expect([...workSources(task({ source: "steward" }))]).toEqual(["steward"]);

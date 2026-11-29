@@ -149,13 +149,13 @@ describe("job chaining", () => {
       status,
       submitted,
       ports: {
-        createGoal: async ({ job }: { job: { id: string; title: string } }) => {
+        createEpic: async ({ job }: { job: { id: string; title: string } }) => {
           submitted.push(job.title);
           status.set(job.id, "running");
-          return { goalId: `goal-${job.id}` };
+          return { epicId: `epic-${job.id}` };
         },
-        goalStatus: async (goalId: string) => ({
-          status: status.get(goalId.slice("goal-".length)) ?? "running",
+        epicStatus: async (epicId: string) => ({
+          status: status.get(epicId.slice("epic-".length)) ?? "running",
           taskIds: [],
           sessionIds: [],
           progress: { done: 0, total: 1 },

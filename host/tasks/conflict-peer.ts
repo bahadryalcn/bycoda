@@ -145,13 +145,13 @@ export async function attemptConflictPeer(
       latest.conflictRecovery?.peer?.commandId !== intent.commandId ||
       latest.deliveryApprovalRequired ||
       !(latest.autoMerge || latest.deliveryRequested) ||
-      !(await context.goalExecutionAllowed(latest.goalId)) ||
+      !(await context.epicExecutionAllowed(latest.epicId)) ||
       (context.assistantTaskAdmission && !(await context.assistantTaskAdmission(latest))) ||
       !current ||
       current.createdAt !== intent.createdAt ||
       current.workInvocationId !== intent.workInvocationId ||
       current.status !== "running" ||
-      !(await context.goalExecutionAllowed(current.goalId)) ||
+      !(await context.epicExecutionAllowed(current.epicId)) ||
       (context.assistantTaskAdmission && !(await context.assistantTaskAdmission(current))) ||
       current.sessionId !== intent.sessionId ||
       current.runId !== intent.runId ||

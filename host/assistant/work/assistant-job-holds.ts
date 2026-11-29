@@ -1,4 +1,4 @@
-import { NO_VERIFICATION } from "./assistant-goal-verification";
+import { NO_VERIFICATION } from "./assistant-epic-verification";
 import { assistantProjectMutationAllowed } from "../management/assistant-permissions";
 import { assistantJobProjectIds } from "../../../src/shared/model/assistantProjects";
 import type {
@@ -9,7 +9,7 @@ import type {
 type HoldInput = Pick<AssistantSnapshot, "jobs" | "profile" | "usage" | "paused"> & {
   workHoursActive: boolean;
   emergencyStop: boolean;
-  canCreateGoal: boolean;
+  canCreateEpic: boolean;
   /** Jobs the model pool currently refuses to run, by job id. */
   modelHolds?: Record<string, { held: "limits" | "noRow" }>;
   /** Job id to the job it must wait for. */
@@ -46,7 +46,7 @@ export function assistantJobHolds(input: HoldInput): Record<string, AssistantJob
         ? "dependency"
         : null) ??
       (held === "limits" ? "limits" : held === "noRow" ? "noModel" : null) ??
-      (!profile.execution || !input.canCreateGoal ? "noExecution" : null);
+      (!profile.execution || !input.canCreateEpic ? "noExecution" : null);
     if (reason) holds[job.id] = reason;
   }
   return holds;
@@ -57,7 +57,7 @@ export function withJobHolds(
   snapshot: AssistantSnapshot,
   gate: {
     emergencyStop: boolean;
-    canCreateGoal: boolean;
+    canCreateEpic: boolean;
     modelHolds?: HoldInput["modelHolds"];
     dependencies?: HoldInput["dependencies"];
   },

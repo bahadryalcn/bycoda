@@ -7,7 +7,7 @@ import {
 } from "../../src/shared/model/host-contracts/session-commands";
 import type { HostStore } from "../store";
 import type { HostTasks } from "../tasks/tasks";
-import type { HostGoals } from "../goals/goals";
+import type { HostEpics } from "../epics/epics";
 import type { HostAutomations } from "../automations/automations";
 import type { RuntimeLogSubjectPrincipal } from "../execution/runtime-log-tools";
 import {
@@ -67,13 +67,13 @@ export const THREAD_WORK_ACTIONS = new Set([
   "tasks.queue.pause",
   "tasks.review.recheck",
   "tasks.reorder",
-  "goals.list",
-  "goals.get",
-  "goals.create",
-  "goals.replan",
-  "goals.cancel",
-  "goals.update",
-  "goals.delete",
+  "epics.list",
+  "epics.get",
+  "epics.create",
+  "epics.replan",
+  "epics.cancel",
+  "epics.update",
+  "epics.delete",
   "automations.list",
   "automations.get",
   "automations.create",
@@ -87,7 +87,7 @@ export const THREAD_WORK_ACTIONS = new Set([
   // The one creation call: a task, an epic or a repeat from one draft.
   "work.compose",
 ]);
-const COMPOSE_FAMILY = { task: "tasks", goal: "goals", automation: "automations" } as const;
+const COMPOSE_FAMILY = { task: "tasks", goal: "epics", automation: "automations" } as const;
 type Composed = { draft: WorkDraft; execution: PoolExecution; kind: WorkComposeResult["kind"] };
 type Task = Awaited<ReturnType<HostTasks["list"]>>[number];
 function reorderSelection(rows: Task[], order: unknown) {
@@ -143,8 +143,8 @@ export class ConversationThreadWorkTools {
       | "recheckReview"
       | "reorder"
     >,
-    private readonly goals: Pick<
-      HostGoals,
+    private readonly epics: Pick<
+      HostEpics,
       "list" | "create" | "update" | "replan" | "cancel" | "delete"
     >,
     private readonly automations: Pick<
@@ -159,7 +159,7 @@ export class ConversationThreadWorkTools {
     private readonly planApproval?: () => Promise<"always" | "large" | "never">,
   ) {}
 
-  /** True only when the owner's assistant profile says goals need no plan approval. */
+  /** True only when the owner's assistant profile says epics need no plan approval. */
   private async plansUnapproved() {
     return (await this.planApproval?.().catch(() => undefined)) === "never";
   }
@@ -172,13 +172,13 @@ export class ConversationThreadWorkTools {
     input: Input,
     composed?: Composed,
   ) {
-    const row = current as { title?: string; goalId?: string; crewRunId?: string } | undefined;
-    if (!this.trackWork || row?.goalId || row?.crewRunId) return;
+    const row = current as { title?: string; epicId?: string; crewRunId?: string } | undefined;
+    if (!this.trackWork || row?.epicId || row?.crewRunId) return;
     const kind = composed
       ? composed.kind === "automation"
         ? undefined
         : composed.kind
-      : ({ "tasks.create": "task", "tasks.start": "task", "goals.create": "goal" } as const)[
+      : ({ "tasks.create": "task", "tasks.start": "task", "epics.create": "goal" } as const)[
           action as "tasks.create"
         ];
     if (!kind) return;
@@ -289,8 +289,8 @@ export class ConversationThreadWorkTools {
         ? (await this.tasks.list(principal.projectId)).filter(
             (item) => item.projectId === principal.projectId,
           )
-        : family === "goals"
-          ? (await this.goals.list()).filter(
+        : family === "epics"
+          ? (await this.epics.list()).filter(
               (item) => item.projectIds.length === 1 && item.projectIds[0] === principal.projectId,
             )
           : (await this.automations.list()).filter(
@@ -304,7 +304,7 @@ export class ConversationThreadWorkTools {
       ? "reorder"
       : composed
         ? workRecordId(composed.draft.requestId)
-        : String(input.taskId ?? input.goalId ?? input.automationId ?? "");
+        : String(input.taskId ?? input.epicId ?? input.automationId ?? "");
     // A reorder reviews exactly the listed tasks, in the requested order.
     const lookup = (items: typeof rows) =>
       reorder
@@ -382,7 +382,7 @@ export class ConversationThreadWorkTools {
     const ownership = creating
       ? {
           kind:
-            family === "automations" ? "automation" : family === "goals" ? "goal" : "task",
+            family === "automations" ? "automation" : family === "epics" ? "goal" : "task",
           id,
           projectId: principal.projectId,
           threadId: principal.threadId,
@@ -470,9 +470,9 @@ export class ConversationThreadWorkTools {
       {
         store: this.store,
         tasks: this.tasks,
-        goals: {
-          create: (raw) => this.goals.create(raw),
-          exists: async (id) => (await this.goals.list()).some((goal) => goal.id === id),
+        epics: {
+          create: (raw) => this.epics.create(raw),
+          exists: async (id) => (await this.epics.list()).some((epic) => epic.id === id),
         },
         automations: {
           save: (raw) => this.automations.save(raw),
@@ -558,11 +558,11 @@ export class ConversationThreadWorkTools {
         ...(input.prompt === undefined ? {} : { prompt: input.prompt }),
       });
     }
-    if (action.startsWith("goals.")) {
-      if (action === "goals.create") {
+    if (action.startsWith("epics.")) {
+      if (action === "epics.create") {
         // Same derivation as the assistant job runtime: only planApproval "never" drops both steps.
         const unapproved = await this.plansUnapproved();
-        return this.goals.create({
+        return this.epics.create({
           ...exec,
           expectedAbsent: true,
           id,
@@ -581,32 +581,32 @@ export class ConversationThreadWorkTools {
           maxRunMinutes: 0,
         });
       }
-      const goal = current as Awaited<ReturnType<HostGoals["list"]>>[number];
-      if (action === "goals.cancel") return this.goals.cancel(id);
-      if (action === "goals.delete") {
-        if (!["done", "cancelled"].includes(goal.status))
-          throw new Error("Cancel this goal before deletion.");
-        return this.goals.delete(id);
+      const epic = current as Awaited<ReturnType<HostEpics["list"]>>[number];
+      if (action === "epics.cancel") return this.epics.cancel(id);
+      if (action === "epics.delete") {
+        if (!["done", "cancelled"].includes(epic.status))
+          throw new Error("Cancel this epic before deletion.");
+        return this.epics.delete(id);
       }
-      // Plan approval and manual start are required on a goal only while the profile asks for them.
-      const gated = !(await this.plansUnapproved()) && (!goal.approvePlan || !goal.manualStart);
-      if (goal.autoMerge || goal.continueUntilDone || gated)
-        throw new Error("Use the owner UI for this goal's execution policy.");
-      if (action === "goals.replan") return this.goals.replan(id, input.feedback, goal);
-      return this.goals.update(
+      // Plan approval and manual start are required on an epic only while the profile asks for them.
+      const gated = !(await this.plansUnapproved()) && (!epic.approvePlan || !epic.manualStart);
+      if (epic.autoMerge || epic.continueUntilDone || gated)
+        throw new Error("Use the owner UI for this epic's execution policy.");
+      if (action === "epics.replan") return this.epics.replan(id, input.feedback, epic);
+      return this.epics.update(
         id,
         {
           autoMerge: false,
           continueUntilDone: false,
-          maxRunningTasks: goal.maxRunningTasks ?? 0,
-          maxRunMinutes: goal.maxRunMinutes,
-          budget: goal.budget,
+          maxRunningTasks: epic.maxRunningTasks ?? 0,
+          maxRunMinutes: epic.maxRunMinutes,
+          budget: epic.budget,
           ...(input.maxRunningTasks === undefined
             ? {}
             : { maxRunningTasks: input.maxRunningTasks }),
           ...(input.maxRunMinutes === undefined ? {} : { maxRunMinutes: input.maxRunMinutes }),
         },
-        goal.updatedAt,
+        epic.updatedAt,
       );
     }
     const automation = current as Awaited<ReturnType<HostAutomations["list"]>>[number];

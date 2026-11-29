@@ -346,9 +346,9 @@ and truncation markers. `events.subscribe` waits for committed project changes
 within a bounded interval; it is not durable replay or an external notification
 subscription. Provider configuration does not establish authentication or quota.
 
-Global voice can manage tasks, goals and automations with a real assistant-thread
+Global voice can manage tasks, epics and automations with a real assistant-thread
 identity and explicit execution settings. Starting work still needs its existing
-review; creating a goal does not approve its plan. Desktop preferences, provider
+review; creating an epic does not approve its plan. Desktop preferences, provider
 management and project organization need a focused desktop session. Git mutations
 recheck reviewed status inside the checkout lock. Publishing, credentials, pairing,
 destructive recovery and operations absent from the catalog retain their owner
@@ -685,7 +685,7 @@ subagent has finished, and results queued behind it wait with it. A queued
 subagent that could not start is reported to the parent with the reason. The
 default remains explicit `agents.wait`. A stopped group cannot send queued wakes;
 an uncertain delivery after a disconnect is retained for inspection, never replayed.
-Background parent wake is for interactive conversations. Task, goal and automation
+Background parent wake is for interactive conversations. Task, epic and automation
 Work parents keep waiting for child results: only their Work owner can resume them,
 and a child cannot create an unbudgeted parent turn through the generic queue.
 Peers cannot change one another's assigned scope or permissions, contact other

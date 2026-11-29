@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { HostStore } from "../../store";
 import { HostEngine } from "../../engine";
 import { HostTasks } from "../../tasks/tasks";
-import { HostGoals } from "../../goals/goals";
+import { HostEpics } from "../../epics/epics";
 import { HostAssistant, type AssistantPorts } from "../service";
 import { HostAssistantOwnerQuestions } from "./assistant-owner-questions";
 import { assistantDomain } from "../../domains/assistant/service";
@@ -56,8 +56,8 @@ async function fixture() {
   await engine.ready;
   const tasks = new HostTasks(store, engine);
   await tasks.ready;
-  const goals = new HostGoals(store, engine, tasks);
-  await goals.ready;
+  const epics = new HostEpics(store, engine, tasks);
+  await epics.ready;
   let now = new Date(2026, 10, 2, 12).getTime();
   const chiefWake = vi.fn(
     async (_input: Parameters<NonNullable<AssistantPorts["chiefWake"]>>[0]) => ({
@@ -69,10 +69,10 @@ async function fixture() {
     now: () => now,
     listProjects: async () => [{ id: project.id, path: folder, name: "Decision source" }],
     chiefWake,
-    controlGoal: async (id, action) => {
-      if (action === "stop") await goals.cancel(id);
+    controlEpic: async (id, action) => {
+      if (action === "stop") await epics.cancel(id);
     },
-    goalStatus: async () => ({
+    epicStatus: async () => ({
       status: "running",
       taskIds: ["decision-worker"],
       sessionIds: [],
@@ -110,7 +110,7 @@ async function fixture() {
         idempotencyKey: "decision-source-job",
       })
     ).job!,
-    goalId = `assistant-${job.id}`;
+    epicId = `assistant-${job.id}`;
   await tasks.save({
     id: "decision-worker",
     projectId: project.id,
@@ -125,12 +125,12 @@ async function fixture() {
     .prepare(
       "UPDATE tasks SET value=json_set(value,'$.goalId',?,'$.status','blocked') WHERE id='decision-worker'",
     )
-    .run(goalId);
+    .run(epicId);
   await store.db.prepare("INSERT INTO goals(id,value) VALUES(?,?)").run(
-    goalId,
+    epicId,
     JSON.stringify({
       ...execution,
-      id: goalId,
+      id: epicId,
       title: job.title,
       prompt: job.request,
       projectIds: [project.id],
@@ -148,7 +148,7 @@ async function fixture() {
     .prepare(
       "UPDATE assistant_jobs SET value=json_set(value,'$.goalId',?,'$.status','running','$.taskIds',json('[\"decision-worker\"]')) WHERE id=?",
     )
-    .run(goalId, job.id);
+    .run(epicId, job.id);
   let profile = (await owner({ op: "snapshot" })).snapshot!.profile;
   await owner({
     op: "profile.update",
@@ -185,14 +185,14 @@ async function fixture() {
     store,
     engine,
     tasks,
-    goals,
+    epics,
     helper,
     provider,
     ports,
     chiefWake,
     project,
     job,
-    goalId,
+    epicId,
     owner,
     askInput,
     ask,

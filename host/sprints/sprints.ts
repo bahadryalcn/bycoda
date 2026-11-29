@@ -22,8 +22,8 @@ import {
   type SprintTotals,
   type SprintUpdateInput,
   type SprintCompleteInput,
-  type SprintGoalContext,
-  type SprintGoalContextInput,
+  type SprintEpicContext,
+  type SprintEpicContextInput,
   type SprintIntentFailure,
   type SprintIntentFailureReason,
   type SprintTaskRef,
@@ -204,7 +204,7 @@ export class HostSprints {
       sprints: await this.all<HostSprint>("sprints"),
       planning: await this.all<SprintPlanItem>("sprint_planning"),
       sources: await this.all<SprintSourceState>("sprint_sources"),
-      contexts: await this.all<SprintGoalContext>("sprint_goal_contexts"),
+      contexts: await this.all<SprintEpicContext>("sprint_goal_contexts"),
       intentFailures: await this.all<SprintIntentFailure>("sprint_intent_failures"),
     }));
   }
@@ -241,14 +241,14 @@ export class HostSprints {
     await this.clearIntentFailure(key);
     await record(sprint.id, key);
     // The epic's first placed task also gives the epic its sprint, so later tasks follow it.
-    const contextKey = JSON.stringify([ref.environmentId, task.goalId]);
-    if (task.goalId && !(await this.read<SprintGoalContext>("sprint_goal_contexts", contextKey)))
+    const contextKey = JSON.stringify([ref.environmentId, task.epicId]);
+    if (task.epicId && !(await this.read<SprintEpicContext>("sprint_goal_contexts", contextKey)))
       await this.write("sprint_goal_contexts", contextKey, {
         environmentId: ref.environmentId,
-        goalId: task.goalId,
+        epicId: task.epicId,
         sprintId: sprint.id,
         revision: 1,
-      } satisfies SprintGoalContext);
+      } satisfies SprintEpicContext);
     return plan;
   }
   async get(id: string): Promise<HostSprint | undefined> {
@@ -489,17 +489,17 @@ export class HostSprints {
       return next;
     });
   }
-  async setGoalContext(input: SprintGoalContextInput): Promise<SprintGoalContext> {
-    return this.command(input.requestId, ["goal-context", input], async () => {
+  async setEpicContext(input: SprintEpicContextInput): Promise<SprintEpicContext> {
+    return this.command(input.requestId, ["epic-context", input], async () => {
       text(input.environmentId, "environment", 200);
-      text(input.goalId, "goal", 200);
-      const key = JSON.stringify([input.environmentId, input.goalId]);
-      const previous = await this.read<SprintGoalContext>("sprint_goal_contexts", key);
+      text(input.epicId, "epic", 200);
+      const key = JSON.stringify([input.environmentId, input.epicId]);
+      const previous = await this.read<SprintEpicContext>("sprint_goal_contexts", key);
       if (
         !Number.isSafeInteger(input.expectedRevision) ||
         input.expectedRevision !== (previous?.revision ?? 0)
       )
-        throw new Error("Goal planning context changed; refresh before saving.");
+        throw new Error("Epic planning context changed; refresh before saving.");
       if (input.sprintId !== null) {
         const sprint = await this.get(input.sprintId);
         if (
@@ -507,23 +507,23 @@ export class HostSprints {
           !["planned", "active"].includes(sprint.state) ||
           !sprint.projects.some((project) => project.environmentId === input.environmentId)
         )
-          throw new Error("Choose a planned or active sprint containing the goal's machine.");
+          throw new Error("Choose a planned or active sprint containing the epic's machine.");
       }
-      const context: SprintGoalContext = {
+      const context: SprintEpicContext = {
         environmentId: input.environmentId,
-        goalId: input.goalId,
+        epicId: input.epicId,
         sprintId: input.sprintId,
         revision: (previous?.revision ?? 0) + 1,
       };
       await this.write("sprint_goal_contexts", key, context);
       if (previous?.sprintId && previous.sprintId !== context.sprintId)
-        await this.moveGoalTasks(previous.sprintId, context);
+        await this.moveEpicTasks(previous.sprintId, context);
       if (context.sprintId) {
         const sprint = (await this.get(context.sprintId))!;
         for (const task of await this.all<Snapshot>("sprint_task_snapshots")) {
           if (
             task.environmentId !== context.environmentId ||
-            task.goalId !== context.goalId ||
+            task.epicId !== context.epicId ||
             task.deleted ||
             !sprint.projects.some((project) => sprintProjectKey(project) === sprintProjectKey(task))
           )
@@ -552,14 +552,14 @@ export class HostSprints {
    * the new sprint when their project is in it, else to the backlog. Finished work stays where it
    * was done, and a task the owner moved elsewhere keeps its place.
    */
-  private async moveGoalTasks(fromSprintId: string, context: SprintGoalContext) {
+  private async moveEpicTasks(fromSprintId: string, context: SprintEpicContext) {
     const from = await this.get(fromSprintId);
     if (!from || !["planned", "active"].includes(from.state)) return;
     const target = context.sprintId ? await this.get(context.sprintId) : undefined;
     for (const task of await this.all<Snapshot>("sprint_task_snapshots")) {
       if (
         task.environmentId !== context.environmentId ||
-        task.goalId !== context.goalId ||
+        task.epicId !== context.epicId ||
         task.deleted ||
         task.status === "done"
       )
@@ -584,22 +584,22 @@ export class HostSprints {
     }
   }
   /** Drops the planning context of epics this Host deletes, after any earlier hook. */
-  bindGoals(goals: { onDelete?: (goal: { id: string }) => void }) {
-    const previous = goals.onDelete;
-    goals.onDelete = (goal) => {
-      previous?.(goal);
-      this.forgetGoal(this.store.environmentId, goal.id).catch((reason: unknown) =>
+  bindEpics(epics: { onDelete?: (epic: { id: string }) => void }) {
+    const previous = epics.onDelete;
+    epics.onDelete = (epic) => {
+      previous?.(epic);
+      this.forgetEpic(this.store.environmentId, epic.id).catch((reason: unknown) =>
         console.warn("Could not clear a deleted epic's sprint context.", reason),
       );
     };
   }
-  private async forgetGoal(environmentId: string, goalId: string) {
+  private async forgetEpic(environmentId: string, epicId: string) {
     await this.ready;
     await this.store.transaction(async () => {
       await this.store.db.checkAuthorization();
       const { changes } = await this.store.db
         .prepare("DELETE FROM sprint_goal_contexts WHERE id=?")
-        .run(JSON.stringify([environmentId, goalId]));
+        .run(JSON.stringify([environmentId, epicId]));
       if (changes) this.store.afterCommit(() => this.onChange?.());
     });
   }
@@ -726,7 +726,7 @@ export class HostSprints {
       const apply = async (task: SprintTaskSnapshot, deleted: boolean, at: number) => {
         text(task.id, "task", 200);
         text(task.projectId, "project", 200);
-        if (task.goalId !== undefined) text(task.goalId, "goal", 200);
+        if (task.epicId !== undefined) text(task.epicId, "epic", 200);
         if (
           !TASK_STATUSES.includes(task.status) ||
           typeof task.title !== "string" ||
@@ -749,7 +749,7 @@ export class HostSprints {
           title: task.title,
           status: task.status,
           updatedAt: task.updatedAt,
-          ...(task.goalId ? { goalId: task.goalId } : {}),
+          ...(task.epicId ? { epicId: task.epicId } : {}),
           environmentId: input.environmentId,
           deleted,
         });
@@ -764,10 +764,10 @@ export class HostSprints {
           plan = await this.applyIntent(ref, key, task, (id, taskKey) =>
             sourceRecord(id, "scope", taskKey, at),
           );
-        if (!plan && !deleted && task.goalId) {
-          const context = await this.read<SprintGoalContext>(
+        if (!plan && !deleted && task.epicId) {
+          const context = await this.read<SprintEpicContext>(
             "sprint_goal_contexts",
-            JSON.stringify([input.environmentId, task.goalId]),
+            JSON.stringify([input.environmentId, task.epicId]),
           );
           const sprint = context?.sprintId ? await this.get(context.sprintId) : undefined;
           if (

@@ -338,9 +338,9 @@ export function ExpandingSearch({
       root.style.setProperty("--es-width", `${full}px`);
       if (detached) root.dataset.detached = "";
       else delete root.dataset.detached;
-      const goal = open.current ? full : collapsed;
-      if (width.isAnimating()) animate(width, goal, motionTokens.spring.morph);
-      else width.jump(goal);
+      const epic = open.current ? full : collapsed;
+      if (width.isAnimating()) animate(width, epic, motionTokens.spring.morph);
+      else width.jump(epic);
       syncShape(width.get());
     };
     measure();
@@ -357,13 +357,13 @@ export function ExpandingSearch({
   }, [expandedWidth, constrainToSlot, width, syncShape, variant, anchor]);
 
   // Opening grows on the morph spring with a hint of overshoot; folding back settles without one, so the circle never dips below its own size.
-  const morphTo = (goal: number) => {
-    if (reduced) width.jump(goal);
+  const morphTo = (epic: number) => {
+    if (reduced) width.jump(epic);
     else
       animate(
         width,
-        goal,
-        goal >= width.get() ? motionTokens.spring.morph : motionTokens.spring.smooth,
+        epic,
+        epic >= width.get() ? motionTokens.spring.morph : motionTokens.spring.smooth,
       );
   };
 

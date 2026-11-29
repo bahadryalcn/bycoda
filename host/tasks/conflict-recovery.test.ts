@@ -12,7 +12,7 @@ import {
 import type { TaskDeliveryReview } from "../../src/features/tasks/model/hostTasks";
 import { git } from "./git";
 import { consultRepairAdvisor } from "./recovery";
-import { budgetParent } from "./goal-budget";
+import { budgetParent } from "./epic-budget";
 import { cancel } from "./task-actions";
 
 vi.mock("./git", () => ({ git: vi.fn() }));
@@ -47,7 +47,7 @@ function fixture() {
   } as HostTask;
   const context = {
     find: async () => parent,
-    goalExecutionAllowed: async () => true,
+    epicExecutionAllowed: async () => true,
   } as unknown as TaskContext;
   vi.mocked(git).mockImplementation(async (cwd, args) =>
     cwd === "source-path" ? "source" : args[0] === "symbolic-ref" ? "main" : "target",
@@ -170,7 +170,7 @@ describe("durable conflict child lifecycle", () => {
         return value;
       },
       now: () => 2,
-      goalExecutionAllowed: async () => true,
+      epicExecutionAllowed: async () => true,
     } as unknown as TaskContext;
     vi.mocked(git).mockImplementation(async (cwd, args) =>
       cwd === "source-path" ? "source" : args[0] === "symbolic-ref" ? "main" : "target",

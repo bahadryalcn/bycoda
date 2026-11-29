@@ -548,7 +548,7 @@ function SessionNotesContent({ sessionId, cwd }: Props) {
       ) : error ? null : loaded && !selected ? (
         <EmptyState
           context="panel"
-          illustration="inbox-empty"
+          illustration="no-notes"
           title={t("No notes for this session yet.")}
           description={t("Notes you write here stay linked to this session.")}
           className="min-h-0 flex-1"

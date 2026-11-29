@@ -33,7 +33,7 @@ export async function captureAssistantRecovery(
   await context.ready;
   const matches = (await context.list(input.source.projectId)).filter(
     (task) =>
-      task.goalId === `assistant-${input.jobId}` &&
+      task.epicId === `assistant-${input.jobId}` &&
       task.sessionId === input.sessionId &&
       task.runId === input.source.runId &&
       task.status === "running",
@@ -113,7 +113,7 @@ export async function captureAssistantRecovery(
   return {
     taskId: task.id,
     jobId: input.jobId,
-    goalId: task.goalId!,
+    epicId: task.epicId!,
     sessionId: input.sessionId,
     runId: input.source.runId,
     projectId: task.projectId,
@@ -181,8 +181,8 @@ export async function recoverAssistantWorker(
       context.closing ||
       !task ||
       !["running", "blocked"].includes(task.status) ||
-      task.goalId !== source.goalId ||
-      context.pausedGoals.has(source.goalId) ||
+      task.epicId !== source.epicId ||
+      context.pausedEpics.has(source.epicId) ||
       assistantRecoveryIdentity(task) !== source.identity
     )
       throw new Error("The canonical recovery task was stopped, paused or changed.");

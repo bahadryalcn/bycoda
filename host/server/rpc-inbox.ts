@@ -10,7 +10,7 @@ import type { OwnerRpcRequest } from "./owner-rpc-context";
 export async function handleInboxRpc(
   dependencies: Pick<
     ServerBindings,
-    "providerInbox" | "engine" | "projectSessionList" | "tasks" | "goals" | "automations" | "social"
+    "providerInbox" | "engine" | "projectSessionList" | "tasks" | "epics" | "automations" | "social"
   >,
   request: OwnerRpcRequest,
 ): Promise<void> {
@@ -77,7 +77,7 @@ export async function handleInboxRpc(
 
 type InboxDependencies = Pick<
   ServerBindings,
-  "engine" | "projectSessionList" | "tasks" | "goals" | "automations" | "social"
+  "engine" | "projectSessionList" | "tasks" | "epics" | "automations" | "social"
 >;
 type InboxSources = Parameters<typeof hostInbox>[0];
 type InboxRead = { sources: InboxSources; unavailableProjectIds: string[] };
@@ -186,7 +186,7 @@ async function readInboxSources(
   // The other sources do not depend on the project lists; read them alongside.
   const others = Promise.all([
     dependencies.tasks.list(),
-    dependencies.goals.list(),
+    dependencies.epics.list(),
     dependencies.automations.list(),
     dependencies.social.snapshot({ kind: "owner", actorId: "device", provider: "owner" }),
   ]);
@@ -219,12 +219,12 @@ async function readInboxSources(
     }),
   );
   // Both start before either is awaited, so neither failure goes unhandled.
-  const [[tasks, goals, automations, social]] = await Promise.all([others, listing]);
+  const [[tasks, epics, automations, social]] = await Promise.all([others, listing]);
   return {
     sources: {
       sessions: lists.flat(),
       tasks,
-      goals,
+      epics,
       automations,
       threads: social.threads,
     },

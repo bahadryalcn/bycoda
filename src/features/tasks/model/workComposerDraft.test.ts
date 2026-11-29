@@ -4,15 +4,15 @@ import {
   newAutomationDraft,
   type AutomationDraft,
 } from "../../automations/public/repeatDraft";
-import type { BoardGoal } from "./goalClient";
+import type { BoardEpic } from "./epicClient";
 import { newTaskDraft } from "./taskClient";
 import {
   automationDraftFromComposer,
   composerAction,
   composerDraftFromAutomation,
-  composerDraftFromGoal,
+  composerDraftFromEpic,
   composerDroppedFields,
-  goalSettingsFromComposer,
+  epicSettingsFromComposer,
   newComposerDraft,
   withComposerChoice,
   workDraftFromComposer,
@@ -160,8 +160,8 @@ describe("Host automation edit", () => {
 });
 
 describe("epic edit", () => {
-  const goal = (): BoardGoal => ({
-    id: "goal-1",
+  const epic = (): BoardEpic => ({
+    id: "epic-1",
     machineId: "m1",
     machineName: "PC",
     title: "Sign-in",
@@ -185,12 +185,12 @@ describe("epic edit", () => {
     status: "running",
     createdAt: 1,
     updatedAt: 2,
-  }) as BoardGoal;
+  }) as BoardEpic;
 
   it("opens a saved epic as a plan edit with its lead first", () => {
-    const draft = composerDraftFromGoal(goal());
+    const draft = composerDraftFromEpic(epic());
     expect(draft).toMatchObject({
-      id: "goal-1",
+      id: "epic-1",
       machineId: "m1",
       cwd: "/api",
       planCwds: ["/web"],
@@ -205,10 +205,10 @@ describe("epic edit", () => {
     expect(composerDroppedFields(draft)).toEqual([]);
   });
 
-  it("saves only what goals.update changes", () => {
-    const draft = composerDraftFromGoal(goal());
+  it("saves only what epics.update changes", () => {
+    const draft = composerDraftFromEpic(epic());
     expect(
-      goalSettingsFromComposer({
+      epicSettingsFromComposer({
         ...draft,
         title: "Ignored",
         continueUntilDone: false,
@@ -224,8 +224,8 @@ describe("epic edit", () => {
       budget: {},
     });
     // An epic that never had a budget sends none.
-    const plain = composerDraftFromGoal({ ...goal(), budget: undefined });
-    expect(goalSettingsFromComposer(plain)).not.toHaveProperty("budget");
+    const plain = composerDraftFromEpic({ ...epic(), budget: undefined });
+    expect(epicSettingsFromComposer(plain)).not.toHaveProperty("budget");
   });
 });
 

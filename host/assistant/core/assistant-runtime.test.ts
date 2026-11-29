@@ -12,7 +12,7 @@ vi.mock("../chief/assistant-chief-context", () => ({
 }));
 import { assistantExecutionPorts, readManualSessionUsage } from "./assistant-runtime";
 import type { HostStore } from "../../store";
-import type { HostGoals } from "../../goals/goals";
+import type { HostEpics } from "../../epics/epics";
 import type { HostTasks } from "../../tasks/tasks";
 import type { AsyncHostNotes } from "../../host-notes-async";
 import type {
@@ -24,7 +24,7 @@ function fixture() {
   utility.wake.mockClear();
   const create = vi.fn(async (raw) => ({ id: raw.id }));
   const list = vi.fn(async () => [] as { id: string }[]);
-  const goals = { create, list } as unknown as HostGoals;
+  const epics = { create, list } as unknown as HostEpics;
   const store = {
     ready: Promise.resolve(),
     transaction: async (fn: () => unknown) => fn(),
@@ -41,11 +41,11 @@ function fixture() {
     projects: vi.fn(async () => [{ id: "p1" }]),
   } as unknown as HostStore;
   const tasks = {} as HostTasks;
-  return { create, list, store, goals, tasks };
+  return { create, list, store, epics, tasks };
 }
 it("selects independent reply and Chief utilities before provider context binding without changing worker execution", async () => {
   const f = fixture(),
-    ports = assistantExecutionPorts(f.store, f.goals, f.tasks);
+    ports = assistantExecutionPorts(f.store, f.epics, f.tasks);
   const execution = {
     harness: "codex",
     model: "worker-saved",
@@ -89,9 +89,9 @@ it("selects independent reply and Chief utilities before provider context bindin
   });
   expect(profile.execution).toBe(execution);
 });
-it("passes planning identity separately to a canonical Goal while workers retain their model and permissions", async () => {
+it("passes planning identity separately to a canonical Epic while workers retain their model and permissions", async () => {
   const f = fixture(),
-    ports = assistantExecutionPorts(f.store, f.goals, f.tasks),
+    ports = assistantExecutionPorts(f.store, f.epics, f.tasks),
     execution = {
       harness: "codex",
       model: "worker-saved",
@@ -110,7 +110,7 @@ it("passes planning identity separately to a canonical Goal while workers retain
     },
     planApproval: "always",
   } as unknown as AssistantProfile;
-  await ports.createGoal!({
+  await ports.createEpic!({
     job: {
       id: "roles",
       projectId: "p1",
@@ -134,7 +134,7 @@ it("passes planning identity separately to a canonical Goal while workers retain
 });
 it("uses durable job identity and never enables automatic delivery", async () => {
   const f = fixture();
-  const ports = assistantExecutionPorts(f.store, f.goals, f.tasks);
+  const ports = assistantExecutionPorts(f.store, f.epics, f.tasks);
   const job = {
     id: "j1",
     projectId: "p1",
@@ -151,13 +151,13 @@ it("uses durable job identity and never enables automatic delivery", async () =>
     },
     planApproval: "always",
   } as AssistantProfile;
-  expect(await ports.createGoal!({ job, profile })).toEqual({
-    goalId: "assistant-j1",
+  expect(await ports.createEpic!({ job, profile })).toEqual({
+    epicId: "assistant-j1",
   });
   expect(f.create).toHaveBeenCalledWith(
     expect.objectContaining({
       id: "assistant-j1",
-      // The goal row must exist before admission or the job waits forever.
+      // The epic row must exist before admission or the job waits forever.
       expectedAbsent: true,
       autoMerge: false,
       approvePlan: true,
@@ -166,31 +166,31 @@ it("uses durable job identity and never enables automatic delivery", async () =>
     }),
   );
   f.list.mockResolvedValue([{ id: "assistant-j1", projectIds: ["p1"], leadProjectId: "p1" }]);
-  expect(await ports.findGoal!("j1", job)).toEqual({ goalId: "assistant-j1" });
-  await ports.createGoal!({ job, profile });
+  expect(await ports.findEpic!("j1", job)).toEqual({ epicId: "assistant-j1" });
+  await ports.createEpic!({ job, profile });
   expect(f.create).toHaveBeenCalledOnce();
 });
-it("reports a missing linked goal with its typed code so the job can be resubmitted", async () => {
+it("reports a missing linked epic with its typed code so the job can be resubmitted", async () => {
   const f = fixture();
-  const ports = assistantExecutionPorts(f.store, f.goals, f.tasks);
+  const ports = assistantExecutionPorts(f.store, f.epics, f.tasks);
   f.list.mockResolvedValue([]);
-  await expect(ports.goalStatus!("assistant-j2", undefined, [])).rejects.toMatchObject({
-    code: "ASSISTANT_GOAL_MISSING",
-    message: "The linked goal is unavailable.",
+  await expect(ports.epicStatus!("assistant-j2", undefined, [])).rejects.toMatchObject({
+    code: "ASSISTANT_EPIC_MISSING",
+    message: "The linked epic is unavailable.",
   });
 });
-it("reports a missing goal on control with the same typed code, so the job can still be closed", async () => {
+it("reports a missing epic on control with the same typed code, so the job can still be closed", async () => {
   const f = fixture();
-  const ports = assistantExecutionPorts(f.store, f.goals, f.tasks);
+  const ports = assistantExecutionPorts(f.store, f.epics, f.tasks);
   f.list.mockResolvedValue([]);
-  const job = { id: "j2", goalId: "assistant-j2", kind: "project" } as never;
-  await expect(ports.controlGoal!("assistant-j2", "stop", job)).rejects.toMatchObject({
-    code: "ASSISTANT_GOAL_MISSING",
+  const job = { id: "j2", epicId: "assistant-j2", kind: "project" } as never;
+  await expect(ports.controlEpic!("assistant-j2", "stop", job)).rejects.toMatchObject({
+    code: "ASSISTANT_EPIC_MISSING",
   });
 });
 it("gives assigned Claude workers provider compaction while preserving separate planner settings", async () => {
   const f = fixture(),
-    ports = assistantExecutionPorts(f.store, f.goals, f.tasks);
+    ports = assistantExecutionPorts(f.store, f.epics, f.tasks);
   const profile = {
     execution: {
       harness: "claude",
@@ -208,7 +208,7 @@ it("gives assigned Claude workers provider compaction while preserving separate 
     workerSoftContext: 150000,
     workerCompactPercent: 50,
   } as AssistantProfile;
-  await ports.createGoal!({
+  await ports.createEpic!({
     job: {
       id: "compaction",
       projectId: "p1",
@@ -239,7 +239,7 @@ it("refuses to overwrite an owner or project note through an assistant id", asyn
     save: vi.fn(),
     delete: vi.fn(),
   } as unknown as AsyncHostNotes;
-  const ports = assistantExecutionPorts(f.store, f.goals, f.tasks, () => notes);
+  const ports = assistantExecutionPorts(f.store, f.epics, f.tasks, () => notes);
   await expect(
     ports.saveNote!({
       id: "owner",
@@ -255,22 +255,22 @@ it("refuses to overwrite an owner or project note through an assistant id", asyn
 it("uses actual current-run output for job stalls and treats missing activity as unknown", async () => {
   const f = fixture(),
     now = Date.now(),
-    goal = {
+    epic = {
       id: "assistant-j1",
       status: "running",
       taskIds: ["task"],
       projectIds: ["p1"],
     };
-  f.list.mockResolvedValue([goal]);
+  f.list.mockResolvedValue([epic]);
   const task = {
     id: "task",
-    goalId: goal.id,
+    epicId: epic.id,
     projectId: "p1",
     sessionId: "worker",
   };
   Object.assign(f.tasks, {
     list: vi.fn(async () => [task]),
-    hasRunningGoalWork: vi.fn(async () => true),
+    hasRunningEpicWork: vi.fn(async () => true),
   });
   const record = {
     projectId: "p1",
@@ -281,25 +281,25 @@ it("uses actual current-run output for job stalls and treats missing activity as
     session: { blocks: [] },
   };
   Object.assign(f.store, { session: vi.fn(async () => record) });
-  const ports = assistantExecutionPorts(f.store, f.goals, f.tasks);
-  expect((await ports.goalStatus!(goal.id)).lastActivityAt).toBe(now - 20 * 60000);
+  const ports = assistantExecutionPorts(f.store, f.epics, f.tasks);
+  expect((await ports.epicStatus!(epic.id)).lastActivityAt).toBe(now - 20 * 60000);
   record.updatedAt = now + 1;
-  expect((await ports.goalStatus!(goal.id)).lastActivityAt).toBe(now - 20 * 60000);
+  expect((await ports.epicStatus!(epic.id)).lastActivityAt).toBe(now - 20 * 60000);
   record.runActivity.runId = "previous";
-  expect((await ports.goalStatus!(goal.id)).lastActivityAt).toBeUndefined();
+  expect((await ports.epicStatus!(epic.id)).lastActivityAt).toBeUndefined();
   record.runActivity = { runId: "current", lastActivityAt: now + 60000 };
-  expect((await ports.goalStatus!(goal.id)).lastActivityAt).toBeUndefined();
+  expect((await ports.epicStatus!(epic.id)).lastActivityAt).toBeUndefined();
 });
-it("explains why a goal is waiting: error, plan approval or owner input", async () => {
+it("explains why an epic is waiting: error, plan approval or owner input", async () => {
   const f = fixture(),
-    ports = assistantExecutionPorts(f.store, f.goals, f.tasks);
+    ports = assistantExecutionPorts(f.store, f.epics, f.tasks);
   Object.assign(f.tasks, {
     list: vi.fn(async () => []),
-    hasRunningGoalWork: vi.fn(async () => false),
+    hasRunningEpicWork: vi.fn(async () => false),
   });
-  const status = async (goal: Record<string, unknown>) => {
-    f.list.mockResolvedValue([{ id: "g", taskIds: [], projectIds: ["p1"], ...goal }] as never);
-    return ports.goalStatus!("g");
+  const status = async (epic: Record<string, unknown>) => {
+    f.list.mockResolvedValue([{ id: "g", taskIds: [], projectIds: ["p1"], ...epic }] as never);
+    return ports.epicStatus!("g");
   };
   expect(await status({ status: "blocked", error: "boom" })).toMatchObject({
     status: "waiting",
@@ -314,18 +314,18 @@ it("explains why a goal is waiting: error, plan approval or owner input", async 
 });
 it("keeps mid-turn question answers/steers on the original usage key without prematurely settling or double charging", async () => {
   const f = fixture(),
-    goal = {
+    epic = {
       id: "assistant-j1",
       status: "running",
       taskIds: ["task"],
       projectIds: ["p1"],
     };
-  f.list.mockResolvedValue([goal]);
+  f.list.mockResolvedValue([epic]);
   Object.assign(f.tasks, {
     list: vi.fn(async () => [
-      { id: "task", goalId: goal.id, projectId: "p1", sessionId: "worker" },
+      { id: "task", epicId: epic.id, projectId: "p1", sessionId: "worker" },
     ]),
-    hasRunningGoalWork: vi.fn(async () => true),
+    hasRunningEpicWork: vi.fn(async () => true),
   });
   const original = {
     id: "root",
@@ -361,8 +361,8 @@ it("keeps mid-turn question answers/steers on the original usage key without pre
     },
   };
   Object.assign(f.store, { session: vi.fn(async () => record) });
-  const ports = assistantExecutionPorts(f.store, f.goals, f.tasks);
-  const active = await ports.goalStatus!(goal.id);
+  const ports = assistantExecutionPorts(f.store, f.epics, f.tasks);
+  const active = await ports.epicStatus!(epic.id);
   expect(active.tokens).toBe(28);
   expect(active.usageTurns).toEqual([
     {
@@ -374,7 +374,7 @@ it("keeps mid-turn question answers/steers on the original usage key without pre
     },
   ]);
   original.durationMs = 500;
-  expect((await ports.goalStatus!(goal.id)).usageTurns![0].settled).toBe(true);
+  expect((await ports.epicStatus!(epic.id)).usageTurns![0].settled).toBe(true);
 });
 
 it("reads manual cache metrics only from the original accepted authored root turn", async () => {
@@ -460,13 +460,13 @@ const poolChoice = (model: string, providerAccountId?: string) => ({
   rowId: `row-${model}`,
   reason: "first",
 });
-it("creates the goal from the selected pool row with its provider account and planner row", async () => {
+it("creates the epic from the selected pool row with its provider account and planner row", async () => {
   const f = fixture();
   const models = vi.fn(async (role: string) =>
     role === "worker" ? poolChoice("claude:worker", "work") : poolChoice("claude:plan", "plan"),
   );
-  const ports = assistantExecutionPorts(f.store, f.goals, f.tasks, undefined, undefined, models);
-  const result = await ports.createGoal!({
+  const ports = assistantExecutionPorts(f.store, f.epics, f.tasks, undefined, undefined, models);
+  const result = await ports.createEpic!({
     job: poolJob,
     profile: poolProfile,
   });
@@ -483,7 +483,7 @@ it("creates the goal from the selected pool row with its provider account and pl
     },
   });
   expect(result).toMatchObject({
-    goalId: "assistant-pool",
+    epicId: "assistant-pool",
     modelChoice: {
       rowId: "row-claude:worker",
       reason: "first",
@@ -496,8 +496,8 @@ it("creates no separate planner when the pool has no planning row", async () => 
   const models = vi.fn(async (role: string) =>
     role === "worker" ? poolChoice("claude:worker") : { held: "noRow" as const },
   );
-  const ports = assistantExecutionPorts(f.store, f.goals, f.tasks, undefined, undefined, models);
-  await ports.createGoal!({ job: poolJob, profile: poolProfile });
+  const ports = assistantExecutionPorts(f.store, f.epics, f.tasks, undefined, undefined, models);
+  await ports.createEpic!({ job: poolJob, profile: poolProfile });
   expect(f.create.mock.calls[0][0]).not.toHaveProperty("plannerExecution");
   expect(f.create.mock.calls[0][0]).not.toHaveProperty("providerAccountId");
 });
@@ -507,33 +507,33 @@ it("throws the typed held error and creates nothing when every pool row is limit
     held: "limits" as const,
     nextResetAt: 9000,
   }));
-  const ports = assistantExecutionPorts(f.store, f.goals, f.tasks, undefined, undefined, models);
-  await expect(ports.createGoal!({ job: poolJob, profile: poolProfile })).rejects.toMatchObject({
+  const ports = assistantExecutionPorts(f.store, f.epics, f.tasks, undefined, undefined, models);
+  await expect(ports.createEpic!({ job: poolJob, profile: poolProfile })).rejects.toMatchObject({
     name: "AssistantModelsHeldError",
     held: "limits",
     nextResetAt: 9000,
   });
   expect(f.create).not.toHaveBeenCalled();
 });
-it("reproduces the profile goal input exactly when the pool is derived", async () => {
+it("reproduces the profile epic input exactly when the pool is derived", async () => {
   const plain = fixture();
-  await assistantExecutionPorts(plain.store, plain.goals, plain.tasks).createGoal!({
+  await assistantExecutionPorts(plain.store, plain.epics, plain.tasks).createEpic!({
     job: poolJob,
     profile: poolProfile,
   });
   const derived = fixture();
   const result = await assistantExecutionPorts(
     derived.store,
-    derived.goals,
+    derived.epics,
     derived.tasks,
     undefined,
     undefined,
     async () => null,
-  ).createGoal!({ job: poolJob, profile: poolProfile });
+  ).createEpic!({ job: poolJob, profile: poolProfile });
   expect(derived.create.mock.calls[0][0]).toEqual(plain.create.mock.calls[0][0]);
-  expect(result).toEqual({ goalId: "assistant-pool" });
+  expect(result).toEqual({ epicId: "assistant-pool" });
 });
-it("reports a goal whose running work waits on a usage limit as waiting for limits", async () => {
+it("reports an epic whose running work waits on a usage limit as waiting for limits", async () => {
   const f = fixture(),
     resetsAt = Date.parse("2026-11-10T18:00:00.000Z");
   f.list.mockResolvedValue([
@@ -543,13 +543,13 @@ it("reports a goal whose running work waits on a usage limit as waiting for limi
     list: vi.fn(async () => [
       {
         id: "task",
-        goalId: "assistant-j1",
+        epicId: "assistant-j1",
         projectId: "p1",
         sessionId: "worker",
         status: "running",
       },
     ]),
-    hasRunningGoalWork: vi.fn(async () => true),
+    hasRunningEpicWork: vi.fn(async () => true),
   });
   const record = {
     projectId: "p1",
@@ -559,21 +559,21 @@ it("reports a goal whose running work waits on a usage limit as waiting for limi
     session: { blocks: [], model: "claude-opus", usageLimit: { resetsAt, resumeAtReset: true } },
   };
   Object.assign(f.store, { session: vi.fn(async () => record) });
-  const ports = assistantExecutionPorts(f.store, f.goals, f.tasks);
-  expect(await ports.goalStatus!("assistant-j1")).toMatchObject({
+  const ports = assistantExecutionPorts(f.store, f.epics, f.tasks);
+  expect(await ports.epicStatus!("assistant-j1")).toMatchObject({
     status: "waiting",
     waitingReason: "limits",
     summary: "Waiting for the claude-opus limit to reset at 2026-11-10T18:00:00.000Z.",
   });
   // A worker that is running again is not waiting.
   record.status = "running";
-  expect(await ports.goalStatus!("assistant-j1")).not.toHaveProperty("waitingReason");
+  expect(await ports.epicStatus!("assistant-j1")).not.toHaveProperty("waitingReason");
 });
 
-it("keeps profile execution on notConfigured and never resolves an existing goal again", async () => {
+it("keeps profile execution on notConfigured and never resolves an existing epic again", async () => {
   const f = fixture();
   const selector = vi.fn(async () => null);
-  const ports = assistantExecutionPorts(f.store, f.goals, f.tasks, undefined, undefined, selector);
+  const ports = assistantExecutionPorts(f.store, f.epics, f.tasks, undefined, undefined, selector);
   const job = {
     id: "legacy-routing",
     projectId: "p1",
@@ -589,7 +589,7 @@ it("keeps profile execution on notConfigured and never resolves an existing goal
       maxRunMinutes: 25,
     },
   } as AssistantProfile;
-  await ports.createGoal!({ job, profile });
+  await ports.createEpic!({ job, profile });
   expect(f.create.mock.calls[0][0]).toMatchObject({
     model: "legacy",
     runtimeMode: "supervised",
@@ -600,7 +600,7 @@ it("keeps profile execution on notConfigured and never resolves an existing goal
     { id: "assistant-legacy-routing", projectIds: ["p1"], leadProjectId: "p1" },
   ] as never);
   selector.mockClear();
-  await ports.createGoal!({ job, profile });
+  await ports.createEpic!({ job, profile });
   expect(selector).not.toHaveBeenCalled();
   expect(f.create).toHaveBeenCalledOnce();
 });

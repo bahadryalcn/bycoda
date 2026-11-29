@@ -127,6 +127,7 @@ export function GitConflictCompare({ cwd, relative, onClose }: Props) {
           <div className="flex min-h-0 flex-1 flex-col">
             <FailureState
               context="panel"
+              illustration="load-failed"
               title={t("Couldn’t load the versions")}
               error={load.message}
               onRetry={() => setRetry((value) => value + 1)}

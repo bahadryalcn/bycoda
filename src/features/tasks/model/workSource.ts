@@ -9,7 +9,7 @@ export type WorkSourceFilter = WorkSource | "all";
 
 type SourcedTask = Pick<
   HostTask,
-  "source" | "origin" | "goalId" | "automationId" | "executor" | "resolved" | "crewRunId"
+  "source" | "origin" | "epicId" | "automationId" | "executor" | "resolved" | "crewRunId"
 >;
 
 /** Every source a task has; one with none of the others is the owner's own. */
@@ -20,7 +20,7 @@ export function workSources(task: SourcedTask): ReadonlySet<WorkSource> {
     origin === "assistant" ||
     origin === "room" ||
     origin === "voice" ||
-    task.goalId?.startsWith("assistant-")
+    task.epicId?.startsWith("assistant-")
   )
     found.add("assistant");
   if (task.source === "automation" || task.automationId) found.add("repeat");

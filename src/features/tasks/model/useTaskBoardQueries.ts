@@ -29,11 +29,11 @@ import {
   subscribeBoardTaskChanges,
   type BoardTask,
 } from "./taskClient";
-import { listBoardGoalResults, rememberBoardGoal, type BoardGoal } from "./goalClient";
+import { listBoardEpicResults, rememberBoardEpic, type BoardEpic } from "./epicClient";
 import { listBoardStewardResults, rememberBoardSteward, type BoardSteward } from "./stewardClient";
 import { listMachineLimits, type MachineLimits } from "./settingsClient";
 import { HOST_TASKS, HOST_TASKS_TODO } from "./hostTasks";
-import { HOST_GOALS } from "./hostGoals";
+import { HOST_EPICS } from "./hostEpics";
 import { HOST_STEWARDS } from "./hostStewards";
 import { HOST_SETTINGS } from "./hostSettings";
 import { describeRemoteError } from "../../connections/public/remoteFailure";
@@ -180,14 +180,14 @@ export function useTaskBoardQueries(projectScope = "all", { planningCatalog = fa
       return listBoardTaskResults(reachable ? [machine] : [], reachable ? [] : [machine], force);
     },
   );
-  const goals = useMachineReads(
+  const epics = useMachineReads(
     machines,
     descriptions,
-    HOST_GOALS,
-    "goals",
+    HOST_EPICS,
+    "epics",
     visible,
     (machine, reachable) =>
-      listBoardGoalResults(reachable ? [machine] : [], reachable ? [] : [machine]),
+      listBoardEpicResults(reachable ? [machine] : [], reachable ? [] : [machine]),
   );
   const stewards = useMachineReads(
     machines,
@@ -262,11 +262,11 @@ export function useTaskBoardQueries(projectScope = "all", { planningCatalog = fa
     [client, machines, catalogMachines],
   );
   const taskResults = useMemo(() => tasks.flatMap((result) => result.data ?? []), [tasks]);
-  const goalResults = useMemo(() => goals.flatMap((result) => result.data ?? []), [goals]);
+  const epicResults = useMemo(() => epics.flatMap((result) => result.data ?? []), [epics]);
   const stewardResults = useMemo(() => stewards.flatMap((result) => result.data ?? []), [stewards]);
   const results = useMemo(
-    () => [...taskResults, ...goalResults, ...stewardResults],
-    [taskResults, goalResults, stewardResults],
+    () => [...taskResults, ...epicResults, ...stewardResults],
+    [taskResults, epicResults, stewardResults],
   );
   const resultFailure = useCallback(
     (result: MachineResult<unknown>) =>
@@ -302,7 +302,7 @@ export function useTaskBoardQueries(projectScope = "all", { planningCatalog = fa
         catalogDescriptions[index]?.data?.capabilities.includes(HOST_TASKS),
       ),
       todoCapable: capable(HOST_TASKS_TODO),
-      goalCapable: capable(HOST_GOALS),
+      epicCapable: capable(HOST_EPICS),
       stewardCapable: capable(HOST_STEWARDS),
       limitCapable: capable(HOST_SETTINGS),
     };
@@ -335,7 +335,7 @@ export function useTaskBoardQueries(projectScope = "all", { planningCatalog = fa
         const caps = descriptions[index]?.data?.capabilities ?? [];
         return [
           [HOST_TASKS, tasks],
-          [HOST_GOALS, goals],
+          [HOST_EPICS, epics],
           [HOST_STEWARDS, stewards],
           [HOST_SETTINGS, limits],
           [
@@ -404,7 +404,7 @@ export function useTaskBoardQueries(projectScope = "all", { planningCatalog = fa
     return {
       ...capableMachines,
       tasks: rows(taskResults),
-      goals: rows(goalResults),
+      epics: rows(epicResults),
       stewards: rows(stewardResults),
       limits: limitData,
       limitErrors,
@@ -427,7 +427,7 @@ export function useTaskBoardQueries(projectScope = "all", { planningCatalog = fa
     descriptions,
     capableMachines,
     tasks,
-    goals,
+    epics,
     stewards,
     limits,
     projects,
@@ -435,7 +435,7 @@ export function useTaskBoardQueries(projectScope = "all", { planningCatalog = fa
     inventory.isFetching,
     inventory.error,
     taskResults,
-    goalResults,
+    epicResults,
     stewardResults,
     results,
     resultFailure,
@@ -515,20 +515,20 @@ export function useTaskBoardQueries(projectScope = "all", { planningCatalog = fa
     },
     [patchMachine],
   );
-  const putGoal = useCallback(
-    (saved: BoardGoal) => {
-      rememberBoardGoal(saved);
-      putItems(saved.machineId, "goals", [saved]);
+  const putEpic = useCallback(
+    (saved: BoardEpic) => {
+      rememberBoardEpic(saved);
+      putItems(saved.machineId, "epics", [saved]);
     },
     [putItems],
   );
-  const removeGoal = useCallback(
-    (removed: BoardGoal) => {
-      rememberBoardGoal(removed, true);
-      patchMachine<MachineResult<BoardGoal>[]>(removed.machineId, "goals", (results) =>
+  const removeEpic = useCallback(
+    (removed: BoardEpic) => {
+      rememberBoardEpic(removed, true);
+      patchMachine<MachineResult<BoardEpic>[]>(removed.machineId, "epics", (results) =>
         results.map((result) => ({
           ...result,
-          data: result.data.filter((goal) => goal.id !== removed.id),
+          data: result.data.filter((epic) => epic.id !== removed.id),
         })),
       );
     },
@@ -567,8 +567,8 @@ export function useTaskBoardQueries(projectScope = "all", { planningCatalog = fa
     putTask,
     putTasks,
     removeTask,
-    putGoal,
-    removeGoal,
+    putEpic,
+    removeEpic,
     putSteward,
     removeSteward,
     putLimits,

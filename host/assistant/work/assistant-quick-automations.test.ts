@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { HostStore } from "../../store";
 import { HostTasks } from "../../tasks/tasks";
-import { HostGoals } from "../../goals/goals";
+import { HostEpics } from "../../epics/epics";
 import { HostAutomations } from "../../automations/automations";
 import { HostAssistant } from "../service";
 import { assistantExecutionPorts } from "../core/assistant-runtime";
@@ -25,7 +25,7 @@ import {
   AssistantResponseValidationSchema,
   type AssistantQuickAutomationJob,
 } from "../../../src/shared/model/host-contracts/assistant";
-import { assertAssistantGoalProjects } from "./assistant-job-scope";
+import { assertAssistantEpicProjects } from "./assistant-job-scope";
 
 const closes: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -41,7 +41,7 @@ async function fixture() {
     path = join(folder, "host.db");
   let store: HostStore,
     tasks: HostTasks,
-    goals: HostGoals,
+    epics: HostEpics,
     automations: HostAutomations,
     assistant: HostAssistant,
     ownerAllowed = true;
@@ -58,13 +58,13 @@ async function fixture() {
     await store.ready;
     tasks = new HostTasks(store, engine);
     await tasks.ready;
-    goals = new HostGoals(store, engine, tasks);
-    await goals.ready;
+    epics = new HostEpics(store, engine, tasks);
+    await epics.ready;
     automations = new HostAutomations(store, engine);
     await automations.ready;
-    const ports = assistantExecutionPorts(store, goals, tasks, undefined, () => automations);
-    ports.createGoal = vi.fn(async () => {
-      throw new Error("Quick creation must not create a Goal");
+    const ports = assistantExecutionPorts(store, epics, tasks, undefined, () => automations);
+    ports.createEpic = vi.fn(async () => {
+      throw new Error("Quick creation must not create an Epic");
     });
     ports.chiefWake = vi.fn(async () => {
       throw new Error("Quick creation must not wake a model");
@@ -146,8 +146,8 @@ async function fixture() {
     get tasks() {
       return tasks;
     },
-    get goals() {
-      return goals;
+    get epics() {
+      return epics;
     },
     get automations() {
       return automations;
@@ -212,7 +212,7 @@ it("creates exactly the explicitly reviewed real project automation in Report mo
   expect(assistantJobProjectIds(job)).toEqual([f.project.id]);
   expect(job.taskIds).toEqual([]);
   expect(job.sessionIds).toEqual([]);
-  expect(job.goalId).toBeUndefined();
+  expect(job.epicId).toBeUndefined();
   expect(job.tokens).toBe(0);
   expect(job.quickResult?.automationId).toBe(assistantQuickAutomationId(job.id));
   const created = (await f.automations.list())[0],
@@ -230,16 +230,16 @@ it("creates exactly the explicitly reviewed real project automation in Report mo
   ]);
   expect(await f.automations.runs(created.id)).toEqual([]);
   expect(await f.tasks.list()).toEqual([]);
-  expect(await f.goals.list()).toEqual([]);
+  expect(await f.epics.list()).toEqual([]);
   expect(f.engine.command).not.toHaveBeenCalled();
-  expect(f.ports.createGoal).not.toHaveBeenCalled();
+  expect(f.ports.createEpic).not.toHaveBeenCalled();
   expect(f.ports.chiefWake).not.toHaveBeenCalled();
   expect(AssistantResponseValidationSchema.safeParse(result).success).toBe(true);
   const snapshot = (await f.rpc({ op: "snapshot" })).snapshot!;
   expect(snapshot.capabilities.quickAutomations).toBe(true);
   expect(snapshot.usage.total).toBe(0);
   expect(() =>
-    assertAssistantGoalProjects(job, {
+    assertAssistantEpicProjects(job, {
       id: `assistant-${job.id}`,
       projectIds: [f.project.id],
       leadProjectId: f.project.id,

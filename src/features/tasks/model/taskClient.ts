@@ -413,7 +413,7 @@ function remoteRequest<T>(...args: Parameters<typeof sendHostRequest>): Promise<
 export const taskHostRequest = remoteRequest;
 
 /** Task metadata rides the existing machine lane. Board refreshes still update
- * goals/limits, but do not fetch an unchanged task list on capable hosts. */
+ * epics/limits, but do not fetch an unchanged task list on capable hosts. */
 export function subscribeBoardTaskChanges(
   machines: readonly RemoteMachine[],
   listener: () => void,

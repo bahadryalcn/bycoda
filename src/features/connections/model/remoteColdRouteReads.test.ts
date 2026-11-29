@@ -28,7 +28,7 @@ const coldReads = [
   ["workspace.run", { command: "git_branches", args: { cwd: "/srv" } }],
   ["workspace.run", { command: "skill_policy_get", args: {} }],
   ["projects.list", {}],
-  ["goals.list", {}],
+  ["epics.list", {}],
   ["sessions.list", { projectId: "p" }],
 ] as const;
 

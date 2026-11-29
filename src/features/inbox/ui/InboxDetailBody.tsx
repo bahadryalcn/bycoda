@@ -30,7 +30,7 @@ export function InboxDetailBody({
       <div className="flex h-full min-h-0 flex-col">
         <EmptyState
           context="page"
-          illustration="inbox-empty"
+          illustration="select-item"
           title={t("Select an inbox item")}
           description={t("Pick an item from the list to see its details here.")}
         />

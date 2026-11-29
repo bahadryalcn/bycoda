@@ -20,11 +20,13 @@ import { canonicalJson } from "./canonicalJson";
 import {
   applyPushResult,
   batchLocalChanges,
+  commitPeerState,
   hasPulled,
   markPullCompleted,
   markPulled,
   loadPeerState,
   adoptPeerEnvironment,
+  openPeerState,
   peerRev,
   resetPeerHistory,
   takeOutbox,
@@ -253,9 +255,17 @@ export async function runSyncCycle(
       cycleTimeout?.removeEventListener("abort", logCycleTimeout);
     }
   };
+  let releasePeer: (() => void) | undefined;
   try {
-    if (environmentId && !adoptPeerEnvironment(machineId, environmentId))
-      throw new Error("Library sync progress could not be saved. Free storage and retry.");
+    if (typeof indexedDB !== "undefined")
+      releasePeer = await openPeerState(machineId, () => requireCurrent(current));
+    requireCurrent(current);
+    if (environmentId) {
+      if (!adoptPeerEnvironment(machineId, environmentId))
+        throw new Error("Library sync progress could not be saved in this app. Retry sync.");
+      await commitPeerState(machineId);
+      requireCurrent(current);
+    }
     // A held privacy failure (say a Host deadline while it restarted) refuses every local
     // write until an explicit retry. A cycle is that retry, so one stale outage cannot
     // pause sync until the app restarts.
@@ -265,6 +275,8 @@ export async function runSyncCycle(
     }
     await runSyncCycleInner(machineId, tracked, current);
   } catch (caught) {
+    const pendingOps = pendingCount(machineId);
+    releasePeer?.();
     if (!current()) throw caught;
     const held = getRoomPrivacyStatus().error;
     // The held privacy text is a Host error of its own; naming it here keeps the
@@ -276,13 +288,13 @@ export async function runSyncCycle(
       console.warn(
         "[sync]",
         machineId,
-        `method=${last.method} requestMs=${Math.round(elapsedSince(last.startedAt))} cycleMs=${Math.round(elapsedSince(cycleStartedAt))} requests=${requests} pending=${pendingCount(machineId)}`,
+        `method=${last.method} requestMs=${Math.round(elapsedSince(last.startedAt))} cycleMs=${Math.round(elapsedSince(cycleStartedAt))} requests=${requests} pending=${pendingOps}`,
         error,
       );
     recordSyncStatus(machineId, {
       state: "error",
       lastError: remoteErrorText(error),
-      pendingOps: pendingCount(machineId),
+      pendingOps,
     });
     throw error;
   }
@@ -290,22 +302,26 @@ export async function runSyncCycle(
   // and never fails the cycle.
   // One machine at a time: these add rail entries and open remote folders, so
   // two machines' cycles running them together would repeat each other's work.
-  await exclusivePostSync(async () => {
+  try {
+    await exclusivePostSync(async () => {
+      requireCurrent(current);
+      const adopted = await adoptLocalProjects(undefined, current).catch(() => []);
+      requireCurrent(current);
+      const added = await autoAddRemoteProjects(undefined, current).catch(() => []);
+      requireCurrent(current);
+      // After this cycle's apply step, so a label that came with it wins.
+      duringSyncWrite(() => nameAutoAddedProjects(machineId, [...adopted, ...added]));
+    });
     requireCurrent(current);
-    const adopted = await adoptLocalProjects(undefined, current).catch(() => []);
-    requireCurrent(current);
-    const added = await autoAddRemoteProjects(undefined, current).catch(() => []);
-    requireCurrent(current);
-    // After this cycle's apply step, so a label that came with it wins.
-    duringSyncWrite(() => nameAutoAddedProjects(machineId, [...adopted, ...added]));
-  });
-  requireCurrent(current);
-  recordSyncStatus(machineId, {
-    state: "ok",
-    lastSyncAt: Date.now(),
-    lastError: undefined,
-    pendingOps: pendingCount(machineId),
-  });
+    recordSyncStatus(machineId, {
+      state: "ok",
+      lastSyncAt: Date.now(),
+      lastError: undefined,
+      pendingOps: pendingCount(machineId),
+    });
+  } finally {
+    releasePeer?.();
+  }
 }
 
 async function pullAndApply(
@@ -338,6 +354,8 @@ async function pullAndApply(
       // as a first contact instead of refusing to sync with it forever.
       if (restarted || !resetPeerHistory(machineId))
         throw new Error("sync.pull returned an invalid revision");
+      await commitPeerState(machineId);
+      requireCurrent(current);
       restarted = true;
       initial = true;
       untilRev = undefined;
@@ -372,7 +390,9 @@ async function pullAndApply(
         supportsWorkspaceLayout: pullRaw.workspaceLayout === true,
       })
     )
-      throw new Error("Library sync progress could not be saved. Free storage and retry.");
+      throw new Error("Library sync progress could not be saved in this app. Retry sync.");
+    await commitPeerState(machineId);
+    requireCurrent(current);
     if (pullRaw.more !== true) break;
     untilRev = Number(pullRaw.untilRev);
   }
@@ -407,7 +427,9 @@ async function pullAndApply(
   requireCurrent(current);
   markPullCompleted(machineId);
   if (!hasPulled(machineId))
-    throw new Error("Library sync completion could not be saved. Free storage and retry.");
+    throw new Error("Library sync completion could not be saved in this app. Retry sync.");
+  await commitPeerState(machineId);
+  requireCurrent(current);
 }
 
 async function runSyncCycleInner(
@@ -418,7 +440,7 @@ async function runSyncCycleInner(
   if (!hasPulled(machineId)) await pullAndApply(machineId, request, current);
   const supportsWorkspaceLayout = loadPeerState(machineId).supportsWorkspaceLayout === true;
 
-  await withRoomPrivacyMutation(() =>
+  await withRoomPrivacyMutation(async () => {
     duringSyncWrite(() =>
       batchLocalChanges(machineId, () => {
         requireCurrent(current);
@@ -428,8 +450,10 @@ async function runSyncCycleInner(
         captureLocalAppearanceChanges(machineId, projectIds);
         captureLocalLockChanges(machineId);
       }),
-    ),
-  );
+    );
+    await commitPeerState(machineId);
+  });
+  requireCurrent(current);
 
   const outbox = takeOutbox(machineId).filter(
     (op) => supportsWorkspaceLayout || op.table !== "workspaceLayout",
@@ -440,6 +464,8 @@ async function runSyncCycleInner(
     const pushResult = parsePushResult(await request("sync.push", { ops: batch }));
     requireCurrent(current);
     const toAdopt = applyPushResult(machineId, pushResult, batch);
+    await commitPeerState(machineId);
+    requireCurrent(current);
     if (toAdopt.length > 0) {
       const overwrote = toAdopt.some((record) => {
         const sent = batch.find((op) => op.table === record.table && op.id === record.id);

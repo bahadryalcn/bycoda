@@ -77,7 +77,7 @@ export function delegationGuidance(
       : "Consulting is optional: ask when a second opinion is worth its cost.",
   );
   lines.push(
-    "agents.delegate and agents.consult start runs and agents.wait reads them; agents.options lists availability and limits. In interactive conversations, when agents.options reports notifyOnCompletionAvailable, set notifyOnCompletion:true for background work and end your turn: completion queues a result and wakes this parent when available. Work-owned task/goal/automation parents must keep waiting for results instead. Prefer one round. Answer a finished child's question with agents.reply in the same session instead of starting a new child; one agents.reply with runIds messages several children. Each run spends its own account's quota.",
+    "agents.delegate and agents.consult start runs and agents.wait reads them; agents.options lists availability and limits. In interactive conversations, when agents.options reports notifyOnCompletionAvailable, set notifyOnCompletion:true for background work and end your turn: completion queues a result and wakes this parent when available. Work-owned task/epic/automation parents must keep waiting for results instead. Prefer one round. Answer a finished child's question with agents.reply in the same session instead of starting a new child; one agents.reply with runIds messages several children. Each run spends its own account's quota.",
   );
   // Mirrors providerTurnInput: Claude's native Agent tool exists only when it is
   // forced onto the one same-account Claude selection; every other provider's

@@ -5,13 +5,13 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { HostStore } from "../../store";
 import { HostTasks } from "../../tasks/tasks";
-import { HostGoals } from "../../goals/goals";
+import { HostEpics } from "../../epics/epics";
 import { HostAssistant, type AssistantPorts } from "../service";
 import { ASSISTANT_PRESENCE_FRESH_MS } from "../../../src/shared/model/host-contracts/assistant";
 import { assistantExecutionPorts } from "./assistant-runtime";
 import { createAssistantChiefContext } from "../chief/assistant-chief-context";
 import type { HostEngine } from "../../engine";
-import type { HostGoal } from "../../../src/features/tasks/model/hostGoals";
+import type { HostEpic } from "../../../src/features/tasks/model/hostEpics";
 import type { HostTask } from "../../../src/features/tasks/model/hostTasks";
 import type { HostSession } from "../../../src/features/connections/model/protocol";
 
@@ -38,17 +38,17 @@ async function fixture(extra: AssistantPorts = {}) {
       throw new Error("No external engine effects in this fixture");
     }),
   } as unknown as HostEngine;
-  let store: HostStore, tasks: HostTasks, goals: HostGoals, service: HostAssistant;
+  let store: HostStore, tasks: HostTasks, epics: HostEpics, service: HostAssistant;
   async function open() {
     store = new HostStore(path);
     await store.ready;
     tasks = new HostTasks(store, engine, () => clock.now);
     // The fixture supplies child states and sessions. Let the scheduler reconcile them without launching workers.
     tasks.assistantTaskAdmission = async () => false;
-    goals = new HostGoals(store, engine, tasks, () => clock.now);
-    await goals.ready;
+    epics = new HostEpics(store, engine, tasks, () => clock.now);
+    await epics.ready;
     service = new HostAssistant(store, {
-      ...assistantExecutionPorts(store, goals, tasks),
+      ...assistantExecutionPorts(store, epics, tasks),
       chiefWake: async () => ({ actions: [], tokens: 10 }),
       now: () => clock.now,
       onError: () => {},
@@ -79,7 +79,7 @@ async function fixture(extra: AssistantPorts = {}) {
       },
     });
   let seeded = 0;
-  async function seed(status: HostGoal["status"] = "running") {
+  async function seed(status: HostEpic["status"] = "running") {
     await configure("report");
     const job = (
       await request({
@@ -94,7 +94,7 @@ async function fixture(extra: AssistantPorts = {}) {
     const task = {
       ...execution,
       id: `task-${job.id}`,
-      goalId: `assistant-${job.id}`,
+      epicId: `assistant-${job.id}`,
       projectId: project.id,
       title: "Fixture child",
       prompt: "Fixture",
@@ -104,7 +104,7 @@ async function fixture(extra: AssistantPorts = {}) {
       createdAt: clock.now,
       updatedAt: clock.now,
     } as HostTask;
-    const goal = {
+    const epic = {
       ...execution,
       id: `assistant-${job.id}`,
       title: job.title,
@@ -120,15 +120,15 @@ async function fixture(extra: AssistantPorts = {}) {
       status,
       createdAt: clock.now,
       updatedAt: clock.now,
-    } as HostGoal;
-    await saveGoal(goal);
+    } as HostEpic;
+    await saveEpic(epic);
     await saveTask(task);
-    return { job, goal, task };
+    return { job, epic, task };
   }
-  async function saveGoal(goal: HostGoal) {
+  async function saveEpic(epic: HostEpic) {
     await store.db
       .prepare("INSERT OR REPLACE INTO goals(id,value) VALUES (?,?)")
-      .run(goal.id, JSON.stringify(goal));
+      .run(epic.id, JSON.stringify(epic));
   }
   async function saveTask(task: HostTask) {
     await store.db
@@ -199,8 +199,8 @@ async function fixture(extra: AssistantPorts = {}) {
     get tasks() {
       return tasks;
     },
-    get goals() {
-      return goals;
+    get epics() {
+      return epics;
     },
     get service() {
       return service;
@@ -209,7 +209,7 @@ async function fixture(extra: AssistantPorts = {}) {
     snapshot,
     configure,
     seed,
-    saveGoal,
+    saveEpic,
     saveTask,
     saveSession,
     restart: async () => {
@@ -222,7 +222,7 @@ async function fixture(extra: AssistantPorts = {}) {
 
 it("persists late worker/reviewer identity without progress changes and reconciles actual per-turn metrics once", async () => {
   const f = await fixture();
-  const { job, goal, task } = await f.seed();
+  const { job, epic, task } = await f.seed();
   await f.configure();
   await f.service.tick();
   expect((await f.job(job.id)).progress).toEqual({ done: 0, total: 1 });
@@ -240,8 +240,8 @@ it("persists late worker/reviewer identity without progress changes and reconcil
   await f.service.tick();
   expect((await f.job(job.id)).sessionIds).toEqual(expect.arrayContaining(["worker", "reviewer"]));
   await f.saveSession("planner", 75);
-  goal.plannerSessionId = "planner";
-  await f.saveGoal(goal);
+  epic.plannerSessionId = "planner";
+  await f.saveEpic(epic);
   await f.service.tick();
   expect((await f.snapshot()).usage.observedWorkerTokens).toBe(325);
   await f.service.tick();
@@ -252,19 +252,19 @@ it("persists late worker/reviewer identity without progress changes and reconcil
   expect((await f.snapshot()).usage.workerUsageIncomplete).toBe(true);
 });
 
-it("separates reporting, Goal/Task execution and Chief interventions without widening session ownership", async () => {
+it("separates reporting, Epic/Task execution and Chief interventions without widening session ownership", async () => {
   const wake = vi.fn(async () => ({ actions: [], tokens: 0 })),
     replan = vi.fn(async () => {}),
     manage = vi.fn(async () => {});
-  const f = await fixture({ chiefWake: wake, replanGoal: replan, manageSession: manage });
+  const f = await fixture({ chiefWake: wake, replanEpic: replan, manageSession: manage });
   const { job } = await f.seed("awaiting-approval");
   await f.service.tick();
-  expect((await f.job(job.id)).goalId).toBeUndefined();
+  expect((await f.job(job.id)).epicId).toBeUndefined();
   expect(wake).not.toHaveBeenCalled();
   await f.configure("jobs");
   await f.service.tick();
   let current = await f.job(job.id);
-  expect(current.goalId).toBe(`assistant-${job.id}`);
+  expect(current.epicId).toBe(`assistant-${job.id}`);
   expect(current.status).toBe("waiting");
   expect(wake).not.toHaveBeenCalled();
   expect(await f.service.supervisionAllowed()).toBe(false);
@@ -353,7 +353,7 @@ it("retains pending event delivery across restart and bounds periodic active-job
   expect(activity.some((event) => event.kind === "chief.woke")).toBe(true);
 });
 
-it("keeps a blocked goal recoverable and follows running children while its job is manually paused", async () => {
+it("keeps a blocked epic recoverable and follows running children while its job is manually paused", async () => {
   const awake = vi.fn(async (requested: boolean) => ({
     supported: true,
     requested,
@@ -368,14 +368,14 @@ it("keeps a blocked goal recoverable and follows running children while its job 
   task.status = "blocked";
   await f.saveTask(task);
   await f.configure("jobs", { keepAwakeWhileWorking: true, keepAwakeWhileAway: false });
-  await f.goals.tick();
+  await f.epics.tick();
   await f.service.tick();
   expect((await f.job(job.id)).status).toBe("waiting");
   task.status = "queued";
   await f.saveSession("worker", 100, "running");
   task.sessionId = "worker";
   await f.saveTask(task);
-  await f.goals.tick();
+  await f.epics.tick();
   await f.service.tick();
   let current = await f.job(job.id);
   expect(current.status).toBe("running");
@@ -551,7 +551,7 @@ it("simulates five unattended jobs, actual usage thresholds, restart, and indepe
     await f.saveTask(entry.task);
   }
   await f.configure("chief");
-  await f.goals.tick();
+  await f.epics.tick();
   await f.service.tick();
   expect((await f.job(jobs[2].job.id)).status).toBe("waiting");
   expect((await f.job(jobs[1].job.id)).status).toBe("waiting");
@@ -572,17 +572,17 @@ it("simulates five unattended jobs, actual usage thresholds, restart, and indepe
   expect(
     await f.store.db
       .prepare("SELECT goal_id FROM task_goal_reason_holds WHERE goal_id=?")
-      .get(jobs[0].goal.id),
+      .get(jobs[0].epic.id),
   ).toBeUndefined();
   await f.saveSession("night-0", 100000);
   await f.service.tick();
   expect((await f.snapshot()).usage.mode).toBe("paused");
-  await expect(f.tasks.startTask(jobs[0].task.id)).rejects.toThrow("goal is paused");
-  await f.tasks.setGoalPaused(jobs[0].goal.id, true);
+  await expect(f.tasks.startTask(jobs[0].task.id)).rejects.toThrow("epic is paused");
+  await f.tasks.setEpicPaused(jobs[0].epic.id, true);
   f.clock.now += 86400000;
   await f.service.tick();
   expect((await f.snapshot()).usage.mode).toBe("run");
-  await expect(f.tasks.startTask(jobs[0].task.id)).rejects.toThrow("goal is paused");
+  await expect(f.tasks.startTask(jobs[0].task.id)).rejects.toThrow("epic is paused");
   expect((f.engine.command as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(0);
 });
 

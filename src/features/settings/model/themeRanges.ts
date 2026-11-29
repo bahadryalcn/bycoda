@@ -17,6 +17,7 @@ export const APPEARANCE_RANGES = {
   sidebarBlur: { min: 1, max: 64 },
   chatBackgroundOpacity: { min: 0.05, max: 0.65 },
   chatBackgroundBlur: { min: 0, max: 40 },
+  glassBlur: { min: 0, max: 24 },
   uiScale: { min: 0.5, max: 2 },
   liveIntensity: { min: 0.05, max: 0.8 },
   codeSize: { min: 11, max: 18 },

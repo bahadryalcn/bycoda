@@ -1,16 +1,25 @@
 import { createHash } from "node:crypto";
 import type { HostStore } from "../store";
 import type { HostAutomation } from "../../src/features/automations/model/hostAutomations";
+import type { AutomationSchedule } from "../../src/features/automations/model/automationSchedule";
 import type { HostSteward } from "../../src/features/tasks/model/hostStewards";
 
 export const projectScanAutomationId = (id: string) =>
   `scan-${createHash("sha256").update(id).digest("hex").slice(0, 40)}`;
 
-/** Keep original definitions, proposals and history. Receipt gates legacy scheduling. */
+/** A schedule and its next run, owned by the steward's project-scan automation. */
+export type StewardSchedule = AutomationSchedule & { nextRunAt: number };
+
+/** A steward as stored. Its schedule lives on its project-scan automation; a row written
+ * before that still carries the old schedule fields until its migration strips them. */
+export type StoredSteward = Omit<HostSteward, keyof StewardSchedule> & Partial<StewardSchedule>;
+
+/** Keep original definitions, proposals and history. Receipt gates legacy scheduling.
+ * A `schedule` (from a save) rewrites the automation; without one the old stored fields seed it once. */
 export async function migrateSteward(
   store: HostStore,
-  steward: HostSteward,
-  refresh = false,
+  steward: StoredSteward,
+  schedule?: StewardSchedule,
 ): Promise<string> {
   return store.transaction(async () => {
     await store.db.exec(
@@ -21,8 +30,23 @@ export async function migrateSteward(
       .get(steward.id);
     const id = receipt ? String(receipt.automation_id) : projectScanAutomationId(steward.id);
     const row = await store.db.prepare("SELECT value FROM automations WHERE id=?").get(id);
-    if (receipt && !refresh) return id;
+    if (receipt && !schedule) {
+      await stripLegacySchedule(store, steward.id);
+      return id;
+    }
     if (!receipt && row) throw new Error("Project scan automation identity is already occupied.");
+    const source: StewardSchedule | undefined =
+      schedule ??
+      (steward.scheduleKind && steward.time
+        ? {
+            scheduleKind: steward.scheduleKind,
+            minute: steward.minute ?? 0,
+            time: steward.time,
+            dayOfWeek: steward.dayOfWeek ?? 0,
+            nextRunAt: steward.nextRunAt ?? 0,
+          }
+        : undefined);
+    if (!source) throw new Error("Steward schedule is missing.");
     const previous = row ? (JSON.parse(String(row.value)) as HostAutomation) : undefined;
     const automation: HostAutomation = {
       id,
@@ -40,11 +64,11 @@ export async function migrateSteward(
       maxRunMinutes: 20,
       maxRunsPerDay: 0,
       enabled: steward.enabled,
-      scheduleKind: steward.scheduleKind,
-      minute: steward.minute,
-      time: steward.time,
-      dayOfWeek: steward.dayOfWeek,
-      nextRunAt: steward.nextRunAt,
+      scheduleKind: source.scheduleKind,
+      minute: source.minute,
+      time: source.time,
+      dayOfWeek: source.dayOfWeek,
+      nextRunAt: source.nextRunAt,
       createdAt: previous?.createdAt ?? steward.createdAt,
       updatedAt: steward.updatedAt,
       lastRunAt: previous?.lastRunAt ?? steward.lastRunAt,
@@ -63,6 +87,16 @@ export async function migrateSteward(
           "INSERT INTO steward_automation_migrations(steward_id,automation_id,original_value) VALUES(?,?,?)",
         )
         .run(steward.id, id, JSON.stringify(steward));
+    await stripLegacySchedule(store, steward.id);
     return id;
   });
+}
+
+/** Drops the schedule a steward row stored before its automation owned it. */
+async function stripLegacySchedule(store: HostStore, stewardId: string): Promise<void> {
+  await store.db
+    .prepare(
+      "UPDATE stewards SET value=json_remove(value,'$.scheduleKind','$.minute','$.time','$.dayOfWeek','$.nextRunAt') WHERE id=? AND json_type(value,'$.scheduleKind') IS NOT NULL",
+    )
+    .run(stewardId);
 }

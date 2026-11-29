@@ -43,7 +43,7 @@ function creationRequested(speech: string) {
 const editSurface =
   /\b(?:update|change|modify|edit)\s+(?:the |this |that )?(?:page|screen|component|file|button|dashboard)\b/;
 const trackedHandoff =
-  /\b(?:(?:is|gorev|hedef|not|oturum)(?:i|ini|u|unu)? (?:ac|olustur\w*|baslat\w*|ver|kaydet)|(?:create|start|schedule|run|submit|review) (?:an? |the )?(?:\w+ )?(?:job|task|goal|build|automation|session)|(?:save|take|write) (?:a |the )?note|(?:work(?:ing)? on|hand off|delegate|let the agent|finish)|arastirt(?:ir|abilir|in|iniz)?)\b/;
+  /\b(?:(?:is|gorev|hedef|not|oturum)(?:i|ini|u|unu)? (?:ac|olustur\w*|baslat\w*|ver|kaydet)|(?:create|start|schedule|run|submit|review) (?:an? |the )?(?:\w+ )?(?:job|task|epic|build|automation|session)|(?:save|take|write) (?:a |the )?note|(?:work(?:ing)? on|hand off|delegate|let the agent|finish)|arastirt(?:ir|abilir|in|iniz)?)\b/;
 const asksHow =
   /\b(?:how (?:should|do|can|could) (?:i|we)|nasil (?:yaparim|duzeltirim|uygularim|yapilir))\b/;
 const amendWork = /\b(?:koru(?:yun)?|ve ekle|keep|preserve|retain|also check)\b/;
@@ -123,7 +123,7 @@ const workActions = new Set([
   "workspace.sessions.create",
   "workspace.sessions.submit",
   "sessions.message",
-  "goals.create",
+  "epics.create",
   "tasks.create",
   "tasks.start",
   "tasks.update",
@@ -150,7 +150,7 @@ const workActions = new Set([
 ]);
 
 const startsTrackedWork = new Set([
-  "goals.create",
+  "epics.create",
   "tasks.create",
   "automations.create",
   "crews.start",

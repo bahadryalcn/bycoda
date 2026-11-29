@@ -38,7 +38,7 @@ it("returns the snapshot when action history needs a Room source that is not ope
   const journal = new AssistantActionJournal(store, Date.now);
   const append = (requestId: string) =>
     journal.run(
-      { threadId: thread.id, family: "conversation", action: "goals.create", requestId, input: {} },
+      { threadId: thread.id, family: "conversation", action: "epics.create", requestId, input: {} },
       store.environmentId,
       async () => ({
         value: { status: "completed" },
@@ -46,7 +46,7 @@ it("returns the snapshot when action history needs a Room source that is not ope
           environmentId: store.environmentId,
           threadId: thread.id,
           family: "conversation" as const,
-          action: "goals.create",
+          action: "epics.create",
         },
       }),
     );

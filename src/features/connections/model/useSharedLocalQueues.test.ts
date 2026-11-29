@@ -36,6 +36,12 @@ import {
 } from "./useSharedLocalQueues";
 
 const mocks = vi.hoisted(() => ({ request: vi.fn(), writeAttachment: vi.fn(), upload: vi.fn() }));
+import { createMemoryDurableStore, type DurableClientStore } from "./durableClientStore";
+const durable = vi.hoisted(() => ({ store: undefined as unknown as DurableClientStore }));
+vi.mock("./durableClientStore", async (original) => ({
+  ...(await original<typeof import("./durableClientStore")>()),
+  durableClientStore: () => durable.store,
+}));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: async (command: string, args: unknown) =>
     command === "write_attachment"
@@ -96,7 +102,7 @@ beforeEach(() => {
   mocks.upload
     .mockReset()
     .mockImplementation(async (_machine: string, attachments: unknown[]) => attachments);
-  localStorage.clear();
+  durable.store = createMemoryDurableStore();
   vi.useFakeTimers();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   queue = { messages: [], revision: 0 };
@@ -173,11 +179,12 @@ it("drains a restored inline image without copying its bytes into a full WebView
   sessionsRef.current = [
     { ...sessionsRef.current[0], queuedMessages: [{ ...row("a"), attachments: [image] }] },
   ];
-  const save = localStorage.setItem.bind(localStorage);
-  const storage = vi.spyOn(localStorage, "setItem").mockImplementation((key, value) => {
-    if (key.startsWith("bycoda:shared-queue:") && value.includes('"data":"YWJj"'))
+  // The saved record never holds image bytes: a write that carries them is refused.
+  const save = durable.store.write.bind(durable.store);
+  const storage = vi.spyOn(durable.store, "write").mockImplementation(async (key, value, version) => {
+    if (JSON.stringify(value).includes('"data":"YWJj"'))
       throw new DOMException("Storage quota exceeded", "QuotaExceededError");
-    save(key, value);
+    return save(key, value, version);
   });
   try {
     await mount();
@@ -386,10 +393,10 @@ it("records a wait, not a rejection, when the host cannot be asked before anythi
   expect(sessionsRef.current[0].queueStatus).toBe("active");
 });
 
-it("records a wait when the full local storage stops the claim, and the next send replaces it", async () => {
+it("records a wait when the durable store that cannot be written stops the claim, and the next send replaces it", async () => {
   await mount();
   const send = vi.fn(() => true);
-  const setItem = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+  const setItem = vi.spyOn(durable.store, "write").mockImplementation(async () => {
     throw new DOMException("quota", "QuotaExceededError");
   });
   try {
@@ -401,7 +408,7 @@ it("records a wait when the full local storage stops the claim, and the next sen
   }
   expect(readDeliveryProgress("chat")).toMatchObject({
     stage: "waiting",
-    detail: expect.stringContaining("local storage is full"),
+    detail: expect.stringContaining("QuotaExceededError"),
   });
   expect(send).not.toHaveBeenCalled();
   expect(sessionsRef.current[0].queuedMessages).toEqual([row("a")]);

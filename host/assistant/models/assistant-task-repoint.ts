@@ -8,10 +8,10 @@ import { workCrewId } from "../../../src/shared/model/host-contracts/work-execut
 const sameAccount = (a: string | undefined, b: string | undefined) =>
   (a ?? "default") === (b ?? "default");
 
-/** Moves queued, not-yet-started tasks of an assistant goal to the first pool row that is
+/** Moves queued, not-yet-started tasks of an assistant epic to the first pool row that is
  * eligible now, so work that has not begun does not wait on a limited model. Started tasks keep
  * their model; with no eligible row (or no saved pool) every task is left as it is and waits. */
-export async function repointUnstartedGoalTasks(input: {
+export async function repointUnstartedEpicTasks(input: {
   tasks: Pick<HostTasks, "repointUnstartedTask">;
   selector: AssistantModelSelector | undefined;
   profile: AssistantProfile;
@@ -23,7 +23,7 @@ export async function repointUnstartedGoalTasks(input: {
       !task.sessionId &&
       !task.runId &&
       !workCrewId(task) &&
-      task.goalId?.startsWith("assistant-"),
+      task.epicId?.startsWith("assistant-"),
   );
   if (!unstarted.length || !input.selector) return 0;
   const choice = await input.selector("worker", input.profile);

@@ -10,7 +10,7 @@ const ACTIVE_JOB = `coalesce(json_extract(value,'$.status'),'') NOT IN (${Array.
   (status) => `'${status}'`,
 ).join(",")})`;
 const PROJECT_JOB = "json_extract(value,'$.kind') IS NOT 'quick'";
-const GOAL_ID = "json_extract(value,'$.goalId')";
+const EPIC_ID = "json_extract(value,'$.goalId')";
 const SCHEDULED_JOB = `(${ACTIVE_JOB} OR (${PROJECT_JOB} AND json_type(value,'$.tokensComplete')='false'))`;
 
 export const assistantTables = [
@@ -120,11 +120,11 @@ export class AssistantRepository {
     return rows.map((row) => JSON.parse(row.value) as AssistantJob);
   }
 
-  async projectGoalIds(activeOnly = false): Promise<string[]> {
+  async projectEpicIds(activeOnly = false): Promise<string[]> {
     const rows = await this.store.db
       .prepare(
-        `SELECT DISTINCT ${GOAL_ID} AS goal_id FROM assistant_jobs
-         WHERE deleted_at IS NULL AND ${PROJECT_JOB} AND ${GOAL_ID}<>''
+        `SELECT DISTINCT ${EPIC_ID} AS goal_id FROM assistant_jobs
+         WHERE deleted_at IS NULL AND ${PROJECT_JOB} AND ${EPIC_ID}<>''
            ${activeOnly ? `AND ${SCHEDULED_JOB} AND ${ACTIVE_JOB}` : ""}`,
       )
       .all();
@@ -135,7 +135,7 @@ export class AssistantRepository {
     const filters = {
       queued: "json_extract(value,'$.status')='queued'",
       working: "json_extract(value,'$.status') IN ('planning','running','stalled')",
-      reviewable: `${GOAL_ID}<>'' AND json_extract(value,'$.status') IS NOT 'paused'`,
+      reviewable: `${EPIC_ID}<>'' AND json_extract(value,'$.status') IS NOT 'paused'`,
     };
     return !!(await this.store.db
       .prepare(

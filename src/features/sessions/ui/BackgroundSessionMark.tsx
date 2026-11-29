@@ -25,8 +25,8 @@ export function backgroundOwnerLabel(owner: BackgroundOwner, t: ReturnType<typeo
       return owner.role === "reviewer" ? t("Task review session") : t("Task worker session");
     case "goal":
       return owner.role === "finalReview"
-        ? t("Goal final review session")
-        : t("Goal planning session");
+        ? t("Epic final review session")
+        : t("Epic planning session");
     case "automation":
       return t("Automation session");
     case "steward":

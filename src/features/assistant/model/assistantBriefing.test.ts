@@ -11,7 +11,7 @@ vi.mock("./assistantHostRead", () => ({
     );
     return {
       environmentId: value.environmentId,
-      goals: () => source.request("", "transport.ws.goals.v2", "goals.list", {}, { kind: "local" }),
+      epics: () => source.request("", "transport.ws.epics.v2", "epics.list", {}, { kind: "local" }),
     };
   },
 }));
@@ -26,7 +26,7 @@ import {
 import type { AssistantJob } from "../../../shared/model/host-contracts/assistant";
 const job = {
   id: "job",
-  goalId: "assistant-job",
+  epicId: "assistant-job",
   projectId: "project",
   title: "Retained work",
   status: "waiting",
@@ -34,12 +34,12 @@ const job = {
 } as AssistantJob;
 let environmentId: string,
   plan: Record<string, unknown>,
-  goal: Record<string, unknown>,
+  epic: Record<string, unknown>,
   session: Record<string, any>;
 beforeEach(() => {
   environmentId = "host-original";
   plan = { tasks: [{ id: "one", title: "Original plan" }] };
-  goal = {
+  epic = {
     id: "assistant-job",
     projectIds: ["project"],
     status: "awaiting-approval",
@@ -61,7 +61,7 @@ beforeEach(() => {
   source.request
     .mockReset()
     .mockImplementation(async (_cwd, _cap, method) =>
-      method === "environment.describe" ? { environmentId } : [goal],
+      method === "environment.describe" ? { environmentId } : [epic],
     );
   source.session
     .mockReset()
@@ -69,7 +69,7 @@ beforeEach(() => {
       id === "idle" ? { ...session, session: { id, blocks: [] } } : session,
     );
 });
-it("never resolves Goal or worker approval sources from quick jobs", async () => {
+it("never resolves Epic or worker approval sources from quick jobs", async () => {
   const quick = {
     ...job,
     kind: "quick",
@@ -85,7 +85,7 @@ it("never resolves Goal or worker approval sources from quick jobs", async () =>
         kind: "goal",
         jobId: job.id,
         projectId: "project",
-        goalId: job.goalId,
+        epicId: job.epicId,
         environmentId,
         updatedAt: 10,
         planIdentity: JSON.stringify(plan),
@@ -102,7 +102,7 @@ it("resolves the actual plan and pending provider source instead of assuming the
   expect(result.targets[0]).toMatchObject({
     kind: "goal",
     environmentId,
-    goalId: "assistant-job",
+    epicId: "assistant-job",
     projectId: "project",
   });
   expect(result.targets[1]).toMatchObject({
@@ -114,13 +114,13 @@ it("resolves the actual plan and pending provider source instead of assuming the
   });
   expect(
     source.request.mock.calls.every((call) =>
-      ["environment.describe", "goals.list"].includes(call[2]),
+      ["environment.describe", "epics.list"].includes(call[2]),
     ),
   ).toBe(true);
 });
 it("binds secondary workers and plan approvals to the complete saved job project set", async () => {
   const multi = { ...job, projectIds: ["project", "secondary"] };
-  goal.projectIds = ["project", "secondary"];
+  epic.projectIds = ["project", "secondary"];
   session.projectId = "secondary";
   const result = await findAssistantApprovals([multi]);
   expect(result.targets).toHaveLength(2);
@@ -135,7 +135,7 @@ it("binds secondary workers and plan approvals to the complete saved job project
   );
   await verifyAssistantApproval(worker, [multi]);
   await expect(verifyAssistantApproval(planTarget, [job])).rejects.toThrow("linked job changed");
-  goal.projectIds = ["project", "secondary", "unreviewed"];
+  epic.projectIds = ["project", "secondary", "unreviewed"];
   expect(
     (await findAssistantApprovals([multi])).targets.some((target) => target.kind === "goal"),
   ).toBe(false);
@@ -151,7 +151,7 @@ it("keeps failed metadata reads unknown while retaining other verified targets",
 it("refuses changed Hosts, replaced approval occurrences, changed turns and changed plans even at the same timestamp", async () => {
   const { targets } = await findAssistantApprovals([job]);
   const provider = targets.find((target) => target.kind === "session")!;
-  const goalTarget = targets[0];
+  const epicTarget = targets[0];
   await expect(verifyAssistantApproval(provider, [job])).resolves.toBeUndefined();
   environmentId = "replacement";
   await expect(verifyAssistantApproval(provider, [job])).rejects.toThrow("Host changed");
@@ -161,8 +161,8 @@ it("refuses changed Hosts, replaced approval occurrences, changed turns and chan
   session.session.blocks[0].approval.occurrenceId = "original-occurrence";
   session.runId = "replacement";
   await expect(verifyAssistantApproval(provider, [job])).rejects.toThrow("approval changed");
-  goal.plan = { tasks: [{ id: "one", title: "Different plan" }] };
-  await expect(verifyAssistantApproval(goalTarget, [job])).rejects.toThrow("plan changed");
+  epic.plan = { tasks: [{ id: "one", title: "Different plan" }] };
+  await expect(verifyAssistantApproval(epicTarget, [job])).rejects.toThrow("plan changed");
 });
 it("reports stale, future, missing and unsupported activity as away, never unknown, while retaining the owner's Away and DND override", () => {
   const presence = { state: "present" as const, since: 0, updatedAt: 0 };

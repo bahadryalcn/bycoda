@@ -2772,7 +2772,7 @@ it("seeds a verified global summary once and captures its immutable Host proof f
   const original = assistantHost.request.getMockImplementation()!;
   const thread = {
     id: "global",
-    summary: "Retained owner goals and unresolved choices",
+    summary: "Retained owner epics and unresolved choices",
     summaryProof: {
       id: "saved-summary-proof",
       version: 1,
@@ -3615,7 +3615,7 @@ it.each(["local", "openai"] as const)(
           execute("give_jobs", { jobs: [{ title: brief, request: brief, projectPath: "/a" }] }),
         ).resolves.toMatchObject({ status: "refused" });
         for (const action of [
-          "goals.create",
+          "epics.create",
           "tasks.create",
           "crews.start",
           "automations.runNow",

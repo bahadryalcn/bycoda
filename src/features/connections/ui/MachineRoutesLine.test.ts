@@ -124,8 +124,8 @@ it("lists every address with its kind, source, whether it responds and the one i
   expect(invoke).toHaveBeenCalledWith("remote_machine_route_check", { target: machine.ssh });
   expect(row("100.97.82.0")).toContain("Tailscale · SSH address");
   expect(marks("100.97.82.0")).toContain("No response");
-  expect(row("192.168.2.145")).toContain("Home network · Other address");
-  expect(marks("192.168.2.145")).toContain("In use");
+  expect(row("192.168.2.145")).toContain("Home network · Backup address");
+  expect(row("192.168.2.145")).toContain("In use");
   // Only problems and the address in use carry a mark; a healthy or switched-off row stays quiet.
   expect(marks("192.168.2.145")).not.toContain("Responds");
   expect(row("10.0.0.4")).toContain("Found by the host");
@@ -213,10 +213,42 @@ it("lists an account Quick Tunnel as a Tunnel route found automatically, and mar
   invoke.mockImplementation(answer(withTunnel));
   await render();
   expect(row("calm-river.trycloudflare.com")).toContain("Tunnel · Found automatically");
-  expect(marks("calm-river.trycloudflare.com")).toContain("In use");
-  expect(marks("192.168.2.145")).not.toContain("In use");
+  expect(row("calm-river.trycloudflare.com")).toContain("In use");
+  expect(row("192.168.2.145")).not.toContain("In use");
   // What the account taught cannot be switched off; the host's own addresses keep their switches.
   expect(
     container.querySelector('[data-route="calm-river.trycloudflare.com"] [role="switch"]'),
   ).toBeNull();
+});
+
+it("opens the matching address editor from each saved route", async () => {
+  invoke.mockImplementation(answer(ROUTES));
+  const onEditAddress = vi.fn();
+  await act(async () => root.render(createElement(MachineRoutesLine, { machine, onEditAddress })));
+  const primary = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Edit SSH address"]',
+  );
+  const backup = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Edit backup address"]',
+  );
+  expect(primary?.closest("li")?.dataset.route).toBe("100.97.82.0");
+  expect(backup?.closest("li")?.dataset.route).toBe("192.168.2.145");
+  await act(async () => primary?.click());
+  await act(async () => backup?.click());
+  expect(onEditAddress.mock.calls).toEqual([["target"], ["alternate"]]);
+});
+
+it("offers adding a backup address even when native routes are unavailable", async () => {
+  invoke.mockRejectedValue(new Error("Host unavailable"));
+  const onEditAddress = vi.fn();
+  const primaryOnly = { ...machine, ssh: { ...machine.ssh!, alternate: null } };
+  await act(async () =>
+    root.render(createElement(MachineRoutesLine, { machine: primaryOnly, onEditAddress })),
+  );
+  const add = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Add backup address",
+  );
+  expect(add).toBeDefined();
+  await act(async () => add?.click());
+  expect(onEditAddress).toHaveBeenCalledWith("alternate");
 });

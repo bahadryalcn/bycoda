@@ -11,12 +11,12 @@ import { assistantCriticalApprovalRequired } from "./assistant-permissions";
 
 const PAGE_SIZE = 25;
 
-type SelfCheckPorts = { createGoal?: unknown; replanGoal?: unknown; quickNotes?: unknown };
+type SelfCheckPorts = { createEpic?: unknown; replanEpic?: unknown; quickNotes?: unknown };
 
 /** Host ports a few tools depend on; every other tool has no port of its own to check. */
 export function roomToolPortPresent(ports: SelfCheckPorts, action: string): boolean {
-  if (action === "goals.create") return !!ports.createGoal;
-  if (action === "goals.replan") return !!ports.replanGoal;
+  if (action === "epics.create") return !!ports.createEpic;
+  if (action === "epics.replan") return !!ports.replanEpic;
   if (/^notes\.(create|update|delete)$/.test(action)) return !!ports.quickNotes;
   return true;
 }

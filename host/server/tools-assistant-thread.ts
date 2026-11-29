@@ -55,7 +55,7 @@ export async function handleAssistantThreadTools(
     | "crews"
     | "conversationStewards"
     | "conversationTaskQueue"
-    | "conversationGoals"
+    | "conversationEpics"
     | "conversationProject"
     | "browserRuntime"
     | "workspace"

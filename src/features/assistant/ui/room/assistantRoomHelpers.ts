@@ -1,7 +1,7 @@
 import type { AssistantJob } from "../../../../shared/model/host-contracts/assistant";
 import { formatDate, t } from "../../../../shared/i18n";
 import { assistantRequest as ownerRequest } from "../../model/assistantClient";
-import type { AssistantGoalApprovalTarget } from "../../model/assistantBriefing";
+import type { AssistantEpicApprovalTarget } from "../../model/assistantBriefing";
 import { type AssistantJobDraft } from "../../model/assistantJobs";
 import { type AssistantJobTasksTarget } from "../../model/assistantJobDeletion";
 import type { AssistantAutomationTarget } from "../../model/assistantAutomationReveal";
@@ -20,7 +20,7 @@ export type AssistantViewProps = {
   /** Only pass an identity captured with the displayed Room source. */
   environmentId?: string;
   onOpenSession?: (id: string, environmentId?: string) => void | Promise<void>;
-  onOpenGoal?: (target: AssistantGoalApprovalTarget) => void | Promise<void>;
+  onOpenEpic?: (target: AssistantEpicApprovalTarget) => void | Promise<void>;
   onOpenAutomation?: (target: AssistantAutomationTarget) => void | Promise<void>;
   onReviewJobTasks?: (target: AssistantJobTasksTarget) => void | Promise<void>;
   onOpenProject?: (path: string) => void | Promise<void>;

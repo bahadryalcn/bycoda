@@ -29,7 +29,7 @@ const SURFACES = [
   "features/orchestration/ui/OrchestrationSidebarAgents.tsx",
   "features/inbox/ui/CheckEvidence.tsx",
   "features/automations/ui/TriggerEditor.tsx",
-  "features/tasks/ui/GoalCard.tsx",
+  "features/tasks/ui/EpicCard.tsx",
 ];
 
 const FRAGMENTS = [

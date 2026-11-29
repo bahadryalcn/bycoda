@@ -61,7 +61,7 @@ it("declares exactly the 18 Native workspace methods (four report methods are a 
   for (const method of [
     "workspaces.cleanup.apply",
     "nativeish.method",
-    "goals.final-review.recheck",
+    "epics.final-review.recheck",
     "constructor",
   ])
     expect(nativeDesktopMethod(method)).toBe(false);

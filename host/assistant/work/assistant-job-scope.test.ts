@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HostSession } from "../../../src/features/connections/model/protocol";
 import type { AssistantJob } from "../../../src/shared/model/host-contracts/assistant";
-import type { HostGoals } from "../../goals/goals";
+import type { HostEpics } from "../../epics/epics";
 import type { HostTasks } from "../../tasks/tasks";
 import { HostStore } from "../../store";
 import { assistantExecutionPorts } from "../core/assistant-runtime";
@@ -16,7 +16,7 @@ afterEach(async () => {
   for (const close of cleanups.splice(0).reverse()) await close();
 });
 
-/** A job whose saved ids still name `stale`, a session of a task the goal no longer has. */
+/** A job whose saved ids still name `stale`, a session of a task the epic no longer has. */
 async function fixture() {
   const dir = mkdtempSync(join(tmpdir(), "bycoda-assistant-scope-"));
   const store = new HostStore(join(dir, "host.db"));
@@ -46,7 +46,7 @@ async function fixture() {
   const job = {
     id: "job",
     kind: "project",
-    goalId: "assistant-job",
+    epicId: "assistant-job",
     projectId: project.id,
     projectIds: [project.id],
     sessionIds: ["stale", "planner", "foreign", "worker"],
@@ -72,17 +72,17 @@ async function fixture() {
     "task",
     JSON.stringify({
       id: "task",
-      goalId: "assistant-job",
+      epicId: "assistant-job",
       projectId: project.id,
       sessionId: "worker",
       reviewer: { sessionId: "foreign" },
     }),
   );
-  const ports = assistantExecutionPorts(store, {} as HostGoals, {} as HostTasks);
+  const ports = assistantExecutionPorts(store, {} as HostEpics, {} as HostTasks);
   return { store, job, project, ports };
 }
 
-it("marks the sessions the goal still references and skips ids kept only as provenance", async () => {
+it("marks the sessions the epic still references and skips ids kept only as provenance", async () => {
   const { store, job, project, ports } = await fixture();
   // The scope check itself is unchanged: the stale id does not belong and the store refuses it.
   expect(await assistantJobSessionBelongs(store, job, "stale", project.id)).toBe(false);

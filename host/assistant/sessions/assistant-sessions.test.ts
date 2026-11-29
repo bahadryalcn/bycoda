@@ -22,9 +22,9 @@ async function detachable(f: Awaited<ReturnType<typeof setup>>) {
     "CREATE TABLE IF NOT EXISTS goals(id TEXT PRIMARY KEY,value TEXT NOT NULL)",
   );
   await f.store.db.prepare("INSERT OR REPLACE INTO goals(id,value) VALUES(?,?)").run(
-    job.goalId,
+    job.epicId,
     JSON.stringify({
-      id: job.goalId,
+      id: job.epicId,
       leadProjectId: "project",
       projectIds: ["project"],
       taskIds: [],
@@ -67,7 +67,7 @@ it("refuses stale or foreign withdrawals without fencing the current worker", as
   await expect(f.managed.detach(job.id, "foreign-session", job.version)).rejects.toThrow(
     "not started",
   );
-  await f.store.db.prepare("DELETE FROM goals WHERE id=?").run(job.goalId);
+  await f.store.db.prepare("DELETE FROM goals WHERE id=?").run(job.epicId);
   await expect(f.managed.detach(job.id, "owned", job.version)).rejects.toThrow("canonical");
   await f.nudge();
   expect(f.sent).toHaveLength(1);
@@ -147,8 +147,8 @@ async function setup(overrides: Partial<AssistantSessionPorts> = {}) {
   await store.ready;
   const corePorts = {
     listProjects: async () => [{ id: "project", path: dir, name: "Project" }],
-    createGoal: async ({ job }: { job: { id: string } }) => ({ goalId: `assistant-${job.id}` }),
-    goalStatus: async () => ({
+    createEpic: async ({ job }: { job: { id: string } }) => ({ epicId: `assistant-${job.id}` }),
+    epicStatus: async () => ({
       status: "running" as const,
       taskIds: ["task"],
       sessionIds: ["owned"],

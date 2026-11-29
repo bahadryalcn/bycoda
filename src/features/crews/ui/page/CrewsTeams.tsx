@@ -52,6 +52,7 @@ export function CrewsTeams({
       <EmptyState
         context="page"
         kind="empty"
+        illustration="no-team"
         title={t("No crews yet")}
         description={t("A crew is a team of members that works on a task together.")}
         action={{

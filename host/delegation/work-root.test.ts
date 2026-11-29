@@ -35,13 +35,13 @@ describe("delegation originating Work allowance", () => {
 
   it("recovers legacy task allowance from immutable accepted ledger", async () => {
     const store = fixture({
-      ledger: { taskId: "original", parentTaskId: "outer", goalId: "goal" },
+      ledger: { taskId: "original", parentTaskId: "outer", epicId: "goal" },
     });
     expect(await delegationWorkRoot(store, "parent", "parent-turn")).toBe("task:original");
     expect(await delegationBudgetScope(store, "parent", "parent-turn")).toEqual({
       taskId: "original",
       parentTaskId: "outer",
-      goalId: "goal",
+      epicId: "goal",
     });
   });
 

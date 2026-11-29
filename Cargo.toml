@@ -24,3 +24,7 @@ thiserror = "2"
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# The app crate is recompiled on every release; one unit left its codegen single-threaded.
+[profile.release.package.bycoda]
+codegen-units = 16

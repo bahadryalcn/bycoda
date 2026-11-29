@@ -48,9 +48,26 @@ async function fixture() {
       ? { status: "succeeded", result: "Answer" }
       : { status: "running", result: "" },
   );
-  const create = () => new AgentCommunication({ directory, records, deliver, inspect, result });
+  // The light status read follows `result` by default, so tests that drive `result` drive both.
+  const status = vi.fn(async (record: DelegationRecord) => ({
+    record,
+    status: (await result(record)).status,
+  }));
+  /** Child session save counters; a test moves one to stand for a save of that child. */
+  const versions = new Map<string, number>();
+  const sessionVersion = (sessionId: string) => versions.get(sessionId) ?? 0;
+  const create = () =>
+    new AgentCommunication({
+      directory,
+      records,
+      deliver,
+      inspect,
+      result,
+      status,
+      sessionVersion,
+    });
   const communication = create();
-  return { communication, create, records, deliver, inspect, result, directory };
+  return { communication, create, records, deliver, inspect, result, status, versions, directory };
 }
 
 it("lets a child discover and contact its sibling without parent relaying", async () => {
@@ -181,6 +198,37 @@ it("notifies the parent once per opted-in child turn and does not wake on runnin
   await f.records.patch("a", { childRunId: "turn-two" });
   await f.create().tick();
   expect(f.deliver).toHaveBeenCalledTimes(2);
+});
+
+it("reads a notified child again only after that child saves", async () => {
+  const f = await fixture();
+  for (const id of ["a", "b"])
+    await f.records.patch(id, { notifyOnCompletion: true, childRunId: `turn-${id}` });
+  f.status.mockImplementation(async (record) => ({ record, status: "succeeded" }));
+  await f.communication.tick();
+  expect(f.deliver).toHaveBeenCalledTimes(2);
+
+  // Store commits from other sessions wake the tick; settled children cost no reads.
+  f.status.mockClear();
+  f.result.mockClear();
+  for (let wake = 0; wake < 100; wake++) await f.communication.tick();
+  expect(f.status).not.toHaveBeenCalled();
+  expect(f.result).not.toHaveBeenCalled();
+
+  // After a restart the receipt answers without loading the transcript.
+  await f.create().tick();
+  expect(f.status).toHaveBeenCalledTimes(2);
+  expect(f.result).not.toHaveBeenCalled();
+  expect(f.deliver).toHaveBeenCalledTimes(2);
+
+  // An owner follow-up saves the child: it is checked again and its new turn reported.
+  f.status.mockClear();
+  f.versions.set("child-a", 1);
+  await f.records.patch("a", { childRunId: "turn-a2" });
+  await f.communication.tick();
+  expect(f.status).toHaveBeenCalledOnce();
+  expect(f.deliver).toHaveBeenCalledTimes(3);
+  expect(f.deliver.mock.calls[2]![0].text).toContain("(a)");
 });
 
 it("says in each completion how many of the group's background runs have finished", async () => {

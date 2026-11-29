@@ -289,11 +289,26 @@
   container: activity-dock / inline-size;
 }
 
-/* The composer notice stack already scrolls. A nested scroller traps the wheel
-   at its edges while the stack can still be clipping the first or last rows. */
+/* The dock shrinks to the composer notice stack and its rows scroll inside it. A glass
+   surface that runs past the stack's scroll clip blurs pixels from beyond the clip (the
+   composer edge below), which flickers as a light band while the rows repaint. */
+[data-composer-notices] > .activity-dock-root {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 1;
+  min-block-size: 2rem;
+}
+[data-composer-notices] .activity-dock {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+}
 [data-composer-notices] .activity-dock-list {
   max-block-size: none;
-  overflow: clip visible;
+  min-block-size: 0;
+  /* At the list's ends the wheel passes on to the stack, so a stack that also scrolls
+     never traps it. */
+  overscroll-behavior: auto;
 }
 /* The dock lists the session's subagents; the composer's own subagent control steps aside. */
 [data-composer]:has([data-dock-subagents]) [data-composer-subagents-trigger] {

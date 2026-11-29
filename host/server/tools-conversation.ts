@@ -15,7 +15,7 @@ import {
   callFileConversationTool,
   isFileConversationTool,
 } from "../conversation/conversation-file-tools";
-import { isGoalWriteTool } from "../conversation/conversation-goal-tools";
+import { isEpicWriteTool } from "../conversation/conversation-epic-tools";
 import {
   conversationExternalMcp,
   isExternalMcpTool,
@@ -102,7 +102,7 @@ export async function dispatchConversationTools(
     | "conversationStewards"
     | "conversationTaskQueue"
     | "conversationDelegation"
-    | "conversationGoals"
+    | "conversationEpics"
     | "conversationSecrets"
     | "mcpHub"
     | "pullRequestWatchTools"
@@ -293,8 +293,8 @@ export async function dispatchConversationTools(
           boundPrincipal,
           async () => !!(await dependencies.conversationAccess.principalForToken(request.token)),
         );
-      else if (isGoalWriteTool(action))
-        request.result = await dependencies.conversationGoals.call(
+      else if (isEpicWriteTool(action))
+        request.result = await dependencies.conversationEpics.call(
           action,
           args,
           boundPrincipal,

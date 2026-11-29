@@ -1702,7 +1702,7 @@ function NoteDetail({
     return (
       <EmptyState
         context="page"
-        illustration="inbox-empty"
+        illustration="select-item"
         title={t("Select a note")}
         description={t("Pick a note from the list, or create a new one.")}
         className="min-w-0 flex-1"

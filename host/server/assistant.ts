@@ -35,7 +35,7 @@ export async function createAssistantRuntime(
   dependencies: Pick<
     ServerBindings,
     | "engine"
-    | "goals"
+    | "epics"
     | "tasks"
     | "hostNotes"
     | "automations"
@@ -90,7 +90,7 @@ export async function createAssistantRuntime(
     dependencies.engine.sessionStoreWrite(id, write);
   const assistantPorts = assistantExecutionPorts(
     dependencies.engine.store,
-    dependencies.goals,
+    dependencies.epics,
     dependencies.tasks,
     () => dependencies.hostNotes,
     () => dependencies.automations,
@@ -124,7 +124,7 @@ export async function createAssistantRuntime(
   const roomChildren = new RoomAutomationChildren(dependencies.engine.store, () => ({
     engine: dependencies.engine,
     tasks: dependencies.tasks,
-    goals: dependencies.goals,
+    epics: dependencies.epics,
     automations: dependencies.automations,
     get terminals() {
       return dependencies.terminals;
@@ -156,8 +156,8 @@ export async function createAssistantRuntime(
     (id) => assistant.threadBinding(id),
   );
   await assistant.ready;
-  dependencies.tasks.assistantGoalAdmission = async (goalId) =>
-    (await roomChildren.goalAllowed(goalId)) && (await assistant.autonomousJobAllowed(goalId));
+  dependencies.tasks.assistantEpicAdmission = async (epicId) =>
+    (await roomChildren.epicAllowed(epicId)) && (await assistant.autonomousJobAllowed(epicId));
   dependencies.tasks.assistantTaskAdmission = async (task) =>
     (await roomChildren.taskAllowed(task)) && (await assistant.ownedTaskAllowed(task));
   dependencies.automations.roomParentAdmission = (automation, run) =>
@@ -182,7 +182,7 @@ export async function createAssistantRuntime(
       await stopAssistantOwnedWork(
         dependencies.engine.store,
         dependencies.tasks,
-        dependencies.goals,
+        dependencies.epics,
         dependencies.automations,
       );
     } catch (error) {
@@ -231,11 +231,11 @@ export async function createAssistantRuntime(
       (!(await roomChildren.taskAllowed(task)) || !(await assistant.ownedTaskAllowed(task)))
     )
       throw new AssistantTurnPolicyDeferredError();
-    const goalId =
-      task?.goalId ?? (await dependencies.goals.list()).find((goal) => goal.id === authorId)?.id;
+    const epicId =
+      task?.epicId ?? (await dependencies.epics.list()).find((epic) => epic.id === authorId)?.id;
     if (
-      goalId &&
-      (!(await roomChildren.goalAllowed(goalId)) || !(await assistant.autonomousJobAllowed(goalId)))
+      epicId &&
+      (!(await roomChildren.epicAllowed(epicId)) || !(await assistant.autonomousJobAllowed(epicId)))
     )
       throw new AssistantTurnPolicyDeferredError();
   };

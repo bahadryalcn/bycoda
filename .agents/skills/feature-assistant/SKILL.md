@@ -1,11 +1,11 @@
 ---
 name: feature-assistant
-description: Use when changing Assistant Room, jobs, Chief and presence. Not for task execution; see feature-tasks-goals.
+description: Use when changing Assistant Room, jobs, Chief and presence. Not for task execution; see feature-tasks-epics.
 ---
 
 # Assistant
 
-Own Assistant Room, profile, supervision, memory and delivery across `src/features/assistant/` and `host/assistant/`, with native presence and control adapters. Mobile Room belongs to the nested mobile repository; [voice](../feature-voice/SKILL.md), [tasks](../feature-tasks-goals/SKILL.md) and [Host](../feature-host-runtime/SKILL.md) retain their execution contracts.
+Own Assistant Room, profile, supervision, memory and delivery across `src/features/assistant/` and `host/assistant/`, with native presence and control adapters. Mobile Room belongs to the nested mobile repository; [voice](../feature-voice/SKILL.md), [tasks](../feature-tasks-epics/SKILL.md) and [Host](../feature-host-runtime/SKILL.md) retain their execution contracts.
 
 Model order, pools, role bindings and delegation defaults belong to [model routing](../feature-model-routing/SKILL.md) in Settings > Models > Automatic models. Feature choices resolve at run start; existing running sessions keep their concrete model.
 
@@ -30,7 +30,7 @@ Model order, pools, role bindings and delegation defaults belong to [model routi
 - Room threads are project-independent. Effects retain original Host, registered thread, live window issuer and exact target across waits; labels/aliases never replace identity.
 - Profiles, names, rules, quoted preferences and sockets grant no approval authority. Report, jobs, Chief, manual sessions and reviewers retain separate write owners.
 - Persist intent before dispatch; retain drafts, in-flight operations and unknown delivery across reconnect/restart. Never replay uncertain effects under a fresh ID.
-- Chief admission requires saved Chief mode. Jobs own only exact job goals and durable session links; original provider, cwd, run and authority generation survive awaits.
+- Chief admission requires saved Chief mode. Jobs own only exact job epics and durable session links; original provider, cwd, run and authority generation survive awaits.
 - Withdrawal fences supervision across restart without stopping canonical workers or erasing authorship. Deletion and restoration retain exact task/run review boundaries.
 - Owner choices are data, never approval. Keep source/version/prompt/options, request identity, whole-question postponement and lost-acknowledgement recovery.
 - Budgets reserve local capacity; missing usage is incomplete. Separate manual and assistant holds; priority grants no bypass/preemption and keep-awake remains opt-in.

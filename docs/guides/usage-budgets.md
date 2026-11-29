@@ -59,7 +59,7 @@ order (Settings > Models) that is not skipped and is not on the limited account.
 switch appears in the conversation and Continue is sent on the new target. When
 nothing is available, the notice stays and **Resume at reset** still applies.
 Limits restored at launch are not switched. Conversations running through a Host use
-the setting saved on that computer. Tasks, goals, crews, stewards, automations and
+the setting saved on that computer. Tasks, epics, crews, stewards, automations and
 Assistant work keep their own limit handling and never switch through this setting.
 
 The model picker, workspace footer and Usage & limits use the same account
