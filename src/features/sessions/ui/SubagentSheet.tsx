@@ -832,7 +832,11 @@ function SubagentTrail({
     >
       <div data-chat-column className="mx-auto flex w-full min-w-0 flex-col gap-1 px-4 py-3">
         {historySlot ? (
-          <div ref={historySlot} data-subagent-history className="flex flex-col gap-1 empty:hidden" />
+          <div
+            ref={historySlot}
+            data-subagent-history
+            className="flex flex-col gap-1 empty:hidden"
+          />
         ) : null}
         {prompt ? <PromptCard prompt={prompt} /> : null}
         {subagents.length > 0 ? (

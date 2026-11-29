@@ -1,13 +1,13 @@
-import { projectDisplayNameFrom, useProjectLabels } from "../../../projects/model/projectNames";
-import { useTabGroupLogos } from "../../../projects/hooks/useTabGroupLogos";
-import { ProjectOptionIcon } from "../../../projects/ui/ProjectOptionIcon";
+import { projectDisplayNameFrom, useProjectLabels } from "../../../projects/public/projectNames";
+import { useTabGroupLogos } from "../../../projects/public/useTabGroupLogos";
+import { ProjectOptionIcon } from "../../../projects/public/ProjectOptionIcon";
 import {
   resolveTabGroupColor,
   resolveTabGroupMascot,
   useTabGroupColors,
   useTabGroupCustomColors,
   useTabGroupMascots,
-} from "../../../workspace/model/tabGroups";
+} from "../../../workspace/public/tabGroups";
 import { t, useLocale } from "../../../../shared/i18n";
 import { projectKey, projectName } from "../../../../shared/lib/paths";
 import { HARNESS_TITLE } from "../../../../shared/model/harnessIdentity";

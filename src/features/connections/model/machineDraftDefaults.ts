@@ -117,7 +117,8 @@ export function machineDraftConfiguration(input: {
   sticky: { harness: HarnessId; model: string } | null;
 }): MachineDraftConfiguration | undefined {
   let document = input.document;
-  const folder = input.hostPath && input.hostPath !== "~" ? machinePathKey(input.hostPath) : undefined;
+  const folder =
+    input.hostPath && input.hostPath !== "~" ? machinePathKey(input.hostPath) : undefined;
   if (folder && input.projectKey && !document.projects[folder]) {
     const earlier = ProjectProviderSettingsSchema.safeParse(
       loadOwnProjectProviderSettings(input.projectKey),

@@ -13,7 +13,8 @@ import { productProviderDefaults } from "./productProviderDefaults";
  * (a test keeps the two equal).
  */
 export function machinePathKey(path: string): string {
-  const windows = /^[A-Za-z]:[\\/]/.test(path) || /^[A-Za-z]:$/.test(path) || /^(\\\\|\/\/)/.test(path);
+  const windows =
+    /^[A-Za-z]:[\\/]/.test(path) || /^[A-Za-z]:$/.test(path) || /^(\\\\|\/\/)/.test(path);
   const slashed = windows ? path.replace(/\\/g, "/") : path;
   const trimmed = slashed.replace(/\/+$/, "") || "/";
   return windows ? trimmed.toLowerCase() : trimmed;

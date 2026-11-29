@@ -683,9 +683,10 @@ test("skill panels match the composer and keep their actions visible", async ({ 
       const list = page.getByRole("listbox", { name: "Commands and skills" });
       const create = page.getByRole("button", { name: "New skill", exact: true });
       await expect(list).toBeVisible();
-      await expect(create).toBeVisible();
+      // The picker only picks: skill creation lives on the Skills page.
+      await expect(create).toHaveCount(0);
       await list.getByRole("option").last().scrollIntoViewIfNeeded();
-      await expect(create).toBeInViewport({ ratio: 1 });
+      await expect(list.getByRole("option").last()).toBeInViewport({ ratio: 1 });
       await page.keyboard.type("ui-u");
       await capture(page, `skill-picker-${light ? "light" : "dark"}-${width}`);
       const options = list.getByRole("option");
@@ -694,7 +695,6 @@ test("skill panels match the composer and keep their actions visible", async ({ 
       await expect(options.first()).toContainText("/group-interface-design");
       await expect(options.first()).toHaveAttribute("aria-selected", "true");
       await expect(options.nth(1)).toContainText("/ui-ux-pro-max");
-      await expect(create).toHaveAttribute("data-button-variant", "secondary");
       const panel = list.locator("xpath=ancestor::*[@data-popover-side][last()]");
       await checkMaterial(panel);
       await expect
@@ -802,9 +802,11 @@ for (const light of [true, false])
       expect(optionsBox.height).toBeCloseTo(micBox.height);
       expect(optionsBox.width).toBeLessThan(micBox.width);
       expect(stopBox.x).toBeGreaterThan(optionsBox.x + optionsBox.width);
-      expect(
-        await group.evaluate((element) => getComputedStyle(element, "::after").display),
-      ).not.toBe("none");
+      // The transparent group draws no outline: ghost segments sit directly on the composer.
+      await expect(group).toHaveAttribute("data-surface", "transparent");
+      expect(await group.evaluate((element) => getComputedStyle(element, "::after").display)).toBe(
+        "none",
+      );
 
       await microphone.focus();
       await page.keyboard.press("Tab");

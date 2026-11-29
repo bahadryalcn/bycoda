@@ -87,9 +87,9 @@ it("keeps the newest samples within the stored cap and filters reads", async () 
   expect(all.samples[0].at).toBe(NOW - count + 10);
   expect(all.samples.at(-1)!.at).toBe(NOW - 1);
   const weekly = await store.read({ kinds: ["weekly"], accounts: ["codex:b"] });
-  expect(weekly.samples.every((entry) => entry.kind === "weekly" && entry.account === "codex:b")).toBe(
-    true,
-  );
+  expect(
+    weekly.samples.every((entry) => entry.kind === "weekly" && entry.account === "codex:b"),
+  ).toBe(true);
   const recent = await store.read({ sinceMs: NOW - 5 });
   expect(recent.samples.map((entry) => entry.at)).toEqual([NOW - 4, NOW - 3, NOW - 2, NOW - 1]);
 });

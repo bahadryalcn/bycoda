@@ -396,7 +396,10 @@ export function replaceMachineProjectProviderEntries(next: Stored): void {
 }
 
 /** Replaces one entry as another machine keeps it (that machine's project defaults). */
-export function replaceProjectProviderEntry(key: string, value: ProjectProviderSettings | undefined) {
+export function replaceProjectProviderEntry(
+  key: string,
+  value: ProjectProviderSettings | undefined,
+) {
   const all = { ...readAll() };
   const entry = value ? normalize(value) : {};
   if (JSON.stringify(all[key] ?? {}) === JSON.stringify(entry)) return;

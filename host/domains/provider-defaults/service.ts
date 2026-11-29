@@ -1,18 +1,23 @@
 import * as dto from "../../../src/shared/model/host-contracts/provider-defaults";
-import {
-  readProviderDefaults,
-  saveProviderDefaults,
-  type ProviderDefaultsStore,
-} from "../../provider-defaults/storage";
 import { assertDomainAuthority, type HostDomainContext } from "../context";
 
+type ProviderDefaultsPorts = {
+  read(): Promise<dto.ProviderDefaultsState>;
+  save(
+    document: dto.MachineProviderDefaults,
+    expectedVersion: number,
+    savedBy: string,
+    authorize: () => Promise<void>,
+  ): Promise<dto.ProviderDefaultsState>;
+};
+
 /** Only authenticated device-owner transports register this domain; no conversation tool route. */
-export function createProviderDefaultsDomainService(store: ProviderDefaultsStore) {
+export function createProviderDefaultsDomainService(ports: ProviderDefaultsPorts) {
   return {
     async get(raw: unknown, context: HostDomainContext) {
       dto.ProviderDefaultsGetParamsSchema.parse(raw);
       await assertDomainAuthority(context);
-      const state = await readProviderDefaults(store);
+      const state = await ports.read();
       await assertDomainAuthority(context);
       return { state };
     },
@@ -24,12 +29,8 @@ export function createProviderDefaultsDomainService(store: ProviderDefaultsStore
       )
         throw new Error("Too many project provider settings.");
       await assertDomainAuthority(context);
-      const state = await saveProviderDefaults(
-        store,
-        input.document,
-        input.expectedVersion,
-        input.savedBy,
-        () => assertDomainAuthority(context),
+      const state = await ports.save(input.document, input.expectedVersion, input.savedBy, () =>
+        assertDomainAuthority(context),
       );
       return { state };
     },

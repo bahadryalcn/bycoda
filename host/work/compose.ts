@@ -236,7 +236,10 @@ export async function composeWork(
     const saved = (await ports.store.db
       .prepare("SELECT value FROM metadata WHERE key=?")
       .get(receipt)) as { value: string } | undefined;
-    if (!saved || (JSON.parse(String(saved.value)) as { fingerprint?: string }).fingerprint !== fingerprint)
+    if (
+      !saved ||
+      (JSON.parse(String(saved.value)) as { fingerprint?: string }).fingerprint !== fingerprint
+    )
       throw new Error("This request ID was already used for different work.");
   });
   const exists = () =>

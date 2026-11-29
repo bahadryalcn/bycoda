@@ -1380,7 +1380,9 @@ export function FileEditor({
       tooltip={t("Open in Chrome")}
       disabled={openingChrome || isRemoteProjectPath(path)}
       disabledReason={
-        isRemoteProjectPath(path) ? t("Open in Chrome is available for local HTML files.") : undefined
+        isRemoteProjectPath(path)
+          ? t("Open in Chrome is available for local HTML files.")
+          : undefined
       }
       loading={openingChrome}
       onClick={() => void goLive()}

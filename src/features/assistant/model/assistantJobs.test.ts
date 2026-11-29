@@ -259,6 +259,32 @@ it("preserves all projects and the exact receipt on an uncertain retry without c
     batch.start([{ ...rows[0], projectId: "b", projectIds: ["b", "a"] }]),
   ).rejects.toThrow("Keep the original");
 });
+it("accepts a lost automation receipt whose saved action has a different key order", async () => {
+  const row = {
+    ...rows[0],
+    kind: "quick" as const,
+    quickAction: { ...automationAction },
+  };
+  let saved: any;
+  const request = vi.fn(async (input: any): Promise<any> => {
+    if (input.op === "snapshot") return { snapshot: { jobs: saved ? [saved] : [] } };
+    const { kind: _kind, ...rest } = input.quickAction;
+    saved = {
+      ...input,
+      id: "quick",
+      projectId: "a",
+      projectIds: ["a"],
+      status: "done",
+      quickAction: { ...rest, kind: "automation" },
+      quickResult: { automationId: "automation" },
+    };
+    throw new Error("Lost automation receipt");
+  });
+  const batch = new AssistantJobBatch(request);
+  await expect(batch.start([row])).rejects.toThrow("Lost automation receipt");
+  expect(await batch.start([row])).toHaveLength(1);
+  expect(request.mock.calls.filter(([input]) => input.op === "jobs.create")).toHaveLength(1);
+});
 it("checks complete prior receipt scope and prevents invalid or oversized batches before any dispatch", async () => {
   const request = vi.fn(async (): Promise<any> => ({
     snapshot: { jobs: [{ ...rows[0], projectIds: ["a"], id: "prior" }] },

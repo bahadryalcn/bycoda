@@ -174,9 +174,9 @@ export function ChangeList({ files, view, ...rest }: ChangeRowProps) {
     // ancestors there (a resize includes content inserted later) and their preceding siblings.
     // Observe those sizes instead of forcing layout every render.
     const observer = new ResizeObserver(measure);
-    for (let element: Element | null = list; element && element !== scroller; ) {
+    for (let element: Element | null = list; element && element !== scroller;) {
       observer.observe(element);
-      for (let sibling = element.previousElementSibling; sibling; ) {
+      for (let sibling = element.previousElementSibling; sibling;) {
         observer.observe(sibling);
         sibling = sibling.previousElementSibling;
       }

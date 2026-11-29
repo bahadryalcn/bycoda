@@ -614,7 +614,10 @@ export const CONVERSATION_TOOLS = {
             "mode",
           ]),
           object(
-            { type: { const: "textSize" }, size: { enum: ["small", "default", "large", "extraLarge"] } },
+            {
+              type: { const: "textSize" },
+              size: { enum: ["small", "default", "large", "extraLarge"] },
+            },
             ["type", "size"],
           ),
           object({ type: { const: "fold" }, posture: { enum: ["closed", "half-open", "open"] } }, [

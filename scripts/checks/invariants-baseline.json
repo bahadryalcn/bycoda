@@ -1524,6 +1524,9 @@
       "bycoda/effect-names-its-sync": 4,
       "jsx-a11y/no-static-element-interactions": 1
     },
+    "src/features/sessions/ui/SessionProviderGoal.tsx": {
+      "bycoda/transcript-row-trigger": 1
+    },
     "src/features/sessions/ui/SessionReview.tsx": {
       "bycoda/compiler-owns-memo": 1,
       "bycoda/effect-names-its-sync": 3,

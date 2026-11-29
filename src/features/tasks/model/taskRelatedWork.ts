@@ -16,8 +16,7 @@ export function isSubordinateTask(
   all: readonly Placed[],
   epicKeys?: ReadonlySet<string>,
 ): boolean {
-  if (task.epicId && (!epicKeys || epicKeys.has(epicKey(task.machineId, task.epicId))))
-    return true;
+  if (task.epicId && (!epicKeys || epicKeys.has(epicKey(task.machineId, task.epicId)))) return true;
   const runId = task.crewRunId;
   if (!runId) return false;
   return all.some((other) => other.machineId === task.machineId && other.crewExecutionId === runId);

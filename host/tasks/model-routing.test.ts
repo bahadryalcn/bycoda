@@ -86,10 +86,10 @@ async function fixture() {
   const tasks = new HostTasks(store, engine, () => now);
   const epics = new HostEpics(store, engine, tasks, () => now);
   const stewards = new HostStewards(store, engine, tasks, () => now);
-  await Promise.all([tasks.ready, epics.ready, stewards.ready]);
+  // Production binds a steward to its project-scan automation, which owns the schedule.
   const automations = new HostAutomations(store, engine, () => now);
   automations.bindTasks(tasks);
-  await stewards.bindAutomations(automations);
+  await Promise.all([tasks.ready, epics.ready, stewards.bindAutomations(automations)]);
   const input = (extra: Record<string, unknown> = {}) => ({
     id: "item",
     title: "Routing work",
@@ -113,6 +113,7 @@ async function fixture() {
   cleanups.push(async () => {
     for (const turn of turns) turn.finish();
     await stewards.close();
+    await automations.close();
     await engine.close();
     await tasks.close();
     await store.close();

@@ -114,7 +114,7 @@ for (const width of [800, 1280])
         "64px",
       );
       const groups = page.locator(".device-panel-rail > .device-panel-group");
-      await expect(groups).toHaveCount(3);
+      await expect(groups).toHaveCount(5);
       expect(await groups.nth(1).evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("1px");
       await page.screenshot({ path: testInfo.outputPath("rail.png"), animations: "disabled" });
       await page.evaluate(() => {

@@ -1,5 +1,8 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { subscribeRemoteConnections } from "../../connections/public/remoteHealth";
+import {
+  readRemoteConnection,
+  subscribeRemoteConnections,
+} from "../../connections/public/remoteHealth";
 import {
   loadProjectRepositories,
   loadSeparatedProjects,
@@ -32,7 +35,10 @@ export function useProjectLinks(recents: readonly RecentProject[]): ProjectLinks
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keeps the saved repository identities in step with each project's git remote, read again when the rail's projects change and when a machine connects, since only then can it be asked.
   useEffect(() => {
     const refresh = () => {
-      refreshProjectRepositories(pathList ? pathList.split("\n") : []).catch(() => undefined);
+      refreshProjectRepositories(
+        pathList ? pathList.split("\n") : [],
+        (machine) => readRemoteConnection(machine).status === "connected",
+      ).catch(() => undefined);
     };
     refresh();
     return subscribeRemoteConnections(refresh);

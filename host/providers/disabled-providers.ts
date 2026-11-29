@@ -8,9 +8,7 @@ export function parseDisabledProviders(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
   return [
     ...new Set(
-      raw.filter(
-        (id): id is string => typeof id === "string" && /^[a-z][a-z0-9-]{0,39}$/.test(id),
-      ),
+      raw.filter((id): id is string => typeof id === "string" && /^[a-z][a-z0-9-]{0,39}$/.test(id)),
     ),
   ].slice(0, MAX_IDS);
 }

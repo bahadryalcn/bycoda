@@ -2578,7 +2578,9 @@ for (const theme of ["light", "dark"]) {
       const selectedBox = (await selected.boundingBox())!;
       const actionsBox = (await actions.boundingBox())!;
       // The newly selected tab is scrolled fully into the strip (sub-pixel tolerance).
-      expect(selectedBox.x + selectedBox.width).toBeLessThanOrEqual(stripBox.x + stripBox.width + 1);
+      expect(selectedBox.x + selectedBox.width).toBeLessThanOrEqual(
+        stripBox.x + stripBox.width + 1,
+      );
       expect(selectedBox.x).toBeGreaterThanOrEqual(stripBox.x - 1);
       expect(stripBox.x + stripBox.width).toBeLessThanOrEqual(actionsBox.x + 1);
       // A vertical wheel moves the strip sideways.

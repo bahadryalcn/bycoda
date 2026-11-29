@@ -7,7 +7,6 @@ import { errorText } from "../../../shared/lib/errors";
 import { StatusDot } from "../../../shared/ui/StatusDot";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Button } from "../../../shared/ui/Button";
-import { Badge } from "../../../shared/ui/Badge";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Select } from "../../../shared/ui/Select";
 import { Switch } from "../../../shared/ui/Switch";
@@ -238,11 +237,7 @@ function MachineRouteDetails({ machine, onEditAddress, busy }: RouteDetailsProps
                 </Text>
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                {inUse ? (
-                  <Badge size="xs" tone="accent">
-                    {t("In use")}
-                  </Badge>
-                ) : null}
+                {inUse ? <StatusDot tone="accent" label={t("In use")} /> : null}
                 {route.enabled && reachable === false ? (
                   <StatusDot tone="warning" label={t("No response")} />
                 ) : null}

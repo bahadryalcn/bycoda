@@ -5,7 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { QueuedMessageEditDialog } from "./QueuedMessageEditDialog";
 import { visibleSessionTestText } from "./sessionUiTestText";
-import { extractChatCitations, withChatCitations, type ComposerCitation } from "../model/chatCitation";
+import {
+  extractChatCitations,
+  withChatCitations,
+  type ComposerCitation,
+} from "../model/chatCitation";
 import { CITATION_CLIPBOARD_TYPE } from "../model/citationTokens";
 
 let container: HTMLDivElement;

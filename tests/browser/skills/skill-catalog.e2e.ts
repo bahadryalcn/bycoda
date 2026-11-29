@@ -166,6 +166,8 @@ for (const theme of ["light", "dark"])
         .getByRole("button", { name: /project-guide/ })
         .first()
         .click();
+      // Skill preview reopens read-only; switch to Split to reach the retained draft.
+      await page.getByRole("radio", { name: "Split", exact: true }).click();
       await expect(page.locator(".cm-content")).toContainText("Retain shared-frame draft.");
     });
   }

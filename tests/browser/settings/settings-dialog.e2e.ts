@@ -65,7 +65,7 @@ for (const theme of ["light", "dark"] as const) {
       );
       await page.getByTestId("open-settings").click();
       const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
-      await dialog.getByRole("tab", { name: "Background work", exact: true }).click();
+      await dialog.getByRole("tab", { name: "Automatic models", exact: true }).click();
       const heading = dialog.getByRole("heading", { name: "Model priority" });
       const prepare = dialog.getByRole("button", { name: "Set up with rules" });
       const plan = dialog.getByRole("button", { name: "Set up with AI", exact: true });
@@ -73,7 +73,7 @@ for (const theme of ["light", "dark"] as const) {
       await expect(dialog.getByText("No models configured", { exact: true })).toBeVisible();
       await expect(dialog.getByRole("button", { name: "Save changes" })).toBeDisabled();
       // Setup sits above the tabs; it rewrites the whole draft, not one tab.
-      const tablist = dialog.getByRole("tablist", { name: "Background work" });
+      const tablist = dialog.getByRole("tablist", { name: "Automatic models" });
       const prepareBox = await prepare.boundingBox();
       const tablistBox = await tablist.boundingBox();
       expect(prepareBox?.y).toBeLessThan(tablistBox?.y ?? 0);
@@ -95,7 +95,7 @@ for (const theme of ["light", "dark"] as const) {
       );
       await page.getByTestId("open-settings").click();
       const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
-      await dialog.getByRole("tab", { name: "Background work", exact: true }).click();
+      await dialog.getByRole("tab", { name: "Automatic models", exact: true }).click();
       await dialog.getByRole("tab", { name: "Models & order", exact: true }).click();
       const removed = dialog.locator('[data-entry-id="r-opus"]');
       await expect(removed.getByText("Removed account", { exact: true })).toBeVisible();
@@ -146,7 +146,7 @@ for (const theme of ["light", "dark"] as const) {
         await page.screenshot({ path: `${evidence}/${name}-${theme}-${width}.png` });
       };
       const tab = (name: string) => dialog.getByRole("tab", { name, exact: true });
-      await tab("Background work").click();
+      await tab("Automatic models").click();
       await expect(tab("Jobs")).toHaveAttribute("aria-selected", "true");
       await capture("jobs");
       await tab("Models & order").click();

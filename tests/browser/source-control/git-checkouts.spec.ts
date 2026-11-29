@@ -851,7 +851,8 @@ test("branches held by another worktree are grouped, badged and move the header 
 
 test("grouped repository files allow wheel scrolling the outer list", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("bycoda.language.git", "en"));
-  await page.setViewportSize({ width: 390, height: 450 });
+  // Tall enough for each file list to fit its cap; a longer list scrolls inside itself first.
+  await page.setViewportSize({ width: 390, height: 560 });
   await page.goto("/tests/browser/source-control/git-workspace.html?repositories");
   const panels = page.locator("[data-git-repository]");
   await expect(panels).toHaveCount(3);

@@ -103,6 +103,7 @@ export function NoteTagsEditor({
             <Badge
               key={tag}
               size="xs"
+              data-tag={tag}
               onRemove={() => onChange(tags.filter((candidate) => candidate !== tag))}
               removeLabel={t("Remove #{p0}", { p0: tag })}
             >

@@ -13,10 +13,7 @@ import { ListRow } from "../../../shared/ui/ListRow";
 import { skillPickerDescription, skillScopeLabel } from "../model/skillPickerLabels";
 import { t, useLocale } from "../../../shared/i18n";
 import { File, SkillGroupIcon, SkillIcon, Terminal } from "../../../shared/ui/icons";
-import {
-  usePickerWindow,
-  type PickerWindowEntry,
-} from "../../../shared/ui/picker/usePickerWindow";
+import { usePickerWindow, type PickerWindowEntry } from "../../../shared/ui/picker/usePickerWindow";
 import {
   Fragment,
   useEffect,
@@ -102,7 +99,12 @@ function SkillPickerList({
   skills.forEach((skill, index) => {
     const section = sectionOf(skill);
     if (browsing && section !== (index > 0 ? sectionOf(skills[index - 1]) : "commands"))
-      entries.push({ kind: "heading", key: `heading:${section}`, group: section, groupKey: section });
+      entries.push({
+        kind: "heading",
+        key: `heading:${section}`,
+        group: section,
+        groupKey: section,
+      });
     entryOf[index] = entries.length;
     entries.push({ kind: "option", key: skillKey(skill), index });
   });
@@ -180,71 +182,68 @@ function SkillPickerList({
     const highlighted = index === active;
     const description = group ? group.members.join(", ") : skillPickerDescription(skill);
     return (
-            <ListRow
-              data-has-description={!compact && description ? "" : undefined}
-              ref={highlighted ? activeRef : undefined}
-              id={listId ? skillOptionId(listId, index) : undefined}
-              role="option"
-              aria-selected={highlighted}
-              aria-setsize={windowed ? skills.length : undefined}
-              aria-posinset={windowed ? index + 1 : undefined}
-              active={highlighted}
-              icon={
-                group ? (
-                  <SkillGroupIcon />
-                ) : skill.kind === "file" ||
-                  (skill.kind === "native" && skill.origin === "skill") ? (
-                  <SkillIcon />
-                ) : skill.kind === "template" ? (
-                  <File />
-                ) : (
-                  <Terminal />
-                )
-              }
-              onMouseDown={(e) => e.preventDefault()}
-              onMouseEnter={() => onRowEnter(index)}
-              onClick={() => onPick(skill)}
+      <ListRow
+        data-has-description={!compact && description ? "" : undefined}
+        ref={highlighted ? activeRef : undefined}
+        id={listId ? skillOptionId(listId, index) : undefined}
+        role="option"
+        aria-selected={highlighted}
+        aria-setsize={windowed ? skills.length : undefined}
+        aria-posinset={windowed ? index + 1 : undefined}
+        active={highlighted}
+        icon={
+          group ? (
+            <SkillGroupIcon />
+          ) : skill.kind === "file" || (skill.kind === "native" && skill.origin === "skill") ? (
+            <SkillIcon />
+          ) : skill.kind === "template" ? (
+            <File />
+          ) : (
+            <Terminal />
+          )
+        }
+        onMouseDown={(e) => e.preventDefault()}
+        onMouseEnter={() => onRowEnter(index)}
+        onClick={() => onPick(skill)}
+      >
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="flex min-w-0 items-baseline justify-between gap-2">
+            <Text size="secondary" tone="inherit" weight="medium" truncate>
+              {prefix}
+              {skill.invocation}
+            </Text>
+            {showSource || group ? (
+              <Text size="caption" tone="secondary" className="shrink-0">
+                {group ? t("{p0} skills", { p0: group.memberCount }) : skillScopeLabel(skill)}
+              </Text>
+            ) : null}
+          </span>
+          {!compact && description ? (
+            <ClampText
+              as="span"
+              lines={group ? 1 : 2}
+              expandable={false}
+              size="caption"
+              tone="secondary"
             >
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="flex min-w-0 items-baseline justify-between gap-2">
-                  <Text size="secondary" tone="inherit" weight="medium" truncate>
-                    {prefix}
-                    {skill.invocation}
-                  </Text>
-                  {showSource || group ? (
-                    <Text size="caption" tone="secondary" className="shrink-0">
-                      {group ? t("{p0} skills", { p0: group.memberCount }) : skillScopeLabel(skill)}
-                    </Text>
-                  ) : null}
-                </span>
-                {!compact && description ? (
-                  <ClampText
-                    as="span"
-                    lines={group ? 1 : 2}
-                    expandable={false}
-                    size="caption"
-                    tone="secondary"
-                  >
-                    {description}
-                  </ClampText>
-                ) : null}
-                {!compact &&
-                skill.kind === "native" &&
-                (skill.inputHint || skill.subcommands?.length) ? (
-                  <ClampText
-                    as="span"
-                    lines={2}
-                    expandable={false}
-                    size="caption"
-                    tone="secondary"
-                    leading="inherit"
-                  >
-                    {skill.inputHint ||
-                      skill.subcommands?.map((sub) => sub.usage || sub.name).join(" · ")}
-                  </ClampText>
-                ) : null}
-              </span>
-            </ListRow>
+              {description}
+            </ClampText>
+          ) : null}
+          {!compact && skill.kind === "native" && (skill.inputHint || skill.subcommands?.length) ? (
+            <ClampText
+              as="span"
+              lines={2}
+              expandable={false}
+              size="caption"
+              tone="secondary"
+              leading="inherit"
+            >
+              {skill.inputHint ||
+                skill.subcommands?.map((sub) => sub.usage || sub.name).join(" · ")}
+            </ClampText>
+          ) : null}
+        </span>
+      </ListRow>
     );
   };
 

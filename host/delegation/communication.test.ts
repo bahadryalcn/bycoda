@@ -464,7 +464,10 @@ it("tells the parent once about a background launch the Host closed before it st
   await f.records.patch("queued", { finishedAt: 2, status: "cancelled" });
   await f.communication.tick();
   expect(f.deliver).not.toHaveBeenCalled();
-  await f.records.patch("queued", { status: "failed", error: "The queued subagent could not start." });
+  await f.records.patch("queued", {
+    status: "failed",
+    error: "The queued subagent could not start.",
+  });
   await f.communication.tick();
   await f.create().tick();
   expect(f.deliver).toHaveBeenCalledOnce();

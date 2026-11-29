@@ -24,7 +24,10 @@ vi.mock("./connections", () => ({
         version: host.state.version + 1,
         document: {
           ...host.state.document,
-          projects: { ...host.state.document.projects, "/Users/me/other": { defaultHarness: "codex" } },
+          projects: {
+            ...host.state.document.projects,
+            "/Users/me/other": { defaultHarness: "codex" },
+          },
         },
       };
       throw Object.assign(new Error("stale"), { code: PROVIDER_DEFAULTS_CONFLICT_CODE });
@@ -38,10 +41,7 @@ vi.mock("./connections", () => ({
   },
 }));
 
-import {
-  mirrorRemoteProjectDefaults,
-  publishRemoteProjectDefaults,
-} from "./remoteProjectDefaults";
+import { mirrorRemoteProjectDefaults, publishRemoteProjectDefaults } from "./remoteProjectDefaults";
 
 const KEY = "bycoda.projectProviderSettings.v1";
 const PROJECT = "remote://env-mac/Users/me/repo";

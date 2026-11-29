@@ -118,9 +118,7 @@ const NO_TASKS = {
     throw new Error("A quick automation creates no task.");
   },
 } as unknown as WorkComposePorts["tasks"];
-function normalizedQuickAutomationAction(
-  action: AssistantQuickAutomationJob["quickAction"],
-) {
+function normalizedQuickAutomationAction(action: AssistantQuickAutomationJob["quickAction"]) {
   return {
     ...normalizeAssistantQuickAutomationAction(action),
     ...(action.modelChoice === undefined ? {} : { modelChoice: action.modelChoice }),

@@ -243,8 +243,7 @@ export function summaryPopulation<T extends SummaryPopulationTask>(
     blocked: tasks.filter((task) => task.status === "blocked" && inPeriod(task.updatedAt)),
     review: tasks.filter((task) => task.status === "review"),
     needsInput: tasks.filter(
-      (task) =>
-        taskNeedsInput(task) && (task.status === "running" || task.status === "verifying"),
+      (task) => taskNeedsInput(task) && (task.status === "running" || task.status === "verifying"),
     ),
   };
 }

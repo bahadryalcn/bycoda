@@ -56,9 +56,13 @@ test("fills the note workspace and exposes each pane's remaining content", async
   }
   for (const width of [1440, 1024, 768, 390]) {
     await page.setViewportSize({ width, height: 950 });
+    // The editor layout fills the space down to the status line, which now closes the workspace.
     const bounds = await page.locator(".note-layout").boundingBox();
-    expect(bounds!.y + bounds!.height).toBeGreaterThan(920);
-    expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(950);
+    const status = await page.locator(".note-status-bar").boundingBox();
+    expect(status!.y + status!.height).toBeGreaterThan(920);
+    expect(status!.y + status!.height).toBeLessThanOrEqual(950);
+    // Only the editor card's frame and gap (about 9px) sit between the layout and the status line.
+    expect(status!.y - (bounds!.y + bounds!.height)).toBeLessThanOrEqual(12);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
@@ -185,14 +189,16 @@ test("bulk selection spans pages, confirms explicitly and deletes only selected 
 }, testInfo) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/tests/browser/notes/notes.html");
-  await page.getByRole("button", { name: "Select notes", exact: true }).click();
-  await page.getByRole("checkbox", { name: "Select all filtered notes", exact: true }).check();
+  // Selection starts from the keyboard or a modified click; there is no separate select mode.
+  await page.locator('[data-note-id="note-0"]').focus();
+  await page.keyboard.press("ControlOrMeta+a");
   await expect(page.getByText("42 selected", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("checkbox", { name: "Select all filtered notes", exact: true }),
+  ).toBeChecked();
   // The library is one continuous list; every filtered note row is selected.
-  await expect(page.locator('.note-selectable-row input[type="checkbox"]')).toHaveCount(42);
-  for (const checkbox of await page.locator('.note-selectable-row input[type="checkbox"]').all()) {
-    await expect(checkbox).toBeChecked();
-  }
+  const selectedRows = page.locator("[data-selected] [data-note-id]");
+  await expect(selectedRows).toHaveCount(42);
   await page.getByRole("button", { name: "Delete selected", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Delete 42 notes permanently?" });
   await expect(dialog).toBeVisible();
@@ -202,8 +208,14 @@ test("bulk selection spans pages, confirms explicitly and deletes only selected 
       () => (window as unknown as { notesFixture: unknown[] }).notesFixture.length,
     ),
   ).toBe(42);
-  await page.getByRole("checkbox", { name: "Select all filtered notes", exact: true }).uncheck();
-  await page.getByRole("checkbox", { name: "Select note: Release planning", exact: true }).check();
+  // Unchecking select-all empties the selection, which removes this bar, so click instead of uncheck().
+  await page.getByRole("checkbox", { name: "Select all filtered notes", exact: true }).click();
+  // Clearing the selection leaves selection mode; a Ctrl/Cmd click selects one note again.
+  await expect(page.getByText(/^\d+ selected$/)).toHaveCount(0);
+  await page.locator('[data-note-id="note-0"]').click({ modifiers: ["ControlOrMeta"] });
+  await expect(page.getByText("1 selected", { exact: true })).toBeVisible();
+  await expect(selectedRows).toHaveCount(1);
+  await expect(page.locator('[data-selected] [data-note-id="note-0"]')).toHaveCount(1);
   await page.getByRole("button", { name: "Delete selected", exact: true }).click();
   await page
     .getByRole("dialog")
@@ -269,13 +281,13 @@ test("shared tags, searchable filters, autosave and keyboard save preserve note 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/tests/browser/notes/notes.html?theme=light");
   const tags = page.getByRole("textbox", { name: "Add note tag", exact: true });
-  // The tag shell measures its rows right after mount and re-renders once. WebKit can
-  // deliver the first input while that measured render is in flight and drops it, so
-  // wait for the measured height before typing, as a person would.
-  await expect(page.locator(".note-detail-tags [data-ui-focus-group]")).toHaveAttribute(
-    "style",
-    /height: \d+px/,
-  );
+  // Tags show as chips with a quiet "Add tag" button; it opens the input, focused, as a person would.
+  await expect(page.locator('.note-detail-tags [data-tag="release"]')).toBeVisible();
+  await page
+    .locator(".note-detail-tags")
+    .getByRole("button", { name: "Add tag", exact: true })
+    .click();
+  await expect(tags).toBeFocused();
   await tags.fill("#NEWTAG,");
   await expect(page.locator('.note-detail-tags [data-tag="newtag"]')).toBeVisible();
   await tags.fill("日本語");
@@ -590,7 +602,11 @@ test("bounds a thousand large notes while fetching selected details and moving k
   await expect(page.locator("[data-note-preview]")).toContainText(
     "Search marker past preview 999.",
   );
+  // Clear filters lives in the Filters and options popover; it also empties the search box.
+  await page.getByRole("button", { name: "Filters and options", exact: true }).click();
   await page.getByRole("button", { name: "Clear filters", exact: true }).first().click();
+  await expect(page.getByLabel("Filter notes", { exact: true })).toHaveValue("");
+  await page.keyboard.press("Escape");
   // The list uses a deferred query. Wait until its full-library result has
   // painted before navigating within that result, including on WebKit.
   await expect(page.getByText("1000 notes", { exact: true })).toBeVisible();
@@ -700,10 +716,15 @@ test("compact notes refresh captures and tag filtering", async ({ page }) => {
         path: `temp/verification/notes-refresh/${theme}-${width}-editing.png`,
       });
       await page.getByRole("button", { name: "Read document", exact: true }).click();
-      await page.getByRole("button", { name: "Tags", exact: true }).click();
-      await expect(page.getByRole("dialog", { name: "Tags", exact: true })).toBeVisible();
+      // Tags are edited inline: "Add tag" reveals a focused input (with suggestions) and Escape folds it back.
+      await page
+        .locator(".note-detail-tags")
+        .getByRole("button", { name: "Add tag", exact: true })
+        .click();
+      await expect(page.getByRole("textbox", { name: "Add note tag", exact: true })).toBeFocused();
       await page.screenshot({ path: `temp/verification/notes-refresh/${theme}-${width}-tags.png` });
       await page.keyboard.press("Escape");
+      await expect(page.getByRole("textbox", { name: "Add note tag", exact: true })).toHaveCount(0);
       await page.getByRole("button", { name: "Choose project", exact: true }).click();
       await page.screenshot({
         path: `temp/verification/notes-refresh/${theme}-${width}-projects.png`,
@@ -854,7 +875,8 @@ for (const theme of ["light", "dark"])
       await expect(writingArea).toBeFocused();
       const bounds = await writingArea.boundingBox();
       expect(bounds?.height).toBeGreaterThan(240);
-      await page.getByRole("textbox", { name: "Add note tag" }).focus();
+      await panel.getByRole("button", { name: "Add tag", exact: true }).click();
+      await expect(page.getByRole("textbox", { name: "Add note tag" })).toBeFocused();
       await writingArea.click({ position: { x: 36, y: 220 } });
       await expect(writingArea).toBeFocused();
       await expect(
@@ -889,7 +911,8 @@ test("new session note saves explicitly and leaves no false title recovery when 
   await expect(editor).toBeFocused();
   await expect(panel.getByRole("button", { name: "Start writing" })).toHaveCount(0);
   const tags = panel.getByRole("textbox", { name: "Add note tag" });
-  await expect(tags).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Add tag", exact: true })).toBeVisible();
+  await expect(tags).toHaveCount(0);
   await page.keyboard.type("First line becomes title");
   await editor.press("ControlOrMeta+s");
   const header = panel.locator("[data-notes-header]");
@@ -902,6 +925,7 @@ test("new session note saves explicitly and leaves no false title recovery when 
   await expect(
     header.getByRole("button", { name: "Note title: Renamed in the header" }),
   ).toBeVisible();
+  await panel.getByRole("button", { name: "Add tag", exact: true }).click();
   await tags.fill("planning");
   await tags.press("Enter");
   await expect(panel.getByRole("button", { name: "Remove #planning" })).toBeVisible();

@@ -502,7 +502,7 @@ export class VoiceAssistantControls {
           // A refusal changed nothing: say why, and let the owner retry the same words.
           if (classifyCommandFailure(error) === "uncertain") throw error;
           attempted = false;
-          throw new Error(`Bu iş yapılamadı: ${errorText(error)}`);
+          throw new Error(`The job could not be changed: ${errorText(error)}`);
         });
         if (
           !response.job ||

@@ -245,7 +245,9 @@ export function WorkComposer({
         ? t("Auto")
         : (crew?.name ?? (hasCrew ? t("Crew") : undefined))
       : undefined,
-    taskOnly && !hasCrew && draft.review && draft.reviewerConfig ? t("Reviewer profile") : undefined,
+    taskOnly && !hasCrew && draft.review && draft.reviewerConfig
+      ? t("Reviewer profile")
+      : undefined,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -342,7 +344,9 @@ export function WorkComposer({
               project={{
                 value: draft.cwd,
                 currentLabel: looksLikeProject(draft.cwd)
-                  ? (epicEdit ? [draft.cwd, ...planCwds] : [draft.cwd]).map(projectLabel).join(" · ")
+                  ? (epicEdit ? [draft.cwd, ...planCwds] : [draft.cwd])
+                      .map(projectLabel)
+                      .join(" · ")
                   : undefined,
                 options: projectChoices(recents, { include: draft.cwd }).map((entry) => ({
                   value: entry.path,
@@ -394,38 +398,40 @@ export function WorkComposer({
                 ) : null
               }
               workingCopy={
-                epicEdit ? null : <TaskWorkspacePicker
-                  headingHidden
-                  machine={target}
-                  cwd={draft.cwd}
-                  value={draft.workspace}
-                  onChange={(workspace) => update("workspace", workspace)}
-                  disabled={saving || draft.workspaceLocked || hasCrew}
-                  branchName={draft.isolate === true}
-                  isolate={draft.isolate}
-                  onBusyChange={setWorkspaceBusy}
-                  onChecksChange={patchWorkspaceChecks}
-                  render={(fields) =>
-                    !hasCrew ? (
-                      <WorkspacePicker
-                        presentation="chip"
-                        label={workspaceLabel}
-                        worktree={draft.isolate === true || Boolean(draft.workspace?.checkoutCwd)}
-                        enabled={!saving && Boolean(machine)}
-                        content={
-                          <>
-                            <TaskExecutionMode
-                              isolate={draft.isolate}
-                              disabled={workspaceBusy || draft.workspaceLocked}
-                              onChange={(isolate) => update("isolate", isolate)}
-                            />
-                            {fields}
-                          </>
-                        }
-                      />
-                    ) : null
-                  }
-                />
+                epicEdit ? null : (
+                  <TaskWorkspacePicker
+                    headingHidden
+                    machine={target}
+                    cwd={draft.cwd}
+                    value={draft.workspace}
+                    onChange={(workspace) => update("workspace", workspace)}
+                    disabled={saving || draft.workspaceLocked || hasCrew}
+                    branchName={draft.isolate === true}
+                    isolate={draft.isolate}
+                    onBusyChange={setWorkspaceBusy}
+                    onChecksChange={patchWorkspaceChecks}
+                    render={(fields) =>
+                      !hasCrew ? (
+                        <WorkspacePicker
+                          presentation="chip"
+                          label={workspaceLabel}
+                          worktree={draft.isolate === true || Boolean(draft.workspace?.checkoutCwd)}
+                          enabled={!saving && Boolean(machine)}
+                          content={
+                            <>
+                              <TaskExecutionMode
+                                isolate={draft.isolate}
+                                disabled={workspaceBusy || draft.workspaceLocked}
+                                onChange={(isolate) => update("isolate", isolate)}
+                              />
+                              {fields}
+                            </>
+                          }
+                        />
+                      ) : null
+                    }
+                  />
+                )
               }
             />
             <ProjectDiscoveryStatus state={projectState} />
@@ -562,7 +568,10 @@ export function WorkComposer({
                     <EpicConcurrencyOption
                       value={draft.plan.maxRunningTasks ?? 0}
                       onChange={(value) =>
-                        onChange({ ...draft, plan: { ...draft.plan, maxRunningTasks: value || undefined } })
+                        onChange({
+                          ...draft,
+                          plan: { ...draft.plan, maxRunningTasks: value || undefined },
+                        })
                       }
                       onValidityChange={setPlanValid}
                     />
@@ -661,9 +670,12 @@ export function WorkComposer({
             </Disclosure>
             {dropped.length ? (
               <Alert tone="warning">
-                {t("These settings will not be saved with this choice: {p0}. Switch back to keep them.", {
-                  p0: dropped.join(" · "),
-                })}
+                {t(
+                  "These settings will not be saved with this choice: {p0}. Switch back to keep them.",
+                  {
+                    p0: dropped.join(" · "),
+                  },
+                )}
               </Alert>
             ) : null}
           </div>
@@ -672,32 +684,34 @@ export function WorkComposer({
       <ModalFooter>
         <ModalActions
           start={
-            !taskOnly ? undefined : <TaskTemplateMenu
-              scope={{ machineId: targetId, projectId: draft.cwd }}
-              templateId={draft.workflowId}
-              draft={{
-                prompt: draft.prompt,
-                verifyCommand: draft.verifyCommand,
-                review: draft.review,
-                reviewerConfig: draft.reviewerConfig,
-                modelSettings: draft.modelSettings,
-                requirements: draft.preflightRequirements,
-              }}
-              busy={saving}
-              onApply={(value, profile) =>
-                onChange({
-                  ...draft,
-                  prompt: value.prompt,
-                  verifyCommand: value.verifyCommand ?? draft.verifyCommand,
-                  review: value.review ?? draft.review,
-                  ...(value.reviewerConfig ? { reviewerConfig: value.reviewerConfig } : {}),
-                  modelSettings: value.modelSettings ?? draft.modelSettings,
-                  preflightRequirements: value.requirements ?? draft.preflightRequirements,
-                  workflowId: profile.id,
-                  workflowVersion: Math.max(1, profile.updatedAt),
-                })
-              }
-            />
+            !taskOnly ? undefined : (
+              <TaskTemplateMenu
+                scope={{ machineId: targetId, projectId: draft.cwd }}
+                templateId={draft.workflowId}
+                draft={{
+                  prompt: draft.prompt,
+                  verifyCommand: draft.verifyCommand,
+                  review: draft.review,
+                  reviewerConfig: draft.reviewerConfig,
+                  modelSettings: draft.modelSettings,
+                  requirements: draft.preflightRequirements,
+                }}
+                busy={saving}
+                onApply={(value, profile) =>
+                  onChange({
+                    ...draft,
+                    prompt: value.prompt,
+                    verifyCommand: value.verifyCommand ?? draft.verifyCommand,
+                    review: value.review ?? draft.review,
+                    ...(value.reviewerConfig ? { reviewerConfig: value.reviewerConfig } : {}),
+                    modelSettings: value.modelSettings ?? draft.modelSettings,
+                    preflightRequirements: value.requirements ?? draft.preflightRequirements,
+                    workflowId: profile.id,
+                    workflowVersion: Math.max(1, profile.updatedAt),
+                  })
+                }
+              />
+            )
           }
           reason={reason}
           reasonId={reasonId}
@@ -735,7 +749,14 @@ function EpicEditHeader({ title, prompt }: { title: string; prompt: string }) {
           )}
         </InfoPopover>
       </div>
-      <ClampText as="p" lines={2} expandable={false} size="caption" tone="secondary" wrap="anywhere">
+      <ClampText
+        as="p"
+        lines={2}
+        expandable={false}
+        size="caption"
+        tone="secondary"
+        wrap="anywhere"
+      >
         {prompt}
       </ClampText>
     </>

@@ -197,61 +197,58 @@ it("does not apply a stale capability reply after the target changes", async () 
   });
 });
 
-it.each(["task", "steward"])(
-  "resets %s model settings when the model changes",
-  async (kind) => {
-    const changed = vi.fn();
-    const settings = { stale: "old-model-option" };
-    const common = {
-      recents: [],
-      saving: false,
-      onCancel: () => {},
-      onSubmit: () => {},
-      machine: "Host",
-      onChange: changed,
-    };
-    if (kind === "task") {
-      await act(async () =>
-        render(
-          createElement(TaskFormAgent, {
-            draft: { ...newTaskDraft("/project", "claude", "old"), modelSettings: settings },
-            update: () => {},
-            onChange: changed,
-            target: machine,
-            routingSupported: true,
-            localAccounts: false,
-            defaultAccountFor: () => undefined,
-          }),
-        ),
-      );
-    } else {
-      await act(async () =>
-        render(
-          createElement(StewardForm, {
-            ...common,
-            draft: {
-              ...newStewardDraft("/project", "claude", "old"),
-              id: "existing",
-              modelSettings: settings,
-            },
-            target: machine,
-            error: null,
-          }),
-        ),
-      );
-    }
-    const picker = mocks.picker.mock.calls[0][0] as ComponentProps<
-      typeof import("../../sessions/public/ModelPicker").ModelPicker
-    >;
-    act(() => picker.onChange("claude", "old"));
-    expect(changed.mock.lastCall?.[0].modelSettings).toEqual(settings);
-    act(() => picker.onChange("codex", "gpt-5"));
-    const next = changed.mock.lastCall?.[0];
-    expect(next).toMatchObject({ harness: "codex", model: "gpt-5" });
-    expect(next.modelSettings).not.toHaveProperty("stale");
-    expect(next.modelSettings).toEqual(defaultModelSettings(resolveModel("codex", "gpt-5")));
-  },
-);
+it.each(["task", "steward"])("resets %s model settings when the model changes", async (kind) => {
+  const changed = vi.fn();
+  const settings = { stale: "old-model-option" };
+  const common = {
+    recents: [],
+    saving: false,
+    onCancel: () => {},
+    onSubmit: () => {},
+    machine: "Host",
+    onChange: changed,
+  };
+  if (kind === "task") {
+    await act(async () =>
+      render(
+        createElement(TaskFormAgent, {
+          draft: { ...newTaskDraft("/project", "claude", "old"), modelSettings: settings },
+          update: () => {},
+          onChange: changed,
+          target: machine,
+          routingSupported: true,
+          localAccounts: false,
+          defaultAccountFor: () => undefined,
+        }),
+      ),
+    );
+  } else {
+    await act(async () =>
+      render(
+        createElement(StewardForm, {
+          ...common,
+          draft: {
+            ...newStewardDraft("/project", "claude", "old"),
+            id: "existing",
+            modelSettings: settings,
+          },
+          target: machine,
+          error: null,
+        }),
+      ),
+    );
+  }
+  const picker = mocks.picker.mock.calls[0][0] as ComponentProps<
+    typeof import("../../sessions/public/ModelPicker").ModelPicker
+  >;
+  act(() => picker.onChange("claude", "old"));
+  expect(changed.mock.lastCall?.[0].modelSettings).toEqual(settings);
+  act(() => picker.onChange("codex", "gpt-5"));
+  const next = changed.mock.lastCall?.[0];
+  expect(next).toMatchObject({ harness: "codex", model: "gpt-5" });
+  expect(next.modelSettings).not.toHaveProperty("stale");
+  expect(next.modelSettings).toEqual(defaultModelSettings(resolveModel("codex", "gpt-5")));
+});
 
 it.each<[ModelRoutingItemChoice | undefined, string]>([
   [undefined, "Fixed"],

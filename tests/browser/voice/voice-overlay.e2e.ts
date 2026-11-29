@@ -270,8 +270,8 @@ for (const theme of ["light", "dark"])
       );
       await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
       const panel = page.locator("section[data-voice-state]");
-      await expect(panel.getByRole("radio", { name: "Global", exact: true })).toBeChecked();
-      await expect(panel.getByRole("radio", { name: "Project", exact: true })).toBeVisible();
+      await expect(panel.getByRole("radio", { name: "All projects", exact: true })).toBeChecked();
+      await expect(panel.getByRole("radio", { name: "This project", exact: true })).toBeVisible();
       await panel.screenshot({ path: join(output, `${theme}-${width}-ready.png`) });
       await panel.getByRole("button", { name: "Start voice", exact: true }).click();
       await expect.poll(() => page.evaluate(() => (window as any).fixtureVoice.connects)).toBe(1);
@@ -299,7 +299,7 @@ for (const theme of ["light", "dark"])
           return Math.max(...tops) - Math.min(...tops);
         })
         .toBeLessThanOrEqual(1);
-      await panel.getByRole("radio", { name: "Project", exact: true }).click();
+      await panel.getByRole("radio", { name: "This project", exact: true }).click();
       await expect(panel.getByRole("button", { name: /^Voice session/ })).toBeVisible();
       await panel.screenshot({ path: join(output, `${theme}-${width}-project.png`) });
       await page.evaluate(() => {
@@ -337,7 +337,7 @@ for (const theme of ["light", "dark"])
       const errorMessage = "Voice input cleanup was not confirmed. Start voice again.";
       // The failure is one alert: a "Voice needs attention" lead-in, then the reason.
       await expect(panel.getByRole("alert")).toHaveText(`Voice needs attention: ${errorMessage}`);
-      await expect(panel.getByRole("button", { name: "Start voice", exact: true })).toBeVisible();
+      await expect(panel.getByRole("button", { name: "Reconnect", exact: true })).toBeVisible();
       await panel.screenshot({ path: join(output, `${theme}-${width}-attention.png`) });
       await panel.getByRole("button", { name: "Compact voice companion", exact: true }).click();
       await panel.getByRole("button", { name: "Voice needs attention", exact: true }).click();
@@ -348,7 +348,7 @@ for (const theme of ["light", "dark"])
       await expect(page.getByRole("dialog", { name: details })).toContainText(errorMessage);
       await page.screenshot({ path: join(output, `${theme}-${width}-error-details.png`) });
       await page.keyboard.press("Escape");
-      await panel.getByRole("button", { name: "Start voice", exact: true }).click();
+      await panel.getByRole("button", { name: "Reconnect", exact: true }).click();
       await expect.poll(() => page.evaluate(() => (window as any).fixtureVoice.connects)).toBe(2);
       expect(await page.evaluate(() => (window as any).fixtureVoice.closes)).toBe(1);
       await page.goto(`/tests/browser/voice/voice-overlay.html?theme=${theme}&compact=0&manual`);

@@ -441,7 +441,9 @@ export function createDesktopPreferencesControl(overrides: Partial<Deps> = {}) {
         verify = () => JSON.stringify(loadPromptTemplates()) === JSON.stringify(next);
       } else if (change.kind === "projectReset") {
         exact(change, ["kind"]);
-        const hidden = JSON.stringify(loadOwnProjectProviderSettings(requireProject(context)).hidden);
+        const hidden = JSON.stringify(
+          loadOwnProjectProviderSettings(requireProject(context)).hidden,
+        );
         apply = () => resetProjectSessionPreferences(requireProject(context));
         verify = () => {
           const value = loadOwnProjectProviderSettings(requireProject(context));
@@ -514,7 +516,8 @@ export function createDesktopPreferencesControl(overrides: Partial<Deps> = {}) {
               setProjectSessionDefaults(requireProject(context), provider.id, clean.safe);
             verify = () =>
               JSON.stringify(
-                loadOwnProjectProviderSettings(requireProject(context)).defaults?.[provider.id] ?? {},
+                loadOwnProjectProviderSettings(requireProject(context)).defaults?.[provider.id] ??
+                  {},
               ) === JSON.stringify(normalizeProviderDefaults(clean.safe));
           } else {
             apply = () => saveGlobalSessionDefaults(provider.id, clean.safe);

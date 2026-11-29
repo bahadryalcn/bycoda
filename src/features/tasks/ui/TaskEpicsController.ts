@@ -4,13 +4,7 @@ import { taskMatchesProject } from "../model/taskBoardScope";
 import type { RemoteMachine } from "../../connections";
 import { isProjectLockedIn, type LockSnapshot } from "../../group-lock/public/lockState";
 import type { EpicSettings } from "../model/hostEpics";
-import {
-  type BoardEpic,
-  cancelEpic,
-  deleteEpic,
-  epicKey,
-  updateEpic,
-} from "../model/epicClient";
+import { type BoardEpic, cancelEpic, deleteEpic, epicKey, updateEpic } from "../model/epicClient";
 import type { BackgroundSessionTarget } from "../model/backgroundSession";
 import type { TaskBoardOperations } from "./useTaskBoardOperations";
 import { presentRemoteError } from "../../connections/public/remoteFailure";

@@ -41,9 +41,9 @@ it("treats usage and context readings as meter-only and everything else as a cha
   expect(isMeterOnlyChange(a, [{ ...a[0], context: { used: 10 } } as Session, a[1]])).toBe(true);
   expect(isMeterOnlyChange(a, [a[0], { ...a[1], usage: { costUsd: 1 } } as Session])).toBe(true);
   expect(isMeterOnlyChange(a, [{ ...a[0], busy: false }, a[1]])).toBe(false);
-  expect(isMeterOnlyChange(a, [{ ...a[0], context: { used: 1 }, title: "x" } as Session, a[1]])).toBe(
-    false,
-  );
+  expect(
+    isMeterOnlyChange(a, [{ ...a[0], context: { used: 1 }, title: "x" } as Session, a[1]]),
+  ).toBe(false);
   expect(isMeterOnlyChange(a, [a[1], a[0]])).toBe(false);
   expect(isMeterOnlyChange(a, [a[0]])).toBe(false);
 });

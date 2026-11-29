@@ -25,7 +25,9 @@ export function delegationErrorCause(error: unknown): string {
     ...(typeof code === "string" || typeof code === "number"
       ? [`code=${truncateGraphemes(String(code), 60)}`]
       : []),
-    ...(text ? [`fingerprint=${createHash("sha256").update(text).digest("hex").slice(0, 12)}`] : []),
+    ...(text
+      ? [`fingerprint=${createHash("sha256").update(text).digest("hex").slice(0, 12)}`]
+      : []),
   ].join(" ");
 }
 
@@ -191,10 +193,7 @@ export class AgentCommunication {
    * change: at most once per RESUME_CHANGE_DELAY_MS after one, or when the delay it returns
    * for its next due retry elapses.
    */
-  start(
-    subscribe: (wake: () => void) => () => void,
-    resume: () => Promise<number | undefined>,
-  ) {
+  start(subscribe: (wake: () => void) => () => void, resume: () => Promise<number | undefined>) {
     if (this.unsubscribe || this.closed) return;
     this.resume = resume;
     this.unsubscribe = subscribe(() => {
@@ -251,7 +250,9 @@ export class AgentCommunication {
           if (retry !== undefined) this.scheduleResume(retry);
         })
         .catch((error) =>
-          console.warn(`Queued delegation recovery needs attention: ${delegationErrorCause(error)}`),
+          console.warn(
+            `Queued delegation recovery needs attention: ${delegationErrorCause(error)}`,
+          ),
         )
         .finally(() => {
           this.resuming = undefined;
