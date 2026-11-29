@@ -80,6 +80,8 @@ async function setup() {
     modelSettings: {},
     runtimeMode: "auto",
     isolate: false,
+    // Reviewed by default; its reviewer turn would race the counts of sent worker turns below.
+    review: false,
     scheduleKind: "once",
     runAt: RUN_AT,
     minute: 0,

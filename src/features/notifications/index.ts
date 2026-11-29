@@ -36,9 +36,9 @@ export { useNotificationSeenAt } from "./hooks/useNotificationSeen";
 export { markNotificationsSeen, countUnseenNotifications } from "./model/notificationSeen";
 export {
   sessionsNeedingAttention,
-  turnOutcome,
   type AttentionRules,
   type SessionAttention,
 } from "./model/attention";
 export { attentionRulesFor, type AttentionSurface } from "./model/attentionRules";
 export { notifyAssistant } from "./model/notifications";
+export type * as attentionApi from "./public/attention";
