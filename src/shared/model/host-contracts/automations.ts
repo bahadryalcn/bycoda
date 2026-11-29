@@ -148,6 +148,46 @@ const editable = {
 };
 /** UI read-back compares editable values without scheduler metadata. */
 export const AutomationEditableConfigurationSchema = z.object(editable);
+/** A schedule's local time of day, `HH:MM`; the automation parser applies the same rule. */
+export const AUTOMATION_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+const nonblank = (value: string) => !!value.trim() && !value.includes("\0");
+/**
+ * A quick job's repeating task: the automation's own fields and limits, `once` included, with the
+ * values a quick job always stores required. The Host composes it into an ordinary repeat.
+ */
+export const AutomationQuickActionSchema = z
+  .strictObject(editable)
+  .pick({
+    projectId: true,
+    name: true,
+    prompt: true,
+    harness: true,
+    providerAccountId: true,
+    modelChoice: true,
+    model: true,
+    modelSettings: true,
+    runtimeMode: true,
+    scheduleKind: true,
+    runAt: true,
+    minute: true,
+    time: true,
+    dayOfWeek: true,
+    maxRunMinutes: true,
+    maxRunsPerDay: true,
+    isolate: true,
+    enabled: true,
+  })
+  .required({
+    modelSettings: true,
+    maxRunMinutes: true,
+    maxRunsPerDay: true,
+    isolate: true,
+    enabled: true,
+  })
+  .extend({ kind: z.literal("automation") })
+  .refine((action) => nonblank(action.projectId) && nonblank(action.name) && nonblank(action.prompt))
+  .refine((action) => AUTOMATION_TIME_PATTERN.test(action.time))
+  .refine((action) => (action.scheduleKind === "once") === (action.runAt !== undefined));
 export const NativeAutomationMigrationSchema = z.strictObject({
   automationId: z.string(),
   receipt: z.string().min(1).max(200),

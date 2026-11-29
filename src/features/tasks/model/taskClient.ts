@@ -92,8 +92,15 @@ export type TaskDraft = {
    * refuses the save when the task changed elsewhere meanwhile. A create never
    * has one. Retained by form spreads. */
   expectedConfiguration?: HostTask;
-  /** Stable create receipt, separate from edit mode; retained by form spreads. */
-  creation?: { id: string; target?: string; attempted?: boolean };
+  /** Stable create receipt, separate from edit mode; retained by form spreads. `via` and `sent`
+   * name the last `work.compose` attempt; absent `via` with `attempted` is a `tasks.save`. */
+  creation?: {
+    id: string;
+    target?: string;
+    attempted?: boolean;
+    via?: "task" | "goal" | "automation";
+    sent?: string;
+  };
   /** Explicit host selected by the owner; edits retain their original host. */
   machineId?: string;
   /** The status of the task being edited. */
@@ -401,6 +408,9 @@ function remoteRequest<T>(...args: Parameters<typeof sendHostRequest>): Promise<
     return value;
   });
 }
+
+/** A Host request that drops this machine's shared board read after a write. */
+export const taskHostRequest = remoteRequest;
 
 /** Task metadata rides the existing machine lane. Board refreshes still update
  * goals/limits, but do not fetch an unchanged task list on capable hosts. */

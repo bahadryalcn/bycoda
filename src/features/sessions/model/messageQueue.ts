@@ -304,6 +304,16 @@ export function canDispatchQueuedHead(session: Session): boolean {
 }
 
 /**
+ * Whether a queued head waits, after the turn, for the session's delegated subagents. An
+ * owner's message does: a new turn meanwhile would race their work. A subagent's own notice
+ * (its result or its question) does not: it is that work reporting back, and holding it for
+ * the slowest sibling would leave the parent idle beside finished results.
+ */
+export function queuedHeadWaitsForSubagents(head: QueuedMessage | undefined): boolean {
+  return head?.author?.kind !== "delegation";
+}
+
+/**
  * True when the open turn is held only by background commands and the queued
  * head can join it as a steer, as a Send would. Commands such as a dev server
  * may never end, so a queued message (from any device) does not wait for them.

@@ -2694,11 +2694,7 @@
                       "projectId": { "type": "string" },
                       "prompt": { "type": "string" },
                       "providerAccountId": { "type": "string" },
-                      "runAt": {
-                        "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991,
-                        "type": "integer"
-                      },
+                      "runAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                       "runtimeMode": {
                         "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
                         "type": "string"
@@ -2710,7 +2706,6 @@
                       "time": { "type": "string" }
                     },
                     "required": [
-                      "kind",
                       "projectId",
                       "name",
                       "prompt",
@@ -2725,7 +2720,8 @@
                       "maxRunMinutes",
                       "maxRunsPerDay",
                       "isolate",
-                      "enabled"
+                      "enabled",
+                      "kind"
                     ],
                     "type": "object"
                   }
@@ -3108,11 +3104,7 @@
                       "projectId": { "type": "string" },
                       "prompt": { "type": "string" },
                       "providerAccountId": { "type": "string" },
-                      "runAt": {
-                        "exclusiveMinimum": 0,
-                        "maximum": 9007199254740991,
-                        "type": "integer"
-                      },
+                      "runAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                       "runtimeMode": {
                         "enum": ["supervised", "auto-accept-edits", "auto", "full-access"],
                         "type": "string"
@@ -3124,7 +3116,6 @@
                       "time": { "type": "string" }
                     },
                     "required": [
-                      "kind",
                       "projectId",
                       "name",
                       "prompt",
@@ -3139,7 +3130,8 @@
                       "maxRunMinutes",
                       "maxRunsPerDay",
                       "isolate",
-                      "enabled"
+                      "enabled",
+                      "kind"
                     ],
                     "type": "object"
                   },
@@ -4759,8 +4751,8 @@
                             "prompt": { "type": "string" },
                             "providerAccountId": { "type": "string" },
                             "runAt": {
-                              "exclusiveMinimum": 0,
                               "maximum": 9007199254740991,
+                              "minimum": 0,
                               "type": "integer"
                             },
                             "runtimeMode": {
@@ -4774,7 +4766,6 @@
                             "time": { "type": "string" }
                           },
                           "required": [
-                            "kind",
                             "projectId",
                             "name",
                             "prompt",
@@ -4789,7 +4780,8 @@
                             "maxRunMinutes",
                             "maxRunsPerDay",
                             "isolate",
-                            "enabled"
+                            "enabled",
+                            "kind"
                           ],
                           "type": "object"
                         },
@@ -72090,6 +72082,19 @@
                 },
                 "type": "object"
               },
+              "preflightRequirements": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": { "type": "string" },
+                    "kind": { "enum": ["source", "skill", "connection", "tool"], "type": "string" },
+                    "required": { "type": "boolean" }
+                  },
+                  "required": ["kind", "id"],
+                  "type": "object"
+                },
+                "type": "array"
+              },
               "projectIds": {
                 "items": { "maxLength": 200, "minLength": 1, "type": "string" },
                 "maxItems": 8,
@@ -72237,6 +72242,15 @@
                     "type": "object"
                   }
                 ]
+              },
+              "workflow": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": { "maxLength": 100, "minLength": 1, "type": "string" },
+                  "version": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" }
+                },
+                "required": ["id", "version"],
+                "type": "object"
               },
               "workspace": {
                 "additionalProperties": false,
@@ -76816,8 +76830,8 @@
                             "prompt": { "type": "string" },
                             "providerAccountId": { "type": "string" },
                             "runAt": {
-                              "exclusiveMinimum": 0,
                               "maximum": 9007199254740991,
+                              "minimum": 0,
                               "type": "integer"
                             },
                             "runtimeMode": {
@@ -76831,7 +76845,6 @@
                             "time": { "type": "string" }
                           },
                           "required": [
-                            "kind",
                             "projectId",
                             "name",
                             "prompt",
@@ -76846,7 +76859,8 @@
                             "maxRunMinutes",
                             "maxRunsPerDay",
                             "isolate",
-                            "enabled"
+                            "enabled",
+                            "kind"
                           ],
                           "type": "object"
                         }
@@ -88076,6 +88090,22 @@
                       },
                       "type": "object"
                     },
+                    "preflightRequirements": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": { "type": "string" },
+                          "kind": {
+                            "enum": ["source", "skill", "connection", "tool"],
+                            "type": "string"
+                          },
+                          "required": { "type": "boolean" }
+                        },
+                        "required": ["kind", "id"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "projectIds": {
                       "items": { "maxLength": 200, "minLength": 1, "type": "string" },
                       "maxItems": 8,
@@ -88231,6 +88261,15 @@
                           "type": "object"
                         }
                       ]
+                    },
+                    "workflow": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": { "maxLength": 100, "minLength": 1, "type": "string" },
+                        "version": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" }
+                      },
+                      "required": ["id", "version"],
+                      "type": "object"
                     },
                     "workspace": {
                       "additionalProperties": false,
@@ -98957,5 +98996,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "00e5f8f9b1cde52ac638dbdf193b682b5842987432df926e1c1933be4de407cd"
+  "schemaHash": "0fe9ecbec2eb68d644fda000a587d950c7fec9f639eb3429dafd61adbc74fcc2"
 }

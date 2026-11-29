@@ -253,13 +253,11 @@ export class ConversationDelegation {
   }
 
   /**
-   * Whether a notice queued for this parent still has something to wait for: the desktop
-   * sends a parent's queue only after its own turn and every child it delegated to has ended.
+   * Whether a notice queued for this parent still has something to wait for: only its own
+   * turn. A child that still runs does not hold a sibling's notice.
    */
   async noticeHeld(parentSessionId: string): Promise<boolean> {
-    if ((await inspectAgentSession(this.deps, parentSessionId)).status === "running") return true;
-    const running = await this.runningCounts(parentSessionId);
-    return running.subagent + running.advisor > 0;
+    return (await inspectAgentSession(this.deps, parentSessionId)).status === "running";
   }
 
   /** Internal task recovery entry. A model-facing agents call cannot invoke this path. */
@@ -546,8 +544,7 @@ export class ConversationDelegation {
         if (existing.childSessionId || existing.finishedAt !== undefined)
           return await this.describe(existing, locate);
       }
-      const callerFingerprint = JSON.stringify([
-        own.runId ?? own.session.blocks[executionUserIndex(own.session.blocks)]?.id,
+      const configuration = [
         own.session.cwd,
         own.session.harness,
         own.session.model,
@@ -555,8 +552,19 @@ export class ConversationDelegation {
         own.session.runtimeMode,
         own.session.worktreeCwd,
         own.session.modelSettings,
+      ];
+      const callerFingerprint = JSON.stringify([
+        own.runId ?? own.session.blocks[executionUserIndex(own.session.blocks)]?.id,
+        ...configuration,
       ]);
-      if (existing?.pending && existing.pending.callerFingerprint !== callerFingerprint)
+      // A background launch outlives the turn that queued it, like its running siblings: each
+      // of their notices opens a new parent turn. Only the caller's configuration, the part
+      // of the stored fingerprint after the turn, still binds it.
+      const sameCaller = (stored: string) =>
+        stored === callerFingerprint ||
+        (args.notifyOnCompletion === true &&
+          stored.endsWith(JSON.stringify(configuration).replace("[", ",")));
+      if (existing?.pending && !sameCaller(existing.pending.callerFingerprint))
         await this.closeQueued(
           existing,
           "Queued delegation caller configuration changed. Submit a new request.",

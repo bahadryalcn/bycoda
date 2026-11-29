@@ -80,6 +80,15 @@
   flex: 1 1 8rem;
   min-inline-size: 0;
 }
+/* A plan's other projects, one removable row each. */
+.composer-project-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-inline-size: 0;
+  align-items: center;
+  gap: var(--ui-space-1);
+  padding-block: var(--ui-space-1);
+}
 .task-budget-compact {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

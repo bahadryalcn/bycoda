@@ -82,6 +82,13 @@ export const WorkDraftPlanSchema = z.strictObject({
   finalReview: z.boolean().optional(),
 });
 
+/** The task template a draft was filled from; the same id and version a task stores. The task
+ * parser checks the id's characters, so the wire inventory stays structural. */
+export const WorkDraftWorkflowSchema = z.strictObject({
+  id: z.string().min(1).max(100),
+  version: SafeCounterSchema.min(1),
+});
+
 /** Applied by the sprint Host on its next ingest; kept and shown until it lands (B01, B02). */
 export const WorkDraftSprintIntentSchema = TaskSprintIntentSchema;
 
@@ -111,6 +118,10 @@ const draftObject = z.strictObject({
   maxRunMinutes: SafeCounterSchema.min(1).max(10_080).optional(),
   budget: GoalBudgetSchema.optional(),
   plan: WorkDraftPlanSchema.optional(),
+  /** A task's resources, checked before it starts. A task only. */
+  preflightRequirements: TaskConfigurationSchema.shape.preflightRequirements,
+  /** The template the task was filled from. A task only. */
+  workflow: WorkDraftWorkflowSchema.optional(),
   sprintIntent: WorkDraftSprintIntentSchema.optional(),
   origin: WorkDraftOriginSchema,
 });
@@ -144,6 +155,8 @@ export const WorkDraftSchema = draftObject.superRefine((draft, ctx) => {
     issue(["projectIds"], "A repeating plan runs in exactly one project.");
   if (draft.shape === "task" && draft.plan)
     issue(["plan"], "Plan options apply only when the work is planned first.");
+  if ((draft.shape === "plan" || repeat) && (draft.preflightRequirements?.length || draft.workflow))
+    issue(["preflightRequirements"], "Resources and templates apply only to a single task.");
 
   if (repeat) {
     if (!repeat.schedule === !repeat.trigger)
@@ -193,6 +206,18 @@ export const WorkComposeResultSchema = z.strictObject({
 });
 export type WorkComposeResult = z.infer<typeof WorkComposeResultSchema>;
 export const WORK_COMPOSE_CAPABILITY = "work.compose.v1";
+
+/** The record id the Host gives a request, whatever its kind; a client reconciles an uncertain
+ * save by looking it up. Same digest as the Host's synchronous `workRecordId` in
+ * `host/work/compose.ts`, which its own sync callers need; compose.test.ts pins the two equal. */
+export async function workRecordId(requestId: string): Promise<string> {
+  const bytes = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(JSON.stringify(requestId)),
+  );
+  const hex = Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0"));
+  return `work-${hex.join("").slice(0, 32)}`;
+}
 
 /** Validates a draft from the wire. Throws with the first reason; never trusts the client. */
 export function parseWorkDraft(value: unknown): WorkDraft {

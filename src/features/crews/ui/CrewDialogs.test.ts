@@ -5,19 +5,22 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CrewDeleteDialog, StartCrewDialog } from "./CrewDialogs";
 import { saveTask } from "../../tasks/model/taskClient";
-import type { TaskDraft } from "../../tasks/model/taskClient";
+import type { WorkComposerDraft } from "../../tasks/model/workComposerDraft";
 const { form } = vi.hoisted(() => ({
   form: {} as {
-    draft: TaskDraft;
-    onChange: (draft: TaskDraft) => void;
-    onSubmit: (mode: string, draft: TaskDraft) => Promise<void>;
+    draft: WorkComposerDraft;
+    onChange: (draft: WorkComposerDraft) => void;
+    onSubmit: (draft: WorkComposerDraft) => Promise<void>;
   },
 }));
-vi.mock("../../tasks/ui/TaskForm", () => ({
-  TaskForm: (props: typeof form) => {
+vi.mock("../../tasks/ui/WorkComposer", () => ({
+  WorkComposer: (props: typeof form) => {
     Object.assign(form, props);
     return null;
   },
+}));
+vi.mock("../../automations/public/RepeatTriggerField", () => ({
+  useHostCapabilities: () => ({ data: [] }),
 }));
 vi.mock("../../connections/public/HostModelSource", () => ({
   HostModelSource: ({ children }: { children: unknown }) => children,
@@ -98,8 +101,9 @@ it("preselects the exact crew and machine in the canonical task form", async () 
     executor: { kind: "crew", crewDefinitionId: "crew-1" },
     runtimeMode: "supervised",
   });
-  await act(async () => form.onSubmit("todo", form.draft));
-  expect(saveTask).toHaveBeenCalledWith([expect.objectContaining({ id: "m" })], form.draft, "todo");
+  const later = { ...form.draft, when: "later" as const };
+  await act(async () => form.onSubmit(later));
+  expect(saveTask).toHaveBeenCalledWith([expect.objectContaining({ id: "m" })], later, "todo");
 });
 
 it("retains a dismissed task draft and its original creation receipt", async () => {
@@ -116,9 +120,9 @@ it("an uncertain task save keeps the same draft and never calls crews.start", as
   vi.mocked(saveTask).mockRejectedValueOnce(new Error("Connection lost"));
   await open(call, true, "task-receipt");
   const draft = form.draft;
-  await act(async () => form.onSubmit("queued", draft));
+  await act(async () => form.onSubmit(draft));
   expect(form.draft).toBe(draft);
-  await act(async () => form.onSubmit("queued", draft));
+  await act(async () => form.onSubmit(draft));
   expect(vi.mocked(saveTask).mock.calls.at(-1)?.[1]).toBe(draft);
   expect(call).not.toHaveBeenCalled();
 });

@@ -1,6 +1,8 @@
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import type { Session } from "../../sessions";
-import { newTaskDraft, saveTask, taskMachines, type BoardTask, type TaskDraft } from "./taskClient";
+import { newTaskDraft, taskMachines, type TaskDraft } from "./taskClient";
+import { composeWork, type ComposedWork } from "./workComposeClient";
+import { newComposerDraft, type WorkComposerDraft } from "./workComposerDraft";
 
 const TITLE_LENGTH = 80;
 
@@ -34,23 +36,28 @@ export function sessionTaskDraft(
   };
 }
 
-/** One draft per session and request: a repeated or retried send reuses its creation receipt. */
-const attempts = new Map<string, { draft: TaskDraft; saving?: Promise<BoardTask> }>();
+type SessionWork = ComposedWork & { title: string };
 
-/** Creates a to-do task from `/task <request>`; the same request sent again yields the same task. */
+/** One draft per session and request: a repeated or retried send reuses its creation receipt. */
+const attempts = new Map<string, { draft: WorkComposerDraft; saving?: Promise<SessionWork> }>();
+
+/** Creates a to-do task from `/task <request>` with the same `WorkDraft` the composer sends; the
+ * same request sent again yields the same task. */
 export function createSessionTask(
   session: Parameters<typeof sessionTaskDraft>[0],
   request: string,
-): Promise<BoardTask> {
+): Promise<SessionWork> {
   const key = JSON.stringify([session.id, request]);
-  const attempt = attempts.get(key) ?? { draft: sessionTaskDraft(session, request) };
+  const attempt = attempts.get(key) ?? {
+    draft: newComposerDraft(sessionTaskDraft(session, request), { when: "later" }),
+  };
   attempts.set(key, attempt);
   attempt.saving ??= taskMachines()
-    .then((machines) => saveTask(machines, attempt.draft, "todo"))
+    .then((machines) => composeWork(machines, attempt.draft))
     .then(
-      (task) => {
+      (work) => {
         attempts.delete(key);
-        return task;
+        return { ...work, title: attempt.draft.title };
       },
       (error: unknown) => {
         // The draft and its creation receipt stay, so a retry reconciles instead of duplicating.

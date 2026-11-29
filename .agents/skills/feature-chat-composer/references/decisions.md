@@ -49,3 +49,11 @@ Owner decision, 2026-11-18, queued-message delivery status, source: owner chat:
 > durum bildirimini burdan kaldır chatin üst ortasında kart şeklinde gelsin … alert ile gösterelim warn error şeklinde kapatılabilir olsunlar … tıklayıp geri açabilelim
 
 Recorded decision: the delivery status notice no longer renders in the queue card or the composer notices. `DeliveryProgressNotice` renders one shared `Alert` (warning or danger, dismissible) as an in-flow banner at the top centre of the chat pane body in `SessionPane` (issue #283: an absolute overlay covered the transcript and collided with Find; the transcript and its Find bar now sit below the banner), so local and remote panes share it. The queue card header keeps only short state labels plus an icon button that re-opens a dismissed card. Dismissal lives in `deliveryNoticeDismissal.ts` per notice (a waiting notice per message, so automatic retries do not re-show it), and a delivery review request re-opens it. This is a deliberate in-pane exception to the Alert note that floating notices are Toast.
+
+## Subagent notices do not wait for sibling subagents
+
+Owner decision, 2026-11-29, queued head while delegated subagents run, source: owner chat, after comparing t3code and Orca, which both wake the parent on every child result or question:
+
+> tamam dediğine göre yapalım
+
+Recorded decision: after the parent's turn, only an owner's queued head waits for the session's delegated subagents. A head authored by a subagent (its completion or its message) is sent at once, also while siblings still run (`queuedHeadWaitsForSubagents`, used by `autoSendMode`). Queue order is unchanged: a notice behind an owner's message waits with it. The Host batches notices that arrive during a parent turn into one row, and a completion notice states how many of the group's background runs have finished.

@@ -147,8 +147,8 @@ export async function noticeUndelivered(queues: SessionQueues, sessionId: string
 
 /**
  * Watches a parent's queued notice, one watch per parent. A notice that waits behind the
- * parent's own turn or a child that still runs is held on purpose and is looked at again;
- * the warning names only a notice nothing holds and no consumer took.
+ * parent's own turn is held on purpose and is looked at again; the warning names only a
+ * notice nothing holds and no consumer took.
  */
 export function noticeWatch(deps: {
   undelivered: (sessionId: string) => Promise<boolean>;

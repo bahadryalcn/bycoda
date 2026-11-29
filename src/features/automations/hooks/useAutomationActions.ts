@@ -103,9 +103,10 @@ export function useAutomationActions({
     setActionError(presentRemoteError(reason, { explicit: true }), title);
   const refreshAccepted = () => refreshHost().catch(() => undefined);
 
-  const onSave = async (event: FormEvent, nextDraft: AutomationDraft) => {
-    event.preventDefault();
-    if (savingRef.current) return;
+  /** Resolves true once the save was accepted; a failure is shown and resolves false. */
+  const onSave = async (event: FormEvent | undefined, nextDraft: AutomationDraft) => {
+    event?.preventDefault();
+    if (savingRef.current) return false;
     savingRef.current = true;
     setSaving(true);
     try {
@@ -125,8 +126,10 @@ export function useAutomationActions({
       setSelectedId(automationKey(saved));
       setActionError(null);
       if (saved.host) await refreshAccepted();
+      return true;
     } catch (reason: unknown) {
       failWith(reason, t("Could not save the automation."));
+      return false;
     } finally {
       savingRef.current = false;
       setSaving(false);

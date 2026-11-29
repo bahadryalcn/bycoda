@@ -219,7 +219,7 @@ it("warns about a waiting notice only once nothing holds it, with one watch per 
   const watch = noticeWatch({ undelivered, held, warn });
   watch("parent");
   watch("parent");
-  // A sibling still runs: the desktop holds the queue on purpose, so the watch looks again.
+  // The parent's own turn still runs: the notice waits on purpose, so the watch looks again.
   await vi.advanceTimersByTimeAsync(NOTICE_WATCH_MS);
   expect(held).toHaveBeenCalledOnce();
   expect(warn).not.toHaveBeenCalled();

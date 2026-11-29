@@ -65,9 +65,7 @@ it("keeps an unfocused assistant reveal paused, then opens its exact Host row wh
     expect(invoke).not.toHaveBeenCalled();
     await act(async () => focusManager.setFocused(true));
     await vi.waitFor(() =>
-      expect(
-        container.querySelector<HTMLInputElement>('[aria-label="Automation name"]')?.value,
-      ).toBe(row.name),
+      expect(shownName()).toBe(row.name),
     );
     expect(props.onLaunch).not.toHaveBeenCalled();
     expect(
@@ -138,9 +136,7 @@ it("retries the same reveal after refreshed rows arrive without selecting a same
         },
       ]),
     );
-    expect(container.querySelector<HTMLInputElement>('[aria-label="Automation name"]')?.value).toBe(
-      row.name,
-    );
+    expect(shownName()).toBe(row.name);
     expect(lists).toHaveBeenCalledTimes(2);
     expect(props.onLaunch).not.toHaveBeenCalled();
   } finally {
@@ -269,7 +265,7 @@ it("parks assistant navigation behind an unsaved draft and owner filters, then r
   try {
     // A long list is what offers the filter.
     await renderControlEditor({}, 7);
-    let name = container.querySelector<HTMLInputElement>('[aria-label="Automation name"]')!;
+    const name = container.querySelector<HTMLInputElement>('[aria-label="Automation name"]')!;
     await changeInput(name, "Owner unsaved draft");
     await act(async () =>
       root.render(createElement(AutomationsView, { ...props, revealAutomation: target })),
@@ -288,8 +284,8 @@ it("parks assistant navigation behind an unsaved draft and owner filters, then r
         .click(),
     );
     await act(async () => retry().click());
-    name = container.querySelector<HTMLInputElement>('[aria-label="Automation name"]')!;
-    expect(name.value).toBe("Requested Host automation");
+    // A saved Host automation shows its detail; editing opens the work composer.
+    expect(shownName()).toBe("Requested Host automation");
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[aria-label="Filter automations"]')!.click(),
     );
@@ -306,7 +302,7 @@ it("parks assistant navigation behind an unsaved draft and owner filters, then r
       ),
     );
     expect(container.textContent).toContain("requested automation is hidden by your filters");
-    expect(name.value).toBe("Requested Host automation");
+    expect(shownName()).toBe("Requested Host automation");
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[aria-label="Filter automations"]')!.click(),
     );
@@ -695,6 +691,15 @@ async function renderControlEditor(overrides: Partial<Automation> = {}, fillers 
   return automation;
 }
 
+/** The selected automation's name: the editor's field, or a saved Host repeat's detail title. */
+function shownName() {
+  return (
+    container.querySelector<HTMLInputElement>('[aria-label="Automation name"]')?.value ??
+    container.querySelector(".automation-editor h3")?.textContent ??
+    undefined
+  );
+}
+
 async function changeInput(input: HTMLInputElement, value: string) {
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
@@ -903,6 +908,11 @@ it.each([false, true])(
             host: { machineId: "machine", machineName: "Test machine", projectId: "project" },
             // A background automation holds exactly one time trigger.
             triggers: [createAutomationTrigger("time", "daily")],
+            // Recipes keep the inline automation editor; other Host repeats use the composer.
+            workRecipe: {
+              version: 1,
+              steps: [{ id: "step-1", kind: "task", title: "Review", request: "Review changes" }],
+            },
           }
         : {},
     );
@@ -1064,6 +1074,22 @@ it("keeps same-ID local and host automations independent and preserves the host 
   const remove = vi
     .spyOn(hostAutomationClient, "deleteHostAutomation")
     .mockResolvedValue(undefined);
+  // Host A is this computer's Host, connected, so the composer can save to it.
+  const probe = vi.spyOn(hostAutomationClient, "probeMachines").mockResolvedValue({
+    capable: [
+      {
+        id: "host-a",
+        name: "Host A",
+        endpoint: "http://127.0.0.1:3774",
+        environmentId: "env-a",
+        localHost: true,
+      },
+    ],
+    outdated: [],
+    unreachable: [],
+    unreachableMachines: [],
+    unreachableErrors: {},
+  });
   try {
     await renderControlEditor();
     const open = async (name: string) =>
@@ -1071,35 +1097,45 @@ it("keeps same-ID local and host automations independent and preserves the host 
         container.querySelector<HTMLButtonElement>(`[aria-label="Open ${name}"]`)!.click(),
       );
     await open("Host A review");
-    let name = container.querySelector<HTMLInputElement>('[aria-label="Automation name"]')!;
-    expect(name.value).toBe("Host A review");
-    // A stored background automation keeps its project: the chip is text, not a picker.
-    expect(container.querySelector('button[aria-label^="Project"]')).toBeNull();
-    await changeInput(name, "Edited host A");
+    expect(shownName()).toBe("Host A review");
+    const detailButton = (label: string) =>
+      Array.from(
+        container.querySelectorAll<HTMLButtonElement>(".automation-workspace button"),
+      ).find((button) => button.textContent?.trim() === label)!;
+    // A saved Host automation is edited in the work composer.
+    await act(async () => detailButton("Edit").click());
+    const composer = document.querySelector<HTMLFormElement>(
+      '[role="dialog"] form[aria-label="Edit repeat"]',
+    )!;
+    expect(composer).not.toBeNull();
+    // It keeps its project: the chip is text, not a picker.
+    expect(composer.querySelector('button[aria-label^="Project"]')).toBeNull();
+    await changeInput(composer.querySelector<HTMLInputElement>('input[aria-label="Title"]')!, "Edited host A");
     await act(async () =>
-      name.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+      composer.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
     );
+
     expect(save).toHaveBeenCalledWith(
       expect.any(Array),
-      expect.objectContaining({ id: base.id, cwd: base.cwd, name: "Edited host A" }),
+      expect.objectContaining({
+        id: base.id,
+        cwd: base.cwd,
+        name: "Edited host A",
+        // The edit sends what each run makes and whether it is reviewed.
+        hostReview: true,
+        hostAction: undefined,
+      }),
     );
+    expect(document.querySelector('[role="dialog"] form[aria-label="Edit repeat"]')).toBeNull();
     expect(container.querySelector('[aria-label="Open Host B review"]')).not.toBeNull();
     expect(container.querySelector('[aria-label="Open Controls review"]')).not.toBeNull();
     await open("Host B review");
-    name = container.querySelector<HTMLInputElement>('[aria-label="Automation name"]')!;
-    expect(name.value).toBe("Host B review");
+    expect(shownName()).toBe("Host B review");
     expect(history).toHaveBeenLastCalledWith(expect.objectContaining({ host: other.host }));
     expect(container.querySelectorAll('[aria-current="true"]')).toHaveLength(1);
-    const runButton = Array.from(
-      name.closest("form")!.querySelectorAll<HTMLButtonElement>("button"),
-    ).find((button) => button.textContent?.trim() === "Run now")!;
-    await act(async () => runButton.click());
+    await act(async () => detailButton("Run now").click());
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ host: other.host }));
-    await act(async () =>
-      Array.from(name.closest("form")!.querySelectorAll<HTMLButtonElement>("button"))
-        .find((button) => button.textContent?.trim() === "Delete")!
-        .click(),
-    );
+    await act(async () => detailButton("Delete").click());
     await act(async () =>
       Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
         .find((entry) => entry.textContent?.trim() === "Delete")!
@@ -1115,6 +1151,7 @@ it("keeps same-ID local and host automations independent and preserves the host 
     save.mockRestore();
     run.mockRestore();
     remove.mockRestore();
+    probe.mockRestore();
   }
 });
 

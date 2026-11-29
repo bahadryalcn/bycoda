@@ -1,11 +1,9 @@
 import { ModelChoiceField } from "../../model-routing/public/choice";
 import { openModelsSettings } from "../../settings/public/modelsSettingsLink";
 import { useAutomationRoutingHost } from "../../automations/hooks/useAutomationRoutingHost";
-import type { QuickAutomationRoutingFields } from "../../../shared/model/host-contracts/assistant-quick-automation";
 import { useEffect, useState } from "react";
 import type { AssistantQuickAutomationAction } from "../../../shared/model/assistantQuickAutomation";
 import { t } from "../../../shared/i18n";
-import { formatDate } from "../../../shared/i18n/core";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { FieldGroup } from "../../../shared/ui/FieldGroup";
 import { TextField } from "../../../shared/ui/TextField";
@@ -19,26 +17,28 @@ import { defaultModelSettings, resolveModel } from "../../sessions/model/models"
 import { RUNTIME_MODES } from "../../sessions/model/session";
 import { runtimeModeLabel } from "../model/runtimeModeText";
 import { REMOTE_PROVIDERS, isRemoteProvider } from "../../connections/model/protocol";
-import { TimeTriggerSentence } from "../../automations/ui/TriggerEditor";
-import { Text, textAttributes } from "../../../shared/ui/Text";
+import { AutomationTriggerField } from "../../automations/public/RepeatTriggerField";
+import {
+  quickAutomationScheduleDraft,
+  withQuickAutomationSchedule,
+} from "../model/assistantQuickAutomationSchedule";
+import { Text } from "../../../shared/ui/Text";
 import styles from "./AssistantView.module.css";
 
-/** One finite owner-reviewed schedule. No inheritance or Run now action. */
+/** One owner-reviewed repeat in the main automation schedule. No inheritance or Run now action. */
 export function AssistantQuickAutomationFields({
   value,
   onChange,
   projects,
   disabled = false,
 }: {
-  value: AssistantQuickAutomationAction & QuickAutomationRoutingFields;
+  value: AssistantQuickAutomationAction;
   onChange: (value: AssistantQuickAutomationAction) => void;
   projects: readonly { id: string; name: string; path: string }[];
   disabled?: boolean;
 }) {
   const routingHost = useAutomationRoutingHost();
-  const update = (
-    patch: Partial<AssistantQuickAutomationAction & QuickAutomationRoutingFields>,
-  ) => {
+  const update = (patch: Partial<AssistantQuickAutomationAction>) => {
     if (!disabled) onChange({ ...value, ...patch });
   };
   return (
@@ -64,7 +64,6 @@ export function AssistantQuickAutomationFields({
         <TextareaField
           label={t("Automation prompt")}
           value={value.prompt}
-          maxLength={16000}
           minRows={3}
           maxRows={10}
           onChange={(event) => update({ prompt: event.currentTarget.value })}
@@ -119,56 +118,13 @@ export function AssistantQuickAutomationFields({
             }
           />
         </div>
-        <FieldGroup legend={t("Automation schedule")} className={styles.scheduleField}>
-          {value.scheduleKind === "once" && value.runAt !== undefined ? (
-            <Text as="p" size="caption" tone="secondary" leading="inherit" className={styles.muted}>
-              {t("Runs once on {p0}, then turns itself off.", {
-                p0: formatDate(value.runAt, { dateStyle: "full", timeStyle: "short" }),
-              })}
-            </Text>
-          ) : (
-            <div className={styles.scheduleRow}>
-              <div className={styles.scheduleKind}>
-                <Select
-                  hideLabel
-                  label={t("Automation schedule")}
-                  value={value.scheduleKind}
-                  disabled={disabled}
-                  options={[
-                    { value: "hourly", label: t("Hourly") },
-                    { value: "daily", label: t("Daily") },
-                    { value: "weekdays", label: t("Weekdays") },
-                    { value: "weekly", label: t("Weekly") },
-                  ]}
-                  onValueChange={(scheduleKind) =>
-                    update({
-                      scheduleKind: scheduleKind as AssistantQuickAutomationAction["scheduleKind"],
-                    })
-                  }
-                />
-              </div>
-              <div
-                {...textAttributes(
-                  { size: "secondary", tone: "neutral", leading: "inherit" },
-                  styles.scheduleSentence,
-                )}
-              >
-                <TimeTriggerSentence
-                  trigger={
-                    value as AssistantQuickAutomationAction & {
-                      scheduleKind: Exclude<AssistantQuickAutomationAction["scheduleKind"], "once">;
-                    }
-                  }
-                  nextAt={0}
-                  executionTimeZone={null}
-                  onChange={(next) => {
-                    if (!disabled) onChange(next);
-                  }}
-                />
-              </div>
-            </div>
-          )}
-        </FieldGroup>
+        {/* The main automation trigger control: a quick job is an ordinary repeat, `once` included. */}
+        <AutomationTriggerField
+          draft={quickAutomationScheduleDraft(value)}
+          onChange={(draft) => {
+            if (!disabled) onChange(withQuickAutomationSchedule(value, draft));
+          }}
+        />
         {/* Limits default to zero (Models default, no daily cap); only an owner who set one sees it open. */}
         <Disclosure
           summary={t("Limits")}

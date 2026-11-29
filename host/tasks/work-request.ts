@@ -19,7 +19,15 @@ export type WorkExecution = Pick<HostTaskInput, "harness" | "model" | "modelSett
 
 export type WorkOptions = Pick<
   HostTaskInput,
-  "dependsOn" | "verifyCommand" | "isolate" | "workspace" | "reviewerConfig" | "budget"
+  | "dependsOn"
+  | "verifyCommand"
+  | "isolate"
+  | "workspace"
+  | "reviewerConfig"
+  | "budget"
+  | "preflightRequirements"
+  | "workflowId"
+  | "workflowVersion"
 > &
   Partial<Pick<HostTaskInput, "maxRunMinutes" | "source" | "stewardId" | "automationId">> & {
     /** Where the task starts. Defaults to the board's to-do column. */
@@ -95,6 +103,12 @@ export async function createWork(
     ...(options.workspace ? { workspace: options.workspace } : {}),
     ...(options.reviewerConfig ? { reviewerConfig: options.reviewerConfig } : {}),
     ...(options.budget ? { budget: options.budget } : {}),
+    ...(options.preflightRequirements?.length
+      ? { preflightRequirements: options.preflightRequirements }
+      : {}),
+    ...(options.workflowId
+      ? { workflowId: options.workflowId, workflowVersion: options.workflowVersion }
+      : {}),
     ...(options.sprintIntent ? { sprintIntent: options.sprintIntent } : {}),
     ...(options.source ? { source: options.source } : {}),
     ...(options.stewardId ? { stewardId: options.stewardId } : {}),

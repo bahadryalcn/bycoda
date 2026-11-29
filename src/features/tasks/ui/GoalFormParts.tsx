@@ -4,31 +4,7 @@ import { Disclosure } from "../../../shared/ui/Disclosure";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { NumberField } from "../../../shared/ui/NumberField";
 import { Text } from "../../../shared/ui/Text";
-import type { RemoteMachine } from "../../connections";
-import type { GoalDraft } from "../model/goalClient";
-import { TaskFormRow, TaskFormSwitch } from "./TaskFormFields";
-import {
-  INITIAL_WORKSPACE_CHECKS,
-  isWorkspaceValid,
-  taskWorkspaceScope,
-  type WorkspaceChecks,
-} from "./TaskWorkspacePicker";
-
-/** Each selected project must validate its own checkout on the selected Host. */
-export function goalWorkspacesValid(
-  draft: Pick<GoalDraft, "cwds" | "workspaces">,
-  machine: RemoteMachine | undefined,
-  checks: Readonly<Record<string, WorkspaceChecks>>,
-): boolean {
-  return draft.cwds.every((cwd) => {
-    const scope = taskWorkspaceScope(machine, cwd);
-    return isWorkspaceValid(
-      draft.workspaces?.[cwd],
-      checks[scope] ?? INITIAL_WORKSPACE_CHECKS,
-      scope,
-    );
-  });
-}
+import { TaskFormRow } from "./TaskFormFields";
 
 export function TaskMoreOptions({
   summary,
@@ -57,23 +33,6 @@ export function TaskMoreOptions({
     >
       <div className="task-more-options">{children}</div>
     </Disclosure>
-  );
-}
-
-export function GoalContinueSwitch({
-  checked,
-  onChange,
-}: {
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <TaskFormSwitch
-      label={t("Keep fixing until done")}
-      help={t("Keeps correcting while progress is made; asks for input when needed.")}
-      checked={checked}
-      onChange={onChange}
-    />
   );
 }
 

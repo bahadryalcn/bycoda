@@ -217,6 +217,10 @@ export type AutomationDraft = {
   hostRunAt?: number;
   /** The Host record this edit opened; the save names it, so a newer edit elsewhere is refused. */
   hostConfiguration?: HostAutomation;
+  /** A Host automation that plans an epic each run; absent makes a task. */
+  hostAction?: "plan";
+  /** Whether a Host automation's work is reviewed; absent follows the one work default. */
+  hostReview?: boolean;
   hostMachineId?: string;
   /** Identity minted when a new background draft starts; a retried create reuses it. */
   hostCreateId?: string;
@@ -466,12 +470,15 @@ export function draftFromTemplate(
 }
 
 export function draftFromAutomation(automation: Automation): AutomationDraft {
+  const hostReview = automation.host?.configuration?.review;
   return {
     id: automation.id,
     hostTrigger: automation.hostTrigger,
     hostTemplate: automation.hostTemplate,
     hostRunAt: automation.hostRunAt,
     hostConfiguration: automation.host?.configuration,
+    ...(automation.host?.configuration?.action === "plan" ? { hostAction: "plan" as const } : {}),
+    ...(hostReview === undefined ? {} : { hostReview }),
     hostMachineId: automation.host?.machineId,
     name: automation.name,
     prompt: automation.prompt,

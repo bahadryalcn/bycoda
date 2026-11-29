@@ -508,7 +508,7 @@ for (const width of [1280, 800])
       await mkdir("temp/verification/s5", { recursive: true });
       for (const kind of ["task", "goal"] as const) {
         await openCreate(page, kind);
-        const form = formDialog(page, `New ${kind === "goal" ? "epic" : "task"}`);
+        const form = formDialog(page, `New ${kind === "goal" ? "plan" : "task"}`);
         await openOptions(form);
         await expect(form.getByText("Merge automatically", { exact: true })).toHaveCount(0);
         await page.screenshot({
@@ -707,7 +707,7 @@ for (const kind of ["task", "goal"] as const) {
     test(`local ${kind} submit feedback retains focus and draft in ${theme}`, async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 950 });
       await page.emulateMedia({ reducedMotion: "reduce" });
-      const method = kind === "task" ? "tasks.save" : "goals.create";
+      const method = kind === "task" ? "tasks.save" : "work.compose";
       const form = await start(page, kind, `?slowOperation=${method}`);
       await page.evaluate(
         (light) => document.documentElement.classList.toggle("theme-light", light),
@@ -716,7 +716,7 @@ for (const kind of ["task", "goal"] as const) {
       if (kind === "task") await fillTask(form);
       else await fillGoal(form);
       const action = form.getByRole("button", {
-        name: kind === "task" ? "Start" : "Plan it",
+        name: kind === "task" ? "Start" : "Plan",
         exact: true,
       });
       await action.focus();
@@ -724,10 +724,7 @@ for (const kind of ["task", "goal"] as const) {
       await expect(action).toHaveAttribute("aria-busy", "true");
       await expect(action).toBeFocused();
       expect(await action.evaluate((node) => !!node.closest("[inert]"))).toBe(false);
-      if (kind === "task")
-        await expect(
-          form.getByRole("button", { name: "Add to To do", exact: true }),
-        ).not.toHaveAttribute("aria-busy", "true");
+      // The composer has one primary action; no second one can look busy.
       await action.evaluate((node: HTMLButtonElement) => node.click());
       await expect
         .poll(
@@ -1293,7 +1290,7 @@ for (const width of [390, 768, 1440]) {
       await form
         .getByRole("spinbutton", { name: "Concurrent tasks in this epic", exact: true })
         .fill("3");
-      await form.getByRole("spinbutton", { name: "Run limit (minutes)", exact: true }).fill("25");
+      await choose(page, form.getByRole("button", { name: /^Time limit:/ }), "30 minutes");
       const bounds = await form.boundingBox();
       expect(bounds!.x).toBeGreaterThanOrEqual(0);
       expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
@@ -1314,7 +1311,7 @@ for (const width of [390, 768, 1440]) {
         params: {
           goalId: "controls-goal",
           expectedUpdatedAt: 1,
-          settings: { autoMerge: true, maxRunningTasks: 3, maxRunMinutes: 25 },
+          settings: { autoMerge: true, maxRunningTasks: 3, maxRunMinutes: 30 },
         },
       });
       await expect(edit).toBeFocused();
@@ -1327,8 +1324,8 @@ test("execution mode is selectable in task and goal dialogs", async ({ page }, t
   await page.emulateMedia({ reducedMotion: "reduce" });
   for (const kind of ["task", "goal"] as const) {
     const form = await start(page, kind);
-    const settings = kind === "task" ? await openWorkspace(page, form) : form;
-    if (kind === "goal") await openOptions(form);
+    // Tasks and plans share the composer's working-copy chip.
+    const settings = await openWorkspace(page, form);
     const mode = settings.getByRole("button", { name: /^Execution mode:/ });
     await expect(mode).toHaveAccessibleName("Execution mode: Automatic");
     await choose(page, mode, "Separate worktree");
@@ -1366,28 +1363,29 @@ for (const viewport of [
     await expect(form).toBeVisible();
     await openOptions(form);
     await form.getByRole("button", { name: /^Time limit:/ }).click();
-    await page.getByRole("option", { name: "No limit", exact: true }).click();
+    await page.getByRole("option", { name: "1 hour", exact: true }).click();
     await expect(form).toBeVisible();
   });
 }
 
-test("goal dialog keeps workspace, manual start and concurrency choices together", async ({
+test("plan composer keeps workspace, later start and concurrency choices together", async ({
   page,
 }, testInfo) => {
   const form = await start(page, "goal");
-  const dialog = page.getByRole("dialog", { name: "New epic", exact: true });
+  const dialog = page.getByRole("dialog", { name: "New work", exact: true });
   await expect(dialog).toBeVisible();
   await fillGoal(form);
-  await openOptions(form);
-  await form.getByRole("switch", { name: "Start planned tasks manually" }).click();
+  // Later saves the plan to start by hand.
+  await form.getByRole("radio", { name: "Later", exact: true }).click();
   await form
     .getByRole("spinbutton", { name: "Concurrent tasks in this epic", exact: true })
     .fill("3");
+  const save = form.getByRole("button", { name: "Save plan draft", exact: true });
   const workspace = await openWorkspace(page, form);
   await workspace
     .getByRole("textbox", { name: "New integration branch", exact: true })
     .fill("goal/settings");
-  await expect(form.getByRole("button", { name: "Plan it", exact: true })).toBeDisabled();
+  await expect(save).toBeDisabled();
   await workspace.getByRole("button", { name: "Create a separate worktree", exact: true }).click();
   await expect(workspaceChip(form)).toContainText("goal/settings");
   await page.keyboard.press("Escape");
@@ -1397,15 +1395,18 @@ test("goal dialog keeps workspace, manual start and concurrency choices together
     path: resolve(screenshots, `goal-dialog-${testInfo.project.name}.png`),
     animations: "disabled",
   });
-  await form.getByRole("button", { name: "Plan it", exact: true }).click();
+  await save.click();
   await expect.poll(() => mutations(page)).toHaveLength(1);
-  expect((await mutations(page))[0].args.params?.goal).toMatchObject({
-    manualStart: true,
-    maxRunningTasks: 3,
-    workspaces: {
-      "local-project": {
-        checkoutCwd: "C:/fixture/local-project-integration",
-        baseBranch: "goal/settings",
+  expect((await mutations(page))[0].args.params?.draft).toMatchObject({
+    shape: "plan",
+    when: { kind: "later" },
+    plan: { maxRunningTasks: 3 },
+    workspace: {
+      targets: {
+        "local-project": {
+          checkoutCwd: "C:/fixture/local-project-integration",
+          baseBranch: "goal/settings",
+        },
       },
     },
   });
@@ -1540,7 +1541,7 @@ async function taskMenuAction(page: Page, card: Locator, name: string) {
 async function mutations(page: Page) {
   return page.evaluate(() =>
     (window as unknown as { taskFixtureCalls: HostCall[] }).taskFixtureCalls.filter(
-      (call) => call.args.method === "tasks.save" || call.args.method === "goals.create",
+      (call) => ["tasks.save", "goals.create", "work.compose"].includes(String(call.args.method)),
     ),
   );
 }
@@ -1550,11 +1551,13 @@ async function openCreate(page: Page, kind: "task" | "goal") {
     await page.getByRole("menuitem", { name: "New epic", exact: true }).click();
   } else await page.getByRole("button", { name: "New task", exact: true }).click();
 }
+/** A plan is created through work.compose, so a goal run's Host offers it. */
 async function start(page: Page, kind: "task" | "goal", query = "") {
-  await openTasks(page, fixture + query);
+  const compose = kind === "goal" ? `${query ? "&" : "?"}compose` : "";
+  await openTasks(page, fixture + query + compose);
   await expect(page.getByRole("region", { name: "Work", exact: true })).toBeVisible();
   await openCreate(page, kind);
-  return formDialog(page, `New ${kind === "goal" ? "epic" : "task"}`);
+  return formDialog(page, `New ${kind === "goal" ? "plan" : "task"}`);
 }
 async function fillTask(form: Locator) {
   await form
@@ -1565,11 +1568,9 @@ async function fillTask(form: Locator) {
     .fill("Finish the fixture task without stopping.");
 }
 async function fillGoal(form: Locator) {
+  await form.getByRole("textbox", { name: "Title", exact: true }).fill("Finish the selected projects");
   await form
-    .getByRole("textbox", { name: "Epic title", exact: true })
-    .fill("Finish the selected projects");
-  await form
-    .getByRole("textbox", { name: "Objective", exact: true })
+    .getByRole("combobox", { name: "Description", exact: true })
     .fill("Plan and complete the selected projects on this machine.");
 }
 
@@ -1620,31 +1621,18 @@ test("a goal defaults locally and changing machines clears its projects before r
 }) => {
   const form = await start(page, "goal");
   await expect(machine(form)).toHaveAccessibleName("Machine: This computer");
-  await expect(form.locator("[data-goal-project]")).toHaveCount(1);
-  await expect(form.locator("[data-goal-project]")).toHaveAttribute(
-    "data-goal-project",
-    "C:/fixture/local-project",
-  );
+  await expect(project(form)).toHaveAccessibleName(/local-project/);
   await fillGoal(form);
   await choose(page, machine(form), "Demo MacBook");
-  await expect(form.locator("[data-goal-project]")).toHaveCount(0);
-  await expect(form.getByRole("button", { name: "Plan it", exact: true })).toBeDisabled();
   await choose(page, project(form), "remote-api");
-  await expect(form.locator("[data-goal-project]")).toHaveAttribute(
-    "data-goal-project",
-    "remote://env-remote/fixture/remote-api",
-  );
-  await form.getByRole("button", { name: "Plan it", exact: true }).click();
+  await expect(project(form)).toHaveAccessibleName(/remote-api/);
+  await form.getByRole("button", { name: "Plan", exact: true }).click();
   await expect.poll(() => mutations(page)).toHaveLength(1);
   expect((await mutations(page))[0].args).toMatchObject({
     machineId: "machine-remote",
-    method: "goals.create",
+    method: "work.compose",
     params: {
-      goal: {
-        projectIds: ["remote-api"],
-        leadProjectId: "remote-api",
-        continueUntilDone: true,
-      },
+      draft: { shape: "plan", projectIds: ["remote-api"], continueUntilDone: true },
     },
   });
 });
@@ -1652,13 +1640,11 @@ test("a goal defaults locally and changing machines clears its projects before r
 test("a local goal creates on the local host", async ({ page }) => {
   const form = await start(page, "goal");
   await fillGoal(form);
-  await form.getByRole("button", { name: "Plan it", exact: true }).click();
+  await form.getByRole("button", { name: "Plan", exact: true }).click();
   await expect.poll(() => mutations(page)).toHaveLength(1);
   expect((await mutations(page))[0].args).toMatchObject({
     machineId: "machine-local",
-    params: {
-      goal: { projectIds: ["local-project"], leadProjectId: "local-project" },
-    },
+    params: { draft: { shape: "plan", projectIds: ["local-project"] } },
   });
 });
 
@@ -1731,10 +1717,10 @@ test("task and goal controls stay inside a narrow viewport", async ({ page }, te
         expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
       }
       await openCreate(page, kind);
-      const form = formDialog(page, `New ${kind === "goal" ? "epic" : "task"}`);
+      const form = formDialog(page, `New ${kind === "goal" ? "plan" : "task"}`);
       await expect(machine(form)).toBeVisible();
       const title = form.getByRole("textbox", {
-        name: kind === "task" ? "Task title" : "Epic title",
+        name: kind === "task" ? "Task title" : "Title",
         exact: true,
       });
       await expect(title).toBeVisible();
@@ -1798,6 +1784,8 @@ test("task details use the narrow panel and retain the desktop board", async ({
     await page.setViewportSize({ width, height: 900 });
     const form = await start(page, "task");
     await fillTask(form);
+    // One primary action: Later names it "Add to To do".
+    await form.getByRole("radio", { name: "Later", exact: true }).click();
     await form.getByRole("button", { name: "Add to To do", exact: true }).click();
     await expect.poll(() => mutations(page)).toHaveLength(1);
     expect((await mutations(page))[0].args).toMatchObject({
@@ -1867,6 +1855,8 @@ for (const method of ["environment.describe", "goals.list"]) {
     const form = formDialog(page, "New task");
     await expect(project(form)).toHaveAccessibleName("Project: local-project");
     await fillTask(form);
+    // One primary action: Later names it "Add to To do".
+    await form.getByRole("radio", { name: "Later", exact: true }).click();
     await form.getByRole("button", { name: "Add to To do", exact: true }).click();
     await expect.poll(() => mutations(page)).toHaveLength(1);
     expect((await mutations(page))[0].args).toMatchObject({
@@ -1890,6 +1880,7 @@ for (const method of ["environment.describe", "goals.list"]) {
     await confirmation.getByRole("button", { name: "Delete", exact: true }).click();
     await expect(localCard).toHaveCount(0);
     await page.getByRole("button", { name: "New task", exact: true }).click();
+    await form.getByRole("radio", { name: "Later", exact: true }).click();
     await expect(form.getByRole("button", { name: "Add to To do", exact: true })).toBeDisabled();
     await fillTask(form);
     await expect(form.getByRole("button", { name: "Add to To do", exact: true })).toBeEnabled();
@@ -2091,8 +2082,8 @@ for (const width of [1280, 800]) {
           (light) => document.documentElement.classList.toggle("theme-light", light),
           theme === "light",
         );
-        const settings = kind === "task" ? await openWorkspace(page, form) : form;
-        if (kind === "goal") await openOptions(form);
+        // Tasks and plans share the composer's working-copy chip.
+        const settings = await openWorkspace(page, form);
         const mode = settings.getByRole("button", {
           name: "Execution mode: Automatic",
           exact: true,

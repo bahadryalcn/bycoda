@@ -4,6 +4,7 @@ export {
   backgroundMachines,
   hostProjectCwd,
   hostProjectFor,
+  invalidateHostAutomationReads,
 } from "../model/hostAutomationClient";
 export {
   invalidateMachineSnapshot,

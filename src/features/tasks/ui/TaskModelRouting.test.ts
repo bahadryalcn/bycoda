@@ -8,12 +8,11 @@ import type { RemoteMachine } from "../../connections/public/protocol";
 import type { ModelRoutingItemChoice } from "../../../shared/model/host-contracts/model-routing";
 import { TaskModelChoiceField, useTaskModelRouting } from "./TaskModelChoiceField";
 import { TaskModelChoiceLabel } from "./TaskModelChoiceLabel";
-import { TaskForm } from "./TaskForm";
+import { newComposerDraft } from "../model/workComposerDraft";
+import { WorkComposer } from "./WorkComposer";
 import { TaskFormAgent } from "./TaskFormAgent";
-import { GoalForm } from "./GoalForm";
 import { StewardForm } from "./TaskStewardForm";
 import { newTaskDraft } from "../model/taskClient";
-import { newGoalDraft } from "../model/goalClient";
 import { newStewardDraft } from "../model/stewardClient";
 import { defaultModelSettings, resolveModel } from "../../sessions/public/models";
 
@@ -43,7 +42,6 @@ vi.mock("../../sessions/public/ModelPicker", () => ({
 vi.mock("../../sessions/public/AccessPicker", () => ({ AccessPicker: () => null }));
 vi.mock("./TaskAccountPicker", () => ({ TaskAccountPicker: () => null }));
 vi.mock("./TaskBudgetControls", () => ({ TaskBudgetControls: () => null }));
-vi.mock("./TaskLimits", () => ({ MachineConcurrency: () => null }));
 vi.mock("../../projects/public/SearchableProjectPicker", () => ({
   SearchableProjectPicker: () => null,
 }));
@@ -199,7 +197,7 @@ it("does not apply a stale capability reply after the target changes", async () 
   });
 });
 
-it.each(["task", "goal", "steward"])(
+it.each(["task", "steward"])(
   "resets %s model settings when the model changes",
   async (kind) => {
     const changed = vi.fn();
@@ -223,22 +221,6 @@ it.each(["task", "goal", "steward"])(
             routingSupported: true,
             localAccounts: false,
             defaultAccountFor: () => undefined,
-          }),
-        ),
-      );
-    } else if (kind === "goal") {
-      await act(async () =>
-        render(
-          createElement(GoalForm, {
-            ...common,
-            draft: {
-              ...newGoalDraft("/project", "claude", "old"),
-              modelChoice: { kind: "fixed" },
-              modelSettings: settings,
-            },
-            machines: [machine],
-            limits: [],
-            onChangeLimits: () => {},
           }),
         ),
       );
@@ -285,14 +267,16 @@ it.each<[ModelRoutingItemChoice | undefined, string]>([
 it("submits a derived task choice without mutating the input draft or rendering parent updates", async () => {
   const changed = vi.fn();
   const submit = vi.fn();
-  const draft = Object.freeze({
-    ...newTaskDraft("/project", "claude", "old"),
-    title: "",
-    prompt: "Work",
-  });
+  const draft = Object.freeze(
+    newComposerDraft({
+      ...newTaskDraft("/project", "claude", "old"),
+      title: "",
+      prompt: "Work",
+    }),
+  );
   await act(async () =>
     render(
-      createElement(TaskForm, {
+      createElement(WorkComposer, {
         draft,
         recents: [],
         machines: [machine],
@@ -312,8 +296,8 @@ it("submits a derived task choice without mutating the input draft or rendering 
       .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
   );
   expect(submit).toHaveBeenCalledWith(
-    "queued",
     expect.objectContaining({
+      when: "now",
       title: "",
       modelChoice: { kind: "default" },
       creation: draft.creation,

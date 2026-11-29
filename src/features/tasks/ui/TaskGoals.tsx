@@ -3,5 +3,3 @@
 export { ALL_GOALS, useTaskGoals, type TaskGoalsController } from "./TaskGoalsController";
 export { EpicItem } from "./EpicItem";
 export { GoalSessionsDialog } from "./GoalSessionsDialog";
-export { GoalSettingsDialog } from "./GoalSettingsDialog";
-export { NewGoalDialog } from "./NewGoalDialog";

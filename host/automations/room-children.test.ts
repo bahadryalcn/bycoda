@@ -11,6 +11,7 @@ import type {
   HostAutomationRun,
 } from "../../src/features/automations/model/hostAutomations";
 import type { RoomManagementCall } from "../assistant/management/assistant-management-turn";
+import { threadComposeRecordId } from "../conversation/conversation-thread-work-tools";
 import { RoomAutomationChildren } from "./room-children";
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -199,6 +200,77 @@ it("Stop before native reply fences a late queued child and cancellation remains
   await f.children.stop(parent.occurrence);
   expect(f.move).not.toHaveBeenCalled();
   expect(await f.children.taskAllowed(await f.readTask(task.id))).toBe(true);
+});
+
+it("tracks a work.compose task and repeat by the id the thread compose assigns", async () => {
+  const f = await fixture();
+  expect(f.children.supports("work.compose")).toBe(true);
+  const compose = (requestId: string, draft: Record<string, unknown>): RoomManagementCall => ({
+    ...call("work.compose"),
+    requestId,
+    input: { draft },
+  });
+  const proveCreated = async (operation: RoomManagementCall, kind: string, id: string) => {
+    const key = `voice-work:${createHash("sha256")
+      .update(JSON.stringify([operation.threadId, operation.projectId, operation.requestId]))
+      .digest("hex")}`;
+    await f.store.db.prepare("INSERT INTO metadata(key,value) VALUES(?,?)").run(
+      key,
+      JSON.stringify({
+        status: "completed",
+        ownership: {
+          kind,
+          id,
+          threadId: operation.threadId,
+          projectId: operation.projectId,
+          state: "completed",
+          entityCreatedAt: 1,
+        },
+        result: { kind, id },
+      }),
+    );
+  };
+  const taskCall = compose("compose-task", { shape: "task", when: { kind: "now" } });
+  const taskId = threadComposeRecordId("room", "project", "compose-task");
+  await f.children.withChild(
+    taskCall,
+    parent,
+    async () => true,
+    async () => {
+      await f.putTask({
+        id: taskId,
+        projectId: "project",
+        createdAt: 1,
+        status: "queued",
+        workInvocationId: "epoch",
+      });
+      await proveCreated(taskCall, "task", taskId);
+      return { kind: "task", id: taskId };
+    },
+  );
+  expect(taskCall.input).toEqual({ draft: { shape: "task", when: { kind: "now" } } });
+  const task = await f.readTask(taskId);
+  expect(await f.children.taskAllowed(task)).toBe(true);
+
+  const repeatCall = compose("compose-repeat", { shape: "task", when: { kind: "repeat" } });
+  const automationId = threadComposeRecordId("room", "project", "compose-repeat");
+  const run = { id: "repeat-run", automationId, status: "running" } as HostAutomationRun;
+  await f.children.withChild(
+    repeatCall,
+    parent,
+    async () => true,
+    async () => {
+      await f.store.db
+        .prepare("INSERT INTO automations VALUES(?,?)")
+        .run(automationId, JSON.stringify({ id: automationId, projectId: "project", createdAt: 1 }));
+      await proveCreated(repeatCall, "automation", automationId);
+      return { kind: "automation", id: automationId };
+    },
+  );
+  f.runs.mockResolvedValue([run]);
+  await f.children.stop(parent.occurrence);
+  expect(f.move).toHaveBeenCalledWith(taskId, "blocked", undefined, 1);
+  expect(f.stopRun).toHaveBeenCalledExactlyOnceWith(automationId, run.id);
 });
 
 it("runNow binds one exact automation run while preserving unrelated owner schedules and runs", async () => {

@@ -240,6 +240,9 @@ export function hostAutomationFromDraft(
       ? { helpers: draft.workHelpers }
       : {}),
     ...(draft.workRecipe ? { recipe: draft.workRecipe } : {}),
+    // An edit keeps what each run makes and whether it is reviewed.
+    ...(draft.hostAction ? { action: draft.hostAction } : {}),
+    ...(draft.hostReview === undefined ? {} : { review: draft.hostReview }),
     model: draft.model,
     modelSettings: draft.modelSettings,
     runtimeMode: draft.runtimeMode,

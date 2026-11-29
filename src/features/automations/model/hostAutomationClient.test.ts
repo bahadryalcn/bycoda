@@ -240,6 +240,19 @@ describe("saving a background automation", () => {
       capabilities.mockRestore();
     }
   });
+
+  it("keeps a plan action and the review choice through an edit", () => {
+    const plan: HostAutomation = { ...stored, action: "plan", review: false };
+    const draft = { ...draftFromAutomation(automationFromHost(mac, "/app", plan)), name: "R" };
+    expect(hostAutomationFromDraft(draft, plan.id, "project-1")).toMatchObject({
+      action: "plan",
+      review: false,
+    });
+    const task = draftFromAutomation(automationFromHost(mac, "/app", stored));
+    const sent = hostAutomationFromDraft(task, stored.id, "project-1");
+    expect(sent).not.toHaveProperty("action");
+    expect(sent).not.toHaveProperty("review");
+  });
 });
 
 describe("pausing a background automation", () => {

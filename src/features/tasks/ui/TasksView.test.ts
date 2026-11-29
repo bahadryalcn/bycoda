@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { focusManager } from "@tanstack/react-query";
+import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { LOCAL_SYNC_MACHINE_NAME } from "../../connections/model/localSync";
@@ -9,6 +10,7 @@ import type { HostSettingsState } from "../model/hostSettings";
 import type { HostSteward } from "../model/hostStewards";
 import type { HostTask } from "../model/hostTasks";
 import { buildTaskStop, type TaskStopInput } from "../../../shared/model/host-contracts/task-stop";
+import { WORK_COMPOSE_CAPABILITY } from "../../../shared/model/host-contracts/work-draft";
 import { readTaskInstructions } from "../model/taskInstructions";
 import { invalidateMachineSnapshot } from "../../automations/model/machineSnapshot";
 import { requestSummaryPanel } from "../model/dailySummaryClient";
@@ -184,6 +186,22 @@ function host(
       goals.push(created);
       return created;
     }
+    if (args.method === "work.compose") {
+      const draft = args.params.draft;
+      const kind =
+        draft.when.kind === "repeat" ? "automation" : draft.shape === "plan" ? "goal" : "task";
+      const id = `work-${draft.requestId}`;
+      if (kind === "goal")
+        goals.push(
+          goal({
+            id,
+            title: draft.title ?? draft.request,
+            projectIds: draft.projectIds,
+            leadProjectId: draft.projectIds[0],
+          }),
+        );
+      return { kind, id };
+    }
     if (args.method === "stewards.list") return stewards;
     if (args.method === "host.settings.get" && limits) return limits;
     if (args.method === "host.settings.save" && limits)
@@ -281,9 +299,22 @@ async function pickAction(scope: ParentNode, label: string) {
 }
 
 const openProblem = (label?: string) => openTaskProblem(container, label);
+/** The work composer has one primary action; choosing When names it. */
+const chooseWhen = (label: "Now" | "Later") => {
+  const radio = Array.from(
+    document.querySelectorAll<HTMLElement>('[role="dialog"] [role="radio"]'),
+  ).find((node) => node.textContent?.trim() === label);
+  // Flushed at once, so a lookup inside an outer act sees the new primary action.
+  if (radio && radio.getAttribute("aria-checked") !== "true") flushSync(() => radio.click());
+};
 const startNewTask = () => {
+  chooseWhen("Now");
   const dialog = document.querySelector('form[aria-label="New task"]')!.closest('[role="dialog"]')!;
   return button(dialog, "Start")!;
+};
+const toDoButton = () => {
+  chooseWhen("Later");
+  return button(document.body, "Add to To do")!;
 };
 
 const openWorkspace = async (scope: ParentNode) => {
@@ -291,6 +322,18 @@ const openWorkspace = async (scope: ParentNode) => {
   await act(async () => trigger.click());
   return document.querySelector('[role="dialog"][aria-label="Workspace"]')!;
 };
+
+/** Picks `option` in the select whose accessible name starts with `label`. */
+async function chooseOption(scope: ParentNode, label: string, option: string) {
+  await act(async () =>
+    scope.querySelector<HTMLButtonElement>(`button[aria-label^="${label}"]`)!.click(),
+  );
+  await act(async () =>
+    Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'))
+      .find((entry) => entry.textContent?.trim() === option)!
+      .click(),
+  );
+}
 
 function taskSwitch(scope: ParentNode, label: string) {
   const control = button(scope, label)!;
@@ -397,24 +440,25 @@ it("applies a Crews or assistant link as the board's source filter", async () =>
   expect(button(container, "Filter")?.textContent).toContain("1");
 });
 
-it("opens task and goal creation in dialogs with workspace and start choices", async () => {
-  host([], ["tasks", "tasks.todo", "goals", "tasks.workspaces"]);
+it("opens New epic in the work composer on Plan first, with its plan options", async () => {
+  host([], ["tasks", "tasks.todo", "goals", "tasks.workspaces", WORK_COMPOSE_CAPABILITY]);
   await render();
   await pickAction(container, "New epic");
   expect(document.body.textContent).not.toContain("New goal");
-  const dialog = document.querySelector('[role="dialog"]')!;
-  expect(dialog).toBeTruthy();
-  const workspace = await openWorkspace(dialog);
-  expect(workspace.querySelector('input[placeholder="goal/settings"]')).toBeTruthy();
-  await escape();
-  await openAgentSettings(dialog);
-  expect(taskSwitch(dialog, "Start planned tasks manually").getAttribute("aria-checked")).toBe(
+  const form = document.querySelector('[role="dialog"] form[aria-label="New plan"]')!;
+  expect(form).toBeTruthy();
+  expect(taskSwitch(form, "Review the plan before starting").getAttribute("aria-checked")).toBe(
     "false",
   );
-  expect(dialog.querySelector('input[aria-label="Concurrent tasks in this epic"]')).toBeTruthy();
-  await act(async () => button(dialog, "Cancel")!.click());
+  expect(form.querySelector('input[aria-label="Concurrent tasks in this epic"]')).toBeTruthy();
+  // A plan may span more projects; a task runs in one.
+  expect(form.textContent).toContain("Other projects");
+  expect(button(form.closest('[role="dialog"]')!, "Plan")).toBeTruthy();
+  await act(async () => button(form.closest('[role="dialog"]')!, "Cancel")!.click());
   await act(async () => button(container, "New task")!.click());
-  expect(document.querySelector('[role="dialog"] form[aria-label="New task"]')).toBeTruthy();
+  const task = document.querySelector('[role="dialog"] form[aria-label="New task"]')!;
+  expect(task).toBeTruthy();
+  expect(task.textContent).not.toContain("Other projects");
 });
 
 it("starts across all projects and creates in the explicitly selected project", async () => {
@@ -455,7 +499,7 @@ it("starts across all projects and creates in the explicitly selected project", 
   await act(async () => button(container, "New task")!.click());
   const form = document.querySelector('form[aria-label="New task"]')!;
   await act(async () => type(form.querySelector('input[aria-label="Task title"]')!, "New B work"));
-  await act(async () => button(document.body, "Add to To do")!.click());
+  await act(async () => toDoButton().click());
   expect(saved).toHaveLength(1);
   expect(saved[0].projectId).toBe("project-2");
 });
@@ -902,7 +946,7 @@ it("removes the old host's cards and write targets while a reused machine identi
     type(form.querySelector<HTMLInputElement>('input[aria-label="Task title"]')!, "A new task"),
   );
   try {
-    expect(isDisabled(button(document.body, "Add to To do")!)).toBe(true);
+    expect(isDisabled(toDoButton())).toBe(true);
     expect(isDisabled(startNewTask())).toBe(true);
   } finally {
     await act(async () => releaseProbe({ capabilities: ["tasks", "tasks.todo"] }));
@@ -1241,7 +1285,7 @@ it("does not silently use a remote host in global scope when this computer is un
   await act(async () => type(textbox(form, "Description"), "Keep this work local"));
   expect(form.textContent).not.toContain("Runs on MacBook");
   expect(isDisabled(startNewTask())).toBe(true);
-  expect(isDisabled(button(document.body, "Add to To do")!)).toBe(true);
+  expect(isDisabled(toDoButton())).toBe(true);
   await act(async () => startNewTask().click());
   expect(requests.some(({ method }) => method === "tasks.save" || method === "tasks.start")).toBe(
     false,
@@ -1251,9 +1295,9 @@ it("does not silently use a remote host in global scope when this computer is un
 it.each(["local", "remote"])(
   "pins a goal to an explicit %s machine from a remote workspace",
   async (destination) => {
-    host([], ["tasks", "tasks.todo", "goals"]);
+    host([], ["tasks", "tasks.todo", "goals", WORK_COMPOSE_CAPABILITY]);
     const original = invoke.getMockImplementation()!;
-    const creates: Array<{ machineId: string; goal: any }> = [];
+    const creates: Array<{ machineId: string; draft: any }> = [];
     invoke.mockImplementation(async (command: string, args?: any) => {
       if (command === "remote_machines")
         return [
@@ -1278,16 +1322,9 @@ it.each(["local", "remote"])(
             name: "project",
           },
         ];
-      if (command === "remote_request" && args.method === "goals.create") {
-        creates.push({ machineId: args.machineId, goal: args.params.goal });
-        return {
-          ...args.params.goal,
-          id: "created-goal",
-          taskIds: [],
-          status: "planning",
-          createdAt: 1,
-          updatedAt: 1,
-        };
+      if (command === "remote_request" && args.method === "work.compose") {
+        creates.push({ machineId: args.machineId, draft: args.params.draft });
+        return { kind: "goal", id: "created-goal" };
       }
       return original(command, args);
     });
@@ -1304,44 +1341,27 @@ it.each(["local", "remote"])(
     await act(async () => {});
     await allProjects();
     await pickAction(container, "New epic");
-    const form = document.querySelector('form[aria-label="New epic"]')!;
+    const form = document.querySelector('form[aria-label="New plan"]')!;
     expect(form.querySelector('[aria-label="Machine: This computer"]')).toBeTruthy();
     if (destination === "remote") {
-      await act(async () =>
-        form.querySelector<HTMLButtonElement>('[aria-label="Machine: This computer"]')!.click(),
-      );
-      await act(async () =>
-        Array.from(document.querySelectorAll<HTMLButtonElement>('[role="option"]'))
-          .find((entry) => entry.textContent?.trim() === "MacBook")!
-          .click(),
-      );
-      expect(form.querySelectorAll("[data-goal-project]")).toHaveLength(0);
-      expect(isDisabled(button(document.body, "Plan it")!)).toBe(true);
-      await act(async () =>
-        form.querySelector<HTMLButtonElement>('[aria-label="Project: Choose project"]')!.click(),
-      );
-      expect(
-        Array.from(document.querySelectorAll('[role="option"]')).map((entry) =>
-          entry.textContent?.trim(),
-        ),
-      ).toEqual(["mac-project"]);
-      await act(async () => document.querySelector<HTMLButtonElement>('[role="option"]')!.click());
+      await chooseOption(form, "Machine: This computer", "MacBook");
+      const project = form.querySelector<HTMLButtonElement>('button[aria-label^="Project:"]')!;
+      if (!project.getAttribute("aria-label")!.includes("mac-project"))
+        await chooseOption(form, "Project:", "mac-project");
     }
     await act(async () => {
-      type(form.querySelector('input[aria-label="Epic title"]')!, "Complete here");
-      type(
-        form.querySelector('textarea[aria-label="Objective"]')!,
-        "Work on the selected machine until finished",
-      );
+      type(form.querySelector('input[aria-label="Title"]')!, "Complete here");
+      type(textbox(form, "Description"), "Work on the selected machine until finished");
     });
-    await act(async () => button(document.body, "Plan it")!.click());
+    await act(async () => button(document.body, "Plan")!.click());
     expect(creates).toEqual([
       {
         machineId: destination === "remote" ? "machine-mac" : "machine-local",
-        goal: expect.objectContaining({
+        draft: expect.objectContaining({
+          shape: "plan",
           projectIds: [destination === "remote" ? "mac-project" : "project-1"],
           continueUntilDone: true,
-          finalReview: true,
+          plan: expect.objectContaining({ finalReview: true }),
         }),
       },
     ]);
@@ -1443,9 +1463,13 @@ it("edits an existing goal on its own host without replanning", async () => {
     "Delivery requires approval of the reviewed source and target.",
   );
   await escape();
+  // Only what goals.update changes is offered; the plan's own words stay as they were.
+  expect(form.querySelector('textarea')).toBeNull();
+  expect(form.textContent).not.toContain("Review each task with a second agent");
   await openAgentSettings(form);
-  const limit = form.querySelector<HTMLInputElement>('input[aria-label="Run limit (minutes)"]')!;
-  await act(async () => type(limit, "30"));
+  expect(form.querySelector('input[aria-label="Concurrent tasks in this epic"]')).toBeTruthy();
+  expect(form.textContent).not.toContain("Check command");
+  await chooseOption(form, "Time limit", "30 minutes");
   await act(async () => button(document.body, "Save")!.click());
   expect(requests).toContainEqual({
     method: "goals.update",
@@ -1484,11 +1508,13 @@ it("keeps goal settings and reports a failed save inline", async () => {
   await pickAction(card("Launch the beta"), "Edit");
   const form = document.querySelector<HTMLFormElement>('form[aria-label="Edit epic settings"]')!;
   await openAgentSettings(form);
-  const limit = form.querySelector<HTMLInputElement>('input[aria-label="Run limit (minutes)"]')!;
-  await act(async () => type(limit, "30"));
+  await chooseOption(form, "Time limit", "30 minutes");
   await act(async () => button(document.body, "Save")!.click());
-  expect(form.querySelector('[role="alert"]')?.textContent).toContain("Close and reopen settings");
-  expect(limit.value).toBe("30");
+  const dialog = form.closest('[role="dialog"]')!;
+  expect(dialog.querySelector('[role="alert"]')?.textContent).toContain("Close and reopen settings");
+  expect(form.querySelector('button[aria-label^="Time limit"]')?.textContent).toContain(
+    "30 minutes",
+  );
   expect(isDisabled(button(document.body, "Save")!)).toBe(false);
 });
 
@@ -1626,12 +1652,11 @@ it("keeps goal and dependency details reachable from a compact task card", async
 });
 
 it("defaults a new goal to direct work with final acceptance on and plan/task review off", async () => {
-  host([], ["tasks", "goals"]);
+  host([], ["tasks", "goals", WORK_COMPOSE_CAPABILITY]);
   await render();
   await pickAction(container, "New epic");
-  const form = document.querySelector('form[aria-label="New epic"]')!;
+  const form = document.querySelector('form[aria-label="New plan"]')!;
   await openAgentSettings(form);
-  expect(form.querySelector('button[aria-label="Execution mode: Automatic"]')).toBeTruthy();
   for (const [label, checked] of [
     ["Keep fixing until done", "true"],
     ["Review the plan before starting", "false"],
@@ -1640,8 +1665,9 @@ it("defaults a new goal to direct work with final acceptance on and plan/task re
   ] as const) {
     expect(taskSwitch(form, label).getAttribute("aria-checked"), label).toBe(checked);
   }
-  expect(form.querySelector('[data-goal-project="/work/project"]')).toBeTruthy();
-  expect(isDisabled(button(document.body, "Plan it")!)).toBe(true);
+  expect(form.querySelector('button[aria-label^="Project:"]')?.textContent).toContain("project");
+  // A plan needs the request before it can be planned.
+  expect(isDisabled(button(document.body, "Plan")!)).toBe(true);
 });
 
 it("applies a workflow to the typed task objective and submits its total budget", async () => {
@@ -1735,36 +1761,22 @@ it("discards a preparation display when its resource requirements change", async
   expect(requests.some((request) => request.method === "tasks.save")).toBe(false);
 });
 
-it("rejects a goal's required final acceptance on an older host before creating work", async () => {
+it("asks to update an older Host before planning, and creates nothing there", async () => {
   const requests = host([], ["tasks", "goals"]);
-  const original = invoke.getMockImplementation()!;
-  invoke.mockImplementation(async (command: string, args?: any) => {
-    if (command === "remote_request" && args.method === "environment.describe")
-      return {
-        capabilities: ["tasks", "goals", "tasks.continue-until-done", "goals.direct-checkout"],
-      };
-    return original(command, args);
-  });
   await render();
   await pickAction(container, "New epic");
-  const form = document.querySelector('form[aria-label="New epic"]')!;
+  const form = document.querySelector('form[aria-label="New plan"]')!;
   await act(async () => {
-    type(form.querySelector('input[aria-label="Epic title"]')!, "Integrate checkout");
-    type(
-      form.querySelector('textarea[aria-label="Objective"]')!,
-      "Verify the complete checkout flow",
-    );
+    type(form.querySelector('input[aria-label="Title"]')!, "Integrate checkout");
+    type(textbox(form, "Description"), "Verify the complete checkout flow");
   });
-  await act(async () => button(document.body, "Plan it")!.click());
+  await act(async () => button(document.body, "Plan")!.click());
   expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain(
-    "Update the selected host to verify the completed goal.",
+    "Update this project's Host to create work from here.",
   );
   expect(
-    requests.some(
-      (request) =>
-        request.method === "goals.create" ||
-        request.method === "tasks.save" ||
-        request.method === "projects.register",
+    requests.some((request) =>
+      ["goals.create", "work.compose", "tasks.save", "projects.open"].includes(request.method),
     ),
   ).toBe(false);
 });
@@ -1794,10 +1806,10 @@ it("adds a to-do item with a title and description, or adds and starts it", asyn
 
   let form = await open("Call the bank");
   // Without a description it can be a to-do item but not start.
-  expect(isDisabled(button(document.body, "Add to To do")!)).toBe(false);
+  expect(isDisabled(toDoButton())).toBe(false);
   expect(isDisabled(startNewTask())).toBe(true);
   await describe(form, "About the card");
-  await act(async () => button(document.body, "Add to To do")!.click());
+  await act(async () => toDoButton().click());
   expect((saves()[0].params as any).task).toMatchObject({
     title: "Call the bank",
     prompt: "About the card",
@@ -1943,10 +1955,11 @@ it("offers to update an older host instead of adding a to-do item", async () => 
   await act(async () =>
     type(form.querySelector<HTMLInputElement>('input[aria-label="Task title"]')!, "Idea"),
   );
+  // The reason shows once Later is chosen, beside the one action it blocks.
+  expect(isDisabled(toDoButton())).toBe(true);
   expect(form.closest('[role="dialog"]')!.textContent).toContain(
     "Update bycoda Host on this computer to add to-do items",
   );
-  expect(isDisabled(button(document.body, "Add to To do")!)).toBe(true);
   expect(requests.some((request) => request.method === "tasks.save")).toBe(false);
 });
 
@@ -2469,47 +2482,40 @@ it("does not enable automatic delivery from a new task preference", async () => 
 });
 
 it("sends direct goal execution without automatic merge for the selected checkout", async () => {
-  const requests = host([], ["tasks", "goals", "goals.direct-checkout"]);
+  const requests = host([], ["tasks", "goals", "goals.direct-checkout", WORK_COMPOSE_CAPABILITY]);
   await render();
   await pickAction(container, "New epic");
-  const form = document.querySelector('form[aria-label="New epic"]')!;
-  await openAgentSettings(form);
-  expect(form.querySelector('button[aria-label="Execution mode: Automatic"]')).not.toBeNull();
-  await chooseExecutionMode(form, "Shared checkout");
-  expect(form.querySelector('button[aria-label="Execution mode: Shared checkout"]')).toBeTruthy();
-  expect(form.textContent).not.toContain("Merge automatically");
+  const form = document.querySelector('form[aria-label="New plan"]')!;
+  const workspace = await openWorkspace(form);
+  await chooseExecutionMode(workspace, "Shared checkout");
+  expect(workspace.textContent).not.toContain("Merge automatically");
+  await escape();
   await act(async () =>
-    type(form.querySelector<HTMLInputElement>('input[aria-label="Epic title"]')!, "Direct"),
+    type(form.querySelector<HTMLInputElement>('input[aria-label="Title"]')!, "Direct"),
   );
-  await act(async () =>
-    type(form.querySelector<HTMLTextAreaElement>('textarea[aria-label="Objective"]')!, "Work here"),
-  );
-  await act(async () => button(document.body, "Plan it")!.click());
-  const created = requests.find((request) => request.method === "goals.create")!;
-  expect((created.params as any).goal.isolate).toBe(false);
-  expect((created.params as any).goal.autoMerge).toBeUndefined();
+  await act(async () => type(textbox(form, "Description"), "Work here"));
+  await act(async () => button(document.body, "Plan")!.click());
+  const created = requests.find((request) => request.method === "work.compose")!;
+  expect((created.params as any).draft.workspace.isolate).toBe(false);
+  expect((created.params as any).draft.autoMerge).toBeUndefined();
 });
 
 it("does not enable automatic delivery from goal or steward preferences", async () => {
-  const requests = host([], ["tasks", "goals", "stewards"]);
+  const requests = host([], ["tasks", "goals", "stewards", WORK_COMPOSE_CAPABILITY]);
   await render();
   await pickAction(container, "New epic");
-  const goalForm = document.querySelector('form[aria-label="New epic"]')!;
-  await openAgentSettings(goalForm);
-  await chooseExecutionMode(goalForm, "Separate worktree");
-  expect(goalForm.textContent).not.toContain("Merge automatically");
+  const goalForm = document.querySelector('form[aria-label="New plan"]')!;
+  const workspace = await openWorkspace(goalForm);
+  await chooseExecutionMode(workspace, "Separate worktree");
+  expect(workspace.textContent).not.toContain("Merge automatically");
+  await escape();
   await act(async () =>
-    type(goalForm.querySelector<HTMLInputElement>('input[aria-label="Epic title"]')!, "Launch"),
+    type(goalForm.querySelector<HTMLInputElement>('input[aria-label="Title"]')!, "Launch"),
   );
-  await act(async () =>
-    type(
-      goalForm.querySelector<HTMLTextAreaElement>('textarea[aria-label="Objective"]')!,
-      "Ship it",
-    ),
-  );
-  await act(async () => button(document.body, "Plan it")!.click());
-  const created = requests.find((request) => request.method === "goals.create")!;
-  expect((created.params as any).goal.autoMerge).not.toBe(true);
+  await act(async () => type(textbox(goalForm, "Description"), "Ship it"));
+  await act(async () => button(document.body, "Plan")!.click());
+  const created = requests.find((request) => request.method === "work.compose")!;
+  expect((created.params as any).draft.autoMerge).not.toBe(true);
 
   await pickAction(container, "Repeats");
   await act(async () => button(container, "Add steward")!.click());
@@ -2582,11 +2588,11 @@ it.each([
   },
   {
     action: "New epic",
-    form: "New epic",
-    title: "Epic title",
-    body: "Objective",
-    submit: "Plan it",
-    method: "goals.create",
+    form: "New plan",
+    title: "Title",
+    body: "Description",
+    submit: "Plan",
+    method: "work.compose",
   },
   {
     action: "Repeats",
@@ -2599,7 +2605,13 @@ it.each([
 ])(
   "locks $form drafts and cancel while the submitted snapshot is pending",
   async ({ action, form: label, title, body, submit, method }) => {
-    host([], ["tasks", "tasks.todo", "goals", "stewards"]);
+    // A Host with work.compose also takes task creates through it; the task row keeps tasks.save.
+    host(
+      [],
+      ["tasks", "tasks.todo", "goals", "stewards"].concat(
+        method === "work.compose" ? [WORK_COMPOSE_CAPABILITY] : [],
+      ),
+    );
     const original = invoke.getMockImplementation()!;
     let rejectSave!: (error: Error) => void;
     const pending = new Promise((_, reject) => {
@@ -2630,8 +2642,7 @@ it.each([
     expect(submitting.getAttribute("aria-disabled")).toBe("true");
     expect(submitting.closest("fieldset[inert]")).toBeNull();
     expect(document.activeElement).toBe(submitting);
-    if (label === "New task")
-      expect(button(document.body, "Add to To do")!.getAttribute("aria-busy")).not.toBe("true");
+
     await act(async () => submitting.click());
     expect(
       invoke.mock.calls.filter(
@@ -2648,21 +2659,10 @@ it.each([
     await act(async () => rejectSave(new Error("Save failed")));
     expect(form.isConnected).toBe(true);
     expect(description.value).toBe("Submitted instructions");
-    expect(lock.disabled).toBe(label === "New epic");
+    // The draft opens again; a changed retry is reconciled against the lost attempt first.
+    expect(lock.disabled).toBe(false);
     await act(async () => type(description, "Retry instructions"));
-    if (label === "New epic") {
-      // A lost creation reply retains the original Host/payload until its receipt is reconciled.
-      expect(description.value).toBe("Submitted instructions");
-      expect(document.body.textContent).toContain(
-        "Check the previous epic creation before changing or closing its draft.",
-      );
-      const creates = invoke.mock.calls.filter(
-        ([command, args]) =>
-          command === "remote_request" && (args as any)?.method === "goals.create",
-      );
-      expect(creates).toHaveLength(1);
-      expect((creates[0][1] as any).params.goal.expectedAbsent).toBe(true);
-    } else expect(description.value).toBe("Retry instructions");
+    expect(description.value).toBe("Retry instructions");
   },
 );
 

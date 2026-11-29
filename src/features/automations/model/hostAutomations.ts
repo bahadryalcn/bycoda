@@ -14,6 +14,7 @@ import {
   type WorkHelpers,
 } from "../../../shared/model/host-contracts/work-executor";
 import {
+  AUTOMATION_TIME_PATTERN,
   RecipeSchema,
   type AutomationRunReason,
   type Recipe,
@@ -61,7 +62,7 @@ export type HostAutomationInput = HostAutomationSchedule & {
   /** Omitted inherits the execution Host project policy. */
   isolate?: boolean;
   /** Each occurrence plans an epic first; absent makes one task. */
-  action?: "plan";
+  action?: "task" | "plan";
   /** Absent follows the one work default (reviewed), whatever made the work. */
   review?: boolean;
   /** Omitted preserves the legacy scheduled trigger. */
@@ -186,7 +187,7 @@ export function parseHostAutomation(input: unknown): HostAutomationInput {
     throw new Error("Only a one-time automation has a run time.");
   if (v.scheduleKind === "once" && v.trigger !== undefined)
     throw new Error("A one-time automation runs at its time, not on a trigger.");
-  if (typeof v.time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(v.time))
+  if (typeof v.time !== "string" || !AUTOMATION_TIME_PATTERN.test(v.time))
     throw new Error("Invalid automation time.");
   const settings = v.modelSettings ?? {};
   if (

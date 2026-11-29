@@ -112,7 +112,8 @@ import {
 } from "../model/taskLinks";
 import { openCrewsPageAt } from "../../crews/public/crewsPage";
 import { RepeatRecipeDialog } from "../../automations/public/RepeatRecipeDialog";
-import { TasksViewDraftDialog } from "./TasksViewDraftDialog";
+import { EpicEditDialog, TasksViewDraftDialog } from "./TasksViewDraftDialog";
+import { resolveTaskMachineId } from "./useTaskTargetMachine";
 import { TasksViewEmpty } from "./TasksViewEmpty";
 import {
   epicMatchesState,
@@ -132,15 +133,7 @@ import { Modal } from "../../../shared/ui/Modal";
 import { useBoardIndexes, useTaskContexts } from "./TasksViewIndexes";
 import { useTaskMutations } from "./TasksViewMutations";
 import { TasksViewRecovery } from "./TasksViewRecovery";
-import {
-  ALL_GOALS,
-  EpicItem,
-  GoalSessionsDialog,
-  GoalSettingsDialog,
-  NewGoalDialog,
-  useTaskGoals,
-} from "./TaskGoals";
-import { useMachineLimitSave } from "./TaskLimits";
+import { ALL_GOALS, EpicItem, GoalSessionsDialog, useTaskGoals } from "./TaskGoals";
 import { StewardsSection, useTaskStewards } from "./TaskStewards";
 import { TaskCountChips, useTaskCountsRequest } from "./TaskSummaryPanel";
 
@@ -261,7 +254,6 @@ function TasksContent({
     removeGoal,
     putSteward,
     removeSteward,
-    putLimits,
   } = useTaskBoardQueries(projectFilter, { planningCatalog: true });
   const ops = useTaskBoardOperations(refreshQueries);
   const {
@@ -310,10 +302,9 @@ function TasksContent({
   const localHost = useLocalHostState();
   // The ones whose host also keeps manual to-do items.
   const todoCapable = board.todoCapable;
-  // Machines whose host carries out goals, runs project stewards, keeps work limits.
+  // Machines whose host carries out goals and runs project stewards.
   const goalCapable = board.goalCapable;
   const stewardCapable = board.stewardCapable;
-  const limitCapable = board.limitCapable;
   const storedTasks = board.tasks;
   const limits = board.limits;
   const loading = board.pending && !board.hasTaskAnswer && !board.taskError;
@@ -361,6 +352,8 @@ function TasksContent({
   }, [boardRequest, setSourceFilter, setCrewFilter, setRetainedSection]);
   const discoveredProjects = board.projects;
   const [draft, setDraft] = useState<TaskDraft | null>(null);
+  // New epic and "Plan this" open the composer on Plan first; a task edit ignores it.
+  const [planFirst, setPlanFirst] = useState(false);
   const [deliveryTask, setDeliveryTask] = useState<BoardTask | null>(null);
   const [repeatTask, setRepeatTask] = useState<BoardTask | null>(null);
   const [sprintTask, setSprintTask] = useState<BoardTask | null>(null);
@@ -491,24 +484,16 @@ function TasksContent({
   const goals = useTaskGoals({
     ops,
     scope: {
-      cwd,
-      recents,
       projectFilter,
       lock,
       machines,
       machineId: machineFilter === "all" ? undefined : machineFilter,
-      selectedProject,
-      scopedCwd: scopedCwd ?? machineDefaultCwd,
-      currentSprint,
-      sprintBoard,
     },
     stored: board.goals,
-    capable: goalCapable,
     putGoal,
     removeGoal,
     filter: goalFilter,
     setFilter: setGoalFilter,
-    addRecovery: addPlanningRecovery,
     openSession: setSessionPreview,
   });
   const goalList = goals.goals;
@@ -560,7 +545,6 @@ function TasksContent({
     putSteward,
     removeSteward,
   });
-  const onChangeLimits = useMachineLimitSave(limitCapable, putLimits, setError);
   const showBacklog = useStableCallback(() => {
     setSection("backlog");
     setSprintFilter("");
@@ -738,13 +722,23 @@ function TasksContent({
     0,
   );
 
-  const beginCreate = () => {
-    if (projectFilter !== "all" && (!scopedCwd || isProjectLockedIn(lock, scopedCwd))) {
+  /** Opens "New work"; `plan` opens it on Plan first, seeded by "Plan this" with a task's words,
+   * project and machine. */
+  const beginCreate = (
+    plan?: { seed?: { title: string; prompt: string; cwd: string; machineId: string } },
+  ) => {
+    const seed = plan?.seed;
+    if (
+      !seed &&
+      projectFilter !== "all" &&
+      (!scopedCwd || isProjectLockedIn(lock, scopedCwd))
+    ) {
       setError(taskClientErrors.machine());
       return;
     }
     const preferredMachine = machineFilter === "all" ? undefined : machineFilter;
     const project =
+      seed?.cwd ??
       scopedCwd ??
       machineDefaultCwd ??
       (currentSprint
@@ -764,9 +758,12 @@ function TasksContent({
       modelsFor(harness)[0]?.id ??
       preferredModelId(harness);
     setError(null);
+    setPlanFirst(Boolean(plan));
     setDraft({
       ...newTaskDraft(project, harness, model),
+      ...(seed ? { title: seed.title, prompt: seed.prompt } : {}),
       machineId:
+        seed?.machineId ??
         selectedProject?.machineId ??
         preferredMachine ??
         backgroundMachineFor(machines, project)?.id,
@@ -882,11 +879,13 @@ function TasksContent({
         !task.stale &&
         goalCapable.some((machine) => machine.id === task.machineId)
           ? () =>
-              goals.begin({
-                title: task.title,
-                prompt: task.request ?? task.prompt,
-                cwd: task.cwd,
-                machineId: task.machineId,
+              beginCreate({
+                seed: {
+                  title: task.title,
+                  prompt: task.request ?? task.prompt,
+                  cwd: task.cwd,
+                  machineId: task.machineId,
+                },
               })
           : undefined,
       onDelete: () => onDelete(task),
@@ -925,7 +924,7 @@ function TasksContent({
     (workMachine
       ? isLocalSyncMachine(workMachine)
       : projectFilter === "all" || Boolean(scopedCwd && !parseRemotePath(scopedCwd)));
-  const actionError = draft || goals.draft || deliveryTask ? null : error;
+  const actionError = draft || goals.editing || deliveryTask ? null : error;
   const actionMachine = machineOptions.find((machine) => machine.id === errorMachineId);
   const actionMessage =
     actionError && actionMachine
@@ -1037,12 +1036,18 @@ function TasksContent({
     setSelectMode((value) => !value);
     setBulkSelection(new Set());
   };
-  const creationBusy = saving || draft != null || goals.draft != null;
+  const creationBusy = saving || draft != null;
   const unavailableScope = projectFilter !== "all" && !scopedCwd;
   const createDisabled = creationBusy || unavailableScope;
   const epicDisabled =
     creationBusy || unavailableScope || !goalCapable.some((machine) => inUsageScope(machine.id));
-  const newEpic = () => goals.begin();
+  const newEpic = () => beginCreate({});
+  // A plan made while a sprint is shown lands in it on the sprint Host's next ingest; a task is
+  // planned into it after its save, and a repeat never targets a sprint (K12).
+  const sprintIntent =
+    currentSprint && sprintBoard.supported && sprintBoard.coordinatorEnvironmentId
+      ? { environmentId: sprintBoard.coordinatorEnvironmentId, sprintId: currentSprint.id }
+      : undefined;
   const emptyTasks = (
     <TasksViewEmpty
       unreadable={unreadable}
@@ -1054,7 +1059,7 @@ function TasksContent({
       epicDisabled={epicDisabled}
       onRetry={retryBoard}
       onReset={resetTaskFilters}
-      onCreate={beginCreate}
+      onCreate={() => beginCreate()}
       onCreateEpic={newEpic}
       emptySprint={
         section === "sprints" &&
@@ -1194,7 +1199,7 @@ function TasksContent({
         create={{
           visible: !showOnboarding && showTaskArea && (!unreadable || loading),
           disabled: createDisabled,
-          onCreate: beginCreate,
+          onCreate: () => beginCreate(),
         }}
         epic={{ disabled: epicDisabled, onCreate: newEpic }}
       />
@@ -1263,27 +1268,38 @@ function TasksContent({
       {draft ? (
         <TasksViewDraftDialog
           draft={draft}
-          recents={recents}
+          // Work made while a sprint is shown goes into it, so only its projects are offered.
+          recents={draft.id ? recents : sprintProjectRecents(recents, currentSprint)}
           machines={machines}
           todoCapable={todoCapable}
           saving={saving}
           notice={error}
           sprintName={currentSprint?.name}
+          sprintIntent={sprintIntent}
+          choice={!draft.id && planFirst ? { shape: "plan" } : undefined}
           onClose={() => setDraft(null)}
           onSave={(mode, saved) => void onSave(mode, saved)}
+          onComposed={(result, composed) => {
+            setDraft(null);
+            setError(null);
+            refresh().catch(reportError);
+            const machineId = resolveTaskMachineId(machines, composed.cwd, composed.machineId);
+            if (result.kind === "goal" && machineId) {
+              setSection("backlog");
+              setGoalFilter(goalKey(machineId, result.id));
+            }
+          }}
         />
       ) : null}
-      <GoalSettingsDialog goals={goals} saving={saving} />
-      <NewGoalDialog
-        goals={goals}
-        saving={saving}
-        error={error}
-        recents={sprintProjectRecents(recents, currentSprint)}
-        capable={goalCapable}
-        currentSprintName={currentSprint?.name}
-        limits={limits}
-        onChangeLimits={onChangeLimits}
-      />
+      {goals.editing ? (
+        <EpicEditDialog
+          key={goalKey(goals.editing.machineId, goals.editing.id)}
+          goals={goals}
+          recents={recents}
+          machines={machines}
+          saving={saving}
+        />
+      ) : null}
       {workspaceReview ? (
         <WorkspaceReview
           workspace={workspaceReview.workspace}

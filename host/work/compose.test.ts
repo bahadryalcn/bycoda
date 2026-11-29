@@ -4,7 +4,7 @@ import { HostEngine } from "../engine";
 import { HostTasks } from "../tasks/service";
 import { composeWork, workDefaults, type WorkComposePorts } from "./compose";
 import type { WorkDraft } from "../../src/shared/model/host-contracts/work-draft";
-import { parseWorkDraft } from "../../src/shared/model/host-contracts/work-draft";
+import { parseWorkDraft, workRecordId } from "../../src/shared/model/host-contracts/work-draft";
 import { parseHostAutomation } from "../../src/features/automations/model/hostAutomations";
 
 const stores: HostStore[] = [];
@@ -168,6 +168,40 @@ describe("composeWork routing", () => {
       sprintId: "sprint-a",
       storyPoints: 3,
     });
+  });
+
+  it("keeps a board task's required resources and template", async () => {
+    const { ports, tasks, draft } = await setup();
+    const result = await composeWork(
+      ports,
+      draft({
+        preflightRequirements: [{ kind: "skill", id: "release-notes", required: true }],
+        workflow: { id: "release", version: 3 },
+      }),
+    );
+    expect(await tasks.get(result.id)).toMatchObject({
+      preflightRequirements: [{ kind: "skill", id: "release-notes", required: true }],
+      workflowId: "release",
+      workflowVersion: 3,
+    });
+  });
+
+  it("refuses resources and templates on a plan or a repeat", async () => {
+    const { draft } = await setup();
+    const resources = { preflightRequirements: [{ kind: "skill", id: "notes" }] };
+    expect(() => draft({ shape: "plan", ...resources })).toThrow(/task/i);
+    expect(() =>
+      draft({
+        workflow: { id: "release", version: 1 },
+        when: { kind: "repeat", trigger: { kind: "continuous", minimumGapMinutes: 60 } },
+      }),
+    ).toThrow(/task/i);
+  });
+
+  it("gives the record the id the shared contract derives from the request", async () => {
+    const { ports, draft } = await setup();
+    const result = await composeWork(ports, draft());
+    expect(result.id).toBe(await workRecordId("request-a"));
   });
 
   it("refuses a crew with options a crew does not take, naming the field", async () => {

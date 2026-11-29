@@ -4,7 +4,10 @@ Tasks live in the **Work** tool (rail and tool tabs), which has three tabs: **Wo
 (tasks and epics), **Repeats** (automations, recipes and the stewards that scan a project
 and suggest work) and **Sprints**. The Automations shortcut, links from a task to its
 automation and automation notifications open **Repeats**. Settings → Workspace has one
-**Work** switch for all three tabs.
+**Work** switch for all three tabs. A saved repeat that runs on a project's Host shows its
+schedule and recent runs; **Edit** opens it in the **New work** form, which keeps what each run
+makes (a task or an epic) and whether its work is reviewed. Repeats on this computer, recipes and
+General repeats keep the automation editor.
 
 List view scrolls through all loaded tasks without numbered pages. Bulk selection
 and the open task remain selected while offscreen rows are recycled. Search and
@@ -48,11 +51,12 @@ Local project options can appear while other sources are still loading. Sprint d
 
 ## Creating a task
 
-**New task** needs a description. The title is optional: an empty title is taken from the description's first line. The chips under the description choose the machine (when more than one is connected), project, model, access and working copy, as in a conversation. **Start** saves the task and queues it; **Add to To do** saves it without starting. **More options** holds the time limit, check command, subagents, run budget, required resources, **Run with** (Agent, a saved crew or Auto, where the Host picks a fitting crew or one agent when the task starts) and reviewer. **Template** applies a saved setup to the draft at once and can save the current one. **New epic** is in the menu beside **New task**.
+**New task** opens the **New work** form. A description is needed, except for a task added to To do. The title is optional: an empty title is taken from the description's first line. The chips under the description choose the machine (when more than one is connected), project, model, access and working copy, as in a conversation. **How** is **Do it directly** or **Plan first** (an epic; then **Review the plan before starting** and the epic's concurrent tasks appear). **When** is **Now**, **Later** or **Repeat**, which shows the trigger in the form. The one button names what the choice creates: **Start**, **Add to To do**, **Plan**, **Save plan draft** or **Schedule**. When a switch would leave settings behind (for example a check command on a repeat), the form names them above the button; switching back keeps them. **More options** holds the time limit, check command, subagents, run budget, required resources, **Run with** (Agent, a saved crew or Auto, where the Host picks a fitting crew or one agent when the task starts) and reviewer. **Template** applies a saved setup to the draft at once and can save the current one. **New epic** is in the menu beside **New task** and opens the same form on **Plan first**; **Plan this** on a task does too, with the task's words. A plan can add **Other projects** on the same machine, up to eight in all; a check command then has no single project to run in, so remove it or plan in one project. A repeating plan runs in one project. A plan made while a sprint is shown joins that sprint once its planning Host catches up; a repeat never targets a sprint. **Edit** on an epic opens this form with only what an epic can change once planned: its time limit, concurrent tasks, run budget and **Keep fixing until done**.
 
 ## Creating tasks
 
-`/task <request>` in a chat creates a to-do task from your words exactly as typed;
+`/task <request>` in a chat creates a to-do task from your words exactly as typed, through the same
+request the **New work** form sends;
 no model rewrites them. The first line becomes the title, the task uses the chat's
 agent and settings, and a notice in the transcript confirms it. If creation fails, the
 draft stays in the composer. Agents, voice and Room, automations and stewards create
@@ -90,7 +94,7 @@ choose helper models and an effort cap. A task may narrow, but never widen, the 
 effort cap the settings allow, whichever model it runs on. The worker, its reviewer and a crew's
 coordinator and members follow the same helper policy.
 
-A task's menu offers **Add to sprint** (when a sprint can hold it) and **Plan this**, which opens a new epic draft with the task's request and project. A finished task also offers **Make it repeat**, which saves its request and run choices as a recipe under Work › Repeats.
+A task's menu offers **Add to sprint** (when a sprint can hold it) and **Plan this**, which opens **New work** on **Plan first** with the task's request and project. A finished task also offers **Make it repeat**, which saves its request and run choices as a recipe under Work › Repeats.
 
 ## Understanding progress
 

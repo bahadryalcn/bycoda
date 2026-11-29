@@ -4,20 +4,20 @@ import { Alert } from "../../../shared/ui/Alert";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Modal } from "../../../shared/ui/Modal";
 import { LoadingText } from "../../../shared/ui/LoadingText";
-import { HostModelSource } from "../../connections/public/HostModelSource";
 import {
+  newComposerDraft,
   newTaskDraft,
   saveTask,
   startTask,
   type BoardTask,
-  type TaskDraft,
+  type WorkComposerDraft,
 } from "../../tasks/public/taskCreation";
-import { TaskForm } from "../../tasks/public/taskCreation";
+import { WorkComposerDialog } from "../../tasks/public/taskCreation";
 import type { useProjectCrews } from "../model/crewClient";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 
 // Each exact host/project/team owns its draft and original creation receipt.
-const drafts = new Map<string, TaskDraft>();
+const drafts = new Map<string, WorkComposerDraft>();
 
 /** Every Crew entry point creates ordinary board work through the canonical form. */
 export function CrewTaskDialog({
@@ -74,7 +74,7 @@ function CrewTaskDraft({
   const data = state.data!;
   const crew = data.definitions.find((entry) => entry.id === definitionId) ?? data.definitions[0];
   const key = JSON.stringify([data.machine.id, data.project.id, definitionId]);
-  const [draft, setDraft] = useState<TaskDraft>(() => {
+  const [draft] = useState<WorkComposerDraft>(() => {
     const saved = drafts.get(key);
     if (saved) return saved;
     const candidate = crew?.agents.find((agent) => agent.role === "coordinator")?.candidates[0];
@@ -91,8 +91,9 @@ function CrewTaskDraft({
       continueUntilDone: false,
       runtimeMode: crew?.policy.runtimeMode ?? "supervised",
     };
-    drafts.set(key, initial);
-    return initial;
+    const composed = newComposerDraft(initial);
+    drafts.set(key, composed);
+    return composed;
   });
   // Saving retires the draft; an explicit Cancel discards it. Dismissing the dialog keeps it.
   const cancel = () => {
@@ -134,7 +135,7 @@ function CrewTaskDraft({
     await state.refetch().catch(() => undefined);
     onClose();
   };
-  const save = (mode: "todo" | "queued" | "save", next: TaskDraft) =>
+  const save = (mode: "todo" | "queued" | "save", next: WorkComposerDraft) =>
     run(async () => {
       drafts.set(key, next);
       let task: BoardTask;
@@ -159,56 +160,45 @@ function CrewTaskDraft({
       if (await startReceipt(receipt)) await finish();
     });
   };
-  return (
-    <Modal
-      title={t("New task")}
-      // The form no longer repeats the crew row, so the title names the crew.
-      context={crew?.name}
-      size="lg"
-      padding="none"
-      scroll="none"
-      onClose={() => {
-        if (!gate.current) onClose();
-      }}
-    >
-      {error ? <InlineError details={error} className="mx-4 mt-3" /> : null}
-      {receipt && startError ? (
+  if (receipt && startError)
+    return (
+      <Modal
+        title={t("New work")}
+        context={crew?.name}
+        onClose={() => {
+          if (!gate.current) onClose();
+        }}
+      >
         <Alert
           tone="warning"
-          className="m-4"
           action={{ label: t("Retry"), onClick: retryStart }}
           secondaryAction={{ label: t("Close"), onClick: onClose }}
         >
           {t("Task created, but it could not be started: {p0}", { p0: startError })}
         </Alert>
-      ) : (
-        <HostModelSource
-          machine={data.machine}
-          cwd={cwd}
-          model={draft.model}
-          values={draft.modelSettings}
-        >
-          <TaskForm
-            draft={draft}
-            recents={[{ path: cwd, openedAt: 0 }]}
-            machines={[data.machine]}
-            machine={data.machine.name}
-            // The caller named the crew, or there is only one: the form need not ask again.
-            crewPreselected={!!definitionId || data.definitions.length <= 1}
-            saving={saving}
-            onChange={(next) => {
-              if (!gate.current) {
-                drafts.set(key, next);
-                setDraft(next);
-              }
-            }}
-            onCancel={cancel}
-            onSubmit={(mode, next) => {
-              void save(mode, next);
-            }}
-          />
-        </HostModelSource>
-      )}
-    </Modal>
+      </Modal>
+    );
+  return (
+    <WorkComposerDialog
+      draft={draft}
+      // The form no longer repeats the crew row, so the title names the crew.
+      context={crew?.name}
+      size="lg"
+      recents={[{ path: cwd, openedAt: 0 }]}
+      machines={[data.machine]}
+      // The caller named the crew, or there is only one: the form need not ask again.
+      crewPreselected={!!definitionId || data.definitions.length <= 1}
+      saving={saving}
+      notice={error}
+      onClose={onClose}
+      onCancel={cancel}
+      onDraftChange={(next) => drafts.set(key, next)}
+      onSaveTask={(mode, next) => void save(mode, next)}
+      onComposed={() => {
+        // The plan or repeat is on the board; retire the draft.
+        drafts.delete(key);
+        void finish();
+      }}
+    />
   );
 }

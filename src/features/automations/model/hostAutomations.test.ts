@@ -1,7 +1,9 @@
 import { expect, it } from "vitest";
 import { parseHostAutomation } from "./hostAutomations";
-import { AutomationSavePayloadSchema } from "../../../shared/model/host-contracts/automations";
-import { quickAutomationActionSchema } from "../../../shared/model/host-contracts/assistant-quick-automation";
+import {
+  AutomationQuickActionSchema,
+  AutomationSavePayloadSchema,
+} from "../../../shared/model/host-contracts/automations";
 
 const input = {
   id: "automation",
@@ -89,8 +91,31 @@ it("accepts an empty voice model and routed quick automation fields", () => {
     enabled: true,
   };
   const { id: _, ...action } = value;
-  expect(quickAutomationActionSchema.parse(action)).toMatchObject({
+  expect(AutomationQuickActionSchema.parse(action)).toMatchObject({
     modelChoice: { kind: "default" },
     providerAccountId: "account",
   });
+});
+it("checks a quick automation action with the main automation field rules, once included", () => {
+  const { id: _, ...fields } = input;
+  const action = {
+    ...fields,
+    kind: "automation",
+    maxRunMinutes: 0,
+    maxRunsPerDay: 0,
+    isolate: false,
+    enabled: true,
+  };
+  // The main automation keeps no separate 16 000 character prompt limit.
+  const long = { ...action, prompt: "x".repeat(20_000) };
+  expect(AutomationQuickActionSchema.parse(long).prompt).toHaveLength(20_000);
+  expect(AutomationSavePayloadSchema.parse({ ...input, prompt: long.prompt }).prompt).toHaveLength(
+    20_000,
+  );
+  const once = { ...action, scheduleKind: "once", runAt: 1_900_000_000_000 };
+  expect(AutomationQuickActionSchema.parse(once)).toMatchObject({ scheduleKind: "once" });
+  expect(() => AutomationQuickActionSchema.parse({ ...action, scheduleKind: "once" })).toThrow();
+  expect(() => AutomationQuickActionSchema.parse({ ...action, runAt: 1 })).toThrow();
+  expect(() => AutomationQuickActionSchema.parse({ ...action, prompt: "  " })).toThrow();
+  expect(() => AutomationQuickActionSchema.parse({ ...action, maxRunsPerDay: 1001 })).toThrow();
 });

@@ -1,0 +1,237 @@
+import { beforeEach, expect, it, vi } from "vitest";
+import { remoteRequest } from "../../connections/model/connections";
+import type { RemoteMachine } from "../../connections/model/protocol";
+import { machineCapabilities, machineProjects } from "../../automations/model/machineSnapshot";
+import {
+  WORK_COMPOSE_CAPABILITY,
+  workRecordId,
+} from "../../../shared/model/host-contracts/work-draft";
+import { newTaskDraft } from "./taskClient";
+import { taskClientErrors } from "./taskClientErrors";
+import { composeWork, saveBoardTask, settleComposeAttempt } from "./workComposeClient";
+import { newComposerDraft, withComposerChoice } from "./workComposerDraft";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("../../connections/model/connections", () => ({ remoteRequest: vi.fn() }));
+vi.mock("../../connections/model/remoteMachineChannel", () => ({
+  subscribeRemoteMachineChannel: vi.fn(),
+}));
+vi.mock("../../automations/model/machineSnapshot", () => ({
+  machineCapabilities: vi.fn(),
+  machineProjects: vi.fn(),
+  invalidateMachineSnapshot: vi.fn(),
+}));
+
+const local: RemoteMachine = {
+  id: "local",
+  environmentId: "local-env",
+  name: "My PC",
+  endpoint: "http://127.0.0.1:3776",
+  localHost: true,
+};
+
+const planDraft = () =>
+  withComposerChoice(
+    newComposerDraft({ ...newTaskDraft("G:/app", "codex", "gpt-5"), prompt: "Plan the release." }),
+    { shape: "plan" },
+  );
+
+const calls = (method: string) =>
+  vi.mocked(remoteRequest).mock.calls.filter((call) => call[1] === method);
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(machineProjects).mockResolvedValue([{ id: "p", cwd: "G:/app", name: "app" }]);
+  vi.mocked(machineCapabilities).mockResolvedValue([WORK_COMPOSE_CAPABILITY]);
+});
+
+it("sends one work.compose keyed by the draft's receipt", async () => {
+  vi.mocked(remoteRequest).mockResolvedValue({ kind: "goal", id: "work-1" });
+  const draft = planDraft();
+  await expect(composeWork([local], draft)).resolves.toEqual({ kind: "goal", id: "work-1" });
+  const [[machineId, , params]] = calls("work.compose");
+  expect(machineId).toBe("local");
+  expect(params).toMatchObject({
+    draft: { requestId: draft.creation!.id, shape: "plan", projectIds: ["p"] },
+  });
+});
+
+it("refuses a Host without work.compose before writing", async () => {
+  vi.mocked(machineCapabilities).mockResolvedValue([]);
+  await expect(composeWork([local], planDraft())).rejects.toThrow("Update");
+  expect(remoteRequest).not.toHaveBeenCalled();
+});
+
+it("resends an unchanged draft after a lost reply: the Host returns the first result", async () => {
+  vi.mocked(remoteRequest)
+    .mockRejectedValueOnce(new Error("lost reply"))
+    .mockResolvedValue({ kind: "goal", id: "work-1" });
+  const draft = planDraft();
+  await expect(composeWork([local], draft)).rejects.toThrow("lost reply");
+  await composeWork([local], draft);
+  expect(calls("work.compose")).toHaveLength(2);
+  expect(calls("goals.list")).toHaveLength(0);
+});
+
+it("returns the earlier save instead of sending a changed draft", async () => {
+  const draft = planDraft();
+  const id = await workRecordId(draft.creation!.id);
+  vi.mocked(remoteRequest).mockImplementation(async (_machine, method) => {
+    if (method === "work.compose") throw new Error("lost reply");
+    if (method === "goals.list") return [{ id }];
+    throw new Error(`unexpected ${method}`);
+  });
+  await expect(composeWork([local], draft)).rejects.toThrow("lost reply");
+  await expect(composeWork([local], { ...draft, prompt: "Plan the release, twice." })).resolves.toEqual(
+    { kind: "goal", id, recovered: true },
+  );
+  expect(calls("work.compose")).toHaveLength(1);
+});
+
+it("sends the changed draft under the same id once the earlier save is known absent", async () => {
+  const draft = planDraft();
+  vi.mocked(remoteRequest)
+    .mockRejectedValueOnce(new Error("lost reply"))
+    .mockResolvedValueOnce([])
+    .mockResolvedValue({ kind: "goal", id: "work-1" });
+  await expect(composeWork([local], draft)).rejects.toThrow("lost reply");
+  await composeWork([local], { ...draft, prompt: "Changed." });
+  const sent = calls("work.compose");
+  expect(sent).toHaveLength(2);
+  expect((sent[1][2] as { draft: { requestId: string } }).draft.requestId).toBe(draft.creation!.id);
+});
+
+it("writes nothing when the earlier save cannot be checked", async () => {
+  const draft = withComposerChoice(planDraft(), { shape: "task", when: "repeat" });
+  vi.mocked(remoteRequest)
+    .mockRejectedValueOnce(new Error("lost reply"))
+    .mockRejectedValueOnce(new Error("offline"));
+  await expect(composeWork([local], draft)).rejects.toThrow("lost reply");
+  await expect(composeWork([local], { ...draft, prompt: "Changed." })).rejects.toThrow("offline");
+  expect(calls("automations.list")).toHaveLength(1);
+  expect(calls("work.compose")).toHaveLength(1);
+});
+
+it("settles an uncertain plan attempt before the same receipt goes to tasks.save", async () => {
+  const draft = planDraft();
+  vi.mocked(remoteRequest)
+    .mockRejectedValueOnce(new Error("lost reply"))
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([{ id: await workRecordId(draft.creation!.id) }]);
+  await expect(composeWork([local], draft)).rejects.toThrow("lost reply");
+  const copy = structuredClone(draft);
+  // Known absent: the receipt is cleared for a task save under the same id.
+  await expect(settleComposeAttempt([local], draft)).resolves.toBeUndefined();
+  expect(draft.creation).toEqual({ id: copy.creation!.id, target: copy.creation!.target });
+  // Landed: the earlier plan is returned and no task is written.
+  await expect(settleComposeAttempt([local], copy)).resolves.toMatchObject({
+    kind: "goal",
+    recovered: true,
+  });
+});
+
+const taskDraft = () => ({
+  ...newTaskDraft("G:/app", "codex", "gpt-5"),
+  prompt: "Fix the label.",
+  preflightRequirements: [{ kind: "skill" as const, id: "notes", required: true }],
+  workflowId: "release",
+  workflowVersion: 2,
+});
+
+const hostTask = (id: string) => ({
+  id,
+  projectId: "p",
+  title: "Fix the label.",
+  prompt: "Fix the label.",
+  harness: "codex",
+  model: "gpt-5",
+  runtimeMode: "auto",
+  status: "todo",
+  createdAt: 1,
+  updatedAt: 1,
+});
+
+it("creates a board task through work.compose, keeping its resources and template", async () => {
+  const draft = taskDraft();
+  const id = await workRecordId(draft.creation!.id);
+  vi.mocked(remoteRequest).mockImplementation(async (_machine, method) => {
+    if (method === "work.compose") return { kind: "task", id };
+    if (method === "tasks.list") return [hostTask(id)];
+    throw new Error(`unexpected ${method}`);
+  });
+  const saved = await saveBoardTask([local], draft, "todo");
+  expect(saved).toMatchObject({ id, machineId: "local", cwd: "G:/app" });
+  const [[, , params]] = calls("work.compose");
+  expect(params).toMatchObject({
+    draft: {
+      requestId: draft.creation!.id,
+      shape: "task",
+      when: { kind: "later" },
+      projectIds: ["p"],
+      preflightRequirements: [{ kind: "skill", id: "notes", required: true }],
+      workflow: { id: "release", version: 2 },
+      // The model the owner picked stays the task's model.
+      execution: { modelChoice: { kind: "fixed" } },
+    },
+  });
+  expect(calls("tasks.save")).toHaveLength(0);
+});
+
+it("resends the same task draft after a lost reply and creates one task", async () => {
+  const draft = taskDraft();
+  const id = await workRecordId(draft.creation!.id);
+  let replies = 0;
+  vi.mocked(remoteRequest).mockImplementation(async (_machine, method) => {
+    if (method === "work.compose") {
+      if (replies++ === 0) throw new Error("lost reply");
+      return { kind: "task", id };
+    }
+    if (method === "tasks.list") return [hostTask(id)];
+    throw new Error(`unexpected ${method}`);
+  });
+  await expect(saveBoardTask([local], draft, "queued")).rejects.toThrow("lost reply");
+  await expect(saveBoardTask([local], draft, "queued")).resolves.toMatchObject({ id });
+  const sent = calls("work.compose");
+  expect(sent).toHaveLength(2);
+  expect(sent[0][2]).toEqual(sent[1][2]);
+});
+
+it("keeps tasks.save for an edit and for a Host without work.compose", async () => {
+  vi.mocked(remoteRequest).mockImplementation(async (_machine, method, params) => {
+    if (method === "tasks.save") return { ...hostTask("t"), ...(params as { task: object }).task };
+    if (method === "tasks.list") return [];
+    throw new Error(`unexpected ${method}`);
+  });
+  const plain = () => ({
+    ...newTaskDraft("G:/app", "codex", "gpt-5"),
+    prompt: "Fix the label.",
+    continueUntilDone: false,
+  });
+  await saveBoardTask([local], { ...plain(), id: "t", creation: undefined }, "queued");
+  vi.mocked(machineCapabilities).mockResolvedValue([]);
+  await saveBoardTask([local], plain(), "queued");
+  expect(calls("tasks.save")).toHaveLength(2);
+  expect(calls("work.compose")).toHaveLength(0);
+});
+
+it("sends a multi-project plan with every project, the lead first", async () => {
+  vi.mocked(machineProjects).mockResolvedValue([
+    { id: "p", cwd: "G:/app", name: "app" },
+    { id: "q", cwd: "G:/api", name: "api" },
+  ]);
+  vi.mocked(remoteRequest).mockResolvedValue({ kind: "goal", id: "work-1" });
+  await composeWork([local], { ...planDraft(), planCwds: ["G:/api"] });
+  const [[, , params]] = calls("work.compose");
+  expect(params).toMatchObject({ draft: { projectIds: ["p", "q"] } });
+});
+
+it("checks an uncertain tasks.save under its own id before composing", async () => {
+  const draft = planDraft();
+  draft.creation = { ...draft.creation!, attempted: true };
+  vi.mocked(remoteRequest).mockImplementation(async (_machine, method) => {
+    if (method === "tasks.list") return "not a list";
+    throw new Error(`unexpected ${method}`);
+  });
+  await expect(composeWork([local], draft)).rejects.toThrow(taskClientErrors.creationUnchecked());
+  expect(calls("work.compose")).toHaveLength(0);
+});

@@ -13,6 +13,10 @@ import {
 } from "../../../src/features/tasks/model/hostTasks";
 import type { HostGoal, HostGoalInput } from "../../../src/features/tasks/model/hostGoals";
 import {
+  parseWorkDraft,
+  WORK_COMPOSE_CAPABILITY,
+} from "../../../src/shared/model/host-contracts/work-draft";
+import {
   requireHostDescriptor,
   type HostProject,
   type RemoteMachine,
@@ -773,6 +777,8 @@ Object.assign(window, {
               "host.settings",
               "tasks.continue-until-done",
               ...(query.has("changes") ? ["machine.changes"] : []),
+              // Plans are created through work.compose; task creates follow it when offered.
+              ...(query.has("compose") ? [WORK_COMPOSE_CAPABILITY] : []),
             ],
           });
         case "models.list":
@@ -1037,6 +1043,39 @@ Object.assign(window, {
           };
           goals[machineId].push(goal);
           return structuredClone(goal);
+        }
+        case "work.compose": {
+          const draft = parseWorkDraft(params.draft);
+          if (draft.shape !== "plan" || draft.when.kind === "repeat")
+            throw new Error("The fixture composes plans only");
+          if (!draft.projectIds.every((id) => projects[machineId].some((p) => p.id === id)))
+            throw new Error("Goal project belongs to another machine");
+          const now = Date.now();
+          const id = `work-${draft.requestId}`;
+          if (!goals[machineId].some((goal) => goal.id === id))
+            goals[machineId].push({
+              id,
+              title: draft.title ?? draft.request.split("\n")[0]!,
+              prompt: draft.request,
+              projectIds: draft.projectIds,
+              leadProjectId: draft.projectIds[0]!,
+              harness: draft.execution.harness as HostGoal["harness"],
+              model: draft.execution.model,
+              modelSettings: draft.execution.modelSettings ?? {},
+              runtimeMode: draft.execution.runtimeMode,
+              maxRunMinutes: draft.maxRunMinutes ?? 0,
+              verifyDefaults: { review: draft.review?.enabled ?? true },
+              approvePlan: draft.plan?.approvePlan === true,
+              ...(draft.plan?.maxRunningTasks
+                ? { maxRunningTasks: draft.plan.maxRunningTasks }
+                : {}),
+              ...(draft.when.kind === "later" ? { manualStart: true } : {}),
+              status: "planning",
+              taskIds: [],
+              createdAt: now,
+              updatedAt: now,
+            });
+          return { kind: "goal", id };
         }
         default:
           throw new Error(`Unexpected fixture host operation: ${String(args.method)}`);
