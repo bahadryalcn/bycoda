@@ -25,24 +25,32 @@ vi.mock("../../tasks/public/taskCreation", () => ({
   },
   saveTask: h.saveTask,
   startTask: h.startTask,
-  TaskForm: ({
-    onSubmit,
+  newComposerDraft: (draft: object) => ({ ...draft, shape: "task", when: "now" }),
+  WorkComposerDialog: ({
+    draft,
+    notice,
+    onSaveTask,
     onCancel,
     crewPreselected,
   }: {
-    onSubmit: (mode: string, draft: object) => void;
+    draft: { executor?: object; when: string };
+    notice?: string;
+    onSaveTask: (mode: string, draft: object) => void;
     onCancel: () => void;
     crewPreselected?: boolean;
   }) =>
     createElement(
       "div",
       null,
+      notice,
       createElement(
         "button",
         {
           type: "button",
           "data-preselected": String(!!crewPreselected),
-          onClick: () => onSubmit("queued", { cwd: "/repo", model: "" }),
+          "data-executor": JSON.stringify(draft.executor),
+          "data-when": draft.when,
+          onClick: () => onSaveTask("queued", { cwd: "/repo", model: "" }),
         },
         "submit",
       ),
@@ -159,6 +167,15 @@ it("forgets the draft when the dialog is cancelled", async () => {
 it("does not ask for the crew again when the caller named it", () => {
   render(vi.fn(), "crew-1");
   expect(button("submit")?.getAttribute("data-preselected")).toBe("true");
+});
+
+it("opens the work composer with the named crew as the executor", () => {
+  render(vi.fn(), "crew-1");
+  expect(JSON.parse(button("submit")!.getAttribute("data-executor")!)).toEqual({
+    kind: "crew",
+    crewDefinitionId: "crew-1",
+  });
+  expect(button("submit")?.getAttribute("data-when")).toBe("now");
 });
 
 it("leaves the crew choice to the form when several crews exist and none was named", () => {

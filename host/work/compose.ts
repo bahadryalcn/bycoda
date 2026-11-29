@@ -183,6 +183,12 @@ function route(ports: WorkComposePorts, draft: WorkDraft, id: string): Route {
             ...(targets?.[projectId] ? { workspace: targets[projectId] } : {}),
             ...(draft.maxRunMinutes ? { maxRunMinutes: draft.maxRunMinutes } : {}),
             ...(draft.budget ? { budget: draft.budget } : {}),
+            ...(draft.preflightRequirements?.length
+              ? { preflightRequirements: draft.preflightRequirements }
+              : {}),
+            ...(draft.workflow
+              ? { workflowId: draft.workflow.id, workflowVersion: draft.workflow.version }
+              : {}),
             ...(draft.autoMerge ? { autoMerge: true } : {}),
             ...(draft.continueUntilDone ? { continueUntilDone: true } : {}),
             ...(draft.sprintIntent ? { sprintIntent: draft.sprintIntent } : {}),
@@ -193,19 +199,21 @@ function route(ports: WorkComposePorts, draft: WorkDraft, id: string): Route {
   };
 }
 
-/**
- * The one creation call every surface uses: routes a parsed draft to `createWork`, the goals
- * service or the automations service. One receipt per `requestId`: the same draft again returns
- * the first result, a different draft under that id is refused. The record id derives from the
- * request, so a restart between the receipt and the creation retries into the same create-only id.
- */
-/** The record id a request becomes, whatever its kind; stable across retries and restarts. */
+/** The record id a request becomes, whatever its kind; stable across retries and restarts.
+ * Synchronous for the Host's callers; the client's async Web Crypto `workRecordId` in
+ * `work-draft.ts` computes the same id (pinned in compose.test.ts). */
 export const workRecordId = (requestId: string) => `work-${digest(requestId).slice(0, 32)}`;
 
 /** Which owner a draft goes to, known before review. */
 export const workKind = (draft: Pick<WorkDraft, "shape" | "when">): WorkComposeResult["kind"] =>
   draft.when.kind === "repeat" ? "automation" : draft.shape === "plan" ? "goal" : "task";
 
+/**
+ * The one creation call every surface uses: routes a parsed draft to `createWork`, the goals
+ * service or the automations service. One receipt per `requestId`: the same draft again returns
+ * the first result, a different draft under that id is refused. The record id derives from the
+ * request, so a restart between the receipt and the creation retries into the same create-only id.
+ */
 export async function composeWork(
   ports: WorkComposePorts,
   draft: WorkDraft,

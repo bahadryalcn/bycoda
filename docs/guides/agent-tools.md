@@ -676,10 +676,13 @@ force. Queued or steered means accepted, not that the model has read the message
 
 For background work, the assistant sets `notifyOnCompletion: true` on delegation
 or consultation and can end its turn. The result is queued to the original parent
-once that child turn finishes, waking the parent when its queue can run: after
-its own turn and after every subagent it delegated to has ended, so one wake
-covers the results that arrived meanwhile. A queued subagent that could not start
-is reported to the parent the same way, with the reason. The
+once that child turn finishes and wakes the parent as soon as its own turn has
+ended, also while its other subagents still run. Results that arrive during a
+parent turn are delivered together in the next one, and each result says how many
+of the group's background runs have finished. A subagent's message to its parent
+wakes it the same way. A message you queue yourself still waits until every
+subagent has finished, and results queued behind it wait with it. A queued
+subagent that could not start is reported to the parent with the reason. The
 default remains explicit `agents.wait`. A stopped group cannot send queued wakes;
 an uncertain delivery after a disconnect is retained for inspection, never replayed.
 Background parent wake is for interactive conversations. Task, goal and automation

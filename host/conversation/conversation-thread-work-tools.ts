@@ -106,6 +106,11 @@ function assertReorderable(tasks: Task[], order: unknown) {
     throw new Error("Only To do and queued tasks can be reordered.");
 }
 const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const threadComposeRequestId = (threadId: string, projectId: string, requestId: string) =>
+  `voice:${hash([threadId, projectId, requestId])}`;
+/** The record a thread's `work.compose` call creates; Room children track it before dispatch. */
+export const threadComposeRecordId = (threadId: string, projectId: string, requestId: string) =>
+  workRecordId(threadComposeRequestId(threadId, projectId, requestId));
 type Input = Record<string, unknown>;
 export type ThreadWorkTrack = {
   kind: "goal" | "task" | "crew";
@@ -216,7 +221,7 @@ export class ConversationThreadWorkTools {
     const { providerAccountId, ...fields } = executionFields(execution);
     const parsed = parseWorkDraft({
       ...draft,
-      requestId: `voice:${hash([principal.threadId, principal.projectId, requestId])}`,
+      requestId: threadComposeRequestId(principal.threadId, principal.projectId, requestId),
       projectIds: [principal.projectId],
       execution: { ...fields, ...(providerAccountId ? { providerAccountId } : {}) },
       origin: { kind: "voice", sessionId: principal.threadId },

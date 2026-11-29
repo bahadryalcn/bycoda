@@ -1,9 +1,12 @@
 import { useEffect, useEffectEvent, useId, useState } from "react";
 import { t, useFormat, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
+import { ClampText } from "../../../shared/ui/ClampText";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { FieldGroup } from "../../../shared/ui/FieldGroup";
+import { Heading } from "../../../shared/ui/Heading";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
+import { InlineMessage } from "../../../shared/ui/InlineError";
 import { ModalActions, ModalFooter } from "../../../shared/ui/Modal";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { Surface } from "../../../shared/ui/Surface";
@@ -18,12 +21,17 @@ import { useModelRouting } from "../../model-routing/public/choice";
 import { projectDisplayNameFrom, useProjectLabels } from "../../projects/public/projectNames";
 import { looksLikeProject, type RecentProject } from "../../projects/public/recents";
 import { AccessPicker } from "../../sessions/public/AccessPicker";
-import { SkillPromptField } from "../../skills/ui/SkillPromptField";
+import { ModelLabel } from "../../sessions/public/ModelLabel";
+import { SkillPromptField } from "../../skills/public/SkillPromptField";
 import { WorkspacePicker } from "../../workspace/public/WorkspacePicker";
 import { preflightTaskDraft, type TaskDraft } from "../model/taskClient";
 import { taskClientErrors } from "../model/taskClientErrors";
 import { parseTaskPreflightRequirements } from "../model/taskPreflight";
 import { resolveTaskTitle, TASK_TITLE_LIMIT } from "../model/taskTitle";
+import { runtimeModeLabel } from "../model/runtimeModeLabel";
+import { GoalConcurrencyOption } from "./GoalFormParts";
+import { TaskModelChoiceLabel } from "./TaskModelChoiceLabel";
+import { WorkComposerProjects } from "./WorkComposerProjects";
 import { TaskBudgetControls } from "./TaskBudgetControls";
 import { TaskFormAgent, TaskReviewerFields } from "./TaskFormAgent";
 import {
@@ -48,34 +56,49 @@ import {
 } from "./TaskWorkspacePicker";
 import { useTaskTargetMachine } from "./useTaskTargetMachine";
 import { TaskRunWithRow, useRunWith } from "./TaskRunWith";
+import { Alert } from "../../../shared/ui/Alert";
+import {
+  composerAction,
+  composerDroppedFields,
+  withComposerChoice,
+  type WorkComposerDraft,
+} from "../model/workComposerDraft";
+import { WorkComposerShape } from "./WorkComposerShape";
+import { WorkComposerRepeatLimits, WorkComposerWhen } from "./WorkComposerWhen";
 import "./task-form.css";
 
-type SubmitMode = "todo" | "queued" | "save";
-
-export function TaskForm({
+/**
+ * The one "New work" form: what to do, where, how (directly or planned first) and when (now,
+ * later or on a repeat). One primary action names what the choice creates. Edit keeps the record
+ * kind: a task edit, or a Host automation's repeat edit.
+ */
+export function WorkComposer({
   draft: inputDraft,
   recents,
   machines,
   machine,
   todoUnsupported,
+  offered = { plan: false, repeat: false },
   crewPreselected = false,
   saving,
   onChange,
   onCancel,
   onSubmit,
 }: {
-  draft: TaskDraft;
+  draft: WorkComposerDraft;
   recents: RecentProject[];
   machines: RemoteMachine[];
   /** The machine whose host would run this draft, when connected. */
   machine?: string;
   todoUnsupported?: string;
+  /** What the target Host can create besides a task (`work.compose.v1`). */
+  offered?: { plan: boolean; repeat: boolean };
   /** The caller chose the crew: its row and the crew's Access stay hidden while the crew resolves. */
   crewPreselected?: boolean;
   saving: boolean;
-  onChange: (draft: TaskDraft) => void;
+  onChange: (draft: WorkComposerDraft) => void;
   onCancel: () => void;
-  onSubmit: (mode: SubmitMode, draft: TaskDraft) => void;
+  onSubmit: (draft: WorkComposerDraft) => void;
 }) {
   useLocale();
   const projectLabels = useProjectLabels();
@@ -85,7 +108,7 @@ export function TaskForm({
   const [workspaceBusy, setWorkspaceBusy] = useState(false);
   const [workspaceChecks, patchWorkspaceChecks] = useWorkspaceChecks();
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const [submitMode, setSubmitMode] = useState<SubmitMode>("queued");
+  const [planValid, setPlanValid] = useState(true);
   const {
     targetId,
     target,
@@ -110,7 +133,26 @@ export function TaskForm({
     choice === inputDraft.modelChoice ? inputDraft : { ...inputDraft, modelChoice: choice };
   const update = <K extends keyof TaskDraft>(key: K, value: TaskDraft[K]) =>
     onChange({ ...draft, [key]: value });
+  const changeTask = (next: TaskDraft) => onChange({ ...draft, ...next });
+  // A repeat's trigger control reads the project from its own draft.
+  const retarget = (patch: Partial<WorkComposerDraft>) =>
+    onChange({
+      ...draft,
+      ...patch,
+      ...(draft.repeat ? { repeat: { ...draft.repeat, cwd: patch.cwd ?? draft.cwd } } : {}),
+    });
   const isEdit = Boolean(draft.id);
+  const repeat = draft.when === "repeat";
+  const plan = draft.shape === "plan";
+  // A task edit keeps every option; an automation edit only what a repeat holds; an epic edit
+  // only what `goals.update` changes.
+  const taskOnly = !plan && !repeat;
+  const epicEdit = Boolean(draft.epic);
+  const planCwds = draft.planCwds ?? [];
+  // A plan across projects has no one project to run a check command in (Host refuses it).
+  const multiProjectCheck =
+    plan && !repeat && !isEdit && planCwds.length > 0 && Boolean(draft.verifyCommand.trim());
+  const dropped = composerDroppedFields(draft);
   const hasCrew = draft.executor?.kind === "crew";
   const runWith = useRunWith(draft.cwd, targetId, draft.executor);
   const { crew, valid: crewValid, loading: crewLoading } = runWith;
@@ -132,40 +174,46 @@ export function TaskForm({
   const projectValid =
     looksLikeProject(draft.cwd) &&
     (isEdit || backgroundMachineFor(machines, draft.cwd)?.id === targetId);
+  // An epic edit changes no execution identity, so only its own fields are checked.
+  const executionValid = epicEdit
+    ? planValid
+    : !workspaceBusy &&
+      !multiProjectCheck &&
+      (hasCrew ? crewValid && !executorIssue : workspaceValid) &&
+      (taskOnly ? !requirementsError : planValid);
   const ready =
-    titleValid &&
-    projectValid &&
-    draft.model.length > 0 &&
-    machine != null &&
-    !workspaceBusy &&
-    (hasCrew ? crewValid && !executorIssue : workspaceValid) &&
-    !requirementsError;
-  const canStart = ready && hasDescription;
-  const canTodo = ready && !todoUnsupported;
-  const canSave = ready && (draft.status === "todo" || hasDescription);
+    titleValid && projectValid && draft.model.length > 0 && machine != null && executionValid;
+  // A task saved for later may start empty; a plan or repeat needs the request.
+  const laterTask = draft.when === "later" && !plan;
+  const canSubmit = isEdit
+    ? ready && (draft.status === "todo" || hasDescription)
+    : ready && (laterTask ? !todoUnsupported : hasDescription);
   const underivedTitle = !titleValid && !titleTooLong && !isEdit && hasDescription;
   let reason: string | undefined;
   if (!saving) {
     if (!machine && (looksLikeProject(draft.cwd) || !target)) {
       reason = taskClientErrors.machine();
+    } else if (epicEdit) {
+      // An epic edit changes no execution identity; nothing below applies.
+    } else if (multiProjectCheck) {
+      reason = t("A check command applies to one project. Remove it or plan in one project.");
     } else if (workspaceBusy) {
       reason = t("Creating the integration worktree…");
     } else if (executorIssue) {
       reason = executorIssue;
     } else if (!hasCrew && !workspaceValid) {
       reason = t("Check the selected working copy.");
-    } else if (!optionsOpen && requirementsError) {
+    } else if (!optionsOpen && taskOnly && requirementsError) {
       reason = requirementsError;
     } else if (!optionsOpen && !crewValid) {
       reason = crewLoading ? t("Loading crews…") : t("Choose an available crew in More options.");
-    } else if (!isEdit && projectValid && machine) {
+    } else if (!isEdit && laterTask && projectValid && machine) {
       reason = todoUnsupported;
     }
   }
-  const submit = (mode: SubmitMode) => {
-    if (saving || !(mode === "save" ? canSave : mode === "queued" ? canStart : canTodo)) return;
-    setSubmitMode(mode);
-    onSubmit(mode, draft);
+  const submit = () => {
+    if (saving || !canSubmit) return;
+    onSubmit(draft);
   };
   // 0 (and an older draft's omitted limit) is the Host default.
   const limit = draft.maxRunMinutes ?? 0;
@@ -176,24 +224,28 @@ export function TaskForm({
   const defaultLimitLabel = routing.state
     ? `${t("Host default")} · ${defaultLimit ? format.formatDuration(defaultLimit * 60_000) : t("No limit")}`
     : t("Host default");
+  // An epic's own 0 turns its run limit off; for new work 0 is the Host default (B14).
+  const zeroLabel = epicEdit ? t("No limit") : defaultLimitLabel;
   const timeLimitOptions = RUN_TIME_LIMIT_OPTIONS.map((option) =>
-    option.value === "0" ? { value: "0", label: defaultLimitLabel } : option,
+    option.value === "0" ? { value: "0", label: zeroLabel } : option,
   );
+  const projectLabel = (cwd: string) => projectDisplayNameFrom(cwd, projectLabels);
   const requirementCount = draft.preflightRequirements?.length ?? 0;
   const optionSummary = [
     limit ? limitLabel : undefined,
-    draft.verifyCommand.trim(),
+    repeat ? undefined : draft.verifyCommand.trim(),
     !hasCrew && draft.helpers?.mode === "off" ? t("Subagents off") : undefined,
-    draft.budget ? t("Run budget") : undefined,
-    requirementCount
+    !repeat && draft.budget ? t("Run budget") : undefined,
+    taskOnly && requirementCount
       ? t("Resources ({p0})", { p0: format.formatNumber(requirementCount) })
       : undefined,
+    plan && !repeat && !draft.plan.finalReview ? t("Final review off") : undefined,
     showCrewRows
       ? draft.executor?.kind === "auto"
         ? t("Auto")
         : (crew?.name ?? (hasCrew ? t("Crew") : undefined))
       : undefined,
-    !hasCrew && draft.review && draft.reviewerConfig ? t("Reviewer profile") : undefined,
+    taskOnly && !hasCrew && draft.review && draft.reviewerConfig ? t("Reviewer profile") : undefined,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -209,46 +261,65 @@ export function TaskForm({
   return (
     <form
       id={formId}
-      aria-label={isEdit ? t("Edit task") : t("New task")}
+      // The form names the record it creates or edits; the dialog title is "New work".
+      aria-label={
+        isEdit
+          ? repeat
+            ? t("Edit repeat")
+            : epicEdit
+              ? t("Edit epic settings")
+              : t("Edit task")
+          : repeat
+            ? t("New repeat")
+            : plan
+              ? t("New plan")
+              : t("New task")
+      }
       aria-busy={saving}
       className="task-form"
       onSubmit={(event) => {
         event.preventDefault();
-        submit(isEdit ? "save" : "queued");
+        submit();
       }}
     >
       <div className="task-form-body">
         <FieldGroup variant="bare" disabled={saving} inert={saving}>
           <div className="task-form-fields">
-            <TextField
-              label={t("Task title")}
-              hideLabel
-              appearance="quiet"
-              textSize="title"
-              weight="medium"
-              autoFocus
-              aria-required={isEdit || undefined}
-              value={draft.title}
-              onChange={(event) => update("title", event.target.value)}
-              placeholder={isEdit ? t("What should get done?") : t("Title (optional)")}
-              error={
-                titleTooLong
-                  ? t("The title must be at most 200 characters. Shorten it before saving.")
-                  : underivedTitle
-                    ? t("Add a title to continue.")
-                    : undefined
-              }
-            />
-            <SkillPromptField
-              value={draft.prompt}
-              harness={draft.harness}
-              cwd={draft.cwd}
-              onChange={(prompt) => update("prompt", prompt)}
-              label={t("Description")}
-              placeholder={t("Details, acceptance criteria, links…")}
-              surface="raised"
-              frameProps={{ "data-task-prompt": "" }}
-            />
+            {epicEdit ? (
+              <EpicEditHeader title={draft.title} prompt={draft.prompt} />
+            ) : (
+              <>
+                <TextField
+                  label={taskOnly ? t("Task title") : t("Title")}
+                  hideLabel
+                  appearance="quiet"
+                  textSize="title"
+                  weight="medium"
+                  autoFocus
+                  aria-required={isEdit || undefined}
+                  value={draft.title}
+                  onChange={(event) => update("title", event.target.value)}
+                  placeholder={isEdit ? t("What should get done?") : t("Title (optional)")}
+                  error={
+                    titleTooLong
+                      ? t("The title must be at most 200 characters. Shorten it before saving.")
+                      : underivedTitle
+                        ? t("Add a title to continue.")
+                        : undefined
+                  }
+                />
+                <SkillPromptField
+                  value={draft.prompt}
+                  harness={draft.harness}
+                  cwd={draft.cwd}
+                  onChange={(prompt) => update("prompt", prompt)}
+                  label={t("Description")}
+                  placeholder={t("Details, acceptance criteria, links…")}
+                  surface="raised"
+                  frameProps={{ "data-task-prompt": "" }}
+                />
+              </>
+            )}
             <TargetChips
               disabled={saving}
               machine={{
@@ -258,20 +329,20 @@ export function TaskForm({
                 onChange: isEdit
                   ? undefined
                   : (machineId) =>
-                      onChange({
-                        ...draft,
+                      retarget({
                         machineId,
                         modelChoice: undefined,
                         providerAccountId: defaultAccountFor(draft.harness, machineId),
                         executor: undefined,
                         workspace: undefined,
                         cwd: firstProjectOn(recents, machineId),
+                        planCwds: undefined,
                       }),
               }}
               project={{
                 value: draft.cwd,
                 currentLabel: looksLikeProject(draft.cwd)
-                  ? projectDisplayNameFrom(draft.cwd, projectLabels)
+                  ? (epicEdit ? [draft.cwd, ...planCwds] : [draft.cwd]).map(projectLabel).join(" · ")
                   : undefined,
                 options: projectChoices(recents, { include: draft.cwd }).map((entry) => ({
                   value: entry.path,
@@ -281,16 +352,24 @@ export function TaskForm({
                 onChange: isEdit
                   ? undefined
                   : (cwd) =>
-                      onChange({
-                        ...draft,
+                      retarget({
                         cwd,
                         modelChoice: undefined,
                         workspace: undefined,
                         executor: undefined,
+                        planCwds: planCwds.filter((entry) => entry !== cwd),
                       }),
               }}
               model={
-                !hasCrew ? (
+                epicEdit ? (
+                  <Text size="caption" tone="secondary">
+                    {draft.modelChoice && draft.modelChoice.kind !== "fixed" ? (
+                      <TaskModelChoiceLabel choice={draft.modelChoice} machineId={targetId} />
+                    ) : (
+                      <ModelLabel harness={draft.harness} model={draft.model} />
+                    )}
+                  </Text>
+                ) : !hasCrew ? (
                   <TaskFormAgent
                     draft={draft}
                     target={target}
@@ -298,12 +377,16 @@ export function TaskForm({
                     localAccounts={Boolean(target && isLocalSyncMachine(target))}
                     defaultAccountFor={defaultAccountFor}
                     update={update}
-                    onChange={onChange}
+                    onChange={changeTask}
                   />
                 ) : null
               }
               access={
-                !hasCrew && draft.harness !== "fx" ? (
+                draft.harness === "fx" ? null : epicEdit ? (
+                  <Text size="caption" tone="secondary">
+                    {runtimeModeLabel(draft.runtimeMode)}
+                  </Text>
+                ) : !hasCrew ? (
                   <AccessPicker
                     value={draft.runtimeMode}
                     onChange={(mode) => update("runtimeMode", mode)}
@@ -311,7 +394,7 @@ export function TaskForm({
                 ) : null
               }
               workingCopy={
-                <TaskWorkspacePicker
+                epicEdit ? null : <TaskWorkspacePicker
                   headingHidden
                   machine={target}
                   cwd={draft.cwd}
@@ -346,7 +429,7 @@ export function TaskForm({
               }
             />
             <ProjectDiscoveryStatus state={projectState} />
-            {!hasCrew ? (
+            {plan && !repeat && !isEdit ? (
               <Surface
                 frame="pane"
                 radius="row"
@@ -354,17 +437,80 @@ export function TaskForm({
                 padding="sm"
                 className="task-form-rows"
               >
-                <TaskFormSwitch
-                  label={t("Review with a second agent")}
-                  checked={draft.review}
-                  onChange={(review) => update("review", review)}
+                <WorkComposerProjects
+                  projects={planCwds}
+                  options={projectChoices(recents, { exclude: [draft.cwd, ...planCwds] }).map(
+                    (entry) => ({
+                      value: entry.path,
+                      label: projectLabel(entry.path),
+                      keywords: entry.path,
+                    }),
+                  )}
+                  labelFor={projectLabel}
+                  disabled={saving || !looksLikeProject(draft.cwd)}
+                  onChange={(next) => onChange({ ...draft, planCwds: next })}
                 />
-                <TaskFormSwitch
-                  label={t("Keep fixing until done")}
-                  help={t("Keeps correcting while progress is made; asks for input when needed.")}
-                  checked={draft.continueUntilDone}
-                  onChange={(value) => update("continueUntilDone", value)}
+              </Surface>
+            ) : null}
+            {!isEdit || repeat ? (
+              <Surface
+                frame="pane"
+                radius="row"
+                dividers="pane"
+                padding="sm"
+                className="task-form-rows"
+              >
+                {!isEdit ? (
+                  <WorkComposerShape
+                    shape={draft.shape}
+                    plan={draft.plan}
+                    planOffered={offered.plan}
+                    repeat={repeat}
+                    disabled={saving}
+                    onShapeChange={(shape) => onChange(withComposerChoice(draft, { shape }))}
+                    onPlanChange={(next) => onChange({ ...draft, plan: next })}
+                    onPlanValidityChange={setPlanValid}
+                  />
+                ) : null}
+                <WorkComposerWhen
+                  when={draft.when}
+                  repeat={draft.repeat}
+                  machine={target}
+                  offered={{ later: true, repeat: offered.repeat }}
+                  locked={isEdit}
+                  disabled={saving}
+                  onWhenChange={(when) => onChange(withComposerChoice(draft, { when }))}
+                  onRepeatChange={(next) => onChange({ ...draft, repeat: next })}
                 />
+              </Surface>
+            ) : null}
+            {!hasCrew || epicEdit ? (
+              <Surface
+                frame="pane"
+                radius="row"
+                dividers="pane"
+                padding="sm"
+                className="task-form-rows"
+              >
+                {epicEdit ? null : (
+                  <TaskFormSwitch
+                    label={
+                      plan
+                        ? t("Review each task with a second agent")
+                        : t("Review with a second agent")
+                    }
+                    checked={draft.review}
+                    onChange={(review) => update("review", review)}
+                  />
+                )}
+                {!repeat ? (
+                  <TaskFormSwitch
+                    label={t("Keep fixing until done")}
+                    help={t("Keeps correcting while progress is made; asks for input when needed.")}
+                    checked={draft.continueUntilDone}
+                    onChange={(value) => update("continueUntilDone", value)}
+                  />
+                ) : null}
               </Surface>
             ) : null}
             <Disclosure
@@ -397,6 +543,7 @@ export function TaskForm({
                       variant="pill"
                       align="end"
                       searchable={false}
+                      disabled={draft.epic?.planning}
                       value={String(limit)}
                       options={
                         RUN_TIME_LIMIT_OPTIONS.some((option) => option.value === String(limit))
@@ -406,45 +553,80 @@ export function TaskForm({
                       onChange={(value) => update("maxRunMinutes", Number(value))}
                     />
                   </TaskFormRow>
-                  <TaskFormRow
-                    label={
-                      <span className="inline-flex items-center gap-1">
-                        {t("Check command")}
-                        <InfoPopover>
-                          {t("Runs after the agent finishes to check the result.")}
-                        </InfoPopover>
-                      </span>
-                    }
-                  >
-                    <TextField
-                      label={t("Check command")}
-                      hideLabel
-                      fieldVariant="compact"
-                      monospace
-                      spellCheck={false}
-                      placeholder="npm test"
-                      value={draft.verifyCommand}
-                      onChange={(event) => update("verifyCommand", event.target.value)}
+                  {draft.epic?.planning ? (
+                    <InlineMessage tone="info">
+                      {t("Wait for planning to finish before changing the run limit.")}
+                    </InlineMessage>
+                  ) : null}
+                  {epicEdit ? (
+                    <GoalConcurrencyOption
+                      value={draft.plan.maxRunningTasks ?? 0}
+                      onChange={(value) =>
+                        onChange({ ...draft, plan: { ...draft.plan, maxRunningTasks: value || undefined } })
+                      }
+                      onValidityChange={setPlanValid}
                     />
-                  </TaskFormRow>
-                  {!hasCrew ? (
+                  ) : null}
+                  {!repeat && !epicEdit ? (
+                    <TaskFormRow
+                      label={
+                        <span className="inline-flex items-center gap-1">
+                          {t("Check command")}
+                          <InfoPopover>
+                            {t("Runs after the agent finishes to check the result.")}
+                          </InfoPopover>
+                        </span>
+                      }
+                    >
+                      <TextField
+                        label={t("Check command")}
+                        hideLabel
+                        fieldVariant="compact"
+                        monospace
+                        spellCheck={false}
+                        placeholder="npm test"
+                        value={draft.verifyCommand}
+                        onChange={(event) => update("verifyCommand", event.target.value)}
+                      />
+                    </TaskFormRow>
+                  ) : null}
+                  {!hasCrew && !epicEdit ? (
                     <TaskFormSwitch
                       label={t("Allow subagents")}
                       checked={draft.helpers?.mode !== "off"}
                       onChange={(value) => update("helpers", value ? undefined : { mode: "off" })}
                     />
                   ) : null}
-                  <TaskBudgetControls
-                    compact
-                    budget={draft.budget}
-                    onChange={(budget) => update("budget", budget)}
-                  />
-                  <TaskResourceFields
-                    requirements={draft.preflightRequirements ?? []}
-                    onChange={(value) => update("preflightRequirements", value)}
-                    preparation={preparation}
-                  />
-                  {runWith.offered ? (
+                  {plan && !repeat && !epicEdit ? (
+                    <TaskFormSwitch
+                      label={t("Verify the integrated result before completing this epic")}
+                      checked={draft.plan.finalReview}
+                      onChange={(finalReview) =>
+                        onChange({ ...draft, plan: { ...draft.plan, finalReview } })
+                      }
+                    />
+                  ) : null}
+                  {repeat && draft.repeat ? (
+                    <WorkComposerRepeatLimits
+                      repeat={draft.repeat}
+                      onChange={(next) => onChange({ ...draft, repeat: next })}
+                    />
+                  ) : null}
+                  {!repeat ? (
+                    <TaskBudgetControls
+                      compact
+                      budget={draft.budget}
+                      onChange={(budget) => update("budget", budget)}
+                    />
+                  ) : null}
+                  {taskOnly ? (
+                    <TaskResourceFields
+                      requirements={draft.preflightRequirements ?? []}
+                      onChange={(value) => update("preflightRequirements", value)}
+                      preparation={preparation}
+                    />
+                  ) : null}
+                  {runWith.offered && !epicEdit ? (
                     <TaskRunWithRow
                       runWith={runWith}
                       executor={draft.executor}
@@ -464,7 +646,7 @@ export function TaskForm({
                     </TaskRunWithRow>
                   ) : null}
                 </Surface>
-                {!hasCrew && draft.review ? (
+                {taskOnly && !hasCrew && draft.review ? (
                   <Surface
                     frame="pane"
                     radius="row"
@@ -477,13 +659,20 @@ export function TaskForm({
                 ) : null}
               </div>
             </Disclosure>
+            {dropped.length ? (
+              <Alert tone="warning">
+                {t("These settings will not be saved with this choice: {p0}. Switch back to keep them.", {
+                  p0: dropped.join(" · "),
+                })}
+              </Alert>
+            ) : null}
           </div>
         </FieldGroup>
       </div>
       <ModalFooter>
         <ModalActions
           start={
-            <TaskTemplateMenu
+            !taskOnly ? undefined : <TaskTemplateMenu
               scope={{ machineId: targetId, projectId: draft.cwd }}
               templateId={draft.workflowId}
               draft={{
@@ -516,35 +705,40 @@ export function TaskForm({
           <Button variant="ghost" type="button" disabled={saving} onClick={onCancel}>
             {t("Cancel")}
           </Button>
-          {!isEdit ? (
-            <Button
-              variant="secondary"
-              type="button"
-              disabled={!canTodo || saving}
-              loading={saving && submitMode === "todo"}
-              aria-describedby={!canTodo && reason ? reasonId : undefined}
-              onClick={() => submit("todo")}
-            >
-              {t("Add to To do")}
-            </Button>
-          ) : null}
           <Button
             variant="primary"
             type="submit"
             form={formId}
-            disabled={!(isEdit ? canSave : canStart) || saving}
-            aria-describedby={
-              !(isEdit ? canSave : canStart) && reason && reason !== todoUnsupported
-                ? reasonId
-                : undefined
-            }
-            loading={saving && submitMode !== "todo"}
+            disabled={!canSubmit || saving}
+            aria-describedby={!canSubmit && reason ? reasonId : undefined}
+            loading={saving}
           >
-            {isEdit ? t("Save") : t("Start")}
+            {composerAction(draft)}
           </Button>
         </ModalActions>
       </ModalFooter>
     </form>
+  );
+}
+
+/** An epic edit shows what was planned; `goals.update` cannot change it. */
+function EpicEditHeader({ title, prompt }: { title: string; prompt: string }) {
+  return (
+    <>
+      <div className="flex min-w-0 items-center gap-1">
+        <Heading size="section" level={3} className="min-w-0 break-words">
+          {title}
+        </Heading>
+        <InfoPopover label={t("About epic settings")}>
+          {t(
+            "Applies to existing unfinished tasks. Delivery requires approval of the reviewed source and target.",
+          )}
+        </InfoPopover>
+      </div>
+      <ClampText as="p" lines={2} expandable={false} size="caption" tone="secondary" wrap="anywhere">
+        {prompt}
+      </ClampText>
+    </>
   );
 }
 

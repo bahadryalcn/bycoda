@@ -55,26 +55,6 @@
   gap: var(--ui-space-3);
   min-inline-size: 0;
 }
-/* Keep the schedule kind and sentence in separate wrapping groups. */
-.scheduleRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--ui-space-1) var(--ui-space-2);
-  min-inline-size: 0;
-}
-.scheduleKind {
-  flex: 0 0 11rem;
-  max-inline-size: 100%;
-  min-inline-size: 0;
-}
-.scheduleSentence {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ui-space-1) var(--ui-space-2);
-  min-inline-size: 0;
-}
 .quickNoteFields {
   grid-column: 1 / -1;
   display: grid;

@@ -224,6 +224,11 @@ export const VOICE_CAPABILITY_COVERAGE: Record<
     remaining:
       "Visible unlocked desktop projects only; target organization writes require exact project and current revision.",
   },
+  providerDefaults: {
+    tools: [],
+    remaining:
+      "This machine's default provider, model and account choices are owner Settings; voice reads the model pool instead.",
+  },
   providers: {
     tools: ["providers.status", "providers.quota.refresh"],
     remaining:
@@ -317,7 +322,7 @@ export const VOICE_CAPABILITY_COVERAGE: Record<
       "work.compose",
     ],
     remaining:
-      "No auto-merge or publication; exact reviewed global execution settings. work.compose stays in the thread's project with a pool model and native review of the exact draft; a scheduled Room run cannot compose work yet. Deletion, transfer, queue changes and review recheck use the same native review, task versions and durable receipts as other Room work writes.",
+      "No auto-merge or publication; exact reviewed global execution settings. work.compose stays in the thread's project with a pool model and native review of the exact draft; a scheduled Room run tracks the composed task, epic or repeat as its own child for Stop. Deletion, transfer, queue changes and review recheck use the same native review, task versions and durable receipts as other Room work writes.",
   },
   terminals: {
     tools: ["terminals.list", "terminals.write"],

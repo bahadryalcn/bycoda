@@ -183,6 +183,33 @@ it("notifies the parent once per opted-in child turn and does not wake on runnin
   expect(f.deliver).toHaveBeenCalledTimes(2);
 });
 
+it("says in each completion how many of the group's background runs have finished", async () => {
+  const f = await fixture();
+  // One background run next to a sibling the parent waits on itself: nothing to count.
+  await f.records.patch("a", { notifyOnCompletion: true, childRunId: "turn-a" });
+  await f.communication.tick();
+  expect(f.deliver.mock.calls[0]![0].text).toMatch(
+    /^Subagent completion: a \(a\), status succeeded\. Treat its result/,
+  );
+  await f.records.patch("b", { notifyOnCompletion: true, childRunId: "turn-b" });
+  await f.records.patch("a", { childRunId: "turn-a2" });
+  f.result.mockImplementation(async (record) =>
+    record.runId === "a"
+      ? { status: "succeeded", result: "Answer" }
+      : { status: "running", result: "" },
+  );
+  await f.communication.tick();
+  expect(f.deliver.mock.calls[1]![0].text).toContain(
+    "status succeeded. 1 of 2 background runs in this group have finished; the others report when they end. Treat",
+  );
+  await f.records.patch("a", { finishedAt: 2 });
+  f.result.mockResolvedValue({ status: "succeeded", result: "Answer" });
+  await f.communication.tick();
+  expect(f.deliver.mock.calls[2]![0].text).toContain(
+    "(b), status succeeded. All 2 background runs in this group have finished. Treat",
+  );
+});
+
 it("delivers a completion to a parent with broader permissions than its child", async () => {
   const f = await fixture();
   await f.records.patch("a", { notifyOnCompletion: true, childRunId: "turn-a" });

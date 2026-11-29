@@ -27,6 +27,7 @@ import { columnLabel } from "../model/taskColumnLabel";
 import type { PlanningRecovery, useTaskBoardOperations } from "./useTaskBoardOperations";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 import { workCrewId } from "../../../shared/model/host-contracts/work-executor";
+import { saveBoardTask } from "../model/workComposeClient";
 
 /** The board's task mutations: move, reorder, save, delete and edit, each writing the
  * host's answer back through `put` so a later poll cannot roll it back. */
@@ -137,7 +138,7 @@ export function useTaskMutations({
     if (saving) return;
     setSaving(true);
     try {
-      let saved = await saveTask(machines, draft, mode === "todo" ? "todo" : "queued");
+      let saved = await saveBoardTask(machines, draft, mode === "todo" ? "todo" : "queued");
       // Creation already succeeded. Publish that identity and retire the creation
       // draft before the separate start request, whose transport may fail even
       // after the host accepted it. Recovery uses this task's board controls.

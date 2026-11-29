@@ -12,6 +12,9 @@ import { RoomAutomationSessionChildren } from "./room-session-children";
 import { RoomAutomationCommandChildren } from "./room-command-children";
 import { RoomAutomationTerminalChildren } from "./room-terminal-children";
 import { RoomAutomationSshChildren } from "./room-ssh-children";
+import { threadComposeRecordId } from "../conversation/conversation-thread-work-tools";
+import { workKind } from "../work/compose";
+import type { WorkDraft } from "../../src/shared/model/host-contracts/work-draft";
 
 type Child = {
   requestId: string;
@@ -24,6 +27,8 @@ type Child = {
   projectId: string;
   state: "pending" | "bound";
   created: boolean;
+  /** Made by `work.compose`: its creation is proven by the thread receipt's ownership record. */
+  composed?: boolean;
   createdAt?: number;
   linked?: boolean;
   workInvocationId?: string;
@@ -55,6 +60,7 @@ const actions = new Set([
   "automations.update",
   "automations.runNow",
   "crews.start",
+  "work.compose",
   ...crewContinuations,
 ]);
 
@@ -218,22 +224,30 @@ export class RoomAutomationChildren {
     if (!actions.has(call.action)) return effect();
     if (!parent.workId || !parent.occurrence || !call.projectId)
       throw new Error("Room child requires its original Work occurrence and explicit project.");
-    const kind: Child["kind"] =
-      call.action.startsWith("tasks.") || call.action.startsWith("crews.")
+    const composed = call.action === "work.compose";
+    const draft = call.input.draft as Partial<WorkDraft> | undefined;
+    if (composed && (!draft || typeof draft !== "object" || !draft.when))
+      throw new Error("work.compose needs a draft.");
+    const kind: Child["kind"] = composed
+      ? workKind(draft as WorkDraft)
+      : call.action.startsWith("tasks.") || call.action.startsWith("crews.")
         ? "task"
         : call.action.startsWith("goals.")
           ? "goal"
           : call.action === "automations.runNow"
             ? "automation-run"
             : "automation";
-    const created = call.action.endsWith(".create") || call.action === "crews.start";
+    const created = call.action.endsWith(".create") || call.action === "crews.start" || composed;
     const field = kind === "task" ? "taskId" : kind === "goal" ? "goalId" : "automationId";
     let id =
       call.action === "crews.start"
         ? `crew-${call.requestId}`
-        : created
-          ? `room-${digest([parent.workId, call.requestId]).slice(0, 40)}`
-          : String(call.input[field] ?? "");
+        : composed
+          ? // The thread tools derive the record id from this request; the draft names no id.
+            threadComposeRecordId(call.threadId, call.projectId, call.requestId)
+          : created
+            ? `room-${digest([parent.workId, call.requestId]).slice(0, 40)}`
+            : String(call.input[field] ?? "");
     if (crewContinuations.has(call.action)) {
       const row = await this.store.db
         .prepare("SELECT payload FROM crew_runs_v2 WHERE run_id=? AND project_id=?")
@@ -243,7 +257,7 @@ export class RoomAutomationChildren {
         throw new Error("Room Crew continuation requires its canonical source Task.");
       id = run.sourceTaskId;
     }
-    if (created && call.action !== "crews.start") call.input[field] = id;
+    if (created && call.action !== "crews.start" && !composed) call.input[field] = id;
     const hash = digest(call);
     const key = `room-child:${call.requestId}`;
     let child = await this.store.transaction(async () => {
@@ -317,6 +331,7 @@ export class RoomAutomationChildren {
         projectId: call.projectId!,
         state: "pending",
         created,
+        ...(composed ? { composed: true } : {}),
         createdAt: current?.createdAt as number | undefined,
         ...(linked
           ? {
@@ -360,6 +375,8 @@ export class RoomAutomationChildren {
             child.id === `crew-${child.requestId}` &&
             current.crewExecutionId === child.requestId &&
             (await this.creationProven(child, current.createdAt));
+          const composeProof =
+            child.composed && (await this.creationProven(child, current.createdAt));
           const linkedProof =
             child.linked &&
             child.workInvocationId === current.workInvocationId &&
@@ -367,6 +384,7 @@ export class RoomAutomationChildren {
           if (
             !linkedProof &&
             !crewProof &&
+            !composeProof &&
             (!result ||
               (child.kind === "automation-run"
                 ? !child.runIds.includes(String(result.id))
@@ -730,6 +748,11 @@ export class RoomAutomationChildren {
             current.crewExecutionId === child.requestId &&
             typeof current.createdAt === "number" &&
             (await this.creationProven(child, current.createdAt));
+          const composeProof =
+            current &&
+            child.composed &&
+            typeof current.createdAt === "number" &&
+            (await this.creationProven(child, current.createdAt));
           const matchingResult =
             current &&
             result &&
@@ -742,7 +765,7 @@ export class RoomAutomationChildren {
           if (
             current &&
             typeof current.createdAt === "number" &&
-            (crew || matchingResult) &&
+            (crew || composeProof || matchingResult) &&
             (child.createdAt === undefined || child.createdAt === current.createdAt)
           ) {
             child = {

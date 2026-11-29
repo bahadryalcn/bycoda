@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { parseWorkDraft, WorkDraftSchema } from "./work-draft";
+import { parseWorkDraft, WorkDraftSchema, workRecordId } from "./work-draft";
 
 const base = {
   requestId: "req-1",
@@ -157,5 +157,12 @@ describe("WorkDraftSchema", () => {
     expect(rejection(draft({ maxRunMinutes: 0 }))).toBeDefined();
     expect(rejection(draft({ status: "queued" }))).toBeDefined();
     expect(() => parseWorkDraft(draft({ requestId: "" }))).toThrow();
+  });
+});
+
+describe("workRecordId", () => {
+  it("derives the record id the Host gives a request", async () => {
+    // sha256(JSON.stringify("req-1")), the Host's host/work/compose.ts formula.
+    await expect(workRecordId("req-1")).resolves.toBe("work-04c6407087ae9b7bec2c2a9ffb14a6f5");
   });
 });

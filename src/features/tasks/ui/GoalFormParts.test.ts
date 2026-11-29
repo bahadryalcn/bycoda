@@ -1,42 +1,50 @@
-import { expect, it } from "vitest";
-import { goalWorkspacesValid } from "./GoalFormParts";
-import { taskWorkspaceScope } from "./TaskWorkspacePicker";
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { GoalConcurrencyOption } from "./GoalFormParts";
 
-it("requires every epic project to have its own attached integration checkout", () => {
-  const app = "/app";
-  const api = "/api";
-  const appScope = taskWorkspaceScope(undefined, app);
-  const apiScope = taskWorkspaceScope(undefined, api);
-  const draft = {
-    cwds: [app, api],
-    workspaces: {
-      [app]: { baseBranch: "release", checkoutCwd: "/app-release" },
-      [api]: { baseBranch: "release", checkoutCwd: "/api-release" },
-    },
-  };
-  const appCheck = {
-    pendingBranch: false,
-    scope: appScope,
-    trees: [{ branch: "release", path: "/app-release" }],
-  };
-  const apiCheck = {
-    pendingBranch: false,
-    scope: apiScope,
-    trees: [{ branch: "release", path: "/api-release" }],
-  };
-  const checks = { [appScope]: appCheck, [apiScope]: apiCheck };
-  expect(goalWorkspacesValid(draft, undefined, { [appScope]: appCheck })).toBe(false);
-  expect(goalWorkspacesValid(draft, undefined, checks)).toBe(true);
-  expect(
-    goalWorkspacesValid(draft, undefined, {
-      ...checks,
-      [apiScope]: { ...apiCheck, scope: appScope },
-    }),
-  ).toBe(false);
-  expect(
-    goalWorkspacesValid(draft, undefined, {
-      ...checks,
-      [apiScope]: { ...apiCheck, pendingBranch: true },
-    }),
-  ).toBe(false);
+let container: HTMLDivElement;
+let root: Root;
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+function input() {
+  return container.querySelector<HTMLInputElement>('input[type="number"]')!;
+}
+async function type(value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input(), value);
+    input().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+it("accepts epic concurrency above eight and preserves zero as machine inheritance", async () => {
+  const onChange = vi.fn();
+  const onValidityChange = vi.fn();
+  await act(async () =>
+    root.render(createElement(GoalConcurrencyOption, { value: 99, onChange, onValidityChange })),
+  );
+  expect(input().value).toBe("99");
+  expect(input().max).toBe("");
+  await type("123");
+  expect(onChange).toHaveBeenLastCalledWith(123);
+  await type("0");
+  expect(onChange).toHaveBeenLastCalledWith(0);
+  onChange.mockClear();
+  await type(String(Number.MAX_SAFE_INTEGER + 1));
+  expect(onChange).not.toHaveBeenCalled();
+  expect(onValidityChange).toHaveBeenLastCalledWith(false);
+  expect(input().getAttribute("aria-invalid")).toBe("true");
+  await type("0");
+  expect(onValidityChange).toHaveBeenLastCalledWith(true);
+  expect(input().hasAttribute("aria-invalid")).toBe(false);
 });

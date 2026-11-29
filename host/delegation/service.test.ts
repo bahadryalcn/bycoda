@@ -620,6 +620,32 @@ describe("agents.delegate model selection", () => {
     expect((await delegation.store.find(String(queued.runId)))!.childSessionId).not.toBe("");
   });
 
+  it("keeps a queued background launch across the parent turn a sibling's notice opens", async () => {
+    setup({ subagents: [codexFive] });
+    const parentEntry = host.entries.get("parent")!;
+    parentEntry.session.blocks.push({ id: "owner-turn", role: "user", text: "Split the work" });
+    const running = [];
+    for (let index = 0; index < DELEGATION_LIMITS.runningSubagents; index++)
+      running.push(await delegate(`busy-${index}`, { notifyOnCompletion: true }));
+    const queued = await delegate("bg-later", { notifyOnCompletion: true });
+    expect(queued).toMatchObject({ status: "queued" });
+    // A sibling's result wakes the parent: a new turn, as a Host run or a desktop user block.
+    parentEntry.session.blocks.push({
+      id: "notice-turn",
+      role: "user",
+      text: "Subagent completion",
+      author: { kind: "delegation", runId: "run-1", title: "busy-0", reason: "completion" },
+    });
+    parentEntry.runId = "notice-run";
+    expect(await delegation.resumePending(0)).toBeUndefined();
+    const waiting = await delegation.store.find(String(queued.runId));
+    expect(waiting).toMatchObject({ pending: expect.anything(), childSessionId: "" });
+    expect(waiting!.finishedAt).toBeUndefined();
+    host.finish(String(running[0]!.sessionId), "Done");
+    await delegation.resumePending(1);
+    expect((await delegation.store.find(String(queued.runId)))!.childSessionId).not.toBe("");
+  });
+
   it("records why a queued background launch was closed unstarted, for the parent's notice", async () => {
     setup({ subagents: [codexFive] });
     for (let index = 0; index < DELEGATION_LIMITS.runningSubagents; index++)

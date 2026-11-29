@@ -16,6 +16,7 @@ import {
   canDispatchQueuedHead,
   canSteerQueuedHeadIntoBackground,
   dequeueQueuedMessage,
+  queuedHeadWaitsForSubagents,
   queuedMessageForSubmit,
   queuedSteerRoute,
   reorderSessionQueue,
@@ -100,8 +101,8 @@ const HOST_WAIT_NOTICE_MS = 8_000;
  * How the queue may send its head now: as a new turn, as a steer into a turn
  * only background commands keep open, or not yet. A head queued for another
  * model waits for the turn to end, since joining it cannot change the model.
- * After the turn, the head also waits for the session's delegated subagents:
- * they report back to it, and a new turn meanwhile would race their work.
+ * After the turn, an owner's head also waits for the session's delegated
+ * subagents (`queuedHeadWaitsForSubagents`); a subagent's notice is sent at once.
  * The row's own Send stays available to send it earlier.
  */
 export function autoSendMode(
@@ -109,9 +110,11 @@ export function autoSendMode(
   sessions: readonly Session[],
 ): "dispatch" | "steer" | undefined {
   if (session.historyLoading || wasTurnInterrupted(session)) return undefined;
-  if (canDispatchQueuedHead(session))
-    return delegatedChildrenRunning(sessions, session.id) ? undefined : "dispatch";
   const head = session.queuedMessages?.[0];
+  if (canDispatchQueuedHead(session))
+    return queuedHeadWaitsForSubagents(head) && delegatedChildrenRunning(sessions, session.id)
+      ? undefined
+      : "dispatch";
   if (
     head &&
     canSteerQueuedHeadIntoBackground(session) &&

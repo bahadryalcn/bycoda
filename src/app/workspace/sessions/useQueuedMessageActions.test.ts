@@ -948,6 +948,23 @@ it("holds the queued head while a delegated subagent of the idle parent still ru
   } satisfies Session;
   expect(autoSendMode(parent, [parent, child])).toBeUndefined();
   expect(autoSendMode(parent, [parent, { ...child, busy: false }])).toBe("dispatch");
+  // A subagent's own notice is that work reporting back: it wakes the parent while siblings run.
+  const notified = {
+    ...parent,
+    queuedMessages: [
+      {
+        id: "agent_message_1",
+        text: "Subagent completion",
+        attachments: [],
+        author: { kind: "delegation", runId: "run-2", title: "Sibling", reason: "completion" },
+      },
+      ...parent.queuedMessages,
+    ],
+  } satisfies Session;
+  expect(autoSendMode(notified, [notified, child])).toBe("dispatch");
+  // Behind an owner's message the notice keeps its place: the owner chose to wait.
+  const ownerFirst = { ...notified, queuedMessages: notified.queuedMessages.toReversed() };
+  expect(autoSendMode(ownerFirst, [ownerFirst, child])).toBeUndefined();
 });
 
 it("holds automatic sends until history and the interrupted turn are settled", () => {

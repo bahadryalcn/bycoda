@@ -13,7 +13,6 @@ import type { AssistantQuickAutomationJob } from "../../../src/shared/model/host
 import { AUTOMATION_ONCE_MAX_AHEAD_MS } from "../../../src/shared/model/host-contracts/automations";
 import { normalizeAssistantQuickAutomationAction } from "../../../src/shared/model/assistantQuickAutomation";
 import type { ModelPoolSource } from "../../conversation/conversation-model-pool-guard";
-import type { QuickAutomationRoutingFields } from "../../../src/shared/model/host-contracts/assistant-quick-automation";
 import { composeWork, workRecordId, type WorkComposePorts } from "../../work/compose";
 import {
   parseWorkDraft,
@@ -27,14 +26,9 @@ export function setQuickAutomationModelPool(_next: ModelPoolSource | undefined) 
 export async function assistantQuickAutomationPoolJob(
   job: AssistantQuickAutomationJob,
   fallback?: ModelRoutingTarget,
-): Promise<
-  AssistantQuickAutomationJob & {
-    quickAction: AssistantQuickAutomationJob["quickAction"] & QuickAutomationRoutingFields;
-  }
-> {
+): Promise<AssistantQuickAutomationJob> {
   if (job.quickAction.model !== "") return job;
-  const action = job.quickAction as AssistantQuickAutomationJob["quickAction"] &
-    QuickAutomationRoutingFields;
+  const action = job.quickAction;
   if (action.modelChoice?.kind === "fixed")
     throw new Error("Choose a model for a fixed automation.");
   if (!fallback?.model)
@@ -125,7 +119,7 @@ const NO_TASKS = {
   },
 } as unknown as WorkComposePorts["tasks"];
 function normalizedQuickAutomationAction(
-  action: AssistantQuickAutomationJob["quickAction"] & QuickAutomationRoutingFields,
+  action: AssistantQuickAutomationJob["quickAction"],
 ) {
   return {
     ...normalizeAssistantQuickAutomationAction(action),

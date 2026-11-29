@@ -8,4 +8,10 @@ export {
   type TaskDraft,
 } from "../model/taskClient";
 export { createSessionTask } from "../model/sessionTask";
-export { TaskForm } from "../ui/TaskForm";
+export {
+  automationDraftFromComposer,
+  composerDraftFromAutomation,
+  newComposerDraft,
+  type WorkComposerDraft,
+} from "../model/workComposerDraft";
+export { WorkComposerDialog } from "../ui/WorkComposerDialog";

@@ -42,7 +42,7 @@ Model order, pools, role bindings and delegation defaults belong to [model routi
 
 ## Verification and references
 
-- Select changed taskClient/taskTransitions/taskWorkspace/goalClient and TasksView/TaskLimits suites; scheduler changes need corresponding Host task/goal/sprint/steward/delivery cases.
+- Select changed taskClient/taskTransitions/taskWorkspace/goalClient and TasksView/WorkComposer suites; scheduler changes need corresponding Host task/goal/sprint/steward/delivery cases.
 - Use affected UI states and isolated dev-Host orchestration with fake repositories. Fixtures alone cannot prove a scheduler, actual delivery or a physical device.
 - Read the [surface map](references/surfaces.md) for the affected UI, state, transport and test owners. Re-search current callers before broad changes.
 - [Execution/delivery contract](../../../docs/reference/managed-workspaces.md)

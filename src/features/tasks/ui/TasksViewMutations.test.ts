@@ -7,9 +7,10 @@ import type { useTaskBoardOperations } from "./useTaskBoardOperations";
 const client = vi.hoisted(() => ({ saveTask: vi.fn(), startTask: vi.fn() }));
 vi.mock("../model/taskClient", async (original) => ({
   ...(await original<typeof import("../model/taskClient")>()),
-  saveTask: client.saveTask,
   startTask: client.startTask,
 }));
+// A board save goes through `saveBoardTask` (work.compose for creates on a current Host).
+vi.mock("../model/workComposeClient", () => ({ saveBoardTask: client.saveTask }));
 
 // The board's mutations call no React hook, so a test can build them without a component.
 const taskMutations = useTaskMutations;
@@ -66,6 +67,15 @@ it("still starts a saved task when its sprint assignment fails", async () => {
   expect(addPlanningRecovery).toHaveBeenCalledWith(
     expect.objectContaining({ id: "task:local:t1", sprintId: "s1", task: saved }),
   );
+});
+
+it("saves a to-do create through the board save, then plans it into the sprint", async () => {
+  const plan = vi.fn(async () => {});
+  const { mutations } = setup(plan);
+  const draft = { title: "Write docs" } as TaskDraft;
+  await mutations.onSave("todo", draft);
+  expect(client.saveTask).toHaveBeenCalledWith([], draft, "todo");
+  expect(plan).toHaveBeenCalledWith(saved, "s1");
 });
 
 it("keeps the sprint recovery when the start after a failed assignment fails too", async () => {

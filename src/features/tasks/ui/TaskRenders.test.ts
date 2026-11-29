@@ -2,7 +2,8 @@
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { BoardTask, TaskDraft } from "../model/taskClient";
+import type { BoardTask } from "../model/taskClient";
+import type { WorkComposerDraft } from "../model/workComposerDraft";
 import type { TaskColumn } from "../model/hostTasks";
 import { newTaskDraft } from "../model/taskClient";
 import { TaskBoardColumns } from "./TaskBoardColumns";
@@ -23,22 +24,25 @@ vi.mock("./AssistantTaskBadge", () => ({ AssistantTaskBadge: () => null }));
 vi.mock("../../connections/public/HostModelSource", () => ({
   HostModelSource: ({ children }: { children: unknown }) => children,
 }));
-vi.mock("./TaskForm", () => ({
-  TaskForm: ({
+vi.mock("../../automations/public/RepeatTriggerField", () => ({
+  useHostCapabilities: () => ({ data: [] }),
+}));
+vi.mock("./WorkComposer", () => ({
+  WorkComposer: ({
     draft,
     onChange,
     onSubmit,
   }: {
-    draft: TaskDraft;
-    onChange: (next: TaskDraft) => void;
-    onSubmit: (mode: "todo", draft: TaskDraft) => void;
+    draft: WorkComposerDraft;
+    onChange: (next: WorkComposerDraft) => void;
+    onSubmit: (draft: WorkComposerDraft) => void;
   }) =>
     createElement("input", {
       "data-testid": "title",
       value: draft.title,
       onChange: (event: { target: { value: string } }) =>
         onChange({ ...draft, title: event.target.value }),
-      onBlur: () => onSubmit("todo", draft),
+      onBlur: () => onSubmit({ ...draft, when: "later" }),
     }),
 }));
 

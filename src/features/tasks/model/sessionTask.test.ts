@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createSessionTask, sessionTaskDraft, taskTitleFromRequest } from "./sessionTask";
 
-const saveTask = vi.hoisted(() => vi.fn());
+const composeWork = vi.hoisted(() => vi.fn());
 vi.mock("./taskClient", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./taskClient")>()),
   taskMachines: async () => [{ id: "local" }],
-  saveTask,
 }));
+vi.mock("./workComposeClient", () => ({ composeWork }));
 
 const session = {
   id: "session-a",
@@ -17,7 +17,7 @@ const session = {
   runtimeMode: "auto" as const,
 };
 
-beforeEach(() => saveTask.mockReset());
+beforeEach(() => composeWork.mockReset());
 
 describe("sessionTaskDraft", () => {
   it("keeps the request exactly as typed and titles the task from its first line", () => {
@@ -37,22 +37,30 @@ describe("sessionTaskDraft", () => {
 });
 
 describe("createSessionTask", () => {
-  it("sends one create for the same request delivered twice at once", async () => {
-    saveTask.mockResolvedValue({ id: "task-a", title: "Do it" });
+  it("sends one work draft, saved for later, for the same request delivered twice at once", async () => {
+    composeWork.mockResolvedValue({ kind: "task", id: "work-a" });
     const [first, second] = await Promise.all([
       createSessionTask(session, "Do it"),
       createSessionTask(session, "Do it"),
     ]);
-    expect(saveTask).toHaveBeenCalledTimes(1);
-    expect(saveTask.mock.calls[0][1]).toMatchObject({ request: "Do it" });
-    expect(saveTask.mock.calls[0][2]).toBe("todo");
+    expect(composeWork).toHaveBeenCalledTimes(1);
+    expect(composeWork.mock.calls[0][1]).toMatchObject({
+      request: "Do it",
+      prompt: "Do it",
+      shape: "task",
+      when: "later",
+      origin: { kind: "session", sessionId: "session-a" },
+    });
+    expect(first).toEqual({ kind: "task", id: "work-a", title: "Do it" });
     expect(second).toBe(first);
   });
 
   it("retries with the same creation receipt after a failure", async () => {
-    saveTask.mockRejectedValueOnce(new Error("lost reply")).mockResolvedValue({ id: "t" });
+    composeWork
+      .mockRejectedValueOnce(new Error("lost reply"))
+      .mockResolvedValue({ kind: "task", id: "t" });
     await expect(createSessionTask(session, "Retry me")).rejects.toThrow("lost reply");
     await createSessionTask(session, "Retry me");
-    expect(saveTask.mock.calls[1][1]).toBe(saveTask.mock.calls[0][1]);
+    expect(composeWork.mock.calls[1][1]).toBe(composeWork.mock.calls[0][1]);
   });
 });

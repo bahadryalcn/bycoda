@@ -331,7 +331,9 @@ the original request and note identity for inspection rather than creating a
 second note.
 
 Choose **Scheduled automation** for recurring work. Review the project, schedule,
-model choice and run limits before saving. This quick form has no **Run with** or **Helpers**:
+model choice and run limits before saving. The schedule uses the same trigger control as a
+repeat on the board; a one-time run (for example "tomorrow at 9") shows its date there, and
+removing it leaves the default weekday schedule to edit. This quick form has no **Run with** or **Helpers**:
 the automation runs one agent. Open it in Work › Repeats to set **Run with** (Agent, Crew or Auto)
 and **Helpers** on a background automation; each occurrence resolves them again when it starts,
 while a fixed model is never replaced by another. **Use settings** follows the automation

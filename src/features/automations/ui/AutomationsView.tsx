@@ -22,7 +22,7 @@ import { UnreachableMachinesNotice } from "../../connections/public/UnreachableM
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 import { useLockSnapshot } from "../../group-lock/hooks/useGroupLock";
 import { isProjectLockedIn } from "../../group-lock/public/lockState";
-import type { RecentProject } from "../../projects/model/recents";
+import { looksLikeProject, type RecentProject } from "../../projects/model/recents";
 import type { QuickLaunch } from "../../quick-composer/model/quickComposer";
 import type { BackgroundSessionTarget } from "../../tasks/model/backgroundSession";
 import { loadTabGroupLabels, resolveTabGroupLabel } from "../../workspace/model/tabGroups";
@@ -46,6 +46,7 @@ import {
 import { backgroundMachineFor } from "../model/hostAutomationClient";
 import { AutomationAssistant } from "./AutomationAssistant";
 import { AutomationEditor } from "./AutomationEditor";
+import { HostRepeatDetail } from "./HostRepeatDetail";
 import { AutomationFilter } from "./AutomationFilter";
 import { AutomationList } from "./AutomationList";
 import "./automations.css";
@@ -274,6 +275,56 @@ function AutomationsContent({
 
   const editorDraft = draft ?? (selected ? draftFromAutomation(selected) : null);
   const machine = editorDraft ? editorMachine(machines, selected, editorDraft) : undefined;
+  // A saved project Host automation is edited in the work composer; recipes and General (room)
+  // automations keep the automation editor until the composer holds steps and no project.
+  const composerEdit =
+    !draft &&
+    !!editorDraft?.id &&
+    editorDraft.runInBackground &&
+    looksLikeProject(editorDraft.cwd) &&
+    !editorDraft.workRecipe;
+  const deleteDisabled =
+    saving ||
+    !!deleting ||
+    (!!editorDraft?.id && selectedId === running) ||
+    selected?.lastRunStatus === "running" ||
+    history.runs.some((run) => run.status === "running");
+  const openRunTask =
+    selected?.host && onOpenTask
+      ? async (taskId: string) => {
+          try {
+            await onOpenTask({
+              machineId: selected.host!.machineId,
+              environmentId: selected.host!.environmentId,
+              projectId: selected.host!.projectId,
+              cwd: selected.cwd,
+              taskId,
+            });
+          } catch (reason) {
+            setActionError(
+              presentRemoteError(reason, { explicit: true }),
+              t("Could not open the task."),
+            );
+          }
+        }
+      : undefined;
+  const openRunSession = async (sessionId: string) => {
+    try {
+      if (selected?.host && editorDraft?.id)
+        await onOpenBackgroundSession({
+          machineId: selected.host.machineId,
+          cwd: selected.cwd,
+          projectId: selected.host.projectId,
+          sessionId,
+        });
+      else await onOpenSession(sessionId);
+    } catch (reason: unknown) {
+      setActionError(
+        presentRemoteError(reason, { explicit: true }),
+        t("Could not open this session."),
+      );
+    }
+  };
   const hasAutomations = automations.length > 0;
   const showList = (!paused && loading) || hasAutomations;
   const filtered = !!query.trim() || statusFilter !== "all";
@@ -282,11 +333,14 @@ function AutomationsContent({
     setStatusFilter("all");
   };
   const [revealStatus, setRevealStatus] = useState<"" | "draft" | "filter" | "unavailable">("");
+  // A Host repeat open in the work composer is an unsaved draft too.
+  const [repeatEditing, setRepeatEditing] = useState(false);
+  const holdsDraft = draft != null || (repeatEditing && composerEdit);
   const revealAttempt = useRef<number | undefined>(undefined);
   const revealDone = useRef<number | undefined>(undefined);
   function applyReveal(resetFilters = false, refreshMissing = true) {
     if (!revealAutomation || revealDone.current === revealAutomation.token) return;
-    if (draft || savingRef.current) {
+    if (holdsDraft || savingRef.current) {
       setRevealStatus("draft");
       return;
     }
@@ -349,8 +403,8 @@ function AutomationsContent({
           action={{
             label: revealStatus === "filter" ? t("Reset filters") : t("Retry"),
             onClick: () => applyReveal(revealStatus === "filter"),
-            disabled: saving || !!draft,
-            disabledReason: draft
+            disabled: saving || holdsDraft,
+            disabledReason: holdsDraft
               ? t(
                   "Keep or close your current automation draft before opening the requested automation.",
                 )
@@ -498,6 +552,27 @@ function AutomationsContent({
             <div className="min-h-0 flex-1">
               <SurfaceLoading />
             </div>
+          ) : editorDraft && composerEdit ? (
+            <HostRepeatDetail
+              key={selectedId}
+              editing={repeatEditing}
+              onEditingChange={setRepeatEditing}
+              draft={editorDraft}
+              machines={[...machines]}
+              recents={[...recents]}
+              runs={history.runs}
+              historyLoading={history.loading}
+              historyError={history.error}
+              onRefreshHistory={history.refresh}
+              saving={saving}
+              running={selectedId === running}
+              deleteDisabled={deleteDisabled}
+              onSave={(next) => onSave(undefined, { ...next, name: automationName(next) })}
+              onRun={selected ? () => void onRun(selected) : undefined}
+              onDelete={selected ? () => void onDelete(selected) : undefined}
+              onOpenTask={openRunTask}
+              onOpenSession={openRunSession}
+            />
           ) : editorDraft ? (
             <HostModelSource
               local={!editorDraft.runInBackground}
@@ -518,13 +593,7 @@ function AutomationsContent({
                 onRefreshHistory={history.refresh}
                 saving={saving}
                 running={!!editorDraft.id && selectedId === running}
-                deleteDisabled={
-                  saving ||
-                  !!deleting ||
-                  (!!editorDraft.id && selectedId === running) ||
-                  selected?.lastRunStatus === "running" ||
-                  history.runs.some((run) => run.status === "running")
-                }
+                deleteDisabled={deleteDisabled}
                 dirty={draft != null}
                 onChange={(nextDraft) => void (!savingRef.current && setDraft(nextDraft))}
                 onClose={() => {
@@ -536,43 +605,8 @@ function AutomationsContent({
                 }
                 onRun={selected && editorDraft.id ? () => void onRun(selected) : undefined}
                 onDelete={selected && editorDraft.id ? () => void onDelete(selected) : undefined}
-                onOpenTask={
-                  selected?.host && onOpenTask
-                    ? async (taskId) => {
-                        try {
-                          await onOpenTask({
-                            machineId: selected.host!.machineId,
-                            environmentId: selected.host!.environmentId,
-                            projectId: selected.host!.projectId,
-                            cwd: selected.cwd,
-                            taskId,
-                          });
-                        } catch (reason) {
-                          setActionError(
-                            presentRemoteError(reason, { explicit: true }),
-                            t("Could not open the task."),
-                          );
-                        }
-                      }
-                    : undefined
-                }
-                onOpenSession={async (sessionId) => {
-                  try {
-                    if (selected?.host && editorDraft.id)
-                      await onOpenBackgroundSession({
-                        machineId: selected.host.machineId,
-                        cwd: selected.cwd,
-                        projectId: selected.host.projectId,
-                        sessionId,
-                      });
-                    else await onOpenSession(sessionId);
-                  } catch (reason: unknown) {
-                    setActionError(
-                      presentRemoteError(reason, { explicit: true }),
-                      t("Could not open this session."),
-                    );
-                  }
-                }}
+                onOpenTask={openRunTask}
+                onOpenSession={openRunSession}
               />
             </HostModelSource>
           ) : readFailed && !hasAutomations ? (

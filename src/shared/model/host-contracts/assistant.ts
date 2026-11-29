@@ -10,7 +10,7 @@ import { AssistantModelPoolOps, AssistantModelPoolResponseSchema } from "../assi
 import { AssistantAlwaysOnSchema, AssistantRoomSettingsOps } from "../assistantAlwaysOn";
 import { AssistantFoldersResponseSchema } from "../assistantFolders";
 import { AssistantReminderOps, AssistantRemindersResponseSchema } from "../assistantReminders";
-import { quickAutomationActionSchema } from "./assistant-quick-automation";
+import { AutomationQuickActionSchema } from "./automations";
 export {
   ASSISTANT_MIN_DAILY_TOKEN_BUDGET,
   AssistantExecutionSchema,
@@ -400,7 +400,7 @@ const quickJobCreateSchema = z.strictObject({
   title: text(300),
   request: text(16000),
   idempotencyKey: id,
-  quickAction: z.discriminatedUnion("kind", [quickNoteActionSchema, quickAutomationActionSchema]),
+  quickAction: z.discriminatedUnion("kind", [quickNoteActionSchema, AutomationQuickActionSchema]),
 });
 export const AssistantRequestValidationSchema = z.union([
   z.discriminatedUnion("op", [
@@ -836,7 +836,7 @@ const quickAutomationJobSchema = z
     tokensComplete: z.boolean().optional(),
     idempotencyKey: id,
     dispatchState: z.enum(["pending", "submitted", "unknown"]),
-    quickAction: quickAutomationActionSchema,
+    quickAction: AutomationQuickActionSchema,
     quickResult: z.strictObject({ automationId: id }).optional(),
     quickIntent: z.strictObject({ automationId: id }).optional(),
   })

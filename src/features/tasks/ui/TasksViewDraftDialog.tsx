@@ -1,18 +1,20 @@
 import { useState } from "react";
 import { useT } from "../../../shared/i18n";
-import { Alert } from "../../../shared/ui/Alert";
-import { Modal } from "../../../shared/ui/Modal";
 import type { RemoteMachine } from "../../connections";
-import { HostModelSource } from "../../connections/public/HostModelSource";
 import type { RecentProject } from "../../projects/public/recents";
-import { todoUnsupportedMessage, type TaskDraft } from "../model/taskClient";
-import { TaskForm } from "./TaskForm";
-import { machineName } from "./TaskFormFields";
-import { resolveTaskMachineId } from "./useTaskTargetMachine";
+import type { TaskDraft } from "../model/taskClient";
+import type { ComposedWork } from "../model/workComposeClient";
+import {
+  composerDraftFromGoal,
+  goalSettingsFromComposer,
+  newComposerDraft,
+  type WorkComposerDraft,
+} from "../model/workComposerDraft";
+import type { TaskGoalsController } from "./TaskGoalsController";
+import { WorkComposerDialog } from "./WorkComposerDialog";
 
-/** The new/edit task dialog. The board hands over the draft to start from; the
- * text being typed lives here, so a keystroke re-renders only this dialog, and the
- * board receives the finished draft with the save. */
+/** The board's new/edit dialog, now the work composer. The board hands over the task draft to
+ * start from and receives task saves as before; plans and repeats are created here. */
 export function TasksViewDraftDialog({
   draft: seed,
   recents,
@@ -21,11 +23,16 @@ export function TasksViewDraftDialog({
   saving,
   notice,
   sprintName,
+  sprintIntent,
   onClose,
   onSave,
+  onComposed,
+  choice,
 }: {
   /** The draft to start from; a different one restarts the form. */
   draft: TaskDraft;
+  /** How and when the form opens, e.g. `{ shape: "plan" }` for New epic. */
+  choice?: Partial<Pick<WorkComposerDraft, "shape" | "when">>;
   recents: RecentProject[];
   machines: RemoteMachine[];
   todoCapable: RemoteMachine[];
@@ -33,59 +40,68 @@ export function TasksViewDraftDialog({
   /** The sentence for the last failed save; already written for the owner. */
   notice: string | null;
   sprintName: string | undefined;
+  /** The sprint being shown; a plan made here carries it (K12: a repeat never does). */
+  sprintIntent?: WorkComposerDraft["sprintIntent"];
   onClose: () => void;
   onSave: (mode: "todo" | "queued" | "save", draft: TaskDraft) => void;
+  /** A plan or repeat was created; absent closes the dialog and lets the board's reads catch up. */
+  onComposed?: (result: ComposedWork, draft: WorkComposerDraft) => void;
 }) {
   const t = useT();
-  const [draft, setDraft] = useState(seed);
+  const composerFor = (task: TaskDraft) => ({
+    ...newComposerDraft(task, choice),
+    ...(!task.id && sprintIntent ? { sprintIntent } : {}),
+  });
+  const [composerSeed, setComposerSeed] = useState<WorkComposerDraft>(() => composerFor(seed));
   const [seenSeed, setSeenSeed] = useState(seed);
   if (seenSeed !== seed) {
     setSeenSeed(seed);
-    setDraft(seed);
+    setComposerSeed(composerFor(seed));
   }
   return (
-    <Modal
-      padding="none"
-      title={draft.id ? t("Edit task") : t("New task")}
-      context={!draft.id && sprintName ? `${t("Sprint")}: ${sprintName}` : undefined}
-      size="md"
-      fitViewport
-      closeDisabled={saving}
-      scroll="none"
-      onClose={() => {
-        if (!saving) onClose();
+    <WorkComposerDialog
+      draft={composerSeed}
+      context={!seed.id && sprintName ? `${t("Sprint")}: ${sprintName}` : undefined}
+      recents={recents}
+      machines={machines}
+      todoCapable={todoCapable}
+      saving={saving}
+      notice={notice}
+      onClose={onClose}
+      onSaveTask={onSave}
+      onComposed={(result, draft) => {
+        if (onComposed) onComposed(result, draft);
+        else onClose();
       }}
-    >
-      {notice ? (
-        <Alert tone="danger" className="mx-4 mt-3 shrink-0">
-          {notice}
-        </Alert>
-      ) : null}
-      <HostModelSource
-        machine={machines.find(
-          (entry) => entry.id === resolveTaskMachineId(machines, draft.cwd, draft.machineId),
-        )}
-        cwd={draft.cwd}
-        model={draft.model}
-        values={draft.modelSettings}
-      >
-        <TaskForm
-          key={draft.id ?? draft.creation?.id ?? "new"}
-          draft={draft}
-          recents={recents}
-          machines={machines}
-          machine={machineName(machines, draft.cwd, draft.machineId)}
-          todoUnsupported={todoUnsupportedMessage(machines, todoCapable, draft.cwd)}
-          saving={saving}
-          onChange={(next) => {
-            if (!saving) setDraft(next);
-          }}
-          onCancel={() => {
-            if (!saving) onClose();
-          }}
-          onSubmit={(mode, resolvedDraft) => onSave(mode, resolvedDraft)}
-        />
-      </HostModelSource>
-    </Modal>
+    />
+  );
+}
+
+/** An epic's settings in the composer's edit mode; saved through `goals.update`. */
+export function EpicEditDialog({
+  goals,
+  recents,
+  machines,
+  saving,
+}: {
+  goals: TaskGoalsController;
+  recents: RecentProject[];
+  machines: RemoteMachine[];
+  saving: boolean;
+}) {
+  const t = useT();
+  const [seed] = useState(() => composerDraftFromGoal(goals.editing!));
+  return (
+    <WorkComposerDialog
+      draft={seed}
+      title={t("Edit epic settings")}
+      recents={recents}
+      machines={machines}
+      saving={saving}
+      notice={goals.settingsError}
+      onClose={goals.stopEditing}
+      onSaveTask={(_, draft) => void goals.saveSettings(goalSettingsFromComposer(draft))}
+      onComposed={goals.stopEditing}
+    />
   );
 }
