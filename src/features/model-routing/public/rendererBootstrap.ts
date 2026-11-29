@@ -23,7 +23,9 @@ setAutomaticSubagentCatalogReader(() => ({
       // A provider turned off in Settings offers no automatic subagents.
       HARNESSES.map((id) => [
         id,
-        isPickerProviderVisible(id) ? modelsFor(id).filter((model) => isModelEnabled(model.id)) : [],
+        isPickerProviderVisible(id)
+          ? modelsFor(id).filter((model) => isModelEnabled(model.id))
+          : [],
       ]),
     ),
   ),

@@ -89,7 +89,9 @@ describe("native store", () => {
     const store = durableClientStore(scope);
     expect(await store.write("k", { a: 1 }, 7)).toBe(8);
     await store.write("k", { a: 2 }, 8);
-    const calls = native.invoke.mock.calls.filter(([command]) => command === "canonical_store_transaction");
+    const calls = native.invoke.mock.calls.filter(
+      ([command]) => command === "canonical_store_transaction",
+    );
     expect(calls[0][1]).toMatchObject({
       scope,
       pageToken: "page-1",
@@ -122,7 +124,10 @@ describe("native store", () => {
     row = undefined;
     native.invoke.mockClear();
     expect(await store.write("k", null, undefined)).toBeUndefined();
-    expect(native.invoke).not.toHaveBeenCalledWith("canonical_store_transaction", expect.anything());
+    expect(native.invoke).not.toHaveBeenCalledWith(
+      "canonical_store_transaction",
+      expect.anything(),
+    );
     await store.write("k", 1, undefined);
     expect(native.invoke).toHaveBeenCalledWith(
       "canonical_store_transaction",
@@ -139,7 +144,10 @@ describe("native store", () => {
     await expect(durableClientStore(scope).write("k", { a: 2 }, undefined)).rejects.toBeInstanceOf(
       DurableStoreConflictError,
     );
-    expect(native.invoke).not.toHaveBeenCalledWith("canonical_store_transaction", expect.anything());
+    expect(native.invoke).not.toHaveBeenCalledWith(
+      "canonical_store_transaction",
+      expect.anything(),
+    );
   });
 
   it("maps a rejected check to a conflict and a delete to an undefined version", async () => {

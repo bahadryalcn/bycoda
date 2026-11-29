@@ -9,6 +9,7 @@ import { createHostServer } from "../server";
 import { AttachmentOwnership as HostOwnership, ATTACHMENT_GRACE_MS } from "./attachment-ownership";
 import { attachmentPath } from "./attachments";
 import { AttachmentOwnership } from "../../src/features/connections/model/attachmentOwnership";
+import { createMemoryDurableStore } from "../../src/features/connections/model/durableClientStore";
 import { uploadRemoteAttachments } from "../../src/features/connections/model/remoteAttachments";
 const transport = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("../../src/features/connections/model/connections", () => ({
@@ -67,13 +68,7 @@ it("uploads with desktop ownership over real authenticated RPC and collects afte
     return value.result;
   };
   transport.request.mockImplementation(request);
-  const rows = new Map<string, string>();
-  const storage = {
-    getItem: (key: string) => rows.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      rows.set(key, value);
-    },
-  };
+  const storage = createMemoryDurableStore();
   const owner = new AttachmentOwnership(
     "desktop:integration",
     store.environmentId,

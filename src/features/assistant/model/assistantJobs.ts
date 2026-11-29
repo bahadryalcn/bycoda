@@ -267,6 +267,17 @@ export function assistantJobDraftRequest(row: AssistantJobDraft): Create {
     idempotencyKey: row.idempotencyKey,
   };
 }
+/** Compares in normalized form: the Host returns a schema-parsed action whose key order differs from the request's. */
+function sameQuickAction(saved: unknown, sent: AssistantQuickAction): boolean {
+  try {
+    return (
+      JSON.stringify(normalizeQuick(saved as AssistantQuickAction)) ===
+      JSON.stringify(normalizeQuick(sent))
+    );
+  } catch {
+    return false;
+  }
+}
 function receiptMatches(job: AssistantJob, input: Create): boolean {
   if (
     job.idempotencyKey !== input.idempotencyKey ||
@@ -277,7 +288,7 @@ function receiptMatches(job: AssistantJob, input: Create): boolean {
   return input.kind === "quick"
     ? job.kind === "quick" &&
         (input.quickAction.kind === "note" ? isGlobalQuick(job) : automationScope(job)) &&
-        JSON.stringify(job.quickAction) === JSON.stringify(input.quickAction)
+        sameQuickAction(job.quickAction, input.quickAction)
     : job.kind !== "quick" &&
         job.projectId === input.projectId &&
         JSON.stringify(assistantJobProjectIds(job)) === JSON.stringify(input.projectIds);

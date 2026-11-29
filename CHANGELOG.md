@@ -7,13 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.36]
+
 ### Added
 
+- One New work form creates a task, a plan or a repeat from the board, crews and chat, and the assistant can create work the same way.
+- Automations can run a plan as a tracked epic, and repeats have a schedule editor.
+- A parent conversation wakes when a subagent it started reports back, and shows how many of the group are done.
 - Agents can check pages with `headless.page`, a private headless browser per conversation that keeps its page between calls, and end it with `headless.close`.
 
 ### Changed
 
+- Tasks is now Work, with Work items, Repeats and Sprints tabs on one board; epics are parent rows. Crews and the assistant link to the filtered board.
+- Goals are now called epics in the app, the Host and the agent tools. Stored data keeps its names. A desktop and a Host from different sides of this change cannot manage epics together, so update both.
+- Tasks created by an automation are reviewed by default; an automation can turn this off.
+- Session, draft, activity and provider-default state stays in step across machines.
+- Background preview and controls stay visible while the library scrolls.
 - The Host ships with a pinned bykit 0.2.5: `bykit run` prints one line per failing pytest, cargo test, Vitest or tsc problem and per ESLint problem, `bykit port` no longer starts netstat on Windows, `bykit page --session` keeps a browser tab open between calls and can fill fields and press keys, and `bykit find` is faster.
+
+### Fixed
+
+- Dates in automations follow the app language instead of the operating system's.
+- A pending usage renewal shows as a note instead of an error.
+- Collapsing a parent repository keeps its child repositories listed.
+- A delegation that never started is reported to the parent, and queued launches retry with backoff.
+- The Host build no longer bundles packages from a `node_modules` folder above the checkout.
 
 ## [0.7.32]
 

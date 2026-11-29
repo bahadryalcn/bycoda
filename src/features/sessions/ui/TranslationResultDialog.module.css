@@ -59,11 +59,6 @@
   gap: var(--ui-space-2);
 }
 
-.elapsed {
-  color: var(--ui-text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
 .result > [role="alert"] {
   margin: var(--ui-space-3);
 }

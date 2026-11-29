@@ -293,12 +293,7 @@ function HistoryFailureToast({
   onDismiss: () => void;
 }) {
   return (
-    <Toast
-      tone="warning"
-      message={failure.title}
-      detail={failure.detail}
-      onDismiss={onDismiss}
-    />
+    <Toast tone="warning" message={failure.title} detail={failure.detail} onDismiss={onDismiss} />
   );
 }
 

@@ -1043,9 +1043,7 @@ it("refuses to delete a task an active automation run owns, so the run never los
     status: "pending",
   });
   expect(
-    await f.store.db
-      .prepare("SELECT task_id FROM automation_tasks WHERE run_id=?")
-      .get(pending.id),
+    await f.store.db.prepare("SELECT task_id FROM automation_tasks WHERE run_id=?").get(pending.id),
   ).toMatchObject({ task_id: pending.taskId });
   await f.automations.stopRun("nightly", pending.id);
   await f.tasks.delete(pending.taskId!);

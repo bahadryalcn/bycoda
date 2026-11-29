@@ -257,11 +257,7 @@ export function ChatSearchResults({
   };
 
   return (
-    <PickerListRoot
-      id={listId}
-      label={t("Chat search results")}
-      className="pb-2"
-    >
+    <PickerListRoot id={listId} label={t("Chat search results")} className="pb-2">
       {groups.map((group, groupIndex) => (
         <section
           key={group.key}

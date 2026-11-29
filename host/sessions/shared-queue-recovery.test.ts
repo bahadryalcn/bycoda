@@ -2,6 +2,10 @@ import { StoreDatabase } from "../store-db";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SessionQueues } from "./session-queue";
 import {
+  createMemoryDurableStore,
+  type DurableClientStore,
+} from "../../src/features/connections/model/durableClientStore";
+import {
   SharedQueueClient,
   type QueueTransport,
 } from "../../src/features/connections/model/sharedQueueClient";
@@ -10,9 +14,16 @@ import {
   reorderRemoteMessages,
 } from "../../src/features/connections/model/remoteQueue";
 
+const durable = vi.hoisted(() => ({ store: undefined as unknown as DurableClientStore }));
+vi.mock("../../src/features/connections/model/durableClientStore", async (original) => ({
+  ...(await original<typeof import("../../src/features/connections/model/durableClientStore")>()),
+  durableClientStore: () => durable.store,
+}));
+
 const databases: StoreDatabase[] = [];
 const row = (id: string) => ({ id, text: id, attachments: [] });
 beforeEach(() => {
+  durable.store = createMemoryDurableStore();
   const storage = new Map<string, string>();
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => storage.get(key) ?? null,
@@ -43,13 +54,9 @@ function setup() {
     if (offline) throw new Error("offline");
     const id = String(params.sessionId);
     if (method.endsWith(".claim")) {
+      const sends = await durable.store.list<{ accepted?: boolean }>("");
       expect(
-        [...Array(localStorage.length)]
-          .map((_, index) => localStorage.key(index))
-          .some(
-            (key) =>
-              key?.endsWith(":send") && JSON.parse(localStorage.getItem(key)!).accepted === false,
-          ),
+        sends.some((entry) => entry.key.endsWith(":send") && entry.value.accepted === false),
       ).toBe(true);
     }
     const action = method.slice(method.lastIndexOf(".") + 1) as Parameters<

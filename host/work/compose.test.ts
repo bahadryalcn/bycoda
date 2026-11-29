@@ -132,7 +132,10 @@ describe("composeWork routing", () => {
     const { ports, automations, draft } = await setup();
     await composeWork(
       ports,
-      draft({ shape: "plan", when: { kind: "repeat", trigger: { kind: "event", event: "task.finished" } } }),
+      draft({
+        shape: "plan",
+        when: { kind: "repeat", trigger: { kind: "event", event: "task.finished" } },
+      }),
     );
     // The owner's parser applies the one-run-a-day default, whichever surface saved it.
     expect(parseHostAutomation(automations[0])).toMatchObject({
@@ -247,11 +250,15 @@ describe("workDefaults", () => {
     });
     expect(workDefaults({ shape: "task", when: "later", executor: agent }).status).toBe("todo");
     expect(workDefaults({ shape: "plan", when: "later", executor: agent }).manualStart).toBe(true);
-    expect(workDefaults({ shape: "task", when: "now", executor: agent, review: false }).review).toBe(
-      false,
-    );
     expect(
-      workDefaults({ shape: "task", when: "now", executor: { kind: "crew", crewDefinitionId: "c" } }).review,
+      workDefaults({ shape: "task", when: "now", executor: agent, review: false }).review,
+    ).toBe(false);
+    expect(
+      workDefaults({
+        shape: "task",
+        when: "now",
+        executor: { kind: "crew", crewDefinitionId: "c" },
+      }).review,
     ).toBe(false);
   });
 });

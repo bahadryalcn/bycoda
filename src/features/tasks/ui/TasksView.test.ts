@@ -1464,7 +1464,7 @@ it("edits an existing epic on its own host without replanning", async () => {
   );
   await escape();
   // Only what epics.update changes is offered; the plan's own words stay as they were.
-  expect(form.querySelector('textarea')).toBeNull();
+  expect(form.querySelector("textarea")).toBeNull();
   expect(form.textContent).not.toContain("Review each task with a second agent");
   await openAgentSettings(form);
   expect(form.querySelector('input[aria-label="Concurrent tasks in this epic"]')).toBeTruthy();
@@ -1511,7 +1511,9 @@ it("keeps epic settings and reports a failed save inline", async () => {
   await chooseOption(form, "Time limit", "30 minutes");
   await act(async () => button(document.body, "Save")!.click());
   const dialog = form.closest('[role="dialog"]')!;
-  expect(dialog.querySelector('[role="alert"]')?.textContent).toContain("Close and reopen settings");
+  expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
+    "Close and reopen settings",
+  );
   expect(form.querySelector('button[aria-label^="Time limit"]')?.textContent).toContain(
     "30 minutes",
   );

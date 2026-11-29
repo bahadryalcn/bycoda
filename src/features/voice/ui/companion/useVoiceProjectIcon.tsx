@@ -1,14 +1,14 @@
 import type { ReactNode } from "react";
-import { projectDisplayNameFrom, useProjectLabels } from "../../../projects/model/projectNames";
-import { useTabGroupLogos } from "../../../projects/hooks/useTabGroupLogos";
-import { ProjectOptionIcon } from "../../../projects/ui/ProjectOptionIcon";
+import { projectDisplayNameFrom, useProjectLabels } from "../../../projects/public/projectNames";
+import { useTabGroupLogos } from "../../../projects/public/useTabGroupLogos";
+import { ProjectOptionIcon } from "../../../projects/public/ProjectOptionIcon";
 import {
   resolveTabGroupColor,
   resolveTabGroupMascot,
   useTabGroupColors,
   useTabGroupCustomColors,
   useTabGroupMascots,
-} from "../../../workspace/model/tabGroups";
+} from "../../../workspace/public/tabGroups";
 import { projectKey, projectName } from "../../../../shared/lib/paths";
 
 /** Project icon and display name for a path, as the project picker and the work list show them. */

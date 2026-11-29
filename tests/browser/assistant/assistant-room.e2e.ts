@@ -1040,9 +1040,7 @@ for (const theme of ["light", "dark"])
       await expect(
         page.getByRole("switch", { name: "Enable this automation", exact: true }),
       ).not.toBeChecked();
-      await expect(
-        page.getByRole("group", { name: "Automation schedule", exact: true }),
-      ).toBeVisible();
+      await expect(page.getByRole("group", { name: "Trigger", exact: true })).toBeVisible();
       await page.screenshot({
         animations: "disabled",
         path: join(output, `automation-voice-schedule-${theme}-${width}.png`),
@@ -1945,15 +1943,26 @@ for (const theme of ["light", "dark"])
         path: join(output, `replan-unknown-${theme}-${width}.png`),
       });
       await replan.getByRole("button", { name: "Close", exact: true }).last().click();
-      await page.getByRole("button", { name: "Filter", exact: true }).click();
-      const filter = page.getByRole("dialog", { name: "Filter", exact: true });
-      await filter.getByRole("button", { name: "Created: All dates", exact: true }).click();
-      await page.getByRole("option", { name: "Today", exact: true }).click();
+      // Job filtering lives on the Work board now: a Today count hands the Room's jobs to that board.
+      await page.evaluate(() => {
+        (window as unknown as { workBoardOpens: number }).workBoardOpens = 0;
+        window.addEventListener("bycoda:open-work-board", () => {
+          (window as unknown as { workBoardOpens: number }).workBoardOpens += 1;
+        });
+      });
+      await page
+        .getByRole("group", { name: "Today at a glance", exact: true })
+        .getByRole("button", { name: /^Working/ })
+        .click();
+      await expect
+        .poll(() =>
+          page.evaluate(() => (window as unknown as { workBoardOpens: number }).workBoardOpens),
+        )
+        .toBe(1);
       await page.screenshot({
         animations: "disabled",
-        path: join(output, `job-filters-${theme}-${width}.png`),
+        path: join(output, `work-board-link-${theme}-${width}.png`),
       });
-      await page.keyboard.press("Escape");
       await openRoomSection(page, "Notes");
       await page.getByRole("button", { name: "Summarize today", exact: true }).click();
       await expect(page.getByText(/Today's saved fixture summary:/)).toBeVisible();

@@ -134,7 +134,9 @@ it("does not open an overflow hint whose label is fully visible when the delay e
     await act(async () => root.render(createElement(Anchor, { onRender })));
     const anchor = host.querySelector<HTMLElement>("#anchor")!;
     act(() =>
-      anchor.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" })),
+      anchor.dispatchEvent(
+        new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }),
+      ),
     );
     onRender.mockClear();
     act(() => vi.advanceTimersByTime(1000));

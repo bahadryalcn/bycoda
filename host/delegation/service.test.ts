@@ -605,7 +605,9 @@ describe("agents.delegate model selection", () => {
     expect(await delegation.resumePending(now + 3_600_000)).toBeUndefined();
     expect(create).toHaveBeenCalledTimes(attempts);
     // The Host log names the cause without the message text.
-    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/error=Error fingerprint=[0-9a-f]{12}/));
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringMatching(/error=Error fingerprint=[0-9a-f]{12}/),
+    );
     expect(warn.mock.calls.flat().join("\n")).not.toContain("Private provider detail");
     warn.mockRestore();
   });

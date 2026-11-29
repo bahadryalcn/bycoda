@@ -832,8 +832,7 @@ impl CheckpointStore {
             .touched
             .iter()
             .filter(|relative| {
-                manifest.after.contains_key(*relative)
-                    && resolve_repo_path(&root, relative).is_ok()
+                manifest.after.contains_key(*relative) && resolve_repo_path(&root, relative).is_ok()
             })
             .map(String::as_str)
             .collect();

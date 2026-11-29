@@ -82,9 +82,9 @@ it("returns the earlier save instead of sending a changed draft", async () => {
     throw new Error(`unexpected ${method}`);
   });
   await expect(composeWork([local], draft)).rejects.toThrow("lost reply");
-  await expect(composeWork([local], { ...draft, prompt: "Plan the release, twice." })).resolves.toEqual(
-    { kind: "goal", id, recovered: true },
-  );
+  await expect(
+    composeWork([local], { ...draft, prompt: "Plan the release, twice." }),
+  ).resolves.toEqual({ kind: "goal", id, recovered: true });
   expect(calls("work.compose")).toHaveLength(1);
 });
 

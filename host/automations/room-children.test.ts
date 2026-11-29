@@ -262,7 +262,10 @@ it("tracks a work.compose task and repeat by the id the thread compose assigns",
     async () => {
       await f.store.db
         .prepare("INSERT INTO automations VALUES(?,?)")
-        .run(automationId, JSON.stringify({ id: automationId, projectId: "project", createdAt: 1 }));
+        .run(
+          automationId,
+          JSON.stringify({ id: automationId, projectId: "project", createdAt: 1 }),
+        );
       await proveCreated(repeatCall, "automation", automationId);
       return { kind: "automation", id: automationId };
     },

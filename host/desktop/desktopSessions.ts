@@ -1237,10 +1237,12 @@ export class DesktopSessions {
     while (this.listJobs < LIST_JOB_LIMIT && this.listQueue.length) {
       const batch = this.listQueue.splice(0, LIST_BATCH_LIMIT);
       this.listJobs++;
-      void this.runListBatch(batch).finally(() => {
+      const next = () => {
         this.listJobs--;
         this.pumpListReads();
-      });
+      };
+      // runListBatch settles every entry itself; a failure must still release the job slot.
+      this.runListBatch(batch).then(next, next);
     }
   }
   private async runListBatch(batch: QueuedListRead[]): Promise<void> {

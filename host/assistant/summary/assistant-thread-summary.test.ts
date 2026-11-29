@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as realDelay } from "node:timers/promises";
 import { HostStore } from "../../store";
 import { HostAssistant, type AssistantPorts } from "../service";
 import { HostAssistantThreadSummaries } from "./assistant-thread-summary";
@@ -536,14 +537,21 @@ it("wakes on a queued message and retries a blocked thread at its saved deadline
     await vi.waitFor(() => expect(f.calls).toHaveLength(2));
     // Let the pass that made the second call finish (it rescans once to save the next deadline);
     // a slow runner may need more than one turn of the timers before the count settles.
+    // The database answers on real time, so each turn also waits for it, and the count must hold
+    // for several turns in a row.
     let scans = candidateScans(prepare);
-    await vi.waitFor(async () => {
-      await vi.advanceTimersByTimeAsync(1000);
-      const next = candidateScans(prepare);
-      const settled = next === scans;
-      scans = next;
-      expect(settled).toBe(true);
-    });
+    let quiet = 0;
+    await vi.waitFor(
+      async () => {
+        await vi.advanceTimersByTimeAsync(500);
+        await realDelay(20);
+        const next = candidateScans(prepare);
+        quiet = next === scans ? quiet + 1 : 0;
+        scans = next;
+        expect(quiet).toBeGreaterThanOrEqual(5);
+      },
+      { timeout: 10_000, interval: 1 },
+    );
     // Between deadlines the worker stays quiet.
     await vi.advanceTimersByTimeAsync(30000);
     expect(candidateScans(prepare)).toBe(scans);

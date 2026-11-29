@@ -5,7 +5,7 @@ import type {
 import type { WorkExecutor, WorkHelpers } from "../../../shared/model/host-contracts/work-executor";
 import type { Recipe, RecipeInstance } from "./automationRecipe";
 import { dateTimeFormat } from "../../../shared/lib/intl";
-import { formatDate, t } from "../../../shared/i18n/core";
+import { formatDate, getLocale, t } from "../../../shared/i18n/core";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { HarnessId, RuntimeMode } from "../../sessions/model/session";
@@ -189,7 +189,7 @@ export type DueAutomationRun = {
 export function formatAutomationRunAt(at: number): string {
   if (!Number.isFinite(at) || at <= 0) return "—";
   const date = new Date(at);
-  const month = dateTimeFormat(undefined, { month: "short" }).format(date);
+  const month = formatDate(date, { month: "short" });
   const time = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
   return `${date.getDate()} ${month}, ${time}`;
 }
@@ -369,16 +369,13 @@ export function gmtOffsetLabel(date = new Date()): string {
 
 export function nextRunPreview(at: number): string {
   const date = new Date(at);
-  const day = dateTimeFormat(undefined, {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-  })
-    .format(date)
-    .replace(/,/g, "");
+  const day = formatDate(date, { weekday: "short", day: "numeric", month: "short" }).replace(
+    /,/g,
+    "",
+  );
   const time = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
   const zone =
-    dateTimeFormat(undefined, { timeZoneName: "short" })
+    dateTimeFormat(getLocale(), { timeZoneName: "short" })
       .formatToParts(date)
       .find((part) => part.type === "timeZoneName")?.value ?? gmtOffsetLabel(date);
   return `Next run ${day}, ${time} ${zone}`;
@@ -680,8 +677,5 @@ function emitLocalChange(change?: AutomationChange) {
 
 function formatClock(value: string): string {
   const [hour, minute] = parseTime(value);
-  return dateTimeFormat(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(2000, 0, 1, hour, minute));
+  return formatDate(new Date(2000, 0, 1, hour, minute), { hour: "numeric", minute: "2-digit" });
 }

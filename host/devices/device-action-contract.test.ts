@@ -115,16 +115,24 @@ describe("advertised device actions match executable arguments", () => {
   });
   it("maps appearance and text sizes to supported agent-device settings", () => {
     expect(deviceActionArgs({ type: "appearance", mode: "dark" })).toEqual([
-      "settings", "appearance", "dark",
+      "settings",
+      "appearance",
+      "dark",
     ]);
     expect(deviceActionArgs({ type: "textSize", size: "default" })).toEqual([
-      "settings", "text-size", "large",
+      "settings",
+      "text-size",
+      "large",
     ]);
     expect(deviceActionArgs({ type: "textSize", size: "extraLarge" }, "ios")).toEqual([
-      "settings", "text-size", "extra-extra-large",
+      "settings",
+      "text-size",
+      "extra-extra-large",
     ]);
     expect(deviceActionArgs({ type: "textSize", size: "extraLarge" }, "android")).toEqual([
-      "settings", "text-size", "extra-extra-extra-large",
+      "settings",
+      "text-size",
+      "extra-extra-extra-large",
     ]);
   });
 });

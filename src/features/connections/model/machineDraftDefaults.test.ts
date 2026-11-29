@@ -59,7 +59,8 @@ describe("machineDraftConfiguration", () => {
     hostPath,
     projectKey: "remote://env-mac/Users/me/repo",
     providers: ["claude", "codex"] as const,
-    models: (harness: "claude" | "codex") => catalog[harness],
+    models: (harness: string) =>
+      harness === "claude" || harness === "codex" ? catalog[harness] : [],
     sticky: { harness: "claude" as const, model: "claude:opus-5" },
   });
 

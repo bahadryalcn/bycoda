@@ -58,7 +58,9 @@ describe("WorkDraftSchema", () => {
   });
 
   it("rejects a repeat without exactly one schedule or trigger", () => {
-    expect(rejection(draft({ when: { kind: "repeat" } }))?.message).toMatch(/schedule or a trigger/);
+    expect(rejection(draft({ when: { kind: "repeat" } }))?.message).toMatch(
+      /schedule or a trigger/,
+    );
     expect(
       rejection(
         draft({

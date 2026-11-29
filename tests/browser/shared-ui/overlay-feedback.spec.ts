@@ -474,7 +474,9 @@ test.describe("feedback behavior", () => {
     await expect(panel).toContainText("spawn pnpm ENOENT");
     // The panel lines up with the trigger's end instead of spilling past the card's start.
     const opened = (await panel.boundingBox())!;
-    expect(Math.abs(opened.x + opened.width - (trigger!.x + trigger!.width))).toBeLessThanOrEqual(2);
+    expect(Math.abs(opened.x + opened.width - (trigger!.x + trigger!.width))).toBeLessThanOrEqual(
+      2,
+    );
   });
 
   test("toasts stack newest in front and fan out on hover", async ({ page }) => {

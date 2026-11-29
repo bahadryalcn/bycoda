@@ -94,7 +94,9 @@ it("skips every entry of a provider turned off in the desktop, and ignores an un
   vi.mocked(readDisabledModels).mockResolvedValue([]);
   createHostModelRoutingService({
     store: {} as never,
-    catalog: async () => ({ models: { codex: [{ id: "codex:x" }], opencode: [{ id: "opencode:k" }] } }),
+    catalog: async () => ({
+      models: { codex: [{ id: "codex:x" }], opencode: [{ id: "opencode:k" }] },
+    }),
     command: async () => "cli",
     readLimits: vi.fn(),
   });

@@ -175,6 +175,7 @@ export function useSurfaceOpeners({
   }, []);
 
   // Crews and the assistant link to a filtered Work board; the board applies the filter.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- window listener for Work board requests from other features.
   useEffect(() => {
     const open = () => {
       setCrewsPageOpen(false);

@@ -9,11 +9,7 @@ import { HostModelSource } from "../../connections/public/HostModelSource";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 import type { RecentProject } from "../../projects/public/recents";
 import { todoUnsupportedMessage, type TaskDraft } from "../model/taskClient";
-import {
-  composeWork,
-  settleComposeAttempt,
-  type ComposedWork,
-} from "../model/workComposeClient";
+import { composeWork, settleComposeAttempt, type ComposedWork } from "../model/workComposeClient";
 import type { WorkComposerDraft } from "../model/workComposerDraft";
 import { machineName } from "./TaskFormFields";
 import { WorkComposer } from "./WorkComposer";

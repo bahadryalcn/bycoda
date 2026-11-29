@@ -109,4 +109,3 @@ it("checks the desktop run holder for an adopted session without loading its tra
   expect(await runtime.desktopRunHolder("adopted")).toBeUndefined();
   expect(store.session).not.toHaveBeenCalled();
 });
-

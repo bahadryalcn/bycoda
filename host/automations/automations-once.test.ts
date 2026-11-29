@@ -121,9 +121,7 @@ it("rejects a past, too-distant or missing run time", async () => {
     "one year",
   );
   await expect(f.automations.save(f.input({ runAt: undefined }))).rejects.toThrow("run time");
-  await expect(f.automations.save(f.input({ scheduleKind: "daily" }))).rejects.toThrow(
-    "run time",
-  );
+  await expect(f.automations.save(f.input({ scheduleKind: "daily" }))).rejects.toThrow("run time");
 });
 
 it("keeps an overdue one-time occurrence exact and closes it as missed", async () => {
@@ -132,7 +130,11 @@ it("keeps an overdue one-time occurrence exact and closes it as missed", async (
   f.clock.now = RUN_AT + 2 * DAY;
   await f.automations.tick();
   expect(await f.automations.runs("once")).toMatchObject([
-    { scheduledFor: RUN_AT, status: "skipped", error: "Skipped: missed while this machine was off." },
+    {
+      scheduledFor: RUN_AT,
+      status: "skipped",
+      error: "Skipped: missed while this machine was off.",
+    },
   ]);
   expect((await f.automations.list())[0]).toMatchObject({ enabled: false, scheduleKind: "once" });
   await f.automations.tick();

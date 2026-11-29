@@ -700,8 +700,10 @@ it("names a Host refusal for a job stop and lets the same words retry, but keeps
     if (input.op === "jobs.control") throw refusal;
     return base(input);
   });
-  await expect(stop()).rejects.toThrow("Bu iş yapılamadı: The linked epic is unavailable.");
-  await expect(stop()).rejects.toThrow("Bu iş yapılamadı");
+  await expect(stop()).rejects.toThrow(
+    "The job could not be changed: The linked epic is unavailable.",
+  );
+  await expect(stop()).rejects.toThrow("The job could not be changed");
   expect(f.request.mock.calls.filter(([input]) => input.op === "jobs.control")).toHaveLength(2);
   f.request.mockImplementation(async (input) => {
     if (input.op === "jobs.control") throw new Error("lost acknowledgement");

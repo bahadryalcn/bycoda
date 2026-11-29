@@ -16,4 +16,7 @@ export {
   resolveTabGroupMascot,
   tabGroupLogoDisplayRevision,
   useResolvedTabGroupLogo,
+  useTabGroupColors,
+  useTabGroupCustomColors,
+  useTabGroupMascots,
 } from "../model/tabGroups";

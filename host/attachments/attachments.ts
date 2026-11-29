@@ -338,7 +338,10 @@ function sessionRecordedPath(value: string | undefined): string | undefined {
 }
 
 /** The store copy first, then the session's recorded file; ENOENT when neither exists. */
-async function openAttachment(stored: string | undefined, recorded: string | undefined): Promise<FileHandle> {
+async function openAttachment(
+  stored: string | undefined,
+  recorded: string | undefined,
+): Promise<FileHandle> {
   let missing: unknown;
   for (const path of [stored, recorded]) {
     if (!path) continue;
@@ -369,7 +372,8 @@ function namedTexts(block: TranscriptBlock): string[] {
     const visit = (value: unknown, depth: number) => {
       if (typeof value === "string") found.push(foldPath(value));
       else if (value && typeof value === "object" && depth < 16)
-        for (const item of Array.isArray(value) ? value : Object.values(value)) visit(item, depth + 1);
+        for (const item of Array.isArray(value) ? value : Object.values(value))
+          visit(item, depth + 1);
     };
     visit(block, 0);
     blockPathText.set(block, (texts = found));
@@ -381,7 +385,10 @@ const PATH_CHAR = /[\p{L}\p{N}_~$@%+-]/u;
 function namesAt(text: string, needle: string, at: number): boolean {
   const before = text[at - 1];
   // `/etc/shadow` inside `/backup/etc/shadow` is a different file; a drive path may follow `file:///`.
-  if (before !== undefined && (PATH_CHAR.test(before) || before === "." || (before === "/" && !/^[a-z]:/i.test(needle))))
+  if (
+    before !== undefined &&
+    (PATH_CHAR.test(before) || before === "." || (before === "/" && !/^[a-z]:/i.test(needle)))
+  )
     return false;
   const after = text[at + needle.length];
   if (after === undefined) return true;
@@ -392,7 +399,9 @@ function namesAt(text: string, needle: string, at: number): boolean {
 }
 /** The transcript names this absolute file path as a whole: in a message, a tool call or result, or a file record. */
 export function transcriptNamesPath(blocks: readonly TranscriptBlock[], path: string): boolean {
-  const needles = [...new Set([foldPath(path), foldPath(encodeURI(path.replace(/\\/g, "/")))])].filter((needle) => needle.length > 3);
+  const needles = [
+    ...new Set([foldPath(path), foldPath(encodeURI(path.replace(/\\/g, "/")))]),
+  ].filter((needle) => needle.length > 3);
   return blocks.some((block) =>
     namedTexts(block).some((text) =>
       needles.some((needle) => {
@@ -408,17 +417,32 @@ export function transcriptNamesPath(blocks: readonly TranscriptBlock[], path: st
  * show what the agent pointed at (a screenshot, a report, an HTML page). The path must be absolute
  * and appear in the transcript; a directory, a device or an oversized file is refused.
  */
-async function readReferencedFile(input: Record<string, unknown>, sessionFor: HostStore["session"]) {
+async function readReferencedFile(
+  input: Record<string, unknown>,
+  sessionFor: HostStore["session"],
+) {
   const sessionId = String(input.sessionId ?? "");
   const raw = input.path;
-  if (typeof raw !== "string" || !raw || raw.length > 4096 || raw.includes("\0") || !isAbsolute(raw))
+  if (
+    typeof raw !== "string" ||
+    !raw ||
+    raw.length > 4096 ||
+    raw.includes("\0") ||
+    !isAbsolute(raw)
+  )
     throw new Error("Invalid file path");
   const offset = input.offset;
-  if (!Number.isSafeInteger(offset) || Number(offset) < 0) throw new Error("Invalid attachment offset");
+  if (!Number.isSafeInteger(offset) || Number(offset) < 0)
+    throw new Error("Invalid attachment offset");
   // Every chunk re-reads the transcript through the caller's authority checks; the per-block text is cached.
   const session = await sessionFor(sessionId);
   if (!transcriptNamesPath(session.session.blocks, raw))
-    throw new HostDomainRefusalError("COMMAND_INVALID", "validation", false, FILE_NOT_IN_CONVERSATION_MESSAGE);
+    throw new HostDomainRefusalError(
+      "COMMAND_INVALID",
+      "validation",
+      false,
+      FILE_NOT_IN_CONVERSATION_MESSAGE,
+    );
   const path = resolve(raw);
   return serializeAttachment(path, async () => {
     let handle: FileHandle;
@@ -426,16 +450,28 @@ async function readReferencedFile(input: Record<string, unknown>, sessionFor: Ho
       handle = await open(path, "r");
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      throw new HostDomainRefusalError("COMMAND_INVALID", "validation", false, ATTACHMENT_MISSING_MESSAGE, { cause: error });
+      throw new HostDomainRefusalError(
+        "COMMAND_INVALID",
+        "validation",
+        false,
+        ATTACHMENT_MISSING_MESSAGE,
+        { cause: error },
+      );
     }
     try {
       const info = await handle.stat();
       if (!info.isFile()) throw new Error("Not a file");
       if (info.size > MAX_REMOTE_ATTACHMENT_BYTES) throw new Error("File is too large to preview");
       if (Number(offset) > info.size) throw new Error("Invalid attachment offset");
-      const bytes = Buffer.alloc(Math.min(3 * Math.floor(MAX_CHUNK_BYTES / 3), info.size - Number(offset)));
+      const bytes = Buffer.alloc(
+        Math.min(3 * Math.floor(MAX_CHUNK_BYTES / 3), info.size - Number(offset)),
+      );
       await readExactly(handle, bytes, Number(offset));
-      return { data: bytes.toString("base64"), offset: Number(offset) + bytes.length, size: info.size };
+      return {
+        data: bytes.toString("base64"),
+        offset: Number(offset) + bytes.length,
+        size: info.size,
+      };
     } finally {
       await handle.close();
     }
@@ -449,7 +485,8 @@ export async function readAttachmentChunk(
   input: Record<string, unknown>,
   sessionFor: HostStore["session"] = async (id) => await store.session(id),
 ) {
-  if (input.path !== undefined && input.id === undefined) return readReferencedFile(input, sessionFor);
+  if (input.path !== undefined && input.id === undefined)
+    return readReferencedFile(input, sessionFor);
   const { attachment, generated } = await resolveSessionAttachment(store, input, sessionFor);
   if (
     !Number.isSafeInteger(attachment.size) ||

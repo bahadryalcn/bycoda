@@ -680,7 +680,11 @@ describe("HostSprints", () => {
     const { store, sprints, input, task } = await setup();
     await sprints.create(input);
     await sprints.ingest(
-      created(task, "composed", { environmentId: store.environmentId, sprintId: "one", storyPoints: 3 }),
+      created(task, "composed", {
+        environmentId: store.environmentId,
+        sprintId: "one",
+        storyPoints: 3,
+      }),
     );
     expect((await sprints.list()).planning).toMatchObject([
       { taskId: "composed", sprintId: "one", storyPoints: 3, revision: 1 },
@@ -702,7 +706,10 @@ describe("HostSprints", () => {
         cursor: 1,
         tasks: [
           task("same", "a"),
-          { ...task("composed", "a"), sprintIntent: { environmentId: store.environmentId, sprintId: "one" } },
+          {
+            ...task("composed", "a"),
+            sprintIntent: { environmentId: store.environmentId, sprintId: "one" },
+          },
         ],
       },
     });
@@ -714,7 +721,9 @@ describe("HostSprints", () => {
   it("keeps a failed sprint intent visible with its reason until it lands", async () => {
     const { store, sprints, input, task } = await setup();
     await sprints.create(input);
-    await sprints.ingest(created(task, "early", { environmentId: store.environmentId, sprintId: "two" }));
+    await sprints.ingest(
+      created(task, "early", { environmentId: store.environmentId, sprintId: "two" }),
+    );
     expect((await sprints.list()).planning).toEqual([]);
     expect((await sprints.list()).intentFailures).toEqual([
       {
@@ -733,7 +742,10 @@ describe("HostSprints", () => {
         cursor: 1,
         tasks: [
           task("same", "a"),
-          { ...task("early", "a"), sprintIntent: { environmentId: store.environmentId, sprintId: "two" } },
+          {
+            ...task("early", "a"),
+            sprintIntent: { environmentId: store.environmentId, sprintId: "two" },
+          },
         ],
       },
     });
@@ -746,12 +758,16 @@ describe("HostSprints", () => {
     await sprints.ingest(created(task, "elsewhere", { environmentId: "other", sprintId: "one" }));
     expect((await sprints.list()).intentFailures).toEqual([]);
     await sprints.create({ ...input, projects: [input.projects[1]], projectCapacities: {} });
-    await sprints.ingest(created(task, "outside", { environmentId: store.environmentId, sprintId: "one" }, 2));
+    await sprints.ingest(
+      created(task, "outside", { environmentId: store.environmentId, sprintId: "one" }, 2),
+    );
     expect((await sprints.list()).intentFailures?.[0]?.reason).toBe("project_outside");
     await sprints.create({ ...input, id: "done", requestId: "create-done" });
     await sprints.start("done", { requestId: "start-done", expectedRevision: 1 });
     await sprints.complete("done", { requestId: "complete-done", expectedRevision: 2 });
-    await sprints.ingest(created(task, "late", { environmentId: store.environmentId, sprintId: "done" }, 3));
+    await sprints.ingest(
+      created(task, "late", { environmentId: store.environmentId, sprintId: "done" }, 3),
+    );
     expect(
       (await sprints.list()).intentFailures?.find((item) => item.taskId === "late")?.reason,
     ).toBe("sprint_closed");

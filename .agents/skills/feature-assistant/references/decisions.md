@@ -35,6 +35,7 @@ Owner decision, 2026-11-12: "The assistant's models come from routing roles assi
 ## Work the assistant starts is followed
 
 Owner decisions D1–D3, 2026-11-28 (translated from "hepsini düzeltmeye başla", approving the recommended options; the owner had asked "sessionların bitme durumlarını haber alamıyor mu bu sesli asistan? Gerçek bir insan gibi 7/24 çalışacak takip edecek demiştik"):
+
 - D1: a session, job or project the assistant starts is tracked automatically (`requestedBy: "assistant"`, `notify: "done-and-attention"`); the owner can stop following with `sessions.unfollow`.
 - D2: a followed item that waits on the owner pushes even when the owner is away and during quiet hours; a finished item respects quiet hours.
 - D3: followed work is narrated in a live call even when `voiceNarration` is off; other narration keeps that switch.

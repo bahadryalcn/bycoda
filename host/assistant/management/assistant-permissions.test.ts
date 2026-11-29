@@ -52,9 +52,9 @@ describe("explicit assistant authority", () => {
       ["later", "plan"],
       ["repeat", "plan"],
     ]) {
-      expect(assistantCriticalApprovalRequired({ criticalExclusions: [] }, compose(kind, shape))).toBe(
-        false,
-      );
+      expect(
+        assistantCriticalApprovalRequired({ criticalExclusions: [] }, compose(kind, shape)),
+      ).toBe(false);
       expect(
         assistantCriticalApprovalRequired({ criticalExclusions: ["spend"] }, compose(kind, shape)),
       ).toBe(true);

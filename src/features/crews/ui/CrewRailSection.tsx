@@ -14,7 +14,7 @@ import {
   RailSectionHeader,
   type RailSectionDrag,
 } from "../../../app/shell/useRailSections";
-import type { BackgroundSessionTarget } from "../../tasks/model/backgroundSession";
+import type { BackgroundSessionTarget } from "../../tasks/public/backgroundSession";
 import type { CrewDefinition } from "../model/crew";
 import { useProjectCrews, type CrewRunView } from "../model/crewClient";
 import { activeCrewRuns } from "../model/crewRoster";
@@ -247,15 +247,16 @@ export function CrewRailSection({
                 <InlineAction
                   reveal="always"
                   label={t("New work with {p0}", { p0: crew.name })}
-                  tooltip={
-                    data.taskExecutionSupported
-                      ? t("New work")
-                      : t("This host does not support crew work yet.")
-                  }
+                  tooltip={t("New work")}
                   motion="none"
                   type="button"
                   data-no-drag
                   disabled={pending || !data.taskExecutionSupported}
+                  disabledReason={
+                    data.taskExecutionSupported
+                      ? undefined
+                      : t("This host does not support crew work yet.")
+                  }
                   onClick={() => setDialog({ kind: "start", definitionId: crew.id })}
                 >
                   <Play className="icon-sm" strokeWidth={1.75} />

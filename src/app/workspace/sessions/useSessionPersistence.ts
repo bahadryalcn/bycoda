@@ -7,6 +7,7 @@ import {
   type SetStateAction,
 } from "react";
 import type { Session } from "../../../features/sessions/model/session";
+import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import {
   persistFingerprint,
   saveSessionIdle,
@@ -172,7 +173,7 @@ export function useSessionPersistence({
 
   const flushTimer = useRef<number | undefined>(undefined);
   const observed = useRef<readonly Session[] | null>(null);
-  const observe = (sessions: readonly Session[]) => {
+  const observe = useStableCallback((sessions: readonly Session[]) => {
     observed.current = sessions;
     window.clearTimeout(flushTimer.current);
     flushTimer.current = undefined;
@@ -257,15 +258,16 @@ export function useSessionPersistence({
         }),
       );
     }, 650);
-  };
+  });
 
   // Schedules writes for every session change `Workspace` renders.
   useEffect(() => {
     observe(sessions);
-  }, [persistSession, sessions]);
+  }, [observe, persistSession, sessions]);
 
   // `Workspace` skips meter-only frames (usage, context), so an idle session's
   // new context reading is observed here to stay saved. Unmount drops the flush.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps the session store subscription and the pending flush timer alive while mounted.
   useEffect(() => {
     const release = subscribeShell(() => {
       const shell = getShellSessions();
@@ -276,7 +278,7 @@ export function useSessionPersistence({
       release();
       window.clearTimeout(flushTimer.current);
     };
-  }, []);
+  }, [observe]);
 
   // Keep running transcripts durable even without a host. The shell skips
   // text-only frames, so its delayed snapshots cannot protect live replies.

@@ -70,7 +70,7 @@ it("still starts a saved task when its sprint assignment fails", async () => {
 });
 
 it("saves a to-do create through the board save, then plans it into the sprint", async () => {
-  const plan = vi.fn(async () => {});
+  const plan = vi.fn<SprintBoardController["plan"]>();
   const { mutations } = setup(plan);
   const draft = { title: "Write docs" } as TaskDraft;
   await mutations.onSave("todo", draft);

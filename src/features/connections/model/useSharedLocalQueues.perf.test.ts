@@ -8,6 +8,7 @@ import { useSharedLocalQueues, wakeSharedLocalQueues } from "./useSharedLocalQue
 
 const mocks = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({
+  isTauri: () => false,
   invoke: async () => [
     { id: "local", environmentId: "host", localHost: true, endpoint: "http://127.0.0.1:1" },
   ],

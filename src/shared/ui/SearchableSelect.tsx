@@ -475,6 +475,7 @@ function SearchableSelectMenu({
     [groupSegments, options, groupKey],
   );
   // Folded once per option list, so a keystroke only runs `includes` over long lists.
+  // oxlint-disable-next-line bycoda/compiler-owns-memo -- the compiler skips this component; the folded text must survive every keystroke
   const searchTexts = useMemo(
     () =>
       new Map(

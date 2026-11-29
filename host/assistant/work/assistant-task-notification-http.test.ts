@@ -184,6 +184,8 @@ it("hands an opted-in task notification to the exact signed native owner without
         "task",
         JSON.stringify({
           id: "task",
+          title: "Task",
+          reviewNotes: [],
           projectId: project.id,
           createdAt: 1,
           updatedAt: Date.now(),
@@ -331,6 +333,8 @@ it("hands an opted-in task notification to the exact signed native owner without
         "task-unknown",
         JSON.stringify({
           id: "task-unknown",
+          title: "Unknown task",
+          reviewNotes: [],
           projectId: project.id,
           createdAt: 2,
           updatedAt: Date.now(),
@@ -414,6 +418,8 @@ it("asks a closed Room once per tick, not once per observed project", async () =
         `task-${project.id}`,
         JSON.stringify({
           id: `task-${project.id}`,
+          title: `Task ${project.id}`,
+          reviewNotes: [],
           projectId: project.id,
           createdAt: 1,
           updatedAt: Date.now(),

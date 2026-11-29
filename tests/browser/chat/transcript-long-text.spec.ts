@@ -225,18 +225,24 @@ for (const theme of ["light", "dark"])
             exact: true,
           }),
         ).toBeVisible();
-        await expect(page.getByText("Usage limit reached", { exact: true })).toBeVisible();
-        await expect(page.getByText("Choose another account.", { exact: true })).toBeVisible();
+        const summary = "Provider quota check failed. Choose another account.";
+        await expect(page.getByText(summary, { exact: true })).toBeVisible();
+        await expect(page.getByText("API Error: HTTP 502", { exact: false })).toHaveCount(0);
+        // A usage limit says everything in its title and reset line, so it offers no Details.
+        const limit = page.getByRole("status").filter({ hasText: "Weekly limit reached" });
+        await expect(limit).toBeVisible();
+        await expect(limit.getByText("Choose another account.", { exact: true })).toBeVisible();
+        await expect(limit.getByRole("button", { name: /^Details/ })).toHaveCount(0);
         await expect(page.getByText("API Error: HTTP 429", { exact: false })).toHaveCount(0);
         const trigger = page.getByRole("button", {
-          name: "Details: Usage limit reached",
+          name: `Details: ${summary}`,
           exact: true,
         });
         await trigger.focus();
         await expect(trigger).toBeFocused();
         await trigger.press("Enter");
         const dialog = page.getByRole("dialog", {
-          name: "Details: Usage limit reached",
+          name: `Details: ${summary}`,
           exact: true,
         });
         await expect(dialog).toBeVisible();

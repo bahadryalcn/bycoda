@@ -31,8 +31,7 @@ function sameRecord<T>(
 ) {
   const keys = Object.keys(a);
   return (
-    keys.length === Object.keys(b).length &&
-    keys.every((key) => key in b && same(a[key], b[key]))
+    keys.length === Object.keys(b).length && keys.every((key) => key in b && same(a[key], b[key]))
   );
 }
 

@@ -9,7 +9,9 @@ import {
 const TRIGGER_ID = "quick-schedule";
 
 /** A quick job's schedule as the main automation trigger control edits it: one Host trigger. */
-export function quickAutomationScheduleDraft(action: AssistantQuickAutomationAction): AutomationDraft {
+export function quickAutomationScheduleDraft(
+  action: AssistantQuickAutomationAction,
+): AutomationDraft {
   const draft: AutomationDraft = {
     ...newAutomationDraft(action.projectId, action.harness, action.model),
     runInBackground: true,

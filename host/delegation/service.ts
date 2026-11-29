@@ -230,7 +230,9 @@ export class ConversationDelegation {
         if ((error as { closedQueued?: true } | undefined)?.closedQueued) {
           // The start already closed the row for good. Nobody was there to hear why, so the
           // row records it and the parent's completion notice reports it.
-          console.warn(`Queued ${record.kind} was closed unstarted: ${delegationErrorCause(error)}`);
+          console.warn(
+            `Queued ${record.kind} was closed unstarted: ${delegationErrorCause(error)}`,
+          );
           this.resumeFailures.delete(record.runId);
           await this.store.patch(record.runId, failed);
           continue;

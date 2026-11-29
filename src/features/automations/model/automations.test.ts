@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { getLanguagePreference, setLanguagePreference } from "../../../shared/i18n/core";
 import {
   applyTriggers,
   automationScheduleLabel,
@@ -201,12 +202,18 @@ describe("automation schedules", () => {
 });
 
 describe("automation run display", () => {
-  it("formats the triggered timestamp as day month, 24h time", () => {
+  it("formats the triggered timestamp as day month, 24h time in the app language", async () => {
     const stamp = new Date(2026, 8, 19, 13, 36).getTime();
-    const month = new Date(stamp).toLocaleDateString(undefined, {
-      month: "short",
-    });
-    expect(formatAutomationRunAt(stamp)).toBe(`19 ${month}, 13:36`);
+    const previous = getLanguagePreference();
+    try {
+      // Regression: the month followed the OS locale, so a Turkish system showed "Eyl" in English.
+      await setLanguagePreference("en");
+      expect(formatAutomationRunAt(stamp)).toBe("19 Sep, 13:36");
+      await setLanguagePreference("tr");
+      expect(formatAutomationRunAt(stamp)).toBe("19 Eyl, 13:36");
+    } finally {
+      await setLanguagePreference(previous);
+    }
   });
 
   it("summarizes run duration the way the history list does", () => {

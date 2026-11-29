@@ -103,7 +103,9 @@ describe("session read domain", () => {
     const desktop = { ...value, session: { ...value.session, title: "desktop" } };
     vi.mocked(ports.nativeProjection.watch).mockResolvedValue({ projectId: "p", revision: 8 });
     vi.mocked(ports.nativeProjection.view).mockResolvedValue(desktop);
-    vi.mocked(ports.repository.session).mockRejectedValue(new Error("Session not found on this machine"));
+    vi.mocked(ports.repository.session).mockRejectedValue(
+      new Error("Session not found on this machine"),
+    );
     await expect(service.attachmentView("desktop-session", auth)).resolves.toBe(desktop);
     expect(ports.nativeProjection.view).toHaveBeenCalledWith("desktop-session", "p");
     // A host-owned session still reads from the store, and revoked access discloses nothing.
@@ -111,7 +113,9 @@ describe("session read domain", () => {
     vi.mocked(ports.repository.session).mockResolvedValue(value);
     await expect(service.attachmentView("host-session", auth)).resolves.toBe(value);
     vi.mocked(auth.authorized).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-    await expect(service.attachmentView("host-session", auth)).rejects.toThrow("Device authorization was revoked");
+    await expect(service.attachmentView("host-session", auth)).rejects.toThrow(
+      "Device authorization was revoked",
+    );
   });
   it("checks an explicit reference before reading and again before disclosure", async () => {
     const { service, ports, auth } = setup();

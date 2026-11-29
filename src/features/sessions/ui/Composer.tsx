@@ -3279,7 +3279,9 @@ export const Composer = memo(function Composer({
         before: { text: before, citations },
         after: { text: next.text, citations: next.citations },
       },
-      ...citationDropHistory.current.filter((item) => item.generation === pasteGenerationRef.current),
+      ...citationDropHistory.current.filter(
+        (item) => item.generation === pasteGenerationRef.current,
+      ),
     ].slice(0, 12);
     replaceCitations(next.citations);
     if (next.text !== el.value) applyTextareaEdit(el, next.text, caret);

@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { HostStore } from "../../store";
 import { HostEngine } from "../../engine";
 import { HostTasks } from "../../tasks/tasks";
+import { HostAutomations } from "../../automations/automations";
 import { HostStewards } from "../../stewards/stewards";
 import * as dto from "../../../src/shared/model/host-contracts/stewards";
 import { createHostStewardsService } from "./service";
@@ -49,7 +50,11 @@ async function fixture() {
   cleanups.push(() => tasks.close());
   const stewards = new HostStewards(store, engine, tasks);
   cleanups.push(() => stewards.close());
-  await stewards.ready;
+  // Production binds a steward to its project-scan automation, which owns the schedule.
+  const automations = new HostAutomations(store, engine);
+  automations.bindTasks(tasks);
+  cleanups.push(() => automations.close());
+  await stewards.bindAutomations(automations);
   const project = await store.addProject(root, "Fixture");
   const input = {
     id: "steward",
@@ -119,7 +124,8 @@ it("shares owner defaults, full saved configuration/CAS, five results and pure l
   await expect(
     f.service.save({ steward: { ...saved, expectedConfiguration: saved } }, f.context),
   ).rejects.toThrow("Configuration changed");
-  const running = { ...updated, nextRunAt: 0, lastRunStatus: "running" };
+  // The schedule, and with it nextRunAt, is read from the bound automation, not the steward row.
+  const running = { ...updated, lastRunStatus: "running" };
   await f.store.db
     .prepare("UPDATE stewards SET value=? WHERE id=?")
     .run(JSON.stringify(running), saved.id);

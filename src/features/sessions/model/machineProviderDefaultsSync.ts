@@ -69,7 +69,11 @@ export function mergeMachineDefaults(
     const was = base[section] as Record<string, unknown>;
     const mine = local[section] as Record<string, unknown>;
     const theirs = remote[section] as Record<string, unknown>;
-    for (const key of new Set([...Object.keys(was), ...Object.keys(mine), ...Object.keys(theirs)])) {
+    for (const key of new Set([
+      ...Object.keys(was),
+      ...Object.keys(mine),
+      ...Object.keys(theirs),
+    ])) {
       const value = canonical(mine[key]) !== canonical(was[key]) ? mine[key] : theirs[key];
       if (value !== undefined) merged[section][key] = value;
     }
@@ -91,7 +95,10 @@ export function localMachineDefaults(): MachineProviderDefaults {
   // One malformed entry must not keep the rest off the Host: keep each section that parses.
   const kept = structuredClone(EMPTY_MACHINE_PROVIDER_DEFAULTS);
   for (const section of SECTIONS) {
-    const single = MachineProviderDefaultsSchema.safeParse({ ...kept, [section]: document[section] });
+    const single = MachineProviderDefaultsSchema.safeParse({
+      ...kept,
+      [section]: document[section],
+    });
     if (single.success) (kept as Record<string, unknown>)[section] = single.data[section];
   }
   return kept;
@@ -147,7 +154,10 @@ function isConflict(error: unknown): boolean {
 export async function syncMachineDefaultsOnce(transport: {
   machineId: string;
   get: () => Promise<ProviderDefaultsState>;
-  save: (expectedVersion: number, document: MachineProviderDefaults) => Promise<ProviderDefaultsState>;
+  save: (
+    expectedVersion: number,
+    document: MachineProviderDefaults,
+  ) => Promise<ProviderDefaultsState>;
 }): Promise<void> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const remote = await transport.get();
@@ -163,7 +173,11 @@ export async function syncMachineDefaultsOnce(transport: {
     }
     try {
       const saved = await transport.save(remote.version, merged);
-      saveBase({ machineId: transport.machineId, version: saved.version, document: saved.document });
+      saveBase({
+        machineId: transport.machineId,
+        version: saved.version,
+        document: saved.document,
+      });
       return;
     } catch (error) {
       // Another device saved between the read and this write: read again and merge again.

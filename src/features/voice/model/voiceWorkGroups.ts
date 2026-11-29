@@ -1,7 +1,7 @@
 import { projectKey } from "../../../shared/lib/paths";
 import { elapsedSince } from "../../../shared/lib/time/timestamps";
 import { HARNESS_TITLE, type HarnessId } from "../../../shared/model/harnessIdentity";
-import { splitSessionTitle } from "../../usage/model/recordedSessionRows";
+import { splitSessionTitle } from "../../usage/public/recordedSessionRows";
 import type { VoiceWorkEntry } from "./voiceWorkLedger";
 
 /** Finished work older than this moves behind the list's "Show older" toggle (the ledger keeps 24 h). */

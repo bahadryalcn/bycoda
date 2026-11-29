@@ -130,7 +130,12 @@ export function workSettingsFixture(
     return {
       value: {
         environmentId: machine.environmentId,
-        capabilities: ["models.routing.v1", "host.settings", "usage.planShare.v1"],
+        capabilities: [
+          "models.routing.v1",
+          "host.settings",
+          "usage.planShare.v1",
+          "usage.quotaHistory.v1",
+        ],
       },
     };
   if (args.method === "projects.list") return { value: [] };

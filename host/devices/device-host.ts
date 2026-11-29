@@ -1561,7 +1561,11 @@ export class DeviceHost {
     let args = deviceActionArgs(action, device.platform);
     if (!device.booted) throw new Error("Boot the device before interacting");
     const deviceSetting = action.type === "appearance" || action.type === "textSize";
-    if (deviceSetting && device.platform === "ios" && (this.platform !== "darwin" || device.physical))
+    if (
+      deviceSetting &&
+      device.platform === "ios" &&
+      (this.platform !== "darwin" || device.physical)
+    )
       throw new Error(
         "DEVICE_ACTION_UNSUPPORTED: Appearance and text size require an iOS simulator on a Mac or an Android device.",
       );
