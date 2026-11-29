@@ -11,14 +11,14 @@ vi.mock("../chief/assistant-chief-context", () => ({
 }));
 import { assistantExecutionPorts } from "../core/assistant-runtime";
 import type { HostStore } from "../../store";
-import type { HostGoals } from "../../goals/goals";
+import type { HostEpics } from "../../epics/epics";
 import type { HostTasks } from "../../tasks/tasks";
 import type {
   AssistantProfile,
   AssistantThread,
   AssistantMessage,
 } from "../../../src/shared/model/host-contracts/assistant";
-it("uses the actual isolated text adapter and saved reply role with bounded complete summary inputs and no Goal/Task launch", async () => {
+it("uses the actual isolated text adapter and saved reply role with bounded complete summary inputs and no Epic/Task launch", async () => {
   const create = vi.fn(),
     store = {
       ready: Promise.resolve(),
@@ -29,9 +29,9 @@ it("uses the actual isolated text adapter and saved reply role with bounded comp
         prepare: () => ({ get: async () => undefined }),
       },
     } as unknown as HostStore,
-    goals = { create } as unknown as HostGoals,
+    epics = { create } as unknown as HostEpics,
     tasks = {} as HostTasks;
-  const ports = assistantExecutionPorts(store, goals, tasks),
+  const ports = assistantExecutionPorts(store, epics, tasks),
     worker = {
       harness: "codex",
       model: "worker",

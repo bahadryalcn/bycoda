@@ -163,6 +163,104 @@ describe("runSyncCycle", () => {
       log.mockRestore();
     }
   });
+
+  it("migrates a peer checkpoint and pending edits when localStorage is full", async () => {
+    const legacyKey = `bycoda.sync.peer.v2:${MACHINE}`;
+    localStorage.setItem(
+      legacyKey,
+      JSON.stringify({
+        rev: 7,
+        pulled: true,
+        recordValues: {
+          "railLayout:rail": '{"order":[],"pinned":[]}',
+          "groupOrder:groups": '{"order":[]}',
+        },
+        outbox: [{ table: "group", id: "queued", baseRev: 2, value: null }],
+      }),
+    );
+    let saved: unknown;
+    let failCommit = true;
+    const database = {
+      transaction: () => {
+        const transaction = {
+          oncomplete: () => {},
+          onabort: () => {},
+          error: new DOMException("Write failed", "QuotaExceededError"),
+          objectStore: () => ({
+            get: () => {
+              const request = { result: structuredClone(saved), onsuccess: () => {} };
+              queueMicrotask(() => {
+                request.onsuccess();
+                transaction.oncomplete();
+              });
+              return request;
+            },
+            put: (value: unknown, key: string) => {
+              queueMicrotask(() => {
+                if (failCommit) transaction.onabort();
+                else {
+                  saved = structuredClone(value);
+                  transaction.oncomplete();
+                }
+              });
+              return { result: key };
+            },
+          }),
+        };
+        return transaction;
+      },
+    };
+    vi.stubGlobal("indexedDB", {
+      open: () => {
+        const request = { result: database, onsuccess: () => {} };
+        queueMicrotask(() => request.onsuccess());
+        return request;
+      },
+    });
+    const storage = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("Full", "QuotaExceededError");
+    });
+    const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let revision = 8;
+    const request = vi.fn(async (method: string) =>
+      method === "sync.push"
+        ? { rev: 8, applied: [{ table: "group", id: "queued", rev: 8 }], rejected: [] }
+        : { rev: revision, records: [] },
+    );
+    try {
+      await expect(runSyncCycle(MACHINE, request)).rejects.toThrow("could not be saved");
+      expect(localStorage.getItem(legacyKey)).not.toBeNull();
+      expect(request).not.toHaveBeenCalled();
+      failCommit = false;
+      await runSyncCycle(MACHINE, request);
+      expect(localStorage.getItem(legacyKey)).toBeNull();
+      expect(request).toHaveBeenCalledWith(
+        "sync.push",
+        expect.objectContaining({
+          ops: [{ table: "group", id: "queued", baseRev: 2, value: null }],
+        }),
+      );
+      expect(request).toHaveBeenCalledWith("sync.pull", expect.objectContaining({ sinceRev: 7 }));
+      request.mockClear();
+      await runSyncCycle(MACHINE, request);
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(request).toHaveBeenCalledWith("sync.pull", expect.objectContaining({ sinceRev: 8 }));
+      revision = 9;
+      failCommit = true;
+      await expect(runSyncCycle(MACHINE, request)).rejects.toThrow("could not be saved");
+      failCommit = false;
+      request.mockClear();
+      await runSyncCycle(MACHINE, request);
+      expect(request).toHaveBeenCalledExactlyOnceWith(
+        "sync.pull",
+        expect.objectContaining({ sinceRev: 8 }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+      storage.mockRestore();
+      log.mockRestore();
+    }
+  });
   it("splits a large UTF-8 outbox into bounded requests without dropping its records", async () => {
     for (let i = 0; i < 100; i++)
       queueLocalChange(MACHINE, "group", `batch${i}`, {

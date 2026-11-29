@@ -2,9 +2,9 @@ import { t } from "../../../shared/i18n";
 import type { Automation } from "../../automations/model/automations";
 import { taskNeedsInput } from "../../../shared/model/host-contracts/task-stop";
 import { taskStopText } from "../../../shared/model/taskStopSummary";
-import type { GoalStatus } from "./hostGoals";
+import type { EpicStatus } from "./hostEpics";
 import type { TaskStatus } from "./hostTasks";
-import type { BoardGoal } from "./goalClient";
+import type { BoardEpic } from "./epicClient";
 import type { BoardTask } from "./taskClient";
 
 /** What the background notifier remembers of one task between polls. */
@@ -28,11 +28,11 @@ export type AutomationSnapshotEntry = {
   needsInput: boolean;
 };
 
-/** What it remembers of one goal between polls. */
-export type GoalSnapshotEntry = {
+/** What it remembers of one epic between polls. */
+export type EpicSnapshotEntry = {
   title: string;
-  status: GoalStatus;
-  /** Why the goal is blocked. */
+  status: EpicStatus;
+  /** Why the epic is blocked. */
   error?: string;
 };
 
@@ -40,7 +40,7 @@ export type GoalSnapshotEntry = {
 export type BackgroundSnapshot = {
   tasks: Map<string, TaskSnapshotEntry>;
   automations: Map<string, AutomationSnapshotEntry>;
-  goals: Map<string, GoalSnapshotEntry>;
+  epics: Map<string, EpicSnapshotEntry>;
 };
 
 export type BackgroundTransition = {
@@ -53,19 +53,19 @@ export type BackgroundTransition = {
 };
 
 export function emptyBackgroundSnapshot(): BackgroundSnapshot {
-  return { tasks: new Map(), automations: new Map(), goals: new Map() };
+  return { tasks: new Map(), automations: new Map(), epics: new Map() };
 }
 
 export function backgroundKey(machineId: string, id: string): string {
   return `${machineId}\n${id}`;
 }
 
-/** One poll's board tasks, host automations and goals, as the notifier keeps
+/** One poll's board tasks, host automations and epics, as the notifier keeps
  * them. An automation that is not run by a host is left out. */
 export function backgroundSnapshot(
   tasks: readonly BoardTask[],
   automations: readonly Automation[],
-  goals: readonly BoardGoal[] = [],
+  epics: readonly BoardEpic[] = [],
 ): BackgroundSnapshot {
   const snapshot = emptyBackgroundSnapshot();
   for (const task of tasks)
@@ -87,11 +87,11 @@ export function backgroundSnapshot(
       needsInput: Boolean(automation.host.needsInput),
     });
   }
-  for (const goal of goals) {
-    const error = goal.planError ?? goal.error;
-    snapshot.goals.set(backgroundKey(goal.machineId, goal.id), {
-      title: goal.title,
-      status: goal.status,
+  for (const epic of epics) {
+    const error = epic.planError ?? epic.error;
+    snapshot.epics.set(backgroundKey(epic.machineId, epic.id), {
+      title: epic.title,
+      status: epic.status,
       ...(error ? { error } : {}),
     });
   }
@@ -109,9 +109,9 @@ export function carryForward(
   for (const [key, entry] of next.tasks) tasks.set(key, entry);
   const automations = new Map(previous.automations);
   for (const [key, entry] of next.automations) automations.set(key, entry);
-  const goals = new Map(previous.goals);
-  for (const [key, entry] of next.goals) goals.set(key, entry);
-  return { tasks, automations, goals };
+  const epics = new Map(previous.epics);
+  for (const [key, entry] of next.epics) epics.set(key, entry);
+  return { tasks, automations, epics };
 }
 
 /** The changes since `previous` that the owner should hear about. Something
@@ -180,28 +180,28 @@ export function backgroundTransitions(
         message: t("Waiting for you: {p0}", { p0: automation.name }),
       });
   }
-  for (const [key, goal] of next.goals) {
-    const before = previous.goals.get(key);
-    if (!before || before.status === goal.status) continue;
-    if (goal.status === "awaiting-approval")
+  for (const [key, epic] of next.epics) {
+    const before = previous.epics.get(key);
+    if (!before || before.status === epic.status) continue;
+    if (epic.status === "awaiting-approval")
       transitions.push({
         target: "tasks",
         kind: "input",
-        message: t("Plan ready: {p0}", { p0: goal.title }),
+        message: t("Plan ready: {p0}", { p0: epic.title }),
       });
-    else if (goal.status === "blocked")
+    else if (epic.status === "blocked")
       transitions.push({
         target: "tasks",
         kind: "failed",
-        message: goal.error
-          ? t("Goal blocked: {p0} — {p1}", { p0: goal.title, p1: goal.error })
-          : t("Goal blocked: {p0}", { p0: goal.title }),
+        message: epic.error
+          ? t("Epic blocked: {p0} — {p1}", { p0: epic.title, p1: epic.error })
+          : t("Epic blocked: {p0}", { p0: epic.title }),
       });
-    else if (goal.status === "done")
+    else if (epic.status === "done")
       transitions.push({
         target: "tasks",
         kind: "finished",
-        message: t("Goal done: {p0}", { p0: goal.title }),
+        message: t("Epic done: {p0}", { p0: epic.title }),
       });
   }
   return transitions;

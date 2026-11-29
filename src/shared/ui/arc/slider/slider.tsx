@@ -407,7 +407,7 @@ export function Slider<T extends SliderValue = number>({
   const trackRef = useRef<HTMLDivElement>(null);
   const thumbsRef = useRef<HTMLDivElement>(null);
   const latest = useRef(values);
-  const goal = useRef(values.map(pct));
+  const epic = useRef(values.map(pct));
   const drag = useRef<Drag | null>(null);
   const pointerFocus = useRef(false);
   const lingerTimer = useRef<number | undefined>(undefined);
@@ -461,8 +461,8 @@ export function Slider<T extends SliderValue = number>({
     values.forEach((item, index) => {
       const target = pct(item),
         thumb = thumbs[index]!;
-      if (drag.current?.index === index || goal.current[index] === target) return;
-      goal.current[index] = target;
+      if (drag.current?.index === index || epic.current[index] === target) return;
+      epic.current[index] = target;
       const from = thumb.pos.get() + thumb.lag.get();
       thumb.lag.jump(0);
       thumb.pos.jump(from);
@@ -605,7 +605,7 @@ export function Slider<T extends SliderValue = number>({
       target = pct(next);
     thumb.lag.jump(0);
     thumb.pos.jump(from);
-    goal.current[index] = target;
+    epic.current[index] = target;
     if (reduced) thumb.pos.jump(target);
     else animate(thumb.pos, target, { ...thumbSpring, velocity });
     commit(index, next);
@@ -646,7 +646,7 @@ export function Slider<T extends SliderValue = number>({
     if (next === now) {
       const toward = Math.sign(wanted - now);
       if (toward && !reduced)
-        animate(thumbs[index]!.pos, goal.current[index]!, {
+        animate(thumbs[index]!.pos, epic.current[index]!, {
           ...kickSpring,
           velocity: ((toward * BUMP_PX) / trackWidth()) * 100,
         });

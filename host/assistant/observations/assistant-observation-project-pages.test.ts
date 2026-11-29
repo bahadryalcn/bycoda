@@ -7,7 +7,7 @@ import { AssistantObservationJournal } from "./assistant-observation-journal";
 import { installAssistantObservationProducers } from "./assistant-observation-producers";
 import {
   AssistantObservationProjectPages,
-  collectGoalObservationProjects,
+  collectEpicObservationProjects,
 } from "./assistant-observation-project-pages";
 
 it("covers only delivered unchanged pages for the exact project source and consumer", async () => {
@@ -77,30 +77,30 @@ it("covers only delivered unchanged pages for the exact project source and consu
     expect((await pages.page(emptyScope, 0, emptyId, () => true)).complete).toBe(true);
     await store.db
       .prepare("INSERT INTO goals VALUES(?,?)")
-      .run("goal", JSON.stringify({ projectIds: ["p", "private-project"], title: "private goal" }));
-    const goalScope = { ...scope, source: "goal" as const, consumer: "room:goal" };
-    const proofs = await collectGoalObservationProjects(store, "p");
-    await expect(pages.page(goalScope, 0, undefined, () => true)).rejects.toThrow(
+      .run("goal", JSON.stringify({ projectIds: ["p", "private-project"], title: "private epic" }));
+    const epicScope = { ...scope, source: "goal" as const, consumer: "room:epic" };
+    const proofs = await collectEpicObservationProjects(store, "p");
+    await expect(pages.page(epicScope, 0, undefined, () => true)).rejects.toThrow(
       "scope is unavailable",
     );
     await expect(
-      pages.page(goalScope, 0, undefined, () => true, proofs.slice(0, 1)),
+      pages.page(epicScope, 0, undefined, () => true, proofs.slice(0, 1)),
     ).rejects.toThrow("scope is unavailable");
-    await expect(pages.page(goalScope, 0, undefined, () => false, proofs)).rejects.toThrow(
+    await expect(pages.page(epicScope, 0, undefined, () => false, proofs)).rejects.toThrow(
       "access changed",
     );
-    const goal = await pages.page(goalScope, 0, undefined, () => true, proofs);
-    expect((goal.value as { entries: unknown[] }).entries).toHaveLength(1);
-    expect(JSON.stringify(goal)).not.toContain("private-project");
-    expect(JSON.stringify(goal)).not.toContain("private goal");
-    const goalId = (goal.value as { snapshotId: string }).snapshotId;
-    await expect(pages.delivered(goalScope, goalId, 0, 1, () => false, proofs)).rejects.toThrow(
+    const epic = await pages.page(epicScope, 0, undefined, () => true, proofs);
+    expect((epic.value as { entries: unknown[] }).entries).toHaveLength(1);
+    expect(JSON.stringify(epic)).not.toContain("private-project");
+    expect(JSON.stringify(epic)).not.toContain("private epic");
+    const epicId = (epic.value as { snapshotId: string }).snapshotId;
+    await expect(pages.delivered(epicScope, epicId, 0, 1, () => false, proofs)).rejects.toThrow(
       "access changed",
     );
     await expect(
       pages.delivered(
-        goalScope,
-        goalId,
+        epicScope,
+        epicId,
         0,
         1,
         () => true,
@@ -110,11 +110,11 @@ it("covers only delivered unchanged pages for the exact project source and consu
     await store.db
       .prepare("UPDATE goals SET value=? WHERE id=?")
       .run(JSON.stringify({ projectIds: ["p"], title: "changed" }), "goal");
-    await expect(pages.delivered(goalScope, goalId, 0, 1, () => true, proofs)).rejects.toThrow(
+    await expect(pages.delivered(epicScope, epicId, 0, 1, () => true, proofs)).rejects.toThrow(
       "scope is unavailable",
     );
-    const newProofs = await collectGoalObservationProjects(store, "p");
-    await expect(pages.delivered(goalScope, goalId, 0, 1, () => true, newProofs)).rejects.toThrow(
+    const newProofs = await collectEpicObservationProjects(store, "p");
+    await expect(pages.delivered(epicScope, epicId, 0, 1, () => true, newProofs)).rejects.toThrow(
       "changed",
     );
     await store.db.exec("DROP TRIGGER assistant_observe_tasks_insert");

@@ -19,7 +19,7 @@ type HostCall = {
   args: {
     machineId?: string;
     method?: string;
-    params?: { task?: Record<string, unknown>; goal?: Record<string, unknown> };
+    params?: { task?: Record<string, unknown>; epic?: Record<string, unknown> };
   };
 };
 
@@ -362,7 +362,7 @@ for (const width of [1280, 800])
       await capture("projects-scrolled");
       await allProjects.click();
       await page.keyboard.press("Escape");
-      await openGoals(page);
+      await openEpics(page);
       const epic = page.getByRole("article", { name: "Mobile workspace refresh", exact: true });
       await expect(epic).toBeVisible();
       const details = epic.locator("summary", { hasText: "Details" });
@@ -376,7 +376,7 @@ for (const width of [1280, 800])
       await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
       const epicConfirm = page.getByRole("dialog", { name: "Delete epic", exact: true });
       await epicConfirm.getByRole("button", { name: "Delete", exact: true }).click();
-      await expect(epicConfirm).toContainText("Stop this goal’s running tasks before deleting it.");
+      await expect(epicConfirm).toContainText("Stop this epic’s running tasks before deleting it.");
       await expect(epic).toBeVisible();
       await capture("epic-delete-error");
       await epicConfirm.getByRole("button", { name: "Delete", exact: true }).click();
@@ -429,7 +429,7 @@ for (const width of [1280, 800])
         expect(
           await label.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
         ).toBe(true);
-        const status = page.locator(".goal-card-meta").getByText("Offline", { exact: true });
+        const status = page.locator(".epic-card-meta").getByText("Offline", { exact: true });
         await expect(status).toBeVisible();
         expect(
           await status.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
@@ -449,7 +449,7 @@ for (const width of [1280, 800])
         ).toBe(true);
         await page.getByRole("radio", { name: "Demo data", exact: true }).click();
         await expect(page.getByText("Daily agent time", { exact: true })).toBeVisible();
-        await expect(page.locator(".goal-card-meta")).not.toContainText("Offline");
+        await expect(page.locator(".epic-card-meta")).not.toContainText("Offline");
       });
     }
 for (const width of [1280, 800])
@@ -517,7 +517,7 @@ for (const width of [1280, 800])
         });
         await form.getByRole("button", { name: "Cancel", exact: true }).click();
       }
-      await openGoals(page);
+      await openEpics(page);
       await openEpicSettings(page);
       const settings = formDialog(page, "Edit epic settings");
       await openOptions(settings);
@@ -525,7 +525,7 @@ for (const width of [1280, 800])
       await settings.getByRole("button", { name: "About epic settings" }).click();
       await expect(page.getByText(/Delivery requires approval/)).toBeVisible();
       await page.screenshot({
-        path: `temp/verification/s5/goal-settings-suspended-merge-${width}-${theme}.png`,
+        path: `temp/verification/s5/epic-settings-suspended-merge-${width}-${theme}.png`,
         animations: "disabled",
       });
       await page.keyboard.press("Escape");
@@ -658,24 +658,24 @@ async function openTasks(page: Page, url: string) {
   await page.keyboard.press("Escape");
   const boardView = page.getByRole("radio", { name: "Board view", exact: true });
   if (await boardView.count()) await boardView.check();
-  // boardControls seeds an existing goal through asynchronous Host reads. A
-  // synchronous DOM count can miss it, leaving every existing-goal action hidden.
-  if (new URLSearchParams(url.split("?")[1]).has("boardControls")) await openGoals(page);
+  // boardControls seeds an existing epic through asynchronous Host reads. A
+  // synchronous DOM count can miss it, leaving every existing-epic action hidden.
+  if (new URLSearchParams(url.split("?")[1]).has("boardControls")) await openEpics(page);
 }
 
 /** Epics are board cards or list parent rows; wait for the first one. */
-async function openGoals(page: Page) {
-  await expect(page.locator("[data-goal-status]").first()).toBeVisible();
+async function openEpics(page: Page) {
+  await expect(page.locator("[data-epic-status]").first()).toBeVisible();
 }
 test("worktree creation keeps the active button visible and focused", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 950 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   const form = await start(page, "goal", "?slowOperation=git.worktreeCreate");
-  await fillGoal(form);
+  await fillEpic(form);
   await workspaceChip(form).focus();
   await page.keyboard.press("Enter");
   const workspace = page.getByRole("dialog", { name: "Workspace", exact: true });
-  const branch = workspace.getByPlaceholder("goal/settings", { exact: true });
+  const branch = workspace.getByPlaceholder("epic/settings", { exact: true });
   await branch.fill("ui-feedback");
   const create = workspace.getByRole("button", { name: "Create a separate worktree", exact: true });
   await create.focus();
@@ -714,7 +714,7 @@ for (const kind of ["task", "goal"] as const) {
         theme === "light",
       );
       if (kind === "task") await fillTask(form);
-      else await fillGoal(form);
+      else await fillEpic(form);
       const action = form.getByRole("button", {
         name: kind === "task" ? "Start" : "Plan",
         exact: true,
@@ -1072,7 +1072,7 @@ for (const state of ["finalPending", "finalFailure"] as const) {
         await page.screenshot({
           path: resolve(
             harnessCaptures,
-            `goal-failed-${test.info().project.name}-${width}-${theme}.png`,
+            `epic-failed-${test.info().project.name}-${width}-${theme}.png`,
           ),
           animations: "disabled",
         });
@@ -1084,7 +1084,7 @@ for (const state of ["finalPending", "finalFailure"] as const) {
           await page.evaluate(
             () =>
               (window as any).taskFixtureCalls.filter(
-                (call: any) => call.args.method === "goals.final-review.recheck",
+                (call: any) => call.args.method === "epics.final-review.recheck",
               ).length,
           ),
         ).toBe(1);
@@ -1093,7 +1093,7 @@ for (const state of ["finalPending", "finalFailure"] as const) {
       await page.screenshot({
         path: resolve(
           harnessCaptures,
-          `goal-pending-${state}-${test.info().project.name}-${width}-${theme}.png`,
+          `epic-pending-${state}-${test.info().project.name}-${width}-${theme}.png`,
         ),
         animations: "disabled",
       });
@@ -1233,7 +1233,7 @@ test("search-scoped selection never includes hidden tasks", async ({ page }) => 
   await expect(page.getByText("0 selected", { exact: true })).toBeVisible();
 });
 
-test("compact goal filters retain scope, reset and keyboard menu focus", async ({ page }) => {
+test("compact epic filters retain scope, reset and keyboard menu focus", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openTasks(page, `${fixture}?boardControls&uiFilters`);
@@ -1241,7 +1241,7 @@ test("compact goal filters retain scope, reset and keyboard menu focus", async (
   await filters.focus();
   await page.keyboard.press("Enter");
   const popover = page.getByRole("dialog", { name: "Filter", exact: true });
-  await choose(page, popover.getByRole("button", { name: /^Show epic:/ }), "Settings goal");
+  await choose(page, popover.getByRole("button", { name: /^Show epic:/ }), "Settings epic");
   await expect(filters).toHaveAttribute("aria-expanded", "true");
   await expect(filters.locator("..")).toHaveAttribute("data-filter-active", "");
   await expect(page.getByRole("article", { name: "Independent task", exact: true })).toHaveCount(0);
@@ -1268,7 +1268,7 @@ test("compact goal filters retain scope, reset and keyboard menu focus", async (
 
 for (const width of [390, 768, 1440]) {
   for (const theme of ["light", "dark"]) {
-    test(`existing goal settings at ${width}px in ${theme} theme`, async ({ page }, testInfo) => {
+    test(`existing epic settings at ${width}px in ${theme} theme`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width, height: 800 });
       await page.emulateMedia({ reducedMotion: "reduce" });
       await openTasks(page, `${fixture}?boardControls&renewedApprovalSettings`);
@@ -1295,21 +1295,21 @@ for (const width of [390, 768, 1440]) {
       expect(bounds!.x).toBeGreaterThanOrEqual(0);
       expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
       await page.screenshot({
-        path: testInfo.outputPath("goal-settings.png"),
+        path: testInfo.outputPath("epic-settings.png"),
         animations: "disabled",
       });
       await form.getByRole("button", { name: "Save", exact: true }).click();
       await expect(form).toHaveCount(0);
       const changes = await page.evaluate(() =>
         (window as unknown as { taskFixtureCalls: HostCall[] }).taskFixtureCalls.filter(
-          (call) => call.args.method === "goals.update",
+          (call) => call.args.method === "epics.update",
         ),
       );
       expect(changes).toHaveLength(1);
       expect(changes[0].args).toMatchObject({
         machineId: "machine-local",
         params: {
-          goalId: "controls-goal",
+          epicId: "controls-epic",
           expectedUpdatedAt: 1,
           settings: { autoMerge: true, maxRunningTasks: 3, maxRunMinutes: 30 },
         },
@@ -1319,7 +1319,7 @@ for (const width of [390, 768, 1440]) {
   }
 }
 
-test("execution mode is selectable in task and goal dialogs", async ({ page }, testInfo) => {
+test("execution mode is selectable in task and epic dialogs", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   for (const kind of ["task", "goal"] as const) {
@@ -1343,7 +1343,7 @@ for (const viewport of [
   { width: 925, height: 657 },
   { width: 480, height: 720 },
 ]) {
-  test(`goal dialog menus stay clickable above the dialog at ${viewport.width}px`, async ({
+  test(`epic dialog menus stay clickable above the dialog at ${viewport.width}px`, async ({
     page,
   }) => {
     await page.setViewportSize(viewport);
@@ -1374,7 +1374,7 @@ test("plan composer keeps workspace, later start and concurrency choices togethe
   const form = await start(page, "goal");
   const dialog = page.getByRole("dialog", { name: "New work", exact: true });
   await expect(dialog).toBeVisible();
-  await fillGoal(form);
+  await fillEpic(form);
   // Later saves the plan to start by hand.
   await form.getByRole("radio", { name: "Later", exact: true }).click();
   await form
@@ -1384,15 +1384,15 @@ test("plan composer keeps workspace, later start and concurrency choices togethe
   const workspace = await openWorkspace(page, form);
   await workspace
     .getByRole("textbox", { name: "New integration branch", exact: true })
-    .fill("goal/settings");
+    .fill("epic/settings");
   await expect(save).toBeDisabled();
   await workspace.getByRole("button", { name: "Create a separate worktree", exact: true }).click();
-  await expect(workspaceChip(form)).toContainText("goal/settings");
+  await expect(workspaceChip(form)).toContainText("epic/settings");
   await page.keyboard.press("Escape");
   const screenshots = resolve("temp/verification/2026-10-16-ui-system/W4b-TASKS-captures");
   await mkdir(screenshots, { recursive: true });
   await page.screenshot({
-    path: resolve(screenshots, `goal-dialog-${testInfo.project.name}.png`),
+    path: resolve(screenshots, `epic-dialog-${testInfo.project.name}.png`),
     animations: "disabled",
   });
   await save.click();
@@ -1405,7 +1405,7 @@ test("plan composer keeps workspace, later start and concurrency choices togethe
       targets: {
         "local-project": {
           checkoutCwd: "C:/fixture/local-project-integration",
-          baseBranch: "goal/settings",
+          baseBranch: "epic/settings",
         },
       },
     },
@@ -1448,12 +1448,12 @@ test("board cards support reorder, explicit start and reviewed delivery choices"
   const dialog = page.getByRole("dialog", { name: "Choose delivery target", exact: true });
   await dialog
     .getByRole("textbox", { name: "New integration branch", exact: true })
-    .fill("goal/recovery");
+    .fill("epic/recovery");
   await expect(
     dialog.getByRole("button", { name: "Save delivery target", exact: true }),
   ).toBeDisabled();
   await dialog.getByRole("button", { name: "Create a separate worktree", exact: true }).click();
-  await expect(dialog.getByRole("button", { name: /^Worktree:/ })).toContainText("goal/recovery");
+  await expect(dialog.getByRole("button", { name: /^Worktree:/ })).toContainText("epic/recovery");
   await dialog.getByRole("button", { name: "Save delivery target", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(
@@ -1461,11 +1461,11 @@ test("board cards support reorder, explicit start and reviewed delivery choices"
   ).not.toContainText("uncommitted");
 });
 
-test("a goal lists its created session links", async ({ page }) => {
-  await openTasks(page, `${fixture}?boardControls&goalTasks`);
+test("an epic lists its created session links", async ({ page }) => {
+  await openTasks(page, `${fixture}?boardControls&epicTasks`);
   await taskMenuAction(
     page,
-    page.getByRole("article", { name: "Settings goal", exact: true }),
+    page.getByRole("article", { name: "Settings epic", exact: true }),
     "Task sessions",
   );
   const dialog = page.getByRole("dialog", { name: "Task sessions", exact: true });
@@ -1525,7 +1525,7 @@ async function openDetailDisclosure(detail: Locator) {
 }
 
 async function openEpicSettings(page: Page) {
-  const epic = page.getByRole("article", { name: "Settings goal", exact: true });
+  const epic = page.getByRole("article", { name: "Settings epic", exact: true });
   const edit = epic.getByRole("button", { name: "More actions", exact: true });
   await taskMenuAction(page, epic, "Edit");
   return edit;
@@ -1541,7 +1541,7 @@ async function taskMenuAction(page: Page, card: Locator, name: string) {
 async function mutations(page: Page) {
   return page.evaluate(() =>
     (window as unknown as { taskFixtureCalls: HostCall[] }).taskFixtureCalls.filter(
-      (call) => ["tasks.save", "goals.create", "work.compose"].includes(String(call.args.method)),
+      (call) => ["tasks.save", "epics.create", "work.compose"].includes(String(call.args.method)),
     ),
   );
 }
@@ -1551,7 +1551,7 @@ async function openCreate(page: Page, kind: "task" | "goal") {
     await page.getByRole("menuitem", { name: "New epic", exact: true }).click();
   } else await page.getByRole("button", { name: "New task", exact: true }).click();
 }
-/** A plan is created through work.compose, so a goal run's Host offers it. */
+/** A plan is created through work.compose, so an epic run's Host offers it. */
 async function start(page: Page, kind: "task" | "goal", query = "") {
   const compose = kind === "goal" ? `${query ? "&" : "?"}compose` : "";
   await openTasks(page, fixture + query + compose);
@@ -1567,7 +1567,7 @@ async function fillTask(form: Locator) {
     .getByRole("combobox", { name: "Description", exact: true })
     .fill("Finish the fixture task without stopping.");
 }
-async function fillGoal(form: Locator) {
+async function fillEpic(form: Locator) {
   await form.getByRole("textbox", { name: "Title", exact: true }).fill("Finish the selected projects");
   await form
     .getByRole("combobox", { name: "Description", exact: true })
@@ -1616,13 +1616,13 @@ test("an explicit remote task discovers remote projects and sends the remote pro
   });
 });
 
-test("a goal defaults locally and changing machines clears its projects before remote creation", async ({
+test("an epic defaults locally and changing machines clears its projects before remote creation", async ({
   page,
 }) => {
   const form = await start(page, "goal");
   await expect(machine(form)).toHaveAccessibleName("Machine: This computer");
   await expect(project(form)).toHaveAccessibleName(/local-project/);
-  await fillGoal(form);
+  await fillEpic(form);
   await choose(page, machine(form), "Demo MacBook");
   await choose(page, project(form), "remote-api");
   await expect(project(form)).toHaveAccessibleName(/remote-api/);
@@ -1637,9 +1637,9 @@ test("a goal defaults locally and changing machines clears its projects before r
   });
 });
 
-test("a local goal creates on the local host", async ({ page }) => {
+test("a local epic creates on the local host", async ({ page }) => {
   const form = await start(page, "goal");
-  await fillGoal(form);
+  await fillEpic(form);
   await form.getByRole("button", { name: "Plan", exact: true }).click();
   await expect.poll(() => mutations(page)).toHaveLength(1);
   expect((await mutations(page))[0].args).toMatchObject({
@@ -1695,10 +1695,10 @@ test("project discovery errors have an in-form retry", async ({ page }) => {
   await form.getByRole("button", { name: "Try again", exact: true }).click();
   await expect(form.getByRole("alert")).toHaveCount(0);
   await choose(page, project(form), "remote-api");
-  await expect(form.locator("[data-goal-project]")).toHaveCount(1);
+  await expect(form.locator("[data-epic-project]")).toHaveCount(1);
 });
 
-test("task and goal controls stay inside a narrow viewport", async ({ page }, testInfo) => {
+test("task and epic controls stay inside a narrow viewport", async ({ page }, testInfo) => {
   const screenshots = resolve("temp/verification/2026-10-16-ui-system/W4b-TASKS-captures");
   await mkdir(screenshots, { recursive: true });
   for (const width of [320, 480]) {
@@ -1833,7 +1833,7 @@ test("task details use the narrow panel and retain the desktop board", async ({
   }
 });
 
-for (const method of ["environment.describe", "goals.list"]) {
+for (const method of ["environment.describe", "epics.list"]) {
   test(`local task writes stay usable while remote ${method} is pending`, async ({ page }) => {
     page.on("dialog", (dialog) => dialog.accept());
     await openTasks(page, `${fixture}?slowRemote=${method}&changes`);
@@ -2070,7 +2070,7 @@ test("compact task form keeps advanced choices and long instructions manageable"
 
 for (const width of [1280, 800]) {
   for (const theme of ["light", "dark"]) {
-    test(`inherited execution mode fits task and goal forms at ${width}px ${theme}`, async ({
+    test(`inherited execution mode fits task and epic forms at ${width}px ${theme}`, async ({
       page,
     }, testInfo) => {
       await page.emulateMedia({ reducedMotion: "reduce" });
@@ -2118,7 +2118,7 @@ for (const width of [1280, 800]) {
 
 for (const width of [800, 1280])
   for (const theme of ["light", "dark"]) {
-    test(`goal and empty visual states ${width} ${theme}`, async ({ page }) => {
+    test(`epic and empty visual states ${width} ${theme}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ reducedMotion: "reduce" });
       await openTasks(page, `${fixture}?boardControls`);
@@ -2126,16 +2126,16 @@ for (const width of [800, 1280])
         (light) => document.documentElement.classList.toggle("theme-light", light),
         theme === "light",
       );
-      await mkdir("temp/verification/task-goal-empty-visual", { recursive: true });
-      await openGoals(page);
+      await mkdir("temp/verification/task-epic-empty-visual", { recursive: true });
+      await openEpics(page);
       await page.screenshot({
-        path: `temp/verification/task-goal-empty-visual/${theme}-${width}-goal.png`,
+        path: `temp/verification/task-epic-empty-visual/${theme}-${width}-epic.png`,
         animations: "disabled",
       });
       await page.getByRole("searchbox", { name: "Search tasks" }).fill("fixture-no-such-task-3927");
       await expect(page.getByText("No tasks match your search or filters.")).toBeVisible();
       await page.screenshot({
-        path: `temp/verification/task-goal-empty-visual/${theme}-${width}-empty.png`,
+        path: `temp/verification/task-epic-empty-visual/${theme}-${width}-empty.png`,
         animations: "disabled",
       });
     });
@@ -2222,27 +2222,27 @@ for (const width of [800, 1280]) {
 
 for (const width of [800, 1280])
   for (const theme of ["light", "dark"]) {
-    test(`shared goal session separators ${width} ${theme}`, async ({ page }) => {
+    test(`shared epic session separators ${width} ${theme}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ reducedMotion: "reduce" });
-      await openTasks(page, `${fixture}?boardControls&goalTasks`);
+      await openTasks(page, `${fixture}?boardControls&epicTasks`);
       await page.evaluate(
         (light) => document.documentElement.classList.toggle("theme-light", light),
         theme === "light",
       );
       await taskMenuAction(
         page,
-        page.getByRole("article", { name: "Settings goal", exact: true }),
+        page.getByRole("article", { name: "Settings epic", exact: true }),
         "Task sessions",
       );
       const dialog = page.getByRole("dialog", { name: "Task sessions", exact: true });
-      const rows = dialog.locator(".goal-session-task");
+      const rows = dialog.locator(".epic-session-task");
       await expect(rows).toHaveCount(3);
       await expect(rows.first()).toHaveCSS("border-bottom-width", "1px");
       await expect(rows.last()).toHaveCSS("border-bottom-width", "0px");
       await expect(dialog.getByRole("button", { name: /^Open worker session/ })).toBeVisible();
       await page.screenshot({
-        path: `temp/verification/task-surfaces/goal-sessions-${theme}-${width}.png`,
+        path: `temp/verification/task-surfaces/epic-sessions-${theme}-${width}.png`,
       });
     });
   }
@@ -2286,7 +2286,7 @@ for (const width of [1280, 800])
         animations: "disabled",
       });
       // An epic is a parent row; open, its tasks are indented rows.
-      await listAllProjects("boardControls&uiFilters&goalTasks");
+      await listAllProjects("boardControls&uiFilters&epicTasks");
       const epic = page.locator(".epic-row").first();
       await expect(epic).toBeVisible();
       await expect(epic).toContainText("Epic");

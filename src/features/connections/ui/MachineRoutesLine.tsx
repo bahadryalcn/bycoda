@@ -7,6 +7,7 @@ import { errorText } from "../../../shared/lib/errors";
 import { StatusDot } from "../../../shared/ui/StatusDot";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Button } from "../../../shared/ui/Button";
+import { Badge } from "../../../shared/ui/Badge";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Select } from "../../../shared/ui/Select";
 import { Switch } from "../../../shared/ui/Switch";
@@ -19,6 +20,7 @@ import {
 } from "../model/machineRoutes";
 import type { RemoteMachine } from "../model/protocol";
 import { classifyRemoteError } from "../model/remoteFailure";
+import { sshAddressTitle, type SshAddressField } from "./MachineForm";
 
 export type { RoutePreference };
 
@@ -48,20 +50,25 @@ const sourceLabel = (route: Route, ssh: boolean) =>
         ? t("SSH address")
         : t("Saved address")
       : route.source === "other"
-        ? t("Other address")
+        ? t("Backup address")
         : t("Found by the host");
 
 /** A machine's ways in, in the order a connection tries them, with whether each
  * answers now and which one is in use. The SSH and other address are the
  * owner's own entries and are always tried (Edit changes them); an address the
  * host found can be turned off. The order never moves when a switch changes. */
-export function MachineRoutesLine({ machine }: { machine: RemoteMachine }) {
-  return (
-    <MachineRouteDetails key={`${machine.id}:${JSON.stringify(machine.ssh)}`} machine={machine} />
-  );
+type RouteDetailsProps = {
+  machine: RemoteMachine;
+  onEditAddress?: (field: SshAddressField) => void;
+  busy?: boolean;
+};
+
+export function MachineRoutesLine(props: RouteDetailsProps) {
+  const { machine } = props;
+  return <MachineRouteDetails key={`${machine.id}:${JSON.stringify(machine.ssh)}`} {...props} />;
 }
 
-function MachineRouteDetails({ machine }: { machine: RemoteMachine }) {
+function MachineRouteDetails({ machine, onEditAddress, busy }: RouteDetailsProps) {
   useLocale();
   const ssh = machine.ssh;
   const [routes, setRoutes] = useState<MachineRoutes>();
@@ -114,7 +121,7 @@ function MachineRouteDetails({ machine }: { machine: RemoteMachine }) {
   }, [machine.id, machine.environmentId, key, retry]);
   if (!ssh && !routes) return null;
   // Without the desktop's route store only the saved other address is known.
-  if (!routes)
+  if (!routes && !onEditAddress)
     return (
       <div>
         {loading ? (
@@ -147,17 +154,31 @@ function MachineRouteDetails({ machine }: { machine: RemoteMachine }) {
       disabled,
       prefer,
     })
-      .then(setRoutes)
+      .then((updated) =>
+        setRoutes((previous) => {
+          // The SSH settings response omits account routes. Keep the last confirmed account view.
+          const accountRoutes =
+            previous?.routes.filter(
+              (route) =>
+                route.source === "account" &&
+                !updated.routes.some((updatedRoute) => updatedRoute.address === route.address),
+            ) ?? [];
+          return {
+            ...updated,
+            routes: [...updated.routes, ...accountRoutes],
+            active: accountRoutes.some((route) => route.address === previous?.active)
+              ? previous?.active
+              : updated.active,
+          };
+        }),
+      )
       .catch((reason: unknown) => setError(errorText(reason)))
       .finally(() => setSaving(false));
   };
   const shown = mergeRoutes(machine, routes);
-  const disabled = routes.routes.filter((route) => !route.enabled).map((route) => route.address);
+  const disabled = shown.routes.filter((route) => !route.enabled).map((route) => route.address);
   const toggle = (address: string, on: boolean) =>
-    save(
-      on ? disabled.filter((value) => value !== address) : [...disabled, address],
-      routes.prefer,
-    );
+    save(on ? disabled.filter((value) => value !== address) : [...disabled, address], shown.prefer);
   return (
     <section className="mt-3 flex flex-col gap-2" data-machine-routes aria-label={t("Addresses")}>
       <div className="flex flex-wrap items-end justify-between gap-2">
@@ -168,32 +189,19 @@ function MachineRouteDetails({ machine }: { machine: RemoteMachine }) {
             </Text>
             <InfoPopover label={t("About addresses")}>
               <Text as="p">{t("Tried in this order; the first one that answers is used.")}</Text>
-              {ssh ? (
-                <Text as="p" tone="muted" className="mt-2">
-                  {t("Change the SSH and other address with Edit name and address.")}
-                </Text>
-              ) : null}
             </InfoPopover>
           </div>
         </div>
-        <div className="flex flex-wrap items-end gap-2">
-          {ssh && routes.routes.length > 1 ? (
-            <div className="w-48">
-              <Select
-                label={t("Try first")}
-                fieldSize="sm"
-                value={routes.prefer}
-                disabled={saving}
-                onValueChange={(value) => {
-                  if (!saving) save(disabled, value as RoutePreference);
-                }}
-                options={[
-                  { value: "saved", label: t("SSH address") },
-                  { value: "lan", label: t("Home network") },
-                  { value: "tailscale", label: t("Tailscale") },
-                ]}
-              />
-            </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {ssh && !ssh.alternate && onEditAddress ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy || saving}
+              onClick={() => onEditAddress("alternate")}
+            >
+              {t("Add backup address")}
+            </Button>
           ) : null}
           <Button
             size="sm"
@@ -207,8 +215,14 @@ function MachineRouteDetails({ machine }: { machine: RemoteMachine }) {
       </div>
       <Surface as="ul" padding="none" dividers="pane" className="flex flex-col">
         {shown.routes.map((route) => {
-          const inUse = route.address === routes.active;
+          const inUse = route.address === shown.active;
           const reachable = checks?.[route.address];
+          const field =
+            route.source === "saved"
+              ? "target"
+              : route.source === "other"
+                ? "alternate"
+                : undefined;
           return (
             <li
               key={route.address}
@@ -216,7 +230,7 @@ function MachineRouteDetails({ machine }: { machine: RemoteMachine }) {
               className="flex min-w-0 flex-wrap items-center gap-2 py-2"
             >
               <div className={`min-w-0 flex-1 ${route.enabled ? "" : "opacity-60"}`}>
-                <Text as="div" size="secondary" tone="inherit" family="mono" truncate>
+                <Text as="div" size="secondary" tone="inherit" family="mono" wrap="anywhere">
                   {route.address}
                 </Text>
                 <Text as="div" tone="muted">
@@ -224,15 +238,30 @@ function MachineRouteDetails({ machine }: { machine: RemoteMachine }) {
                 </Text>
               </div>
               <div className="flex shrink-0 items-center gap-2">
-                {inUse ? <StatusDot tone="accent" label={t("In use")} /> : null}
+                {inUse ? (
+                  <Badge size="xs" tone="accent">
+                    {t("In use")}
+                  </Badge>
+                ) : null}
                 {route.enabled && reachable === false ? (
                   <StatusDot tone="warning" label={t("No response")} />
+                ) : null}
+                {ssh && field && onEditAddress ? (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    disabled={busy || saving}
+                    aria-label={sshAddressTitle(field, Boolean(ssh.alternate))}
+                    onClick={() => onEditAddress(field)}
+                  >
+                    {t("Edit")}
+                  </Button>
                 ) : null}
                 {route.source === "reported" ? (
                   <Switch
                     aria-label={t("Use {p0}", { p0: route.address })}
                     checked={route.enabled}
-                    disabled={saving}
+                    disabled={busy || saving}
                     onCheckedChange={(on) => toggle(route.address, on)}
                   />
                 ) : null}
@@ -241,6 +270,24 @@ function MachineRouteDetails({ machine }: { machine: RemoteMachine }) {
           );
         })}
       </Surface>
+      {ssh && routes && routes.routes.length > 1 ? (
+        <div className="w-48">
+          <Select
+            label={t("Try first")}
+            fieldSize="sm"
+            value={routes.prefer}
+            disabled={busy || saving}
+            onValueChange={(value) => {
+              if (!saving) save(disabled, value as RoutePreference);
+            }}
+            options={[
+              { value: "saved", label: t("SSH address") },
+              { value: "lan", label: t("Home network") },
+              { value: "tailscale", label: t("Tailscale") },
+            ]}
+          />
+        </div>
+      ) : null}
       {/* One message at a time; the Check again / Retry button above is the recovery. */}
       {error ? (
         <InlineError details={error}>{t("Could not change this address.")}</InlineError>

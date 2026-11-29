@@ -1,5 +1,5 @@
 import { t } from "../../../shared/i18n";
-import type { HostGoal } from "../../tasks/model/hostGoals";
+import type { HostEpic } from "../../tasks/model/hostEpics";
 import {
   ASSISTANT_PRESENCE_FRESH_MS,
   type AssistantJob,
@@ -11,9 +11,9 @@ import { sameAssistantProjectSet } from "../../../shared/model/assistantProjects
 import { captureAssistantHostRead, type AssistantHostRead } from "./assistantHostRead";
 
 type ApprovalSource = { environmentId: string; projectId: string; jobId: string; title: string };
-export type AssistantGoalApprovalTarget = ApprovalSource & {
+export type AssistantEpicApprovalTarget = ApprovalSource & {
   kind: "goal";
-  goalId: string;
+  epicId: string;
   projectIds?: string[];
   updatedAt: number;
   planIdentity: string;
@@ -27,26 +27,26 @@ export type AssistantSessionApprovalTarget = ApprovalSource & {
   runId: string;
   authorityGeneration?: number;
 };
-export type AssistantApprovalTarget = AssistantGoalApprovalTarget | AssistantSessionApprovalTarget;
+export type AssistantApprovalTarget = AssistantEpicApprovalTarget | AssistantSessionApprovalTarget;
 
-async function goals(owner: AssistantHostRead) {
-  const result = await owner.goals();
+async function epics(owner: AssistantHostRead) {
+  const result = await owner.epics();
   if (!Array.isArray(result)) throw new Error(t("The Host returned no epic list."));
   return result;
 }
-function goalTarget(
-  goal: HostGoal,
+function epicTarget(
+  epic: HostEpic,
   job: AssistantJob,
   environmentId: string,
-): AssistantGoalApprovalTarget | undefined {
+): AssistantEpicApprovalTarget | undefined {
   if (job.kind === "quick") return;
   if (
-    goal.id !== job.goalId ||
-    goal.id !== `assistant-${job.id}` ||
-    goal.status !== "awaiting-approval" ||
-    !goal.plan ||
-    !sameAssistantProjectSet(goal.projectIds, assistantJobProjectIds(job)) ||
-    !Number.isFinite(goal.updatedAt)
+    epic.id !== job.epicId ||
+    epic.id !== `assistant-${job.id}` ||
+    epic.status !== "awaiting-approval" ||
+    !epic.plan ||
+    !sameAssistantProjectSet(epic.projectIds, assistantJobProjectIds(job)) ||
+    !Number.isFinite(epic.updatedAt)
   )
     return;
   return {
@@ -56,9 +56,9 @@ function goalTarget(
     projectIds: assistantJobProjectIds(job),
     jobId: job.id,
     title: job.title,
-    goalId: goal.id,
-    updatedAt: goal.updatedAt,
-    planIdentity: JSON.stringify(goal.plan),
+    epicId: epic.id,
+    updatedAt: epic.updatedAt,
+    planIdentity: JSON.stringify(epic.plan),
   };
 }
 async function sessionTarget(
@@ -104,16 +104,16 @@ export async function findAssistantApprovals(
   const owned = jobs.filter(
     (job) =>
       job.kind !== "quick" &&
-      job.goalId === `assistant-${job.id}` &&
+      job.epicId === `assistant-${job.id}` &&
       !["cancelled", "done"].includes(job.status),
   );
   const targets: AssistantApprovalTarget[] = [];
   let unavailable = 0;
   try {
-    for (const goal of await goals(owner)) {
-      const job = owned.find((job) => job.goalId === goal.id);
+    for (const epic of await epics(owner)) {
+      const job = owned.find((job) => job.epicId === epic.id);
       if (job) {
-        const target = goalTarget(goal, job, environmentId);
+        const target = epicTarget(epic, job, environmentId);
         if (target) targets.push(target);
       }
     }
@@ -158,7 +158,7 @@ export async function verifyAssistantApproval(
       (target.kind === "goal"
         ? job.projectId === target.projectId
         : assistantJobProjectIds(job).includes(target.projectId)) &&
-      job.goalId === `assistant-${job.id}`,
+      job.epicId === `assistant-${job.id}`,
   );
   if (!job || ["cancelled", "done"].includes(job.status))
     throw new Error(t("The linked job changed. Check approvals again."));
@@ -167,8 +167,8 @@ export async function verifyAssistantApproval(
       !sameAssistantProjectSet(target.projectIds ?? [target.projectId], assistantJobProjectIds(job))
     )
       throw new Error(t("The linked job changed. Check approvals again."));
-    const current = (await goals(owner)).find((goal) => goal.id === target.goalId);
-    const next = current ? goalTarget(current, job, target.environmentId) : undefined;
+    const current = (await epics(owner)).find((epic) => epic.id === target.epicId);
+    const next = current ? epicTarget(current, job, target.environmentId) : undefined;
     if (!next || next.updatedAt !== target.updatedAt || next.planIdentity !== target.planIdentity)
       throw new Error(t("The pending plan changed. Check approvals again."));
   } else {

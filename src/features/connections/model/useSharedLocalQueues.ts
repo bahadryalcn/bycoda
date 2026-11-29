@@ -20,13 +20,14 @@ import {
   sameQueueValue,
   SHARED_QUEUE_CAPABILITY,
 } from "./sharedQueue";
-import { desktopQueueClientId, SharedQueueClient } from "./sharedQueueClient";
-import { sweepOrphanQueuePayloads } from "./sharedQueuePayloads";
 import {
-  refreshLiveDesktopInstances,
-  setQueueStorageOwner,
-  sweepQueueStorage,
-} from "./sharedQueueStorage";
+  desktopQueueClientId,
+  pruneDeadWindowQueues,
+  SharedQueueClient,
+} from "./sharedQueueClient";
+import { getAllWindows } from "@tauri-apps/api/window";
+import { sweepOrphanQueuePayloads } from "./sharedQueuePayloads";
+import { purgeLegacyClientStorage } from "./durableClientStore";
 import {
   type Entry,
   takeQueue,
@@ -957,17 +958,25 @@ export function useSharedLocalQueues(
       }
     };
     window.addEventListener("pagehide", releaseAll);
-    // Saved records of closed windows and gone conversations are cleaned once, on the
-    // first idle pass (conversations have loaded by then); a full store runs the same
-    // sweep on demand. It rides the idle interval so an idle window keeps one timer.
+    // Cleaned once, on the first idle pass. It rides the idle interval so an idle window keeps
+    // one timer. Records now live in the durable store, so the old localStorage records are
+    // only purged to free the origin quota (never read), and orphan payloads are pruned.
     let swept = false;
     const timer = setInterval(() => {
       safety = true;
       void tick();
       if (swept) return;
       swept = true;
-      void refreshLiveDesktopInstances(desktopQueueClientId)
-        .then(() => sweepQueueStorage())
+      void Promise.resolve()
+        .then(() => purgeLegacyClientStorage())
+        // Unknown open windows (the lookup fails): nothing is pruned.
+        .then(() =>
+          getAllWindows().then(
+            (windows) => windows.map((window) => window.label),
+            () => undefined,
+          ),
+        )
+        .then((labels) => pruneDeadWindowQueues(labels))
         .then(() => sweepOrphanQueuePayloads())
         .catch((error) => console.warn("Saved queue cleanup failed", error));
     }, IDLE_SYNC_MS);
@@ -1012,10 +1021,6 @@ export function useSharedLocalQueues(
       if (attention) void tick();
     });
     void tick();
-    setQueueStorageOwner({
-      hasSession: (id) => !sessionsRef.current.length || !!sessionById(sessionsRef.current, id),
-      clientId: desktopQueueClientId,
-    });
     return () => {
       stopped = true;
       window.removeEventListener("pagehide", releaseAll);

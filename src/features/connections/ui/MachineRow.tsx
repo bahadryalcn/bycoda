@@ -16,6 +16,7 @@ import {
 import { ConnectionSyncLine } from "./ConnectionSyncLine";
 import { LocalHostModeSwitch } from "./LocalHostModeSwitch";
 import { MachineRoutesLine } from "./MachineRoutesLine";
+import type { SshAddressField } from "./MachineForm";
 import type { MachineProbe } from "./useMachineProbes";
 import { useMachineRouteSummary } from "./useMachineRouteSummary";
 import { isLocalSyncMachine } from "../model/localSync";
@@ -119,6 +120,7 @@ export function MachineRow({
   onUpdateHost,
   onReconnect,
   onPairAgain,
+  onEditAddress,
   onToggleMenu,
   onToggleDetails,
   onSyncNow,
@@ -139,6 +141,7 @@ export function MachineRow({
   onReconnect: () => void;
   /** The machine refused this computer's credential: set it up over SSH again. */
   onPairAgain: () => void;
+  onEditAddress: (field: SshAddressField) => void;
   onToggleMenu: (anchor: HTMLElement) => void;
   onToggleDetails: () => void;
   onSyncNow: () => void;
@@ -233,7 +236,11 @@ export function MachineRow({
             leading="inherit"
             className="connection-details"
           >
-            <MachineRoutesLine machine={machine} />
+            <MachineRoutesLine
+              machine={machine}
+              onEditAddress={onEditAddress}
+              busy={busy || revoking}
+            />
             {machine.ssh?.port ? (
               <Text as="div" size="micro" tone="muted" className="mt-1">
                 {t("SSH port")} <Code tone="primary">{machine.ssh.port}</Code>

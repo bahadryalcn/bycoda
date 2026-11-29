@@ -39,7 +39,7 @@ it("refreshes read-only assistant follow-up metadata and board ETags without rew
     "job",
     JSON.stringify({
       id: "job",
-      goalId: "assistant-job",
+      epicId: "assistant-job",
       projectId: task.projectId,
       projectIds: [task.projectId],
       sessionIds: ["session"],
@@ -231,10 +231,10 @@ it("queues a provably unstarted worker without replaying while execution policy 
   let allowed = true;
   vi.mocked(f.tasks.idle).mockRestore();
   vi.mocked(f.tasks.tick).mockRestore();
-  f.tasks.assistantGoalAdmission = async () => allowed;
+  f.tasks.assistantEpicAdmission = async () => allowed;
   await f.tasks.save(f.input());
   await f.store.db
-    .prepare("UPDATE tasks SET value=json_set(value,'$.goalId','assistant-goal') WHERE id='main'")
+    .prepare("UPDATE tasks SET value=json_set(value,'$.goalId','assistant-epic') WHERE id='main'")
     .run();
   f.engine.beforeProviderTurn = async () => {
     allowed = false;
@@ -263,30 +263,30 @@ it("releases assistant hours and budget holds independently while preserving an 
   const f = await setup();
   await f.tasks.save(f.input());
   await f.store.db
-    .prepare("UPDATE tasks SET value=json_set(value,'$.goalId','assistant-goal') WHERE id='main'")
+    .prepare("UPDATE tasks SET value=json_set(value,'$.goalId','assistant-epic') WHERE id='main'")
     .run();
-  await f.tasks.syncGoalPauseReason("assistant-budget", ["assistant-goal"]);
-  await f.tasks.syncGoalPauseReason("assistant-hours", ["assistant-goal", "historical-goal"]);
+  await f.tasks.syncEpicPauseReason("assistant-budget", ["assistant-epic"]);
+  await f.tasks.syncEpicPauseReason("assistant-hours", ["assistant-epic", "historical-epic"]);
   const transaction = vi.spyOn(f.store, "transaction");
-  await f.tasks.syncGoalPauseReason("assistant-hours", ["assistant-goal", "historical-goal"]);
+  await f.tasks.syncEpicPauseReason("assistant-hours", ["assistant-epic", "historical-epic"]);
   expect(transaction).not.toHaveBeenCalled();
-  await f.tasks.setGoalPaused("assistant-goal", true);
-  await f.tasks.syncGoalPauseReason("assistant-budget", []);
-  await expect(f.tasks.startTask("main")).rejects.toThrow("goal is paused");
+  await f.tasks.setEpicPaused("assistant-epic", true);
+  await f.tasks.syncEpicPauseReason("assistant-budget", []);
+  await expect(f.tasks.startTask("main")).rejects.toThrow("epic is paused");
   transaction.mockClear();
-  await f.tasks.syncGoalPauseReason("assistant-hours", []);
+  await f.tasks.syncEpicPauseReason("assistant-hours", []);
   expect(transaction).toHaveBeenCalledTimes(1);
-  expect(await f.tasks.goalExecutionAllowed("historical-goal")).toBe(true);
+  expect(await f.tasks.epicExecutionAllowed("historical-epic")).toBe(true);
   transaction.mockRestore();
-  await expect(f.tasks.startTask("main")).rejects.toThrow("goal is paused");
+  await expect(f.tasks.startTask("main")).rejects.toThrow("epic is paused");
   expect(
     await f.store.db
       .prepare("SELECT goal_id FROM task_goal_holds WHERE goal_id=?")
-      .get("assistant-goal"),
+      .get("assistant-epic"),
   ).toBeTruthy();
   await f.tasks.tick();
   expect(f.turns).toHaveLength(0);
-  await f.tasks.setGoalPaused("assistant-goal", false);
+  await f.tasks.setEpicPaused("assistant-epic", false);
   await f.tasks.tick();
   await vi.waitFor(() => expect(f.turns).toHaveLength(1));
 });
@@ -364,9 +364,9 @@ it("preserves owner Stop after a task review's real deferred-turn proof", async 
   vi.mocked(f.tasks.idle).mockRestore();
   let allowed = true;
   await f.store.db
-    .prepare("UPDATE tasks SET value=json_set(value,'$.goalId','assistant-goal') WHERE id='main'")
+    .prepare("UPDATE tasks SET value=json_set(value,'$.goalId','assistant-epic') WHERE id='main'")
     .run();
-  f.tasks.assistantGoalAdmission = async () => allowed;
+  f.tasks.assistantEpicAdmission = async () => allowed;
   f.engine.beforeProviderTurn = async () => {
     allowed = false;
     throw new AssistantTurnPolicyDeferredError();
@@ -419,9 +419,9 @@ it("keeps a provably unstarted task reviewer pending while policy is closed", as
   vi.mocked(f.tasks.tick).mockRestore();
   vi.mocked(f.tasks.idle).mockRestore();
   await f.store.db
-    .prepare("UPDATE tasks SET value=json_set(value,'$.goalId','assistant-goal') WHERE id='main'")
+    .prepare("UPDATE tasks SET value=json_set(value,'$.goalId','assistant-epic') WHERE id='main'")
     .run();
-  f.tasks.assistantGoalAdmission = async () => allowed;
+  f.tasks.assistantEpicAdmission = async () => allowed;
   f.engine.beforeProviderTurn = async () => {
     allowed = false;
     throw new AssistantTurnPolicyDeferredError();
@@ -450,22 +450,22 @@ it("keeps a provably unstarted task reviewer pending while policy is closed", as
   await vi.waitFor(() => expect(f.turns).toHaveLength(2), { timeout: 30000 });
   expect((await f.task()).reviewer?.sessionId).not.toBe(before.sessionId);
 });
-it("persists a goal pause and prevents queued or explicit task admission until resumed", async () => {
+it("persists an epic pause and prevents queued or explicit task admission until resumed", async () => {
   const f = await setup();
   await f.tasks.save(f.input());
   await f.store.db
-    .prepare("UPDATE tasks SET value=json_set(value,'$.goalId','assistant-goal') WHERE id='main'")
+    .prepare("UPDATE tasks SET value=json_set(value,'$.goalId','assistant-epic') WHERE id='main'")
     .run();
-  await f.tasks.setGoalPaused("assistant-goal", true);
+  await f.tasks.setEpicPaused("assistant-epic", true);
   expect(
     await f.store.db
       .prepare("SELECT goal_id FROM task_goal_holds WHERE goal_id=?")
-      .get("assistant-goal"),
+      .get("assistant-epic"),
   ).toBeTruthy();
   await f.tasks.tick();
   expect(f.turns).toHaveLength(0);
-  await expect(f.tasks.startTask("main")).rejects.toThrow("goal is paused");
-  await f.tasks.setGoalPaused("assistant-goal", false);
+  await expect(f.tasks.startTask("main")).rejects.toThrow("epic is paused");
+  await f.tasks.setEpicPaused("assistant-epic", false);
   await f.tasks.tick();
   await vi.waitFor(() => expect(f.turns).toHaveLength(1));
 });
@@ -1398,7 +1398,7 @@ describe("explicit task workspaces and owner controls", () => {
     expect(await tasks.changeEtag()).not.toBe(rolledBackTag);
     expect((await tasks.get(base.id))?.status).toBe("review");
   });
-  it("never reuses rolled-back owner or goal-index rows when a DB revision is reused", async () => {
+  it("never reuses rolled-back owner or epic-index rows when a DB revision is reused", async () => {
     const { tasks, input, store } = await setup();
     const base = await tasks.save(input({ status: "todo" }));
     await tasks.list();
@@ -1505,18 +1505,18 @@ describe("explicit task workspaces and owner controls", () => {
       const { addRepo, review, tasks } = await setup();
       const repo = await addRepo("selected");
       const integration = join(repo.cwd, "..", "integration");
-      git(repo.cwd, "worktree", "add", "-q", "-b", "goal/settings", integration, "HEAD");
+      git(repo.cwd, "worktree", "add", "-q", "-b", "epic/settings", integration, "HEAD");
       writeFileSync(join(repo.cwd, "file.txt"), "owner work\n");
       const before = git(repo.cwd, "status", "--porcelain");
       const result = await review(
         {
           projectId: repo.id,
-          workspace: { checkoutCwd: integration, baseBranch: "goal/settings" },
+          workspace: { checkoutCwd: integration, baseBranch: "epic/settings" },
         },
         { "result.txt": "task result\n" },
       );
       expect(result).toMatchObject({
-        baseBranch: "goal/settings",
+        baseBranch: "epic/settings",
         deliveryCwd: integration,
         status: "review",
       });
@@ -1542,10 +1542,10 @@ describe("explicit task workspaces and owner controls", () => {
       const { addRepo, review, tasks } = await setup();
       const repo = await addRepo("removed-target");
       const checkout = join(repo.cwd, "..", "temporary-target");
-      git(repo.cwd, "worktree", "add", "-q", "-b", "goal/temporary", checkout, "HEAD");
+      git(repo.cwd, "worktree", "add", "-q", "-b", "epic/temporary", checkout, "HEAD");
       const result = await review({
         projectId: repo.id,
-        workspace: { checkoutCwd: checkout, baseBranch: "goal/temporary" },
+        workspace: { checkoutCwd: checkout, baseBranch: "epic/temporary" },
       });
       git(repo.cwd, "worktree", "remove", checkout);
       await expect(tasks.move(result.id, "done")).rejects.toThrow(/review|approval|plan/i);
@@ -1766,7 +1766,7 @@ describe("explicit task workspaces and owner controls", () => {
       tick.mockRestore();
     }
   });
-  it("retargets a reviewed goal result and its pending tasks without rerunning", async () => {
+  it("retargets a reviewed epic result and its pending tasks without rerunning", async () => {
     const { addRepo, review, tasks, input, store, turns, approve } = await setup();
     const repo = await addRepo("retarget");
     await store.db.exec(
@@ -1776,18 +1776,18 @@ describe("explicit task workspaces and owner controls", () => {
       .prepare("INSERT INTO goals VALUES (?,?)")
       .run("goal", JSON.stringify({ id: "goal", status: "running" }));
     const reviewed = await review(
-      { projectId: repo.id, goalId: "goal" },
+      { projectId: repo.id, epicId: "goal" },
       { "result.txt": "delivered\n" },
     );
     await tasks.save(
-      input({ id: "next", projectId: repo.id, goalId: "goal", dependsOn: [reviewed.id] }),
+      input({ id: "next", projectId: repo.id, epicId: "goal", dependsOn: [reviewed.id] }),
     );
     writeFileSync(join(repo.cwd, "file.txt"), "ongoing owner edits\n");
     const checkout = join(repo.cwd, "..", "delivery");
-    git(repo.cwd, "worktree", "add", "-q", "-b", "goal/delivery", checkout, "HEAD");
+    git(repo.cwd, "worktree", "add", "-q", "-b", "epic/delivery", checkout, "HEAD");
     await tasks.retarget(
       reviewed.id,
-      { checkoutCwd: checkout, baseBranch: "goal/delivery" },
+      { checkoutCwd: checkout, baseBranch: "epic/delivery" },
       undefined,
       { ownerId: "test-owner", authorizationId: "transport-proof" },
     );
@@ -1797,7 +1797,7 @@ describe("explicit task workspaces and owner controls", () => {
     await tasks.tick();
     expect(await tasks.get("next")).toMatchObject({
       status: "running",
-      baseBranch: "goal/delivery",
+      baseBranch: "epic/delivery",
     });
     expect(readFileSync(join((await tasks.get("next"))!.worktreeCwd!, "result.txt"), "utf8")).toBe(
       "delivered\n",
@@ -1968,7 +1968,7 @@ describe("host tasks", () => {
     expect((await tasks.get("child"))?.status).toBe("running");
     expect(turns).toHaveLength(1);
   });
-  it("invalidates the goal task index after saves and deletion", async () => {
+  it("invalidates the epic task index after saves and deletion", async () => {
     const { tasks, input } = await setup();
     const empty = await tasks.taskIndex();
     expect(await tasks.taskIndex()).toBe(empty);
@@ -3344,19 +3344,19 @@ describe("task verification", () => {
   });
   it("corrects review failures of conversation-created tasks", async () => {
     const { reviewing, task, finish } = await setup();
-    // Agent-tool defaults: no continuation, no automatic delivery, no goal.
+    // Agent-tool defaults: no continuation, no automatic delivery, no epic.
     const verifying = await reviewing({ autoMerge: false, continueUntilDone: false });
     await finish(verifying.reviewer!.sessionId!, "VERDICT: FAIL - Friday is missing.");
     expect(await task()).toMatchObject({ status: "running", repairAttempts: 1 });
     expect((await task()).autoMerge).toBeUndefined();
     expect((await task()).deliveryRequested).toBeUndefined();
   });
-  it("repairs goal work on its existing branch, keeps dependents waiting, then delivers", async () => {
+  it("repairs epic work on its existing branch, keeps dependents waiting, then delivers", async () => {
     const { tasks, input, reviewing, task, turns, finish, addRepo } = await setup();
     const repo = await addRepo("repair");
     const original = await reviewing({
       projectId: repo.id,
-      goalId: "goal",
+      epicId: "goal",
       autoMerge: true,
     });
     await tasks.save(input({ id: "dependent", projectId: repo.id, dependsOn: ["main"] }));
@@ -3381,7 +3381,7 @@ describe("task verification", () => {
   });
   it("finishes with owner notices instead of blocking after the correction limit", async () => {
     const { tasks, store, engine, clock, reviewing, task, finish, turns } = await setup();
-    await reviewing({ goalId: "goal" });
+    await reviewing({ epicId: "goal" });
     for (let attempt = 1; attempt <= MAX_REPAIR_ATTEMPTS; attempt++) {
       await finish((await task()).reviewer!.sessionId!, `VERDICT: FAIL - Missing item ${attempt}.`);
       expect(await task()).toMatchObject({
@@ -3429,7 +3429,7 @@ describe("task verification", () => {
   it("still hands legacy blocked work to one independent worker", async () => {
     const { tasks, store, engine, clock, reviewing, legacyFailedReview, task, finish } =
       await setup();
-    await reviewing({ goalId: "goal" });
+    await reviewing({ epicId: "goal" });
     await legacyFailedReview("VERDICT: FAIL - Friday is still missing.");
     expect((await task()).status).toBe("blocked");
     const previousSession = (await task()).sessionId;
@@ -3749,9 +3749,9 @@ describe("task verification", () => {
     },
     SHELL_TEST_MS,
   );
-  it("holds takeover for daily limits and respects cancelled goals", async () => {
+  it("holds takeover for daily limits and respects cancelled epics", async () => {
     const { reviewing, legacyFailedReview, tasks, task, store, clock } = await setup();
-    await reviewing({ goalId: "goal" });
+    await reviewing({ epicId: "goal" });
     await legacyFailedReview(
       '```json\n{"reviewNotes":[{"finding":"Need device evidence.","category":"external","suggestion":"Provide a device for the required test."}]}\n```\nVERDICT: FAIL - Evidence missing.',
     );
@@ -3774,7 +3774,7 @@ describe("task verification", () => {
   });
   it("finishes unchanged findings after a correction and records both worker outcomes", async () => {
     const { reviewing, task, finish, tasks, store, engine, clock } = await setup();
-    await reviewing({ goalId: "goal" });
+    await reviewing({ epicId: "goal" });
     await finish((await task()).reviewer!.sessionId!, "VERDICT: FAIL - Friday is missing.");
     await finish(
       (await task()).sessionId!,
@@ -3803,7 +3803,7 @@ describe("task verification", () => {
   });
   it("finishes external-only acceptance with owner notices instead of retrying", async () => {
     const { reviewing, task, finish, tasks, input } = await setup();
-    await reviewing({ goalId: "goal", autoMerge: true });
+    await reviewing({ epicId: "goal", autoMerge: true });
     await tasks.save(input({ id: "dependent", dependsOn: ["main"] }));
     await tasks.save(input({ id: "independent" }));
     await finish(
@@ -3830,7 +3830,7 @@ describe("task verification", () => {
   });
   it("still repairs code defects when the review also requires external acceptance", async () => {
     const { reviewing, task, finish } = await setup();
-    await reviewing({ goalId: "goal" });
+    await reviewing({ epicId: "goal" });
     await finish(
       (await task()).reviewer!.sessionId!,
       '```json\n{"reviewNotes":[{"finding":"Reset is broken."},{"finding":"TalkBack acceptance missing.","category":"external","suggestion":"Test on Android."}]}\n```\nVERDICT: FAIL - Reset is broken.',
@@ -3911,10 +3911,10 @@ describe("task verification", () => {
     );
   });
   it.each(["runtime failure", "owner stop"])(
-    "does not auto-repair a goal review with %s",
+    "does not auto-repair an epic review with %s",
     async (failure) => {
       const { tasks, reviewing, task, turns, settled, advance } = await setup();
-      const original = await reviewing({ goalId: "goal" });
+      const original = await reviewing({ epicId: "goal" });
       if (failure === "owner stop") {
         await tasks.move("main", "blocked");
         await settled(original.reviewer!.sessionId!);
@@ -3928,26 +3928,26 @@ describe("task verification", () => {
       expect((await task()).repairAttempts).toBeUndefined();
     },
   );
-  it("recovers a legacy goal review failure once and refuses a stopped task", async () => {
+  it("recovers a legacy epic review failure once and refuses a stopped task", async () => {
     const { tasks, store, reviewing, legacyFailedReview, task } = await setup();
     await reviewing();
     await legacyFailedReview("VERDICT: FAIL - Friday is missing.");
-    const takeover = { ...(await task()), goalId: "goal" };
+    const takeover = { ...(await task()), epicId: "goal" };
     await store.db
       .prepare("UPDATE tasks SET value=? WHERE id=?")
       .run(JSON.stringify(takeover), "main");
     // A task with a worker is recovered by the independent takeover scheduler.
-    expect((await tasks.recoverGoalReview("main", "goal"))!.status).toBe("blocked");
+    expect((await tasks.recoverEpicReview("main", "goal"))!.status).toBe("blocked");
     const legacy = { ...takeover, sessionId: undefined };
     await store.db
       .prepare("UPDATE tasks SET value=? WHERE id=?")
       .run(JSON.stringify(legacy), "main");
-    expect((await tasks.recoverGoalReview("main", "other"))!.status).toBe("blocked");
-    expect(await tasks.recoverGoalReview("main", "goal")).toMatchObject({
+    expect((await tasks.recoverEpicReview("main", "other"))!.status).toBe("blocked");
+    expect(await tasks.recoverEpicReview("main", "goal")).toMatchObject({
       status: "queued",
       repairAttempts: 1,
     });
-    expect((await tasks.recoverGoalReview("main", "goal"))!.repairAttempts).toBe(1);
+    expect((await tasks.recoverEpicReview("main", "goal"))!.repairAttempts).toBe(1);
     await store.db.prepare("UPDATE tasks SET value=? WHERE id=?").run(
       JSON.stringify({
         ...legacy,
@@ -3956,7 +3956,7 @@ describe("task verification", () => {
       }),
       "main",
     );
-    expect((await tasks.recoverGoalReview("main", "goal"))!.status).toBe("blocked");
+    expect((await tasks.recoverEpicReview("main", "goal"))!.status).toBe("blocked");
   });
   it("persists review notes across corrections, read updates and successful verification", async () => {
     const { tasks, store, engine, clock, reviewing, task, turns, finish } = await setup();
@@ -4032,11 +4032,11 @@ describe("task verification", () => {
     expect((await tasks.get("main"))!.updatedAt).toBe(legacy.updatedAt);
   });
   it(
-    "automatically corrects a goal check failure with the command output",
+    "automatically corrects an epic check failure with the command output",
     async () => {
       const { run, task, turns, finish } = await setup();
       const original = await run({
-        goalId: "goal",
+        epicId: "goal",
         review: false,
         verifyCommand: 'node -e "console.log(123456); process.exit(1)"',
       });

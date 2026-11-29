@@ -435,12 +435,12 @@ describe("HostSprints", () => {
       }),
     ).rejects.toThrow("scoped snapshot");
   });
-  it("inherits goal context only for newly discovered tasks inside sprint project scope", async () => {
+  it("inherits epic context only for newly discovered tasks inside sprint project scope", async () => {
     const { sprints, input, task } = await setup();
     await sprints.create(input);
-    await sprints.setGoalContext({
+    await sprints.setEpicContext({
       environmentId: "pc",
-      goalId: "goal",
+      epicId: "goal",
       sprintId: "one",
       requestId: "context",
       expectedRevision: 0,
@@ -456,7 +456,7 @@ describe("HostSprints", () => {
           status: "todo",
           deleted: false,
           effectiveAt: 1100,
-          task: { ...task("generated", "a"), goalId: "goal" },
+          task: { ...task("generated", "a"), epicId: "goal" },
         },
       ],
     });
@@ -475,7 +475,7 @@ describe("HostSprints", () => {
       }),
     ).rejects.toThrow("supported story point");
   });
-  it("reconciles goal context creation races without overriding explicit backlog decisions", async () => {
+  it("reconciles epic context creation races without overriding explicit backlog decisions", async () => {
     const { sprints, input, task } = await setup();
     await sprints.create(input);
     await sprints.ingest({
@@ -489,13 +489,13 @@ describe("HostSprints", () => {
           status: "todo",
           effectiveAt: 1000,
           deleted: false,
-          task: { ...task("race", "a"), goalId: "late-context" },
+          task: { ...task("race", "a"), epicId: "late-context" },
         },
       ],
     });
-    await sprints.setGoalContext({
+    await sprints.setEpicContext({
       environmentId: "pc",
-      goalId: "late-context",
+      epicId: "late-context",
       sprintId: "one",
       requestId: "late",
       expectedRevision: 0,
@@ -511,9 +511,9 @@ describe("HostSprints", () => {
       requestId: "explicit-backlog",
       expectedRevision: 1,
     });
-    await sprints.setGoalContext({
+    await sprints.setEpicContext({
       environmentId: "pc",
-      goalId: "late-context",
+      epicId: "late-context",
       sprintId: "one",
       requestId: "again",
       expectedRevision: 1,
@@ -529,10 +529,10 @@ describe("HostSprints", () => {
       projects: [{ ...input.projects[0], environmentId: store.environmentId }],
       projectCapacities: {},
     });
-    const context = (goalId: string, requestId: string) =>
-      sprints.setGoalContext({
+    const context = (epicId: string, requestId: string) =>
+      sprints.setEpicContext({
         environmentId: store.environmentId,
-        goalId,
+        epicId,
         sprintId: "one",
         requestId,
         expectedRevision: 0,
@@ -540,13 +540,13 @@ describe("HostSprints", () => {
     await context("gone", "gone-context");
     await context("kept", "kept-context");
     const earlier: string[] = [];
-    const goals: { onDelete?: (goal: { id: string }) => void } = {
-      onDelete: (goal) => earlier.push(goal.id),
+    const epics: { onDelete?: (epic: { id: string }) => void } = {
+      onDelete: (epic) => earlier.push(epic.id),
     };
-    sprints.bindGoals(goals);
-    goals.onDelete!({ id: "gone" });
+    sprints.bindEpics(epics);
+    epics.onDelete!({ id: "gone" });
     await expect
-      .poll(async () => (await sprints.list()).contexts?.map((item) => item.goalId))
+      .poll(async () => (await sprints.list()).contexts?.map((item) => item.epicId))
       .toEqual(["kept"]);
     expect(earlier).toEqual(["gone"]);
     // A recreated epic with the same identity starts a fresh context revision.
@@ -760,9 +760,9 @@ describe("HostSprints", () => {
     const { sprints, input, task } = await setup();
     await sprints.create(input);
     await sprints.create({ ...input, id: "two", requestId: "create-two" });
-    await sprints.setGoalContext({
+    await sprints.setEpicContext({
       environmentId: "pc",
-      goalId: "epic",
+      epicId: "epic",
       sprintId: "one",
       requestId: "context-one",
       expectedRevision: 0,
@@ -778,7 +778,7 @@ describe("HostSprints", () => {
           status: "todo",
           deleted: false,
           effectiveAt: 1100,
-          task: { ...task("open", "a"), goalId: "epic" },
+          task: { ...task("open", "a"), epicId: "epic" },
         },
         {
           sequence: 2,
@@ -787,13 +787,13 @@ describe("HostSprints", () => {
           status: "done",
           deleted: false,
           effectiveAt: 1100,
-          task: { ...task("finished", "a", "done"), goalId: "epic" },
+          task: { ...task("finished", "a", "done"), epicId: "epic" },
         },
       ],
     });
-    await sprints.setGoalContext({
+    await sprints.setEpicContext({
       environmentId: "pc",
-      goalId: "epic",
+      epicId: "epic",
       sprintId: "two",
       requestId: "context-two",
       expectedRevision: 1,
@@ -802,9 +802,9 @@ describe("HostSprints", () => {
       (await sprints.list()).planning.find((item) => item.taskId === taskId)?.sprintId;
     expect(await sprintOf("open")).toBe("two");
     expect(await sprintOf("finished")).toBe("one");
-    await sprints.setGoalContext({
+    await sprints.setEpicContext({
       environmentId: "pc",
-      goalId: "epic",
+      epicId: "epic",
       sprintId: null,
       requestId: "context-none",
       expectedRevision: 2,

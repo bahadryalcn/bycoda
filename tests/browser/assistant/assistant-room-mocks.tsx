@@ -262,7 +262,7 @@ export const snapshot: AssistantSnapshot = {
       request: "Improve session recovery and check cancellation",
       projectId: "one",
       status: "running",
-      goalId: "goal-one",
+      epicId: "epic-one",
       taskIds: ["task-one", "task-two"],
       sessionIds: ["session-one", "session-compact"],
       progress: { done: 2, total: 4 },
@@ -280,7 +280,7 @@ export const snapshot: AssistantSnapshot = {
       request: "Prepare the release notes",
       projectId: "one",
       status: "waiting",
-      goalId: "goal-two",
+      epicId: "epic-two",
       taskIds: ["task-three"],
       sessionIds: ["session-two"],
       progress: { done: 1, total: 2 },
@@ -438,7 +438,7 @@ let deletionUncertain = false;
 const deletedFixtureJobs = new Map<string, AssistantSnapshot["jobs"][number]>();
 if (deletionFixture) {
   snapshot.jobs = snapshot.jobs.slice(0, 1);
-  snapshot.jobs[0].goalId = `assistant-${snapshot.jobs[0].id}`;
+  snapshot.jobs[0].epicId = `assistant-${snapshot.jobs[0].id}`;
 }
 let uncertainJobSaved = false;
 let uncertainNoteSaved = false;
@@ -568,7 +568,7 @@ if (briefingFixture) {
   if (new URLSearchParams(location.search).has("language-unknown"))
     snapshot.lastSpokenLanguage = null;
   snapshot.jobs.forEach((job) => {
-    job.goalId = `assistant-${job.id}`;
+    job.epicId = `assistant-${job.id}`;
   });
   snapshot.automaticPresence = {
     state: "present",
@@ -836,7 +836,7 @@ export async function hostToolRequest(
   if (realControls)
     ((window as any).__setupRequests ??= []).push(structuredClone({ method: _method, input }));
   if (_method === "environment.describe") return { environmentId: "fixture-local-host" };
-  if (_method === "goals.list")
+  if (_method === "epics.list")
     return briefingFixture
       ? [
           ...(new URLSearchParams(location.search).has("multi-approvals")
@@ -1047,7 +1047,7 @@ export async function hostToolRequest(
       const saved = snapshot.jobs.find((job) => job.idempotencyKey === input.idempotencyKey);
       if (saved) return { job: saved };
       if (input.kind === "quick" && input.quickAction.kind === "automation") {
-        const { goalId: _goal, ...base } = snapshot.jobs[0];
+        const { epicId: _goal, ...base } = snapshot.jobs[0];
         const prior = snapshot.jobs.find((job) => job.idempotencyKey === input.idempotencyKey);
         if (prior) return { job: prior };
         document.body.dataset.automationCreates = String(
@@ -1098,7 +1098,7 @@ export async function hostToolRequest(
         document.body.dataset.quickCreates = String(
           Number(document.body.dataset.quickCreates ?? 0) + 1,
         );
-        const { goalId: _goal, ...base } = snapshot.jobs[0];
+        const { epicId: _goal, ...base } = snapshot.jobs[0];
         const noteId = `note-${input.idempotencyKey}`;
         const job = {
           ...base,
@@ -1144,7 +1144,7 @@ export async function hostToolRequest(
         projectId: input.projectId,
         projectIds: input.projectIds ?? [input.projectId],
         status: "queued" as const,
-        goalId: undefined,
+        epicId: undefined,
         taskIds: [],
         sessionIds: [],
         progress: { done: 0, total: 0 },
@@ -1387,7 +1387,7 @@ export async function hostToolRequest(
           jobId: job.id,
           jobVersion: job.version,
           sourceToken: "a".repeat(64),
-          goalId: job.goalId,
+          epicId: job.epicId,
           projectIds: [job.projectId],
           tasks: [
             {
@@ -1558,7 +1558,7 @@ export async function captureAssistantHostRead(expectedEnvironmentId?: string) {
     automations: async () => fixtureAutomations,
     snapshot: async () => structuredClone(snapshot),
     projects: async () => (await hostToolRequest("", "", "", { op: "projects.list" })).projects,
-    goals: async () => hostToolRequest("", "", "goals.list", {}),
+    epics: async () => hostToolRequest("", "", "epics.list", {}),
     session: async (sessionId: string) =>
       hostToolRequest("", "", "sessions.get", { sessionId, preview: true, summary: true }),
   };

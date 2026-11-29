@@ -5,11 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { withQueryClient } from "../../../../tests/browser/support/queryTest";
 import type { RemoteMachine } from "../../connections/model/protocol";
 import type { MachineResult } from "../../automations/model/machineResults";
-import type { BoardGoal } from "./goalClient";
+import type { BoardEpic } from "./epicClient";
 import type { MachineLimits } from "./settingsClient";
 import type { BoardSteward } from "./stewardClient";
 import type { BoardTask } from "./taskClient";
-import { HOST_GOALS } from "./hostGoals";
+import { HOST_EPICS } from "./hostEpics";
 import { HOST_SETTINGS } from "./hostSettings";
 import { HOST_STEWARDS } from "./hostStewards";
 import { HOST_TASKS, HOST_TASKS_TODO } from "./hostTasks";
@@ -23,8 +23,8 @@ const mocks = vi.hoisted(() => ({
   projects: vi.fn(),
   listTasks: vi.fn(),
   rememberTasks: vi.fn(),
-  listGoals: vi.fn(),
-  rememberGoal: vi.fn(),
+  listEpics: vi.fn(),
+  rememberEpic: vi.fn(),
   listStewards: vi.fn(),
   rememberSteward: vi.fn(),
   listLimits: vi.fn(),
@@ -41,10 +41,10 @@ vi.mock("./taskClient", async (original) => ({
   rememberBoardTasks: mocks.rememberTasks,
   subscribeBoardTaskChanges: () => () => {},
 }));
-vi.mock("./goalClient", async (original) => ({
-  ...(await original<typeof import("./goalClient")>()),
-  listBoardGoalResults: mocks.listGoals,
-  rememberBoardGoal: mocks.rememberGoal,
+vi.mock("./epicClient", async (original) => ({
+  ...(await original<typeof import("./epicClient")>()),
+  listBoardEpicResults: mocks.listEpics,
+  rememberBoardEpic: mocks.rememberEpic,
 }));
 vi.mock("./stewardClient", async (original) => ({
   ...(await original<typeof import("./stewardClient")>()),
@@ -97,8 +97,8 @@ const task = (id: string, machineId: string, title = id): BoardTask =>
     machineName: `Host ${machineId}`,
     cwd: "/project",
   }) as BoardTask;
-const goal = (id: string, machineId: string, title = id): BoardGoal =>
-  ({ id, title, machineId, machineName: `Host ${machineId}` }) as BoardGoal;
+const epic = (id: string, machineId: string, title = id): BoardEpic =>
+  ({ id, title, machineId, machineName: `Host ${machineId}` }) as BoardEpic;
 const steward = (id: string, machineId: string, title = id): BoardSteward =>
   ({ id, title, machineId, machineName: `Host ${machineId}` }) as BoardSteward;
 const limits = (machineId: string, dailyMinutes: number): MachineLimits =>
@@ -121,13 +121,13 @@ const result = <T>(machineId: string, data: T[]): MachineResult<T> => ({
 const world = {
   machines: [] as RemoteMachine[],
   tasks: {} as Record<string, BoardTask[]>,
-  goals: {} as Record<string, BoardGoal[]>,
+  epics: {} as Record<string, BoardEpic[]>,
   stewards: {} as Record<string, BoardSteward[]>,
   limits: {} as Record<string, MachineLimits>,
 };
 /** A read that is held in flight until the test releases it with an (older) answer. */
 type Hold = { promise: Promise<unknown>; resolve: (value: unknown) => void };
-const holds: Partial<Record<"tasks" | "goals" | "stewards" | "limits", Hold>> = {};
+const holds: Partial<Record<"tasks" | "epics" | "stewards" | "limits", Hold>> = {};
 function hold(kind: keyof typeof holds): Hold {
   let resolve!: (value: unknown) => void;
   const promise = new Promise<unknown>((done) => (resolve = done));
@@ -150,7 +150,7 @@ beforeEach(async () => {
   Object.assign(world, {
     machines: [machine("a")],
     tasks: { a: [task("t1", "a", "Old title")] },
-    goals: { a: [goal("g1", "a", "Old goal")] },
+    epics: { a: [epic("g1", "a", "Old epic")] },
     stewards: { a: [steward("s1", "a", "Old steward")] },
     limits: { a: limits("a", 60) },
   });
@@ -163,7 +163,7 @@ beforeEach(async () => {
   mocks.capabilities.mockResolvedValue([
     HOST_TASKS,
     HOST_TASKS_TODO,
-    HOST_GOALS,
+    HOST_EPICS,
     HOST_STEWARDS,
     HOST_SETTINGS,
   ]);
@@ -173,7 +173,7 @@ beforeEach(async () => {
       (take(kind) as Promise<MachineResult<T>[]> | undefined) ??
       machines.map((entry) => result(entry.id, store[entry.id] ?? []));
   mocks.listTasks.mockImplementation((machines) => pick(world.tasks, "tasks")(machines));
-  mocks.listGoals.mockImplementation((machines) => pick(world.goals, "goals")(machines));
+  mocks.listEpics.mockImplementation((machines) => pick(world.epics, "epics")(machines));
   mocks.listStewards.mockImplementation((machines) => pick(world.stewards, "stewards")(machines));
   mocks.listLimits.mockImplementation(
     async (machines: RemoteMachine[]) =>
@@ -312,26 +312,26 @@ describe("useTaskBoardQueries confirmed writers", () => {
     expect(titles(latest.board.tasks)).toEqual(["Old title"]);
   });
 
-  it("putGoal and removeGoal win over a goals read that started earlier", async () => {
+  it("putEpic and removeEpic win over an epics read that started earlier", async () => {
     await mount();
-    await until(() => latest.board.goals.length === 1);
+    await until(() => latest.board.epics.length === 1);
 
-    const saving = await refreshWithHeldRead("goals");
-    await act(async () => latest.putGoal(goal("g1", "a", "Confirmed goal")));
-    expect(titles(latest.board.goals)).toEqual(["Confirmed goal"]);
-    expect(mocks.rememberGoal).toHaveBeenCalledWith(expect.objectContaining({ id: "g1" }));
-    await saving.release([result("a", [goal("g1", "a", "Old goal")])]);
-    expect(titles(latest.board.goals)).toEqual(["Confirmed goal"]);
+    const saving = await refreshWithHeldRead("epics");
+    await act(async () => latest.putEpic(epic("g1", "a", "Confirmed epic")));
+    expect(titles(latest.board.epics)).toEqual(["Confirmed epic"]);
+    expect(mocks.rememberEpic).toHaveBeenCalledWith(expect.objectContaining({ id: "g1" }));
+    await saving.release([result("a", [epic("g1", "a", "Old epic")])]);
+    expect(titles(latest.board.epics)).toEqual(["Confirmed epic"]);
 
-    const removing = await refreshWithHeldRead("goals");
-    await act(async () => latest.removeGoal(goal("g1", "a")));
-    expect(latest.board.goals).toEqual([]);
-    expect(mocks.rememberGoal).toHaveBeenLastCalledWith(
+    const removing = await refreshWithHeldRead("epics");
+    await act(async () => latest.removeEpic(epic("g1", "a")));
+    expect(latest.board.epics).toEqual([]);
+    expect(mocks.rememberEpic).toHaveBeenLastCalledWith(
       expect.objectContaining({ id: "g1" }),
       true,
     );
-    await removing.release([result("a", [goal("g1", "a", "Confirmed goal")])]);
-    expect(latest.board.goals).toEqual([]);
+    await removing.release([result("a", [epic("g1", "a", "Confirmed epic")])]);
+    expect(latest.board.epics).toEqual([]);
   });
 
   it("putSteward wins over a stewards read that started earlier", async () => {
@@ -390,7 +390,7 @@ it("keeps a saved local planning authority for an initially selected legacy remo
   mocks.capabilities.mockImplementation(async (entry: RemoteMachine) => [
     HOST_TASKS,
     HOST_TASKS_TODO,
-    HOST_GOALS,
+    HOST_EPICS,
     HOST_STEWARDS,
     HOST_SETTINGS,
     ...(entry.id === "a" ? [HOST_SPRINTS] : []),
@@ -404,7 +404,7 @@ it("keeps a saved local planning authority for an initially selected legacy remo
   await until(() => latest.board.hasTaskAnswer && latest.board.projects.length === 2);
   expect(latest.board.planningMachines.map((entry) => entry.id)).toEqual(["a", "b"]);
   expect(planningCoordinator(latest.board.planningMachines, "env-a")?.id).toBe("a");
-  for (const mock of [mocks.listTasks, mocks.listGoals, mocks.listStewards, mocks.listLimits])
+  for (const mock of [mocks.listTasks, mocks.listEpics, mocks.listStewards, mocks.listLimits])
     expect(
       mock.mock.calls.every(([entries]) =>
         entries.every((entry: RemoteMachine) => entry.id === "b"),
@@ -412,7 +412,7 @@ it("keeps a saved local planning authority for an initially selected legacy remo
     ).toBe(true);
   const collectionCalls = [
     mocks.listTasks,
-    mocks.listGoals,
+    mocks.listEpics,
     mocks.listStewards,
     mocks.listLimits,
   ].map((mock) => mock.mock.calls.length);
@@ -427,7 +427,7 @@ it("keeps a saved local planning authority for an initially selected legacy remo
     mocks.capabilities.mock.calls.some(([entry, fresh]) => entry.id === "a" && fresh === true),
   ).toBe(true);
   expect(
-    [mocks.listTasks, mocks.listGoals, mocks.listStewards, mocks.listLimits].map(
+    [mocks.listTasks, mocks.listEpics, mocks.listStewards, mocks.listLimits].map(
       (mock) => mock.mock.calls.length,
     ),
   ).toEqual(collectionCalls);

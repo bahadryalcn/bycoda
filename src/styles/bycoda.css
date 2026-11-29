@@ -1,6 +1,7 @@
 /* bycoda workbench: near-black surfaces, cool ink and quiet structural lines. */
 :root {
-  --glass-blur: 12px;
+  /* `--user-glass-blur` is the Appearance "Panel and menu blur" choice; unset follows the theme. */
+  --glass-blur: var(--user-glass-blur, 12px);
   --scroll-fade-surface: var(--ui-surface);
   --ui-island-surface: var(--palette-scrim);
   --ui-island-text: var(--palette-solidInk);
@@ -454,7 +455,7 @@ html.theme-light .project-sigil {
   font-size: 12px;
 }
 html.theme-light {
-  --glass-blur: 8px;
+  --glass-blur: var(--user-glass-blur, 8px);
 }
 html[data-performance-no-blur] {
   --glass-blur: 0px;

@@ -168,7 +168,7 @@ it("lists a plan's other projects and blocks a check command across them", async
 
 it("edits an epic's settings only, and holds the run limit while it plans", async () => {
   await render(
-    seed({ id: "goal-1", title: "Sign-in", shape: "plan", epic: { planning: true } }),
+    seed({ id: "epic-1", title: "Sign-in", shape: "plan", epic: { planning: true } }),
   );
   const form = container.querySelector('form[aria-label="Edit epic settings"]')!;
   expect(form).not.toBeNull();

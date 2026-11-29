@@ -12,7 +12,7 @@ project/account scope. Source changes and journal inserts share the canonical
 database transaction. Rollback publishes neither. Retained source counters
 distinguish deletion and recreation of the same ID; timestamps are not revisions.
 
-The Host producers cover its sessions, tasks, goals and Social records/jobs.
+The Host producers cover its sessions, tasks, epics and Social records/jobs.
 Crew settings produce project-scoped invalidations and a separate Host-library
 source for global definitions. Native admission does not change that producer's
 Host identity. Native Notes use a transactional outbox. Saved Servers use durable
@@ -52,9 +52,9 @@ turns. A changed source or grant invalidates the receipt; pages from different
 snapshots cannot be combined. Larger baselines report incomplete explicitly.
 Recovery establishes a current baseline; missed changes are not replayed.
 
-Project recovery accepts source-qualified task, Host session and goal baselines.
+Project recovery accepts source-qualified task, Host session and epic baselines.
 Each source owns a distinct consumer. Native-session recovery additionally binds
-the exact producer installation. Goal pages require current Native captures
+the exact producer installation. Epic pages require current Native captures
 for every contributing project and bind their exact directories to the receipt.
 They cannot clear another source's gap or the aggregate project cursor.
 

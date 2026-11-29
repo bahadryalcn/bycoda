@@ -5,7 +5,7 @@ import { HostAutomations } from "./automations/automations";
 import { DesktopSessions } from "./desktop/desktopSessions";
 import { HostEngine } from "./engine";
 import { RunLeases } from "./execution/run-lease";
-import { HostGoals } from "./goals/goals";
+import { HostEpics } from "./epics/epics";
 import { createAssistantRuntime } from "./server/assistant";
 import { createAssistantDisclosureRuntime } from "./server/assistant-disclosure";
 import { createAssistantNativeRuntime } from "./server/assistant-native";
@@ -61,7 +61,7 @@ export async function createHostServer(
   automationsOverride?: HostAutomations,
   tasksOverride?: HostTasks,
   desktop = new DesktopSessions(),
-  goalsOverride?: HostGoals,
+  epicsOverride?: HostEpics,
   stewardsOverride?: HostStewards,
   socialOverride?: SocialService,
   tunnelsOverride?: ExternalTunnels,
@@ -91,8 +91,8 @@ export async function createHostServer(
       automationsOverride: () => automationsOverride,
       managed: () => workspacesRuntime.managed,
       tasksOverride: () => tasksOverride,
-      goalsOverride: () => goalsOverride,
-      goals: () => tasksRuntime.current.goals,
+      epicsOverride: () => epicsOverride,
+      epics: () => tasksRuntime.current.epics,
       hostNotes: () => conversationRuntime.hostNotes,
       automations: () => tasksRuntime.current.automations,
       stewardsOverride: () => stewardsOverride,
@@ -235,7 +235,7 @@ export async function createHostServer(
       fileService: () => gitRuntime.fileService,
       automationsService: () => nativeRuntime.automationsService,
       devServersService: () => gitRuntime.devServersService,
-      goalsService: () => gitRuntime.goalsService,
+      epicsService: () => gitRuntime.epicsService,
       workService: () => gitRuntime.workService,
       stewardsService: () => nativeRuntime.stewardsService,
       tasksService: () => gitRuntime.tasksService,
@@ -260,7 +260,7 @@ export async function createHostServer(
       conversationStewards: () => projectsRuntime.conversationStewards,
       conversationTaskQueue: () => projectsRuntime.conversationTaskQueue,
       conversationDelegation: () => projectsRuntime.conversationDelegation,
-      conversationGoals: () => projectsRuntime.conversationGoals,
+      conversationEpics: () => projectsRuntime.conversationEpics,
       conversationSecrets: () => projectsRuntime.conversationSecrets,
       pullRequestWatch: () => projectsRuntime.pullRequestWatch,
       pullRequestWatchTools: () => projectsRuntime.pullRequestWatchTools,
@@ -314,8 +314,8 @@ export async function createHostServer(
       unsubscribeAuthority: () => subscriptionsRuntime.unsubscribeAuthority,
       taskDeleted: () => subscriptionsRuntime.taskDeleted,
       previousTaskDelete: () => subscriptionsRuntime.previousTaskDelete,
-      goalDeleted: () => subscriptionsRuntime.goalDeleted,
-      previousGoalDelete: () => subscriptionsRuntime.previousGoalDelete,
+      epicDeleted: () => subscriptionsRuntime.epicDeleted,
+      previousEpicDelete: () => subscriptionsRuntime.previousEpicDelete,
       automationDeleted: () => subscriptionsRuntime.automationDeleted,
       previousAutomationDelete: () => subscriptionsRuntime.previousAutomationDelete,
       stewardDeleted: () => subscriptionsRuntime.stewardDeleted,
@@ -417,7 +417,7 @@ export async function createHostServer(
     observationCoverage: assistantNativeRuntime.observationCoverage,
     tasks: tasksRuntime.current.tasks,
     automations: tasksRuntime.current.automations,
-    goals: tasksRuntime.current.goals,
+    epics: tasksRuntime.current.epics,
     stewards: stewardsRuntime.current.stewards,
     managedWorkspaces: workspacesRuntime.managed,
     social: socialRuntime.current.social,

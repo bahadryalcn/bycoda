@@ -184,7 +184,7 @@ may work and sets the job controls together:
 - **Work freely** runs jobs without asking; commands and file changes run without
   confirmation.
 - **Full autonomy** is like Work freely and also stops asking before starting
-  jobs, tasks, goals, automation runs and crews. Messaging sessions, commands,
+  jobs, tasks, epics, automation runs and crews. Messaging sessions, commands,
   terminals, dev servers, deleting projects or sessions, pushing or merging on
   main, sending messages and Computer use still ask. It is never the default
   and is chosen under **Settings > Access > Access presets**; picking it grants
@@ -322,7 +322,7 @@ Enter several requests through **Use a written brief**, or say them during voice
 directly unless **Confirm jobs before starting** is on; then review each request
 and its project before choosing **Start**. Keep the same request when
 retrying an uncertain submission: its saved identity lets the Host reconcile it
-with the original goal. Closing the voice connection does not stop Host work.
+with the original epic. Closing the voice connection does not stop Host work.
 
 Choose **Save personal note** for a request that only needs a note. Review its
 title and complete contents before saving. This creates a global notebook entry
@@ -368,7 +368,7 @@ hand or on a schedule; open a run in Work › Repeats to see its steps and open 
 
 Plan approval can be required always, only for big jobs, or never. Big jobs have
 four or more planned tasks or span multiple projects. The selected policy is
-saved with the goal and checked before its tasks are created.
+saved with the epic and checked before its tasks are created.
 
 A project job's priority changes which queued job is admitted first. High,
 normal and low priority retain the existing work-hour, budget and permission
@@ -397,7 +397,7 @@ their independently assigned scope.
 
 **Report only** observes without dispatching new project work. Explicitly saving
 a reviewed personal note remains available. **Run jobs**
-starts and tracks assigned Goal/Task work. **Supervise assigned jobs** additionally
+starts and tracks assigned Epic/Task work. **Supervise assigned jobs** additionally
 reviews events, replans and nudges its current task workers. Manually opened
 conversations retain their existing execution owners; the separate enrollment
 policy grants only bounded follow-up messages. Independent reviewers are excluded.
@@ -438,7 +438,7 @@ After the follow-ups are used, the same single restart applies. Manually enrolle
 conversations never get this automatic follow-up, and Supervisor mode keeps its own
 review-driven follow-ups.
 
-Work you start by voice or in the Room (goals, standalone tasks and crew runs) is
+Work you start by voice or in the Room (epics, standalone tasks and crew runs) is
 tracked once it is created. The assistant only watches it: you still get a notice
 when it is done, fails, needs you or stalls, and no new authority over it is
 granted. Up to 200 items are tracked; finished ones are forgotten after seven days.
@@ -781,7 +781,7 @@ required native helper. Source tests and browser fixtures do not demonstrate
 installed overnight operation or actual desktop effects.
 
 Manual-session writes also require a fresh desktop privacy snapshot. Closing the
-desktop or losing that snapshot suspends those writes; assigned Goal/Task jobs
+desktop or losing that snapshot suspends those writes; assigned Epic/Task jobs
 retain their own background execution lifecycle. The Host does not survive logout
 on Windows, and locked-screen desktop input remains unavailable.
 
@@ -802,7 +802,7 @@ Room issuer. Host profiles, mobile settings and coding conversations cannot
 mint this native authority. Existing profiles without an explicit level retain
 per-operation approval. Watch and project restrictions remain fail-closed after reload.
 
-Records > What I did includes actual Room tools, autonomous goal and quick-action
+Records > What I did includes actual Room tools, autonomous epic and quick-action
 creation, managed-session messages, answers and worker recovery: tool, target,
 result and operation time. An interrupted or unconfirmed
 effect stays unknown. Entries retain their original request identity and source

@@ -53,8 +53,8 @@ it("reports project requirement, ports, approval and the last failure code in th
     lastError: "NO_PROJECT_FAILURE",
   });
   expect(global.get("conversation:tools.selfCheck")).toMatchObject({ allowed: true });
-  expect(global.get("conversation:goals.create").portPresent).toBe(false);
-  expect(global.get("conversation:goals.replan").portPresent).toBe(false);
+  expect(global.get("conversation:epics.create").portPresent).toBe(false);
+  expect(global.get("conversation:epics.replan").portPresent).toBe(false);
   expect(global.get("conversation:notes.create").portPresent).toBe(false);
   expect(global.get("conversation:tools.search")).not.toHaveProperty("lastError");
   expect(all("p1").tools.get("conversation:tasks.get")).toMatchObject({
@@ -66,9 +66,9 @@ it("reports project requirement, ports, approval and the last failure code in th
 
 it("reports ports present when the Host provides them", () => {
   const { tools } = all(undefined, {
-    ports: { createGoal: () => {}, replanGoal: () => {}, quickNotes: () => {} },
+    ports: { createEpic: () => {}, replanEpic: () => {}, quickNotes: () => {} },
   });
-  for (const id of ["goals.create", "goals.replan", "notes.create"])
+  for (const id of ["epics.create", "epics.replan", "notes.create"])
     expect(tools.get(`conversation:${id}`).portPresent).toBe(true);
 });
 

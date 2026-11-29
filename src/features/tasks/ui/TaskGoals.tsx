@@ -1,5 +1,0 @@
-// Goals on the board and their dialogs. Each surface lives in its own file; this
-// entry keeps the import path TasksView uses.
-export { ALL_GOALS, useTaskGoals, type TaskGoalsController } from "./TaskGoalsController";
-export { EpicItem } from "./EpicItem";
-export { GoalSessionsDialog } from "./GoalSessionsDialog";

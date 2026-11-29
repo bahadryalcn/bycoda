@@ -5,8 +5,10 @@ import {
 import {
   DECORATIVE_MOTION_DEFAULT,
   FOLLOW_SYSTEM_MOTION_DEFAULT,
+  PAUSE_BACKGROUNDS_UNFOCUSED_DEFAULT,
   saveDecorativeMotionEnabled,
   saveFollowSystemMotionEnabled,
+  savePauseBackgroundsUnfocused,
 } from "../../model/decorativeMotion";
 import {
   CREW_GROWTH_ENABLED_DEFAULT,
@@ -32,6 +34,7 @@ export function resetMotion() {
   saveTabAnimationsEnabled(TAB_ANIMATIONS_ENABLED_DEFAULT);
   saveDecorativeMotionEnabled(DECORATIVE_MOTION_DEFAULT);
   saveFollowSystemMotionEnabled(FOLLOW_SYSTEM_MOTION_DEFAULT);
+  savePauseBackgroundsUnfocused(PAUSE_BACKGROUNDS_UNFOCUSED_DEFAULT);
 }
 
 /** Row density plus the model and branch lines it shows. */

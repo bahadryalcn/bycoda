@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { setLanguagePreference } from "../../../shared/i18n";
 import type { Automation } from "../../automations/model/automations";
-import type { BoardGoal } from "./goalClient";
+import type { BoardEpic } from "./epicClient";
 import type { BoardTask } from "./taskClient";
 import { buildTaskStop } from "../../../shared/model/host-contracts/task-stop";
 
@@ -32,7 +32,7 @@ const task = (overrides: Partial<BoardTask> = {}): BoardTask => ({
   ...overrides,
 });
 
-const goal = (overrides: Partial<BoardGoal> = {}): BoardGoal => ({
+const epic = (overrides: Partial<BoardEpic> = {}): BoardEpic => ({
   id: "launch",
   title: "Launch the beta",
   prompt: "Ship the beta",
@@ -179,33 +179,33 @@ describe("background transitions", () => {
     expect(backgroundSnapshot([], [automation({ host: undefined })]).automations.size).toBe(0);
   });
 
-  it("announces a plan ready for approval, a blocked goal and a done goal", () => {
-    const goals = (before: Partial<BoardGoal>, after: Partial<BoardGoal>) =>
+  it("announces a plan ready for approval, a blocked epic and a done epic", () => {
+    const epics = (before: Partial<BoardEpic>, after: Partial<BoardEpic>) =>
       backgroundTransitions(
-        backgroundSnapshot([], [], [goal(before)]),
-        backgroundSnapshot([], [], [goal(after)]),
+        backgroundSnapshot([], [], [epic(before)]),
+        backgroundSnapshot([], [], [epic(after)]),
       ).map(({ target, kind, message }) => `${target}/${kind}: ${message}`);
-    expect(goals({}, { status: "awaiting-approval" })).toEqual([
+    expect(epics({}, { status: "awaiting-approval" })).toEqual([
       "tasks/input: Plan ready: Launch the beta",
     ]);
-    expect(goals({}, { status: "blocked", planError: "The plan has no tasks." })).toEqual([
-      "tasks/failed: Goal blocked: Launch the beta — The plan has no tasks.",
+    expect(epics({}, { status: "blocked", planError: "The plan has no tasks." })).toEqual([
+      "tasks/failed: Epic blocked: Launch the beta — The plan has no tasks.",
     ]);
     expect(
-      goals({ status: "running" }, { status: "blocked", error: "1 of 2 tasks blocked: Do a" }),
-    ).toEqual(["tasks/failed: Goal blocked: Launch the beta — 1 of 2 tasks blocked: Do a"]);
-    expect(goals({ status: "running" }, { status: "done" })).toEqual([
-      "tasks/finished: Goal done: Launch the beta",
+      epics({ status: "running" }, { status: "blocked", error: "1 of 2 tasks blocked: Do a" }),
+    ).toEqual(["tasks/failed: Epic blocked: Launch the beta — 1 of 2 tasks blocked: Do a"]);
+    expect(epics({ status: "running" }, { status: "done" })).toEqual([
+      "tasks/finished: Epic done: Launch the beta",
     ]);
     // Nothing for planning, running, cancelled, or no change.
-    expect(goals({}, { status: "running" })).toEqual([]);
-    expect(goals({ status: "running" }, { status: "cancelled" })).toEqual([]);
-    expect(goals({ status: "done" }, { status: "done" })).toEqual([]);
-    // A goal not seen before only counts once it changes.
+    expect(epics({}, { status: "running" })).toEqual([]);
+    expect(epics({ status: "running" }, { status: "cancelled" })).toEqual([]);
+    expect(epics({ status: "done" }, { status: "done" })).toEqual([]);
+    // An epic not seen before only counts once it changes.
     expect(
       backgroundTransitions(
         emptyBackgroundSnapshot(),
-        backgroundSnapshot([], [], [goal({ status: "done" })]),
+        backgroundSnapshot([], [], [epic({ status: "done" })]),
       ),
     ).toEqual([]);
   });

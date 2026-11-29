@@ -8,9 +8,9 @@ import {
   listHostAutomations,
 } from "../../automations/model/hostAutomationClient";
 import { HOST_AUTOMATIONS } from "../../automations/model/hostAutomations";
-import { HOST_GOALS } from "../../tasks/model/hostGoals";
+import { HOST_EPICS } from "../../tasks/model/hostEpics";
 import { HOST_TASKS } from "../../tasks/model/hostTasks";
-import { listBoardGoals } from "../../tasks/model/goalClient";
+import { listBoardEpics } from "../../tasks/model/epicClient";
 import { listBoardTasks } from "../../tasks/model/taskClient";
 import {
   backgroundSnapshot,
@@ -25,7 +25,7 @@ const POLL_MS = 60_000;
  * call cannot hold the gate shut; shorter than `POLL_MS`, the next tick starts anew. */
 const POLL_DEADLINE_MS = 45_000;
 /** The Automations view reads its boards every 30 s; an answer this recent is reused
- * instead of asking each Host again. Tasks and goals already share the board reads. */
+ * instead of asking each Host again. Tasks and epics already share the board reads. */
 const AUTOMATION_REUSE_MS = 35_000;
 
 type PollState = {
@@ -45,27 +45,27 @@ async function readBackground(state: PollState, tasksViewOpen: () => boolean, ep
   }
   if (!current()) return;
   const watchTasks = !tasksViewOpen();
-  const [taskMachines, automationMachines, goalMachines] = await Promise.all([
+  const [taskMachines, automationMachines, epicMachines] = await Promise.all([
     watchTasks ? backgroundMachines(HOST_TASKS) : [],
     backgroundMachines(HOST_AUTOMATIONS),
-    watchTasks ? backgroundMachines(HOST_GOALS) : [],
+    watchTasks ? backgroundMachines(HOST_EPICS) : [],
   ]);
   if (!current()) return;
-  const [tasks, automations, goals] = await Promise.all([
+  const [tasks, automations, epics] = await Promise.all([
     listBoardTasks(taskMachines),
     listHostAutomations(automationMachines, { maxAgeMs: AUTOMATION_REUSE_MS }),
-    listBoardGoals(goalMachines),
+    listBoardEpics(epicMachines),
   ]);
   if (!current()) return;
   if (!loadNotificationsEnabled()) {
     state.previous = null;
     return;
   }
-  const seen = backgroundSnapshot(tasks, automations, goals);
+  const seen = backgroundSnapshot(tasks, automations, epics);
   const previous = state.previous;
   if (previous && !watchTasks) {
     previous.tasks.clear();
-    previous.goals.clear();
+    previous.epics.clear();
   }
   if (previous) {
     const next = carryForward(previous, seen);
@@ -95,7 +95,7 @@ async function pollBackground(state: PollState, tasksViewOpen: () => boolean) {
   }
 }
 
-/** Watches every machine's task board, goals and background automations, with
+/** Watches every machine's task board, epics and background automations, with
  * or without their views open, and raises an OS notification when one
  * finishes for review, gets blocked, fails, or waits on the owner. The first
  * poll only records where things stand. */

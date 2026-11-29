@@ -45,7 +45,7 @@ beforeEach(() => {
           job: {
             id: "job",
             version: 7,
-            goalId: "assistant-job",
+            epicId: "assistant-job",
             projectId: "project",
             projectIds: ["project", "other"],
             sessionIds: ["session"],

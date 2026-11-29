@@ -5,10 +5,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { ChatBackgroundMedia } from "./ChatBackgroundMedia";
 
-const motion = vi.hoisted(() => ({ enabled: true, reduced: false }));
+const motion = vi.hoisted(() => ({ enabled: true, reduced: false, windowActive: true }));
 vi.mock("../model/decorativeMotion", () => ({
   useDecorativeMotionEnabled: () => motion.enabled,
   useSystemReducedMotion: () => motion.reduced,
+  useBackgroundMotionVisible: () => motion.windowActive,
 }));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
@@ -33,6 +34,7 @@ beforeEach(() => {
   );
   motion.enabled = true;
   motion.reduced = false;
+  motion.windowActive = true;
   vi.mocked(invoke)
     .mockReset()
     .mockImplementation(async (command, args) =>
@@ -138,6 +140,18 @@ it("mounts a still scene in a pane that is not live, then goes live with a new t
   expect((createCalls()[1][1] as { token: string }).token).not.toBe(stillToken);
   expect(invoke).toHaveBeenCalledWith("close_html_preview", { token: stillToken });
   expect(container.querySelector("iframe")).not.toBeNull();
+});
+
+it("holds a still scene while backgrounds pause for an unfocused window, then goes live again", async () => {
+  await act(() => root.render(createElement(ChatBackgroundMedia, { path: "/asset.html" })));
+  expect(createCalls()[0][1]).toMatchObject({ still: false });
+  motion.windowActive = false;
+  await act(() => root.render(createElement(ChatBackgroundMedia, { path: "/asset.html" })));
+  expect(createCalls()[1][1]).toMatchObject({ still: true });
+  expect(container.querySelector("iframe")).not.toBeNull();
+  motion.windowActive = true;
+  await act(() => root.render(createElement(ChatBackgroundMedia, { path: "/asset.html" })));
+  expect(createCalls()[2][1]).toMatchObject({ still: false });
 });
 
 it("renders a still scene under reduced motion and renders nothing when inactive", async () => {

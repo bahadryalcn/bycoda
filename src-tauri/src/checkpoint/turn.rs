@@ -1,5 +1,6 @@
 //! Workspace boundaries complement structured-edit ownership, including shell edits.
 use super::*;
+use std::collections::HashMap;
 use std::sync::{Condvar, PoisonError};
 #[path = "active_sessions.rs"]
 pub(super) mod active_sessions;

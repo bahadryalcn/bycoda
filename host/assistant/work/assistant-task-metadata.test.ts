@@ -16,19 +16,19 @@ it("projects only canonical delivered follow-ups, separating unknown delivery an
     );
     const task = {
       id: "task",
-      goalId: "assistant-job",
+      epicId: "assistant-job",
       projectId: "project",
       sessionId: "session",
     } as HostTask;
     const job = {
       id: "job",
-      goalId: "assistant-job",
+      epicId: "assistant-job",
       projectId: "project",
       projectIds: ["project"],
       sessionIds: ["session"],
       taskIds: ["task"],
     };
-    const goal = {
+    const epic = {
       id: "assistant-job",
       leadProjectId: "project",
       projectIds: ["project"],
@@ -39,7 +39,7 @@ it("projects only canonical delivered follow-ups, separating unknown delivery an
       .run(job.id, JSON.stringify(job));
     await store.db
       .prepare("INSERT INTO goals(id,value) VALUES(?,?)")
-      .run(goal.id, JSON.stringify(goal));
+      .run(epic.id, JSON.stringify(epic));
     for (const [key, action, delivery, state] of [
       ["one", "send", "delivered", "settled"],
       ["two", "send", "unknown", "unknown"],
@@ -76,7 +76,7 @@ it("projects only canonical delivered follow-ups, separating unknown delivery an
     ).toBeUndefined();
     await store.db
       .prepare("UPDATE goals SET value=? WHERE id=?")
-      .run(JSON.stringify({ ...goal, taskIds: [] }), goal.id);
+      .run(JSON.stringify({ ...epic, taskIds: [] }), epic.id);
     expect((await withAssistantTaskMetadata(store, [task]))[0].assistantFollowups).toBeUndefined();
   } finally {
     await store.close();
@@ -88,7 +88,7 @@ it("keeps older Hosts and ordinary tasks free of fabricated zero counts", async 
     store = new HostStore(join(directory, "host.db"));
   try {
     await store.ready;
-    const tasks = [{ id: "task", goalId: "assistant-job", sessionId: "session" }] as HostTask[];
+    const tasks = [{ id: "task", epicId: "assistant-job", sessionId: "session" }] as HostTask[];
     expect(await withAssistantTaskMetadata(store, tasks)).toBe(tasks);
   } finally {
     await store.close();

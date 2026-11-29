@@ -2,8 +2,8 @@ import { getSessionWork, assertTaskWorkRetired } from "../work/session-adapter";
 import type { HostStore } from "../store";
 import { createWork } from "../tasks/work-request";
 import type { HostTasks } from "../tasks/service";
-import type { HostGoals } from "../goals/goals";
-import type { HostGoal } from "../goals/goal-prompts";
+import type { HostEpics } from "../epics/epics";
+import type { HostEpic } from "../epics/epic-prompts";
 import { workDefaults } from "../work/defaults";
 import type { HostTask } from "../../src/features/tasks/model/hostTasks";
 import { automationRunStatusOf, projectTask } from "../../src/shared/model/workProjection";
@@ -81,22 +81,22 @@ export async function createAutomationTask(
   });
 }
 
-/** The goals service a plan automation uses: HostGoals on the Host. */
-export type AutomationGoals = Pick<HostGoals, "read" | "create" | "cancel">;
+/** The epics service a plan automation uses: HostEpics on the Host. */
+export type AutomationEpics = Pick<HostEpics, "read" | "create" | "cancel">;
 
 /**
  * One epic per plan occurrence (K11: in the automation's one project). Its identity derives from
  * the run, so a re-claim, or a restart between creating the epic and linking it, finds the same
  * epic instead of making a second. Recipe steps stay tasks; only `action: "plan"` comes here.
  */
-export async function createAutomationGoal(
+export async function createAutomationEpic(
   store: HostStore,
-  goals: AutomationGoals,
+  epics: AutomationEpics,
   automation: HostAutomation,
   run: HostAutomationRun,
   now = Date.now(),
 ): Promise<HostAutomationRun> {
-  const goalId = `automation-${run.id}`;
+  const epicId = `automation-${run.id}`;
   const readRun = async () => {
     const row = await store.db
       .prepare("SELECT value FROM automation_runs WHERE id=? AND automation_id=?")
@@ -105,8 +105,8 @@ export async function createAutomationGoal(
     return { value: String(row.value), run: JSON.parse(String(row.value)) as HostAutomationRun };
   };
   const before = (await readRun()).run;
-  if (before.goalId || before.status !== "pending") return before;
-  if (!(await goals.read(goalId))) {
+  if (before.epicId || before.status !== "pending") return before;
+  if (!(await epics.read(epicId))) {
     const { review } = workDefaults({
       shape: "plan",
       when: "now",
@@ -114,8 +114,8 @@ export async function createAutomationGoal(
       review: automation.review,
     });
     try {
-      await goals.create({
-        id: goalId,
+      await epics.create({
+        id: epicId,
         title: automation.name,
         prompt: automation.prompt,
         projectIds: [automation.projectId],
@@ -141,15 +141,15 @@ export async function createAutomationGoal(
       });
     } catch (error) {
       // A concurrent claim created it first; the link below still names the one epic.
-      if (!(await goals.read(goalId))) throw error;
+      if (!(await epics.read(epicId))) throw error;
     }
   }
   return store.transaction(async () => {
     const { value, run: current } = await readRun();
-    if (current.goalId || current.status !== "pending") return current;
+    if (current.epicId || current.status !== "pending") return current;
     const linked: HostAutomationRun = {
       ...current,
-      goalId,
+      epicId,
       status: "running",
       startedAt: current.startedAt ?? now,
     };
@@ -161,14 +161,14 @@ export async function createAutomationGoal(
 }
 
 /** What an occurrence shows for its epic; a blocked epic fails the occurrence. */
-export function automationGoalProjection(
-  goal: HostGoal,
+export function automationEpicProjection(
+  epic: HostEpic,
 ): Pick<HostAutomationRun, "status" | "error" | "needsInput"> {
-  if (goal.status === "done") return { status: "succeeded" };
-  if (goal.status === "cancelled") return { status: "cancelled" };
-  if (goal.status === "blocked")
-    return { status: "failed", error: goal.error ?? goal.planError ?? "The epic is blocked." };
-  return { status: "running", needsInput: goal.status === "awaiting-approval" || undefined };
+  if (epic.status === "done") return { status: "succeeded" };
+  if (epic.status === "cancelled") return { status: "cancelled" };
+  if (epic.status === "blocked")
+    return { status: "failed", error: epic.error ?? epic.planError ?? "The epic is blocked." };
+  return { status: "running", needsInput: epic.status === "awaiting-approval" || undefined };
 }
 
 /** Review is still owner work. Report success only once canonical Task is done. */

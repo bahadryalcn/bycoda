@@ -16,7 +16,7 @@ vi.mock("../../automations/model/hostAutomationClient", () => ({
   listHostAutomations: async () => [],
 }));
 vi.mock("../../tasks/model/taskClient", () => ({ listBoardTasks: mocks.tasks }));
-vi.mock("../../tasks/model/goalClient", () => ({ listBoardGoals: async () => [] }));
+vi.mock("../../tasks/model/epicClient", () => ({ listBoardEpics: async () => [] }));
 vi.mock("../model/notifications", () => ({
   loadNotificationsEnabled: mocks.enabled,
   notifyBackground: mocks.notify,

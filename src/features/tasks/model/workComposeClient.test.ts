@@ -70,7 +70,7 @@ it("resends an unchanged draft after a lost reply: the Host returns the first re
   await expect(composeWork([local], draft)).rejects.toThrow("lost reply");
   await composeWork([local], draft);
   expect(calls("work.compose")).toHaveLength(2);
-  expect(calls("goals.list")).toHaveLength(0);
+  expect(calls("epics.list")).toHaveLength(0);
 });
 
 it("returns the earlier save instead of sending a changed draft", async () => {
@@ -78,7 +78,7 @@ it("returns the earlier save instead of sending a changed draft", async () => {
   const id = await workRecordId(draft.creation!.id);
   vi.mocked(remoteRequest).mockImplementation(async (_machine, method) => {
     if (method === "work.compose") throw new Error("lost reply");
-    if (method === "goals.list") return [{ id }];
+    if (method === "epics.list") return [{ id }];
     throw new Error(`unexpected ${method}`);
   });
   await expect(composeWork([local], draft)).rejects.toThrow("lost reply");

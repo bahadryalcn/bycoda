@@ -20,7 +20,7 @@ import {
   type SprintBoard,
   type SprintFields,
   type SprintPlanItem,
-  type SprintGoalContext,
+  type SprintEpicContext,
   type SprintUpdateInput,
   type SprintProjectRef,
   type SprintReport,
@@ -33,7 +33,7 @@ export const STORY_POINTS = SPRINT_STORY_POINTS;
 const COORDINATOR_KEY = "bycoda.tasks.planning-environment.v1";
 const EMPTY_BOARD: SprintBoard = { sprints: [], planning: [], sources: [] };
 const EMPTY_SYNC_ERRORS: string[] = [];
-const NO_CONTEXTS: SprintGoalContext[] = [];
+const NO_CONTEXTS: SprintEpicContext[] = [];
 const EMPTY_SYNC_FAILURES: Record<string, string> = {};
 export const SPRINT_POLL_MS = 15_000;
 export const SPRINT_MAX_BACKOFF_MS = 300_000;
@@ -753,19 +753,19 @@ export function useSprintBoard(
     }
     return null;
   };
-  const setGoalContext = async (environmentId: string, goalId: string, sprintId: string | null) => {
+  const setEpicContext = async (environmentId: string, epicId: string, sprintId: string | null) => {
     const epoch = generation.current;
     const contexts =
-      (dataRef.current as SprintBoard & { contexts?: SprintGoalContext[] }).contexts ?? [];
+      (dataRef.current as SprintBoard & { contexts?: SprintEpicContext[] }).contexts ?? [];
     const previous = contexts.find(
-      (item) => item.environmentId === environmentId && item.goalId === goalId,
+      (item) => item.environmentId === environmentId && item.epicId === epicId,
     );
-    const input = { environmentId, goalId, sprintId, expectedRevision: previous?.revision ?? 0 };
-    const signature = JSON.stringify(["goalContext", input]);
+    const input = { environmentId, epicId, sprintId, expectedRevision: previous?.revision ?? 0 };
+    const signature = JSON.stringify(["epicContext", input]);
     try {
-      const saved = await remoteRequest<SprintGoalContext>(
+      const saved = await remoteRequest<SprintEpicContext>(
         requireCoordinator(),
-        "sprints.goalContext",
+        "sprints.epicContext",
         { input: { ...input, requestId: requestId(signature) } },
       );
       if (epoch === generation.current) await read(false);
@@ -802,7 +802,7 @@ export function useSprintBoard(
     command,
     report,
     taskRef,
-    setGoalContext,
+    setEpicContext,
     lifecycleIssue,
   };
 }

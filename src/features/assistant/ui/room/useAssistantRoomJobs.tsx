@@ -93,7 +93,7 @@ export function useAssistantRoomJobs(core: AssistantRoomCore) {
         const sourcePrivacy = privacy.key;
         let review: ReturnType<typeof verifiedAssistantJobDeleteReview>,
           reviewProblem: ReturnType<typeof describeRemoteError> | null = null;
-        if (job.kind !== "quick" && job.goalId) {
+        if (job.kind !== "quick" && job.epicId) {
           try {
             const response = await assistantRequest({
               op: "jobs.deleteReview",
@@ -238,7 +238,7 @@ export function useAssistantRoomJobs(core: AssistantRoomCore) {
     run(`tasks:${job.id}`, t("Loading…"), async () => {
       if (
         job.kind === "quick" ||
-        !job.goalId ||
+        !job.epicId ||
         !environmentId ||
         !assistantJobVisible(job, canSeeProject) ||
         !props.onReviewJobTasks
@@ -246,7 +246,7 @@ export function useAssistantRoomJobs(core: AssistantRoomCore) {
         throw new Error(t("The selected project is no longer visible."));
       await props.onReviewJobTasks({
         jobId: job.id,
-        goalId: job.goalId,
+        epicId: job.epicId,
         projectId: job.projectId,
         projectIds: assistantJobProjectIds(job),
         environmentId,

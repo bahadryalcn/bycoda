@@ -84,7 +84,7 @@ export function createAssistantRoomRuntime(
     | "conversationWorkspace"
     | "roomProjectNotes"
     | "tasks"
-    | "goals"
+    | "epics"
     | "automations"
   >,
 ) {

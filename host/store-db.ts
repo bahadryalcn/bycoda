@@ -16,6 +16,7 @@ import {
   StoreReadPool,
   type ReadLease,
 } from "./storage/store-read-pool";
+import { fromStoredRow, toStoredParams } from "./storage/stored-epic-names";
 
 export type StoreRow = Record<string, any>;
 /** Every Host read and write waits behind a scope this long; the owner names the holder. */
@@ -1116,21 +1117,32 @@ export class StoreStatement {
     private readonly database: StoreDatabase,
     private readonly sql: string,
   ) {}
-  get(...params: SQLInputValue[]): Promise<StoreRow | undefined> {
-    return this.database.query("get", this.sql, params);
+  async get(...params: SQLInputValue[]): Promise<StoreRow | undefined> {
+    const row = await this.database.query("get", this.sql, toStoredParams(this.sql, params));
+    return fromStoredRow(this.sql, row);
   }
-  all(...params: SQLInputValue[]): Promise<StoreRow[]> {
-    return this.database.query("all", this.sql, params);
+  async all(...params: SQLInputValue[]): Promise<StoreRow[]> {
+    const rows: StoreRow[] = await this.database.query(
+      "all",
+      this.sql,
+      toStoredParams(this.sql, params),
+    );
+    for (const row of rows) fromStoredRow(this.sql, row);
+    return rows;
   }
   run(
     ...params: SQLInputValue[]
   ): Promise<{ changes: number | bigint; lastInsertRowid: number | bigint }> {
-    return this.database.query("run", this.sql, params);
+    return this.database.query("run", this.sql, toStoredParams(this.sql, params));
   }
   runMany(rows: SQLInputValue[][]): Promise<void> {
-    return this.database.runMany(this.sql, rows);
+    return this.database.runMany(
+      this.sql,
+      rows.map((row) => toStoredParams(this.sql, row)),
+    );
   }
   async *iterate(...params: SQLInputValue[]): AsyncIterableIterator<StoreRow> {
-    yield* this.database.iterate(this.sql, params);
+    for await (const row of this.database.iterate(this.sql, toStoredParams(this.sql, params)))
+      yield fromStoredRow(this.sql, row);
   }
 }

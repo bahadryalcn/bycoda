@@ -3,7 +3,7 @@ import type { OwnerRpcRequest } from "./owner-rpc-context";
 export async function handleTasksRpc(
   dependencies: Pick<
     ServerBindings,
-    "automationsService" | "sprintsService" | "tasksService" | "goalsService" | "stewardsService"
+    "automationsService" | "sprintsService" | "tasksService" | "epicsService" | "stewardsService"
   >,
   request: OwnerRpcRequest,
 ): Promise<void> {
@@ -154,8 +154,8 @@ export async function handleTasksRpc(
       );
       break;
 
-    case "sprints.goalContext":
-      request.result = await dependencies.sprintsService.setGoalContext(
+    case "sprints.epicContext":
+      request.result = await dependencies.sprintsService.setEpicContext(
         request.params,
         request.domainContext,
         {
@@ -265,22 +265,22 @@ export async function handleTasksRpc(
       );
       break;
 
-    case "goals.list":
-      request.result = await dependencies.goalsService.list(request.params, request.domainContext, {
+    case "epics.list":
+      request.result = await dependencies.epicsService.list(request.params, request.domainContext, {
         legacy: true,
       });
       break;
 
-    case "goals.create":
-      request.result = await dependencies.goalsService.create(
+    case "epics.create":
+      request.result = await dependencies.epicsService.create(
         request.params,
         request.domainContext,
         { legacy: true },
       );
       break;
 
-    case "goals.final-review.recheck":
-      request.result = await dependencies.goalsService.recheckFinalReview(
+    case "epics.final-review.recheck":
+      request.result = await dependencies.epicsService.recheckFinalReview(
         request.params,
         request.domainContext,
         {
@@ -315,40 +315,40 @@ export async function handleTasksRpc(
       );
       break;
 
-    case "goals.approve":
-      request.result = await dependencies.goalsService.approve(
+    case "epics.approve":
+      request.result = await dependencies.epicsService.approve(
         request.params,
         request.domainContext,
         { legacy: true },
       );
       break;
 
-    case "goals.update":
-      request.result = await dependencies.goalsService.update(
+    case "epics.update":
+      request.result = await dependencies.epicsService.update(
         request.params,
         request.domainContext,
         { legacy: true },
       );
       break;
 
-    case "goals.replan":
-      request.result = await dependencies.goalsService.replan(
+    case "epics.replan":
+      request.result = await dependencies.epicsService.replan(
         request.params,
         request.domainContext,
         { legacy: true },
       );
       break;
 
-    case "goals.cancel":
-      request.result = await dependencies.goalsService.cancel(
+    case "epics.cancel":
+      request.result = await dependencies.epicsService.cancel(
         request.params,
         request.domainContext,
         { legacy: true },
       );
       break;
 
-    case "goals.delete":
-      request.result = await dependencies.goalsService.delete(
+    case "epics.delete":
+      request.result = await dependencies.epicsService.delete(
         request.params,
         request.domainContext,
         { legacy: true },

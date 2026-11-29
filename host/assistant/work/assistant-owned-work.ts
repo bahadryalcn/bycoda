@@ -3,7 +3,7 @@ import type { HostTask } from "../../../src/features/tasks/model/hostTasks";
 import type { AssistantProfile } from "../../../src/shared/model/host-contracts/assistant";
 import { assistantProjectMutationAllowed } from "../management/assistant-permissions";
 import type { HostTasks } from "../../tasks/tasks";
-import type { HostGoals } from "../../goals/goals";
+import type { HostEpics } from "../../epics/epics";
 import type { HostAutomations } from "../../automations/automations";
 import { createHash } from "node:crypto";
 
@@ -47,10 +47,10 @@ export async function recordAssistantCrewTaskOrigin(
 /** Saved by the validated Room owner immediately before the exact creation effect. */
 async function origins(
   store: HostStore,
-  scope?: { taskId?: string; goalId?: string; automationId?: string },
+  scope?: { taskId?: string; epicId?: string; automationId?: string },
 ): Promise<Origin[]> {
   const bindings = scope
-    ? [scope.taskId ?? null, scope.goalId ?? null, scope.automationId ?? null]
+    ? [scope.taskId ?? null, scope.epicId ?? null, scope.automationId ?? null]
     : [];
   const voiceScope = scope ? " AND json_extract(value,'$.ownership.id') IN (?,?,?)" : "";
   const rows = await store.db
@@ -104,13 +104,13 @@ export async function assistantOwnedTaskAllowed(
 ): Promise<boolean> {
   const rows = await origins(store, {
     taskId: task.id,
-    goalId: task.goalId,
+    epicId: task.epicId,
     automationId: task.source === "automation" ? task.automationId : undefined,
   });
   let origin = rows.find(
     (origin) =>
       (origin.kind === "task" && origin.id === task.id) ||
-      (origin.kind === "goal" && origin.id === task.goalId) ||
+      (origin.kind === "goal" && origin.id === task.epicId) ||
       (origin.kind === "automation" &&
         task.source === "automation" &&
         origin.id === task.automationId),
@@ -226,25 +226,25 @@ export async function assistantOwnedSessionAllowed(
   return true;
 }
 
-export async function assistantOwnedGoalAllowed(
+export async function assistantOwnedEpicAllowed(
   store: HostStore,
-  goalId: string,
+  epicId: string,
   profile: AssistantProfile,
   paused: boolean,
 ): Promise<boolean> {
-  const origin = (await origins(store, { goalId })).find((origin) => origin.kind === "goal");
+  const origin = (await origins(store, { epicId })).find((origin) => origin.kind === "goal");
   if (!origin) return true;
   if (origin.state !== "completed" || paused || !profile.enabled || !profile.setupComplete)
     return false;
-  const row = await store.db.prepare("SELECT value FROM goals WHERE id=?").get(goalId);
-  const goal = row
+  const row = await store.db.prepare("SELECT value FROM goals WHERE id=?").get(epicId);
+  const epic = row
     ? (JSON.parse(String(row.value)) as { createdAt: number; projectIds: string[] })
     : undefined;
   return (
-    !!goal &&
-    goal.createdAt === origin.entityCreatedAt &&
-    goal.projectIds.every((id) => id === origin.projectId) &&
-    assistantProjectMutationAllowed(profile, goal.projectIds)
+    !!epic &&
+    epic.createdAt === origin.entityCreatedAt &&
+    epic.projectIds.every((id) => id === origin.projectId) &&
+    assistantProjectMutationAllowed(profile, epic.projectIds)
   );
 }
 
@@ -252,7 +252,7 @@ export async function assistantOwnedGoalAllowed(
 export async function stopAssistantOwnedWork(
   store: HostStore,
   tasks: HostTasks,
-  goals: HostGoals,
+  epics: HostEpics,
   automations: HostAutomations,
 ): Promise<void> {
   const errors: unknown[] = [];
@@ -270,14 +270,14 @@ export async function stopAssistantOwnedWork(
         if (["queued", "running", "verifying"].includes(task.status))
           await tasks.move(task.id, "blocked");
       } else if (origin.kind === "goal") {
-        const goal = (await goals.list()).find((goal) => goal.id === origin.id);
+        const epic = (await epics.list()).find((epic) => epic.id === origin.id);
         if (
-          !goal ||
-          goal.createdAt !== origin.entityCreatedAt ||
-          goal.projectIds.some((id) => id !== origin.projectId)
+          !epic ||
+          epic.createdAt !== origin.entityCreatedAt ||
+          epic.projectIds.some((id) => id !== origin.projectId)
         )
           continue;
-        if (!["done", "cancelled"].includes(goal.status)) await goals.cancel(goal.id);
+        if (!["done", "cancelled"].includes(epic.status)) await epics.cancel(epic.id);
       } else {
         const automation = (await automations.list()).find(
           (automation) => automation.id === origin.id,

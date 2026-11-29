@@ -20,8 +20,8 @@ export type BudgetRunRole =
   | "recovery"
   | "final-review";
 export type TaskBudgetScope =
-  | { taskId: string; goalId?: never }
-  | { goalId: string; taskId?: never };
+  | { taskId: string; epicId?: never }
+  | { epicId: string; taskId?: never };
 export type TaskRunBudgetUsage = {
   /** Observed run time; a sleep or stall gap adds nothing and is not an error. */
   agentMinutes: number;

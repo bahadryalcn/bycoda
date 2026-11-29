@@ -1,7 +1,7 @@
 import { taskStopText } from "../../src/shared/model/taskStopSummary";
 import type { HostSessionSummary } from "../../src/features/connections/model/protocol";
 import type { HostTask } from "../../src/features/tasks/model/hostTasks";
-import type { HostGoal } from "../../src/features/tasks/model/hostGoals";
+import type { HostEpic } from "../../src/features/tasks/model/hostEpics";
 import type { HostAutomation } from "../../src/features/automations/model/hostAutomations";
 import type { SocialThread } from "../../src/features/social/model/social";
 
@@ -23,7 +23,7 @@ export function hostInbox(
   data: {
     sessions: HostSessionSummary[];
     tasks: HostTask[];
-    goals: HostGoal[];
+    epics: HostEpic[];
     automations: HostAutomation[];
     threads: SocialThread[];
   },
@@ -59,18 +59,18 @@ export function hostInbox(
         updatedAt: task.updatedAt,
         status: task.status,
       });
-  for (const goal of data.goals)
-    if (goal.status === "awaiting-approval" || goal.status === "blocked")
+  for (const epic of data.epics)
+    if (epic.status === "awaiting-approval" || epic.status === "blocked")
       items.push({
-        id: `goal:${goal.id}`,
+        id: `goal:${epic.id}`,
         kind: "goal",
-        resourceId: goal.id,
-        projectId: goal.leadProjectId,
-        sessionId: goal.plannerSessionId,
-        title: goal.title,
-        detail: goal.error ?? goal.planError ?? "Plan approval needed",
-        updatedAt: goal.updatedAt,
-        status: goal.status,
+        resourceId: epic.id,
+        projectId: epic.leadProjectId,
+        sessionId: epic.plannerSessionId,
+        title: epic.title,
+        detail: epic.error ?? epic.planError ?? "Plan approval needed",
+        updatedAt: epic.updatedAt,
+        status: epic.status,
       });
   for (const automation of data.automations)
     if (automation.needsInput || automation.lastRunStatus === "failed")

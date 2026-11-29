@@ -1,16 +1,16 @@
 import type { HostStore } from "../../store";
 import type { HostTask } from "../../../src/features/tasks/model/hostTasks";
 import type { AssistantJob } from "../../../src/shared/model/host-contracts/assistant";
-import type { HostGoal } from "../../../src/features/tasks/model/hostGoals";
+import type { HostEpic } from "../../../src/features/tasks/model/hostEpics";
 import { assistantJobProjectIds } from "../../../src/shared/model/assistantProjects";
-import { assertAssistantGoalProjects } from "./assistant-job-scope";
+import { assertAssistantEpicProjects } from "./assistant-job-scope";
 
 /** Only attribution dependencies participate; token/summary updates do not evict it. */
 export async function assistantTaskMetadataSourceStamp(
   store: HostStore,
-  goalIds: string[],
+  epicIds: string[],
 ): Promise<string> {
-  if (!goalIds.length) return "none";
+  if (!epicIds.length) return "none";
   const tables = await store.db
     .prepare(
       "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('assistant_jobs','assistant_session_receipts','goals')",
@@ -21,13 +21,13 @@ export async function assistantTaskMetadataSourceStamp(
     .prepare(
       "SELECT id,deleted_at,json_array(json_extract(value,'$.kind'),json_extract(value,'$.goalId'),json_extract(value,'$.projectId'),json_extract(value,'$.projectIds'),json_extract(value,'$.taskIds'),json_extract(value,'$.sessionIds')) AS scope FROM assistant_jobs WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id",
     )
-    .all(JSON.stringify(goalIds.map((id) => id.slice("assistant-".length))));
-  const goals = await store.db
+    .all(JSON.stringify(epicIds.map((id) => id.slice("assistant-".length))));
+  const epics = await store.db
     .prepare(
       "SELECT id,json_array(json_extract(value,'$.leadProjectId'),json_extract(value,'$.projectIds'),json_extract(value,'$.taskIds')) AS scope FROM goals WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id",
     )
-    .all(JSON.stringify(goalIds));
-  return JSON.stringify([jobs, goals]);
+    .all(JSON.stringify(epicIds));
+  return JSON.stringify([jobs, epics]);
 }
 
 /** Read-only projection. Reserved attempts and unknown delivery are never counted as delivered. */
@@ -42,7 +42,7 @@ export async function withAssistantTaskMetadata(
       })
     : tasks;
   const candidates = tasks.filter(
-    (task) => task.goalId?.startsWith("assistant-") && task.sessionId,
+    (task) => task.epicId?.startsWith("assistant-") && task.sessionId,
   );
   if (!candidates.length) return tasks;
   const tables = await store.db
@@ -51,7 +51,7 @@ export async function withAssistantTaskMetadata(
     )
     .all();
   if (tables.length !== 3) return tasks;
-  const jobIds = [...new Set(candidates.map((task) => task.goalId!.slice("assistant-".length)))];
+  const jobIds = [...new Set(candidates.map((task) => task.epicId!.slice("assistant-".length)))];
   const jobs = new Map(
     (
       await store.db
@@ -64,34 +64,34 @@ export async function withAssistantTaskMetadata(
       return [job.id, job];
     }),
   );
-  const goals = new Map(
+  const epics = new Map(
     (
       await store.db
         .prepare("SELECT value FROM goals WHERE id IN (SELECT value FROM json_each(?))")
-        .all(JSON.stringify(candidates.map((task) => task.goalId)))
+        .all(JSON.stringify(candidates.map((task) => task.epicId)))
     ).map((row) => {
-      const goal = JSON.parse(row.value) as HostGoal;
-      return [goal.id, goal];
+      const epic = JSON.parse(row.value) as HostEpic;
+      return [epic.id, epic];
     }),
   );
   const targets = candidates.flatMap((task) => {
-    const job = jobs.get(task.goalId!.slice("assistant-".length)),
-      goal = goals.get(task.goalId!);
+    const job = jobs.get(task.epicId!.slice("assistant-".length)),
+      epic = epics.get(task.epicId!);
     if (
       !job ||
       job.kind === "quick" ||
-      !goal ||
-      !Array.isArray(goal.taskIds) ||
+      !epic ||
+      !Array.isArray(epic.taskIds) ||
       !Array.isArray(job.taskIds) ||
       !Array.isArray(job.sessionIds) ||
-      !goal.taskIds.includes(task.id) ||
+      !epic.taskIds.includes(task.id) ||
       !job.taskIds.includes(task.id) ||
       !job.sessionIds.includes(task.sessionId!) ||
       !assistantJobProjectIds(job).includes(task.projectId)
     )
       return [];
     try {
-      assertAssistantGoalProjects(job, goal);
+      assertAssistantEpicProjects(job, epic);
     } catch {
       return [];
     }

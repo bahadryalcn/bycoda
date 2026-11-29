@@ -39,6 +39,10 @@ import {
   subscribeShell,
   useLiveSessions,
 } from "../../../features/sessions/model/sessionsStore";
+import {
+  durableClientStore,
+  resetDurableClientStoresForTests,
+} from "../../../features/connections/model/durableClientStore";
 import { enqueueRemoteMessage } from "../../../features/connections/model/remoteQueue";
 import {
   desktopQueueClientId,
@@ -67,6 +71,7 @@ const hoisted = vi.hoisted(() => ({
   writeAttachment: vi.fn(),
 }));
 vi.mock("@tauri-apps/api/core", () => ({
+  isTauri: () => false,
   invoke: async (command: string, args: unknown) =>
     command === "write_attachment"
       ? hoisted.writeAttachment(args)
@@ -275,7 +280,7 @@ async function macEnqueue(mac: SharedQueueClient, id: string) {
 
 beforeEach(async () => {
   hoisted.writeAttachment.mockReset();
-  localStorage.clear();
+  resetDurableClientStoresForTests();
   vi.useFakeTimers();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   world.host = new Host();
@@ -316,9 +321,9 @@ afterEach(async () => {
 });
 
 describe("coordination never pauses the queue", () => {
-  it("automatically sends a legacy inline image after the turn finishes with a full WebView cache", async () => {
+  it("automatically sends a legacy inline image after the turn finishes, never writing its bytes into a saved record", async () => {
     await mount({ busy: true });
-    expect(Object.keys(localStorage).some((key) => key.startsWith("bycoda:shared-queue:"))).toBe(
+    expect((await durableClientStore("shared-queue.v3").list("")).length > 0).toBe(
       true,
     );
     expect((await hostQueue()).messages).toEqual([]);
@@ -338,11 +343,13 @@ describe("coordination never pauses the queue", () => {
       size: 3,
       data: "YWJj",
     };
-    const save = localStorage.setItem.bind(localStorage);
-    const storage = vi.spyOn(localStorage, "setItem").mockImplementation((key, value) => {
-      if (key.startsWith("bycoda:shared-queue:") && value.includes('"data":"YWJj"'))
+    // The saved record never holds image bytes: a durable write that carries them is refused.
+    const durable = durableClientStore("shared-queue.v3");
+    const save = durable.write.bind(durable);
+    const storage = vi.spyOn(durable, "write").mockImplementation(async (key, value, version) => {
+      if (JSON.stringify(value).includes('"data":"YWJj"'))
         throw new DOMException("Storage quota exceeded", "QuotaExceededError");
-      save(key, value);
+      return save(key, value, version);
     });
     try {
       await act(async () =>

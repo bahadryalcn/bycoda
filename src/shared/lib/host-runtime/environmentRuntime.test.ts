@@ -115,22 +115,22 @@ function fixture(clock?: RuntimeClock) {
 }
 
 describe("environment logical runtime", () => {
-  it("normalizes the explicit goal alias once before dispatch and does not retry its admitted failure", async () => {
+  it("normalizes the explicit epic alias once before dispatch and does not retry its admitted failure", async () => {
     const f = fixture();
     vi.mocked(f.port.request).mockRejectedValue(new Error("fixture rejection"));
     await expect(
-      f.runtime.request("goals.final-review.recheck", { goalId: "goal", expectedUpdatedAt: 1 }),
+      f.runtime.request("epics.final-review.recheck", { epicId: "goal", expectedUpdatedAt: 1 }),
     ).rejects.toMatchObject({
       name: "HostRpcUncertainError",
-      method: "goals.finalReview.recheck",
+      method: "epics.finalReview.recheck",
       uncertain: true,
       unsupported: false,
     });
-    expect(f.calls("goals.finalReview.recheck")).toHaveLength(1);
-    expect(f.calls("goals.final-review.recheck")).toHaveLength(0);
+    expect(f.calls("epics.finalReview.recheck")).toHaveLength(1);
+    expect(f.calls("epics.final-review.recheck")).toHaveLength(0);
   });
   it.each([
-    ["goals.list", {}],
+    ["epics.list", {}],
     [
       "tasks.save",
       {
@@ -240,7 +240,7 @@ describe("environment logical runtime", () => {
         failure.requestId = identity === "matching" ? options.requestId : null;
         throw failure;
       });
-      await expect(f.runtime.request("goals.list", {})).rejects.toBe(failure);
+      await expect(f.runtime.request("epics.list", {})).rejects.toBe(failure);
       expect(f.port.request).toHaveBeenCalledOnce();
       expect(f.port.cancel).not.toHaveBeenCalled();
     },
@@ -254,7 +254,7 @@ describe("environment logical runtime", () => {
         requestId: "another-request",
       }),
     );
-    const error = await f.runtime.request("goals.list", {}).catch((error) => error);
+    const error = await f.runtime.request("epics.list", {}).catch((error) => error);
     expect(error).toBeInstanceOf(HostRpcUncertainError);
     expect(error.requestId).toBe(vi.mocked(f.port.request).mock.calls[0][2].requestId);
     expect(error.unsupported).toBe(false);
@@ -268,7 +268,7 @@ describe("environment logical runtime", () => {
     const failure = new Error("Signal registration failed");
     await expect(
       f.runtime.request(
-        "goals.list",
+        "epics.list",
         {},
         {
           signal: {
@@ -282,7 +282,7 @@ describe("environment logical runtime", () => {
     ).rejects.toBe(failure);
     await expect(
       f.runtime.request(
-        "goals.list",
+        "epics.list",
         {},
         {
           signal: {
@@ -308,14 +308,14 @@ describe("environment logical runtime", () => {
           finish = resolve;
         }),
     );
-    const result = f.runtime.request("goals.list", {}).catch((error) => error);
+    const result = f.runtime.request("epics.list", {}).catch((error) => error);
     await flush();
     f.ready(2);
     finish({ generation: 1, result: [] });
     const error = await result;
     expect(error).toMatchObject({
       name: "HostRpcUncertainError",
-      method: "goals.list",
+      method: "epics.list",
       code: "RPC_WS_INTERRUPTED",
       uncertain: true,
       unsupported: false,
@@ -347,10 +347,10 @@ describe("environment logical runtime", () => {
       commandId: null,
     });
     vi.mocked(f.port.bulk).mockRejectedValue(failure);
-    const error = await f.runtime.request("goals.list", {}).catch((error) => error);
+    const error = await f.runtime.request("epics.list", {}).catch((error) => error);
     expect(error).toMatchObject({
       name: "HostRpcUncertainError",
-      method: "goals.list",
+      method: "epics.list",
       uncertain: true,
       unsupported: false,
       cause: failure,
@@ -388,7 +388,7 @@ describe("environment logical runtime", () => {
     );
     const result = f.runtime
       .request(
-        "goals.list",
+        "epics.list",
         {},
         {
           signal: {
@@ -406,7 +406,7 @@ describe("environment logical runtime", () => {
     cancel();
     expect(await result).toMatchObject({
       name: "HostRpcUncertainError",
-      method: "goals.list",
+      method: "epics.list",
       uncertain: true,
       unsupported: false,
     });
@@ -417,7 +417,7 @@ describe("environment logical runtime", () => {
     expect(f.port.request).toHaveBeenCalledOnce();
     expect(f.runtime.pendingCount).toBe(0);
   });
-  it.each(["goals.final--review.recheck", "goals.finalReview.unknown", "constructor"])(
+  it.each(["epics.final--review.recheck", "epics.finalReview.unknown", "constructor"])(
     "rejects unknown alias %s before attaching",
     async (method) => {
       const f = fixture();
@@ -890,10 +890,10 @@ describe("environment logical runtime", () => {
     vi.mocked(f.port.request).mockRejectedValue(
       Object.assign(new Error("Connection changed"), { code: "RPC_WS_INTERRUPTED" }),
     );
-    await expect(f.runtime.request("goals.list", {})).rejects.toMatchObject({
+    await expect(f.runtime.request("epics.list", {})).rejects.toMatchObject({
       name: "HostRpcUncertainError",
     });
-    expect(f.calls("goals.list")).toHaveLength(1);
+    expect(f.calls("epics.list")).toHaveLength(1);
   });
   it("cancels outstanding queries and ignores late replies on scope release", async () => {
     const { runtime, port } = fixture();
@@ -1389,7 +1389,7 @@ describe("environment logical runtime", () => {
     );
     vi.mocked(port.bulk).mockImplementation(() => new Promise(() => {}));
     const result = runtime
-      .request("goals.list", {}, { responseTimeoutMs: 12000 })
+      .request("epics.list", {}, { responseTimeoutMs: 12000 })
       .catch((error) => error);
     await flush();
     clock.advance(3000);

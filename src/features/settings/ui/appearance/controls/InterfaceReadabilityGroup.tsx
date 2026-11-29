@@ -1,5 +1,17 @@
+import { useSyncExternalStore } from "react";
 import { t, useLocale } from "../../../../../shared/i18n";
+import { useColorScheme } from "../../../../../shared/hooks/useColorScheme";
 import { DIFF_PALETTE_DEFAULT, type DiffPalette } from "../../../model/appearance";
+import {
+  applyGlassBlur,
+  GLASS_BLUR_MAX,
+  GLASS_BLUR_MIN,
+  GLASS_BLUR_THEME_DEFAULT,
+  loadGlassBlur,
+  saveGlassBlur,
+  subscribeGlassBlur,
+} from "../../../model/glassBlur";
+import { DraftSlider } from "./DraftSlider";
 import { AppearanceContrast } from "../../AppearanceContrast";
 import { Text } from "../../../../../shared/ui/Text";
 import { RadioTiles } from "../../RadioTiles";
@@ -21,12 +33,36 @@ const DIFF_OPTIONS: readonly {
   { value: "high-contrast", label: () => t("Blue & orange · stronger") },
 ];
 
-/** Contrast and diff colors. Diff colors are swatch cards, each painted with its own palette. */
+/**
+ * Contrast, panel and menu blur, and diff colors. Diff colors are swatch cards, each painted with
+ * its own palette.
+ */
 export function InterfaceReadabilityGroup({ appearance: a }: { appearance: AppearanceSettings }) {
   useLocale();
+  const glassBlur = useSyncExternalStore(subscribeGlassBlur, loadGlassBlur, loadGlassBlur);
+  const themeBlur = GLASS_BLUR_THEME_DEFAULT[useColorScheme() === "light" ? "light" : "dark"];
   return (
     <Group title={t("Readability")}>
       <AppearanceContrast appearance={a} />
+      <Row
+        id="glass-blur"
+        label={t("Panel and menu blur")}
+        info={t(
+          "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.",
+        )}
+        modified={glassBlur !== null}
+        onReset={() => saveGlassBlur(null)}
+      >
+        <DraftSlider
+          label={t("Panel and menu blur")}
+          value={glassBlur ?? themeBlur}
+          format={(next) => (next === 0 ? t("Off") : `${next}px`)}
+          min={GLASS_BLUR_MIN}
+          max={GLASS_BLUR_MAX}
+          apply={applyGlassBlur}
+          commit={saveGlassBlur}
+        />
+      </Row>
       <Row
         id="diff-colors"
         controlWidth="fill"

@@ -45,7 +45,7 @@ export class SprintFixture {
       title: task.title,
       status: task.status,
       updatedAt: task.updatedAt,
-      goalId: task.goalId,
+      epicId: task.epicId,
     };
   }
   private history(machineId: string) {
@@ -339,7 +339,7 @@ export class SprintFixture {
         }
       }
       result = next;
-    } else if (method === "sprints.goalContext")
+    } else if (method === "sprints.epicContext")
       result = { ...input, revision: Number(input.expectedRevision ?? 0) + 1 };
     else throw new Error(`Unexpected sprint fixture RPC ${method}`);
     this.receipts.set(receiptKey, { payload, value: structuredClone(result) });

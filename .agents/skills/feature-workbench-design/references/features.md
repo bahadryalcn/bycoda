@@ -20,7 +20,7 @@ shared shell composition does not require reading every feature card.
 | Composer/queue/transcript action context | [Composer](../../feature-chat-composer/SKILL.md)                                                |
 | Background command output                | [Command details](../../feature-command-details/SKILL.md)                                       |
 | Browser/devices/logs/tool navigation     | [Conversation tools](../../feature-conversation-tools/SKILL.md)                                 |
-| Tasks/goals or multi-agent work          | [Tasks](../../feature-tasks-goals/SKILL.md), [Crews](../../feature-crews/SKILL.md)              |
+| Tasks/epics or multi-agent work          | [Tasks](../../feature-tasks-epics/SKILL.md), [Crews](../../feature-crews/SKILL.md)              |
 | Social workflows                         | [Social](../../feature-social-media/SKILL.md)                                                   |
 | Saved preferences                        | [Settings](../../feature-settings/SKILL.md), then its narrow feature                            |
 | First-run guidance/tours                 | [Onboarding](../../feature-onboarding-guide/SKILL.md)                                           |

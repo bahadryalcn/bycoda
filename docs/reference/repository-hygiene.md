@@ -31,7 +31,7 @@ removes these files from the current tree, but earlier commits still contain the
 
 ## Cleaning earlier commits
 
-Decide whether the goal is file removal or commit consolidation before rewriting
+Decide whether the epic is file removal or commit consolidation before rewriting
 history. Preserve the upstream author's history and attribution by default.
 Cosmetic commit titles alone do not require a rewrite.
 

@@ -13,7 +13,7 @@ function canonicalContext(
     invalidatedAssistantGenerations: new Map(),
     automaticDeliveryControllers: new Map(),
     delivering: new Set(),
-    pausedGoals: new Set(),
+    pausedEpics: new Set(),
     projectListCache: new Map(),
     registeredBudgetRuns: new Map(),
     budgets: { read: async () => undefined },
@@ -138,7 +138,7 @@ describe("automatic task delivery fallback", () => {
     const write = vi.fn(async (value: HostTask) => value);
     const context = {
       automaticDeliveryControllers: new Map([[task.id, controller]]),
-      pausedGoals: new Set(),
+      pausedEpics: new Set(),
       now: () => 1,
       write,
       store: {
@@ -226,7 +226,7 @@ describe("automatic task delivery fallback", () => {
           callback = execute;
         },
       },
-      pausedGoals: new Set(),
+      pausedEpics: new Set(),
       automaticDeliveryControllers: new Map(),
     } as unknown as TaskContext;
     await recoverMerge(context, current, 1);

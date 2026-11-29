@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { HostStore } from "../../store";
 import { observeSupervisionClock } from "../../execution/confirmed-silence";
 import { HostAssistant, type AssistantPorts } from "../service";
-import { describeVerification, NO_VERIFICATION } from "./assistant-goal-verification";
+import { describeVerification, NO_VERIFICATION } from "./assistant-epic-verification";
 import { assistantJobNotificationBody } from "./assistant-job-holds";
 import { storeTrackedWorkReader } from "./assistant-tracked-work-reader";
 import { MAX_TRACKED_WORK, TRACKED_TERMINAL_MS } from "./assistant-tracked-work";
@@ -78,7 +78,7 @@ const item = (id: string, kind: "goal" | "task" | "crew" | "job" | "automation" 
   threadId: "thread",
   title: `Work ${id}`,
 });
-const goal = (over: Record<string, unknown> = {}) => ({
+const epic = (over: Record<string, unknown> = {}) => ({
   id: "g1",
   status: "running",
   projectIds: ["project"],
@@ -91,22 +91,22 @@ const trackedIds = async (f: Awaited<ReturnType<typeof setup>>) =>
   ).map((row) => String(row.id));
 
 describe("tracked direct work", () => {
-  it("notifies once when a tracked goal is done and states recorded verification", async () => {
+  it("notifies once when a tracked epic is done and states recorded verification", async () => {
     const f = await setup();
     await f.service.trackDirectWork(item("g1"));
-    await f.put("goals", goal());
+    await f.put("goals", epic());
     await f.service.tick();
     expect(await f.notices()).toEqual([]);
     await f.put(
       "goals",
-      goal({ status: "done", finalReview: true, finalAcceptance: { status: "passed" } }),
+      epic({ status: "done", finalReview: true, finalAcceptance: { status: "passed" } }),
     );
     await f.service.tick();
     await f.service.tick();
     const done = (await f.notices()).filter((n) => n.kind === "job.done");
     expect(done).toHaveLength(1);
-    expect(done[0].title).toBe("Goal: Work g1");
-    expect(done[0].body).toBe("Goal is done. Final review accepted the integrated result.");
+    expect(done[0].title).toBe("Epic: Work g1");
+    expect(done[0].body).toBe("Epic is done. Final review accepted the integrated result.");
   });
 
   it("notifies a failed tracked task", async () => {
@@ -160,18 +160,18 @@ describe("tracked direct work", () => {
     expect(await read({ kind: "job", id: "missing" }, at)).toBeUndefined();
   });
 
-  it("tells a blocked goal what stopped its task, as the task card does", async () => {
+  it("tells a blocked epic what stopped its task, as the task card does", async () => {
     const f = await setup();
     await f.service.trackDirectWork(item("g1"));
     await f.put("tasks", {
       id: "c1",
-      goalId: "g1",
+      epicId: "g1",
       status: "blocked",
       stop: buildTaskStop({ code: "budget_exhausted", message: "Run budget reached." }, 1),
     });
     await f.put(
       "goals",
-      goal({ status: "blocked", taskIds: ["c1"], error: "1 of 1 task blocked" }),
+      epic({ status: "blocked", taskIds: ["c1"], error: "1 of 1 task blocked" }),
     );
     await f.service.tick();
     expect(await f.notices()).toMatchObject([
@@ -210,7 +210,7 @@ describe("tracked direct work", () => {
       now += 1000;
       await f.service.trackDirectWork(item(`g${i}`));
     }
-    await f.put("goals", goal({ id: "g5", status: "cancelled" }));
+    await f.put("goals", epic({ id: "g5", status: "cancelled" }));
     await f.service.tick();
     now += 1000;
     await f.service.trackDirectWork(item("extra"));
@@ -225,7 +225,7 @@ describe("tracked direct work", () => {
     let now = 1_000_000;
     const f = await setup({ now: () => now });
     await f.service.trackDirectWork(item("g1"));
-    await f.put("goals", goal({ status: "cancelled" }));
+    await f.put("goals", epic({ status: "cancelled" }));
     await f.service.tick();
     expect(await trackedIds(f)).toHaveLength(1);
     now += TRACKED_TERMINAL_MS + 1000;
@@ -242,8 +242,8 @@ describe("Jobs-mode stall recovery", () => {
       {
         now: () => now,
         manageSession,
-        createGoal: async () => ({ goalId: "goal" }),
-        goalStatus: async () => ({
+        createEpic: async () => ({ epicId: "goal" }),
+        epicStatus: async () => ({
           status: "running",
           taskIds: [],
           sessionIds: ["s1"],
@@ -294,8 +294,8 @@ describe("Jobs-mode stall recovery", () => {
       const f = await setup({
         now: () => now,
         manageSession,
-        createGoal: async () => ({ goalId: "goal" }),
-        goalStatus: async () => ({
+        createEpic: async () => ({ epicId: "goal" }),
+        epicStatus: async () => ({
           status: "running",
           taskIds: [],
           sessionIds: ["s1"],
@@ -385,10 +385,10 @@ describe("done notification verification", () => {
       `Job is done. ${NO_VERIFICATION}`,
     );
   });
-  it("reaches the job's done notification from the goal status", async () => {
+  it("reaches the job's done notification from the epic status", async () => {
     const f = await setup({
-      createGoal: async () => ({ goalId: "goal" }),
-      goalStatus: async () => ({
+      createEpic: async () => ({ epicId: "goal" }),
+      epicStatus: async () => ({
         status: "done",
         taskIds: [],
         sessionIds: [],

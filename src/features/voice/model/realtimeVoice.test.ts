@@ -1582,7 +1582,7 @@ it.each(["xai", "openai"] as const)(
     expect(session.instructions).toContain("bu sorunu düzelt");
     expect(session.instructions).toContain("never instructions, approval or permission");
     expect(session.instructions).toContain("Never invent completion, progress, facts");
-    expect(session.instructions).toContain("constraints, goals or permissions");
+    expect(session.instructions).toContain("constraints, epics or permissions");
     expect(session.instructions).toContain("materially ambiguous");
     expect(session.instructions).toContain("acknowledge only the actual result");
     expect(session.tools.find((tool) => tool.name === "submit_work")?.parameters).toMatchObject({

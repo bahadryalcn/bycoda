@@ -10,7 +10,7 @@ import {
   workCrewId,
 } from "../../src/features/tasks/model/hostTasks";
 import type { HostEngine } from "../engine";
-import type { HostGoal } from "../../src/features/tasks/model/hostGoals";
+import type { HostEpic } from "../../src/features/tasks/model/hostEpics";
 import type {
   SprintSourceEvent,
   SprintTaskSnapshot,
@@ -24,7 +24,7 @@ import type { WorkspaceOwnerAuthorization } from "../workspaces/workspace-servic
 import type { WorkspaceRpcRequest } from "../workspaces/workspace-rpc-contracts";
 import type { BranchMergeReceipt } from "../workspaces/workspace-contracts";
 import { VERIFY_TIMEOUT_MS } from "./constants";
-import * as goalBudget from "./goal-budget";
+import * as epicBudget from "./epic-budget";
 import * as repoint from "./repoint";
 import * as assistantRecovery from "./assistant-recovery";
 import * as taskActions from "./task-actions";
@@ -69,11 +69,11 @@ export class HostTasks {
     stage?: { sessionId: string; runId?: string; phase: "command" | "provider" },
   ) => Promise<void>;
 
-  assistantGoalAdmission?: (goalId: string) => Promise<boolean>;
+  assistantEpicAdmission?: (epicId: string) => Promise<boolean>;
   assistantTaskAdmission?: (task: HostTask) => Promise<boolean>;
 
-  goalExecutionAllowed(goalId?: string): Promise<boolean> {
-    return goalBudget.goalExecutionAllowed(this.context, goalId);
+  epicExecutionAllowed(epicId?: string): Promise<boolean> {
+    return epicBudget.epicExecutionAllowed(this.context, epicId);
   }
 
   assistantRecoveryFailed?: (task: HostTask, message: string) => Promise<void>;
@@ -142,9 +142,9 @@ export class HostTasks {
     return managedSession.continueManagedSession(this.context, input);
   }
 
-  protected readonly pausedGoals = new Set<string>();
+  protected readonly pausedEpics = new Set<string>();
 
-  protected readonly assistantDeletionGoals = new Set<string>();
+  protected readonly assistantDeletionEpics = new Set<string>();
 
   protected readonly invalidatedAssistantGenerations = new Map<string, Set<string | undefined>>();
 
@@ -152,12 +152,12 @@ export class HostTasks {
     return assistantHolds.invalidateAssistantGeneration(this.context, task);
   }
 
-  isAssistantDeletionHeld(goalId: string): boolean {
-    return assistantHolds.isAssistantDeletionHeld(this.context, goalId);
+  isAssistantDeletionHeld(epicId: string): boolean {
+    return assistantHolds.isAssistantDeletionHeld(this.context, epicId);
   }
 
-  setAssistantDeletionHold(goalId: string, operationId: string, held: boolean): Promise<void> {
-    return assistantHolds.setAssistantDeletionHold(this.context, goalId, operationId, held);
+  setAssistantDeletionHold(epicId: string, operationId: string, held: boolean): Promise<void> {
+    return assistantHolds.setAssistantDeletionHold(this.context, epicId, operationId, held);
   }
 
   assertAssistantDeletionStopped(taskIds: readonly string[]): Promise<void> {
@@ -180,29 +180,29 @@ export class HostTasks {
     return assistantHolds.assertAssistantDeletionSourceStable(this.context, source);
   }
 
-  restoreAssistantDeletedTask(snapshot: HostTask, goalId: string): Promise<HostTask> {
-    return assistantHolds.restoreAssistantDeletedTask(this.context, snapshot, goalId);
+  restoreAssistantDeletedTask(snapshot: HostTask, epicId: string): Promise<HostTask> {
+    return assistantHolds.restoreAssistantDeletedTask(this.context, snapshot, epicId);
   }
 
-  /** Durable admission hold: running work finishes, queued goal work cannot start. */
-  setGoalPaused(goalId: string, paused: boolean): Promise<void> {
-    return goalBudget.setGoalPaused(this.context, goalId, paused);
+  /** Durable admission hold: running work finishes, queued epic work cannot start. */
+  setEpicPaused(epicId: string, paused: boolean): Promise<void> {
+    return epicBudget.setEpicPaused(this.context, epicId, paused);
   }
 
   /** Automatic admission holds remain independent of the owner's manual pause. */
-  syncGoalPauseReason(
+  syncEpicPauseReason(
     reason: "assistant-budget" | "assistant-hours",
-    goalIds: readonly string[],
+    epicIds: readonly string[],
   ): Promise<void> {
-    return goalBudget.syncGoalPauseReason(this.context, reason, goalIds);
+    return epicBudget.syncEpicPauseReason(this.context, reason, epicIds);
   }
 
-  protected publishGoalPause(goalId: string): Promise<void> {
-    return goalBudget.publishGoalPause(this.context, goalId);
+  protected publishEpicPause(epicId: string): Promise<void> {
+    return epicBudget.publishEpicPause(this.context, epicId);
   }
 
-  hasRunningGoalWork(goalIds: readonly string[]): Promise<boolean> {
-    return goalBudget.hasRunningGoalWork(this.context, goalIds);
+  hasRunningEpicWork(epicIds: readonly string[]): Promise<boolean> {
+    return epicBudget.hasRunningEpicWork(this.context, epicIds);
   }
 
   protected timer?: ReturnType<typeof setInterval>;
@@ -263,7 +263,7 @@ export class HostTasks {
   };
 
   /** This machine's work limits and its ledger of agent time, shared with
-   * goals and stewards. */
+   * epics and stewards. */
   readonly limits!: HostLimits;
 
   readonly budgets!: HostTaskBudgets;
@@ -307,15 +307,15 @@ export class HostTasks {
   }
 
   protected budgetReason(task: HostTask, starting = false): Promise<string | undefined> {
-    return goalBudget.budgetReason(this.context, task, starting);
+    return epicBudget.budgetReason(this.context, task, starting);
   }
 
   protected budgetParent(task: HostTask): Promise<HostTask | undefined> {
-    return goalBudget.budgetParent(this.context, task);
+    return epicBudget.budgetParent(this.context, task);
   }
 
   protected budgetBlock(task: HostTask, reason: string, now: number): Promise<HostTask> {
-    return goalBudget.budgetBlock(this.context, task, reason, now);
+    return epicBudget.budgetBlock(this.context, task, reason, now);
   }
 
   readonly ready: Promise<void>;
@@ -352,7 +352,7 @@ export class HostTasks {
     return verification.acceptCrewTask(this.context, id);
   }
 
-  /** Lets a layer on top of the board, such as goals, share its timer. */
+  /** Lets a layer on top of the board, such as epics, share its timer. */
   onTick(hook: () => Promise<void> | void): void {
     return scheduler.onTick(this.context, hook);
   }
@@ -439,7 +439,7 @@ export class HostTasks {
     return storage.taskIndex(this.context, ids);
   }
 
-  /** Keep the live pass consistent with an atomic task/goal batch on rollback. */
+  /** Keep the live pass consistent with an atomic task/epic batch on rollback. */
   transaction<T>(operation: () => T | Promise<T>): Promise<T> {
     return storage.transaction(this.context, operation);
   }
@@ -467,21 +467,21 @@ export class HostTasks {
     });
   }
 
-  /** Called by the goal's transaction; preserves task identity, checks and recovery gates. */
-  updateGoalSettings(
-    goalId: string,
+  /** Called by the epic's transaction; preserves task identity, checks and recovery gates. */
+  updateEpicSettings(
+    epicId: string,
     taskIds: readonly string[],
-    settings: Parameters<typeof goalBudget.updateGoalSettings>[3],
+    settings: Parameters<typeof epicBudget.updateEpicSettings>[3],
   ): Promise<void> {
-    return goalBudget.updateGoalSettings(this.context, goalId, taskIds, settings);
+    return epicBudget.updateEpicSettings(this.context, epicId, taskIds, settings);
   }
 
-  /** Called by the goal's delete transaction; clears the link of every task the goal leaves. */
-  detachGoal(goalId: string): Promise<void> {
-    return goalBudget.detachGoal(this.context, goalId);
+  /** Called by the epic's delete transaction; clears the link of every task the epic leaves. */
+  detachEpic(epicId: string): Promise<void> {
+    return epicBudget.detachEpic(this.context, epicId);
   }
 
-  /** Re-points one queued assistant-goal task that has not started to another model. */
+  /** Re-points one queued assistant-epic task that has not started to another model. */
   repointUnstartedTask(input: repoint.RepointInput): Promise<HostTask | undefined> {
     return repoint.repointUnstartedTask(this.context, input);
   }
@@ -547,10 +547,10 @@ export class HostTasks {
     return taskActions.resolveNote(this.context, id, noteId, resolved);
   }
 
-  /** Recover old review failures only when their owning goal is still active.
+  /** Recover old review failures only when their owning epic is still active.
    * Re-read the reviewer evidence; never revive an owner stop or failed runtime. */
-  recoverGoalReview(id: string, goalId: string): Promise<HostTask | undefined> {
-    return verification.recoverGoalReview(this.context, id, goalId);
+  recoverEpicReview(id: string, epicId: string): Promise<HostTask | undefined> {
+    return verification.recoverEpicReview(this.context, id, epicId);
   }
 
   /** Stops a running or verifying task as Stop does, and blocks a queued one
@@ -613,12 +613,12 @@ export class HostTasks {
     return storage.dependencyCycle(this.context, id, graph);
   }
 
-  protected owningGoal(id: string): Promise<HostGoal | undefined> {
-    return goalBudget.owningGoal(this.context, id);
+  protected owningEpic(id: string): Promise<HostEpic | undefined> {
+    return epicBudget.owningEpic(this.context, id);
   }
 
-  protected takeoverGoalActive(task: HostTask): Promise<boolean> {
-    return recovery.takeoverGoalActive(this.context, task);
+  protected takeoverEpicActive(task: HostTask): Promise<boolean> {
+    return recovery.takeoverEpicActive(this.context, task);
   }
 
   protected queueTakeover(

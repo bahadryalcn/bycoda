@@ -105,7 +105,7 @@ it("narrates a wait caused by an error as a problem, and the follow-up problem s
   await f.activity("w1", "job.waiting", "Stopped with an error: tasks were deleted");
   await f.notification("w1", "job.waiting", "Stopped with an error: tasks were deleted");
   f.advance(60_000);
-  await f.activity("p1", "job.problem", "Job status check failed: The linked goal is unavailable.");
+  await f.activity("p1", "job.problem", "Job status check failed: The linked epic is unavailable.");
   const events = await f.pending();
   expect(events.map((event) => [event.eventId, event.text])).toEqual([
     ["w1", 'A job stopped with a problem: "Nightly report".'],

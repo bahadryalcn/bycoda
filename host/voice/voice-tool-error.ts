@@ -3,7 +3,7 @@ export type VoiceToolErrorCode =
   | "VOICE_TOOL_INVALID_PARAMS"
   | "DESKTOP_RELAY_TIMEOUT"
   | "DESKTOP_RELAY_BUSY"
-  | "GOAL_MISSING"
+  | "EPIC_MISSING"
   | "INTENT_REFUSED";
 
 /**

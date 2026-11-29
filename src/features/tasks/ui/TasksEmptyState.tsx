@@ -19,9 +19,9 @@ export function TasksEmptyState({
     <EmptyState
       context="page"
       kind="empty"
+      illustration="no-tasks"
       title={t("No tasks yet")}
       description={t("Create a task to hand work to an agent.")}
-      illustration="inbox-empty"
       extra={
         <TaskCreationSplit
           create={{ visible: true, disabled, onCreate }}

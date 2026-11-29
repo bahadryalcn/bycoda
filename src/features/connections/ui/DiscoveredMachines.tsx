@@ -53,11 +53,11 @@ function CandidateRow({
   onPair: (plan: AccountPairPlan) => void;
 }) {
   const plan = sshAddPlan(machine);
-  const pair = plan ? null : accountPairPlan(machine);
+  const pair = accountPairPlan(machine);
   const sources = [...new Set(machine.sources.map((source) => sourceLabel(source)))];
   if (machine.group === "shared") sources.unshift(t("Shared with you"));
   return (
-    <div className="flex items-center gap-3 px-3 py-2">
+    <div className="flex flex-wrap items-center gap-3 px-3 py-2">
       <MachineIcon machine={machine} />
       <div className="flex min-w-0 flex-1 items-baseline gap-2">
         <Text truncate weight="medium" tone="primary">
@@ -69,25 +69,32 @@ function CandidateRow({
           </Text>
         ) : null}
       </div>
-      <Button
-        stableWidth
-        variant="secondary"
-        disabled={busy || (!plan && !pair)}
-        disabledReason={
-          !plan && !pair
-            ? machine.sources.includes("account")
-              ? t(
-                  "Computers connect to each other over HTTPS. On that computer, turn on Let my signed-in devices find this computer under Devices, then choose Create link under Sharing and share Remote access. Or add it by its SSH address.",
-                )
-              : t("This computer has no SSH address to set it up from here yet.")
-            : busy
-              ? t("Working…")
-              : undefined
-        }
-        onClick={() => (plan ? onAdd(plan) : pair && onPair(pair))}
-      >
-        {t("Add")}
-      </Button>
+      {pair ? (
+        <Button stableWidth variant="secondary" disabled={busy} onClick={() => onPair(pair)}>
+          {t("Use account")}
+        </Button>
+      ) : null}
+      {plan || !pair ? (
+        <Button
+          stableWidth
+          variant="secondary"
+          disabled={busy || (!plan && !pair)}
+          disabledReason={
+            !plan && !pair
+              ? machine.sources.includes("account")
+                ? t(
+                    "Computers connect to each other over HTTPS. On that computer, turn on Let my signed-in devices find this computer under Devices, then choose Create link under Sharing and share Remote access. Or add it by its SSH address.",
+                  )
+                : t("This computer has no SSH address to set it up from here yet.")
+              : busy
+                ? t("Working…")
+                : undefined
+          }
+          onClick={() => plan && onAdd(plan)}
+        >
+          {pair ? t("Connect via SSH") : t("Add")}
+        </Button>
+      ) : null}
     </div>
   );
 }

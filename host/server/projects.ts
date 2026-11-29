@@ -19,7 +19,7 @@ import {
   noticeUndelivered,
   noticeWatch,
 } from "../delegation/message-delivery";
-import { ConversationGoalTools } from "../conversation/conversation-goal-tools";
+import { ConversationEpicTools } from "../conversation/conversation-epic-tools";
 import { ConversationSecretTools } from "../secrets/conversation-secret-tools";
 import { SecretStore, osSecretValues } from "../secrets/secret-store";
 import { PullRequestWatches } from "../pull-request-watch/pull-request-watch";
@@ -56,7 +56,7 @@ export function createProjectsRuntime(
     | "managedWorkspaces"
     | "managed"
     | "startWorkspaceActivity"
-    | "goals"
+    | "epics"
     | "stewards"
     | "automations"
     | "featureSession"
@@ -160,7 +160,7 @@ export function createProjectsRuntime(
   };
   const conversationProject = new ConversationProjectTools(
     dependencies.engine.store,
-    dependencies.goals,
+    dependencies.epics,
     dependencies.engine.checkpoints,
     dependencies.providers,
     models,
@@ -191,9 +191,9 @@ export function createProjectsRuntime(
             },
     },
   );
-  const conversationGoals = new ConversationGoalTools(
+  const conversationEpics = new ConversationEpicTools(
     dependencies.engine.store,
-    dependencies.goals,
+    dependencies.epics,
     dependencies.tasks,
     dependencies.featureSession,
   );
@@ -293,7 +293,7 @@ export function createProjectsRuntime(
     workspace,
     models,
     conversationProject,
-    conversationGoals,
+    conversationEpics,
     conversationSecrets,
     pullRequestWatch,
     pullRequestWatchTools,

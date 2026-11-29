@@ -8,7 +8,7 @@ describe("Work commands", () => {
     expect(WORK_COMMANDS.map((item) => item.name)).toEqual(["epic", "crew", "automation"]);
   });
   it("creates an Epic through the existing approved planner", () => {
-    expect(consumeWorkCommand("/EPIC build a report")?.prompt).toContain("goals.create");
+    expect(consumeWorkCommand("/EPIC build a report")?.prompt).toContain("epics.create");
     expect(consumeWorkCommand("/epic ")).toMatchObject({ request: "", prompt: "" });
   });
   it("retains exact quoted Crew identity and request text", () => {

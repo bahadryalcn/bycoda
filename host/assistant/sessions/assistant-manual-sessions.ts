@@ -48,7 +48,7 @@ function source(record: HostSession): ManualSessionSource {
   };
 }
 /** Durable, revocable grants for explicitly selected owner conversations. These
- * records never manufacture a Goal/Task or grant control of another run owner. */
+ * records never manufacture an Epic/Task or grant control of another run owner. */
 export class HostAssistantManualSessions {
   readonly ready: Promise<void>;
   private tail: Promise<unknown> = Promise.resolve();

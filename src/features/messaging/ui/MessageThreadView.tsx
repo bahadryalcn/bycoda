@@ -201,6 +201,7 @@ export function MessageThreadView({
             {error ? (
               <FailureState
                 context="panel"
+                illustration="load-failed"
                 title={t("Could not load this conversation.")}
                 error={error}
                 onRetry={reload}

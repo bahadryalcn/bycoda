@@ -8,7 +8,7 @@ import { type BoardTask, taskTimeLabel } from "../model/taskClient";
 import { taskColumn, type TaskColumn } from "../model/hostTasks";
 import { columnLabel } from "../model/taskColumnLabel";
 import { type ComponentProps, type ReactNode, memo, useEffect, useRef, useState } from "react";
-import type { BoardGoal } from "../model/goalClient";
+import type { BoardEpic } from "../model/epicClient";
 import { taskSessionIds } from "../model/backgroundSession";
 import { TaskCard } from "./TaskBoardCard";
 import {
@@ -30,11 +30,11 @@ const COLUMN_TONES: Partial<Record<TaskColumn, BadgeTone>> = {
   blocked: "danger",
 };
 
-const NO_EPICS: readonly BoardGoal[] = [];
+const NO_EPICS: readonly BoardEpic[] = [];
 
 type TaskContext = {
   project: string;
-  goal?: string;
+  epic?: string;
   waitingFor: string[];
   helperFailure?: string;
 };
@@ -64,8 +64,8 @@ export const TaskBoardColumn = memo(function TaskBoardColumn({
   status: TaskColumn;
   column: readonly BoardTask[];
   /** Epics whose own state belongs to this column, as cards above its tasks. */
-  epics?: readonly BoardGoal[];
-  renderEpic?: (goal: BoardGoal) => ReactNode;
+  epics?: readonly BoardEpic[];
+  renderEpic?: (epic: BoardEpic) => ReactNode;
   compactSelected: boolean;
   drag: TaskBoardDrag;
   findTask: (key: string | null) => BoardTask | undefined;
@@ -160,9 +160,9 @@ export const TaskBoardColumn = memo(function TaskBoardColumn({
         }}
       >
         {renderEpic
-          ? epics.map((goal) => (
-              <li key={`epic:${goal.machineId}:${goal.id}`} data-epic-card="">
-                {renderEpic(goal)}
+          ? epics.map((epic) => (
+              <li key={`epic:${epic.machineId}:${epic.id}`} data-epic-card="">
+                {renderEpic(epic)}
               </li>
             ))
           : null}
@@ -181,7 +181,7 @@ export const TaskBoardColumn = memo(function TaskBoardColumn({
               onDropTask={onDropTask}
               timeLabel={taskTimeLabel(task, now)}
               project={context.project}
-              goal={context.goal}
+              epic={context.epic}
               helperFailure={context.helperFailure}
               planning={planningLabel(task)}
               waitingForText={context.waitingFor.length ? JSON.stringify(context.waitingFor) : ""}

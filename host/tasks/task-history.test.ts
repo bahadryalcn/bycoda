@@ -107,12 +107,12 @@ it("bounds retained history and reports a durable cursor gap", async () => {
   expect((await tasks.events(6, 1)).events[0]?.sequence).toBe(7);
 });
 
-it("tombstones the old project identity on a task transfer and retains optional goal context", async () => {
+it("tombstones the old project identity on a task transfer and retains optional epic context", async () => {
   const { store, tasks, value } = await fixture();
   await store.db
     .prepare("INSERT INTO tasks VALUES (?,?)")
-    .run(value.id, JSON.stringify({ ...value, goalId: "goal-a" }));
-  expect((await tasks.snapshotWithCursor()).tasks[0]?.goalId).toBe("goal-a");
+    .run(value.id, JSON.stringify({ ...value, epicId: "epic-a" }));
+  expect((await tasks.snapshotWithCursor()).tasks[0]?.epicId).toBe("epic-a");
   await store.db
     .prepare(
       "UPDATE tasks SET value=json_set(value, '$.projectId', 'project-b', '$.updatedAt', 300)",
@@ -124,7 +124,7 @@ it("tombstones the old project identity on a task transfer and retains optional 
       sequence: 2,
       projectId: "project-a",
       deleted: true,
-      task: expect.objectContaining({ goalId: "goal-a" }),
+      task: expect.objectContaining({ epicId: "epic-a" }),
     }),
     expect.objectContaining({ sequence: 3, projectId: "project-b", deleted: false }),
   ]);

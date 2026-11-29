@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   automationRunStatusOf,
-  goalProgress,
-  goalStateFromTasks,
+  epicProgress,
+  epicStateFromTasks,
   projectAutomationRun,
-  projectGoal,
+  projectEpic,
   projectJob,
   projectTask,
 } from "./workProjection";
@@ -12,23 +12,23 @@ import type { TaskStop, TaskWait } from "./host-contracts/task-stop";
 
 type TaskStatus = "todo" | "queued" | "running" | "verifying" | "review" | "done" | "blocked";
 
-describe("goal progress", () => {
-  it("matches array and shared-index results for cross-goal chains and deleted dependencies", () => {
+describe("epic progress", () => {
+  it("matches array and shared-index results for cross-epic chains and deleted dependencies", () => {
     const all = [
       { id: "blocked", title: "Blocked", status: "blocked" as const },
       { id: "external", title: "External", status: "queued" as const, dependsOn: ["blocked"] },
       { id: "own", title: "Own", status: "queued" as const, dependsOn: ["external"] },
     ];
-    const goal = { taskIds: ["blocked", "own", "deleted"] };
+    const epic = { taskIds: ["blocked", "own", "deleted"] };
     const index = new Map(all.map((task) => [task.id, task]));
-    expect(goalStateFromTasks(goal, all)).toEqual({
+    expect(epicStateFromTasks(epic, all)).toEqual({
       status: "blocked",
       error: "1 of 2 tasks blocked: Blocked",
     });
-    expect(goalStateFromTasks(goal, index)).toEqual(goalStateFromTasks(goal, all));
+    expect(epicStateFromTasks(epic, index)).toEqual(epicStateFromTasks(epic, all));
     index.delete("external");
-    expect(goalStateFromTasks(goal, index)).toEqual({ status: "running" });
-    expect(goalStateFromTasks(goal, [...index.values()])).toEqual({ status: "running" });
+    expect(epicStateFromTasks(epic, index)).toEqual({ status: "running" });
+    expect(epicStateFromTasks(epic, [...index.values()])).toEqual({ status: "running" });
   });
 
   const task = (id: string, status: TaskStatus, dependsOn?: string[]) => ({
@@ -38,7 +38,7 @@ describe("goal progress", () => {
     ...(dependsOn ? { dependsOn } : {}),
   });
   const state = (...tasks: ReturnType<typeof task>[]) =>
-    goalStateFromTasks({ taskIds: tasks.map((entry) => entry.id) }, tasks);
+    epicStateFromTasks({ taskIds: tasks.map((entry) => entry.id) }, tasks);
 
   it("is done when every task is done", () => {
     expect(state(task("a", "done"), task("b", "done"))).toEqual({
@@ -77,9 +77,9 @@ describe("goal progress", () => {
 
   it("counts done tasks, leaving out deleted ones", () => {
     expect(
-      goalProgress({ taskIds: ["a", "b", "gone"] }, [task("a", "done"), task("b", "queued")]),
+      epicProgress({ taskIds: ["a", "b", "gone"] }, [task("a", "done"), task("b", "queued")]),
     ).toEqual({ done: 1, total: 2 });
-    expect(goalStateFromTasks({ taskIds: ["gone"] }, [])).toMatchObject({
+    expect(epicStateFromTasks({ taskIds: ["gone"] }, [])).toMatchObject({
       status: "blocked",
     });
   });
@@ -125,37 +125,37 @@ describe("work projection", () => {
     expect(waiting.stop).toBeUndefined();
   });
 
-  it("projects a goal from its status and tasks", () => {
-    expect(projectGoal({ status: "planning" }, []).phase).toBe("running");
-    expect(projectGoal({ status: "awaiting-approval" }, []).phase).toBe("input");
-    expect(projectGoal({ status: "done" }, []).phase).toBe("done");
-    expect(projectGoal({ status: "cancelled" }, []).phase).toBe("cancelled");
+  it("projects an epic from its status and tasks", () => {
+    expect(projectEpic({ status: "planning" }, []).phase).toBe("running");
+    expect(projectEpic({ status: "awaiting-approval" }, []).phase).toBe("input");
+    expect(projectEpic({ status: "done" }, []).phase).toBe("done");
+    expect(projectEpic({ status: "cancelled" }, []).phase).toBe("cancelled");
     expect(
-      projectGoal({ status: "running" }, [
+      projectEpic({ status: "running" }, [
         { status: "running", stop: stop("input_required", "provide_input") },
       ]).phase,
     ).toBe("input");
-    expect(projectGoal({ status: "running" }, [{ status: "queued" }]).phase).toBe("running");
+    expect(projectEpic({ status: "running" }, [{ status: "queued" }]).phase).toBe("running");
   });
 
-  it("gives a blocked goal its blocked task's reason, else its own error", () => {
-    const blocked = projectGoal({ status: "blocked", error: "1 of 1 task blocked: A" }, [
+  it("gives a blocked epic its blocked task's reason, else its own error", () => {
+    const blocked = projectEpic({ status: "blocked", error: "1 of 1 task blocked: A" }, [
       { status: "blocked", stop: stop("budget_exhausted", "raise_budget") },
     ]);
     expect(blocked.stop?.code).toBe("budget_exhausted");
-    const bare = projectGoal({ status: "blocked", error: "Planner could not run." }, []);
+    const bare = projectEpic({ status: "blocked", error: "Planner could not run." }, []);
     expect(bare).toMatchObject({
       phase: "stopped",
       stop: { code: "unrecorded", reason: "Planner could not run." },
     });
   });
 
-  it("keeps a cancelled goal with unstopped tasks visible as stopped", () => {
-    expect(projectGoal({ status: "cancelled", unstoppedTaskIds: ["a", "b"] }, [])).toMatchObject({
+  it("keeps a cancelled epic with unstopped tasks visible as stopped", () => {
+    expect(projectEpic({ status: "cancelled", unstoppedTaskIds: ["a", "b"] }, [])).toMatchObject({
       phase: "stopped",
       stop: { code: "goal_cancel_partial", tone: "danger" },
     });
-    expect(projectGoal({ status: "cancelled", unstoppedTaskIds: [] }, []).phase).toBe("cancelled");
+    expect(projectEpic({ status: "cancelled", unstoppedTaskIds: [] }, []).phase).toBe("cancelled");
   });
 
   it("maps a phase to an automation occurrence status", () => {

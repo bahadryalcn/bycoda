@@ -1,11 +1,11 @@
 ---
 name: feature-usage
-description: "Use when changing Usage charts, provider quotas and local budgets. Not for task budgets; see feature-tasks-goals."
+description: "Use when changing Usage charts, provider quotas and local budgets. Not for task budgets; see feature-tasks-epics."
 ---
 
 # Usage and budgets development
 
-Use for Usage Overview/Projects/Time analysis, charts/tables/CSV, Limits/account quota/history and local budget management/gating. Host task/goal budgets, remote work and mobile reports have separate authority.
+Use for Usage Overview/Projects/Time analysis, charts/tables/CSV, Limits/account quota/history and local budget management/gating. Host task/epic budgets, remote work and mobile reports have separate authority.
 
 ## Source starts
 

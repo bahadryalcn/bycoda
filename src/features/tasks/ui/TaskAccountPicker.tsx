@@ -10,7 +10,7 @@ import {
 import type { HarnessId } from "../../sessions/public/session";
 
 /**
- * Account context beside a task or goal model picker. On this computer the account is chosen
+ * Account context beside a task or epic model picker. On this computer the account is chosen
  * inside the picker itself (`accountChoices`), so this only flags a saved account that no longer
  * exists. Local profile choices must never be offered as accounts on another computer, so other
  * hosts show where the account is selected instead.

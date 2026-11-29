@@ -110,6 +110,19 @@ it("preserves pointer selections and exposes icon commands without hover", async
   expect(container.querySelectorAll('[role="toolbar"]')).toHaveLength(1);
 });
 
+it("names a plain icon-only item in its hover tooltip", async () => {
+  act(() =>
+    root.render(
+      createElement(FloatingButtonGroup, {
+        label: "Message actions",
+        iconOnly: true,
+        items: [{ id: "copy", label: "Copy response", icon: createElement("span", null, "C") }],
+      }),
+    ),
+  );
+  expect(await tooltipText(container.querySelector("button")!)).toBe("Copy response");
+});
+
 it("hands a popup trigger to its owner while keeping roving focus and the group's tooltip", async () => {
   const owner = vi.fn();
   const onSelect = vi.fn();

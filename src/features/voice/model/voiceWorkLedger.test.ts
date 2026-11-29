@@ -51,7 +51,7 @@ describe("tracking", () => {
       "workspace.sessions.submit",
       "workspace.sessions.stop",
       "tasks.create",
-      "goals.create",
+      "epics.create",
       "crews.start",
       "automations.create",
       "commands.run",

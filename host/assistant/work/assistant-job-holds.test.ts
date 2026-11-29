@@ -21,7 +21,7 @@ function input(over: Record<string, unknown> = {}, profile: Record<string, unkno
     paused: false,
     workHoursActive: true,
     emergencyStop: false,
-    canCreateGoal: true,
+    canCreateEpic: true,
     ...over,
   } as unknown as Parameters<typeof assistantJobHolds>[0];
 }
@@ -41,7 +41,7 @@ describe("assistantJobHolds", () => {
     ["hours", { workHoursActive: false }, {}],
     ["permission", {}, { permissionLevel: "watch" }],
     ["noExecution", {}, { execution: null }],
-    ["noExecution", { canCreateGoal: false }, {}],
+    ["noExecution", { canCreateEpic: false }, {}],
   ])("holds queued project jobs as %s", (reason, over, profile) => {
     expect(assistantJobHolds(input(over, profile))).toEqual({ q: reason });
   });
@@ -88,7 +88,7 @@ describe("withJobHolds", () => {
     ...input(),
     notifications: [stalled, { ...stalled, id: "m", kind: "job.done" }],
   } as unknown as AssistantSnapshot;
-  const gate = { emergencyStop: false, canCreateGoal: true };
+  const gate = { emergencyStop: false, canCreateEpic: true };
   it("always adds holds and keeps stalled notifications", () => {
     const next = withJobHolds(
       { ...base, usage: { mode: "report" } } as unknown as AssistantSnapshot,

@@ -129,7 +129,7 @@ export function registerRoomManagement(
     | "conversationWorkspace"
     | "roomProjectNotes"
     | "tasks"
-    | "goals"
+    | "epics"
     | "automations"
   >,
   ports: Ports,
@@ -802,7 +802,7 @@ export function registerRoomManagement(
               {
                 sessions: (await dependencies.projectSessionList(call.projectId!)).list,
                 tasks: await dependencies.tasks.list(),
-                goals: await dependencies.goals.list(),
+                epics: await dependencies.epics.list(),
                 automations: await dependencies.automations.list(),
                 threads: [],
               },

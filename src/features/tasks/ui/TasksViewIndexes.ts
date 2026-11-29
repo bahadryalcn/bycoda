@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { projectDisplayNameFrom } from "../../projects/public/projectNames";
-import { goalKey } from "../model/goalClient";
+import { epicKey } from "../model/epicClient";
 import { type BoardTask, tasksInColumn } from "../model/taskClient";
 import { TASK_COLUMNS, unfinishedDependencies } from "../model/hostTasks";
 
@@ -41,12 +41,12 @@ export function useBoardIndexes(storedTasks: readonly BoardTask[], tasks: readon
   return { machineTasks, peers, columns, orders };
 }
 
-/** Project, goal and waiting-for context of every task, keyed by `machineId:taskId`. */
+/** Project, epic and waiting-for context of every task, keyed by `machineId:taskId`. */
 export function useTaskContexts(
   storedTasks: readonly BoardTask[],
   machineTasks: ReadonlyMap<string, BoardTask[]>,
   groupLabels: Record<string, string>,
-  goalTitles: ReadonlyMap<string, string>,
+  epicTitles: ReadonlyMap<string, string>,
   helperFailures: ReadonlyMap<string, string>,
 ) {
   return useMemo(
@@ -57,7 +57,7 @@ export function useTaskContexts(
           {
             project: projectDisplayNameFrom(task.cwd, groupLabels),
             helperFailure: helperFailures.get(task.machineId + ":" + task.id),
-            goal: task.goalId ? goalTitles.get(goalKey(task.machineId, task.goalId)) : undefined,
+            epic: task.epicId ? epicTitles.get(epicKey(task.machineId, task.epicId)) : undefined,
             waitingFor:
               task.status === "queued"
                 ? unfinishedDependencies(task, machineTasks.get(task.machineId) ?? []).map(
@@ -67,6 +67,6 @@ export function useTaskContexts(
           },
         ]),
       ),
-    [storedTasks, machineTasks, groupLabels, goalTitles, helperFailures],
+    [storedTasks, machineTasks, groupLabels, epicTitles, helperFailures],
   );
 }

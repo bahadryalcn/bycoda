@@ -23,7 +23,7 @@ export function localDay(time: number): string {
 
 /** The host's work limits and a per-day ledger of the agent time it spent on
  * work it started on its own (task runs and their reviewers, steward runs and
- * goal planners). Both live in the host's database, so a restart keeps them. */
+ * epic planners). Both live in the host's database, so a restart keeps them. */
 export class HostLimits {
   /** Where the start times of runs still going come from. */
   private readonly sources: Array<() => number[] | Promise<number[]>> = [];

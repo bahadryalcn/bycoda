@@ -12,18 +12,18 @@ import { HostNotes } from "../../notes/host-notes";
 import { AsyncHostNotes } from "../../host-notes-async";
 import { createHostServer } from "../../server";
 import { HostStore } from "../../store";
-import { parseHostGoal } from "../../../src/features/tasks/model/hostGoals";
+import { parseHostEpic } from "../../../src/features/tasks/model/hostEpics";
 import { parseHostTask } from "../../../src/features/tasks/model/hostTasks";
 import { parseHostSteward } from "../../../src/features/tasks/model/hostStewards";
 import { HostStewardSchema } from "../../../src/shared/model/host-contracts/stewards";
-import { HostGoalSchema } from "../../../src/shared/model/host-contracts/goals";
+import { HostEpicSchema } from "../../../src/shared/model/host-contracts/epics";
 import { BulkDescriptorSchema, WS_SUBPROTOCOL } from "../../../src/shared/model/host-contracts";
 import {
   HostBulkTransfers,
   hostBulkDependencies,
   noteBulkDeleteKeys,
   taskBulkDeleteKeys,
-  goalBulkDeleteKeys,
+  epicBulkDeleteKeys,
   automationBulkDeleteKeys,
 } from "./bulk";
 
@@ -201,15 +201,15 @@ function seedNotes(host: Fixture, cwd = host.directory, prefix = "note") {
   return { notes, first };
 }
 
-async function seedGoals(host: Fixture, projectId = host.project.id, prefix = "goal") {
-  const goals = [];
-  await host.server.goals.ready;
+async function seedEpics(host: Fixture, projectId = host.project.id, prefix = "goal") {
+  const epics = [];
+  await host.server.epics.ready;
   for (let i = 0; i < 5; i++) {
-    // Seed a valid persisted cancelled goal without launching a provider planner.
-    const input = parseHostGoal({
+    // Seed a valid persisted cancelled epic without launching a provider planner.
+    const input = parseHostEpic({
       id: `${prefix}-${i}`,
-      title: `Private goal ${i}`,
-      prompt: "private-goal-".repeat(18_000),
+      title: `Private epic ${i}`,
+      prompt: "private-epic-".repeat(18_000),
       projectIds: [projectId],
       leadProjectId: projectId,
       harness: "codex",
@@ -220,7 +220,7 @@ async function seedGoals(host: Fixture, projectId = host.project.id, prefix = "g
       isolate: false,
       verifyDefaults: { review: false },
     });
-    const goal = HostGoalSchema.parse({
+    const epic = HostEpicSchema.parse({
       ...input,
       status: "cancelled",
       taskIds: [],
@@ -229,10 +229,10 @@ async function seedGoals(host: Fixture, projectId = host.project.id, prefix = "g
     });
     await host.store.db
       .prepare("INSERT INTO goals(id,value) VALUES(?,?)")
-      .run(goal.id, JSON.stringify(goal));
-    goals.push(goal);
+      .run(epic.id, JSON.stringify(epic));
+    epics.push(epic);
   }
-  return goals[0]!;
+  return epics[0]!;
 }
 
 async function seedAutomations(host: Fixture, projectId = host.project.id, prefix = "automation") {
@@ -310,23 +310,23 @@ it.each(["HTTP", "WS"] as const)(
 );
 
 it.each([
-  ["goals", "HTTP"],
-  ["goals", "WS"],
+  ["epics", "HTTP"],
+  ["epics", "WS"],
   ["automations", "HTTP"],
   ["automations", "WS"],
 ] as const)("purges a retained %s.list after committed %s deletion", async (domain, transport) => {
   const host = await setup();
-  const removed = domain === "goals" ? await seedGoals(host) : await seedAutomations(host);
+  const removed = domain === "epics" ? await seedEpics(host) : await seedAutomations(host);
   const read = await host.retain(`${domain}.list`, {});
   expect((await (await read()).text()).includes(`"id":"${removed.id}"`)).toBe(true);
   const result = await (transport === "HTTP" ? host.http : host.rpc)(
     `${domain}.delete`,
-    domain === "goals" ? { goalId: removed.id } : { automationId: removed.id },
+    domain === "epics" ? { epicId: removed.id } : { automationId: removed.id },
   );
   expect(result.error).toBeUndefined();
   expect(result.result).toEqual({ deleted: true });
   expect(
-    await (domain === "goals" ? host.server.goals.list() : host.server.automations.list()),
+    await (domain === "epics" ? host.server.epics.list() : host.server.automations.list()),
   ).toHaveLength(4);
   expect((await read()).status).toBe(404);
 });
@@ -348,11 +348,11 @@ it("requires the Task ID at owner admission rather than generating it during sav
   ).toEqual(["task:retained-id"]);
 });
 
-it("classifies Goal/Automation item copies separately from unrelated items and retained run history", () => {
+it("classifies Epic/Automation item copies separately from unrelated items and retained run history", () => {
   const pool = new HostBulkTransfers({ environmentId: "fixture" });
   try {
     for (const [method, field, prefix, deleteKeys] of [
-      ["goals.create", "goal", "goal", goalBulkDeleteKeys],
+      ["epics.create", "goal", "goal", epicBulkDeleteKeys],
       ["automations.save", "automation", "automation", automationBulkDeleteKeys],
     ] as const) {
       const affected = pool.begin(
@@ -378,25 +378,25 @@ it("classifies Goal/Automation item copies separately from unrelated items and r
       "automation-runs:a",
     ]);
     for (const method of [
-      "goals.update",
-      "goals.cancel",
-      "goals.approve",
-      "goals.replan",
-      "goals.finalReview.recheck",
+      "epics.update",
+      "epics.cancel",
+      "epics.approve",
+      "epics.replan",
+      "epics.finalReview.recheck",
     ])
-      expect(hostBulkDependencies(method, { goalId: "g" })).toEqual(["goal:g"]);
-    for (const method of ["goals.delete", "automations.delete", "automations.runNow"])
-      expect(hostBulkDependencies(method, { goalId: "g", automationId: "a" })).toEqual([]);
+      expect(hostBulkDependencies(method, { epicId: "g" })).toEqual(["goal:g"]);
+    for (const method of ["epics.delete", "automations.delete", "automations.runNow"])
+      expect(hostBulkDependencies(method, { epicId: "g", automationId: "a" })).toEqual([]);
   } finally {
     pool.close();
   }
 });
 
-it.each(["goals", "automations"] as const)(
+it.each(["epics", "automations"] as const)(
   "fences captured %s.list before a racing committed delete and serves a fresh baseline",
   async (domain) => {
     const host = await setup();
-    const removed = domain === "goals" ? await seedGoals(host) : await seedAutomations(host);
+    const removed = domain === "epics" ? await seedEpics(host) : await seedAutomations(host);
     // This fixture has no admitted runs; stop only its empty scheduler so a timer
     // cannot consume the delayed list spy in place of the RPC.
     if (domain === "automations") await host.server.automations.close();
@@ -408,9 +408,9 @@ it.each(["goals", "automations"] as const)(
     const gate = new Promise<void>((done) => {
       release = done;
     });
-    if (domain === "goals") {
-      const original = host.server.goals.list.bind(host.server.goals);
-      vi.spyOn(host.server.goals, "list").mockImplementationOnce(async () => {
+    if (domain === "epics") {
+      const original = host.server.epics.list.bind(host.server.epics);
+      vi.spyOn(host.server.epics, "list").mockImplementationOnce(async () => {
         const snapshot = await original();
         captured();
         await gate;
@@ -432,7 +432,7 @@ it.each(["goals", "automations"] as const)(
         (
           await host.http(
             `${domain}.delete`,
-            domain === "goals" ? { goalId: removed.id } : { automationId: removed.id },
+            domain === "epics" ? { epicId: removed.id } : { automationId: removed.id },
           )
         ).result,
       ).toEqual({ deleted: true });
@@ -450,39 +450,39 @@ it.each(["goals", "automations"] as const)(
 );
 
 it.each([false, true])(
-  "preserves Goal child gates, absent deletes and unrelated project/domain copies (withTasks=%s)",
+  "preserves Epic child gates, absent deletes and unrelated project/domain copies (withTasks=%s)",
   async (withTasks) => {
     const host = await setup();
-    const goal = await seedGoals(host);
+    const epic = await seedEpics(host);
     const child = await seedTasks(host);
     await host.store.db
       .prepare("UPDATE goals SET value=? WHERE id=?")
-      .run(JSON.stringify({ ...goal, taskIds: [child.id] }), goal.id);
+      .run(JSON.stringify({ ...epic, taskIds: [child.id] }), epic.id);
     await host.store.db
       .prepare("UPDATE tasks SET value=json_set(value,'$.status','running') WHERE id=?")
       .run(child.id);
-    const otherCwd = join(host.directory, "other-goal");
+    const otherCwd = join(host.directory, "other-epic");
     mkdirSync(otherCwd);
     const other = await host.engine.openProject(otherCwd);
-    await seedTasks(host, other.id, "other-goal-task");
-    seedNotes(host, otherCwd, "other-goal-note");
-    const read = await host.retain("goals.list", {});
+    await seedTasks(host, other.id, "other-epic-task");
+    seedNotes(host, otherCwd, "other-epic-note");
+    const read = await host.retain("epics.list", {});
     const unrelatedProject = await host.retain("tasks.list", {
       projectId: other.id,
     });
     const unrelatedDomain = await host.retain("notes.list", {
       projectId: other.id,
     });
-    await expect(host.server.goals.delete(goal.id, withTasks)).rejects.toThrow("running tasks");
-    expect((await host.rpc("goals.delete", { goalId: goal.id, withTasks })).error).toBeDefined();
-    expect((await host.rpc("goals.delete", { goalId: "absent", withTasks })).result).toEqual({
+    await expect(host.server.epics.delete(epic.id, withTasks)).rejects.toThrow("running tasks");
+    expect((await host.rpc("epics.delete", { epicId: epic.id, withTasks })).error).toBeDefined();
+    expect((await host.rpc("epics.delete", { epicId: "absent", withTasks })).result).toEqual({
       deleted: true,
     });
     expect((await read()).status).toBe(200);
     await host.store.db
       .prepare("UPDATE tasks SET value=json_set(value,'$.status','todo') WHERE id=?")
       .run(child.id);
-    expect((await host.rpc("goals.delete", { goalId: goal.id, withTasks })).result).toEqual({
+    expect((await host.rpc("epics.delete", { epicId: epic.id, withTasks })).result).toEqual({
       deleted: true,
     });
     expect((await read()).status).toBe(404);
@@ -507,7 +507,7 @@ it("preserves Automation running/cleanup gates, existing history cleanup and unr
   mkdirSync(otherCwd);
   const other = await host.engine.openProject(otherCwd);
   await seedTasks(host, other.id, "other-automation-task");
-  await seedGoals(host, other.id, "other-automation-goal");
+  await seedEpics(host, other.id, "other-automation-epic");
   const run = {
     id: "retained-run",
     automationId: automation.id,
@@ -523,7 +523,7 @@ it("preserves Automation running/cleanup gates, existing history cleanup and unr
   const unrelatedProject = await host.retain("tasks.list", {
     projectId: other.id,
   });
-  const unrelatedDomain = await host.retain("goals.list", {});
+  const unrelatedDomain = await host.retain("epics.list", {});
   await expect(host.server.automations.delete(automation.id)).rejects.toThrow("still running");
   expect(
     (await host.rpc("automations.delete", { automationId: automation.id })).error,
@@ -564,15 +564,15 @@ it("preserves Automation running/cleanup gates, existing history cleanup and unr
   expect((await priorRuns()).status).toBe(404);
 });
 
-it.each(["goals", "automations"] as const)(
+it.each(["epics", "automations"] as const)(
   "retains %s copies after its deletion rolls back",
   async (domain) => {
     const host = await setup();
-    const removed = domain === "goals" ? await seedGoals(host) : await seedAutomations(host);
+    const removed = domain === "epics" ? await seedEpics(host) : await seedAutomations(host);
     const read = await host.retain(`${domain}.list`, {});
     await expect(
       host.store.transaction(async () => {
-        if (domain === "goals") await host.server.goals.delete(removed.id);
+        if (domain === "epics") await host.server.epics.delete(removed.id);
         else await host.server.automations.delete(removed.id);
         throw new Error("fixture rollback");
       }),

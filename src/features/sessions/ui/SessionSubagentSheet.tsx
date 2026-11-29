@@ -469,6 +469,8 @@ export function SessionSubagentSheet({
     (a, b) => a.length === b.length && a.every((entry, index) => entry === b[index]),
   );
   const owner = useNestedDelegationOwner(selected ? child.id : undefined);
+  // The trail's first row: the child's Host owner shows "Load earlier messages" there.
+  const [historyTarget, setHistoryTarget] = useState<HTMLDivElement | null>(null);
 
   if (currentBlock && isAdvisorBlock(currentBlock)) {
     return (
@@ -543,6 +545,7 @@ export function SessionSubagentSheet({
         child={child}
         visible={visible}
         composer={{ name: childBlock.text, parentSessionId }}
+        historyTarget={historyTarget}
         onOpenFile={onOpenFile}
         onOpenDiff={onOpenDiff}
       />
@@ -583,6 +586,7 @@ export function SessionSubagentSheet({
             (ownRequests ?? undefined)
           )
         }
+        historySlot={ownRequests ? setHistoryTarget : undefined}
         cwd={child.cwd}
         onClose={delegated.close}
         onShowInTranscript={

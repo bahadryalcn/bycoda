@@ -11,7 +11,7 @@ import { selectModelRouting, type ModelRoutingResolveInput } from "../model-rout
 import { HostStore } from "../store";
 import { HostEngine } from "../engine";
 import { HostTasks } from "./tasks";
-import { HostGoals } from "../goals/goals";
+import { HostEpics } from "../epics/epics";
 import { HostStewards } from "../stewards/stewards";
 import { ConversationStewardTools } from "../conversation/conversation-steward-tools";
 import type { HostProvider } from "../providers/providers";
@@ -83,9 +83,9 @@ async function fixture() {
   vi.spyOn(engine.checkpoints, "begin").mockResolvedValue();
   vi.spyOn(engine.checkpoints, "finish").mockResolvedValue();
   const tasks = new HostTasks(store, engine, () => now);
-  const goals = new HostGoals(store, engine, tasks, () => now);
+  const epics = new HostEpics(store, engine, tasks, () => now);
   const stewards = new HostStewards(store, engine, tasks, () => now);
-  await Promise.all([tasks.ready, goals.ready, stewards.ready]);
+  await Promise.all([tasks.ready, epics.ready, stewards.ready]);
   const input = (extra: Record<string, unknown> = {}) => ({
     id: "item",
     title: "Routing work",
@@ -119,7 +119,7 @@ async function fixture() {
     project,
     engine,
     tasks,
-    goals,
+    epics,
     stewards,
     input,
     tick,
@@ -232,7 +232,7 @@ it.each([
   expect(reviewed.model).toBe("claude:stored");
 });
 
-it("routes goal planner and final review separately and copies goal choice into tasks", async () => {
+it("routes epic planner and final review separately and copies epic choice into tasks", async () => {
   order();
   state.roles["goal.planner"] = {
     kind: "fixed",
@@ -243,7 +243,7 @@ it("routes goal planner and final review separately and copies goal choice into 
     target: { harness: "claude", model: "claude:final", modelSettings: {} },
   };
   const f = await fixture();
-  const goal = await f.goals.create({
+  const epic = await f.epics.create({
     ...f.input(),
     projectIds: [f.project.id],
     leadProjectId: f.project.id,
@@ -251,16 +251,16 @@ it("routes goal planner and final review separately and copies goal choice into 
     finalReview: true,
     manualStart: true,
   });
-  expect((await f.store.session(goal.plannerSessionId!)).session.model).toBe("claude:planner");
-  expect(routingRun(goal).plannerTarget?.model).toBe("claude:planner");
-  const internal = f.goals as unknown as {
-    start(goal: unknown, now: number): Promise<unknown>;
-    finalReviewOwnsSession(goal: unknown): Promise<boolean>;
+  expect((await f.store.session(epic.plannerSessionId!)).session.model).toBe("claude:planner");
+  expect(routingRun(epic).plannerTarget?.model).toBe("claude:planner");
+  const internal = f.epics as unknown as {
+    start(epic: unknown, now: number): Promise<unknown>;
+    finalReviewOwnsSession(epic: unknown): Promise<boolean>;
     finalWorkspaceFingerprint(): Promise<string>;
   };
   await internal.start(
     {
-      ...goal,
+      ...epic,
       plan: {
         tasks: [
           {
@@ -291,7 +291,7 @@ it("routes goal planner and final review separately and copies goal choice into 
     await (f.tasks as unknown as TaskContext).write({ ...task, status: "done" });
   vi.spyOn(internal, "finalWorkspaceFingerprint").mockResolvedValue("snapshot");
   await f.tick();
-  const final = (await f.goals.list())[0];
+  const final = (await f.epics.list())[0];
   expect({ status: final.status, error: final.error, final: final.finalAcceptance }).toMatchObject({
     status: "running",
     final: { status: "running" },
@@ -303,17 +303,17 @@ it("routes goal planner and final review separately and copies goal choice into 
   );
 });
 
-it("keeps explicit goal planner fixed and layers delegation", async () => {
+it("keeps explicit epic planner fixed and layers delegation", async () => {
   order();
   const f = await fixture();
-  const goal = await f.goals.create({
+  const epic = await f.epics.create({
     ...f.input(),
     projectIds: [f.project.id],
     leadProjectId: f.project.id,
     modelChoice: { kind: "default" },
     plannerExecution: { harness: "claude", model: "claude:explicit", modelSettings: {} },
   });
-  expect(routingRun(goal).plannerTarget).toMatchObject({
+  expect(routingRun(epic).plannerTarget).toMatchObject({
     model: "claude:explicit",
     modelSettings: { crossSubagents: "auto" },
   });
@@ -344,26 +344,26 @@ it("copies a steward's choice and account into proposals", async () => {
   });
 });
 
-it("holds goal planning until routing becomes eligible", async () => {
+it("holds epic planning until routing becomes eligible", async () => {
   order();
   eligible = false;
   const f = await fixture();
-  const goal = await f.goals.create({
+  const epic = await f.epics.create({
     ...f.input(),
     projectIds: [f.project.id],
     leadProjectId: f.project.id,
     modelChoice: { kind: "default" },
   });
-  expect(goal).toMatchObject({
+  expect(epic).toMatchObject({
     status: "planning",
     error: expect.stringContaining("no eligible entry"),
   });
-  expect(goal.plannerSessionId).toBeUndefined();
+  expect(epic.plannerSessionId).toBeUndefined();
   expect(await f.store.sessions()).toHaveLength(0);
   eligible = true;
   f.setNow(2000);
   await f.tick();
-  expect((await f.goals.list())[0].plannerSessionId).toBeTruthy();
+  expect((await f.epics.list())[0].plannerSessionId).toBeTruthy();
 });
 
 it("preserves caller account when conversation tool creates a fixed steward", async () => {

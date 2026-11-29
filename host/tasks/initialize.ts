@@ -48,16 +48,16 @@ export function initialize(context: TaskContext, store: HostStore): Promise<void
         "CREATE TABLE IF NOT EXISTS task_goal_deletion_holds(goal_id TEXT PRIMARY KEY,operation_id TEXT NOT NULL);",
       );
       for (const row of await store.db.prepare("SELECT goal_id FROM task_goal_holds").all())
-        context.pausedGoals.add(String(row.goal_id));
+        context.pausedEpics.add(String(row.goal_id));
       for (const row of await store.db
         .prepare("SELECT DISTINCT goal_id FROM task_goal_reason_holds")
         .all())
-        context.pausedGoals.add(String(row.goal_id));
+        context.pausedEpics.add(String(row.goal_id));
       for (const row of await store.db
         .prepare("SELECT goal_id FROM task_goal_deletion_holds")
         .all()) {
-        context.pausedGoals.add(String(row.goal_id));
-        context.assistantDeletionGoals.add(String(row.goal_id));
+        context.pausedEpics.add(String(row.goal_id));
+        context.assistantDeletionEpics.add(String(row.goal_id));
       }
       // Database-owned revisions also see recovery edits and another board's
       // writes, without discarding every historical JSON object on every tick.
@@ -77,7 +77,7 @@ export function initialize(context: TaskContext, store: HostStore): Promise<void
       -- budgetParent resolves a crew task's owner every scheduler tick; queries must repeat this exact expression.
       CREATE INDEX IF NOT EXISTS tasks_crew_execution
         ON tasks(CASE WHEN json_valid(value) THEN json_extract(value,'$.crewExecutionId') END);
-      -- General goal lookup; the partial tasks_assistant_goal index below cannot serve goalId=? predicates.
+      -- General epic lookup; the partial tasks_assistant_goal index below cannot serve epicId=? predicates.
       CREATE INDEX IF NOT EXISTS tasks_goal ON tasks(json_extract(value,'$.goalId'));
       CREATE INDEX IF NOT EXISTS tasks_scheduler_status_merged ON tasks(json_extract(value, '$.status'), json_extract(value, '$.merged'));
       CREATE INDEX IF NOT EXISTS tasks_scheduler_cleanup ON tasks(id)
@@ -129,7 +129,7 @@ export function initialize(context: TaskContext, store: HostStore): Promise<void
       // An update is journaled only when the status, a code or the listed identity changes, so a
       // budget or activity refresh in the same state is not a new stop.
       const projection = (row: "NEW" | "OLD") =>
-        `json_object('id',${row}.id,'projectId',json_extract(${row}.value,'$.projectId'),'title',json_extract(${row}.value,'$.title'),'status',json_extract(${row}.value,'$.status'),'updatedAt',json_extract(${row}.value,'$.updatedAt'),'goalId',json_extract(${row}.value,'$.goalId'),'sprintIntent',json_extract(${row}.value,'$.sprintIntent'))`;
+        `json_object('id',${row}.id,'projectId',json_extract(${row}.value,'$.projectId'),'title',json_extract(${row}.value,'$.title'),'status',json_extract(${row}.value,'$.status'),'updatedAt',json_extract(${row}.value,'$.updatedAt'),'epicId',json_extract(${row}.value,'$.goalId'),'sprintIntent',json_extract(${row}.value,'$.sprintIntent'))`;
       const codes = (row: "NEW" | "OLD") =>
         `json_extract(${row}.value,'$.stop.code'),json_extract(${row}.value,'$.wait.code')`;
       await store.db.exec(`
@@ -181,8 +181,8 @@ export function initialize(context: TaskContext, store: HostStore): Promise<void
           await context.budgets.markUnknownHistory({ taskId: task.id });
           const parent = await context.budgetParent(task);
           if (parent) await context.budgets.markUnknownHistory({ taskId: parent.id });
-          const goalId = task.goalId ?? parent?.goalId;
-          if (goalId) await context.budgets.markUnknownHistory({ goalId });
+          const epicId = task.epicId ?? parent?.epicId;
+          if (epicId) await context.budgets.markUnknownHistory({ epicId });
         }
         await store.db.exec("RELEASE mark_legacy_task_usage");
       } catch (error) {

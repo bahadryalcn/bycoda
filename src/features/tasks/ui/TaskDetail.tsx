@@ -75,7 +75,7 @@ export function TaskDetail({
   task,
   now,
   project,
-  goal,
+  epic,
   waitingFor,
   onClose,
   onSaveDetails,
@@ -89,7 +89,7 @@ export function TaskDetail({
   task: BoardTask;
   now: number;
   project: string;
-  goal?: string;
+  epic?: string;
   waitingFor: readonly string[];
   onClose: () => void;
   /** Resolves true once the new title and description are saved. */
@@ -291,7 +291,7 @@ export function TaskDetail({
                 <HarnessIcon harness={task.harness} className="icon-sm shrink-0" />
                 <MetaLine parts={meta} />
               </Text>
-              {goal ? (
+              {epic ? (
                 <Text
                   as="p"
                   size="caption"
@@ -301,7 +301,7 @@ export function TaskDetail({
                   <Sparkles className="icon-xs shrink-0" />
                   <Text truncate size="inherit" tone="inherit" className="min-w-0">
                     {t("Part of the epic “")}
-                    {goal}”
+                    {epic}”
                   </Text>
                 </Text>
               ) : null}

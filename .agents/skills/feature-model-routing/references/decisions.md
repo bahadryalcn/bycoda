@@ -84,4 +84,4 @@ Owner decision, 2026-11-24, answering whether Host-run chats should also switch 
 
 (Gloss: yes, let's add it.)
 
-Recorded decision: the Host applies its own saved `usageLimitFailover` to ordinary conversations it runs, once per limit reported by a live turn. Work sessions (tasks, goals, crews, stewards, automations, Assistant, delegated children) and Native conversations the desktop still writes never switch. Account and order choices respect the project's work or personal scope, and an unreadable quota is not headroom. The note, switch and Continue commit together, so a refused send leaves the chat on the limited target with its notice.
+Recorded decision: the Host applies its own saved `usageLimitFailover` to ordinary conversations it runs, once per limit reported by a live turn. Work sessions (tasks, epics, crews, stewards, automations, Assistant, delegated children) and Native conversations the desktop still writes never switch. Account and order choices respect the project's work or personal scope, and an unreadable quota is not headroom. The note, switch and Continue commit together, so a refused send leaves the chat on the limited target with its notice.

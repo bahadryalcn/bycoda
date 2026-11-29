@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { setLanguagePreference } from "../../../shared/i18n";
 import { buildTaskStop } from "../../../shared/model/host-contracts/task-stop";
 import { buildDailySummary, summaryHeadline, type DailySummaryInput } from "./dailySummary";
-import type { BoardGoal } from "./goalClient";
+import type { BoardEpic } from "./epicClient";
 import type { BoardTask } from "./taskClient";
 
 const SINCE = 1_000;
@@ -27,9 +27,9 @@ const task = (overrides: Partial<BoardTask> = {}): BoardTask => ({
   ...overrides,
 });
 
-const goal = (overrides: Partial<BoardGoal> = {}): BoardGoal => ({
+const epic = (overrides: Partial<BoardEpic> = {}): BoardEpic => ({
   id: "g1",
-  title: "Goal",
+  title: "Epic",
   prompt: "",
   projectIds: ["p"],
   leadProjectId: "p",
@@ -55,7 +55,7 @@ const build = (input: Partial<DailySummaryInput> = {}) =>
     since: SINCE,
     now: NOW,
     tasks: [],
-    goals: [],
+    epics: [],
     usageByMachine: [],
     unreachable: [],
     outdated: [],
@@ -146,23 +146,23 @@ describe("buildDailySummary", () => {
     expect(summary.suggestions.map((entry) => entry.key)).toEqual(["m1:s1"]);
   });
 
-  it("shows progress of unfinished goals and goals finished in the period", () => {
+  it("shows progress of unfinished epics and epics finished in the period", () => {
     const summary = build({
       tasks: [
         task({ id: "a", status: "done", completedAt: 1500 }),
         task({ id: "b", status: "running" }),
       ],
-      goals: [
-        goal({ id: "g1", title: "Running", taskIds: ["a", "b"] }),
-        goal({ id: "g2", title: "Finished", status: "done", updatedAt: 1500 }),
-        goal({ id: "g3", title: "Long ago", status: "done", updatedAt: 10 }),
-        goal({ id: "g4", title: "Cancelled", status: "cancelled" }),
+      epics: [
+        epic({ id: "g1", title: "Running", taskIds: ["a", "b"] }),
+        epic({ id: "g2", title: "Finished", status: "done", updatedAt: 1500 }),
+        epic({ id: "g3", title: "Long ago", status: "done", updatedAt: 10 }),
+        epic({ id: "g4", title: "Cancelled", status: "cancelled" }),
       ],
     });
-    expect(summary.goals).toEqual([
+    expect(summary.epics).toEqual([
       { title: "Running", machineName: "this computer", done: 1, total: 2 },
     ]);
-    expect(summary.goalsFinished.map((entry) => entry.title)).toEqual(["Finished"]);
+    expect(summary.epicsFinished.map((entry) => entry.title)).toEqual(["Finished"]);
   });
 
   it("ignores the last-known tasks of a machine that did not answer", () => {

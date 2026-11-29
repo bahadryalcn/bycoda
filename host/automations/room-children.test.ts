@@ -62,13 +62,13 @@ async function fixture() {
   const runs = vi.fn(async (): Promise<HostAutomationRun[]> => []);
   const services = {
     tasks: { move },
-    goals: { cancel: vi.fn() },
+    epics: { cancel: vi.fn() },
     automations: { runs, stopRun },
     engine: { command: vi.fn() },
   } as unknown as Pick<
     ServerBindings,
     | "tasks"
-    | "goals"
+    | "epics"
     | "automations"
     | "engine"
     | "terminals"
@@ -317,13 +317,13 @@ it("runNow binds one exact automation run while preserving unrelated owner sched
     () =>
       ({
         tasks: { move: f.move },
-        goals: {},
+        epics: {},
         automations: { runs: f.runs, stopRun: f.stopRun },
         engine: {},
       }) as unknown as Pick<
         ServerBindings,
         | "tasks"
-        | "goals"
+        | "epics"
         | "automations"
         | "engine"
         | "terminals"

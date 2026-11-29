@@ -26,7 +26,7 @@ import {
   invalidateMachineSnapshot,
   machineCapabilities,
 } from "./machineSnapshot";
-import { deleteGoal, goalMachines, listBoardGoals } from "../../tasks/model/goalClient";
+import { deleteEpic, epicMachines, listBoardEpics } from "../../tasks/model/epicClient";
 import { listBoardTasks, probeTaskMachines } from "../../tasks/model/taskClient";
 
 const mac: RemoteMachine = {
@@ -54,7 +54,7 @@ beforeEach(() => {
   request.mockImplementation(async (_id: string, method: string) => {
     if (method === "environment.describe")
       return {
-        capabilities: ["tasks", "goals", "tasks.todo", "automations"],
+        capabilities: ["tasks", "epics", "tasks.todo", "automations"],
       };
     if (method === "projects.list") return [];
     return [];
@@ -80,20 +80,20 @@ describe("machine snapshot", () => {
     await Promise.resolve();
     expect(await machineCapabilities(mac)).toContain("tasks");
   });
-  it("shares Tasks and Goals metadata, then binds fresh automation reads to the original Host", async () => {
-    // What TasksView does: three probes, then the task and goal lists.
-    const [reach, goalHosts] = await Promise.all([
+  it("shares Tasks and Epics metadata, then binds fresh automation reads to the original Host", async () => {
+    // What TasksView does: three probes, then the task and epic lists.
+    const [reach, epicHosts] = await Promise.all([
       probeTaskMachines(),
-      goalMachines(),
+      epicMachines(),
       probeMachines(),
     ]);
-    await Promise.all([listBoardTasks(reach.capable), listBoardGoals(goalHosts)]);
+    await Promise.all([listBoardTasks(reach.capable), listBoardEpics(epicHosts)]);
     for (const machine of [mac, mini]) {
       expect(calls("environment.describe", machine.id)).toBe(1);
       expect(calls("projects.list", machine.id)).toBe(1);
     }
     // Automation reveal needs a fresh, paired project/list read on the captured
-    // environment; the shared Tasks/Goals cache cannot certify this source.
+    // environment; the shared Tasks/Epics cache cannot certify this source.
     await listHostAutomations(reach.capable);
     for (const machine of [mac, mini]) {
       expect(calls("environment.describe", machine.id)).toBe(1);
@@ -117,15 +117,15 @@ describe("machine snapshot", () => {
     }
   });
 
-  it("shares goal and automation lists between a board and the background notifier", async () => {
+  it("shares epic and automation lists between a board and the background notifier", async () => {
     invalidateHostAutomationReads(mac.id);
     await Promise.all([
-      listBoardGoals([mac]),
-      listBoardGoals([mac]),
+      listBoardEpics([mac]),
+      listBoardEpics([mac]),
       listHostAutomations([mac]),
       listHostAutomations([mac], { maxAgeMs: 35_000 }),
     ]);
-    expect(calls("goals.list", mac.id)).toBe(1);
+    expect(calls("epics.list", mac.id)).toBe(1);
     expect(calls("automations.list", mac.id)).toBe(1);
     // The notifier tolerates recent data; a view always reads fresh.
     await listHostAutomations([mac], { maxAgeMs: 35_000 });
@@ -137,7 +137,7 @@ describe("machine snapshot", () => {
     expect(calls("automations.list", mac.id)).toBe(3);
   });
 
-  it("reads goals and automations again after this desktop wrote to the machine", async () => {
+  it("reads epics and automations again after this desktop wrote to the machine", async () => {
     invalidateHostAutomationReads(mac.id);
     await listHostAutomations([mac], { maxAgeMs: 35_000 });
     await deleteHostAutomation({ id: "auto", host: { machineId: mac.id } } as never);
@@ -150,13 +150,13 @@ describe("machine snapshot", () => {
           release = resolve;
         }),
     );
-    const before = listBoardGoals([mac]);
+    const before = listBoardEpics([mac]);
     await vi.advanceTimersByTimeAsync(0);
-    await deleteGoal({ id: "goal", machineId: mac.id } as never);
-    const after = listBoardGoals([mac]);
+    await deleteEpic({ id: "goal", machineId: mac.id } as never);
+    const after = listBoardEpics([mac]);
     release([]);
     await Promise.all([before, after]);
-    expect(calls("goals.list", mac.id)).toBe(2);
+    expect(calls("epics.list", mac.id)).toBe(2);
   });
 
   it("reuses the answers until the TTL passes, then asks again", async () => {
@@ -187,7 +187,7 @@ describe("machine snapshot", () => {
 it("forces a retry through the tunnel failure cache while sharing parallel probes", async () => {
   await probeMachines();
   request.mockClear();
-  await Promise.all([probeMachines("tasks", true), probeMachines("goals", true)]);
+  await Promise.all([probeMachines("tasks", true), probeMachines("epics", true)]);
   expect(calls("environment.describe")).toBe(2);
   expect(request).toHaveBeenCalledWith(mac.id, "environment.describe", {}, true);
 });

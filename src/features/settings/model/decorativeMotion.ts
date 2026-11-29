@@ -19,6 +19,9 @@ const REFRESH_SAMPLE_FRAMES = 24;
 /** When on (default), the OS "reduce motion" setting turns decorative and tab animations off. */
 export const FOLLOW_SYSTEM_MOTION_KEY = "bycoda.followSystemMotion.v1";
 export const FOLLOW_SYSTEM_MOTION_DEFAULT = true;
+/** When on, animated backgrounds hold still while another app has input focus. */
+export const PAUSE_BACKGROUNDS_UNFOCUSED_KEY = "bycoda.pauseBackgroundsUnfocused.v1";
+export const PAUSE_BACKGROUNDS_UNFOCUSED_DEFAULT = false;
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
 let unsaved: boolean | null = null;
@@ -103,6 +106,15 @@ export function saveFollowSystemMotionEnabled(enabled: boolean): void {
   notify();
 }
 
+export function loadPauseBackgroundsUnfocused(): boolean {
+  return readFlag(PAUSE_BACKGROUNDS_UNFOCUSED_KEY) ?? PAUSE_BACKGROUNDS_UNFOCUSED_DEFAULT;
+}
+
+export function savePauseBackgroundsUnfocused(enabled: boolean): void {
+  writeFlag(PAUSE_BACKGROUNDS_UNFOCUSED_KEY, enabled);
+  notify();
+}
+
 function reducedMotionMedia(): MediaQueryList | null {
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
     return null;
@@ -132,6 +144,14 @@ export function motionWindowVisible(): boolean {
   return !document.hidden && (!state || (state.visible && !state.minimized));
 }
 
+/** Animated backgrounds also hold still while unfocused, when the owner chose that. */
+export function backgroundMotionVisible(): boolean {
+  return (
+    motionWindowVisible() &&
+    !(loadPauseBackgroundsUnfocused() && getWindowState()?.focused === false)
+  );
+}
+
 function syncDecorativeMotionAttribute(snapshot?: ReturnType<typeof exposedState>): void {
   if (typeof document === "undefined") return;
   const state = snapshot ?? exposedState();
@@ -147,11 +167,14 @@ function exposedState() {
   const followSystem = loadFollowSystemMotionEnabled();
   const reduced = followSystem && ((media ?? reducedMotionMedia())?.matches ?? false);
   const visible = motionWindowVisible();
+  const pauseUnfocused = loadPauseBackgroundsUnfocused();
   return {
     preference,
     followSystem,
     reduced,
     visible,
+    pauseUnfocused,
+    backgrounds: visible && !(pauseUnfocused && getWindowState()?.focused === false),
     decorative: preference && !reduced && visible,
     audio: (saved ?? DECORATIVE_MOTION_DEFAULT) && !reduced && visible,
   };
@@ -175,6 +198,7 @@ function onStorage(event: StorageEvent): void {
   if (
     event.key !== DECORATIVE_MOTION_KEY &&
     event.key !== FOLLOW_SYSTEM_MOTION_KEY &&
+    event.key !== PAUSE_BACKGROUNDS_UNFOCUSED_KEY &&
     event.key !== null
   )
     return;
@@ -291,6 +315,23 @@ export function useMotionWindowVisible(): boolean {
   return useSyncExternalStore(
     subscribeDecorativeMotion,
     () => published?.visible ?? motionWindowVisible(),
+    () => true,
+  );
+}
+
+export function usePauseBackgroundsUnfocused(): boolean {
+  return useSyncExternalStore(
+    subscribeDecorativeMotion,
+    () => published?.pauseUnfocused ?? loadPauseBackgroundsUnfocused(),
+    () => PAUSE_BACKGROUNDS_UNFOCUSED_DEFAULT,
+  );
+}
+
+/** Animated backgrounds run only while this is true; see `backgroundMotionVisible`. */
+export function useBackgroundMotionVisible(): boolean {
+  return useSyncExternalStore(
+    subscribeDecorativeMotion,
+    () => published?.backgrounds ?? backgroundMotionVisible(),
     () => true,
   );
 }

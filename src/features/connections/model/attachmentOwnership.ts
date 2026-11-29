@@ -1,5 +1,11 @@
 import { getAllWindows, getCurrentWindow } from "@tauri-apps/api/window";
-import { setItemFreeingSpace } from "./storageQuota";
+import {
+  durableClientStore,
+  type DurableClientStore,
+  type DurableVersion,
+} from "./durableClientStore";
+
+const LEDGER_SCOPE = "attachment-ownership.v2";
 
 /** Nonsecret, durable claim/release intent. Bytes and credentials never enter this ledger. */
 export const ATTACHMENT_OWNERSHIP_CAPABILITY = "attachments.ownership.v1";
@@ -41,8 +47,51 @@ function isEmptyLedger(ledger: Ledger): boolean {
   );
 }
 
+/** Validates a stored ledger; an unreadable one throws so nothing is released from it. */
+function readLedger(value: Ledger | undefined): Ledger {
+  const state: Ledger = value
+    ? { ...value, claims: value.claims ?? {} }
+    : { held: [], sources: {}, releases: [], claims: {} };
+  if (
+    !Array.isArray(state.held) ||
+    !state.held.every((id) => typeof id === "string") ||
+    !Array.isArray(state.releases) ||
+    !state.releases.every(
+      (entry) =>
+        entry &&
+        typeof entry.id === "string" &&
+        (entry.claimId === undefined || typeof entry.claimId === "string"),
+    ) ||
+    !state.sources ||
+    typeof state.sources !== "object" ||
+    !Object.values(state.sources).every(
+      (ids) => Array.isArray(ids) && ids.every((id) => typeof id === "string"),
+    ) ||
+    !Object.values(state.claims).every((id) => typeof id === "string")
+  )
+    throw new Error("Could not read attachment ownership ledger");
+  return state;
+}
+/** Ledger keys are `JSON.stringify([scope, ownerId])`; this prefix matches every owner of one scope. */
+function scopePrefix(scope: string): string {
+  return `${JSON.stringify([scope]).slice(0, -1)},`;
+}
+/** Ledgers of every owner in one scope; the owner id is the second element of the key tuple. */
+async function listLedgers(
+  store: DurableClientStore,
+  scope: string,
+): Promise<Array<{ ownerId: string; ledger: Ledger }>> {
+  return (await store.list<Ledger>(scopePrefix(scope))).map((entry) => ({
+    ownerId: (JSON.parse(entry.key) as [string, string])[1],
+    ledger: readLedger(entry.value),
+  }));
+}
+
 export class AttachmentOwnership {
-  private state: Ledger;
+  private state: Ledger = { held: [], sources: {}, releases: [], claims: {} };
+  private version: DurableVersion | undefined;
+  /** Used only when the durable store cannot supply a queue generation. */
+  private fallbackGeneration: string | undefined;
   private readonly key: string;
   beginJob(source: string): void {
     laneFor(this.key).activeSources.add(source);
@@ -51,13 +100,18 @@ export class AttachmentOwnership {
     laneFor(this.key).activeSources.delete(source);
     settleLane(this.key);
   }
-  sourceNames(): string[] {
-    return Object.keys(this.refresh().sources);
+  /** Reads the stored ledger without touching this instance's working state. */
+  private async readStored(): Promise<{ ledger: Ledger; version: DurableVersion | undefined }> {
+    const entry = await this.store.read<Ledger>(this.key);
+    return { ledger: readLedger(entry?.value), version: entry?.version };
+  }
+  async sourceNames(): Promise<string[]> {
+    return Object.keys((await this.readStored()).ledger.sources);
   }
   /** Every id the named sources reference in the stored ledger. */
-  sourceIds(matches: (source: string) => boolean): Set<string> {
+  async sourceIds(matches: (source: string) => boolean): Promise<Set<string>> {
     return new Set(
-      Object.entries(this.refresh().sources).flatMap(([source, ids]) =>
+      Object.entries((await this.readStored()).ledger.sources).flatMap(([source, ids]) =>
         matches(source) ? ids : [],
       ),
     );
@@ -66,57 +120,35 @@ export class AttachmentOwnership {
     readonly ownerId: string,
     scope: string,
     private readonly request: AttachmentOwnershipRequest,
-    private readonly storage: Pick<Storage, "getItem" | "setItem"> = localStorage,
+    private readonly store: DurableClientStore = durableClientStore(LEDGER_SCOPE),
     /** Called after an operation settles when this ledger is empty and no work uses it. */
     private readonly onIdle?: (ownership: AttachmentOwnership) => void,
   ) {
-    this.key = `bycoda:attachment-ownership:v1:${JSON.stringify([scope, ownerId])}`;
-    this.state = this.load();
-  }
-  private load(): Ledger {
-    const raw = this.storage.getItem(this.key);
-    const state: Ledger = raw
-      ? (JSON.parse(raw) as Ledger)
-      : { held: [], sources: {}, releases: [], claims: {} };
-    state.claims ??= {};
-    if (
-      !Array.isArray(state.held) ||
-      !state.held.every((id) => typeof id === "string") ||
-      !Array.isArray(state.releases) ||
-      !state.releases.every(
-        (entry) =>
-          entry &&
-          typeof entry.id === "string" &&
-          (entry.claimId === undefined || typeof entry.claimId === "string"),
-      ) ||
-      !state.sources ||
-      typeof state.sources !== "object" ||
-      !Object.values(state.sources).every(
-        (ids) => Array.isArray(ids) && ids.every((id) => typeof id === "string"),
-      ) ||
-      !Object.values(state.claims).every((id) => typeof id === "string")
-    )
-      throw new Error("Could not read attachment ownership ledger");
-    return state;
+    this.key = JSON.stringify([scope, ownerId]);
   }
   /** Another instance over the same key may have written since this one last read. */
-  private refresh(): Ledger {
-    this.state = this.load();
-    return this.state;
+  private async refresh(): Promise<void> {
+    const { ledger, version } = await this.readStored();
+    this.state = ledger;
+    this.version = version;
   }
-  private save(next: Ledger) {
-    // Persist first: a failed local write must never authorize a host release. A full store
-    // gives up empty ledgers and disposable caches before this write fails.
-    setItemFreeingSpace(this.storage, this.key, JSON.stringify(next), sweepEmptyAttachmentLedgers);
+  private async save(next: Ledger): Promise<void> {
+    // Persist first: a failed durable write (including a conflict) throws before any host
+    // release is sent. An empty ledger deletes its key instead of lingering.
+    const empty = isEmptyLedger(next);
+    if (!empty || this.version !== undefined)
+      this.version = await this.store.write(this.key, empty ? null : next, this.version);
     this.state = next;
+    // A persisted generation supersedes the in-memory one.
+    if (next.cacheGeneration === this.fallbackGeneration) this.fallbackGeneration = undefined;
   }
   private ordered<T>(operation: () => Promise<T>): Promise<T> {
     const lane = laneFor(this.key);
     lane.pending++;
     const work = lane.serial
       .catch(() => {})
-      .then(() => {
-        this.refresh();
+      .then(async () => {
+        await this.refresh();
         return operation();
       });
     lane.serial = work;
@@ -129,7 +161,7 @@ export class AttachmentOwnership {
   /** Adds a durable reference without declaring any older reference removed. */
   retain(source: string, ids: string[]): Promise<void> {
     return this.ordered(async () => {
-      this.save({
+      await this.save({
         ...this.state,
         sources: {
           ...this.state.sources,
@@ -150,7 +182,7 @@ export class AttachmentOwnership {
           this.state.releases.some((release) => release.id === id && release.claimId === claims[id])
         )
           claims[id] = nonce;
-      this.save({
+      await this.save({
         ...this.state,
         held: [...new Set([...this.state.held, ...unique])],
         sources: {
@@ -208,7 +240,7 @@ export class AttachmentOwnership {
             releases.some((entry) => entry.id === id && entry.claimId === claims[id])
           )
             claims[id] = nonce;
-        this.save({
+        await this.save({
           ...this.state,
           sources,
           claims,
@@ -235,28 +267,57 @@ export class AttachmentOwnership {
         if (!releases.some((entry) => entry.id === id && entry.claimId === claimId))
           releases.push({ id, claimId });
       }
-      this.save({ ...this.state, sources, releases });
+      await this.save({ ...this.state, sources, releases });
       await this.drain();
     });
   }
   retry(): Promise<void> {
     return this.ordered(() => this.drain());
   }
-  claimId(id: string): string | undefined {
-    return this.refresh().claims[id];
+  async claimId(id: string): Promise<string | undefined> {
+    return (await this.readStored()).ledger.claims[id];
   }
-  cacheClaimId(): string {
-    const ledger = this.refresh();
-    if (
-      !ledger.cacheGeneration ||
-      ledger.releases.some((entry) => entry.claimId === ledger.cacheGeneration)
-    )
-      this.save({ ...ledger, cacheGeneration: crypto.randomUUID() });
-    return this.state.cacheGeneration!;
+  /**
+   * Deliberately outside the ordered lane: a rotation must not wait behind a delayed release.
+   * A failed durable read or write still returns an in-memory generation. Over-holding is the
+   * safe direction; the next reconcileDurable repairs a claim the ledger never recorded.
+   */
+  async cacheClaimId(): Promise<string> {
+    try {
+      const { ledger, version } = await this.readStored();
+      if (
+        ledger.cacheGeneration &&
+        !ledger.releases.some((entry) => entry.claimId === ledger.cacheGeneration)
+      ) {
+        this.fallbackGeneration = undefined;
+        return ledger.cacheGeneration;
+      }
+      if (version === undefined) {
+        // No row yet: an attachment-free queue must not create one. The Host holds nothing under
+        // this generation until adoptClaimed persists it with its ids; if that save fails, the
+        // next reconcileDurable repairs the unrecorded claim from the Host inventory.
+        this.fallbackGeneration ??= crypto.randomUUID();
+        return this.fallbackGeneration;
+      }
+      const next = { ...ledger, cacheGeneration: this.fallbackGeneration ?? crypto.randomUUID() };
+      const written = await this.store.write(this.key, next, version);
+      this.fallbackGeneration = undefined;
+      // Share the write with an in-flight operation only when it was working from this version.
+      if (this.version === version) {
+        this.state = next;
+        this.version = written;
+      }
+      return next.cacheGeneration;
+    } catch {
+      this.fallbackGeneration ??= crypto.randomUUID();
+      return this.fallbackGeneration;
+    }
   }
   /** A queue.get response has already atomically claimed these bytes on the host. */
   adoptClaimed(source: string, ids: string[], claimId: string): Promise<void> {
     return this.ordered(async () => {
+      // Nothing to record for an attachment-free queue snapshot without a ledger row.
+      if (!ids.length && this.version === undefined) return;
       const claims = { ...this.state.claims };
       const releases = [...this.state.releases];
       for (const id of ids) {
@@ -268,8 +329,9 @@ export class AttachmentOwnership {
           releases.push({ id, claimId: claims[id] });
         claims[id] = claimId;
       }
-      this.save({
+      await this.save({
         ...this.state,
+        cacheGeneration: claimId,
         claims,
         releases,
         held: [...new Set([...this.state.held, ...ids])],
@@ -291,7 +353,7 @@ export class AttachmentOwnership {
     await this.request("attachments.release", { ownerId: this.ownerId, claimId, ids });
     const claims = { ...this.state.claims };
     for (const id of ids) if (claims[id] === claimId) delete claims[id];
-    this.save({
+    await this.save({
       ...this.state,
       releases: this.state.releases.filter(
         (entry) => entry.claimId !== claimId || !ids.includes(entry.id),
@@ -363,6 +425,7 @@ export function attachmentOwnershipScope(
   environmentId: string,
   ownerId: string,
   request: AttachmentOwnershipRequest,
+  store: DurableClientStore = durableClientStore(LEDGER_SCOPE),
 ): AttachmentOwnership {
   const key = JSON.stringify([machineId, environmentId, ownerId]);
   let scope = scopes.get(key);
@@ -371,7 +434,7 @@ export function attachmentOwnershipScope(
       ownerId,
       JSON.stringify([machineId, environmentId]),
       request,
-      localStorage,
+      store,
       // Idle and empty: drop the cached instance; the next caller reloads the ledger.
       (idle) => {
         if (scopes.get(key) === idle) scopes.delete(key);
@@ -387,19 +450,16 @@ export async function retryAttachmentOwnershipReleases(
   machineId: string,
   environmentId: string,
   request: AttachmentOwnershipRequest,
+  store: DurableClientStore = durableClientStore(LEDGER_SCOPE),
 ): Promise<void> {
   const currentLabel = getCurrentWindow().label;
   const live = new Set((await getAllWindows()).map((window) => window.label));
-  const prefix = "bycoda:attachment-ownership:v1:";
   const scope = JSON.stringify([machineId, environmentId]);
-  for (let index = 0; index < localStorage.length; index++) {
-    const key = localStorage.key(index);
-    if (!key?.startsWith(prefix)) continue;
-    const [storedScope, ownerId] = JSON.parse(key.slice(prefix.length)) as [string, string];
-    if (storedScope !== scope) continue;
+  for (const entry of await store.list<Ledger>(scopePrefix(scope))) {
+    const ownerId = (JSON.parse(entry.key) as [string, string])[1];
     const [, , label] = JSON.parse(ownerId) as string[];
     if (live.has(label) && label !== currentLabel) continue;
-    await attachmentOwnershipScope(machineId, environmentId, ownerId, request).retry();
+    await attachmentOwnershipScope(machineId, environmentId, ownerId, request, store).retry();
   }
 }
 
@@ -409,27 +469,25 @@ export async function retireClosedAttachmentOwners(
   current: AttachmentOwnership,
   sources: Record<string, string[]>,
   request: AttachmentOwnershipRequest,
+  store: DurableClientStore = durableClientStore(LEDGER_SCOPE),
 ): Promise<boolean> {
   const [kind, logical] = JSON.parse(current.ownerId) as string[];
   const live = new Set((await getAllWindows()).map((window) => window.label));
-  const prefix = "bycoda:attachment-ownership:v1:";
-  const scope = JSON.stringify([machineId, environmentId]);
   const retiring: string[] = [];
   /** Ids the retiring owners claim, locally or on the Host; only these lose a claim. */
   const retiringIds = new Set<string>();
-  for (let index = 0; index < localStorage.length; index++) {
-    const key = localStorage.key(index);
-    if (!key?.startsWith(prefix)) continue;
-    const [storedScope, ownerId] = JSON.parse(key.slice(prefix.length)) as [string, string];
-    if (storedScope !== scope || ownerId === current.ownerId) continue;
+  // An unreadable ledger throws here, before anything is released.
+  for (const { ownerId, ledger } of await listLedgers(
+    store,
+    JSON.stringify([machineId, environmentId]),
+  )) {
+    if (ownerId === current.ownerId) continue;
     const [storedKind, storedLogical, label] = JSON.parse(ownerId) as string[];
     if (storedKind !== kind || storedLogical !== logical || live.has(label)) continue;
-    // An unreadable ledger throws here, before anything is released.
-    const ledger = JSON.parse(localStorage.getItem(key)!) as Ledger;
     for (const id of [
       ...ledger.held,
       ...Object.values(ledger.sources).flat(),
-      ...Object.keys(ledger.claims ?? {}),
+      ...Object.keys(ledger.claims),
     ])
       retiringIds.add(id);
     retiring.push(ownerId);
@@ -444,49 +502,33 @@ export async function retireClosedAttachmentOwners(
     const held = ids.filter((id) => retiringIds.has(id));
     if (held.length) await current.acquire(source, held);
   }
+  // Each retiring ledger is emptied by the release; saving it empty CAS-deletes its key.
   for (const ownerId of retiring)
-    await attachmentOwnershipScope(machineId, environmentId, ownerId, request).reconcileDurable({});
+    await attachmentOwnershipScope(
+      machineId,
+      environmentId,
+      ownerId,
+      request,
+      store,
+    ).reconcileDurable({});
   return true;
 }
 
-export function attachmentOwnershipSourceNames(
+export async function attachmentOwnershipSourceNames(
   machineId: string,
   environmentId: string,
   ownerId: string,
-): string[] {
+  store: DurableClientStore = durableClientStore(LEDGER_SCOPE),
+): Promise<string[]> {
   const [kind, logical] = JSON.parse(ownerId) as string[];
-  const prefix = "bycoda:attachment-ownership:v1:";
-  const scope = JSON.stringify([machineId, environmentId]);
   const names = new Set<string>();
-  for (let index = 0; index < localStorage.length; index++) {
-    const key = localStorage.key(index);
-    if (!key?.startsWith(prefix)) continue;
-    const [storedScope, storedOwner] = JSON.parse(key.slice(prefix.length)) as [string, string];
+  for (const { ownerId: storedOwner, ledger } of await listLedgers(
+    store,
+    JSON.stringify([machineId, environmentId]),
+  )) {
     const [storedKind, storedLogical] = JSON.parse(storedOwner) as string[];
-    if (storedScope !== scope || storedKind !== kind || storedLogical !== logical) continue;
-    const ledger = JSON.parse(localStorage.getItem(key)!) as Ledger;
+    if (storedKind !== kind || storedLogical !== logical) continue;
     for (const source of Object.keys(ledger.sources)) names.add(source);
   }
   return [...names];
-}
-
-/**
- * Removes ledgers that hold nothing: a retired owner's ledger stays behind empty
- * once its claims were released. A ledger with a held id, release intent or claim
- * is never touched. A live owner rewrites its ledger on the next save.
- */
-export function sweepEmptyAttachmentLedgers(): number {
-  const prefix = "bycoda:attachment-ownership:v1:";
-  const empty: string[] = [];
-  for (let index = 0; index < localStorage.length; index++) {
-    const key = localStorage.key(index);
-    if (!key?.startsWith(prefix)) continue;
-    try {
-      if (isEmptyLedger(JSON.parse(localStorage.getItem(key)!) as Ledger)) empty.push(key);
-    } catch {
-      // An unreadable ledger may still matter to its owner: keep it.
-    }
-  }
-  for (const key of empty) localStorage.removeItem(key);
-  return empty.length;
 }

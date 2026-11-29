@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { HostAutomations } from "../automations/automations";
-import { HostGoals } from "../goals/goals";
+import { HostEpics } from "../epics/epics";
 import { HostSprints } from "../sprints/sprints";
 import { HostTasks } from "../tasks/tasks";
 import type { ServerBindings } from "./bindings";
@@ -36,7 +36,7 @@ export async function createTasksRuntime(
     | "engine"
     | "managed"
     | "tasksOverride"
-    | "goalsOverride"
+    | "epicsOverride"
     | "executeBackgroundEffect"
   >,
   publish: (runtime: Awaited<ReturnType<typeof createTasksRuntime>>) => void,
@@ -51,8 +51,8 @@ export async function createTasksRuntime(
     get sprints() {
       return sprints;
     },
-    get goals() {
-      return goals;
+    get epics() {
+      return epics;
     },
   });
 
@@ -91,13 +91,13 @@ export async function createTasksRuntime(
   automations.bindTasks(tasks);
   const sprints = new HostSprints(dependencies.engine.store);
   await sprints.ready;
-  const goals =
-    dependencies.goalsOverride ??
-    new HostGoals(dependencies.engine.store, dependencies.engine, tasks);
-  await goals.ready;
+  const epics =
+    dependencies.epicsOverride ??
+    new HostEpics(dependencies.engine.store, dependencies.engine, tasks);
+  await epics.ready;
   // A deleted epic leaves no sprint context behind.
-  sprints.bindGoals(goals);
+  sprints.bindEpics(epics);
   // A plan automation's occurrences become epics.
-  automations.bindGoals(goals);
-  return { automations, tasks, sprints, goals };
+  automations.bindEpics(epics);
+  return { automations, tasks, sprints, epics };
 }

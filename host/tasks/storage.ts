@@ -70,9 +70,9 @@ export async function changeEtag(context: TaskContext): Promise<string> {
       ) AS assistant_goals FROM task_change_stamp WHERE id=1
     `)
       .get())!;
-    const goalIds = JSON.parse(assistant_goals) as string[];
-    if (!goalIds.length) return stamp;
-    const sourceStamp = await assistantTaskMetadataSourceStamp(context.store, goalIds);
+    const epicIds = JSON.parse(assistant_goals) as string[];
+    if (!epicIds.length) return stamp;
+    const sourceStamp = await assistantTaskMetadataSourceStamp(context.store, epicIds);
     return createHash("sha256")
       .update(JSON.stringify([stamp, assistant_stamp, sourceStamp]))
       .digest("base64url");
@@ -88,7 +88,7 @@ export async function snapshotWithCursor(context: TaskContext): Promise<{
   return context.store.transaction(async () => {
     const rows = await context.store.db
       .prepare(
-        "SELECT id, json_extract(value,'$.projectId') AS projectId, json_extract(value,'$.title') AS title, json_extract(value,'$.status') AS status, json_extract(value,'$.updatedAt') AS updatedAt, json_extract(value,'$.goalId') AS goalId, json_extract(value,'$.sprintIntent') AS sprintIntent FROM tasks ORDER BY id",
+        "SELECT id, json_extract(value,'$.projectId') AS projectId, json_extract(value,'$.title') AS title, json_extract(value,'$.status') AS status, json_extract(value,'$.updatedAt') AS updatedAt, json_extract(value,'$.goalId') AS epicId, json_extract(value,'$.sprintIntent') AS sprintIntent FROM tasks ORDER BY id",
       )
       .all();
     const watermark = await context.store.db
@@ -98,9 +98,9 @@ export async function snapshotWithCursor(context: TaskContext): Promise<{
       .prepare("SELECT available_from FROM task_history_meta WHERE id=1")
       .get();
     return {
-      tasks: rows.map(({ goalId, sprintIntent, ...task }) => ({
+      tasks: rows.map(({ epicId, sprintIntent, ...task }) => ({
         ...task,
-        ...(typeof goalId === "string" ? { goalId } : {}),
+        ...(typeof epicId === "string" ? { epicId } : {}),
         ...(typeof sprintIntent === "string" ? { sprintIntent: JSON.parse(sprintIntent) } : {}),
       })) as SprintTaskSnapshot[],
       cursor: Number(watermark!.cursor),
@@ -159,7 +159,7 @@ export async function events(
       deleted: row.deleted === 1,
       task: (() => {
         const task = JSON.parse(String(row.task));
-        if (task.goalId === null) delete task.goalId;
+        if (task.epicId === null) delete task.epicId;
         if (task.sprintIntent === null) delete task.sprintIntent;
         return task as SprintTaskSnapshot;
       })(),
@@ -234,14 +234,14 @@ export async function list(
   });
   if (!includeAssistantMetadata || context.store.transactionActive) return result;
   const revision = await context.store.db.scope(() => context.revisionCounter());
-  const assistantGoalIds = [
+  const assistantEpicIds = [
     ...new Set(
       result.flatMap((task) =>
-        task.goalId?.startsWith("assistant-") && task.sessionId ? [task.goalId] : [],
+        task.epicId?.startsWith("assistant-") && task.sessionId ? [task.epicId] : [],
       ),
     ),
   ];
-  const sourceStamp = await assistantTaskMetadataSourceStamp(context.store, assistantGoalIds);
+  const sourceStamp = await assistantTaskMetadataSourceStamp(context.store, assistantEpicIds);
   const metadata = context.assistantMetadataCache.get(projectId);
   if (
     entryRevision === revision &&
@@ -254,7 +254,7 @@ export async function list(
     !context.store.transactionActive &&
     entryRevision === revision &&
     revision === (await context.store.db.scope(() => context.revisionCounter())) &&
-    sourceStamp === (await assistantTaskMetadataSourceStamp(context.store, assistantGoalIds))
+    sourceStamp === (await assistantTaskMetadataSourceStamp(context.store, assistantEpicIds))
   ) {
     setBoundedCacheEntry(context.assistantMetadataCache, projectId, {
       revision,
@@ -616,7 +616,7 @@ export async function write(
       const key = JSON.stringify([run.sessionId, run.runId]);
       if (context.registeredBudgetRuns.get(task.id) !== key) {
         const parent = await context.budgetParent(task);
-        const goalId = task.goalId ?? parent?.goalId;
+        const epicId = task.epicId ?? parent?.epicId;
         await context.store.db.checkAuthorization();
         const registered = await context.store.db
           .prepare("SELECT value FROM task_run_budget_ledger WHERE session_id=? AND run_id=?")
@@ -627,7 +627,7 @@ export async function write(
           : undefined;
         await context.budgets.register({
           taskId: task.id,
-          ...(goalId ? { goalId } : {}),
+          ...(epicId ? { epicId } : {}),
           ...(parent ? { parentTaskId: parent.id } : {}),
           // Shared Work may have registered this exact run first (an assistant recovery
           // launch is `task.recovery` without `blockedTakeover`); its role is authoritative.

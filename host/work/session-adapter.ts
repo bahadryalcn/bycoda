@@ -193,11 +193,11 @@ export class SessionWorkAdapter {
                 await accepted({ sessionId: receipt.sessionId, runId: receipt.runId });
                 const source = work.source;
                 const task = source.kind.startsWith("task.") || source.kind === "crew.member";
-                const goal = source.kind.startsWith("goal.");
+                const epic = source.kind.startsWith("epic.");
                 const rootTaskId = work.rootWorkId?.startsWith("task:")
                   ? work.rootWorkId.slice(5)
                   : undefined;
-                const rootGoalId = work.rootWorkId?.startsWith("goal:")
+                const rootEpicId = work.rootWorkId?.startsWith("goal:")
                   ? work.rootWorkId.slice(5)
                   : undefined;
                 const role: BudgetRunRegistration["role"] =
@@ -224,9 +224,9 @@ export class SessionWorkAdapter {
                   : undefined;
                 await budgets.register({
                   ...(task ? { taskId: source.id } : {}),
-                  ...(goal ? { goalId: source.id } : {}),
+                  ...(epic ? { epicId: source.id } : {}),
                   ...(!task && rootTaskId ? { taskId: rootTaskId } : {}),
-                  ...(!goal && rootGoalId ? { goalId: rootGoalId } : {}),
+                  ...(!epic && rootEpicId ? { epicId: rootEpicId } : {}),
                   role,
                   sessionId: receipt.sessionId,
                   runId: receipt.runId,
@@ -469,7 +469,7 @@ export class SessionWorkAdapter {
       spec.workRootWorkId ??
       (source.kind.startsWith("task.") || source.kind === "crew.member"
         ? `task:${source.id}`
-        : source.kind.startsWith("goal.")
+        : source.kind.startsWith("epic.")
           ? `goal:${source.id}`
           : `${source.kind}:${source.id}`);
     const record = await this.work.submit({

@@ -923,6 +923,7 @@ export function UsageOverview({
             <EmptyState
               context="panel"
               kind={activeFilters.length ? "filtered" : "empty"}
+              illustration={activeFilters.length ? "search-empty" : "no-data"}
               description={
                 activeFilters.length
                   ? t("No usage matches these filters.")

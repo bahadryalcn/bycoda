@@ -49,8 +49,8 @@ it("starts a new job when the earlier identical one finished or targets another 
   }
 });
 
-it("ignores a job whose goal row is gone for the duplicate match and the active cap", async () => {
-  const orphan = { ...running, goalMissingTicks: 1 } as Partial<AssistantJob>;
+it("ignores a job whose epic row is gone for the duplicate match and the active cap", async () => {
+  const orphan = { ...running, epicMissingTicks: 1 } as Partial<AssistantJob>;
   const { deps, input, put } = fixture([orphan]);
   expect((await createAssistantProjectJob(deps, input, ["project"])).id).toBe("new");
   expect(put).toHaveBeenCalledTimes(1);
@@ -58,7 +58,7 @@ it("ignores a job whose goal row is gone for the duplicate match and the active 
     Array.from({ length: MAX_ACTIVE_JOBS }, (_, index) => ({
       ...running,
       id: `orphan-${index}`,
-      goalMissingTicks: 1,
+      epicMissingTicks: 1,
       request: `Other ${index}`,
     })) as Partial<AssistantJob>[],
   );

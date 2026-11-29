@@ -32,14 +32,14 @@ export async function delegationWorkRoot(
       const run = JSON.parse(String(row.value)) as BudgetRunRegistration;
       return (
         run.rootWorkId ??
-        (run.taskId ? `task:${run.taskId}` : run.goalId ? `goal:${run.goalId}` : undefined)
+        (run.taskId ? `task:${run.taskId}` : run.epicId ? `goal:${run.epicId}` : undefined)
       );
     }
   }
   return undefined;
 }
 
-/** Keep the originating task, parent task and goal in the single usage ledger. */
+/** Keep the originating task, parent task and epic in the single usage ledger. */
 export async function delegationBudgetScope(
   store: HostStore,
   sessionId: string,
@@ -58,10 +58,10 @@ export async function delegationBudgetScope(
     .prepare("SELECT value FROM task_run_budget_ledger WHERE session_id=? AND run_id=?")
     .get(sessionId, parentRunId);
   if (!row) return undefined;
-  const { taskId, parentTaskId, goalId } = JSON.parse(String(row.value)) as BudgetRunRegistration;
+  const { taskId, parentTaskId, epicId } = JSON.parse(String(row.value)) as BudgetRunRegistration;
   return {
     ...(taskId ? { taskId } : {}),
     ...(parentTaskId ? { parentTaskId } : {}),
-    ...(goalId ? { goalId } : {}),
+    ...(epicId ? { epicId } : {}),
   };
 }

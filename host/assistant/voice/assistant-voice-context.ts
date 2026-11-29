@@ -891,7 +891,7 @@ export class HostAssistantVoiceContexts {
     )
       return undefined;
     const projects = new Set<string>(source.projectId ? [source.projectId] : []),
-      goalIds = new Set<string>(),
+      epicIds = new Set<string>(),
       jobIds = new Set<string>();
     let nodes = 0,
       characters = 0;
@@ -920,7 +920,7 @@ export class HostAssistantVoiceContexts {
           if (item.some((id) => typeof id !== "string")) return false;
           for (const id of item) projects.add(id as string);
         }
-        if (property === "goalId" && typeof item === "string") goalIds.add(item);
+        if (property === "epicId" && typeof item === "string") epicIds.add(item);
         if (property === "jobId" && typeof item === "string") jobIds.add(item);
         if (property === "jobIds" && Array.isArray(item))
           for (const id of item) if (typeof id === "string") jobIds.add(id);
@@ -930,12 +930,12 @@ export class HostAssistantVoiceContexts {
     };
     if (!scan(source.result)) return undefined;
     try {
-      for (const id of goalIds) {
+      for (const id of epicIds) {
         const row = await this.store.db.prepare("SELECT value FROM goals WHERE id=?").get(id);
         if (!row) return undefined;
-        const goal = JSON.parse(row.value) as { projectIds: string[] };
-        if (!Array.isArray(goal.projectIds)) return undefined;
-        for (const projectId of goal.projectIds) projects.add(projectId);
+        const epic = JSON.parse(row.value) as { projectIds: string[] };
+        if (!Array.isArray(epic.projectIds)) return undefined;
+        for (const projectId of epic.projectIds) projects.add(projectId);
         if (id.startsWith("assistant-")) {
           const jobRow = await this.store.db
             .prepare("SELECT value FROM assistant_jobs WHERE id=?")

@@ -25,7 +25,7 @@ Paths are repository-root relative. This is an entry map, not a qualification ch
 - `src/features/sessions/data/sessionOutputProjection.ts`, `src/integrations/harness/core/nativeOutputDelivery.ts`: accepted model/output ancestry and deferred delivery ownership. Ordinary storage ACKs are not FULL application/SQL qualification.
 - `src/features/files/data/editorDraftPersistence.ts`, `src/features/files/ui/FileEditor.tsx` and editor adapters: actual editor producers, immutable baseline and filesystem-save capture. Search Native draft commands and recovery receivers when changing the wire.
 - `src/features/sessions/data/composerDraftStore.ts`, composer/QuestionForm and Notes writers retain separate raw input, mounted owner and bounded Parent lineage; UI state cannot stand in for a physical source writer.
-- Domain families include Files, DevServers, terminal pipes, Git, Tasks/Goals/Sprints, Automations/Stewards, Crews, Notes and scoped Browser/Devices/Inbox/Social tools. Their service permissions and resource lifetimes stay with those domains.
+- Domain families include Files, DevServers, terminal pipes, Git, Tasks/Epics/Sprints, Automations/Stewards, Crews, Notes and scoped Browser/Devices/Inbox/Social tools. Their service permissions and resource lifetimes stay with those domains.
 
 ## Verification selection
 

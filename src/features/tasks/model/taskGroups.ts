@@ -1,6 +1,6 @@
 import { t } from "../../../shared/i18n/core";
 import { taskNeedsInput } from "../../../shared/model/host-contracts/task-stop";
-import type { GoalStatus } from "./hostGoals";
+import type { EpicStatus } from "./hostEpics";
 import type { TaskColumn, TaskStatus } from "./hostTasks";
 
 /** The list's state sections and count chips, in display order: what needs the owner first. */
@@ -38,21 +38,21 @@ export function taskGroup(task: GroupableTask): TaskGroup {
 
 /** The fields an epic's own state reads. */
 export type GroupableEpic = {
-  status: GoalStatus;
+  status: EpicStatus;
   unstoppedTaskIds?: readonly string[];
   finalAcceptance?: { status: string };
 };
 
 /** An epic's list section: a plan to approve, a failed final acceptance or a cancel that could
  * not stop every task needs the owner; planning counts as running. */
-export function epicGroup(goal: GroupableEpic): TaskGroup {
+export function epicGroup(epic: GroupableEpic): TaskGroup {
   if (
-    goal.status === "awaiting-approval" ||
-    goal.unstoppedTaskIds?.length ||
-    (goal.status !== "cancelled" && goal.finalAcceptance?.status === "failed")
+    epic.status === "awaiting-approval" ||
+    epic.unstoppedTaskIds?.length ||
+    (epic.status !== "cancelled" && epic.finalAcceptance?.status === "failed")
   )
     return "needsYou";
-  switch (goal.status) {
+  switch (epic.status) {
     case "planning":
     case "running":
       return "running";
@@ -64,8 +64,8 @@ export function epicGroup(goal: GroupableEpic): TaskGroup {
 }
 
 /** An epic's board column, from the same state. */
-export function epicColumn(goal: GroupableEpic): TaskColumn {
-  switch (epicGroup(goal)) {
+export function epicColumn(epic: GroupableEpic): TaskColumn {
+  switch (epicGroup(epic)) {
     case "needsYou":
       return "review";
     case "running":

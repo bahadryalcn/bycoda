@@ -1,0 +1,161 @@
+/* Epics: epic rows of the task list, epic cards of the board, plan steps and the epic dialogs. */
+.epic-row {
+  display: grid;
+  min-inline-size: 0;
+}
+.epic-row-reason {
+  padding-inline: var(--ui-space-8) var(--ui-space-4);
+}
+/* An open epic's own details (final review, budget, plan, approval) above its task rows. */
+.epic-row-body {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--ui-space-2);
+  padding-block: var(--ui-space-1) var(--ui-space-2);
+  padding-inline: var(--ui-space-8) var(--ui-space-4);
+}
+.epic-row-body p {
+  margin: 0;
+}
+.epic-row-body:empty {
+  display: none;
+}
+.epic-card {
+  container-type: inline-size;
+  container-name: epic-card;
+  display: grid;
+  min-inline-size: 0;
+  gap: 0.375rem;
+}
+.epic-card-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  min-inline-size: 0;
+}
+.epic-card-main {
+  display: grid;
+  min-inline-size: 0;
+  gap: 0.125rem;
+}
+.epic-card-title-row,
+.epic-card-meta {
+  display: flex;
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.25rem;
+}
+.epic-card-title-row {
+  flex-wrap: nowrap;
+  gap: 0.375rem;
+}
+.epic-card-title {
+  min-inline-size: 0;
+}
+.epic-card-progress {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.5rem;
+  font-variant-numeric: tabular-nums;
+}
+.epic-card-progress > [role="progressbar"] {
+  inline-size: 5.5rem;
+}
+.epic-card-projects {
+  min-inline-size: 0;
+  max-inline-size: 16rem;
+}
+.epic-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.125rem;
+}
+.epic-card-reason {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.epic-card-body {
+  display: grid;
+  min-inline-size: 0;
+  gap: 0.5rem;
+  padding-block-start: 0.5rem;
+}
+.epic-card-body[hidden] {
+  display: none;
+}
+.epic-card-body p {
+  margin: 0;
+}
+.epic-card-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+.epic-plan {
+  display: grid;
+  min-inline-size: 0;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.epic-plan-step {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr);
+  gap: 0.5rem;
+}
+.epic-plan-index {
+  font-variant-numeric: tabular-nums;
+}
+.epic-plan-text {
+  display: flex;
+  min-inline-size: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.125rem 0.5rem;
+}
+.epic-plan-meta {
+  display: flex;
+  min-inline-size: 0;
+  align-items: center;
+  gap: 0.25rem;
+}
+.epic-replan {
+  display: flex;
+  align-items: start;
+  gap: 0.5rem;
+}
+@container epic-card (max-width: 420px) {
+  .epic-card-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .epic-card-actions {
+    justify-content: flex-start;
+  }
+}
+
+.epic-session-task {
+  display: grid;
+  min-inline-size: 0;
+  gap: 0.375rem;
+  padding-block: 0.75rem;
+}
+.epic-session-head {
+  display: flex;
+  min-inline-size: 0;
+  align-items: center;
+  gap: 0.5rem;
+}
+.epic-session-head > :first-child {
+  min-inline-size: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.epic-card-body:empty {
+  display: none;
+}

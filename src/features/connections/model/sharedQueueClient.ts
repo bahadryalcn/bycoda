@@ -18,7 +18,12 @@ import {
   type SharedQueue,
 } from "./sharedQueue";
 import { desktopInstanceId } from "./desktopInstance";
-import { writeQueueStorage } from "./sharedQueueStorage";
+import {
+  DurableStoreConflictError,
+  durableClientStore,
+  type DurableClientStore,
+  type DurableVersion,
+} from "./durableClientStore";
 import { queuePayloads } from "./sharedQueuePayloads";
 import type { RemoteQueue } from "./remoteQueue";
 import { finishQueueAcknowledgement, type SendJournal } from "./sharedQueueAcknowledgement";
@@ -39,6 +44,21 @@ const CLAIM_RACE_RETRIES = 3;
 const MAX_INLINE_PAYLOAD_CHARS = 512 * 1024;
 /** The host answered that it has no `sessions.queue.release`. */
 let releaseUnsupported = false;
+
+/** What a merge compares of a queue: rows, status and the row being edited. */
+const queueFields = (queue: RemoteQueue): RemoteQueue => ({
+  messages: queue.messages,
+  status: queue.status,
+  editingId: queue.editingId,
+});
+
+/** One durable key of this client: its version, the last value queued for it, its last write. */
+type DurableSlot = {
+  key: string;
+  version?: DurableVersion;
+  queued?: string;
+  last: Promise<void>;
+};
 
 export class SharedQueueClient {
   private base: SharedQueue = { messages: [], revision: 0 };
@@ -69,7 +89,15 @@ export class SharedQueueClient {
     loaded: false,
   };
   private notice?: string;
+  /** The owner id of this queue's pasted payloads in the payload store. */
   private readonly storageKey: string;
+  private readonly record: DurableSlot;
+  private readonly journalSlot: DurableSlot;
+  /** The unsettled send journal, mirrored in memory; this window is its only writer. */
+  private journalState?: SendJournal;
+  /** Serial chain of durable writes: each waits for the one before it. */
+  private durableChain: Promise<void> = Promise.resolve();
+  private durableLoad?: Promise<void>;
   private recovery?: string;
   private attachmentScope?: AttachmentOwnership;
   private recoveredAttachmentOwners = false;
@@ -100,53 +128,18 @@ export class SharedQueueClient {
     private readonly request: QueueTransport = (method, params) =>
       remoteRequest(machineId, method, params),
     private readonly upload = uploadRemoteAttachments,
+    private readonly store: DurableClientStore = durableClientStore("shared-queue.v3"),
   ) {
     const desktop = clientId.startsWith("desktop:");
     // Every desktop window keeps its own saved queue and send journal: windows share
     // one origin, and a second window must not read the first one's pending edits.
-    this.storageKey = `bycoda:shared-queue:v1:${JSON.stringify([environmentId, sessionId, desktop ? "desktop" : "remote"])}`;
-    if (desktop) {
-      const shared = this.storageKey;
-      this.storageKey = `bycoda:shared-queue:v2:${JSON.stringify([environmentId, sessionId, clientId])}`;
-      // The first window to start adopts what the single shared key held and
-      // removes it, so no other window adopts the same copy. A record an older build
-      // already marked as adopted is a frozen snapshot (its rows may be sent since):
-      // it is deleted, never copied. A copy that cannot be written leaves the old keys.
-      try {
-        if (localStorage.getItem(`${shared}:adopted`) === null)
-          for (const suffix of ["", ":send"]) {
-            const old = localStorage.getItem(shared + suffix);
-            if (old !== null && localStorage.getItem(this.storageKey + suffix) === null)
-              writeQueueStorage(this.storageKey + suffix, old);
-          }
-        for (const suffix of ["", ":send", ":adopted"]) localStorage.removeItem(shared + suffix);
-      } catch {
-        // shortcut: adoption retries on the next start, and the sweep removes it once adopted.
-      }
-    }
-    const stored = localStorage.getItem(this.storageKey);
-    if (stored) {
-      try {
-        const value = JSON.parse(stored) as {
-          base: SharedQueue;
-          desired: RemoteQueue;
-          takeOwnership?: boolean;
-        };
-        if (Array.isArray(value.base.messages) && Array.isArray(value.desired.messages)) {
-          this.base = value.base;
-          this.hasBaseline = true;
-          this.desired = value.desired;
-          this.takeOwnership = !!value.takeOwnership;
-          this.state = { queue: { ...this.base, ...this.desired }, loaded: false };
-        }
-      } catch {
-        this.state = {
-          queue: this.base,
-          loaded: false,
-          error: "Could not read the saved shared queue.",
-        };
-      }
-    }
+    const tuple = JSON.stringify([environmentId, sessionId, desktop ? clientId : "remote"]);
+    // shortcut: the payload store keys on these exact strings (the old record keys), kept as the owner id.
+    this.storageKey = desktop
+      ? `bycoda:shared-queue:v2:${tuple}`
+      : `bycoda:shared-queue:v1:${tuple}`;
+    this.record = { key: tuple, last: Promise.resolve() };
+    this.journalSlot = { key: `${tuple}:send`, last: Promise.resolve() };
   }
   snapshot = () => this.state;
   subscribe = (listener: () => void) => {
@@ -181,7 +174,7 @@ export class SharedQueueClient {
     return !sameQueueValue(this.fields(this.base), this.fields(this.desired)) || this.takeOwnership;
   }
   private fields(queue: RemoteQueue): RemoteQueue {
-    return { messages: queue.messages, status: queue.status, editingId: queue.editingId };
+    return queueFields(queue);
   }
   /** A row still waiting for its pasted payload (saved with a marker, bytes not loaded yet). */
   private awaitsPayload = (file: RemoteQueue["messages"][number]["attachments"][number]) =>
@@ -246,6 +239,8 @@ export class SharedQueueClient {
     if (!fresh.length && !stale.length) return;
     const owner = this.storageKey;
     this.payloadWrites = this.payloadWrites.then(async () => {
+      // The record that names these payloads is durable first (a failed write never rejects here).
+      await this.durableChain;
       const store = queuePayloads();
       try {
         for (const [id, data] of fresh) {
@@ -272,8 +267,74 @@ export class SharedQueueClient {
       }
     });
   }
-  private persist() {
-    // Pasted bytes never go into localStorage: the record keeps a marker for them.
+  /** Reads the saved record and send journal once; the queue is not loaded before this. */
+  private loadDurable(): Promise<void> {
+    return (this.durableLoad ??= this.readDurable().catch((error) => {
+      this.durableLoad = undefined;
+      throw error;
+    }));
+  }
+  private async readDurable(): Promise<void> {
+    const [stored, journal] = await Promise.all([
+      this.store.read<{ base: SharedQueue; desired: RemoteQueue; takeOwnership?: boolean }>(
+        this.record.key,
+      ),
+      this.store.read<SendJournal>(this.journalSlot.key),
+    ]);
+    this.record.version = stored?.version;
+    this.journalSlot.version = journal?.version;
+    // What is stored is what was last written: an absent key counts as a written delete.
+    this.journalSlot.queued = journal ? JSON.stringify(journal.value) : "null";
+    this.record.queued = stored ? JSON.stringify(stored.value) : "null";
+    if (journal) this.journalState = journal.value;
+    const value = stored?.value;
+    if (!value) return;
+    if (Array.isArray(value.base?.messages) && Array.isArray(value.desired?.messages)) {
+      this.base = value.base;
+      this.hasBaseline = true;
+      this.desired = value.desired;
+      this.takeOwnership = !!value.takeOwnership;
+      this.state = { queue: { ...this.base, ...this.desired }, loaded: false };
+    }
+  }
+  /**
+   * Queues one durable write behind the earlier ones. A value equal to the last one
+   * queued writes nothing (every native write syncs to disk and tells all windows), and
+   * returns the earlier write so a caller still waits for it.
+   */
+  private write(slot: DurableSlot, value: unknown): Promise<void> {
+    const serial = value === null ? "null" : JSON.stringify(value);
+    if (serial === slot.queued) return slot.last;
+    slot.queued = serial;
+    const step = this.durableChain.then(async () => {
+      try {
+        try {
+          slot.version = await this.store.write(slot.key, value, slot.version);
+        } catch (error) {
+          if (!(error instanceof DurableStoreConflictError)) throw error;
+          // Another pane of this origin shares the key: the last writer wins, as before.
+          slot.version = (await this.store.read(slot.key))?.version;
+          slot.version = await this.store.write(slot.key, value, slot.version);
+        }
+      } catch (error) {
+        // Forget the value so the next persist or sync writes it again.
+        if (slot.queued === serial) slot.queued = undefined;
+        throw error;
+      }
+    });
+    this.durableChain = step.catch(() => {});
+    slot.last = step;
+    return step;
+  }
+  /**
+   * The saved record is also the baseline a restarted window diffs its saved transcript
+   * against (which rows were consumed, which are new), so it is kept once written, not
+   * deleted when it matches the host. Only changes are written.
+   * shortcut: only clean records of dead hidden windows are pruned (`pruneDeadWindowQueues`);
+   * records of conversations that are gone stay, add a delete when a session is removed.
+   */
+  private recordValue(): unknown {
+    // Pasted bytes never go into the record: it keeps a marker for them.
     const desiredRows = this.desired.messages.map((row) => ({
       ...row,
       attachments: row.attachments.map((file) =>
@@ -282,24 +343,64 @@ export class SharedQueueClient {
           : file,
       ),
     }));
-    writeQueueStorage(
-      this.storageKey,
-      JSON.stringify({
-        // The host's copy needs no attachment bytes or previews: only what a merge compares.
-        base: {
-          ...this.base,
-          messages: (persistableQueue(this.base.messages) ?? []).map((row) => ({
-            ...row,
-            attachments: row.attachments.map(({ data: _data, ...file }) => file),
-          })),
-        },
-        desired: {
-          ...this.fields(this.desired),
-          messages: persistableQueue(desiredRows) ?? [],
-        },
-        takeOwnership: this.takeOwnership,
-      }),
+    return {
+      // The host's copy needs no attachment bytes or previews: only what a merge compares.
+      base: {
+        // The lease, its expiry and the host clock change on every reply and are learned again
+        // from the first one after a restart; keeping them would make every poll a write.
+        ...this.base,
+        drain: undefined,
+        hostTime: undefined,
+        leased: undefined,
+        messages: (persistableQueue(this.base.messages) ?? []).map((row) => ({
+          ...row,
+          attachments: row.attachments.map(({ data: _data, ...file }) => file),
+        })),
+      },
+      desired: {
+        ...this.fields(this.desired),
+        messages: persistableQueue(desiredRows) ?? [],
+      },
+      takeOwnership: this.takeOwnership,
+    };
+  }
+  /** Writes the record now; resolves when it (and every earlier write) is durable. */
+  private saveRecord(): Promise<void> {
+    return this.write(this.record, this.recordValue()).catch((error) => {
+      throw new Error(`Could not save the queued message: ${String(error)}`, { cause: error });
+    });
+  }
+  /** Write-behind: a failed write holds the queue with its reason, and the next sync retries it. */
+  private persistRecord() {
+    void this.saveRecord().catch((error) =>
+      this.emit(this.state.loaded, String(error).replace(/^Error: /, "")),
     );
+  }
+  /**
+   * `strict` (the journal before a claim request): memory changes only once the write is
+   * durable, so a failure leaves no send that never started. Otherwise the verdict is known
+   * and kept in memory first, so a failed write cannot turn it back into "unknown".
+   */
+  private async setJournal(value: SendJournal, strict = false): Promise<void> {
+    if (!strict) this.journalState = value;
+    await this.write(this.journalSlot, value);
+    this.journalState = value;
+    this.persistRecord();
+  }
+  /** A settled send leaves no journal. A failed delete only means a replay of a settled send. */
+  private async clearJournal(): Promise<void> {
+    this.journalState = undefined;
+    this.persistRecord();
+    // A failed delete is retried by the next sync (see `flushJournal`).
+    await this.write(this.journalSlot, null).catch(() => {});
+  }
+  /** Retries a journal write or delete that failed: the slot forgets its value on failure. */
+  private async flushJournal(): Promise<void> {
+    if (this.journalSlot.queued !== undefined) return;
+    await this.write(this.journalSlot, this.journalState ?? null).catch(() => {});
+  }
+  private persist() {
+    this.persistRecord();
     this.hasBaseline = true;
     this.savePayloads();
     if (this.attachmentScope) {
@@ -344,7 +445,7 @@ export class SharedQueueClient {
             }
             // Recovered sources only ever shrink: keep the ids this ledger already adopted
             // that some durable reference still needs, never newer global references.
-            const adopted = scope.sourceIds((source) => source.startsWith("recovered:"));
+            const adopted = await scope.sourceIds((source) => source.startsWith("recovered:"));
             this.recoveredSources = Object.fromEntries(
               Object.entries(recovered).map(([key, ids]) => [
                 key,
@@ -362,20 +463,11 @@ export class SharedQueueClient {
     if (!this.state.loaded || this.conflict || this.base.claim) return false;
     const before = this.desired;
     this.desired = change(before);
-    const ownership = this.takeOwnership;
-    const takeover = this.takeover;
     if (takeOwnership) this.takeover = true;
     this.takeOwnership ||=
       takeOwnership || (this.mayHold() && !this.holder() && !!this.desired.messages.length);
-    try {
-      this.persist();
-    } catch (error) {
-      this.desired = before;
-      this.takeOwnership = ownership;
-      this.takeover = takeover;
-      this.emit(true, `Could not save the queued message: ${String(error)}`);
-      return false;
-    }
+    // Write-behind: the row is accepted now; a failed write holds the queue with its reason.
+    this.persist();
     this.emit();
     void this.sync().catch(() => {});
     return true;
@@ -449,6 +541,7 @@ export class SharedQueueClient {
   async initialize(legacy?: RemoteQueue): Promise<void> {
     this.missing = false;
     try {
+      await this.loadDurable();
       // A store that cannot be read fails again where a row is uploaded, with the reason shown.
       await this.loadPayloads().catch(() => {});
       await this.recoverAcknowledgement();
@@ -498,7 +591,7 @@ export class SharedQueueClient {
     current = () => true,
   ): Promise<T> {
     const scope = this.attachments();
-    const claimId = scope?.cacheClaimId();
+    const claimId = scope ? await scope.cacheClaimId() : undefined;
     const result = await this.request<T>(`sessions.queue.${action}`, {
       sessionId: this.sessionId,
       clientId: this.clientId,
@@ -520,17 +613,20 @@ export class SharedQueueClient {
       }
       return result;
     }
-    if (scope && claimId)
-      await scope
-        .adoptClaimed(
+    if (scope && claimId) {
+      try {
+        await scope.adoptClaimed(
           "cache",
           (result as SharedQueue).messages.flatMap((row) => row.attachments.map((file) => file.id)),
           claimId,
-        )
-        .catch((error) => {
-          this.attachmentFingerprint = undefined;
-          throw error;
-        });
+        );
+      } catch (error) {
+        // The queue read succeeded: a ledger that cannot be saved must not fail it. The next
+        // persist reconciles the ledger again; an upload that needs a claim still fails visibly.
+        this.attachmentFingerprint = undefined;
+        console.warn("Could not record the queue's attachment claims", error);
+      }
+    }
     return result;
   }
   private async wire(queue: RemoteQueue): Promise<RemoteQueue> {
@@ -565,6 +661,8 @@ export class SharedQueueClient {
     this.reading = false;
     const task = async () => {
       try {
+        await this.loadDurable();
+        await this.flushJournal();
         await this.recoverAcknowledgement();
         // A conflict is not a place to stay: this window's competing edits are kept
         // as new messages, the queue pauses with the reason shown, and syncing goes on.
@@ -572,6 +670,9 @@ export class SharedQueueClient {
         for (;;) {
           while (this.dirty()) {
             await this.loadPayloads();
+            // Persist first: nothing reaches the host before the record that can resend it is
+            // durable. A failed write stops here with its reason and is retried by the next sync.
+            await this.saveRecord();
             const sent = this.desired;
             const ownership = this.takeOwnership;
             const after = await this.wire(sent);
@@ -714,7 +815,10 @@ export class SharedQueueClient {
   noteStop(): void {
     const prior = this.journal();
     if (!prior || prior.stopped) return;
-    writeQueueStorage(`${this.storageKey}:send`, JSON.stringify({ ...prior, stopped: true }));
+    this.journalState = { ...prior, stopped: true };
+    void this.write(this.journalSlot, this.journalState).catch((error) =>
+      this.emit(this.state.loaded, String(error).replace(/^Error: /, "")),
+    );
   }
   /**
    * An explicit "Take over": this window becomes the drainer even though another
@@ -862,12 +966,9 @@ export class SharedQueueClient {
       if (!this.canDrain()) return undefined;
       // Write before the RPC: a committed claim with a lost reply must be recoverable.
       // No provider callback can run until this method returns its token.
-      writeQueueStorage(
-        `${this.storageKey}:send`,
-        // `held: false`: if only the reply is lost, the claim is released as it was
-        // and the queue is not paused for a send that never started.
-        JSON.stringify({ id, clientId: this.clientId, accepted: false, held: false }),
-      );
+      // `held: false`: if only the reply is lost, the claim is released as it was
+      // and the queue is not paused for a send that never started.
+      await this.setJournal({ id, clientId: this.clientId, accepted: false, held: false }, true);
       try {
         value = await this.call<SharedQueue>("claim", {
           id,
@@ -885,10 +986,12 @@ export class SharedQueueClient {
     this.base = value;
     this.desired = value;
     this.emit(true);
-    writeQueueStorage(
-      `${this.storageKey}:send`,
-      JSON.stringify({ token: value.claim?.token, id, clientId: this.clientId, accepted: null }),
-    );
+    await this.setJournal({
+      token: value.claim?.token,
+      id,
+      clientId: this.clientId,
+      accepted: null,
+    });
     return value.claim?.token;
   }
   /**
@@ -899,29 +1002,20 @@ export class SharedQueueClient {
    */
   async finish(token: string, accepted: boolean, held = !accepted) {
     const prior = this.journal();
-    writeQueueStorage(
-      `${this.storageKey}:send`,
-      JSON.stringify({
-        ...(prior?.id ? { id: prior.id } : {}),
-        token,
-        clientId: this.clientId,
-        accepted,
-        held,
-        ...(prior?.stopped ? { stopped: true } : {}),
-      }),
-    );
+    await this.setJournal({
+      ...(prior?.id ? { id: prior.id } : {}),
+      token,
+      clientId: this.clientId,
+      accepted,
+      held,
+      ...(prior?.stopped ? { stopped: true } : {}),
+    });
     await this.recoverAcknowledgement(false);
     // The Stop is written to the host now, not on some later read.
     if (prior?.stopped) await this.sync(true).catch(() => {});
   }
   private journal(): SendJournal | undefined {
-    const journal = localStorage.getItem(`${this.storageKey}:send`);
-    if (!journal) return undefined;
-    try {
-      return JSON.parse(journal) as SendJournal;
-    } catch {
-      return undefined;
-    }
+    return this.journalState && { ...this.journalState };
   }
   private async recoverAcknowledgement(replay = true) {
     const pending = this.journal();
@@ -936,12 +1030,12 @@ export class SharedQueueClient {
         if (value.claim?.clientId === pending.clientId && value.claim.id === pending.id) {
           pending.token = value.claim.token;
           try {
-            writeQueueStorage(`${this.storageKey}:send`, JSON.stringify(pending));
+            await this.setJournal(pending);
           } catch {
             // The claim is found by id again if this note is lost; finishing it is not blocked.
           }
         } else if (!value.claim) {
-          localStorage.removeItem(`${this.storageKey}:send`);
+          await this.clearJournal();
           return;
         } else
           throw new Error("A queued send belongs to another reservation. Refresh before recovery.");
@@ -954,7 +1048,7 @@ export class SharedQueueClient {
         const gone = !!rowId && !value.messages.some((row) => row.id === rowId);
         const delivered = value.settled?.token === pending.token && value.settled.accepted;
         if (!value.claim && (gone || delivered)) {
-          localStorage.removeItem(`${this.storageKey}:send`);
+          await this.clearJournal();
           return;
         }
         this.recovery =
@@ -972,7 +1066,7 @@ export class SharedQueueClient {
     this.desired = remove
       ? { ...this.fields(value), messages: value.messages.filter((row) => row.id !== remove) }
       : value;
-    localStorage.removeItem(`${this.storageKey}:send`);
+    await this.clearJournal();
     this.recovery = undefined;
     // Retained work resumes on its own only after a send that ended well. A
     // refused or unconfirmed one holds the queue (journaled on the first attempt);
@@ -1002,12 +1096,9 @@ export class SharedQueueClient {
   async resolveRecovery(accepted: boolean) {
     if (this.running) await this.running.catch(() => {});
     if (!this.recovery) return;
-    const pending = JSON.parse(localStorage.getItem(`${this.storageKey}:send`)!);
+    const pending = this.journal()!;
     // The owner decided on an unconfirmed send: the rest of the queue waits for them.
-    writeQueueStorage(
-      `${this.storageKey}:send`,
-      JSON.stringify({ ...pending, accepted: pending.accepted ?? accepted, held: true }),
-    );
+    await this.setJournal({ ...pending, accepted: pending.accepted ?? accepted, held: true });
     await this.recoverAcknowledgement();
     if (!accepted)
       this.update((queue) => ({
@@ -1018,4 +1109,62 @@ export class SharedQueueClient {
       }));
     await this.sync();
   }
+}
+
+const INSTANCE_PREFIX = "bycoda:desktop-instance:v1:";
+/** Labels that come back every run: their saved queue is a baseline the next run still uses. */
+const RECURRING_LABEL = /^(main|window-\d+)$/;
+
+/**
+ * Removes the saved queues of hidden windows that are gone. Each such window (a
+ * `quick-session-*` label) mints a new instance id, so nothing reads its record again.
+ * Only a record that is clean (the host holds everything in it) with no send journal goes,
+ * and only when the open windows are known. The dead windows' instance ids go with them.
+ */
+export async function pruneDeadWindowQueues(
+  openLabels: string[] | undefined,
+  store: DurableClientStore = durableClientStore("shared-queue.v3"),
+  storage: Storage = localStorage,
+): Promise<number> {
+  if (!openLabels) return 0;
+  const live = new Set<string>([desktopInstanceId()]);
+  const dead: string[] = [];
+  for (let index = 0; index < storage.length; index++) {
+    const key = storage.key(index);
+    if (!key?.startsWith(INSTANCE_PREFIX)) continue;
+    const label = key.slice(INSTANCE_PREFIX.length);
+    const id = storage.getItem(key);
+    if (openLabels.includes(label) || RECURRING_LABEL.test(label)) {
+      if (id) live.add(id);
+    } else dead.push(key);
+  }
+  const entries = await store.list<{
+    base?: RemoteQueue;
+    desired?: RemoteQueue;
+    takeOwnership?: boolean;
+  }>("");
+  const journals = new Set(entries.map((entry) => entry.key).filter((key) => key.endsWith(":send")));
+  let removed = 0;
+  for (const entry of entries) {
+    if (entry.key.endsWith(":send") || journals.has(`${entry.key}:send`)) continue;
+    let owner: unknown;
+    try {
+      owner = (JSON.parse(entry.key) as unknown[])[2];
+    } catch {
+      continue;
+    }
+    if (typeof owner !== "string" || !owner.startsWith("desktop:")) continue;
+    if (live.has(owner.slice("desktop:".length))) continue;
+    const { base, desired, takeOwnership } = entry.value;
+    if (!base || !desired || takeOwnership) continue;
+    if (!sameQueueValue(queueFields(base), queueFields(desired))) continue;
+    try {
+      await store.write(entry.key, null, entry.version);
+      removed++;
+    } catch {
+      // A conflict means the record changed: leave it for the next run.
+    }
+  }
+  for (const key of dead) storage.removeItem(key);
+  return removed;
 }

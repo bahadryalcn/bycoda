@@ -4,6 +4,7 @@
  * queue record keeps only a marker (`externalPayload`); the base64 bytes live here,
  * in IndexedDB, keyed by the queue record's storage key and the attachment id.
  */
+import { durableClientStore, type DurableClientStore } from "./durableClientStore";
 
 export type QueuePayloadStore = {
   put(owner: string, id: string, data: string): Promise<void>;
@@ -133,7 +134,12 @@ export function savedPayloadIds(raw: string | null): Set<string> {
  * storage sweep, rows deleted by a window that was closed before its own cleanup,
  * or a write that was interrupted. Bounded by the number of saved owners.
  */
-export async function sweepOrphanQueuePayloads(): Promise<void> {
-  for (const owner of await store.owners())
-    await store.prune(owner, savedPayloadIds(localStorage.getItem(owner)));
+export async function sweepOrphanQueuePayloads(
+  records: DurableClientStore = durableClientStore("shared-queue.v3"),
+): Promise<void> {
+  for (const owner of await store.owners()) {
+    // The owner id is the record key behind its old localStorage prefix.
+    const saved = await records.read(owner.replace(/^bycoda:shared-queue:v\d+:/, ""));
+    await store.prune(owner, savedPayloadIds(saved ? JSON.stringify(saved.value) : null));
+  }
 }

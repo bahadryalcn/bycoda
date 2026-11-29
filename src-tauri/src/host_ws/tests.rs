@@ -600,21 +600,21 @@ fn project_list(id: &str) -> Value {
 }
 
 #[test]
-fn goal_alias_emits_one_canonical_wire_frame_with_original_request_identity() {
+fn epic_alias_emits_one_canonical_wire_frame_with_original_request_identity() {
     let (done_tx, done_rx) = mpsc::sync_channel(1);
     let server = Server::spawn(move |listener| async move {
         let mut socket = accept(&listener).await;
-        hello(&mut socket, &["goals.finalReview.recheck"], "host.1").await;
+        hello(&mut socket, &["epics.finalReview.recheck"], "host.1").await;
         let request = next(&mut socket).await;
-        assert_eq!(request["method"], "goals.finalReview.recheck");
+        assert_eq!(request["method"], "epics.finalReview.recheck");
         // Physical IDs are fresh per attempt so a late reply cannot hit a reused caller ID.
         assert!(request["id"].as_str().is_some());
-        assert_ne!(request["id"], "original.goal.request");
+        assert_ne!(request["id"], "original.epic.request");
         assert_eq!(
             request["params"],
-            json!({"goalId":"goal.1","expectedUpdatedAt":1})
+            json!({"epicId":"epic.1","expectedUpdatedAt":1})
         );
-        result(&mut socket, &request, json!({"id":"goal.1","title":"Fixture","prompt":"Review",
+        result(&mut socket, &request, json!({"id":"epic.1","title":"Fixture","prompt":"Review",
             "projectIds":["project.1"],"leadProjectId":"project.1","harness":"codex","model":"model.1",
             "modelSettings":{},"runtimeMode":"supervised","maxRunMinutes":10,"verifyDefaults":{"review":true},
             "approvePlan":false,"status":"blocked","taskIds":[],"createdAt":1,"updatedAt":1})).await;
@@ -625,10 +625,10 @@ fn goal_alias_emits_one_canonical_wire_frame_with_original_request_identity() {
     });
     let broker = HostWsBroker::default();
     let route = server.route();
-    let params = json!({"goalId":"goal.1","expectedUpdatedAt":1});
+    let params = json!({"epicId":"epic.1","expectedUpdatedAt":1});
     for unknown in [
-        "goals.final--review.recheck",
-        "goals.finalReview.unknown",
+        "epics.final--review.recheck",
+        "epics.finalReview.unknown",
         "constructor",
     ] {
         assert!(!HostWsBroker::supports_method(unknown));
@@ -645,29 +645,29 @@ fn goal_alias_emits_one_canonical_wire_frame_with_original_request_identity() {
         assert!(failure.unsupported);
         assert!(!failure.uncertain);
     }
-    assert!(HostWsBroker::supports_method("goals.final-review.recheck"));
+    assert!(HostWsBroker::supports_method("epics.final-review.recheck"));
     assert!(HostWsBroker::supports_params(
-        "goals.final-review.recheck",
+        "epics.final-review.recheck",
         &params
     ));
     assert!(HostWsBroker::method_has_effect(
-        "goals.final-review.recheck"
+        "epics.final-review.recheck"
     ));
     let pending = broker
         .begin_request(
             &route,
             "window.alias",
-            "goals.final-review.recheck",
+            "epics.final-review.recheck",
             params,
             RequestOptions {
-                request_id: Some("original.goal.request".into()),
+                request_id: Some("original.epic.request".into()),
                 ..Default::default()
             },
         )
         .unwrap();
-    assert_eq!(pending.id, "original.goal.request");
+    assert_eq!(pending.id, "original.epic.request");
     let reply = pending.wait().unwrap();
-    assert_eq!(reply.result["id"], "goal.1");
+    assert_eq!(reply.result["id"], "epic.1");
     done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
     broker.shutdown();
 }
@@ -1305,24 +1305,24 @@ fn compatibility_budget_reserves_the_complete_largest_canonical_request_id() {
 fn compatibility_aliases_use_the_canonical_wire_envelope_budget() {
     let limit = Contracts::get().unwrap().limit("maxMessageBytes");
     let id = "i".repeat(MAX_REQUEST_ID_BYTES);
-    let mut params = json!({"goalId":"", "expectedUpdatedAt":1});
-    let overhead = request_message_bytes("goals.finalReview.recheck", &id, &params, limit).unwrap();
-    params["goalId"] = json!("a".repeat(limit - overhead));
+    let mut params = json!({"epicId":"", "expectedUpdatedAt":1});
+    let overhead = request_message_bytes("epics.finalReview.recheck", &id, &params, limit).unwrap();
+    params["epicId"] = json!("a".repeat(limit - overhead));
     assert!(HostWsBroker::supports_params(
-        "goals.finalReview.recheck",
+        "epics.finalReview.recheck",
         &params
     ));
     assert!(HostWsBroker::supports_params(
-        "goals.final-review.recheck",
+        "epics.final-review.recheck",
         &params
     ));
-    params["goalId"] = json!("a".repeat(limit - overhead + 1));
+    params["epicId"] = json!("a".repeat(limit - overhead + 1));
     assert!(!HostWsBroker::supports_params(
-        "goals.finalReview.recheck",
+        "epics.finalReview.recheck",
         &params
     ));
     assert!(!HostWsBroker::supports_params(
-        "goals.final-review.recheck",
+        "epics.final-review.recheck",
         &params
     ));
 }

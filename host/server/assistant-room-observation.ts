@@ -13,7 +13,7 @@ import {
   type NativeObservationCapture,
 } from "../assistant/observations/assistant-native-observation-page";
 import { type NativePageScope } from "../assistant/observations/assistant-observation-native-pages";
-import { collectGoalObservationProjects } from "../assistant/observations/assistant-observation-project-pages";
+import { collectEpicObservationProjects } from "../assistant/observations/assistant-observation-project-pages";
 import {
   executeAssistantObservationTool,
   observationRoomConsumer,
@@ -69,7 +69,7 @@ export function createRoomObservationRuntime(
     | "conversationWorkspace"
     | "roomProjectNotes"
     | "tasks"
-    | "goals"
+    | "epics"
     | "automations"
   >,
 ) {
@@ -144,7 +144,7 @@ export function createRoomObservationRuntime(
     const run = (
       valid: () => boolean,
       consumerGeneration?: string,
-      goalProofs?: { projectId: string; cwd: string }[],
+      epicProofs?: { projectId: string; cwd: string }[],
       native?: {
         proof: NativeLibraryProof;
         capture: NativeObservationCapture;
@@ -291,19 +291,19 @@ export function createRoomObservationRuntime(
               );
             }
             if (!("accountId" in scope)) {
-              if (source === "task" || source === "session" || (source === "goal" && goalProofs))
+              if (source === "task" || source === "session" || (source === "goal" && epicProofs))
                 return dependencies.observationProjectPages.page(
                   { threadId: call.threadId, projectId: scope.projectId, consumer, source },
                   offset,
                   snapshotId,
                   valid,
-                  goalProofs,
+                  epicProofs,
                 );
               return {
                 complete: false,
                 value: {
                   reason:
-                    "Select task, session or goal for a source-qualified project baseline. Other sources require their own visibility-qualified baseline.",
+                    "Select task, session or epic for a source-qualified project baseline. Other sources require their own visibility-qualified baseline.",
                 },
               };
             }
@@ -373,7 +373,7 @@ export function createRoomObservationRuntime(
     }
     if (call.projectId && !call.accountId) {
       if (call.input.source === "goal") {
-        const proofs = await collectGoalObservationProjects(
+        const proofs = await collectEpicObservationProjects(
           dependencies.engine.store,
           call.projectId,
         );

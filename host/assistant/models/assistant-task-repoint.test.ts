@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import type { HostTask } from "../../../src/features/tasks/model/hostTasks";
 import type { AssistantProfile } from "../../../src/shared/model/host-contracts/assistant";
-import { repointUnstartedGoalTasks } from "./assistant-task-repoint";
+import { repointUnstartedEpicTasks } from "./assistant-task-repoint";
 import type { AssistantModelSelector } from "./assistant-model-execution";
 
 const profile = {} as AssistantProfile;
 const task = (overrides: Partial<HostTask>): HostTask =>
   ({
     id: "t",
-    goalId: "assistant-j",
+    epicId: "assistant-j",
     status: "queued",
     harness: "claude",
     model: "limited",
@@ -33,7 +33,7 @@ const run = async (
   choice: Awaited<ReturnType<AssistantModelSelector>> = next,
 ) => {
   const repoint = vi.fn(async () => ({}) as HostTask);
-  const moved = await repointUnstartedGoalTasks({
+  const moved = await repointUnstartedEpicTasks({
     tasks: { repointUnstartedTask: repoint },
     selector: async () => choice,
     profile,
@@ -42,13 +42,13 @@ const run = async (
   return { moved, repoint };
 };
 
-describe("repointUnstartedGoalTasks", () => {
+describe("repointUnstartedEpicTasks", () => {
   it("moves only queued assistant tasks that have not started, with their revision", async () => {
     const { moved, repoint } = await run([
       task({ id: "queued" }),
       task({ id: "running", status: "running", sessionId: "s", runId: "r" }),
       task({ id: "resuming", sessionId: "s" }),
-      task({ id: "plain", goalId: "goal-1" }),
+      task({ id: "plain", epicId: "epic-1" }),
     ]);
     expect(moved).toBe(1);
     expect(repoint).toHaveBeenCalledTimes(1);

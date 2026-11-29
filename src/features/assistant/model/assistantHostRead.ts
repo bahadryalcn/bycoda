@@ -2,7 +2,7 @@ import { t } from "../../../shared/i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { remoteRequest } from "../../connections/model/connections";
 import type { HostDescriptor, HostSession, RemoteMachine } from "../../connections/model/protocol";
-import type { HostGoal } from "../../tasks/model/hostGoals";
+import type { HostEpic } from "../../tasks/model/hostEpics";
 import {
   HostAutomationSchema,
   type HostAutomation,
@@ -15,7 +15,7 @@ import {
 /** Finite owner metadata reads. No model-supplied methods, writes or target switching. */
 export type AssistantHostRead = {
   environmentId: string;
-  goals(): Promise<HostGoal[]>;
+  epics(): Promise<HostEpic[]>;
   automations(): Promise<HostAutomation[]>;
   session(sessionId: string): Promise<HostSession>;
   projects(): Promise<{ id: string; path: string; name: string }[]>;
@@ -45,12 +45,12 @@ export async function captureAssistantHostRead(
   if (!Array.isArray(descriptor.capabilities) || !descriptor.capabilities.includes("assistant.v1"))
     throw new Error("Update bycoda Host on the selected computer to use this feature.");
   const read = <T>(
-    method: "goals.list" | "sessions.get" | "assistant.request" | "automations.list",
+    method: "epics.list" | "sessions.get" | "assistant.request" | "automations.list",
     params: Record<string, unknown>,
   ) => remoteRequest<T>(id, method, params, false, false, environmentId);
   return Object.freeze({
     environmentId,
-    goals: () => read<HostGoal[]>("goals.list", {}),
+    epics: () => read<HostEpic[]>("epics.list", {}),
     automations: async () => {
       const rows = await read<unknown>("automations.list", {});
       if (!Array.isArray(rows)) throw new Error("The linked automation is unavailable.");

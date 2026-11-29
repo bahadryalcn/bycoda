@@ -24,7 +24,7 @@ export function agentMessageDelivery(
       if (isSessionNotFound(error)) return undefined;
       throw error;
     });
-    // Work owns task/goal/automation continuation. A generic owner queue cannot
+    // Work owns task/epic/automation continuation. A generic owner queue cannot
     // manufacture an unbudgeted turn from a child result.
     const workParent = !message.target && !!message.source?.rootWorkId;
     if (workParent && target?.status !== "running")

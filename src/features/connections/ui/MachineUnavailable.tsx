@@ -20,12 +20,12 @@ import { useGracedFailure } from "../model/transientFailure";
 
 export type MachineScene = Extract<
   IllustrationName,
-  "connect-computer" | "unreachable" | "offline" | "error"
+  "connect-computer" | "unreachable" | "offline" | "permission"
 >;
 
 /**
  * Which scene says this state: a machine that is not added or turned off is "connect a computer",
- * one that needs sign-in or refused pairing is an error, an offline one is "unreachable" while
+ * one that needs sign-in or refused pairing asks for permission, an offline one is "unreachable" while
  * this computer has a network and "offline" while the network itself is down.
  */
 export function machineScene(reason: MachineUnavailableReason, networkDown = false): MachineScene {
@@ -35,7 +35,7 @@ export function machineScene(reason: MachineUnavailableReason, networkDown = fal
       return "connect-computer";
     case "needs-sign-in":
     case "pairing-refused":
-      return "error";
+      return "permission";
     case "offline":
       return networkDown ? "offline" : "unreachable";
   }

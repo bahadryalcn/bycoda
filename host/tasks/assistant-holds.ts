@@ -3,45 +3,45 @@ import { randomUUID } from "node:crypto";
 import { type HostTask } from "../../src/features/tasks/model/hostTasks";
 import type { TaskContext } from "./context";
 export function invalidateAssistantGeneration(context: TaskContext, task: HostTask): void {
-  if (!task.goalId?.startsWith("assistant-")) return;
+  if (!task.epicId?.startsWith("assistant-")) return;
   const invalidated =
     context.invalidatedAssistantGenerations.get(task.id) ?? new Set<string | undefined>();
   invalidated.add(task.workspaceGenerationId);
   context.invalidatedAssistantGenerations.set(task.id, invalidated);
 }
 
-export function isAssistantDeletionHeld(context: TaskContext, goalId: string): boolean {
-  return context.assistantDeletionGoals.has(goalId);
+export function isAssistantDeletionHeld(context: TaskContext, epicId: string): boolean {
+  return context.assistantDeletionEpics.has(epicId);
 }
 
 export async function setAssistantDeletionHold(
   context: TaskContext,
-  goalId: string,
+  epicId: string,
   operationId: string,
   held: boolean,
 ): Promise<void> {
   await context.ready;
-  if (!goalId.startsWith("assistant-") || !operationId || operationId.length > 200)
+  if (!epicId.startsWith("assistant-") || !operationId || operationId.length > 200)
     throw new Error("Invalid assistant deletion hold.");
   await context.store.transaction(async () => {
     const old = await context.store.db
       .prepare("SELECT operation_id FROM task_goal_deletion_holds WHERE goal_id=?")
-      .get(goalId);
+      .get(epicId);
     if (old && old.operation_id !== operationId)
-      throw new Error("A different deletion intent owns this goal hold.");
+      throw new Error("A different deletion intent owns this epic hold.");
     if (held)
       await context.store.db
         .prepare("INSERT OR IGNORE INTO task_goal_deletion_holds(goal_id,operation_id) VALUES(?,?)")
-        .run(goalId, operationId);
+        .run(epicId, operationId);
     else
       await context.store.db
         .prepare("DELETE FROM task_goal_deletion_holds WHERE goal_id=? AND operation_id=?")
-        .run(goalId, operationId);
+        .run(epicId, operationId);
     context.store.afterCommit(() => {
-      if (held) context.assistantDeletionGoals.add(goalId);
-      else context.assistantDeletionGoals.delete(goalId);
+      if (held) context.assistantDeletionEpics.add(epicId);
+      else context.assistantDeletionEpics.delete(epicId);
     });
-    await context.publishGoalPause(goalId);
+    await context.publishEpicPause(epicId);
   }, "critical");
 }
 
@@ -165,12 +165,12 @@ export async function assertAssistantDeletionSourceStable(
 export async function restoreAssistantDeletedTask(
   context: TaskContext,
   snapshot: HostTask,
-  goalId: string,
+  epicId: string,
 ): Promise<HostTask> {
   await context.ready;
   parseHostTask(snapshot);
-  if (snapshot.goalId !== goalId || !goalId.startsWith("assistant-"))
-    throw new Error("The deleted task is outside its original assistant goal.");
+  if (snapshot.epicId !== epicId || !epicId.startsWith("assistant-"))
+    throw new Error("The deleted task is outside its original assistant epic.");
   return context.store.transaction(async () => {
     if ((await context.taskValue(snapshot.id)) !== undefined)
       throw new Error("A task with this identity already exists. Nothing was restored.");

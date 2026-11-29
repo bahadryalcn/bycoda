@@ -93,7 +93,7 @@ export function createManagementRuntime(
     | "engine"
     | "visibleProjectForThread"
     | "tasks"
-    | "goals"
+    | "epics"
     | "automations"
     | "crews"
     | "assistant"
@@ -163,7 +163,7 @@ export function createManagementRuntime(
   const conversationThreadWork = new ConversationThreadWorkTools(
     dependencies.engine.store,
     dependencies.tasks,
-    dependencies.goals,
+    dependencies.epics,
     dependencies.automations,
     approveManagementOperation,
     modelPool,
@@ -199,13 +199,13 @@ export function createManagementRuntime(
     subscribe: (listener) => dependencies.engine.store.subscribeChanges(listener),
     // Same session revision the list cache keys on, so no row is serialized to detect change.
     revision: async (projectId) => {
-      const goals = (await dependencies.goals.list())
+      const epics = (await dependencies.epics.list())
         .filter((row) => row.projectIds.length === 1 && row.projectIds[0] === projectId)
         .map((row) => [row.id, row.status, row.updatedAt]);
       return JSON.stringify([
         (await dependencies.projectSessionList(projectId)).etag,
         await dependencies.tasks.changeEtag(),
-        goals,
+        epics,
       ]);
     },
     snapshot: async (projectId) => {
@@ -222,11 +222,11 @@ export function createManagementRuntime(
         .filter((row) => row.projectId === projectId)
         .slice(0, 100)
         .map((row) => ({ kind: "task", id: row.id, status: row.status, updatedAt: row.updatedAt }));
-      const goalRows = (await dependencies.goals.list())
+      const epicRows = (await dependencies.epics.list())
         .filter((row) => row.projectIds.length === 1 && row.projectIds[0] === projectId)
         .slice(0, 100)
         .map((row) => ({ kind: "goal", id: row.id, status: row.status, updatedAt: row.updatedAt }));
-      return [...sessions, ...taskRows, ...goalRows].sort(
+      return [...sessions, ...taskRows, ...epicRows].sort(
         (a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id),
       );
     },

@@ -4,9 +4,9 @@ import { stripAssistantEventMarkers } from "./assistantEventMarkers";
 it("removes the event marker from a daily note line and keeps the visible text", () => {
   expect(
     stripAssistantEventMarkers(
-      "- 13:52 UTC · The job was submitted to the goal planner. <!-- assistant-event:8b786068-abc_DEF -->",
+      "- 13:52 UTC · The job was submitted to the epic planner. <!-- assistant-event:8b786068-abc_DEF -->",
     ),
-  ).toBe("- 13:52 UTC · The job was submitted to the goal planner.");
+  ).toBe("- 13:52 UTC · The job was submitted to the epic planner.");
 });
 
 it("removes every marker across lines and leaves text without markers unchanged", () => {

@@ -304,7 +304,7 @@ export class HostAssistantSessions {
     const job = JSON.parse(row.value) as AssistantJob;
     if (job.kind === "quick")
       throw new Error("Global quick jobs do not grant session supervision.");
-    if (job.goalId !== `assistant-${job.id}` || !job.sessionIds.includes(sessionId))
+    if (job.epicId !== `assistant-${job.id}` || !job.sessionIds.includes(sessionId))
       throw new Error(
         "This session was not started by the selected assistant job. Manual sessions remain outside the supervisor grant.",
       );

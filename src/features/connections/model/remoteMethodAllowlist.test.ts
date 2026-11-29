@@ -178,7 +178,7 @@ describe("remote method allowlist", () => {
         "plan",
         "report",
         "ingest",
-        "goalContext",
+        "epicContext",
       ].map((action) => `sprints.${action}`),
     ]) {
       expect(served.has(method), `${method} must exist on the host`).toBe(true);

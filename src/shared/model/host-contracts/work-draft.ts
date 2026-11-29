@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AutomationEditableConfigurationSchema, AutomationScheduleSchema } from "./automations";
-import { GoalBudgetSchema, GoalWorkspaceSchema } from "./goals";
+import { EpicBudgetSchema, EpicWorkspaceSchema } from "./epics";
 import { ModelRoutingItemChoiceSchema } from "./model-routing";
 import { SafeCounterSchema } from "./schemas";
 import {
@@ -18,7 +18,7 @@ import {
 } from "./work-executor";
 
 // `work.compose` parses this once on the Host and routes it to the existing owners (createWork,
-// goals, automations); semantic checks that need state (project ownership, sprint status, crew
+// epics, automations); semantic checks that need state (project ownership, sprint status, crew
 // definition, runAt distance) stay with those owners.
 
 const id = z.string().min(1).max(200);
@@ -53,7 +53,7 @@ export const WorkDraftWhenSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
-/** Which model runs the work and with which access; the same fields tasks and goals store. */
+/** Which model runs the work and with which access; the same fields tasks and epics store. */
 export const WorkDraftExecutionSchema = z.strictObject({
   modelChoice: ModelRoutingItemChoiceSchema.optional(),
   harness: SessionProviderSchema,
@@ -66,7 +66,7 @@ export const WorkDraftExecutionSchema = z.strictObject({
 /** Absent fields follow the project's workspace policy. `targets` is keyed by project id. */
 export const WorkDraftWorkspaceSchema = z.strictObject({
   isolate: z.boolean().optional(),
-  targets: z.record(id, GoalWorkspaceSchema).optional(),
+  targets: z.record(id, EpicWorkspaceSchema).optional(),
 });
 
 /** Absent `enabled` follows the project setting, whatever the source (K6, B34). */
@@ -116,7 +116,7 @@ const draftObject = z.strictObject({
   continueUntilDone: z.boolean().optional(),
   /** Absent: the Host default. There is no 0 meaning "default" or "no limit" (B14). */
   maxRunMinutes: SafeCounterSchema.min(1).max(10_080).optional(),
-  budget: GoalBudgetSchema.optional(),
+  budget: EpicBudgetSchema.optional(),
   plan: WorkDraftPlanSchema.optional(),
   /** A task's resources, checked before it starts. A task only. */
   preflightRequirements: TaskConfigurationSchema.shape.preflightRequirements,

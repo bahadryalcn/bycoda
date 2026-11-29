@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
+  backgroundMotionVisible,
   decorativeMotionEnabled,
+  savePauseBackgroundsUnfocused,
   subscribeDecorativeMotion,
   motionWindowVisible,
 } from "./decorativeMotion";
@@ -64,6 +66,30 @@ it("keeps visible motion running through native and DOM blur", async () => {
   expect(document.documentElement.dataset.windowVisible).toBe("on");
   expect(document.documentElement.dataset.decorativeMotion).toBe("on");
   expect(listener).not.toHaveBeenCalled();
+});
+
+it("pauses only backgrounds on blur when the owner chose that", async () => {
+  savePauseBackgroundsUnfocused(true);
+  const listener = vi.fn();
+  stop = subscribeDecorativeMotion(listener);
+  await flush();
+  expect(backgroundMotionVisible()).toBe(true);
+  listener.mockClear();
+  native.isFocused.mockResolvedValue(false);
+  focus({ payload: false });
+  await flush();
+  expect(backgroundMotionVisible()).toBe(false);
+  expect(decorativeMotionEnabled()).toBe(true);
+  expect(listener).toHaveBeenCalled();
+  native.isFocused.mockResolvedValue(true);
+  focus({ payload: true });
+  await flush();
+  expect(backgroundMotionVisible()).toBe(true);
+  savePauseBackgroundsUnfocused(false);
+  native.isFocused.mockResolvedValue(false);
+  focus({ payload: false });
+  await flush();
+  expect(backgroundMotionVisible()).toBe(true);
 });
 
 it("pauses for native hide/minimize and resumes while still unfocused", async () => {

@@ -4,7 +4,7 @@ import {
   taskInstructionsMarkdown,
   taskInstructionsSummary,
 } from "./taskInstructions";
-import { parseGoalPlan } from "./hostGoals";
+import { parseEpicPlan } from "./hostEpics";
 
 const brief = {
   schema: "bycoda.task.v1",
@@ -46,7 +46,7 @@ it.each([
 });
 
 it("accepts structured planner output without losing acceptance conditions", () => {
-  const plan = parseGoalPlan(
+  const plan = parseEpicPlan(
     "```json\n" +
       JSON.stringify({
         tasks: [{ key: "audio", project: "/app", title: "Audio", prompt: brief }],
@@ -59,7 +59,7 @@ it("accepts structured planner output without losing acceptance conditions", () 
 
 it("rejects malformed structured planner instructions", () => {
   expect(() =>
-    parseGoalPlan(
+    parseEpicPlan(
       "```json\n" +
         JSON.stringify({
           tasks: [

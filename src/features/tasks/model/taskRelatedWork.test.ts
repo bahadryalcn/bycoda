@@ -14,7 +14,7 @@ describe("related work", () => {
       task("plain"),
       parent,
       task("assignment", { crewRunId: "run" }),
-      task("planned", { goalId: "g" }),
+      task("planned", { epicId: "g" }),
       task("orphan", { crewRunId: "gone" }),
     ];
     const rows = all.filter((entry) => !isSubordinateTask(entry, all)).map((entry) => entry.id);
@@ -22,12 +22,12 @@ describe("related work", () => {
   });
 
   it("keeps a task of a deleted epic on the board", () => {
-    const all = [task("kept", { goalId: "g" }), task("gone", { goalId: "deleted" })];
+    const all = [task("kept", { epicId: "g" }), task("gone", { epicId: "deleted" })];
     const known = new Set(["m:g"]);
     expect(all.filter((entry) => !isSubordinateTask(entry, all, known)).map((e) => e.id)).toEqual([
       "gone",
     ]);
-    expect(isSubordinateTask(task("other", { goalId: "g" }), all, new Set(["x:g"]))).toBe(false);
+    expect(isSubordinateTask(task("other", { epicId: "g" }), all, new Set(["x:g"]))).toBe(false);
   });
 
   it("does not match a crew task of another machine", () => {

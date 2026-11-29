@@ -139,12 +139,12 @@ it.each([
 );
 it("shows and freezes actual task deletion scope, never accepting a model approval boolean or missing together intent", async () => {
   const f = fixture();
-  f.jobs[0].goalId = "assistant-job-a";
+  f.jobs[0].epicId = "assistant-job-a";
   const review = {
     jobId: "job-a",
     jobVersion: 1,
     sourceToken: "a".repeat(64),
-    goalId: "assistant-job-a",
+    epicId: "assistant-job-a",
     projectIds: ["visible"],
     tasks: [
       { id: "task", title: "Actual task", projectId: "visible", status: "running", updatedAt: 1 },
@@ -692,7 +692,7 @@ it("names a Host refusal for a job stop and lets the same words retry, but keeps
   const f = fixture();
   const stop = () =>
     f.call("assistant_job_control", { id: "job-a", expectedVersion: 1, action: "stop" });
-  const refusal = Object.assign(new Error("The linked goal is unavailable."), {
+  const refusal = Object.assign(new Error("The linked epic is unavailable."), {
     delivery: "not-sent",
   });
   const base = f.request.getMockImplementation()!;
@@ -700,7 +700,7 @@ it("names a Host refusal for a job stop and lets the same words retry, but keeps
     if (input.op === "jobs.control") throw refusal;
     return base(input);
   });
-  await expect(stop()).rejects.toThrow("Bu iş yapılamadı: The linked goal is unavailable.");
+  await expect(stop()).rejects.toThrow("Bu iş yapılamadı: The linked epic is unavailable.");
   await expect(stop()).rejects.toThrow("Bu iş yapılamadı");
   expect(f.request.mock.calls.filter(([input]) => input.op === "jobs.control")).toHaveLength(2);
   f.request.mockImplementation(async (input) => {

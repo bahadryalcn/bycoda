@@ -79,6 +79,7 @@ export function CrewLibrary({
         <EmptyState
           context="panel"
           kind="empty"
+          illustration="no-team"
           title={t("No library members yet")}
           description={t("Members are the agents you add to crews. Create one to start.")}
           action={{ label: t("New member"), onClick: onNewMember }}

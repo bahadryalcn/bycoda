@@ -134,6 +134,7 @@ export function SubagentSheet({
   relay,
   composer,
   requests,
+  historySlot,
   agentRole,
   nested,
   back,
@@ -155,6 +156,8 @@ export function SubagentSheet({
   relay?: SubagentRelay;
   composer?: ReactNode;
   requests?: ReactNode;
+  /** Receives the element at the start of the trail, where an owner places earlier-history controls. */
+  historySlot?: (element: HTMLDivElement | null) => void;
   agentRole?: DelegationKind;
   /** The subagents this run started itself, above its trail. */
   nested?: ReactNode;
@@ -318,6 +321,7 @@ export function SubagentSheet({
             steps={steps}
             running={running}
             cwd={cwd}
+            historySlot={historySlot}
             onOpenFile={onOpenFile}
             onOpenDiff={onOpenDiff}
           />
@@ -768,6 +772,7 @@ function SubagentTrail({
   steps,
   running,
   cwd,
+  historySlot,
   onOpenFile,
   onOpenDiff,
 }: {
@@ -775,6 +780,7 @@ function SubagentTrail({
   steps: AgentStep[];
   running: boolean;
   cwd?: string;
+  historySlot?: (element: HTMLDivElement | null) => void;
   onOpenFile?: (path: string) => void;
   onOpenDiff?: (path: string) => void;
 }) {
@@ -825,6 +831,9 @@ function SubagentTrail({
       className="min-h-0 flex-1 overflow-y-auto overscroll-none"
     >
       <div data-chat-column className="mx-auto flex w-full min-w-0 flex-col gap-1 px-4 py-3">
+        {historySlot ? (
+          <div ref={historySlot} data-subagent-history className="flex flex-col gap-1 empty:hidden" />
+        ) : null}
         {prompt ? <PromptCard prompt={prompt} /> : null}
         {subagents.length > 0 ? (
           <section aria-label={t("Subagents")}>

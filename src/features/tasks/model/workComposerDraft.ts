@@ -6,8 +6,8 @@ import {
   newAutomationDraft,
   type AutomationDraft,
 } from "../../automations/public/repeatDraft";
-import type { BoardGoal } from "./goalClient";
-import type { GoalSettings } from "./hostGoals";
+import type { BoardEpic } from "./epicClient";
+import type { EpicSettings } from "./hostEpics";
 import type { TaskDraft } from "./taskClient";
 
 export type ComposerShape = "task" | "plan";
@@ -140,46 +140,46 @@ export function composerDraftFromAutomation(automation: AutomationDraft): WorkCo
   };
 }
 
-/** A saved epic as a plan edit. Only what `goals.update` changes is editable (run limit, task
+/** A saved epic as a plan edit. Only what `epics.update` changes is editable (run limit, task
  * concurrency, budget, keep fixing); the rest shows as it was planned. */
-export function composerDraftFromGoal(goal: BoardGoal): WorkComposerDraft {
-  const lead = goal.projects.find((project) => project.id === goal.leadProjectId) ?? goal.projects[0];
+export function composerDraftFromEpic(epic: BoardEpic): WorkComposerDraft {
+  const lead = epic.projects.find((project) => project.id === epic.leadProjectId) ?? epic.projects[0];
   return {
-    id: goal.id,
-    machineId: goal.machineId,
-    title: goal.title,
-    prompt: goal.prompt,
+    id: epic.id,
+    machineId: epic.machineId,
+    title: epic.title,
+    prompt: epic.prompt,
     cwd: lead?.cwd ?? "",
-    planCwds: goal.projects.filter((project) => project !== lead).map((project) => project.cwd),
-    harness: goal.harness,
-    ...(goal.providerAccountId ? { providerAccountId: goal.providerAccountId } : {}),
-    ...(goal.modelChoice ? { modelChoice: goal.modelChoice } : {}),
-    model: goal.model,
-    modelSettings: goal.modelSettings,
-    runtimeMode: goal.runtimeMode,
-    ...(goal.executor ? { executor: goal.executor } : {}),
-    ...(goal.helpers ? { helpers: goal.helpers } : {}),
-    maxRunMinutes: goal.maxRunMinutes,
-    ...(goal.budget ? { budget: goal.budget } : {}),
-    isolate: goal.isolate,
+    planCwds: epic.projects.filter((project) => project !== lead).map((project) => project.cwd),
+    harness: epic.harness,
+    ...(epic.providerAccountId ? { providerAccountId: epic.providerAccountId } : {}),
+    ...(epic.modelChoice ? { modelChoice: epic.modelChoice } : {}),
+    model: epic.model,
+    modelSettings: epic.modelSettings,
+    runtimeMode: epic.runtimeMode,
+    ...(epic.executor ? { executor: epic.executor } : {}),
+    ...(epic.helpers ? { helpers: epic.helpers } : {}),
+    maxRunMinutes: epic.maxRunMinutes,
+    ...(epic.budget ? { budget: epic.budget } : {}),
+    isolate: epic.isolate,
     verifyCommand: "",
-    review: goal.verifyDefaults.review,
-    autoMerge: Boolean(goal.autoMerge),
-    continueUntilDone: Boolean(goal.continueUntilDone),
+    review: epic.verifyDefaults.review,
+    autoMerge: Boolean(epic.autoMerge),
+    continueUntilDone: Boolean(epic.continueUntilDone),
     shape: "plan",
     when: "now",
     plan: {
-      approvePlan: goal.approvePlan,
-      ...(goal.maxRunningTasks ? { maxRunningTasks: goal.maxRunningTasks } : {}),
-      finalReview: Boolean(goal.finalReview),
+      approvePlan: epic.approvePlan,
+      ...(epic.maxRunningTasks ? { maxRunningTasks: epic.maxRunningTasks } : {}),
+      finalReview: Boolean(epic.finalReview),
     },
-    epic: { planning: goal.status === "planning", ...(goal.budget ? { hadBudget: true } : {}) },
+    epic: { planning: epic.status === "planning", ...(epic.budget ? { hadBudget: true } : {}) },
   };
 }
 
-/** The epic edit back as the settings `goals.update` saves. 0 tasks uses the machine limit; a
+/** The epic edit back as the settings `epics.update` saves. 0 tasks uses the machine limit; a
  * 0 run limit turns the epic's limit off; an emptied budget clears the one it had. */
-export function goalSettingsFromComposer(draft: WorkComposerDraft): GoalSettings {
+export function epicSettingsFromComposer(draft: WorkComposerDraft): EpicSettings {
   return {
     autoMerge: draft.autoMerge,
     continueUntilDone: draft.continueUntilDone,

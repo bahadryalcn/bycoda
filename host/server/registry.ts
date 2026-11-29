@@ -60,7 +60,7 @@ export function createRegistryRuntime(
     | "sprintsService"
     | "automationsService"
     | "devServersService"
-    | "goalsService"
+    | "epicsService"
     | "workService"
     | "stewardsService"
     | "tasksService"
@@ -241,7 +241,7 @@ export function createRegistryRuntime(
       "sprints.plan": dependencies.sprintsService.plan,
       "sprints.report": dependencies.sprintsService.report,
       "sprints.ingest": dependencies.sprintsService.ingest,
-      "sprints.goalContext": dependencies.sprintsService.setGoalContext,
+      "sprints.epicContext": dependencies.sprintsService.setEpicContext,
       "automations.list": dependencies.automationsService.list,
       "automations.preview": dependencies.automationsService.preview,
       "automations.propose": dependencies.automationsService.propose,
@@ -263,14 +263,14 @@ export function createRegistryRuntime(
       "devServers.bridgeRead": dependencies.devServersService.bridgeRead,
       "devServers.bridgeWrite": dependencies.devServersService.bridgeWrite,
       "devServers.bridgeClose": dependencies.devServersService.bridgeClose,
-      "goals.list": dependencies.goalsService.list,
-      "goals.create": dependencies.goalsService.create,
-      "goals.finalReview.recheck": dependencies.goalsService.recheckFinalReview,
-      "goals.approve": dependencies.goalsService.approve,
-      "goals.update": dependencies.goalsService.update,
-      "goals.replan": dependencies.goalsService.replan,
-      "goals.cancel": dependencies.goalsService.cancel,
-      "goals.delete": dependencies.goalsService.delete,
+      "epics.list": dependencies.epicsService.list,
+      "epics.create": dependencies.epicsService.create,
+      "epics.finalReview.recheck": dependencies.epicsService.recheckFinalReview,
+      "epics.approve": dependencies.epicsService.approve,
+      "epics.update": dependencies.epicsService.update,
+      "epics.replan": dependencies.epicsService.replan,
+      "epics.cancel": dependencies.epicsService.cancel,
+      "epics.delete": dependencies.epicsService.delete,
       "work.compose": dependencies.workService.compose,
       "stewards.list": dependencies.stewardsService.list,
       "stewards.save": dependencies.stewardsService.save,

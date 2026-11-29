@@ -10,23 +10,23 @@ it("migrates the prior reason constraint atomically while retaining saved budget
     store = new HostStore(join(dir, "host.db"));
   await store.ready;
   await store.db.exec(
-    "CREATE TABLE task_goal_reason_holds(goal_id TEXT NOT NULL,reason TEXT NOT NULL CHECK(reason IN ('assistant-budget')),PRIMARY KEY(goal_id,reason)); INSERT INTO task_goal_reason_holds VALUES('retained-goal','assistant-budget'); CREATE TABLE task_goal_holds(goal_id TEXT PRIMARY KEY); INSERT INTO task_goal_holds VALUES('retained-goal');",
+    "CREATE TABLE task_goal_reason_holds(goal_id TEXT NOT NULL,reason TEXT NOT NULL CHECK(reason IN ('assistant-budget')),PRIMARY KEY(goal_id,reason)); INSERT INTO task_goal_reason_holds VALUES('retained-epic','assistant-budget'); CREATE TABLE task_goal_holds(goal_id TEXT PRIMARY KEY); INSERT INTO task_goal_holds VALUES('retained-epic');",
   );
   const engine = new HostEngine(store, {});
   await engine.ready;
   const tasks = new HostTasks(store, engine);
   try {
     await tasks.ready;
-    await tasks.syncGoalPauseReason("assistant-hours", ["retained-goal"]);
+    await tasks.syncEpicPauseReason("assistant-hours", ["retained-epic"]);
     expect(
       await store.db.prepare("SELECT reason FROM task_goal_reason_holds ORDER BY reason").all(),
     ).toEqual([{ reason: "assistant-budget" }, { reason: "assistant-hours" }]);
-    await tasks.syncGoalPauseReason("assistant-hours", []);
+    await tasks.syncEpicPauseReason("assistant-hours", []);
     expect(await store.db.prepare("SELECT reason FROM task_goal_reason_holds").all()).toEqual([
       { reason: "assistant-budget" },
     ]);
     expect(await store.db.prepare("SELECT goal_id FROM task_goal_holds").all()).toEqual([
-      { goal_id: "retained-goal" },
+      { goal_id: "retained-epic" },
     ]);
     expect(
       await store.db

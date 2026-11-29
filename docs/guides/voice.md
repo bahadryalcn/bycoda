@@ -740,7 +740,7 @@ onset alone does not cancel the reply or stop playback.
 
 An ordinary build or fix request ("make me a small game") goes to a normal coding
 session in the matching project and the assistant says in one sentence where it
-sent it. Tracked Assistant jobs, tasks and goals are used only when you ask for
+sent it. Tracked Assistant jobs, tasks and epics are used only when you ask for
 them. A short answer to its question (a project name, "yes", "start") continues
 the request it belongs to. While it waits for your answer or approval the status
 line says so, and while a tool runs it names the tool.
@@ -764,7 +764,7 @@ connection drops while you speak, the assistant asks you to repeat what it misse
 With **Full access** saved under Settings, Assistant, Access (standing permission
 **Everything**, no exceptions), voice asks for no confirmation: deleting a job, a
 note or a session you named happens directly, and a deleted session keeps its
-worktree. Sessions the assistant opens use its worker permission, and goals it
+worktree. Sessions the assistant opens use its worker permission, and epics it
 creates skip plan approval when plan approval is set to never. Without that saved
 permission every operation still asks first, even when the worker itself is set to
 Full access.
@@ -804,7 +804,7 @@ not need to dictate a polished specification or repeat the request. It uses
 relevant recent voice exchanges and the session's factual context to resolve
 phrases such as “fix this problem” or “send that to this session”, including your
 latest corrections. The brief explains the problem, desired result, stated
-constraints and appropriate validation without inventing facts, new goals or
+constraints and appropriate validation without inventing facts, new epics or
 permissions. You can add a correction while a local reply is still being prepared:
 the next reply keeps your earlier request in context and supersedes its pending
 response. Side conversations with different sessions keep separate histories.
@@ -870,7 +870,7 @@ retarget a spoken turn already being processed; the next utterance uses the
 current selection unless pinned.
 
 The assistant discovers the existing Conversation Tools, social tools and runtime
-log tools. You can ask it to take a note, create or start a task, inspect a goal
+log tools. You can ask it to take a note, create or start a task, inspect an epic
 or crew, schedule an automation, run it now, stop its current run, pause future
 runs, inspect logs, operate available browser/device/development-server tools or
 prepare social content. Availability depends on the selected Host, connected
@@ -945,8 +945,8 @@ requires its exact native review and existing scope/revision checks. Global
 application preferences and provider metadata use the registered Assistant Room
 thread without a coding session; project-specific defaults still need an explicit
 target. Visible project discovery excludes locked projects. Creating
-global tasks, goals or automations requires explicit reviewed execution settings;
-goal plan approval remains separate. New handoffs and drafts do not send a turn.
+global tasks, epics or automations requires explicit reviewed execution settings;
+epic plan approval remains separate. New handoffs and drafts do not send a turn.
 
 Crew management can use the same Room thread against an explicit project. Read
 its current state first, then retain the returned revision and a stable operation

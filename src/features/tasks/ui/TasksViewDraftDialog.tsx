@@ -5,12 +5,12 @@ import type { RecentProject } from "../../projects/public/recents";
 import type { TaskDraft } from "../model/taskClient";
 import type { ComposedWork } from "../model/workComposeClient";
 import {
-  composerDraftFromGoal,
-  goalSettingsFromComposer,
+  composerDraftFromEpic,
+  epicSettingsFromComposer,
   newComposerDraft,
   type WorkComposerDraft,
 } from "../model/workComposerDraft";
-import type { TaskGoalsController } from "./TaskGoalsController";
+import type { TaskEpicsController } from "./TaskEpicsController";
 import { WorkComposerDialog } from "./WorkComposerDialog";
 
 /** The board's new/edit dialog, now the work composer. The board hands over the task draft to
@@ -77,20 +77,20 @@ export function TasksViewDraftDialog({
   );
 }
 
-/** An epic's settings in the composer's edit mode; saved through `goals.update`. */
+/** An epic's settings in the composer's edit mode; saved through `epics.update`. */
 export function EpicEditDialog({
-  goals,
+  epics,
   recents,
   machines,
   saving,
 }: {
-  goals: TaskGoalsController;
+  epics: TaskEpicsController;
   recents: RecentProject[];
   machines: RemoteMachine[];
   saving: boolean;
 }) {
   const t = useT();
-  const [seed] = useState(() => composerDraftFromGoal(goals.editing!));
+  const [seed] = useState(() => composerDraftFromEpic(epics.editing!));
   return (
     <WorkComposerDialog
       draft={seed}
@@ -98,10 +98,10 @@ export function EpicEditDialog({
       recents={recents}
       machines={machines}
       saving={saving}
-      notice={goals.settingsError}
-      onClose={goals.stopEditing}
-      onSaveTask={(_, draft) => void goals.saveSettings(goalSettingsFromComposer(draft))}
-      onComposed={goals.stopEditing}
+      notice={epics.settingsError}
+      onClose={epics.stopEditing}
+      onSaveTask={(_, draft) => void epics.saveSettings(epicSettingsFromComposer(draft))}
+      onComposed={epics.stopEditing}
     />
   );
 }

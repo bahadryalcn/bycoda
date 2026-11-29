@@ -44,7 +44,7 @@ Failed worktree creation must never send work into main silently.
 Select the intended project and machine. The model resolves an explicit creation
 choice before project policy and then the execution Host's default, **Current
 checkout**. Existing explicit project policies remain in effect. The same default
-applies to tasks, goal tasks, writing automations and steward runs; they can opt
+applies to tasks, epic tasks, writing automations and steward runs; they can opt
 into worktrees through their creation choice or project policy.
 
 The GitHub issue auto-fix template performs branch and publication work only in
@@ -180,7 +180,7 @@ preparation fails temporarily, Retry reads the policy again and preserves the
 original workspace choice and request. Interrupted legacy
 tasks retain their recorded branch and directory outside automatic lifecycle
 ownership until explicitly migrated.
-Goal final reviews retain their authoritative execution identity across
+Epic final reviews retain their authoritative execution identity across
 interruptions. A changed registered workspace or later owner run blocks the
 affected review instead of consuming another run's result.
 

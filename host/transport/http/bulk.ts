@@ -420,22 +420,22 @@ export function hostBulkDependencies(
     case "tasks.notes.resolve":
     case "tasks.evaluation.save":
       return item("task", params.taskId);
-    case "goals.list":
-      return ["goals:all"];
+    case "epics.list":
+      return ["epics:all"];
     case "stewards.list":
       return ["stewards:all"];
     case "stewards.save":
       return item("steward", (params.steward as Record<string, unknown> | undefined)?.id);
     case "stewards.runNow":
       return item("steward", params.stewardId);
-    case "goals.create":
-      return item("goal", (params.goal as Record<string, unknown> | undefined)?.id);
-    case "goals.finalReview.recheck":
-    case "goals.approve":
-    case "goals.update":
-    case "goals.replan":
-    case "goals.cancel":
-      return item("goal", params.goalId);
+    case "epics.create":
+      return item("goal", (params.epic as Record<string, unknown> | undefined)?.id);
+    case "epics.finalReview.recheck":
+    case "epics.approve":
+    case "epics.update":
+    case "epics.replan":
+    case "epics.cancel":
+      return item("goal", params.epicId);
     case "automations.list":
       return ["automations:all"];
     case "automations.save":
@@ -473,8 +473,8 @@ export function noteBulkDeleteKeys(note: {
   ];
 }
 
-export function goalBulkDeleteKeys(goal: { id: string }): readonly string[] {
-  return [`goal:${goal.id}`, "goals:all"];
+export function epicBulkDeleteKeys(epic: { id: string }): readonly string[] {
+  return [`goal:${epic.id}`, "epics:all"];
 }
 
 export function stewardBulkDeleteKeys(steward: { id: string }): readonly string[] {

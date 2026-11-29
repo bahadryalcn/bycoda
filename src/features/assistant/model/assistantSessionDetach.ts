@@ -58,7 +58,7 @@ export async function prepareAssistantSessionDetach(input: {
       !job ||
       job.kind === "quick" ||
       job.id !== input.management.jobId ||
-      job.goalId !== `assistant-${job.id}` ||
+      job.epicId !== `assistant-${job.id}` ||
       !job.sessionIds.includes(input.sessionId) ||
       !assistantJobProjectIds(job).every((id) => visible.has(id))
     )

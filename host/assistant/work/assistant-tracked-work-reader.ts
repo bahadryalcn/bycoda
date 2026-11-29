@@ -2,21 +2,21 @@ import type { HostStore } from "../../store";
 import { summaryText } from "../../../src/shared/model/taskStopSummary";
 import {
   projectAutomationRun,
-  projectGoal,
+  projectEpic,
   projectJob,
   projectTask,
   type WorkProjection,
 } from "../../../src/shared/model/workProjection";
 import type { AssistantJob } from "../../../src/shared/model/host-contracts/assistant";
 import type { HostAutomationRun } from "../../../src/features/automations/model/hostAutomations";
-import type { HostGoal } from "../../../src/features/tasks/model/hostGoals";
+import type { HostEpic } from "../../../src/features/tasks/model/hostEpics";
 import type { HostTask } from "../../../src/features/tasks/model/hostTasks";
 import type { CrewRun } from "../../../src/features/crews/model/crew";
 import type { HostSessionSummary } from "../../../src/features/connections/model/protocol";
 import { sessionDisplayTitle } from "../../../src/features/sessions/model/session";
 import { failedTurnOf, notifies } from "../../push/push-events";
 import { confirmedSilence } from "../../execution/confirmed-silence";
-import { describeVerification } from "./assistant-goal-verification";
+import { describeVerification } from "./assistant-epic-verification";
 
 export type TrackedKind = "goal" | "task" | "crew" | "job" | "automation" | "session";
 /** Who asked for the follow; later narration and urgency read it. */
@@ -135,13 +135,13 @@ async function silent(
 
 /**
  * What the Room and voice report for work in a phase. The one mapping from the status projection
- * to a tracked state: a goal or job reads the same as a task would.
+ * to a tracked state: an epic or job reads the same as a task would.
  */
 async function observationOf(
   { phase, stop }: WorkProjection,
   options: {
     verification?: string;
-    /** An owner-stopped task is reported as failed; a goal, job or occurrence as cancelled. */
+    /** An owner-stopped task is reported as failed; an epic, job or occurrence as cancelled. */
     cancelledIsFailure?: boolean;
     planApproval?: boolean;
     /** Summary of a stop that records no reason. */
@@ -203,19 +203,19 @@ export function storeTrackedWorkReader(
       });
     }
     if (item.kind === "goal") {
-      const goal = (await row(store, "SELECT value FROM goals WHERE id=?", item.id)) as
-        | HostGoal
+      const epic = (await row(store, "SELECT value FROM goals WHERE id=?", item.id)) as
+        | HostEpic
         | undefined;
-      if (!goal) return undefined;
+      if (!epic) return undefined;
       const children = (
         await store.db
           .prepare("SELECT value FROM tasks WHERE json_extract(value,'$.goalId')=?")
-          .all(goal.id)
+          .all(epic.id)
       ).map((value) => JSON.parse(String(value.value)) as HostTask);
-      return observationOf(projectGoal(goal, children), {
-        verification: describeVerification(goal, children),
-        planApproval: goal.status === "awaiting-approval",
-        fallback: "The goal needs attention.",
+      return observationOf(projectEpic(epic, children), {
+        verification: describeVerification(epic, children),
+        planApproval: epic.status === "awaiting-approval",
+        fallback: "The epic needs attention.",
         quiet: () =>
           silent(
             store,

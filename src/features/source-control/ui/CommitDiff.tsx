@@ -174,6 +174,7 @@ export function CommitDiff({ cwd, sha }: Props) {
         <FailureState
           key="load-error"
           context="panel"
+          illustration="load-failed"
           title={t("Couldn’t load commit")}
           error={error}
           onRetry={() => setRetry((value) => value + 1)}

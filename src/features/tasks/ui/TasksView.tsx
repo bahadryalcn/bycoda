@@ -80,7 +80,7 @@ import {
 import { projectKey } from "../../../shared/lib/paths";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { useRetainedScroll } from "../../../shared/hooks/useRetainedScroll";
-import { goalKey, type BoardGoal } from "../model/goalClient";
+import { epicKey, type BoardEpic } from "../model/epicClient";
 import { declineProposal } from "../model/stewardClient";
 import { dailyLimitNotice } from "../model/settingsClient";
 import {
@@ -133,7 +133,7 @@ import { Modal } from "../../../shared/ui/Modal";
 import { useBoardIndexes, useTaskContexts } from "./TasksViewIndexes";
 import { useTaskMutations } from "./TasksViewMutations";
 import { TasksViewRecovery } from "./TasksViewRecovery";
-import { ALL_GOALS, EpicItem, GoalSessionsDialog, useTaskGoals } from "./TaskGoals";
+import { ALL_EPICS, EpicItem, EpicSessionsDialog, useTaskEpics } from "./TaskEpics";
 import { StewardsSection, useTaskStewards } from "./TaskStewards";
 import { TaskCountChips, useTaskCountsRequest } from "./TaskSummaryPanel";
 
@@ -146,7 +146,7 @@ type Props = {
   repeatsOpen?: boolean;
   onRepeatsChange?: (open: boolean) => void;
   taskReveal?: import("../model/taskReveal").TaskRevealTarget & { token: number };
-  goalReveal?: { machineId: string; goalId: string; token: number };
+  epicReveal?: { machineId: string; epicId: string; token: number };
   besideRail?: boolean;
   compactRail?: boolean;
   cwd?: string;
@@ -165,7 +165,7 @@ export function TasksView({
   onClose,
   onToggleSidebar,
   onOpenBackgroundSession,
-  goalReveal,
+  epicReveal,
   taskReveal,
   onOpenAutomation,
   repeats,
@@ -203,7 +203,7 @@ export function TasksView({
         cwd={cwd}
         recents={recents}
         onOpenBackgroundSession={onOpenBackgroundSession}
-        goalReveal={goalReveal}
+        epicReveal={epicReveal}
         taskReveal={taskReveal}
         onOpenAutomation={onOpenAutomation}
         repeats={repeats}
@@ -218,7 +218,7 @@ function TasksContent({
   cwd,
   recents,
   onOpenBackgroundSession,
-  goalReveal,
+  epicReveal,
   taskReveal,
   onOpenAutomation,
   repeats,
@@ -229,7 +229,7 @@ function TasksContent({
   | "cwd"
   | "recents"
   | "onOpenBackgroundSession"
-  | "goalReveal"
+  | "epicReveal"
   | "taskReveal"
   | "onOpenAutomation"
   | "repeats"
@@ -250,8 +250,8 @@ function TasksContent({
     putTask,
     putTasks,
     removeTask,
-    putGoal,
-    removeGoal,
+    putEpic,
+    removeEpic,
     putSteward,
     removeSteward,
   } = useTaskBoardQueries(projectFilter, { planningCatalog: true });
@@ -302,8 +302,8 @@ function TasksContent({
   const localHost = useLocalHostState();
   // The ones whose host also keeps manual to-do items.
   const todoCapable = board.todoCapable;
-  // Machines whose host carries out goals and runs project stewards.
-  const goalCapable = board.goalCapable;
+  // Machines whose host carries out epics and runs project stewards.
+  const epicCapable = board.epicCapable;
   const stewardCapable = board.stewardCapable;
   const storedTasks = board.tasks;
   const limits = board.limits;
@@ -375,9 +375,9 @@ function TasksContent({
   const [openingSessions, setOpeningSessions] = useState(new Set<string>());
   const groupLabels = useProjectLabels();
   const boardLock = useLockOverscroll<HTMLDivElement>();
-  const [goalFilter, setGoalFilter] = useRetainedState(`${viewStateKey}:goal`, ALL_GOALS);
+  const [epicFilter, setEpicFilter] = useRetainedState(`${viewStateKey}:epic`, ALL_EPICS);
   const boardScroll = useRetainedScroll<HTMLDivElement>(
-    `${viewStateKey}:${goalFilter}:${compactColumn}`,
+    `${viewStateKey}:${epicFilter}:${compactColumn}`,
     { ready: !loading },
   );
   const boardRef = useCallback(
@@ -481,7 +481,7 @@ function TasksContent({
   }, [selectedSprint, selectedProject?.key, setSprintFilter]);
   const addPlanningRecovery = (item: PlanningRecovery) =>
     setPlanningRecovery((items) => [...items, item]);
-  const goals = useTaskGoals({
+  const epics = useTaskEpics({
     ops,
     scope: {
       projectFilter,
@@ -489,26 +489,26 @@ function TasksContent({
       machines,
       machineId: machineFilter === "all" ? undefined : machineFilter,
     },
-    stored: board.goals,
-    putGoal,
-    removeGoal,
-    filter: goalFilter,
-    setFilter: setGoalFilter,
+    stored: board.epics,
+    putEpic,
+    removeEpic,
+    filter: epicFilter,
+    setFilter: setEpicFilter,
     openSession: setSessionPreview,
   });
-  const goalList = goals.goals;
+  const epicList = epics.epics;
   useEffect(() => {
-    if (!goalReveal) return;
+    if (!epicReveal) return;
     setProjectFilter("all");
-    setGoalFilter(goalKey(goalReveal.machineId, goalReveal.goalId));
+    setEpicFilter(epicKey(epicReveal.machineId, epicReveal.epicId));
     setSection("backlog");
-  }, [goalReveal]);
+  }, [epicReveal]);
   const [handledTaskReveal, setHandledTaskReveal] = useState<number>();
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Resolves an external automation-history navigation request when its exact Host task arrives, once per request token.
   useEffect(() => {
     if (!taskReveal || handledTaskReveal === taskReveal.token) return;
     setProjectFilter("all");
-    setGoalFilter(ALL_GOALS);
+    setEpicFilter(ALL_EPICS);
     setSearchQuery("");
     setStatusFilter("all");
     setCountFilter(null);
@@ -532,7 +532,7 @@ function TasksContent({
     setSprintFilter,
     setSourceFilter,
     setCrewFilter,
-    setGoalFilter,
+    setEpicFilter,
     setStatusFilter,
     setCountFilter,
     setMachineFilter,
@@ -603,9 +603,9 @@ function TasksContent({
     (board.limitErrors.length ? t("Daily agent time is unavailable.") : null);
   // The epics listed as parent rows: the board's scope, then its state filter and chips. Their
   // tasks open under them; a task whose epic is not listed is a row of its own.
-  const listedGoals = scopeEpics(goalList, {
+  const scopedEpics = scopeEpics(epicList, {
     tasks: visibleTasks,
-    goalFilter,
+    epicFilter,
     sourceFilter,
     crewFilter,
     searchQuery,
@@ -614,20 +614,20 @@ function TasksContent({
     sprintBoard,
     accessibleSprints,
     sprintFilter,
-  }).filter((goal) => epicMatchesState(goal, statusFilter, countFilter));
+  }).filter((epic) => epicMatchesState(epic, statusFilter, countFilter));
   const outsideSprint = currentSprint
-    ? epicTasksOutsideSprint(currentSprint, listedGoals, visibleTasks, sprintBoard)
+    ? epicTasksOutsideSprint(currentSprint, scopedEpics, visibleTasks, sprintBoard)
     : 0;
-  const goalTitles = useMemo(
-    () => new Map(goalList.map((goal) => [goalKey(goal.machineId, goal.id), goal.title])),
-    [goalList],
+  const epicTitles = useMemo(
+    () => new Map(epicList.map((epic) => [epicKey(epic.machineId, epic.id), epic.title])),
+    [epicList],
   );
-  const listedKeys = JSON.stringify(listedGoals.map((goal) => goalKey(goal.machineId, goal.id)));
-  const rowGoals = useMemo(() => new Set(JSON.parse(listedKeys) as string[]), [listedKeys]);
+  const listedKeys = JSON.stringify(scopedEpics.map((epic) => epicKey(epic.machineId, epic.id)));
+  const rowEpics = useMemo(() => new Set(JSON.parse(listedKeys) as string[]), [listedKeys]);
   const { scoped, tasks } = useFilteredTasks({
-    goalKeys: rowGoals,
+    epicKeys: rowEpics,
     visibleTasks,
-    goalFilter,
+    epicFilter,
     statusFilter,
     countFilter,
     machineFilter,
@@ -644,14 +644,14 @@ function TasksContent({
   // Bulk selection is for tasks; while it is on, epics step out of the list.
   const listedEpics = useMemo(
     () =>
-      selectMode ? [] : goalList.filter((goal) => rowGoals.has(goalKey(goal.machineId, goal.id))),
-    [selectMode, goalList, rowGoals],
+      selectMode ? [] : epicList.filter((epic) => rowEpics.has(epicKey(epic.machineId, epic.id))),
+    [selectMode, epicList, rowEpics],
   );
   // Stable, so a memoized board column re-renders for its own props only.
-  const renderEpicCard = useStableCallback((goal: BoardGoal) => (
+  const renderEpicCard = useStableCallback((epic: BoardEpic) => (
     <EpicItem
-      goal={goal}
-      goals={goals}
+      epic={epic}
+      epics={epics}
       tasks={storedTasks}
       acting={acting}
       onOpenTask={(task) => openCard(`${task.machineId}:${task.id}`)}
@@ -684,7 +684,7 @@ function TasksContent({
   // Team names for the filter: the project's crews, then any crew a listed task runs with.
   const boardCrewIds = [
     ...new Set(
-      [...visibleTasks, ...goalList].flatMap((work) => {
+      [...visibleTasks, ...epicList].flatMap((work) => {
         const id = workCrewId(work);
         return id ? [id] : [];
       }),
@@ -699,7 +699,7 @@ function TasksContent({
     name: crewNames?.find((crew) => crew.id === id)?.name ?? id,
   }));
   const activeFilterCount =
-    Number(goalFilter !== ALL_GOALS) +
+    Number(epicFilter !== ALL_EPICS) +
     Number(statusFilter !== "all") +
     Number(sprintFilter !== "") +
     Number(machineFilter !== "all") +
@@ -802,7 +802,7 @@ function TasksContent({
     storedTasks,
     boardIndexes.machineTasks,
     groupLabels,
-    goalTitles,
+    epicTitles,
     helperFailures,
   );
   const taskContext = (task: BoardTask) => taskContexts.get(task.machineId + ":" + task.id)!;
@@ -874,10 +874,10 @@ function TasksContent({
           : undefined,
       // An epic's task and a crew assignment already belong to a plan.
       onPlan:
-        !task.goalId &&
+        !task.epicId &&
         !task.crewRunId &&
         !task.stale &&
-        goalCapable.some((machine) => machine.id === task.machineId)
+        epicCapable.some((machine) => machine.id === task.machineId)
           ? () =>
               beginCreate({
                 seed: {
@@ -924,7 +924,7 @@ function TasksContent({
     (workMachine
       ? isLocalSyncMachine(workMachine)
       : projectFilter === "all" || Boolean(scopedCwd && !parseRemotePath(scopedCwd)));
-  const actionError = draft || goals.editing || deliveryTask ? null : error;
+  const actionError = draft || epics.editing || deliveryTask ? null : error;
   const actionMachine = machineOptions.find((machine) => machine.id === errorMachineId);
   const actionMessage =
     actionError && actionMachine
@@ -974,7 +974,7 @@ function TasksContent({
     setSprintFilter("");
     setSourceFilter("all");
     setCrewFilter("all");
-    setGoalFilter(ALL_GOALS);
+    setEpicFilter(ALL_EPICS);
     setStatusFilter("all");
     setMachineFilter("all");
     setProjectFilter("all");
@@ -989,7 +989,7 @@ function TasksContent({
     section === "backlog" &&
     !loading &&
     !hasTasks &&
-    goalList.length === 0 &&
+    epicList.length === 0 &&
     !narrowed &&
     !unreadable;
   const showTaskArea = section === "backlog" || Boolean(currentSprint);
@@ -1017,8 +1017,8 @@ function TasksContent({
     setRetryingPlanning(item.id);
     try {
       if (item.task) await sprintBoard.plan(item.task, item.sprintId);
-      else if (item.goal)
-        await sprintBoard.setGoalContext(item.goal.environmentId, item.goal.goalId, item.sprintId);
+      else if (item.epic)
+        await sprintBoard.setEpicContext(item.epic.environmentId, item.epic.epicId, item.sprintId);
       setPlanningRecovery((items) => items.filter((entry) => entry.id !== item.id));
     } catch (reason) {
       setPlanningRecovery((items) =>
@@ -1040,7 +1040,7 @@ function TasksContent({
   const unavailableScope = projectFilter !== "all" && !scopedCwd;
   const createDisabled = creationBusy || unavailableScope;
   const epicDisabled =
-    creationBusy || unavailableScope || !goalCapable.some((machine) => inUsageScope(machine.id));
+    creationBusy || unavailableScope || !epicCapable.some((machine) => inUsageScope(machine.id));
   const newEpic = () => beginCreate({});
   // A plan made while a sprint is shown lands in it on the sprint Host's next ingest; a task is
   // planned into it after its save, and a repeat never targets a sprint (K12).
@@ -1068,7 +1068,7 @@ function TasksContent({
         statusFilter === "all" &&
         !countFilter &&
         machineFilter === "all" &&
-        goalFilter === ALL_GOALS
+        epicFilter === ALL_EPICS
       }
       onBacklog={showBacklog}
       onSprints={() => setSection("sprints")}
@@ -1110,7 +1110,7 @@ function TasksContent({
           visible:
             section !== "repeats" &&
             (activeFilterCount > 0 ||
-              goalList.length > 0 ||
+              epicList.length > 0 ||
               hasTasks ||
               projectScopes.length > 1 ||
               machineOptions.length > 1 ||
@@ -1119,7 +1119,7 @@ function TasksContent({
             project: projectFilter,
             status: statusFilter,
             machine: machineFilter,
-            goal: goalFilter,
+            epic: epicFilter,
             sprint: sprintFilter,
             source: sourceFilter,
             crew: crewFilter,
@@ -1138,7 +1138,7 @@ function TasksContent({
             currentSprint,
             cwd,
           }),
-          goals: goalList,
+          epics: epicList,
           sprints: accessibleSprints,
           onProject: (value) => {
             const project = projectScopes.find((entry) => entry.key === value);
@@ -1164,7 +1164,7 @@ function TasksContent({
             )
               setSprintFilter("");
           },
-          onGoal: setGoalFilter,
+          onEpic: setEpicFilter,
           onSprint: selectSprint,
           onReset: resetPopoverFilters,
         }}
@@ -1286,15 +1286,15 @@ function TasksContent({
             const machineId = resolveTaskMachineId(machines, composed.cwd, composed.machineId);
             if (result.kind === "goal" && machineId) {
               setSection("backlog");
-              setGoalFilter(goalKey(machineId, result.id));
+              setEpicFilter(epicKey(machineId, result.id));
             }
           }}
         />
       ) : null}
-      {goals.editing ? (
+      {epics.editing ? (
         <EpicEditDialog
-          key={goalKey(goals.editing.machineId, goals.editing.id)}
-          goals={goals}
+          key={epicKey(epics.editing.machineId, epics.editing.id)}
+          epics={epics}
           recents={recents}
           machines={machines}
           saving={saving}
@@ -1380,7 +1380,7 @@ function TasksContent({
       ) : null}
       {showTaskArea ? (
         <div className="@container/task-area task-board-area flex min-w-0 flex-1">
-          <GoalSessionsDialog goals={goals} tasks={visibleTasks} onOpenSession={onOpenSession} />
+          <EpicSessionsDialog epics={epics} tasks={visibleTasks} onOpenSession={onOpenSession} />
           <ScrollArea
             ref={boardRef}
             axis="both"
@@ -1405,13 +1405,13 @@ function TasksContent({
                   stateKey={`${viewStateKey}:list:${projectFilter}:${sprintFilter}:${section}:${statusFilter}:${countFilter ?? ""}`}
                   tasks={tasks}
                   epics={listedEpics}
-                  epicTasks={(goal) => epicTasks(goal, visibleTasks)}
-                  renderEpic={(goal, state) => (
+                  epicTasks={(epic) => epicTasks(epic, visibleTasks)}
+                  renderEpic={(epic, state) => (
                     <EpicItem
                       layout="row"
                       {...state}
-                      goal={goal}
-                      goals={goals}
+                      epic={epic}
+                      epics={epics}
                       tasks={storedTasks}
                       acting={acting}
                       onOpenTask={(task) => openCard(`${task.machineId}:${task.id}`)}

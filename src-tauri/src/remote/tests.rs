@@ -1148,7 +1148,7 @@ use super::*;
 fn task_preparation_and_review_methods_preserve_read_and_mutation_boundaries() {
     assert!(supported_remote_method("tasks.preflight"));
     assert!(shareable_remote_read("tasks.preflight", &json!({})));
-    for method in ["tasks.evaluation.save", "goals.final-review.recheck"] {
+    for method in ["tasks.evaluation.save", "epics.final-review.recheck"] {
         assert!(supported_remote_method(method));
         assert!(!shareable_remote_read(method, &json!({})));
     }
@@ -1179,7 +1179,7 @@ fn sprint_methods_are_bounded_and_preserve_existing_request_routing() {
         "sprints.plan",
         "sprints.report",
         "sprints.ingest",
-        "sprints.goalContext",
+        "sprints.epicContext",
         "work.compose",
     ] {
         assert!(supported_remote_method(method), "{method}");

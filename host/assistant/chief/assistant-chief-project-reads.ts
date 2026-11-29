@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { HostStore } from "../../store";
 import { hostInbox } from "../../notes/host-inbox";
-import type { HostGoal } from "../../../src/features/tasks/model/hostGoals";
+import type { HostEpic } from "../../../src/features/tasks/model/hostEpics";
 import type { HostTask } from "../../../src/features/tasks/model/hostTasks";
 import type { HostSteward } from "../../../src/features/tasks/model/hostStewards";
 import type { HostAutomation } from "../../../src/features/automations/model/hostAutomations";
@@ -48,12 +48,12 @@ const EXTERNAL_INBOX = {
   reason:
     "External provider Inbox reads require a Chief account and desktop privacy grant; that admission contract is unavailable.",
 } as const;
-type JobSource = { job: AssistantJob; goal: HostGoal };
+type JobSource = { job: AssistantJob; epic: HostEpic };
 type ScopeSource = {
   job: AssistantJob;
   projectId: string;
   source: string;
-  goal?: HostGoal;
+  epic?: HostEpic;
   automationId?: string;
 };
 
@@ -88,13 +88,13 @@ export class AssistantChiefProjectReads {
         throw new Error("Read project is outside the saved job.");
       return {
         job: canonical.job,
-        goal: canonical.goal,
+        epic: canonical.epic,
         projectId,
         source: hash({
           jobId,
           version: canonical.job.version,
           projects: assistantJobProjectIds(canonical.job),
-          goalId: canonical.goal.id,
+          epicId: canonical.epic.id,
           project,
         }),
       };
@@ -195,23 +195,23 @@ export class AssistantChiefProjectReads {
     automationList: { available: boolean; truncated: boolean },
   ) {
     const tasks: HostTask[] = [];
-    if (source.goal) {
-      for (const id of source.goal.taskIds.slice(0, 20)) {
+    if (source.epic) {
+      for (const id of source.epic.taskIds.slice(0, 20)) {
         const task = await this.row<HostTask>("tasks", id);
         if (
           task &&
-          task.goalId === source.goal.id &&
+          task.epicId === source.epic.id &&
           assistantJobProjectIds(source.job).includes(task.projectId) &&
           task.projectId === source.projectId
         )
           tasks.push(task);
       }
     }
-    const goals = source.goal ? [source.goal] : [];
+    const epics = source.epic ? [source.epic] : [];
     // Session attention is already in the shared ten-attempt status budget; do
     // not silently spend extra session reads or borrow social-thread authority.
     const items = hostInbox(
-      { sessions: [], tasks, goals, automations, threads: [] },
+      { sessions: [], tasks, epics, automations, threads: [] },
       source.projectId,
     ).items.map((item) => ({
       ...item,
@@ -221,7 +221,7 @@ export class AssistantChiefProjectReads {
     const truncated =
       items.length > 10 ||
       automationList.truncated ||
-      !!(source.goal && source.goal.taskIds.length > 20);
+      !!(source.epic && source.epic.taskIds.length > 20);
     return {
       scope: "host-attention" as const,
       items: items.slice(0, 10),
@@ -234,7 +234,7 @@ export class AssistantChiefProjectReads {
       source: hash({
         scope: source.source,
         tasks,
-        goals,
+        epics,
         automations,
         automationList,
         truncated,

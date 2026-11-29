@@ -4,7 +4,7 @@ import { hostRpcHasEffect } from "./requestPolicy";
 
 it("classifies effects from exact method metadata independently of retry policy, cost or read-like names", () => {
   for (const method of [
-    "goals.list",
+    "epics.list",
     "tasks.save",
     "files.write",
     "devServers.bridgeRead",

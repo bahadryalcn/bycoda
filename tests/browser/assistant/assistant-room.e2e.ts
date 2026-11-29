@@ -1422,7 +1422,7 @@ for (const theme of ["light", "dark"])
       });
       await card.getByRole("button", { name: "Stop listening", exact: true }).click();
       await card.getByRole("button", { name: "Go to approvals", exact: true }).click();
-      await expect(page.locator("body")).toHaveAttribute("data-opened-goal", "assistant-job-two");
+      await expect(page.locator("body")).toHaveAttribute("data-opened-epic", "assistant-job-two");
       await card.getByRole("button", { name: "Open notes", exact: true }).click();
       await expect(page.locator("#assistant-content")).toHaveAttribute("aria-label", "Notes");
       await page.getByRole("tab", { name: /^Conversations/ }).click();

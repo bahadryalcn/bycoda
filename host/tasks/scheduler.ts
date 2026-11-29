@@ -151,7 +151,7 @@ export async function work(context: TaskContext): Promise<void> {
           await new Promise<void>((resolve) => maintenanceWaiters.push(resolve));
         else maintenanceActive++;
         try {
-          // A goal hook, owner edit or another board may have stopped/replaced
+          // An epic hook, owner edit or another board may have stopped/replaced
           // this task while its lane was queued, even at the same timestamp.
           const fresh = await context.unchangedTask(task.id, expected);
           if (fresh) await work(fresh);
@@ -232,11 +232,11 @@ export async function work(context: TaskContext): Promise<void> {
     try {
       const activeStatus = task.status === "running" || task.status === "verifying";
       const parent = activeStatus ? await context.budgetParent(task) : undefined;
-      const goalId = task.goalId ?? parent?.goalId;
+      const epicId = task.epicId ?? parent?.epicId;
       const configuredBudget =
         task.budget ??
         parent?.budget ??
-        (activeStatus && goalId ? (await context.owningGoal(goalId))?.budget : undefined);
+        (activeStatus && epicId ? (await context.owningEpic(epicId))?.budget : undefined);
       if (activeStatus && configuredBudget && task.budgetUsage?.measuredAt !== now) {
         const usage = await context.budgets.read({ taskId: task.id });
         const fresh = await context.unchangedTask(task.id, maintenanceRows.get(task.id));
@@ -318,7 +318,7 @@ export async function work(context: TaskContext): Promise<void> {
   try {
     if (!context.closing) await context.beforeStart?.();
   } catch (error) {
-    console.error("Could not update goals:", errorMessage(error));
+    console.error("Could not update epics:", errorMessage(error));
   }
   const clearWait = async (task: HostTask): Promise<HostTask> => {
     const written = await context.write({ ...task, wait: undefined, updatedAt: now });
@@ -381,7 +381,7 @@ export async function work(context: TaskContext): Promise<void> {
       if (
         takeoverCandidates.has(task.id) &&
         canTakeOverBlockedTask(task) &&
-        (await context.takeoverGoalActive(task))
+        (await context.takeoverEpicActive(task))
       ) {
         if ((await context.limits.reached()) || (await hasUnfinishedDependencies(task))) continue;
         task = await context.queueTakeover(task, now);
@@ -398,7 +398,7 @@ export async function work(context: TaskContext): Promise<void> {
         await context.repairOrBlock(task, task.repairAdvisor.error, now);
         continue;
       }
-      if (task.goalId && context.pausedGoals.has(task.goalId)) continue;
+      if (task.epicId && context.pausedEpics.has(task.epicId)) continue;
       if (context.crewCanStart && !(await context.crewCanStart(task))) {
         await hold(task, {
           code: "crew_capacity",
@@ -406,13 +406,13 @@ export async function work(context: TaskContext): Promise<void> {
         });
         continue;
       }
-      const goalId = task.goalId;
-      if (goalId) {
-        const goal = await context.owningGoal(goalId);
-        if (goal?.status === "cancelled") continue;
+      const epicId = task.epicId;
+      if (epicId) {
+        const epic = await context.owningEpic(epicId);
+        if (epic?.status === "cancelled") continue;
         if (
-          goal?.maxRunningTasks &&
-          active.filter((item) => item.goalId === goalId).length >= goal.maxRunningTasks
+          epic?.maxRunningTasks &&
+          active.filter((item) => item.epicId === epicId).length >= epic.maxRunningTasks
         )
           continue;
       }
@@ -475,7 +475,7 @@ export async function work(context: TaskContext): Promise<void> {
     try {
       if (!context.closing) await context.beforeStart?.();
     } catch (error) {
-      console.error("Could not update goals:", errorMessage(error));
+      console.error("Could not update epics:", errorMessage(error));
     }
     await launchQueued();
   }

@@ -8,7 +8,7 @@ import { initializeCrewSchedulerProjection } from "../../crews/crew-scheduler-pr
 import { HostAssistantQuickAutomations } from "./assistant-quick-automations";
 import { assistantProfileDefaults } from "../profile-defaults";
 import {
-  assistantOwnedGoalAllowed,
+  assistantOwnedEpicAllowed,
   assistantOwnedSessionAllowed,
   assistantOwnedTaskAllowed,
   recordAssistantCrewTaskOrigin,
@@ -16,7 +16,7 @@ import {
 } from "./assistant-owned-work";
 import type { HostTask } from "../../../src/features/tasks/model/hostTasks";
 import { HostTasks } from "../../tasks/tasks";
-import type { HostGoals } from "../../goals/goals";
+import type { HostEpics } from "../../epics/epics";
 import type { HostAutomations } from "../../automations/automations";
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -137,14 +137,14 @@ it("scoped ownership lookups keep the full-scan match set and receipt order", as
   await store.ready;
   await store.db.exec(`
     CREATE TABLE goals(id TEXT PRIMARY KEY,value TEXT NOT NULL);
-    INSERT INTO goals VALUES('goal-1','{"createdAt":3,"projectIds":["p"]}');
-    INSERT INTO goals VALUES('goal-2','{"createdAt":4,"projectIds":["p"]}');
+    INSERT INTO goals VALUES('epic-1','{"createdAt":3,"projectIds":["p"]}');
+    INSERT INTO goals VALUES('epic-2','{"createdAt":4,"projectIds":["p"]}');
   `);
   const receipt = (key: string, ownership: Record<string, unknown>) =>
     store.db
       .prepare("INSERT INTO metadata(key,value) VALUES(?,?)")
       .run(`voice-work:${key}`, JSON.stringify({ ownership }));
-  // Written first under a key that sorts last: the task receipt must still win over the goal one.
+  // Written first under a key that sorts last: the task receipt must still win over the epic one.
   await receipt("z-task", {
     kind: "task",
     id: "owned",
@@ -153,17 +153,17 @@ it("scoped ownership lookups keep the full-scan match set and receipt order", as
     state: "pending",
     entityCreatedAt: 5,
   });
-  await receipt("a-goal", {
+  await receipt("a-epic", {
     kind: "goal",
-    id: "goal-1",
+    id: "epic-1",
     projectId: "p",
     threadId: "room",
     state: "completed",
     entityCreatedAt: 3,
   });
-  await receipt("b-goal", {
+  await receipt("b-epic", {
     kind: "goal",
-    id: "goal-2",
+    id: "epic-2",
     projectId: "p",
     threadId: "room",
     state: "pending",
@@ -190,21 +190,21 @@ it("scoped ownership lookups keep the full-scan match set and receipt order", as
   expect(
     await assistantOwnedTaskAllowed(
       store,
-      task({ id: "owned", goalId: "goal-1", createdAt: 5 }),
+      task({ id: "owned", epicId: "epic-1", createdAt: 5 }),
       profile,
       false,
     ),
   ).toBe(false);
-  expect(await assistantOwnedTaskAllowed(store, task({ goalId: "goal-1" }), profile, false)).toBe(
+  expect(await assistantOwnedTaskAllowed(store, task({ epicId: "epic-1" }), profile, false)).toBe(
     true,
   );
-  expect(await assistantOwnedTaskAllowed(store, task({ goalId: "goal-1" }), profile, true)).toBe(
+  expect(await assistantOwnedTaskAllowed(store, task({ epicId: "epic-1" }), profile, true)).toBe(
     false,
   );
-  expect(await assistantOwnedTaskAllowed(store, task({ goalId: "goal-2" }), profile, false)).toBe(
+  expect(await assistantOwnedTaskAllowed(store, task({ epicId: "epic-2" }), profile, false)).toBe(
     false,
   );
-  expect(await assistantOwnedTaskAllowed(store, task({ goalId: "unowned" }), profile, true)).toBe(
+  expect(await assistantOwnedTaskAllowed(store, task({ epicId: "unowned" }), profile, true)).toBe(
     true,
   );
   expect(
@@ -223,10 +223,10 @@ it("scoped ownership lookups keep the full-scan match set and receipt order", as
       false,
     ),
   ).toBe(false);
-  expect(await assistantOwnedGoalAllowed(store, "goal-1", profile, false)).toBe(true);
-  expect(await assistantOwnedGoalAllowed(store, "goal-1", profile, true)).toBe(false);
-  expect(await assistantOwnedGoalAllowed(store, "goal-2", profile, false)).toBe(false);
-  expect(await assistantOwnedGoalAllowed(store, "owned", profile, true)).toBe(true);
+  expect(await assistantOwnedEpicAllowed(store, "epic-1", profile, false)).toBe(true);
+  expect(await assistantOwnedEpicAllowed(store, "epic-1", profile, true)).toBe(false);
+  expect(await assistantOwnedEpicAllowed(store, "epic-2", profile, false)).toBe(false);
+  expect(await assistantOwnedEpicAllowed(store, "owned", profile, true)).toBe(true);
 });
 it("binds a Room Crew coordinator and members to the actual linked Task creation", async () => {
   const directory = mkdtempSync(join(tmpdir(), "assistant-owned-crew-"));
@@ -350,12 +350,12 @@ it("holds pending or downgraded assistant work without restricting foreign tasks
   ).toBe(false);
   const move = vi.fn(async () => task);
   const tasks = { get: async () => task, move } as unknown as HostTasks;
-  const goals = { list: async () => [] } as unknown as HostGoals;
+  const epics = { list: async () => [] } as unknown as HostEpics;
   const automations = { list: async () => [] } as unknown as HostAutomations;
-  await stopAssistantOwnedWork(store, tasks, goals, automations);
+  await stopAssistantOwnedWork(store, tasks, epics, automations);
   expect(move).toHaveBeenCalledWith("owned", "blocked");
   move.mockClear();
   await save("completed", 4);
-  await stopAssistantOwnedWork(store, tasks, goals, automations);
+  await stopAssistantOwnedWork(store, tasks, epics, automations);
   expect(move).not.toHaveBeenCalled();
 });

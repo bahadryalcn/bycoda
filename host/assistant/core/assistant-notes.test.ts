@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HostStore } from "../../store";
 import { HostTasks } from "../../tasks/tasks";
-import { HostGoals } from "../../goals/goals";
+import { HostEpics } from "../../epics/epics";
 import { AsyncHostNotes } from "../../host-notes-async";
 import { assistantExecutionPorts } from "./assistant-runtime";
 import { HostAssistant } from "../service";
@@ -36,10 +36,10 @@ it("creates an assistant Room note without an id using real AsyncHostNotes while
     },
     tasks = new HostTasks(store, engine);
   await tasks.ready;
-  const goals = new HostGoals(store, engine, tasks);
-  await goals.ready;
+  const epics = new HostEpics(store, engine, tasks);
+  await epics.ready;
   const notes = new AsyncHostNotes(() => [path]),
-    ports = assistantExecutionPorts(store, goals, tasks, () => notes),
+    ports = assistantExecutionPorts(store, epics, tasks, () => notes),
     service = new HostAssistant(store, ports);
   await service.ready;
   closes.push(async () => {

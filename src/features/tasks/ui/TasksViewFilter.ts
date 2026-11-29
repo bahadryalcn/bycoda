@@ -1,11 +1,11 @@
 import { useMemo } from "react";
 import type { RemoteMachine } from "../../connections";
-import { goalKey, type BoardGoal } from "../model/goalClient";
+import { epicKey, type BoardEpic } from "../model/epicClient";
 import {
   sprintProjectKey,
   sprintTaskKey,
   type HostSprint,
-  type SprintGoalContext,
+  type SprintEpicContext,
 } from "../model/hostSprints";
 import { projectKey } from "../../../shared/lib/paths";
 import type { RecentProject } from "../../projects/public/recents";
@@ -23,7 +23,7 @@ import {
 } from "../model/taskGroups";
 import { matchesWorkCrew, matchesWorkSource } from "../model/workSource";
 import { workCrewId } from "../../../shared/model/host-contracts/work-executor";
-import { ALL_GOALS } from "./TaskGoalsController";
+import { ALL_EPICS } from "./TaskEpicsController";
 
 export type TaskCountFilter = Exclude<TaskGroup, "done"> | "doneToday" | "suggestions";
 
@@ -42,7 +42,7 @@ export function matchesTaskCount(task: BoardTask, filter: TaskCountFilter, now: 
 /** Scope and search come first. Chips count this population before the state filters apply. */
 export function useFilteredTasks({
   visibleTasks,
-  goalFilter,
+  epicFilter,
   statusFilter,
   countFilter,
   machineFilter,
@@ -54,13 +54,13 @@ export function useFilteredTasks({
   sprintBoard,
   accessibleSprints,
   sprintFilter,
-  goalKeys,
+  epicKeys,
   now,
 }: {
   /** Epics listed as parent rows; a task of any other epic is its own row. */
-  goalKeys?: ReadonlySet<string>;
+  epicKeys?: ReadonlySet<string>;
   visibleTasks: readonly BoardTask[];
-  goalFilter: string;
+  epicFilter: string;
   statusFilter: string;
   countFilter: TaskCountFilter | null;
   machineFilter: string;
@@ -78,7 +78,7 @@ export function useFilteredTasks({
     () =>
       scopeTasks({
         visibleTasks,
-        goalFilter,
+        epicFilter,
         machineFilter,
         projectFilter,
         sourceFilter,
@@ -88,11 +88,11 @@ export function useFilteredTasks({
         sprintBoard: { planning: sprintBoard.planning, taskRef: sprintBoard.taskRef },
         accessibleSprints,
         sprintFilter,
-        goalKeys,
+        epicKeys,
       }),
     [
-      goalKeys,
-      goalFilter,
+      epicKeys,
+      epicFilter,
       visibleTasks,
       machineFilter,
       projectFilter,
@@ -122,8 +122,8 @@ export function useFilteredTasks({
 
 /** The epics a sprint view lists: those whose planning context names the sprint, and
  * those with a task planned into it. */
-export function goalsInSprint<T extends Pick<BoardGoal, "id" | "machineId">>(
-  goals: readonly T[],
+export function epicsInSprint<T extends Pick<BoardEpic, "id" | "machineId">>(
+  epics: readonly T[],
   {
     sprintId,
     contexts,
@@ -132,7 +132,7 @@ export function goalsInSprint<T extends Pick<BoardGoal, "id" | "machineId">>(
     machines,
   }: {
     sprintId: string;
-    contexts: readonly SprintGoalContext[];
+    contexts: readonly SprintEpicContext[];
     tasks: readonly BoardTask[];
     sprintBoard: Pick<SprintBoardController, "planning" | "taskRef">;
     machines: readonly Pick<RemoteMachine, "id" | "environmentId">[];
@@ -144,15 +144,15 @@ export function goalsInSprint<T extends Pick<BoardGoal, "id" | "machineId">>(
       .flatMap((context) =>
         machines
           .filter((machine) => machine.environmentId === context.environmentId)
-          .map((machine) => goalKey(machine.id, context.goalId)),
+          .map((machine) => epicKey(machine.id, context.epicId)),
       ),
   );
   for (const task of tasks) {
-    const ref = task.goalId ? sprintBoard.taskRef(task) : undefined;
+    const ref = task.epicId ? sprintBoard.taskRef(task) : undefined;
     if (ref && sprintBoard.planning.get(sprintTaskKey(ref))?.sprintId === sprintId)
-      held.add(goalKey(task.machineId, task.goalId!));
+      held.add(epicKey(task.machineId, task.epicId!));
   }
-  return goals.filter((goal) => held.has(goalKey(goal.machineId, goal.id)));
+  return epics.filter((epic) => held.has(epicKey(epic.machineId, epic.id)));
 }
 
 /** An epic drafted in a sprint offers only that sprint's projects, recently opened first. */
@@ -171,14 +171,14 @@ export function sprintProjectRecents(
  * leaves those out of the sprint instead of adding them. */
 export function epicTasksOutsideSprint(
   sprint: Pick<HostSprint, "projects">,
-  goals: readonly Pick<BoardGoal, "id" | "machineId">[],
+  epics: readonly Pick<BoardEpic, "id" | "machineId">[],
   tasks: readonly BoardTask[],
   sprintBoard: Pick<SprintBoardController, "taskRef">,
 ): number {
-  const listed = new Set(goals.map((goal) => goalKey(goal.machineId, goal.id)));
+  const listed = new Set(epics.map((epic) => epicKey(epic.machineId, epic.id)));
   const inside = new Set(sprint.projects.map(sprintProjectKey));
   return tasks.filter((task) => {
-    if (!task.goalId || !listed.has(goalKey(task.machineId, task.goalId))) return false;
+    if (!task.epicId || !listed.has(epicKey(task.machineId, task.epicId))) return false;
     const ref = sprintBoard.taskRef(task);
     return !!ref && !inside.has(sprintProjectKey(ref));
   }).length;
@@ -207,10 +207,10 @@ function inSprintScope(
   return sprint === sprintFilter;
 }
 
-/** The board's scope: goal, machine, project, source, crew, sprint and search, before state filters. */
+/** The board's scope: epic, machine, project, source, crew, sprint and search, before state filters. */
 export function scopeTasks({
   visibleTasks,
-  goalFilter,
+  epicFilter,
   machineFilter,
   projectFilter,
   sourceFilter,
@@ -220,12 +220,12 @@ export function scopeTasks({
   sprintBoard,
   accessibleSprints,
   sprintFilter,
-  goalKeys,
+  epicKeys,
 }: {
   /** Epics listed as parent rows; a task of any other epic is its own row. */
-  goalKeys?: ReadonlySet<string>;
+  epicKeys?: ReadonlySet<string>;
   visibleTasks: readonly BoardTask[];
-  goalFilter: string;
+  epicFilter: string;
   machineFilter: string;
   projectFilter: string;
   sourceFilter: string;
@@ -236,10 +236,10 @@ export function scopeTasks({
   const search = searchQuery.trim().toLocaleLowerCase();
   const sprints = { sprintBoard, accessibleSprints, sprintFilter };
   return visibleTasks.filter((task) => {
-    if (goalFilter === ALL_GOALS) {
+    if (epicFilter === ALL_EPICS) {
       // One row per independent work: epic tasks and crew assignments open in their owner, and search still finds them.
-      if (!search && isSubordinateTask(task, visibleTasks, goalKeys)) return false;
-    } else if (!task.goalId || goalKey(task.machineId, task.goalId) !== goalFilter) return false;
+      if (!search && isSubordinateTask(task, visibleTasks, epicKeys)) return false;
+    } else if (!task.epicId || epicKey(task.machineId, task.epicId) !== epicFilter) return false;
     if (machineFilter !== "all" && task.machineId !== machineFilter) return false;
     if (!taskMatchesProject(task, projectFilter, machines)) return false;
     if (!matchesWorkSource(task, sourceFilter) || !matchesWorkCrew(task, crewFilter)) return false;
@@ -250,16 +250,16 @@ export function scopeTasks({
   });
 }
 
-type ScopedEpic = Pick<BoardGoal, "id" | "machineId" | "title" | "prompt" | "taskIds"> &
-  Partial<Pick<BoardGoal, "executor" | "origin">>;
+type ScopedEpic = Pick<BoardEpic, "id" | "machineId" | "title" | "prompt" | "taskIds"> &
+  Partial<Pick<BoardEpic, "executor" | "origin">>;
 
-/** The epics listed as parent rows: the goal filter, search on the epic itself, and source, crew
+/** The epics listed as parent rows: the epic filter, search on the epic itself, and source, crew
  * and sprint through the epic and its tasks. An assistant job's epic counts as the assistant's. */
 export function scopeEpics<T extends ScopedEpic>(
-  goals: readonly T[],
+  epics: readonly T[],
   {
     tasks,
-    goalFilter,
+    epicFilter,
     sourceFilter,
     crewFilter,
     searchQuery,
@@ -268,11 +268,11 @@ export function scopeEpics<T extends ScopedEpic>(
     ...sprints
   }: {
     tasks: readonly BoardTask[];
-    goalFilter: string;
+    epicFilter: string;
     sourceFilter: string;
     crewFilter: string;
     searchQuery: string;
-    contexts: readonly SprintGoalContext[];
+    contexts: readonly SprintEpicContext[];
     machines: readonly Pick<RemoteMachine, "id" | "environmentId">[];
   } & SprintScope,
 ): T[] {
@@ -280,8 +280,8 @@ export function scopeEpics<T extends ScopedEpic>(
   const { sprintFilter, accessibleSprints, sprintBoard } = sprints;
   const inSprint = (sprintId: string) =>
     new Set(
-      goalsInSprint(goals, { sprintId, contexts, tasks, sprintBoard, machines }).map((goal) =>
-        goalKey(goal.machineId, goal.id),
+      epicsInSprint(epics, { sprintId, contexts, tasks, sprintBoard, machines }).map((epic) =>
+        epicKey(epic.machineId, epic.id),
       ),
     );
   const held =
@@ -290,25 +290,25 @@ export function scopeEpics<T extends ScopedEpic>(
       : sprintFilter
         ? inSprint(sprintFilter)
         : undefined;
-  return goals.filter((goal) => {
-    const key = goalKey(goal.machineId, goal.id);
-    if (goalFilter !== ALL_GOALS && key !== goalFilter) return false;
-    if (search && !`${goal.title}\n${goal.prompt}`.toLocaleLowerCase().includes(search))
+  return epics.filter((epic) => {
+    const key = epicKey(epic.machineId, epic.id);
+    if (epicFilter !== ALL_EPICS && key !== epicFilter) return false;
+    if (search && !`${epic.title}\n${epic.prompt}`.toLocaleLowerCase().includes(search))
       return false;
     if (held && (sprintFilter === NO_SPRINT ? held.has(key) : !held.has(key))) return false;
-    const own = epicTasks(goal, tasks);
-    const assistant = goal.origin?.kind === "assistant" || goal.id.startsWith("assistant-");
+    const own = epicTasks(epic, tasks);
+    const assistant = epic.origin?.kind === "assistant" || epic.id.startsWith("assistant-");
     if (sourceFilter !== "all") {
       const sourced =
         (sourceFilter === "assistant" && assistant) ||
-        (sourceFilter === "crew" && Boolean(workCrewId(goal))) ||
-        (sourceFilter === "me" && !assistant && !workCrewId(goal) && !own.length) ||
+        (sourceFilter === "crew" && Boolean(workCrewId(epic))) ||
+        (sourceFilter === "me" && !assistant && !workCrewId(epic) && !own.length) ||
         own.some((task) => matchesWorkSource(task, sourceFilter));
       if (!sourced) return false;
     }
     if (
       crewFilter !== "all" &&
-      workCrewId(goal) !== crewFilter &&
+      workCrewId(epic) !== crewFilter &&
       !own.some((task) => matchesWorkCrew(task, crewFilter))
     )
       return false;
@@ -319,11 +319,11 @@ export function scopeEpics<T extends ScopedEpic>(
 /** The state filter and count chips for an epic, through its own state. Daily chips are task
  * counts; an epic is never one of them. */
 export function epicMatchesState(
-  goal: GroupableEpic,
+  epic: GroupableEpic,
   statusFilter: string,
   countFilter: TaskCountFilter | null,
 ): boolean {
   if (countFilter === "doneToday" || countFilter === "suggestions") return false;
-  if (countFilter && epicGroup(goal) !== countFilter) return false;
-  return statusFilter === "all" || epicColumn(goal) === statusFilter;
+  if (countFilter && epicGroup(epic) !== countFilter) return false;
+  return statusFilter === "all" || epicColumn(epic) === statusFilter;
 }

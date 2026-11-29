@@ -383,6 +383,7 @@ export function AssistantView(props: AssistantViewProps) {
               ) : (
                 <FailureState
                   context="panel"
+                  illustration="unreachable"
                   title={t("Could not open the assistant room")}
                   description={t("Connect to the local Host to open this room.")}
                   error={readError || undefined}

@@ -29,7 +29,7 @@ export type UsageLimitFailoverPorts = {
   engine: Pick<HostEngine, "store" | "hasActiveRun" | "sessionStoreWrite" | "command">;
   /** Retires desktop writers and refuses when another client holds the conversation. */
   withWriters<T>(id: string, run: () => Promise<T>): Promise<T>;
-  /** Tasks, goals, crews, stewards and automation runs: anything naming the session owns it. */
+  /** Tasks, epics, crews, stewards and automation runs: anything naming the session owns it. */
   workRecords(id: string): Promise<unknown[]>;
   accounts(): Promise<HostProviderAccountCatalog>;
   limits(target: QuotaTarget): Promise<UsageLimitsReport>;

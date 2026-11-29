@@ -185,16 +185,16 @@ export function assistantSessionRuntime(
           record.projectId,
         ))
       )
-        throw new Error("The worker's canonical goal/task/project relationship changed.");
+        throw new Error("The worker's canonical epic/task/project relationship changed.");
       const workers = (await tasks.list()).filter(
         (task) =>
-          task.goalId === `assistant-${scope.jobId}` &&
+          task.epicId === `assistant-${scope.jobId}` &&
           task.sessionId === sessionId &&
           task.status === "running",
       );
       if (workers.length !== 1)
         throw new Error(
-          "Supervisor writes support only the job's current worker. Planner repair uses goal replanning; independent review remains with its review owner.",
+          "Supervisor writes support only the job's current worker. Planner repair uses epic replanning; independent review remains with its review owner.",
         );
     },
     reserveTokens: (input) => assistant.reserveSessionTokens(input),

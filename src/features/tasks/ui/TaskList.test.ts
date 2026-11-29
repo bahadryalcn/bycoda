@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, createElement, type ComponentProps } from "react";
-import type { BoardGoal } from "../model/goalClient";
+import type { BoardEpic } from "../model/epicClient";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TaskList } from "./TaskList";
@@ -248,14 +248,14 @@ it("offers Add to sprint, Make it repeat and Plan this in a row's menu", async (
 });
 
 const epic = (id: string, status: string, taskIds: string[]) =>
-  ({ id, machineId: "a", title: `Epic ${id}`, status, taskIds }) as unknown as BoardGoal;
-const epicTask = (id: string, goalId: string) =>
-  ({ ...base, id, projectId: "p", title: `Child ${id}`, status: "todo", goalId }) as BoardTask;
-const renderEpic: ComponentProps<typeof TaskList>["renderEpic"] = (goal, { open, onToggle }) =>
+  ({ id, machineId: "a", title: `Epic ${id}`, status, taskIds }) as unknown as BoardEpic;
+const epicTask = (id: string, epicId: string) =>
+  ({ ...base, id, projectId: "p", title: `Child ${id}`, status: "todo", epicId }) as BoardTask;
+const renderEpic: ComponentProps<typeof TaskList>["renderEpic"] = (epic, { open, onToggle }) =>
   createElement(
     "button",
-    { type: "button", "aria-expanded": open, "data-epic": goal.id, onClick: onToggle },
-    goal.title,
+    { type: "button", "aria-expanded": open, "data-epic": epic.id, onClick: onToggle },
+    epic.title,
   );
 
 it("lists an epic as a parent row in its own state's section, its tasks under it when open", async () => {

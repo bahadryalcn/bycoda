@@ -110,7 +110,7 @@ export type HostAutomationRun = {
   nativeSessionId?: string;
   taskId?: string;
   /** The epic a plan automation's occurrence created. */
-  goalId?: string;
+  epicId?: string;
   /** A recipe occurrence: the version it started on, its step results and why it stopped. */
   recipe?: RecipeInstance;
   cancellationRequested?: boolean;

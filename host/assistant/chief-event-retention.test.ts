@@ -27,8 +27,8 @@ async function fixture(chiefWake?: AssistantPorts["chiefWake"]) {
   const ports: AssistantPorts = {
     now: () => now,
     listProjects: async () => [{ id: "project", path: directory, name: "Fixture" }],
-    createGoal: async () => ({ goalId: "goal" }),
-    goalStatus: async () => ({
+    createEpic: async () => ({ epicId: "goal" }),
+    epicStatus: async () => ({
       status: "running",
       taskIds: [],
       sessionIds: [],

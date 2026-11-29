@@ -8,26 +8,26 @@ export type ProjectPageScope = {
   consumer: string;
   source: ProjectObservationSource;
 };
-export type GoalObservationProjectProof = { projectId: string; cwd: string };
+export type EpicObservationProjectProof = { projectId: string; cwd: string };
 
 /** Internal discovery only. Caller must capture every returned project through the real Native privacy authority before disclosure. */
-export async function collectGoalObservationProjects(
+export async function collectEpicObservationProjects(
   store: HostStore,
   targetProjectId: string,
-): Promise<GoalObservationProjectProof[]> {
+): Promise<EpicObservationProjectProof[]> {
   const rows = await store.db
     .prepare(
       "SELECT value FROM goals WHERE EXISTS (SELECT 1 FROM json_each(goals.value,'$.projectIds') WHERE json_each.value=?) LIMIT 2049",
     )
     .all(targetProjectId);
-  if (rows.length > 2048) throw new Error("Goal observation scope is unavailable.");
+  if (rows.length > 2048) throw new Error("Epic observation scope is unavailable.");
   const ids = new Set<string>([targetProjectId]);
   for (const row of rows) {
     let value: unknown;
     try {
       value = JSON.parse(String(row.value));
     } catch {
-      throw new Error("Goal observation scope is unavailable.");
+      throw new Error("Epic observation scope is unavailable.");
     }
     const projects = (value as { projectIds?: unknown })?.projectIds;
     if (
@@ -35,15 +35,15 @@ export async function collectGoalObservationProjects(
       projects.length > 2048 ||
       projects.some((id) => typeof id !== "string" || !id || id.length > 300)
     )
-      throw new Error("Goal observation scope is unavailable.");
+      throw new Error("Epic observation scope is unavailable.");
     for (const id of projects as string[]) ids.add(id);
-    if (ids.size > 2048) throw new Error("Goal observation scope is unavailable.");
+    if (ids.size > 2048) throw new Error("Epic observation scope is unavailable.");
   }
-  const result: GoalObservationProjectProof[] = [];
+  const result: EpicObservationProjectProof[] = [];
   for (const projectId of [...ids].sort()) {
     const project = await store.db.prepare("SELECT cwd FROM projects WHERE id=?").get(projectId);
     if (typeof project?.cwd !== "string" || !project.cwd || project.cwd.length > 4096)
-      throw new Error("Goal observation scope is unavailable.");
+      throw new Error("Epic observation scope is unavailable.");
     result.push({ projectId, cwd: project.cwd });
   }
   return result;
@@ -61,17 +61,17 @@ export class AssistantObservationProjectPages {
     )`),
     );
   }
-  private async baseline(scope: ProjectPageScope, proofs?: readonly GoalObservationProjectProof[]) {
-    let goalProjects: GoalObservationProjectProof[] | undefined;
+  private async baseline(scope: ProjectPageScope, proofs?: readonly EpicObservationProjectProof[]) {
+    let epicProjects: EpicObservationProjectProof[] | undefined;
     if (scope.source === "goal") {
       if (!proofs || !Array.isArray(proofs))
-        throw new Error("Goal observation scope is unavailable.");
-      goalProjects = await collectGoalObservationProjects(this.store, scope.projectId);
+        throw new Error("Epic observation scope is unavailable.");
+      epicProjects = await collectEpicObservationProjects(this.store, scope.projectId);
       const captured = [...proofs]
         .map((proof) => ({ projectId: proof.projectId, cwd: proof.cwd }))
         .sort((a, b) => (a.projectId < b.projectId ? -1 : a.projectId > b.projectId ? 1 : 0));
-      if (JSON.stringify(captured) !== JSON.stringify(goalProjects))
-        throw new Error("Goal observation scope is unavailable.");
+      if (JSON.stringify(captured) !== JSON.stringify(epicProjects))
+        throw new Error("Epic observation scope is unavailable.");
     }
     const table =
       scope.source === "task" ? "tasks" : scope.source === "goal" ? "goals" : "sessions";
@@ -109,7 +109,7 @@ export class AssistantObservationProjectPages {
     return {
       entries,
       fingerprint: createHash("sha256")
-        .update(JSON.stringify([entries, floor, goalProjects]))
+        .update(JSON.stringify([entries, floor, epicProjects]))
         .digest("hex"),
     };
   }
@@ -118,7 +118,7 @@ export class AssistantObservationProjectPages {
     offset: number,
     snapshotId: string | undefined,
     valid: () => boolean,
-    proofs?: readonly GoalObservationProjectProof[],
+    proofs?: readonly EpicObservationProjectProof[],
   ) {
     await this.ready;
     if (
@@ -229,7 +229,7 @@ export class AssistantObservationProjectPages {
     offset: number,
     nextOffset: number,
     valid: () => boolean,
-    proofs?: readonly GoalObservationProjectProof[],
+    proofs?: readonly EpicObservationProjectProof[],
   ) {
     await this.ready;
     return this.store.transaction(async () => {

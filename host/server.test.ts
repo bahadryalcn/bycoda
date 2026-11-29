@@ -27,7 +27,7 @@ import { RuntimeLogsService } from "./execution/runtime-logs";
 import { HostChildBackend } from "./child-backend";
 import { HostTasks } from "./tasks/tasks";
 import { HostCrews } from "./crews/crews";
-import { HostGoals } from "./goals/goals";
+import { HostEpics } from "./epics/epics";
 import { DesktopSessions } from "./desktop/desktopSessions";
 import { mockWorkspaceTerminal } from "./workspaces/terminal-test-fixture";
 import { AsyncHostNotes } from "./host-notes-async";
@@ -2350,10 +2350,10 @@ describe("scoped Conversation Tools RPC", () => {
       paused.read.mockRestore();
     }
   });
-  it("creates goal plans from a desktop-only conversation without adopting it", async () => {
+  it("creates epic plans from a desktop-only conversation without adopting it", async () => {
     const s = await sessionTools();
     const source = await s.store.session(s.created.sessionId);
-    const id = "desktop-only-goal-caller";
+    const id = "desktop-only-epic-caller";
     const snapshot = { ...source, session: { ...source.session, id } };
     const cwd = vi
       .spyOn(DesktopSessions.prototype, "projectCwdAsync")
@@ -2368,8 +2368,8 @@ describe("scoped Conversation Tools RPC", () => {
           ? { cwd: s.project.cwd, harness: source.session.harness, running: false }
           : undefined,
       );
-    const create = vi.spyOn(HostGoals.prototype, "create").mockImplementation((raw) => ({
-      ...(raw as ReturnType<HostGoals["create"]>),
+    const create = vi.spyOn(HostEpics.prototype, "create").mockImplementation((raw) => ({
+      ...(raw as ReturnType<HostEpics["create"]>),
       status: "planning",
       taskIds: [],
       createdAt: 1,
@@ -2384,8 +2384,8 @@ describe("scoped Conversation Tools RPC", () => {
       const result = await s.call(
         "conversation.tools.call",
         {
-          action: "goals.create",
-          input: { goalId: "desktop-plan", title: "Plan", prompt: "Implement safely" },
+          action: "epics.create",
+          input: { epicId: "desktop-plan", title: "Plan", prompt: "Implement safely" },
         },
         issued.value.result.token,
       );
@@ -2422,7 +2422,7 @@ describe("scoped Conversation Tools RPC", () => {
       "git.index",
       "crews.agents.list",
       "servers.list",
-      "goals.list",
+      "epics.list",
       "providers.list",
       "checkpoints.status",
     ])
@@ -2435,7 +2435,7 @@ describe("scoped Conversation Tools RPC", () => {
       (await s.tool("files.read", { path: "mcp-parity.txt", cwd: "/other" })).value.error,
     ).toBeTruthy();
     expect((await s.tool("providers.list")).value.result.providers).toContain("codex");
-    expect((await s.tool("goals.list")).value.result.items).toEqual([]);
+    expect((await s.tool("epics.list")).value.result.items).toEqual([]);
     expect((await s.tool("stewards.list")).value.result.items).toEqual([]);
     expect(
       (await s.tool("automations.preview", { scheduleKind: "daily" })).value.result.nextRunAt,
@@ -3355,7 +3355,7 @@ describe("task harness native APIs", () => {
         "tasks.evaluation",
         "tasks.reviewer-profile",
         "tasks.run-budget",
-        "goals.final-review",
+        "epics.final-review",
       ]),
     );
     writeFileSync(join(s.directory, "brief.md"), "Owner supplied reference");
@@ -3398,11 +3398,11 @@ describe("task harness native APIs", () => {
       evaluation: { accepted: false, reviewMinutes: 0, corrections: 0 },
     });
     expect(invalid.value.error).toContain("changed");
-    const missingGoal = await s.call("goals.final-review.recheck", {
-      goalId: "missing",
+    const missingEpic = await s.call("epics.final-review.recheck", {
+      epicId: "missing",
       expectedUpdatedAt: 1,
     });
-    expect(missingGoal.value.error).toContain("Goal not found");
+    expect(missingEpic.value.error).toContain("Epic not found");
   });
 });
 
@@ -6054,14 +6054,14 @@ describe("remote host API", () => {
     );
   });
 
-  it("answers the goal commands, advertised as a capability", async () => {
+  it("answers the epic commands, advertised as a capability", async () => {
     const s = await setup();
     await enableManagedFixture(s);
-    expect((await s.call("environment.describe")).value.result.capabilities).toContain("goals");
+    expect((await s.call("environment.describe")).value.result.capabilities).toContain("epics");
     expect((await s.call("environment.describe")).value.result.capabilities).toContain(
-      "goals.direct-checkout",
+      "epics.direct-checkout",
     );
-    const goal = {
+    const epic = {
       id: "launch",
       title: "Launch the beta",
       prompt: "Ship the beta",
@@ -6071,12 +6071,12 @@ describe("remote host API", () => {
       model: "codex:test",
       runtimeMode: "auto",
     };
-    const created = await s.call("goals.create", { goal });
+    const created = await s.call("epics.create", { epic });
     expect((await s.call("environment.describe")).value.result.capabilities).toContain(
-      "goals.settings",
+      "epics.settings",
     );
-    const edited = await s.call("goals.update", {
-      goalId: "launch",
+    const edited = await s.call("epics.update", {
+      epicId: "launch",
       expectedUpdatedAt: created.value.result.updatedAt,
       settings: { autoMerge: true, continueUntilDone: true, maxRunningTasks: 1, maxRunMinutes: 0 },
     });
@@ -6091,21 +6091,21 @@ describe("remote host API", () => {
       status: "planning",
       taskIds: [],
     });
-    expect((await s.call("goals.list")).value.result).toMatchObject([
+    expect((await s.call("epics.list")).value.result).toMatchObject([
       { id: "launch", status: "planning", deliveryApprovalRequired: true },
     ]);
-    const refused = await s.call("goals.approve", { goalId: "launch" });
+    const refused = await s.call("epics.approve", { epicId: "launch" });
     expect(refused.value.error).toBe("Only a plan waiting for approval can be approved.");
-    expect((await s.call("goals.replan", { goalId: "launch" })).value.error).toBe(
-      "Only a goal whose plan was not started can be planned again.",
+    expect((await s.call("epics.replan", { epicId: "launch" })).value.error).toBe(
+      "Only an epic whose plan was not started can be planned again.",
     );
-    expect((await s.call("goals.cancel", { goalId: "launch" })).value.result).toMatchObject({
+    expect((await s.call("epics.cancel", { epicId: "launch" })).value.result).toMatchObject({
       status: "cancelled",
     });
-    expect((await s.call("goals.delete", { goalId: "launch" })).value.result).toEqual({
+    expect((await s.call("epics.delete", { epicId: "launch" })).value.result).toEqual({
       deleted: true,
     });
-    expect((await s.call("goals.list")).value.result).toEqual([]);
+    expect((await s.call("epics.list")).value.result).toEqual([]);
   });
 });
 describe("host settings commands", () => {

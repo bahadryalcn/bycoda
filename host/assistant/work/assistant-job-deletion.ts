@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import type { HostStore } from "../../store";
 import type { HostTasks } from "../../tasks/tasks";
-import type { HostGoals } from "../../goals/goals";
+import type { HostEpics } from "../../epics/epics";
 import { parseHostTask, type HostTask } from "../../../src/features/tasks/model/hostTasks";
-import { parseHostGoal, type HostGoal } from "../../../src/features/tasks/model/hostGoals";
+import { parseHostEpic, type HostEpic } from "../../../src/features/tasks/model/hostEpics";
 import {
   hasUnmergedBranch,
   orderTasksForDeletion,
@@ -12,7 +12,7 @@ import type {
   AssistantJob,
   AssistantJobDeleteReview,
 } from "../../../src/shared/model/host-contracts/assistant";
-import { assertAssistantGoalProjects } from "./assistant-job-scope";
+import { assertAssistantEpicProjects } from "./assistant-job-scope";
 import { HostDomainRefusalError } from "../../domains/context";
 import { purgeJobSessionReceipts } from "./assistant-receipt-retention";
 import { assistantJobProjectIds } from "../../../src/shared/model/assistantProjects";
@@ -26,8 +26,8 @@ type Source = {
   authorityGeneration?: number;
 };
 type Selection = {
-  goal: HostGoal;
-  goalValue: string;
+  epic: HostEpic;
+  epicValue: string;
   tasks: { task: HostTask; value: string }[];
   sources: Source[];
   identity: string;
@@ -53,11 +53,11 @@ export class HostAssistantJobDeletion {
   readonly ready: Promise<void>;
   constructor(
     private readonly store: HostStore,
-    private readonly goals: HostGoals,
+    private readonly epics: HostEpics,
     private readonly tasks: HostTasks,
   ) {
     this.ready = (async () => {
-      await Promise.all([store.ready, goals.ready, tasks.ready]);
+      await Promise.all([store.ready, epics.ready, tasks.ready]);
       await store.db.scope(() =>
         store.db.exec(
           "CREATE TABLE IF NOT EXISTS assistant_job_deletions(job_id TEXT PRIMARY KEY,value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS assistant_job_deletion_history(operation_id TEXT PRIMARY KEY,job_id TEXT NOT NULL,value TEXT NOT NULL)",
@@ -91,37 +91,37 @@ export class HostAssistantJobDeletion {
       );
   }
   private async selection(job: AssistantJob): Promise<Selection> {
-    if (job.kind === "quick" || job.goalId !== `assistant-${job.id}`)
-      throw new Error("Only a project job's exact canonical goal can delete its tasks.");
-    const row = await this.store.db.prepare("SELECT value FROM goals WHERE id=?").get(job.goalId);
+    if (job.kind === "quick" || job.epicId !== `assistant-${job.id}`)
+      throw new Error("Only a project job's exact canonical epic can delete its tasks.");
+    const row = await this.store.db.prepare("SELECT value FROM goals WHERE id=?").get(job.epicId);
     if (!row)
       throw new HostDomainRefusalError(
         "COMMAND_INVALID",
         "validation",
         false,
-        "The canonical goal is unavailable; delete only the job or inspect its source.",
+        "The canonical epic is unavailable; delete only the job or inspect its source.",
       );
-    const goal = JSON.parse(row.value) as HostGoal;
-    assertAssistantGoalProjects(job, goal);
+    const epic = JSON.parse(row.value) as HostEpic;
+    assertAssistantEpicProjects(job, epic);
     for (const id of assistantJobProjectIds(job)) await this.store.project(id);
     const rows = await this.store.db
       .prepare("SELECT id,value FROM tasks WHERE json_extract(value,'$.goalId')=? ORDER BY id")
-      .all(goal.id);
+      .all(epic.id);
     if (
       rows.length > 1000 ||
       JSON.stringify(rows.map((row) => row.id).sort()) !==
-        JSON.stringify([...new Set(goal.taskIds)].sort()) ||
-      new Set(goal.taskIds).size !== goal.taskIds.length
+        JSON.stringify([...new Set(epic.taskIds)].sort()) ||
+      new Set(epic.taskIds).size !== epic.taskIds.length
     )
-      throw new Error("The goal's actual task set changed or is incomplete. Nothing was deleted.");
+      throw new Error("The epic's actual task set changed or is incomplete. Nothing was deleted.");
     const selected = rows.map((row) => ({
       task: JSON.parse(row.value) as HostTask,
       value: String(row.value),
     }));
     for (const { task } of selected) {
       parseHostTask(task);
-      if (task.goalId !== goal.id || !goal.projectIds.includes(task.projectId))
-        throw new Error("A selected task moved outside its canonical goal/project.");
+      if (task.epicId !== epic.id || !epic.projectIds.includes(task.projectId))
+        throw new Error("A selected task moved outside its canonical epic/project.");
     }
     const sources: Source[] = [];
     const add = async (
@@ -144,18 +144,18 @@ export class HostAssistantJobDeletion {
           authorityGeneration: record.authorityGeneration,
         });
     };
-    await add(goal.plannerSessionId, goal.plannerRunId, goal.leadProjectId);
-    await add(goal.finalAcceptance?.sessionId, goal.finalAcceptance?.runId, goal.leadProjectId);
+    await add(epic.plannerSessionId, epic.plannerRunId, epic.leadProjectId);
+    await add(epic.finalAcceptance?.sessionId, epic.finalAcceptance?.runId, epic.leadProjectId);
     for (const { task } of selected) {
       await add(task.sessionId, task.runId, task.projectId);
       await add(task.reviewer?.sessionId, task.reviewer?.runId, task.projectId);
     }
     const identity = hash({
-      goal: parseHostGoal(goal),
-      plan: goal.plan,
-      taskIds: goal.taskIds,
-      planner: [goal.plannerSessionId, goal.plannerRunId],
-      final: [goal.finalAcceptance?.sessionId, goal.finalAcceptance?.runId],
+      epic: parseHostEpic(epic),
+      plan: epic.plan,
+      taskIds: epic.taskIds,
+      planner: [epic.plannerSessionId, epic.plannerRunId],
+      final: [epic.finalAcceptance?.sessionId, epic.finalAcceptance?.runId],
       tasks: selected.map(({ task }) => ({
         input: parseHostTask(task),
         sessionId: task.sessionId,
@@ -163,13 +163,13 @@ export class HostAssistantJobDeletion {
         workspaceGenerationId: task.workspaceGenerationId,
       })),
     });
-    return { goal, goalValue: String(row.value), tasks: selected, sources, identity };
+    return { epic, epicValue: String(row.value), tasks: selected, sources, identity };
   }
   private token(job: AssistantJob, selection: Selection) {
     return hash({
       jobId: job.id,
       jobVersion: job.version,
-      goal: selection.goalValue,
+      epic: selection.epicValue,
       tasks: selection.tasks.map((item) => item.value),
     });
   }
@@ -181,7 +181,7 @@ export class HostAssistantJobDeletion {
         jobId: job.id,
         jobVersion: job.version,
         sourceToken: this.token(job, selection),
-        goalId: selection.goal.id,
+        epicId: selection.epic.id,
         projectIds: assistantJobProjectIds(job),
         tasks: selection.tasks.map(({ task }) => ({
           id: task.id,
@@ -237,7 +237,7 @@ export class HostAssistantJobDeletion {
       current = await this.selection(job);
       if (this.token(job, current) !== token)
         throw new Error(
-          "The reviewed job/goal/tasks changed. Refresh the exact deletion review before stopping work.",
+          "The reviewed job/epic/tasks changed. Refresh the exact deletion review before stopping work.",
         );
       if (record && ["stopping", "attention"].includes(record.state)) {
         if ((record.quiescentIdentity ?? record.selection.identity) !== current.identity)
@@ -253,11 +253,11 @@ export class HostAssistantJobDeletion {
           reviewToken: token,
           selection: current,
           createdAt: at,
-          message: "The owner reviewed this exact goal/task deletion scope.",
+          message: "The owner reviewed this exact epic/task deletion scope.",
           stopIssued: false,
         };
         await this.put(record);
-        await this.tasks.setAssistantDeletionHold(current.goal.id, record.operationId, true);
+        await this.tasks.setAssistantDeletionHold(current.epic.id, record.operationId, true);
       }
     }, "critical");
     if (!record) throw new Error("The durable deletion intent was not created.");
@@ -265,8 +265,8 @@ export class HostAssistantJobDeletion {
       if (!record.stopIssued) {
         record = { ...record, stopIssued: true };
         await this.store.transaction(() => this.put(record!), "critical");
-        if (!["done", "cancelled"].includes(current.goal.status))
-          await this.goals.cancel(current.goal.id);
+        if (!["done", "cancelled"].includes(current.epic.status))
+          await this.epics.cancel(current.epic.id);
         else
           for (const { task } of current.tasks)
             await this.tasks.cancel(task.id, "Stopped for owner-reviewed job deletion.");
@@ -275,12 +275,12 @@ export class HostAssistantJobDeletion {
       let stopped = await this.selection(job);
       if (stopped.identity !== (record.quiescentIdentity ?? record.selection.identity))
         throw new Error(
-          "The selected goal plan, task set or execution source changed during Stop. Nothing was deleted.",
+          "The selected epic plan, task set or execution source changed during Stop. Nothing was deleted.",
         );
       await this.store.transaction(async () => {
         for (const { task, value } of stopped.tasks)
           await this.tasks.markAssistantDeletionQuiescent(task.id, value);
-        await this.goals.markAssistantDeletionQuiescent(stopped.goal.id, stopped.goalValue);
+        await this.epics.markAssistantDeletionQuiescent(stopped.epic.id, stopped.epicValue);
         record = { ...record!, quiescentIdentity: (await this.selection(job)).identity };
         await this.put(record);
       }, "critical");
@@ -295,7 +295,7 @@ export class HostAssistantJobDeletion {
       return await this.store.transaction(async () => {
         const final = await this.selection(job);
         if (
-          final.goalValue !== exact.goalValue ||
+          final.epicValue !== exact.epicValue ||
           JSON.stringify(final.tasks.map((item) => item.value)) !==
             JSON.stringify(exact.tasks.map((item) => item.value)) ||
           !(await this.retired(record!.selection))
@@ -308,12 +308,12 @@ export class HostAssistantJobDeletion {
           stopped: final,
           deletedAt: at,
           message:
-            "Job, goal and exact task metadata were deleted atomically; sessions and all working files were retained.",
+            "Job, epic and exact task metadata were deleted atomically; sessions and all working files were retained.",
         };
         await this.put(backup);
         for (const task of orderTasksForDeletion(final.tasks.map((item) => item.task)))
           await this.tasks.delete(task.id, false, task.updatedAt);
-        await this.goals.deleteStoppedAssistantGoal(final.goal.id, final.goalValue);
+        await this.epics.deleteStoppedAssistantEpic(final.epic.id, final.epicValue);
         const result = await commit({
           taskIds: final.tasks.map((item) => item.task.id),
           sessionIds: [
@@ -323,7 +323,7 @@ export class HostAssistantJobDeletion {
             ]),
           ],
         });
-        await this.tasks.setAssistantDeletionHold(final.goal.id, record!.operationId, false);
+        await this.tasks.setAssistantDeletionHold(final.epic.id, record!.operationId, false);
         return result;
       }, "critical");
     } catch (error) {
@@ -376,7 +376,7 @@ export class HostAssistantJobDeletion {
         );
       for (const { task, value } of current.tasks)
         await this.tasks.markAssistantDeletionQuiescent(task.id, value);
-      await this.goals.markAssistantDeletionQuiescent(current.goal.id, current.goalValue);
+      await this.epics.markAssistantDeletionQuiescent(current.epic.id, current.epicValue);
       const result = await commit({ retirementUnknown });
       await this.archive(record, { state: "aborted", at });
       await this.put({
@@ -387,7 +387,7 @@ export class HostAssistantJobDeletion {
           ? "The owner kept paused metadata and released only its deletion hold. Original execution retirement remains unknown; no new provider action was issued."
           : "The owner kept the job and task metadata after original-run retirement. A separate restart decision is required.",
       });
-      await this.tasks.setAssistantDeletionHold(current.goal.id, record.operationId, false);
+      await this.tasks.setAssistantDeletionHold(current.epic.id, record.operationId, false);
       return result;
     }, "critical");
   }
@@ -398,21 +398,21 @@ export class HostAssistantJobDeletion {
       throw new Error("The task restore period has expired.");
     const snapshot = record.stopped;
     await this.store.transaction(async () => {
-      if (await this.store.db.prepare("SELECT 1 FROM goals WHERE id=?").get(snapshot.goal.id))
-        throw new Error("The original goal ID is occupied. Nothing was restored.");
+      if (await this.store.db.prepare("SELECT 1 FROM goals WHERE id=?").get(snapshot.epic.id))
+        throw new Error("The original epic ID is occupied. Nothing was restored.");
       for (const { task } of snapshot.tasks)
         if (await this.store.db.prepare("SELECT 1 FROM tasks WHERE id=?").get(task.id))
           throw new Error("An original task ID is occupied. Nothing was restored.");
-      for (const id of snapshot.goal.projectIds) await this.store.project(id);
-      await this.goals.restoreAssistantDeletedGoal(snapshot.goal);
+      for (const id of snapshot.epic.projectIds) await this.store.project(id);
+      await this.epics.restoreAssistantDeletedEpic(snapshot.epic);
       for (const { task } of snapshot.tasks)
-        await this.tasks.restoreAssistantDeletedTask(task, snapshot.goal.id);
+        await this.tasks.restoreAssistantDeletedTask(task, snapshot.epic.id);
       await commit();
       await this.put({
         ...record,
         state: "restored",
         message:
-          "The exact goal/task metadata was restored quiescent. No session, worker, merge or delivery was started.",
+          "The exact epic/task metadata was restored quiescent. No session, worker, merge or delivery was started.",
       });
     }, "critical");
     return true;

@@ -7,7 +7,7 @@ import { type ComponentProps, type ReactNode, useMemo, useState } from "react";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import type { TaskCard } from "./TaskBoardCard";
 import { TaskBoardColumn } from "./TaskBoardColumn";
-import type { BoardGoal } from "../model/goalClient";
+import type { BoardEpic } from "../model/epicClient";
 import { epicColumn } from "../model/taskGroups";
 import { columnLabel } from "../model/taskColumnLabel";
 import { createTaskBoardDrag, taskCardKey, useTaskBoardDrag } from "./taskBoardDrag";
@@ -39,8 +39,8 @@ export function TaskBoardColumns({
   renderEpic,
 }: {
   /** Epics listed on the board, each as a card in the column of its own state. */
-  epics?: readonly BoardGoal[];
-  renderEpic?: (goal: BoardGoal) => ReactNode;
+  epics?: readonly BoardEpic[];
+  renderEpic?: (epic: BoardEpic) => ReactNode;
   tasks: BoardTask[];
   visibleTasks: BoardTask[];
   columns: ReadonlyMap<TaskColumn, BoardTask[]>;
@@ -54,7 +54,7 @@ export function TaskBoardColumns({
   openingSessions: ReadonlySet<string>;
   taskContext: (task: BoardTask) => {
     project: string;
-    goal?: string;
+    epic?: string;
     waitingFor: string[];
     helperFailure?: string;
   };
@@ -86,7 +86,7 @@ export function TaskBoardColumns({
   const epicColumns = useMemo(
     () =>
       new Map(
-        TASK_COLUMNS.map((status) => [status, epics.filter((goal) => epicColumn(goal) === status)]),
+        TASK_COLUMNS.map((status) => [status, epics.filter((epic) => epicColumn(epic) === status)]),
       ),
     [epics],
   );

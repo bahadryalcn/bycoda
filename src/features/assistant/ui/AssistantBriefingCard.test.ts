@@ -56,7 +56,7 @@ const props = () => ({
   onOpenNotes: vi.fn(),
   onSetupVoice: vi.fn(),
   onOpenSession: vi.fn(),
-  onOpenGoal: vi.fn(),
+  onOpenEpic: vi.fn(),
   onChooseLanguage: vi.fn(),
 });
 async function render(input = props()) {
@@ -77,7 +77,7 @@ it("filters fresh approval sources and refuses navigation when the selected proj
   const target = {
     kind: "goal",
     environmentId: "host",
-    goalId: "goal",
+    epicId: "goal",
     jobId: "job",
     projectId: "visible",
     title: "Visible approval",
@@ -94,20 +94,20 @@ it("filters fresh approval sources and refuses navigation when the selected proj
     [visibleJob],
     expect.objectContaining({ environmentId: "host" }),
   );
-  expect(p.onOpenGoal).not.toHaveBeenCalled();
+  expect(p.onOpenEpic).not.toHaveBeenCalled();
   expect(container.textContent).not.toContain("Visible approval");
 });
 it("lists multiple approval targets without opening either and uses shared pane dividers", async () => {
   const target = {
     kind: "goal",
     environmentId: "host",
-    goalId: "goal",
+    epicId: "goal",
     jobId: "job",
     projectId: "project",
     title: "First approval",
   };
   ports.find.mockResolvedValue({
-    targets: [target, { ...target, goalId: "goal-2", title: "Second approval" }],
+    targets: [target, { ...target, epicId: "epic-2", title: "Second approval" }],
     unavailable: 0,
   });
   const p = await render();
@@ -116,7 +116,7 @@ it("lists multiple approval targets without opening either and uses shared pane 
   expect(list?.children).toHaveLength(2);
   expect(list?.textContent).toContain("First approval");
   expect(list?.textContent).toContain("Second approval");
-  expect(p.onOpenGoal).not.toHaveBeenCalled();
+  expect(p.onOpenEpic).not.toHaveBeenCalled();
 });
 it("starts output only after Listen and exposes an actual cancellable Stop while it plays", async () => {
   let signal: AbortSignal | undefined;
@@ -172,8 +172,8 @@ it("does not navigate after the owner leaves the card while approval discovery i
   const p = await render();
   await click("Go to approvals");
   await act(async () => root.render(null));
-  await act(async () => release({ targets: [{ kind: "goal", goalId: "goal" }], unavailable: 0 }));
-  expect(p.onOpenGoal).not.toHaveBeenCalled();
+  await act(async () => release({ targets: [{ kind: "goal", epicId: "goal" }], unavailable: 0 }));
+  expect(p.onOpenEpic).not.toHaveBeenCalled();
   expect(p.onOpenSession).not.toHaveBeenCalled();
 });
 it("keeps audio failure and explicit retry on the initiating card", async () => {

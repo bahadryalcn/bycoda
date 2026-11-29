@@ -38,6 +38,11 @@ export class AgentMessageStore {
     return structuredClone(await this.load());
   }
 
+  /** The cached receipts without a copy, for scans that change nothing; `save` replaces it. */
+  async peek(): Promise<ReadonlyArray<Readonly<AgentMessage>>> {
+    return await this.load();
+  }
+
   async forTarget(sessionId: string, projectId: string): Promise<AgentMessage[]> {
     const messages = await this.load();
     return structuredClone(

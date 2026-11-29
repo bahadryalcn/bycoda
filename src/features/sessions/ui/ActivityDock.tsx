@@ -187,7 +187,7 @@ export const ActivityDock = memo(function ActivityDock({
     !backgroundAgents;
 
   return (
-    <div ref={root}>
+    <div ref={root} className="activity-dock-root">
       {discovery.error ? (
         <InlineError details={discovery.error} retry={{ onRetry: discovery.retry }}>
           {t("Could not load background work.")}
@@ -411,7 +411,7 @@ function DockBody({
         </div>
       </Text>
       {open ? (
-        <div id={listId}>
+        <div id={listId} className="flex min-h-0 flex-col">
           <Divider inset="md" decorative />
           <div
             ref={lockList}

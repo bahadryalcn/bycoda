@@ -87,7 +87,7 @@ export type SprintTaskSnapshot = {
   title: string;
   status: TaskStatus;
   updatedAt: number;
-  goalId?: string;
+  epicId?: string;
   /** The sprint the task was created for; applied once when it has no planning yet. */
   sprintIntent?: { environmentId: string; sprintId: string; storyPoints?: number };
 };
@@ -97,13 +97,13 @@ export type SprintIntentFailure = SprintTaskRef & {
   sprintId: string;
   reason: SprintIntentFailureReason;
 };
-export type SprintGoalContext = {
+export type SprintEpicContext = {
   environmentId: string;
-  goalId: string;
+  epicId: string;
   sprintId: string | null;
   revision: number;
 };
-export type SprintGoalContextInput = Omit<SprintGoalContext, "revision"> & SprintCommand;
+export type SprintEpicContextInput = Omit<SprintEpicContext, "revision"> & SprintCommand;
 export type SprintSourceEvent = {
   sequence: number;
   projectId: string;
@@ -168,6 +168,6 @@ export type SprintBoard = {
   sprints: HostSprint[];
   planning: SprintPlanItem[];
   sources: SprintSourceState[];
-  contexts?: SprintGoalContext[];
+  contexts?: SprintEpicContext[];
   intentFailures?: SprintIntentFailure[];
 };

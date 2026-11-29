@@ -16,6 +16,7 @@ export function LiveStreamPanel() {
     return status.isError ? (
       <FailureState
         context="page"
+        illustration="load-failed"
         title={t("Could not load live streaming")}
         error={status.error}
         onRetry={async () => {

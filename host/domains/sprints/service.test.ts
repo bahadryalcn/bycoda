@@ -48,7 +48,7 @@ async function fixture() {
     title: "Keep task objective",
     status: "todo" as const,
     updatedAt: 1000,
-    goalId: "goal",
+    epicId: "goal",
   };
   const taskKey = JSON.stringify(["pc", "a", "child"]);
   async function ingest(caughtUp = true) {
@@ -351,22 +351,22 @@ describe("paired sprint domain", () => {
     expect((await f.rows("sprint_receipts")).map((row) => row.id)).not.toContain("start");
   });
 
-  it("keeps goal contexts scoped and automatically plans only matching source children", async () => {
+  it("keeps epic contexts scoped and automatically plans only matching source children", async () => {
     const f = await fixture();
     await f.service.create({ input: f.input }, f.context);
-    const context = await f.service.setGoalContext(
+    const context = await f.service.setEpicContext(
       {
         input: {
           environmentId: "pc",
-          goalId: "goal",
+          epicId: "goal",
           sprintId: "one",
           expectedRevision: 0,
-          requestId: "goal-context",
+          requestId: "epic-context",
         },
       },
       f.context,
     );
-    expect(dto.SprintGoalContextSchema.safeParse(context).success).toBe(true);
+    expect(dto.SprintEpicContextSchema.safeParse(context).success).toBe(true);
     await f.service.ingest(
       {
         input: {
@@ -374,7 +374,7 @@ describe("paired sprint domain", () => {
           cursor: 0,
           snapshot: {
             cursor: 0,
-            tasks: [f.task, { ...f.task, id: "other", goalId: "other-goal" }],
+            tasks: [f.task, { ...f.task, id: "other", epicId: "other-epic" }],
           },
           visibleProjectIds: ["a"],
         },
@@ -393,11 +393,11 @@ describe("paired sprint domain", () => {
       },
     ]);
     await expect(
-      f.service.setGoalContext(
+      f.service.setEpicContext(
         {
           input: {
             environmentId: "pc",
-            goalId: "goal",
+            epicId: "goal",
             sprintId: null,
             expectedRevision: 0,
             requestId: "stale-context",

@@ -166,8 +166,8 @@ async function supervised(f: Awaited<ReturnType<typeof setup>>) {
         ]),
       ).values(),
     ],
-    createGoal: async () => ({ goalId: "assistant-fixture" }),
-    goalStatus: async () => ({
+    createEpic: async () => ({ epicId: "assistant-fixture" }),
+    epicStatus: async () => ({
       status: "running",
       taskIds: ["worker"],
       sessionIds: [f.id],
@@ -253,7 +253,7 @@ async function supervised(f: Awaited<ReturnType<typeof setup>>) {
   };
 }
 
-it("supervises a secondary project's actual canonical worker and refuses array-only or changed goal/task grants", async () => {
+it("supervises a secondary project's actual canonical worker and refuses array-only or changed epic/task grants", async () => {
   const f = await setup(true),
     s = await supervised(f),
     current = await f.store.session(f.id);
@@ -293,7 +293,7 @@ it("supervises a secondary project's actual canonical worker and refuses array-o
   ).not.toHaveProperty("assistantFollowups");
   f.turns[1].finish();
   await f.engine.waitForRun(f.id, (await f.store.session(f.id)).runId);
-  // Removing the secondary project from the real Goal cannot be compensated
+  // Removing the secondary project from the real Epic cannot be compensated
   // by the saved AssistantJob.projectIds convenience array.
   await f.store.db
     .prepare("UPDATE goals SET value=json_set(value,'$.projectIds',json(?)) WHERE id=?")
@@ -302,7 +302,7 @@ it("supervises a secondary project's actual canonical worker and refuses array-o
     "complete project scope",
   );
   await expect(
-    s.managed.request({ ...s.command, requestId: "changed-goal" }, { kind: "chief", id: "chief" }),
+    s.managed.request({ ...s.command, requestId: "changed-epic" }, { kind: "chief", id: "chief" }),
   ).rejects.toThrow("complete project scope");
   expect(f.turns).toHaveLength(2);
   await f.store.db
@@ -312,26 +312,26 @@ it("supervises a secondary project's actual canonical worker and refuses array-o
     .prepare("UPDATE tasks SET value=json_set(value,'$.projectId',?) WHERE id='worker'")
     .run(f.project.id);
   await expect(f.store.markAssistantManagedSession(f.id, s.job.id)).rejects.toThrow(
-    "canonical goal/task",
+    "canonical epic/task",
   );
   await expect(
     s.managed.request(
       { ...s.command, requestId: "wrong-task-project" },
       { kind: "chief", id: "chief" },
     ),
-  ).rejects.toThrow("canonical goal/task");
+  ).rejects.toThrow("canonical epic/task");
   await f.store.db
     .prepare("UPDATE tasks SET value=json_set(value,'$.projectId',?) WHERE id='worker'")
     .run(f.workerProject.id);
   await f.store.db
-    .prepare("UPDATE tasks SET value=json_set(value,'$.goalId','another-goal') WHERE id='worker'")
+    .prepare("UPDATE tasks SET value=json_set(value,'$.goalId','another-epic') WHERE id='worker'")
     .run();
   await expect(f.store.markAssistantManagedSession(f.id, s.job.id)).rejects.toThrow(
-    "canonical goal/task",
+    "canonical epic/task",
   );
   await expect(
     s.managed.request({ ...s.command, requestId: "changed-task" }, { kind: "chief", id: "chief" }),
-  ).rejects.toThrow("canonical goal/task");
+  ).rejects.toThrow("canonical epic/task");
   expect(f.turns).toHaveLength(2);
 });
 
@@ -556,7 +556,7 @@ it("continues the real task in fresh provider history while retaining its transc
   await f.engine.waitForRun(f.id, receipt.runId);
 });
 
-it("refuses owner drafts, model changes and paused goals without rotating provider history", async () => {
+it("refuses owner drafts, model changes and paused epics without rotating provider history", async () => {
   const f = await setup();
   const original = await f.store.session(f.id);
   await f.save({
@@ -573,9 +573,9 @@ it("refuses owner drafts, model changes and paused goals without rotating provid
   expect((await f.store.session(f.id)).session.blocks.at(-1)?.text).toBe("Owner unsent draft");
   expect(f.provider.stop).not.toHaveBeenCalled();
   await f.save(original);
-  await f.tasks.setGoalPaused("assistant-job", true);
+  await f.tasks.setEpicPaused("assistant-job", true);
   await expect(f.tasks.continueManagedSession(f.input)).rejects.toThrow("paused");
-  await f.tasks.setGoalPaused("assistant-job", false);
+  await f.tasks.setEpicPaused("assistant-job", false);
   await f.save({ ...original, session: { ...original.session, model: "changed-model" } });
   await expect(f.tasks.continueManagedSession(f.input)).rejects.toThrow("model");
   expect(f.turns).toHaveLength(1);
@@ -651,8 +651,8 @@ it("routes the high-context assistant nudge through the real task and engine onc
   const f = await setup();
   const assistant = new HostAssistant(f.store, {
     listProjects: async () => [{ id: f.project.id, path: f.source.executionCwd, name: "Project" }],
-    createGoal: async () => ({ goalId: "assistant-job" }),
-    goalStatus: async () => ({
+    createEpic: async () => ({ epicId: "assistant-job" }),
+    epicStatus: async () => ({
       status: "running",
       taskIds: ["worker"],
       sessionIds: [f.id],
@@ -695,7 +695,7 @@ it("routes the high-context assistant nudge through the real task and engine onc
     )
   ).job!;
   // The actual service derives its own ID; bind the fixture task and job relation
-  // exactly as the production goal-status projection does.
+  // exactly as the production epic-status projection does.
   await f.store.db
     .prepare(
       "UPDATE assistant_jobs SET value=json_set(value,'$.goalId',?,'$.sessionIds',json(?),'$.taskIds',json(?),'$.status','running') WHERE id=?",

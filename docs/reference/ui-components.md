@@ -77,7 +77,7 @@ Parts: FieldControl
 | [Select](../../src/shared/ui/Select.tsx) | Pick one option from a short fixed list in a form or toolbar. | Long or searchable lists: SearchableSelect. Free entry with suggestions: Combobox. `hideLabel` only in toolbars and compact filters that supply their own context. |  |
 | [SelectTrigger](../../src/shared/ui/Select.tsx) | A custom select-like trigger whose owner provides the popup and selection state. | A complete short exclusive-choice field: Select. Searchable choices: SearchableSelect. |  |
 | [Switch](../../src/shared/ui/Switch.tsx) | A setting that takes effect the moment it flips (preferences, enable/disable a feature). | Choice committed with a form Save, or a selection among items: Checkbox. One of several modes: SegmentedControl or RadioGroup. |  |
-| [TargetChips](../../src/shared/ui/TargetChips.tsx) | The target row of a task, goal, steward or automation form. | A labelled field in a settings list: SearchableSelect with a Row. A single value picker outside a form: SearchableSelect. |  |
+| [TargetChips](../../src/shared/ui/TargetChips.tsx) | The target row of a task, epic, steward or automation form. | A labelled field in a settings list: SearchableSelect with a Row. A single value picker outside a form: SearchableSelect. |  |
 
 Parts: RadioTileGroup, SearchableSelectList
 
@@ -148,7 +148,7 @@ Parts: ModalPanel, NativePopupHost, Portal
 | [StatusBadge](../../src/shared/ui/Badge.tsx) | Run, job or check status in lists, rows and headers. | Any other tag or count: Badge. Dot-only indicator: StatusDot. |  |
 | [StatusDot](../../src/shared/ui/StatusDot.tsx) | Presence or status mark next to a row, tab or avatar (online, unread, pending approval). | Labeled status text: Badge or StatusBadge. Loading or progress: Spinner or Progress. Unsaved tab mark: TabDirtyDot. |  |
 | [StatusGlyph](../../src/shared/ui/Badge.tsx) | Add a status icon beside a workflow label that already provides the accessible status. | Standalone status indicators: StatusBadge supplies an accessible label and tone. |  |
-| [StatusText](../../src/shared/ui/StatusText.tsx) | The state of a run, job, goal, delivery or permission in a row, card or header. | A count, tag or filled label: Badge. Run/job/check status that needs a pill: StatusBadge. A bare dot: StatusDot. |  |
+| [StatusText](../../src/shared/ui/StatusText.tsx) | The state of a run, job, epic, delivery or permission in a row, card or header. | A count, tag or filled label: Badge. Run/job/check status that needs a pill: StatusBadge. A bare dot: StatusDot. |  |
 | [SurfaceLoading](../../src/shared/ui/SurfaceLoading.tsx) | Surface/page loading, including lazy editors and media. Optional heading, skeleton and slow-load recovery stay inside this surface. | Inline text loading: LoadingText. Control busy: Spinner or Button loading. Known-layout placeholder: Skeleton. Agent working: WorkingIndicator. |  |
 | [TabDirtyDot](../../src/shared/ui/TabLabel.tsx) | Mark a tab or editor title with unsaved edits. | Generic status marks: StatusDot. |  |
 | [Toast](../../src/shared/ui/ToastRegion.tsx) | Background or nonblocking event owned by a component: result, undo, retry, progress. | Save feedback next to its control: InlineMessage. Page or panel notice: Alert. Code with no component: useToast. A feature's own card: ToastSlot. |  |

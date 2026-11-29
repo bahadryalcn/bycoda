@@ -29,7 +29,7 @@ import { taskClientErrors } from "../model/taskClientErrors";
 import { parseTaskPreflightRequirements } from "../model/taskPreflight";
 import { resolveTaskTitle, TASK_TITLE_LIMIT } from "../model/taskTitle";
 import { runtimeModeLabel } from "../model/runtimeModeLabel";
-import { GoalConcurrencyOption } from "./GoalFormParts";
+import { EpicConcurrencyOption } from "./EpicFormParts";
 import { TaskModelChoiceLabel } from "./TaskModelChoiceLabel";
 import { WorkComposerProjects } from "./WorkComposerProjects";
 import { TaskBudgetControls } from "./TaskBudgetControls";
@@ -145,7 +145,7 @@ export function WorkComposer({
   const repeat = draft.when === "repeat";
   const plan = draft.shape === "plan";
   // A task edit keeps every option; an automation edit only what a repeat holds; an epic edit
-  // only what `goals.update` changes.
+  // only what `epics.update` changes.
   const taskOnly = !plan && !repeat;
   const epicEdit = Boolean(draft.epic);
   const planCwds = draft.planCwds ?? [];
@@ -559,7 +559,7 @@ export function WorkComposer({
                     </InlineMessage>
                   ) : null}
                   {epicEdit ? (
-                    <GoalConcurrencyOption
+                    <EpicConcurrencyOption
                       value={draft.plan.maxRunningTasks ?? 0}
                       onChange={(value) =>
                         onChange({ ...draft, plan: { ...draft.plan, maxRunningTasks: value || undefined } })
@@ -721,7 +721,7 @@ export function WorkComposer({
   );
 }
 
-/** An epic edit shows what was planned; `goals.update` cannot change it. */
+/** An epic edit shows what was planned; `epics.update` cannot change it. */
 function EpicEditHeader({ title, prompt }: { title: string; prompt: string }) {
   return (
     <>

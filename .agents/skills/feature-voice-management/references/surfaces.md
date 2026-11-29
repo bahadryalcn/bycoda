@@ -40,7 +40,7 @@ native/live-provider qualification are separate from browser fixture checks.
   planning and delivery review; destructive cleanup/publication stay owner-only.
 - `host/conversation/conversation-project-management.ts`: scoped project paths, organization
   contracts and bounded Git stash/pull inside `host/domains/git/service.ts` locks.
-- `host/conversation/conversation-thread-work-tools.ts`: real assistant-thread task/goal/
+- `host/conversation/conversation-thread-work-tools.ts`: real assistant-thread task/epic/
   automation routes, explicit execution settings and durable uncertain receipts.
 - `host/conversation/conversation-thread-crew-tools.ts`, `host/crews/crews.ts`: real-thread Crew
   reads and native-reviewed canonical controls, separate operation/run identities

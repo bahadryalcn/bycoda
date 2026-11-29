@@ -25,10 +25,13 @@ import {
 import {
   DECORATIVE_MOTION_DEFAULT,
   FOLLOW_SYSTEM_MOTION_DEFAULT,
+  PAUSE_BACKGROUNDS_UNFOCUSED_DEFAULT,
   saveDecorativeMotionEnabled,
   saveFollowSystemMotionEnabled,
+  savePauseBackgroundsUnfocused,
   useDecorativeMotionPreference,
   useFollowSystemMotionEnabled,
+  usePauseBackgroundsUnfocused,
   usePrefersReducedMotion,
 } from "../../../model/decorativeMotion";
 import { Group, Row, Toggle } from "../../../../../shared/ui/settings";
@@ -42,6 +45,7 @@ export function CrewStageCard() {
   const decorative = useDecorativeMotionPreference();
   const followSystem = useFollowSystemMotionEnabled();
   const reducedMotion = usePrefersReducedMotion();
+  const pauseUnfocused = usePauseBackgroundsUnfocused();
   const [visible, setVisible] = useStoredPreferenceState(
     loadCrewSceneEnabled,
     subscribeCrewSceneEnabled,
@@ -132,7 +136,8 @@ export function CrewStageCard() {
         modified={
           tabs !== TAB_ANIMATIONS_ENABLED_DEFAULT ||
           decorative !== DECORATIVE_MOTION_DEFAULT ||
-          followSystem !== FOLLOW_SYSTEM_MOTION_DEFAULT
+          followSystem !== FOLLOW_SYSTEM_MOTION_DEFAULT ||
+          pauseUnfocused !== PAUSE_BACKGROUNDS_UNFOCUSED_DEFAULT
         }
         resetLabel={t("Reset motion")}
         onReset={resetMotion}
@@ -161,6 +166,22 @@ export function CrewStageCard() {
             label={t("Decorative animations")}
             on={decorative}
             onChange={saveDecorativeMotionEnabled}
+          />
+        </Row>
+        <Row
+          id="pause-backgrounds-unfocused"
+          label={t("Pause backgrounds when unfocused")}
+          description={t(
+            "Animated chat and live backgrounds hold still while another app is in front.",
+          )}
+          disabled={!decorative}
+          disabledReason={t("Decorative animations are off.")}
+        >
+          <Toggle
+            label={t("Pause backgrounds when unfocused")}
+            on={pauseUnfocused}
+            onChange={savePauseBackgroundsUnfocused}
+            disabled={!decorative}
           />
         </Row>
         <Row

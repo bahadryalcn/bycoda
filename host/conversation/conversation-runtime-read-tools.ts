@@ -45,7 +45,7 @@ export function describeRuntimeReadConversationTool(action: string): string | un
   if (action === "host.limits.status")
     return "Read allowlisted host scheduler concurrency and today's aggregate agent-minute limits/usage. Machine-wide aggregate, not provider billing, quota or another project's task/session details. Does not change limits.";
   if (action === "models.pool.list")
-    return "List the owner's assistant model pool: rows with id, harness, model, effort setting, account and roles. Pass a row id as execution.poolRowId when creating tasks, goals or automations; models outside the pool are rejected. Voice and Room only; read-only.";
+    return "List the owner's assistant model pool: rows with id, harness, model, effort setting, account and roles. Pass a row id as execution.poolRowId when creating tasks, epics or automations; models outside the pool are rejected. Voice and Room only; read-only.";
   if (action === "shell.profiles")
     return "Discover the host's installed command-shell profiles and default/chosen IDs. Returns shell metadata, not environment variables or profile contents; does not select a shell or execute a command.";
   if (action.startsWith("attachments."))

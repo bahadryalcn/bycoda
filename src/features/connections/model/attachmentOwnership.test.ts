@@ -4,53 +4,80 @@ import {
   AttachmentOwnership,
   attachmentOwnerId,
   attachmentOwnershipScope,
+  attachmentOwnershipSourceNames,
   retireClosedAttachmentOwners,
 } from "./attachmentOwnership";
+import {
+  createMemoryDurableStore,
+  DurableStoreConflictError,
+  type DurableClientStore,
+} from "./durableClientStore";
 const windows = vi.hoisted(() => ({ label: "main", live: ["main"] }));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({ label: windows.label }),
   getAllWindows: async () => windows.live.map((label) => ({ label })),
 }));
+let store: DurableClientStore;
+const ownership = (
+  ownerId: string,
+  scope: string,
+  request: ConstructorParameters<typeof AttachmentOwnership>[2],
+  target: DurableClientStore = store,
+) => new AttachmentOwnership(ownerId, scope, request, target);
+const ownedScope = (
+  machine: string,
+  owner: string,
+  request: Parameters<typeof attachmentOwnershipScope>[3],
+) => attachmentOwnershipScope(machine, "host", owner, request, store);
+/** A store whose writes fail on demand, to prove a failed save never authorizes a release. */
+function failingStore(inner: DurableClientStore) {
+  const control = { fail: false };
+  const wrapped: DurableClientStore = {
+    read: (key) => inner.read(key),
+    list: (prefix) => inner.list(prefix),
+    write: (key, value, version) => {
+      if (control.fail) return Promise.reject(new Error("quota"));
+      return inner.write(key, value, version);
+    },
+  };
+  return { control, wrapped };
+}
 beforeEach(() => {
-  localStorage.clear();
+  store = createMemoryDurableStore();
   windows.label = "main";
   windows.live = ["main"];
 });
 it("drops an idle empty scope from memory and reloads its ledger for the next caller", async () => {
   const request = vi.fn(async () => ({ claims: [] }));
-  const holder = attachmentOwnershipScope("machine-evict", "host", "owner-evict", request);
+  const holder = ownedScope("machine-evict", "owner-evict", request);
   await holder.retry();
-  const reopened = attachmentOwnershipScope("machine-evict", "host", "owner-evict", request);
+  const reopened = ownedScope("machine-evict", "owner-evict", request);
   expect(reopened).not.toBe(holder);
   await holder.acquire("draft", ["file"]);
   // The old holder still writes through the shared ledger, so the new instance sees its claim.
-  expect(reopened.claimId("file")).toBe(holder.claimId("file"));
-  expect(reopened.claimId("file")).toBeDefined();
+  expect(await reopened.claimId("file")).toBe(await holder.claimId("file"));
+  expect(await reopened.claimId("file")).toBeDefined();
 });
 it("keeps a scope whose upload job is still active", async () => {
   const request = vi.fn(async () => ({ claims: [] }));
-  const scope = attachmentOwnershipScope("machine-active-job", "host", "owner-active-job", request);
+  const scope = ownedScope("machine-active-job", "owner-active-job", request);
   scope.beginJob("submit:turn");
   await scope.retry();
-  expect(attachmentOwnershipScope("machine-active-job", "host", "owner-active-job", request)).toBe(
-    scope,
-  );
+  expect(ownedScope("machine-active-job", "owner-active-job", request)).toBe(scope);
   scope.finishJob("submit:turn");
   await scope.retry();
-  expect(
-    attachmentOwnershipScope("machine-active-job", "host", "owner-active-job", request),
-  ).not.toBe(scope);
+  expect(ownedScope("machine-active-job", "owner-active-job", request)).not.toBe(scope);
 });
 it("keeps a scope that still holds references", async () => {
   const request = vi.fn(async () => ({ claims: [] }));
-  const scope = attachmentOwnershipScope("machine-held", "host", "owner-held", request);
+  const scope = ownedScope("machine-held", "owner-held", request);
   await scope.acquire("draft", ["file"]);
   await scope.retry();
-  expect(attachmentOwnershipScope("machine-held", "host", "owner-held", request)).toBe(scope);
+  expect(ownedScope("machine-held", "owner-held", request)).toBe(scope);
 });
 it("retains shared IDs until all durable draft and queue sources are removed", async () => {
   const request = vi.fn(async () => ({ claims: [] }));
-  const scope = new AttachmentOwnership("owner", "host", request);
+  const scope = ownership("owner", "host", request);
   await scope.acquire("draft", ["file"]);
   await scope.retain("queue", ["file"]);
   await scope.replaceDurable("draft", []);
@@ -65,11 +92,11 @@ it("persists release intent and retries it after a process restart", async () =>
   const request = vi.fn(async (method: string) => {
     if (method === "attachments.release") throw new Error("offline");
   });
-  const scope = new AttachmentOwnership("owner", "offline", request);
+  const scope = ownership("owner", "offline", request);
   await scope.acquire("draft", ["file"]);
   await expect(scope.replaceDurable("draft", [])).rejects.toThrow("offline");
   const reconnected = vi.fn(async () => ({ claims: [] }));
-  await new AttachmentOwnership("owner", "offline", reconnected).retry();
+  await ownership("owner", "offline", reconnected).retry();
   expect(reconnected).toHaveBeenCalledWith(
     "attachments.release",
     expect.objectContaining({ ids: ["file"] }),
@@ -80,13 +107,13 @@ it("reacquires a new generation while preserving retry of an uncertain old relea
   const request = vi.fn(async (method: string) => {
     if (offline && method === "attachments.release") throw new Error("offline");
   });
-  const scope = new AttachmentOwnership("owner", "generation", request);
+  const scope = ownership("owner", "generation", request);
   await scope.acquire("draft", ["file"]);
-  const old = scope.claimId("file");
+  const old = await scope.claimId("file");
   offline = true;
   await expect(scope.replaceDurable("draft", [])).rejects.toThrow();
   await scope.acquire("draft", ["file"]);
-  expect(scope.claimId("file")).not.toBe(old);
+  expect(await scope.claimId("file")).not.toBe(old);
   offline = false;
   await scope.retry();
   expect(request).toHaveBeenLastCalledWith("attachments.release", {
@@ -99,7 +126,7 @@ it("reacquires a new generation while preserving retry of an uncertain old relea
 });
 it("does not release active upload jobs or release merely on abort", async () => {
   const request = vi.fn(async () => ({ claims: [] }));
-  const scope = new AttachmentOwnership("owner", "active", request);
+  const scope = ownership("owner", "active", request);
   scope.beginJob("submit:turn");
   await scope.acquire("submit:turn", ["file"]);
   await scope.reconcileDurable({});
@@ -112,12 +139,8 @@ it("does not release active upload jobs or release merely on abort", async () =>
 it("reconciles a claimed saved draft after restart without leaking its old upload source", async () => {
   const request = vi.fn(async () => ({ claims: [] }));
   const owner = attachmentOwnerId("composer", "saved-shell");
-  await new AttachmentOwnership(owner, "restart", request).acquire("submit:old-job", ["file"]);
-  const restored = new AttachmentOwnership(
-    attachmentOwnerId("composer", "saved-shell"),
-    "restart",
-    request,
-  );
+  await ownership(owner, "restart", request).acquire("submit:old-job", ["file"]);
+  const restored = ownership(attachmentOwnerId("composer", "saved-shell"), "restart", request);
   await restored.reconcileDurable({ draft: ["file"] });
   expect(request.mock.calls.filter(([method]) => method === "attachments.release")).toHaveLength(0);
   await restored.reconcileDurable({ draft: [] });
@@ -127,24 +150,77 @@ it("reconciles a claimed saved draft after restart without leaking its old uploa
   );
 });
 it("does not release if durable outbox persistence fails", async () => {
-  let fail = false;
-  const storage = {
-    getItem: localStorage.getItem.bind(localStorage),
-    setItem: (key: string, value: string) => {
-      if (fail) throw new Error("quota");
-      localStorage.setItem(key, value);
-    },
-  };
+  const { control, wrapped } = failingStore(store);
   const request = vi.fn(async () => ({ claims: [] }));
-  const scope = new AttachmentOwnership("owner", "quota", request, storage);
+  const scope = ownership("owner", "quota", request, wrapped);
   await scope.acquire("draft", ["file"]);
-  fail = true;
+  control.fail = true;
   await expect(scope.replaceDurable("draft", [])).rejects.toThrow("quota");
   expect(request).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls.filter(([method]) => method === "attachments.release")).toHaveLength(0);
+});
+it("never releases when the release intent write loses a conflict", async () => {
+  const request = vi.fn(async () => ({ claims: [] }));
+  const first = ownership("owner", "conflict", request);
+  await first.acquire("draft", ["file"]);
+  const write = store.write.bind(store);
+  let raced = false;
+  store.write = async (key, value, version) => {
+    if (!raced) {
+      raced = true;
+      // A concurrent writer (another window) lands between this operation's read and its CAS write.
+      const winner = (await store.read<{ sources: Record<string, string[]> }>(key))!;
+      await write(
+        key,
+        { ...winner.value, sources: { ...winner.value.sources, other: ["other-file"] } },
+        winner.version,
+      );
+    }
+    return write(key, value, version);
+  };
+  await expect(first.replaceDurable("draft", [])).rejects.toBeInstanceOf(DurableStoreConflictError);
+  expect(request.mock.calls.filter(([method]) => method === "attachments.release")).toHaveLength(0);
+  // The next operation re-reads the winner's ledger and succeeds.
+  await first.replaceDurable("draft", []);
+  expect(await first.sourceNames()).toEqual(["other"]);
+  expect(request.mock.calls.filter(([method]) => method === "attachments.release")).toHaveLength(1);
+});
+it("deletes the ledger key once it is empty", async () => {
+  const request = vi.fn(async () => ({ claims: [] }));
+  const scope = ownership("owner", "empty", request);
+  await scope.acquire("draft", ["file"]);
+  expect(await store.list("")).toHaveLength(1);
+  await scope.replaceDurable("draft", []);
+  expect(request).toHaveBeenLastCalledWith(
+    "attachments.release",
+    expect.objectContaining({ ids: ["file"] }),
+  );
+  expect(await store.list("")).toHaveLength(0);
+});
+it("resolves a cache generation even when the durable write rejects", async () => {
+  const { control, wrapped } = failingStore(store);
+  control.fail = true;
+  const scope = ownership("owner", "cache-offline", async () => {}, wrapped);
+  const generation = await scope.cacheClaimId();
+  expect(generation).toEqual(expect.any(String));
+  expect(await scope.cacheClaimId()).toBe(generation);
+});
+it("performs no store writes for attachment-free queue snapshots and keeps one generation", async () => {
+  const write = vi.spyOn(store, "write");
+  const scope = ownership("owner", "no-attachments", async () => {});
+  const first = await scope.cacheClaimId();
+  await scope.adoptClaimed("cache", [], first);
+  const second = await scope.cacheClaimId();
+  await scope.adoptClaimed("cache", [], second);
+  expect(second).toBe(first);
+  expect(write).not.toHaveBeenCalled();
+  // The first snapshot with attachments persists the generation it adopted.
+  await scope.adoptClaimed("cache", ["file"], second);
+  expect(await scope.cacheClaimId()).toBe(first);
 });
 it("batches claims and releases at the protocol limit", async () => {
   const request = vi.fn(async () => ({ claims: [] }));
-  const scope = new AttachmentOwnership("owner", "batch", request);
+  const scope = ownership("owner", "batch", request);
   await scope.acquire(
     "draft",
     Array.from({ length: 45 }, (_, index) => `id-${index}`),
@@ -156,26 +232,19 @@ it("batches claims and releases at the protocol limit", async () => {
 });
 it("acquires surviving references before retiring a closed window, preserving live other owners", async () => {
   const request = vi.fn(async () => ({ claims: [] }));
-  const old = attachmentOwnershipScope(
+  const old = ownedScope("machine-retire", JSON.stringify(["composer", "shell", "closed"]), request);
+  const other = ownedScope(
     "machine-retire",
-    "host",
-    JSON.stringify(["composer", "shell", "closed"]),
-    request,
-  );
-  const other = attachmentOwnershipScope(
-    "machine-retire",
-    "host",
     JSON.stringify(["composer", "shell", "other"]),
     request,
   );
   await old.acquire("draft", ["file"]);
   await other.acquire("draft", ["file"]);
   windows.live = ["main", "other"];
-  const current = attachmentOwnershipScope(
-    "machine-retire",
-    "host",
-    attachmentOwnerId("composer", "shell"),
-    request,
+  const current = ownedScope("machine-retire", attachmentOwnerId("composer", "shell"), request);
+  // The retiring ledger is found through the store listing, not an in-memory registry.
+  expect(await attachmentOwnershipSourceNames("machine-retire", "host", current.ownerId, store)).toEqual(
+    ["draft"],
   );
   await retireClosedAttachmentOwners(
     "machine-retire",
@@ -183,6 +252,7 @@ it("acquires surviving references before retiring a closed window, preserving li
     current,
     { draft: ["file"] },
     request,
+    store,
   );
   const calls = request.mock.calls as unknown as Array<[string, { ownerId?: string }]>;
   const inventory = calls.findIndex(
@@ -199,6 +269,8 @@ it("acquires surviving references before retiring a closed window, preserving li
   const releases = request.mock.calls.filter(([method]) => method === "attachments.release");
   expect(releases).toHaveLength(1);
   expect(releases[0][1]).toEqual(expect.objectContaining({ ownerId: old.ownerId }));
+  // The retired owner's emptied ledger is deleted; the other live owner's and the current one's remain.
+  expect(await store.list("")).toHaveLength(2);
 });
 it("rotates a queue snapshot generation before a fresh get while an old release is delayed", async () => {
   let finish!: () => void;
@@ -208,18 +280,18 @@ it("rotates a queue snapshot generation before a fresh get while an old release 
         finish = resolve;
       });
   });
-  const scope = new AttachmentOwnership("owner", "queue-generation", request);
-  const old = scope.cacheClaimId();
+  const scope = ownership("owner", "queue-generation", request);
+  const old = await scope.cacheClaimId();
   await scope.adoptClaimed("cache", ["file"], old);
   const releasing = scope.replaceDurable("cache", []);
   await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
-  const fresh = scope.cacheClaimId();
+  const fresh = await scope.cacheClaimId();
   expect(fresh).not.toBe(old);
   const adopted = scope.adoptClaimed("cache", ["file"], fresh);
   finish();
   await releasing;
   await adopted;
-  expect(scope.claimId("file")).toBe(fresh);
+  expect(await scope.claimId("file")).toBe(fresh);
   expect(request).toHaveBeenCalledWith("attachments.release", {
     ownerId: "owner",
     claimId: old,
@@ -227,12 +299,12 @@ it("rotates a queue snapshot generation before a fresh get while an old release 
   });
 });
 it("repairs a host claim created before a lost queue response was adopted locally", async () => {
-  const old = new AttachmentOwnership("owner", "lost-response", async () => {});
-  const claimId = old.cacheClaimId();
+  const old = ownership("owner", "lost-response", async () => {});
+  const claimId = await old.cacheClaimId();
   const request = vi.fn(async (method: string) =>
     method === "attachments.claims" ? { claims: [{ id: "orphan", claimId }] } : {},
   );
-  const restored = new AttachmentOwnership("owner", "lost-response", request);
+  const restored = ownership("owner", "lost-response", request);
   await restored.reconcileDurable({});
   expect(request).toHaveBeenLastCalledWith("attachments.release", {
     ownerId: "owner",
@@ -246,7 +318,7 @@ it("reclaims referenced bytes before retiring a phantom older generation", async
       ? { claims: [{ id: "retained", claimId: "unknown-old-generation" }] }
       : {},
   );
-  const scope = new AttachmentOwnership("owner", "repair-live", request);
+  const scope = ownership("owner", "repair-live", request);
   await scope.reconcileDurable({ draft: ["retained"] });
   expect(request.mock.calls.map(([method]) => method)).toEqual([
     "attachments.claim",
@@ -274,7 +346,7 @@ it("pages through host claims and bounds orphan releases to twenty IDs", async (
         }
       : { claims: [{ id: "last", claimId: "old" }] };
   });
-  await new AttachmentOwnership("owner", "paged", request).reconcileDurable({});
+  await ownership("owner", "paged", request).reconcileDurable({});
   const releases = request.mock.calls.filter(([method]) => method === "attachments.release");
   expect(pages).toBe(2);
   expect(releases).toHaveLength(11);

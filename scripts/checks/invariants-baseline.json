@@ -1614,7 +1614,7 @@
       "bycoda/effect-names-its-sync": 4,
       "jsx-a11y/no-static-element-interactions": 1
     },
-    "src/features/sessions/ui/SessionProviderGoal.tsx": {
+    "src/features/sessions/ui/SessionProviderEpic.tsx": {
       "bycoda/transcript-row-trigger": 1
     },
     "src/features/sessions/ui/SessionReview.tsx": {
@@ -2101,7 +2101,7 @@
     "src/features/tasks/ui/BackgroundSessionDialog.tsx": {
       "bycoda/effect-names-its-sync": 1
     },
-    "src/features/tasks/ui/GoalSection.tsx": {
+    "src/features/tasks/ui/EpicSection.tsx": {
       "bycoda/effect-names-its-sync": 1
     },
     "src/features/tasks/ui/SprintReports.tsx": {

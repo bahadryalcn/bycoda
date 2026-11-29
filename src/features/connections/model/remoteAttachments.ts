@@ -54,7 +54,10 @@ export async function uploadRemoteAttachments(
       const indexInBatch = next++;
       const file = attachments[indexInBatch]!;
       const owner = options.ownership
-        ? { ownerId: options.ownership.ownerId, claimId: options.ownership.claimId(file.id) }
+        ? {
+            ownerId: options.ownership.ownerId,
+            claimId: await options.ownership.claimId(file.id),
+          }
         : {};
       const question =
         options.questionSessionId === undefined

@@ -53,8 +53,8 @@ const actions = new Set([
   "tasks.start",
   "tasks.retry",
   "tasks.review.recheck",
-  "goals.create",
-  "goals.replan",
+  "epics.create",
+  "epics.replan",
   "automations.create",
   "automations.resume",
   "automations.update",
@@ -80,7 +80,7 @@ export class RoomAutomationChildren {
     private readonly services: () => Pick<
       ServerBindings,
       | "tasks"
-      | "goals"
+      | "epics"
       | "automations"
       | "engine"
       | "terminals"
@@ -232,13 +232,13 @@ export class RoomAutomationChildren {
       ? workKind(draft as WorkDraft)
       : call.action.startsWith("tasks.") || call.action.startsWith("crews.")
         ? "task"
-        : call.action.startsWith("goals.")
+        : call.action.startsWith("epics.")
           ? "goal"
           : call.action === "automations.runNow"
             ? "automation-run"
             : "automation";
     const created = call.action.endsWith(".create") || call.action === "crews.start" || composed;
-    const field = kind === "task" ? "taskId" : kind === "goal" ? "goalId" : "automationId";
+    const field = kind === "task" ? "taskId" : kind === "goal" ? "epicId" : "automationId";
     let id =
       call.action === "crews.start"
         ? `crew-${call.requestId}`
@@ -449,14 +449,14 @@ export class RoomAutomationChildren {
           child.workInvocationId !== task.workInvocationId)
       )
         continue;
-      if (child.kind === "goal" && task.goalId === child.id) {
-        const goal = await this.readEntity("goal", child.id);
+      if (child.kind === "goal" && task.epicId === child.id) {
+        const epic = await this.readEntity("goal", child.id);
         matches =
-          !!goal &&
-          goal.createdAt === child.createdAt &&
-          goal.plannerRequestId === child.plannerRequestId &&
-          Array.isArray(goal.taskIds) &&
-          goal.taskIds.includes(task.id);
+          !!epic &&
+          epic.createdAt === child.createdAt &&
+          epic.plannerRequestId === child.plannerRequestId &&
+          Array.isArray(epic.taskIds) &&
+          epic.taskIds.includes(task.id);
       }
       if (
         (child.kind === "automation" || child.kind === "automation-run") &&
@@ -527,7 +527,7 @@ export class RoomAutomationChildren {
     }
     return true;
   }
-  async goalAllowed(id: string): Promise<boolean> {
+  async epicAllowed(id: string): Promise<boolean> {
     const rows = (await this.rows()).filter((child) => child.kind === "goal" && child.id === id);
     for (let child of rows) {
       const current = await this.readEntity("goal", id);
@@ -648,7 +648,7 @@ export class RoomAutomationChildren {
             fresh.plannerRequestId === child.plannerRequestId
           );
         },
-        () => dependencies.goals.cancel(child.id),
+        () => dependencies.epics.cancel(child.id),
       );
     } else {
       for (const run of await dependencies.automations.runs(child.id))

@@ -311,6 +311,7 @@ export function RemoteSession({
     return (
       <FailureState
         context={compactPresentation ? "list" : "page"}
+        illustration="not-found"
         title={t("This project’s machine details are missing")}
         description={t(
           "This project’s machine details are missing. Add the project again from the project rail.",

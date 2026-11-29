@@ -5,13 +5,13 @@ import { WorkExecutorSchema, WorkHelpersSchema, WorkResolvedSchema } from "./wor
 import { TaskStopSchema, TaskWaitSchema } from "./task-stop";
 import { SessionProviderSchema, SessionRuntimeModeSchema } from "./session-commands";
 import {
-  GoalBudgetSchema,
-  GoalBudgetUsageSchema,
-  GoalWorkspaceSchema,
-  GoalAcceptanceReportSchema,
+  EpicBudgetSchema,
+  EpicBudgetUsageSchema,
+  EpicWorkspaceSchema,
+  EpicAcceptanceReportSchema,
   SprintIntentSchema,
   WorkOriginSchema,
-} from "./goals";
+} from "./epics";
 export const TaskStatusSchema = z.enum([
   "todo",
   "queued",
@@ -22,10 +22,10 @@ export const TaskStatusSchema = z.enum([
   "blocked",
 ]);
 /** Structural inventory only; storage owns semantic validation, defaults and authority. */
-export const TaskBudgetSchema = GoalBudgetSchema;
-export const TaskBudgetUsageSchema = GoalBudgetUsageSchema;
-export const TaskWorkspaceSchema = GoalWorkspaceSchema;
-export const TaskAcceptanceReportSchema = GoalAcceptanceReportSchema;
+export const TaskBudgetSchema = EpicBudgetSchema;
+export const TaskBudgetUsageSchema = EpicBudgetUsageSchema;
+export const TaskWorkspaceSchema = EpicWorkspaceSchema;
+export const TaskAcceptanceReportSchema = EpicAcceptanceReportSchema;
 export const TaskPreflightRequirementSchema = z.strictObject({
   kind: z.enum(["source", "skill", "connection", "tool"]),
   id: z.string(),
@@ -87,7 +87,7 @@ const inputFields = {
   review: z.boolean().optional(),
   autoMerge: z.boolean().optional(),
   continueUntilDone: z.boolean().optional(),
-  goalId: z.string().optional(),
+  epicId: z.string().optional(),
   source: z.enum(["manual", "goal", "steward", "automation"]).optional(),
   request: z.string().optional(),
   origin: WorkOriginSchema.optional(),
@@ -416,7 +416,7 @@ export const TaskSnapshotSchema = z.strictObject({
   title: z.string(),
   status: TaskStatusSchema,
   updatedAt: SafeCounterSchema,
-  goalId: z.string().optional(),
+  epicId: z.string().optional(),
 });
 export const TasksSnapshotResultSchema = z.strictObject({
   tasks: z.array(TaskSnapshotSchema),

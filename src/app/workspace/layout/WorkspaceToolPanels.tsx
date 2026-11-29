@@ -6,14 +6,14 @@ import { isProjectLocked } from "../../../features/group-lock/model/groupLock";
 import { invoke } from "@tauri-apps/api/core";
 import { remoteRequest } from "../../../features/connections/model/connections";
 import { t } from "../../../shared/i18n";
-import type { HostGoal } from "../../../features/tasks/model/hostGoals";
+import type { HostEpic } from "../../../features/tasks/model/hostEpics";
 import { AssistantResponseValidationSchema } from "../../../shared/model/host-contracts/assistant";
 import { HostAutomationSchema } from "../../../shared/model/host-contracts/automations";
 import {
   assistantAutomationProject,
   type AssistantAutomationReveal,
 } from "../../../features/assistant/model/assistantAutomationReveal";
-import { assistantJobTasksGoal } from "../../../features/assistant/model/assistantJobTasksReveal";
+import { assistantJobTasksEpic } from "../../../features/assistant/model/assistantJobTasksReveal";
 import type { RemoteMachine, HostSession } from "../../../features/connections/model/protocol";
 import { useStableHandlers } from "../../../shared/hooks/useStableHandlers";
 import { useHeldValue } from "../helpers/stableProps";
@@ -194,9 +194,9 @@ function WorkspaceToolPanelsComponent({
 }: WorkspaceToolPanelsProps) {
   const crewsOpen = useCrewsPageOpen();
   const [terminalId] = useState(() => `tools-terminal-${crypto.randomUUID()}`);
-  const [goalReveal, setGoalReveal] = useState<{
+  const [epicReveal, setEpicReveal] = useState<{
     machineId: string;
-    goalId: string;
+    epicId: string;
     token: number;
   }>();
   const [taskReveal, setTaskReveal] = useState<
@@ -336,10 +336,10 @@ function WorkspaceToolPanelsComponent({
                   }
                 : undefined
             }
-            onOpenGoal={async (target) => {
+            onOpenEpic={async (target) => {
               const machine = await invoke<RemoteMachine | null>("local_host_connect");
               if (!machine) throw new LinkedTargetUnavailable("host");
-              const [environment, projects, goals] = await Promise.all([
+              const [environment, projects, epics] = await Promise.all([
                 remoteRequest<{ environmentId: string }>(
                   machine.id,
                   "environment.describe",
@@ -356,9 +356,9 @@ function WorkspaceToolPanelsComponent({
                   false,
                   target.environmentId,
                 ).then((value) => AssistantResponseValidationSchema.parse(value)),
-                remoteRequest<HostGoal[]>(
+                remoteRequest<HostEpic[]>(
                   machine.id,
-                  "goals.list",
+                  "epics.list",
                   {},
                   false,
                   false,
@@ -366,9 +366,9 @@ function WorkspaceToolPanelsComponent({
                 ),
               ]);
               const project = projects.projects?.find((value) => value.id === target.projectId);
-              const goal = goals.find((value) => value.id === target.goalId);
+              const epic = epics.find((value) => value.id === target.epicId);
               const expectedProjects = [...new Set(target.projectIds ?? [target.projectId])].sort();
-              const actualProjects = [...new Set(goal?.projectIds ?? [])].sort();
+              const actualProjects = [...new Set(epic?.projectIds ?? [])].sort();
               const allVisible = actualProjects.every((id) => {
                 const value = projects.projects?.find((project) => project.id === id);
                 return !!value && canOpenAssistantProject(value.path);
@@ -378,21 +378,21 @@ function WorkspaceToolPanelsComponent({
                 !project ||
                 !allVisible ||
                 !canOpenAssistantProject(project.path) ||
-                !goal ||
-                goal.status !== "awaiting-approval" ||
+                !epic ||
+                epic.status !== "awaiting-approval" ||
                 JSON.stringify(actualProjects) !== JSON.stringify(expectedProjects) ||
-                !goal.projectIds.includes(project.id) ||
-                goal.updatedAt !== target.updatedAt ||
-                JSON.stringify(goal.plan) !== target.planIdentity
+                !epic.projectIds.includes(project.id) ||
+                epic.updatedAt !== target.updatedAt ||
+                JSON.stringify(epic.plan) !== target.planIdentity
               )
                 throw new LinkedTargetUnavailable("target");
-              setGoalReveal({ machineId: machine.id, goalId: goal.id, token: Date.now() });
+              setEpicReveal({ machineId: machine.id, epicId: epic.id, token: Date.now() });
               onSelectTool("tasks");
             }}
             onReviewJobTasks={async (target) => {
               const machine = await invoke<RemoteMachine | null>("local_host_connect");
               if (!machine || !target.environmentId) throw new LinkedTargetUnavailable("host");
-              const [environment, projects, response, goals] = await Promise.all([
+              const [environment, projects, response, epics] = await Promise.all([
                 remoteRequest<{ environmentId: string }>(
                   machine.id,
                   "environment.describe",
@@ -417,9 +417,9 @@ function WorkspaceToolPanelsComponent({
                   false,
                   target.environmentId,
                 ).then((value) => AssistantResponseValidationSchema.parse(value)),
-                remoteRequest<HostGoal[]>(
+                remoteRequest<HostEpic[]>(
                   machine.id,
-                  "goals.list",
+                  "epics.list",
                   {},
                   false,
                   false,
@@ -429,15 +429,15 @@ function WorkspaceToolPanelsComponent({
               const current = await invoke<RemoteMachine | null>("local_host_connect");
               if (current?.id !== machine.id || current.environmentId !== target.environmentId)
                 throw new LinkedTargetUnavailable("host");
-              const goal = assistantJobTasksGoal(
+              const epic = assistantJobTasksEpic(
                 target,
                 environment.environmentId,
                 response.job,
-                goals,
+                epics,
                 projects.projects ?? [],
                 canOpenAssistantProject,
               );
-              setGoalReveal({ machineId: machine.id, goalId: goal.id, token: Date.now() });
+              setEpicReveal({ machineId: machine.id, epicId: epic.id, token: Date.now() });
               onSelectTool("tasks");
             }}
             onOpenAutomation={async (target) => {
@@ -637,7 +637,7 @@ function WorkspaceToolPanelsComponent({
       <ToolPanel active={automationsViewOpen && !auxiliaryTool && !socialBoardShown}>
         <NavigationBoundary name="Work" onBack={onLeaveAutomations}>
           <TasksView
-            goalReveal={goalReveal}
+            epicReveal={epicReveal}
             taskReveal={taskReveal}
             {...toolRail}
             cwd={projectCwd}

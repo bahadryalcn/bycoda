@@ -1010,7 +1010,7 @@ pass continues. It then removes `managed-workspaces/native-activity/buffers`,
 
 ## Contracts and qualification
 
-The shared HTTP/WS domain set now also includes Tasks, Goals, DevServers,
+The shared HTTP/WS domain set now also includes Tasks, Epics, DevServers,
 Sprints, Automations, Stewards and Crews. Their finite method DTOs retain the existing service
 owners, workspace/activity authorization and durable receipts. A request-scoped
 capability retains the original paired principal through awaited work; it is not
@@ -1033,7 +1033,7 @@ image-capability probe rechecks authority after preparation and at the headless
 process spawn boundary. Only completed public evidence is cached; waiting callers
 check their own grant after an interrupted predecessor.
 
-Task, Note, Goal, Automation, Steward and Crew bulk results register internal resource
+Task, Note, Epic, Automation, Steward and Crew bulk results register internal resource
 dependencies before their owners capture data. Actual committed deletion retires
 both retained descriptors and late pending captures, including Automation run
 copies removed by its existing cascade. Failed/rolled-back deletion leaves
@@ -1054,7 +1054,7 @@ failures carry unknown delivery with no synthetic receipt or operation ID.
 Host and clients share effect classification in neutral `effects.ts`; method
 retry policy and read-like names never establish whether an operation has effects.
 
-The canonical WS method `goals.finalReview.recheck` maps to the original HTTP
+The canonical WS method `epics.finalReview.recheck` maps to the original HTTP
 spelling. Aliases are generated registry metadata and never broaden the wire
 method grammar. Before acquiring a native socket, clients check the negotiated
 method/capability, request shape and encoded UTF8 envelope budget. A legacy

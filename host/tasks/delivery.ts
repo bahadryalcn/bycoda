@@ -94,26 +94,26 @@ export async function retarget(
     if (!(await context.unchangedTask(id, expected)))
       throw new Error("Task changed; refresh the recorded workspace target.");
     // Pending dependent work must inherit the same integration target.
-    if (task.goalId) {
+    if (task.epicId) {
       for (const pending of await context.list())
         if (
-          pending.goalId === task.goalId &&
+          pending.epicId === task.epicId &&
           pending.projectId === task.projectId &&
           ["todo", "queued"].includes(pending.status) &&
           !pending.startedAt &&
           !pending.branch
         )
           await context.write({ ...pending, workspace: selected, updatedAt: context.now() });
-      const goal = await context.owningGoal(task.goalId);
-      if (goal) {
+      const epic = await context.owningEpic(task.epicId);
+      if (epic) {
         await context.store.db.checkAuthorization();
         await context.store.db.prepare("UPDATE goals SET value=? WHERE id=?").run(
           JSON.stringify({
-            ...goal,
-            workspaces: { ...goal.workspaces, [task.projectId]: selected },
+            ...epic,
+            workspaces: { ...epic.workspaces, [task.projectId]: selected },
             updatedAt: context.now(),
           }),
-          task.goalId,
+          task.epicId,
         );
       }
     }
@@ -231,7 +231,7 @@ export async function recoverMerge(
       !context.closing &&
       (!parentId ||
         (!conflictStopHeld(parentId) && conflictStopGeneration(parentId) === parentFence)) &&
-      !(pending.goalId && context.pausedGoals.has(pending.goalId));
+      !(pending.epicId && context.pausedEpics.has(pending.epicId));
     try {
       await context.managed.automaticDelivery(
         pending,
@@ -244,7 +244,7 @@ export async function recoverMerge(
             !(await conflictChildAdmitted(context, latest)) ||
             latest.updatedAt !== pending.updatedAt ||
             latest.status !== "review" ||
-            (latest.goalId && context.pausedGoals.has(latest.goalId)) ||
+            (latest.epicId && context.pausedEpics.has(latest.epicId)) ||
             (context.assistantTaskAdmission && !(await context.assistantTaskAdmission(latest))) ||
             latest.workspaceId !== plan.workspaceId ||
             latest.completedWithFindings ||
@@ -381,7 +381,7 @@ export async function finishDeliveryReceipt(
       controller &&
       (controller.signal.aborted ||
         context.closing ||
-        (task.goalId && context.pausedGoals.has(task.goalId)))
+        (task.epicId && context.pausedEpics.has(task.epicId)))
     )
       throw new Error("Task stopped during delivery; the workspace receipt is retained.");
     return context.write(value);

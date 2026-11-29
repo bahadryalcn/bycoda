@@ -74,9 +74,9 @@ describe("pull request watch tools", () => {
       "pullRequests.watches",
     ]);
     expect(isPullRequestWatchTool("pullRequests.watch")).toBe(true);
-    expect(isPullRequestWatchTool("goals.create")).toBe(false);
+    expect(isPullRequestWatchTool("epics.create")).toBe(false);
     expect(describePullRequestWatchTool("pullRequests.unwatch")).toContain("removed=false");
-    expect(describePullRequestWatchTool("goals.create")).toBeUndefined();
+    expect(describePullRequestWatchTool("epics.create")).toBeUndefined();
   });
 
   it("watches under the calling session and project", async () => {

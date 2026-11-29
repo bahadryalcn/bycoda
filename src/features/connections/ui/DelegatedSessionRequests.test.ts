@@ -115,6 +115,40 @@ it("loads older replies through the existing child history owner", () => {
   }
 });
 
+it("places earlier-history controls at the sheet's start instead of beside the composer", () => {
+  const child = { id: "child", cwd: "/project", blocks: [] } as unknown as Session;
+  state.remote = {
+    session: child,
+    onApproval: state.approve,
+    onQuestionReply: state.answer,
+    onSubmit: vi.fn(),
+    remoteHistoryHasMore: true,
+    remoteHistoryError: "offline",
+    onLoadRemoteHistory: vi.fn(async () => 0),
+  };
+  const container = document.createElement("div");
+  const historyTarget = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    act(() =>
+      root.render(
+        createElement(DelegatedSessionRequests, {
+          child,
+          visible: true,
+          composer: { name: "Child" },
+          historyTarget,
+        }),
+      ),
+    );
+    expect(historyTarget.textContent).toContain("Load earlier messages");
+    expect(historyTarget.textContent).toContain("Could not load older messages.");
+    expect(container.textContent).not.toContain("Load earlier messages");
+    expect(container.querySelector("[data-child-composer]")).not.toBeNull();
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
 it("uses the linked child's Host composer authority and keeps the queued input on that child", () => {
   const child = { id: "child", cwd: "/project", blocks: [] } as unknown as Session;
   const ownerSubmit = vi.fn(() => true);

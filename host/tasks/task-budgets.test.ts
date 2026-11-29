@@ -92,7 +92,7 @@ async function setup() {
   ) =>
     await budgets.register({
       taskId: "task",
-      goalId: "goal",
+      epicId: "goal",
       role: "worker",
       sessionId,
       runId,
@@ -144,7 +144,7 @@ async function setup() {
   return { store, project, clock, budgets, save, register, finish };
 }
 const reported = { inputTokens: 100, outputTokens: 20, cacheReadTokens: 40, cacheWriteTokens: 5 };
-describe("durable task/goal family budgets", () => {
+describe("durable task/epic family budgets", () => {
   it("reclaims a finished reviewer run's budget cache entry and retains its ledger row", async () => {
     const { store, project, clock, save } = await setup();
     const tasks = new HostTasks(store, new HostEngine(store, {}), () => clock.now);
@@ -308,7 +308,7 @@ describe("durable task/goal family budgets", () => {
       tokens: 89,
     });
     s.clock.now += 60000;
-    expect((await s.budgets.read({ goalId: "goal" })).agentMinutes).toBe(0.5);
+    expect((await s.budgets.read({ epicId: "goal" })).agentMinutes).toBe(0.5);
   });
   it("adds concurrent planner, worker, reviewer and repair time to the owning family", async () => {
     const s = await setup();
@@ -321,7 +321,7 @@ describe("durable task/goal family budgets", () => {
       });
     });
     s.clock.now += 60000;
-    expect(await s.budgets.read({ goalId: "goal" })).toMatchObject({
+    expect(await s.budgets.read({ epicId: "goal" })).toMatchObject({
       agentMinutes: 6,
       attempts: 6,
       runningRuns: 6,
@@ -394,10 +394,10 @@ describe("durable task/goal family budgets", () => {
         .blocked,
     ).toBe(true);
     s.clock.now += 60000;
-    expect((await s.budgets.evaluate({ goalId: "goal" }, { maxAgentMinutes: 1 })).blocked).toBe(
+    expect((await s.budgets.evaluate({ epicId: "goal" }, { maxAgentMinutes: 1 })).blocked).toBe(
       true,
     );
-    expect((await s.budgets.evaluate({ goalId: "goal" }, { maxTokens: 80 })).blocked).toBe(true);
+    expect((await s.budgets.evaluate({ epicId: "goal" }, { maxTokens: 80 })).blocked).toBe(true);
   });
   it("warns at the configured threshold and distinguishes unknown active totals", async () => {
     const s = await setup();
@@ -443,7 +443,7 @@ describe("durable task/goal family budgets", () => {
       reportedCostUsd: null,
     });
     expect((await s.budgets.read({ taskId: "parent" })).tokensComplete).toBe(false);
-    expect((await s.budgets.read({ goalId: "goal" })).tokensComplete).toBe(false);
+    expect((await s.budgets.read({ epicId: "goal" })).tokensComplete).toBe(false);
     expect(
       (await s.budgets.evaluate({ taskId: "parent" }, { maxAttempts: 10 }, { starting: true }))
         .blocked,
@@ -528,7 +528,7 @@ describe("durable task/goal family budgets", () => {
       (async () => await s.register("session", "run", { taskId: "another" }))(),
     ).rejects.toThrow("different task");
     await expect(
-      (async () => await s.budgets.read({ taskId: "task", goalId: "goal" } as never))(),
+      (async () => await s.budgets.read({ taskId: "task", epicId: "goal" } as never))(),
     ).rejects.toThrow("scope");
     await expect(
       (async () =>
@@ -559,7 +559,7 @@ describe("durable task/goal family budgets", () => {
       attempts: 1,
       agentMinutes: 1,
     });
-    expect((await s.budgets.read({ goalId: "goal" })).attempts).toBe(2);
+    expect((await s.budgets.read({ epicId: "goal" })).attempts).toBe(2);
     await expect(
       (async () =>
         await s.register("member", "member-run", {
@@ -607,15 +607,15 @@ describe("durable task/goal family budgets", () => {
   it("can enrich host-resolved parent lineage once without duplicating old runs", async () => {
     const s = await setup();
     await s.save("session", "run");
-    await s.register("session", "run", { goalId: undefined });
-    await s.register("session", "run", { goalId: "goal", parentTaskId: "parent" });
+    await s.register("session", "run", { epicId: undefined });
+    await s.register("session", "run", { epicId: "goal", parentTaskId: "parent" });
     expect((await s.budgets.read({ taskId: "parent" })).attempts).toBe(1);
-    expect((await s.budgets.read({ goalId: "goal" })).attempts).toBe(1);
+    expect((await s.budgets.read({ epicId: "goal" })).attempts).toBe(1);
   });
   it("persists unknown historical coverage and never calls an empty legacy ledger zero total usage", async () => {
     const s = await setup();
     await s.budgets.markUnknownHistory({ taskId: "legacy" });
-    await s.budgets.markUnknownHistory({ goalId: "goal" });
+    await s.budgets.markUnknownHistory({ epicId: "goal" });
     const restarted = new HostTaskBudgets(s.store, () => s.clock.now);
     expect(await restarted.read({ taskId: "legacy" })).toMatchObject({
       tokens: null,
@@ -640,7 +640,7 @@ describe("durable task/goal family budgets", () => {
       tokens: null,
       agentMinutes: 0,
     });
-    expect((await restarted.read({ goalId: "goal" })).tokensComplete).toBe(false);
+    expect((await restarted.read({ epicId: "goal" })).tokensComplete).toBe(false);
   });
 });
 
@@ -688,14 +688,14 @@ describe("bounded ledger lookups with sealed runs", () => {
     // Age alone never seals: this is still the session's latest turn and current run.
     expect(await sealedAt(s)).toBeNull();
     await s.finish("session", { durationMs: 30_000, metrics: late, cost: 5 });
-    await s.budgets.syncGoalUsage();
-    for (const scope of [{ taskId: "task" }, { taskId: "parent" }, { goalId: "goal" }])
+    await s.budgets.syncEpicUsage();
+    for (const scope of [{ taskId: "task" }, { taskId: "parent" }, { epicId: "goal" }])
       expect(await s.budgets.read(scope)).toMatchObject({
         attempts: 1,
         reportedTokens: 250,
         reportedCostUsd: 5,
       });
-    expect((await s.budgets.readGoalUsage(["goal"])).get("goal")).toMatchObject({
+    expect((await s.budgets.readEpicUsage(["goal"])).get("goal")).toMatchObject({
       attempts: 1,
       reportedTokens: 250,
       reportedCostUsd: 5,
@@ -714,12 +714,12 @@ describe("bounded ledger lookups with sealed runs", () => {
     // Superseded, but not yet old enough: the grace window still applies.
     expect(await sealedAt(s)).toBeNull();
     s.clock.now += BUDGET_RUN_SEAL_AFTER_MS;
-    await s.budgets.syncGoalUsage();
+    await s.budgets.syncEpicUsage();
     expect(await sealedAt(s)).not.toBeNull();
     // The next turn's usage is that turn's, never added to the sealed receipt.
     await s.finish("session", { durationMs: 1000, metrics: reported, cost: 9 });
     await s.budgets.sync();
-    for (const scope of [{ taskId: "task" }, { taskId: "parent" }, { goalId: "goal" }])
+    for (const scope of [{ taskId: "task" }, { taskId: "parent" }, { epicId: "goal" }])
       expect(await s.budgets.read(scope)).toMatchObject({
         attempts: 1,
         reportedTokens: 250,
@@ -759,7 +759,7 @@ describe("bounded ledger lookups with sealed runs", () => {
     const before = {
       task: stable(await s.budgets.read({ taskId: "task" })),
       parent: stable(await s.budgets.read({ taskId: "parent" })),
-      goal: stable(await s.budgets.read({ goalId: "goal" })),
+      epic: stable(await s.budgets.read({ epicId: "goal" })),
     };
     expect(before.task).toMatchObject({ attempts: 1, agentMinutes: 0.5, tokens: 89 });
     expect(await sealedAt(s)).toBeNull();
@@ -771,13 +771,13 @@ describe("bounded ledger lookups with sealed runs", () => {
     const after = {
       task: stable(await s.budgets.read({ taskId: "task" })),
       parent: stable(await s.budgets.read({ taskId: "parent" })),
-      goal: stable(await s.budgets.read({ goalId: "goal" })),
+      epic: stable(await s.budgets.read({ epicId: "goal" })),
     };
     expect(after).toEqual(before);
     expect(transcripts).not.toHaveBeenCalled();
     await s.store.deleteSession("session");
     s.clock.now += 1000;
-    expect(stable(await s.budgets.read({ goalId: "goal" }))).toEqual(before.goal);
+    expect(stable(await s.budgets.read({ epicId: "goal" }))).toEqual(before.epic);
     expect((await s.budgets.evaluate({ taskId: "task" }, { maxAgentMinutes: 0.5 })).blocked).toBe(
       true,
     );
@@ -811,16 +811,16 @@ describe("bounded ledger lookups with sealed runs", () => {
 
   it("counts a sealed run once across repeated registration, enrichment and reads", async () => {
     const s = await setup();
-    await settledRun(s, "session", "run", { goalId: undefined });
+    await settledRun(s, "session", "run", { epicId: undefined });
     await supersede(s);
     s.clock.now += BUDGET_RUN_SEAL_AFTER_MS;
     await s.budgets.sync();
     expect(await sealedAt(s)).not.toBeNull();
-    await s.register("session", "run", { goalId: undefined });
-    await s.register("session", "run", { goalId: "goal", parentTaskId: "parent" });
-    await s.register("session", "run", { goalId: "goal", parentTaskId: "parent" });
+    await s.register("session", "run", { epicId: undefined });
+    await s.register("session", "run", { epicId: "goal", parentTaskId: "parent" });
+    await s.register("session", "run", { epicId: "goal", parentTaskId: "parent" });
     await s.budgets.sync();
-    for (const scope of [{ taskId: "task" }, { taskId: "parent" }, { goalId: "goal" }])
+    for (const scope of [{ taskId: "task" }, { taskId: "parent" }, { epicId: "goal" }])
       expect(await s.budgets.read(scope)).toMatchObject({
         attempts: 1,
         agentMinutes: 0.5,
@@ -829,7 +829,7 @@ describe("bounded ledger lookups with sealed runs", () => {
       });
   });
 
-  it("combines sealed and open runs in goal lists, once per distinct goal", async () => {
+  it("combines sealed and open runs in epic lists, once per distinct epic", async () => {
     const s = await setup();
     await settledRun(s);
     await supersede(s);
@@ -837,15 +837,15 @@ describe("bounded ledger lookups with sealed runs", () => {
     await s.budgets.sync();
     await s.save("open", "open-run");
     await s.register("open", "open-run", { role: "reviewer" });
-    await s.budgets.markUnknownHistory({ goalId: "legacy" });
+    await s.budgets.markUnknownHistory({ epicId: "legacy" });
     await s.budgets.sync();
-    const usage = await s.budgets.readGoalUsage(["goal", "fresh", "legacy", "goal"]);
-    expect(stable(usage.get("goal")!)).toEqual(stable(await s.budgets.read({ goalId: "goal" })));
+    const usage = await s.budgets.readEpicUsage(["goal", "fresh", "legacy", "goal"]);
+    expect(stable(usage.get("goal")!)).toEqual(stable(await s.budgets.read({ epicId: "goal" })));
     expect(usage.get("goal")).toMatchObject({ attempts: 2, runningRuns: 1, completedRuns: 1 });
     expect(usage.get("fresh")).toMatchObject({ attempts: 0, tokensComplete: true });
     expect(usage.get("legacy")).toMatchObject({ attempts: 0, tokensComplete: false });
-    await s.budgets.syncGoalUsage();
-    expect(stable((await s.budgets.readGoalUsage(["goal"])).get("goal")!)).toEqual(
+    await s.budgets.syncEpicUsage();
+    expect(stable((await s.budgets.readEpicUsage(["goal"])).get("goal")!)).toEqual(
       stable(usage.get("goal")!),
     );
   });
@@ -858,7 +858,7 @@ describe("bounded ledger lookups with sealed runs", () => {
     await s.budgets.sync();
     expect(await sealedAt(s)).not.toBeNull();
     expect(
-      (await s.budgets.evaluate({ goalId: "goal" }, { maxAttempts: 1 }, { starting: true }))
+      (await s.budgets.evaluate({ epicId: "goal" }, { maxAttempts: 1 }, { starting: true }))
         .blocked,
     ).toBe(true);
     const reading = await readWorkUsage(s.store, s.budgets, {

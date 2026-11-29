@@ -42,7 +42,7 @@ async function fixture() {
     status: "running",
     projectId: project.id,
     projectIds: [project.id],
-    goalId: "assistant-job",
+    epicId: "assistant-job",
     taskIds: ["task"],
     sessionIds: [],
     progress: { done: 0, total: 1 },
@@ -52,7 +52,7 @@ async function fixture() {
     dispatchState: "submitted",
   } as AssistantJob;
   await repository.put("jobs", job, 0);
-  const goal = {
+  const epic = {
     id: "assistant-job",
     title: "Owner plan",
     leadProjectId: project.id,
@@ -60,11 +60,11 @@ async function fixture() {
     taskIds: ["task"],
     status: "awaiting-approval",
     updatedAt: 5,
-    prompt: "PRIVATE GOAL PROMPT",
+    prompt: "PRIVATE EPIC PROMPT",
   };
   const task = {
     id: "task",
-    goalId: goal.id,
+    epicId: epic.id,
     projectId: project.id,
     title: "Blocked worker",
     status: "blocked",
@@ -106,7 +106,7 @@ async function fixture() {
       .run(value.id, JSON.stringify(value));
   };
   for (const [table, value] of [
-    ["goals", goal],
+    ["goals", epic],
     ["tasks", task],
     ["stewards", steward],
     ["automations", automation],
@@ -136,7 +136,7 @@ async function fixture() {
     project,
     foreign,
     job,
-    goal,
+    epic,
     task,
     steward,
     automation,
@@ -395,7 +395,7 @@ it("limits quick jobs to their exact completed atomic automation receipt and nev
     id: "quick",
     kind: "quick",
     status: "done",
-    goalId: undefined,
+    epicId: undefined,
     projectId: f.project.id,
     projectIds: [f.project.id],
     quickAction: action,
@@ -510,7 +510,7 @@ it("keeps mixed-family results and cached retries inside the same combined chara
       title: "t".repeat(200),
     });
   await f.save("goals", {
-    ...f.goal,
+    ...f.epic,
     taskIds: ids,
     prompt: "p".repeat(5000),
     plan: {
@@ -531,7 +531,7 @@ it("keeps mixed-family results and cached retries inside the same combined chara
   const requests = parseChiefReadRequests([
     { op: "inbox.list", jobId: "job", projectId: f.project.id },
     { op: "automations.list", jobId: "job", projectId: f.project.id },
-    { op: "goals.read", jobId: "job", expectedUpdatedAt: 5 },
+    { op: "epics.read", jobId: "job", expectedUpdatedAt: 5 },
     { op: "tasks.read", jobId: "job", taskId: ids[0], expectedUpdatedAt: 7 },
   ]);
   for (let attempt = 0; attempt < 2; attempt++) {

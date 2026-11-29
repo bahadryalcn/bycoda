@@ -2,7 +2,7 @@ import { WS_LIMITS } from "../../../shared/model/host-contracts";
 
 /** Reads of a restored project that a cold boot sends at once, before the SSH tunnel exists
  * (measured on 0.7.20: each was refused with SSH_CONNECTING). */
-const COLD_ROUTE_METHODS = new Set(["sessions.list", "projects.list", "goals.list"]);
+const COLD_ROUTE_METHODS = new Set(["sessions.list", "projects.list", "epics.list"]);
 
 /** Read-only workspace commands seen during SSH startup on macOS and Windows.
  * Other commands keep their caller's dispatch timing. */

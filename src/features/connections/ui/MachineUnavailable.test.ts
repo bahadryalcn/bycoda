@@ -72,8 +72,8 @@ it("maps every reason to its scene", () => {
   expect(machineScene("offline", true)).toBe("offline");
   expect(machineScene("not-added")).toBe("connect-computer");
   expect(machineScene("turned-off")).toBe("connect-computer");
-  expect(machineScene("needs-sign-in")).toBe("error");
-  expect(machineScene("pairing-refused")).toBe("error");
+  expect(machineScene("needs-sign-in")).toBe("permission");
+  expect(machineScene("pairing-refused")).toBe("permission");
 });
 
 it("shows a title without art in a panel, with the reason in a tooltip", async () => {
@@ -116,6 +116,6 @@ it("names the machine as the user's computer without its operating system", asyn
 
 it("keeps Manage machines on the page for a reason the user must act on", async () => {
   await mount({ reason: "needs-sign-in", size: "page" });
-  expect(art()?.dataset.scene).toBe("error");
+  expect(art()?.dataset.scene).toBe("permission");
   expect(buttons().map((button) => button.textContent)).toContain("Manage connections");
 });

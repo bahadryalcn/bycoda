@@ -8,7 +8,7 @@ import {
   parseHostSettingsState,
 } from "./hostSettings";
 import { autoMergeBlocker, parseHostTask } from "./hostTasks";
-import { parseHostGoal } from "./hostGoals";
+import { parseHostEpic } from "./hostEpics";
 import { parseHostSteward } from "./hostStewards";
 import { dailyLimitNotice, listMachineLimits, saveMachineLimits } from "./settingsClient";
 
@@ -104,12 +104,12 @@ describe("merging automatically", () => {
     runtimeMode: "auto",
   };
 
-  it("parses autoMerge on tasks, goals and stewards, off when absent", () => {
+  it("parses autoMerge on tasks, epics and stewards, off when absent", () => {
     expect(parseHostTask({ ...base, autoMerge: true }).autoMerge).toBe(true);
     expect(parseHostTask(base).autoMerge).toBeUndefined();
     expect(parseHostTask({ ...base, autoMerge: false }).autoMerge).toBeUndefined();
     expect(() => parseHostTask({ ...base, autoMerge: 1 })).toThrow("Invalid task options");
-    const goal = {
+    const epic = {
       id: "g",
       title: "G",
       prompt: "P",
@@ -119,9 +119,9 @@ describe("merging automatically", () => {
       model: "claude:test",
       runtimeMode: "auto",
     };
-    expect(parseHostGoal({ ...goal, autoMerge: true }).autoMerge).toBe(true);
-    expect(parseHostGoal(goal).autoMerge).toBeUndefined();
-    expect(() => parseHostGoal({ ...goal, autoMerge: "yes" })).toThrow("Invalid goal options");
+    expect(parseHostEpic({ ...epic, autoMerge: true }).autoMerge).toBe(true);
+    expect(parseHostEpic(epic).autoMerge).toBeUndefined();
+    expect(() => parseHostEpic({ ...epic, autoMerge: "yes" })).toThrow("Invalid epic options");
     const steward = {
       id: "s",
       projectId: "p",

@@ -5,6 +5,7 @@ import { uploadRemoteAttachments } from "./remoteAttachments";
 import { hashBase64Prefix } from "./attachmentPrefix";
 import { ATTACHMENT_CHUNK_BYTES } from "./attachmentData";
 import { AttachmentOwnership } from "./attachmentOwnership";
+import { createMemoryDurableStore } from "./durableClientStore";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("./attachmentPrefix", () => ({ hashBase64Prefix: vi.fn() }));
@@ -29,26 +30,20 @@ it("pins attachment byte uploads to the session owner at the Native transport bo
 
 it("claims managed uploads before bytes and includes the generation on resume and upload", async () => {
   const events: string[] = [];
-  const values = new Map<string, string>();
   const ownership = new AttachmentOwnership(
     "managed-owner",
     "managed",
     async (method) => {
       events.push(method);
     },
-    {
-      getItem: (key) => values.get(key) ?? null,
-      setItem: (key, value) => {
-        values.set(key, value);
-      },
-    },
+    createMemoryDurableStore(),
   );
   vi.mocked(invoke).mockImplementation(async (_command, input) => {
     const { method, params } = input as { method: string; params: Record<string, unknown> };
     events.push(method);
     expect(params).toMatchObject({
       ownerId: ownership.ownerId,
-      claimId: ownership.claimId("managed"),
+      claimId: await ownership.claimId("managed"),
     });
     return { offset: method === "attachments.status" ? 0 : 1 };
   });
@@ -61,14 +56,13 @@ it("claims managed uploads before bytes and includes the generation on resume an
 });
 
 it("claims host-owned attachment reuse without reading bytes and retains it until handoff", async () => {
-  const values = new Map<string, string>();
   const request = vi.fn(async () => {});
-  const ownership = new AttachmentOwnership("managed-owner", "reuse", request, {
-    getItem: (key) => values.get(key) ?? null,
-    setItem: (key, value) => {
-      values.set(key, value);
-    },
-  });
+  const ownership = new AttachmentOwnership(
+    "managed-owner",
+    "reuse",
+    request,
+    createMemoryDurableStore(),
+  );
   await uploadRemoteAttachments(
     "managed-host",
     [

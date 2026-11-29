@@ -73,7 +73,7 @@ it("roundtrips complete lifecycle metadata, nullable accounting and named string
     review: true,
     autoMerge: false,
     continueUntilDone: true,
-    goalId: "goal",
+    epicId: "goal",
     source: "goal",
     stewardId: "steward",
     dependsOn: ["dependency"],

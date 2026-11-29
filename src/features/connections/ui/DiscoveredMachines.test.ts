@@ -122,6 +122,8 @@ const studio = {
 };
 const addButton = () =>
   [...container.querySelectorAll("button")].find((b) => b.textContent === "Add")!;
+const accountButton = () =>
+  [...container.querySelectorAll("button")].find((b) => b.textContent === "Use account")!;
 const dialogText = () => document.body.textContent ?? "";
 
 it("adds an account-only computer through the account: shows the code, then the connected state", async () => {
@@ -135,9 +137,9 @@ it("adds an account-only computer through the account: shows the code, then the 
     cancel: vi.fn(),
   });
   await render([]);
-  expect(addButton().disabled).toBe(false);
+  expect(accountButton().disabled).toBe(false);
   expect(container.textContent).not.toContain("no SSH address");
-  await act(async () => addButton().click());
+  await act(async () => accountButton().click());
   expect(dialogText()).toContain("482913");
   expect(dialogText()).toContain("Allow it there");
   expect(onAdd).not.toHaveBeenCalled();
@@ -146,6 +148,34 @@ it("adds an account-only computer through the account: shows the code, then the 
   await act(async () => finish({ state: "denied" }));
   expect(dialogText()).toContain("The other computer said no.");
   expect(dialogText()).toContain("Try again");
+});
+
+it("offers account pairing and SSH separately for the same computer", async () => {
+  account.state = { phase: "signed-in", deviceId: "me-1" };
+  vi.mocked(listOtherComputers).mockResolvedValue([
+    {
+      ...studio,
+      routes: [
+        ...studio.routes,
+        { endpoint: "http://192.168.2.108:61882", lanKey: "a".repeat(64) },
+      ],
+    },
+  ] as never);
+  await render([
+    {
+      ...native,
+      routes: [{ address: "192.168.2.108", kind: "lan" }],
+    },
+  ]);
+  expect(accountButton()).toBeDefined();
+  const ssh = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Connect via SSH",
+  );
+  expect(ssh).toBeDefined();
+  await act(async () => ssh?.click());
+  expect(onAdd).toHaveBeenCalledWith(
+    expect.objectContaining({ target: "me@192.168.2.108", environmentId: "env-1" }),
+  );
 });
 
 it("keeps Add disabled for an account computer without a published https route", async () => {

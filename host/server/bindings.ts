@@ -22,7 +22,7 @@ import type { BrowserRecordingService } from "../browser/browser-recording";
 import { ConversationDesktopControlTools } from "../conversation/conversation-desktop-control-tools";
 import type { AccountPlatformRuntime } from "./account-platform";
 import type { DecisionModelsService } from "../decision-models/decision-service";
-import { ConversationGoalTools } from "../conversation/conversation-goal-tools";
+import { ConversationEpicTools } from "../conversation/conversation-epic-tools";
 import { ConversationSecretTools } from "../secrets/conversation-secret-tools";
 import type { PullRequestWatches } from "../pull-request-watch/pull-request-watch";
 import type { PullRequestWatchTools } from "../pull-request-watch/pull-request-watch-tools";
@@ -62,7 +62,7 @@ import { RuntimeLogsService } from "../execution/runtime-logs";
 import type { RuntimeLogWaiter } from "../execution/runtime-log-wait";
 import { RuntimeTerminalLogs } from "../execution/runtime-terminal-logs";
 import { GitWatches } from "../git/git-watch";
-import { HostGoals } from "../goals/goals";
+import { HostEpics } from "../epics/epics";
 import { AsyncHostNotes } from "../host-notes-async";
 import { McpHttp } from "../mcp/mcp-http";
 import type { McpHub } from "../mcp/hub/hub";
@@ -137,8 +137,8 @@ export interface ServerBindings {
   automationsOverride: HostAutomations | undefined;
   managed: ReturnType<typeof createWorkspacesRuntime>["managed"];
   tasksOverride: HostTasks | undefined;
-  goalsOverride: HostGoals | undefined;
-  goals: Awaited<ReturnType<typeof createTasksRuntime>>["goals"];
+  epicsOverride: HostEpics | undefined;
+  epics: Awaited<ReturnType<typeof createTasksRuntime>>["epics"];
   hostNotes: AsyncHostNotes;
   automations: Awaited<ReturnType<typeof createTasksRuntime>>["automations"];
   stewardsOverride: HostStewards | undefined;
@@ -311,7 +311,7 @@ export interface ServerBindings {
   fileService: ReturnType<typeof createGitRuntime>["fileService"];
   automationsService: ReturnType<typeof createNativeRuntime>["automationsService"];
   devServersService: ReturnType<typeof createGitRuntime>["devServersService"];
-  goalsService: ReturnType<typeof createGitRuntime>["goalsService"];
+  epicsService: ReturnType<typeof createGitRuntime>["epicsService"];
   workService: ReturnType<typeof createGitRuntime>["workService"];
   stewardsService: ReturnType<typeof createNativeRuntime>["stewardsService"];
   tasksService: ReturnType<typeof createGitRuntime>["tasksService"];
@@ -339,7 +339,7 @@ export interface ServerBindings {
   conversationStewards: ConversationStewardTools;
   conversationTaskQueue: ConversationTaskQueueTools;
   conversationDelegation: ConversationDelegation;
-  conversationGoals: ConversationGoalTools;
+  conversationEpics: ConversationEpicTools;
   conversationSecrets: ConversationSecretTools;
   pullRequestWatch: PullRequestWatches;
   pullRequestWatchTools: PullRequestWatchTools;
@@ -398,8 +398,8 @@ export interface ServerBindings {
   unsubscribeAuthority: ReturnType<typeof createSubscriptionsRuntime>["unsubscribeAuthority"];
   taskDeleted: ReturnType<typeof createSubscriptionsRuntime>["taskDeleted"];
   previousTaskDelete: ReturnType<typeof createSubscriptionsRuntime>["previousTaskDelete"];
-  goalDeleted: ReturnType<typeof createSubscriptionsRuntime>["goalDeleted"];
-  previousGoalDelete: ReturnType<typeof createSubscriptionsRuntime>["previousGoalDelete"];
+  epicDeleted: ReturnType<typeof createSubscriptionsRuntime>["epicDeleted"];
+  previousEpicDelete: ReturnType<typeof createSubscriptionsRuntime>["previousEpicDelete"];
   automationDeleted: ReturnType<typeof createSubscriptionsRuntime>["automationDeleted"];
   previousAutomationDelete: ReturnType<
     typeof createSubscriptionsRuntime

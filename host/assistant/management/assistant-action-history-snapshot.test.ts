@@ -78,7 +78,7 @@ async function harness(sourceCount: number) {
     mkdirSync(folder);
     projects.push(await store.addProject(folder, `Project ${index}`));
   }
-  // One newest goal touching every project: a single row that a source cap would drop whole.
+  // One newest epic touching every project: a single row that a source cap would drop whole.
   await assistant.actionJournal.runAutonomous(
     {
       operationId: "wide",

@@ -228,22 +228,22 @@ mod tests {
     }
 
     #[test]
-    fn goal_alias_keeps_canonical_request_and_hello_grammar() {
+    fn epic_alias_keeps_canonical_request_and_hello_grammar() {
         let contracts = Contracts::get().unwrap();
-        let legacy = "goals.final-review.recheck";
-        let canonical = "goals.finalReview.recheck";
+        let legacy = "epics.final-review.recheck";
+        let canonical = "epics.finalReview.recheck";
         assert_eq!(contracts.wire_method(legacy), canonical);
         assert_eq!(
-            contracts.wire_method("goals.final--review.recheck"),
-            "goals.final--review.recheck"
+            contracts.wire_method("epics.final--review.recheck"),
+            "epics.final--review.recheck"
         );
         let mut request = json!({"jsonrpc":"2.0","id":"alias.1","method":legacy,
-            "params":{"goalId":"goal.1","expectedUpdatedAt":1}});
+            "params":{"epicId":"epic.1","expectedUpdatedAt":1}});
         assert!(!contracts.request_valid(&request));
         request["method"] = json!(canonical);
         assert!(contracts.request_valid(&request));
         let mut hello = json!({"environmentId":"host.1","connectionId":"connection.1",
-            "wireVersion":2,"schemaVersion":1,"capabilities":["transport.ws.goals.v2"],"methods":[legacy]});
+            "wireVersion":2,"schemaVersion":1,"capabilities":["transport.ws.epics.v2"],"methods":[legacy]});
         assert!(!contracts.methods["connection.hello"]
             .result
             .is_valid(&hello));
@@ -257,10 +257,10 @@ mod tests {
     fn alias_metadata_cannot_shadow_methods_chain_or_enable_unknown_targets() {
         for aliases in [
             json!([]),
-            json!({"goals.final-review.recheck":false}),
-            json!({"goals.final-review.recheck":"goals.unknown"}),
-            json!({"projects.list":"goals.finalReview.recheck"}),
-            json!({"goals.final-review.recheck":"goals.futureAlias","goals.futureAlias":"goals.finalReview.recheck"}),
+            json!({"epics.final-review.recheck":false}),
+            json!({"epics.final-review.recheck":"epics.unknown"}),
+            json!({"projects.list":"epics.finalReview.recheck"}),
+            json!({"epics.final-review.recheck":"epics.futureAlias","epics.futureAlias":"epics.finalReview.recheck"}),
         ] {
             let mut manifest: Value = serde_json::from_str(GENERATED).unwrap();
             manifest["aliases"] = aliases;

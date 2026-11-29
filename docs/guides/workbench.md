@@ -302,6 +302,8 @@ hover or keyboard focus replaces a collapsible section's icon with its disclosur
 Pinned also collapses and remembers that choice.
 Library Sync keeps linked workspace headers under their parent groups on paired desktops.
 Projects from another machine stay in their groups while waiting for that machine to connect.
+After an app update, existing sync progress and pending changes carry over on the next sync.
+If this computer cannot save sync progress, use **Sync now** on the machine's row to retry.
 Checkouts of one repository on different machines share one project row. Repositories match
 by their `origin` remote, read on each machine once it is connected; two clones on the same
 machine stay separate rows. The row is this computer's checkout when there is one, and shows

@@ -46,7 +46,7 @@ function setup(overrides: Partial<HostTask> = {}) {
     taskValue: vi.fn().mockResolvedValue("original"),
     unchangedTask: vi.fn().mockResolvedValue(task),
     transaction: async (work: () => Promise<unknown>) => work(),
-    goalExecutionAllowed: vi.fn().mockResolvedValue(true),
+    epicExecutionAllowed: vi.fn().mockResolvedValue(true),
     budgetReason: vi.fn().mockResolvedValue(undefined),
     now: () => 20,
     retryFeedback: vi.fn().mockResolvedValue("Missing result"),

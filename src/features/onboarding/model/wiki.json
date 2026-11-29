@@ -244,7 +244,7 @@
       "articles": [
         {
           "id": "tasks",
-          "title": "Tasks, epics and goals",
+          "title": "Tasks, epics and epics",
           "summary": "Plan work, choose an executor, follow verification, and recover interrupted runs.",
           "sections": [
             {

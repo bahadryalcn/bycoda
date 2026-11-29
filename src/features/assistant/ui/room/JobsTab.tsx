@@ -228,7 +228,7 @@ export function JobsTab({ snapshot }: { snapshot: AssistantSnapshot }) {
           context="panel"
           kind={filtered ? "filtered" : "empty"}
           title={filtered ? t("No matching jobs") : t("No jobs yet")}
-          illustration={filtered ? "search-empty" : "inbox-empty"}
+          illustration={filtered ? "search-empty" : "no-tasks"}
           description={
             filtered
               ? t("Try a different search or clear the filters.")

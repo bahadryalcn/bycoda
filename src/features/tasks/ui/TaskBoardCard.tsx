@@ -42,7 +42,7 @@ export const TaskCard = memo(function TaskCard({
   /** The relative time line, resolved by the board so the card re-renders only when its text changes. */
   timeLabel: string;
   project: string;
-  goal?: string;
+  epic?: string;
   /** Why a helper of this task failed, when one did. */
   helperFailure?: string;
   planning?: string;

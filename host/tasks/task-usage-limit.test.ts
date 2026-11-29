@@ -100,12 +100,12 @@ async function setup() {
 describe("a task stopped by a provider usage limit", () => {
   it("is not blocked and continues once on its own session after the reset", async () => {
     const s = await setup();
-    const started = await s.start({ goalId: "assistant-job" });
+    const started = await s.start({ epicId: "assistant-job" });
     const resetsAt = s.clock.now + 60 * 60_000;
     const sessionId = await s.hitLimit(resetsAt);
     s.clock.now += 1000;
     await s.tick();
-    // Assistant goals are armed automatically; nothing blocks, nothing resumes early.
+    // Assistant epics are armed automatically; nothing blocks, nothing resumes early.
     expect((await s.store.session(sessionId)).session.usageLimit).toMatchObject({
       resumeAtReset: true,
     });
@@ -146,7 +146,7 @@ describe("a task stopped by a provider usage limit", () => {
   });
 });
 
-describe("re-pointing unstarted assistant goal tasks", () => {
+describe("re-pointing unstarted assistant epic tasks", () => {
   const next = {
     harness: "claude" as const,
     model: "claude:next",
@@ -154,7 +154,7 @@ describe("re-pointing unstarted assistant goal tasks", () => {
   };
   it("moves a queued task that has not started and refuses a stale revision", async () => {
     const s = await setup();
-    await s.tasks.save(s.input({ goalId: "assistant-job", status: "queued", prompt: "wait" }));
+    await s.tasks.save(s.input({ epicId: "assistant-job", status: "queued", prompt: "wait" }));
     const queued = await s.task();
     expect(
       await s.tasks.repointUnstartedTask({
@@ -173,7 +173,7 @@ describe("re-pointing unstarted assistant goal tasks", () => {
 
   it("never changes a running task", async () => {
     const s = await setup();
-    const running = await s.start({ goalId: "assistant-job" });
+    const running = await s.start({ epicId: "assistant-job" });
     expect(
       await s.tasks.repointUnstartedTask({
         taskId: running.id,
@@ -184,9 +184,9 @@ describe("re-pointing unstarted assistant goal tasks", () => {
     expect((await s.task()).model).toBe("claude:test");
   });
 
-  it("never changes a task outside an assistant goal", async () => {
+  it("never changes a task outside an assistant epic", async () => {
     const s = await setup();
-    await s.tasks.save(s.input({ goalId: "goal-1", status: "todo" }));
+    await s.tasks.save(s.input({ epicId: "epic-1", status: "todo" }));
     const plain = await s.task();
     expect(
       await s.tasks.repointUnstartedTask({

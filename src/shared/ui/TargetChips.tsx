@@ -21,7 +21,7 @@ export type TargetChoice = {
  * nothing else to choose; a choice without `onChange` reads as plain text. The caller passes
  * choices already scoped to the chosen machine; the row owns no data.
  * @group choice
- * @use The target row of a task, goal, steward or automation form.
+ * @use The target row of a task, epic, steward or automation form.
  * @avoid A labelled field in a settings list: SearchableSelect with a Row. A single value picker outside a form: SearchableSelect.
  * @example
  * <TargetChips

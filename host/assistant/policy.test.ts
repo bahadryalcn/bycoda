@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { HostStore } from "../store";
 import { HostEngine } from "../engine";
 import { HostTasks } from "../tasks/tasks";
-import { HostGoals } from "../goals/goals";
+import { HostEpics } from "../epics/epics";
 import { HostAssistant } from "./service";
 import { AssistantRepository } from "./repository";
 import { assistantExecutionPorts } from "./core/assistant-runtime";
@@ -50,11 +50,11 @@ async function fixture() {
   await engine.ready;
   const tasks = new HostTasks(store, engine);
   await tasks.ready;
-  const goals = new HostGoals(store, engine, tasks);
-  await goals.ready;
+  const epics = new HostEpics(store, engine, tasks);
+  await epics.ready;
   let now = new Date(2026, 10, 2, 8).getTime(),
     idleMs = 0;
-  const ports = assistantExecutionPorts(store, goals, tasks);
+  const ports = assistantExecutionPorts(store, epics, tasks);
   ports.now = () => now;
   ports.readPresence = async () => ({ supported: true, locked: false, idleMs });
   ports.chiefWake = vi.fn(async () => ({ tokens: 3, actions: [] }));
@@ -101,7 +101,7 @@ async function fixture() {
         idempotencyKey: "actual-policy-job",
       })
     ).job!,
-    goalId = `assistant-${job.id}`;
+    epicId = `assistant-${job.id}`;
   const currentJob = async () =>
     JSON.parse(
       (await store.db.prepare("SELECT value FROM assistant_jobs WHERE id=?").get(job.id))!.value,
@@ -117,7 +117,7 @@ async function fixture() {
     store,
     engine,
     tasks,
-    goals,
+    epics,
     provider,
     ports,
     repository,
@@ -125,7 +125,7 @@ async function fixture() {
     snapshot,
     patch,
     job,
-    goalId,
+    epicId,
     currentJob,
     get service() {
       return service;
@@ -203,7 +203,7 @@ it("uses the saved automatic presence thresholds while manual away remains stick
   expect(f.provider.send).not.toHaveBeenCalled();
 });
 
-it("holds project dispatch outside active hours, admits the initial real planner before goal ACK, and preserves owner/manual pause when hours reopen", async () => {
+it("holds project dispatch outside active hours, admits the initial real planner before epic ACK, and preserves owner/manual pause when hours reopen", async () => {
   const f = await fixture();
   await f.patch({ autonomy: "jobs", activeStart: 9, activeEnd: 17 });
   await f.service.tick();
@@ -213,36 +213,36 @@ it("holds project dispatch outside active hours, admits the initial real planner
   let initialAdmission = false;
   const hook = f.engine.beforeProviderTurn!;
   f.engine.beforeProviderTurn = async (input) => {
-    initialAdmission = await f.service.autonomousJobAllowed(f.goalId);
+    initialAdmission = await f.service.autonomousJobAllowed(f.epicId);
     await hook(input);
   };
   f.time(10);
   await f.service.tick();
   await vi.waitFor(() => expect(f.provider.send).toHaveBeenCalledTimes(1));
   expect(initialAdmission).toBe(true);
-  expect((await f.currentJob()).goalId).toBe(f.goalId);
-  expect(await f.service.autonomousJobAllowed("ordinary-owner-goal")).toBe(true);
+  expect((await f.currentJob()).epicId).toBe(f.epicId);
+  expect(await f.service.autonomousJobAllowed("ordinary-owner-epic")).toBe(true);
   expect(await f.service.autonomousJobAllowed("assistant-invented-job")).toBe(false);
-  await f.tasks.setGoalPaused(f.goalId, true);
-  expect(await f.service.autonomousJobAllowed(f.goalId)).toBe(false);
+  await f.tasks.setEpicPaused(f.epicId, true);
+  expect(await f.service.autonomousJobAllowed(f.epicId)).toBe(false);
   f.time(23);
   await f.service.tick();
   expect(
     await f.store.db
       .prepare("SELECT 1 FROM task_goal_reason_holds WHERE goal_id=? AND reason='assistant-hours'")
-      .get(f.goalId),
+      .get(f.epicId),
   ).toBeTruthy();
   f.time(10);
   await f.service.tick();
   expect(
     await f.store.db
       .prepare("SELECT 1 FROM task_goal_reason_holds WHERE goal_id=? AND reason='assistant-hours'")
-      .get(f.goalId),
+      .get(f.epicId),
   ).toBeUndefined();
   expect(
-    await f.store.db.prepare("SELECT 1 FROM task_goal_holds WHERE goal_id=?").get(f.goalId),
+    await f.store.db.prepare("SELECT 1 FROM task_goal_holds WHERE goal_id=?").get(f.epicId),
   ).toBeTruthy();
-  expect(await f.service.autonomousJobAllowed(f.goalId)).toBe(false);
+  expect(await f.service.autonomousJobAllowed(f.epicId)).toBe(false);
   expect(f.provider.send).toHaveBeenCalledTimes(1);
 });
 
@@ -263,16 +263,16 @@ it("rechecks the persisted policy after async provider admission is prepared and
   await tick;
   await f.patch({ activeStart: 11, activeEnd: 12 });
   release.resolve();
-  const goal = (await f.goals.list()).find((value) => value.id === f.goalId)!;
-  await f.engine.waitForRun(goal.plannerSessionId!, goal.plannerRunId!);
+  const epic = (await f.epics.list()).find((value) => value.id === f.epicId)!;
+  await f.engine.waitForRun(epic.plannerSessionId!, epic.plannerRunId!);
   expect(f.provider.send).not.toHaveBeenCalled();
-  expect(await f.service.autonomousJobAllowed(f.goalId)).toBe(false);
-  const record = await f.store.session(goal.plannerSessionId!);
+  expect(await f.service.autonomousJobAllowed(f.epicId)).toBe(false);
+  const record = await f.store.session(epic.plannerSessionId!);
   expect(record.status).toBe("interrupted");
-  expect(record.runId).toBe(goal.plannerRunId);
+  expect(record.runId).toBe(epic.plannerRunId);
 });
 
-it("admits only the canonical initial planner intent before its goal ACK and refuses missing/mismatched/fabricated ownership", async () => {
+it("admits only the canonical initial planner intent before its epic ACK and refuses missing/mismatched/fabricated ownership", async () => {
   const f = await fixture();
   await f.patch({ autonomy: "jobs" });
   await f.service.tick();
@@ -285,24 +285,24 @@ it("admits only the canonical initial planner intent before its goal ACK and ref
       "UPDATE assistant_jobs SET value=json_remove(json_set(value,'$.status','planning','$.dispatchState','unknown'),'$.goalId') WHERE id=?",
     )
     .run(f.job.id);
-  expect(await f.service.autonomousJobAllowed(f.goalId)).toBe(true);
+  expect(await f.service.autonomousJobAllowed(f.epicId)).toBe(true);
   await f.store.db
     .prepare(
       "UPDATE assistant_jobs SET value=json_set(value,'$.dispatchState','submitted') WHERE id=?",
     )
     .run(f.job.id);
-  expect(await f.service.autonomousJobAllowed(f.goalId)).toBe(false);
+  expect(await f.service.autonomousJobAllowed(f.epicId)).toBe(false);
   await f.store.db.prepare("UPDATE assistant_jobs SET value=? WHERE id=?").run(original, f.job.id);
-  const goal = (await f.store.db.prepare("SELECT value FROM goals WHERE id=?").get(f.goalId))!
+  const epic = (await f.store.db.prepare("SELECT value FROM goals WHERE id=?").get(f.epicId))!
     .value;
   await f.store.db
     .prepare(
       "UPDATE goals SET value=json_set(value,'$.leadProjectId','foreign-project') WHERE id=?",
     )
-    .run(f.goalId);
-  expect(await f.service.autonomousJobAllowed(f.goalId)).toBe(false);
-  await f.store.db.prepare("UPDATE goals SET value=? WHERE id=?").run(goal, f.goalId);
-  expect(await f.service.autonomousJobAllowed(f.goalId)).toBe(true);
+    .run(f.epicId);
+  expect(await f.service.autonomousJobAllowed(f.epicId)).toBe(false);
+  await f.store.db.prepare("UPDATE goals SET value=? WHERE id=?").run(epic, f.epicId);
+  expect(await f.service.autonomousJobAllowed(f.epicId)).toBe(true);
   expect(f.provider.send).toHaveBeenCalledTimes(1);
 });
 

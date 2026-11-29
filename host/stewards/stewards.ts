@@ -1,12 +1,15 @@
 import { AutomationSkipError, type HostAutomations } from "../automations/automations";
-import { migrateSteward } from "../automations/steward-migration";
+import { migrateSteward, type StoredSteward as StoredDefinition } from "../automations/steward-migration";
 import { routingRun, type RoutedRun } from "../tasks/model-routing";
 import { bindSessionWork } from "../work/session-adapter";
 import { parseHostSteward } from "./routing-input";
 import { assertExpectedConfiguration } from "../configurationConflict";
 import { createHash, randomUUID } from "node:crypto";
 import { createWork } from "../tasks/work-request";
-import { nextAutomationRunAt } from "../../src/features/automations/model/automationSchedule";
+import {
+  nextAutomationRunAt,
+  type AutomationScheduleKind,
+} from "../../src/features/automations/model/automationSchedule";
 import {
   MAX_DECLINED,
   normalizeStewardTitle,
@@ -20,8 +23,10 @@ import type { HostStore } from "../store";
 import type { HostTasks } from "../tasks/tasks";
 import type { HostAutomationRun } from "../../src/features/automations/model/hostAutomations";
 
-type HostSteward = StoredHostSteward &
-  RoutedRun & { deliveryApprovalRequired?: boolean; providerAccountId?: string };
+type StewardExtras = RoutedRun & { deliveryApprovalRequired?: boolean; providerAccountId?: string };
+/** What clients read: the definition with its automation's schedule. */
+type HostSteward = StoredHostSteward & StewardExtras;
+type StoredSteward = StoredDefinition & StewardExtras;
 
 /** How many finished tasks the prompt lists, newest first. */
 const DONE_TITLES_IN_PROMPT = 30;
@@ -32,7 +37,7 @@ export const openLimitSkip = (maxOpen: number) =>
 const OPEN_STATUSES = new Set(["todo", "queued", "running", "verifying", "review", "blocked"]);
 
 function stewardPrompt(
-  steward: HostSteward,
+  steward: StoredSteward,
   project: { name: string; cwd: string },
   tasks: readonly HostTask[],
   checkout: string | undefined,
@@ -106,7 +111,7 @@ export class HostStewards {
         return automation;
       },
       update: async (input, id) => {
-        const previous = await this.find(id);
+        const previous = (await this.list()).find((item) => item.id === id);
         if (!previous || previous.projectId !== input.projectId)
           throw new Error("Project scan source is missing or belongs to another project.");
         await this.save({
@@ -184,15 +189,21 @@ export class HostStewards {
     await this.ready;
 
     const definitions = (await this.store.db.prepare("SELECT value FROM stewards").all())
-      .map((row) => JSON.parse(String(row.value)) as HostSteward)
+      .map((row) => JSON.parse(String(row.value)) as StoredSteward)
       .sort((a, b) => a.createdAt - b.createdAt);
-    if (!this.automations || !this.migrated.size) return definitions;
+    // Before binding only unmigrated rows exist, and those still carry their old schedule.
+    if (!this.automations || !this.migrated.size) return definitions as HostSteward[];
     const automations = new Map((await this.automations.list()).map((item) => [item.id, item]));
     return definitions.map((steward) => {
       const automation = automations.get(this.migrated.get(steward.id) ?? "");
       return automation
         ? {
             ...steward,
+            // A steward save rejects `once`, so its automation always recurs.
+            scheduleKind: automation.scheduleKind as AutomationScheduleKind,
+            minute: automation.minute,
+            time: automation.time,
+            dayOfWeek: automation.dayOfWeek,
             enabled: automation.enabled,
             nextRunAt: automation.nextRunAt,
             lastRunAt: automation.lastRunAt ?? steward.lastRunAt,
@@ -203,7 +214,7 @@ export class HostStewards {
             lastRunError: automation.lastRunError,
             lastSessionId: automation.lastSessionId ?? steward.lastSessionId,
           }
-        : steward;
+        : (steward as HostSteward);
     });
   }
 
@@ -217,22 +228,26 @@ export class HostStewards {
   /** Adds or edits a steward. A project has at most one. */
   async save(raw: unknown): Promise<HostSteward> {
     await this.ready;
+    // The schedule is stored only on the bound project-scan automation.
+    if (!this.automations) throw new Error("Steward automation is unavailable.");
     return this.store.db.scope(async () => {
       const input = parseHostSteward(raw);
       await this.store.project(input.projectId);
-      if (
-        (await this.list()).some(
-          (other) => other.projectId === input.projectId && other.id !== input.id,
-        )
-      )
+      const current = await this.list();
+      if (current.some((other) => other.projectId === input.projectId && other.id !== input.id))
         throw new Error("This project already has a steward.");
       const now = this.now();
       const previous = await this.find(input.id);
-      assertExpectedConfiguration(raw, previous, parseHostSteward);
+      assertExpectedConfiguration(
+        raw,
+        current.find((item) => item.id === input.id),
+        parseHostSteward,
+      );
+      const { scheduleKind, minute, time, dayOfWeek, ...definition } = input;
+      const schedule = { scheduleKind, minute, time, dayOfWeek };
       const saved = await this.write({
-        ...input,
+        ...definition,
         deliveryApprovalRequired: previous?.deliveryApprovalRequired,
-        nextRunAt: nextAutomationRunAt(input, now),
         lastRunAt: previous?.lastRunAt,
         lastRunStatus: previous?.lastRunStatus,
         lastRunError: previous?.lastRunError,
@@ -242,9 +257,16 @@ export class HostStewards {
         createdAt: previous?.createdAt ?? now,
         updatedAt: Math.max(now, (previous?.updatedAt ?? -1) + 1),
       });
-      if (this.automations)
-        this.migrated.set(saved.id, await migrateSteward(this.store, saved, true));
-      return saved;
+      this.migrated.set(
+        saved.id,
+        await migrateSteward(this.store, saved, {
+          ...schedule,
+          nextRunAt: nextAutomationRunAt(schedule, now),
+        }),
+      );
+      const listed = (await this.list()).find((item) => item.id === saved.id);
+      if (!listed) throw new Error("Steward automation is unavailable.");
+      return listed;
     });
   }
 
@@ -290,7 +312,9 @@ export class HostStewards {
     const automationId = this.migrated.get(id);
     if (!automationId || !this.automations) throw new Error("Steward automation is unavailable.");
     await this.automations.runNow(automationId);
-    return (await this.list()).find((item) => item.id === id) ?? steward;
+    const listed = (await this.list()).find((item) => item.id === id);
+    if (!listed) throw new Error("Steward not found.");
+    return listed;
   }
 
   /** Cancels the bound automation's current run. */
@@ -329,12 +353,12 @@ export class HostStewards {
     }
   }
 
-  private async find(id: string): Promise<HostSteward | undefined> {
+  private async find(id: string): Promise<StoredSteward | undefined> {
     const row = await this.store.db.prepare("SELECT value FROM stewards WHERE id=?").get(id);
-    return row ? (JSON.parse(String(row.value)) as HostSteward) : undefined;
+    return row ? (JSON.parse(String(row.value)) as StoredSteward) : undefined;
   }
 
-  private async write(steward: HostSteward): Promise<HostSteward> {
+  private async write(steward: StoredSteward): Promise<StoredSteward> {
     if (steward.autoMerge)
       steward = { ...steward, autoMerge: undefined, deliveryApprovalRequired: true };
     await this.store.db.checkAuthorization();
@@ -360,7 +384,7 @@ export class HostStewards {
 
   /** Creates tasks for the reply's proposals that are new; returns how many. */
   private async propose(
-    steward: HostSteward,
+    steward: StoredSteward,
     reply: string,
     runId: string = randomUUID(),
   ): Promise<number> {

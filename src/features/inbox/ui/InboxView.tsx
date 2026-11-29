@@ -927,6 +927,7 @@ export function InboxView({
         ) : sourceError && visibleItems.length === 0 ? (
           <FailureState
             context="panel"
+            illustration="load-failed"
             title={t("Could not load.")}
             error={sourceError}
             onRetry={() => requestRefresh("retry", source === "github")}

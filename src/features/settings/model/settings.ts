@@ -417,7 +417,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     get label() {
       return t("Daily summary");
     },
-    keywords: "daily summary time background tasks goals günlük özet",
+    keywords: "daily summary time background tasks epics günlük özet",
   },
   {
     id: "start-in-privacy-mode",

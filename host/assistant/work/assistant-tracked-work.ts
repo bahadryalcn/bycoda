@@ -19,7 +19,7 @@ export const MAX_TRACKED_WORK = 200;
 export const TRACKED_TERMINAL_MS = 7 * 24 * 60 * 60 * 1000;
 const GONE_GRACE_MS = 5 * 60 * 1000;
 const LABEL: Record<TrackedKind, string> = {
-  goal: "Goal",
+  goal: "Epic",
   task: "Task",
   crew: "Crew",
   job: "Job",
@@ -50,7 +50,7 @@ export interface TrackedWorkDeps extends JobsStallDeps {
 }
 
 /**
- * Work the Room/voice model started directly (goals, top-level tasks, crew runs).
+ * Work the Room/voice model started directly (epics, top-level tasks, crew runs).
  * Records are observation-only: tracking grants the assistant no authority over the work.
  */
 export class AssistantTrackedWork {

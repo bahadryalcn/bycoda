@@ -18,7 +18,7 @@ export type DelegationRecord = {
   childRunId?: string;
   /** Original unattended allowance; immutable across child continuation turns. */
   rootWorkId?: string;
-  budgetScope?: { taskId?: string; parentTaskId?: string; goalId?: string };
+  budgetScope?: { taskId?: string; parentTaskId?: string; epicId?: string };
   ownerFollowUp?: boolean;
   /** `files: false`: the child runs in this record's scratch folder, removed with the record. */
   chatOnly?: true;

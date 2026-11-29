@@ -1,4 +1,5 @@
 import type { Session } from "../../sessions";
+import { Portal } from "../../../shared/ui/Portal";
 import {
   ApprovalDecisionProvider,
   ActivityRow,
@@ -31,6 +32,7 @@ function SessionRequests({
   visible,
   renderRequests = true,
   composer,
+  historyTarget,
   onOpenFile,
   onOpenDiff,
 }: {
@@ -39,6 +41,9 @@ function SessionRequests({
   renderRequests?: boolean;
   /** Only the selected child renders the standard composer from its Host connection. */
   composer?: { name: string; parentSessionId?: string };
+  /** The start of the sheet's conversation; earlier-history controls render there, above the
+   * oldest step, instead of beside the composer. */
+  historyTarget?: HTMLElement | null;
   onOpenFile?: (path: string) => void;
   onOpenDiff?: (path: string) => void;
 }) {
@@ -105,12 +110,13 @@ function SessionRequests({
         const approvals = session.blocks.filter(
           (block) => block.approval && !block.approval.decided,
         );
-        const requests =
+        const history =
           onApproval && onQuestionReply ? (
-            <ApprovalDecisionProvider session={session} dispatch={onApproval}>
+            <>
               {remote.remoteHistoryHasMore ? (
                 <Button
                   variant="ghost"
+                  className="self-start"
                   loading={remote.remoteHistoryLoading}
                   onClick={() =>
                     void Promise.resolve(remote.onLoadRemoteHistory?.()).catch(() => {})
@@ -124,6 +130,12 @@ function SessionRequests({
                   {t("Could not load older messages.")}
                 </InlineError>
               ) : null}
+            </>
+          ) : null;
+        const requests =
+          onApproval && onQuestionReply ? (
+            <ApprovalDecisionProvider session={session} dispatch={onApproval}>
+              {historyTarget ? null : history}
               {approvals.map((block) => (
                 <ActivityRow
                   key={block.id}
@@ -149,6 +161,7 @@ function SessionRequests({
           ) : null;
         return (
           <>
+            {historyTarget && history ? <Portal target={historyTarget}>{history}</Portal> : null}
             {requests}
             {composer && visible && onSubmit ? (
               <SubagentChatComposer

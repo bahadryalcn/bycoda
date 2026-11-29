@@ -52,7 +52,7 @@ The global Room reads and changes files only inside owner-added folders (reads u
 
 Computer use needs no prepared app list. A tool call naming an app the owner has not approved asks once in the native dialog; approval adds the app to the owner's approved apps and the call continues. Ask mode still asks before every action; Auto launches and acts on approved apps without a dialog and still asks for the clipboard and physical input; Full access covers every app and asks nothing. Only the owner removes approved apps or changes the mode.
 
-2026-11-25, owner chat after a spoken "Ufak bi Pac-Man oyunu yaptır Arif." became a planned Goal that produced nothing:
+2026-11-25, owner chat after a spoken "Ufak bi Pac-Man oyunu yaptır Arif." became a planned Epic that produced nothing:
 
 > Yeni bir iş verdiğimde, nasıl çalışması gerektiğine, en efektif ve optimum şekilde nasıl çalışacağına kendi karar verebilmesi gerekiyor. Benim yeni bir session açıp “yaptır” dememe gerek kalmaması lazım.
 
@@ -60,7 +60,7 @@ Computer use needs no prepared app list. A tool call naming an app the owner has
 
 Voice chooses the route itself. A build, create, make or fix request is work and goes by default
 to a normal coding session in the matching project, created with the request and submitted; the
-project-choice path handles a genuinely unknown project. Assistant jobs, tasks, goals and crews
+project-choice path handles a genuinely unknown project. Assistant jobs, tasks, epics and crews
 are used only on an explicit request for tracked, followed-up, background or scheduled work, and
 their exact-intent admission is unchanged. A short answer to a pending question, or speech lost
 in a reconnect, continues the carried work request. This supersedes the earlier routing rule

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ConversationProjectTools, PROJECT_CONVERSATION_TOOLS } from "./conversation-project-tools";
 import type { HostStore } from "../store";
-import type { HostGoals } from "../goals/goals";
+import type { HostEpics } from "../epics/epics";
 import type { HostModelCatalog } from "../../src/features/connections/model/protocol";
 import { HostAutomations } from "../automations/automations";
 
@@ -26,13 +26,13 @@ function setup() {
       session: { cwd: "task-worktree" },
     })),
   } as unknown as Pick<HostStore, "project" | "session" | "usageMetadataPage" | "environmentId">;
-  const goals = {
+  const epics = {
     list: vi.fn(() => [
       { id: "current", projectIds: ["project"], taskIds: ["task"], plan: { tasks: [] } },
       { id: "foreign", projectIds: ["other"], prompt: "private" },
       { id: "shared", projectIds: ["project", "other"], prompt: "private" },
     ]),
-  } as unknown as Pick<HostGoals, "list">;
+  } as unknown as Pick<HostEpics, "list">;
   const checkpoints = {
     status: vi.fn(async () => ({
       files: [{ relative: "a" }, { relative: "b" }],
@@ -56,7 +56,7 @@ function setup() {
   }));
   const service = new ConversationProjectTools(
     store,
-    goals,
+    epics,
     checkpoints as never,
     ["codex", "claude"],
     models,
@@ -147,13 +147,13 @@ describe("project conversation reads", () => {
       call("usage.sessions.read", { sinceMs: 0, untilMs: 32 * 86400000 }),
     ).rejects.toThrow("window");
   });
-  it("excludes other-project and multi-project goals rather than leaking their plan/prompt", async () => {
+  it("excludes other-project and multi-project epics rather than leaking their plan/prompt", async () => {
     const { call } = setup();
-    expect(await call("goals.list")).toMatchObject({ total: 1, items: [{ id: "current" }] });
-    const detail = (await call("goals.get", { goalId: "current" })) as { content: string };
+    expect(await call("epics.list")).toMatchObject({ total: 1, items: [{ id: "current" }] });
+    const detail = (await call("epics.get", { epicId: "current" })) as { content: string };
     expect(JSON.parse(detail.content)).toMatchObject({ taskIds: ["task"] });
-    await expect(call("goals.get", { goalId: "foreign" })).rejects.toThrow("project scope");
-    await expect(call("goals.get", { goalId: "shared" })).rejects.toThrow("project scope");
+    await expect(call("epics.get", { epicId: "foreign" })).rejects.toThrow("project scope");
+    await expect(call("epics.get", { epicId: "shared" })).rejects.toThrow("project scope");
   });
 
   it("binds checkpoints to the registered session worktree, rejects foreign sessions, and paginates", async () => {
@@ -227,7 +227,7 @@ describe("project conversation reads", () => {
   it("refuses revoked grants before reads and after asynchronous discovery", async () => {
     const first = setup();
     first.revoke();
-    await expect(first.call("goals.list")).rejects.toThrow("revoked");
+    await expect(first.call("epics.list")).rejects.toThrow("revoked");
     const second = setup();
     second.models.mockImplementationOnce(async () => {
       second.revoke();

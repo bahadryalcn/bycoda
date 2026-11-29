@@ -127,10 +127,10 @@ export async function recheckReview(context: TaskContext, id: string): Promise<H
   return next;
 }
 
-export async function recoverGoalReview(
+export async function recoverEpicReview(
   context: TaskContext,
   id: string,
-  goalId: string,
+  epicId: string,
 ): Promise<HostTask | undefined> {
   await context.ready;
 
@@ -138,7 +138,7 @@ export async function recoverGoalReview(
   const review = task?.verification?.review;
   if (
     !task ||
-    task.goalId !== goalId ||
+    task.epicId !== epicId ||
     task.status !== "blocked" ||
     task.repairAttempts !== undefined ||
     canTakeOverBlockedTask(task) ||
@@ -394,7 +394,7 @@ export async function sharedCheckoutWriterActive(
 export async function verify(context: TaskContext, task: HostTask): Promise<void> {
   if (context.closing) return;
   if (!taskWaitDue(task, context.now())) return;
-  if (!(await context.goalExecutionAllowed(task.goalId))) return;
+  if (!(await context.epicExecutionAllowed(task.epicId))) return;
   if (await sharedCheckoutWriterActive(context, task)) return;
   const { id } = task;
   if (context.jobs.has(id)) return;
@@ -644,7 +644,7 @@ export async function verify(context: TaskContext, task: HostTask): Promise<void
           .modelSettings,
         prompt: `${task.reviewerConfig?.instructions ?? ""}\n${reviewPrompt({ ...task, verification })}`,
       },
-      async () => !controller.signal.aborted && (await context.goalExecutionAllowed(task.goalId)),
+      async () => !controller.signal.aborted && (await context.epicExecutionAllowed(task.epicId)),
     );
     if (started.deferred) return;
     const reviewing = {

@@ -3687,8 +3687,17 @@ html:not(.theme-light) .markdown-code-token {
   padding: 8px 10px;
   font-size: 12px;
   min-inline-size: 6rem;
-  overflow-wrap: anywhere;
+  /* break-word, not anywhere: anywhere shrinks a cell's min-content to one
+     character, so the full-width table squeezes columns to a letter per line
+     instead of overflowing into its horizontal scroller. */
+  overflow-wrap: break-word;
   vertical-align: top;
+}
+
+/* Inline code chips wrap anywhere in prose; inside a cell a long path keeps
+   its width so the table scrolls rather than stacking it letter by letter. */
+.agent-markdown :is([data-streamdown="table-header-cell"], [data-streamdown="table-cell"]) code {
+  overflow-wrap: break-word;
 }
 
 .agent-markdown [data-streamdown="horizontal-rule"] {
@@ -4542,7 +4551,8 @@ html:not(.theme-light) .markdown-code-token {
 }
 
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-  html:not([data-performance-no-blur]) :is(.popover-backdrop, .popover-frosted) {
+  /* Panel and menu blur at 0 drops the filter: the solid floating surface costs nothing. */
+  html:not([data-performance-no-blur], .glass-blur-off) :is(.popover-backdrop, .popover-frosted) {
     background: var(--ui-floating-glass);
     box-shadow: var(--ui-floating-glass-edge);
     -webkit-backdrop-filter: var(--ui-floating-glass-filter);

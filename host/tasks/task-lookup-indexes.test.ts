@@ -13,7 +13,7 @@ async function plan(store: HostStore, sql: string): Promise<string> {
 }
 
 describe("task lookup indexes", () => {
-  it("serves crewExecutionId and goalId lookups from indexes, not full scans", async () => {
+  it("serves crewExecutionId and epicId lookups from indexes, not full scans", async () => {
     const store = new HostStore(":memory:");
     stores.push(store);
     const tasks = new HostTasks(store, new HostEngine(store, {}), () => 1000);
@@ -23,10 +23,10 @@ describe("task lookup indexes", () => {
       "SELECT value FROM tasks WHERE CASE WHEN json_valid(value) THEN json_extract(value,'$.crewExecutionId') END='run' LIMIT 1",
     );
     expect(crew).toContain("tasks_crew_execution");
-    const goal = await plan(
+    const epic = await plan(
       store,
       "SELECT value FROM tasks WHERE json_extract(value,'$.goalId')='goal' LIMIT 1",
     );
-    expect(goal).toContain("tasks_goal");
+    expect(epic).toContain("tasks_goal");
   });
 });

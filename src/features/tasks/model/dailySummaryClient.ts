@@ -1,6 +1,6 @@
 import { failedMachineNames, staleMachineNames } from "../../automations/model/machineResults";
 import { isProjectLocked } from "../../group-lock/model/groupLock";
-import { listBoardGoalResults, goalMachines } from "./goalClient";
+import { listBoardEpicResults, epicMachines } from "./epicClient";
 import { buildDailySummary, type DailySummary, type SummaryUsage } from "./dailySummary";
 import { listMachineLimits, settingsMachines } from "./settingsClient";
 import { listBoardTaskResults, probeTaskMachines } from "./taskClient";
@@ -25,23 +25,23 @@ export function takeSummaryPanelRequest(): boolean {
   return requested;
 }
 
-/** One pass over every machine: tasks, goals and today's agent time. A
+/** One pass over every machine: tasks, epics and today's agent time. A
  * machine that cannot be reached is listed in the summary, never fatal. */
 export async function gatherDailySummary(since: number, now = Date.now()): Promise<DailySummary> {
-  const [reach, goalHosts, limitHosts] = await Promise.all([
+  const [reach, epicHosts, limitHosts] = await Promise.all([
     probeTaskMachines(),
-    goalMachines(),
+    epicMachines(),
     settingsMachines(),
   ]);
   const down = reach.unreachableMachines;
-  const [taskResults, goalResults, limits] = await Promise.all([
+  const [taskResults, epicResults, limits] = await Promise.all([
     listBoardTaskResults(reach.capable, down),
-    listBoardGoalResults(goalHosts, down),
+    listBoardEpicResults(epicHosts, down),
     listMachineLimits(
       limitHosts.filter((machine) => !down.some((entry) => entry.id === machine.id)),
     ),
   ]);
-  const results = [...taskResults, ...goalResults];
+  const results = [...taskResults, ...epicResults];
   // A stale list is the last answer of a machine that has gone quiet.
   const unreachable = [
     ...new Set([
@@ -61,9 +61,9 @@ export async function gatherDailySummary(since: number, now = Date.now()): Promi
     tasks: taskResults
       .flatMap((result) => result.data)
       .filter((task) => !isProjectLocked(task.cwd)),
-    goals: goalResults
+    epics: epicResults
       .flatMap((result) => result.data)
-      .filter((goal) => !goal.projects.some((project) => isProjectLocked(project.cwd))),
+      .filter((epic) => !epic.projects.some((project) => isProjectLocked(project.cwd))),
     usageByMachine,
     unreachable,
     outdated: reach.outdated,
@@ -80,8 +80,8 @@ export function loadStoredDailySummary(): DailySummary | null {
       Array.isArray(summary.blocked) &&
       Array.isArray(summary.waiting) &&
       Array.isArray(summary.suggestions) &&
-      Array.isArray(summary.goals) &&
-      Array.isArray(summary.goalsFinished) &&
+      Array.isArray(summary.epics) &&
+      Array.isArray(summary.epicsFinished) &&
       Array.isArray(summary.usage) &&
       Array.isArray(summary.unreachable) &&
       Array.isArray(summary.outdated)

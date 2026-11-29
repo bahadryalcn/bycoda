@@ -1,7 +1,7 @@
 import type { RemoteProvider } from "../../src/features/connections/model/protocol";
 import type { HostTask } from "../../src/features/tasks/model/hostTasks";
 import type { TaskContext } from "./context";
-import { isAssistantGoalTask } from "./usage-limit";
+import { isAssistantEpicTask } from "./usage-limit";
 import { workCrewId } from "../../src/shared/model/host-contracts/work-executor";
 
 export type RepointInput = {
@@ -14,7 +14,7 @@ export type RepointInput = {
   modelSettings: Record<string, string>;
 };
 
-/** Moves a queued assistant-goal task that has not started onto another model.
+/** Moves a queued assistant-epic task that has not started onto another model.
  * Running, started, crew and non-assistant tasks are never changed. Returns the
  * saved task, or undefined when the task no longer qualifies. */
 export async function repointUnstartedTask(
@@ -33,7 +33,7 @@ export async function repointUnstartedTask(
         task.sessionId ||
         task.runId ||
         workCrewId(task) ||
-        !isAssistantGoalTask(task) ||
+        !isAssistantEpicTask(task) ||
         context.jobs.has(task.id)
       )
         return undefined;

@@ -12,9 +12,9 @@ const ARM_DEADLINE_MS = 30_000;
 
 export type TaskUsageLimit = UsageLimit;
 
-/** Assistant goals own their workers' model pool, so their limits wait instead of blocking. */
-export const isAssistantGoalTask = (task: Pick<HostTask, "goalId">): boolean =>
-  task.goalId?.startsWith("assistant-") === true;
+/** Assistant epics own their workers' model pool, so their limits wait instead of blocking. */
+export const isAssistantEpicTask = (task: Pick<HostTask, "epicId">): boolean =>
+  task.epicId?.startsWith("assistant-") === true;
 
 /** Armed, idle and past its reset (plus the renderer's grace): the continue turn is due. */
 export function taskUsageLimitDue(limit: TaskUsageLimit, now: number): boolean {
@@ -51,7 +51,7 @@ export async function canResumeAfterUsageLimit(
 
 /** Keeps a task whose worker hit a provider usage limit waiting for the reset.
  * Returns false when the failure must follow the ordinary path (not armed and not an
- * assistant goal). The session keeps its model; once the reset passes, the task is
+ * assistant epic). The session keeps its model; once the reset passes, the task is
  * requeued with its session and continues there exactly once. */
 export async function waitForUsageLimit(
   context: TaskContext,
@@ -60,7 +60,7 @@ export async function waitForUsageLimit(
   now: number,
 ): Promise<boolean> {
   let armed = limit.resumeAtReset === true;
-  if (!armed && isAssistantGoalTask(task)) {
+  if (!armed && isAssistantEpicTask(task)) {
     try {
       await withTimeout(
         context.engine.command({

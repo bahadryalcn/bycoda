@@ -81,7 +81,7 @@ export function job(id = "job-one") {
     request: "Fix login",
     projectId: "project-one",
     status: "running" as const,
-    goalId: "goal-one",
+    epicId: "epic-one",
     taskIds: ["task-one"],
     sessionIds: ["session-one"],
     progress: { done: 1, total: 3 },

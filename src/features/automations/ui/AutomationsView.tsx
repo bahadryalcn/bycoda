@@ -628,6 +628,7 @@ function AutomationsContent({
           ) : (
             <EmptyState
               kind="empty"
+              illustration="no-automations"
               title={t("No automations yet")}
               description={t("Create an automation to run an agent on a schedule.")}
               showDescription

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { HostStore } from "../store";
 import { HostEngine } from "../engine";
 import { HostTasks } from "../tasks/tasks";
-import { HostGoals } from "../goals/goals";
+import { HostEpics } from "../epics/epics";
 import { AsyncHostNotes } from "../host-notes-async";
 import { assistantExecutionPorts } from "./core/assistant-runtime";
 import { assistantDomain } from "../domains/assistant/service";
@@ -54,10 +54,10 @@ async function fixture() {
   await engine.ready;
   const tasks = new HostTasks(store, engine);
   await tasks.ready;
-  const goals = new HostGoals(store, engine, tasks);
-  await goals.ready;
+  const epics = new HostEpics(store, engine, tasks);
+  await epics.ready;
   const notes = new AsyncHostNotes(() => [path]),
-    ports = assistantExecutionPorts(store, goals, tasks, () => notes);
+    ports = assistantExecutionPorts(store, epics, tasks, () => notes);
   let now = new Date(2026, 10, 2, 8).getTime(),
     idleMs = 0,
     supported = true;
@@ -104,7 +104,7 @@ async function fixture() {
   // Dispatch runs on the request queue after the RPC; this request queues behind it.
   await owner({ op: "tick" });
   const job = (await owner({ op: "jobs.get", id: queued.id })).job!,
-    goalId = `assistant-${job.id}`;
+    epicId = `assistant-${job.id}`;
   const sessionId = (
       await engine.command({
         type: "create",
@@ -149,12 +149,12 @@ async function fixture() {
     .prepare(
       "UPDATE tasks SET value=json_set(value,'$.goalId',?,'$.status','blocked','$.sessionId',?,'$.runId','approval-current-run') WHERE id='approval-child'",
     )
-    .run(goalId, sessionId);
+    .run(epicId, sessionId);
   await store.db.prepare("INSERT INTO goals(id,value) VALUES(?,?)").run(
-    goalId,
+    epicId,
     JSON.stringify({
       ...execution,
-      id: goalId,
+      id: epicId,
       title: job.title,
       prompt: job.request,
       projectIds: [project.id],
@@ -172,7 +172,7 @@ async function fixture() {
     .prepare(
       "UPDATE assistant_jobs SET value=json_set(value,'$.goalId',?,'$.status','waiting','$.summary','Permission is required','$.sessionIds',json(?)) WHERE id=?",
     )
-    .run(goalId, JSON.stringify([sessionId]), job.id);
+    .run(epicId, JSON.stringify([sessionId]), job.id);
   const notify = async (id: string, kind: AssistantNotification["kind"], jobId?: string) => {
     const at = now;
     await repository.put("runtime", {
@@ -205,12 +205,12 @@ async function fixture() {
     provider,
     engine,
     tasks,
-    goals,
+    epics,
     notes,
     ports,
     repository,
     job,
-    goalId,
+    epicId,
     sessionId,
     owner,
     snapshot,

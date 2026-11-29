@@ -88,16 +88,16 @@ export async function consultRepairAdvisor(context: TaskContext, task: HostTask)
   return `Advisor consultation ${finished.runId} (read-only advice; verify before acting):\n${truncateGraphemes(finished.result, 4000)}`;
 }
 
-export async function takeoverGoalActive(context: TaskContext, task: HostTask): Promise<boolean> {
-  if (!task.goalId) return true;
-  if (context.pausedGoals.has(task.goalId)) return false;
+export async function takeoverEpicActive(context: TaskContext, task: HostTask): Promise<boolean> {
+  if (!task.epicId) return true;
+  if (context.pausedEpics.has(task.epicId)) return false;
   if (
     !(await context.store.db
       .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='goals'")
       .get())
   )
     return true;
-  const row = await context.store.db.prepare("SELECT value FROM goals WHERE id=?").get(task.goalId);
+  const row = await context.store.db.prepare("SELECT value FROM goals WHERE id=?").get(task.epicId);
   return !row || JSON.parse(String(row.value)).status !== "cancelled";
 }
 
@@ -255,7 +255,7 @@ export async function repairOrBlock(
   const original = await context.taskValue(task.id);
   const failed = { ...task, error };
   const feedback = task.repairAdvisor?.feedback ?? (await context.retryFeedback(failed));
-  if (context.closing || !(await context.goalExecutionAllowed(task.goalId))) return task;
+  if (context.closing || !(await context.epicExecutionAllowed(task.epicId))) return task;
   const budget = await context.budgetReason(task, true);
   if (budget) return await context.budgetBlock(task, budget, now);
   if (!task.repairAdvisor) {
@@ -329,7 +329,7 @@ export async function repairOrBlock(
   return await context.transaction(async () => {
     if (!(await context.unchangedTask(task.id, expected)))
       return (await context.find(task.id)) ?? task;
-    if (context.closing || !(await context.goalExecutionAllowed(task.goalId))) return task;
+    if (context.closing || !(await context.epicExecutionAllowed(task.epicId))) return task;
     const budget = await context.budgetReason(task, true);
     if (budget) return context.budgetBlock(task, budget, context.now());
     return context.write(
@@ -547,11 +547,11 @@ export async function resumeInterrupted(
           author: { kind: "task", id: task.id, name: task.title, reason: "kickoff" },
           prompt: workerPrompt(task, (await context.store.project(task.projectId)).cwd),
         },
-        () => context.goalExecutionAllowed(task.goalId),
+        () => context.epicExecutionAllowed(task.epicId),
       );
     }
     const project = await context.store.project(task.projectId);
-    if (!(await context.goalExecutionAllowed(task.goalId))) return { deferred: true };
+    if (!(await context.epicExecutionAllowed(task.epicId))) return { deferred: true };
     return await launchSessionRun(
       context.store,
       context.engine,
@@ -579,7 +579,7 @@ export async function resumeInterrupted(
           workerPrompt(task, project.cwd),
         ].join("\n"),
       },
-      () => context.goalExecutionAllowed(task.goalId),
+      () => context.epicExecutionAllowed(task.epicId),
     );
   } catch (error) {
     return { sessionId: task.sessionId, error: errorMessage(error) };
@@ -626,7 +626,7 @@ export async function continueUnansweredQuestion(
   try {
     // Delegated assistant questions retain the exact occurrence for Chief or
     // owner review. Revoking delegation must never fall back to auto-skip.
-    if (task.goalId?.startsWith("assistant-")) {
+    if (task.epicId?.startsWith("assistant-")) {
       const table = await context.store.db
         .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='assistant_jobs'")
         .get();
@@ -634,7 +634,7 @@ export async function continueUnansweredQuestion(
         table &&
         (await context.store.db
           .prepare("SELECT id FROM assistant_jobs WHERE id=?")
-          .get(task.goalId.slice("assistant-".length)))
+          .get(task.epicId.slice("assistant-".length)))
       )
         return false;
     }

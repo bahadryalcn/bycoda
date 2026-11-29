@@ -23,7 +23,7 @@ export type BudgetRunRegistration = {
   accountId?: string;
   taskId?: string;
   parentTaskId?: string;
-  goalId?: string;
+  epicId?: string;
   role: BudgetRunRole;
   sessionId: string;
   runId: string;
@@ -83,7 +83,7 @@ export const BUDGET_RUN_SEAL_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 /** Rows whose numbers can still change. Sealed rows are final and counted by the rollup. */
 const OPEN = "sealed_settled_at IS NULL";
 
-/** Additive totals of the sealed runs of one task or goal scope. */
+/** Additive totals of the sealed runs of one task or epic scope. */
 type Rollup = {
   attempts: number;
   elapsedMs: number;
@@ -107,7 +107,7 @@ type RollupScope = readonly ["task" | "goal", string];
 const scopesOf = (run: LedgerRun): RollupScope[] => [
   ...(run.taskId ? [["task", run.taskId] as const] : []),
   ...(run.parentTaskId ? [["task", run.parentTaskId] as const] : []),
-  ...(run.goalId ? [["goal", run.goalId] as const] : []),
+  ...(run.epicId ? [["goal", run.epicId] as const] : []),
 ];
 
 /** A host-owned immutable run identity ledger. Removing task/chat history never resets its totals. */
@@ -169,14 +169,14 @@ export class HostTaskBudgets {
         !identity(input.runId) ||
         !roles.includes(input.role) ||
         !finite(input.startedAt) ||
-        (!identity(input.taskId) && !identity(input.goalId) && !identity(input.workId)) ||
+        (!identity(input.taskId) && !identity(input.epicId) && !identity(input.workId)) ||
         [input.workId, input.rootWorkId, input.provider, input.accountId].some(
           (value) => value !== undefined && !identity(value),
         ) ||
         (input.taskId !== undefined && !identity(input.taskId)) ||
         (input.parentTaskId !== undefined &&
           (!identity(input.parentTaskId) || input.parentTaskId === input.taskId)) ||
-        (input.goalId !== undefined && !identity(input.goalId))
+        (input.epicId !== undefined && !identity(input.epicId))
       )
         throw new Error("Invalid budget run identity.");
       const existing = await this.store.db
@@ -196,18 +196,18 @@ export class HostTaskBudgets {
         }
         if (
           previous.taskId !== input.taskId ||
-          (previous.goalId !== undefined &&
-            input.goalId !== undefined &&
-            previous.goalId !== input.goalId) ||
+          (previous.epicId !== undefined &&
+            input.epicId !== undefined &&
+            previous.epicId !== input.epicId) ||
           (previous.parentTaskId !== undefined &&
             input.parentTaskId !== undefined &&
             previous.parentTaskId !== input.parentTaskId) ||
           previous.role !== input.role
         )
-          throw new Error("This budget run belongs to a different task, goal or role.");
+          throw new Error("This budget run belongs to a different task, epic or role.");
         if (
           (!previous.parentTaskId && input.parentTaskId) ||
-          (!previous.goalId && input.goalId) ||
+          (!previous.epicId && input.epicId) ||
           ["workId", "rootWorkId", "provider", "accountId"].some(
             (key) =>
               previous[key as keyof BudgetRunRegistration] === undefined &&
@@ -222,21 +222,21 @@ export class HostTaskBudgets {
                   ...(!previous.parentTaskId && input.parentTaskId
                     ? [["task", input.parentTaskId] as const]
                     : []),
-                  ...(!previous.goalId && input.goalId ? [["goal", input.goalId] as const] : []),
+                  ...(!previous.epicId && input.epicId ? [["goal", input.epicId] as const] : []),
                 ];
           previous.workId ??= input.workId;
           previous.rootWorkId ??= input.rootWorkId;
           previous.provider ??= input.provider;
           previous.accountId ??= input.accountId;
           previous.parentTaskId ??= input.parentTaskId;
-          previous.goalId ??= input.goalId;
+          previous.epicId ??= input.epicId;
           await this.store.transaction(async () => {
             await this.store.db
               .prepare(
                 "UPDATE task_run_budget_ledger SET goal_id=?,parent_task_id=?,value=? WHERE session_id=? AND run_id=?",
               )
               .run(
-                previous.goalId ?? null,
+                previous.epicId ?? null,
                 previous.parentTaskId ?? null,
                 JSON.stringify(previous),
                 input.sessionId,
@@ -309,7 +309,7 @@ export class HostTaskBudgets {
           input.sessionId,
           input.runId,
           input.taskId ?? null,
-          input.goalId ?? null,
+          input.epicId ?? null,
           JSON.stringify(run),
           input.parentTaskId ?? null,
         );
@@ -318,8 +318,8 @@ export class HostTaskBudgets {
 
   private scopeOf(scope: TaskBudgetScope): { kind: "task" | "goal"; id: string } {
     const task = "taskId" in scope && scope.taskId !== undefined;
-    const id = task ? scope.taskId : scope.goalId;
-    if (!identity(id) || (scope.taskId !== undefined && scope.goalId !== undefined))
+    const id = task ? scope.taskId : scope.epicId;
+    if (!identity(id) || (scope.taskId !== undefined && scope.epicId !== undefined))
       throw new Error("Invalid run budget scope.");
     return { kind: task ? "task" : "goal", id };
   }
@@ -549,7 +549,7 @@ export class HostTaskBudgets {
   private async markRunUnknownHistory(run: LedgerRun): Promise<void> {
     if (run.taskId) await this.markUnknownHistory({ taskId: run.taskId });
     if (run.parentTaskId) await this.markUnknownHistory({ taskId: run.parentTaskId });
-    if (run.goalId) await this.markUnknownHistory({ goalId: run.goalId });
+    if (run.epicId) await this.markUnknownHistory({ epicId: run.epicId });
   }
 
   async sync(scope?: TaskBudgetScope): Promise<void> {
@@ -566,8 +566,8 @@ export class HostTaskBudgets {
 
     return await this.store.db.scope(async () => {
       const task = scope.taskId !== undefined;
-      const id = task ? scope.taskId : scope.goalId;
-      if (!identity(id) || (scope.taskId !== undefined && scope.goalId !== undefined))
+      const id = task ? scope.taskId : scope.epicId;
+      if (!identity(id) || (scope.taskId !== undefined && scope.epicId !== undefined))
         throw new Error("Invalid run budget scope.");
       await this.store.db
         .prepare(
@@ -602,8 +602,8 @@ export class HostTaskBudgets {
     return await this.store.db.scope(async () => (await this.measure(scope)).usage);
   }
 
-  /** Refresh goal ledger receipts on the scheduler, off the list request path. */
-  async syncGoalUsage(): Promise<void> {
+  /** Refresh epic ledger receipts on the scheduler, off the list request path. */
+  async syncEpicUsage(): Promise<void> {
     await this.ready;
     await this.store.db.scope(async () => {
       // Only open rows are visited, and of those only the ones that can still change or are
@@ -628,10 +628,10 @@ export class HostTaskBudgets {
     });
   }
 
-  async readGoalUsage(goalIds: string[]): Promise<Map<string, TaskRunBudgetUsage>> {
+  async readEpicUsage(epicIds: string[]): Promise<Map<string, TaskRunBudgetUsage>> {
     await this.ready;
     return await this.store.db.scope(async () => {
-      const ids = JSON.stringify([...new Set(goalIds)]);
+      const ids = JSON.stringify([...new Set(epicIds)]);
       const history = await this.store.db
         .prepare(
           `SELECT ids.value AS goal_id, history.complete
@@ -734,7 +734,7 @@ export class HostTaskBudgets {
         warning = true;
         if (options.starting && !total)
           reasons.push(
-            "Historical usage is incomplete. Start a new task or goal, or remove total run limits to continue; earlier work is retained.",
+            "Historical usage is incomplete. Start a new task or epic, or remove total run limits to continue; earlier work is retained.",
           );
       }
       if (total) {

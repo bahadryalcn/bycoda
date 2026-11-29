@@ -3,9 +3,9 @@ import type { HostTasks } from "./service";
 export interface TaskContext {
   repairDelegation: HostTasks["repairDelegation"];
   assistantRecoveryAdmission: HostTasks["assistantRecoveryAdmission"];
-  assistantGoalAdmission: HostTasks["assistantGoalAdmission"];
+  assistantEpicAdmission: HostTasks["assistantEpicAdmission"];
   assistantTaskAdmission: HostTasks["assistantTaskAdmission"];
-  goalExecutionAllowed: HostTasks["goalExecutionAllowed"];
+  epicExecutionAllowed: HostTasks["epicExecutionAllowed"];
   assistantRecoveryFailed: HostTasks["assistantRecoveryFailed"];
   assistantRecoveryQueue: HostTasks["assistantRecoveryQueue"];
   captureAssistantRecovery: HostTasks["captureAssistantRecovery"];
@@ -23,8 +23,8 @@ export interface TaskContext {
   sessionCheckpoints: HostTasks["sessionCheckpoints"];
   managedSessionCommand: HostTasks["managedSessionCommand"];
   continueManagedSession: HostTasks["continueManagedSession"];
-  pausedGoals: HostTasks["pausedGoals"];
-  assistantDeletionGoals: HostTasks["assistantDeletionGoals"];
+  pausedEpics: HostTasks["pausedEpics"];
+  assistantDeletionEpics: HostTasks["assistantDeletionEpics"];
   invalidatedAssistantGenerations: HostTasks["invalidatedAssistantGenerations"];
   invalidateAssistantGeneration: HostTasks["invalidateAssistantGeneration"];
   isAssistantDeletionHeld: HostTasks["isAssistantDeletionHeld"];
@@ -34,9 +34,9 @@ export interface TaskContext {
   assistantDeletionRunRetired: HostTasks["assistantDeletionRunRetired"];
   assertAssistantDeletionSourceStable: HostTasks["assertAssistantDeletionSourceStable"];
   restoreAssistantDeletedTask: HostTasks["restoreAssistantDeletedTask"];
-  setGoalPaused: HostTasks["setGoalPaused"];
-  publishGoalPause: HostTasks["publishGoalPause"];
-  hasRunningGoalWork: HostTasks["hasRunningGoalWork"];
+  setEpicPaused: HostTasks["setEpicPaused"];
+  publishEpicPause: HostTasks["publishEpicPause"];
+  hasRunningEpicWork: HostTasks["hasRunningEpicWork"];
   timer: HostTasks["timer"];
   ticking: HostTasks["ticking"];
   closing: HostTasks["closing"];
@@ -89,7 +89,7 @@ export interface TaskContext {
   transaction: HostTasks["transaction"];
   recheckReview: HostTasks["recheckReview"];
   save: HostTasks["save"];
-  updateGoalSettings: HostTasks["updateGoalSettings"];
+  updateEpicSettings: HostTasks["updateEpicSettings"];
   move: HostTasks["move"];
   startTask: HostTasks["startTask"];
   reorder: HostTasks["reorder"];
@@ -100,7 +100,7 @@ export interface TaskContext {
   get: HostTasks["get"];
   readNotes: HostTasks["readNotes"];
   resolveNote: HostTasks["resolveNote"];
-  recoverGoalReview: HostTasks["recoverGoalReview"];
+  recoverEpicReview: HostTasks["recoverEpicReview"];
   cancel: HostTasks["cancel"];
   tick: HostTasks["tick"];
   work: HostTasks["work"];
@@ -111,8 +111,8 @@ export interface TaskContext {
   scheduledTask: HostTasks["scheduledTask"];
   schedulerSnapshot: HostTasks["schedulerSnapshot"];
   dependencyCycle: HostTasks["dependencyCycle"];
-  owningGoal: HostTasks["owningGoal"];
-  takeoverGoalActive: HostTasks["takeoverGoalActive"];
+  owningEpic: HostTasks["owningEpic"];
+  takeoverEpicActive: HostTasks["takeoverEpicActive"];
   queueTakeover: HostTasks["queueTakeover"];
   withReviewNotes: HostTasks["withReviewNotes"];
   write: HostTasks["write"];

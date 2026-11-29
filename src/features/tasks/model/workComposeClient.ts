@@ -48,7 +48,7 @@ async function findCreated(
     kind === "task"
       ? ["tasks.list", { projectId }]
       : kind === "goal"
-        ? ["goals.list", {}]
+        ? ["epics.list", {}]
         : ["automations.list", {}];
   const listed = await taskHostRequest<{ id: string }[]>(machine.id, method, params);
   if (!Array.isArray(listed)) throw new Error(taskClientErrors.creationUnchecked());

@@ -12,7 +12,7 @@ import {
   findAssistantApprovals,
   verifyAssistantApproval,
   type AssistantApprovalTarget,
-  type AssistantGoalApprovalTarget,
+  type AssistantEpicApprovalTarget,
 } from "../model/assistantBriefing";
 import { listenAssistantBriefing } from "../model/assistantBriefingSpeech";
 import {
@@ -36,7 +36,7 @@ export function AssistantBriefingCard({
   onDismiss,
   onOpenNotes,
   onOpenSession,
-  onOpenGoal,
+  onOpenEpic,
   onSetupVoice,
   onChooseLanguage,
   privacyKey,
@@ -48,7 +48,7 @@ export function AssistantBriefingCard({
   onDismiss: () => void | Promise<void>;
   onOpenNotes: () => void;
   onOpenSession?: (id: string, environmentId?: string) => void | Promise<void>;
-  onOpenGoal?: (target: AssistantGoalApprovalTarget) => void | Promise<void>;
+  onOpenEpic?: (target: AssistantEpicApprovalTarget) => void | Promise<void>;
   onSetupVoice: () => void;
   onChooseLanguage: () => void;
   privacyKey?: string;
@@ -161,8 +161,8 @@ export function AssistantBriefingCard({
     if (job && !assistantJobVisible(job, canSeeProject))
       throw new Error(t("The selected project is no longer visible."));
     if (target.kind === "goal") {
-      if (!onOpenGoal) throw new Error(t("Epic navigation is unavailable."));
-      await onOpenGoal(target);
+      if (!onOpenEpic) throw new Error(t("Epic navigation is unavailable."));
+      await onOpenEpic(target);
     } else {
       if (!onOpenSession) throw new Error(t("Session navigation is unavailable."));
       await onOpenSession(target.sessionId, target.environmentId);
@@ -336,7 +336,7 @@ export function AssistantBriefingCard({
                 className={briefingStyles.approval}
                 key={
                   target.kind === "goal"
-                    ? `goal:${target.goalId}`
+                    ? `goal:${target.epicId}`
                     : `session:${target.sessionId}:${target.blockId}`
                 }
               >
@@ -345,9 +345,9 @@ export function AssistantBriefingCard({
                   {target.kind === "goal" ? t("Plan approval") : t("Command approval")}
                 </Text>
                 <Button
-                  disabled={!!busy || (target.kind === "goal" ? !onOpenGoal : !onOpenSession)}
+                  disabled={!!busy || (target.kind === "goal" ? !onOpenEpic : !onOpenSession)}
                   disabledReason={
-                    !busy && (target.kind === "goal" ? !onOpenGoal : !onOpenSession)
+                    !busy && (target.kind === "goal" ? !onOpenEpic : !onOpenSession)
                       ? t("This approval cannot be opened here.")
                       : undefined
                   }

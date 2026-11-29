@@ -123,8 +123,8 @@ export const VOICE_CAPABILITY_COVERAGE: Record<
     remaining:
       "Exact native review and Git state checks; push and merge need exact approval; force push and history rewrite remain unavailable.",
   },
-  goals: {
-    tools: ["goals.create", "goals.get"],
+  epics: {
+    tools: ["epics.create", "epics.get"],
     remaining: "Native plan approval remains separate from creation.",
   },
   history: {
@@ -283,7 +283,7 @@ export const VOICE_CAPABILITY_COVERAGE: Record<
   sprints: {
     tools: ["sprints.list", "sprints.create", "sprints.plan", "sprints.complete"],
     remaining:
-      "Single-project scope; cross-host ingestion and goal context replication are internal.",
+      "Single-project scope; cross-host ingestion and epic context replication are internal.",
   },
   ssh: {
     tools: [

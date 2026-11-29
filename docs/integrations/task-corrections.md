@@ -1,6 +1,6 @@
 # Automatic corrections for unattended tasks
 
-New Task and Goal forms enable **Continue until complete** by default. The selected
+New Task and Epic forms enable **Continue until complete** by default. The selected
 host must advertise `tasks.continue-until-done`; an older host is rejected before
 project registration or task creation so it cannot silently ignore this choice.
 Continuous tasks keep correcting actionable review and check failures beyond the
@@ -10,7 +10,7 @@ input; concrete missing resources, owner stops and configured run limits still a
 Automatic merging remains a separate choice: with it disabled, verified isolated work waits
 for the owner's approval in Review, and dependent tasks wait for delivery.
 
-Legacy goal, steward and explicitly auto-merge tasks get up to three automatic
+Legacy epic, steward and explicitly auto-merge tasks get up to three automatic
 correction runs after a concrete review failure or a nonzero check exit code.
 Other legacy manual tasks keep their explicit Retry behavior. Each correction uses a fresh worker session
 in the existing task worktree, with the original prompt and bounded verification
@@ -55,17 +55,17 @@ are cleared. These are previous-run records: the next agent must inspect current
 files before reusing them. Original task instructions, owner stops, run limits
 and delivery permissions remain authoritative.
 
-## Integrated Goal acceptance
+## Integrated Epic acceptance
 
-New Goal drafts and conversation-created plans enable **Verify the integrated
-result before completing this goal**. An older Goal without `finalReview` keeps
-its existing completion behavior. Hosts advertise `goals.final-review`; a client
+New Epic drafts and conversation-created plans enable **Verify the integrated
+result before completing this epic**. An older Epic without `finalReview` keeps
+its existing completion behavior. Hosts advertise `epics.final-review`; a client
 rejects an unsupported host before creating a new plan with this option.
 
 After all planned tasks finish and deliver, an independent final reviewer checks
 the original objective and the interactions between the delivered results. Both
 conditions require explicit acceptance evidence. Individual task PASS results
-alone do not complete the Goal. Its final review shows queued/running, verified
+alone do not complete the Epic. Its final review shows queued/running, verified
 or failed, with a link to the retained conversation and the recorded evidence.
 **Recheck final acceptance** requests another read-only review of existing work;
 it does not rerun workers or grant merge, release or device access.
@@ -79,9 +79,9 @@ review for the same pending request.
 
 ## Total run budgets
 
-Open **Advanced → Total run budget** in a Task form, or **Total run budget** in a Goal form. Limits can cover cumulative
+Open **Advanced → Total run budget** in a Task form, or **Total run budget** in an Epic form. Limits can cover cumulative
 agent minutes, agent runs and reported tokens. Empty or zero is unlimited. A
-Goal budget includes its planner, workers, independent reviewers, correction
+Epic budget includes its planner, workers, independent reviewers, correction
 turns and final reviewer. Crew task budgets include their coordinator and member
 runs. Concurrent agent time is added, rather than treated as wall-clock time.
 Near-limit warnings use 80% by default.
@@ -98,7 +98,7 @@ new turns using recorded usage and stops an active turn only when a known readin
 has reached the ceiling; it cannot promise an exact in-flight token cutoff.
 Missing metrics and pre-upgrade history are unknown, never zero. A configured
 total limit cannot fund another run when historical consumption is unknown;
-start a fresh task/Goal or remove that historical total limit explicitly. Reported
+start a fresh task/Epic or remove that historical total limit explicitly. Reported
 costs are shown only when billing lineage is available. No price estimate is
 invented for unavailable cost data.
 
@@ -145,9 +145,9 @@ are descriptive outcomes, not a controlled model benchmark.
 
 ## Execution machine
 
-Task and Goal forms provide an explicit machine selector and list projects from
+Task and Epic forms provide an explicit machine selector and list projects from
 that host. New work defaults to this computer, including when the desktop is viewing
-a remote project. Switching a goal's machine clears its selected projects. Drafts
+a remote project. Switching an epic's machine clears its selected projects. Drafts
 retain the chosen machine ID, and clients reject a disconnected destination or a
 project belonging to another machine before any write; they never fall back to a
 remote host. Existing tasks retain their original host when edited.
@@ -159,23 +159,23 @@ when they use a loopback address; legacy reserved-name local records remain vali
 ## Workspace and owner controls
 
 Hosts advertising `tasks.workspaces` support explicit base branches and project
-worktrees. Task and goal creation use dialogs. Select an existing checkout, or
+worktrees. Task and epic creation use dialogs. Select an existing checkout, or
 create an integration branch with its own worktree. Isolated tasks branch from
 that checkout's committed HEAD and deliver back into it. Direct tasks use the
 selected checkout without creating or removing its branch. The host validates
 that selected paths belong to the task's project; it never switches the owner's
 checkout. Uncommitted edits do not become part of a new isolated task.
 
-Task and Goal forms expose an **Execution mode** choice independently of the selected
+Task and Epic forms expose an **Execution mode** choice independently of the selected
 branch. **Shared checkout** works directly in the selected checkout, usually `main`.
 **Separate worktree** creates task branches for later delivery.
-New tasks and goals default to direct execution with second-agent review disabled.
+New tasks and epics default to direct execution with second-agent review disabled.
 Independent direct tasks may run concurrently in the same checkout within the
-configured host and goal limits. They preserve existing dirty work and become Done
+configured host and epic limits. They preserve existing dirty work and become Done
 after their configured checks pass; the owner reviews and commits the shared diff.
 Their dependents can
 then start without a host commit or merge. Hosts must advertise
-`goals.direct-checkout`; older hosts are rejected before creation.
+`epics.direct-checkout`; older hosts are rejected before creation.
 
 With **All worktrees** selected in the sidebar header, the Changes panel lists the
 project folder and available worktrees together. Expand a worktree to review its own
@@ -190,8 +190,8 @@ configured checks. No command and no reviewer means no verification is requested
 it does not silently disable automatic merging. Every configured check must still
 pass, and delivery still requires a clean checkout on the recorded base branch.
 
-Goals can leave their planned tasks in **To do** for manual starts and set their
-own concurrency cap (1–8). The machine cap applies across all goals. **Start now**
+Epics can leave their planned tasks in **To do** for manual starts and set their
+own concurrency cap (1–8). The machine cap applies across all epics. **Start now**
 prioritizes the selected task and immediately asks the scheduler to run it, while
 respecting dependencies, capacity, daily limits and owner cancellation. Drag tasks
 between supported board columns, or reorder them within a column on one host;
@@ -200,7 +200,7 @@ or skipped by dragging it into a finished column.
 
 In Review, **Choose delivery target** retains the completed branch and changes
 its integration checkout without another worker run. Pending tasks of the same
-goal and project inherit the new target. **Pause automatic merge** leaves the
+epic and project inherit the new target. **Pause automatic merge** leaves the
 result for an explicit merge. A dependent task cannot start from a base missing
 its recorded prerequisite integration commit. Worker and reviewer session buttons
 open their host-bound conversations; details show working and delivery paths.
@@ -287,7 +287,7 @@ branch and worktree, and receives the original task contract, earlier outcomes,
 remaining findings and blocker as a bounded JSON handoff. It must diagnose a
 different approach, complete the work and pass the original checks plus review.
 Takeover only starts from Blocked; owner stops, provider failures, missing verdicts,
-cancelled goals and unavailable check processes are not automatically retried.
+cancelled epics and unavailable check processes are not automatically retried.
 Concurrency, dependencies and daily budgets also gate takeover. Its durable marker
 survives restarts; it cannot recursively hand off. Continuous work may keep correcting
 after takeover while contents show progress. Three content-identical failed reviews
@@ -307,15 +307,15 @@ check timeouts or commands that cannot start remain blocked. Reviews distinguish
 implementation defects from unavailable device/release/service acceptance checks,
 while still requiring any evidence explicitly requested by the task.
 
-For existing running or blocked goals, legacy review failures can recover once.
+For existing running or blocked epics, legacy review failures can recover once.
 Recovery requires a matching successful reviewer session and its explicit FAIL
-verdict. Cancelled goals, owner-stopped tasks, missing sessions and exhausted
+verdict. Cancelled epics, owner-stopped tasks, missing sessions and exhausted
 correction attempts are not revived. Installing this host change is required for
 the policy to affect tasks on that machine.
 
 ## Structured task briefs
 
-New goal plans use a `bycoda.task.v1` brief with `objective`, `deliverables`,
+New epic plans use a `bycoda.task.v1` brief with `objective`, `deliverables`,
 `acceptance`, `constraints` and `verification`. The host stores the JSON as prompt
 text for compatibility and sends workers/reviewers a task-contract envelope.
 Cards display the objective; details render the brief as readable sections.

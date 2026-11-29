@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { HostStore } from "../../store";
 import { HostEngine } from "../../engine";
 import { HostTasks } from "../../tasks/tasks";
-import { HostGoals } from "../../goals/goals";
+import { HostEpics } from "../../epics/epics";
 import { HostAssistant } from "../service";
 import { assistantExecutionPorts } from "./assistant-runtime";
 import { assistantSessionRuntime } from "../sessions/assistant-session-runtime";
@@ -67,13 +67,13 @@ async function fixture(enabled = true) {
   await engine.ready;
   const tasks = new HostTasks(store, engine);
   await tasks.ready;
-  const goals = new HostGoals(store, engine, tasks);
-  await goals.ready;
-  const ports = assistantExecutionPorts(store, goals, tasks);
+  const epics = new HostEpics(store, engine, tasks);
+  await epics.ready;
+  const ports = assistantExecutionPorts(store, epics, tasks);
   ports.chiefWake = vi.fn(async () => ({ actions: [], tokens: 0 }));
-  // Seed the canonical goal relationship without launching its unrelated planner.
+  // Seed the canonical epic relationship without launching its unrelated planner.
   // Question delivery itself uses the real engine/provider event protocol below.
-  ports.createGoal = async ({ job }) => {
+  ports.createEpic = async ({ job }) => {
     const id = `assistant-${job.id}`,
       now = Date.now();
     await store.db.prepare("INSERT INTO goals(id,value) VALUES(?,?)").run(
@@ -96,7 +96,7 @@ async function fixture(enabled = true) {
         updatedAt: now,
       }),
     );
-    return { goalId: id };
+    return { epicId: id };
   };
   const assistant = new HostAssistant(store, ports);
   await assistant.ready;
@@ -162,12 +162,12 @@ async function fixture(enabled = true) {
     .prepare(
       "UPDATE tasks SET value=json_set(value,'$.goalId',?,'$.sessionId',?,'$.runId',?,'$.status','running','$.startedAt',?) WHERE id='question-task'",
     )
-    .run(job.goalId, sessionId, first.runId, Date.now());
+    .run(job.epicId, sessionId, first.runId, Date.now());
   await store.db
     .prepare(
       "UPDATE goals SET value=json_set(value,'$.taskIds',json(?),'$.status','running') WHERE id=?",
     )
-    .run(JSON.stringify(["question-task"]), job.goalId);
+    .run(JSON.stringify(["question-task"]), job.epicId);
   await store.db
     .prepare(
       "UPDATE assistant_jobs SET value=json_set(value,'$.taskIds',json(?),'$.sessionIds',json(?),'$.status','running') WHERE id=?",
@@ -262,7 +262,7 @@ async function fixture(enabled = true) {
     store,
     engine,
     tasks,
-    goals,
+    epics,
     assistant,
     ports,
     provider,
@@ -618,12 +618,12 @@ it("refuses overlapping canonical planner/reviewer ownership even if a worker ro
   const command = await f.answer();
   await f.store.db
     .prepare("UPDATE goals SET value=json_set(value,'$.plannerSessionId',?) WHERE id=?")
-    .run(f.sessionId, f.job.goalId);
+    .run(f.sessionId, f.job.epicId);
   expect((await f.source())?.questionOwnerRequired).toBe(true);
   await expect(f.managed.request(command, chief)).rejects.toThrow("planner");
   await f.store.db
     .prepare("UPDATE goals SET value=json_remove(value,'$.plannerSessionId') WHERE id=?")
-    .run(f.job.goalId);
+    .run(f.job.epicId);
   await f.store.db
     .prepare(
       "UPDATE tasks SET value=json_set(value,'$.reviewer.sessionId',?) WHERE id='question-task'",

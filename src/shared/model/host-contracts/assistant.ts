@@ -136,7 +136,7 @@ export type AssistantJobDeleteReview = {
   jobId: string;
   jobVersion: number;
   sourceToken: string;
-  goalId: string;
+  epicId: string;
   projectIds: string[];
   tasks: { id: string; title: string; projectId: string; status: string; updatedAt: number }[];
 };
@@ -166,9 +166,9 @@ export type AssistantProjectJob = AssistantJobBase & {
   detachedSessionIds?: string[];
   projectId: string;
   projectIds?: string[];
-  goalId?: string;
-  /** Consecutive maintenance ticks that found the goal row gone; the job fails at 3. */
-  goalMissingTicks?: number;
+  epicId?: string;
+  /** Consecutive maintenance ticks that found the epic row gone; the job fails at 3. */
+  epicMissingTicks?: number;
   quickAction?: never;
   quickResult?: never;
   quickIntent?: never;
@@ -177,8 +177,8 @@ export type AssistantQuickNoteJob = AssistantJobBase & {
   kind: "quick";
   projectId: null;
   projectIds: string[];
-  goalId?: never;
-  goalMissingTicks?: never;
+  epicId?: never;
+  epicMissingTicks?: never;
   quickAction: { kind: "note"; title: string; body: string };
   quickResult?: { noteId: string; automationId?: never };
   quickIntent?: never;
@@ -187,8 +187,8 @@ export type AssistantQuickAutomationJob = AssistantJobBase & {
   kind: "quick";
   projectId: string;
   projectIds: string[];
-  goalId?: never;
-  goalMissingTicks?: never;
+  epicId?: never;
+  epicMissingTicks?: never;
   quickAction: AssistantQuickAutomationAction;
   quickResult?: { automationId: string; noteId?: never };
   quickIntent?: { automationId: string };
@@ -724,7 +724,7 @@ const deleteReviewSchema = z.strictObject({
   jobId: id,
   jobVersion: version,
   sourceToken: z.string().regex(/^[a-f0-9]{64}$/),
-  goalId: id,
+  epicId: id,
   projectIds: z.array(id).min(1).max(20),
   tasks: z
     .array(
@@ -783,10 +783,10 @@ const projectJobSchema = z
       "paused",
       "cancelled",
     ]),
-    goalId: id.optional(),
+    epicId: id.optional(),
     awaitingOwnerRestart: z.boolean().optional(),
     pendingTaskDeletion: z.boolean().optional(),
-    goalMissingTicks: z.number().int().min(1).max(100).optional(),
+    epicMissingTicks: z.number().int().min(1).max(100).optional(),
     taskIds: z.array(id).max(1000),
     sessionIds: z.array(id).max(1000),
     progress: z.strictObject({ done: version, total: version }),

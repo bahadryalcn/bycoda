@@ -176,7 +176,7 @@ export async function launch(
     task.worktreeCwd ?? (await context.store.project(task.projectId)).cwd,
   );
   if (
-    !(await context.goalExecutionAllowed(task.goalId)) ||
+    !(await context.epicExecutionAllowed(task.epicId)) ||
     (context.assistantTaskAdmission && !(await context.assistantTaskAdmission(task)))
   )
     return task;
@@ -242,7 +242,7 @@ export async function launch(
         now,
       );
     try {
-      if (context.closing || (task.goalId && context.pausedGoals.has(task.goalId))) return pending;
+      if (context.closing || (task.epicId && context.pausedEpics.has(task.epicId))) return pending;
       if (context.assistantTaskAdmission && !(await context.assistantTaskAdmission(pending)))
         return pending;
       const coordinator = await context.crewRunner.start(pending);
@@ -376,7 +376,7 @@ export async function launch(
     if (ready.branch && !task.branch) await context.discard(ready);
     return (await context.find(task.id)) ?? task;
   }
-  if (context.closing || (ready.goalId && context.pausedGoals.has(ready.goalId)))
+  if (context.closing || (ready.epicId && context.pausedEpics.has(ready.epicId)))
     return (await context.find(task.id)) ?? task;
   if (ready.branch && !ready.dependencyArtifactsPrepared) {
     try {
@@ -619,7 +619,7 @@ export async function launch(
         throw new Error("Conflict recovery parent or commits changed before dispatch.");
       if (context.assistantTaskAdmission && !(await context.assistantTaskAdmission(current)))
         throw new AssistantTurnPolicyDeferredError();
-      if (!(await context.goalExecutionAllowed(current.goalId)))
+      if (!(await context.epicExecutionAllowed(current.epicId)))
         throw new AssistantTurnPolicyDeferredError();
       if (stage.sessionId) {
         const record = await context.store.session(stage.sessionId),
@@ -681,7 +681,7 @@ export async function launch(
         const current = await launchCurrent();
         return (
           (await conflictChildAdmitted(context, current)) &&
-          (await context.goalExecutionAllowed(current.goalId)) &&
+          (await context.epicExecutionAllowed(current.epicId)) &&
           (!context.assistantTaskAdmission || (await context.assistantTaskAdmission(current)))
         );
       },
@@ -702,7 +702,7 @@ export async function launch(
                 !current ||
                 !["queued", "running"].includes(current.status) ||
                 context.closing ||
-                (current.goalId && context.pausedGoals.has(current.goalId)) ||
+                (current.epicId && context.pausedEpics.has(current.epicId)) ||
                 assistantRecoveryIdentity(current) !== recovery!.source.identity
               )
                 throw new Error("The queued recovery task changed before provider dispatch.");

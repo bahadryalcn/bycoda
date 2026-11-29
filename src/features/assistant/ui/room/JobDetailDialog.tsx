@@ -88,7 +88,7 @@ function JobSheetActions({ job }: { job: AssistantJob }) {
       >
         {t("Priority")}: {priorityLabel(priority)}
       </Button>
-      {editable && job.goalId && !job.awaitingOwnerRestart && (
+      {editable && job.epicId && !job.awaitingOwnerRestart && (
         <Button
           disabled={!!pending || !environmentId}
           disabledReason={
@@ -281,12 +281,12 @@ function JobDetailBody({ job, notes }: { job: AssistantJob; notes: readonly Assi
       <Disclosure size="sm" summary={t("Related work")}>
         <div className={styles.related}>
           {(!props.onReviewJobTasks || !onOpenSession) &&
-            (job.goalId || job.sessionIds.length > 0) && (
+            (job.epicId || job.sessionIds.length > 0) && (
               <Text as="p" leading="inherit" className={styles.muted}>
                 {t("Open this job on its own computer")}
               </Text>
             )}
-          {job.goalId && (
+          {job.epicId && (
             <div>
               <Button
                 variant="link"
@@ -318,7 +318,7 @@ function JobDetailBody({ job, notes }: { job: AssistantJob; notes: readonly Assi
           {job.taskIds.length > 0 && (
             <Button
               variant="link"
-              disabled={!props.onReviewJobTasks || !!pending || job.kind === "quick" || !job.goalId}
+              disabled={!props.onReviewJobTasks || !!pending || job.kind === "quick" || !job.epicId}
               disabledReason={
                 !props.onReviewJobTasks
                   ? t("Open this job on its own computer")

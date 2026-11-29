@@ -90,7 +90,7 @@ describe("Room management capability contract", () => {
     for (const action of [
       "tasks.create",
       "tasks.start",
-      "goals.create",
+      "epics.create",
       "automations.create",
       "crews.save",
       "crews.start",
