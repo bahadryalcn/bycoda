@@ -1,6 +1,7 @@
 import type { HostStore } from "../store";
 import { discardNoteImages } from "./note-assets";
-import { noteIdentifier } from "./note-id";
+import { HostDomainRefusalError } from "../domains/context";
+import { invalidNote, noteIdentifier } from "./note-id";
 import { initializeNotesStore } from "./notes-schema";
 
 export type HostNote = {
@@ -19,6 +20,9 @@ export type HostNote = {
 export type HostNoteDeleted = Pick<HostNote, "id" | "sourceCwd" | "sourceSessionId">;
 type Row = Record<string, unknown>;
 type Authorization = () => boolean | Promise<boolean>;
+/** The note changed or vanished since the caller read it; nothing was written. */
+const noteConflict = (message: string) =>
+  new HostDomainRefusalError("CONTEXT_CHANGED", "conflict", false, message);
 const noteFromRow = (row: Row): HostNote => ({
   id: String(row.id),
   slug: String(row.slug),
@@ -118,7 +122,7 @@ export class HostNotes {
     const row = await this.store.db.prepare(`SELECT ${NOTE_COLUMNS} FROM notes WHERE id=?`).get(id);
     const note = row ? noteFromRow(row) : null;
     if (note && sourceCwd !== undefined && note.sourceCwd !== sourceCwd)
-      throw new Error("Note belongs to another project.");
+      throw invalidNote("Note belongs to another project.");
     return note;
   }
 
@@ -169,11 +173,12 @@ export class HostNotes {
         .get(id);
       const note = row ? noteFromRow(row) : null;
       if (note && sourceCwd !== undefined && note.sourceCwd !== sourceCwd)
-        throw new Error("Note belongs to another project.");
+        throw invalidNote("Note belongs to another project.");
+      // These checks run before the write, so a refusal here has no effect to roll back.
       if (note && expected !== note.updatedAt)
-        throw new Error("This note changed on the computer. Refresh it before saving.");
+        throw noteConflict("This note changed on the computer. Refresh it before saving.");
       if (!note && expected !== 0)
-        throw new Error("This note was deleted on the computer. Refresh your notes.");
+        throw noteConflict("This note was deleted on the computer. Refresh your notes.");
       return run(note);
     }, "critical");
   }
@@ -184,7 +189,7 @@ export class HostNotes {
     scopedCwd?: string,
     authorize?: Authorization,
   ): Promise<HostNote> {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Invalid note");
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw invalidNote("Invalid note");
     const v = raw as Record<string, unknown>;
     const id = noteIdentifier(v.id);
     if (
@@ -194,14 +199,14 @@ export class HostNotes {
       !Array.isArray(v.tags) ||
       v.tags.some((tag) => typeof tag !== "string")
     )
-      throw new Error("Invalid note content");
+      throw invalidNote("Invalid note content");
     if (v.sourceSessionId !== undefined && v.sourceSessionId !== "")
       noteIdentifier(v.sourceSessionId);
     if (
       v.sourceCwd !== undefined &&
       (typeof v.sourceCwd !== "string" || v.sourceCwd.length > 16_384 || v.sourceCwd.includes("\0"))
     )
-      throw new Error("Invalid note project");
+      throw invalidNote("Invalid note project");
     const title = cut(v.title.trim(), 200).trim() || "Untitled";
     const body = v.body.replace(/\r\n?/g, "\n");
     const tags = [
@@ -318,7 +323,7 @@ export class HostNotes {
       expectedUpdatedAt,
       authorize,
       async (existing) => {
-        if (!existing) throw new Error("Note no longer exists.");
+        if (!existing) throw noteConflict("Note no longer exists.");
         await this.store.db.prepare("DELETE FROM notes WHERE id=?").run(id);
         deleted = {
           id,
