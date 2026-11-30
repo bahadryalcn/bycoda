@@ -198,6 +198,7 @@ export function assistantSessionRuntime(
         );
     },
     reserveTokens: (input) => assistant.reserveSessionTokens(input),
+    ...(tasks ? { holdWorker: (sessionId: string) => tasks.holdSettlement(sessionId) } : {}),
     answerQuestion: async (input) => {
       if (!tasks || input.scope !== "job" || !input.source.runId)
         throw new Error("Routine answers require the exact current task worker.");

@@ -18,7 +18,7 @@ import type {
 } from "../../src/features/tasks/model/hostSprints";
 import { HostLimits } from "../limits";
 import { HostTaskBudgets } from "./task-budgets";
-import { type SessionRunEngine } from "../sessions/sessionRuns";
+import { errorMessage, type SessionRunEngine } from "../sessions/sessionRuns";
 import type { HostStore } from "../store";
 import { type TaskWorkspaceServices } from "./task-workspace-runtime";
 import type { WorkspaceOwnerAuthorization } from "../workspaces/workspace-service-contracts";
@@ -110,6 +110,24 @@ export class HostTasks {
   }
 
   protected readonly continuingSessions = new Set<string>();
+
+  /** Worker sessions whose finished run is not settled yet (see `holdSettlement`). */
+  protected readonly heldSettlements = new Set<string>();
+
+  /**
+   * Keeps a worker's task from being settled while the supervisor compacts its session and
+   * then sends: the compaction is a run of its own, and its end is not the end of the work.
+   * Time limits still apply. Releasing asks for one pass, which settles a run that had ended.
+   */
+  holdSettlement(sessionId: string): () => void {
+    this.heldSettlements.add(sessionId);
+    return () => {
+      if (!this.heldSettlements.delete(sessionId) || this.closing) return;
+      void this.wake().catch((error) =>
+        console.error("Task scheduling failed:", errorMessage(error)),
+      );
+    };
+  }
 
   protected readonly continueHistory?: HostEngine["continueSessionHistory"];
 

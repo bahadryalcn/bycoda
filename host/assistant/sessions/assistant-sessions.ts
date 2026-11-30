@@ -123,6 +123,8 @@ export interface AssistantSessionPorts {
     expectedVersion?: number,
   ): Promise<{ grant: ManualSupervisionGrant; session: HostSession; name: string }>;
   validateWrite?(scope: EffectScope, sessionId: string): Promise<void>;
+  /** Keeps the job worker's task from settling between a compaction and its send; returns the release. */
+  holdWorker?(sessionId: string): () => void;
   recoverWorker?(input: Effect & { scope: "job"; jobId: string }): Promise<AssistantRecoveryResult>;
   onManualLimit?(supervisionId: string, sessionId: string): Promise<void>;
   onReceiptChanged?(): Promise<void>;
@@ -665,6 +667,10 @@ export class HostAssistantSessions {
         .prepare("INSERT INTO assistant_session_receipts(id,value) VALUES(?,?)")
         .run(receiptId, JSON.stringify({ fingerprint, operation }));
     }, "critical");
+    const release =
+      action === "compact" && target.scope === "job"
+        ? this.ports.holdWorker?.(input.sessionId)
+        : undefined;
     try {
       if (action === "compact") {
         await this.ports.reserveTokens({
@@ -765,6 +771,7 @@ export class HostAssistantSessions {
     } catch {
       return { operation };
     } finally {
+      release?.();
       if (this.active === controller) {
         this.active = undefined;
         this.activeJobId = undefined;

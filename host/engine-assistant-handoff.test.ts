@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HostStore } from "./store";
 import { HostEngine } from "./engine";
+import { SessionQueues } from "./sessions/session-queue";
 import { HostTasks } from "./tasks/tasks";
 import { HostAssistant } from "./assistant/service";
 import { assistantSessionRuntime } from "./assistant/sessions/assistant-session-runtime";
@@ -48,6 +49,7 @@ async function setup(multi = false) {
   };
   provider.retireOriginal = provider.stop;
   const engine = new HostEngine(store, { claude: provider });
+  engine.steerQueue = new SessionQueues(store.db);
   await engine.ready;
   const tasks = new HostTasks(store, engine);
   await tasks.ready;
@@ -291,8 +293,8 @@ it("supervises a secondary project's actual canonical worker and refuses array-o
       ),
     ),
   ).not.toHaveProperty("assistantFollowups");
-  f.turns[1].finish();
-  await f.engine.waitForRun(f.id, (await f.store.session(f.id)).runId);
+  // The worker keeps running, so each refusal below is about its scope and not about a
+  // task that had already been settled.
   // Removing the secondary project from the real Epic cannot be compensated
   // by the saved AssistantJob.projectIds convenience array.
   await f.store.db
@@ -333,6 +335,8 @@ it("supervises a secondary project's actual canonical worker and refuses array-o
     s.managed.request({ ...s.command, requestId: "changed-task" }, { kind: "chief", id: "chief" }),
   ).rejects.toThrow("canonical epic/task");
   expect(f.turns).toHaveLength(2);
+  f.turns[1].finish();
+  await f.engine.waitForRun(f.id, (await f.store.session(f.id)).runId);
 });
 
 it("never sends after a provider failed compaction even if it emitted a smaller context and settled idle", async () => {
@@ -353,6 +357,12 @@ it("never sends after a provider failed compaction even if it emitted a smaller 
   expect((await f.store.session(f.id)).session.blocks.at(-1)?.text).toContain(
     "Fixture compaction failed",
   );
+  // The settlement held for the send happens once the send is off, without a timer pass.
+  await vi.waitFor(
+    async () => expect((await f.tasks.get("worker"))?.status).toBe("blocked"),
+    dispatchWait,
+  );
+  expect(f.turns).toHaveLength(1);
 });
 
 it("rebinds a managed task and budget ledger at compaction acceptance before scheduler settlement", async () => {
