@@ -54,6 +54,7 @@ import type {
 import { t, useLocale } from "../../../shared/i18n";
 import { remotePendingRequestNotice, remoteQueueReadNotice } from "../model/remoteSessionNotice";
 import { useAppCommands } from "./useAppCommands";
+import { useTurnEnd } from "./useTurnEnd";
 import { canonicalJson } from "../../sync/model/canonicalJson";
 import {
   useEffect,
@@ -773,6 +774,7 @@ function ConnectedRemoteSession({
       | "attachments"
       | "draftBlockId"
       | "noteCard"
+      | "ciContext"
       | "authorityGeneration"
     > & {
       sessionId: string;
@@ -1725,6 +1727,7 @@ function ConnectedRemoteSession({
     turnModel: selectedTurnModel(),
   });
 
+  const setWatchedTurn = useTurnEnd(snapshot);
   /** Why the last command did not reach the host, for what its queue should do next. */
   const lastRunFailure = useRef<string>(undefined);
   const approvalOccurrenceError = (occurrenceId?: string) =>
@@ -1799,7 +1802,8 @@ function ConnectedRemoteSession({
     const contextReplay = sentTurn?.contextReplay;
     if (
       (contextReplay && !descriptor?.capabilities.includes("sessions.contextReplay.v1")) ||
-      (sentTurn?.noteCard && !descriptor?.capabilities.includes("sessions.noteContext.v1"))
+      (sentTurn?.noteCard && !descriptor?.capabilities.includes("sessions.noteContext.v1")) ||
+      (sentTurn?.ciContext && !descriptor?.capabilities.includes("sessions.ciContext.v1"))
     ) {
       setError(t("Update the Host to preserve this conversation's context before sending."));
       return undefined;
@@ -1868,6 +1872,7 @@ function ConnectedRemoteSession({
               turnModel: optimistic?.turnModel ?? selectedTurnModel(),
               draftBlockId: command.type === "send" ? command.draftBlockId : undefined,
               noteCard: command.type === "send" ? command.noteCard : undefined,
+              ciContext: command.type === "send" ? command.ciContext : undefined,
             },
       );
     // Keep the original ID across disconnects and app restarts. An ambiguous
@@ -2007,6 +2012,13 @@ function ConnectedRemoteSession({
         void ownership.replaceDurable(`submit:${handedOff}`, []).catch(console.warn);
       }
       if (!alive.current || version !== bindingGen.version) return receipt;
+      if (receipt.runId && optimistic?.onTurnEnded)
+        setWatchedTurn({
+          sessionId: receipt.sessionId,
+          runId: receipt.runId,
+          blockId: optimistic.commandId,
+          onTurnEnded: optimistic.onTurnEnded,
+        });
       if (receipt.runId) {
         setUnseenSend((current) =>
           current?.commandId === command.commandId ? { ...current, runId: receipt.runId } : current,
@@ -2334,6 +2346,7 @@ function ConnectedRemoteSession({
             turn.planBlockId,
             turn.authorityGeneration,
             turn.noteCard,
+            turn.ciContext,
           ),
       turn,
       undefined,
@@ -2427,6 +2440,7 @@ function ConnectedRemoteSession({
             turn.planBlockId,
             turn.authorityGeneration,
             turn.noteCard,
+            turn.ciContext,
           );
       const atomic = descriptor?.capabilities.includes("sessions.createFirstTurn") ?? false;
       const receipt = await run(
@@ -2507,6 +2521,7 @@ function ConnectedRemoteSession({
     planBlockId?: string,
     authorityGeneration?: number,
     noteCard?: OptimisticTurn["noteCard"],
+    ciContext?: string,
   ): Extract<HostCommand, { type: "send" | "compact" }> =>
     text.trim().toLowerCase() === "/compact" &&
     !attachments.length &&
@@ -2536,6 +2551,7 @@ function ConnectedRemoteSession({
           ...(draftBlockId ? { draftBlockId } : {}),
           ...(planBlockId ? { planBlockId } : {}),
           ...(noteCard ? { noteCard } : {}),
+          ...(ciContext ? { ciContext } : {}),
           // An older Host rejects unknown fields, so only a Host that advertises it gets the list.
           ...(descriptor?.capabilities.includes(HOST_ADDITIONAL_DIRS_CAPABILITY)
             ? {
@@ -2572,7 +2588,9 @@ function ConnectedRemoteSession({
   };
   const queueForLease = (turn: OptimisticTurn): boolean => {
     if (turn.queued) return true;
-    if (turn.draft || turn.draftBlockId || turn.planBlockId || !queue.loaded) return false;
+    // A queued row cannot carry CI evidence, so that message stays on screen with Try again.
+    if (turn.draft || turn.draftBlockId || turn.planBlockId || turn.ciContext || !queue.loaded)
+      return false;
     return (
       queue.enqueue({
         ...remoteIntentAuthority(turn),
@@ -2927,7 +2945,8 @@ function ConnectedRemoteSession({
         shell.pendingContextReplay &&
         shell.pendingContextReplay !== consumedContextReplay.current &&
         !descriptor.capabilities.includes("sessions.contextReplay.v1")) ||
-        (noteCard && !descriptor.capabilities.includes("sessions.noteContext.v1")))
+        (noteCard && !descriptor.capabilities.includes("sessions.noteContext.v1")) ||
+        (options?.ciContext && !descriptor.capabilities.includes("sessions.ciContext.v1")))
     )
       return refused(t("Update the Host to preserve this conversation's context before sending."));
     if (rewindOwner.current) return refused(t("A rewind is in progress. Your message is kept."));
@@ -2938,6 +2957,9 @@ function ConnectedRemoteSession({
       options?.followUpBehavior !== "queue"
     )
       return refused(t("The previous message is still being sent. Your message is kept."));
+    // CI evidence starts its own turn: it never joins a running one or waits in the queue.
+    if (options?.ciContext && (busy || sending || preparingRef.current || pending))
+      return refused(t("This conversation is busy. Your message is kept."));
     if (remoteDeleted)
       return refused(t("This conversation was deleted on the machine. Your message is kept."));
     if (pageCacheOnly)
@@ -3159,6 +3181,8 @@ function ConnectedRemoteSession({
     );
     turn.authorityGeneration = authority.authorityGeneration;
     turn.noteCard = noteCard;
+    turn.ciContext = options?.ciContext;
+    turn.onTurnEnded = options?.onTurnEnded;
     turn.onSendRejected = options?.onSendRejected;
     if (queuedId) turn.queued = queue.dispatch(queuedId, options?.followUpBehavior === "steer");
     const generation = ++submissionGeneration.current;
@@ -3379,6 +3403,7 @@ function ConnectedRemoteSession({
           text: unseenSend.text,
           attachments: unseenSend.attachments,
           ...(unseenSend.noteCard ? { noteCard: noteCardMeta(unseenSend.noteCard) } : {}),
+          ...(unseenSend.ciContext ? { ciContext: unseenSend.ciContext } : {}),
           startedAt: unseenSend.startedAt,
           turnModel: unseenSend.turnModel,
         }
@@ -3390,6 +3415,9 @@ function ConnectedRemoteSession({
             ...(pending.type === "send" && pending.noteCard
               ? { noteCard: noteCardMeta(pending.noteCard) }
               : {}),
+            ...(pending.type === "send" && pending.ciContext
+              ? { ciContext: pending.ciContext }
+              : {}),
           }
         : (startingActive || (starting?.failed && !starting.draft)) && starting
           ? {
@@ -3398,6 +3426,7 @@ function ConnectedRemoteSession({
               text: starting.text,
               attachments: starting.attachments,
               ...(starting.noteCard ? { noteCard: noteCardMeta(starting.noteCard) } : {}),
+              ...(starting.ciContext ? { ciContext: starting.ciContext } : {}),
               draft: starting.draft,
               startedAt: starting.startedAt,
               turnModel: starting.turnModel,

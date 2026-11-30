@@ -386,6 +386,18 @@ function parseCommandBody(input: unknown): HostCommand {
     )
       throw new Error("Send note context as a new regular message");
     const noteCard = v.noteCard === undefined ? undefined : readNoteContext(v.noteCard);
+    if (
+      v.ciContext !== undefined &&
+      (v.type !== "send" ||
+        (v.intent && v.intent !== "default") ||
+        noteCard ||
+        v.planBlockId ||
+        v.draftBlockId ||
+        v.secondOpinion)
+    )
+      throw new Error("Send CI context as a new regular message");
+    const ciContext =
+      v.ciContext === undefined ? undefined : text(v.ciContext, "CI context", 24_000);
     const attachments = parseRemoteAttachments(v.attachments);
     if (
       typeof v.text !== "string" ||
@@ -455,6 +467,7 @@ function parseCommandBody(input: unknown): HostCommand {
         ? { secondOpinion: secondOpinionMeta(v.secondOpinion) }
         : {}),
       ...(v.type === "send" && noteCard ? { noteCard } : {}),
+      ...(v.type === "send" && ciContext ? { ciContext } : {}),
       ...(v.type === "send" && v.additionalDirs !== undefined
         ? {
             additionalDirs: Array.isArray(v.additionalDirs)
@@ -2911,9 +2924,12 @@ export class HostEngine {
                 throw new Error("The second opinion target does not match this conversation");
               const shellRuns =
                 command.type === "send" ? pendingShellRuns(value.session.blocks) : [];
+              // CI logs are not the owner's words: no command, skill or reference in them runs.
+              const ciContext = command.type === "send" ? command.ciContext : undefined;
               const owner: OwnerMessage | undefined =
                 command.type === "send" &&
                 !plan &&
+                !ciContext &&
                 (options.ownerClient || options.ownerRow !== undefined) &&
                 !this.messageAuthors.getStore()
                   ? {
@@ -2925,7 +2941,7 @@ export class HostEngine {
                 owner !== undefined
                   ? expandOwnerCommand(owner.text, turnIntent, value.session.harness)
                   : command.type === "send"
-                    ? command.text
+                    ? (ciContext ?? command.text)
                     : "";
               let turnText =
                 command.type === "send"
@@ -2985,6 +3001,7 @@ export class HostEngine {
                   const request = codexGoal ? command.text : withShellContext(shellRuns, turnText);
                   turnText =
                     !codexGoal &&
+                    !ciContext &&
                     (request.includes("bycoda-citation:") ||
                       /(^|\s)[/$][A-Za-z0-9][A-Za-z0-9_.:-]*(?=\s|$)/.test(request))
                       ? await prepareHostSkillPrompt(
@@ -3135,6 +3152,7 @@ export class HostEngine {
                       ...(command.type === "send" && command.noteCard
                         ? { noteCard: noteContextMeta(command.noteCard) }
                         : {}),
+                      ...(ciContext ? { ciContext } : {}),
                       ...(attachments.length ? { attachments } : {}),
                       startedAt: Date.now(),
                       turnModel: {
@@ -3194,7 +3212,7 @@ export class HostEngine {
                             ).trim()
                           : "",
                         command.commandId,
-                        handoffPromptPrepared,
+                        handoffPromptPrepared || !!ciContext,
                         prepareSendPolicy,
                         owner,
                       );

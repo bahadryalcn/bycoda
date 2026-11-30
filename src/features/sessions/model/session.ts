@@ -67,6 +67,8 @@ export type EditedResendRejection = {
   /** The provider removed the old turn, so retry as a normal unsent prompt. */
   providerRewound: boolean;
 };
+export type TurnOutcome = "completed" | "failed" | "cancelled";
+
 export type ComposerTurnOptions = {
   intent?: TurnIntent;
   resendEdited?: boolean;
@@ -82,6 +84,10 @@ export type ComposerTurnOptions = {
   /** Overrides the session's card; undefined when an earlier send already carries it. */
   noteCard?: NoteComposerCard;
   handoffCard?: HandoffComposerCard;
+  /** CI repair instructions and evidence: the model reads them instead of the visible text. */
+  ciContext?: string;
+  /** Called once when the turn this message starts has ended, while its pane is open. */
+  onTurnEnded?: (outcome: TurnOutcome) => void;
 };
 
 export type PlanStatus = "streaming" | "ready" | "building" | "built";

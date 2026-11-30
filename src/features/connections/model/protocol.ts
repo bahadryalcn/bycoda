@@ -587,6 +587,9 @@ type HostCommandBody =
       secondOpinion?: SecondOpinionMeta;
       /** Explicitly reviewed note snapshot; only metadata appears on the user block. */
       noteCard?: import("../../notes/notes").NoteComposerCard;
+      /** CI repair instructions and evidence (capability `sessions.ciContext.v1`): the model reads
+       * them instead of the visible text, and nothing named in them runs. */
+      ciContext?: string;
       /** Exact reviewed base; when present, text is the explicitly approved edited plan. */
       expectedPlanText?: string;
       /** Context delivered to the provider separately from the visible user prompt. */

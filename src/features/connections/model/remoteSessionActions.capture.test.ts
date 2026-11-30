@@ -62,3 +62,22 @@ it("does not validate or dispatch through a map abandoned by module replacement"
   expect(value.approve).not.toHaveBeenCalled();
   dispose();
 });
+
+it("waits for the conversation's pane, and gives up when it does not open", async () => {
+  vi.useFakeTimers();
+  try {
+    const { registerRemoteSessionActions, waitForRemoteSessionActions } =
+      await import("./remoteSessionActions");
+    const opened = waitForRemoteSessionActions("opening-pane");
+    const dispose = registerRemoteSessionActions("opening-pane", actions());
+    expect(await opened).toBe(true);
+    expect(await waitForRemoteSessionActions("opening-pane")).toBe(true);
+    dispose();
+
+    const missing = waitForRemoteSessionActions("missing-pane");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await missing).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+});

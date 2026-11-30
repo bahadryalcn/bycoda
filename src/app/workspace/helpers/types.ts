@@ -1,4 +1,3 @@
-import { type CiRepairRequest } from "../../../features/inbox/model/ciRepair";
 import { type NoteComposerCard } from "../../../features/notes";
 import { type ControlOutcome } from "../../../features/orchestration/model/orchestration";
 import { type OrchestrationProposal } from "../../../features/orchestration/model/orchestrationPlan";
@@ -21,9 +20,7 @@ export type LinkedWorkItemPanelState = {
 
 export type SubmitOptions = ComposerTurnOptions & {
   sharedQueueClaimed?: boolean;
-  ciRepair?: CiRepairRequest;
-  /** Saved alongside the user turn; does not replace the submitted prompt. */
-  ciContext?: string;
+
   secondOpinion?: SecondOpinionMeta;
   followUpBehavior?: FollowUpBehavior;
   noteCard?: NoteComposerCard;

@@ -29,6 +29,7 @@ export type {
   QueuedMessage,
   RuntimeMode,
   SecondOpinionMeta,
+  TurnOutcome,
   Session,
   ToolPreview,
   ToolPreviewLine,

@@ -296,6 +296,7 @@ let conversationRewindSupported = false;
 let managedCreationSupported = true;
 let contextReplaySupported = true;
 let noteContextSupported = true;
+let ciContextSupported = true;
 let workspaceDefaultMode: "current" | "worktree" = "current";
 let additionalDirsSupported = false;
 let creationV2Supported = false;
@@ -389,6 +390,7 @@ beforeEach(() => {
   managedCreationSupported = true;
   contextReplaySupported = true;
   noteContextSupported = true;
+  ciContextSupported = true;
   createFailure = undefined;
   workspaceDefaultMode = "current";
   additionalDirsSupported = false;
@@ -504,6 +506,7 @@ beforeEach(() => {
           "sessions.draft",
           ...(contextReplaySupported ? ["sessions.contextReplay.v1"] : []),
           ...(noteContextSupported ? ["sessions.noteContext.v1"] : []),
+          ...(ciContextSupported ? ["sessions.ciContext.v1"] : []),
           "workspaces.managed.v1",
           "workspaces.policy.v1",
           ...(creationV2Supported ? ["workspaces.creation.v2"] : []),
@@ -4744,6 +4747,76 @@ describe("commands the app handles itself", () => {
     await settle();
     expect(document.body.textContent).toContain("Use work commands outside Plan mode.");
     expect(sent()).toHaveLength(0);
+  });
+});
+
+describe("CI evidence sent with a message", () => {
+  const ciContext = "Checked commit: abc123\nFailed check: tests";
+
+  it("goes out with the first message of a new conversation", async () => {
+    await renderRemoteProbe();
+    await act(async () =>
+      expect(remoteOverrides.onSubmit!("shell", "Fix 1 failed CI check", [], { ciContext })).toBe(
+        true,
+      ),
+    );
+    await settle();
+    expect(sends().at(-1)).toMatchObject({ text: "Fix 1 failed CI check", ciContext });
+  });
+
+  slow("shows at once, and reports the end of its own turn once", async () => {
+    openExistingChat();
+    await renderRemoteProbe();
+    const onTurnEnded = vi.fn();
+    let release!: () => void;
+    dispatchDelay = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    receiptRunId = "repair-run";
+    await act(async () => {
+      remoteOverrides.onSubmit!("shell", "Fix 1 failed CI check", [], { ciContext, onTurnEnded });
+    });
+    await settle();
+    expect(remoteOverrides.session?.blocks.at(-1)).toMatchObject({ role: "user", ciContext });
+
+    expect(onTurnEnded).not.toHaveBeenCalled();
+    await act(async () => {
+      dispatchDelay = undefined;
+      release();
+    });
+    await vi.waitFor(() => expect(onTurnEnded).toHaveBeenCalledExactlyOnceWith("completed"), {
+      timeout: 8_000,
+    });
+    setHost({ status: "interrupted" });
+    await act(async () => notifyRemoteRecovered());
+    await settle();
+    expect(onTurnEnded).toHaveBeenCalledOnce();
+  });
+
+  it("never joins or waits behind a running turn", async () => {
+    steerSupported = true;
+    openRunningChat();
+    await renderRemoteProbe();
+    for (const followUpBehavior of ["steer", "queue"] as const)
+      await act(async () =>
+        expect(
+          remoteOverrides.onSubmit!("shell", "Fix CI", [], { ciContext, followUpBehavior }),
+        ).toBe(false),
+      );
+    await settle();
+    expect(commands).toHaveLength(0);
+    expect(remoteOverrides.session?.queuedMessages ?? []).toHaveLength(0);
+    expect(document.body.textContent).toContain("This conversation is busy.");
+  });
+
+  it("is not sent to a Host that cannot take it", async () => {
+    ciContextSupported = false;
+    await renderRemoteProbe();
+    await act(async () =>
+      expect(remoteOverrides.onSubmit!("shell", "Fix CI", [], { ciContext })).toBe(false),
+    );
+    expect(commands.some((command) => command.type === "create")).toBe(false);
+    expect(document.body.textContent).toContain("Update the Host");
   });
 });
 

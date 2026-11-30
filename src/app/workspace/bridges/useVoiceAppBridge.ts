@@ -24,6 +24,7 @@ import {
   type Session,
 } from "../../../features/sessions/model/session";
 import { getSession, listSessionsByProject } from "../../../features/sessions/data/sessionStore";
+import { setComposerDraft } from "../../../features/sessions/public/draftCache";
 import {
   collectRailProjects,
   isRemoteProjectPath,
@@ -219,21 +220,13 @@ export function useVoiceAppBridge(deps: Deps) {
     if (request.workspaceRequestId) {
       // A submitted request sends through the normal submit path; the Host creates the session
       // at the first turn.
-      const created =
-        request.prompt.trim() && !request.submit
-          ? (await import("../sessions/useSessionDraftActions")).addSessionDraft(
-              session,
-              request.prompt,
-              [],
-              request.requestId,
-            )
-          : session;
-      assertVisible(request.projectPath);
-      latest.current.appendEmpty(created);
+      // Unsent text waits in the new conversation's composer.
+      if (request.prompt.trim() && !request.submit) setComposerDraft(session.id, request.prompt);
+      latest.current.appendEmpty(session);
       if (request.submit) {
-        const accepted = await latest.current.onSubmit?.(created.id, request.prompt);
-        // The session is already persisted: report it instead of failing the whole create.
-        if (!accepted) return { notSubmitted: created.id };
+        const accepted = await latest.current.onSubmit?.(session.id, request.prompt);
+        // The session is already open: report it instead of failing the whole create.
+        if (!accepted) return { notSubmitted: session.id };
       }
     } else if (!request.prompt.trim() && !request.submit) {
       latest.current.appendEmpty(session);

@@ -122,6 +122,8 @@ export const SendCommandSchema = z.strictObject({
   planBlockId: IdentifierSchema.optional(),
   secondOpinion: SecondOpinionSchema.optional(),
   noteCard: NoteComposerCardSchema.optional(),
+  /** CI repair instructions and evidence: the model reads them instead of the visible text. */
+  ciContext: text.optional(),
   expectedPlanText: text.optional(),
   /** Extra Host folders the session may also use; replaces the session's list. Host validates paths. */
   additionalDirs: z.array(text).max(16).optional(),

@@ -9547,6 +9547,7 @@
                 "minimum": 1,
                 "type": "integer"
               },
+              "ciContext": { "type": "string" },
               "clientMessageId": {
                 "pattern": "^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[1-8][a-fA-F0-9]{3}-[89abAB][a-fA-F0-9]{3}-[a-fA-F0-9]{12}(?![\\s\\S])",
                 "type": "string"
@@ -10136,6 +10137,7 @@
                         "minimum": 1,
                         "type": "integer"
                       },
+                      "ciContext": { "type": "string" },
                       "clientMessageId": {
                         "pattern": "^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[1-8][a-fA-F0-9]{3}-[89abAB][a-fA-F0-9]{3}-[a-fA-F0-9]{12}(?![\\s\\S])",
                         "type": "string"
@@ -73016,6 +73018,7 @@
               "type": "array"
             },
             "authorityGeneration": { "maximum": 9007199254740991, "minimum": 1, "type": "integer" },
+            "ciContext": { "type": "string" },
             "clientMessageId": {
               "pattern": "^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[1-8][a-fA-F0-9]{3}-[89abAB][a-fA-F0-9]{3}-[a-fA-F0-9]{12}(?![\\s\\S])",
               "type": "string"
@@ -73587,6 +73590,7 @@
                       "minimum": 1,
                       "type": "integer"
                     },
+                    "ciContext": { "type": "string" },
                     "clientMessageId": {
                       "pattern": "^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[1-8][a-fA-F0-9]{3}-[89abAB][a-fA-F0-9]{3}-[a-fA-F0-9]{12}(?![\\s\\S])",
                       "type": "string"
@@ -96193,6 +96197,7 @@
                       "minimum": 1,
                       "type": "integer"
                     },
+                    "ciContext": { "type": "string" },
                     "clientMessageId": {
                       "pattern": "^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[1-8][a-fA-F0-9]{3}-[89abAB][a-fA-F0-9]{3}-[a-fA-F0-9]{12}(?![\\s\\S])",
                       "type": "string"
@@ -96805,6 +96810,7 @@
                               "minimum": 1,
                               "type": "integer"
                             },
+                            "ciContext": { "type": "string" },
                             "clientMessageId": {
                               "pattern": "^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[1-8][a-fA-F0-9]{3}-[89abAB][a-fA-F0-9]{3}-[a-fA-F0-9]{12}(?![\\s\\S])",
                               "type": "string"
@@ -99097,5 +99103,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "3b836e165501d9e1903900e355b59416f83c99c363eb9a9ca9e4503937c0db9c"
+  "schemaHash": "c09dc3e01d8646183f0d5dbc6223eb30439656e6f99820a4237d6587c3ac5c1f"
 }
