@@ -34,7 +34,12 @@ export type { StreamKind };
 const BLOCKS = 90;
 const COMMIT_MS = 25;
 
-function plan(params: Params, foreground: number[], background: number[], kind: StreamKind = "prose"): Plan {
+function plan(
+  params: Params,
+  foreground: number[],
+  background: number[],
+  kind: StreamKind = "prose",
+): Plan {
   return {
     kind,
     commits: Math.max(1, Math.round((params.seconds * 1000) / COMMIT_MS)),
@@ -114,33 +119,38 @@ export const SCENARIOS: Scenario[] = [
     config: (p) => base(p, {}),
     act: async ({ params }) => sleep(params.seconds * 1000),
   },
-  ...[0, 4, 9, 19].map(
-    (background): Scenario => ({
-      name: `stream-bg${background}`,
-      description: `One visible chat streams while ${background} other open chats stream in the Host.`,
-      config: (p) =>
-        base(p, {
-          openSessions: 1 + background,
-          stream: plan(p, [0], Array.from({ length: background }, (_, i) => i + 1)),
-        }),
-      act: streamAct,
-    }),
-  ),
+  ...[0, 4, 9, 19].map((background): Scenario => ({
+    name: `stream-bg${background}`,
+    description: `One visible chat streams while ${background} other open chats stream in the Host.`,
+    config: (p) =>
+      base(p, {
+        openSessions: 1 + background,
+        stream: plan(
+          p,
+          [0],
+          Array.from({ length: background }, (_, i) => i + 1),
+        ),
+      }),
+    act: streamAct,
+  })),
   {
     name: "split4",
     description: "Four visible split panes, all streaming.",
     config: (p) =>
-      base(p, { openSessions: 4, visible: [0, 1, 2, 3], layout: "grid", stream: plan(p, [0, 1, 2, 3], []) }),
+      base(p, {
+        openSessions: 4,
+        visible: [0, 1, 2, 3],
+        layout: "grid",
+        stream: plan(p, [0, 1, 2, 3], []),
+      }),
     act: streamAct,
   },
-  ...[2000, 10000].map(
-    (blocks): Scenario => ({
-      name: `long${blocks}`,
-      description: `A ${blocks}-block transcript opens (tail window), then one chat streams.`,
-      config: (p) => base(p, { transcriptBlocks: blocks, stream: plan(p, [0], []) }),
-      act: streamAct,
-    }),
-  ),
+  ...[2000, 10000].map((blocks): Scenario => ({
+    name: `long${blocks}`,
+    description: `A ${blocks}-block transcript opens (tail window), then one chat streams.`,
+    config: (p) => base(p, { transcriptBlocks: blocks, stream: plan(p, [0], []) }),
+    act: streamAct,
+  })),
   {
     name: "switch20",
     description: "Switch between six open chats 20 times with real clicks on the title-bar tabs.",
@@ -160,7 +170,8 @@ export const SCENARIOS: Scenario[] = [
   },
   {
     name: "scroll10000",
-    description: "A 10,000-block transcript (all history paged in) scrolls with the wheel while it streams.",
+    description:
+      "A 10,000-block transcript (all history paged in) scrolls with the wheel while it streams.",
     config: (p) => base(p, { transcriptBlocks: 10000, stream: plan(p, [0], []) }),
     prepare: loadWholeHistory,
     act: async (context) => {
@@ -197,14 +208,12 @@ export const SCENARIOS: Scenario[] = [
       });
     },
   },
-  ...[600, 10000].map(
-    (rows): Scenario => ({
-      name: `sidebar${rows}`,
-      description: `Sidebar and catalog poller with ${rows} Host sessions while one chat streams.`,
-      config: (p) => base(p, { sidebarRows: rows, catalog: true, stream: plan(p, [0], []) }),
-      act: streamAct,
-    }),
-  ),
+  ...[600, 10000].map((rows): Scenario => ({
+    name: `sidebar${rows}`,
+    description: `Sidebar and catalog poller with ${rows} Host sessions while one chat streams.`,
+    config: (p) => base(p, { sidebarRows: rows, catalog: true, stream: plan(p, [0], []) }),
+    act: streamAct,
+  })),
   {
     name: "markdown-code",
     description: "Fenced code blocks arrive as a stream.",
@@ -219,7 +228,8 @@ export const SCENARIOS: Scenario[] = [
   },
   {
     name: "search-idle",
-    description: "The real search page: type a query (120 ms per key) with nothing streaming; five chats hold transcripts.",
+    description:
+      "The real search page: type a query (120 ms per key) with nothing streaming; five chats hold transcripts.",
     config: (p) => base(p, { openSessions: 5, search: true }),
     prepare: focusSearch,
     act: async (context) => {
@@ -230,7 +240,8 @@ export const SCENARIOS: Scenario[] = [
   },
   {
     name: "search-stream",
-    description: "The real search page: type and clear a query repeatedly while one chat streams under it.",
+    description:
+      "The real search page: type and clear a query repeatedly while one chat streams under it.",
     config: (p) => base(p, { openSessions: 5, search: true, stream: plan(p, [0], []) }),
     prepare: focusSearch,
     act: async (context) => {
@@ -250,7 +261,13 @@ export const SCENARIOS: Scenario[] = [
     description: "A burst of 2,000 deltas in 2 s (500 Host commits of 4 deltas, 4 ms apart).",
     config: (p) =>
       base(p, {
-        stream: { ...plan(p, [0], []), commits: 500, commitIntervalMs: 4, deltasPerCommit: 4, toolEvery: 0 },
+        stream: {
+          ...plan(p, [0], []),
+          commits: 500,
+          commitIntervalMs: 4,
+          deltasPerCommit: 4,
+          toolEvery: 0,
+        },
       }),
     act: streamAct,
     fixedWindow: true,

@@ -73,7 +73,11 @@ export type GuardReport = {
   allowedSpawns: Record<string, number>;
   blockedNetwork: string[];
 };
-export const guardReport: GuardReport = { blockedSpawns: [], allowedSpawns: {}, blockedNetwork: [] };
+export const guardReport: GuardReport = {
+  blockedSpawns: [],
+  allowedSpawns: {},
+  blockedNetwork: [],
+};
 let guardsInstalled = false;
 
 const commandName = (command: unknown): string =>
@@ -87,7 +91,15 @@ export function installGuards(): void {
   if (guardsInstalled) return;
   guardsInstalled = true;
   const cp = require("node:child_process") as Record<string, (...a: unknown[]) => unknown>;
-  for (const name of ["spawn", "spawnSync", "execFile", "execFileSync", "exec", "execSync", "fork"]) {
+  for (const name of [
+    "spawn",
+    "spawnSync",
+    "execFile",
+    "execFileSync",
+    "exec",
+    "execSync",
+    "fork",
+  ]) {
     const original = cp[name];
     if (typeof original !== "function") continue;
     cp[name] = function (this: unknown, ...args: unknown[]) {
@@ -103,7 +115,15 @@ export function installGuards(): void {
         guardReport.allowedSpawns[key] = (guardReport.allowedSpawns[key] ?? 0) + 1;
         return original.apply(this, args);
       }
-      const frames = (new Error().stack ?? "").split("\n").slice(2, 7).map((line) => line.trim().replace(/^at /, "").replace(/\(?[A-Za-z]:[\\/].*?[\\/](host|src)[\\/]/, "($1/"));
+      const frames = (new Error().stack ?? "")
+        .split("\n")
+        .slice(2, 7)
+        .map((line) =>
+          line
+            .trim()
+            .replace(/^at /, "")
+            .replace(/\(?[A-Za-z]:[\\/].*?[\\/](host|src)[\\/]/, "($1/"),
+        );
       guardReport.blockedSpawns.push(`${command} <- ${frames.join(" < ")}`);
       throw new Error(`H1 guard blocked process start: ${command}`);
     };
@@ -117,7 +137,9 @@ export function installGuards(): void {
     host === "::1";
   const originalFetch = globalThis.fetch;
   globalThis.fetch = ((input: unknown, init?: unknown) => {
-    const url = new URL(typeof input === "string" || input instanceof URL ? String(input) : (input as Request).url);
+    const url = new URL(
+      typeof input === "string" || input instanceof URL ? String(input) : (input as Request).url,
+    );
     if (!loopback(url.hostname)) {
       guardReport.blockedNetwork.push(url.hostname);
       return Promise.reject(new Error(`H1 guard blocked network: ${url.hostname}`));
@@ -161,7 +183,10 @@ export type FsStats = {
   pathsKnown: boolean;
 };
 
-export type LoadStats = Map<string, { loads: number; unchanged: number; missing: number; ms: number[] }>;
+export type LoadStats = Map<
+  string,
+  { loads: number; unchanged: number; missing: number; ms: number[] }
+>;
 
 export const globalTap = {
   fs: {
@@ -191,7 +216,10 @@ export function installGlobalTaps(): void {
     const options = this.options;
     if (!options.__h1) {
       options.__h1 = true;
-      const load = options.load as (target: { kind: string }, ...rest: unknown[]) => Promise<{ kind?: string } | null>;
+      const load = options.load as (
+        target: { kind: string },
+        ...rest: unknown[]
+      ) => Promise<{ kind?: string } | null>;
       options.load = async (target: { kind: string }, ...rest: unknown[]) => {
         const start = nowMs();
         let result: { kind?: string } | null;
@@ -199,10 +227,16 @@ export function installGlobalTaps(): void {
           result = await load(target, ...rest);
         } catch (error) {
           globalTap.loadErrors.push(`${target.kind}: ${(error as Error).message}`.slice(0, 300));
-          if (process.env.H1_DEBUG) process.stderr.write(`[h1:debug] stream load failed: ${(error as Error).stack}\n`);
+          if (process.env.H1_DEBUG)
+            process.stderr.write(`[h1:debug] stream load failed: ${(error as Error).stack}\n`);
           throw error;
         }
-        const entry = globalTap.loads.get(target.kind) ?? { loads: 0, unchanged: 0, missing: 0, ms: [] };
+        const entry = globalTap.loads.get(target.kind) ?? {
+          loads: 0,
+          unchanged: 0,
+          missing: 0,
+          ms: [],
+        };
         entry.loads++;
         if (result === null) entry.missing++;
         else if (result.kind === "unchanged") entry.unchanged++;
@@ -237,7 +271,10 @@ export async function installFileHandleTap(root: string): Promise<void> {
   const originalWrite = proto.write;
   const originalSync = proto.sync;
   proto.writeFile = async function (this: object, data: unknown, ...rest: unknown[]) {
-    const bytes = typeof data === "string" ? Buffer.byteLength(data) : ((data as { byteLength?: number })?.byteLength ?? 0);
+    const bytes =
+      typeof data === "string"
+        ? Buffer.byteLength(data)
+        : ((data as { byteLength?: number })?.byteLength ?? 0);
     globalTap.fs.writes++;
     globalTap.fs.writeBytes += bytes;
     if (delegation(pathOf(this))) {
@@ -303,8 +340,17 @@ const normalizeSql = (sql: string): string =>
     .replace(/\((?:\?,\s*)+\?\)/g, "(?...)");
 
 export function tapDatabase(store: HostStore): DbTap {
-  const db = store.db as unknown as Record<string, (...args: unknown[]) => unknown> & { ownsScope: boolean };
-  const tap: DbTap = { statements: 0, commits: 0, commitMs: [], queueWaitMs: [], holdMs: [], sql: new Map() };
+  const db = store.db as unknown as Record<string, (...args: unknown[]) => unknown> & {
+    ownsScope: boolean;
+  };
+  const tap: DbTap = {
+    statements: 0,
+    commits: 0,
+    commitMs: [],
+    queueWaitMs: [],
+    holdMs: [],
+    sql: new Map(),
+  };
   const count = (sql: unknown) => {
     if (typeof sql !== "string") return;
     tap.statements++;
@@ -373,7 +419,11 @@ export type H1Host = {
   projectDir: string;
   tap: DbTap;
   openMs: { store: number; engine: number; listen: number };
-  call: (method: string, params?: unknown, token?: string) => Promise<{ status: number; value: any; bytes: number }>;
+  call: (
+    method: string,
+    params?: unknown,
+    token?: string,
+  ) => Promise<{ status: number; value: any; bytes: number }>;
   close: () => Promise<void>;
 };
 
@@ -396,7 +446,8 @@ export type OpenOptions = {
 export function copyDatabase(from: string, to: string): void {
   mkdirSync(join(to, ".."), { recursive: true });
   copyFileSync(from, to);
-  for (const suffix of ["-wal", "-shm"]) if (existsSync(from + suffix)) copyFileSync(from + suffix, to + suffix);
+  for (const suffix of ["-wal", "-shm"])
+    if (existsSync(from + suffix)) copyFileSync(from + suffix, to + suffix);
 }
 
 export function fileSize(path: string): number | null {
@@ -473,7 +524,11 @@ export async function openH1Host(options: OpenOptions): Promise<H1Host> {
         body: JSON.stringify({ version: 1, environmentId: store.environmentId, method, params }),
       });
       const text = await response.text();
-      return { status: response.status, value: JSON.parse(text) as any, bytes: Buffer.byteLength(text) };
+      return {
+        status: response.status,
+        value: JSON.parse(text) as any,
+        bytes: Buffer.byteLength(text),
+      };
     },
     async close() {
       if (closed) return;

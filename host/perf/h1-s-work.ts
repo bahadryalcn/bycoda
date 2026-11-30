@@ -9,7 +9,12 @@ import { distribution, nowMs, putDist, putValue, sleep, type MetricBag } from ".
 type Bag = MetricBag & { info?: Record<string, unknown> };
 
 /** Fields a Work task needs to run in the project folder with the fake provider and no review or merge. */
-export const workTask = (projectId: string, id: string, marker: string, dependsOn: string[] = []) => ({
+export const workTask = (
+  projectId: string,
+  id: string,
+  marker: string,
+  dependsOn: string[] = [],
+) => ({
   id,
   projectId,
   title: `h1 work ${marker}`,
@@ -37,15 +42,31 @@ export const s12work: ScenarioDef = {
     return [
       {
         name: `work-chain-${chain}`,
-        params: { chain, idleSeconds, templateSessions: ctx.param("templateSessions", 600), thinkMs: ctx.param("thinkMs", 100) },
-        primary: ["ready.toStartMs.p95", "next.startMs.p95", "idle.cpu.processPct", "idle.db.statementsPerSec", "idle.eld.maxMs"],
+        params: {
+          chain,
+          idleSeconds,
+          templateSessions: ctx.param("templateSessions", 600),
+          thinkMs: ctx.param("thinkMs", 100),
+        },
+        primary: [
+          "ready.toStartMs.p95",
+          "next.startMs.p95",
+          "idle.cpu.processPct",
+          "idle.db.statementsPerSec",
+          "idle.eld.maxMs",
+        ],
         run: async (c: Ctx, repeat: number) => workRepeat(c, repeat, chain, idleSeconds),
       },
     ];
   },
 };
 
-async function workRepeat(c: Ctx, repeat: number, chain: number, idleSeconds: number): Promise<RepeatResult> {
+async function workRepeat(
+  c: Ctx,
+  repeat: number,
+  chain: number,
+  idleSeconds: number,
+): Promise<RepeatResult> {
   fakeProviderFacts();
   const template = await c.template(c.param("templateSessions", 600));
   const label = `s12work-${repeat}`;
@@ -54,13 +75,34 @@ async function workRepeat(c: Ctx, repeat: number, chain: number, idleSeconds: nu
   const problems: string[] = [];
   let driver: ReturnType<typeof setInterval> | undefined;
   try {
-    const tasks = (host.server as unknown as { tasks: { save(task: unknown): Promise<{ id: string; status: string }>; get(id: string): Promise<{ id: string; status: string; startedAt?: number; completedAt?: number; stop?: unknown; wait?: unknown } | undefined>; tick(): Promise<void> } }).tasks;
+    const tasks = (
+      host.server as unknown as {
+        tasks: {
+          save(task: unknown): Promise<{ id: string; status: string }>;
+          get(id: string): Promise<
+            | {
+                id: string;
+                status: string;
+                startedAt?: number;
+                completedAt?: number;
+                stop?: unknown;
+                wait?: unknown;
+              }
+            | undefined
+          >;
+          tick(): Promise<void>;
+        };
+      }
+    ).tasks;
     const thinkMs = c.param("thinkMs", 100);
     const tickAfterSave = c.param("tickAfterSave", 1) === 1;
     // 0 = only the Host's own timers drive the scheduler; N = the harness also calls tick() every N ms (an extra driver such as a UI poll).
     const tickEveryMs = c.param("tickEveryMs", 0);
     const waitCapMs = c.param("waitCapSeconds", 100) * 1000;
-    driver = tickEveryMs > 0 ? setInterval(() => void tasks.tick().catch(() => undefined), tickEveryMs) : undefined;
+    driver =
+      tickEveryMs > 0
+        ? setInterval(() => void tasks.tick().catch(() => undefined), tickEveryMs)
+        : undefined;
     // Turn starts by marker, so a started task is recognised without trusting the Host's own timestamps.
     const starts = new Map<string, { at: number; turn: FakeTurn }>();
     const finishes = new Map<string, number>();
@@ -89,20 +131,27 @@ async function workRepeat(c: Ctx, repeat: number, chain: number, idleSeconds: nu
       const savedAt = nowMs();
       await tasks.save(workTask(host.projectId, id, marker));
       // The product's own producers (crew assign) call tick() right after save; the scheduler's own timer is 30 s.
-      if (tickAfterSave) void tasks.tick().catch((error) => problems.push(`tick: ${String(error).slice(0, 100)}`));
+      if (tickAfterSave)
+        void tasks.tick().catch((error) => problems.push(`tick: ${String(error).slice(0, 100)}`));
       const saved = nowMs();
       c.log(`${marker} saved in ${(saved - savedAt).toFixed(0)} ms`);
-      await waitFor(`task ${marker} start`, () => starts.get(marker), 30_000).catch(() => undefined);
+      await waitFor(`task ${marker} start`, () => starts.get(marker), 30_000).catch(
+        () => undefined,
+      );
       const started = starts.get(marker);
       if (!started) {
         const row = await tasks.get(id);
         c.log(`${marker} did not start: ${JSON.stringify(row)?.slice(0, 600)}`);
-        problems.push(`${marker}: never started; status ${row?.status}, wait ${JSON.stringify(row?.wait)?.slice(0, 120)}, stop ${JSON.stringify(row?.stop)?.slice(0, 120)}`);
+        problems.push(
+          `${marker}: never started; status ${row?.status}, wait ${JSON.stringify(row?.wait)?.slice(0, 120)}, stop ${JSON.stringify(row?.stop)?.slice(0, 120)}`,
+        );
         continue;
       }
       readyDelays.push(started.at - savedAt);
       void saved;
-      await waitFor(`task ${marker} finish`, () => finishes.get(marker), 15_000).catch(() => undefined);
+      await waitFor(`task ${marker} finish`, () => finishes.get(marker), 15_000).catch(
+        () => undefined,
+      );
       await sleep(200);
     }
     putDist(bag, "ready.toStartMs", distribution(readyDelays), "no task started");
@@ -114,18 +163,22 @@ async function workRepeat(c: Ctx, repeat: number, chain: number, idleSeconds: nu
       for (let i = 0; i < chain; i++) {
         const id = `h1-work-${label}-chain${i}`;
         await tasks.save(workTask(host.projectId, id, `chain${i}`, i === 0 ? [] : [ids[i - 1]!]));
-        if (tickAfterSave) void tasks.tick().catch((error) => problems.push(`tick: ${String(error).slice(0, 100)}`));
+        if (tickAfterSave)
+          void tasks.tick().catch((error) => problems.push(`tick: ${String(error).slice(0, 100)}`));
         ids.push(id);
       }
       for (let i = 0; i < chain; i++) {
-        await waitFor(`chain ${i} finish`, () => finishes.get(`chain${i}`), waitCapMs).catch(() => c.log(`chain${i} did not finish within ${waitCapMs / 1000} s`));
+        await waitFor(`chain ${i} finish`, () => finishes.get(`chain${i}`), waitCapMs).catch(() =>
+          c.log(`chain${i} did not finish within ${waitCapMs / 1000} s`),
+        );
       }
       await sleep(300);
     });
     for (let i = 1; i < chain; i++) {
       const finished = finishes.get(`chain${i - 1}`);
       const started = starts.get(`chain${i}`);
-      if (finished === undefined || !started) problems.push(`chain${i}: ${started ? "predecessor never finished" : "never started"}`);
+      if (finished === undefined || !started)
+        problems.push(`chain${i}: ${started ? "predecessor never finished" : "never started"}`);
       else nextDelays.push(started.at - finished);
     }
     putDist(bag, "next.startMs", distribution(nextDelays), "no chained task started");
@@ -135,11 +188,17 @@ async function workRepeat(c: Ctx, repeat: number, chain: number, idleSeconds: nu
     bag.info = {
       hostOpenMs: host.openMs,
       finalStatuses: rows.map((row) => row?.status),
-      firstRow: JSON.stringify(rows[0], (key, value) => (key === "prompt" || key === "blocks" ? undefined : value))?.slice(0, 2500),
+      firstRow: JSON.stringify(rows[0], (key, value) =>
+        key === "prompt" || key === "blocks" ? undefined : value,
+      )?.slice(0, 2500),
       note: "Tasks are saved through the real HostTasks (isolate:false, no review or merge) and run by the fake provider in the project folder. Ready = save() called; started = the fake provider receives the turn; finished = the harness ends that turn. 'ready.toStartMs' includes save()'s own time. The poll intervals are the Host's (tasks 30 s tick plus event-driven ticks, Work queue 1 s); idle.* shows the cost of those polls with no tasks.",
     };
     sqlOf(c).merge(host.tap.sql);
-    const integrity: Integrity = { ok: problems.length === 0, problems: problems.slice(0, 20), checked: { tasks: chain + readyDelays.length } };
+    const integrity: Integrity = {
+      ok: problems.length === 0,
+      problems: problems.slice(0, 20),
+      checked: { tasks: chain + readyDelays.length },
+    };
     return { ...bag, integrity };
   } finally {
     clearInterval(driver);

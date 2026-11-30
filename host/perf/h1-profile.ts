@@ -6,9 +6,21 @@ import { fileURLToPath } from "node:url";
 
 type CallFrame = { functionName: string; url: string; lineNumber: number; columnNumber: number };
 type ProfileNode = { id: number; callFrame: CallFrame };
-type CpuProfile = { nodes: ProfileNode[]; samples: number[]; timeDeltas: number[]; startTime: number; endTime: number };
+type CpuProfile = {
+  nodes: ProfileNode[];
+  samples: number[];
+  timeDeltas: number[];
+  startTime: number;
+  endTime: number;
+};
 
-export type TopFunction = { function: string; file: string; line: number; selfMs: number; selfPct: number };
+export type TopFunction = {
+  function: string;
+  file: string;
+  line: number;
+  selfMs: number;
+  selfPct: number;
+};
 export type ProfileSummary = { thread: string; file: string; totalMs: number; top: TopFunction[] };
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
@@ -16,7 +28,8 @@ const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 function toFile(url: string): string {
   if (!url) return "(native)";
   try {
-    if (url.startsWith("file:")) return relative(repoRoot, fileURLToPath(url)).replaceAll("\\", "/");
+    if (url.startsWith("file:"))
+      return relative(repoRoot, fileURLToPath(url)).replaceAll("\\", "/");
   } catch {
     // keep the raw URL
   }
@@ -24,7 +37,12 @@ function toFile(url: string): string {
 }
 
 /** Top self-time functions of a profile, grouped by function name and source file. */
-export function summarizeProfile(profile: CpuProfile, thread: string, file: string, limit = 25): ProfileSummary {
+export function summarizeProfile(
+  profile: CpuProfile,
+  thread: string,
+  file: string,
+  limit = 25,
+): ProfileSummary {
   const nodes = new Map(profile.nodes.map((node) => [node.id, node]));
   const self = new Map<string, TopFunction>();
   let total = 0;
@@ -36,14 +54,24 @@ export function summarizeProfile(profile: CpuProfile, thread: string, file: stri
     const name = frame.functionName || "(anonymous)";
     const path = toFile(frame.url);
     const key = `${name}@${path}:${frame.lineNumber + 1}`;
-    const entry = self.get(key) ?? { function: name, file: path, line: frame.lineNumber + 1, selfMs: 0, selfPct: 0 };
+    const entry = self.get(key) ?? {
+      function: name,
+      file: path,
+      line: frame.lineNumber + 1,
+      selfMs: 0,
+      selfPct: 0,
+    };
     entry.selfMs += delta;
     self.set(key, entry);
   });
   const top = [...self.values()]
     .sort((a, b) => b.selfMs - a.selfMs)
     .slice(0, limit)
-    .map((entry) => ({ ...entry, selfMs: Math.round(entry.selfMs * 10) / 10, selfPct: total ? Math.round((entry.selfMs / total) * 1000) / 10 : 0 }));
+    .map((entry) => ({
+      ...entry,
+      selfMs: Math.round(entry.selfMs * 10) / 10,
+      selfPct: total ? Math.round((entry.selfMs / total) * 1000) / 10 : 0,
+    }));
   return { thread, file, totalMs: Math.round(total), top };
 }
 
@@ -55,7 +83,10 @@ export function summarizeProfile(profile: CpuProfile, thread: string, file: stri
 export class H1Profiler {
   private readonly session = new Session();
   private readonly workers = new Map<string, string>();
-  private readonly waiting = new Map<number, (result: { result?: unknown; error?: unknown }) => void>();
+  private readonly waiting = new Map<
+    number,
+    (result: { result?: unknown; error?: unknown }) => void
+  >();
   private sequence = 0;
   private note: string | null = null;
   private attached = false;
@@ -70,7 +101,11 @@ export class H1Profiler {
     this.attached = true;
     this.session.connect();
     this.session.on("NodeWorker.attachedToWorker", (message) => {
-      const params = (message as { params: { sessionId: string; workerInfo: { workerId: string; title?: string } } }).params;
+      const params = (
+        message as {
+          params: { sessionId: string; workerInfo: { workerId: string; title?: string } };
+        }
+      ).params;
       this.workers.set(params.sessionId, params.workerInfo.title || params.workerInfo.workerId);
     });
     this.session.on("NodeWorker.detachedFromWorker", (message) => {
@@ -78,17 +113,24 @@ export class H1Profiler {
     });
     this.session.on("NodeWorker.receivedMessageFromWorker", (message) => {
       const params = (message as { params: { sessionId: string; message: string } }).params;
-      const reply = JSON.parse(params.message) as { id?: number; result?: unknown; error?: unknown };
+      const reply = JSON.parse(params.message) as {
+        id?: number;
+        result?: unknown;
+        error?: unknown;
+      };
       if (reply.id !== undefined) this.waiting.get(reply.id)?.(reply);
     });
     this.session.post("NodeWorker.enable", { waitForDebuggerOnStart: false }, (error) => {
-      if (error) this.note = `NodeWorker.enable failed: ${error.message}; worker profiles unavailable`;
+      if (error)
+        this.note = `NodeWorker.enable failed: ${error.message}; worker profiles unavailable`;
     });
   }
 
   private post(method: string, params?: object): Promise<any> {
     return new Promise((resolve, reject) =>
-      this.session.post(method, params as never, (error, result) => (error ? reject(error) : resolve(result))),
+      this.session.post(method, params as never, (error, result) =>
+        error ? reject(error) : resolve(result),
+      ),
     );
   }
 
@@ -146,8 +188,13 @@ export class H1Profiler {
     for (const sessionId of active.started) {
       if (sessionId === "main") continue;
       try {
-        const stopped = (await this.toWorker(sessionId, "Profiler.stop")) as { profile: CpuProfile };
-        save(`worker${index++}-${(this.workers.get(sessionId) ?? "worker").replace(/[^A-Za-z0-9_.-]/g, "_")}`, stopped.profile);
+        const stopped = (await this.toWorker(sessionId, "Profiler.stop")) as {
+          profile: CpuProfile;
+        };
+        save(
+          `worker${index++}-${(this.workers.get(sessionId) ?? "worker").replace(/[^A-Za-z0-9_.-]/g, "_")}`,
+          stopped.profile,
+        );
       } catch (error) {
         this.note = `a worker profile could not be read: ${(error as Error).message}`;
       }

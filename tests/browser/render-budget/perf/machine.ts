@@ -74,11 +74,15 @@ export function judge(before: MachineSample, after: MachineSample): MachineVerdi
   const reasons: string[] = [];
   const move = Math.abs(after.otherCpuPercent - before.otherCpuPercent);
   const loopChange = before.loopMs > 0 ? (100 * (after.loopMs - before.loopMs)) / before.loopMs : 0;
-  for (const [name, sample] of [["before", before], ["after", after]] as const)
+  for (const [name, sample] of [
+    ["before", before],
+    ["after", after],
+  ] as const)
     if (sample.otherCpuPercent > 10)
       reasons.push(`other CPU use ${sample.otherCpuPercent.toFixed(1)} % ${name} (limit 10 %)`);
   if (move > 5) reasons.push(`other CPU use moved ${move.toFixed(1)} points (limit 5)`);
-  if (Math.abs(loopChange) > 7) reasons.push(`CPU loop time moved ${loopChange.toFixed(1)} % (limit 7 %)`);
+  if (Math.abs(loopChange) > 7)
+    reasons.push(`CPU loop time moved ${loopChange.toFixed(1)} % (limit 7 %)`);
   return {
     valid: reasons.length === 0,
     reasons,

@@ -23,7 +23,8 @@ export type H1Options = {
 
 export function readOptions(): H1Options {
   const text = process.env.BYCODA_H1_OPTIONS;
-  if (!text) throw new Error("BYCODA_H1_OPTIONS is not set; start the harness with host/perf/run.mjs.");
+  if (!text)
+    throw new Error("BYCODA_H1_OPTIONS is not set; start the harness with host/perf/run.mjs.");
   return JSON.parse(text) as H1Options;
 }
 
@@ -33,7 +34,14 @@ if (options) {
   mkdirSync(home, { recursive: true });
   process.env.BYCODA_DESKTOP_IMPORT = "0";
   process.env.BYCODA_DESKTOP_DB = join(options.root, "absent-desktop.db");
-  for (const name of ["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_DATA_HOME"])
+  for (const name of [
+    "HOME",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+  ])
     process.env[name] = home;
   process.env.BYCODA_H1 = "1";
 }

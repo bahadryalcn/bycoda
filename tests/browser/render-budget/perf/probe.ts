@@ -3,21 +3,52 @@
 // frame clock, a MutationObserver that finds streamed tokens in the DOM, and wrappers that count timers
 // and listeners. Installed before any application module runs (see entry.ts).
 
-export type Stat = { count: number; p50: number | null; p95: number | null; max: number | null; mean: number | null };
+export type Stat = {
+  count: number;
+  p50: number | null;
+  p95: number | null;
+  max: number | null;
+  mean: number | null;
+};
 export type ProbeResult = {
   durationMs: number;
   loaf: { supported: boolean; count: number; totalMs: number; maxMs: number; blockingMs: number };
-  longTasks: { supported: boolean; count: number; totalMs: number; maxMs: number; blockingMs: number };
-  frames: { count: number; p50: number | null; p95: number | null; max: number | null; dropped: number; over100: number; over200: number };
+  longTasks: {
+    supported: boolean;
+    count: number;
+    totalMs: number;
+    maxMs: number;
+    blockingMs: number;
+  };
+  frames: {
+    count: number;
+    p50: number | null;
+    p95: number | null;
+    max: number | null;
+    dropped: number;
+    over100: number;
+    over200: number;
+  };
   delta: {
     emitted: number;
     seenInDom: number;
     notSeen: number;
     toDomMs: Stat;
     toFrameMs: Stat;
-    liveness: { distinctValues: number; monotonic: boolean; finalSeen: Record<string, number>; finalEmitted: Record<string, number> };
+    liveness: {
+      distinctValues: number;
+      monotonic: boolean;
+      finalSeen: Record<string, number>;
+      finalEmitted: Record<string, number>;
+    };
   };
-  interactions: { keystrokeToFrameMs: Stat; count: number; durationMs: Stat; inputDelayMs: Stat; processingMs: Stat };
+  interactions: {
+    keystrokeToFrameMs: Stat;
+    count: number;
+    durationMs: Stat;
+    inputDelayMs: Stat;
+    processingMs: Stat;
+  };
   switches: { count: number; latencyMs: Stat };
   search: { resultToPaintMs: Stat; repliesUnpainted: number };
   timers: { created: number; cleared: number; liveTimeouts: number; liveIntervals: number };
@@ -98,7 +129,11 @@ class Probe {
       (event) => {
         this.pointerAt = performance.now();
         const target = event.target;
-        if (!this.active || !(target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement)) return;
+        if (
+          !this.active ||
+          !(target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement)
+        )
+          return;
         // Every keystroke, not only the slow ones Event Timing reports: key down to the next frame.
         const started = event.timeStamp;
         requestAnimationFrame(() => {
@@ -153,17 +188,27 @@ class Probe {
     // The wrappers need the event target as `this`, so they count through arrow functions of the probe.
     const countAdded = () => this.listenersAdded++;
     const countRemoved = () => this.listenersRemoved++;
-    EventTarget.prototype.addEventListener = function (this: EventTarget, ...args: Parameters<typeof add>) {
+    EventTarget.prototype.addEventListener = function (
+      this: EventTarget,
+      ...args: Parameters<typeof add>
+    ) {
       countAdded();
       return add.apply(this, args);
     } as typeof add;
-    EventTarget.prototype.removeEventListener = function (this: EventTarget, ...args: Parameters<typeof remove>) {
+    EventTarget.prototype.removeEventListener = function (
+      this: EventTarget,
+      ...args: Parameters<typeof remove>
+    ) {
       countRemoved();
       return remove.apply(this, args);
     } as typeof remove;
   }
 
-  private observe(type: string, handler: (entries: PerformanceEntry[]) => void, extra: PerformanceObserverInit = {}) {
+  private observe(
+    type: string,
+    handler: (entries: PerformanceEntry[]) => void,
+    extra: PerformanceObserverInit = {},
+  ) {
     try {
       const observer = new PerformanceObserver((list) => handler(list.getEntries()));
       observer.observe({ type, ...extra } as PerformanceObserverInit);
@@ -246,7 +291,11 @@ class Probe {
     this.startedAt = performance.now();
     this.active = true;
     if (this.supports.loaf)
-      this.observe("long-animation-frame", (entries) => this.loaf.push(...(entries as LoafEntry[])), { buffered: false });
+      this.observe(
+        "long-animation-frame",
+        (entries) => this.loaf.push(...(entries as LoafEntry[])),
+        { buffered: false },
+      );
     if (this.supports.longtask)
       this.observe("longtask", (entries) => this.longTasks.push(...entries), { buffered: false });
     if (this.supports.event)
@@ -313,13 +362,15 @@ class Probe {
         this.domSamples.push(token);
         // Every token up to `token` is visible from this mutation on.
         for (let index = previous + 1; index <= token; index++)
-          if (!this.firstDom.has(`${session}:${index}`)) this.firstDom.set(`${session}:${index}`, now);
+          if (!this.firstDom.has(`${session}:${index}`))
+            this.firstDom.set(`${session}:${index}`, now);
         requestAnimationFrame(() => {
           const channel = new MessageChannel();
           channel.port1.onmessage = () => {
             const frameAt = performance.now();
             for (let index = previous + 1; index <= token; index++)
-              if (!this.firstFrame.has(`${session}:${index}`)) this.firstFrame.set(`${session}:${index}`, frameAt);
+              if (!this.firstFrame.has(`${session}:${index}`))
+                this.firstFrame.set(`${session}:${index}`, frameAt);
           };
           channel.port2.postMessage(0);
         });
@@ -339,11 +390,16 @@ class Probe {
     const durationMs = performance.now() - this.startedAt;
     const blocking = (entries: PerformanceEntry[]) =>
       entries.reduce((total, entry) => total + Math.max(0, entry.duration - 50), 0);
-    const sum = (entries: PerformanceEntry[]) => entries.reduce((total, entry) => total + entry.duration, 0);
-    const max = (entries: PerformanceEntry[]) => entries.reduce((top, entry) => Math.max(top, entry.duration), 0);
+    const sum = (entries: PerformanceEntry[]) =>
+      entries.reduce((total, entry) => total + entry.duration, 0);
+    const max = (entries: PerformanceEntry[]) =>
+      entries.reduce((top, entry) => Math.max(top, entry.duration), 0);
     const frames = this.frameTimes.slice(1);
     const sortedFrames = [...frames].sort((a, b) => a - b);
-    const dropped = frames.reduce((total, gap) => total + (gap > 25 ? Math.max(0, Math.round(gap / (1000 / 60)) - 1) : 0), 0);
+    const dropped = frames.reduce(
+      (total, gap) => total + (gap > 25 ? Math.max(0, Math.round(gap / (1000 / 60)) - 1) : 0),
+      0,
+    );
     const toDom: number[] = [];
     const toFrame: number[] = [];
     let notSeen = 0;
@@ -404,7 +460,10 @@ class Probe {
         processingMs: stat(interactions.map((entry) => entry.processing)),
       },
       switches: { count: this.switches.length, latencyMs: stat(this.switches) },
-      search: { resultToPaintMs: stat(this.searchPaints), repliesUnpainted: this.pendingReplies.length },
+      search: {
+        resultToPaintMs: stat(this.searchPaints),
+        repliesUnpainted: this.pendingReplies.length,
+      },
       timers: {
         created: this.timersCreated - this.baseline.created,
         cleared: this.timersCleared - this.baseline.cleared,

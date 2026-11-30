@@ -94,7 +94,8 @@ export function streamScript(
         inFence = false;
       } else if (inFence) {
         line++;
-        text = line % 4 === 0 ? `${marker}\n  const v${line} = ${Math.floor(rng() * 1000)};\n` : marker;
+        text =
+          line % 4 === 0 ? `${marker}\n  const v${line} = ${Math.floor(rng() * 1000)};\n` : marker;
       } else text = proseChunk(rng) + " " + marker;
     } else if (kind === "table") {
       const phase = n % 30;
@@ -173,7 +174,8 @@ export class FakeHost {
     const session: FakeSession = {
       id,
       index,
-      title: title ?? (index === 0 ? "Render measurement conversation" : `Product discussion ${index}`),
+      title:
+        title ?? (index === 0 ? "Render measurement conversation" : `Product discussion ${index}`),
       cwd: PROJECT_CWD,
       blocks,
       blockRevisions: new Map(blocks.map((block) => [block.id, 1])),
@@ -279,7 +281,12 @@ export class FakeHost {
       return { kind: "snapshot" as const, value: this.view(session, false) };
     if (revision === session.revision)
       return { kind: "unchanged" as const, revision, sourceEpoch: session.sourceEpoch };
-    return this.delta(session, revision, params.partial === true, params.loadedBlockIds as string[] | undefined);
+    return this.delta(
+      session,
+      revision,
+      params.partial === true,
+      params.loadedBlockIds as string[] | undefined,
+    );
   }
 
   delta(session: FakeSession, base: number, partial: boolean, loaded?: string[]) {
@@ -337,9 +344,12 @@ export class FakeHost {
       return { kind: "snapshot", revision: session.revision, data: value };
     }
     const windowed = session.blocks.length > PAGE_BLOCKS;
-    const firstId = windowed ? session.blocks[Math.max(0, session.blocks.length - PAGE_BLOCKS)]?.id : undefined;
+    const firstId = windowed
+      ? session.blocks[Math.max(0, session.blocks.length - PAGE_BLOCKS)]?.id
+      : undefined;
     const raw = this.delta(session, sentRevision, windowed, firstId ? [firstId] : undefined);
-    if (raw.kind !== "delta") return { kind: "snapshot", revision: session.revision, data: this.tailView(session) };
+    if (raw.kind !== "delta")
+      return { kind: "snapshot", revision: session.revision, data: this.tailView(session) };
     const encoded = this.encoder.encode(key, raw as never) as unknown;
     return { kind: "delta", revision: session.revision, baseRevision: sentRevision, data: encoded };
   }
@@ -353,7 +363,11 @@ export class FakeHost {
   /** Starts a turn on `session`: a user block, then an assistant block that the script fills. */
   beginTurn(session: FakeSession, chunks: string[]) {
     const turn = session.blocks.length;
-    const user: Block = { id: `u-live-${session.index}-${turn}`, role: "user", text: "Stream a long answer with tools." };
+    const user: Block = {
+      id: `u-live-${session.index}-${turn}`,
+      role: "user",
+      text: "Stream a long answer with tools.",
+    };
     const assistantId = `a-live-${session.index}-${turn}`;
     session.blocks.push(user, { id: assistantId, role: "assistant", text: "", streaming: true });
     session.status = "running";
@@ -374,7 +388,12 @@ export class FakeHost {
         if (tool?.tool) tool.tool = { ...tool.tool, status: "completed", detail: "tests passed" };
         changed.push(live.toolOpen);
         live.toolOpen = undefined;
-      } else if (toolEvery > 0 && live.next > 0 && live.next % toolEvery === 0 && live.tools * toolEvery < live.next) {
+      } else if (
+        toolEvery > 0 &&
+        live.next > 0 &&
+        live.next % toolEvery === 0 &&
+        live.tools * toolEvery < live.next
+      ) {
         live.tools++;
         const toolId = `t-live-${session.index}-${live.tools}`;
         const nextAssistant = `${live.assistantId}-${live.tools}`;
@@ -452,10 +471,12 @@ export class FakeHost {
       const now = new Set(rows.map((row) => row.id));
       const removed = [...previous.keys()].filter((id) => !now.has(id));
       reply = { projectId, etag, base: known, upserts, removed };
-    } else reply = { projectId, etag, ...(known === undefined ? {} : { base: known }), sessions: rows };
+    } else
+      reply = { projectId, etag, ...(known === undefined ? {} : { base: known }), sessions: rows };
     if (rows.length <= 512) {
       this.projectBaselines.set(etag, new Map(rows.map((row) => [row.id, JSON.stringify(row)])));
-      while (this.projectBaselines.size > 8) this.projectBaselines.delete(this.projectBaselines.keys().next().value!);
+      while (this.projectBaselines.size > 8)
+        this.projectBaselines.delete(this.projectBaselines.keys().next().value!);
     }
     return reply;
   }
@@ -479,7 +500,12 @@ export class FakeHost {
       for (const block of session.blocks) {
         if (hits.length >= 3) break;
         if (block.text && matches(block.text))
-          hits.push({ blockId: block.id, role: block.role, snippet: block.text.slice(0, 160), ranges: range(block.text.slice(0, 160)) });
+          hits.push({
+            blockId: block.id,
+            role: block.role,
+            snippet: block.text.slice(0, 160),
+            ranges: range(block.text.slice(0, 160)),
+          });
       }
       const titleMatch = matches(session.title);
       if (!hits.length && !titleMatch) continue;

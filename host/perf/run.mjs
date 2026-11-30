@@ -99,7 +99,8 @@ function parseArgs(argv) {
     console.error("--label may only contain letters, digits, dot, dash and underscore");
     process.exit(2);
   }
-  options.scenarios = options.scenario === "all" ? Object.keys(SCENARIOS) : options.scenario.split(",");
+  options.scenarios =
+    options.scenario === "all" ? Object.keys(SCENARIOS) : options.scenario.split(",");
   for (const id of options.scenarios)
     if (!(id in SCENARIOS)) {
       console.error(`Unknown scenario ${id}`);
@@ -168,7 +169,10 @@ function processTable() {
     const m = /^\s*(\d+)\s+(\d+)\s+(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)/.exec(line);
     if (!m) continue;
     const [, pid, ppid, d = 0, h = 0, mi, s] = m;
-    table.set(Number(pid), { ppid: Number(ppid), cpuSeconds: ((Number(d) * 24 + Number(h)) * 60 + Number(mi)) * 60 + Number(s) });
+    table.set(Number(pid), {
+      ppid: Number(ppid),
+      cpuSeconds: ((Number(d) * 24 + Number(h)) * 60 + Number(mi)) * 60 + Number(s),
+    });
   }
   return table;
 }
@@ -205,7 +209,8 @@ async function machineCheck(seconds) {
   let grew = true;
   while (grew) {
     grew = false;
-    for (const [pid, entry] of second) if (!own.has(pid) && own.has(entry.ppid)) {
+    for (const [pid, entry] of second)
+      if (!own.has(pid) && own.has(entry.ppid)) {
         own.add(pid);
         grew = true;
       }
@@ -232,13 +237,22 @@ async function machineCheck(seconds) {
 
 function judge(before, after, requested) {
   const reasons = [];
-  if (before.otherCpuPctOfMachine > 10) reasons.push(`other CPU before ${before.otherCpuPctOfMachine.toFixed(1)}% > 10%`);
-  if (after.otherCpuPctOfMachine > 10) reasons.push(`other CPU after ${after.otherCpuPctOfMachine.toFixed(1)}% > 10%`);
+  if (before.otherCpuPctOfMachine > 10)
+    reasons.push(`other CPU before ${before.otherCpuPctOfMachine.toFixed(1)}% > 10%`);
+  if (after.otherCpuPctOfMachine > 10)
+    reasons.push(`other CPU after ${after.otherCpuPctOfMachine.toFixed(1)}% > 10%`);
   const move = Math.abs(after.otherCpuPctOfMachine - before.otherCpuPctOfMachine);
   if (move > 5) reasons.push(`other CPU moved ${move.toFixed(1)} points (> 5)`);
-  const loopMove = (Math.abs(after.loop.medianMs - before.loop.medianMs) / before.loop.medianMs) * 100;
+  const loopMove =
+    (Math.abs(after.loop.medianMs - before.loop.medianMs) / before.loop.medianMs) * 100;
   if (loopMove > 7) reasons.push(`CPU loop moved ${loopMove.toFixed(1)}% (> 7%)`);
-  return { reasons, loopMovePct: loopMove, otherCpuMovePoints: move, valid: reasons.length === 0, requestedSeconds: requested };
+  return {
+    reasons,
+    loopMovePct: loopMove,
+    otherCpuMovePoints: move,
+    valid: reasons.length === 0,
+    requestedSeconds: requested,
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -255,9 +269,18 @@ function summarize(repeats, primary) {
   const names = new Set(kept.flatMap((r) => Object.keys(r.metrics)));
   const summary = {};
   for (const name of names) {
-    const values = kept.map((r) => r.metrics[name]).filter((v) => typeof v === "number" && Number.isFinite(v));
+    const values = kept
+      .map((r) => r.metrics[name])
+      .filter((v) => typeof v === "number" && Number.isFinite(v));
     if (!values.length) {
-      summary[name] = { n: 0, median: null, min: null, max: null, rangePctOfMedian: null, noisy: false };
+      summary[name] = {
+        n: 0,
+        median: null,
+        min: null,
+        max: null,
+        rangePctOfMedian: null,
+        noisy: false,
+      };
       continue;
     }
     const m = median(values);
@@ -278,28 +301,53 @@ function summarize(repeats, primary) {
     keptRepeats: kept.length,
     summary,
     noisyPrimary: kept.length > 1 ? primary.filter((name) => summary[name]?.noisy) : [],
-    noiseEstimate: kept.length > 1 ? "range over median of the kept repeats" : "single repeat: no noise estimate",
+    noiseEstimate:
+      kept.length > 1
+        ? "range over median of the kept repeats"
+        : "single repeat: no noise estimate",
   };
 }
 
-const fmt = (v) => (v === null || v === undefined ? "-" : Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2));
+const fmt = (v) =>
+  v === null || v === undefined
+    ? "-"
+    : Math.abs(v) >= 100
+      ? v.toFixed(0)
+      : Math.abs(v) >= 10
+        ? v.toFixed(1)
+        : v.toFixed(2);
 
 function printTable(result) {
-  const flags = [result.smoke ? "SMOKE" : "", result.profiled ? "PROFILED" : "", result.machine.valid ? "" : "INVALID-MACHINE", result.status !== "ok" ? result.status.toUpperCase() : ""].filter(Boolean);
-  console.log(`\n${result.scenario.toUpperCase()}  ${SCENARIOS[result.scenario]}${flags.length ? "  [" + flags.join(" ") + "]" : ""}`);
+  const flags = [
+    result.smoke ? "SMOKE" : "",
+    result.profiled ? "PROFILED" : "",
+    result.machine.valid ? "" : "INVALID-MACHINE",
+    result.status !== "ok" ? result.status.toUpperCase() : "",
+  ].filter(Boolean);
+  console.log(
+    `\n${result.scenario.toUpperCase()}  ${SCENARIOS[result.scenario]}${flags.length ? "  [" + flags.join(" ") + "]" : ""}`,
+  );
   for (const variant of result.variants ?? []) {
-    console.log(`  variant ${variant.name}  (${variant.repeatsKept} kept of ${variant.repeatsRun})`);
+    console.log(
+      `  variant ${variant.name}  (${variant.repeatsKept} kept of ${variant.repeatsRun})`,
+    );
     for (const name of variant.primary) {
       const s = variant.summary[name];
       if (!s) continue;
       const noise = s.noisy ? "  NOISY" : "";
-      console.log(`    ${name.padEnd(34)} median ${fmt(s.median).padStart(9)}  range ${fmt(s.min)}..${fmt(s.max)}  (${s.rangePctOfMedian === null ? "-" : s.rangePctOfMedian.toFixed(0) + "%"})${noise}`);
+      console.log(
+        `    ${name.padEnd(34)} median ${fmt(s.median).padStart(9)}  range ${fmt(s.min)}..${fmt(s.max)}  (${s.rangePctOfMedian === null ? "-" : s.rangePctOfMedian.toFixed(0) + "%"})${noise}`,
+      );
     }
-    if (variant.integrity && variant.integrity.ok === false) console.log(`    INTEGRITY FAILED: ${variant.integrity.problems.slice(0, 3).join("; ")}`);
-    if (variant.noisyPrimary.length) console.log(`    TOO NOISY: ${variant.noisyPrimary.join(", ")}`);
+    if (variant.integrity && variant.integrity.ok === false)
+      console.log(`    INTEGRITY FAILED: ${variant.integrity.problems.slice(0, 3).join("; ")}`);
+    if (variant.noisyPrimary.length)
+      console.log(`    TOO NOISY: ${variant.noisyPrimary.join(", ")}`);
   }
-  if (result.failures?.length) for (const f of result.failures.slice(0, 5)) console.log(`  FAILURE: ${f}`);
-  if (!result.machine.valid) console.log(`  machine check invalid: ${result.machine.reasons.join("; ")}`);
+  if (result.failures?.length)
+    for (const f of result.failures.slice(0, 5)) console.log(`  FAILURE: ${f}`);
+  if (!result.machine.valid)
+    console.log(`  machine check invalid: ${result.machine.reasons.join("; ")}`);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -307,7 +355,8 @@ function printTable(result) {
 function killTree(child) {
   if (!child?.pid) return;
   try {
-    if (process.platform === "win32") spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true });
+    if (process.platform === "win32")
+      spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true });
     else process.kill(-child.pid, "SIGKILL");
   } catch {}
 }
@@ -327,7 +376,8 @@ async function main() {
     if (dirname(resolve(root)) === tempBase && basename(root).startsWith("bycoda-h1-"))
       rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   };
-  for (const signal of ["SIGINT", "SIGTERM", "SIGBREAK"]) process.on(signal, () => (cleanup(), process.exit(130)));
+  for (const signal of ["SIGINT", "SIGTERM", "SIGBREAK"])
+    process.on(signal, () => (cleanup(), process.exit(130)));
   process.on("exit", cleanup);
   mkdirSync(options.out, { recursive: true });
   const git0 = gitState();
@@ -336,7 +386,8 @@ async function main() {
     for (const scenario of options.scenarios) {
       const base = `${options.label}-${scenario}${options.profile ? ".PROFILED" : ""}`;
       const file = join(options.out, `${base}.json`);
-      if (existsSync(file)) throw new Error(`${file} exists; use another --label (results are never overwritten)`);
+      if (existsSync(file))
+        throw new Error(`${file} exists; use another --label (results are never overwritten)`);
       const profileDir = join(options.out, `${base}-cpuprofiles`);
       const rawOut = join(root, `${scenario}.raw.json`);
       const startedAt = new Date().toISOString();
@@ -361,17 +412,28 @@ async function main() {
       const logChunks = [];
       const code = await new Promise((done) => {
         const vitest = join(repo, "node_modules", "vitest", "vitest.mjs");
-        current = spawn(process.execPath, [vitest, "run", "--config", "host/perf/vitest.config.ts"], {
-          cwd: repo,
-          env: { ...process.env, BYCODA_H1_OPTIONS: JSON.stringify(fork), BYCODA_DESKTOP_IMPORT: "0", CI: "1", FORCE_COLOR: "0" },
-          stdio: ["ignore", "pipe", "pipe"],
-          windowsHide: true,
-        });
+        current = spawn(
+          process.execPath,
+          [vitest, "run", "--config", "host/perf/vitest.config.ts"],
+          {
+            cwd: repo,
+            env: {
+              ...process.env,
+              BYCODA_H1_OPTIONS: JSON.stringify(fork),
+              BYCODA_DESKTOP_IMPORT: "0",
+              CI: "1",
+              FORCE_COLOR: "0",
+            },
+            stdio: ["ignore", "pipe", "pipe"],
+            windowsHide: true,
+          },
+        );
         const keep = (d) => {
           const text = String(d);
           logChunks.push(text);
           // Progress lines of the benchmark itself are shown live; everything else only on failure.
-          for (const line of text.split(/\r?\n/)) if (line.startsWith("[h1:") || (process.env.H1_DEBUG && line)) console.error(line);
+          for (const line of text.split(/\r?\n/))
+            if (line.startsWith("[h1:") || (process.env.H1_DEBUG && line)) console.error(line);
         };
         current.stdout.on("data", keep);
         current.stderr.on("data", keep);
@@ -389,7 +451,10 @@ async function main() {
         raw = undefined;
       }
       const failures = [...(raw?.failures ?? [])];
-      if (!raw) failures.push(`the benchmark process left no result (exit code ${code}); output tail: ${logChunks.join("").slice(-1500)}`);
+      if (!raw)
+        failures.push(
+          `the benchmark process left no result (exit code ${code}); output tail: ${logChunks.join("").slice(-1500)}`,
+        );
       const variants = (raw?.variants ?? []).map((variant) => {
         const s = summarize(variant.repeats, variant.primary);
         return {
@@ -404,7 +469,11 @@ async function main() {
           noisyPrimary: s.noisyPrimary,
           integrity: variant.integrity,
           info: variant.info,
-          repeats: variant.repeats.map((r, index) => ({ index, warmup: variant.repeats.length > 1 && index === 0, ...r })),
+          repeats: variant.repeats.map((r, index) => ({
+            index,
+            warmup: variant.repeats.length > 1 && index === 0,
+            ...r,
+          })),
         };
       });
       const result = {
@@ -419,9 +488,24 @@ async function main() {
         finishedAt: new Date().toISOString(),
         git: git0,
         gitAfter: { head: gitState().head },
-        environment: { node: process.version, platform: process.platform, cpus: cpus().length, cpuModel: cpus()[0]?.model },
-        parameters: { cli: { ...options, scenario: undefined, scenarios: undefined, out: options.out }, resolved: raw?.parameters ?? null },
-        machine: { checkSeconds: options.checkSeconds, valid: verdict.valid, reasons: verdict.reasons, ...verdict, before, after },
+        environment: {
+          node: process.version,
+          platform: process.platform,
+          cpus: cpus().length,
+          cpuModel: cpus()[0]?.model,
+        },
+        parameters: {
+          cli: { ...options, scenario: undefined, scenarios: undefined, out: options.out },
+          resolved: raw?.parameters ?? null,
+        },
+        machine: {
+          checkSeconds: options.checkSeconds,
+          valid: verdict.valid,
+          reasons: verdict.reasons,
+          ...verdict,
+          before,
+          after,
+        },
         guard: raw?.guard ?? null,
         overhead: raw?.overhead ?? null,
         sqlPlan: raw?.sqlPlan ?? null,

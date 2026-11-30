@@ -42,7 +42,11 @@ export type StreamOptions = {
   /** Sessions to stream into; default: the template's first `sessions`. */
   sessionIds?: string[];
   /** Work that runs concurrently with the streaming window; returns extra metrics. */
-  during?: (host: H1Host, stopped: () => boolean, clients: H1Client[]) => Promise<Record<string, number | null>>;
+  during?: (
+    host: H1Host,
+    stopped: () => boolean,
+    clients: H1Client[],
+  ) => Promise<Record<string, number | null>>;
   /** Connect the clients through this address (a delaying proxy) instead of straight to the Host. */
   via?: { wsBase: string; httpBase: string };
   label: string;
@@ -78,7 +82,9 @@ export async function streamOnHost(
       const d = driveTurn(id, host.provider.latest(id)!, ctx.seed * 1000 + index);
       // Every client's view of this session measures delivery from the same emit times.
       for (const entry of live) {
-        const sub = entry.sessions.find((s) => s.target.kind === "session" && s.target.sessionId === id)!;
+        const sub = entry.sessions.find(
+          (s) => s.target.kind === "session" && s.target.sessionId === id,
+        )!;
         sub.expect = d.expect;
         sub.nextExpected = 0;
       }
@@ -90,7 +96,8 @@ export async function streamOnHost(
     const { bag: window } = await measureWindow(ctx, host, o.label, async () => {
       const side = o.during?.(host, () => stopped, clients);
       if (o.burst) {
-        for (const d of driven) for (let i = 0; i < o.burst.deltasPerSession; i++) emitDelta(d, plan);
+        for (const d of driven)
+          for (let i = 0; i < o.burst.deltasPerSession; i++) emitDelta(d, plan);
         await converge(clients, driven, o.seconds * 1000);
       } else {
         streamer.start();
@@ -103,7 +110,8 @@ export async function streamOnHost(
     Object.assign(bag.metrics, window.metrics);
     Object.assign(bag.nullReasons, window.nullReasons);
     bag.info = { ...bag.info, ...window.info };
-    for (const [name, value] of Object.entries(extra)) putValue(bag, name, value, "not measured in this repeat");
+    for (const [name, value] of Object.entries(extra))
+      putValue(bag, name, value, "not measured in this repeat");
     const seconds = window.metrics.wallSeconds ?? o.seconds;
     // After the window: drain the pipeline, then settle the turns like a provider ending them.
     const converged = await converge(clients, driven, 30_000);
@@ -115,21 +123,62 @@ export async function streamOnHost(
       await Promise.all(ids.map((id) => host.engine.waitForRun(id, runIds.get(id))));
     });
     putValue(bag, "settle.ms", nowMs() - settleStart, "");
-    for (const name of ["eld.maxMs", "eld.p99Ms", "cpu.processPct", "db.holdMs.max", "db.commitMs.max", "wal.maxBytes", "worker.writerBusyPct"])
-      putValue(bag, `settle.${name}`, settled.bag.metrics[name], settled.bag.nullReasons[name] ?? "");
+    for (const name of [
+      "eld.maxMs",
+      "eld.p99Ms",
+      "cpu.processPct",
+      "db.holdMs.max",
+      "db.commitMs.max",
+      "wal.maxBytes",
+      "worker.writerBusyPct",
+    ])
+      putValue(
+        bag,
+        `settle.${name}`,
+        settled.bag.metrics[name],
+        settled.bag.nullReasons[name] ?? "",
+      );
     const idleMs = await Promise.all(
       clients.flatMap((client) =>
         [...client.subs.values()]
           .filter((sub) => sub.target.kind === "session")
-          .map((sub) => client.whenApplied(sub, (s) => (s.known as { status?: string } | undefined)?.status === "idle", 15_000).then(() => nowMs() - settleStart, () => null)),
+          .map((sub) =>
+            client
+              .whenApplied(
+                sub,
+                (s) => (s.known as { status?: string } | undefined)?.status === "idle",
+                15_000,
+              )
+              .then(
+                () => nowMs() - settleStart,
+                () => null,
+              ),
+          ),
       ),
     );
-    putValue(bag, "settle.clientIdleMs", idleMs.every((v) => v !== null) ? Math.max(...(idleMs as number[])) : null, "a client view did not show the session idle within 15 s");
+    putValue(
+      bag,
+      "settle.clientIdleMs",
+      idleMs.every((v) => v !== null) ? Math.max(...(idleMs as number[])) : null,
+      "a client view did not show the session idle within 15 s",
+    );
     await sleep(200);
     clientMetrics(bag, clients, driven, seconds);
     const sorted = [...streamer.tickLagMs].sort((a, b) => a - b);
-    putValue(bag, "timer.lateTickP95Ms", sorted.length ? sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1)]! : null, "burst scenario has no timer");
-    const integrity = await checkIntegrity(host, driven, base, clients.map((c, i) => ({ name: `client${i}`, subs: c.subs })));
+    putValue(
+      bag,
+      "timer.lateTickP95Ms",
+      sorted.length
+        ? sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1)]!
+        : null,
+      "burst scenario has no timer",
+    );
+    const integrity = await checkIntegrity(
+      host,
+      driven,
+      base,
+      clients.map((c, i) => ({ name: `client${i}`, subs: c.subs })),
+    );
     return { integrity, clients };
   } finally {
     for (const client of clients) client.close();
@@ -137,12 +186,23 @@ export async function streamOnHost(
 }
 
 /** One repeat on a fresh copy of the seeded database. */
-export async function streamingRepeat(ctx: Ctx, repeat: number, o: StreamOptions, template: Template): Promise<RepeatResult> {
+export async function streamingRepeat(
+  ctx: Ctx,
+  repeat: number,
+  o: StreamOptions,
+  template: Template,
+): Promise<RepeatResult> {
   const host = await openH1Host({ root: ctx.root, label: `${o.label}-${repeat}`, template });
   try {
     const bag: MetricBag & { info?: Record<string, unknown> } = { metrics: {}, nullReasons: {} };
     const { integrity } = await streamOnHost(ctx, host, template, o, bag);
-    bag.info = { ...bag.info, hostOpenMs: host.openMs, clients: o.clients, clientNote: "Clients run in the Host process; client.handlerCpuPctOfOneCore is the wall time inside their message handlers." };
+    bag.info = {
+      ...bag.info,
+      hostOpenMs: host.openMs,
+      clients: o.clients,
+      clientNote:
+        "Clients run in the Host process; client.handlerCpuPctOfOneCore is the wall time inside their message handlers.",
+    };
     sqlOf(ctx).merge(host.tap.sql);
     return { ...bag, integrity };
   } finally {
@@ -190,7 +250,14 @@ export const s0: ScenarioDef = {
       {
         name: `idle-${sessions}-sessions`,
         params: { sessions, seconds },
-        primary: ["cpu.processPct", "eld.p99Ms", "eld.maxMs", "streamLoad.perSec", "db.commitsPerSec", "fs.writesPerSec"],
+        primary: [
+          "cpu.processPct",
+          "eld.p99Ms",
+          "eld.maxMs",
+          "streamLoad.perSec",
+          "db.commitsPerSec",
+          "fs.writesPerSec",
+        ],
         run: async (c, repeat): Promise<RepeatResult> => {
           const template = await c.template(sessions);
           const host = await openH1Host({
@@ -203,8 +270,15 @@ export const s0: ScenarioDef = {
           try {
             await subscribeStandard(client, host, template.sessionIds.slice(0, 2));
             await sleep(1000);
-            const { bag } = await measureWindow(c, host, `s0-r${repeat}`, () => sleep(seconds * 1000));
-            putValue(bag, "client.handlerCpuPctOfOneCore", (client.stats.handlerMs / (seconds * 1000)) * 100, "");
+            const { bag } = await measureWindow(c, host, `s0-r${repeat}`, () =>
+              sleep(seconds * 1000),
+            );
+            putValue(
+              bag,
+              "client.handlerCpuPctOfOneCore",
+              (client.stats.handlerMs / (seconds * 1000)) * 100,
+              "",
+            );
             putValue(bag, "client.framesInWindow", client.stats.frames, "");
             sqlOf(c).merge(host.tap.sql);
             return { ...bag, info: { ...bag.info, hostOpenMs: host.openMs } };
@@ -255,7 +329,11 @@ export const s13: ScenarioDef = {
                   }),
                 );
                 const dist = distribution(times)!;
-                return { "rpc.flood.p50": dist.p50, "rpc.flood.p95": dist.p95, "rpc.flood.max": dist.max };
+                return {
+                  "rpc.flood.p50": dist.p50,
+                  "rpc.flood.p95": dist.p95,
+                  "rpc.flood.max": dist.max,
+                };
               },
             },
             await c.template(templateSessions),

@@ -51,7 +51,12 @@ export function precompute(plan: StreamPlan, buildHost: () => FakeHost, seed: nu
 }
 
 function script(plan: StreamPlan, index: number, seed: number): string[] {
-  return streamScript(plan.kind, plan.commits * plan.deltasPerCommit, index, createRng(seed * 31 + index));
+  return streamScript(
+    plan.kind,
+    plan.commits * plan.deltasPerCommit,
+    index,
+    createRng(seed * 31 + index),
+  );
 }
 
 export class Replay {
@@ -83,7 +88,8 @@ export class Replay {
       this.host.beginTurn(session, script(this.plan, index, this.seed));
     }
     this.native.notifyProject();
-    for (const session of this.sessionsOf(this.plan.foreground)) this.native.emitCommit(session.id, 0);
+    for (const session of this.sessionsOf(this.plan.foreground))
+      this.native.emitCommit(session.id, 0);
     this.startedAt = performance.now();
     this.native.onEmit = () => {};
     this.run();
@@ -98,21 +104,26 @@ export class Replay {
       const token = (session.live?.next ?? 0) - 1;
       if (token >= 0) this.note(`s${session.index}`, token, performance.now());
     }
-    this.emitted += this.plan.deltasPerCommit * (this.plan.foreground.length + this.plan.background.length);
+    this.emitted +=
+      this.plan.deltasPerCommit * (this.plan.foreground.length + this.plan.background.length);
   }
 
   private run = () => {
     if (this.stopped) return;
     const now = performance.now();
     // Commit content is fixed by its index, so a late timer only batches commits; it never changes them.
-    while (this.next <= this.plan.commits && this.startedAt + this.next * this.plan.commitIntervalMs <= now) {
+    while (
+      this.next <= this.plan.commits &&
+      this.startedAt + this.next * this.plan.commitIntervalMs <= now
+    ) {
       this.commit(this.next);
       this.next++;
     }
     if (this.next > this.plan.commits) {
       for (const session of this.sessionsOf([...this.plan.foreground, ...this.plan.background])) {
         this.host.endTurn(session);
-        if (this.plan.foreground.includes(session.index)) this.native.emitCommit(session.id, this.plan.commits + 1);
+        if (this.plan.foreground.includes(session.index))
+          this.native.emitCommit(session.id, this.plan.commits + 1);
       }
       this.native.notifyProject();
       this.doneResolve?.();

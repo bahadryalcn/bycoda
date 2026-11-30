@@ -23,15 +23,31 @@ export function makeBlocks(count: number, seed: number, prefix = "seed"): Block[
   const blocks: Block[] = [];
   for (let i = 0; i < count; i++) {
     const kind = i % 4;
-    if (kind === 0) blocks.push({ id: `${prefix}-${i}`, role: "user", text: `${wordAt(rng)} ${tokenText(rng, 30, 120)}` });
+    if (kind === 0)
+      blocks.push({
+        id: `${prefix}-${i}`,
+        role: "user",
+        text: `${wordAt(rng)} ${tokenText(rng, 30, 120)}`,
+      });
     else if (kind === 3)
       blocks.push({
         id: `${prefix}-${i}`,
         role: "tool",
         text: "",
-        tool: { callId: `${prefix}-call-${i}`, title: `Run ${wordAt(rng)}`, kind: "execute", status: "completed", detail: tokenText(rng, 80, 240) },
+        tool: {
+          callId: `${prefix}-call-${i}`,
+          title: `Run ${wordAt(rng)}`,
+          kind: "execute",
+          status: "completed",
+          detail: tokenText(rng, 80, 240),
+        },
       } as Block);
-    else blocks.push({ id: `${prefix}-${i}`, role: "assistant", text: `${tokenText(rng, 200, 700)} ${wordAt(rng)}` });
+    else
+      blocks.push({
+        id: `${prefix}-${i}`,
+        role: "assistant",
+        text: `${tokenText(rng, 200, 700)} ${wordAt(rng)}`,
+      });
   }
   return blocks;
 }
@@ -50,7 +66,12 @@ async function createSession(host: H1Host, n: number): Promise<string> {
 }
 
 /** Writes a full transcript into an existing session in one save, as the existing perf test does. */
-export async function setTranscript(host: H1Host, sessionId: string, blocks: Block[], title?: string): Promise<void> {
+export async function setTranscript(
+  host: H1Host,
+  sessionId: string,
+  blocks: Block[],
+  title?: string,
+): Promise<void> {
   const current = await host.store.session(sessionId);
   await host.store.transaction(() =>
     host.store.save(
@@ -71,13 +92,21 @@ export async function setTranscript(host: H1Host, sessionId: string, blocks: Blo
 export async function buildTemplate(
   root: string,
   name: string,
-  options: { sessions: number; blocksPerSession: number; large?: number[]; seed: number; log?: (message: string) => void },
+  options: {
+    sessions: number;
+    blocksPerSession: number;
+    large?: number[];
+    seed: number;
+    log?: (message: string) => void;
+  },
 ): Promise<Template> {
   const dir = join(root, `template-${name}`);
   const dbPath = join(dir, "host.db");
   const projectDir = join(dir, "project");
   const marker = join(dir, "template.json");
-  const cached = (globalThis as { __h1Templates?: Map<string, Template> }).__h1Templates ?? new Map<string, Template>();
+  const cached =
+    (globalThis as { __h1Templates?: Map<string, Template> }).__h1Templates ??
+    new Map<string, Template>();
   (globalThis as { __h1Templates?: Map<string, Template> }).__h1Templates = cached;
   const hit = cached.get(name);
   if (hit && existsSync(marker.replace("template.json", "host.db"))) return hit;
@@ -89,21 +118,37 @@ export async function buildTemplate(
     const batch = 8;
     for (let from = 0; from < options.sessions; from += batch) {
       const upto = Math.min(options.sessions, from + batch);
-      const ids = await Promise.all(Array.from({ length: upto - from }, (_, i) => createSession(host, from + i)));
+      const ids = await Promise.all(
+        Array.from({ length: upto - from }, (_, i) => createSession(host, from + i)),
+      );
       await Promise.all(
-        ids.map((id, i) => setTranscript(host, id, makeBlocks(options.blocksPerSession, options.seed + from + i, `t${from + i}`), `Session ${from + i} ${tokenText(createRng(from + i), 8, 20)}`)),
+        ids.map((id, i) =>
+          setTranscript(
+            host,
+            id,
+            makeBlocks(options.blocksPerSession, options.seed + from + i, `t${from + i}`),
+            `Session ${from + i} ${tokenText(createRng(from + i), 8, 20)}`,
+          ),
+        ),
       );
       sessionIds.push(...ids);
     }
     for (const [index, blocks] of (options.large ?? []).entries()) {
       const id = await createSession(host, options.sessions + index);
-      await setTranscript(host, id, makeBlocks(blocks, options.seed + 9000 + index, `big${index}`), `Large ${blocks}`);
+      await setTranscript(
+        host,
+        id,
+        makeBlocks(blocks, options.seed + 9000 + index, `big${index}`),
+        `Large ${blocks}`,
+      );
       largeIds.push(id);
     }
   } finally {
     await host.close();
   }
-  options.log?.(`template ${name}: ${sessionIds.length} sessions + ${largeIds.length} large in ${Math.round(performance.now() - started)} ms`);
+  options.log?.(
+    `template ${name}: ${sessionIds.length} sessions + ${largeIds.length} large in ${Math.round(performance.now() - started)} ms`,
+  );
   const template: Template = { name, dbPath, projectDir, sessionIds, largeIds, rawCount: 0 };
   cached.set(name, template);
   return template;

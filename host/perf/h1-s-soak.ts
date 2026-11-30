@@ -1,7 +1,15 @@
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { statSync } from "node:fs";
 import { openH1Host } from "./h1-host";
-import { baselineOf, checkIntegrity, connectClient, converge, measureWindow, startTurns, subscribeStandard } from "./h1-common";
+import {
+  baselineOf,
+  checkIntegrity,
+  connectClient,
+  converge,
+  measureWindow,
+  startTurns,
+  subscribeStandard,
+} from "./h1-common";
 import { sqlOf } from "./h1-s-stream";
 import { Streamer, driveTurn, type DrivenTurn } from "./h1-stream";
 import type { Ctx, Integrity, RepeatResult, ScenarioDef } from "./h1-types";
@@ -49,8 +57,23 @@ export const s14: ScenarioDef = {
     return [
       {
         name: `soak-${sessions}-sessions`,
-        params: { sessions, seconds, sampleSeconds, turnSeconds, rate, toolEvery, templateSessions },
-        primary: ["slope.rssMBPerHour", "slope.heapUsedMBPerHour", "slope.handlesPerHour", "eld.p99Ms", "eld.maxMs", "cpu.processPct"],
+        params: {
+          sessions,
+          seconds,
+          sampleSeconds,
+          turnSeconds,
+          rate,
+          toolEvery,
+          templateSessions,
+        },
+        primary: [
+          "slope.rssMBPerHour",
+          "slope.heapUsedMBPerHour",
+          "slope.handlesPerHour",
+          "eld.p99Ms",
+          "eld.maxMs",
+          "cpu.processPct",
+        ],
         run: async (c: Ctx, repeat: number): Promise<RepeatResult> => {
           const template = await c.template(templateSessions);
           const host = await openH1Host({
@@ -60,10 +83,17 @@ export const s14: ScenarioDef = {
             productionTimers: true,
           });
           const client = await connectClient(host, "soak");
-          const bag: MetricBag & { info?: Record<string, unknown> } = { metrics: {}, nullReasons: {} };
+          const bag: MetricBag & { info?: Record<string, unknown> } = {
+            metrics: {},
+            nullReasons: {},
+          };
           const ids = template.sessionIds.slice(0, sessions);
           const samples: Sample[] = [];
-          const integrity: Integrity = { ok: true, problems: [], checked: { rounds: 0, sessions: 0, deltas: 0, toolBlocks: 0 } };
+          const integrity: Integrity = {
+            ok: true,
+            problems: [],
+            checked: { rounds: 0, sessions: 0, deltas: 0, toolBlocks: 0 },
+          };
           const delegationPath = `${host.dir}/delegation/messages.json`;
           let eld = monitorEventLoopDelay({ resolution: 10 });
           let cpu0 = process.cpuUsage();
@@ -105,7 +135,11 @@ export const s14: ScenarioDef = {
                 const plan = { rate, toolEvery, seed: c.seed + round };
                 const streamer = new Streamer(plan);
                 const driven: DrivenTurn[] = ids.map((id, index) => {
-                  const d = driveTurn(id, host.provider.latest(id)!, c.seed * 1000 + round * 100 + index);
+                  const d = driveTurn(
+                    id,
+                    host.provider.latest(id)!,
+                    c.seed * 1000 + round * 100 + index,
+                  );
                   streamer.add(d);
                   return d;
                 });
@@ -147,7 +181,11 @@ export const s14: ScenarioDef = {
             perHour((s) => s.handles, "slope.handlesPerHour", few);
             perHour((s) => s.walBytes, "slope.walBytesPerHour", few);
             perHour((s) => s.dbBytes, "slope.dbBytesPerHour", few);
-            perHour((s) => s.delegationBytes, "slope.delegationBytesPerHour", "no delegation file in this scenario");
+            perHour(
+              (s) => s.delegationBytes,
+              "slope.delegationBytesPerHour",
+              "no delegation file in this scenario",
+            );
             putValue(bag, "samples.count", samples.length, "");
             bag.info = {
               ...bag.info,

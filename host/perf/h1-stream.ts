@@ -53,7 +53,13 @@ export function emitDelta(driven: DrivenTurn, plan: StreamPlan): void {
     driven.toolBlocks++;
     driven.expect.toolBlocks = driven.toolBlocks;
     const events: HarnessEvent[] = [
-      { type: "tool.started", callId, title: `Run step ${driven.toolBlocks}`, kind: "execute", status: "running" },
+      {
+        type: "tool.started",
+        callId,
+        title: `Run step ${driven.toolBlocks}`,
+        kind: "execute",
+        status: "running",
+      },
       {
         type: "tool.updated",
         callId,
