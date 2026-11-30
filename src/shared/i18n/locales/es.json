@@ -2402,6 +2402,7 @@
   "Close pane": "Cerrar panel",
   "Loading conversation…": "Cargando conversación…",
   "Jump to latest": "Saltar a lo último",
+  "Go to question": "Ir a la pregunta",
   "Undo all session changes": "Deshacer todos los cambios de sesión",
   "Undo is unavailable while another session is running in this project": "Deshacer no está disponible mientras se ejecuta otra sesión en este proyecto",
   "Undo is unavailable while an orchestration run is active or paused": "Deshacer no está disponible mientras una ejecución de orquestación está activa o en pausa",

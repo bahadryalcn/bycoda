@@ -120,12 +120,39 @@ afterEach(() => {
 });
 
 describe("question attachments", () => {
-  it("places a labeled file action with the answer instead of the delivery controls", () => {
+  it("offers attach as a compact icon action named by its accessible name, beside the answer actions", () => {
     render();
     const attach = button("Attach files");
-    expect(attach.textContent).toContain("Attach files");
-    expect(attach.closest("fieldset")).not.toBeNull();
-    expect(attach.parentElement?.contains(button("Send answer"))).toBe(false);
+    expect(attach.getAttribute("aria-label")).toBe("Attach files");
+    // Icon only: the name is not repeated as visible text.
+    expect(attach.textContent?.trim()).toBe("");
+    expect(attach.querySelector("svg")).not.toBeNull();
+    // One calm row: attach at the start, the actions in the same footer.
+    expect(attach.parentElement?.contains(button("Send answer"))).toBe(true);
+  });
+
+  it("lists attached files directly above the action row", async () => {
+    render();
+    await pick();
+    const list = node.querySelector('[aria-label="Attachments"]')!;
+    expect(list.textContent).toContain("details.pdf");
+    expect(list.nextElementSibling?.contains(button("Attach files"))).toBe(true);
+  });
+
+  it("shows no attach action where attachments are not supported", () => {
+    act(() =>
+      root.render(
+        createElement(QuestionForm, {
+          prompt,
+          draftScope: scope,
+          parentSessionId: scope,
+          attachmentsSupported: false,
+          onReply: vi.fn(),
+        }),
+      ),
+    );
+    expect(button("Attach files")).toBeUndefined();
+    expect(mocks.drop?.enabled).toBe(false);
   });
 
   it("keeps legacy questions usable for text answers", () => {

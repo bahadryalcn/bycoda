@@ -14,25 +14,34 @@ for (const theme of ["light", "dark"] as const) {
       );
       const form = page.locator("[data-question-form]");
       const attach = form.getByRole("button", { name: "Attach files", exact: true });
-      await expect(attach).toHaveText("Attach files");
+      // A compact icon action: the name is not visible text.
+      await expect(attach).toHaveText("");
       await form.getByRole("radio", { name: /Windows and macOS/ }).check();
       const next = form.getByRole("button", { name: "Next", exact: true });
       const sendBounds = await next.boundingBox();
-      // Compact, not stretched: it holds the widest of its pending and retry labels
-      // ("Sending answer…", "Connection issue") so pressing it never shifts the row.
-      expect(sendBounds!.width).toBeLessThan(170);
+      // A plain "Next" is as wide as its label and icon, not as wide as its pending text.
+      expect(sendBounds!.width).toBeLessThan(110);
       const controls = await form.evaluate((node) => {
-        const buttons = [...node.querySelectorAll("button")];
-        const attach = buttons.find((button) => button.textContent?.trim() === "Attach files")!;
+        const attach = node.querySelector('button[aria-label="Attach files"]')!;
         const next = node.querySelector('button[type="submit"]')!;
+        const nextBox = next.getBoundingClientRect();
+        const attachBox = attach.getBoundingClientRect();
         return {
-          fileBottom: attach.getBoundingClientRect().bottom,
-          nextTop: next.getBoundingClientRect().top,
+          attachTop: attachBox.top,
+          attachBottom: attachBox.bottom,
+          nextTop: nextBox.top,
+          nextBottom: nextBox.bottom,
           fileInFields: !!attach.closest("fieldset"),
+          scrollers: [...node.querySelectorAll("*:not(textarea)")].filter(
+            (element) => getComputedStyle(element).overflowY === "auto",
+          ).length,
         };
       });
-      expect(controls.fileInFields).toBe(true);
-      expect(controls.fileBottom).toBeLessThanOrEqual(controls.nextTop);
+      // Attach and the actions share one footer row, and the card has no inner scroller.
+      expect(controls.fileInFields).toBe(false);
+      expect(controls.attachTop).toBeLessThan(controls.nextBottom);
+      expect(controls.attachBottom).toBeGreaterThan(controls.nextTop);
+      expect(controls.scrollers).toBe(0);
       await form.screenshot({ path: `${captureRoot}/question-layout-${theme}-${width}.png` });
       await next.click();
       await expect(form.getByRole("button", { name: "Back", exact: true })).toBeVisible();
@@ -98,7 +107,11 @@ for (const theme of ["light", "dark"] as const) {
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(`/tests/browser/chat/question-flow.html?theme=${theme}`);
       const form = page.locator("[data-question-form]");
-      await expect(form.getByRole("status")).toHaveText("Waiting for your answer");
+      await expect(form.getByRole("status")).toHaveCount(0);
+      await expect(form.locator("form")).toHaveAttribute(
+        "aria-description",
+        "Waiting for your answer",
+      );
       await page.screenshot({
         path: `${captureRoot}/${test.info().project.name}-legacy-free-answer-${theme}-${width}.png`,
         fullPage: true,
@@ -125,7 +138,11 @@ for (const theme of ["light", "dark"] as const) {
       await expect(answer).toHaveValue("");
       await expect(form.getByRole("button", { name: "Send answer", exact: true })).toBeDisabled();
       await page.getByRole("button", { name: "Toggle continuing work", exact: true }).click();
-      await expect(form.getByRole("status")).toHaveText("Waiting for your answer");
+      await expect(form.getByRole("status")).toHaveCount(0);
+      await expect(form.locator("form")).toHaveAttribute(
+        "aria-description",
+        "Waiting for your answer",
+      );
       await expect(answer).toHaveValue(
         "Windows and macOS.\nKeep unfinished drafts and keyboard navigation.",
       );
@@ -727,7 +744,11 @@ for (const theme of ["light", "dark"] as const) {
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(`/tests/browser/chat/question-flow.html?theme=${theme}&variant=choices`);
       const form = page.locator("[data-question-form]");
-      await expect(form.getByRole("status")).toHaveText("Waiting for your answer");
+      await expect(form.getByRole("status")).toHaveCount(0);
+      await expect(form.locator("form")).toHaveAttribute(
+        "aria-description",
+        "Waiting for your answer",
+      );
       const first = form.getByRole("radio", {
         name: "Windows and macOS",
         exact: true,
@@ -802,3 +823,135 @@ for (const theme of ["light", "dark"])
         path: `temp/verification/feature-controls/question-footer-${theme}-${width}.png`,
       });
     });
+
+// The question is the last item of the chat, in the chat's own scroller and column.
+const chatUrl = (flags: string, theme: "light" | "dark" = "dark") =>
+  `/tests/browser/chat/question-flow.html?theme=${theme}&${flags}`;
+/** Where the card's top edge sits inside the chat's window. */
+const cardTop = (page: Page) =>
+  page.evaluate(() => {
+    const scroller = document.querySelector(".agent-transcript")!;
+    const card = document.querySelector("[data-transcript-question]")!;
+    return card.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  });
+
+for (const theme of ["light", "dark"] as const) {
+  for (const width of [1280, 800, 320]) {
+    test(`question sits in the chat's own scroller at ${width}px in ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(chatUrl("variant=choices&history=6", theme));
+      const chat = page.getByRole("region", { name: "Chat", exact: true });
+      const form = chat.locator(".agent-transcript [data-question-form]");
+      await expect(form).toBeVisible();
+      await expect(form.getByRole("status")).toHaveCount(0);
+      // One scroller: the chat's. The card and the page add none, and nothing overflows sideways.
+      const scrollers = await page.evaluate(
+        () =>
+          [...document.querySelectorAll("*:not(textarea)")].filter((element) => {
+            const overflow = getComputedStyle(element).overflowY;
+            return (overflow === "auto" || overflow === "scroll") && element.clientHeight > 0;
+          }).length,
+      );
+      expect(scrollers).toBe(1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(
+        false,
+      );
+      // The newest item is in view without scrolling: the card was followed into the window.
+      await expect(form).toBeInViewport({ ratio: 0.9 });
+      await page.screenshot({
+        animations: "disabled",
+        path: `${captureRoot}/question-in-chat-${theme}-${width}.png`,
+      });
+    });
+  }
+}
+
+test("a question taller than the chat window shows its start, and keeps it while typing", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 700 });
+  await page.goto(chatUrl("tall&history=6&window=320"));
+  const chat = page.getByRole("region", { name: "Chat", exact: true });
+  const form = chat.locator("[data-question-form]");
+  // The question's first line is visible, not the end of its options.
+  await expect(
+    form.getByText(/Which platforms should this release support/).first(),
+  ).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(
+    true,
+  );
+  await page.screenshot({
+    animations: "disabled",
+    path: `${captureRoot}/question-tall-window.png`,
+  });
+
+  // Typing in the card, which grows it, never moves the card under the reader's eyes.
+  await form.getByRole("radio", { name: "Other", exact: true }).check();
+  const answer = form.getByRole("textbox", { name: "Type your answer", exact: true });
+  const before = await cardTop(page);
+  await answer.fill("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight");
+  expect(Math.abs((await cardTop(page)) - before)).toBeLessThanOrEqual(1);
+  await expect(answer).toBeFocused();
+});
+
+test("a reader who scrolled up keeps their place and gets a way back to the question", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(chatUrl("scrolledup&history=30&variant=choices&window=420"));
+  const chat = page.getByRole("region", { name: "Chat", exact: true });
+  const scroller = chat.locator(".agent-transcript");
+  const form = chat.locator("[data-question-form]");
+  const pill = chat.locator("[data-jump-to-bottom]");
+  await expect(pill).toHaveText("Go to question");
+  expect(await scroller.evaluate((node) => node.scrollTop)).toBe(0);
+  await expect(form).not.toBeInViewport();
+  await page.screenshot({
+    animations: "disabled",
+    path: `${captureRoot}/question-scrolled-up.png`,
+  });
+
+  // Delivery moving on while the reader is away does not move the view either.
+  await page.getByRole("button", { name: "Simulate not sent", exact: true }).click();
+  expect(await scroller.evaluate((node) => node.scrollTop)).toBe(0);
+
+  await pill.click();
+  await expect(form).toBeInViewport();
+  expect(await form.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+});
+
+test("keys keep working in the card in the chat, and Esc leaves the typed answer alone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(chatUrl("variant=choices"));
+  const form = page.locator(".agent-transcript [data-question-form]");
+  const first = form.getByRole("radio", { name: /Windows and macOS/ });
+  await first.focus();
+  await page.keyboard.press("Enter");
+  await expect(first).toBeChecked();
+  await page.keyboard.press("2");
+  await expect(form.getByRole("radio").nth(1)).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(form.getByRole("radio").nth(1)).toBeChecked();
+  // The composer below stays usable while the question is open.
+  await page.getByRole("textbox", { name: "Message composer" }).fill("A message while asking");
+  await expect(page.getByRole("textbox", { name: "Message composer" })).toHaveValue(
+    "A message while asking",
+  );
+});
+
+for (const state of ["Simulate not sent", "Simulate uncertain delivery", "Queue answer"])
+  test(`question in the chat shows its recovery action: ${state}`, async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 900 });
+    await page.goto(chatUrl("variant=choices&history=6"));
+    const form = page.locator(".agent-transcript [data-question-form]");
+    await form.getByRole("radio", { name: /Windows and macOS/ }).check();
+    await page.getByRole("button", { name: state, exact: true }).click();
+    await expect(form).toBeInViewport({ ratio: 0.9 });
+    await page.screenshot({
+      animations: "disabled",
+      path: `${captureRoot}/question-in-chat-${state.replace(/\W+/g, "-").toLowerCase()}.png`,
+    });
+  });

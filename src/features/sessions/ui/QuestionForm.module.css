@@ -1,33 +1,29 @@
+/* The card is as tall as its content: it never scrolls itself. A surface with a fixed height
+   (voice panel, dock, a sheet) scrolls its own container; the chat scrolls the transcript. */
 .form {
   min-inline-size: 0;
-  overflow: hidden;
+  /* Clips to the radius without becoming a scroll container. */
+  overflow: clip;
   font-family: var(--font-sans);
 }
-.context {
+/* Heading and progress, quiet; without a heading the question leads this row. */
+.head {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
+  align-items: baseline;
+  gap: var(--space-3);
   min-inline-size: 0;
   padding: var(--space-3) var(--space-4) 0;
 }
-.contextTitle {
+.title,
+.prompt {
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
-/* The question beside the icon, when the prompt has no separate heading. */
-.context[data-prompt] {
-  align-items: flex-start;
+.title {
+  flex: 1 1 auto;
 }
-.context[data-prompt] > svg {
-  margin-block-start: 0.2em;
-}
-.contextPrompt {
-  flex: 1;
-  min-inline-size: 0;
-  overflow-wrap: anywhere;
-}
-.context[data-prompt] .progress {
-  margin-block-start: 0.2em;
+.prompt {
+  flex: 1 1 0;
 }
 .progress {
   flex: none;
@@ -35,36 +31,39 @@
 }
 .body {
   min-inline-size: 0;
-  padding: var(--space-4);
+  padding: var(--space-2) var(--space-4) var(--space-3);
 }
-.context + * > .body {
-  padding-block-start: var(--space-2);
-}
-.attachmentArea {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-  margin-block-start: var(--space-3);
-  min-inline-size: 0;
-}
+/* Attached files sit directly above the action row. */
 .attachments {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+  min-inline-size: 0;
   max-inline-size: 100%;
+  padding: 0 var(--space-4) var(--space-2);
 }
-/* No divider or fill: the actions sit under the options like the preview's ask card. */
+/* Delivery, capacity and attachment notices: one block above the actions, absent when empty. */
+.feedback {
+  display: grid;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  padding: 0 var(--space-4) var(--space-2);
+}
+.feedback:empty {
+  display: none;
+}
+/* No divider or fill: one calm row, attach on the left and the actions at their natural width. */
 .footer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  min-inline-size: 0;
   padding: 0 var(--space-4) var(--space-3);
 }
-.feedback {
-  flex: 1 1 14rem;
-  min-inline-size: 0;
+/* The icon sits optically on the options' edge, not inside its transparent hit area. */
+.attach {
+  margin-inline-start: calc(var(--space-2) * -1);
 }
 .status {
   display: flex;
@@ -73,12 +72,15 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+/* Wraps under the attach icon in a narrow card instead of overlapping it. */
 .actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-1);
+  min-inline-size: 0;
+  max-inline-size: 100%;
   margin-inline-start: auto;
 }
 .answer {
@@ -96,14 +98,9 @@
   overflow-wrap: anywhere;
 }
 .options {
-  max-block-size: min(28rem, 50vh);
-  overflow-y: auto;
-  overscroll-behavior: contain;
   display: grid;
   gap: var(--space-2);
   min-inline-size: 0;
-  /* Room for the focus ring and the chosen outline inside the scroller. */
-  padding: 2px;
 }
 .option {
   display: flex;

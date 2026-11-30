@@ -519,7 +519,7 @@ for (const theme of ["light", "dark"])
       await panel.getByRole("button", { name: "Start voice", exact: true }).click();
       await showConversation(panel);
       await page.evaluate(() => (window as any).fixtureVoice.speech("delete recovery job"));
-      // The question shows beside its icon (aria-hidden) and names the answer group.
+      // The question leads the head row (aria-hidden) and names the answer group.
       await expect(
         panel.getByRole("group", { name: "Delete job only: Recovery?", exact: true }),
       ).toBeVisible();
@@ -612,7 +612,7 @@ for (const theme of ["light", "dark"])
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/voice/voice-overlay.html?theme=${theme}&compact=0&choice`);
       const panel = page.locator("main[aria-label]");
-      // The question shows beside its icon (aria-hidden) and names the answer group.
+      // The question leads the head row (aria-hidden) and names the answer group.
       await expect(
         panel.getByRole("group", { name: "Which project should I follow?", exact: true }),
       ).toBeVisible();
@@ -694,7 +694,7 @@ for (const theme of ["light", "dark"])
       await expect(panel).toHaveAttribute("data-voice-state", "listening");
       await showConversation(panel);
       await page.evaluate(() => (window as any).fixtureVoice.speech("show choices"));
-      // The question shows beside its icon (aria-hidden) and names the answer group.
+      // The question leads the head row (aria-hidden) and names the answer group.
       await expect(
         panel.getByRole("group", { name: "Which project should I follow?", exact: true }),
       ).toBeVisible();
