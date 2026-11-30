@@ -158,9 +158,7 @@ export function createWorkspacesRuntime(
     (token: string): NonNullable<HostDomainContext["workspaceOwner"]> =>
     (action) =>
       withWorkspaceOwner(token, async (owner) => {
-        const result = await action(
-          bindNativeWorkspaceOwner(managed, owner),
-        );
+        const result = await action(bindNativeWorkspaceOwner(managed, owner));
         if (
           createHash("sha256")
             .update(await workspaceOwnerDeviceId(token))

@@ -65,7 +65,8 @@ export async function gateSendBudget(input: {
 }): Promise<SendBudgetVerdict> {
   const checked = await checkSendBudgets(input.target, input.matching);
   if (!input.isCurrent()) return { kind: "stale" };
-  if (checked.exceeded) return { kind: "blocked", reason: exceededBudgetMessage(checked.exceeded.label) };
+  if (checked.exceeded)
+    return { kind: "blocked", reason: exceededBudgetMessage(checked.exceeded.label) };
   if (sendBudgetIdentity(input.current()) !== sendBudgetIdentity(input.target))
     return {
       kind: "blocked",

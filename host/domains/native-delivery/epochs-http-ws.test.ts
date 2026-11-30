@@ -346,11 +346,13 @@ it.each(["direct", "staged"] as const)(
       expect(await ws.call(finishTarget, pending.params)).toEqual({ accepted: true });
       expect(await ws.call(formatTarget, formatParams(f))).toEqual(formatted);
     } else {
+      expect(await (await stage(ws, JSON.stringify(pending.params), finishTarget))()).toMatchObject(
+        { state: "completed", result: { accepted: true } },
+      );
       expect(
-        await (await stage(ws, JSON.stringify(pending.params), finishTarget))(),
-      ).toMatchObject({ state: "completed", result: { accepted: true } });
-      expect(
-        await (await stage(ws, JSON.stringify(formatParams(f)), formatTarget))(),
+        await (
+          await stage(ws, JSON.stringify(formatParams(f)), formatTarget)
+        )(),
       ).toMatchObject({ state: "completed", result: formatted });
     }
     expect(await pending.waiting).toEqual(pending.params.result);

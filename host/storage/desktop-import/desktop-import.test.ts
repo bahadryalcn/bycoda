@@ -16,7 +16,9 @@ afterEach(async () => {
 });
 
 const blocks = (...ids: string[]) =>
-  JSON.stringify(ids.map((id) => ({ id, role: id.startsWith("u") ? "user" : "assistant", text: id })));
+  JSON.stringify(
+    ids.map((id) => ({ id, role: id.startsWith("u") ? "user" : "assistant", text: id })),
+  );
 
 function fixture(options: { inFlight?: boolean } = {}) {
   const folder = mkdtempSync(join(tmpdir(), "bycoda-import-"));
@@ -43,17 +45,35 @@ function fixture(options: { inFlight?: boolean } = {}) {
     "INSERT INTO sessions(id,cwd,harness,model,model_settings,runtime_mode,title,provider_session_id,blocks_json,created_at,updated_at,is_draft) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
   );
   const session = (id: string, updated: number, ids = ["u1", "a1"], draft = 0) =>
-    insert.run(id, project, "codex", "codex:test", "{}", "supervised", `Title ${id}`, `p-${id}`, blocks(...ids), 1, updated, draft);
+    insert.run(
+      id,
+      project,
+      "codex",
+      "codex:test",
+      "{}",
+      "supervised",
+      `Title ${id}`,
+      `p-${id}`,
+      blocks(...ids),
+      1,
+      updated,
+      draft,
+    );
   session("fresh", 500);
   session("draft", 500, ["u1"], 1);
   session("both", 900, ["u1", "a1", "u2"]);
-  db.prepare("INSERT INTO notes(id,slug,title,body,created_at,updated_at,content_updated_at) VALUES('n1','plan','Plan','body',1,2,2)").run();
+  db.prepare(
+    "INSERT INTO notes(id,slug,title,body,created_at,updated_at,content_updated_at) VALUES('n1','plan','Plan','body',1,2,2)",
+  ).run();
   mkdirSync(join(folder, "desktop", "note-assets", "n1"), { recursive: true });
   writeFileSync(join(folder, "desktop", "note-assets", "n1", "x-pic.png"), "png");
   db.prepare("INSERT INTO composer_drafts VALUES('fresh','{\"text\":\"hi\"}',7)").run();
-  db.prepare("INSERT INTO session_queues VALUES('fresh','[{\"id\":\"q1\",\"text\":\"later\"}]',7)").run();
+  db.prepare(
+    'INSERT INTO session_queues VALUES(\'fresh\',\'[{"id":"q1","text":"later"}]\',7)',
+  ).run();
   db.prepare("INSERT INTO session_reminders VALUES('fresh',5000,NULL)").run();
-  if (options.inFlight) db.prepare("INSERT INTO in_flight_sessions VALUES('fresh',?,0)").run(project);
+  if (options.inFlight)
+    db.prepare("INSERT INTO in_flight_sessions VALUES('fresh',?,0)").run(project);
   db.close();
   const store = new HostStore(":memory:");
   stores.push(store);

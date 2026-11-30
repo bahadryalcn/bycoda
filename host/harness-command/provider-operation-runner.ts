@@ -13,8 +13,7 @@ import type { ProviderOperationRunner } from "./provider-operations";
  */
 export function providerWorkingFolder(cwd: string): string {
   const home = homedir();
-  const expanded =
-    cwd === "~" ? home : /^~[\\/]/.test(cwd) ? join(home, cwd.slice(2)) : cwd;
+  const expanded = cwd === "~" ? home : /^~[\\/]/.test(cwd) ? join(home, cwd.slice(2)) : cwd;
   if (!isAbsolute(expanded)) throw new Error("The working folder must be an absolute path.");
   let folder: boolean;
   try {

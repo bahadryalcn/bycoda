@@ -17,10 +17,7 @@ vi.mock("../../../platform/tauri/fs", async (importOriginal) => ({
   homeDir: vi.fn(async () => "/home/alice"),
 }));
 
-import {
-  configureHostCommand,
-  configureHostRequest,
-} from "../../../platform/tauri/hostCommand";
+import { configureHostCommand, configureHostRequest } from "../../../platform/tauri/hostCommand";
 import type {
   ProviderOperation,
   ProviderOperationPoll,
@@ -150,7 +147,9 @@ describe("provider work from the window", () => {
     host.script = () => ({
       result: {
         live: true,
-        models: [{ id: "codex:host-model", harness: "codex", name: "Host model", nativeId: "host-model" }],
+        models: [
+          { id: "codex:host-model", harness: "codex", name: "Host model", nativeId: "host-model" },
+        ],
       },
     });
     const probed = await refreshHarnessCatalogsStrict(["codex"], { force: true });
@@ -179,7 +178,11 @@ describe("provider work from the window", () => {
         onThreadId: (id) => void threads.push(id),
       }),
     ).resolves.toBe("Hello");
-    expect(host.started[0]).toMatchObject({ name: "text.run", harness: "claude", prompt: "Say hello" });
+    expect(host.started[0]).toMatchObject({
+      name: "text.run",
+      harness: "claude",
+      prompt: "Say hello",
+    });
     expect(events).toEqual([{ type: "message.delta", text: "Hel" }]);
     await vi.waitFor(() => expect(threads).toEqual(["thread-1"]));
 
@@ -232,7 +235,9 @@ describe("provider work from the window", () => {
     const limits = await fetchCodexRateLimits("work");
     expect(limits.status).toBe("unavailable");
     expect(
-      host.started.map((operation) => (operation as { request: { method: string } }).request.method),
+      host.started.map(
+        (operation) => (operation as { request: { method: string } }).request.method,
+      ),
     ).toEqual(["account/rateLimits/read", "account/read"]);
   });
 

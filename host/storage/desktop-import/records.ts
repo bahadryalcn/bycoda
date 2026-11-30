@@ -108,7 +108,11 @@ async function importComposerDrafts(
   });
 }
 
-async function importReminders(store: HostStore, db: DatabaseSync, log: ImportLog): Promise<number> {
+async function importReminders(
+  store: HostStore,
+  db: DatabaseSync,
+  log: ImportLog,
+): Promise<number> {
   if (!hasTable(db, "session_reminders")) return 0;
   await store.db.scope(() =>
     store.db.exec(`CREATE TABLE IF NOT EXISTS session_reminders (
@@ -203,7 +207,9 @@ async function importEditorDrafts(
     .all() as Row[];
   const hidden = hasTable(db, "native_editor_draft_visibility")
     ? (db
-        .prepare("SELECT owner_id, document_id, hidden_revision, hidden_digest FROM native_editor_draft_visibility")
+        .prepare(
+          "SELECT owner_id, document_id, hidden_revision, hidden_digest FROM native_editor_draft_visibility",
+        )
         .all() as Row[])
     : [];
   const drafts = new EditorDrafts(store);

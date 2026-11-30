@@ -83,13 +83,19 @@ it("imports retained editor text with the Host's digest, hidden state and newest
   db.prepare("INSERT INTO native_editor_draft_visibility VALUES('o2','doc-a',2,?)").run(newest);
   draft("o1", "doc-saved", 1, 100, { state: "save-reported" });
   const stale = draft("o1", "doc-stale-dismissal", 3, 100);
-  db.prepare("INSERT INTO native_editor_draft_visibility VALUES('o1','doc-stale-dismissal',2,?)").run(stale);
+  db.prepare(
+    "INSERT INTO native_editor_draft_visibility VALUES('o1','doc-stale-dismissal',2,?)",
+  ).run(stale);
   draft("o1", "doc-broken", 1, 100, { digest: "0".repeat(64) });
   draft("o1", "doc-invalid", 1, 100, { raw: JSON.stringify({ documentId: "doc-invalid" }) });
   draft("o1", "doc-host", 1, 100);
   db.close();
   const existing = new EditorDrafts(store);
-  await existing.put({ ...payload("doc-host", 5, "newer on the Host"), eol: "lf", expectedRevision: null });
+  await existing.put({
+    ...payload("doc-host", 5, "newer on the Host"),
+    eol: "lf",
+    expectedRevision: null,
+  });
 
   const state = await importer.runOnce();
   expect(state).toMatchObject({
@@ -103,7 +109,10 @@ it("imports retained editor text with the Host's digest, hidden state and newest
   const stored = await store.db
     .prepare("SELECT payload_digest, bytes, hidden FROM editor_drafts WHERE document_id='doc-a'")
     .get();
-  expect(stored).toMatchObject({ payload_digest: sha(JSON.stringify(payload("doc-a", 2))), hidden: 1 });
+  expect(stored).toMatchObject({
+    payload_digest: sha(JSON.stringify(payload("doc-a", 2))),
+    hidden: 1,
+  });
   // A dismissal of another revision does not hide the text; the inventory still offers it.
   expect((await existing.inventory()).drafts.map((entry) => entry.documentId).sort()).toEqual([
     "doc-host",
@@ -141,9 +150,15 @@ it("keeps the old store identity so its links open, including for an import made
       id,
       { kind: "native", sessionId: id, ...reference },
     );
-  await expect(open({ sourceStoreId: "store-1", sourceProfileId: "profile-1" })).resolves.toBeUndefined();
-  await expect(open({ sourceStoreId: "store-1", sourceProfileId: "x" })).rejects.toThrow("unavailable");
-  await expect(open({ sourceStoreId: "x", sourceProfileId: "profile-1" })).rejects.toThrow("unavailable");
+  await expect(
+    open({ sourceStoreId: "store-1", sourceProfileId: "profile-1" }),
+  ).resolves.toBeUndefined();
+  await expect(open({ sourceStoreId: "store-1", sourceProfileId: "x" })).rejects.toThrow(
+    "unavailable",
+  );
+  await expect(open({ sourceStoreId: "x", sourceProfileId: "profile-1" })).rejects.toThrow(
+    "unavailable",
+  );
   await expect(
     open({ sourceStoreId: "store-1", sourceProfileId: "profile-1" }, "missing"),
   ).rejects.toThrow("unavailable");

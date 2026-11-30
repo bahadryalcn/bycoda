@@ -32,11 +32,31 @@ export type SessionImportCounts = {
 
 type Row = Record<string, unknown>;
 const COLUMNS = [
-  "id", "cwd", "harness", "model", "model_settings", "runtime_mode", "title",
-  "provider_session_id", "blocks_json", "created_at", "updated_at", "last_activity_at", "branch",
-  "context_used", "context_window", "archived", "worktree_cwd", "pinned", "linked_work_item_json",
-  "provider_account_id", "worktree_removed", "automation_id", "rewind_history_json",
-  "pending_context_replay", "assistant_management_json",
+  "id",
+  "cwd",
+  "harness",
+  "model",
+  "model_settings",
+  "runtime_mode",
+  "title",
+  "provider_session_id",
+  "blocks_json",
+  "created_at",
+  "updated_at",
+  "last_activity_at",
+  "branch",
+  "context_used",
+  "context_window",
+  "archived",
+  "worktree_cwd",
+  "pinned",
+  "linked_work_item_json",
+  "provider_account_id",
+  "worktree_removed",
+  "automation_id",
+  "rewind_history_json",
+  "pending_context_replay",
+  "assistant_management_json",
 ];
 const HEAD_COLUMNS = ["is_draft", "inbox_ask", "has_user_message"];
 
@@ -73,8 +93,12 @@ function sessionFromRow(row: Row, blocks: Block[]): Session {
     title: String(row.title ?? ""),
     // Where the provider ran: the selected worktree, else the project folder.
     cwd: worktreeCwd ?? String(row.cwd),
-    ...(text(row.provider_session_id) ? { providerSessionId: String(row.provider_session_id) } : {}),
-    ...(text(row.provider_account_id) ? { providerAccountId: String(row.provider_account_id) } : {}),
+    ...(text(row.provider_session_id)
+      ? { providerSessionId: String(row.provider_session_id) }
+      : {}),
+    ...(text(row.provider_account_id)
+      ? { providerAccountId: String(row.provider_account_id) }
+      : {}),
     ...(text(row.pending_context_replay)
       ? { pendingContextReplay: String(row.pending_context_replay) }
       : {}),
@@ -85,7 +109,12 @@ function sessionFromRow(row: Row, blocks: Block[]): Session {
     ...(Number(row.worktree_removed) ? { worktreeRemoved: true } : {}),
     ...(Array.isArray(rewind) && rewind.length ? { rewindHistory: rewind as never } : {}),
     ...(contextUsed !== undefined
-      ? { context: { used: contextUsed, ...(contextWindow !== undefined ? { window: contextWindow } : {}) } }
+      ? {
+          context: {
+            used: contextUsed,
+            ...(contextWindow !== undefined ? { window: contextWindow } : {}),
+          },
+        }
       : {}),
     blocks,
   };
@@ -93,7 +122,9 @@ function sessionFromRow(row: Row, blocks: Block[]): Session {
 
 /** Whether `desktop` holds every block of `host`, in order: the desktop copy only continued it. */
 function continues(host: readonly Block[], desktop: readonly Block[]): boolean {
-  return desktop.length >= host.length && host.every((block, index) => desktop[index]?.id === block.id);
+  return (
+    desktop.length >= host.length && host.every((block, index) => desktop[index]?.id === block.id)
+  );
 }
 
 const yieldToEventLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -170,17 +201,16 @@ export async function importDesktopSessions(input: {
       }
       const desktopUpdatedAt = Number(head.updated_at);
       const existing = await store.db
-        .prepare(
-          "SELECT revision, updated_at FROM session_state WHERE id=?",
-        )
+        .prepare("SELECT revision, updated_at FROM session_state WHERE id=?")
         .get(id);
-      if (!existing && (await store.db.prepare("SELECT 1 FROM deleted_sessions WHERE id=?").get(id))) {
+      if (
+        !existing &&
+        (await store.db.prepare("SELECT 1 FROM deleted_sessions WHERE id=?").get(id))
+      ) {
         counts.skipped++;
         continue;
       }
-      const row = db.prepare(rowSql).get(id) as
-        | Row
-        | undefined;
+      const row = db.prepare(rowSql).get(id) as Row | undefined;
       const blocks = row ? (parseJson(row.blocks_json) as Block[] | undefined) : undefined;
       if (!row || !Array.isArray(blocks)) {
         log(`desktop transcript ${id} is unreadable; not imported`);

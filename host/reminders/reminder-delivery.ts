@@ -41,9 +41,7 @@ export class ReminderDelivery {
   tick(): Promise<void> {
     this.running ??= this.pass()
       .catch((error: unknown) =>
-        hostWarnDeduped(
-          `Reminders: ${error instanceof Error ? error.message : String(error)}`,
-        ),
+        hostWarnDeduped(`Reminders: ${error instanceof Error ? error.message : String(error)}`),
       )
       .finally(() => {
         this.running = undefined;

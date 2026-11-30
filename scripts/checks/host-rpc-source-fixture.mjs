@@ -172,8 +172,7 @@ export function remoteRpcCallLiterals(source, filename, constants = new Map()) {
     }
   }
   const add = (node) => {
-    const name =
-      node && ts.isIdentifier(node) ? constants.get(node.text) : literal(node);
+    const name = node && ts.isIdentifier(node) ? constants.get(node.text) : literal(node);
     if (name) methods.add(name);
   };
   function visit(node) {
@@ -229,9 +228,9 @@ export function tauriInvokeCommands(source, filename) {
       ts.isBindingElement(node) &&
       ts.isIdentifier(node.name) &&
       ts.isObjectBindingPattern(node.parent) &&
-      ((node.propertyName && ts.isIdentifier(node.propertyName)
+      (node.propertyName && ts.isIdentifier(node.propertyName)
         ? node.propertyName.text
-        : node.name.text) === "invoke")
+        : node.name.text) === "invoke"
     )
       locals.add(node.name.text);
     ts.forEachChild(node, bindings);
@@ -252,7 +251,11 @@ export function tauriInvokeCommands(source, filename) {
   const wrappers = new Map();
   function wrapper(argument) {
     for (let node = argument.parent; node; node = node.parent) {
-      if (!ts.isArrowFunction(node) && !ts.isFunctionExpression(node) && !ts.isFunctionDeclaration(node))
+      if (
+        !ts.isArrowFunction(node) &&
+        !ts.isFunctionExpression(node) &&
+        !ts.isFunctionDeclaration(node)
+      )
         continue;
       const index = node.parameters.findIndex(
         (parameter) => ts.isIdentifier(parameter.name) && parameter.name.text === argument.text,

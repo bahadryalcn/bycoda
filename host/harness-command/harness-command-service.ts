@@ -15,11 +15,7 @@ import { ProviderBinaryPaths } from "./binary-paths";
 import { readProviderTextFile } from "./provider-files";
 import { hostProviderOperationRunner } from "./provider-operation-runner";
 import { ProviderOperations, type ProviderOperationRunner } from "./provider-operations";
-import {
-  cancelProviderUpdate,
-  latestProviderVersion,
-  runProviderUpdate,
-} from "./provider-updates";
+import { cancelProviderUpdate, latestProviderVersion, runProviderUpdate } from "./provider-updates";
 
 /** The Host's provider backend (`HostChildBackend`); every command below goes through it. */
 export type HarnessCommandBackend = {
@@ -52,7 +48,9 @@ export class HarnessCommandService {
 
   constructor(private readonly runtime: HarnessCommandRuntime) {
     this.paths = new ProviderBinaryPaths(runtime.directory, runtime.activeBinaries);
-    this.operations = new ProviderOperations(runtime.operationRunner ?? hostProviderOperationRunner);
+    this.operations = new ProviderOperations(
+      runtime.operationRunner ?? hostProviderOperationRunner,
+    );
   }
 
   /** Host shutdown: stops the provider operations still running. */
@@ -141,7 +139,11 @@ export class HarnessCommandService {
       case "update.cancel":
         return cancelProviderUpdate((await this.resolve(params.args.provider)).path);
       case "claude.workflow.resolve":
-        return this.backend("harness_claude_workflow_resolve", params.args, "Claude workflow lookup");
+        return this.backend(
+          "harness_claude_workflow_resolve",
+          params.args,
+          "Claude workflow lookup",
+        );
       case "claude.workflow.artifacts":
         return this.backend(
           "harness_claude_workflow_artifacts",

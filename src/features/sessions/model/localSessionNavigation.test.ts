@@ -179,7 +179,10 @@ describe("local session owner resolution", () => {
     );
     mocks.remoteRequest.mockImplementation(async (id, method) => {
       if (method === "environment.describe")
-        return { environmentId: id === paired.id ? "paired-env" : "local-origin", capabilities: ["sessions.references.v1"] };
+        return {
+          environmentId: id === paired.id ? "paired-env" : "local-origin",
+          capabilities: ["sessions.references.v1"],
+        };
       if (id === machine.id && method === "sessions.get") throw new Error("Reference unavailable");
       return method === "projects.list" ? [project] : snapshot;
     });

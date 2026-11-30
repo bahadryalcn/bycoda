@@ -477,7 +477,9 @@ it("blocks removal while the Host holds unsaved editor text inside the worktree"
 
     f.drafts.push(join(f.path, "src", "file.ts"));
     const review = await f.review();
-    expect(review.blockers).toEqual(["Save or close unsaved files under this worktree before removing it."]);
+    expect(review.blockers).toEqual([
+      "Save or close unsaved files under this worktree before removing it.",
+    ]);
     await expect(f.remove(clean.token)).rejects.toThrow("Save or close unsaved files");
     expect(await worktreeListed(f)).toBe(true);
 

@@ -66,7 +66,9 @@ export class EditorDrafts {
       if (payload.revision <= (current ?? -1))
         throw new Error(`${EDITOR_DRAFT_CONFLICT}: revision must increase`);
       const totals = await db
-        .prepare("SELECT COUNT(*) AS n, COALESCE(SUM(bytes),0) AS total FROM editor_drafts WHERE document_id<>?")
+        .prepare(
+          "SELECT COUNT(*) AS n, COALESCE(SUM(bytes),0) AS total FROM editor_drafts WHERE document_id<>?",
+        )
         .get(payload.documentId);
       if (Number(totals?.n ?? 0) >= EDITOR_DRAFT_MAX_RECORDS)
         throw new Error("too many editor drafts");
@@ -113,12 +115,15 @@ export class EditorDrafts {
     await this.ready;
     return await this.store.transaction(async () => {
       const db = this.store.db;
-      if (await db.prepare("SELECT 1 FROM editor_drafts WHERE document_id=?").get(payload.documentId))
+      if (
+        await db.prepare("SELECT 1 FROM editor_drafts WHERE document_id=?").get(payload.documentId)
+      )
         return false;
       const totals = await db
         .prepare("SELECT COUNT(*) AS n, COALESCE(SUM(bytes),0) AS total FROM editor_drafts")
         .get();
-      if (Number(totals?.n ?? 0) >= EDITOR_DRAFT_MAX_RECORDS) throw new Error("too many editor drafts");
+      if (Number(totals?.n ?? 0) >= EDITOR_DRAFT_MAX_RECORDS)
+        throw new Error("too many editor drafts");
       if (Number(totals?.total ?? 0) + size > EDITOR_DRAFT_MAX_TOTAL_BYTES)
         throw new Error("editor drafts are too large");
       await db

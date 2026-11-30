@@ -128,7 +128,9 @@ export const ProviderOperationIdSchema = z
   .string()
   .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 
-export const ProviderOperationStartArgsSchema = z.strictObject({ operation: ProviderOperationSchema });
+export const ProviderOperationStartArgsSchema = z.strictObject({
+  operation: ProviderOperationSchema,
+});
 export const ProviderOperationPollArgsSchema = z.strictObject({
   id: ProviderOperationIdSchema,
   /** Progress items the caller already holds; the Host drops them. */
