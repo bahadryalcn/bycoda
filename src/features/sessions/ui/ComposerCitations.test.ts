@@ -140,7 +140,8 @@ describe("composer citations", () => {
         onDraftChange,
       });
       await act(async () => backspaceAt(input, "See [quote1]".length));
-      expect(input.value).toBe("See and [quote1]");
+      // The open draft keeps its numbers for undo; the saved draft has no gap.
+      expect(input.value).toBe("See and [quote2]");
       expect(extractChatCitations(onDraftChange.mock.calls.at(-1)![0])).toEqual({
         text: "See and [quote1]",
         citations: [second],
@@ -172,7 +173,7 @@ describe("composer citations", () => {
       expect(saved()).toEqual({ text: initial, citations: [comment, second] });
       expect(container.textContent).toContain("Cover the timeout case too");
 
-      await step("historyRedo", "See and [quote1]");
+      await step("historyRedo", "See and [quote2]");
       expect(saved()).toEqual({ text: "See and [quote1]", citations: [second] });
     });
 
@@ -254,9 +255,10 @@ describe("composer citations", () => {
           }),
         ),
       );
-      expect(input.value).toBe("See  now[quote1]");
+      // Against a word the chip would be plain text, so a space goes in between.
+      expect(input.value).toBe("See  now [quote2]");
       const restored = extractChatCitations(onDraftChange.mock.calls.at(-1)![0]);
-      expect(restored.text).toBe("See  now[quote1]");
+      expect(restored.text).toBe("See  now [quote1]");
       expect(restored.citations).toHaveLength(1);
       expect(restored.citations[0]).toMatchObject({
         comment: "Cover the timeout case too",

@@ -1,16 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
   citationClipboard,
-  citationTokensRestored,
-  dropCitations,
-  fileCitationsDroppedByEdit,
+  citationsAfterEdit,
+  compactCitations,
   findCitationTokens,
   pastedCitations,
+  removeCitation,
   removeCitationFromText,
+  serializeCitationDraft,
   splitCitationTokens,
 } from "./citationTokens";
 import { deleteTokenAtCaret, findTokens } from "./attachmentTokens";
-import { chatCitationToken, type ComposerCitation } from "./chatCitation";
+import { chatCitationToken, extractChatCitations, type ComposerCitation } from "./chatCitation";
 
 const fileComment = (id: string, line: number, comment: string): ComposerCitation => ({
   version: 1,
@@ -45,7 +46,11 @@ it("treats a terminal result like a file comment: it lives and travels with its 
       truncated: false,
     },
   };
-  expect(fileCitationsDroppedByEdit("a [quote2]", "a ", [messageQuote, result])).toEqual([1]);
+  const list: ComposerCitation[] = [messageQuote, result];
+  const dropped = citationsAfterEdit("a [quote2]", "a ", list);
+  expect(dropped).toEqual([messageQuote, { ...result, dropped: true }]);
+  expect(citationsAfterEdit("a ", "a [quote2]", dropped)).toEqual(list);
+  expect(removeCitation("a [quote2]", list, 1)).toEqual({ text: "a", citations: dropped });
   const copied = citationClipboard("[quote1] and [quote2]", [messageQuote, result])!;
   expect(copied.plain).toBe("and pnpm test");
   expect(pastedCitations(copied.payload, 3)).toMatchObject({
@@ -57,31 +62,43 @@ it("treats a terminal result like a file comment: it lives and travels with its 
 describe("file comment lifetime", () => {
   const citations = [fileComment("a", 244, "first"), messageQuote, fileComment("c", 250, "third")];
 
-  it("lets an undo restore comments only when their tokens are back in the text", () => {
-    const before = { citations };
-    const after = { citations: [citations[1], citations[2]] };
-    expect(citationTokensRestored("x [quote1] [quote3]", before, after)).toBe(true);
-    expect(citationTokensRestored("x [quote2] [quote3]", before, after)).toBe(false);
-    expect(citationTokensRestored("x [quote1]", before, before)).toBe(false);
-  });
+  const droppedIds = (list: ComposerCitation[]) =>
+    list.filter((citation) => citation.dropped).map((citation) => citation.id);
 
-  it("drops a file comment when an edit removes its last token", () => {
-    expect(fileCitationsDroppedByEdit("x [quote1] y", "x  y", citations)).toEqual([0]);
+  it("drops a file comment with its last token, in place, and revives it with the token", () => {
+    const dropped = citationsAfterEdit("[quote1] [quote3]", " [quote3]", citations);
+    expect(dropped.map((citation) => citation.id)).toEqual(["a", "quote", "c"]);
+    expect(droppedIds(dropped)).toEqual(["a"]);
+    // Typing in between changes nothing; an undo that reaches back past it still revives.
+    expect(citationsAfterEdit(" [quote3]", " [quote3]!", dropped)).toBe(dropped);
+    expect(citationsAfterEdit(" [quote3]!", "[quote1] [quote3]", dropped)).toEqual(citations);
   });
 
   it("keeps a file comment that still has a token or never had one", () => {
-    expect(fileCitationsDroppedByEdit("[quote1] [quote1]", "[quote1] ", citations)).toEqual([]);
-    expect(fileCitationsDroppedByEdit("plain", "plai", citations)).toEqual([]);
+    expect(citationsAfterEdit("[quote1] [quote1]", "[quote1] ", citations)).toBe(citations);
+    expect(citationsAfterEdit("plain", "plai", citations)).toBe(citations);
   });
 
   it("keeps a message quote whose token is deleted", () => {
-    expect(fileCitationsDroppedByEdit("x [quote2]", "x ", citations)).toEqual([]);
+    expect(citationsAfterEdit("x [quote2]", "x ", citations)).toBe(citations);
   });
 
-  it("drops citations and renumbers the remaining tokens", () => {
-    const result = dropCitations("a  b [quote2] c [quote3]", citations, [0]);
+  it("leaves dropped comments out of the saved draft and renumbers the rest there only", () => {
+    const dropped = citationsAfterEdit("[quote1]", "", citations);
+    const result = compactCitations("a  b [quote2] c [quote3]", dropped);
     expect(result.text).toBe("a  b [quote1] c [quote2]");
     expect(result.citations.map((citation) => citation.id)).toEqual(["quote", "c"]);
+    const saved = extractChatCitations(serializeCitationDraft("[quote3]", dropped));
+    expect(saved).toEqual({ text: "[quote2]", citations: [citations[1], citations[2]] });
+  });
+
+  it("removes a file comment by its row without moving other numbers", () => {
+    const file = removeCitation("x [quote1] y [quote3]", citations, 0);
+    expect(file.text).toBe("x y [quote3]");
+    expect(droppedIds(file.citations)).toEqual(["a"]);
+    const quote = removeCitation("x [quote2] y [quote3]", citations, 1);
+    expect(quote.text).toBe("x y [quote2]");
+    expect(quote.citations.map((citation) => citation.id)).toEqual(["a", "c"]);
   });
 
   it("carries cut tokens with their comments and renumbers them on paste", () => {

@@ -44,8 +44,12 @@ export interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElemen
   monospace?: boolean;
 }
 
+/** What the last full fit measured, so typing at the end can skip the next one. */
+const lastFit = new WeakMap<HTMLTextAreaElement, { value: string; maxHeight: string }>();
+
 /** Height that fits the content, capped by the computed `max-height` (set from `maxRows`). */
 export function fitTextareaHeight(field: HTMLTextAreaElement) {
+  lastFit.delete(field);
   if (!field.isConnected) return;
   const style = window.getComputedStyle(field);
   const border =
@@ -69,9 +73,32 @@ export function fitTextareaHeight(field: HTMLTextAreaElement) {
     const height = Number.isFinite(cap) ? Math.min(natural, cap) : natural;
     field.style.height = `${height}px`;
     field.style.overflowY = Number.isFinite(cap) && natural > cap ? "auto" : "hidden";
+    lastFit.set(field, { value: field.value, maxHeight: style.maxHeight });
   } finally {
     if (parent) parent.style.minHeight = parentMin;
   }
+}
+
+/**
+ * Fit after a text change. Appended text never needs a smaller box, so when it still fits, or the
+ * field already scrolls at its cap, this skips the full fit and the layouts it forces on every key.
+ * An empty field is measured in full: its placeholder can be taller than the first character.
+ * shortcut: deleting and typing mid-text still measure in full; revisit if those edits feel slow.
+ */
+export function fitTextareaAfterInput(field: HTMLTextAreaElement) {
+  const last = lastFit.get(field);
+  if (
+    last?.value &&
+    field.isConnected &&
+    field.value.startsWith(last.value) &&
+    window.getComputedStyle(field).maxHeight === last.maxHeight &&
+    field.clientHeight > 0 &&
+    (field.style.overflowY === "auto" || field.scrollHeight <= field.clientHeight)
+  ) {
+    last.value = field.value;
+    return;
+  }
+  fitTextareaHeight(field);
 }
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function Textarea(
@@ -111,10 +138,14 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
   const field = useRef<HTMLTextAreaElement>(null);
   useImperativeHandle(ref, () => field.current!, []);
   const fit = useCallback(() => {
-    if (autosize && field.current) fitTextareaHeight(field.current);
+    if (autosize && field.current) fitTextareaAfterInput(field.current);
   }, [autosize]);
-  // Controlled values, row bounds and font changes all re-measure before paint.
-  useLayoutEffect(fit, [fit, props.value, minRows, maxRows, monospace, fieldSize]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Row bounds and font changes can shrink the DOM field, so they always measure it in full before paint.
+  useLayoutEffect(() => {
+    if (autosize && field.current) fitTextareaHeight(field.current);
+  }, [autosize, minRows, maxRows, monospace, fieldSize]);
+  // Controlled values fit before paint; typing at the end skips the full measure.
+  useLayoutEffect(fit, [fit, props.value]);
   useLayoutEffect(() => {
     const node = field.current;
     if (!autosize || !node || typeof ResizeObserver === "undefined") return;
