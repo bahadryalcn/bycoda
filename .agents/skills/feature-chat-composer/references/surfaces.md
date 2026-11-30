@@ -5,6 +5,7 @@ Paths below are repository-root relative. Use this map for cross-producer, persi
 ## Input and choices
 
 - `src/features/sessions/ui/Composer.tsx`, `ComposerSuggestions.tsx`, `ComposerTips.tsx`, `QuestionForm.tsx`, `QueuedMessageEditDialog.tsx`: input, suggestions, questions and queue editing (basenames are in the same UI directory).
+- The open question is the last item of the latest turn, in the chat's own scroller: `SessionPane.tsx` passes `TranscriptQuestionCard.tsx` to `AgentTranscript` as `questionCard`, and `transcriptQuestion.ts` holds the follow and hold rules. `Composer.tsx` renders it (through `ComposerQuestionForm.tsx`) only on a surface with no transcript.
 - In that directory, `ModelPicker.tsx` with its `ModelPanel.tsx` (`ModelBrowser.tsx`, `ModelAccountSwitcher.tsx`, `ModelSettingsColumn.tsx`), `ModelFlyout.tsx`, `ModelExtras.tsx`, `ProviderAccountMenu.tsx`, `ProviderAccountRecoveryDialog.tsx`, `ProviderSignInDialog.tsx`, `AccessPicker.tsx`, `SessionDirsPicker.tsx` and `SessionFolderPicker.tsx` compose choices; policies remain with their domain owners.
 - `AttachmentChip.tsx`, `AttachmentFilePreview.tsx`, `AttachmentTokenText.tsx`, `SkillTokenText.tsx`, `FileMentionPicker.tsx`, `McpServerPicker.tsx`, `TranslationResultDialog.tsx`, `TranscriptSelectionMenu.tsx` preserve attachment/token/translation/selection actions.
 - `AttachmentIdentity.tsx`, `ComposerAttachmentHighlight.tsx` and model

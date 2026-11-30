@@ -4,6 +4,9 @@ import { createRoot } from "react-dom/client";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { QuestionForm } from "../../../src/features/sessions/ui/QuestionForm";
 import { AgentTranscript } from "../../../src/features/sessions/ui/AgentTranscript";
+import { TranscriptQuestionCard } from "../../../src/features/sessions/ui/TranscriptQuestionCard";
+import { revealQuestion } from "../../../src/features/sessions/ui/transcriptQuestion";
+import { questionAwaitsAnswer } from "../../../src/features/sessions/model/session";
 import { Button } from "../../../src/shared/ui/Button";
 import {
   CUSTOM_OPTION_ID,
@@ -151,7 +154,8 @@ const initial: UserQuestionPrompt = {
             ]
           : [],
       allowCustom: true,
-      multiSelect: false,
+      // `multiselect` shows checkbox rows (with `variant=choices`).
+      multiSelect: query.has("multiselect"),
     },
   ],
 };
@@ -163,6 +167,15 @@ if (query.has("multiple")) {
     header: "Constraints",
     prompt: "Which constraints should the implementation preserve?",
   });
+}
+
+if (query.has("tall")) {
+  // Many described options: taller than a short chat window (`window=320`).
+  initial.questions[0].options = Array.from({ length: 14 }, (_, index) => ({
+    id: `platform-${index}`,
+    label: `Platform option ${index + 1}`,
+    description: "Keep this option's constraints and its verification steps in mind.",
+  }));
 }
 
 const CAPACITY_ROOT = "fixture-decision-capacity-session";
@@ -592,8 +605,32 @@ function Fixture() {
   const [reply, setReply] = useState<UserQuestionReply>();
   const [calls, setCalls] = useState(0);
   const [blocks, setBlocks] = useState<Block[]>([]);
+  // The reader is away from the end of the chat, and the open card is inside its window.
+  const [away, setAway] = useState(false);
+  const [inView, setInView] = useState(true);
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const update = (delivery: UserQuestionPrompt["delivery"]) =>
     setPrompt((current) => current && { ...current, delivery });
+  // The conversation before the question: `history=N` earlier exchanges make the chat long.
+  const chat = useMemo<Block[]>(
+    () => [
+      ...Array.from({ length: Number(query.get("history") ?? 2) }, (_, index): Block[] => [
+        { id: `history-user-${index}`, role: "user", text: `Earlier request ${index + 1}` },
+        { id: `history-reply-${index}`, role: "assistant", text: `Earlier reply ${index + 1}.` },
+      ]).flat(),
+      { id: "ask", role: "user", text: "Prepare the release" },
+      { id: "ask-reply", role: "assistant", text: "I need your input before continuing." },
+      ...blocks,
+    ],
+    [blocks],
+  );
+  // A fixture for a reader who scrolled up before the question opened: the view starts at the top.
+  useLayoutEffect(() => {
+    if (!scroller || !query.has("scrolledup")) return;
+    scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }));
+    scroller.scrollTop = 0;
+  }, [scroller]);
+  const jumpToQuestion = !!prompt && !inView && questionAwaitsAnswer(prompt);
 
   return (
     <main
@@ -671,23 +708,77 @@ function Fixture() {
           </Button>
         </header>
         <output aria-label="Send count">{calls}</output>
-        {shown && prompt ? (
-          <QuestionForm
-            prompt={prompt}
-            draftScope={scope}
-            // Attachment custody is owned by the session, as ComposerQuestionForm passes
-            // it; only the attachments mode installs the native custody stand-in.
-            sessionId={query.has("attachments") ? scope : undefined}
-            onReply={(_, value) => {
-              setReply(value);
-              setCalls((count) => count + 1);
-              update("sending");
-            }}
+        {/* The open question is the last item of the chat, in its own scroller and column. */}
+        <section
+          aria-label="Chat"
+          data-question-chat
+          style={{
+            position: "relative",
+            height: `${Number(query.get("window") ?? 560)}px`,
+            display: "flex",
+            minWidth: 0,
+          }}
+        >
+          <AgentTranscript
+            blocks={chat}
+            busy={!!prompt}
+            pendingQuestion={!!prompt}
+            questionBehavior={prompt?.behavior}
+            onJumpToBottomChange={setAway}
+            onScrollerChange={setScroller}
+            questionCard={
+              shown && prompt ? (
+                <TranscriptQuestionCard
+                  question={prompt}
+                  draftScope={scope}
+                  // Attachment custody is owned by the session; only the attachments mode
+                  // installs the native custody stand-in.
+                  sessionId={query.has("attachments") ? scope : undefined}
+                  onReply={(_, value) => {
+                    setReply(value);
+                    setCalls((count) => count + 1);
+                    update("sending");
+                  }}
+                  onViewChange={setInView}
+                />
+              ) : undefined
+            }
           />
-        ) : null}
-        <div style={{ height: "360px", display: "flex", minWidth: 0 }}>
-          <AgentTranscript blocks={blocks} />
-        </div>
+          {/* The pane's jump pill: it leads to the open question while that is out of view. */}
+          {away ? (
+            <div
+              style={{
+                position: "absolute",
+                insetInline: 0,
+                bottom: "8px",
+                display: "flex",
+                justifyContent: "center",
+                pointerEvents: "none",
+              }}
+            >
+              <Button
+                variant="secondary"
+                size="sm"
+                shape="pill"
+                data-jump-to-bottom
+                style={{ pointerEvents: "auto" }}
+                onClick={() => {
+                  if (jumpToQuestion && scroller && revealQuestion(scroller)) return;
+                  if (scroller) scroller.scrollTop = scroller.scrollHeight;
+                }}
+              >
+                {jumpToQuestion ? "Go to question" : "Jump to latest"}
+              </Button>
+            </div>
+          ) : null}
+        </section>
+        {/* Stands in for the composer below the chat, which stays usable. */}
+        <textarea
+          aria-label="Message composer"
+          placeholder="Message"
+          rows={2}
+          style={{ font: "inherit", padding: "8px", boxSizing: "border-box", width: "100%" }}
+        />
       </div>
     </main>
   );

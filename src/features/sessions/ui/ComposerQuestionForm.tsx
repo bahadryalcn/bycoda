@@ -8,7 +8,11 @@ type Props = Omit<FormProps, "prompt" | "onReply"> & {
   remoteFeatures?: { questionAttachments?: boolean };
 };
 
-/** Keeps actual attachment custody separate from a logical draft namespace. */
+/**
+ * The session's open question, wherever its surface shows it: in the transcript, or in the
+ * composer when the surface has no transcript. Keeps actual attachment custody separate from a
+ * logical draft namespace.
+ */
 export function ComposerQuestionForm({
   question,
   onReply,
@@ -23,7 +27,6 @@ export function ComposerQuestionForm({
   return (
     <QuestionForm
       {...rest}
-      docked
       prompt={question}
       onReply={onReply}
       sessionId={sessionId}

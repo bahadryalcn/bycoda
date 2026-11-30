@@ -127,13 +127,13 @@ describe("QuestionForm keyboard navigation", () => {
     typed.questions[0].options = [];
     typed.questions[0].allowCustom = true;
     act(() => root.render(createElement(QuestionForm, { prompt: typed, onReply: vi.fn() })));
-    // Shown once beside the icon; the legend keeps naming the group for screen readers only.
+    // Shown once in the head row; the legend keeps naming the group for screen readers only.
     const legend = container.querySelector("legend");
     expect(legend?.textContent).toBe("Pick a colour");
     expect(legend?.closest("[data-inline-prompt]")).not.toBeNull();
     const visible = container.textContent?.replace(legend?.textContent ?? "", "");
     expect(visible?.match(/Pick a colour/g)).toHaveLength(1);
-    expect(container.querySelector("[data-prompt]")?.textContent).toBe("Pick a colour");
+    expect(container.querySelector('[aria-hidden="true"]')?.textContent).toBe("Pick a colour");
     expect(container.querySelector("textarea")?.getAttribute("aria-label")).toBe(
       "Type your answer",
     );
@@ -279,17 +279,67 @@ describe("question delivery and ownership", () => {
     return onReply;
   }
 
-  it("reports only provider-confirmed waiting and continuation behavior", () => {
+  it("reports only provider-confirmed continuation as text, and a blocking wait to assistive technology", () => {
     const typed = prompt();
     render(typed);
     expect(container.querySelector('[role="status"]')).toBeNull();
     expect(container.textContent).not.toContain("Question open");
+    expect(container.querySelector("form")?.hasAttribute("aria-description")).toBe(false);
     render({ ...typed, behavior: "blocking" });
-    expect(container.querySelector('[role="status"]')?.textContent).toBe("Waiting for your answer");
+    // No idle line: the open card is the signal. The form still says an answer is needed.
+    expect(container.querySelector('[role="status"]')).toBeNull();
+    expect(container.textContent).not.toContain("Waiting for your answer");
+    const form = container.querySelector("form")!;
+    expect(form.getAttribute("aria-label")).toBe("Question");
+    expect(form.getAttribute("aria-description")).toBe("Waiting for your answer");
     render({ ...typed, behavior: "nonBlocking" });
     expect(container.querySelector('[role="status"]')?.textContent).toBe(
       "Work may continue while this question is open",
     );
+    expect(container.querySelector("form")?.hasAttribute("aria-description")).toBe(false);
+  });
+
+  it.each([
+    ["queued", { delivery: "queued" as const }, "status", "Answer saved · waiting to continue"],
+    ["sending", { delivery: "sending" as const }, "status", "Sending answer…"],
+    [
+      "failed",
+      { delivery: "failed" as const },
+      "alert",
+      "Answer was not sent. Your answer is kept",
+    ],
+    ["unknown", { delivery: "unknown" as const }, "alert", "could not be confirmed"],
+  ])("keeps the %s delivery message with its %s role", (_name, patch, role, text) => {
+    render({ ...prompt(), behavior: "blocking", ...patch });
+    const message = container.querySelector(`[role="${role}"]`);
+    expect(message?.textContent).toContain(text);
+    expect(message?.id).not.toBe("");
+    expect(container.textContent).not.toContain("Waiting for your answer");
+  });
+
+  it("names every action in each state and keeps the main action at the width of its label", () => {
+    const names = () =>
+      [...container.querySelectorAll<HTMLButtonElement>("button")].map(
+        (item) => item.getAttribute("aria-label") || item.textContent?.trim() || "",
+      );
+    const two = prompt();
+    two.questions.push({ ...two.questions[0], id: "second", prompt: "Second colour" });
+    render(two);
+    const next = container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(names()).toEqual(["Skip", "Next"]);
+    // Only the last step and delivery states reserve the width of their other labels.
+    expect(next.querySelector("[data-reserve]")).toBeNull();
+    act(() => container.querySelector<HTMLInputElement>('input[type="radio"]')!.click());
+    act(() => next.click());
+    expect(names()).toEqual(["Skip", "Back", "Send answer"]);
+    const last = container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(
+      [...last.querySelectorAll("[data-reserve]")].map((item) => item.getAttribute("data-reserve")),
+    ).toEqual(expect.arrayContaining(["Send again", "Connection issue", "Sending answer…"]));
+    for (const delivery of ["sending", "failed", "unknown", "queued"] as const) {
+      render({ ...two, delivery });
+      expect(names().every((name) => name !== "")).toBe(true);
+    }
   });
 
   it("sends once, preserves the answer on a known failure, and allows an explicit retry", () => {

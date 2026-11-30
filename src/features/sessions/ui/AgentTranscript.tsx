@@ -283,6 +283,11 @@ type Props = {
   ) => void;
   /** Session-level output shown after the latest reply and before its action row. */
   latestTurnAccessory?: ReactNode;
+  /**
+   * The open question, last in the latest turn. The pane keeps this element stable while text
+   * streams, so the card neither remounts nor re-renders with each update.
+   */
+  questionCard?: ReactNode;
   /** The accessory reviews the working tree, so the latest turn omits its own changed-file list. */
   latestTurnReviewsChanges?: boolean;
   /** False while another tab is in front; local transcript state is retained. */
@@ -343,6 +348,7 @@ function AgentTranscriptComponent({
   onRevealReady,
   onNavigateReady,
   latestTurnAccessory,
+  questionCard,
   latestTurnReviewsChanges = false,
   visible = true,
   parked = false,
@@ -844,6 +850,7 @@ function AgentTranscriptComponent({
                 activitySessionId={activityOwnsClock ? sessionId : undefined}
                 anchorPrompt={anchorTurn && isLastTurn}
                 latestTurnAccessory={isLastTurn && !parked ? latestTurnAccessory : undefined}
+                questionCard={isLastTurn && !parked ? questionCard : undefined}
                 hideChangedFiles={isLastTurn && !parked && latestTurnReviewsChanges}
                 workOpen={
                   (openWork[turnId] ?? false) || (waitingForApproval && hasPendingApproval(turn))
@@ -1048,6 +1055,7 @@ type TurnProps = {
   activitySessionId?: string;
   anchorPrompt: boolean;
   latestTurnAccessory?: ReactNode;
+  questionCard?: ReactNode;
   /** The session review card already lists this turn's changes. */
   hideChangedFiles: boolean;
   workOpen: boolean;
@@ -1120,6 +1128,7 @@ const Turn = memo(function Turn({
   activitySessionId,
   anchorPrompt,
   latestTurnAccessory,
+  questionCard,
   hideChangedFiles,
   workOpen,
   searchCurrent,
@@ -1508,6 +1517,8 @@ const Turn = memo(function Turn({
         <TranscriptVirtualRows rows={promptRows} listId={`turn:${turnId}:prompt`} />
       ) : null}
       {hasReply ? <div data-transcript-reply>{replyContent}</div> : null}
+      {/* Last in the turn, outside every virtual list: the card is never evicted with a row. */}
+      {questionCard ?? null}
     </div>
   );
 }, sameTurn);

@@ -2586,6 +2586,7 @@
   "Close pane": "Bölmeyi kapat",
   "Loading conversation…": "Konuşma yükleniyor…",
   "Jump to latest": "En yeniye atla",
+  "Go to question": "Soruya git",
   "Undo all session changes": "Tüm oturum değişikliklerini geri al",
   "Undo is unavailable while another session is running in this project": "Bu projede başka bir oturum çalışırken geri alma kullanılamaz",
   "Undo is unavailable while an orchestration run is active or paused": "Bir orkestrasyon çalışması etkin veya duraklatılmışken geri alma kullanılamaz",

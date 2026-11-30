@@ -1,7 +1,13 @@
 # Inspect chat output and connected-machine files
 
-The session composer and its docked question form let the chat background show through their theme
-fill. Reduced transparency and forced colors use a solid fill.
+The session composer lets the chat background show through its theme fill. Reduced transparency
+and forced colors use a solid fill.
+
+When the AI asks a question, it appears as the last item of the chat, in the chat's own column and
+scroll, so there is no second scroll above the composer. The composer below stays usable. If you
+have scrolled up, the chat does not move; the **Jump to latest** button reads **Go to question**
+while the question is out of view and still waits for your answer. A question taller than the window
+opens at its first line, and typing in it never shifts it.
 
 Markdown formatting appears in the chat composer as you type, including drafts with inline
 attachments and links. Move the caret onto a Markdown marker to see and edit it. **Clear text**
@@ -55,6 +61,12 @@ shortcut to interrupt the turn while keeping the draft. Stop is visible again wh
 When this computer's Host is running the conversation, Stop stays pending until
 the Host reports that the targeted turn ended or the confirmation wait expires.
 If the outcome is still uncertain, a notification lets you know you can try again.
+This holds for conversations on another computer and at every early step: while the message is
+still being sent, the session is being created or the provider is starting. The Stop button
+itself shows "Stopping…" in place; no separate loading line appears beside the composer. Pressing
+Stop again, or a Stop that reaches the Host after the turn already ended or after a newer turn
+began, is not an error and never stops the newer turn. A Stop that really fails shows a notice and
+the button returns, so you can try again.
 After you press Stop on a running turn, the conversation shows **You stopped this turn** with **Continue** when the session can resume.
 
 ## Composer mentions
@@ -180,7 +192,7 @@ message and retries an active queue when it can. If the Host needs you to check
 the conversation before it can resume safely, the queue keeps the message and
 shows that next step beside **Resume**.
 
-When the AI asks a question with a free-text answer, use **Attach files** below the answer, paste copied files or images, or drop files onto the question card. Attached items appear beside the file action, separate from the delivery status and navigation; remove an item before sending if needed. You can send files without adding text. Unfinished attachments stay with that question when you leave and return, and failed delivery keeps them for retry.
+When the AI asks a question with a free-text answer, use the **Attach files** icon at the start of the card's action row, paste copied files or images, or drop files onto the question card. Attached items appear directly above that row, separate from the delivery status and navigation; remove an item before sending if needed. The card is as tall as its content and never scrolls on its own (the chat scrolls); an open question shows no "waiting" line, only delivery, error and continuation messages. You can send files without adding text. Unfinished attachments stay with that question when you leave and return, and failed delivery keeps them for retry.
 
 Question attachments are saved as files on the computer running the conversation. The AI receives file references and reads them with its tools. Structured forms that require exact typed values do not accept attachments in those fields.
 

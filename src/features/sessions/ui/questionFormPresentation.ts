@@ -64,17 +64,14 @@ export function questionFormPresentation({
             ? prompt.error
               ? t(prompt.error)
               : t("Answer was not sent. Your answer is kept; try again.")
-            : prompt.behavior === "blocking"
-              ? t("Waiting for your answer")
-              : prompt.behavior === "nonBlocking"
-                ? t("Work may continue while this question is open")
-                : undefined;
-  const StatusIcon =
-    uncertain || failed
-      ? CircleAlert
-      : sending || queued || prompt.behavior === "blocking"
-        ? Clock
-        : undefined;
+            : prompt.behavior === "nonBlocking"
+              ? t("Work may continue while this question is open")
+              : undefined;
+  // A blocking question shows no status line of its own: the open card is the signal, and
+  // assistive technology learns it from the form's description (`waitingDescription`).
+  const waitingDescription =
+    prompt.behavior === "blocking" ? t("Waiting for your answer") : undefined;
+  const StatusIcon = uncertain || failed ? CircleAlert : sending || queued ? Clock : undefined;
   const SubmitIcon = uncertain
     ? CircleAlert
     : queued
@@ -96,13 +93,18 @@ export function questionFormPresentation({
             ? t("Send again")
             : t("Send answer");
 
+  // The main action names a delivery state (not "Next") on these; its icon then leads the label.
+  const stateful = queued || uncertain || (sending && !dismissing);
+
   return {
     uncertain,
     capacityMessage,
     failed,
     dismissing,
     pendingLabel,
+    stateful,
     status,
+    waitingDescription,
     StatusIcon: StatusIcon,
     SubmitIcon: SubmitIcon,
     submitLabel,

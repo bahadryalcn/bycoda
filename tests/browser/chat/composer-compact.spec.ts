@@ -967,7 +967,7 @@ for (const light of [true, false])
 
 for (const light of [true, false])
   for (const width of [800, 1280])
-    test(`composer and question translucency ${light ? "light" : "dark"} ${width}`, async ({
+    test(`composer translucency with the question in the chat ${light ? "light" : "dark"} ${width}`, async ({
       page,
     }) => {
       await page.setViewportSize({ width, height: 900 });
@@ -982,8 +982,10 @@ for (const light of [true, false])
         root.style.setProperty("--chat-background-session-opacity", "0.65");
       });
       const box = page.locator("[data-composer-box]");
-      const question = page.locator("[data-question-form] > form");
+      // The open question is the last item of the chat, in its scroller, never part of the composer.
+      const question = page.locator(".agent-transcript [data-question-form] > form");
       await expect(question).toBeVisible();
+      await expect(page.locator("[data-composer] [data-question-form]")).toHaveCount(0);
       await field(page).fill("Retained composer draft");
       for (const mode of ["glass", "no-blur", "streaming", "forced-colors"] as const) {
         await page.emulateMedia({ forcedColors: mode === "forced-colors" ? "active" : "none" });
@@ -993,7 +995,11 @@ for (const light of [true, false])
           session?.removeAttribute("data-session-streaming");
           if (state === "streaming") session?.setAttribute("data-session-streaming", "true");
         }, mode);
-        for (const node of [box, question]) {
+        // The card reads like transcript content: it lets no backdrop through in any mode.
+        expect(await question.evaluate((element) => getComputedStyle(element).backdropFilter)).toBe(
+          "none",
+        );
+        for (const node of [box]) {
           const actual = await node.evaluate((element) => {
             const s = getComputedStyle(element);
             const sample = document.createElement("canvas").getContext("2d")!;

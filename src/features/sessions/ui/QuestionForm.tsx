@@ -25,7 +25,7 @@ import { questionTransportHeld, runQuestionAttachmentEffect } from "../model/que
 import { useT } from "../../../shared/i18n";
 import { usePresentationNow } from "./AgentClock";
 import { useLayoutEffect, useId, useRef, useState } from "react";
-import { ChevronLeft, FilePlus, MessageSquare } from "../../../shared/ui/icons";
+import { ChevronLeft, FilePlus } from "../../../shared/ui/icons";
 import { questionDraftKey, type QuestionDraft } from "../model/questionDrafts";
 import {
   buildQuestionReply,
@@ -45,8 +45,6 @@ type Props = {
   dismissLabel?: string;
   /** A retained owner card can postpone the whole prompt without answering earlier fields. */
   dismissEntirePrompt?: boolean;
-  /** Share the composer's background when this question is docked above it. */
-  docked?: boolean;
   /** The composer's notice stack already announces the checkpoint; do not repeat it here. */
   checkpointNoticeOwned?: boolean;
   attachmentsSupported?: boolean;
@@ -81,7 +79,6 @@ function QuestionFormContent({
   sessionId,
   dismissLabel,
   dismissEntirePrompt,
-  docked = false,
   attachmentsSupported = true,
   remote = false,
   checkpointNoticeOwned,
@@ -349,7 +346,9 @@ function QuestionFormContent({
     failed,
     dismissing,
     pendingLabel,
+    stateful,
     status,
+    waitingDescription,
     StatusIcon,
     SubmitIcon,
     submitLabel,
@@ -363,6 +362,8 @@ function QuestionFormContent({
     capacityIssue,
     last,
   });
+  // The main action's icon leads its label on the last step and while it names a delivery state.
+  const leadingIcon = last || stateful;
 
   return (
     <div
@@ -384,11 +385,14 @@ function QuestionFormContent({
             frame: "card",
             edge: "all",
             radius: "card",
-            variant: docked ? "floating" : "page",
+            variant: "page",
           },
           `bycoda-arc ${styles.form}`,
         )}
         aria-label={t("Question")}
+        // A blocking question is announced as open through the form's description; the
+        // legend names the choices and no status line repeats it.
+        aria-description={waitingDescription}
         aria-busy={sending}
         onPaste={(event) => {
           const pasted = filesFromClipboard(event.clipboardData);
@@ -405,49 +409,43 @@ function QuestionFormContent({
           continueCurrent();
         }}
       >
-        {/* Without a separate heading the question itself sits beside the icon; the field
-            legend still names the group for assistive technology. */}
-        <Text as="div" size="inherit" tone="inherit" className="text-(--transcript-ink-emphasis)">
-          <div className={styles.context} data-prompt={title ? undefined : ""}>
-            <MessageSquare
-              className="icon-sm shrink-0 text-(--transcript-ink-chrome)"
+        {/* The quiet head row: the heading (when the provider sent one) and the progress. Without
+            a heading the question itself leads this row; the field legend still names the group
+            for assistive technology. With one, the visible legend below carries the question. */}
+        <div className={styles.head}>
+          {title ? (
+            <Text
+              as="span"
+              size="caption"
+              tone="secondary"
+              weight="medium"
+              leading="normal"
+              className={styles.title}
+            >
+              {title}
+            </Text>
+          ) : (
+            <Text
+              size="body"
+              tone="neutral"
+              weight="medium"
+              leading="normal"
+              className={styles.prompt}
               aria-hidden
+            >
+              {question.prompt}
+            </Text>
+          )}
+          {total > 1 ? (
+            <LiveText
+              className={`${styles.progress} tabular-nums`}
+              size="caption"
+              tone="secondary"
+              leading="normal"
+              text={`${index + 1} / ${total}`}
             />
-            {title ? (
-              <Text
-                as="span"
-                size="body"
-                tone="inherit"
-                weight="medium"
-                leading="inherit"
-                className={styles.contextTitle}
-                tracking="normal"
-              >
-                {title}
-              </Text>
-            ) : (
-              <Text
-                size="body"
-                tone="inherit"
-                weight="medium"
-                leading="normal"
-                className={styles.contextPrompt}
-                aria-hidden
-              >
-                {question.prompt}
-              </Text>
-            )}
-            {total > 1 ? (
-              <LiveText
-                className={`${styles.progress} tabular-nums text-(--transcript-ink-chrome)`}
-                size="caption"
-                tone="inherit"
-                leading="inherit"
-                text={`${index + 1} / ${total}`}
-              />
-            ) : null}
-          </div>
-        </Text>
+          ) : null}
+        </div>
         <FieldGroup variant="bare" disabled={sending}>
           <div className={styles.body} data-inline-prompt={title ? undefined : ""}>
             <QuestionFields
@@ -484,91 +482,94 @@ function QuestionFormContent({
                 if (mounted.current) parentChanged();
               }}
             />
-            {canAttach ? (
-              <div className={styles.attachmentArea}>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  type="button"
-                  startIcon={<FilePlus />}
-                  disabled={held || files.length >= MAX_ATTACHMENTS}
-                  disabledReason={
-                    held
-                      ? t("Wait for the current action to finish.")
-                      : t("You can attach up to {p0} files.", {
-                          p0: MAX_ATTACHMENTS,
-                        })
-                  }
-                  loading={readingAttachments}
-                  onClick={() => readAttachments(() => pickAttachments())}
-                >
-                  {t("Attach files")}
-                </Button>
-                {files.length ? (
-                  <div className={styles.attachments} aria-label={t("Attachments")}>
-                    <QuestionAttachmentList
-                      files={files}
-                      held={held}
-                      questionId={question.id}
-                      update={updateDraft}
-                      busy={setReadingAttachments}
-                      error={setAttachmentError}
-                      flight={attachmentFlight}
-                    />
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-            <QuestionAttachmentError
-              message={attachmentError}
-              blocked={recovery.blocked}
-              retry={recovery.retry}
-            />
           </div>
         </FieldGroup>
-        <div className={styles.footer}>
-          <div className={styles.feedback}>
-            {parentClosed && !checkpointNoticeOwned ? (
-              <LiveText text={t("Preparing session checkpoint. Your draft is kept.")} />
-            ) : null}
-            {capacityMessage ? <InlineError>{capacityMessage}</InlineError> : null}
-            {status ? (
-              <Text
-                as="div"
-                size="caption"
-                tone={failed ? "danger" : "secondary"}
-                leading="normal"
-                role={failed || uncertain ? "alert" : "status"}
-                id={statusId}
-                data-error={failed ? "true" : undefined}
-              >
-                <p className={styles.status}>
-                  {StatusIcon ? <StatusIcon className="icon-sm shrink-0" aria-hidden /> : null}
-                  <span>{status}</span>
-                </p>
+        {/* One owner per message: sending, queued, failed, unknown, capacity and attachment
+            notices all land here, directly above the files and the action row. */}
+        <div className={styles.feedback}>
+          {parentClosed && !checkpointNoticeOwned ? (
+            <LiveText text={t("Preparing session checkpoint. Your draft is kept.")} />
+          ) : null}
+          {capacityMessage ? <InlineError>{capacityMessage}</InlineError> : null}
+          {status ? (
+            <Text
+              as="div"
+              size="caption"
+              tone={failed ? "danger" : "secondary"}
+              leading="normal"
+              role={failed || uncertain ? "alert" : "status"}
+              id={statusId}
+              data-error={failed ? "true" : undefined}
+            >
+              <p className={styles.status}>
+                {StatusIcon ? <StatusIcon className="icon-sm shrink-0" aria-hidden /> : null}
+                <span>{status}</span>
+              </p>
+            </Text>
+          ) : null}
+          {prompt.autoResolveAt != null && !transportHeld ? (
+            <Tooltip label={t("Interact to keep this question open.")} asChild>
+              <Text size="caption" tone="secondary" className="tabular-nums">
+                {prompt.autoResolveAt - now > 60_000
+                  ? t("Optional question")
+                  : t("Continues without an answer in {p0}s", {
+                      p0: Math.max(0, Math.ceil((prompt.autoResolveAt - now) / 1000)),
+                    })}
               </Text>
-            ) : null}
-            {prompt.autoResolveAt != null && !transportHeld ? (
-              <Tooltip label={t("Interact to keep this question open.")} asChild>
-                <Text size="caption" tone="secondary" className="tabular-nums">
-                  {prompt.autoResolveAt - now > 60_000
-                    ? t("Optional question")
-                    : t("Continues without an answer in {p0}s", {
-                        p0: Math.max(0, Math.ceil((prompt.autoResolveAt - now) / 1000)),
-                      })}
-                </Text>
-              </Tooltip>
-            ) : null}
+            </Tooltip>
+          ) : null}
+          <QuestionAttachmentError
+            message={attachmentError}
+            blocked={recovery.blocked}
+            retry={recovery.retry}
+          />
+        </div>
+        {canAttach && files.length ? (
+          <div className={styles.attachments} aria-label={t("Attachments")}>
+            <QuestionAttachmentList
+              files={files}
+              held={held}
+              questionId={question.id}
+              update={updateDraft}
+              busy={setReadingAttachments}
+              error={setAttachmentError}
+              flight={attachmentFlight}
+            />
           </div>
+        ) : null}
+        <div className={styles.footer}>
+          {canAttach ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              type="button"
+              iconOnly
+              label={t("Attach files")}
+              tooltip={t("Attach files")}
+              className={styles.attach}
+              disabled={held || files.length >= MAX_ATTACHMENTS}
+              disabledReason={
+                held
+                  ? t("Wait for the current action to finish.")
+                  : t("You can attach up to {p0} files.", {
+                      p0: MAX_ATTACHMENTS,
+                    })
+              }
+              loading={readingAttachments}
+              onClick={() => readAttachments(() => pickAttachments())}
+            >
+              <FilePlus className="icon-sm" />
+            </Button>
+          ) : null}
           <div className={styles.actions}>
             <Button
               variant="ghost"
               size="sm"
               type="button"
+              align="end"
               disabled={held}
               loading={dismissing}
               loadingLabel={pendingLabel}
-              reserveLabels={[prompt.dismissAction === "cancel" ? t("Cancelling…") : t("Sending…")]}
               aria-describedby={held ? statusId : undefined}
               onClick={skipCurrent}
             >
@@ -585,7 +586,6 @@ function QuestionFormContent({
                 variant="ghost"
                 size="sm"
                 type="button"
-                className="shrink-0"
                 disabled={held}
                 disabledReason={t("Wait for the current action to finish.")}
                 startIcon={<ChevronLeft />}
@@ -594,21 +594,20 @@ function QuestionFormContent({
                 {t("Back")}
               </Button>
             ) : null}
+            {/* The icon sits against the label: after "Next", before a delivery state. Only the
+                last step and the delivery states reserve width for the labels they can show, so a
+                plain "Next" is as wide as its text. */}
             <Button
               variant="primary"
               size="sm"
               type="submit"
               disabled={!ready || held}
-              loading={sending && !dismissing}
-              loadingLabel={pendingLabel}
-              startIcon={last || held ? <SubmitIcon /> : undefined}
-              endIcon={!last && !held ? <SubmitIcon /> : undefined}
-              stableWidth={last || held}
-              reserveLabels={
-                last || held
-                  ? [t("Sending answer…"), t("Send again"), t("Connection issue")]
-                  : undefined
-              }
+              loading={leadingIcon ? sending && !dismissing : undefined}
+              loadingLabel={leadingIcon ? pendingLabel : undefined}
+              startIcon={leadingIcon ? <SubmitIcon /> : undefined}
+              endIcon={leadingIcon ? undefined : <SubmitIcon />}
+              stableWidth={leadingIcon}
+              reserveLabels={last ? [t("Send again"), t("Connection issue")] : undefined}
               aria-describedby={status ? statusId : undefined}
             >
               {submitLabel}

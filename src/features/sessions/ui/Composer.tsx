@@ -423,7 +423,10 @@ type Props = {
   inboxCard?: InboxComposerCard;
   noteCard?: NoteComposerCard;
   handoffCard?: HandoffComposerCard;
+  /** An open question this composer shows itself; a surface with a transcript shows it there. */
   question?: UserQuestionPrompt;
+  /** A question is open on this surface, wherever it shows: the composer leaves focus to it. */
+  questionOpen?: boolean;
   busy?: boolean;
   /** The agent is done and only background commands keep the turn open. */
   backgroundOnly?: boolean;
@@ -658,6 +661,7 @@ export const Composer = memo(function Composer({
   noteCard,
   handoffCard,
   question,
+  questionOpen = false,
   busy = false,
   backgroundOnly = false,
   subagentsRunning = false,
@@ -2003,6 +2007,8 @@ export const Composer = memo(function Composer({
     pickMention,
   );
   const lastFocusToken = useRef(focusToken);
+  const questionShown = questionOpen || (!!question && !!onQuestionReply);
+  // Reason: focus moves once when the composer may take it, and again when the question goes.
   useEffect(() => {
     const requested = lastFocusToken.current !== focusToken;
     lastFocusToken.current = focusToken;
@@ -2017,12 +2023,9 @@ export const Composer = memo(function Composer({
     if (!requested && activeComposer && activeComposer !== composer && !activeComposerHidden)
       return;
 
-    if (
-      composer?.querySelector(
-        `${COMPOSER_PICKER_SELECTOR}, [data-composer-plus], [data-question-form]`,
-      )
-    )
-      return;
+    // An open question keeps the keys, in the transcript or in this composer.
+    if (questionShown) return;
+    if (composer?.querySelector(`${COMPOSER_PICKER_SELECTOR}, [data-composer-plus]`)) return;
     // Model/access/branch/settings/file pickers render through a portal into
     // document.body (see Popover.tsx), so they never appear under this
     // composer's own DOM subtree — check the whole document for those.
@@ -2033,7 +2036,7 @@ export const Composer = memo(function Composer({
     )
       return;
     ref.current?.focus();
-  }, [disabled, focused, question, busy, focusToken]);
+  }, [disabled, focused, questionShown, busy, focusToken]);
 
   useComposerFileDrop({
     enabled,
