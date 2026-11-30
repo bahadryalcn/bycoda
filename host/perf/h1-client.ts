@@ -1,5 +1,9 @@
 import { WebSocket } from "ws";
-import { applyStreamSync, type HostSession, type SessionSync } from "../../src/features/connections/model/protocol";
+import {
+  applyStreamSync,
+  type HostSession,
+  type SessionSync,
+} from "../../src/features/connections/model/protocol";
 import {
   createStreamDeltaState,
   expandStreamDelta,
@@ -7,8 +11,14 @@ import {
   rememberStreamSnapshot,
   type StreamDeltaState,
 } from "../../src/features/connections/model/sessionStreamDelta";
-import { HOST_SCHEMA_VERSION, WS_SUBPROTOCOL, WS_WIRE_VERSION } from "../../src/shared/model/host-contracts";
-import { H1Error, nowMs } from "./h1-util";
+import {
+  HOST_SCHEMA_VERSION,
+  RPC_ERROR_CODES,
+  WS_RETRY_POLICY,
+  WS_SUBPROTOCOL,
+  WS_WIRE_VERSION,
+} from "../../src/shared/model/host-contracts";
+import { H1Error, nowMs, sleep } from "./h1-util";
 
 export type SubTarget =
   | { kind: "environment" }
@@ -43,6 +53,37 @@ export type Sub = {
   baseLastId?: string;
   listeners: Array<() => void>;
 };
+
+/** A failed connection attempt, with whether the desktop client would retry it. */
+export class ConnectFailure extends H1Error {
+  constructor(
+    message: string,
+    readonly temporary: boolean,
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * Reconnect retries like the desktop client for a saved loopback route (src-tauri/src/host_ws/local_endpoints.rs
+ * retry_delay): full jitter over min(250 ms * 2^attempt, 5 s), never below 250 ms. A route to this computer uses
+ * the 5 s cap, not the 30 s remote maximum of WS_RETRY_POLICY, because the harness dials 127.0.0.1 directly.
+ */
+export type ReconnectRetry = { deadlineAt: number; random: () => number };
+export type ReconnectReport = { attempts: number; answers429: number; waitedMs: number };
+
+const LOCAL_MAX_DELAY_MS = 5_000;
+
+function reconnectDelayMs(attempt: number, random: () => number): number {
+  const initial = WS_RETRY_POLICY.initialDelayMs;
+  const cap = Math.min(
+    initial * 2 ** Math.min(attempt, 20),
+    WS_RETRY_POLICY.maxDelayMs,
+    LOCAL_MAX_DELAY_MS,
+  );
+  return Math.max(Math.floor(random() * (cap + 1)), Math.min(initial, cap));
+}
 
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void };
 
@@ -100,18 +141,43 @@ export class H1Client {
       }
     });
     socket.on("error", () => undefined);
-    await new Promise<void>((resolve, reject) => {
-      socket.once("open", () => resolve());
-      socket.once("error", reject);
-    });
-    const hello = await this.request("connection.hello", {
-      environmentId: this.options.environmentId,
-      clientId: this.options.clientId,
-      clientKind: "desktop",
-      supportedWireVersions: [WS_WIRE_VERSION],
-      supportedSchemaVersions: [HOST_SCHEMA_VERSION],
-    });
-    if (hello.error) throw new H1Error(`hello refused: ${JSON.stringify(hello.error)}`);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        socket.once("open", () => resolve());
+        socket.once("error", reject);
+      });
+    } catch (error) {
+      socket.terminate();
+      const message = (error as Error).message;
+      const status = Number(/Unexpected server response: (\d+)/.exec(message)?.[1]) || undefined;
+      // Like the desktop client: 401/403/404/405/426 block it; a 429 and every other failure are temporary.
+      throw new ConnectFailure(
+        `connect failed: ${message}`,
+        !status || ![401, 403, 404, 405, 426].includes(status),
+        status,
+      );
+    }
+    let hello: { result?: any; error?: any };
+    try {
+      hello = await this.request("connection.hello", {
+        environmentId: this.options.environmentId,
+        clientId: this.options.clientId,
+        clientKind: "desktop",
+        supportedWireVersions: [WS_WIRE_VERSION],
+        supportedSchemaVersions: [HOST_SCHEMA_VERSION],
+      });
+    } catch (error) {
+      socket.terminate();
+      throw new ConnectFailure(`hello failed: ${(error as Error).message}`, true);
+    }
+    if (hello.error) {
+      // Only an overload answer is temporary; the real client blocks on the other categories.
+      const overload =
+        hello.error.data?.category === "overload" ||
+        hello.error.code === RPC_ERROR_CODES.overloaded;
+      socket.terminate();
+      throw new ConnectFailure(`hello refused: ${JSON.stringify(hello.error)}`, overload);
+    }
     this.connectedAt = nowMs();
   }
 
@@ -184,14 +250,34 @@ export class H1Client {
   }
 
   /** Opens every retained subscription again on a fresh connection, without cursors. */
-  async reconnect(): Promise<void> {
-    await this.connect();
+  async reconnect(retry?: ReconnectRetry): Promise<ReconnectReport> {
+    const report: ReconnectReport = { attempts: 0, answers429: 0, waitedMs: 0 };
+    for (;;) {
+      report.attempts++;
+      try {
+        await this.connect();
+        break;
+      } catch (error) {
+        const temporary = error instanceof ConnectFailure && error.temporary;
+        if (!retry || !temporary) throw error;
+        if (error.status === 429) report.answers429++;
+        const delay = reconnectDelayMs(report.attempts - 1, retry.random);
+        if (nowMs() + delay > retry.deadlineAt)
+          throw new H1Error(
+            `reconnect did not succeed before its deadline: ${report.attempts} attempts, ${report.answers429} answers of 429, ${Math.round(report.waitedMs)} ms waiting; last error: ${error.message}`,
+          );
+        const start = nowMs();
+        await sleep(delay);
+        report.waitedMs += nowMs() - start;
+      }
+    }
     for (const sub of this.subs.values()) {
       sub.openedAt = nowMs();
       sub.firstSnapshotMs = undefined;
       sub.snapshots = 0;
       await this.open_(sub);
     }
+    return report;
   }
 
   async whenApplied(sub: Sub, ready: (sub: Sub) => boolean, timeoutMs: number): Promise<number> {
@@ -200,7 +286,11 @@ export class H1Client {
     return await new Promise<number>((resolve, reject) => {
       const timer = setTimeout(() => {
         sub.listeners = sub.listeners.filter((entry) => entry !== check);
-        reject(new H1Error(`timed out waiting on ${sub.id} (${sub.target.kind}); snapshots ${sub.snapshots}, deltas ${sub.deltas}, resyncs ${sub.resyncs}, apply errors ${sub.applyErrors} (${sub.lastError ?? "none"})`));
+        reject(
+          new H1Error(
+            `timed out waiting on ${sub.id} (${sub.target.kind}); snapshots ${sub.snapshots}, deltas ${sub.deltas}, resyncs ${sub.resyncs}, apply errors ${sub.applyErrors} (${sub.lastError ?? "none"})`,
+          ),
+        );
       }, timeoutMs);
       const check = () => {
         if (!ready(sub)) return;
@@ -219,7 +309,9 @@ export class H1Client {
       const params = message.params;
       const sub = this.subs.get(params.subscriptionId);
       if (process.env.H1_DEBUG)
-        process.stderr.write(`[h1:debug] ${params.subscriptionId} ${sub?.target.kind} ${params.kind} ${data.length} bytes data.kind=${params.data?.kind}\n`);
+        process.stderr.write(
+          `[h1:debug] ${params.subscriptionId} ${sub?.target.kind} ${params.kind} ${data.length} bytes data.kind=${params.data?.kind}\n`,
+        );
       if (!sub) return;
       sub.bytes += data.length;
       sub.frames++;
@@ -260,7 +352,8 @@ export class H1Client {
         } else {
           if (!sub.tail) throw new Error("delta before snapshot");
           const delta = expandStreamDelta(data, sub.tail) as SessionSync;
-          if (delta.kind === "delta") rememberStreamDelta(sub.tail, delta.blockIds, delta.blocks as never);
+          if (delta.kind === "delta")
+            rememberStreamDelta(sub.tail, delta.blockIds, delta.blocks as never);
           sub.known = applyStreamSync(sub.known as HostSession | undefined, delta);
         }
       } else sub.known = data;
@@ -279,9 +372,10 @@ export class H1Client {
     this.recordLatency(sub);
     for (const listener of sub.listeners) listener();
     if (generation === this.generation && this.open)
-      void this.request("subscriptions.ack", { subscriptionId: sub.id, cursor: params.cursor }).catch(
-        () => undefined,
-      );
+      void this.request("subscriptions.ack", {
+        subscriptionId: sub.id,
+        cursor: params.cursor,
+      }).catch(() => undefined);
   }
 
   /** Cumulative assistant characters of blocks created after the first snapshot. */
@@ -290,8 +384,10 @@ export class H1Client {
     if (!session) return 0;
     let chars = 0;
     const blocks = session.blocks;
-    const start = sub.baseLastId === undefined ? 0 : blocks.findLastIndex((b) => b.id === sub.baseLastId) + 1;
-    for (let i = start; i < blocks.length; i++) if (blocks[i]!.role === "assistant") chars += blocks[i]!.text.length;
+    const start =
+      sub.baseLastId === undefined ? 0 : blocks.findLastIndex((b) => b.id === sub.baseLastId) + 1;
+    for (let i = start; i < blocks.length; i++)
+      if (blocks[i]!.role === "assistant") chars += blocks[i]!.text.length;
     return chars;
   }
 
@@ -306,12 +402,19 @@ export class H1Client {
     }
   }
 
-  private async fetchBulk(descriptor: { transferId: string; totalBytes: number; chunkBytes: number }): Promise<unknown> {
+  private async fetchBulk(descriptor: {
+    transferId: string;
+    totalBytes: number;
+    chunkBytes: number;
+  }): Promise<unknown> {
     const parts: Buffer[] = [];
     for (let offset = 0; offset < descriptor.totalBytes; offset += descriptor.chunkBytes) {
-      const response = await fetch(`${this.options.httpBase}/ws-bulk/${descriptor.transferId}?offset=${offset}`, {
-        headers: { Authorization: `Bearer ${this.options.token}` },
-      });
+      const response = await fetch(
+        `${this.options.httpBase}/ws-bulk/${descriptor.transferId}?offset=${offset}`,
+        {
+          headers: { Authorization: `Bearer ${this.options.token}` },
+        },
+      );
       if (!response.ok) throw new H1Error(`bulk transfer refused: ${response.status}`);
       const bytes = Buffer.from(await response.arrayBuffer());
       this.stats.bytesIn += bytes.length;
