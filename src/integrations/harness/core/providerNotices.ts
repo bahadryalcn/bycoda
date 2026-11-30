@@ -26,6 +26,11 @@ export function compactionFailedText(reason?: string): string {
     : t("Could not compact context");
 }
 
+/** The provider ended a steer without reading it; it is not sent again by itself. */
+export function steerNotReadText(): string {
+  return t("A steer was not read by the provider and was dropped. Send it again as a new message.");
+}
+
 /** A follow-up arrived after the provider turn it targeted had ended. */
 export function turnFinishedFollowUpText(): string {
   return t("The previous turn has finished. Send this follow-up as a new message.");

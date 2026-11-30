@@ -2073,7 +2073,6 @@ function Workspace({
     onSubmit: submitSession,
     enqueueHarnessEvent,
     flushHarnessEvents,
-    onStopRef,
   });
 
   const {

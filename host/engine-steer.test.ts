@@ -757,6 +757,107 @@ describe("steer bookkeeping", () => {
     expect(t.internals("parkedRuns")).toBe(0);
   });
 
+  describe("a steer never stops or restarts running work (guards: the Host never did)", () => {
+    const stoppedNothing = (t: Awaited<ReturnType<typeof running>>) => {
+      expect(t.provider.cancel).not.toHaveBeenCalled();
+      expect(t.provider.stop).not.toHaveBeenCalled();
+      expect(t.provider.send).toHaveBeenCalledOnce();
+    };
+
+    it("delivers a steer to a ready turn without stopping it", async () => {
+      const t = await running();
+      t.accept();
+      await t.steer("s1", "now");
+      await vi.waitFor(() => expect(t.provider.steer).toHaveBeenCalledOnce());
+      stoppedNothing(t);
+      t.turns[0].finish();
+      await t.engine.waitForRun(t.id, t.runId);
+    });
+
+    it("waits for steerReady, then delivers once, without stopping the turn", async () => {
+      const t = await running();
+      t.accept();
+      let ready = false;
+      t.provider.steerReady = () => ready;
+      await t.steer("s1", "later");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(t.provider.steer).not.toHaveBeenCalled();
+      stoppedNothing(t);
+      ready = true;
+      t.event();
+      await vi.waitFor(() => expect(t.provider.steer).toHaveBeenCalledOnce());
+      t.event();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(t.provider.steer).toHaveBeenCalledOnce();
+      stoppedNothing(t);
+      t.turns[0].finish();
+      await t.engine.waitForRun(t.id, t.runId);
+    });
+
+    it("steers a queued row among other waiting rows in place, without stopping the turn", async () => {
+      const t = await running();
+      t.accept();
+      await t.queues.change(
+        t.id,
+        { messages: [] },
+        {
+          messages: [
+            { id: "q1", text: "one", attachments: [] },
+            { id: "q2", text: "two", attachments: [] },
+            { id: "q3", text: "three", attachments: [] },
+          ],
+          status: "paused",
+        },
+      );
+      await t.engine.command(
+        {
+          type: "steer",
+          commandId: "steer-q2",
+          sessionId: t.id,
+          runId: t.runId,
+          text: "two",
+          queued: { id: "q2", clientId: "desktop:pc1", revision: 1 },
+        },
+        undefined,
+        { ownerClient: true },
+      );
+      await vi.waitFor(() => expect(t.provider.steer).toHaveBeenCalledOnce());
+      await vi.waitFor(async () => expect(await t.rows()).toEqual(["q1", "q3"]));
+      stoppedNothing(t);
+    });
+
+    it("delivers several steers in order without stopping the turn", async () => {
+      const t = await running();
+      await t.steer("s1", "one");
+      await t.steer("s2", "two");
+      await t.steer("s3", "three");
+      t.accept();
+      await vi.waitFor(() => expect(t.provider.steer).toHaveBeenCalledTimes(3));
+      expect(vi.mocked(t.provider.steer!).mock.calls.map(([input]) => input.text)).toEqual([
+        "one",
+        "two",
+        "three",
+      ]);
+      stoppedNothing(t);
+    });
+
+    it("still stops the turn when the owner presses Stop", async () => {
+      const t = await running();
+      t.accept();
+      t.provider.steerReady = () => false;
+      await t.steer("s1");
+      await t.engine.command({
+        type: "cancel",
+        commandId: "stop",
+        sessionId: t.id,
+        runId: t.runId,
+      });
+      await t.engine.waitForRun(t.id, t.runId);
+      expect(t.provider.cancel).toHaveBeenCalledOnce();
+      expect(t.provider.steer).not.toHaveBeenCalled();
+    });
+  });
+
   it("leaves nothing behind when the transaction of a steer is rolled back", async () => {
     const t = await running();
     const refused = new Error("Admission refused the accepted command");

@@ -475,6 +475,18 @@ async function lastUserTurnId(
   return turnId;
 }
 
+/**
+ * False only while a turn is on its way but Codex has not reported its native turn id yet: a steer
+ * sent now has nothing to steer (`expectedTurnId`), so the Host waits for the id instead of
+ * letting the message run after the turn. Every other state answers true and `steerCodexTurn`
+ * itself decides: it steers, continues an idle parent, or refuses with the finished-turn error.
+ */
+export function codexSteerReady(sessionId: string): boolean {
+  const live = liveByThread.get(sessionId);
+  if (!live || live.cancelled || live.activeTurnId || live.parentCompleted) return true;
+  return !(live.pendingTurnStart || live.turnDone);
+}
+
 export async function steerCodexTurn(input: SteerTurnInput): Promise<void> {
   assertProviderOperation(input.operationContext);
 

@@ -78,11 +78,11 @@ export function runningTargetOf(session: Omit<RunningSelection, "busy">): ModelT
 /**
  * How an explicit Steer sends a row with the model it was queued for while a
  * turn runs. "join" delivers it into the running turn (same target, or only
- * settings the provider applies per message). "restart" stops the turn and
- * starts the row as a new turn with its saved model. "switch" stops the turn
- * and continues on the saved provider, as the composer's provider switch does.
+ * settings the provider applies per message). "wait" leaves the row queued
+ * until the turn ends and then runs it on its own model: a Steer never stops
+ * the turn, so a row for another provider, model or effort cannot join it.
  */
-export type QueuedSteerRoute = "join" | "restart" | "switch";
+export type QueuedSteerRoute = "join" | "wait";
 
 export function queuedSteerRoute(
   session: RunningSelection,
@@ -91,11 +91,16 @@ export function queuedSteerRoute(
 ): QueuedSteerRoute {
   if (!session.busy || !message.modelTarget) return "join";
   const running = runningTargetOf(session);
-  if (message.modelTarget.harness !== running.harness) return "switch";
-  if (message.modelTarget.model !== running.model) return "restart";
+  if (message.modelTarget.harness !== running.harness) return "wait";
+  if (message.modelTarget.model !== running.model) return "wait";
   return steerAppliesSettings || sameQueuedModelTarget(message.modelTarget, running)
     ? "join"
-    : "restart";
+    : "wait";
+}
+
+/** What a pressed Steer answers for a row that waits (`"wait"`): it stays queued, nothing stops. */
+export function queuedRowWaitsForTurn(): string {
+  return t("This message waits for the turn to end and then runs on its own model.");
 }
 
 /** Model name and effort a queued row was saved for, for its queue label. */

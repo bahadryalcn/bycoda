@@ -107,6 +107,7 @@ const providers: Record<RemoteProvider, HostProvider> = {
   },
   codex: {
     steer: codex.steerCodexTurn,
+    steerReady: codex.codexSteerReady,
     send: codex.sendCodexTurn,
     compact: codex.compactCodexContext,
     rewind: codex.rewindCodexLastTurn,

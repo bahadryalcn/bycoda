@@ -62,7 +62,6 @@ async function queueHarness(
   busy: boolean,
   submit: Submit,
   patch: Partial<Session> = {},
-  onStop: (sessionId: string) => void = () => undefined,
 ) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const initial = {
@@ -92,7 +91,6 @@ async function queueHarness(
       onSubmit: submit,
       enqueueHarnessEvent: enqueue,
       flushHarnessEvents: vi.fn(),
-      onStopRef: { current: onStop },
     });
     return null;
   }
@@ -110,80 +108,119 @@ async function queueHarness(
   };
 }
 
-it("stops the running turn before steering a row queued for another model", async () => {
-  const running = { harness: "codex" as const, model: "running", modelSettings: {} };
-  const saved = { ...running, model: "saved" };
-  const submit = vi.fn<Submit>((sessionId, _text, _attachments, options) => {
-    expect(getSessions()[0].busy).toBe(false);
-    // Accepted production submits consume their queued row before returning.
-    setSessions((all) =>
-      all.map((session) =>
-        session.id === sessionId
-          ? { ...sentQueuedMessage(session, options!.queuedMessageId!), busy: true }
-          : session,
-      ),
-    );
-    return true;
-  });
-  const stop = vi.fn((sessionId: string) =>
-    setSessions((all) =>
-      all.map((s) => (s.id === sessionId ? { ...s, busy: false, queueStatus: "paused" } : s)),
-    ),
-  );
-  const harness = await queueHarness(
-    "active",
-    true,
-    submit,
-    {
+const steerWaitingCases = [
+  ["another model", { model: "saved" }],
+  ["another provider", { harness: "claude" as const, model: "saved" }],
+  ["another effort", { modelSettings: { effort: "high" } }],
+] as const;
+
+it.each(steerWaitingCases)(
+  "never stops the turn for a Steer on a row queued for %s: the row waits in its place",
+  async (_name, change) => {
+    const running = { harness: "codex" as const, model: "running", modelSettings: {} };
+    const saved = { ...running, ...change };
+    const submit = vi.fn<Submit>(() => true);
+    const harness = await queueHarness("active", true, submit, {
       runningModelTarget: running,
       queuedMessages: [
-        { id: "head", text: "Saved task", attachments: [], modelTarget: saved },
+        { id: "head", text: "Saved task", attachments: [], modelTarget: running },
+        { id: "other", text: "Other model", attachments: [], modelTarget: saved },
         { id: "tail", text: "Next task", attachments: [], modelTarget: saved },
       ],
-    },
-    stop,
-  );
+    });
+    try {
+      // Pressed twice: the same waiting answer, and no send, stop or reorder either time.
+      for (let press = 0; press < 2; press++)
+        await act(async () => {
+          expect(await harness.actions.onSteerQueuedMessage(harness.id, "other")).toMatchObject({
+            kind: "waiting",
+            message: expect.stringContaining("waits for the turn to end"),
+          });
+        });
+      expect(submit).not.toHaveBeenCalled();
+      const session = getSessions()[0];
+      // The turn is still running: nothing stopped it.
+      expect(session.busy).toBe(true);
+      expect(session.queueStatus).toBe("active");
+      expect(session.queuedMessages?.map((message) => message.id)).toEqual([
+        "head",
+        "other",
+        "tail",
+      ]);
+      expect(session.queuedMessages?.[1]).toMatchObject({ text: "Other model", attachments: [] });
+    } finally {
+      await harness.cleanup();
+    }
+  },
+);
+
+it("keeps a paused queue paused when Steer is pressed on a row for another model", async () => {
+  const running = { harness: "codex" as const, model: "running", modelSettings: {} };
+  const submit = vi.fn<Submit>(() => true);
+  const harness = await queueHarness("paused", true, submit, {
+    runningModelTarget: running,
+    queuedMessages: [
+      {
+        id: "head",
+        text: "Saved task",
+        attachments: [],
+        modelTarget: { ...running, model: "saved" },
+      },
+    ],
+  });
   try {
     await act(async () => {
-      expect(await harness.actions.onSteerQueuedMessage(harness.id, "head")).toBe(true);
+      expect(await harness.actions.onSteerQueuedMessage(harness.id, "head")).toMatchObject({
+        kind: "waiting",
+      });
     });
-    expect(stop).toHaveBeenCalledExactlyOnceWith(harness.id);
-    expect(submit).toHaveBeenCalledExactlyOnceWith(
-      harness.id,
-      "Saved task",
-      [],
-      expect.objectContaining({ queuedMessageId: "head", followUpBehavior: "steer" }),
-    );
-    expect(getSessions()[0].queueStatus).toBe("active");
-    expect(getSessions()[0].queuedMessages?.map((message) => message.id)).toEqual(["tail"]);
+    expect(submit).not.toHaveBeenCalled();
+    expect(getSessions()[0].busy).toBe(true);
+    expect(getSessions()[0].queueStatus).toBe("paused");
+    expect(getSessions()[0].queuedMessages?.map((message) => message.id)).toEqual(["head"]);
   } finally {
     await harness.cleanup();
   }
 });
 
+// Guard: this already passed before the change; it keeps a same-model Steer joining the turn.
 it("steers a row queued for the running model without stopping the turn", async () => {
   const running = { harness: "codex" as const, model: "running", modelSettings: {} };
   const submit = vi.fn<Submit>(() => true);
-  const stop = vi.fn();
-  const harness = await queueHarness(
-    "active",
-    true,
-    submit,
-    {
-      runningModelTarget: running,
-      queuedMessages: [{ id: "head", text: "Saved task", attachments: [], modelTarget: running }],
-    },
-    stop,
-  );
+  const harness = await queueHarness("active", true, submit, {
+    runningModelTarget: running,
+    queuedMessages: [{ id: "head", text: "Saved task", attachments: [], modelTarget: running }],
+  });
   try {
     await act(async () => {
       expect(await harness.actions.onSteerQueuedMessage(harness.id, "head")).toBe(true);
     });
-    expect(stop).not.toHaveBeenCalled();
     expect(submit).toHaveBeenCalledOnce();
   } finally {
     await harness.cleanup();
   }
+});
+
+it("never auto-steers a head queued for another model or provider into a background-only turn", () => {
+  const running = { harness: "codex" as const, model: "running", modelSettings: {} };
+  const session = {
+    ...newSession("codex", "/fake"),
+    busy: true,
+    backgroundTasks: ["build"],
+    backgroundAgents: 0,
+    runningModelTarget: running,
+    queueStatus: "active" as const,
+  };
+  const head = (modelTarget: NonNullable<Session["runningModelTarget"]>) => ({
+    ...session,
+    queuedMessages: [{ id: "head", text: "x", attachments: [], modelTarget }],
+  });
+  expect(autoSendMode(head(running), [head(running)])).toBe("steer");
+  for (const target of [
+    { ...running, model: "saved" },
+    { ...running, harness: "claude" as const },
+  ])
+    expect(autoSendMode(head(target), [head(target)])).toBeUndefined();
 });
 
 it("resumes a busy queue without submitting an extra continue turn", async () => {
@@ -377,7 +414,6 @@ it.each([QueueNotReadyError, QueueDeferredError])(
         onSubmit: submit,
         enqueueHarnessEvent: enqueue,
         flushHarnessEvents: vi.fn(),
-        onStopRef: { current: () => undefined },
       });
       return null;
     }

@@ -70,6 +70,7 @@ import {
   requestRemoteStop,
   subscribeRemoteStopping,
 } from "../model/remoteTurnStop";
+import { questionReplyText, savedRunRequest } from "../model/savedRunRequest";
 import { RemoteOutboxNotice } from "./RemoteOutboxNotice";
 import { RemoteDataStatus } from "./RemoteDataStatus";
 import type { RemoteDataState } from "../model/remoteDataState";
@@ -188,7 +189,7 @@ import {
   usageLimitAfterTargetChange,
 } from "../../sessions/public/inFlight";
 import { consumeOperatorCommand } from "../../sessions/public/operatorCommand";
-import { sameQueuedModelTarget } from "../../sessions/public/messageQueue";
+import { queuedRowWaitsForTurn, sameQueuedModelTarget } from "../../sessions/public/messageQueue";
 import {
   canEnqueueRemoteMessage,
   nextRemoteQueuedMessage,
@@ -935,8 +936,9 @@ function ConnectedRemoteSession({
     request: (method, params) => ownerRequest(method, params),
   });
   const followUpGeneration = useRef(0);
-  // A queued row the owner steered that needs another model: it is sent alone, after the
-  // stopped turn ends and the host switched to its saved model. Stop forgets it.
+  // A queued row the owner sent now while nothing runs, that needs another model: it is sent
+  // alone once the host switched to its saved model. Stop forgets it. A Steer on such a row during
+  // a turn never sets it: the row waits in the queue.
   const [steeredId, setSteeredId] = useState<string>();
   const remoteCanSteer =
     !!hostSession &&
@@ -3392,6 +3394,41 @@ function ConnectedRemoteSession({
         return "retry";
       }
     }
+    // The Host says it has no receipt. Its own state then tells whether an answer, approval or
+    // Stop can still do anything; a state that cannot be read proves nothing.
+    const current =
+      recovered === null && hostSession && risky && pending.type !== "shell"
+        ? await remoteRequest<HostSession>(
+            machine.id,
+            "sessions.get",
+            { sessionId: hostSession.id },
+            true,
+            true,
+            machine.environmentId,
+          ).catch(() => undefined)
+        : undefined;
+    if (version !== bindingGen.version) return "retry";
+    const savedState = current ? savedRunRequest(pending, current) : "unknown";
+    if (savedState === "over") {
+      await settleDurableRemoteCommand(project.key, machine.environmentId, pending);
+      const next = await readDurableRemoteCommand(
+        project.key,
+        machine.environmentId,
+        sessionId ?? null,
+        shell.id,
+      );
+      if (version !== bindingGen.version) return "settled";
+      setPending(next.command);
+      const unsent = pending.type === "answer" ? questionReplyText(pending.reply) : "";
+      setError(
+        unsent
+          ? t("The question closed before your answer arrived. Your answer: {p0}", { p0: unsent })
+          : "",
+      );
+      return "settled";
+    }
+    // Only a press may send an answer again. Its id is the same, so the Host takes it once.
+    const sendAgain = !automatic && !stopped && savedState === "open";
     if (!recovered && remoteRequestPastRetryLimit(pending.commandId)) {
       setError(remoteOutcomeUnknownMessage());
       return "stop";
@@ -3406,6 +3443,7 @@ function ConnectedRemoteSession({
     }
     if (
       (recovered === null || recovered === undefined) &&
+      !sendAgain &&
       (risky || needsVerification || stopped)
     ) {
       setError(
@@ -3416,7 +3454,7 @@ function ConnectedRemoteSession({
       return "stop";
     }
     const knownNotSent = commandFailureKind(pending.commandId) === "not-sent";
-    if (!recovered && !knownNotSent) {
+    if (!recovered && !knownNotSent && !sendAgain) {
       setError(t("Remote outcome is unknown. Check the target before another run."));
       return automatic && descriptor?.capabilities.includes("commands.status") ? "retry" : "stop";
     }
@@ -4536,7 +4574,12 @@ function ConnectedRemoteSession({
           model: hostSession.model,
           modelSettings: hostSession.modelSettings ?? {},
         });
-      if (!(await queue.prepareSend(!busy || otherModel(retained)))) {
+      // A Steer never stops the turn. A row for another model cannot join it, so it stays queued
+      // in its place, untouched (no pause, no edit closed, no write), and runs on its own model
+      // after the turn through the ordinary queue order.
+      if (busy && otherModel(retained))
+        return { kind: "waiting", message: queuedRowWaitsForTurn() };
+      if (!(await queue.prepareSend(!busy))) {
         // Name why the queue could not be read (a busy Host says so) rather than a bare failure.
         const reason = queue.currentError();
         throw new Error(
@@ -4550,11 +4593,10 @@ function ConnectedRemoteSession({
       if (generation !== followUpGeneration.current || !alive.current) return false;
       const message = queue.current().messages.find((entry) => entry.id === id);
       if (!message) return false;
-      // Another model cannot join the running turn: stop it, then the drain switches the
-      // host to the row's saved model and sends only this row, as Steer does locally.
+      // Nothing runs, so the row is sent now on its own model: the drain switches the host to the
+      // row's saved model and sends only this row, as Send does locally.
       if (otherModel(message)) {
-        if (busy) await stopTurnAsync();
-        if (!alive.current) return false;
+        if (busy) return { kind: "waiting", message: queuedRowWaitsForTurn() };
         setSteeredId(id);
         return { kind: "waiting" };
       }
@@ -4668,7 +4710,8 @@ function ConnectedRemoteSession({
           />
         )}
         <RemoteOutboxNotice project={project.key} environment={machine.environmentId} />
-        {deletedNotice && closedNotice !== deletedNotice ? (
+        {/* Open tabs stay mounted and share one alert stack, so a hidden one shows nothing in it. */}
+        {visible && deletedNotice && closedNotice !== deletedNotice ? (
           <Toast
             tone="info"
             durationMs={null}
@@ -4676,7 +4719,11 @@ function ConnectedRemoteSession({
             onDismiss={() => setClosedNotice(deletedNotice)}
           />
         ) : null}
-        {!remoteDeleted && notice && !noticeHandledByConnection && closedNotice !== noticeKey ? (
+        {visible &&
+        !remoteDeleted &&
+        notice &&
+        !noticeHandledByConnection &&
+        closedNotice !== noticeKey ? (
           // The shared alert stack (top center for warnings and errors). Closing it only hides
           // it: sending stays held, and the same problem shows again once it changes.
           <Toast

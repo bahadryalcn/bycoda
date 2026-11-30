@@ -2,6 +2,9 @@ import { stringField } from "./claudeProtocol";
 
 type PendingState = "written" | "queued";
 
+/** Terminal states that mean the CLI never read the message. */
+const DROPPED_STATES = new Set(["cancelled", "discarded", "refused"]);
+
 /**
  * Follows the stdin user messages written into a running Claude query (Steer).
  *
@@ -20,6 +23,16 @@ export class ClaudeCommandLedger {
   private readonly unstarted = new Map<string, PendingState>();
   /** Steers left unstarted by Stop; each runs as its own query, so it is interrupted when it starts. */
   private readonly stopOnStart = new Set<string>();
+
+  /** Steers the CLI ended unread since the last `takeDropped`. */
+  private droppedCount = 0;
+
+  /** How many unread Steers were dropped since the last call; resets the count. */
+  takeDropped(): number {
+    const count = this.droppedCount;
+    this.droppedCount = 0;
+    return count;
+  }
 
   /** True once this process has reported a command lifecycle. */
   get tracksCommands(): boolean {
@@ -66,7 +79,9 @@ export class ClaudeCommandLedger {
       if (this.unstarted.has(uuid)) this.unstarted.set(uuid, "queued");
       return undefined;
     }
-    this.unstarted.delete(uuid);
+    // A Steer the CLI ends before it ever started was never read. Stop clears `unstarted` first,
+    // so a drop that Stop caused is not counted.
+    if (this.unstarted.delete(uuid) && DROPPED_STATES.has(state)) this.droppedCount += 1;
     if (state === "started") return this.stopOnStart.has(uuid) ? "interrupt" : undefined;
     this.stopOnStart.delete(uuid);
     return undefined;

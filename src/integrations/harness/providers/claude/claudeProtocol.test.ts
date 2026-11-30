@@ -1081,7 +1081,23 @@ describe("subagent messages", () => {
       taskType: "local_agent",
       backgrounded: true,
       ambient: false,
+      nested: false,
     });
+    // A subagent spawned from inside another one reports a depth above 1.
+    for (const [depth, nested] of [
+      [1, false],
+      [2, true],
+      [undefined, false],
+    ] as const)
+      expect(
+        parseTaskStarted({
+          type: "system",
+          subtype: "task_started",
+          task_id: "t2",
+          task_type: "local_agent",
+          spawn_depth: depth,
+        })?.nested,
+      ).toBe(nested);
     expect(
       parseTaskProgress({
         type: "system",

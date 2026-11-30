@@ -40,14 +40,7 @@ import type { QueueAction } from "../model/queueAction";
 import type { Attachment } from "../model/session";
 import "./chat-controls.css";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
-import {
-  GripVertical,
-  Pause,
-  Pencil,
-  Play,
-  Trash2,
-  ArrowLeftRight,
-} from "../../../shared/ui/icons";
+import { GripVertical, Pause, Pencil, Play, Trash2 } from "../../../shared/ui/icons";
 import {
   useEffect,
   useCallback,
@@ -220,6 +213,14 @@ export function MessageQueue({
     }),
   });
   const activeFeedback = activeQueueFeedback(feedback, status, heldByOtherWindow, messages);
+  // Feedback about one row (a waiting Steer) shows on that row, not again in the summary.
+  const rowNote =
+    activeFeedback &&
+    !activeFeedback.error &&
+    messages.some((row) => row.id === activeFeedback.actionId)
+      ? { id: activeFeedback.actionId, text: activeFeedback.text }
+      : undefined;
+  const summaryFeedback = rowNote ? undefined : activeFeedback;
   useEffect(() => {
     if (!feedback || feedback.error) return;
     const timer = window.setTimeout(() => setFeedback(undefined), 6000);
@@ -235,6 +236,13 @@ export function MessageQueue({
       setFeedback(undefined);
       return runQueueAction(id, action, { actionRef, setPendingAction, setFeedback, t });
     });
+  };
+  // A Steer that cannot join the turn answers that the row waits: say so on that row.
+  const steerRow = async (id: string) => {
+    const result = await onSteer?.(id);
+    if (typeof result === "object" && result?.kind === "waiting" && result.message)
+      setFeedback({ error: false, actionId: id, text: result.message }); // Already translated.
+    return result;
   };
   const trigger = (id: string, action: (() => QueueAction) | undefined) => {
     void perform(id, action).catch((error: unknown) =>
@@ -587,10 +595,10 @@ export function MessageQueue({
             <Text size="inherit" tone="primary" weight="medium" className="shrink-0">
               {t("{p0} queued", { p0: messages.length })}
             </Text>
-            {activeFeedback && !activeFeedback.error ? (
-              <OverflowTooltip label={activeFeedback.text}>
+            {summaryFeedback && !summaryFeedback.error ? (
+              <OverflowTooltip label={summaryFeedback.text}>
                 <Text size="inherit" tone="inherit" truncate tabIndex={0}>
-                  {activeFeedback.text}
+                  {summaryFeedback.text}
                 </Text>
               </OverflowTooltip>
             ) : waitingOnSubagents ? (
@@ -686,15 +694,11 @@ export function MessageQueue({
                     .join(" · ")
                 : undefined;
             const routeNote =
-              route === "switch"
+              route === "wait"
                 ? t(
-                    "Steer stops the running turn, including its background work, and continues this conversation on the saved provider, as switching provider in the composer does.",
+                    "This message was queued for another model. Steer leaves the running turn alone: the message waits for it to end and runs on its own model.",
                   )
-                : route === "restart"
-                  ? t(
-                      "Steer stops the running turn, including its background work, and starts this message as a new turn with its saved model.",
-                    )
-                  : undefined;
+                : undefined;
             const files = message.attachments.length;
             const { text, citations } = extractChatCitations(message.text);
             const label =
@@ -772,6 +776,16 @@ export function MessageQueue({
                       {t("Steers when ready")}
                     </Text>
                   ) : null}
+                  {rowNote?.id === message.id ? (
+                    <Text
+                      size="micro"
+                      tone="secondary"
+                      className="block [overflow-wrap:anywhere]"
+                      data-queue-feedback={message.id}
+                    >
+                      {rowNote.text}
+                    </Text>
+                  ) : null}
                   {attachmentGone ? (
                     <Text
                       size="inherit"
@@ -797,15 +811,7 @@ export function MessageQueue({
                         </Text>
                       </OverflowTooltip>
                       {routeNote ? (
-                        <InfoTooltip
-                          label={
-                            route === "switch"
-                              ? t("Steer switches provider")
-                              : t("Steer restarts with this model")
-                          }
-                          icon={<ArrowLeftRight className="icon-sm" aria-hidden="true" />}
-                          className="shrink-0"
-                        >
+                        <InfoTooltip label={t("Steer waits for the turn")} className="shrink-0">
                           {routeNote}
                         </InfoTooltip>
                       ) : null}
@@ -863,7 +869,7 @@ export function MessageQueue({
                       }
                       loadingLabel={t("Sending…")}
                       onClick={() =>
-                        trigger(message.id, onSteer ? () => onSteer(message.id) : undefined)
+                        trigger(message.id, onSteer ? () => steerRow(message.id) : undefined)
                       }
                       className="shrink-0"
                     >

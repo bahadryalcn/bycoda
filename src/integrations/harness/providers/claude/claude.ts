@@ -147,10 +147,12 @@ import {
   compactionFailedText,
   messageStoppedBeforeSentText,
   savedConversationUnavailableText,
+  steerNotReadText,
   turnFinishedFollowUpText,
 } from "../../core/providerNotices";
 import { t } from "../../../../shared/i18n/core";
 import { agentFallbackCallId, resolveStopTargets, settledTaskStatus } from "./claudeStopTask";
+import { foregroundSubagents, moveAnswered, moveLimit } from "./claudeSubagentMove";
 import { isAgentToolName } from "../../core/preview";
 import { forgetSessionCommands, reportSessionCommands } from "../../core/reportedCommands";
 import { snapshotRemainder } from "../../core/streamText";
@@ -206,7 +208,23 @@ type LiveAgentTask = {
   taskId: string;
   toolUseId?: string;
   description: string;
+  taskType: string;
   backgrounded: boolean;
+  /** Spawned from inside another subagent; a steer never moves it. */
+  nested: boolean;
+  /**
+   * A steer asked Claude to move this subagent to the background and the answer is not in yet.
+   * Its Agent call may return at once with a launch notice or with its real report, so the
+   * result is held until the answer says which (`heldResults`).
+   */
+  moveRequested?: boolean;
+  heldResults?: HeldToolResult[];
+};
+
+type HeldToolResult = {
+  rec: Record<string, unknown>;
+  workflow: ReturnType<typeof workflowReference>;
+  result: ReturnType<typeof toolResultsFromUserMessage>[number];
 };
 
 type BackgroundTask = {
@@ -249,6 +267,12 @@ type Live = {
   /** Server tools (advisor, web search) started and not yet answered, by call id. */
   openServerTools: Set<string>;
   agentTasks: Map<string, LiveAgentTask>;
+  /** Answers to the `background_tasks` requests a steer sent, by control request id. */
+  moveWaiters: Map<string, (payload: Record<string, unknown> | null) => void>;
+  /** Stop was asked: a steer waiting on a move must not write after it. Set before any await. */
+  stopRequested: boolean;
+  /** Wakes a steer that waits on move answers, without settling them (Stop). */
+  releaseMoveWait: (() => void) | null;
   /**
    * Every task Claude still runs for this session, by id: subagents, shells it
    * backgrounded, monitors. Each one ends in a notification that wakes Claude
@@ -385,6 +409,7 @@ export async function sendClaudeTurn(input: SendTurnInput): Promise<void> {
           live.onEvent = input.onEvent;
           live.runtimeMode = input.runtimeMode;
           live.cancelled = false;
+          live.stopRequested = false;
           live.muteUpdates = false;
           try {
             await runTurn(live, input, writer);
@@ -441,6 +466,7 @@ export async function compactClaudeContext(input: CompactContextInput): Promise<
           live.onEvent = input.onEvent;
           live.runtimeMode = input.runtimeMode;
           live.cancelled = false;
+          live.stopRequested = false;
           live.muteUpdates = false;
           live.manualCompaction = true;
           live.compactionConfirmed = false;
@@ -498,13 +524,23 @@ export async function steerClaudeTurn(input: SteerTurnInput): Promise<void> {
     input.nativeControlTurn,
     input.operationContext,
   )();
-  // A turn that ended meanwhile would make this message an untracked query.
-  if (!live.activeTurn || live.cancelled) throw new TurnNotReadyError(notReady);
+  // A subagent still in the foreground would hold the steer until it returns: ask Claude to move
+  // it to the background first (at most `moveLimit.ms` in total, and the steer goes out whatever
+  // the answers). Never a command, a nested task or one already in the background.
+  await moveForegroundSubagents(live, writer);
+  // A turn that ended meanwhile would make this message an untracked query; a Stop that came
+  // during the wait wins, and nothing is written.
+  if (!live.activeTurn || live.cancelled || live.stopRequested)
+    throw new TurnNotReadyError(notReady);
+  if (!ownsOperation(input.operationContext, live.handle, live.operation))
+    throw new TurnNotReadyError("Provider operation replaced before steer");
   const { text, attachments } = input;
   const message = buildClaudeUserMessage({
     text,
     attachments,
     effort: input.modelSettings?.effort,
+    // Never "now": it makes Claude Code cancel the tool calls in flight. A steer waits behind them.
+    priority: "next",
   });
   if ((message.message as { content: unknown[] }).content.length === 0) return;
   const uuid = crypto.randomUUID();
@@ -585,6 +621,9 @@ export async function cancelClaudeTurn(
     return;
   }
   if (!live) return;
+  // Before any await: a steer that waits for a subagent move must not write after this.
+  live.stopRequested = true;
+  live.releaseMoveWait?.();
   const backgroundTaskIds = [...live.backgroundTasks.keys()];
   const writer = context
     ? await captureByteTurnWriter(live.handle, context.nativeControlTurn, context, "control")()
@@ -873,6 +912,9 @@ function newLiveState(input: {
     toolsById: new Map(),
     openServerTools: new Set(),
     agentTasks: new Map(),
+    moveWaiters: new Map(),
+    stopRequested: false,
+    releaseMoveWait: null,
     backgroundTasks: new Map(),
     backgroundRows: new Map(),
     outputWatches: new Map(),
@@ -1256,6 +1298,12 @@ function handleLine(sessionId: string, live: Live, line: string): void {
     const interrupt = buildControlRequest(nextControlId(live), { subtype: "interrupt" });
     void writeJson(live, interrupt).catch(() => undefined); // The fence stays held either way.
   }
+  // The CLI ended a steer it never read (cancelled, discarded or refused). Tell the owner once
+  // and let a turn that was only waiting for it finish; the message is not written again.
+  if (live.commands.takeDropped() > 0) {
+    live.onEvent({ type: "status", text: steerNotReadText() });
+    maybeFinishTurn(live);
+  }
 
   if (type === "result" && !isSubagentMessage(rec) && !isReplayedTaskNotificationResult(rec)) {
     const resultSession = sessionIdFromMessage(rec);
@@ -1314,6 +1362,7 @@ function handleLine(sessionId: string, live: Live, line: string): void {
   if (type === "control_response") {
     markInitialized(live);
     const response = parseControlResponse(rec);
+    if (response) live.moveWaiters.get(response.requestId)?.(response.ok ? response.payload : null);
     if (response && response.requestId === live.contextWindowRequestId) {
       live.contextWindowRequestId = null;
       const model = stringField(response.payload, "model");
@@ -1658,53 +1707,56 @@ function handleUser(live: Live, rec: Record<string, unknown>): void {
   ) {
     watchWorkflow(live, workflow);
   }
-  for (const result of toolResultsFromUserMessage(rec)) {
-    const tool = live.toolsById.get(result.toolUseId);
-    if (!tool) continue;
-    if (workflow?.callId === tool.id && !result.isError) continue;
-    if (tool.name === "Bash") noteCommandOutputPath(live, rec, tool.id, result.text);
-    if (isAgentToolName(tool.name) && isBackgroundedAgentTool(live, tool.id)) {
-      continue;
-    }
+  for (const result of toolResultsFromUserMessage(rec))
+    applyToolResult(live, rec, workflow, result);
+}
+
+function applyToolResult(
+  live: Live,
+  rec: Record<string, unknown>,
+  workflow: ReturnType<typeof workflowReference>,
+  result: ReturnType<typeof toolResultsFromUserMessage>[number],
+): void {
+  const tool = live.toolsById.get(result.toolUseId);
+  if (!tool) return;
+  if (workflow?.callId === tool.id && !result.isError) return;
+  if (tool.name === "Bash") noteCommandOutputPath(live, rec, tool.id, result.text);
+  if (isAgentToolName(tool.name) && holdAgentToolResult(live, tool.id, { rec, workflow, result }))
+    return;
+  live.onEvent({
+    type: "tool.updated",
+    callId: tool.id,
+    title: tool.title,
+    kind: toolKindFromName(tool.name),
+    status: result.isError ? (live.stoppedCalls.has(tool.id) ? "stopped" : "failed") : "completed",
+    detail: result.text || undefined,
+    preview: previewFromTool(tool.name, tool.input, result.text),
+  });
+  if (
+    !result.isError &&
+    applyClaudeTaskTool(live.claudeTasks, tool.name, tool.input, result.text)
+  ) {
     live.onEvent({
-      type: "tool.updated",
-      callId: tool.id,
-      title: tool.title,
-      kind: toolKindFromName(tool.name),
-      status: result.isError
-        ? live.stoppedCalls.has(tool.id)
-          ? "stopped"
-          : "failed"
-        : "completed",
-      detail: result.text || undefined,
-      preview: previewFromTool(tool.name, tool.input, result.text),
+      type: "tasks.updated",
+      key: CLAUDE_TASKS_KEY,
+      // The map is the source of truth, so a TaskUpdate subject is a rename.
+      authoritative: true,
+      providerSessionId: live.claudeSessionId,
+      items: [...live.claudeTasks.values()],
     });
-    if (
-      !result.isError &&
-      applyClaudeTaskTool(live.claudeTasks, tool.name, tool.input, result.text)
-    ) {
-      live.onEvent({
-        type: "tasks.updated",
-        key: CLAUDE_TASKS_KEY,
-        // The map is the source of truth, so a TaskUpdate subject is a rename.
-        authoritative: true,
-        providerSessionId: live.claudeSessionId,
-        items: [...live.claudeTasks.values()],
-      });
-    }
-    // What a subagent hands back is the last thing it said, so it closes out
-    // that agent's own trail rather than sitting on the parent row as detail.
-    if (isAgentToolName(tool.name) && result.text.trim() && !result.isError) {
-      live.onEvent({
-        type: "agent.step",
-        callId: tool.id,
-        stepId: `${tool.id}:report`,
-        kind: "message",
-        text: result.text,
-      });
-    }
-    if (isAgentToolName(tool.name)) settleInlineAgentTask(live, tool.id);
   }
+  // What a subagent hands back is the last thing it said, so it closes out
+  // that agent's own trail rather than sitting on the parent row as detail.
+  if (isAgentToolName(tool.name) && result.text.trim() && !result.isError) {
+    live.onEvent({
+      type: "agent.step",
+      callId: tool.id,
+      stepId: `${tool.id}:report`,
+      kind: "message",
+      text: result.text,
+    });
+  }
+  if (isAgentToolName(tool.name)) settleInlineAgentTask(live, tool.id);
 }
 
 function watchWorkflow(live: Live, reference: ClaudeWorkflowReference): void {
@@ -2074,7 +2126,9 @@ function handleAgentLifecycle(live: Live, rec: Record<string, unknown>): boolean
       taskId: started.taskId,
       toolUseId: started.toolUseId,
       description: started.description,
+      taskType: started.taskType,
       backgrounded: started.backgrounded,
+      nested: started.nested,
     });
     upsertAgentTool(live, started.toolUseId, started.description, "in_progress");
     return true;
@@ -2165,6 +2219,8 @@ function handleAgentLifecycle(live: Live, rec: Record<string, unknown>): boolean
       taskId: row.taskId,
       toolUseId,
       description: row.description,
+      taskType: row.taskType,
+      nested: false, // The list does not say; a task already in the list is background anyway.
       backgrounded: true,
     });
     upsertAgentTool(live, toolUseId, row.description, "in_progress");
@@ -2343,11 +2399,84 @@ function noteSubagentResults(live: Live, rec: Record<string, unknown>): void {
   }
 }
 
-function isBackgroundedAgentTool(live: Live, toolUseId: string): boolean {
+/**
+ * A backgrounded subagent's Agent call returns a launch notice, not its report: the card stays
+ * open until the task ends. While a steer's move request for it is unanswered the result is held,
+ * since it is either that notice or the real report; `settleMove` decides which.
+ */
+function holdAgentToolResult(live: Live, toolUseId: string, held: HeldToolResult): boolean {
   for (const task of live.agentTasks.values()) {
-    if (task.toolUseId === toolUseId && task.backgrounded) return true;
+    if (task.toolUseId !== toolUseId) continue;
+    if (task.backgrounded) return true;
+    if (task.moveRequested) {
+      (task.heldResults ??= []).push(held);
+      return true;
+    }
   }
   return false;
+}
+
+/** The answer to a move request (`null`: it failed, was refused or was given up on). */
+function settleMove(
+  live: Live,
+  task: LiveAgentTask,
+  payload: Record<string, unknown> | null,
+): void {
+  task.moveRequested = false;
+  const held = task.heldResults ?? [];
+  task.heldResults = undefined;
+  if (payload && moveAnswered(payload)) {
+    // Moved: what was held is the launch notice, which never closes the card.
+    task.backgrounded = true;
+    return;
+  }
+  // Not moved: the subagent still runs in the foreground and what was held is its real report.
+  if (live.agentTasks.get(task.taskId) !== task) return;
+  for (const entry of held) applyToolResult(live, entry.rec, entry.workflow, entry.result);
+}
+
+/**
+ * Asks Claude to move every running top-level foreground subagent to the background, so a steer
+ * is read at its next step instead of after they return. Waits at most `moveLimit.ms` in total;
+ * whatever failed, timed out or was not answered, the steer is still written. Returns early when
+ * Stop is asked, and the caller then writes nothing.
+ */
+async function moveForegroundSubagents(live: Live, writer: ByteTurnWriter): Promise<void> {
+  const targets = foregroundSubagents(live.agentTasks.values());
+  if (targets.length === 0) return;
+  const answers: Promise<void>[] = [];
+  const stopped = new Promise<void>((resolve) => {
+    live.releaseMoveWait = resolve;
+  });
+  for (const task of targets) {
+    if (live.stopRequested || live.cancelled || !live.activeTurn) break;
+    const requestId = nextControlId(live);
+    task.moveRequested = true;
+    const answered = new Promise<void>((resolve) => {
+      live.moveWaiters.set(requestId, (payload) => {
+        live.moveWaiters.delete(requestId);
+        settleMove(live, task, payload);
+        resolve();
+      });
+    });
+    answers.push(answered);
+    await writeJson(
+      live,
+      buildControlRequest(requestId, { subtype: "background_tasks", tool_use_id: task.toolUseId }),
+      writer,
+    ).catch(() => live.moveWaiters.get(requestId)?.(null));
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, moveLimit.ms);
+  });
+  if (live.stopRequested) live.releaseMoveWait?.();
+  await Promise.race([Promise.all(answers), limit, stopped]);
+  clearTimeout(timer);
+  live.releaseMoveWait = null;
+  if (live.stopRequested) return;
+  // Past the limit the subagent counts as a foreground one again; a late answer still moves it.
+  for (const task of targets) if (task.moveRequested) settleMove(live, task, null);
 }
 
 /** The latest Agent call with this description that no task has claimed yet. */
