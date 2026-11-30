@@ -8,7 +8,7 @@ import { attachmentPresentation, formatAttachmentSize } from "../model/attachmen
 import { cachedUserLinkRanges, type UserLink } from "../model/linkPreview";
 import { mcpTagParts } from "../model/mcpPicker";
 import { splitCitationTokens } from "../model/citationTokens";
-import { fileCommentLabel } from "../model/chatCitation";
+import { chipCitationLabel, isChipCitation } from "../model/chatCitation";
 import { scopedMentionRanges } from "../model/composerMentionScopes";
 import type { InlineReference, InlineReferenceContext } from "./composerInlineReferences";
 
@@ -210,12 +210,13 @@ function scanLines(
     if ("token" in part) {
       const end = start + part.token.length;
       const citation = context.citationSources?.[part.index];
+      const chip = citation && isChipCitation(citation) ? citation : undefined;
       found[QUOTE]!.push({
         start,
         end,
-        kind: citation?.file ? "file-comment" : "quote",
-        value: citation?.file ? citation.id : part.token,
-        label: citation?.file ? fileCommentLabel(citation.file) : part.token.slice(1, -1),
+        kind: chip?.terminal ? "terminal" : chip ? "file-comment" : "quote",
+        value: chip ? chip.id : part.token,
+        label: chip ? chipCitationLabel(chip) : part.token.slice(1, -1),
       });
       start = end;
     } else start += part.text.length;

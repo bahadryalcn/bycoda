@@ -1,0 +1,28 @@
+.source {
+  min-inline-size: 0;
+  max-inline-size: 28rem;
+}
+.pill {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+/* Same shape as the other reference pills; the command gives way before the exit. */
+.token {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding: 0 4px;
+}
+.icon {
+  flex-shrink: 0;
+  inline-size: 13px;
+  block-size: 13px;
+}
+.command {
+  min-inline-size: 0;
+}
+.exit {
+  flex-shrink: 0;
+}

@@ -47,6 +47,20 @@ const quote: ComposerCitation = {
   comment: "",
 };
 
+const result: ComposerCitation = {
+  version: 1,
+  id: "t1",
+  text: "1 failed",
+  comment: "",
+  terminal: {
+    command: "pnpm test",
+    cwd: "/work/shop",
+    shell: "bash",
+    exitCode: 1,
+    truncated: false,
+  },
+};
+
 async function open(text: string, citations: ComposerCitation[]) {
   const onSave = vi.fn();
   await act(async () =>
@@ -101,6 +115,17 @@ describe("QueuedMessageEditDialog file comments", () => {
     await userEdit(field, "fix  please");
     await save();
     expect(onSave).toHaveBeenCalledWith("fix  please", []);
+  });
+
+  it("keeps a terminal result through an edit and drops it with its last token", async () => {
+    const { field, save, onSave } = await open("why [quote1]", [result]);
+    expect(document.body.textContent).toContain("pnpm test");
+    await userEdit(field, "why [quote1] now");
+    await save();
+    expect(onSave).toHaveBeenLastCalledWith(withChatCitations("why [quote1] now", [result]), []);
+    await userEdit(field, "why now");
+    await save();
+    expect(onSave).toHaveBeenLastCalledWith("why now", []);
   });
 
   it("renumbers the remaining tokens when a comment is dropped", async () => {

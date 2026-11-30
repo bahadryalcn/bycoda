@@ -42,6 +42,14 @@ Owner decision, 2026-11-28, file comment chips in the composer, source: owner ch
 
 Recorded decision: a file comment shows its row above the draft and its chip in the text at the same time. A user edit (Backspace, Delete, cut, undo) that removes a file comment's last chip removes the comment and renumbers the remaining tokens; a comment that had no chip before the edit stays. Copy and cut put the tokens and their snapshots on the clipboard (`application/x-bycoda-citations`), and paste appends them as new citations with fresh ids. Message quotes keep the earlier rule: deleting their token keeps the quote, and copy/cut leave them on the native clipboard. Programmatic draft replacement never removes a citation. Known limit: undo after a chip deletion restores the token text but not its comment.
 
+## Terminal results are blocks, not raw text
+
+Owner decision, 2026-12-01, code-run results in the chat, source: owner chat, with a screenshot of the raw JSON in the composer:
+
+> bu çıktıda chatte bu şekilde gözüküyor bunun yerine blok olarak gözükmesi gerekiyor skill gibi yada resim dosya gibi ... kullanıcı terminal çıktısına tıklarsa dialog açıp detayını gösterelim tekrar ve copy de koyalım.
+
+Recorded decision: the result of a chat code block is a citation (`TerminalCitation`), so it uses the same draft, queue, send and clipboard paths as quotes. It follows the file comment rules above (`isChipCitation`): a row and a chip in the draft, and a user edit that removes its last chip removes it. A sent message shows it once, as a chip where the text names it and otherwise as a block. Every form opens the read-only `CodeRunResultDialog` with Copy. `projectChatCitationsForProvider` sends the command, folder, shell, exit code and bounded output as data. A malformed result stays ordinary text.
+
 ## Delivery notice as a dismissible pane card
 
 Owner decision, 2026-11-18, queued-message delivery status, source: owner chat:

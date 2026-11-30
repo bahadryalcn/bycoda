@@ -3,6 +3,7 @@ import { useT } from "../../../shared/i18n";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { Button } from "../../../shared/ui/Button";
 import { Checkbox } from "../../../shared/ui/Checkbox";
+import { CopyButton } from "../../../shared/ui/CopyButton";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { StatusBadge, type BadgeStatus } from "../../../shared/ui/Badge";
 import { LiveText } from "../../../shared/ui/LiveText";
@@ -10,16 +11,19 @@ import { lazySurface } from "../../../shared/ui/lazySurface";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
 import { Surface } from "../../../shared/ui/Surface";
+import { Text } from "../../../shared/ui/Text";
 import { reportFailure } from "../../../shared/ui/reportFailure";
 import { useGracedFailure } from "../../connections/public/transientFailure";
 import { stripAnsi } from "../../../shared/lib/ansi";
-import {
-  CODE_POLL_BASE_MS,
-  codeTerminalPollDelay,
-  terminalResultMessage,
-} from "../model/codeTerminal";
+import { CODE_POLL_BASE_MS, codeRunResult, codeTerminalPollDelay } from "../model/codeTerminal";
 import { loadCodeRunReport } from "../model/codeRunReport";
 import type { RemoteCodeRun } from "../runtime/codeTerminalController";
+import {
+  CodeRunCommand,
+  CodeRunOutput,
+  CodeRunTruncated,
+  codeRunExitStatus,
+} from "./CodeRunResult";
 
 const TerminalView = lazySurface(async () => ({
   default: (await import("./TerminalView")).TerminalView,
@@ -70,16 +74,8 @@ function CodeTerminalPresentation({
     reportSent.current = true;
     setReporting(true);
     setReportError(undefined);
-    const message = terminalResultMessage(
-      options.command,
-      options.cwd,
-      finished.shell,
-      finished.output,
-      finished.exitCode,
-      finished.truncated,
-    );
     void Promise.resolve()
-      .then(() => onReport(message))
+      .then(() => onReport(codeRunResult(options, finished)))
       .then((accepted) => {
         if (accepted === false) throw new Error(t("Could not add result to chat. Try again."));
         setReported(true);
@@ -153,11 +149,7 @@ function CodeTerminalPresentation({
       ? "running"
       : notStarted
         ? "failed"
-        : unknownStatus
-          ? "warning"
-          : state.exitCode === 0
-            ? "done"
-            : "failed";
+        : codeRunExitStatus(unknownStatus ? null : state.exitCode);
   const status = actionFailure.pending
     ? t("Loading…")
     : notStarted
@@ -219,6 +211,19 @@ function CodeTerminalPresentation({
         {t("Add result to chat")}
       </Button>
     ) : null;
+  const output = stripAnsi(state.output);
+  const terminal =
+    options.native && state.profile ? (
+      <TerminalView
+        id={state.id}
+        cwd={options.cwd}
+        profile={state.profile}
+        active
+        canStart={options.isCurrent}
+        dockToolbarTarget={dockToolbarTarget}
+      />
+    ) : null;
+  const reading = readFailure.pending || actionFailure.pending || undefined;
   const content = (
     <div
       className={
@@ -228,9 +233,14 @@ function CodeTerminalPresentation({
       }
     >
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <StatusBadge status={statusKind}>
-          <LiveText text={status} />
-        </StatusBadge>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <StatusBadge status={statusKind}>
+            <LiveText text={status} />
+          </StatusBadge>
+          <Text size="caption" tone="secondary">
+            {state.shell}
+          </Text>
+        </div>
         {onReport && !exited ? (
           <Checkbox
             label={t("Add result to chat when finished")}
@@ -244,40 +254,48 @@ function CodeTerminalPresentation({
         ) : null}
         {onClose ? null : (
           <div className="flex items-center gap-2">
+            {output ? (
+              <CopyButton
+                iconOnly
+                size="sm"
+                label={t("Copy output")}
+                text={output}
+                resetKeys={[state.id]}
+              />
+            ) : null}
             {addResult}
             {stop}
           </div>
         )}
       </div>
-      <OutputBlock frame="filled" scroll className="max-h-32">
-        {options.command}
-      </OutputBlock>
-      <Surface
-        variant="card"
-        padding="none"
-        className={
-          onClose ? "h-80 min-w-0 overflow-hidden" : "min-h-12 min-w-0 flex-1 overflow-hidden"
-        }
-      >
-        {options.native && state.profile ? (
-          <TerminalView
-            id={state.id}
-            cwd={options.cwd}
-            profile={state.profile}
-            active
-            canStart={options.isCurrent}
-            dockToolbarTarget={dockToolbarTarget}
-          />
-        ) : (
-          <OutputBlock
-            scroll
-            className="h-full p-3"
-            aria-busy={readFailure.pending || actionFailure.pending || undefined}
-          >
-            {stripAnsi(state.output)}
-          </OutputBlock>
-        )}
-      </Surface>
+      {onClose ? (
+        <CodeRunCommand command={options.command} />
+      ) : (
+        <OutputBlock frame="filled" scroll className="max-h-32">
+          {options.command}
+        </OutputBlock>
+      )}
+      {onClose && !terminal ? (
+        <CodeRunOutput
+          output={output}
+          empty={working ? t("Waiting for output…") : t("No output.")}
+          busy={reading}
+        />
+      ) : (
+        <Surface
+          variant="card"
+          padding="none"
+          className={
+            onClose ? "h-80 min-w-0 overflow-hidden" : "min-h-12 min-w-0 flex-1 overflow-hidden"
+          }
+        >
+          {terminal ?? (
+            <OutputBlock scroll className="h-full p-3" aria-busy={reading}>
+              {output}
+            </OutputBlock>
+          )}
+        </Surface>
+      )}
       {state.error ? (
         <InlineError details={state.error}>
           {notStarted ? t("Could not run the command.") : t("Could not confirm command status.")}
@@ -294,11 +312,7 @@ function CodeTerminalPresentation({
           {t("Could not add result to chat. Try again.")}
         </InlineError>
       ) : null}
-      {state.truncated ? (
-        <InlineMessage tone="warning">
-          {t("Only the latest terminal output is included.")}
-        </InlineMessage>
-      ) : null}
+      {state.truncated ? <CodeRunTruncated /> : null}
       {reported ? (
         <InlineMessage tone="success">
           {t("Result added to chat. Review and send when ready.")}

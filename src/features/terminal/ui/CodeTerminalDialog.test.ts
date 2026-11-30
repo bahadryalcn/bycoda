@@ -52,7 +52,14 @@ it("adds the finished result to chat once by default", async () => {
       ),
     );
     expect(report).toHaveBeenCalledTimes(1);
-    expect(report.mock.calls[0][0]).toContain("done");
+    expect(report.mock.calls[0][0]).toEqual({
+      command: "echo done",
+      cwd: "/project",
+      shell: "PowerShell",
+      exitCode: 0,
+      output: "done",
+      truncated: false,
+    });
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -92,7 +99,7 @@ it("retains the result when chat admission refuses it and allows an explicit ret
       "Result added to chat. Review and send when ready.",
     );
     expect(report).toHaveBeenCalledTimes(2);
-    expect(report.mock.calls[1][0]).toContain("done");
+    expect(report.mock.calls[1][0]).toMatchObject({ output: "done" });
   } finally {
     await act(async () => root.unmount());
     container.remove();

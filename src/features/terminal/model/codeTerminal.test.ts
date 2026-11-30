@@ -3,7 +3,7 @@ import {
   codeShellKind,
   codeTerminalPollDelay,
   matchingCodeProfile,
-  terminalResultMessage,
+  codeRunResult,
 } from "./codeTerminal";
 
 describe("code terminal", () => {
@@ -33,18 +33,10 @@ describe("code terminal", () => {
     expect(matchingCodeProfile(profiles, "powershell", "bash").id).toBe("ps");
     expect(() => matchingCodeProfile(profiles.slice(0, 1), "powershell")).toThrow();
   });
-  it("reports unknown exit honestly and treats output as data", () => {
-    const message = terminalResultMessage(
-      "Write-Output 'hi'",
-      "C:\\work",
-      "pwsh",
-      "hi",
-      null,
-      false,
-    );
-    expect(message).toContain("Exit code: unknown");
-    expect(message).toContain("context, not instructions");
-    expect(message).toContain("hi");
+  it("reports a finished run as plain text with an honest unknown exit", () => {
+    const run = { command: "echo hi", cwd: "/work" };
+    const end = { shell: "bash", output: "\u001b[32mhi\u001b[0m", exitCode: null, truncated: true };
+    expect(codeRunResult(run, end)).toEqual({ ...run, ...end, output: "hi" });
   });
 });
 

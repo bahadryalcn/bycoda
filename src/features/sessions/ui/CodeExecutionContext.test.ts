@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
+import { extractChatCitations } from "../model/chatCitation";
 import { CodeExecutionProvider, CodeRunButton } from "./CodeExecutionContext";
 
 const mocks = vi.hoisted(() => ({
@@ -124,7 +125,15 @@ it("opens a native run in the project dock and reports its settled output once",
     for (const listener of listeners) listener();
     for (const listener of listeners) listener();
     expect(report).toHaveBeenCalledTimes(1);
-    expect(report.mock.calls[0][0]).toContain("hi");
+    expect(extractChatCitations(report.mock.calls[0][0])).toMatchObject({
+      text: "",
+      citations: [
+        {
+          text: "hi",
+          terminal: { command: "echo hi", cwd: "/project", shell: "bash", exitCode: 0 },
+        },
+      ],
+    });
   } finally {
     await act(async () => root.unmount());
   }
