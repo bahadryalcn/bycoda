@@ -213,11 +213,7 @@ import {
 } from "../model/remoteFailure";
 import { errorText } from "../../../shared/lib/errors";
 import { blockingUsageBudgets } from "../../usage/public/sendBudgetGate";
-import {
-  gateSendBudget,
-  keepUnsentAsDraft,
-  type SendBudgetVerdict,
-} from "../model/sendBudgetGate";
+import { gateSendBudget, keepUnsentAsDraft, type SendBudgetVerdict } from "../model/sendBudgetGate";
 import { useGracedFailure } from "../model/transientFailure";
 import { isQueueRecordPending } from "../model/remoteQueueReadFailure";
 import {
@@ -3087,18 +3083,18 @@ function ConnectedRemoteSession({
   ) => {
     const version = bindingGen.version;
     const isCurrent = () =>
-      alive.current && version === bindingGen.version && generation === submissionGeneration.current;
+      alive.current &&
+      version === bindingGen.version &&
+      generation === submissionGeneration.current;
     const verdict = await gateSendBudget({
       target: budgetTarget(),
       matching,
       current: () => budgetTargetRef.current(),
       isCurrent,
-    }).catch(
-      (): SendBudgetVerdict => ({
-        kind: "blocked",
-        reason: t("Session changed while checking its usage budget. Try again."),
-      }),
-    );
+    }).catch((): SendBudgetVerdict => ({
+      kind: "blocked",
+      reason: t("Session changed while checking its usage budget. Try again."),
+    }));
     if (verdict.kind === "stale") {
       if (!alive.current && !queuedId) keepUnsentAsDraft(shell.id, turn);
       onAcceptance?.(false);

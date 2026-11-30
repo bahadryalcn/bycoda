@@ -214,7 +214,12 @@ it("uses Codex advertised reasoning and service tier for PR generation", async (
       },
       { context: async () => range, authorize, run },
     ),
-  ).resolves.toEqual({ title: "Fix generation", body: "Description", base: "main", head: "feature" });
+  ).resolves.toEqual({
+    title: "Fix generation",
+    body: "Description",
+    base: "main",
+    head: "feature",
+  });
   expect(run).toHaveBeenCalledWith(
     expect.objectContaining({
       harness: "codex",

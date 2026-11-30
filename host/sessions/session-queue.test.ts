@@ -874,12 +874,23 @@ it("keeps tombstones in a table that gained a removed_at column from an earlier 
 
 it("lists the attachment ids of saved queues without taking a lease", async () => {
   const { queues } = setup();
-  const file = (id: string) => ({ id, name: id, mimeType: "text/plain", kind: "file" as const, size: 1 });
+  const file = (id: string) => ({
+    id,
+    name: id,
+    mimeType: "text/plain",
+    kind: "file" as const,
+    size: 1,
+  });
   const withFiles = (id: string, ...ids: string[]) => ({
     ...message(id),
     attachments: ids.map(file),
   });
-  await queues.change("a", { messages: [] }, { messages: [withFiles("1", "x", "y"), withFiles("2", "x")] }, "pc");
+  await queues.change(
+    "a",
+    { messages: [] },
+    { messages: [withFiles("1", "x", "y"), withFiles("2", "x")] },
+    "pc",
+  );
   await queues.change("b", { messages: [] }, { messages: [withFiles("3", "z")] }, "pc");
   const before = await queues.get("a");
   expect(await queues.attachmentIds()).toEqual({ a: ["x", "y"], b: ["z"] });

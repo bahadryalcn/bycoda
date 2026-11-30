@@ -38,7 +38,9 @@ export class SessionReminders {
   async list(): Promise<SessionRemindersListResult> {
     await this.ready;
     const rows = await this.store.db
-      .prepare("SELECT session_id, due_at, fired_at FROM session_reminders ORDER BY due_at, session_id")
+      .prepare(
+        "SELECT session_id, due_at, fired_at FROM session_reminders ORDER BY due_at, session_id",
+      )
       .all();
     return { reminders: rows.map(reminderOf), revision: this.version };
   }

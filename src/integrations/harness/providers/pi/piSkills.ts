@@ -36,11 +36,18 @@ export type PiSkillCommand = {
 
 export async function discoverPiSkills(cwd: string): Promise<PiSkillCommand[]> {
   if (providersRunOnHost())
-    return runProviderOperation<PiSkillCommand[]>({ name: "commands.discover", harness: "pi", cwd });
+    return runProviderOperation<PiSkillCommand[]>({
+      name: "commands.discover",
+      harness: "pi",
+      cwd,
+    });
   return piSkillsFromRpcData(await discoverCommands(PI_FLAVOR, cwd, "get_commands"));
 }
 
-export async function discoverOmpCommands(cwd: string, sessionId?: string): Promise<NativeCommand[]> {
+export async function discoverOmpCommands(
+  cwd: string,
+  sessionId?: string,
+): Promise<NativeCommand[]> {
   if (providersRunOnHost())
     return runProviderOperation<NativeCommand[]>({
       name: "commands.discover",

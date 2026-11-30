@@ -157,7 +157,9 @@ describe("local managed cleanup", () => {
     // Pending editor text goes to the Host first, before each of the two requests.
     expect(settleEditorDrafts).toHaveBeenCalledTimes(2);
     expect(
-      vi.mocked(invoke).mock.calls.filter(([command]) => command === "desktop_worktree_terminal_check"),
+      vi
+        .mocked(invoke)
+        .mock.calls.filter(([command]) => command === "desktop_worktree_terminal_check"),
     ).toEqual([
       ["desktop_worktree_terminal_check", { path: plan.path }],
       ["desktop_worktree_terminal_check", { path: plan.path }],
@@ -222,9 +224,7 @@ it("keeps remote cleanup on its owning machine without a local native removal", 
     true,
   );
   expect(
-    vi
-      .mocked(invoke)
-      .mock.calls.some(([command]) => command === "desktop_worktree_terminal_check"),
+    vi.mocked(invoke).mock.calls.some(([command]) => command === "desktop_worktree_terminal_check"),
   ).toBe(false);
   expect(settleEditorDrafts).not.toHaveBeenCalled();
 });

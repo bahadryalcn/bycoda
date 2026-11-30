@@ -384,7 +384,9 @@ it("refuses a managed removal while the Host holds unsaved editor text, at previ
     expectedRevision: s.workspace.revision,
   });
   const blocked = await service.plan(request());
-  expect(blocked.blockers).toEqual(["Save or close unsaved files under this worktree before removing it."]);
+  expect(blocked.blockers).toEqual([
+    "Save or close unsaved files under this worktree before removing it.",
+  ]);
   expect(paths).toEqual([s.workspace.path]);
   await expect(
     service.apply(

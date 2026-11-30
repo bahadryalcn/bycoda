@@ -311,12 +311,16 @@ export class SessionQueues {
       await this.ready;
       const wanted = sessionIds && new Set(sessionIds);
       const queues: Record<string, string[]> = {};
-      for (const row of await this.db.prepare("SELECT session_id, payload FROM session_queues").all()) {
+      for (const row of await this.db
+        .prepare("SELECT session_id, payload FROM session_queues")
+        .all()) {
         const id = String(row.session_id);
         if (wanted && !wanted.has(id)) continue;
         const queue = JSON.parse(String(row.payload)) as SharedQueue;
         queues[id] = [
-          ...new Set(queue.messages.flatMap((message) => message.attachments.map((file) => file.id))),
+          ...new Set(
+            queue.messages.flatMap((message) => message.attachments.map((file) => file.id)),
+          ),
         ];
       }
       return queues;

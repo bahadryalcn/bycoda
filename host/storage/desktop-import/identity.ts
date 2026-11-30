@@ -56,7 +56,11 @@ export async function isImportedNativeIdentity(
 ): Promise<boolean> {
   return database.scope(async () => {
     // A read never creates the table: a Host that imported nothing has none.
-    if (!(await database.prepare("SELECT 1 FROM sqlite_master WHERE name='desktop_native_identities'").get()))
+    if (
+      !(await database
+        .prepare("SELECT 1 FROM sqlite_master WHERE name='desktop_native_identities'")
+        .get())
+    )
       return false;
     return !!(await database
       .prepare(

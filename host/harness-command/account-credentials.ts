@@ -20,11 +20,9 @@ type RemoveArgs = {
 async function disconnectTerminalProfile(provider: string, accountId: string): Promise<void> {
   for (const root of await desktopDataDirs()) {
     const file = join(root, "terminal-profiles.json");
-    const read = await readStateFile(
-      file,
-      (text) => JSON.parse(text) as Record<string, unknown>,
-      { quarantine: false },
-    ).catch(() => undefined);
+    const read = await readStateFile(file, (text) => JSON.parse(text) as Record<string, unknown>, {
+      quarantine: false,
+    }).catch(() => undefined);
     const registry = read?.value;
     const key = `${provider}:${accountId}`;
     if (!registry || !(key in registry)) continue;
@@ -47,7 +45,8 @@ export async function removeProviderAccountCredentials(
 ): Promise<null> {
   const { provider, accountId } = args;
   if (accountId.startsWith(TERMINAL_PREFIX)) {
-    if (args.credentialsOnly) throw new Error("Sign out of linked terminal profiles from the terminal");
+    if (args.credentialsOnly)
+      throw new Error("Sign out of linked terminal profiles from the terminal");
     await disconnectTerminalProfile(provider, accountId);
     return null;
   }

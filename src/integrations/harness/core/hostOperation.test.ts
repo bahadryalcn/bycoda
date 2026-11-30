@@ -33,9 +33,9 @@ describe("runProviderOperation", () => {
         ? { state: "running", progress: [{ kind: "threadId", threadId: "t" }], next: 1 }
         : { state: "done", result: "ok", progress: [], next: 1 };
     };
-    await expect(runProviderOperation(operation, { onProgress: (item) => seen.push(item) })).resolves.toBe(
-      "ok",
-    );
+    await expect(
+      runProviderOperation(operation, { onProgress: (item) => seen.push(item) }),
+    ).resolves.toBe("ok");
     expect(afters).toEqual([0, 1]);
     expect(seen).toEqual([{ kind: "threadId", threadId: "t" }]);
   });
@@ -79,7 +79,12 @@ describe("runProviderOperation", () => {
       answers += 1;
       return answers < 3
         ? { state: "running", progress: [], next: 0 }
-        : { state: "failed", error: { name: "AbortError", message: "Sign-in cancelled" }, progress: [], next: 0 };
+        : {
+            state: "failed",
+            error: { name: "AbortError", message: "Sign-in cancelled" },
+            progress: [],
+            next: 0,
+          };
     };
     const controller = new AbortController();
     const running = runProviderOperation(operation, { signal: controller.signal });
@@ -115,8 +120,8 @@ describe("reviveProviderError", () => {
     const timeout = reviveProviderError({ name: "TimeoutError", message: "slow" });
     expect(timeout).toMatchObject({ name: "TimeoutError", message: "slow" });
     // An unknown login code is not trusted as a typed error.
-    expect(reviveProviderError({ name: "HarnessLoginError", message: "m", code: "other" })).not.toBeInstanceOf(
-      HarnessLoginError,
-    );
+    expect(
+      reviveProviderError({ name: "HarnessLoginError", message: "m", code: "other" }),
+    ).not.toBeInstanceOf(HarnessLoginError);
   });
 });

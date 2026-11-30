@@ -1,4 +1,7 @@
-import type { DesktopImportCounts, DesktopImportState } from "../../../src/shared/model/host-contracts/desktop-import";
+import type {
+  DesktopImportCounts,
+  DesktopImportState,
+} from "../../../src/shared/model/host-contracts/desktop-import";
 import { elapsedSince, monotonicNow } from "../../../src/shared/lib/time/timestamps";
 import type { HostStore } from "../../store";
 import type { SessionQueues } from "../../sessions/session-queue";
@@ -90,10 +93,12 @@ export class DesktopImport {
   close(): Promise<void> {
     this.closed = true;
     clearTimeout(this.timer);
-    return this.running?.then(
-      () => undefined,
-      () => undefined,
-    ) ?? Promise.resolve();
+    return (
+      this.running?.then(
+        () => undefined,
+        () => undefined,
+      ) ?? Promise.resolve()
+    );
   }
 
   private schedule(delayMs: number): void {
@@ -184,7 +189,9 @@ export class DesktopImport {
         };
       }
       if (live.length)
-        this.log(`ignoring ${live.length} in-flight row(s) of a desktop database idle for a long time`);
+        this.log(
+          `ignoring ${live.length} in-flight row(s) of a desktop database idle for a long time`,
+        );
       const identity = readNativeIdentity(db);
       if (identity) await saveNativeIdentity(this.store.db, identity, source);
       const counts = previous ?? emptyCounts();

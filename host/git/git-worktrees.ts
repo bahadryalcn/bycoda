@@ -602,7 +602,9 @@ export async function inspectHostWorktreeRemoval(
   const hasReparsePoints = process.platform === "win32" && links.length > 0;
   // Only dependency junctions (node_modules and the like) can be detached safely before removal;
   // any other link on Windows stays a blocker.
-  const junctions = hasReparsePoints ? links.filter((link) => link.kind === "dependencyJunction") : [];
+  const junctions = hasReparsePoints
+    ? links.filter((link) => link.kind === "dependencyJunction")
+    : [];
   const reparseBlocked = hasReparsePoints && junctions.length !== links.length;
   const files = (await git(["ls-files", "-z", "--cached", "--others", "--exclude-standard"]))
     .split("\0")

@@ -1,6 +1,9 @@
 import { basename, isAbsolute } from "node:path";
 import { parseRemotePath } from "../../src/features/connections/model/remoteProjects";
-import type { HostSession, HostSessionSummary } from "../../src/features/connections/model/protocol";
+import type {
+  HostSession,
+  HostSessionSummary,
+} from "../../src/features/connections/model/protocol";
 import type { Session } from "../../src/features/sessions/model/session";
 import {
   SESSION_IMPORT_MAX_BYTES,

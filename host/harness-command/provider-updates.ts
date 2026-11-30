@@ -120,7 +120,8 @@ function numericVersion(text: string): [number, number, number] {
 }
 
 function compareVersions(a: number[], b: number[]): number {
-  for (let index = 0; index < 3; index += 1) if (a[index] !== b[index]) return a[index]! - b[index]!;
+  for (let index = 0; index < 3; index += 1)
+    if (a[index] !== b[index]) return a[index]! - b[index]!;
   return 0;
 }
 
@@ -240,11 +241,18 @@ export async function runProviderUpdate(input: {
             },
             (error, stdout, stderr) => {
               const failure = error as
-                | (Omit<NodeJS.ErrnoException, "code"> & { code?: string | number; killed?: boolean })
+                | (Omit<NodeJS.ErrnoException, "code"> & {
+                    code?: string | number;
+                    killed?: boolean;
+                  })
                 | null;
-              if (failure && (typeof failure.code !== "number" || failure.killed))
-                reject(failure);
-              else resolve({ code: typeof failure?.code === "number" ? failure.code : 0, stdout, stderr });
+              if (failure && (typeof failure.code !== "number" || failure.killed)) reject(failure);
+              else
+                resolve({
+                  code: typeof failure?.code === "number" ? failure.code : 0,
+                  stdout,
+                  stderr,
+                });
             },
           );
           // Updaters must never wait for input.

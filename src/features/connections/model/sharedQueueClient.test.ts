@@ -41,7 +41,10 @@ vi.mock("../public/localHost", () => ({
     method === "composerDrafts.list"
       ? {
           drafts: [
-            { sessionId: "draft", draft: { attachments: inventory.draftIds.map((id) => ({ id })) } },
+            {
+              sessionId: "draft",
+              draft: { attachments: inventory.draftIds.map((id) => ({ id })) },
+            },
           ],
         }
       : { queues: {} },

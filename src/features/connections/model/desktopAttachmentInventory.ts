@@ -56,9 +56,7 @@ export async function globalDesktopAttachmentInventory(
   const [saved, drafts] = await Promise.all([savedQueues(), savedDrafts()]);
   return {
     draft: [...new Set([...[...drafts.values()].flat(), ...allComposerAttachmentIds()])],
-    queues: [
-      ...new Set([...Object.values(saved).flat(), ...liveRemoteQueueAttachmentIds()]),
-    ],
+    queues: [...new Set([...Object.values(saved).flat(), ...liveRemoteQueueAttachmentIds()])],
     pending: await durableRemoteAttachmentIds(environmentId),
   };
 }
@@ -102,9 +100,7 @@ async function savedDrafts(): Promise<Map<string, string[]>> {
       throw new Error("Invalid saved attachment inventory");
     drafts.set(
       row.sessionId,
-      attachmentIds(
-        ((draft.attachments ?? []) as { id?: unknown }[]).map((file) => file?.id),
-      ),
+      attachmentIds(((draft.attachments ?? []) as { id?: unknown }[]).map((file) => file?.id)),
     );
   }
   return drafts;

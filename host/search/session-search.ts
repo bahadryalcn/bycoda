@@ -69,8 +69,11 @@ function snippetOf(text: string, words: string[]) {
   const first = rangesOf(text, words)[0]?.[0] ?? 0;
   const start = Math.max(0, first - SNIPPET_BEFORE);
   const end = Math.min(text.length, first + SNIPPET_AFTER);
-  const snippet = `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`
-    .replace(/\s+/g, " ");
+  const snippet =
+    `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`.replace(
+      /\s+/g,
+      " ",
+    );
   return { snippet, ranges: rangesOf(snippet, words) };
 }
 
@@ -124,7 +127,10 @@ export class SessionSearch {
         this.failure = undefined;
       })
       .catch((error: unknown) => {
-        this.failure = { message: error instanceof Error ? error.message : String(error), at: Date.now() };
+        this.failure = {
+          message: error instanceof Error ? error.message : String(error),
+          at: Date.now(),
+        };
       })
       .finally(() => {
         this.catchingUp = undefined;
@@ -200,12 +206,16 @@ export class SessionSearch {
         await db
           .prepare("DELETE FROM session_search_fts WHERE rowid BETWEEN ? AND ?")
           .run(old.first_rowid, old.last_rowid);
-      const max = await db.prepare("SELECT COALESCE(MAX(rowid),0) AS top FROM session_search_fts").get();
+      const max = await db
+        .prepare("SELECT COALESCE(MAX(rowid),0) AS top FROM session_search_fts")
+        .get();
       let rowid = Number(max?.top ?? 0) + 1;
       const first = rowid;
       for (const row of rows)
         await db
-          .prepare("INSERT INTO session_search_fts(rowid,text,session_id,block_id,role) VALUES(?,?,?,?,?)")
+          .prepare(
+            "INSERT INTO session_search_fts(rowid,text,session_id,block_id,role) VALUES(?,?,?,?,?)",
+          )
           .run(rowid++, row.text, id, row.blockId, row.role);
       const cwd = session.cwd ?? "";
       await db
@@ -312,7 +322,9 @@ export class SessionSearch {
       args.push(...filters.cwdKeys);
     }
     const rows = await this.store.db
-      .prepare(`SELECT * FROM session_search_docs WHERE ${where.join(" AND ")} ORDER BY updated_at DESC`)
+      .prepare(
+        `SELECT * FROM session_search_docs WHERE ${where.join(" AND ")} ORDER BY updated_at DESC`,
+      )
       .all(...args);
     return rows.map(docOf).filter((doc) => {
       const title = doc.title.toLowerCase();

@@ -131,9 +131,9 @@ it("refuses a Host-owned run's naming job instead of asking the Host for it", as
     ),
   ).rejects.toThrow("A Host-owned run generates its own commit message.");
   vi.spyOn(console, "debug").mockImplementation(() => {});
-  await expect(
-    generatePrContent("/repo", "claude", undefined, context),
-  ).rejects.toBeInstanceOf(PrGenerationError);
+  await expect(generatePrContent("/repo", "claude", undefined, context)).rejects.toBeInstanceOf(
+    PrGenerationError,
+  );
   expect(localGit).not.toHaveBeenCalled();
   expect(remote.request).not.toHaveBeenCalled();
 });

@@ -28,7 +28,7 @@ compact navigation.
 | Unsent composer presence           | Search `useUnsentComposerDraft` and `subscribeComposerDraftPresence` in `src/`; preserve mounted and restored draft ownership                                                                           |
 | Repository/update footer           | Search `SidebarUpdateFooter` in `src/app/shell/`; `src/app/model/updateNotice.ts`, `src/app/workspace/surfaces/useUpdateNotices.ts` and adjacent tests; `tests/browser/app-shell/update-footer.spec.ts` |
 | Remote lists/navigation            | `src/features/connections/model/remoteRailSessions.ts`, `remoteSessionLists.ts`, `remoteSessionNavigation.ts`, `remoteSessionActions.ts` in that directory                                              |
-| Operation boundaries               | Follow actual list callers to Host dispatch; use session-recovery, archive and managed-workspaces contracts for their operations                                                                 |
+| Operation boundaries               | Follow actual list callers to Host dispatch; use session-recovery, archive and managed-workspaces contracts for their operations                                                                        |
 | Focused checks                     | `src/features/sessions/model/draftCache.test.ts`; search current `tests/browser/` compact-navigation and project-workspace-navigation scenarios                                                         |
 
 Localization uses actual `t()` call families in the shell and the existing catalogs
