@@ -26,16 +26,19 @@ import { isLiveHarness } from "./registry";
 import {
   emitHarnessAvailability,
   harnessAvailabilityProbedAt,
-  isHarnessAvailable,
   markHarnessAvailabilityProbed,
-  setHarnessAvailability,
-  type HarnessAvailability,
+  markHarnessAvailabilitySettled,
+  setHarnessAvailabilityProbing,
+  setHarnessVerdict,
 } from "./availabilityState";
 
-export type { HarnessAvailability } from "./availabilityState";
+export type { HarnessAvailability, HarnessVerdict } from "./availabilityState";
 export {
   getHarnessAvailabilitySnapshot,
+  harnessAvailabilityVerdict,
   hasProbedHarnessAvailability,
+  hasSettledHarnessAvailability,
+  isHarnessAvailabilityProbing,
   isHarnessAvailable,
   subscribeHarnessAvailability,
 } from "./availabilityState";
@@ -90,10 +93,12 @@ const PROBE_CALL_TIMEOUT_MS = 10_000;
 /**
  * `harness_resolve_*` rejects with "<name> CLI not found. ..." (Antigravity
  * puts the executable in parentheses before "not found") only when the binary
- * is absent. Any other rejection is an IPC, Host or runtime failure that says
- * nothing about whether the CLI is installed.
+ * is absent. The Host, which answers every probe from the window, says "<provider> is
+ * not installed on this host or is missing from its PATH." (`host/process.ts`). Any other
+ * rejection is an IPC, Host or runtime failure that says nothing about whether the CLI is
+ * installed.
  */
-const BINARY_NOT_FOUND = /\bCLI(?: \([^)]*\))? not found\b/;
+const BINARY_NOT_FOUND = /\bCLI(?: \([^)]*\))? not found\b|\bis not installed on this host\b/;
 
 /** `present` / `missing` are answers; `failed` means the probe learned nothing about this provider. */
 type ProbeOutcome = "present" | "missing" | "failed";
@@ -163,31 +168,34 @@ export function probeHarnessAvailability(options?: { force?: boolean }): Promise
   if (!options?.force && lastProbe > 0 && Date.now() - lastProbe < PROBE_TTL_MS) {
     return Promise.resolve();
   }
+  setHarnessAvailabilityProbing(true);
+  emitHarnessAvailability();
   inflight = Promise.all(
     HARNESSES.map(async (id) => {
       const check = CHECKS[id];
-      if (!check || !isLiveHarness(id)) return [id, "missing"] as const;
-      return [id, await probeOne(id, check)] as const;
+      const outcome: ProbeOutcome =
+        !check || !isLiveHarness(id) ? "missing" : await probeOne(id, check);
+      // Each answer is published as it arrives, so one slow or unreachable provider never holds
+      // back the others. A failed probe keeps what we knew: it is not evidence the CLI is gone.
+      if (outcome !== "failed") {
+        setHarnessVerdict(id, outcome === "present" ? "present" : "missing");
+        emitHarnessAvailability();
+      }
+      return outcome;
     }),
   )
-    .then((entries) => {
-      const next = {} as HarnessAvailability;
-      let complete = true;
-      for (const [id, outcome] of entries) {
-        // A failed probe keeps what we knew: it is not evidence the CLI is gone.
-        next[id] = outcome === "failed" ? isHarnessAvailable(id) : outcome === "present";
-        if (outcome === "failed") complete = false;
-      }
-      setHarnessAvailability(next);
+    .then((outcomes) => {
       // Only a probe that answered for every provider may count as done: that
       // starts the TTL and lets the UI claim "not found". Otherwise the next
       // call retries instead of serving the failure from cache.
-      if (complete) markHarnessAvailabilityProbed();
-      emitHarnessAvailability();
+      if (outcomes.every((outcome) => outcome !== "failed")) markHarnessAvailabilityProbed();
     })
     .finally(() => {
       inflight = null;
-      // Subscribers waiting on the first probe read "probed" only after the mark above.
+      setHarnessAvailabilityProbing(false);
+      // Every call above has its own deadline, so a round always ends: a UI that waits for the
+      // first round to settle (not to succeed) can never wait forever.
+      markHarnessAvailabilitySettled();
       emitHarnessAvailability();
     });
   return inflight;

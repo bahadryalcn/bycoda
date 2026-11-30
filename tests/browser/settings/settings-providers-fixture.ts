@@ -201,7 +201,7 @@ export function providersFixtureCommand(command: string, args: Record<string, un
   if (command.startsWith("harness_resolve_")) {
     const provider = command.slice("harness_resolve_".length);
     if (!(provider in versions) && provider !== "antigravity")
-      throw new Error("Fixture CLI not installed");
+      throw new Error("Fixture CLI is not installed on this host or is missing from its PATH.");
     return { path: `/fixture/bin/${provider}` };
   }
   return undefined;

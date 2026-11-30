@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { lazySurface } from "../../../shared/ui/lazySurface";
 import type { RecentProject } from "../../projects/public/recents";
-import { ProvidersPageGate } from "./ProvidersPageGate";
+import { ProvidersPage } from "./ProviderSettings";
 import { SettingsPageLoading } from "./SettingsPageLoading";
 
 const UsagePage = lazySurface(
@@ -24,7 +24,7 @@ export function ProvidersSection({
   return (
     <>
       <div hidden={activePage !== "providers"}>
-        <ProvidersPageGate cwd={cwd} recents={recents} visible={activePage === "providers"} />
+        <ProvidersPage cwd={cwd} recents={recents} visible={activePage === "providers"} />
       </div>
       <div hidden={activePage !== "usage"}>{usageVisited ? <UsagePage /> : null}</div>
     </>

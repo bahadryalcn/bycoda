@@ -1,4 +1,5 @@
 import { errorText } from "../../../shared/lib/errors";
+import { withTimeout } from "../../../shared/lib/withTimeout";
 import { hostCommand } from "../../../platform/tauri/hostCommand";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { HarnessId } from "../../sessions/model/session";
@@ -102,9 +103,12 @@ export function isHarnessVersionBehind(
   return harness === "cursor" && installed !== latest;
 }
 
+/** One installed-version or release-feed lookup may not outlive this, or its provider's row would check forever. */
+const VERSION_LOOKUP_TIMEOUT_MS = 30_000;
+
 /**
- * Compares each harness with its newest release. A failed lookup becomes an
- * "unknown" entry for that harness instead of failing the whole check.
+ * Compares each harness with its newest release. A failed lookup, or one past its deadline,
+ * becomes an "unknown" entry for that harness instead of failing the whole check.
  * Installed builds newer than the feed, such as a dev channel, count as
  * current.
  */
@@ -118,7 +122,11 @@ export async function checkHarnessVersions({
       .filter((harness) => UPDATABLE_HARNESSES.has(harness))
       .map(async (harness): Promise<HarnessVersionCheck> => {
         try {
-          const installedOutput = await installedVersion(harness);
+          const installedOutput = await withTimeout(
+            installedVersion(harness),
+            VERSION_LOOKUP_TIMEOUT_MS,
+            `${harness} version check`,
+          );
           const installed = parseHarnessVersion(harness, installedOutput ?? "");
           if (!installed) {
             return {
@@ -129,7 +137,11 @@ export async function checkHarnessVersions({
           }
           // Include the installed version for native updater planning. OpenCode
           // V1 may be offered V2 through the supported major migration.
-          const latestOutput = await latestVersion(harness, installed);
+          const latestOutput = await withTimeout(
+            latestVersion(harness, installed),
+            VERSION_LOOKUP_TIMEOUT_MS,
+            `${harness} release lookup`,
+          );
           const latest = parseHarnessVersion(harness, latestOutput);
           if (!latest) {
             return {

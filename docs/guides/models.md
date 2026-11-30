@@ -194,7 +194,15 @@ changes. Hosts without routing support keep their previous selection behavior.
 **Settings > Models > Providers** shows the provider list and, for the selected
 provider, its detail: sign-in and accounts, runtime or CLI path, hooks, ACP and
 that provider's model catalog. Its version, update status and check, update and open-folder
-actions sit in that provider's header; **Check all** and **Update all** sit above the list. Sign-in: Claude Code, Codex and Grok Build
+actions sit in that provider's header; **Check all** and **Update all** sit above the list.
+The page opens at once and checks which CLIs are installed in the background. Until a provider's
+CLI has been checked its row reads **Checking CLI…**, and the provider list keeps the catalog order;
+once the first checks end (each check has a ten-second limit), installed providers move to the top
+and the ones that are not installed to **Available to install**. A provider whose check could not
+be completed, for example because the Host did not answer, reads **Not checked** instead of
+**Not installed**; a **Could not check: …** notice names it with **Retry**. **Defaults** and
+**Automatic models** wait for the first checks to end, and one slow provider never holds back the
+rest. Sign-in: Claude Code, Codex and Grok Build
 accept several named accounts, each signed in to its own profile; a Grok Build
 account keeps its own sessions, so switching a conversation to another Grok
 account continues from a summary. OpenCode and Antigravity keep one sign-in per

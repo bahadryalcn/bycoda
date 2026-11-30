@@ -90,4 +90,63 @@ describe("probeHarnessAvailability", () => {
     await mod.probeHarnessAvailability({ force: true });
     expect(mod.isHarnessAvailable("claude")).toBe(true);
   });
+
+  it("reads the Host's not-installed answer as a missing CLI, not as a failed probe", async () => {
+    // The window probes through the Host, whose resolver words a missing CLI differently from
+    // the native one; reading it as a failure left the first probe unfinished forever.
+    resolvers.codex.mockRejectedValue(
+      new Error(
+        "codex is not installed on this host or is missing from its PATH. Install its native CLI or standard npm package.",
+      ),
+    );
+    const mod = await load();
+    await mod.probeHarnessAvailability();
+    expect(mod.harnessAvailabilityVerdict("codex")).toBe("missing");
+    expect(mod.hasProbedHarnessAvailability()).toBe(true);
+    expect(console.warn).not.toHaveBeenCalled();
+  });
+
+  it("publishes each answer as it arrives and settles even when one provider never answers", async () => {
+    resolvers.codex.mockReturnValue(new Promise(() => undefined));
+    const mod = await load();
+    const changes: string[] = [];
+    mod.subscribeHarnessAvailability(() => {
+      changes.push(
+        `${mod.harnessAvailabilityVerdict("claude")}/${mod.harnessAvailabilityVerdict("codex")}`,
+      );
+    });
+    expect(mod.harnessAvailabilityVerdict("claude")).toBe("unknown");
+    expect(mod.hasSettledHarnessAvailability()).toBe(false);
+
+    const probe = mod.probeHarnessAvailability();
+    expect(mod.isHarnessAvailabilityProbing()).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    // Claude answered while Codex is still pending.
+    expect(mod.harnessAvailabilityVerdict("claude")).toBe("present");
+    expect(mod.harnessAvailabilityVerdict("codex")).toBe("unknown");
+    expect(mod.hasSettledHarnessAvailability()).toBe(false);
+    expect(changes).toContain("present/unknown");
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    await probe;
+    // Codex stays unknown (not "missing"), the round is over, and nothing claims a full probe.
+    expect(mod.harnessAvailabilityVerdict("codex")).toBe("unknown");
+    expect(mod.hasSettledHarnessAvailability()).toBe(true);
+    expect(mod.isHarnessAvailabilityProbing()).toBe(false);
+    expect(mod.hasProbedHarnessAvailability()).toBe(false);
+  });
+
+  it("asks again after a settled failure, and keeps an answer a later failure cannot disprove", async () => {
+    resolvers.codex.mockRejectedValue(new Error("Host is unreachable"));
+    const mod = await load();
+    await mod.probeHarnessAvailability();
+    expect(mod.hasSettledHarnessAvailability()).toBe(true);
+    expect(mod.harnessAvailabilityVerdict("codex")).toBe("unknown");
+
+    resolvers.codex.mockResolvedValue({ path: "codex" });
+    resolvers.claude.mockRejectedValue(new Error("Host is unreachable"));
+    await mod.probeHarnessAvailability();
+    expect(mod.harnessAvailabilityVerdict("codex")).toBe("present");
+    expect(mod.harnessAvailabilityVerdict("claude")).toBe("present");
+  });
 });

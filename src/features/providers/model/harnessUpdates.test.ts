@@ -168,6 +168,25 @@ describe("per-harness version check", () => {
       { harness: "pi", status: "unknown", error: "The CLI reported no version." },
     ]);
   });
+
+  it("gives up on a lookup that never answers so one provider cannot keep the check running", async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = checkHarnessVersions({
+        harnesses: ["grok", "omp"],
+        installedVersion: async (id) => (id === "grok" ? "1.0.46" : "0.0.1"),
+        latestVersion: (id) =>
+          id === "grok" ? Promise.resolve("1.0.46") : new Promise<string>(() => undefined),
+      });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await pending).toEqual([
+        { harness: "grok", status: "current", installed: "1.0.46", latest: "1.0.46" },
+        { harness: "omp", status: "unknown", error: "omp release lookup timed out after 30000ms" },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 it("compares Cursor builds from the same day by their full build", () => {

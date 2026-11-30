@@ -4,8 +4,8 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { ProvidersSection } from "./ProvidersSection";
 
-vi.mock("./ProvidersPageGate", () => ({
-  ProvidersPageGate: () => {
+vi.mock("./ProviderSettings", () => ({
+  ProvidersPage: () => {
     const [draft, setDraft] = useState("Account draft");
     return createElement("input", {
       "aria-label": "Fixture account draft",

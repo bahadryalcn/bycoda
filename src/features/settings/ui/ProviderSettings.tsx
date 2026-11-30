@@ -30,7 +30,9 @@ import { Button } from "../../../shared/ui/Button";
 import { Tab, TabList, TabPanel, Tabs } from "../../../shared/ui/Tabs";
 import {
   getHarnessAvailabilitySnapshot,
-  hasProbedHarnessAvailability,
+  harnessAvailabilityVerdict,
+  hasSettledHarnessAvailability,
+  isHarnessAvailabilityProbing,
   isHarnessAvailable,
   probeHarnessAvailability,
   subscribeHarnessAvailability,
@@ -92,6 +94,7 @@ import { ProviderModelsGroup } from "./ProviderModelsGroup";
 import { ProviderRuntimeGroup } from "./ProviderRuntimeGroup";
 import { ModelsPage as DefaultsPage } from "./models/ModelsPage";
 import { BykitSettingsPage } from "./ToolSettings";
+import { SettingsPageLoading } from "./SettingsPageLoading";
 
 let retainedTab: ProvidersTab = "providers";
 
@@ -214,15 +217,32 @@ export function ProvidersPage({
     );
   };
 
+  // The page shows at once; each CLI's row says "checking" until a probe answers for it. The order
+  // and the default selection depend on what is installed, so they wait for the first round of
+  // checks to end (never for a perfect one: a provider that failed or hangs is cut off by its own
+  // deadline) instead of jumping while answers arrive.
+  const settled = hasSettledHarnessAvailability();
+  const probing = isHarnessAvailabilityProbing();
+  const isUnknown = (harness: HarnessId) => harnessAvailabilityVerdict(harness) === "unknown";
   // Installed CLIs come first. Stable sorting keeps Claude before Codex and
   // preserves the catalog order within each availability group.
-  const orderedHarnesses = [...HARNESSES].sort(
-    (left, right) => Number(isHarnessAvailable(right)) - Number(isHarnessAvailable(left)),
-  );
+  const orderedHarnesses = settled
+    ? [...HARNESSES].sort(
+        (left, right) => Number(isHarnessAvailable(right)) - Number(isHarnessAvailable(left)),
+      )
+    : [...HARNESSES];
   const activeProvider =
     selectedProvider && orderedHarnesses.includes(selectedProvider)
       ? selectedProvider
-      : (orderedHarnesses[0] ?? null);
+      : settled
+        ? (orderedHarnesses[0] ?? null)
+        : null;
+  const cliState = (harness: HarnessId) =>
+    isUnknown(harness)
+      ? settled && !probing
+        ? ("unchecked" as const)
+        : ("checking" as const)
+      : undefined;
   // A provider's detail mounts when first selected and then stays mounted (hidden) so its path
   // draft and pending inspection survive switching; providers never opened are not mounted.
   const [openedProviders, setOpenedProviders] = useState<HarnessId[]>([]);
@@ -281,7 +301,6 @@ export function ProvidersPage({
   }, [revealedSetting, modelsVersion, activeProvider, accountBusy, setTab]);
 
   const listDefault = storedDefaultProvider({ kind: "global" });
-  const probed = hasProbedHarnessAvailability();
   const entryFor = (harness: HarnessId): ProviderListEntry => {
     const check = updateSnapshot.checks?.find((entry) => entry.harness === harness);
     const accountKey = supportsProviderAccounts(harness)
@@ -307,6 +326,7 @@ export function ProvidersPage({
     return {
       harness,
       available: isHarnessAvailable(harness),
+      unknown: cliState(harness),
       isDefault: listDefault === harness,
       inPicker: !hiddenGlobally.includes(harness),
       pickerLocked: false,
@@ -336,6 +356,17 @@ export function ProvidersPage({
       .then(() => setCheckedAt(Date.now()))
       .catch(() => undefined);
   };
+  // A CLI no probe answered for (an unreachable Host, a probe past its deadline) is named with a
+  // retry instead of being called missing; the rest of the page keeps working.
+  const uncheckedNames = HARNESSES.filter(
+    (harness) => settled && !probing && isUnknown(harness),
+  ).map((harness) => HARNESS_TITLE[harness]);
+  const uncheckedNotice =
+    uncheckedNames.length > 0 ? (
+      <SettingsFeedback state="warning" action={{ label: t("Retry"), onClick: runCheck }}>
+        {t("Could not check: {p0}", { p0: uncheckedNames.join(", ") })}
+      </SettingsFeedback>
+    ) : null;
   const updatesSummary = checking
     ? t("Checking installed CLIs…")
     : checks === null
@@ -387,7 +418,17 @@ export function ProvidersPage({
         </TabList>
         <TabPanel className="provider-tab-panel" tabIndex={-1}>
           {/* One defaults instance keeps its draft while Background work and Defaults switch. */}
-          {tab !== "providers" ? <DefaultsPage cwd={cwd} recents={recents} view={tab} /> : null}
+          {/* Defaults and the automatic models list and save only installed providers, so they wait for the first round of checks (at most one deadline), never for a perfect one. */}
+          {tab !== "providers" ? (
+            settled ? (
+              <>
+                {uncheckedNotice}
+                <DefaultsPage cwd={cwd} recents={recents} view={tab} />
+              </>
+            ) : (
+              <SettingsPageLoading lines={6} />
+            )
+          ) : null}
           {listOutcome?.state === "unsaved" ? (
             <SettingsFeedback
               state="error"
@@ -445,10 +486,15 @@ export function ProvidersPage({
                   </div>
                 }
                 feedback={
-                  checkError ? (
-                    <SettingsFeedback state="error">
-                      {t("Could not check CLI updates: {p0}", { p0: checkError })}
-                    </SettingsFeedback>
+                  checkError || uncheckedNotice ? (
+                    <>
+                      {checkError ? (
+                        <SettingsFeedback state="error">
+                          {t("Could not check CLI updates: {p0}", { p0: checkError })}
+                        </SettingsFeedback>
+                      ) : null}
+                      {uncheckedNotice}
+                    </>
                   ) : undefined
                 }
               >
@@ -469,7 +515,7 @@ export function ProvidersPage({
                     value: entry.harness,
                     label: HARNESS_TITLE[entry.harness],
                     description: [
-                      providerMetaLine(entry, probed),
+                      providerMetaLine(entry),
                       entry.isDefault ? t("Default provider") : "",
                     ]
                       .filter(Boolean)
@@ -484,7 +530,7 @@ export function ProvidersPage({
               <ProviderList
                 entries={entries}
                 active={activeProvider}
-                probed={probed}
+                probed={settled}
                 disabled={accountBusy}
                 onSelect={setSelectedProvider}
                 onPickerVisible={onPickerVisible}
@@ -511,6 +557,7 @@ export function ProvidersPage({
                             id={settingDomId(`cli-path-${harness}`)}
                             harness={harness}
                             available={isHarnessAvailable(harness)}
+                            unknown={cliState(harness)}
                             checkedAt={checkedAt}
                             onRowCheck={(check) =>
                               setRowChecks((rows) => [
@@ -522,18 +569,25 @@ export function ProvidersPage({
                         </div>
                       ))}
                     </div>
-                  ) : null}
+                  ) : (
+                    // No saved provider to open and the first checks have not ended: which
+                    // provider leads depends on what is installed, so nothing is picked yet.
+                    <SettingsPageLoading lines={4} />
+                  )}
                   {accountBusy ? (
                     <InlineMessage tone="neutral" icon={null} live="polite">
                       {t("Finish or cancel the account operation before switching providers.")}
                     </InlineMessage>
                   ) : null}
-                  <ProviderAccountsSettings
-                    harness={activeProvider ?? undefined}
-                    visible={visible && tab === "providers"}
-                    onBusyChange={setAccountBusy}
-                    onStandaloneSignIn={setStandaloneSignIn}
-                  />
+                  {activeProvider ? (
+                    <ProviderAccountsSettings
+                      harness={activeProvider}
+                      visible={visible && tab === "providers"}
+                      onBusyChange={setAccountBusy}
+                      onStandaloneSignIn={setStandaloneSignIn}
+                      cliMissing={harnessAvailabilityVerdict(activeProvider) === "missing"}
+                    />
+                  ) : null}
                   {detailProviders.map((harness) => (
                     <div
                       key={harness}
@@ -549,12 +603,16 @@ export function ProvidersPage({
                       />
                       {harness === "acp" ? <GenericAcpSettings cwd={cwd} embedded /> : null}
                       {harness === "opencode" ? (
-                        <OllamaSettings opencodeAvailable={isHarnessAvailable("opencode")} />
+                        // Its "install OpenCode first" notice would be wrong while the CLI check is out.
+                        isUnknown("opencode") ? null : (
+                          <OllamaSettings opencodeAvailable={isHarnessAvailable("opencode")} />
+                        )
                       ) : null}
                     </div>
                   ))}
                   {/* The provider's catalog sits under its own account and runtime. */}
-                  {tab === "providers" && activeProvider ? (
+                  {/* Without an answer for its CLI the group would call it "not installed". */}
+                  {tab === "providers" && activeProvider && !isUnknown(activeProvider) ? (
                     <ProviderModelsGroup key={activeProvider} harness={activeProvider} />
                   ) : null}
                 </div>
