@@ -54,7 +54,22 @@ import type {
 import { t, useLocale } from "../../../shared/i18n";
 import { remotePendingRequestNotice, remoteQueueReadNotice } from "../model/remoteSessionNotice";
 import { canonicalJson } from "../../sync/model/canonicalJson";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import {
+  holdRemoteStopping,
+  isRemoteTurnStopping,
+  observeRemoteStop,
+  requestRemoteStop,
+  subscribeRemoteStopping,
+} from "../model/remoteTurnStop";
 import { RemoteOutboxNotice } from "./RemoteOutboxNotice";
 import { RemoteDataStatus } from "./RemoteDataStatus";
 import type { RemoteDataState } from "../model/remoteDataState";
@@ -1707,6 +1722,52 @@ function ConnectedRemoteSession({
             "This request cannot be verified. Refresh the conversation or update its execution client.",
           )
         : undefined;
+  // Stop requested while its message was still being sent: the sending step ends the hold.
+  const stopHolds = useRef(new Map<string, () => void>());
+  // The Stop button shows the loading state while this conversation's Stop is on its way.
+  const stopRequested = useSyncExternalStore(
+    subscribeRemoteStopping,
+    () => isRemoteTurnStopping(shell.id),
+    () => false,
+  );
+  // A turn the Host reports as ended settles its pending Stop, which ends the button's loading state.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keeps the Stop store, which the composer button reads, in step with the Host's snapshots while mounted.
+  useEffect(() => {
+    if (snapshot) observeRemoteStop(shell.id, snapshot);
+  }, [snapshot, shell.id]);
+  /**
+   * The one way to stop a Host run from here. Every Stop for the same run (a second click, Esc, a
+   * Stop that waited for its send to be acknowledged) shares one attempt, and a Stop that fails
+   * is judged by what the Host says about that exact run, never by its error text.
+   */
+  const stopHostRun = (
+    target: { sessionId: string; runId: string },
+    authority: ReturnType<typeof remoteIntentAuthority>,
+  ) => {
+    const command = {
+      type: "cancel",
+      commandId: newRequestId(),
+      ...target,
+      ...authority,
+    } as const;
+    assertDesktopControlReceipts(command, descriptor?.capabilities);
+    return requestRemoteStop({
+      viewId: shell.id,
+      runId: target.runId,
+      runKey: `${machine.environmentId}:${target.sessionId}:${target.runId}`,
+      dispatch: () => executionClient.dispatchCommand(command),
+      read: () =>
+        remoteRequest<HostSession>(
+          machine.id,
+          "sessions.get",
+          { sessionId: target.sessionId },
+          true,
+          true,
+          machine.environmentId,
+        ),
+      onUnconfirmed: () => setError(t("Could not stop it. Try again.")),
+    });
+  };
   const run = async (
     command: HostCommand,
     optimistic?: OptimisticTurn,
@@ -1859,13 +1920,10 @@ function ConnectedRemoteSession({
         if (receipt.runId) {
           // A newer turn may already exist. Cancel only the run this command
           // accepted, never whichever run happens to be in the latest snapshot.
-          await executionClient.dispatchCommand({
-            type: "cancel",
-            commandId: newRequestId(),
-            sessionId: receipt.sessionId,
-            runId: receipt.runId,
-            ...remoteIntentAuthority(receipt),
-          });
+          await stopHostRun(
+            { sessionId: receipt.sessionId, runId: receipt.runId },
+            remoteIntentAuthority(receipt),
+          );
         } else if (
           command.type === "send" ||
           command.type === "compact" ||
@@ -2068,6 +2126,9 @@ function ConnectedRemoteSession({
         setError(describeRemoteError(reason).message);
       return undefined;
     } finally {
+      // Whatever Stop was waiting on this send has been sent (or failed) by now.
+      stopHolds.current.get(command.commandId)?.();
+      stopHolds.current.delete(command.commandId);
       ownership?.finishJob(
         `submit:${command.type === "create" ? command.firstTurn?.commandId : command.commandId}`,
       );
@@ -3630,8 +3691,13 @@ function ConnectedRemoteSession({
         shell.id,
       )
     ).command;
-    if (inFlight?.type === "send" || inFlight?.type === "compact" || inFlight?.type === "create")
+    if (inFlight?.type === "send" || inFlight?.type === "compact" || inFlight?.type === "create") {
+      // Its run is not known yet: the button already loads, and the send that sees this Stop
+      // cancels exactly the run the Host accepted for it.
+      if (!stopHolds.current.has(inFlight.commandId))
+        stopHolds.current.set(inFlight.commandId, holdRemoteStopping(shell.id));
       await markDurableRemoteCommandStopped(project.key, machine.environmentId, inFlight.commandId);
+    }
     const target =
       unseenActive && unseenSend?.runId
         ? {
@@ -3651,22 +3717,17 @@ function ConnectedRemoteSession({
     if (!pageCacheOnly && target) {
       // What is queued waits for the user instead of sending as the turn ends.
       // Stop must reach the host even while a follow-up is being acknowledged.
-      const command = {
-        type: "cancel",
-        commandId: newRequestId(),
-        ...target,
-      } as const;
+      const { sessionId: stoppedSessionId, runId, ...authority } = target;
+      let stopping: Promise<void>;
       try {
-        assertDesktopControlReceipts(command, descriptor?.capabilities);
+        stopping = stopHostRun({ sessionId: stoppedSessionId, runId }, authority);
       } catch (reason) {
         setError(t("Could not stop the turn: {p0}", { p0: errorText(reason) }));
         return;
       }
-      void executionClient
-        .dispatchCommand(command)
-        .catch((reason) =>
-          setError(t("Could not stop the turn: {p0}", { p0: describeRemoteError(reason).message })),
-        );
+      void stopping.catch((reason) =>
+        setError(t("Could not stop the turn: {p0}", { p0: describeRemoteError(reason).message })),
+      );
     }
   };
   const stopTurn = () => {
@@ -4569,7 +4630,8 @@ function ConnectedRemoteSession({
   return (
     <ModelSourceContext.Provider value={modelSource}>
       <RemoteSessionFrame compact={compactPresentation}>
-        {followUpPreparing || sending ? (
+        {(followUpPreparing || sending) && !stopRequested ? (
+          // While a Stop is on its way the Stop button is the progress; this line would only repeat it.
           <LoadingText delay={false} inset="panel" className="shrink-0">
             {sending
               ? t("Waiting for the host to confirm your request.")

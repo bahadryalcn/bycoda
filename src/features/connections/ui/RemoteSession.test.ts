@@ -69,6 +69,7 @@ import {
 } from "../model/remoteOutbox";
 import { DESKTOP_CONTROL_RECEIPTS_CAPABILITY } from "../model/desktopControlCapability";
 import { resetRemoteQueuesForTests } from "../model/useRemoteQueue";
+import { resetRemoteStopsForTests } from "../model/remoteTurnStop";
 import { resetRemoteMachineChannelsForTests } from "../model/remoteMachineChannel";
 import {
   readRemotePageCache,
@@ -301,6 +302,8 @@ let steerFailure: string | undefined;
 let shellFailure: string | undefined;
 /** What the host answers to a `send` (a refusal, as the other computer's turn makes it). */
 let sendFailure: string | undefined;
+/** Makes a Stop fail the way a Host that could not confirm it does; `before` runs on the Host first. */
+let cancelFailure: { message: string; before?: () => void } | undefined;
 let commandStatusSupported = false;
 let approvalOccurrenceSupported = true;
 let desktopControlReceiptsSupported = true;
@@ -356,6 +359,7 @@ beforeEach(() => {
   resetAutoContinueForTests();
   resetRemoteSessionCachesForTests();
   resetRemoteSessionReadsForTests();
+  resetRemoteStopsForTests();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
   clearComposerDraft("shell");
@@ -391,6 +395,7 @@ beforeEach(() => {
   steerFailure = undefined;
   shellFailure = undefined;
   sendFailure = undefined;
+  cancelFailure = undefined;
   answerFailure = undefined;
   receiptRunId = undefined;
   sharedQueueSupported = false;
@@ -721,7 +726,17 @@ beforeEach(() => {
       if (params.type === "shell" && shellFailure) throw new Error(shellFailure);
       if (params.type === "send" && sendFailure) throw new Error(sendFailure);
       if (params.type === "answer" && answerFailure) throw new Error(answerFailure);
+      if (params.type === "cancel" && cancelFailure) {
+        commands.push(params);
+        cancelFailure.before?.();
+        throw new Error(cancelFailure.message);
+      }
       return dispatch(params);
+    }
+    // The exact state of one conversation, read fresh (a Stop that failed asks what became of its run).
+    if (method === "sessions.get") {
+      if (!host) throw new Error("Session not found");
+      return structuredClone(host);
     }
     if (method === "sessions.delete") {
       deletedSessions.push(params.sessionId!);
@@ -5163,6 +5178,136 @@ slow("sends Stop while a steering acknowledgement is pending", async () => {
   release();
   dispatchDelay = undefined;
   await settle();
+});
+
+const stopButton = () => container.querySelector<HTMLButtonElement>('button[aria-label="Stop"]');
+const stoppingButton = () =>
+  container.querySelector<HTMLButtonElement>('button[aria-label="Stopping…"]');
+const cancels = () => commands.filter((command) => command.type === "cancel");
+const COULD_NOT_STOP = "Could not stop the turn";
+const UNCONFIRMED =
+  "RPC_WS_REMOTE: The Host operation could not be confirmed. Refresh its state before retrying.";
+
+describe("Stop on a host turn", () => {
+  slow("sends one Stop for a run however many times Stop is pressed", async () => {
+    openRunningChat();
+    await render();
+    await whenStopShown();
+    const stopControl = () =>
+      container.querySelector<HTMLButtonElement>('[data-usage-guide="stop-button"]')!;
+    await act(async () => stopControl().click());
+    await act(async () => stopControl().click());
+    await act(async () => stopControl().click());
+    await settle();
+    expect(cancels()).toHaveLength(1);
+    expect(cancels()[0]).toMatchObject({ sessionId: "host-session", runId: "run-1" });
+  });
+
+  slow("shows the loading Stop button in place until the turn ends", async () => {
+    openRunningChat();
+    await render();
+    await whenStopShown();
+    const before = stopButton()!;
+    const size = before.getBoundingClientRect();
+    await act(async () => before.click());
+    await settle();
+    const loading = stoppingButton();
+    expect(loading).not.toBeNull();
+    expect(loading!.hasAttribute("data-button-loading")).toBe(true);
+    expect(loading!.disabled || loading!.getAttribute("aria-disabled") === "true").toBe(true);
+    // The same control, not a second one beside it.
+    expect(container.querySelectorAll('[data-usage-guide="stop-button"]')).toHaveLength(1);
+    expect(loading!.getBoundingClientRect().width).toBe(size.width);
+    // The turn ends: Stop is gone with the turn, not left spinning.
+    setHost({ status: "idle", busy: false });
+    await vi.waitFor(() => expect(stoppingButton()).toBeNull(), { timeout: 4_000 });
+    expect(document.body.textContent).not.toContain(COULD_NOT_STOP);
+  });
+
+  slow("is no error when the Host cannot confirm a Stop for a run that already ended", async () => {
+    openRunningChat();
+    await render();
+    await whenStopShown();
+    // The first Stop ended the run; this one reaches the Host a moment later.
+    cancelFailure = {
+      message: UNCONFIRMED,
+      before: () => setHost({ status: "idle", busy: false }),
+    };
+    await act(async () => stopButton()!.click());
+    await settle();
+    await settle();
+    expect(cancels()).toHaveLength(1);
+    expect(document.body.textContent).not.toContain(COULD_NOT_STOP);
+    expect(document.body.textContent).not.toContain("could not be confirmed");
+  });
+
+  slow("is no error for a late Stop, and the newer run is never stopped for it", async () => {
+    openRunningChat();
+    await render();
+    await whenStopShown();
+    cancelFailure = {
+      message: UNCONFIRMED,
+      before: () => setHost({ status: "running", runId: "run-2", busy: true }),
+    };
+    await act(async () => stopButton()!.click());
+    await settle();
+    await settle();
+    expect(document.body.textContent).not.toContain(COULD_NOT_STOP);
+    // Only the Stop for the run the user saw was sent; nothing was aimed at run-2.
+    expect(cancels().map((command) => (command as { runId: string }).runId)).toEqual(["run-1"]);
+    // The newer turn keeps its own working Stop.
+    await vi.waitFor(() => expect(stopButton()).not.toBeNull(), { timeout: 4_000 });
+  });
+
+  slow("shows a real failure and offers Stop again", async () => {
+    openRunningChat();
+    await render();
+    await whenStopShown();
+    cancelFailure = { message: UNCONFIRMED };
+    await act(async () => stopButton()!.click());
+    await settle();
+    await settle();
+    // The turn is still running on the Host: the owner must see that, not a quiet button.
+    expect(document.body.textContent).toContain(COULD_NOT_STOP);
+    await vi.waitFor(() => expect(stopButton()).not.toBeNull(), { timeout: 4_000 });
+    expect(stoppingButton()).toBeNull();
+    cancelFailure = undefined;
+    await act(async () => stopButton()!.click());
+    await settle();
+    expect(cancels()).toHaveLength(2);
+    expect(cancels()[0].commandId).not.toBe(cancels()[1].commandId);
+  });
+
+  slow(
+    "stops a send still waiting for the Host without a loading line beside the composer",
+    async () => {
+      openExistingChat();
+      await render();
+      let release!: () => void;
+      dispatchDelay = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      receiptRunId = "accepted-run";
+      await type("Stopped before the Host answers");
+      await act(async () => byLabel("Send")!.click());
+      await whenStopShown();
+      expect(document.body.textContent).toContain("Waiting for the host to confirm your request.");
+      await act(async () => stopButton()!.click());
+      await settle();
+      // Stop owns the feedback now: the button loads, the waiting line goes.
+      expect(stoppingButton()).not.toBeNull();
+      expect(document.body.textContent).not.toContain(
+        "Waiting for the host to confirm your request.",
+      );
+      await act(async () => {
+        dispatchDelay = undefined;
+        release();
+      });
+      await settle();
+      expect(cancels()).toEqual([expect.objectContaining({ runId: "accepted-run" })]);
+      await vi.waitFor(() => expect(stoppingButton()).toBeNull(), { timeout: 4_000 });
+    },
+  );
 });
 
 slow("pauses the queue when the user stops the turn", async () => {

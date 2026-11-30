@@ -3171,6 +3171,22 @@ export class HostEngine {
               // An owner's steer whose turn ended or is ending: it is queued as an ordinary row.
               let late = false;
               if (value.runId !== command.runId || value.status !== "running") {
+                if (command.type === "cancel") {
+                  // The run this Stop names has ended (or a newer one replaced it): a definite
+                  // answer, not an unknown outcome. There is nothing to stop and the newer run
+                  // is never touched. The session is not rewritten, so it keeps its place.
+                  const result = {
+                    commandId: command.commandId,
+                    sessionId: value.session.id,
+                    revision: value.revision,
+                    ...(value.authorityGeneration === undefined
+                      ? {}
+                      : { authorityGeneration: value.authorityGeneration }),
+                  };
+                  if (admission?.onAccepted) await admission.onAccepted(result);
+                  await this.store.recordReceipt(signature, result);
+                  return { receipt: result, saved: value };
+                }
                 if (command.type !== "steer")
                   throw new Error("This request belongs to a finished or replaced turn");
                 // An owner's steer that lost the race with the end of its turn runs from the

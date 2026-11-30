@@ -1,7 +1,9 @@
 import { errorText } from "../../../shared/lib/errors";
 import {
   isAdoptedTurnStopping,
+  isRemoteTurnStopping,
   subscribeAdoptedStopping,
+  subscribeRemoteStopping,
 } from "../../connections/public/adoptedStopping";
 import {
   expandSkillGroupTokens,
@@ -873,7 +875,12 @@ export const Composer = memo(function Composer({
     () => (sessionId ? isAdoptedTurnStopping(sessionId) : false),
     () => false,
   );
-  const stopping = harnessStopping || adoptedStopping;
+  const remoteStopping = useSyncExternalStore(
+    subscribeRemoteStopping,
+    () => (sessionId ? isRemoteTurnStopping(sessionId) : false),
+    () => false,
+  );
+  const stopping = harnessStopping || adoptedStopping || remoteStopping;
   const stopPendingSend = () => {
     parentInputRef.current?.();
     // Retire submission intent without discarding a clipboard read or its result.
