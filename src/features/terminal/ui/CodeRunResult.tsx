@@ -15,15 +15,15 @@ export function codeRunExitStatus(exitCode: number | null): BadgeStatus {
   return exitCode === null ? "warning" : exitCode === 0 ? "done" : "failed";
 }
 
-/** A named part of a run (its command or its output) with its own Copy action. */
-export function CodeRunSection({
+/** A named part of a run (its command or its output) with its Copy action, if it has one. */
+function CodeRunSection({
   label,
   copyLabel,
   text,
   children,
 }: {
   label: string;
-  copyLabel: string;
+  copyLabel?: string;
   text: string;
   children: ReactNode;
 }) {
@@ -31,7 +31,7 @@ export function CodeRunSection({
     <section className="flex min-w-0 flex-col gap-1">
       <SectionLabel
         actions={
-          text ? (
+          copyLabel && text ? (
             <CopyButton iconOnly size="sm" label={copyLabel} text={text} resetKeys={[text]} />
           ) : null
         }
@@ -66,15 +66,22 @@ export function CodeRunOutput({
   output,
   empty,
   busy,
+  copyInFooter,
 }: {
   output: string;
   /** Shown while there is no output. */
   empty: string;
   busy?: boolean;
+  /** The dialog's footer already has Copy output. */
+  copyInFooter?: boolean;
 }) {
   const t = useT();
   return (
-    <CodeRunSection label={t("Output")} copyLabel={t("Copy output")} text={output}>
+    <CodeRunSection
+      label={t("Output")}
+      copyLabel={copyInFooter ? undefined : t("Copy output")}
+      text={output}
+    >
       {output ? (
         <OutputBlock
           frame="filled"
@@ -145,7 +152,7 @@ export function CodeRunResultDialog({
           </Text>
         </div>
         <CodeRunCommand command={command} />
-        <CodeRunOutput output={output} empty={t("No output.")} />
+        <CodeRunOutput output={output} empty={t("No output.")} copyInFooter />
         {truncated ? <CodeRunTruncated /> : null}
       </div>
     </Modal>

@@ -1,8 +1,20 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { scrollToAsReader } from "../support/readerScroll";
 
+/** Wait for opening and closing motion; a running spinner never finishes, so it is left out. */
+const settled = (page: Page) =>
+  page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every(
+        (animation) =>
+          animation.playState !== "running" ||
+          animation.effect?.getComputedTiming().iterations === Infinity,
+      ),
+  );
+
 for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
+  for (const width of [320, 800, 1280])
     test(`code terminal action and result ${theme} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
       await page.goto("/tests/browser/chat/transcript.html?code-terminal");
@@ -30,6 +42,7 @@ for (const theme of ["light", "dark"])
           1,
       );
       await dialog.getByRole("checkbox", { name: "Add result to chat when finished" }).check();
+      await settled(page);
       await page.screenshot({
         path: `temp/verification/code-terminal-1114/${theme}-${width}-running.png`,
       });
@@ -40,6 +53,8 @@ for (const theme of ["light", "dark"])
       await expect(
         dialog.getByText("Result added to chat. Review and send when ready.", { exact: true }),
       ).toBeVisible();
+      await expect(dialog.getByText("Terminal closed · Exit code: 7")).toBeVisible();
+      await settled(page);
       await page.screenshot({
         path: `temp/verification/code-terminal-1114/${theme}-${width}-result.png`,
       });
@@ -53,14 +68,16 @@ for (const theme of ["light", "dark"])
       ] as const) {
         const block = page.getByRole("button", { name }).last();
         await expect(block).toBeVisible();
+        await settled(page);
         await page.screenshot({
           path: `temp/verification/code-terminal-1114/${theme}-${width}-${kind}-block.png`,
         });
         await block.click();
         const details = page.getByRole("dialog", { name: "Terminal result" });
         await expect(
-          details.getByRole("button", { name: "Copy output", exact: true }).last(),
+          details.getByRole("button", { name: "Copy output", exact: true }),
         ).toBeVisible();
+        await settled(page);
         await page.screenshot({
           path: `temp/verification/code-terminal-1114/${theme}-${width}-${kind}-details.png`,
         });
@@ -68,6 +85,21 @@ for (const theme of ["light", "dark"])
         await expect(details).toBeHidden();
         await expect(block).toBeFocused();
       }
+      // A long command gives way; the exit stays inside its pill at every width.
+      const sent = page.getByRole("button", { name: /pnpm test.*exit 1/ });
+      await expect(sent).toHaveCount(2);
+      for (const pill of await sent.all()) {
+        const pillBox = (await pill.boundingBox())!;
+        const exitBox = (await pill.getByText("exit 1", { exact: true }).boundingBox())!;
+        expect(exitBox.x + exitBox.width).toBeLessThanOrEqual(pillBox.x + pillBox.width);
+        expect(pillBox.x + pillBox.width).toBeLessThanOrEqual(width);
+      }
+      const inline = sent.first();
+      await inline.scrollIntoViewIfNeeded();
+      await settled(page);
+      await page.screenshot({
+        path: `temp/verification/code-terminal-1114/${theme}-${width}-sent-inline.png`,
+      });
       expect(
         await page.evaluate(
           () =>
