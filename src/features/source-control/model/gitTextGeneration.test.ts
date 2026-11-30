@@ -21,6 +21,7 @@ import { PrGenerationError } from "./prGenerationError";
 import { resolveGitGenerationChoice } from "./gitGenerationPreferences";
 import { gitRangeContext } from "../../../platform/tauri/fs";
 import { localGitTextGeneration } from "./localGitTextGeneration";
+import type { HostRunHandle } from "../../../integrations/harness/core/hostRun";
 
 const localGit = vi.mocked(localGitTextGeneration);
 const localCommit = localGit;
@@ -115,6 +116,26 @@ it("reports a failed PR generation without provider text, locally and on a Host"
   expect(hosted).toBeInstanceOf(PrGenerationError);
   expect((hosted as Error).message).not.toContain("sk-private");
   expect(gitRangeContext).not.toHaveBeenCalled();
+});
+
+it("refuses a Host-owned run's naming job instead of asking the Host for it", async () => {
+  const hostRun = Object.freeze({}) as HostRunHandle;
+  const context = { operation: {}, hostRun, hostControlRun: Object.freeze({}) as HostRunHandle };
+  await expect(
+    generateCommitMessage(
+      "/repo",
+      "claude",
+      undefined,
+      { harness: "claude", model: "claude:sonnet-5", modelSettings: {} },
+      context,
+    ),
+  ).rejects.toThrow("A Host-owned run generates its own commit message.");
+  vi.spyOn(console, "debug").mockImplementation(() => {});
+  await expect(
+    generatePrContent("/repo", "claude", undefined, context),
+  ).rejects.toBeInstanceOf(PrGenerationError);
+  expect(localGit).not.toHaveBeenCalled();
+  expect(remote.request).not.toHaveBeenCalled();
 });
 
 it("builds the commit-summary text only on request", async () => {

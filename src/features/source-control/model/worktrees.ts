@@ -26,7 +26,6 @@ import {
   WORKTREE_SESSIONS_METHOD,
   type WorktreeSessionsResult,
 } from "../../../shared/model/host-contracts/worktree-sessions";
-import { flushEditorDrafts } from "../../files/public/editorDraftFlush";
 import { isBlankSession } from "../../projects/public/projectReturn";
 import { t } from "../../../shared/i18n/gitCore";
 
@@ -72,9 +71,11 @@ const withHostSessionIds = (ids: readonly string[], path: string) =>
 /**
  * The Host decides about unsaved editor text from its own draft store, which lags the editors by
  * a debounce. Hand every pending edit over first; when that fails the removal stops (fail closed).
+ * The draft manager starts Tauri-bound state when it loads, so only a removal pays for it.
  */
 async function settleEditorDrafts() {
   try {
+    const { flushEditorDrafts } = await import("../../files/public/editorDraftFlush");
     await flushEditorDrafts();
   } catch (cause) {
     throw new Error(t("Close the files and terminals open in this worktree first."), { cause });

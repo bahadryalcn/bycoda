@@ -2,6 +2,10 @@ import { ensureLocalHostProject, localHostRequest } from "../../connections/publ
 import { GitGenerateTextResultSchema } from "../../../shared/model/host-contracts/git";
 import type { GitGenerationChoice } from "./gitGenerationChoice";
 import type { HarnessId } from "../../sessions/public/session";
+import {
+  defaultProviderAccountId,
+  supportsProviderAccounts,
+} from "../../providers/public/providerAccounts";
 
 /**
  * A commit message or pull request text for a folder of this computer. The window runs no
@@ -18,6 +22,11 @@ export async function localGitTextGeneration(
   signal?.throwIfAborted();
   const project = await ensureLocalHostProject(cwd);
   signal?.throwIfAborted();
+  // An unpinned choice runs under this computer's default account, as it did before the Host ran it.
+  const account =
+    choice && supportsProviderAccounts(choice.harness)
+      ? (choice.providerAccountId ?? defaultProviderAccountId(choice.harness))
+      : undefined;
   const run = localHostRequest(
     "git.generateText",
     {
@@ -25,7 +34,7 @@ export async function localGitTextGeneration(
       cwd,
       kind,
       ...(preferred ? { preferred } : {}),
-      ...(choice ? { choice } : {}),
+      ...(choice ? { choice: { ...choice, providerAccountId: account } } : {}),
     },
     true,
   ).then((result) => GitGenerateTextResultSchema.parse(result));
