@@ -4692,10 +4692,16 @@ describe("remote host API", () => {
       ).value.error,
     ).toContain("identity changed");
     // Revoked from a separate connection, as the CLI does.
-    // Wait out the Host's own write lock instead of failing with "database is locked".
-    const other = new DatabaseSync(join(s.directory, "host.db"), { timeout: 10_000 });
-    other.prepare("DELETE FROM devices WHERE id=?").run(s.first.id);
-    other.close();
+    // The CLI is a separate process, so it can wait out the Host's write lock. Here a blocking
+    // wait would stop the Host from releasing that lock, so retry without blocking instead.
+    const other = new DatabaseSync(join(s.directory, "host.db"), { timeout: 0 });
+    try {
+      await vi.waitFor(() => other.prepare("DELETE FROM devices WHERE id=?").run(s.first.id), {
+        timeout: 10_000,
+      });
+    } finally {
+      other.close();
+    }
     // External SQLite revocation is observed at the 1.5s auth-cache boundary.
     const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1501);
     try {

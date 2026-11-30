@@ -215,8 +215,10 @@ export class SessionQueues {
   /** What a client is told. A client that says it is `leaseAware` gets the lease;
    * an older one sees the live holder as its `consumer`, as it always did. */
   view(queue: SharedQueue, aware: boolean): SharedQueue {
-    if (aware) return { ...queue, leased: true, hostTime: this.now() };
-    return this.live(queue) ? { ...queue, consumer: queue.drain!.holder } : queue;
+    // Host-only, and not in the contract: a client would refuse the queue, or the Host its echo.
+    const { steerRunOnly: _hostOnly, ...shared } = queue as StoredQueue;
+    if (aware) return { ...shared, leased: true, hostTime: this.now() };
+    return this.live(queue) ? { ...shared, consumer: queue.drain!.holder } : shared;
   }
   /**
    * One queue call as the host serves it, after the caller checked who may ask.

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { HostStore } from "../../store";
 import { sessionNotFound } from "../../sessions/session-authority";
 import { SessionQueues, QUEUE_RENEW_AFTER_MS } from "../../sessions/session-queue";
+import { SharedSessionQueueSchema } from "../../../src/shared/model/host-contracts/session-queue";
 import {
   createSessionQueueService,
   type QueueDomainContext,
@@ -374,6 +375,28 @@ it("real epoch fencing rejects a stale claim while stale release cannot relinqui
     f.context,
   );
   expect(finished.messages).toEqual([]);
+});
+
+it("serves a queue with a run-only steer in its contract shape, and an edit keeps its mark", async () => {
+  const f = await realFixture();
+  const steer = { id: "steer", text: "only for this run", attachments: [] };
+  await f.queues.park("session", undefined, f.row);
+  await f.queues.park("session", "run", steer, { runOnly: true });
+  for (const leaseAware of [true, false]) {
+    const served = await f.service.get({ ...base, leaseAware }, f.context);
+    expect(served.messages.map((row) => row.id)).toEqual(["row", "steer"]);
+    SharedSessionQueueSchema.parse(JSON.parse(JSON.stringify(served)));
+  }
+  // The client sends back the queue it was given, with an edit to another row.
+  const before = JSON.parse(JSON.stringify(await f.service.get(base, f.context)));
+  const after = {
+    ...before,
+    messages: [{ ...before.messages[0], text: "edited" }, before.messages[1]],
+  };
+  const changed = await f.service.change({ ...base, before, after }, f.context);
+  expect(changed.messages[0]!.text).toBe("edited");
+  SharedSessionQueueSchema.parse(JSON.parse(JSON.stringify(changed)));
+  expect(await f.queues.withdrawRunOnly("session", "steer")).toBe("withdrawn");
 });
 
 it("real queue owner rejects conflicting row edits and preserves accepted content", async () => {
