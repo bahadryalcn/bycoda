@@ -5657,8 +5657,6 @@
   "Another computer is running this conversation. The message remains queued; the queue is unchanged.": "Ein anderer Computer führt diese Unterhaltung gerade aus. Die Nachricht bleibt in der Warteschlange; die Warteschlange ist unverändert.",
   "The conversation is busy elsewhere. The message remains queued and sends when it is free.": "Die Unterhaltung ist anderswo beschäftigt. Die Nachricht bleibt in der Warteschlange und wird gesendet, sobald sie frei ist.",
   "The provider confirmed delivery. The message was removed from the queue.": "Der Anbieter hat die Zustellung bestätigt. Die Nachricht wurde aus der Warteschlange entfernt.",
-  "The follow-up could not be saved to the queue: {p0}": "Die Folgenachricht konnte nicht in der Warteschlange gespeichert werden: {p0}",
-  "The follow-up could not be saved to the queue. It is shown above.": "Die Folgenachricht konnte nicht in der Warteschlange gespeichert werden. Sie wird oben angezeigt.",
   "Discarded. The message was not sent.": "Verworfen. Die Nachricht wurde nicht gesendet.",
   "Marked as delivered. The message was not sent again.": "Als zugestellt markiert. Die Nachricht wurde nicht erneut gesendet.",
   "Queue held: delivery is not confirmed": "Warteschlange angehalten: Zustellung nicht bestätigt",
@@ -6927,7 +6925,6 @@
   "Copy Claude Code example": "Claude-Code-Beispiel kopieren",
   "Copy Codex example": "Codex-Beispiel kopieren",
   "This follow-up is still being delivered. Wait before retrying or removing it.": "Diese Folgenachricht wird noch zugestellt. Warten Sie, bevor Sie es erneut versuchen oder sie entfernen.",
-  "This follow-up was not delivered. Retry when the active turn finishes.": "Diese Folgenachricht wurde nicht zugestellt. Versuchen Sie es erneut, wenn der aktive Durchlauf beendet ist.",
   "This follow-up may already have been delivered. Inspect the conversation before retrying.": "Diese Folgenachricht wurde möglicherweise bereits zugestellt. Prüfen Sie die Konversation, bevor Sie es erneut versuchen.",
   "Wait for the active turn to finish before retrying or removing this follow-up.": "Warten Sie, bis der aktive Durchlauf beendet ist, bevor Sie diese Folgenachricht erneut versuchen oder entfernen.",
   "Could not load queued messages. Sending is held until the saved queue can be read.": "Die Nachrichten in der Warteschlange konnten nicht geladen werden. Das Senden ist angehalten, bis die gespeicherte Warteschlange gelesen werden kann.",
@@ -15392,5 +15389,6 @@
   "Panel and menu blur": "Unschärfe für Panels und Menüs",
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Milchglas-Unschärfe hinter Menüs, Popovern, Dialogen und schwebenden Panels. Bei 0 werden sie deckend angezeigt.",
   "The workspace is switching. Send again in a moment.": "Der Arbeitsbereich wird gewechselt. Sende gleich noch einmal.",
-  "Refresh this note before linking it.": "Aktualisiere diese Notiz, bevor du sie verknüpfst."
+  "Refresh this note before linking it.": "Aktualisiere diese Notiz, bevor du sie verknüpfst.",
+  "Steers when ready": "Lenkt, sobald möglich"
 }

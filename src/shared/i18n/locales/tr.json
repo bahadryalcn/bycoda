@@ -1197,7 +1197,6 @@
   "Draft": "Taslak",
   "Not delivered": "İletilmedi",
   "This follow-up is still being delivered. Wait before retrying or removing it.": "Bu takip mesajı hâlâ iletiliyor. Yeniden denemeden veya kaldırmadan önce bekleyin.",
-  "This follow-up was not delivered. Retry when the active turn finishes.": "Bu takip mesajı iletilmedi. Devam eden işlem bittikten sonra yeniden deneyin.",
   "This follow-up may already have been delivered. Inspect the conversation before retrying.": "Bu takip mesajı zaten iletilmiş olabilir. Yeniden denemeden önce konuşmayı kontrol edin.",
   "Wait for the active turn to finish before retrying or removing this follow-up.": "Bu takip mesajını yeniden göndermeden veya kaldırmadan önce devam eden işlemin bitmesini bekleyin.",
   "Could not load queued messages. Sending is held until the saved queue can be read.": "Kuyruktaki mesajlar yüklenemedi. Kayıtlı kuyruk okunana kadar gönderim bekletiliyor.",
@@ -6208,8 +6207,6 @@
   "Another computer is running this conversation. The message remains queued; the queue is unchanged.": "Bu konuşmayı başka bir bilgisayar çalıştırıyor. Mesaj kuyrukta tutuluyor; kuyruk değişmedi.",
   "The conversation is busy elsewhere. The message remains queued and sends when it is free.": "Konuşma başka yerde meşgul. Mesaj kuyrukta tutuluyor ve konuşma boşalınca gönderilecek.",
   "The provider confirmed delivery. The message was removed from the queue.": "Sağlayıcı teslimatı doğruladı. Mesaj kuyruktan kaldırıldı.",
-  "The follow-up could not be saved to the queue: {p0}": "Takip mesajı kuyruğa kaydedilemedi: {p0}",
-  "The follow-up could not be saved to the queue. It is shown above.": "Takip mesajı kuyruğa kaydedilemedi. Yukarıda gösteriliyor.",
   "Discarded. The message was not sent.": "Silindi. Mesaj gönderilmedi.",
   "Queue held: delivery is not confirmed": "Kuyruk bekletiliyor: iletim doğrulanmadı",
   "Queue paused: the last message was not accepted": "Kuyruk duraklatıldı: son mesaj kabul edilmedi",
@@ -15392,5 +15389,6 @@
   "Panel and menu blur": "Panel ve menü bulanıklığı",
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Menülerin, açılır pencerelerin, iletişim kutularının ve kayan panellerin arkasındaki buzlu cam bulanıklığı. 0 olduğunda opak görünürler.",
   "The workspace is switching. Send again in a moment.": "Çalışma alanı değişiyor. Birazdan tekrar gönderebilirsin.",
-  "Refresh this note before linking it.": "Bu notu bağlamadan önce yenile."
+  "Refresh this note before linking it.": "Bu notu bağlamadan önce yenile.",
+  "Steers when ready": "Hazır olunca yönlendirilir"
 }

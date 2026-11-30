@@ -98034,6 +98034,7 @@
                         "QUEUE_CHANGED",
                         "QUEUE_FULL",
                         "QUEUE_ROW_CHANGED",
+                        "QUEUE_ROW_PARKED",
                         "QUEUE_AUTHORITY",
                         "COMMAND_BUSY",
                         "COMMAND_INVALID",
@@ -98985,5 +98986,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "6d83998efa0dc0ddd1a0f95384a3aa4c4a57d37f5ca9069ab1c363709da85b76"
+  "schemaHash": "93cbc5850bbc8726a8cb967d1f899c7d5c6ff1192cbc827258f5948f65429b6f"
 }

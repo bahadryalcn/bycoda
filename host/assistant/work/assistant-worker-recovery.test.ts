@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HostStore } from "../../store";
 import { HostEngine } from "../../engine";
+import { SessionQueues } from "../../sessions/session-queue";
 import { HostTasks } from "../../tasks/tasks";
 import { HostEpics } from "../../epics/epics";
 import { HostAssistant } from "../service";
@@ -52,6 +53,7 @@ async function fixture() {
   };
   provider.retireOriginal = provider.stop;
   const engine = new HostEngine(store, { claude: provider });
+  engine.steerQueue = new SessionQueues(store.db);
   await engine.ready;
   const tasks = new HostTasks(store, engine, () => clock.now);
   await tasks.ready;
@@ -271,6 +273,7 @@ it.each(["owner draft", "stale command ID", "mismatched job stamp"] as const)(
     const f = await fixture(),
       original = f.tasks.managedSessionCommand.bind(f.tasks);
     let changed = false;
+    let stamped: unknown;
     vi.spyOn(f.tasks, "managedSessionCommand").mockImplementation((input, command) =>
       original(
         {
@@ -291,6 +294,7 @@ it.each(["owner draft", "stale command ID", "mismatched job stamp"] as const)(
             );
             if (!block) return;
             changed = true;
+            stamped = block.author;
             if (kind === "owner draft")
               blocks.push({
                 id: "unrelated-owner-draft",
@@ -316,7 +320,10 @@ it.each(["owner draft", "stale command ID", "mismatched job stamp"] as const)(
     const requestId = `draft-race-${kind}`,
       result = await f.nudge(requestId);
     expect(changed).toBe(true);
-    expect(result.operation).toMatchObject({ state: "settled", delivery: "unknown" });
+    // The real engine stamped its own immutable Host authorship, whatever the caller claimed.
+    expect(stamped).toMatchObject({ kind: "assistant", jobId: f.job.id });
+    // Refused before the provider write, so it certainly was not delivered.
+    expect(result.operation).toMatchObject({ state: "settled", delivery: "not_delivered" });
     expect(f.provider.steer).not.toHaveBeenCalled();
     expect((await f.nudge(requestId)).operation).toEqual(result.operation);
     expect(f.provider.steer).not.toHaveBeenCalled();
@@ -333,7 +340,7 @@ it.each(["owner draft", "stale command ID", "mismatched job stamp"] as const)(
         blocks.some(
           (block) => block.author?.kind === "assistant" && block.author.jobId === f.job.id,
         ),
-      ).toBe(true);
+      ).toBe(false);
   },
 );
 
@@ -611,6 +618,7 @@ it("reopens durable unknown recovery after Host disposal without a second cancel
   const store = new HostStore(join(f.directory, "host.db"));
   await store.ready;
   const engine = new HostEngine(store, { claude: f.provider });
+  engine.steerQueue = new SessionQueues(store.db);
   await engine.ready;
   const tasks = new HostTasks(store, engine, () => f.clock.now);
   await tasks.ready;

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HostStore } from "../../store";
 import { HostEngine } from "../../engine";
+import { SessionQueues } from "../../sessions/session-queue";
 import { HostAssistant, type AssistantPorts } from "../service";
 import { HostAssistantManualSessions } from "./assistant-manual-sessions";
 import { assistantSessionRuntime } from "./assistant-session-runtime";
@@ -40,6 +41,9 @@ async function setup(fullAuthority = false) {
   };
   provider.retireOriginal = provider.stop;
   const engine = new HostEngine(store, { claude: provider });
+  // The server wires this in production: every steer is a queue row the engine promotes.
+  const queues = new SessionQueues(store.db);
+  engine.steerQueue = queues;
   await engine.ready;
   const sessionId = (
     await engine.command({
@@ -176,6 +180,7 @@ async function setup(fullAuthority = false) {
   return {
     store,
     engine,
+    queues,
     assistant,
     manual,
     managed,
@@ -625,6 +630,34 @@ it("steers an explicitly enrolled active owner turn without cancelling it and fe
   expect(f.provider.cancel).not.toHaveBeenCalled();
   f.turns[0].finish();
   await f.engine.waitForRun(f.sessionId, receipt.runId);
+});
+
+it("reports a steer that was not delivered and never turns it into a queued turn", async () => {
+  const f = await setup(),
+    grant = await f.enroll(),
+    started = f.nextTurn();
+  const receipt = await f.engine.command({
+    type: "send",
+    commandId: "owner-ending",
+    sessionId: f.sessionId,
+    text: "Owner's active work",
+  });
+  await started;
+  f.turns[0].input.onAccepted?.();
+  // The provider cannot take a steer yet, and the turn ends before it can.
+  f.provider.steerReady = () => false;
+  const sending = f.nudge(grant.id, "ends-before-ready");
+  await vi.waitFor(async () =>
+    expect((await f.queues.get(f.sessionId)).messages.length).toBeGreaterThan(0),
+  );
+  f.turns[0].finish();
+  await f.engine.waitForRun(f.sessionId, receipt.runId);
+  expect((await sending).operation?.delivery).toBe("not_delivered");
+  // Not delivered means gone: nothing is left to run as a turn nobody admitted, and a retry by
+  // the assistant cannot deliver it twice.
+  expect((await f.queues.get(f.sessionId)).messages).toEqual([]);
+  expect(f.provider.steer).not.toHaveBeenCalled();
+  expect(f.turns).toHaveLength(1);
 });
 
 it("compacts and continues large manual histories through the same guarded runtime without creating tasks", async () => {

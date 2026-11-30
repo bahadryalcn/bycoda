@@ -5657,8 +5657,6 @@
   "Another computer is running this conversation. The message remains queued; the queue is unchanged.": "Outro computador está executando esta conversa. A mensagem continua na fila; a fila não foi alterada.",
   "The conversation is busy elsewhere. The message remains queued and sends when it is free.": "A conversa está ocupada em outro lugar. A mensagem continua na fila e será enviada quando estiver livre.",
   "The provider confirmed delivery. The message was removed from the queue.": "O provedor confirmou a entrega. A mensagem foi removida da fila.",
-  "The follow-up could not be saved to the queue: {p0}": "Não foi possível salvar a mensagem de acompanhamento na fila: {p0}",
-  "The follow-up could not be saved to the queue. It is shown above.": "Não foi possível salvar a mensagem de acompanhamento na fila. Ela é mostrada acima.",
   "Discarded. The message was not sent.": "Descartada. A mensagem não foi enviada.",
   "Marked as delivered. The message was not sent again.": "Marcada como entregue. A mensagem não foi enviada novamente.",
   "Queue held: delivery is not confirmed": "Fila retida: a entrega não foi confirmada",
@@ -6927,7 +6925,6 @@
   "Copy Claude Code example": "Copiar exemplo do Claude Code",
   "Copy Codex example": "Copiar exemplo do Codex",
   "This follow-up is still being delivered. Wait before retrying or removing it.": "Esta mensagem de acompanhamento ainda está sendo entregue. Aguarde antes de tentar novamente ou removê-la.",
-  "This follow-up was not delivered. Retry when the active turn finishes.": "Esta mensagem de acompanhamento não foi entregue. Tente novamente quando o turno ativo terminar.",
   "This follow-up may already have been delivered. Inspect the conversation before retrying.": "Esta mensagem de acompanhamento pode já ter sido entregue. Inspecione a conversa antes de tentar novamente.",
   "Wait for the active turn to finish before retrying or removing this follow-up.": "Aguarde o término do turno ativo antes de tentar novamente ou remover esta mensagem de acompanhamento.",
   "Could not load queued messages. Sending is held until the saved queue can be read.": "Não foi possível carregar as mensagens na fila. O envio fica em espera até que a fila salva possa ser lida.",
@@ -15392,5 +15389,6 @@
   "Panel and menu blur": "Desfoque de painéis e menus",
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Desfoque fosco atrás de menus, popovers, diálogos e painéis flutuantes. Em 0, eles ficam opacos.",
   "The workspace is switching. Send again in a moment.": "O espaço de trabalho está mudando. Envie novamente em instantes.",
-  "Refresh this note before linking it.": "Atualize esta nota antes de vinculá-la."
+  "Refresh this note before linking it.": "Atualize esta nota antes de vinculá-la.",
+  "Steers when ready": "Dirige assim que possível"
 }

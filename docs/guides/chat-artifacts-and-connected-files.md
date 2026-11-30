@@ -152,12 +152,19 @@ below the queue restores its text, attachments, saved target and original positi
 The notice closes after five seconds; keyboard focus or a pending/failed restore
 keeps the recovery action available. Removing several messages gives each its own Undo.
 
-If the provider refuses a queued follow-up before accepting it, the message returns
-to the queue without a turn-specific delegation notice in the conversation.
-
-Claude can accept a follow-up in the same Host turn once its running CLI reports
-command lifecycle events. While the CLI is getting ready, the composer keeps the
-message queued. Explicitly choosing **Queue message** always waits for dispatch.
+A Steer is saved on the Host as a queued row marked to steer the running turn. The
+Host sends it into the turn as soon as the turn can take it, in queue order, and only
+once. While the turn cannot take it yet (Claude only after its CLI reports command
+lifecycle events), the row waits in the queue labelled **Steers when ready**, without a
+Steer button of its own; it never goes back to the composer. If the turn ends first, or the provider
+certainly did not take the message, it runs next from the queue, in its place. If the
+Host cannot tell whether the provider received it, the row is held for your review and
+is never sent again on its own. Stopping the turn leaves the row queued, not sent.
+Removing the row while it waits cancels the steer. Editing it keeps the steer: it waits
+during the edit and the edited text is what is sent. Closing the app after sending a
+Steer does not lose it. Only a Steer you send from the app can run next from the queue;
+a steer from an agent or the assistant goes into its turn or is dropped, never queued
+as a turn. Explicitly choosing **Queue message** always waits for dispatch.
 
 For shared queues, the project's Host can send the next message when a desktop
 window stops making progress and the Host verifies the conversation is ready.

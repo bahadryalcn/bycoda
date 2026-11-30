@@ -1,5 +1,3 @@
-import { isLeaseHeld } from "../../sync/model/runLease";
-import { isTransientTransportError } from "./remoteFailure";
 import { hasMissingAttachment } from "../../sessions/public/queuePersistence";
 import type { MessageQueueStatus, QueuedMessage } from "../../sessions";
 
@@ -39,34 +37,6 @@ export type QueueState =
   | { kind: "restored" }
   | { kind: "held"; reason: QueueHoldReason };
 
-/** The host refuses to steer a turn a desktop owns (and, with `LEASE_HELD`, any
- * turn another side runs). The follow-up waits its turn in the queue. */
-const STEER_BUSY_ELSEWHERE = /cannot be redirected through the host/i;
-
-/** Exact Host refusals raised before a steer can reach the provider. */
-export const steerWaitReason = (failure: string): boolean =>
-  /(?:This request belongs to a finished or replaced turn|This turn was stopped|The active turn is not ready for steering)\.?$/.test(
-    failure,
-  );
-
-/**
- * What a follow-up the host did not take means for its queue. An explicit
- * refusal is a failed delivery (`reject`: held for the owner). Anything else,
- * including the busy-elsewhere refusal, a busy or slow host (shown as "busy
- * right now", even under the refusal prefix), an unreachable host or no
- * answer, sent nothing and changes nothing (`coordination`).
- */
-export function followUpRefusalEvent(failure?: string): QueueEvent {
-  return failure &&
-    /Host rejected request:/.test(failure) &&
-    !STEER_BUSY_ELSEWHERE.test(failure) &&
-    !steerWaitReason(failure) &&
-    !isLeaseHeld(failure) &&
-    !isTransientTransportError(failure)
-    ? "reject"
-    : "coordination";
-}
-
 export type QueueFacts = {
   status?: MessageQueueStatus;
   messages: readonly QueuedMessage[];
@@ -105,8 +75,6 @@ export type QueueEvent =
   | "reject"
   /** A send has no acknowledgement; it must not be sent again on its own. */
   | "unknown"
-  /** Host unreachable, claim race, lease held, busy elsewhere: nothing was sent. */
-  | "coordination"
   /** Resume on any computer: the queue drains again, no ownership transfer needed. */
   | "resume"
   | "resume-start"
@@ -123,8 +91,6 @@ export function nextQueueStatus(
   event: QueueEvent,
 ): MessageQueueStatus | undefined {
   switch (event) {
-    case "coordination":
-      return status;
     case "pause":
       return "paused";
     case "reject":

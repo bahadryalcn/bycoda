@@ -5,15 +5,7 @@ import { moveItem, orderByIds } from "../../../shared/lib/reorder";
 import { mergeModelSettings, modelEffortLabel, resolveModel } from "./models";
 import { hasMissingAttachment } from "./queuePersistence";
 import { isBackgroundOnly } from "./activityDock";
-import {
-  HARNESS_LABEL,
-  canReplaceSessionTitle,
-  titleFromPrompt,
-  type ModelTarget,
-  type QueuedMessage,
-  type Session,
-  type TurnIntent,
-} from "./session";
+import type { ModelTarget, QueuedMessage, Session, TurnIntent } from "./session";
 
 export function queuedModelTarget(
   session: Pick<Session, "harness" | "model" | "modelSettings"> &
@@ -126,36 +118,6 @@ export function appendQueuedMessage(session: Session, message: QueuedMessage): S
       session.queueStatus === "paused" || session.queueStatus === "restored"
         ? session.queueStatus
         : "active",
-  };
-}
-
-/** Keep an undelivered follow-up reviewable after Stop, without auto-restarting. */
-export function holdUndeliveredFollowUp(
-  session: Session,
-  message: QueuedMessage,
-  userBlockId?: string,
-): Session {
-  // A blank conversation is named by the message it holds, as a sent one would be.
-  const untitled =
-    !session.blocks.some((block) => block.role === "user") &&
-    !session.queuedMessages?.length &&
-    canReplaceSessionTitle(session.title, session.harness, HARNESS_LABEL[session.harness]);
-  return {
-    ...session,
-    ...(untitled
-      ? { title: titleFromPrompt(message.text, session.harness, message.attachments) }
-      : {}),
-    blocks: userBlockId
-      ? session.blocks.filter((block) => block.id !== userBlockId)
-      : session.blocks,
-    queuedMessages: session.queuedMessages?.some((entry) => entry.id === message.id)
-      ? session.queuedMessages.map((entry) =>
-          entry.id === message.id && message.deliveryUnknown
-            ? { ...entry, deliveryUnknown: true }
-            : entry,
-        )
-      : [...(session.queuedMessages ?? []), message],
-    queueStatus: "paused",
   };
 }
 
@@ -349,6 +311,8 @@ function queuedHeadSendable(session: Session): boolean {
   const head = queuedHead(session);
   if (!head) return false;
   if (head.deliveryUnknown) return false;
+  // The Host steers this row itself, or releases it to the queue when its turn ends.
+  if (session.queuedSteerIds?.includes(head.id)) return false;
   if (hasMissingAttachment(head)) return false;
   if (isEditingQueuedHead(session)) return false;
   if (isPreparingHandoff(session)) return false;
@@ -363,6 +327,8 @@ export function queuedMessageForSubmit(
 ): QueuedMessage | undefined {
   const message = session.queuedMessages?.find((entry) => entry.id === messageId);
   if (!message || message.deliveryUnknown || hasMissingAttachment(message)) return undefined;
+  // A row the Host already steers cannot be sent or claimed by anyone else.
+  if (session.queuedSteerIds?.includes(messageId)) return undefined;
   if (mode === "steer") {
     if (session.busy && (message.intent === "plan" || message.intent === "orchestrate"))
       return undefined;

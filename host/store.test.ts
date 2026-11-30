@@ -1796,56 +1796,20 @@ describe("HostStore device credentials", () => {
 });
 describe("HostStore receipts", () => {
   const receipt = (commandId: string) => ({ commandId }) as unknown as CommandReceipt;
-  it("recovers unresolved follow-up evidence from a session saved before steer-aware receipts", async () => {
-    const directory = open();
-    const store = new HostStore(join(directory, "host.db"));
-    try {
-      const project = await store.addProject(directory, "legacy");
-      const old = session("s", project.id);
-      old.session.blocks.push({
-        id: "steer",
-        role: "user",
-        text: "follow-up",
-        draft: true,
-        followUpDelivery: "uncertain",
-      });
-      await store.save(old, {});
-      const wire = { commandId: "steer", sessionId: "s", revision: 1 };
-      await store.recordReceipt("sig", wire);
-      expect(await store.receiptStatus("steer")).toEqual(wire);
-      expect((await store.receiptStatus("steer", { includeSteer: true }))?.steer).toBeDefined();
-      await store.save(
-        { ...old, revision: 2 },
-        {
-          type: "command",
-          command: { type: "steer", commandId: "old-command", runId: "original-run" },
-        },
-      );
-      await store.recordReceipt("sig", { ...wire, commandId: "old-command", revision: 2 });
-      expect((await store.receiptStatus("old-command", { includeSteer: true }))?.steer).toEqual({
-        runId: "original-run",
-      });
-    } finally {
-      await store.close();
-    }
-  });
-  it("keeps steer proof and claim private through compaction and restart", async () => {
+  it("never returns the old delivery notes of a stored steer receipt", async () => {
     const path = join(open(), "host.db");
     const store = new HostStore(path);
     const wire = { commandId: "steer", sessionId: "s", revision: 1 };
-    await store.recordReceipt("sig", { ...wire, steer: { runId: "r" } });
-    await store.transaction(() => store.bindSteerClaim("steer", "token"), "critical");
+    const stored = { ...wire, steer: { runId: "r", claimToken: "token" } };
+    await store.recordReceipt("sig", stored);
+    expect(await store.receiptStatus("steer")).toEqual(wire);
     await store.db.prepare("UPDATE receipts SET created_at=0 WHERE id='steer'").run();
     await store.pruneReceipts();
-    await store.transaction(() => store.settleSteerReceipt("steer", "not_delivered"), "critical");
     await store.close();
     const reopened = new HostStore(path);
     try {
       expect(await reopened.receipt("steer", "sig")).toEqual(wire);
-      expect(await reopened.receiptStatus("steer", { includeSteer: true })).toEqual({
-        ...wire,
-        steer: { runId: "r", claimToken: "token", outcome: "not_delivered" },
-      });
+      expect(await reopened.receiptStatus("steer")).toEqual(wire);
     } finally {
       await reopened.close();
     }

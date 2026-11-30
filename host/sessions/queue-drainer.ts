@@ -103,12 +103,11 @@ export class QueueDrainer {
       return;
     }
     try {
-      const queue = await this.queues.get(id);
       const stopped = !outcome.interrupted && outcome.cancelled;
-      // Only system notices are queued: nothing the owner wrote waits on their decision, and
-      // a notice (a child finished) is the reason to wake this conversation again.
-      const noticesOnly = queue.messages.every((row) => row.author?.kind === "delegation");
-      if (queue.messages.length && queue.status === "active" && !(stopped && noticesOnly))
+      // A Stop stops the children too: the results they left queued are discarded, and a late
+      // result never wakes the conversation.
+      const queue = stopped ? await this.queues.dropNotices(id) : await this.queues.get(id);
+      if (queue.messages.length && queue.status === "active")
         await this.queues.hold(id, stopped ? "stopped" : failure);
     } catch (error) {
       console.warn("Host queue hold failed", error);

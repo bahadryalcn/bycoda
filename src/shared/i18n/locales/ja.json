@@ -5657,8 +5657,6 @@
   "Another computer is running this conversation. The message remains queued; the queue is unchanged.": "別のコンピュータがこの会話を実行しています。メッセージはキューに残り、キューは変更されていません。",
   "The conversation is busy elsewhere. The message remains queued and sends when it is free.": "この会話は別の場所で使用中です。メッセージはキューに残り、空き次第送信されます。",
   "The provider confirmed delivery. The message was removed from the queue.": "プロバイダーが配信を確認しました。メッセージはキューから削除されました。",
-  "The follow-up could not be saved to the queue: {p0}": "フォローアップをキューに保存できませんでした：{p0}",
-  "The follow-up could not be saved to the queue. It is shown above.": "フォローアップをキューに保存できませんでした。上に表示されています。",
   "Discarded. The message was not sent.": "破棄しました。メッセージは送信されていません。",
   "Marked as delivered. The message was not sent again.": "配信済みとしてマークしました。メッセージは再送信されていません。",
   "Queue held: delivery is not confirmed": "キューを保留中：配信が確認できていません",
@@ -6927,7 +6925,6 @@
   "Copy Claude Code example": "Claude Code の例をコピー",
   "Copy Codex example": "Codex の例をコピー",
   "This follow-up is still being delivered. Wait before retrying or removing it.": "このフォローアップは配信中です。再試行または削除する前にお待ちください。",
-  "This follow-up was not delivered. Retry when the active turn finishes.": "このフォローアップは配信されませんでした。実行中のターンが終了したら再試行してください。",
   "This follow-up may already have been delivered. Inspect the conversation before retrying.": "このフォローアップは既に配信された可能性があります。再試行する前に会話を確認してください。",
   "Wait for the active turn to finish before retrying or removing this follow-up.": "このフォローアップを再試行または削除する前に、実行中のターンが終了するまでお待ちください。",
   "Could not load queued messages. Sending is held until the saved queue can be read.": "キューに入ったメッセージを読み込めませんでした。保存されたキューを読み取れるまで送信は保留されます。",
@@ -15392,5 +15389,6 @@
   "Panel and menu blur": "パネルとメニューのぼかし",
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "メニュー、ポップオーバー、ダイアログ、フローティングパネルの背後のすりガラス効果。0 では不透明に表示します。",
   "The workspace is switching. Send again in a moment.": "ワークスペースを切り替えています。少し待ってからもう一度送信してください。",
-  "Refresh this note before linking it.": "リンクする前にこのメモを更新してください。"
+  "Refresh this note before linking it.": "リンクする前にこのメモを更新してください。",
+  "Steers when ready": "準備ができ次第ステアリング"
 }

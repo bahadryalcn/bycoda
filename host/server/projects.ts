@@ -231,8 +231,8 @@ export function createProjectsRuntime(
     warn: hostWarnDeduped,
   });
   dependencies.tasks.repairDelegation = conversationDelegation;
-  dependencies.engine.onParentStopped = async (sessionId, options) =>
-    await conversationDelegation.cancelChildren(sessionId, options);
+  dependencies.engine.onParentStopped = async (sessionId) =>
+    await conversationDelegation.cancelChildren(sessionId);
   const conversationStewards = new ConversationStewardTools(
     dependencies.engine.store,
     dependencies.stewards,

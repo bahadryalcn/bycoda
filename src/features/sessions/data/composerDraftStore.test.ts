@@ -15,10 +15,6 @@ vi.mock("../../connections/public/localHost", async (original) => ({
     throw new Error(`unexpected Host method ${method}`);
   },
 }));
-vi.mock("../../connections/model/sessionExecutionBinding", async (original) => ({
-  ...(await original<typeof import("../../connections/model/sessionExecutionBinding")>()),
-  flushHostSessionBindings: vi.fn(async () => {}),
-}));
 
 const cache = await import("../model/draftCache");
 const store = await import("./composerDraftStore");

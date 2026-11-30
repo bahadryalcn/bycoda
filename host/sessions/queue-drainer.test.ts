@@ -438,6 +438,53 @@ it("goes on after a turn that ended well, but holds the queue after a Stop or a 
   });
 });
 
+// F6: a Stop discards the results of the children it stopped and holds what the owner wrote.
+it("drops delegation notices on a Stop and sends nothing of a notices-only queue", async () => {
+  const notice = (id: string) =>
+    row(id, { author: { kind: "delegation", runId: "r1", title: "Child", reason: "completion" } });
+  const mixed = setup(false);
+  await mixed.queues.change(
+    "chat",
+    { messages: [] },
+    { messages: [notice("n1"), row("mine"), notice("n2")], status: "active" },
+  );
+  await settle();
+  mixed.world.ready = true;
+  await mixed.drainer.settled("chat", { cancelled: true });
+  await settle();
+  expect(mixed.world.sent).toEqual([]);
+  expect(await mixed.queues.get("chat")).toMatchObject({
+    status: "paused",
+    holdReason: "stopped",
+  });
+  expect((await mixed.queues.get("chat")).messages.map((message) => message.id)).toEqual(["mine"]);
+
+  const only = setup(false);
+  await only.queues.change(
+    "chat",
+    { messages: [] },
+    { messages: [notice("n1")], status: "active" },
+  );
+  await settle();
+  only.world.ready = true;
+  await only.drainer.settled("chat", { cancelled: true });
+  await settle();
+  only.drainer.kick("chat");
+  await settle();
+  expect(only.world.sent).toEqual([]);
+  expect((await only.queues.get("chat")).messages).toEqual([]);
+
+  // A failure or a restart is not a Stop: its notices wait for the owner with the rest.
+  const failed = setup(false);
+  await failed.queues.change(
+    "chat",
+    { messages: [] },
+    { messages: [notice("n1")], status: "active" },
+  );
+  await failed.drainer.settled("chat", { error: "Provider crashed" });
+  expect((await failed.queues.get("chat")).messages.map((message) => message.id)).toEqual(["n1"]);
+});
+
 // H2: a host that is busy for a moment says nothing about the message.
 it("keeps a queue that met a host which is stopping, rewinding or switching, and sends when it can", async () => {
   for (const message of [

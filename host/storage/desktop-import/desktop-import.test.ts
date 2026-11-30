@@ -142,6 +142,27 @@ describe("desktop import", () => {
     expect(await importer.runOnce()).toEqual(state);
     expect(written).toHaveLength(1);
   });
+  it("turns follow-up marks from 0.7.32 into plain drafts and keeps an uncertain one", async () => {
+    const { desktop, store, importer } = fixture();
+    const legacy = new DatabaseSync(desktop);
+    legacy.prepare("UPDATE sessions SET blocks_json=? WHERE id='fresh'").run(
+      JSON.stringify([
+        { id: "u1", role: "user", text: "first" },
+        { id: "u2", role: "user", text: "refused", draft: true, followUpDelivery: "undelivered" },
+        { id: "u3", role: "user", text: "queued", draft: true, followUpDelivery: "pending" },
+        { id: "u4", role: "user", text: "sent?", followUpDelivery: "uncertain" },
+      ]),
+    );
+    legacy.close();
+    await importer.runOnce();
+    const imported = (await store.session("fresh")).session.blocks;
+    expect(imported.map((block) => [block.id, block.draft, block.followUpDelivery])).toEqual([
+      ["u1", undefined, undefined],
+      ["u2", true, undefined],
+      ["u3", true, undefined],
+      ["u4", undefined, "uncertain"],
+    ]);
+  });
   it("reports desktop blocks missing from a newer Host copy and keeps that copy", async () => {
     const { store, importer, project, written } = fixture();
     const { id: projectId } = await store.addProject(project, "project");

@@ -68,14 +68,23 @@ export type RemoteQueueDraft = {
   intent?: TurnIntent;
 };
 
+/** The queued rows the Host steers into the running turn once it can take them (read-only). */
+export function steeringQueuedIds(
+  queue: Pick<RemoteQueue, "messages"> & { steerWhenReady?: Record<string, string> },
+): string[] | undefined {
+  const ids = queue.messages.filter((row) => queue.steerWhenReady?.[row.id]).map((row) => row.id);
+  return ids.length > 0 ? ids : undefined;
+}
+
 /** The fields a session carries for its queue, for the pane and the shared model. */
 export function queueSessionFields(
-  queue: RemoteQueue,
-): Pick<Session, "queuedMessages" | "queueStatus" | "editingQueuedMessageId"> {
+  queue: RemoteQueue & { steerWhenReady?: Record<string, string> },
+): Pick<Session, "queuedMessages" | "queueStatus" | "editingQueuedMessageId" | "queuedSteerIds"> {
   return {
     queuedMessages: queue.messages.length > 0 ? queue.messages : undefined,
     queueStatus: queue.messages.length > 0 ? queue.status : undefined,
     editingQueuedMessageId: queue.editingId,
+    queuedSteerIds: steeringQueuedIds(queue),
   };
 }
 

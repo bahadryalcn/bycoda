@@ -10,7 +10,6 @@ import {
   type ServerAgentSession,
 } from "../../../src/features/connections/public/serverAgent";
 import { requestSessionQuote } from "../../../src/features/sessions/public/targetedChatQuote";
-import { flushHostSessionBindings } from "../../../src/features/connections/public/sessionExecutionBinding";
 import { ServerAgentFixture } from "./server-agent-fixture";
 import { ToastRegion } from "../../../src/shared/ui/ToastRegion";
 import { ProjectRail } from "../../../src/app/shell/ProjectRail";
@@ -758,7 +757,6 @@ Object.assign(window, {
   },
 });
 await setLanguagePreference("en");
-if (agentFixture) await flushHostSessionBindings();
 if (params.has("serverRestoreFixture"))
   await (await import("../../../src/app/model/appLifecycle")).loadResumedWorkspace();
 function ForwardFixture() {

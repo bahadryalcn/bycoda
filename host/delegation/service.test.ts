@@ -64,6 +64,8 @@ class FakeHost {
   readonly engine = {
     store: this.store,
     command: async (command: Command) => this.handle(command),
+    // The fake writes a steer straight into the child's transcript.
+    commandDelivery: async () => "delivered" as const,
     updateSession: async () => undefined,
     sessionStoreWrite: async <T>(_sessionId: string, write: () => Promise<T>) => await write(),
   };
@@ -252,6 +254,27 @@ it("does not re-read a waiting child while nothing changes", async () => {
   expect(result).toMatchObject({ status: "running" });
   // One initial read, plus the final description's freshness read.
   expect(host.runIdReads).toBe(2);
+});
+
+it("sleeps until the next read is allowed while a busy store keeps changing", async () => {
+  setup({ subagents: [codexSix] });
+  const started = await delegate("busy-wait");
+  host.runIdReads = 0;
+  const waits = vi.spyOn(host.changes, "wait");
+  const busy = setInterval(() => host.changes.notify(), 5);
+  const begun = Date.now();
+  try {
+    expect(await call("agents.wait", { runId: started.runId, timeoutSeconds: 3 })).toMatchObject({
+      status: "running",
+    });
+  } finally {
+    clearInterval(busy);
+  }
+  expect(Date.now() - begun).toBeGreaterThanOrEqual(2900);
+  // One read per allowed recheck (about one a second), never one per change (about 600).
+  expect(host.runIdReads).toBeLessThanOrEqual(6);
+  // A known change is waited out with one sleep until the next allowed read, not woken again.
+  expect(waits.mock.calls.length).toBeLessThanOrEqual(8);
 });
 
 it("resolves a waiting run on the child's committed change, not at the timeout", async () => {
@@ -1067,19 +1090,71 @@ describe("agents.cancel and parent cancel", () => {
     });
   });
 
-  it("keeps background children that notify the parent running when only the turn stops", async () => {
+  it("stops background children that notify the parent too when the parent is stopped", async () => {
     setup({ subagents: [codexFive] });
     const background = await delegate("req-bg", { notifyOnCompletion: true });
     const waited = await delegate("req-wait");
 
-    await delegation.cancelChildren("parent", { keepNotifying: true });
+    await delegation.cancelChildren("parent");
 
-    expect(host.commandsOf("cancel").map((command) => command.sessionId)).toEqual([
-      waited.sessionId,
-    ]);
-    expect(await call("agents.wait", { runId: background.runId, timeoutSeconds: 1 })).toMatchObject(
-      { status: "running" },
-    );
+    expect(
+      host
+        .commandsOf("cancel")
+        .map((command) => command.sessionId)
+        .sort(),
+    ).toEqual([background.sessionId, waited.sessionId].sort());
+    // Their results are discarded: the closed record never reports back to the parent.
+    expect(await delegation.store.find(String(background.runId))).toMatchObject({
+      communicationClosed: true,
+    });
+    expect(await call("agents.wait", { runId: background.runId })).toMatchObject({
+      status: "cancelled",
+    });
+  });
+
+  it("does not wake the parent for a child the parent cancelled itself", async () => {
+    setup({ subagents: [codexFive] });
+    const background = await delegate("req-bg", { notifyOnCompletion: true });
+    const sibling = await delegate("req-sibling", { notifyOnCompletion: true });
+    await call("agents.cancel", { runId: background.runId });
+    // Only a cancel by the parent switches the notice off; the sibling still reports back.
+    expect(await delegation.store.find(String(background.runId))).toMatchObject({
+      notifyOnCompletion: false,
+    });
+    expect(await delegation.store.find(String(sibling.runId))).toMatchObject({
+      notifyOnCompletion: true,
+    });
+  });
+
+  it("starts no queued background launch for a stopped or interrupted parent", async () => {
+    setup({ subagents: [codexFive] });
+    const parentEntry = host.entries.get("parent")!;
+    parentEntry.session.blocks.push({ id: "owner-turn", role: "user", text: "Split the work" });
+    const running = [];
+    for (let index = 0; index < DELEGATION_LIMITS.runningSubagents; index++)
+      running.push(await delegate(`busy-${index}`, { notifyOnCompletion: true }));
+    const queued = await delegate("bg-later", { notifyOnCompletion: true });
+    expect(queued).toMatchObject({ status: "queued" });
+    host.finish(String(running[0]!.sessionId), "Done");
+    const creates = host.commandsOf("create").length;
+    // The owner stopped the parent, and a restart could not change that.
+    parentEntry.session.blocks = [
+      ...parentEntry.session.blocks,
+      { id: "stop", role: "system", text: "Stopped by you." } as Block,
+    ];
+    expect(await delegation.resumePending(0)).toBeUndefined();
+    parentEntry.status = "interrupted" as typeof parentEntry.status;
+    expect(await delegation.resumePending(1)).toBeUndefined();
+    expect(host.commandsOf("create")).toHaveLength(creates);
+    expect(await delegation.store.find(String(queued.runId))).toMatchObject({ childSessionId: "" });
+    // The owner writes again: the parent runs, and the launch starts.
+    parentEntry.status = "idle";
+    parentEntry.session.blocks = [
+      ...parentEntry.session.blocks,
+      { id: "next", role: "user", text: "Continue" } as Block,
+    ];
+    await delegation.resumePending(2);
+    expect((await delegation.store.find(String(queued.runId)))!.childSessionId).not.toBe("");
   });
 
   it("cancels every running child of a parent and leaves finished children alone", async () => {

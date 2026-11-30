@@ -632,8 +632,9 @@ assistant replies into the parent view, including the final reply after it finis
 Open a child in the dock to read its
 steps, stop it, or message it directly. While it runs, your message steers it; once
 it has finished, the message starts a new turn in that child session. Cancelling
-the parent turn stops its running children. A stopped child keeps the work it has
-already done, so check its files before continuing.
+the parent turn stops all its running children, background ones included, and discards
+the results they had not delivered yet; a late result never starts the parent again. A
+stopped child keeps the work it has already done, so check its files before continuing.
 
 The assistant chooses each subagent's effort by the difficulty of its part, up to the
 highest level the model offers; a run with no effort named uses the model's default. Advisors match the main model's reasoning level, or the closest offered
@@ -658,7 +659,12 @@ approvals and questions, and opens each one in the same panel (Back returns).
 Subagents can discover their parent and siblings with `agents.list` and contact
 them directly with `agents.send`. Messages keep the same child conversation and
 context. `auto` steers a running Host turn when the provider supports it; otherwise
-it waits for an idle turn. `queue` waits; `steer` requires an active Host turn.
+it waits for an idle turn. `queue` waits; `steer` requires an active Host turn. A
+steer from an agent only ever goes into the turn it was sent to: it is "steered" once
+the Host has written it there. If that turn ends first, it is not delivered, so `auto`
+waits for an idle turn (or the parent's queue) and `steer` reports an error, and it
+never becomes a new turn on its own. A steer the Host could not confirm is shown as
+unknown and is never sent again.
 Open the subagent from its conversation card or Background work to see messages,
 delivery status and replies across rounds. Queued messages stay visible while they
 wait for the active turn. Provider acceptance confirms delivery to the provider;
@@ -682,8 +688,14 @@ of the group's background runs have finished. A subagent's message to its parent
 wakes it the same way. A message you queue yourself still waits until every
 subagent has finished, and results queued behind it wait with it. A queued
 subagent that could not start is reported to the parent with the reason. The
-default remains explicit `agents.wait`. A stopped group cannot send queued wakes;
-an uncertain delivery after a disconnect is retained for inspection, never replayed.
+default remains explicit `agents.wait`. A stopped group cannot send queued wakes. A
+child the parent cancelled itself does not wake it, but stopping only a child wakes a
+parent that was not stopped. A conversation you stopped, or that a Host restart cut
+short, stays stopped: subagent results (completion notices and agent messages) and
+queued launches for it wait and go out with your next message. A message another
+conversation or the assistant sent on purpose, or one you wrote, runs in queue order
+as usual. An uncertain delivery after a disconnect is retained for inspection, never
+replayed.
 Background parent wake is for interactive conversations. Task, epic and automation
 Work parents keep waiting for child results: only their Work owner can resume them,
 and a child cannot create an unbudgeted parent turn through the generic queue.

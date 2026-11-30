@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { additionalDirsFor } from "../src/integrations/harness/core/additionalDirs";
 import { join } from "node:path";
 import type { SendTurnInput } from "../src/integrations/harness/core/types";
-import { TurnNotReadyError } from "../src/integrations/harness/core/types";
 import { withMachineSkillPolicy, type HostProvider } from "./providers/providers";
 import { HostEngine, parseCommand } from "./engine";
 import { HostStore } from "./store";
@@ -688,36 +687,6 @@ it("steers the active host turn without replacing it, and deduplicates retries",
   await expect(engine.command({ ...command, commandId: "stale", runId: "old" })).rejects.toThrow();
 });
 
-it("records a pre-write steer refusal as undelivered", async () => {
-  const { engine, store, id, provider, turns, waitForTurnStart } = await setup();
-  provider.steer = vi.fn(async () => {
-    throw new TurnNotReadyError("Turn ended before writing");
-  });
-  await engine.command({ type: "send", commandId: "start", sessionId: id, text: "first" });
-  await waitForTurnStart();
-  turns[0].input.onAccepted?.();
-  const runId = (await store.session(id)).runId!;
-  provider.steerReady = () => false;
-  await expect(
-    engine.command({ type: "steer", commandId: "early", sessionId: id, runId, text: "second" }),
-  ).rejects.toMatchObject({ delivery: "not-sent", code: "COMMAND_BUSY" });
-  expect(provider.steer).not.toHaveBeenCalled();
-  provider.steerReady = () => true;
-  await engine.command({
-    type: "steer",
-    commandId: "redirect",
-    sessionId: id,
-    runId,
-    text: "second",
-  });
-  await vi.waitFor(async () =>
-    expect(
-      (await store.session(id)).session.blocks.find((block) => block.id === "redirect")
-        ?.followUpDelivery,
-    ).toBe("undelivered"),
-  );
-});
-
 it.each(["reasoning", "subagent", "background command"] as const)(
   "keeps host steering messages attached to the execution owner during %s",
   async (activity) => {
@@ -1339,31 +1308,30 @@ it("binds second opinion to the reviewed source and target with one explicit new
   );
 });
 
-it("Stop cancels a host follow-up waiting for provider startup", async () => {
-  const { engine, store, id, provider, turns, waitForTurnStart } = await setup();
+it("Stop cancels a host follow-up waiting for provider startup and keeps its queued row", async () => {
+  const { engine, store, queues, id, provider, turns, waitForTurnStart } = await setup();
   provider.steer = vi.fn(async () => {});
   await engine.command({ type: "send", commandId: "start", sessionId: id, text: "first" });
   await waitForTurnStart();
   expect(turns).toHaveLength(1);
   const runId = (await store.session(id)).runId!;
-  await engine.command({
-    type: "steer",
-    commandId: "redirect",
-    sessionId: id,
-    runId,
-    text: "second",
-  });
+  // An owner's client sent this one; the next one comes from delegation and is run-only.
+  await engine.command(
+    { type: "steer", commandId: "redirect", sessionId: id, runId, text: "second" },
+    undefined,
+    { ownerClient: true },
+  );
+  await engine.command({ type: "steer", commandId: "internal", sessionId: id, runId, text: "x" });
   await engine.command({ type: "cancel", commandId: "stop", sessionId: id, runId });
   await vi.waitFor(async () => expect((await store.session(id)).status).not.toBe("running"));
   expect(provider.steer).not.toHaveBeenCalled();
   expect(provider.send).toHaveBeenCalledOnce();
   expect(
     (await store.session(id)).session.blocks.find((block) => block.id === "redirect"),
-  ).toMatchObject({
-    draft: true,
-    followUpDelivery: "undelivered",
-    text: "second",
-  });
+  ).toBeUndefined();
+  const queue = await queues.get(id);
+  expect(queue.messages).toMatchObject([{ id: "redirect", text: "second" }]);
+  expect(queue.steerWhenReady).toBeUndefined();
 });
 
 it("retains rejected follow-ups and their attachments as drafts without replaying ambiguous delivery", async () => {
@@ -1433,8 +1401,8 @@ it("retains rejected follow-ups and their attachments as drafts without replayin
   ).toBe(true);
 });
 
-it("keeps every accepted follow-up when the primary turn settles before startup acceptance", async () => {
-  const { engine, store, id, provider, turns, waitForTurnStart } = await setup();
+it("keeps every accepted follow-up queued in order when the primary turn settles before startup acceptance", async () => {
+  const { engine, store, queues, id, provider, turns, waitForTurnStart } = await setup();
   provider.steer = vi.fn(async () => {});
   const runReceipt = await engine.command({
     type: "send",
@@ -1445,38 +1413,29 @@ it("keeps every accepted follow-up when the primary turn settles before startup 
   await waitForTurnStart();
   expect(turns).toHaveLength(1);
   for (const commandId of ["waiting-a", "waiting-b"]) {
-    await engine.command({
-      type: "steer",
-      commandId,
-      sessionId: id,
-      runId: (await store.session(id)).runId,
-      text: commandId,
-    });
+    await engine.command(
+      {
+        type: "steer",
+        commandId,
+        sessionId: id,
+        runId: (await store.session(id)).runId,
+        text: commandId,
+      },
+      undefined,
+      { ownerClient: true },
+    );
   }
   turns[0].finish();
   await engine.waitForRun(id, runReceipt.runId);
   expect((await store.session(id)).status).toBe("idle");
   expect(provider.steer).not.toHaveBeenCalled();
-  expect((await store.session(id)).session.blocks.filter((block) => block.draft)).toMatchObject([
-    { id: "waiting-a", text: "waiting-a", followUpDelivery: "undelivered" },
-    { id: "waiting-b", text: "waiting-b", followUpDelivery: "undelivered" },
+  expect((await store.session(id)).session.blocks.filter((block) => block.draft)).toEqual([]);
+  const queue = await queues.get(id);
+  expect(queue.messages).toMatchObject([
+    { id: "waiting-a", text: "waiting-a" },
+    { id: "waiting-b", text: "waiting-b" },
   ]);
-  await engine.command({
-    type: "send",
-    commandId: "retry-a",
-    sessionId: id,
-    draftBlockId: "waiting-a",
-    text: "waiting-a",
-  });
-  expect((await store.session(id)).session.blocks.some((block) => block.id === "waiting-a")).toBe(
-    false,
-  );
-  expect(
-    (await store.session(id)).session.blocks.find((block) => block.id === "waiting-b")?.draft,
-  ).toBe(true);
-  await waitForTurnStart(2);
-  expect(turns).toHaveLength(2);
-  expect(turns[1].input.text).toBe("waiting-a");
+  expect(queue.steerWhenReady).toBeUndefined();
 });
 
 it("does not expose an idle session before in-flight follow-up delivery retires", async () => {
@@ -1597,6 +1556,7 @@ it("protects a delivery draft from removal until the host turn retires", async (
     runId: (await store.session(id)).runId!,
     text: "retain this",
   });
+  // Until the Host writes it, a steer is only a queued row: no draft exists to remove.
   await expect(
     engine.command({
       type: "removeDraft",
@@ -1604,7 +1564,7 @@ it("protects a delivery draft from removal until the host turn retires", async (
       sessionId: id,
       draftBlockId: "redirect",
     }),
-  ).rejects.toThrow("delivery is still active");
+  ).rejects.toThrow("Draft not found");
   turns[0].input.onAccepted?.();
   await vi.waitFor(() => expect(provider.steer).toHaveBeenCalledOnce());
   await expect(
@@ -1673,9 +1633,12 @@ it("restores pending and uncertain follow-up drafts after restart without replay
   });
   expect((await reopened.session(id)).status).toBe("interrupted");
   expect((await reopened.session(id)).session.blocks.filter((block) => block.draft)).toMatchObject([
-    { id: "not-started", followUpDelivery: "undelivered", draft: true },
     { id: "possibly-sent", followUpDelivery: "uncertain", draft: true },
   ]);
+  // A pending block was never written: it has no place in the transcript (its row stays queued).
+  expect(
+    (await reopened.session(id)).session.blocks.some((block) => block.id === "not-started"),
+  ).toBe(false);
   expect(provider.send).not.toHaveBeenCalled();
 });
 
@@ -3229,6 +3192,7 @@ describe("managed turn boundaries", () => {
       runId: receipt.runId,
       text: "also this",
     });
+    await vi.waitFor(() => expect(provider.steer).toHaveBeenCalledOnce());
     await vi.waitFor(async () =>
       expect(
         (await store.session(id)).session.blocks.find((block) => block.id === "steer-boundary")

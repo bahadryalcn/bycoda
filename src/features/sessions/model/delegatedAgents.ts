@@ -416,7 +416,6 @@ function historicalInput(block: Block): AgentInput {
   const input: AgentInput = {};
   if (block.continuationOf) input.mode = "steer";
   if (block.followUpDelivery === "pending") input.delivery = "sending";
-  if (block.followUpDelivery === "undelivered") input.delivery = "failed";
   if (block.followUpDelivery === "uncertain") input.delivery = "unknown";
   const author = block.author;
   if (author) input.sender = author.kind === "delegation" ? author.title : author.name;

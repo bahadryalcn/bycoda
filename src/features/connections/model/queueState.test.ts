@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  followUpRefusalEvent,
   nextQueueStatus,
   planResume,
   queueState,
@@ -88,13 +87,6 @@ describe("queue status transitions", () => {
     expect(nextQueueStatus(status, event)).toBe(expected);
   });
 
-  it.each(["active", "paused", "restored", "resuming", undefined] as const)(
-    "a coordination failure never changes %s",
-    (status) => {
-      expect(nextQueueStatus(status, "coordination")).toBe(status);
-    },
-  );
-
   it("a Stop or another Resume in between keeps its own status when a Resume settles", () => {
     expect(nextQueueStatus("paused", "resume-done")).toBe("paused");
     expect(nextQueueStatus("active", "resume-failed")).toBe("active");
@@ -146,37 +138,5 @@ describe("Resume plan", () => {
     expect(plan({ status: "paused" }, { preparing: true })).toMatchObject({ do: "blocked" });
     expect(plan({ status: "paused", usageLimit: true })).toMatchObject({ do: "blocked" });
     expect(plan({ status: "paused" }, { editing: true })).toMatchObject({ do: "blocked" });
-  });
-});
-
-describe("a follow-up the host did not take", () => {
-  it("holds the queue only for an explicit refusal", () => {
-    expect(
-      followUpRefusalEvent("Host rejected request: The turn ended before steering arrived"),
-    ).toBe("reject");
-    expect(followUpRefusalEvent("Host rejected request: steering unavailable")).toBe("reject");
-  });
-  it("changes nothing when a desktop owns the turn, or when there is no refusal to read", () => {
-    expect(
-      followUpRefusalEvent(
-        "Host rejected request: This desktop-owned turn cannot be redirected through the host. Queue the message or stop it first.",
-      ),
-    ).toBe("coordination");
-    expect(
-      followUpRefusalEvent(
-        "Host rejected request: LEASE_HELD: This session is running in bycoda on that computer. Wait for it to finish.",
-      ),
-    ).toBe("coordination");
-    expect(followUpRefusalEvent("Host unreachable")).toBe("coordination");
-    expect(followUpRefusalEvent(undefined)).toBe("coordination");
-  });
-  it("does not hold the queue when a busy or slow Host sent nothing", () => {
-    // The pane says "This computer is busy right now" for these: a wait, not a decision.
-    for (const failure of [
-      "Error: Host rejected request: Host read capacity is busy; retry later.",
-      "Error: Host rejected request: Host pending control queue limit reached",
-      "Error: Host rejected request: [RPC_TIMEOUT] Host did not answer in time",
-    ])
-      expect(followUpRefusalEvent(failure)).toBe("coordination");
   });
 });

@@ -5657,8 +5657,6 @@
   "Another computer is running this conversation. The message remains queued; the queue is unchanged.": "Un autre ordinateur exécute cette conversation. Le message reste en file d'attente ; la file est inchangée.",
   "The conversation is busy elsewhere. The message remains queued and sends when it is free.": "La conversation est occupée ailleurs. Le message reste en file d'attente et sera envoyé dès qu'elle sera libre.",
   "The provider confirmed delivery. The message was removed from the queue.": "Le fournisseur a confirmé la remise. Le message a été retiré de la file d'attente.",
-  "The follow-up could not be saved to the queue: {p0}": "Le message de suivi n'a pas pu être enregistré dans la file d'attente : {p0}",
-  "The follow-up could not be saved to the queue. It is shown above.": "Le message de suivi n'a pas pu être enregistré dans la file d'attente. Il est affiché ci-dessus.",
   "Discarded. The message was not sent.": "Supprimé. Le message n'a pas été envoyé.",
   "Marked as delivered. The message was not sent again.": "Marqué comme remis. Le message n'a pas été renvoyé.",
   "Queue held: delivery is not confirmed": "File d'attente suspendue : remise non confirmée",
@@ -6927,7 +6925,6 @@
   "Copy Claude Code example": "Copier l’exemple Claude Code",
   "Copy Codex example": "Copier l’exemple Codex",
   "This follow-up is still being delivered. Wait before retrying or removing it.": "Ce suivi est encore en cours de remise. Patientez avant de le réessayer ou de le retirer.",
-  "This follow-up was not delivered. Retry when the active turn finishes.": "Ce suivi n’a pas été remis. Réessayez lorsque le tour en cours sera terminé.",
   "This follow-up may already have been delivered. Inspect the conversation before retrying.": "Ce suivi a peut-être déjà été remis. Inspectez la conversation avant de réessayer.",
   "Wait for the active turn to finish before retrying or removing this follow-up.": "Attendez la fin du tour en cours avant de réessayer ou de retirer ce suivi.",
   "Could not load queued messages. Sending is held until the saved queue can be read.": "Impossible de charger les messages en file d’attente. L’envoi est suspendu jusqu’à ce que la file enregistrée puisse être lue.",
@@ -15392,5 +15389,6 @@
   "Panel and menu blur": "Flou des panneaux et menus",
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Flou dépoli derrière les menus, popovers, boîtes de dialogue et panneaux flottants. À 0, ils sont opaques.",
   "The workspace is switching. Send again in a moment.": "L’espace de travail change. Renvoyez dans un instant.",
-  "Refresh this note before linking it.": "Actualisez cette note avant de la lier."
+  "Refresh this note before linking it.": "Actualisez cette note avant de la lier.",
+  "Steers when ready": "Dirige dès que possible"
 }

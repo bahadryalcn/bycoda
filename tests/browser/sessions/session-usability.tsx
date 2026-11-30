@@ -41,7 +41,6 @@ import {
   setHarnessModels,
 } from "../../../src/features/sessions/model/models";
 import { registerHarness } from "../../../src/integrations/harness/core/registry";
-import { flushHostSessionBindings } from "../../../src/features/connections/public/sessionExecutionBinding";
 import {
   setSessions,
   useSessionsSelector,
@@ -570,9 +569,7 @@ function Fixture() {
   );
 }
 applyThemePreference(new URLSearchParams(location.search).has("light") ? "light" : "dark");
-// The app resolves durable session owners at boot before any pane renders;
-// the fixture mounts it directly, so it hydrates the same store first.
-void Promise.all([languageReady, flushHostSessionBindings()]).then(() =>
+void languageReady.then(() =>
   createRoot(document.getElementById("root")!).render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}

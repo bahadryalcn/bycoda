@@ -450,7 +450,7 @@ export type Block = {
   /** Workspace policy has not resolved for this submitted turn; retry must resolve it first. */
   workspacePreparationPending?: boolean;
   /** Host follow-up retained until delivery is confirmed; uncertain work is never replayed automatically. */
-  followUpDelivery?: "pending" | "undelivered" | "uncertain";
+  followUpDelivery?: "pending" | "uncertain";
   /** This user turn activated Bycoda app access for its thread. */
   bycoda?: boolean;
   /** The Plan or Orchestrator mode this user turn was sent in. */
@@ -627,6 +627,8 @@ export type Session = {
   queueStatus?: MessageQueueStatus;
   /** Prevent auto-dispatch while this queued row is being edited. In-memory only. */
   editingQueuedMessageId?: string;
+  /** Queued rows the Host steers into the running turn as soon as it can take them. Read-only. */
+  queuedSteerIds?: string[];
   /** Last turn hit a provider usage limit; cleared by the next send. In-memory only. */
   usageLimit?: UsageLimit;
   /** Provider-side conversation id (Cursor ACP session id). */

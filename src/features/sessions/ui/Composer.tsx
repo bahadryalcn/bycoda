@@ -436,6 +436,8 @@ type Props = {
   /** The session's own messages, newest first, for Up/Down in an empty composer. */
   promptHistory?: () => string[];
   queuedMessages?: QueuedMessage[];
+  /** Queued rows the Host steers into the running turn once it can (read-only). */
+  queuedSteerIds?: readonly string[];
   queueStatus?: MessageQueueStatus;
   /** Model and settings of the turn in progress; queued rows saved for another one cannot steer it. */
   runningModelTarget?: ModelTarget;
@@ -664,6 +666,7 @@ export const Composer = memo(function Composer({
   lastTurnRecall = null,
   promptHistory,
   queuedMessages = [],
+  queuedSteerIds,
   queueStatus,
   runningModelTarget,
   usageLimit,
@@ -3818,6 +3821,7 @@ export const Composer = memo(function Composer({
         key={sessionId}
         sessionId={sessionId}
         messages={queuedMessages}
+        steeringIds={queuedSteerIds}
         references={{
           names: skillNames,
           skillParts: skillTextParts,
