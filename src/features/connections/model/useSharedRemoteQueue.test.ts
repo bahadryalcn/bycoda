@@ -182,6 +182,25 @@ describe("reading the queue", () => {
     expect(reads()).toBe(1);
   });
 
+  it("reads once more when the first read still lists a message the host just started", async () => {
+    await remount();
+    wakeToken = "running:run-2";
+    await act(async () => root.render(createElement(Probe)));
+    expect(reads()).toBe(1);
+    expect(current.queue.messages).toHaveLength(1);
+    // The host takes the started message off the queue after its turn is already visible.
+    saved = { ...saved, messages: [], status: undefined, revision: saved.revision + 1 };
+    await advance(REMOTE_QUEUE_WAKE_MIN_MS);
+    expect(reads()).toBe(2);
+    expect(current.queue.messages).toHaveLength(0);
+    // Nothing waits any more, so the next turn needs only its own read.
+    wakeToken = "running:run-3";
+    await act(async () => root.render(createElement(Probe)));
+    await advance(REMOTE_QUEUE_WAKE_MIN_MS);
+    await advance(REMOTE_QUEUE_WAKE_MIN_MS);
+    expect(reads()).toBe(3);
+  });
+
   it("reads at most once per throttle window while the session moves at streaming rate", async () => {
     await remount();
     for (let flush = 1; flush <= 40; flush++) {
