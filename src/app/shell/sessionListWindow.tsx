@@ -63,8 +63,7 @@ export type SessionListRow =
       kind: "session";
       key: string;
       session: SessionSummary;
-      /** `copy` is a session of the same project on another machine, merged in by the sidebar. */
-      section: "folder" | "pinned" | "reminders" | "settled" | "ungrouped" | "copy";
+      section: "folder" | "pinned" | "reminders" | "settled" | "ungrouped";
       depth: number;
       folderId?: string;
       groupSection?: "pinned" | "reminders" | "settled";
@@ -80,9 +79,14 @@ export type SessionListVirtualProps = {
   onBlurCapture?: (event: FocusEvent<HTMLLIElement>) => void;
 };
 
+/**
+ * `rowKey` names a session's row; a list that holds several computers' sessions keys by owner
+ * and id, since two computers can use the same id.
+ */
 export function flattenSessionList(
   entries: readonly SessionListEntry[],
   expandCollapsed: boolean,
+  rowKey: (session: SessionSummary) => string = (session) => `session:${session.id}`,
 ): SessionListRow[] {
   const rows: SessionListRow[] = [];
   const visitFolder = (entry: FolderEntry, depth: number, groupSection?: "pinned") => {
@@ -92,7 +96,7 @@ export function flattenSessionList(
     entry.sessions.forEach((session) =>
       rows.push({
         kind: "session",
-        key: `session:${session.id}`,
+        key: rowKey(session),
         session,
         section: "folder",
         depth: depth + 1,
@@ -109,7 +113,7 @@ export function flattenSessionList(
     if (entry.kind === "session") {
       rows.push({
         kind: "session",
-        key: `session:${entry.session.id}`,
+        key: rowKey(entry.session),
         session: entry.session,
         section: "ungrouped",
         depth: 0,
@@ -124,7 +128,7 @@ export function flattenSessionList(
     entry.sessions.forEach((session) =>
       rows.push({
         kind: "session",
-        key: `session:${session.id}`,
+        key: rowKey(session),
         session,
         section: entry.kind,
         depth: 0,

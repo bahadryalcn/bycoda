@@ -31,7 +31,14 @@ import {
 import { inboxComposerCard, type InboxItem } from "../../../features/inbox/model/githubTasks";
 import { inboxTrackerDescription } from "../../../features/inbox/model/inboxContext";
 import { linkedWorkItemFromInboxItem } from "../../../features/sessions/model/sessionWorkItem";
-import { looksLikeProject, sameProjectPath } from "../../../features/projects/model/recents";
+import {
+  loadRecents,
+  looksLikeProject,
+  sameProjectPath,
+} from "../../../features/projects/model/recents";
+import { savedProjectLinks } from "../../../features/projects/model/projectRepositories";
+import { isCopyLocked } from "../../shell/linkedCopySessions";
+import { newSessionProject } from "./newSessionProject";
 import { type NoteChatRequest } from "../../../features/notes";
 import { type SidebarTabId } from "../../../features/settings/model/appearance";
 import { isProjectLockedIn, type LockSnapshot } from "../../../features/group-lock/model/lockState";
@@ -147,7 +154,10 @@ export function useNewSessionActions(deps: NewSessionActionDeps): NewSessionActi
       const source = sourceSessionId
         ? sessionsRef.current.find((session) => session.id === sourceSessionId)
         : undefined;
-      const cwd = source?.cwd ?? sidebarCwd;
+      // A new session starts on this computer's copy of the open project when it has one.
+      const cwd =
+        source?.cwd ??
+        newSessionProject(sidebarCwd, savedProjectLinks(loadRecents()), isCopyLocked);
       const focus = worktreeFocus(cwd);
       const session =
         options?.preserveSettings && source

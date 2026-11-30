@@ -1,4 +1,5 @@
 import { normalizeProjectPath } from "../../projects/public/recents";
+import { savedRowPath } from "../../projects/public/projectRepositories";
 
 /**
  * Hand-arranged order of the sidebar's ungrouped rows, per project. The desktop
@@ -93,7 +94,8 @@ export function saveSessionOrder(cwd: string, order: SessionOrder): void {
 
 function storageKey(cwd: string): string | null {
   if (!cwd || cwd === "~") return null;
-  return normalizeProjectPath(cwd);
+  // Both copies of one repository share the arrangement kept on this desktop.
+  return normalizeProjectPath(savedRowPath(cwd));
 }
 
 /** The last parsed blob: reading every project's order parses the store once. */

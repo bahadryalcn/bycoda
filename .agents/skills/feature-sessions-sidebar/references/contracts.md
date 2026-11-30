@@ -42,6 +42,11 @@ Read only the section needed for the change. Source owners remain in [the surfac
 
 - Linked-copy rows take Working and input state from their machine's fresh list (`copySessions` busy/needsInput), never from this computer's busy set alone, and the header working count includes them.
 
+- A project on several computers has one list that depends only on the set of unlocked copies, never on the selected row. Rows are keyed by owner and id (`sessionOwnerKey`; the same id on two computers is two rows). A locked copy (password or group lock, one `isCopyLocked` check whose lock snapshot is an input of the memo) adds no rows, counts, search hits, keyboard ids, bulk targets or lifecycle reads. The Settled shelf follows the owner Host's marks (`settledStateOf`): a Host not read yet is "unknown" and holds back only its idle rows, never running, input, unread, pinned or draft ones.
+- The other copies' rows use the global row menu and act on their owner Host; only the open copy's rows are selectable and bulk-deletable. The shelf's Archive all and Delete all plan one batch per owner (`settledShelfActions.ts`), skip running and unreachable rows without counting them, and report one owner's failure without undoing another's. Remembered marks may draw the shelf but never reach a bulk action: its owner must have answered in this run (`lifecycleReported`).
+- The rail snapshot starts from each project's cached list (`useRemoteRailSessions`) and each Host's last settled marks are kept on this desktop (`lifecycleMarksCache.ts`). An open copy that is loading, failing or offline shows a notice row above the other copies' rows instead of replacing the list.
+- Folders, manual order and collapsed state are saved per project row path (`savedRowPath`), so both copies read the same arrangement on this desktop; old per-copy keys are not migrated.
+
 ## Activity and snapshots
 
 - Keep interrupted warnings in local/global/recent lists through partial history loading until continuation. Order/time filters use `lastActivityAt`, falling back to `updatedAt` for old summaries. Quit/recovery preserves activity while `updatedAt` still advances for Host synchronization and conflict checks.

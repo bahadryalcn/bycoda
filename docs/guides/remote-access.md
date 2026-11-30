@@ -590,6 +590,12 @@ also keeps its notes, drafts, reminders, automations and usage. The desktop app
 holds no conversation database and runs no provider turn itself. Moving a
 conversation to another computer is not part of this.
 
+A project that exists on two computers lists the conversations of both. A conversation belongs to
+the computer it was started on; opening one and sending a message goes to that computer. The
+settled state of each conversation is that computer's own, which this desktop remembers from its
+last answer, so a computer that is off or slow still shows its settled conversations on the shelf
+at start, and one never read here holds back its older conversations until it answers.
+
 HTTPS endpoints can also be entered if you operate a reverse proxy to the loopback host. Plain HTTP is accepted only for loopback endpoints. Native desktop HTTP carries the saved credential. The native connection store is `remote-machines.json` in the desktop app's data directory, with mode 0600 on Unix. Device credentials in this file are encrypted with a key held by the operating system's credential store. Existing plaintext entries migrate when the desktop loads its saved connections. Backups made before migration can still contain the original keys.
 
 ## Keep this computer reachable when bycoda is closed

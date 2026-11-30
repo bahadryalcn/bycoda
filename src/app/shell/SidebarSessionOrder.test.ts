@@ -206,12 +206,16 @@ it("moves rows as their status changes and reports the same keyboard order", () 
   props.onSessionNavigationOrder = vi.fn();
   render();
   expect(order()).toEqual(["input", "failed", "done", "working", "history"]);
-  expect(props.onSessionNavigationOrder).toHaveBeenLastCalledWith(order());
+  expect(props.onSessionNavigationOrder).toHaveBeenLastCalledWith(
+    order().map((id) => ({ id, cwd: props.cwd })),
+  );
   props.approvalSessionIds = new Set(["history"]);
   props.unseenFinishedIds = new Set(["done", "input"]);
   render();
   expect(order()).toEqual(["history", "failed", "done", "input", "working"]);
-  expect(props.onSessionNavigationOrder).toHaveBeenLastCalledWith(order());
+  expect(props.onSessionNavigationOrder).toHaveBeenLastCalledWith(
+    order().map((id) => ({ id, cwd: props.cwd })),
+  );
 });
 
 it("keeps a completed row in place while it is open, then returns it to recency", () => {
@@ -223,7 +227,9 @@ it("keeps a completed row in place while it is open, then returns it to recency"
   props = { ...props, activeSessionId: "done", unseenFinishedIds: new Set(["older-done"]) };
   render();
   expect(order()).toEqual(["done", "older-done", "history"]);
-  expect(props.onSessionNavigationOrder).toHaveBeenLastCalledWith(order());
+  expect(props.onSessionNavigationOrder).toHaveBeenLastCalledWith(
+    order().map((id) => ({ id, cwd: props.cwd })),
+  );
   props = { ...props, activeSessionId: "history" };
   render();
   expect(order()).toEqual(["older-done", "done", "history"]);

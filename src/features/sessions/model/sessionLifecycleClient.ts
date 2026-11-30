@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { remoteRequest } from "../../connections/public/connections";
 import { PendingLifecycle } from "./pendingLifecycle";
+import { readLifecycleMarks, saveLifecycleMarks } from "./lifecycleMarksCache";
 import type { AutoSettleSettings, SessionLifecycleView } from "./sessionLifecycle";
 
 export interface SessionLifecycleList {
@@ -132,6 +133,35 @@ export function setSessionLifecycleList(list: SessionLifecycleList): void {
 
 export function setAutoSettleSettings(autoSettle: AutoSettleSettings): void {
   publish({ ...snapshot, autoSettle });
+}
+
+let seededLocalMachine: string | undefined;
+
+/**
+ * Before this computer's Host has answered, the marks it last reported stand in for them, so
+ * a start draws the shelf at once. Harmless to call on every render; the first answer replaces
+ * them and a snapshot that already holds records is never overwritten.
+ */
+export function seedSessionLifecycle(machineId: string): void {
+  if (seededLocalMachine === machineId) return;
+  seededLocalMachine = machineId;
+  if (snapshot.autoSettle !== undefined || snapshot.views.size > 0) return;
+  const stored = readLifecycleMarks(machineId);
+  if (!stored) return;
+  snapshot = {
+    views: new Map(stored.records.map((view) => [view.sessionId, view])),
+    ...(stored.autoSettle ? { autoSettle: stored.autoSettle } : {}),
+  };
+  shown = snapshot;
+  // Subscribers mounted already read the new snapshot on their next turn, not mid-render.
+  queueMicrotask(() => {
+    for (const listener of listeners) listener();
+  });
+}
+
+/** Keeps this computer's Host's settled marks for the next start. */
+export function rememberSessionLifecycle(machineId: string): void {
+  saveLifecycleMarks(machineId, snapshot.views.values(), snapshot.autoSettle);
 }
 
 let generation = 0;

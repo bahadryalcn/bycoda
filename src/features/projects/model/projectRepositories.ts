@@ -1,7 +1,7 @@
 import { pathKey } from "../../../shared/lib/paths";
 import { gitRemotes } from "../../../platform/tauri/fs";
 import { parseRemotePath } from "../../connections/public/remoteProjects";
-import type { RecentProject } from "./recents";
+import { loadRecents, type RecentProject } from "./recents";
 
 /**
  * Which repository each rail project is a checkout of, so the same repository
@@ -187,6 +187,16 @@ export function savedProjectLinks(recents: readonly RecentProject[]): ProjectLin
     loadProjectRepositories(),
     loadSeparatedProjects(),
   );
+}
+
+/**
+ * The rail row a project shows under, from the saved identities and recents: the path itself
+ * unless it is a linked copy. Per-project desktop state (folders, manual order) is kept under it,
+ * so both copies read the same arrangement.
+ */
+export function savedRowPath(path: string): string {
+  if (!loadProjectRepositories()[pathKey(path)]) return path;
+  return savedProjectLinks(loadRecents()).rowOf(path);
 }
 
 /**

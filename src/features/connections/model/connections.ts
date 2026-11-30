@@ -1837,6 +1837,25 @@ function useRouteStableMachines(machines: RemoteMachine[]): RemoteMachine[] {
   return stable;
 }
 
+/** Each remote project's last known list, its status trusted by nothing. */
+function cachedRailLists(projects: readonly string[]): Map<string, RailListEntry> {
+  return new Map(
+    projects
+      .filter((project) => remoteSessionProjectAtKey(project))
+      .map((project) => [
+        project,
+        { list: untrustedRailList(cachedSessions(project)), fresh: false, failures: 0 },
+      ]),
+  );
+}
+
+function cachedRailSnapshot(projects: readonly string[]): {
+  sessions: RemoteRailSession[];
+  freshProjects: readonly string[];
+} {
+  return { sessions: railSessions(cachedRailLists(projects)), freshProjects: [] };
+}
+
 /** Lists the host sessions of every remote project on the rail, so one that
  * runs on its machine shows up without its project being opened here. A
  * project whose machine does not answer keeps its last list. */
@@ -1879,10 +1898,11 @@ export function useRemoteRailSessions(
   const machines = useRouteStableMachines(
     inventory.filter((entry) => railEnvironments.has(entry.environmentId)),
   );
-  const [snapshot, setSnapshot] = useState<ReturnType<typeof useRemoteRailSessions>>({
-    sessions: [],
-    freshProjects: [],
-  });
+  // The rail starts from each project's last known list: a start, a slow machine or an offline
+  // one shows its sessions at once instead of an empty list that fills in later.
+  const [snapshot, setSnapshot] = useState<ReturnType<typeof useRemoteRailSessions>>(() =>
+    cachedRailSnapshot(listedProjects),
+  );
   const [capabilityVersion, setCapabilityVersion] = useState(0);
   useEffect(() => subscribeRemoteCapabilities(() => setCapabilityVersion((v) => v + 1)), []);
   useEffect(() => {
@@ -1892,17 +1912,14 @@ export function useRemoteRailSessions(
         remote && machines.find((entry) => entry.environmentId === remote.environmentId);
       return remote && machine ? [{ project, remote, machine }] : [];
     });
+    const projectKeys = key ? key.split("\n") : [];
     if (targets.length === 0) {
-      setSnapshot({ sessions: [], freshProjects: [] });
+      setSnapshot(cachedRailSnapshot(projectKeys));
       return;
     }
-    // The cached list may be old: nothing in it counts as running until the host says so.
-    const lists = new Map<string, RailListEntry>(
-      targets.map(({ project }) => [
-        project,
-        { list: untrustedRailList(cachedSessions(project)), fresh: false, failures: 0 },
-      ]),
-    );
+    // The cached list may be old: nothing in it counts as running until the host says so. A
+    // project whose machine is not known yet keeps its cached list too.
+    const lists = cachedRailLists(projectKeys);
     let shown = "";
     const publish = () => {
       const next = {

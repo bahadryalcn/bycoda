@@ -226,6 +226,7 @@ import {
   useWorktreeManagementListener,
 } from "./workspace/control/useWorkspaceWindowEvents";
 import { sessionWorkCwd } from "../features/sessions/model/session";
+import type { SessionNavigationItem } from "../features/sessions/model/sessionNavigation";
 
 import { type SessionSummary } from "../features/sessions/data/sessionStore";
 import { TranscriptPoolOutlet } from "../features/sessions/ui/TranscriptPool";
@@ -655,7 +656,7 @@ function Workspace({
       !settingsOpen,
     inboxSessionId: inboxViewOpen ? inboxAskPortal?.sessionId : undefined,
   };
-  const sessionNavigationIdsRef = useRef<readonly string[]>([]);
+  const sessionNavigationIdsRef = useRef<readonly SessionNavigationItem[]>([]);
   useSessionHousekeeping({
     sessions,
     btwRequestsRef,

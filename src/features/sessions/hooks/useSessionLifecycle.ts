@@ -4,6 +4,8 @@ import {
   applyLifecycleListRead,
   applyLifecycleViewRead,
   beginLifecycleRead,
+  rememberSessionLifecycle,
+  seedSessionLifecycle,
   sessionLifecycleClient,
   setAutoSettleSettings,
   useSessionLifecycleSnapshot,
@@ -11,6 +13,12 @@ import {
 } from "../model/sessionLifecycleClient";
 import { subscribeSharedRead } from "../model/sharedLifecycleRead";
 import { PendingLifecycle } from "../model/pendingLifecycle";
+import {
+  markLifecycleReported,
+  readLifecycleMarks,
+  resetLifecycleReported,
+  saveLifecycleMarks,
+} from "../model/lifecycleMarksCache";
 import type { AutoSettleSettings, SessionLifecycleView } from "../model/sessionLifecycle";
 
 const POLL_SETTLING_MS = 3000;
@@ -58,6 +66,8 @@ export function useSessionLifecycle(
  */
 export function useSessionLifecycleList(enabled = true) {
   const machineId = useLocalLifecycleMachine();
+  // What this Host last reported stands in until it answers; a repeated call changes nothing.
+  if (enabled && machineId) seedSessionLifecycle(machineId);
   useEffect(() => {
     if (!enabled || !machineId) return;
     return subscribeSharedRead(
@@ -67,7 +77,10 @@ export function useSessionLifecycleList(enabled = true) {
         return sessionLifecycleClient(machineId)
           .list()
           .then((list) => {
-            if (isCurrent()) applyLifecycleListRead(list, readAt);
+            if (!isCurrent()) return;
+            markLifecycleReported(machineId);
+            applyLifecycleListRead(list, readAt);
+            rememberSessionLifecycle(machineId);
           })
           .catch(() => undefined); // -- an older Host has no shelf; every session stays in the list.
       },
@@ -85,7 +98,31 @@ const remoteListeners = new Set<() => void>();
 
 function publishRemoteList(machineId: string, records: ReadonlyMap<string, SessionLifecycleView>) {
   remoteLists = new Map(remoteLists).set(machineId, records);
+  saveLifecycleMarks(machineId, records.values());
   showRemoteList(machineId);
+}
+
+const seededRemoteMachines = new Set<string>();
+
+/**
+ * A Host never read in this run starts from the marks it last reported on this desktop, so an
+ * offline or slow computer still draws its settled sessions on the shelf. Its first answer
+ * replaces them. Idempotent, and read-only for subscribers: they see the result on this read.
+ */
+function seedRemoteLists(machineIds: readonly string[]) {
+  for (const machineId of machineIds) {
+    if (seededRemoteMachines.has(machineId)) continue;
+    seededRemoteMachines.add(machineId);
+    if (remoteLists.has(machineId)) continue;
+    const stored = readLifecycleMarks(machineId);
+    if (!stored) continue;
+    const records = new Map(stored.records.map((view) => [view.sessionId, view] as const));
+    remoteLists = new Map(remoteLists).set(machineId, records);
+    shownRemoteLists = new Map(shownRemoteLists).set(
+      machineId,
+      pendingRemote.get(machineId)?.project(records) ?? records,
+    );
+  }
 }
 function showRemoteList(machineId: string) {
   const records = remoteLists.get(machineId);
@@ -103,6 +140,16 @@ function subscribeRemoteLists(listener: () => void) {
 }
 
 const subscribeNothing = () => () => {};
+
+/** Forgets every remote Host's list, as at a fresh start. Tests only. */
+export function resetRemoteSessionLifecycleLists() {
+  remoteLists = new Map();
+  shownRemoteLists = remoteLists;
+  seededRemoteMachines.clear();
+  resetLifecycleReported();
+  pendingRemote.clear();
+  remoteRevisions.clear();
+}
 
 async function changeRemoteLifecycle(
   machineId: string,
@@ -129,11 +176,12 @@ async function changeRemoteLifecycle(
 
 /** The header, project shelf and recent list share a lifecycle snapshot per owning Host. */
 export function useRemoteSessionLifecycleLists(machineKey: string) {
+  const machineIds = machineKey ? (JSON.parse(machineKey) as string[]) : [];
+  seedRemoteLists(machineIds);
   const lists = useSyncExternalStore(
     machineKey ? subscribeRemoteLists : subscribeNothing,
     () => shownRemoteLists,
   );
-  const machineIds = machineKey ? (JSON.parse(machineKey) as string[]) : [];
   // Only a Host with a settling session polls fast; the others keep their own cadence.
   const pendingKey = JSON.stringify(
     machineIds.filter((machineId) =>
@@ -159,8 +207,10 @@ export function useRemoteSessionLifecycleLists(machineKey: string) {
         async (isCurrent) => {
           const revision = remoteRevisions.get(machineId);
           const { records } = await sessionLifecycleClient(machineId, false).list();
-          if (isCurrent() && revision === remoteRevisions.get(machineId))
+          if (isCurrent() && revision === remoteRevisions.get(machineId)) {
+            markLifecycleReported(machineId);
             publishRemoteList(machineId, new Map(records.map((view) => [view.sessionId, view])));
+          }
         },
         { intervalMs: busy ? POLL_SETTLING_MS : REFRESH_LIST_MS, refreshOnFocus: true },
       );
