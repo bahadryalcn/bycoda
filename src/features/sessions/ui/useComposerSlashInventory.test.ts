@@ -37,7 +37,7 @@ it("offers the work commands in a Host conversation, ahead of skills with the sa
       canStartNewSession: false,
       canSaveDraft: false,
       canResumeProviderSession: false,
-      slashTrigger: "/",
+      slashTrigger: undefined,
       slashQuery: "",
     });
     names = inventory.rankedSkills.map((entry) => `${entry.kind}:${entry.name}`);
