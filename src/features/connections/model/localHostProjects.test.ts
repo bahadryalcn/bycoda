@@ -67,6 +67,27 @@ it("treats the answer of projects.open as the Host's own pick for that folder", 
   expect(state.localHostProject("G:/work/App")?.id).toBe("second");
 });
 
+it("lists chats without a project, which the Host keeps out of its project list", async () => {
+  const { state, host } = await load();
+  const scope = "bycoda-projectless-sessions";
+  let chats = [{ id: "chat", title: "Scratch", cwd: "/home/me/.bycoda-host/scratch/session-x" }];
+  request.mockImplementation(async (_machine, method, params?: { projectId?: string }) => {
+    if (method === "projects.list") return [first];
+    return method === "sessions.list" && params?.projectId === scope ? chats : [];
+  });
+  await host.refreshLocalHostSessions();
+  // The private scratch folder is not the chat's project.
+  expect(state.localHostSessionRow("chat")).toMatchObject({
+    projectId: scope,
+    cwd: "~",
+    summary: { cwd: "~" },
+  });
+  expect(state.localHostProject("~")).toBeUndefined();
+  chats = [];
+  await host.refreshLocalHostSessions();
+  expect(state.localHostSessionRow("chat")).toBeUndefined();
+});
+
 it("knows every listed row by id, so a session's own row still names its folder", async () => {
   const { state, refresh } = await load();
   await refresh([first, second, other]);
