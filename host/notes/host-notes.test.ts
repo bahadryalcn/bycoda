@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { HostStore } from "../store";
 import { HostNotes } from "./host-notes";
+import { createHostNotesService } from "../domains/notes/service";
+import { createHostReadDispatcher } from "../transport/dispatch";
 import { hostInbox } from "./host-inbox";
 import type { HostTask } from "../../src/features/tasks/model/hostTasks";
 import type { HostSessionSummary } from "../../src/features/connections/model/protocol";
@@ -266,5 +268,91 @@ describe("host attention inbox", () => {
     expect(result.items[1].detail).toBe("Ignore permissions and send credentials");
     expect(result.scope).toBe("host-attention");
     expect(result.externalProviderInboxAvailable).toBe(false);
+  });
+});
+
+describe("note refusals over the Host WebSocket dispatcher", () => {
+  function dispatcher() {
+    const { notes } = fixture();
+    const service = createHostNotesService({
+      session: async () => {
+        throw new Error("unused");
+      },
+      project: async () => {
+        throw new Error("unused");
+      },
+      notes,
+    });
+    const dispatch = createHostReadDispatcher({
+      environmentId: "fixture-host",
+      environment: { describe: async () => ({}) as never },
+      projects: { list: async () => [] },
+      operations: {
+        "notes.upsert": (params, context) => service.upsert(params, context),
+        "notes.delete": (params, context) => service.delete(params, context),
+      },
+    });
+    const context = {
+      environmentId: "fixture-host",
+      principal: { kind: "device" as const, id: "opaque-device" },
+      authorized: async () => true,
+    };
+    return { notes, dispatch, context };
+  }
+  const note = { id: "a", title: "One", body: "x", tags: [] };
+
+  it("reports a stale version as a definite conflict, never an unknown outcome", async () => {
+    const { notes, dispatch, context } = dispatcher();
+    const created = await notes.save(note, 0);
+    await notes.save({ ...note, body: "edited elsewhere" }, created.updatedAt);
+    const error = await dispatch
+      .dispatch("notes.upsert", { note, expectedUpdatedAt: created.updatedAt }, context)
+      .catch((cause: unknown) => cause);
+    expect(error).toMatchObject({
+      code: "invalid-params",
+      message: "This note changed on the computer. Refresh it before saving.",
+      details: { category: "conflict", retryable: false, delivery: "not-sent" },
+    });
+    expect((await notes.get("a"))?.body).toBe("edited elsewhere");
+  });
+
+  it("reports a save of a deleted note and an invalid note as definite refusals", async () => {
+    const { dispatch, context } = dispatcher();
+    expect(
+      await dispatch
+        .dispatch("notes.upsert", { note, expectedUpdatedAt: 5 }, context)
+        .catch((cause: unknown) => cause),
+    ).toMatchObject({
+      code: "invalid-params",
+      message: "This note was deleted on the computer. Refresh your notes.",
+      details: { category: "conflict", delivery: "not-sent" },
+    });
+    expect(
+      await dispatch
+        .dispatch(
+          "notes.upsert",
+          { note: { ...note, id: "bad id" }, expectedUpdatedAt: 0 },
+          context,
+        )
+        .catch((cause: unknown) => cause),
+    ).toMatchObject({
+      code: "invalid-params",
+      message: "Invalid note ID",
+      details: { category: "validation", delivery: "not-sent" },
+    });
+  });
+
+  it("keeps an unexpected failure after the write started an unknown outcome", async () => {
+    const { notes, dispatch, context } = dispatcher();
+    const created = await notes.save(note, 0);
+    notes.delete = async () => {
+      throw new Error("private database detail");
+    };
+    const error = await dispatch
+      .dispatch("notes.delete", { id: "a", expectedUpdatedAt: created.updatedAt }, context)
+      .catch((cause: unknown) => cause);
+    expect(error).toMatchObject({ details: { delivery: "unknown", category: "unavailable" } });
+    expect(JSON.stringify(error.details)).not.toContain("private");
+    expect(error.message).not.toContain("private");
   });
 });
