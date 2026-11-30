@@ -11936,6 +11936,7 @@
   "Update bycoda Host in Machines settings before controlling this desktop turn.": "Update bycoda Host in Connections settings before controlling this desktop turn.",
   "This folder is no longer a registered workspace on this machine. Reopen its project or worktree, then start again.": "This folder is no longer a registered workspace on this machine. Reopen its project or worktree, then start again.",
   "This isn’t available for projects on another machine yet.": "This isn’t available for projects on another machine yet.",
+  "This machine’s Host sent a reply this app can’t read, so this request failed. The connection is fine. Update the Host on that machine.": "This machine’s Host sent a reply this app can’t read, so this request failed. The connection is fine. Update the Host on that machine.",
   "{p0}'s {p1} Host needs updating to list skills. Update it in Machines settings.": "{p0}'s {p1} Host needs updating to list skills. Update it in Connections settings.",
   "Couldn't reach {p0}.": "Couldn't reach {p0}.",
   "Search connections": "Search connections",

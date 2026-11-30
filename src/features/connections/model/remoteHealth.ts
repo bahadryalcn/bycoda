@@ -4,6 +4,7 @@ import { recordHostConnection } from "../../diagnostics/public/breadcrumbs";
 import {
   classifyRemoteError,
   isConnectionFailure,
+  isLocalRefusal,
   isTimeoutFailure,
   unreachablePollDelay,
   type RemoteFailure,
@@ -59,7 +60,10 @@ export function applyRemoteConnection(environmentId: string, event: RemoteConnec
   // refusal of a turned-off machine is no answer, so it leaves the run as it was.
   if (
     event.type !== "failure" ||
-    !["temporary", "disabled"].includes(classifyRemoteError(event.error).kind)
+    !(
+      ["temporary", "disabled"].includes(classifyRemoteError(event.error).kind) ||
+      isLocalRefusal(event.error)
+    )
   )
     timeouts.delete(environmentId);
   const previous = connections.get(environmentId) ?? INITIAL_CONNECTION;
@@ -178,7 +182,8 @@ export function reportRemoteLoad(cwd: string, source: string, error?: unknown): 
       count: (unreachable.get(environmentId)?.count ?? 0) + 1,
       at: monotonicNow(),
     });
-  } else if (answered(failure) && unreachable.delete(environmentId)) {
+  } else if (answered(failure) && !isLocalRefusal(error) && unreachable.delete(environmentId)) {
+    // A request this computer refused before sending it did not reach the machine: no answer.
     return recover(environmentId); // the machine answered, with an error of its own
   }
   if (changed) emit();
@@ -196,6 +201,7 @@ export function reportRemoteConnection(cwd: string, source: string, error?: unkn
   // A request refused because the machine is turned off here is neither an outage nor an answer,
   // so it is not passed on as the success that `reportRemoteLoad` would read from `undefined`.
   if (error !== undefined && classifyRemoteError(error).kind === "disabled") return;
+  if (error !== undefined && isLocalRefusal(error)) return;
   reportRemoteLoad(
     cwd,
     source,

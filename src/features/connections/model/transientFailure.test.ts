@@ -61,6 +61,7 @@ it.each([
     "RPC_WS_VALIDATION",
     "RPC_WS_BLOCKED",
     "RPC_WS_SCHEMA",
+    "RPC_WS_RESULT",
     "RPC_WS_TLS",
     "RPC_WS_IDENTITY",
     "RPC_WS_UNSUPPORTED",

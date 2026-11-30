@@ -24,7 +24,9 @@ const DEFINITIVE_CODES = new Set([
   "RPC_WS_UNSUPPORTED",
   "RPC_WS_RESOURCE_RETIRED",
 ]);
-/** The request never left this computer, or the lane refused it before dispatch. */
+/** The request never left this computer, or the lane refused it before dispatch.
+ * RPC_WS_SCHEMA is the closed lane. RPC_WS_RESULT (a Host result this app refused) is absent on
+ * purpose: the Host already ran the command, so it stays uncertain. */
 const NOT_SENT_CODES = new Set([
   "RPC_WS_DEADLINE",
   "RPC_WS_OVERLOAD",

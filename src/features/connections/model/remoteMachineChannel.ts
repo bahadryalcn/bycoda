@@ -293,7 +293,13 @@ let stopWake: (() => void) | undefined;
 
 function startWake() {
   if (stopWake) return;
-  const wake = (environmentId?: string, reset = false, networkBack = false) => {
+  const wake = (
+    environmentId?: string,
+    reset = false,
+    networkBack = false,
+    /** The wake only says a machine answered again; it is no news about the route's access. */
+    recovery = false,
+  ) => {
     for (const [machineId, channel] of channels) {
       const environment = environmentForMachine(machineId);
       if (environmentId && environment && environment !== environmentId) continue;
@@ -307,15 +313,21 @@ function startWake() {
       )
         continue;
       if (reset) {
-        releaseWs(channel);
-        const route = nativeRoutes.get(machineId);
-        if (route) {
-          nativeRoutes.delete(machineId);
-          void route.runtime.close().catch(() => {});
+        // A recovery event can follow any short error. A route that is connected and ready is
+        // not stale, and closing it would turn that error into a disconnect and a new dial.
+        // Only a route that is not ready (blocked, closed, retrying) or whose access changed
+        // is torn down; the next reconcile opens a fresh one.
+        if (!(recovery && channel.wsRoute?.runtime.state?.transport === "ready")) {
+          releaseWs(channel);
+          const route = nativeRoutes.get(machineId);
+          if (route && !(recovery && route.runtime.state?.transport === "ready")) {
+            nativeRoutes.delete(machineId);
+            void route.runtime.close().catch(() => {});
+          }
+          rearmWs(channel);
+          channel.wsRetryAttempts = 0;
+          channel.wsExcluded = undefined;
         }
-        rearmWs(channel);
-        channel.wsRetryAttempts = 0;
-        channel.wsExcluded = undefined;
         channel.epoch++;
         channel.refreshPending = true;
         // The held poll cannot be cancelled; the epoch bump discards its late result and
@@ -336,7 +348,9 @@ function startWake() {
     }
   };
   const onVisibility = () => wake();
-  const unsubscribe = subscribeRemoteRecovered((environmentId) => wake(environmentId, true));
+  const unsubscribe = subscribeRemoteRecovered((environmentId) =>
+    wake(environmentId, true, false, true),
+  );
   const stopInvalidation = subscribeConnectionInvalidated((environmentId) =>
     wake(environmentId, true),
   );

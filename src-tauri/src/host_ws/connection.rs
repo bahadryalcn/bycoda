@@ -580,13 +580,15 @@ fn complete_result(
         return Err(("identity", true));
     }
     // A newer Host can add a field to one method's result. Refuse that result only;
-    // blocking the lane would fail every later call until the app restarts.
+    // blocking the lane would fail every later call until the app restarts. The distinct
+    // code tells callers the connection is fine (RPC_WS_SCHEMA means the lane itself closed);
+    // the command may already have run, so a mutating request stays uncertain.
     if !contracts.methods[&request.method].result.is_valid(&result) {
         settle(
             request,
             generation,
             true,
-            "RPC_WS_SCHEMA",
+            "RPC_WS_RESULT",
             "Host result does not match its canonical contract",
         );
         return Ok(());

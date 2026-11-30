@@ -11928,6 +11928,7 @@
   "Update bycoda Host in Machines settings before controlling this desktop turn.": "このデスクトップ操作を行う前に、マシン設定でbycoda Hostを更新してください。",
   "This folder is no longer a registered workspace on this machine. Reopen its project or worktree, then start again.": "このフォルダーはこのマシンに登録されたワークスペースではなくなりました。プロジェクトまたはワークツリーを開き直してから、もう一度開始してください。",
   "This isn’t available for projects on another machine yet.": "別のマシン上のプロジェクトではまだ利用できません。",
+  "This machine’s Host sent a reply this app can’t read, so this request failed. The connection is fine. Update the Host on that machine.": "このマシンのHostがアプリで読み取れない応答を返したため、このリクエストは失敗しました。接続は問題ありません。そのマシンのHostを更新してください。",
   "{p0}'s {p1} Host needs updating to list skills. Update it in Machines settings.": "スキルを一覧表示するには、{p0}の{p1} Hostを更新する必要があります。マシン設定で更新してください。",
   "Couldn't reach {p0}.": "{p0}に接続できませんでした。",
   "Search connections": "接続を検索",

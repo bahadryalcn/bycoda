@@ -474,3 +474,43 @@ it("forgets a run of timeouts when the machine is reset or forgotten", () => {
   timeOutSequentially();
   expect(readRemoteConnection("env").status).toBe("connecting");
 });
+
+const refusedResult = Object.assign(new Error("RPC_WS_RESULT: Host result does not match"), {
+  code: "RPC_WS_RESULT",
+});
+
+it("keeps a machine connected and quiet when one result is refused, and a later success recovers nothing", () => {
+  const recovered = vi.fn();
+  const stop = subscribeRemoteRecovered(recovered);
+  reportRemoteLoad(project, "sessions");
+  for (let i = 0; i < 3; i += 1) reportRemoteLoad(project, "sessions", refusedResult);
+  expect(readRemoteConnection("env").status).toBe("connected");
+  expect(remotePollDue(project)).toBe(true);
+  reportRemoteLoad(project, "sessions");
+  expect(recovered).not.toHaveBeenCalled();
+  stop();
+});
+
+it("still recovers after a real outage followed by a success", () => {
+  const recovered = vi.fn();
+  const stop = subscribeRemoteRecovered(recovered);
+  reportRemoteLoad(project, "sessions", new Error(down));
+  expect(readRemoteConnection("env").status).toBe("unreachable");
+  reportRemoteLoad(project, "sessions");
+  expect(recovered).toHaveBeenCalledTimes(1);
+  stop();
+});
+
+it("counts a request this computer refused before sending as neither an outage nor an answer", () => {
+  const local = Object.assign(new Error("RPC_WS_VALIDATION: Host request does not match"), {
+    code: "RPC_WS_VALIDATION",
+  });
+  const recovered = vi.fn();
+  const stop = subscribeRemoteRecovered(recovered);
+  reportRemoteLoad(project, "sessions", new Error(down));
+  reportRemoteLoad(project, "sessions", local);
+  reportRemoteConnection(project, "sessions", local);
+  expect(readRemoteConnection("env").status).toBe("unreachable");
+  expect(recovered).not.toHaveBeenCalled();
+  stop();
+});
