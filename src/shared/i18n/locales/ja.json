@@ -15395,5 +15395,14 @@
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "メニュー、ポップオーバー、ダイアログ、フローティングパネルの背後のすりガラス効果。0 では不透明に表示します。",
   "The workspace is switching. Send again in a moment.": "ワークスペースを切り替えています。少し待ってからもう一度送信してください。",
   "Refresh this note before linking it.": "リンクする前にこのメモを更新してください。",
-  "Steers when ready": "準備ができ次第ステアリング"
+  "Steers when ready": "準備ができ次第ステアリング",
+  "Use /automation from a regular session turn outside Plan mode.": "/automation は、プランモード以外の通常のセッションターンで使用してください。",
+  "Automation proposals do not support attachments. Your draft and attachments were kept.": "自動化の提案では添付ファイルを使用できません。下書きと添付ファイルは保持されています。",
+  "Add a recurring request after /automation.": "/automation の後に繰り返し実行する依頼を入力してください。",
+  "Use /task outside Plan mode.": "/task はプランモード以外で使用してください。",
+  "Add a request after /{p0}.": "/{p0} の後に依頼を入力してください。",
+  "/task does not take attachments. Your draft and attachments were kept.": "/task では添付ファイルを使用できません。下書きと添付ファイルは保持されています。",
+  "Couldn’t create the task.": "タスクを作成できませんでした。",
+  "Finish or cancel the open automation proposal first.": "先に、開いている自動化の提案を完了するかキャンセルしてください。",
+  "Task created: {p0}": "タスクを作成しました: {p0}"
 }

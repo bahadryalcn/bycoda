@@ -253,6 +253,7 @@ import {
 } from "../../providers/model/providerAccounts";
 import { consumePlanCommand, PLAN_COMMAND } from "../model/plan";
 import { consumeOperatorCommand, OPERATOR_COMMAND } from "../model/operatorCommand";
+import { readAppCommand } from "../model/appCommands";
 import { consumeOrchestratorCommand, ORCHESTRATOR_COMMAND } from "../model/orchestratorCommand";
 import { consumeDraftCommand, DRAFT_COMMAND } from "../model/draftCommand";
 import {
@@ -2585,7 +2586,14 @@ export const Composer = memo(function Composer({
     const sendingInboxCard = undispatched(inboxCard);
     const sendingNoteCard = undispatched(noteCard);
     const sendingHandoffCard = undispatched(handoffCard);
-    const text = nativePrompt
+    const appCommand = readAppCommand(orchestratorCommand.text, {
+      plan: false,
+      edited: false,
+      attachments: false,
+    });
+    // `/task` and `/automation` start no turn, so like a native command they go out as typed.
+    const bareCommand = nativePrompt || (!!appCommand && "name" in appCommand);
+    const text = bareCommand
       ? orchestratorCommand.text
       : composeInboxMessage(sendingInboxCard, orchestratorCommand.text);
     const submittedCitations = [...citationsRef.current];
@@ -2659,9 +2667,9 @@ export const Composer = memo(function Composer({
       mountedClosure.publishCache(() => setComposerAttachments(sessionId, []));
     }
     publishDraft("", false);
-    // A native command or shell line leaves its cards attached for the next message.
+    // A command or shell line leaves its cards attached for the next message.
     const sentCards: object[] =
-      nativePrompt || shellLine
+      bareCommand || shellLine
         ? []
         : [sendingInboxCard, sendingNoteCard, sendingHandoffCard].flatMap((card) =>
             card ? [card] : [],

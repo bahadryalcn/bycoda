@@ -307,7 +307,7 @@ describe("an attached card while its send is still starting", () => {
     expect(onNoteCardDismiss).toHaveBeenCalledOnce();
   });
 
-  it("keeps the cards attached when the message is refused or is a native command", async () => {
+  it("keeps the cards attached when the message is refused or is a command", async () => {
     const noteCard = { id: "n", slug: "n", title: "Review", body: "Check the totals" };
     const onInboxCardDismiss = vi.fn();
     const onNoteCardDismiss = vi.fn();
@@ -325,6 +325,10 @@ describe("an attached card while its send is still starting", () => {
     await type(textarea, "/goal finish the review");
     await pressEnter(textarea);
     expect(onSubmit.mock.calls.at(-1)![0]).toBe("/goal finish the review");
+    expect(onSubmit.mock.calls.at(-1)![2]).toMatchObject({ noteCard: undefined });
+    await type(textarea, "/task Fix the filters");
+    await pressEnter(textarea);
+    expect(onSubmit.mock.calls.at(-1)![0]).toBe("/task Fix the filters");
     expect(onSubmit.mock.calls.at(-1)![2]).toMatchObject({ noteCard: undefined });
     expect(onInboxCardDismiss).not.toHaveBeenCalled();
     expect(onNoteCardDismiss).not.toHaveBeenCalled();

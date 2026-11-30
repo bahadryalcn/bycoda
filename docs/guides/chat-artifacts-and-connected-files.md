@@ -82,6 +82,15 @@ and the agent tells you why. References work the same in new, queued and
 steered messages, but only in messages you write. The agent does not act on references
 in another agent's message, a quote or a note. A provider's own command, such as
 `/review`, goes out exactly as you type it.
+
+Type `/` for bycoda's commands. `/subagents`, `/epic` and `/crew:<name>` change
+what the agent is asked to do. `/task` saves your request as a to-do task,
+and `/automation` opens a proposal for you to review. These two start no turn,
+so you can use them while the agent works, and an attached note or inbox item
+stays in the composer. If a task can't be created, your text returns to the
+composer. If you have typed something new, the notice keeps your request and
+offers **Try again**.
+
 Complete references are highlighted in the draft and sent message. You can
 still edit or copy the reference text.
 Backspace after a reference or Delete before it removes the whole reference.

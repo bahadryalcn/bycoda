@@ -15395,5 +15395,14 @@
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Milchglas-Unschärfe hinter Menüs, Popovern, Dialogen und schwebenden Panels. Bei 0 werden sie deckend angezeigt.",
   "The workspace is switching. Send again in a moment.": "Der Arbeitsbereich wird gewechselt. Sende gleich noch einmal.",
   "Refresh this note before linking it.": "Aktualisiere diese Notiz, bevor du sie verknüpfst.",
-  "Steers when ready": "Lenkt, sobald möglich"
+  "Steers when ready": "Lenkt, sobald möglich",
+  "Use /automation from a regular session turn outside Plan mode.": "Verwende /automation in einer normalen Sitzungsrunde außerhalb des Planmodus.",
+  "Automation proposals do not support attachments. Your draft and attachments were kept.": "Automatisierungsvorschläge unterstützen keine Anhänge. Dein Entwurf und deine Anhänge wurden beibehalten.",
+  "Add a recurring request after /automation.": "Füge nach /automation eine wiederkehrende Anfrage hinzu.",
+  "Use /task outside Plan mode.": "Verwende /task außerhalb des Planmodus.",
+  "Add a request after /{p0}.": "Füge nach /{p0} eine Anfrage hinzu.",
+  "/task does not take attachments. Your draft and attachments were kept.": "/task akzeptiert keine Anhänge. Dein Entwurf und deine Anhänge wurden beibehalten.",
+  "Couldn’t create the task.": "Die Aufgabe konnte nicht erstellt werden.",
+  "Finish or cancel the open automation proposal first.": "Schließe zuerst den offenen Automatisierungsvorschlag ab oder brich ihn ab.",
+  "Task created: {p0}": "Aufgabe erstellt: {p0}"
 }

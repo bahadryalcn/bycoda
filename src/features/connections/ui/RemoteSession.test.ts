@@ -130,6 +130,18 @@ vi.mock("../../usage/public/sendBudgetGate", async (original) => {
         : real.checkSendBudgets(...args),
   };
 });
+const appWork = vi.hoisted(() => ({
+  createSessionTask: vi.fn(),
+  openAutomationProposal: vi.fn(),
+}));
+vi.mock("../../tasks/public/taskCreation", async (original) => ({
+  ...(await original<typeof import("../../tasks/public/taskCreation")>()),
+  createSessionTask: appWork.createSessionTask,
+}));
+vi.mock("../../automations/public/proposal", async (original) => ({
+  ...(await original<typeof import("../../automations/public/proposal")>()),
+  openAutomationProposal: appWork.openAutomationProposal,
+}));
 vi.mock("../model/sessionExecutionBinding", async (original) => ({
   ...(await original<typeof import("../model/sessionExecutionBinding")>()),
 }));
@@ -4632,6 +4644,107 @@ it("shows follow-up attachment preparation and refuses repeated Send while keepi
   expect(remoteOverrides.session?.queuedMessages?.map((row) => row.text)).toEqual([
     "Explicitly queued",
   ]);
+});
+
+describe("commands the app handles itself", () => {
+  const sent = () =>
+    commands.filter((command) => ["send", "create", "steer"].includes(command.type));
+  const buttonNamed = (name: string) =>
+    [...document.querySelectorAll("button")].find((button) => button.textContent === name);
+  beforeEach(() => {
+    appWork.createSessionTask.mockReset();
+    appWork.openAutomationProposal.mockReset().mockReturnValue(true);
+  });
+
+  it("creates a task from /task during a running turn and starts no turn", async () => {
+    steerSupported = true;
+    openRunningChat();
+    appWork.createSessionTask.mockResolvedValue({ kind: "task", id: "t", title: "Fix the label" });
+    await renderRemoteProbe();
+    await act(async () =>
+      expect(
+        remoteOverrides.onSubmit!("shell", "/task Fix the label", [], {
+          followUpBehavior: "steer",
+        }),
+      ).toBe(true),
+    );
+    await settle();
+    expect(appWork.createSessionTask).toHaveBeenCalledOnce();
+    const [session, request] = appWork.createSessionTask.mock.calls[0]!;
+    expect(request).toBe("Fix the label");
+    expect(session).toMatchObject({ cwd: shell().cwd });
+    expect(sent()).toHaveLength(0);
+    expect(document.body.textContent).toContain("Task created: Fix the label");
+  });
+
+  it("gives the text of a task that was not created back to the composer", async () => {
+    appWork.createSessionTask.mockRejectedValue(new Error("Task store is closed"));
+    await renderRemoteProbe();
+    const onSendRejected = vi.fn(() => true);
+    await act(async () =>
+      expect(
+        remoteOverrides.onSubmit!("shell", "/task Fix the label", [], { onSendRejected }),
+      ).toBe(true),
+    );
+    await settle();
+    expect(onSendRejected).toHaveBeenCalledOnce();
+    expect(document.body.textContent).toContain("Couldn’t create the task.");
+    expect(buttonNamed("Try again")).toBeUndefined();
+  });
+
+  it("keeps the request and offers Try again when the composer has newer text", async () => {
+    appWork.createSessionTask.mockRejectedValueOnce(new Error("Task store is closed"));
+    await renderRemoteProbe();
+    await act(async () => {
+      remoteOverrides.onSubmit!("shell", "/task Fix the label", [], {
+        onSendRejected: () => false,
+      });
+    });
+    await settle();
+    expect(sent()).toHaveLength(0);
+    appWork.createSessionTask.mockResolvedValue({ kind: "task", id: "t", title: "Fix the label" });
+    const retry = buttonNamed("Try again");
+    expect(retry).toBeDefined();
+    await act(async () => retry!.click());
+    await settle();
+    expect(appWork.createSessionTask.mock.calls.map((call) => call[1])).toEqual([
+      "Fix the label",
+      "Fix the label",
+    ]);
+    expect(document.body.textContent).toContain("Task created: Fix the label");
+  });
+
+  it("opens an automation proposal and keeps the draft", async () => {
+    await renderRemoteProbe();
+    await act(async () =>
+      expect(remoteOverrides.onSubmit!("shell", "/automation daily report", [])).toBe(false),
+    );
+    expect(appWork.openAutomationProposal).toHaveBeenCalledWith(
+      expect.objectContaining({ cwd: shell().cwd }),
+      "daily report",
+    );
+    appWork.openAutomationProposal.mockReturnValue(false);
+    await act(async () =>
+      expect(remoteOverrides.onSubmit!("shell", "/automation daily report", [])).toBe(false),
+    );
+    await settle();
+    expect(document.body.textContent).toContain(
+      "Finish or cancel the open automation proposal first.",
+    );
+    expect(sent()).toHaveLength(0);
+  });
+
+  it("says why a work command cannot run in Plan mode and keeps the draft", async () => {
+    await renderRemoteProbe();
+    await act(async () =>
+      expect(
+        remoteOverrides.onSubmit!("shell", "/epic Build a report", [], { intent: "plan" }),
+      ).toBe(false),
+    );
+    await settle();
+    expect(document.body.textContent).toContain("Use work commands outside Plan mode.");
+    expect(sent()).toHaveLength(0);
+  });
 });
 
 describe("a note attached to a message", () => {

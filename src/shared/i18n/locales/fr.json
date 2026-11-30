@@ -15395,5 +15395,14 @@
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Flou dépoli derrière les menus, popovers, boîtes de dialogue et panneaux flottants. À 0, ils sont opaques.",
   "The workspace is switching. Send again in a moment.": "L’espace de travail change. Renvoyez dans un instant.",
   "Refresh this note before linking it.": "Actualisez cette note avant de la lier.",
-  "Steers when ready": "Dirige dès que possible"
+  "Steers when ready": "Dirige dès que possible",
+  "Use /automation from a regular session turn outside Plan mode.": "Utilisez /automation dans un tour de session normal, hors du mode Plan.",
+  "Automation proposals do not support attachments. Your draft and attachments were kept.": "Les propositions d’automatisation n’acceptent pas les pièces jointes. Votre brouillon et vos pièces jointes ont été conservés.",
+  "Add a recurring request after /automation.": "Ajoutez une demande récurrente après /automation.",
+  "Use /task outside Plan mode.": "Utilisez /task hors du mode Plan.",
+  "Add a request after /{p0}.": "Ajoutez une demande après /{p0}.",
+  "/task does not take attachments. Your draft and attachments were kept.": "/task n’accepte pas les pièces jointes. Votre brouillon et vos pièces jointes ont été conservés.",
+  "Couldn’t create the task.": "Impossible de créer la tâche.",
+  "Finish or cancel the open automation proposal first.": "Terminez ou annulez d’abord la proposition d’automatisation ouverte.",
+  "Task created: {p0}": "Tâche créée : {p0}"
 }
