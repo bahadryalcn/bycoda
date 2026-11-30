@@ -271,7 +271,11 @@ export function useProjectTerminalOpen(deps: ProjectTerminalOpenDeps) {
   const onRunSessionCode = useCallback(
     (sessionId: string, cwd: string, profile: string, terminalId: string) => {
       const session = sessionsRef.current.find((entry) => entry.id === sessionId);
-      if (!session || session.worktreeRemoved || session.cwd !== projectCwdRef.current)
+      if (
+        !session ||
+        session.worktreeRemoved ||
+        !sameProjectPath(session.cwd, projectCwdRef.current)
+      )
         return false;
       return openProjectTerminal(cwd, profile, terminalId);
     },

@@ -108,6 +108,18 @@ function isLocalOwner(
   return !!identity && binding.environmentId === identity.environmentId;
 }
 
+/**
+ * Whether the session works on this computer, so the app itself can reach its folder. A
+ * Host-backed session may belong to any computer's Host, so being Host-backed never says this.
+ */
+export function sessionRunsHere(session: SessionScope): boolean {
+  const here = localHostIdentity()?.environmentId;
+  const owner = hostSessionBinding(session)?.environmentId;
+  if (owner && owner !== here) return false;
+  const target = session.remoteExecutionEnvironmentId;
+  return isLocalProjectCwd(session.cwd) || (session.cwd === "~" && (!target || target === here));
+}
+
 const bindingReads = new Map<
   string,
   {
