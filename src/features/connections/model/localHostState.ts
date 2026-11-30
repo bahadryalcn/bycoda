@@ -1,4 +1,4 @@
-import { isRemoteProjectPath, normalizeProjectPath } from "../../../shared/lib/paths";
+import { isRemoteProjectPath, pathKey } from "../../../shared/lib/paths";
 import type { HostProject, HostSessionSummary, RemoteMachine } from "./protocol";
 
 /**
@@ -19,6 +19,7 @@ export type LocalHostSessionRow = {
 let identity: LocalHostIdentity | undefined;
 let machine: RemoteMachine | undefined;
 const projectsByKey = new Map<string, HostProject>();
+const projectsById = new Map<string, HostProject>();
 const rows = new Map<string, LocalHostSessionRow>();
 let revision = 0;
 const listeners = new Set<() => void>();
@@ -58,23 +59,67 @@ export function setLocalHostMachine(found: RemoteMachine): LocalHostIdentity {
   return identity;
 }
 
-export const localHostProjectKey = (cwd: string) => normalizeProjectPath(cwd);
+/** Same folder key the Host compares with: separators and Windows drive-path case ignored. */
+export const localHostProjectKey = (cwd: string) => pathKey(cwd);
 
-/** The Host project already known for a local folder. */
+/**
+ * The Host project already known for a local folder. A folder can be registered twice (older
+ * spellings stay on purpose); the pick is the row the Host's `addProject` returns: the first
+ * one in the order `projects.list` answers.
+ */
 export function localHostProject(cwd: string): HostProject | undefined {
   return projectsByKey.get(localHostProjectKey(cwd));
 }
 
-/** Records a project; true when it was new or changed. */
+function sameProject(a: HostProject | undefined, b: HostProject): boolean {
+  return !!a && a.id === b.id && a.cwd === b.cwd && a.name === b.name;
+}
+
+/** Records the Host's own answer for one folder (`projects.open`); true when it changed. */
 export function setLocalHostProject(project: HostProject): boolean {
   const key = localHostProjectKey(project.cwd);
-  if (projectsByKey.get(key)?.id === project.id) return false;
+  const changed = !sameProject(projectsByKey.get(key), project);
   projectsByKey.set(key, project);
-  return true;
+  if (!sameProject(projectsById.get(project.id), project)) projectsById.set(project.id, project);
+  return changed;
+}
+
+/**
+ * Replaces everything known about projects with one full `projects.list` answer. The first row
+ * of a folder wins, so a refresh never flips the choice; a project the list no longer holds is
+ * dropped. Every row stays known by id, because a session may live under a later row.
+ */
+export function replaceLocalHostProjects(list: readonly HostProject[]): boolean {
+  const next = new Map<string, HostProject>();
+  for (const project of list) {
+    const key = localHostProjectKey(project.cwd);
+    if (!next.has(key)) next.set(key, project);
+  }
+  let changed = next.size !== projectsByKey.size || list.length !== projectsById.size;
+  for (const [key, project] of next)
+    if (!sameProject(projectsByKey.get(key), project)) changed = true;
+  for (const project of list)
+    if (!sameProject(projectsById.get(project.id), project)) changed = true;
+  projectsByKey.clear();
+  for (const [key, project] of next) projectsByKey.set(key, project);
+  projectsById.clear();
+  for (const project of list) projectsById.set(project.id, project);
+  return changed;
+}
+
+/** True when both ids are Host projects known here and name the same folder. */
+export function sameLocalHostFolder(a: string, b: string): boolean {
+  if (a === b) return true;
+  const first = projectsById.get(a);
+  const second = projectsById.get(b);
+  return !!first && !!second && localHostProjectKey(first.cwd) === localHostProjectKey(second.cwd);
 }
 
 export function forgetLocalHostProject(cwd: string): void {
-  projectsByKey.delete(localHostProjectKey(cwd));
+  const key = localHostProjectKey(cwd);
+  const known = projectsByKey.get(key);
+  projectsByKey.delete(key);
+  if (known) projectsById.delete(known.id);
 }
 
 export function localHostSessionRows(): ReadonlyMap<string, LocalHostSessionRow> {

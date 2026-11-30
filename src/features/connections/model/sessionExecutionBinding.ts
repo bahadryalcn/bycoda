@@ -81,7 +81,13 @@ export function hostSessionBinding(session: SessionScope): HostSessionBinding | 
   const local =
     isLocalProjectCwd(cwd) || (cwd === "~" && !session.remoteExecutionEnvironmentId) || !!recorded;
   if (!local || !identity) return undefined;
-  const projectId = projectIdOf(session, cwd) ?? recorded?.projectId;
+  // A session the Host has acknowledged keeps its own recorded project until the index lists it:
+  // the folder's first row may differ from the row it lives under.
+  const projectId =
+    localHostSessionRow(session.id)?.projectId ??
+    (recorded?.created ? recorded.projectId : undefined) ??
+    projectIdOf(session, cwd) ??
+    recorded?.projectId;
   if (!projectId) return undefined;
   const row = localHostSessionRow(session.id);
   return {
