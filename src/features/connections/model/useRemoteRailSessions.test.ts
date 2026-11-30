@@ -125,3 +125,33 @@ it("keeps rail pollers running for an equivalent machine inventory and restarts 
     act(() => root.unmount());
   }
 });
+
+it("shows each project's last known list on the first render and while its machine is unknown", async () => {
+  rememberRemoteProject("rail-env", { id: "project-1", cwd: "/repo" } as HostProject);
+  const project = remoteProjectKey("rail-env", "/repo");
+  localStorage.setItem(
+    `bycoda.remote-history.v2:${project}`,
+    JSON.stringify([{ id: "cached", title: "Cached", status: "running", needsInput: true }]),
+  );
+  inventory = [];
+  const root = createRoot(document.createElement("div"));
+  const seen: ReturnType<typeof useRemoteRailSessions>[] = [];
+  function Probe() {
+    seen.push(useRemoteRailSessions([project]));
+    return null;
+  }
+  try {
+    await act(async () => root.render(createElement(Probe)));
+    // The very first render already has the cached row; no machine is known, so none is fresh.
+    expect(seen[0].sessions.map((row) => row.session.id)).toEqual(["cached"]);
+    const last = seen.at(-1)!;
+    expect(last.sessions.map((row) => row.session.id)).toEqual(["cached"]);
+    expect(last.sessions[0].fresh).toBe(false);
+    // Nothing in a cached list counts as running or waiting.
+    expect(last.sessions[0].session.status).toBe("idle");
+    expect(last.sessions[0].session.needsInput).toBe(false);
+    expect(last.freshProjects).toEqual([]);
+  } finally {
+    act(() => root.unmount());
+  }
+});

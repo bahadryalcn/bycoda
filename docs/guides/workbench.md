@@ -310,10 +310,23 @@ machine stay separate rows. The row is this computer's checkout when there is on
 the other machine while that copy is open. Removing or archiving the row affects only the
 copy it shows; the other machine's copy then takes the row. The project menu's "Show machines
 separately" gives every copy its own row, and "Combine with other machines" folds them again.
-A combined project reads the same from either machine: its session list shows every copy's
-conversations, with pinned ones from both machines under **Pinned**, and its tab bar keeps the
-open tabs of every copy. Opening another machine's conversation opens it on that machine, and
-Explorer, Changes and the header's workspace then follow that machine's checkout.
+A combined project reads the same from either machine: its session list is one list of every
+unlocked copy's conversations, with pinned ones from both machines under **Pinned** and settled
+ones on one **Settled** shelf, and its tab bar keeps the open tabs of every copy. Which copy is
+open never changes the list, its order or its counts; selecting a row only highlights it and
+sets the header, Explorer and Changes. Opening another machine's conversation opens it on that
+machine, and Explorer, Changes and the header's workspace then follow that machine's checkout.
+Every action on a row goes to the machine that owns it; another machine's rows have no **Pin**,
+**Rename** or move to folder yet. **Archive all** and **Delete all** on the shared shelf act on
+each computer's rows on its own machine, after one confirmation that names the count per computer;
+running conversations are skipped, and a computer that cannot be reached or has not sent its
+settled list since the app started is never acted on. A machine that does not answer
+keeps its last known rows, dimmed, and a notice appears above them instead of replacing the list.
+Folders and manual order are kept on this computer for the whole combined project, whichever copy
+is open. **New session** starts on this computer's copy while the other machine's copy is open,
+unless this copy is locked; the **Run on** picker chooses another machine. Arrow keys step through
+the list across both machines, and a locked copy adds nothing to the list, its counts, search or
+keyboard steps.
 Once the remote workspace is available, its header opens the workspace on its owning machine.
 Activity sits below the project list and starts collapsed. Its header shows activity counts.
 Expanding it leaves the project list scrollable. Last sessions rows in the rail open

@@ -101,3 +101,19 @@ The pane is titled All sessions; the rail section that previews the last N rows 
 Last sessions. Project headers show state marks only, never a total, taken from the
 same row status as the session rows (failed outranks interrupted and needs input); Pinned and Settled
 keep theirs. The header action reads New session and still asks for the owning project.
+
+Owner decision, 2026-11-30, on a project that exists on two computers:
+
+> The same project is on two PCs. The session list looks only half shared. When I click a
+> session that was started on the other PC, the whole list changes. These lists should be
+> shared. I may want to continue on one PC what I started on the other. (translated)
+
+The list depends only on the set of unlocked copies, never on which session or copy is
+selected; selecting a row sets the header, Explorer and Source Control. Continuing means
+opening the session and sending to its owning computer; moving work between computers is not
+part of this. "New session" starts on this computer's copy when the project has one and it is
+unlocked, otherwise on the open copy; the Run on picker is unchanged. Archive all and Delete all
+on the shared Settled shelf cover every computer's rows, each going to the Host that owns it,
+with one confirmation that names the count per computer; running sessions and unreachable
+computers are skipped, not counted. Folders and manual pin order stay saved on this desktop,
+keyed by the project row path, without migrating the old per-copy keys.

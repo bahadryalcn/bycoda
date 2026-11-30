@@ -23,11 +23,32 @@ import {
 } from "./sidebarSessionCollections";
 import {
   copySessions,
-  isCopyRow,
+  isCopyLocked,
   localProjectCopy,
-  mergeCopyRows,
   otherProjectCopies,
 } from "./linkedCopySessions";
+import {
+  firstSessionPerId,
+  holdBackUnknownSettled,
+  navigationItemsOf,
+  ownedHere,
+  ownNavigationIds,
+  sessionRowKey,
+  ungroupedAcrossOwners,
+  unionIds,
+  unionSessions,
+} from "./linkedProjectList";
+import {
+  planShelfBatches,
+  runShelfBatches,
+  shelfDeleteRequest,
+  type ShelfOutcome,
+} from "./settledShelfActions";
+import { confirmInApp } from "../../shared/model/appConfirm";
+import {
+  sessionOwnerKey,
+  type SessionNavigationItem,
+} from "../../features/sessions/model/sessionNavigation";
 import { useLocalCopySessions } from "./useLocalCopySessions";
 import { useProjectLinks } from "../../features/projects/hooks/useProjectLinks";
 import {
@@ -262,7 +283,6 @@ import {
   savePinnedSessionsCollapsed,
   saveReminderSessionsCollapsed,
   saveSessionFolders,
-  sessionListNavigationIds,
   setFolderCollapsed,
   setFolderColor,
   setFolderCustomColor,
@@ -332,7 +352,11 @@ import { useSingleFlight } from "./useSingleFlight";
 import { useSessionSelection } from "./useSessionSelection";
 import { useAnimatedReorder } from "../../shared/hooks/useAnimatedReorder";
 import { normalizeHex } from "../../shared/lib/colorUtils";
-import { useVisibleProjects, useGroupLock } from "../../features/group-lock/hooks/useGroupLock";
+import {
+  useVisibleProjects,
+  useGroupLock,
+  useLockSnapshot,
+} from "../../features/group-lock/hooks/useGroupLock";
 import { loadProjectGroupAssignments } from "../../features/projects/model/projectGroups";
 import {
   workspaceRepositoryPaths,
@@ -413,6 +437,7 @@ import type { RemoteRailSession } from "../../features/connections/model/remoteR
 import { requestOpenCrewsPage } from "../../features/crews/model/crewsPage";
 
 const EMPTY_SESSIONS: SessionSummary[] = [];
+const EMPTY_RAIL_ROWS: readonly RemoteRailSession[] = [];
 const EMPTY_REMINDERS: SessionReminder[] = [];
 const EMPTY_RECENTS: RecentProject[] = [];
 const EMPTY_AGENTS: LiveAgent[] = [];
@@ -497,7 +522,8 @@ type Props = {
     options?: { preview?: boolean },
   ) => void | Promise<unknown>;
   onRemoteSessionDeleted?: (sessionId: string, project?: string) => void;
-  onSessionNavigationOrder?: (ids: readonly string[]) => void;
+  /** The drawn rows with their owners, for keyboard stepping across computers. */
+  onSessionNavigationOrder?: (items: readonly SessionNavigationItem[]) => void;
   onPrefetchSession?: (sessionId: string) => void;
   onPlaceSessionOnPane?: (sessionId: string, targetId: string, edge: PaneEdge) => void;
   onPopOutSession?: (sessionId: string, position: WindowMovePosition) => void;
@@ -602,6 +628,9 @@ type Props = {
 };
 
 const recentPath = (project: RecentProject) => project.path;
+
+/** Stable, so the settled predicate keeps its identity until a lifecycle list changes. */
+const machineIdOfEnvironment = (environmentId: string) => knownRemoteMachine(environmentId)?.id;
 
 /** The keys `collectRailProjects(recents, cwd)` yields, without its `Date.now()` timestamp. */
 function railProjectKeys(recents: RecentProject[], cwd: string): string[] {
@@ -740,13 +769,11 @@ function SidebarComponent({
   const remoteProject = isRemoteProjectPath(cwd);
   // One repository on several machines lists every copy's sessions in this project's list.
   const projectLinks = useProjectLinks(recents);
+  // The lock snapshot is an input, so a lock or unlock drops or restores a copy at once.
+  const copyLock = useLockSnapshot();
   const projectCopies = lastSessionsOpen
     ? []
-    : otherProjectCopies(
-        projectLinks,
-        cwd,
-        (path) => isProjectPasswordLocked(path) || isProjectLocked(path),
-      );
+    : otherProjectCopies(projectLinks, cwd, isCopyLocked, copyLock);
   const [sessionFilters, setSessionFilters] = useState(loadSessionSidebarFilters);
   const [globalSessionFilters, setGlobalSessionFilters] =
     useState<SessionSidebarFilters>(GLOBAL_SESSION_FILTERS);
@@ -757,11 +784,18 @@ function SidebarComponent({
     localProjectCopy(projectCopies),
     `${copyRevision}:${[...busySessionIds].sort().join(",")}`,
   );
-  const projectCopySessions = copySessions(
-    projectCopies,
-    lastSessionsRemoteRows ?? [],
-    localCopySessions,
-    sessionFilters.showBackground,
+  // A lock toggle changes the copies, so their key does: the list drops a locked copy at once.
+  const copyKey = projectCopies.join("\n");
+  // oxlint-disable-next-line bycoda/compiler-owns-memo -- the copies' rows are sorted once per change of the copies or their lists, not on every render
+  const projectCopySessions = useMemo(
+    () =>
+      copySessions(
+        copyKey ? copyKey.split("\n") : [],
+        lastSessionsRemoteRows ?? EMPTY_RAIL_ROWS,
+        localCopySessions,
+        sessionFilters.showBackground,
+      ),
+    [copyKey, lastSessionsRemoteRows, localCopySessions, sessionFilters.showBackground],
   );
   const { machines: sessionMachines } = useRemoteMachines(
     cwd === "~" || lastSessionsOpen || projectCopies.length > 0,
@@ -946,6 +980,29 @@ function SidebarComponent({
     busySessionIds,
     approvalSessionIds,
   );
+  // The list is the project's, so its live state is every copy's: this computer's own sets for
+  // its folders, and the machine's reports for the remote copies, whichever copy is open.
+  const hasLocalCopy = localProjectCopy(projectCopies) !== undefined;
+  // oxlint-disable-next-line bycoda/compiler-owns-memo -- the unioned live sets keep their identity until a status changes, so the list orders once per change
+  const liveBusyIds = useMemo(
+    () =>
+      unionIds(
+        listedBusySessionIds,
+        projectCopySessions.busy,
+        hasLocalCopy ? busySessionIds : EMPTY_IDS,
+      ),
+    [listedBusySessionIds, projectCopySessions.busy, hasLocalCopy, busySessionIds],
+  );
+  // oxlint-disable-next-line bycoda/compiler-owns-memo -- same as above for waiting-for-input state
+  const liveApprovalIds = useMemo(
+    () =>
+      unionIds(
+        listedApprovalSessionIds,
+        projectCopySessions.needsInput,
+        hasLocalCopy ? approvalSessionIds : EMPTY_IDS,
+      ),
+    [listedApprovalSessionIds, projectCopySessions.needsInput, hasLocalCopy, approvalSessionIds],
+  );
   const projectSessions: SessionSummary[] = useMemo(
     () =>
       projectSessionCollection(
@@ -987,16 +1044,32 @@ function SidebarComponent({
       .map((session) => `${session.cwd}\0${session.id}`),
   ).size;
   // The other copies' rows sit in this list too, so their working sessions count as well.
+  const localCopyPath = localProjectCopy(projectCopies);
   const workingCopyCount = lastSessionsOpen
     ? 0
-    : projectCopySessions.sessions.filter(
-        (session) =>
-          !sessionWaits?.has(session.id) &&
-          (projectCopySessions.busy.has(session.id) ||
-            (!isRemoteProjectPath(session.cwd) &&
-              busySessionIds.has(session.id) &&
-              !approvalSessionIds.has(session.id))),
-      ).length;
+    : new Set(
+        [
+          ...projectCopySessions.sessions,
+          // This computer's blank tabs count the same whichever copy is open.
+          ...(localCopyPath
+            ? openSessions.filter(
+                (session) =>
+                  sameProjectPath(session.cwd, localCopyPath) &&
+                  !session.orchestrationLeadId &&
+                  isListedConversation(session, listFilters.showBackground),
+              )
+            : []),
+        ]
+          .filter(
+            (session) =>
+              !sessionWaits?.has(session.id) &&
+              (projectCopySessions.busy.has(session.id) ||
+                (!isRemoteProjectPath(session.cwd) &&
+                  busySessionIds.has(session.id) &&
+                  !approvalSessionIds.has(session.id))),
+          )
+          .map(sessionOwnerKey),
+      ).size;
   const workingSessionCount = ownWorkingCount + workingCopyCount;
   const workingSessionsBadge =
     workingSessionCount > 0 ? (
@@ -1204,10 +1277,17 @@ function SidebarComponent({
   const {
     shelve: shelveSettled,
     isSettled,
+    settledState,
+    marksReported,
     collapsed: settledCollapsed,
     setCollapsed: setSettledCollapsed,
     lifecycle: localLifecycle,
-  } = useSettledShelf(!remoteProject || lastSessionsOpen, projectLifecycleViews);
+  } = useSettledShelf(
+    // This computer's records are read whenever one of its folders is in the list.
+    !remoteProject || lastSessionsOpen || localProjectCopy(projectCopies) !== undefined,
+    remoteLifecycle.lists,
+    machineIdOfEnvironment,
+  );
   const lifecycleMachine = remoteProject
     ? projectLifecycleMachine
     : localLifecycle.autoSettle && localLifecycle.machineId;
@@ -1403,6 +1483,106 @@ function SidebarComponent({
       setCopyRevision((revision) => revision + 1);
     }
   };
+  // The shelf lists every computer's settled sessions: each action goes to the owning Host. Rows
+  // whose computer cannot be reached now, or has not reported its settled marks in this run, are
+  // left out of the action and of its counts.
+  const shelfCan = {
+    reachable: (session: SessionSummary) => {
+      if (isCopyLocked(session.cwd) || crewManagedIndex.has(session.id)) return false;
+      if (!marksReported(session)) return false;
+      if (ownedHere(session, projectCopies)) return !remoteProject || machineAvailability.available;
+      if (!isRemoteProjectPath(session.cwd)) return true;
+      try {
+        return globalRemoteTarget(session).listed.id !== undefined;
+      } catch {
+        return false;
+      }
+    },
+    running: (session: SessionSummary) => {
+      if (ownedHere(session, projectCopies))
+        return listedBusySessionIds.has(session.id) || listedApprovalSessionIds.has(session.id);
+      if (!isRemoteProjectPath(session.cwd))
+        return busyIdsRef.current.has(session.id) || approvalSessionIds.has(session.id);
+      try {
+        const { listed } = globalRemoteTarget(session);
+        return listed.status === "running" || !!listed.needsInput;
+      } catch {
+        return false;
+      }
+    },
+  };
+  // Nothing to act on because no owner can be reached: say so instead of doing nothing.
+  const reportUnreachableShelf = () =>
+    toast.show({
+      tone: "warning",
+      message: t("Could not complete this action."),
+      detail: t("Connect this project’s machine to load its sessions."),
+    });
+  const reportShelfFailures = async (outcomes: readonly ShelfOutcome[]) => {
+    const failed = outcomes.find((outcome) => outcome.failure !== undefined);
+    if (failed) await reportFailure(failed.failure, { toast }).catch(() => {});
+  };
+  const archiveShelf = async (sessions: readonly SessionSummary[]) => {
+    const plan = planShelfBatches(sessions, shelfCan);
+    if (plan.batches.length === 0 && plan.unreachable > 0) return void reportUnreachableShelf();
+    const outcomes = await runShelfBatches(plan.batches, async (batch) => {
+      if (ownedHere({ cwd: batch.cwd }, projectCopies)) {
+        onArchiveSessions?.(
+          batch.sessions.map((session) => session.id),
+          true,
+        );
+        return;
+      }
+      for (const session of batch.sessions) {
+        if (isRemoteProjectPath(session.cwd))
+          await changeGlobalMetadata(session, { archived: true });
+        else if ((await onArchiveLocalSession?.(session.id, true, session)) === false) return;
+      }
+    });
+    setCopyRevision((revision) => revision + 1);
+    await reportShelfFailures(outcomes);
+  };
+  const deleteShelf = async (sessions: readonly SessionSummary[]) => {
+    const plan = planShelfBatches(sessions, shelfCan);
+    if (plan.batches.length === 0 && plan.unreachable > 0) return void reportUnreachableShelf();
+    if (plan.batches.length === 0) return;
+    // Rows of the open copy alone keep the existing flow and its own confirmation.
+    if (plan.batches.length === 1 && ownedHere({ cwd: plan.batches[0].cwd }, projectCopies)) {
+      onDeleteSessions?.(plan.batches[0].sessions.map((session) => session.id));
+      return;
+    }
+    const request = shelfDeleteRequest(plan, (path) => copyMachine(path).label);
+    if (
+      !(await confirmInApp({ ...request, fallbackText: `${request.title}\n\n${request.message}` }))
+    )
+      return;
+    const outcomes = await runShelfBatches(plan.batches, async (batch) => {
+      const ids = batch.sessions.map((session) => session.id);
+      if (ownedHere({ cwd: batch.cwd }, projectCopies)) {
+        if (remoteProject) await remoteDelete(ids, currentRemoteTarget, () => true, true);
+        else
+          for (const id of ids) {
+            if (!onDeleteLocalSessionNow || !(await onDeleteLocalSessionNow(id, true))) return;
+          }
+      } else if (isRemoteProjectPath(batch.cwd)) {
+        const first = globalRemoteTarget(batch.sessions[0]);
+        const listed = batch.sessions.map((session) => globalRemoteTarget(session).listed);
+        await remoteDelete(
+          listed.map((entry) => entry.id),
+          { ...first.target, sessions: listed },
+          first.available,
+          true,
+        );
+      } else {
+        for (const id of ids) {
+          if (!onDeleteLocalSessionNow || !(await onDeleteLocalSessionNow(id, true))) return;
+        }
+      }
+    });
+    lastSessionsData?.refresh();
+    setCopyRevision((revision) => revision + 1);
+    await reportShelfFailures(outcomes);
+  };
   const [sessionDrop, setSessionDrop] = useState<SessionListDropTarget | null>(null);
   const [globalListPrefs, setGlobalListPrefs] = useState(globalSessionListPrefs.load);
   const globalListView = globalListPrefs.view;
@@ -1475,7 +1655,7 @@ function SidebarComponent({
   }, []);
   // oxlint-disable-next-line bycoda/compiler-owns-memo -- the sidebar reads password locks during render; keep project membership stable across search updates
   const listedSessions = useMemo(() => {
-    return mergeFolderSessionSummaries(
+    const own = mergeFolderSessionSummaries(
       projectSessions,
       folderCandidates(remoteProject, openSessions, sessionFilters.showBackground),
       sessionFolders,
@@ -1485,7 +1665,31 @@ function SidebarComponent({
         // The header's worktree choice scopes Changes only; every session stays listed.
         !(crewManaged.cwd === cwd && crewManaged.ids.has(session.id)),
     );
-  }, [projectSessions, remoteProject, openSessions, sessionFolders, crewManaged, cwd]);
+    // The project's other copies list beside the open copy's rows: the same set from either.
+    const copyTabs = localCopyPath
+      ? folderCandidates(
+          false,
+          openSessions.filter((session) => sameProjectPath(session.cwd, localCopyPath)),
+          sessionFilters.showBackground,
+        )
+      : EMPTY_SESSIONS;
+    return unionSessions(
+      own,
+      mergeFolderSessionSummaries(projectCopySessions.sessions, copyTabs, sessionFolders),
+    );
+  }, [
+    projectSessions,
+    remoteProject,
+    openSessions,
+    sessionFolders,
+    crewManaged,
+    cwd,
+    localCopyPath,
+    projectCopySessions,
+    sessionFilters.showBackground,
+  ]);
+  // An owner whose settled marks are unread keeps its quiet history out of a linked project's list.
+  const holdsUnreadOwners = projectCopies.length > 0;
   // oxlint-disable-next-line bycoda/compiler-owns-memo -- the sidebar cannot compile its lock reads; retain membership and recency while the search text changes
   const filteredSessions = useMemo(() => {
     const filtered = filterSessionsByStatus(
@@ -1505,19 +1709,36 @@ function SidebarComponent({
         now,
       ),
       sessionFilters.status,
-      listedBusySessionIds,
-      listedApprovalSessionIds,
+      liveBusyIds,
+      liveApprovalIds,
       unseenFinishedIds,
     );
-    return filtered.sort(compareSessionSummaries);
+    const shown = holdsUnreadOwners
+      ? holdBackUnknownSettled(
+          filtered,
+          settledState,
+          (session) =>
+            !!session.pinned ||
+            !!session.draft ||
+            !!session.unsentDraft ||
+            liveBusyIds.has(session.id) ||
+            liveApprovalIds.has(session.id) ||
+            unseenFinishedIds.has(session.id) ||
+            !!sessionWaits?.has(session.id),
+        )
+      : filtered;
+    return shown.sort(compareSessionSummaries);
   }, [
     listedSessions,
     sessionFilters,
     isSettled,
+    settledState,
+    holdsUnreadOwners,
     now,
-    listedBusySessionIds,
-    listedApprovalSessionIds,
+    liveBusyIds,
+    liveApprovalIds,
     unseenFinishedIds,
+    sessionWaits,
   ]);
   const visibleSessions = useMemo(() => {
     // The inline filter matches title, model, branch and the names of the groups holding a session.
@@ -1564,10 +1785,13 @@ function SidebarComponent({
   const searchNarrowed = Boolean(deferredSearchQuery.trim());
   const sessionListKey = JSON.stringify([
     lastSessionsOpen ? "last-sessions" : "project-sessions",
-    lastSessionsOpen ? "all-projects" : cwd,
+    // One project on several computers keeps its scroll whichever copy is open.
+    lastSessionsOpen ? "all-projects" : projectCopies.length > 0 ? projectLinks.rowOf(cwd) : cwd,
     lastSessionsOpen
       ? "all-machines"
-      : (remote.machine?.environmentId ?? (remoteProject ? "remote-offline" : "local")),
+      : projectCopies.length > 0
+        ? "linked-copies"
+        : (remote.machine?.environmentId ?? (remoteProject ? "remote-offline" : "local")),
     listFilters.showArchived,
     listFilters.showSettled,
     listFilters.assistantManaged,
@@ -1597,9 +1821,12 @@ function SidebarComponent({
       collapsed: reminderSessionsCollapsed,
     };
     const loose = sessionFolders.length
-      ? ungroupedSessions(filteredSessions, sessionFolders)
+      ? ungroupedAcrossOwners(
+          filteredSessions,
+          new Set(sessionFolders.flatMap((folder) => folder.sessionIds)),
+        )
       : filteredSessions;
-    const compareStatus = sessionStatusOrder(listedApprovalSessionIds, listedBusySessionIds, {
+    const compareStatus = sessionStatusOrder(liveApprovalIds, liveBusyIds, {
       ...rank,
       now,
       waitingIds: new Set(sessionWaits?.keys()),
@@ -1615,14 +1842,14 @@ function SidebarComponent({
     reminderSessionsCollapsed,
     filteredSessions,
     sessionFolders,
-    listedApprovalSessionIds,
-    listedBusySessionIds,
+    liveApprovalIds,
+    liveBusyIds,
     rank,
     now,
     sessionWaits,
     sessionOrder.pinned,
   ]);
-  const { sessionListEntries, sessionNavigationIds } = useMemo(() => {
+  const sessionListEntries = useMemo(() => {
     let ungroupedVisible = ungrouped;
     if (ungrouped === filteredSessions) ungroupedVisible = visibleSessions;
     else if (visibleSessions !== filteredSessions) {
@@ -1631,7 +1858,7 @@ function SidebarComponent({
     }
     // Group assembly applies status order once, preserving saved pin order for equal ranks.
     const builtList = buildSessionList(
-      visibleSessions,
+      firstSessionPerId(visibleSessions),
       sessionFolders,
       ungroupedVisible,
       pinnedSessionsCollapsed,
@@ -1639,9 +1866,7 @@ function SidebarComponent({
       compareStatus,
     );
     // The Settled filter lists settled sessions in place instead of on the shelf.
-    const sessionListEntries = sessionFilters.showSettled ? builtList : shelveSettled(builtList);
-    const sessionNavigationIds = sessionListNavigationIds(sessionListEntries, searchNarrowed);
-    return { sessionListEntries, sessionNavigationIds };
+    return sessionFilters.showSettled ? builtList : shelveSettled(builtList);
   }, [
     ungrouped,
     filteredSessions,
@@ -1652,19 +1877,24 @@ function SidebarComponent({
     pinnedSessionsCollapsed,
     shelveSettled,
     sessionFilters.showSettled,
-    searchNarrowed,
   ]);
-  const flatSessionRows = useMemo(
-    () => (lastSessionsOpen ? [] : flattenSessionList(sessionListEntries, searchNarrowed)),
-    [lastSessionsOpen, sessionListEntries, searchNarrowed],
+  const sessionRows = useMemo(
+    () => flattenSessionList(sessionListEntries, searchNarrowed, sessionRowKey),
+    [sessionListEntries, searchNarrowed],
   );
+  // Each row with its owner: keyboard stepping crosses computers, selection stays on this copy.
+  const sessionNavigationItems = navigationItemsOf(sessionRows);
+  const sessionNavigationIds = ownNavigationIds(sessionNavigationItems, projectCopies);
   const sessionNavigationKey = sessionNavigationIds.join("\0");
   const listDisplay = useSessionListDisplay();
+  const sessionOrderKey = sessionNavigationItems
+    .map((item) => `${item.cwd}\0${item.id}`)
+    .join("\u0001");
   // The workspace keeps this order in a ref for keyboard navigation between
   // sessions: an external sync that has to follow the committed list.
   useEffect(() => {
-    onSessionNavigationOrder?.(sessionNavigationIds);
-  }, [onSessionNavigationOrder, sessionNavigationKey]);
+    onSessionNavigationOrder?.(sessionNavigationItems);
+  }, [onSessionNavigationOrder, sessionOrderKey]);
   // The time filter narrows the project groups only: Pinned and the Settled shelf list every
   // age, like a project's own list. The Settled filter lists settled sessions by time.
   const filterGlobalSessionsByTime = (rows: SessionSummary[]) => {
@@ -3037,6 +3267,11 @@ function SidebarComponent({
       onListDropTargetChange={setSessionDrop}
       onContextMenu={cardActions.contextMenu}
       settleable={!remoteProject}
+      copyMachine={
+        projectCopies.length > 0 && isRemoteProjectPath(session.cwd)
+          ? copyMachine(session.cwd)
+          : undefined
+      }
       settleCommand={
         selectedSettle && selectedSessionIds.has(session.id)
           ? selectedSettle
@@ -3212,55 +3447,68 @@ function SidebarComponent({
     virtual: SessionListVirtualProps,
   ): ReactNode => {
     if (row.kind === "folder") return renderFolderHeader(row.entry, row.depth, virtual);
-    if (row.kind === "session" && isCopyRow(row)) {
-      // Another machine's copy owns this session: it opens there and has no place in this
-      // copy's pins, folders or selection.
+    if (row.kind === "session" && !ownedHere(row.session, projectCopies)) {
+      // Another copy owns this session: it opens and acts on its own Host, in whatever place
+      // of the list it holds (pins, folders and the shelf are one list for every copy).
       const session = row.session;
       const stale = projectCopySessions.stale.has(pathKey(session.cwd));
+      const ownedRemotely = isRemoteProjectPath(session.cwd);
       return (
-        <li
+        <SessionListItem
           key={row.key}
-          {...virtual}
-          data-session-copy
-          className={`${virtual.className ?? "list-none"} ${stale ? "opacity-60" : ""}`}
+          session={session}
+          cwd={cwd}
+          motion={sessionInsertMotion}
+          virtual={virtual}
+          depth={row.depth}
+          folderId={row.folderId}
+          groupSection={row.groupSection}
         >
-          <SessionCard
-            session={session}
-            isActive={false}
-            isSelected={false}
-            busy={busySessionIds.has(session.id) || projectCopySessions.busy.has(session.id)}
-            wait={sessionWaits?.get(session.id)}
-            done={unseenFinishedIds.has(session.id)}
-            linkedUpdate={linkedSessionUpdateIds.has(session.id)}
-            needsApproval={
-              approvalSessionIds.has(session.id) || projectCopySessions.needsInput.has(session.id)
-            }
-            startedAt={liveAgentsById.get(session.id)?.startedAt}
-            inputKind={liveAgentsById.get(session.id)?.inputKind}
-            groupDelayMs={listDisplay.groupDelayMs}
-            density={listDisplay.density}
-            showModel={listDisplay.showModel}
-            showBranch={listDisplay.showBranch}
-            copyMachine={copyMachine(session.cwd)}
-            settleable={!isRemoteProjectPath(session.cwd)}
-            onContextMenu={(_, event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              closeSessionMenu();
-              setFilterMenu(null);
-              setGlobalSessionMenu({ x: event.clientX, y: event.clientY, session });
-            }}
-            onArchive={(_, archived) => {
-              void runGlobalSessionAction(session, "archive", archived).catch(() => {});
-            }}
-            onDelete={() => {
-              void runGlobalSessionAction(session, "delete").catch(() => {});
-            }}
-            onSelect={(id, event) =>
-              onSelectListedSession?.(id, session.cwd, { keepOpen: (event.detail ?? 0) > 1 })
-            }
-          />
-        </li>
+          <div data-session-copy className={stale ? "opacity-60" : undefined}>
+            <SessionCard
+              session={session}
+              isActive={false}
+              isSelected={false}
+              busy={
+                ownedRemotely
+                  ? projectCopySessions.busy.has(session.id)
+                  : busySessionIds.has(session.id)
+              }
+              wait={sessionWaits?.get(session.id)}
+              done={unseenFinishedIds.has(session.id)}
+              linkedUpdate={linkedSessionUpdateIds.has(session.id)}
+              needsApproval={
+                ownedRemotely
+                  ? projectCopySessions.needsInput.has(session.id)
+                  : approvalSessionIds.has(session.id)
+              }
+              startedAt={liveAgentsById.get(session.id)?.startedAt}
+              inputKind={liveAgentsById.get(session.id)?.inputKind}
+              groupDelayMs={listDisplay.groupDelayMs}
+              density={listDisplay.density}
+              showModel={listDisplay.showModel}
+              showBranch={listDisplay.showBranch}
+              copyMachine={ownedRemotely ? copyMachine(session.cwd) : undefined}
+              settleable={!ownedRemotely}
+              onContextMenu={(_, event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                closeSessionMenu();
+                setFilterMenu(null);
+                setGlobalSessionMenu({ x: event.clientX, y: event.clientY, session });
+              }}
+              onArchive={(_, archived) => {
+                void runGlobalSessionAction(session, "archive", archived).catch(() => {});
+              }}
+              onDelete={() => {
+                void runGlobalSessionAction(session, "delete").catch(() => {});
+              }}
+              onSelect={(id, event) =>
+                onSelectListedSession?.(id, session.cwd, { keepOpen: (event.detail ?? 0) > 1 })
+              }
+            />
+          </div>
+        </SessionListItem>
       );
     }
     if (row.kind === "session") {
@@ -3284,13 +3532,21 @@ function SidebarComponent({
         entry={row.entry}
         virtual={virtual}
         expanded={searchNarrowed || !row.entry.collapsed}
-        busyIds={listedBusySessionIds}
+        busyIds={liveBusyIds}
         doneIds={unseenFinishedIds}
-        approvalIds={listedApprovalSessionIds}
+        approvalIds={liveApprovalIds}
         reminderColor={REMINDERS_COLOR}
         renderName={(name) => <SessionSearchText text={name} />}
-        onArchiveAll={onArchiveSessions && ((ids) => onArchiveSessions(ids, true))}
-        onDeleteAll={onDeleteSessions}
+        onArchiveAll={
+          row.entry.kind === "settled" && (onArchiveSessions || projectCopies.length > 0)
+            ? () => void archiveShelf(row.entry.sessions)
+            : onArchiveSessions && ((ids) => onArchiveSessions(ids, true))
+        }
+        onDeleteAll={
+          row.entry.kind === "settled" && (onDeleteSessions || projectCopies.length > 0)
+            ? () => void deleteShelf(row.entry.sessions)
+            : onDeleteSessions
+        }
         onToggle={() => {
           if (searchNarrowed) return;
           const collapsed = !row.entry.collapsed;
@@ -3305,6 +3561,61 @@ function SidebarComponent({
         }}
       />
     );
+  };
+  // What keeps the open copy's own sessions from showing yet. A project on several computers keeps
+  // its other copies' rows in view meanwhile: the state becomes a notice row above them.
+  const ownListState = sessionsHidden
+    ? "unavailable"
+    : remoteProject &&
+        projectSessions.length === 0 &&
+        !["ready", "empty"].includes(remote.dataState.phase)
+      ? "waiting"
+      : pendingFirstLoad
+        ? "loading"
+        : remoteProject && remote.failed && projectSessions.length === 0
+          ? "failed"
+          : status === "error" && projectSessions.length === 0
+            ? "error"
+            : undefined;
+  const otherCopiesShown = projectCopySessions.sessions.length > 0 && visibleSessions.length > 0;
+  const renderOwnListState = (state: NonNullable<typeof ownListState>) => {
+    switch (state) {
+      case "unavailable":
+        return <MachineUnavailable cwd={cwd} size="panel" />;
+      case "waiting":
+        return null;
+      case "loading":
+        return (
+          <LoadingText inset="row" delay={false}>
+            {remoteLoading
+              ? remote.machine
+                ? t("Loading sessions from {p0}…", { p0: remote.machine.name })
+                : t("Connecting to this project’s machine…")
+              : t("Loading sessions…")}
+          </LoadingText>
+        );
+      case "failed":
+        return (
+          <Alert tone="danger">
+            <p>
+              {remote.machine
+                ? t("Couldn’t reach {p0}. Trying again…", { p0: remote.machine.name })
+                : t("Couldn’t load sessions")}
+            </p>
+            <Button
+              variant="ghost"
+              motion="none"
+              type="button"
+              onClick={refreshRemoteProjectSessions}
+              className="mt-2"
+            >
+              {t("Retry")}
+            </Button>
+          </Alert>
+        );
+      case "error":
+        return <Alert tone="danger">{t("Couldn’t load sessions")}</Alert>;
+    }
   };
   const projectlessRemoteRows =
     !lastSessionsOpen && cwd === "~"
@@ -3335,37 +3646,6 @@ function SidebarComponent({
           deferredSearchQuery,
         ).filter((session) => sessionFilters.showSettled === isGlobalSessionSettled(session))
       : [];
-  // The other copies' sessions pass the same filters as the open copy's list.
-  const copySessionRows =
-    projectCopySessions.sessions.length > 0
-      ? filterSessionsByQuery(
-          filterSessionsByStatus(
-            filterSessionsByTime(
-              filterSessionsByHarness(
-                filterAssistantManagedSessions(
-                  filterSessionsByArchive(
-                    projectCopySessions.sessions,
-                    sessionFilters.showArchived,
-                  ),
-                  sessionFilters.assistantManaged,
-                ),
-                sessionFilters.hiddenHarnesses,
-              ),
-              sessionFilters.time,
-              now,
-            ),
-            sessionFilters.status,
-            busySessionIds,
-            approvalSessionIds,
-            unseenFinishedIds,
-          ),
-          deferredSearchQuery,
-        ).filter((session) => sessionFilters.showSettled === isGlobalSessionSettled(session))
-      : [];
-  const sessionRows = mergeCopyRows(flatSessionRows, copySessionRows, {
-    collapsed: pinnedSessionsCollapsed,
-    expandCollapsed: searchNarrowed,
-  });
   const onSessionFiltersChange = (next: SessionSidebarFilters) => {
     setSessionFilters(next);
     saveSessionSidebarFilters(next);
@@ -4252,40 +4532,9 @@ function SidebarComponent({
                 )}
                 {/* Loading and errors precede empty results, so an unfinished
                   request never claims this project has no conversations. */}
-                {sessionsHidden ? (
-                  <MachineUnavailable cwd={cwd} size="panel" />
-                ) : remoteProject &&
-                  projectSessions.length === 0 &&
-                  !["ready", "empty"].includes(remote.dataState.phase) ? null : pendingFirstLoad ? (
-                  <LoadingText inset="row" delay={false}>
-                    {remoteLoading
-                      ? remote.machine
-                        ? t("Loading sessions from {p0}…", { p0: remote.machine.name })
-                        : t("Connecting to this project’s machine…")
-                      : t("Loading sessions…")}
-                  </LoadingText>
-                ) : remoteProject && remote.failed && projectSessions.length === 0 ? (
-                  <Alert tone="danger">
-                    <p>
-                      {remote.machine
-                        ? t("Couldn’t reach {p0}. Trying again…", { p0: remote.machine.name })
-                        : t("Couldn’t load sessions")}
-                    </p>
-                    <Button
-                      variant="ghost"
-                      motion="none"
-                      type="button"
-                      onClick={refreshRemoteProjectSessions}
-                      className="mt-2"
-                    >
-                      {t("Retry")}
-                    </Button>
-                  </Alert>
-                ) : status === "error" && projectSessions.length === 0 ? (
-                  <Alert tone="danger">{t("Couldn’t load sessions")}</Alert>
-                ) : visibleSessions.length === 0 &&
-                  projectlessRemoteRows.length === 0 &&
-                  copySessionRows.length === 0 ? (
+                {ownListState && !otherCopiesShown ? (
+                  renderOwnListState(ownListState)
+                ) : visibleSessions.length === 0 && projectlessRemoteRows.length === 0 ? (
                   // A narrowed-down result is a transient answer to what the user
                   // just typed, so it stays compact. Only the genuine
                   // "this project has nothing in it" case earns the illustration.
@@ -4335,6 +4584,7 @@ function SidebarComponent({
                   ) : null
                 ) : (
                   <>
+                    {ownListState && renderOwnListState(ownListState)}
                     <SessionListWindow
                       rows={sessionRows}
                       scrollRef={sessionsScrollRef}

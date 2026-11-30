@@ -2,6 +2,7 @@ import { isHexColor } from "../../../shared/lib/colorUtils";
 import { compareSessionSummaries } from "./compareSessionSummaries";
 import type { SessionSummary } from "../data/sessionStore";
 import { normalizeProjectPath } from "../../projects/public/recents";
+import { savedRowPath } from "../../projects/public/projectRepositories";
 import { orderByIds } from "../../../shared/lib/reorder";
 import { TAB_GROUP_COLORS } from "../../workspace/model/tabGroups";
 
@@ -697,7 +698,8 @@ export function subscribeSessionFolders(cwd: string, onChange: () => void): () =
 
 function storageKey(cwd: string): string | null {
   if (!cwd || cwd === "~") return null;
-  return normalizeProjectPath(cwd);
+  // Both copies of one repository share the arrangement kept on this desktop.
+  return normalizeProjectPath(savedRowPath(cwd));
 }
 
 /** The last parsed blob: reading every project's folders parses the store once. */

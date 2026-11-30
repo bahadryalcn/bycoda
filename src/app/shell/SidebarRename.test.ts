@@ -3357,8 +3357,9 @@ it("keeps full keyboard navigation order while mounting a bounded row window", (
     (row) => row.dataset.sessionCard,
   );
   expect(mounted.length).toBeLessThan(32);
+  // Every row with its owner, so keyboard stepping can cross computers.
   expect(props.onSessionNavigationOrder).toHaveBeenLastCalledWith(
-    Array.from({ length: 100 }, (_, index) => `paged-${index}`),
+    Array.from({ length: 100 }, (_, index) => ({ id: `paged-${index}`, cwd: props.cwd })),
   );
   props.activeSessionId = "paged-99";
   act(render);

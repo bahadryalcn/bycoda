@@ -35,6 +35,7 @@ Own conversation collections and rows across the shell, session models, Host lis
 - Update/footer state belongs to the displayed version and confirmed package; repository and update notices coexist with distinct dismissal rules.
 - Pending/error actions retain their initiating control and retry path; deletion keeps failures, skipped records and cleanup warnings visible.
 - Global New requires explicit visible-project choice, current locks/defaults/checkout and cancellation without creation; global row navigation keeps the list open.
+- A project on several computers has one list: the unlocked copies decide its rows, never the selected row; every key, selection and action carries the owner with the id; see the [linked-list contracts](references/contracts.md).
 
 ## Focused checks
 

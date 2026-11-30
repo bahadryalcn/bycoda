@@ -11,6 +11,10 @@ import { isFilesystemTab, type WorkspaceTab } from "../../../features/workspace/
 import { switchSessionInTab } from "../../../features/workspace/model/workspaceTabGroups";
 import { adjacentItemId } from "../../../features/workspace/model/tabKeys";
 import {
+  adjacentSession,
+  type SessionNavigationItem,
+} from "../../../features/sessions/model/sessionNavigation";
+import {
   isRemoteProjectPath,
   loadRecents,
   normalizeProjectPath,
@@ -35,7 +39,7 @@ export interface ListNavigationDeps {
   tabsRef: MutableRefObject<WorkspaceTab[]>;
   activeTabIdRef: MutableRefObject<string>;
   sessionsRef: MutableRefObject<Session[]>;
-  sessionNavigationIdsRef: MutableRefObject<readonly string[]>;
+  sessionNavigationIdsRef: MutableRefObject<readonly SessionNavigationItem[]>;
   projectCwdRef: MutableRefObject<string>;
   linkedSessionUpdatesRef: MutableRefObject<ReadonlyMap<string, LinkedSessionUpdate>>;
   setComposerFocused: Dispatch<SetStateAction<boolean>>;
@@ -50,7 +54,7 @@ export interface ListNavigationDeps {
 
 export interface ListNavigation {
   openFilePaths: string[];
-  onSessionNavigationOrder: (ids: readonly string[]) => void;
+  onSessionNavigationOrder: (items: readonly SessionNavigationItem[]) => void;
   onNavigateSessionList: (delta: number, inCurrentTab?: boolean) => void;
   onNavigateProjectList: (delta: number) => void;
 }
@@ -89,8 +93,8 @@ export function useListNavigation({
   }, [tabs]);
 
   const onSessionNavigationOrder = useCallback(
-    (ids: readonly string[]) => {
-      sessionNavigationIdsRef.current = ids;
+    (items: readonly SessionNavigationItem[]) => {
+      sessionNavigationIdsRef.current = items;
     },
     [sessionNavigationIdsRef],
   );
@@ -107,8 +111,25 @@ export function useListNavigation({
       const navigationId = remoteProject ? remoteSessionFor(current.id) : current.id;
       if (!navigationId) return;
 
-      const next = adjacentItemId(sessionNavigationIdsRef.current, navigationId, delta);
-      if (!next || next === navigationId) return;
+      // The list holds every copy of the project: a step can land on another computer's session.
+      const target = adjacentSession(
+        sessionNavigationIdsRef.current,
+        { id: navigationId, cwd: current.cwd },
+        delta,
+      );
+      if (!target) return;
+      // This computer owns every local path, also when a tab runs in a checkout of the project.
+      const sameOwner =
+        isRemoteProjectPath(target.cwd) === remoteProject &&
+        (!remoteProject || sameProjectPath(target.cwd, current.cwd));
+      if (sameOwner && target.id === navigationId) return;
+      const next = target.id;
+      if (!sameOwner) {
+        // Another computer owns it: open it there, never inside this tab's session.
+        if (isRemoteProjectPath(target.cwd)) onSelectRemoteSession(target.cwd, next);
+        else void onSelectHistorySession(next);
+        return;
+      }
       if (remoteProject) {
         // Another tab (or the one creating it) already shows `next`: go there, since
         // binding this shell too would take the session over and blank that tab.
@@ -133,8 +154,9 @@ export function useListNavigation({
       // Stepping gives no hover to warm the transcript, so load the one a
       // further step away once this switch has its own session.
       const prefetchAhead = () => {
-        const ahead = adjacentItemId(sessionNavigationIdsRef.current, next, delta);
-        if (ahead && ahead !== current.id) onPrefetchHistorySession(ahead);
+        const ahead = adjacentSession(sessionNavigationIdsRef.current, target, delta);
+        if (ahead && ahead.id !== current.id && !isRemoteProjectPath(ahead.cwd))
+          onPrefetchHistorySession(ahead.id);
       };
       if (!inCurrentTab) {
         void onSelectHistorySession(next).then(prefetchAhead);
