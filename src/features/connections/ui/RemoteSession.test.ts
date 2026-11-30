@@ -1100,6 +1100,9 @@ async function renderRemoteProbe(visible = true, session = shell()) {
 outputTest(
   openExistingChat,
   () => host!,
+  (next) => {
+    host = next;
+  },
   renderRemoteProbe,
   () => remoteOverrides,
 );

@@ -1108,7 +1108,10 @@ async function readRemoteSessionPage(
   });
 }
 
-/** Fetch the complete contents of one large block after its bounded preview. */
+/**
+ * Fetch the complete contents of one large block after its bounded preview. The Host may answer
+ * from a newer revision when the block has not changed since `revision`.
+ */
 export async function loadRemoteBlock(
   machineId: string,
   sessionId: string,
@@ -1123,7 +1126,7 @@ export async function loadRemoteBlock(
     client?.environmentId,
   ).block(sessionId, blockId, revision);
   const sync = await assembleSessionSync(machineId, sessionId, response, client?.environmentId);
-  if (sync.kind !== "snapshot" || sync.value.revision !== revision) return undefined;
+  if (sync.kind !== "snapshot" || sync.value.revision < revision) return undefined;
   const bound = bindRemoteAttachmentReaders(machineId, sync.value, (params) =>
     remoteRequest(machineId, "attachments.read", params, false, false, client?.environmentId),
   );

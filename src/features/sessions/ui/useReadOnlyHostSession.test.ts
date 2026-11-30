@@ -280,6 +280,46 @@ it("polls a running session often and an idle one rarely", async () => {
   expect(readOnlyPollDelay(false, 0)).toBe(10_000);
 });
 
+it.each([
+  ["shows a full output that arrives after the session moved on", false],
+  ["drops a full output whose block has changed since", true],
+])("%s", async (_name, blockChanged) => {
+  vi.useFakeTimers();
+  const preview = { id: "tail", role: "user", text: "Latest question" } as const;
+  const withTail = (revision: number, previewRevision: number, extra: boolean) =>
+    ({
+      ...snapshot,
+      status: "running",
+      revision,
+      session: {
+        ...snapshot.session,
+        blocks: [
+          { ...preview, remoteContent: { revision: previewRevision, bytes: 9000 } },
+          ...(extra ? [{ id: "next", role: "assistant", text: "More" }] : []),
+        ],
+      },
+    }) as HostSession;
+  mocks.load.mockResolvedValue(withTail(7, 7, false));
+  await render();
+  let reply!: (block: unknown) => void;
+  mocks.block.mockImplementationOnce(() => new Promise((resolve) => (reply = resolve)));
+  let reading!: Promise<unknown>;
+  await act(async () => {
+    reading = Promise.resolve(view.onLoadRemoteBlock("tail"));
+  });
+  mocks.load.mockResolvedValue(withTail(8, blockChanged ? 8 : 7, true));
+  await advance(2_500);
+  expect(view.session.blocks).toHaveLength(2);
+  await act(async () => {
+    reply({ ...preview, text: "Full question" });
+    await reading;
+  });
+  expect(view.session.blocks.map((block) => block.text)).toEqual([
+    blockChanged ? "Latest question" : "Full question",
+    "More",
+  ]);
+});
+
 it("pauses while the window is hidden and polls at once when it is shown", async () => {
   vi.useFakeTimers();
   mocks.load.mockResolvedValue({ ...snapshot, status: "running" });
