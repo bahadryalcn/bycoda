@@ -7,7 +7,7 @@ use account_routes::native_ws_route;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -22,6 +22,7 @@ pub(crate) mod device_proof;
 mod proof_binding;
 pub(crate) use proof_binding::PairingKey;
 pub(crate) mod host_proof;
+pub(crate) mod pooled_agent;
 pub(crate) mod protocol;
 pub(crate) mod response_limit;
 mod window_lists;
@@ -453,18 +454,18 @@ fn write_store_values_inner(path: &Path, records: &[Value]) -> Result<(), String
 }
 
 use response_limit::MAX_RESPONSE_BYTES;
-static RPC_AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+static RPC_AGENT: pooled_agent::PooledAgent = pooled_agent::PooledAgent::new(|| {
+    ureq::AgentBuilder::new()
+        .redirects(0)
+        .max_idle_connections(32)
+        .max_idle_connections_per_host(4)
+        .timeout_connect(std::time::Duration::from_secs(5))
+        .timeout(DEFAULT_RPC_TIMEOUT)
+        .build()
+});
 
-pub(crate) fn rpc_agent() -> &'static ureq::Agent {
-    RPC_AGENT.get_or_init(|| {
-        ureq::AgentBuilder::new()
-            .redirects(0)
-            .max_idle_connections(32)
-            .max_idle_connections_per_host(4)
-            .timeout_connect(std::time::Duration::from_secs(5))
-            .timeout(DEFAULT_RPC_TIMEOUT)
-            .build()
-    })
+pub(crate) fn rpc_agent() -> ureq::Agent {
+    RPC_AGENT.get()
 }
 
 const DEFAULT_RPC_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
@@ -750,14 +751,14 @@ fn rpc_exchange(
     params: Value,
     timeout: std::time::Duration,
 ) -> Result<Value, String> {
-    let agent = rpc_agent();
     if let Some(environment_id) = environment_id {
         account_routes::require_environment_enabled(environment_id)?;
     }
     let payload = json!({ "version": 1, "environmentId": environment_id, "method": method, "params": params }).to_string();
     let exchange = transport_health::Exchange::new(endpoint, environment_id, method, timeout);
     let response = exchange.send(|timeout| {
-        let mut request = agent
+        // Per attempt: waiting for a restarting Host can outlast a client's pool age.
+        let mut request = rpc_agent()
             .post(&format!("{endpoint}/rpc"))
             .timeout(timeout)
             .set("Authorization", &format!("Bearer {token}"))
