@@ -243,6 +243,7 @@ function CodeTerminalPresentation({
         </div>
         {onReport && !exited ? (
           <Checkbox
+            size="caption"
             label={t("Add result to chat when finished")}
             checked={autoReport}
             disabled={reported}

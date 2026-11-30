@@ -57,7 +57,7 @@ async function expectDetails() {
     expect(text).toContain(part);
   expect(text).toContain("Command exited with code 1");
   expect(text).toContain("Only the latest terminal output is included.");
-  await act(async () => named(dialog()!.querySelector("footer")!, "Copy output").click());
+  await act(async () => named(dialog()!, "Copy output").click());
   expect(clipboard.copyText).toHaveBeenLastCalledWith(result.text);
   await act(async () => named(dialog()!, "Copy command").click());
   expect(clipboard.copyText).toHaveBeenLastCalledWith("pnpm test");

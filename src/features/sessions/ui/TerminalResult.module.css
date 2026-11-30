@@ -2,7 +2,11 @@
   min-inline-size: 0;
   max-inline-size: 28rem;
 }
+/* A flex box, unlike the text layout's default, lets a long command shrink to the message width. */
 .pill {
+  display: inline-flex;
+  justify-self: start;
+  text-decoration: none;
   min-inline-size: 0;
   max-inline-size: 100%;
 }
