@@ -10,11 +10,19 @@ const gitCommands = new Set(
   ),
 );
 
-function commandLabel({ file, args }: Command): string {
-  const executable = win32
+function executableName(file: string): string {
+  return win32
     .basename(file)
     .toLowerCase()
     .replace(/\.exe$/, "");
+}
+
+function isGit(file: string): boolean {
+  return executableName(file) === "git";
+}
+
+function commandLabel({ file, args }: Command): string {
+  const executable = executableName(file);
   if (executable === "git") {
     // Skip global options (`-c key=value`, `-C dir`, `--literal-pathspecs`, …) to the subcommand.
     let subcommand: string | undefined;
@@ -392,7 +400,17 @@ export class GitExecPool {
         lane,
         file,
         args: [...args],
-        options: { ...options, streaming: !!onOutput, env: options.env && { ...options.env } },
+        options: {
+          ...options,
+          streaming: !!onOutput,
+          // The Host reads git's messages, which follow the system language even with no locale
+          // variable set. Last, because callers pass on the Host's own environment; only a caller
+          // that replaces the whole environment keeps its own.
+          env:
+            !options.replaceEnv && isGit(file)
+              ? { ...options.env, LC_ALL: "C.UTF-8" }
+              : options.env && { ...options.env },
+        },
         deadline: process.hrtime.bigint() + BigInt(queueTimeout) * 1_000_000n,
         // A posted run can reach the worker before a later cancellation message.
         cancelled: new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)),
