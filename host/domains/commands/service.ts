@@ -131,7 +131,18 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
         : CommandDispatchParamsSchema.parse(raw);
       // Preserve semantic checks on even ignored HTTP fields (for example an
       // invalid noteCard attached to rewind), before using the typed projection.
-      ports.execution.validateCommand(raw);
+      // Nothing has run yet, so a failure is a refusal and not an unknown outcome.
+      try {
+        ports.execution.validateCommand(raw);
+      } catch (cause) {
+        throw new HostDomainRefusalError(
+          "COMMAND_INVALID",
+          "validation",
+          false,
+          cause instanceof Error ? cause.message : "Invalid command",
+          { cause },
+        );
+      }
       if (command.type === "approve" && !isApprovalOccurrenceId(command.approvalOccurrenceId))
         throw new HostDomainRefusalError(
           "COMMAND_INVALID",

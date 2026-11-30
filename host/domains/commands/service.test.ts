@@ -233,6 +233,33 @@ describe("command domain admission", () => {
     ).rejects.toThrow("note context");
     expect(ports.execution.clearConversation).not.toHaveBeenCalled();
   });
+  it.each([undefined, { legacy: true }])(
+    "refuses an invalid command as not sent, because nothing ran (%o)",
+    async (options) => {
+      const { service, ports, auth } = setup();
+      vi.mocked(ports.execution.validateCommand).mockImplementation(() => {
+        throw new Error("Invalid question answers");
+      });
+      const answer: SessionCommand = {
+        type: "answer",
+        commandId: "c",
+        sessionId: "s",
+        runId: "run",
+        requestId: 1,
+        reply: { kind: "answered", answers: { q: ["yes"] } },
+      };
+      // Anything else reaches the client as an unknown outcome, which it can never settle.
+      await expect(service.dispatch(answer, auth, options)).rejects.toMatchObject({
+        name: "HostDomainRefusalError",
+        code: "COMMAND_INVALID",
+        category: "validation",
+        retryable: false,
+        delivery: "not-sent",
+        message: "Invalid question answers",
+      });
+      expect(ports.execution.command).not.toHaveBeenCalled();
+    },
+  );
   it("preserves legacy HTTP's ignored top-level metadata while validating every known command field", async () => {
     const { service, ports, auth, revoke } = setup();
     await service.dispatch({ ...send, projectId: "p", title: "unrelated rename" }, auth, {

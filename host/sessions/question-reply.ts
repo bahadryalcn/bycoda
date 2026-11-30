@@ -29,6 +29,9 @@ export async function resolveAuthorizedQuestionAttachments(
   return resolved;
 }
 
+/** Claude uses the full question text as its id, so an id may be as long as an answer. */
+const MAX_QUESTION_TEXT = 10_000;
+
 /** Validate untrusted question answer payload before dispatch to a provider. */
 export function parseQuestionReply(value: unknown): UserQuestionReply {
   const reply = value as
@@ -47,10 +50,10 @@ export function parseQuestionReply(value: unknown): UserQuestionReply {
     entries.length > 50 ||
     entries.some(
       ([key, value]) =>
-        key.length > 200 ||
+        key.length > MAX_QUESTION_TEXT ||
         !Array.isArray(value) ||
         value.length > 50 ||
-        value.some((item) => typeof item !== "string" || item.length > 10_000),
+        value.some((item) => typeof item !== "string" || item.length > MAX_QUESTION_TEXT),
     )
   )
     throw new Error("Invalid question answers");
@@ -62,7 +65,9 @@ export function parseQuestionReply(value: unknown): UserQuestionReply {
       (boundedKeys && Object.entries(record).length > 50) ||
       Object.entries(record).some(
         ([key, item]) =>
-          (boundedKeys && key.length > 200) || typeof item !== "string" || item.length > 10_000,
+          (boundedKeys && key.length > MAX_QUESTION_TEXT) ||
+          typeof item !== "string" ||
+          item.length > MAX_QUESTION_TEXT,
       )
     )
       throw new Error(error);
@@ -79,7 +84,7 @@ export function parseQuestionReply(value: unknown): UserQuestionReply {
     )
       throw new Error("Invalid question attachments");
     const files = Object.entries(reply.attachments);
-    if (files.length > 50 || files.some(([key]) => key.length > 200))
+    if (files.length > 50 || files.some(([key]) => key.length > MAX_QUESTION_TEXT))
       throw new Error("Invalid question attachments");
     let total = 0;
     for (const [, value] of files) {
