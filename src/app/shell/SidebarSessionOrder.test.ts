@@ -138,8 +138,32 @@ it("resolves only the current provider's model and keeps a handoff without a mod
   resolve.mockClear();
   props.sessions = [{ ...base, providerHistory: { ...history, activeModel: "submitted-model" } }];
   await act(async () => root.render(createElement(Sidebar, props)));
-  expect(modelLabel()).toBe("claude/submitted-model");
-  expect(resolve.mock.calls.every(([harness]) => harness === "claude")).toBe(true);
+  expect(modelLabel()).toBe("submitted-model");
+  // The session's own model belongs to the provider it was handed off from.
+  expect(resolve).toHaveBeenCalled();
+  expect(resolve.mock.calls.every(([harness]) => harness === undefined)).toBe(true);
+});
+
+// A submitted turn records its model's display name, which is no model id: resolving it as one
+// fell back to the provider's default model, so a Haiku chat was listed as Opus.
+it.each([
+  ["claude", "Haiku 5.5", "Haiku 5.5"],
+  ["claude", "Claude Haiku 4.5", "Claude Haiku 4.5"],
+  ["codex", "GPT-6.2-Sol", "GPT-6.2-Sol"],
+  ["codex", "Retired Model 1", "Retired Model 1"],
+] as const)("names the model a submitted %s turn ran on: %s", async (harness, recorded, label) => {
+  props.sessions = [
+    {
+      ...session("alpha", 100),
+      harness: "codex",
+      model: "codex:gpt-6.2-sol",
+      providerHistory: { providers: [harness], activeHarness: harness, activeModel: recorded },
+    },
+  ];
+  await act(async () => root.render(createElement(Sidebar, props)));
+  expect(container.querySelector("[data-session-row-model]")?.getAttribute("aria-label")).toBe(
+    label,
+  );
 });
 
 it("only watches scrolling during a pending or open row detail", () => {

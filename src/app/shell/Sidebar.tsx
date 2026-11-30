@@ -176,6 +176,7 @@ import { type GitFileDiffKind, type GitHistoryCommit } from "../../platform/taur
 import { MOD } from "../../platform/tauri/platform";
 import { copyText } from "../../platform/tauri/clipboard";
 import { forgetRemoteQueue } from "../../features/connections/model/useRemoteQueue";
+import { useHostSessionBindingReader } from "../../features/connections/public/useHostSessionBinding";
 import { RemoteDataStatus } from "../../features/connections/ui/RemoteDataStatus";
 import { RemoteLoadError } from "../../features/connections/ui/RemoteLoadError";
 import { useRemoteConnectionFeedback } from "../../features/connections/ui/RemoteConnectionFeedback";
@@ -186,7 +187,10 @@ import {
   classifyRemoteError,
   isConnectionFailure,
 } from "../../features/connections/model/remoteFailure";
-import { useResolvedModelName } from "../../features/sessions/model/reactiveReads";
+import {
+  useRecordedModelName,
+  useResolvedModelName,
+} from "../../features/sessions/model/reactiveReads";
 import {
   type SessionListDensity,
   useSessionListDisplay,
@@ -1122,6 +1126,9 @@ function SidebarComponent({
   } | null>(null);
   const [renamingSessionId, setRenamingSessionId] = useState<string | null>(null);
   const [renamingGlobalKey, setRenamingGlobalKey] = useState<string | null>(null);
+  const hostBindingOf = useHostSessionBindingReader();
+  // The Host refuses a title change for a chat it has not created, so Rename waits for the first send.
+  const awaitsFirstSend = (session: SessionSummary) => hostBindingOf(session)?.created === false;
   const regeneratingTitles = useRef(new Set<string>());
   const [titleActions, setTitleActions] = useState<
     Record<string, { pending: boolean; error?: string }>
@@ -2118,7 +2125,7 @@ function SidebarComponent({
   const allMenuSessionsArchived =
     menuSessions.length > 0 && menuSessions.every((session) => session.archived);
   const canRenameGlobal = (session: SessionSummary) =>
-    isRemoteProjectPath(session.cwd) || !!onRenameLocalSession;
+    (isRemoteProjectPath(session.cwd) || !!onRenameLocalSession) && !awaitsFirstSend(session);
   const canPinGlobal = (session: SessionSummary) =>
     // This computer's projectless conversations pin natively; another machine's do not yet.
     (session.cwd === "~" || !isProjectlessCwd(session.cwd)) &&
@@ -2241,7 +2248,9 @@ function SidebarComponent({
               ]
             : []),
           ...(!multipleMenuSessions &&
-          (globalActionMenu ? canRenameGlobal(globalMenuSession) : onRenameSession)
+          (globalActionMenu
+            ? canRenameGlobal(globalMenuSession)
+            : onRenameSession && !(menuSessions[0] && awaitsFirstSend(menuSessions[0])))
             ? [
                 {
                   kind: "item" as const,
@@ -3039,7 +3048,9 @@ function SidebarComponent({
         onArchiveSession && !crewManagedIndex.has(session.id) ? cardActions.archive : undefined
       }
       onRename={
-        onRenameSession && !titleActions[globalSessionKey(session)]?.pending
+        onRenameSession &&
+        !awaitsFirstSend(session) &&
+        !titleActions[globalSessionKey(session)]?.pending
           ? cardActions.rename
           : undefined
       }
@@ -5889,14 +5900,15 @@ const SessionCard = memo(function SessionCard({
     : formatGitLabel(session.repo, session.branch);
   const compact = density === "compact";
   // Reactive lookups: the live model catalog changes outside React.
-  const modelHarness = providerHistory.activeModel
-    ? providerHistory.activeHarness
-    : providerHistory.activeHarness === session.harness
-      ? session.harness
-      : undefined;
-  const model =
-    useResolvedModelName(modelHarness, providerHistory.activeModel || session.model) ??
-    HARNESS_TITLE[providerHistory.activeHarness];
+  const recordedModel = useRecordedModelName(
+    providerHistory.activeModel,
+    providerHistory.activeHarness,
+  );
+  const sessionModel = useResolvedModelName(
+    providerHistory.activeHarness === session.harness ? session.harness : undefined,
+    session.model,
+  );
+  const model = recordedModel ?? sessionModel ?? HARNESS_TITLE[providerHistory.activeHarness];
   const worktree = !!session.worktreeCwd && !session.worktreeRemoved;
   // Standard rows name the branch only; detailed rows add the repository only when it
   // differs from the project already named above the title (owner 2026-11-04: the

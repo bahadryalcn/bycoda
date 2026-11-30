@@ -2,7 +2,8 @@
 import { act, createElement, StrictMode, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { formatSessionTitle } from "../../features/sessions/model/session";
+import { formatSessionTitle, type Session } from "../../features/sessions/model/session";
+import { saveHostSessionBinding } from "../../features/connections/model/sessionExecutionBinding";
 import { saveAutoTabGroupLabel } from "../../features/workspace/model/tabGroups";
 import { formatReminderTime } from "../../features/sessions/model/sessionReminders";
 import { HOVER_CARD_CLOSE_MS, TOOLTIP_DELAY_MS } from "../../shared/ui/Tooltip";
@@ -1124,6 +1125,59 @@ describe("sidebar session rename", () => {
     typeTitle(input, "Keyboard rename");
     pressKey(input, "Enter");
     expect(props.onRenameSession).toHaveBeenCalledExactlyOnceWith("session-1", "Keyboard rename");
+  });
+
+  // The Host rejects a title change for a chat it has not created ("Send the first message
+  // before changing this conversation."), so the chat must not offer Rename at all.
+  describe("a chat the Host has not created yet", () => {
+    function addUnsentChat(created: boolean) {
+      const id = created ? "created-chat" : "unsent-chat";
+      props.sessions = [
+        ...props.sessions,
+        { ...props.sessions[0]!, id, title: formatSessionTitle("codex", "Draft chat") },
+      ];
+      saveHostSessionBinding({ id } as Session, {
+        kind: "local-host",
+        machineId: "local",
+        environmentId: "home",
+        projectId: "project",
+        sessionId: id,
+        authorityGeneration: null,
+        created,
+      });
+      return id;
+    }
+    const chatCard = (id: string) =>
+      container.querySelector<HTMLElement>(`[data-session-card="${id}"]`)!;
+    const menuItems = (id: string) => {
+      act(() => {
+        chatCard(id).dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+        );
+      });
+      return Array.from(document.querySelectorAll('[role="menuitem"]')).map(
+        (item) => item.textContent ?? "",
+      );
+    };
+
+    it("offers no Rename in its menu and ignores F2", () => {
+      const id = addUnsentChat(false);
+      act(() => render());
+      const items = menuItems(id);
+      expect(items.length).toBeGreaterThan(0);
+      expect(items.some((item) => item.startsWith("Rename"))).toBe(false);
+      act(() =>
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+      );
+      pressKey(chatCard(id).querySelector("[data-session-select]")!, "F2");
+      expect(renameInput()).toBeNull();
+    });
+
+    it("still offers Rename once the Host has created the chat", () => {
+      const id = addUnsentChat(true);
+      act(() => render());
+      expect(menuItems(id).some((item) => item.startsWith("Rename"))).toBe(true);
+    });
   });
 
   it("prefetches after a deliberate hover and immediately on press", () => {
