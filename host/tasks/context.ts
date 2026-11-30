@@ -14,6 +14,7 @@ export interface TaskContext {
   resolveAssistantRecoveryForOwner: HostTasks["resolveAssistantRecoveryForOwner"];
   taskMessage: HostTasks["taskMessage"];
   continuingSessions: HostTasks["continuingSessions"];
+  heldSettlements: HostTasks["heldSettlements"];
   continueHistory: HostTasks["continueHistory"];
   admitCommand: HostTasks["admitCommand"];
   waitRecoveryRun: HostTasks["waitRecoveryRun"];

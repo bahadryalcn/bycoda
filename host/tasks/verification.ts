@@ -273,10 +273,13 @@ export async function settle(context: TaskContext, task: HostTask, now: number):
       stop: runLimitStop("worker", outcome.error, now),
     });
     await cancelSessionRun(context.engine, task);
+  } else if (context.heldSettlements.has(task.sessionId ?? "")) {
+    return; // The release of the hold asks for another pass.
   } else if (outcome.status === "succeeded") {
     await context.limits.recordRun(task, now);
     if (
       context.continuingSessions.has(task.id) ||
+      context.heldSettlements.has(task.sessionId ?? "") ||
       (await context.find(task.id))?.runId !== task.runId
     )
       return;
