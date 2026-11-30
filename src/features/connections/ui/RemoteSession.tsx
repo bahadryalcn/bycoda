@@ -887,9 +887,11 @@ function ConnectedRemoteSession({
     machine.id,
     machine.environmentId,
     sharedQueueEnabled,
-    // A turn started or ended: the queue is read now, not on the next timer. Not the
-    // snapshot revision, which moves with every streamed flush.
-    snapshot?.status ?? "",
+    // A turn started or ended: the queue is read now, not on the next timer. The Host gives every
+    // turn its own run id, so a queued message it starts right as the last turn ends (the status
+    // stays "running") still changes this. Not the snapshot revision, which moves with every
+    // streamed flush.
+    `${snapshot?.status ?? ""}:${snapshot?.runId ?? ""}`,
   );
   // The inline delivered / send again / keep / discard choice of an unconfirmed row
   // decides through the shared queue of this host, not through a store that does not own it.

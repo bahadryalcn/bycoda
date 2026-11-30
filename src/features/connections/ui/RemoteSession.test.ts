@@ -4603,6 +4603,59 @@ it("keeps a steer sent while the turn starts as one queued row until the Host de
   expect(rejected).not.toHaveBeenCalled();
 });
 
+slow(
+  "drops a queued row when the Host starts it without the app seeing the chat idle",
+  async () => {
+    sharedQueueSupported = true;
+    openRunningChat();
+    const rowId = "next-row";
+    hostQueue = {
+      messages: [
+        { id: rowId, text: "Queued follow-up", attachments: [], authorityGeneration: undefined },
+      ],
+      status: "active",
+      revision: 1,
+    };
+    await renderRemoteProbe();
+    await vi.waitFor(() =>
+      expect(remoteOverrides.session?.queuedMessages?.map((row) => row.id)).toEqual([rowId]),
+    );
+    // Opening the chat reads the queue and, as a message waits, once more 4 s later. After that only
+    // the new run can bring a read before the 15 s safety pass.
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 4_500))));
+    // The Host ends run-1 and starts the queued row as run-2 at once: the chat stays "running", and the
+    // transcript block carries the Host's drain command id, not the row id.
+    hostQueue = { ...hostQueue, messages: [], revision: hostQueue.revision + 1 };
+    host = {
+      ...host!,
+      status: "running",
+      runId: "run-2",
+      revision: host!.revision + 1,
+      session: {
+        ...host!.session,
+        blocks: [
+          ...host!.session.blocks,
+          {
+            id: `queue-drain:${host!.session.id}:${rowId}`,
+            role: "user",
+            text: "Queued follow-up",
+          },
+        ],
+      },
+    };
+    await vi.waitFor(
+      () => expect(transcriptTexts().map((block) => block.text)).toContain("Queued follow-up"),
+      {
+        timeout: 4_000,
+      },
+    );
+    // The started message must not also wait in the queue.
+    await vi.waitFor(() => expect(remoteOverrides.session?.queuedMessages ?? []).toHaveLength(0), {
+      timeout: 5_000,
+    });
+  },
+);
+
 it("shows a steer once while the Host writes it, then once as the delivered message", async () => {
   sharedQueueSupported = true;
   steerSupported = true;

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { classifyQueueReadFailure } from "./remoteQueueReadFailure";
 import { subscribeRemoteRecovered } from "./remoteHealth";
 import { remoteBackoffDelay } from "./remotePollingPolicy";
@@ -95,23 +95,30 @@ export function useSharedRemoteQueue(
   const wakeRef = useRef<(() => void) | undefined>(undefined);
   const lastWake = useRef(0);
   const mounted = useRef(false);
+  const hasWaiting = useEffectEvent(() => !!client?.snapshot().queue.messages.length);
   useEffect(() => {
     // The first token is the initial read, which the client effect makes itself.
     if (!mounted.current) {
       mounted.current = true;
       return;
     }
-    const wait = lastWake.current + REMOTE_QUEUE_WAKE_MIN_MS - Date.now();
-    const run = () => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = () => {
       lastWake.current = Date.now();
       wakeRef.current?.();
     };
-    if (wait <= 0) {
-      run();
-      return;
-    }
+    const run = () => {
+      read();
+      // The Host takes a started message off the queue just after its turn shows, so this read can
+      // still list it. While messages wait, one more read follows instead of the safety pass.
+      timer = setTimeout(() => {
+        if (!document.hidden && hasWaiting()) read();
+      }, REMOTE_QUEUE_WAKE_MIN_MS);
+    };
+    const wait = lastWake.current + REMOTE_QUEUE_WAKE_MIN_MS - Date.now();
     // Too soon after the last wake: one read at the end of the window.
-    const timer = setTimeout(run, wait);
+    if (wait > 0) timer = setTimeout(run, wait);
+    else run();
     return () => clearTimeout(timer);
   }, [wakeToken]);
   useEffect(() => {
