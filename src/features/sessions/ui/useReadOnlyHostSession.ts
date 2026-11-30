@@ -21,6 +21,7 @@ import type { HostSession } from "../../connections";
 import { type HostSessionBinding } from "../../connections/public/sessionExecutionBinding";
 import { useReloadOnMachineReconnect } from "../../connections/public/useReloadOnReconnect";
 import { useHostSessionBinding } from "../../connections/public/useHostSessionBinding";
+import { samePreviewContent } from "../../connections/public/remotePreview";
 import { sessionExecutionClient } from "../../connections/public/sessionExecutionClient";
 import { getGroupLockView, subscribeGroupLock } from "../../group-lock/model/groupLock";
 import {
@@ -173,7 +174,10 @@ function startReadOnlyReader({
           original.revision,
           client,
         );
-        if (!current() || !block || snapshot?.revision !== original.revision) return;
+        if (!current() || !block || !snapshot) return;
+        // The turn may have moved the session on meanwhile; only this block has to be the same.
+        const find = (value: HostSession) => value.session.blocks.find((entry) => entry.id === id);
+        if (!samePreviewContent(find(original), find(snapshot))) return;
         assertReferenceProjectVisible(resolved.cwd);
         snapshot = {
           ...snapshot,

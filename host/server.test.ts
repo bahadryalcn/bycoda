@@ -4162,6 +4162,46 @@ describe("remote host API", () => {
         })
       ).status,
     ).not.toBe(200);
+    // Another block moved the session on while the reader still showed this preview.
+    const advanced = await s.store.save(
+      {
+        ...current,
+        revision: current.revision + 1,
+        session: {
+          ...current.session,
+          blocks: [...current.session.blocks, { id: "next", role: "assistant", text: "More" }],
+        },
+      },
+      { type: "test" },
+    );
+    const earlier = () =>
+      s.call("sessions.block", {
+        sessionId: created.sessionId,
+        blockId: "large-tail",
+        revision: current.revision,
+      });
+    expect((await earlier()).value.result).toMatchObject({
+      kind: "snapshot",
+      value: {
+        revision: advanced.revision,
+        session: { blocks: [{ id: "large-tail", text: large.text }] },
+      },
+    });
+    // A block that changed after that revision is not what the reader's preview showed.
+    await s.store.save(
+      {
+        ...advanced,
+        revision: advanced.revision + 1,
+        session: {
+          ...advanced.session,
+          blocks: advanced.session.blocks.map((block) =>
+            block.id === "large-tail" ? { ...block, text: `${block.text}y` } : block,
+          ),
+        },
+      },
+      { type: "test" },
+    );
+    expect((await earlier()).status).not.toBe(200);
   });
 
   it("serves an existing inline visual only to its owning conversation", async () => {

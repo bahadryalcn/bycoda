@@ -23,6 +23,8 @@ export interface ReadView {
   sourceEpoch?: string;
   status: "idle" | "running" | "interrupted";
   session: { blocks: ReadBlock[] };
+  /** The session revision each block last changed at; absent when it is not tracked. */
+  blockRevisions?: Record<string, number>;
 }
 export interface ReadDelta {
   revision: number;
@@ -317,9 +319,13 @@ export function createSessionReadService<
         if (!blockId || blockId.length > 512 || !Number.isSafeInteger(params.revision))
           throw new Error("Invalid transcript block request");
         const value = await ports.repository.session(id);
-        if (value.revision !== params.revision)
-          throw new Error("Transcript changed; reload history");
+        // A running turn moves the session on all the time. A block that has not changed since
+        // the reader's revision is still the one its preview shows.
+        const asked = Number(params.revision);
         const block = value.session.blocks.find((entry) => entry.id === blockId);
+        const changedAt = value.blockRevisions?.[blockId] ?? value.revision;
+        if (asked > value.revision || (asked < value.revision && (!block || changedAt > asked)))
+          throw new Error("Transcript changed; reload history");
         if (!block) throw new Error("Transcript block no longer exists");
         return ports.transfers.respond(id, {
           kind: "snapshot",

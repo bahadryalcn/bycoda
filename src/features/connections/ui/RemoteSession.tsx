@@ -100,6 +100,7 @@ import {
 } from "../model/attachmentOwnership";
 import { getComposerAttachments, subscribeComposerDrafts } from "../../sessions/public/draftCache";
 import { deleteRemotePageCache, flushRemotePageCache } from "../model/remotePageCache";
+import { samePreviewContent } from "../model/remotePreview";
 import { canApplyRemotePreview } from "../model/remotePreviewBinding";
 import { createRemoteHistoryGeneration } from "../model/remoteHistoryGeneration";
 import {
@@ -4318,7 +4319,11 @@ function ConnectedRemoteSession({
         !full ||
         !latest ||
         latest.session.id !== ownerSessionId ||
-        latest.revision !== revision
+        // The turn may have moved the session on meanwhile; only this block has to be the same.
+        !samePreviewContent(
+          stub,
+          latest.session.blocks.find((block) => block.id === blockId),
+        )
       )
         return;
       const next = {

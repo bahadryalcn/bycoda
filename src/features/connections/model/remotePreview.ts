@@ -87,6 +87,16 @@ export function sameRemoteBlock(a: Block, b: Block): boolean {
   return projectedFrom(a, b) || projectedFrom(b, a);
 }
 
+/** `after` still shows the content `before` did. A preview keeps its revision until its block
+ * changes, so the session may have moved on in between. */
+export function samePreviewContent(before: Block | undefined, after: Block | undefined): boolean {
+  if (!before || !after || before.id !== after.id) return false;
+  return (
+    before === after ||
+    (!!before.remoteContent && before.remoteContent.revision === after.remoteContent?.revision)
+  );
+}
+
 /** The host's block with the files this desktop already holds for the same
  * attachments: the host never sends a path, a preview or the file's bytes. */
 export function restoreLocalFiles(local: Block, host: Block): Block {
