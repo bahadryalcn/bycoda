@@ -9,6 +9,7 @@ import {
   isTurnInterruptionNotice,
 } from "../../../src/features/sessions/model/turnInterruption";
 import type { HostStore } from "../../store";
+import type { SessionQueues } from "../../sessions/session-queue";
 import { hasTable, parseJson } from "./source";
 
 export type ImportLog = (message: string, detail?: unknown) => void;
@@ -113,6 +114,8 @@ export async function importDesktopSessions(input: {
   shouldStop?: () => boolean;
   /** Limits the run to these sessions: the failures of an earlier run. */
   only?: ReadonlySet<string>;
+  /** The Host's own queues: what they hold for a session created here waits for the owner. */
+  queues: Pick<SessionQueues, "get" | "hold">;
   /** Called with the ids of sessions written, e.g. to bind them to their provider. */
   onWritten?: (ids: string[]) => Promise<void> | void;
 }): Promise<SessionImportCounts> {
@@ -198,6 +201,14 @@ export async function importDesktopSessions(input: {
         pinned: !!Number(row.pinned),
       };
       if (!existing) {
+        // The Host may hold messages it could not send while the desktop owned this conversation.
+        // Creating the session lifts that, and the next Host start would run them. Held first,
+        // so no failure in between leaves them ready to send.
+        if ((await input.queues.get(id)).messages.length)
+          await input.queues.hold(
+            id,
+            "This conversation was imported from the desktop app. Review its queued messages before sending them.",
+          );
         await store.save(
           {
             session,

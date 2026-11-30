@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { SessionQueues } from "../../sessions/session-queue";
 import { HostStore } from "../../store";
 import { DesktopImport } from "./service";
 
@@ -58,13 +59,15 @@ function fixture(options: { inFlight?: boolean } = {}) {
   stores.push(store);
   const dataDir = join(folder, "host");
   const written: string[][] = [];
+  const queues = new SessionQueues(store.db);
   const importer = new DesktopImport(store, {
     dataDir,
     paths: () => [desktop],
     log: () => undefined,
+    queues: () => queues,
     onSessionsWritten: (ids) => void written.push(ids),
   });
-  return { desktop, dataDir, store, importer, written, project };
+  return { desktop, dataDir, store, importer, written, project, queues };
 }
 const digest = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
 
@@ -175,10 +178,37 @@ describe("desktop import", () => {
       count: 0,
     });
   });
+  it("holds messages the Host already queued for a session it creates", async () => {
+    const { store, importer, queues } = fixture();
+    await queues.ready;
+    // Left behind while the desktop owned the conversation: the Host could not send it then.
+    const notice = {
+      id: "agent_message_1",
+      text: "done",
+      attachments: [],
+      author: { kind: "delegation" },
+    };
+    const insert = store.db.prepare("INSERT INTO session_queues(session_id,payload) VALUES(?,?)");
+    for (const id of ["fresh", "elsewhere"])
+      await insert.run(id, JSON.stringify({ messages: [notice], status: "active", revision: 1 }));
+    expect((await queues.pending()).sort()).toEqual(["elsewhere", "fresh"]);
+    await importer.runOnce();
+    expect(await queues.get("fresh")).toMatchObject({
+      status: "paused",
+      messages: [{ id: "agent_message_1" }],
+    });
+    // The drainer has nothing of it to send at the next start; other queues are untouched.
+    expect(await queues.pending()).toEqual(["elsewhere"]);
+  });
   it("reports an absent desktop database", async () => {
     const store = new HostStore(":memory:");
     stores.push(store);
-    const importer = new DesktopImport(store, { dataDir: tmpdir(), paths: () => [] });
+    const queues = new SessionQueues(store.db);
+    const importer = new DesktopImport(store, {
+      dataDir: tmpdir(),
+      paths: () => [],
+      queues: () => queues,
+    });
     expect(await importer.runOnce()).toEqual({ state: "absent" });
   });
 });
