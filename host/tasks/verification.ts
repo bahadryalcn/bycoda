@@ -698,26 +698,33 @@ export async function verify(context: TaskContext, task: HostTask): Promise<void
       })
       .catch((error) => console.error("Could not verify a task:", errorMessage(error)))
       .finally(async () => {
-        const latest = await context.find(id);
-        if (
-          latest?.workspaceActivityId &&
-          latest.status === "blocked" &&
-          !(await hasShellPhysicalOwner(context.store, "task", id))
-        ) {
-          const run = latest.reviewer ?? latest;
+        let latest: HostTask | undefined;
+        try {
+          latest = await context.find(id);
           if (
-            (
-              await sessionRunState(
-                context.store,
-                { ...run, startedAt: run.startedAt ?? latest.createdAt },
-                0,
-                context.now(),
-              )
-            ).state === "finished"
+            latest?.workspaceActivityId &&
+            latest.status === "blocked" &&
+            !(await hasShellPhysicalOwner(context.store, "task", id))
           ) {
-            await context.stopWorkspaceActivity(latest);
-            await context.write({ ...latest, workspaceActivityId: undefined });
+            const run = latest.reviewer ?? latest;
+            if (
+              (
+                await sessionRunState(
+                  context.store,
+                  { ...run, startedAt: run.startedAt ?? latest.createdAt },
+                  0,
+                  context.now(),
+                )
+              ).state === "finished"
+            ) {
+              await context.stopWorkspaceActivity(latest);
+              await context.write({ ...latest, workspaceActivityId: undefined });
+            }
           }
+        } catch (error) {
+          // The job must still be released: `idle` drains until none is left without yielding
+          // for a settled one, and a registered job refuses the task's actions.
+          console.error("Could not finish a task verification:", errorMessage(error));
         }
         if (context.jobs.get(id) === job) {
           context.jobs.delete(id);
