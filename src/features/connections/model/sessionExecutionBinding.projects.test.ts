@@ -29,6 +29,19 @@ it("binds an unsent conversation to the folder's first row, in either spelling",
   }
 });
 
+it("tells a conversation on this computer from one on another, though both are Host-backed", async () => {
+  const { binding } = await load();
+  const runsHere = (session: object) => binding.sessionRunsHere({ id: "s", ...session } as never);
+  expect(binding.hostSessionBinding({ id: "s", cwd: "G:/work/App" })).toBeDefined();
+  expect(runsHere({ cwd: "G:/work/App" })).toBe(true);
+  expect(runsHere({ cwd: "~" })).toBe(true);
+  expect(runsHere({ cwd: "~", remoteExecutionEnvironmentId: "e" })).toBe(true);
+  expect(runsHere({ cwd: "~", remoteExecutionEnvironmentId: "other" })).toBe(false);
+  expect(runsHere({ cwd: "remote://other/work/App" })).toBe(false);
+  const elsewhere = { machineId: "x", environmentId: "other", projectId: "p" };
+  expect(runsHere({ cwd: "G:/work/App", hostBinding: elsewhere })).toBe(false);
+});
+
 it("keeps a session that lives under the second row on its own project", async () => {
   const { state, binding } = await load();
   state.setLocalHostProjectSessions(second, [{ id: "old" } as HostSessionSummary]);

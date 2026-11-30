@@ -15,6 +15,51 @@ vi.mock("../../../features/connections/public/connections", () => ({
   }),
 }));
 
+it("runs a local conversation's code in its project dock, whatever the folder's spelling", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  let docks: ProjectTerminalDock[] = [];
+  let actions!: ReturnType<typeof useProjectTerminalOpen>;
+  const projectCwd = "C:/work/shop";
+  function Consumer() {
+    actions = useProjectTerminalOpen({
+      projectCwd,
+      projectCwdRef: { current: projectCwd },
+      terminalCwd: projectCwd,
+      setComposerFocused: () => {},
+      sessionsRef: {
+        current: [
+          { id: "here", cwd: String.raw`C:\work\shop` },
+          { id: "elsewhere", cwd: "C:/work/other" },
+        ],
+      },
+      dock: {
+        setProjectTerminals: (
+          update: (previous: ProjectTerminalDock[]) => ProjectTerminalDock[],
+        ) => {
+          docks = update(docks);
+        },
+        setProjectTerminalFocused: () => {},
+        lastDockSideRef: { current: "bottom" },
+        projectTerminalsRef: { current: docks },
+      },
+    } as unknown as ProjectTerminalOpenDeps);
+    return null;
+  }
+  try {
+    await act(async () => root.render(createElement(Consumer)));
+    expect(actions.onRunSessionCode("elsewhere", "C:/work/other", "pwsh", "run-0")).toBe(false);
+    expect(docks).toEqual([]);
+    expect(actions.onRunSessionCode("here", "C:/work/shop/tree", "pwsh", "run-1")).toBe(true);
+    expect(docks[0].pane.files).toEqual([
+      expect.objectContaining({ id: "run-1", cwd: "C:/work/shop/tree", shellProfile: "pwsh" }),
+    ]);
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
 it("opens remote shells over saved SSH, or on the project's Host without SSH", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const root = createRoot(document.createElement("div"));

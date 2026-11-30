@@ -190,7 +190,11 @@ import type { SessionOrganizationResult } from "../model/sessionOrganizationStor
 import { markLinkedSessionUpdateSeen } from "../../inbox/model/linkedSessionSeen";
 import { RemoteSession } from "../../connections/public/RemoteSession";
 import { isLocalProjectCwd } from "../../connections/public/localHost";
-import { useHostSessionBinding } from "../../connections/public/useHostSessionBinding";
+import {
+  useHostSessionBinding,
+  useSessionRunsHere,
+} from "../../connections/public/useHostSessionBinding";
+
 import { SessionMachinePicker } from "../../connections/public/SessionMachinePicker";
 import { remoteExecutionEnvironment } from "../../connections/public/sessionMachineTarget";
 import { isBlankSession } from "../../projects/public/projectReturn";
@@ -688,6 +692,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       (block.role === "user" || block.role === "assistant") && !block.draft && !block.internal,
   );
   const remote = remoteSession;
+  const runsHere = useSessionRunsHere(session);
   const adoptedSteerSupported = useAdoptedSteerSupport(
     !remote && !session.busy && session.continuingElsewhere ? session.harness : undefined,
   );
@@ -2112,7 +2117,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
                             ? {
                                 sessionId: session.id,
                                 projectCwd: session.cwd,
-                                native: !remote,
+                                native: runsHere,
                                 openTerminal: onRunCode,
                                 openRemoteTerminal: onRunRemoteCode,
                               }

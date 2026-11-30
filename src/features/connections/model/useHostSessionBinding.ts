@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import {
   hostSessionBindingRevision,
   hostSessionBindingSnapshot,
+  sessionRunsHere,
   subscribeHostSessionBindings,
   type HostSessionBinding,
   type SessionScope,
@@ -16,6 +17,12 @@ export function useHostSessionBinding(
   session: SessionScope | undefined,
 ): HostSessionBinding | undefined {
   const read = () => (session ? hostSessionBindingSnapshot(session) : undefined);
+  return useSyncExternalStore(subscribeHostSessionBindings, read, read);
+}
+
+/** `sessionRunsHere` for render: follows the owner, so it is right once the Host connects. */
+export function useSessionRunsHere(session: SessionScope): boolean {
+  const read = () => sessionRunsHere(session);
   return useSyncExternalStore(subscribeHostSessionBindings, read, read);
 }
 
