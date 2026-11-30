@@ -44,18 +44,16 @@ import {
 import { collectSkippedAttachments } from "../model/attachmentSkips";
 import { beginAttachmentRead, type AttachmentReadCapacity } from "../model/attachmentReadCapacity";
 import { attachmentDraftTokens, insertAtSelection } from "../model/attachmentTokens";
-import {
-  extractChatCitations,
-  withChatCitations,
-  type ComposerCitation,
-} from "../model/chatCitation";
+import { extractChatCitations, type ComposerCitation } from "../model/chatCitation";
 import {
   CITATION_CLIPBOARD_TYPE,
   citationClipboard,
-  dropCitations,
-  fileCitationsDroppedByEdit,
+  citationsAfterEdit,
+  insertPastedCitations,
+  liveCitations,
   pastedCitations,
-  removeCitationFromText,
+  removeCitation,
+  serializeCitationDraft,
 } from "../model/citationTokens";
 import { HARNESS_TITLE } from "../model/session";
 import {
@@ -204,7 +202,7 @@ function QueueEditContent({
   const dropFeedback = useExternalDropFeedback();
   const draftRef = useRef(draft);
   const applyingCut = useRef(false);
-  const applyingCitationCut = useRef(false);
+  const applyingCitationEdit = useRef(false);
   /** The field's value before the user edit now being applied; null for programmatic changes. */
   const userEditBefore = useRef<string | null>(null);
   const cuts = useRef<{ before: CutVersion; after: CutVersion; native: boolean }[]>([]);
@@ -247,10 +245,11 @@ function QueueEditContent({
     setDraft(next);
   };
 
-  const empty = citations.length === 0 && isQueuedEditEmpty(body, draft);
+  const hasCitations = liveCitations(citations).length > 0;
+  const empty = !hasCitations && isQueuedEditEmpty(body, draft);
   const dirty =
     hasQueuedEditChanges(body, draft) ||
-    JSON.stringify(citations) !== JSON.stringify(source.citations);
+    JSON.stringify(liveCitations(citations)) !== JSON.stringify(source.citations);
   const tokens = attachmentDraftTokens(draft.attachments);
   const saveReasonId = useId();
   const saveReason = parentClosed
@@ -340,7 +339,7 @@ function QueueEditContent({
       }
       const next = {
         ...edited,
-        text: withChatCitations(expandSkillGroupTokens(edited.text, groups), citations),
+        text: serializeCitationDraft(expandSkillGroupTokens(edited.text, groups), citations),
       };
       const input = {
         source: "queue-edit-save-intent",
@@ -411,23 +410,14 @@ function QueueEditContent({
   const changeCitations = (next: ComposerCitation[], removed?: number) => {
     if (!parentChanged.canMutate()) return;
     const current = draftRef.current.text;
-    const text = removeCitationFromText(current, citations.length, removed ?? -1);
-    setCitations(next);
+    const result =
+      removed === undefined
+        ? { text: current, citations: next }
+        : removeCitation(current, citations, removed);
+    const { text } = result;
+    setCitations(result.citations);
     if (text !== current) change(text, Math.min(field.current?.selectionStart ?? 0, text.length));
     else parentChanged();
-  };
-
-  /** A user edit that took a file comment's last token out of the text takes the comment too. */
-  const dropFileCitationsAfterEdit = (el: HTMLTextAreaElement, before: string) => {
-    const dropped = fileCitationsDroppedByEdit(before, el.value, citations);
-    if (!dropped.length) return false;
-    const next = dropCitations(el.value, citations, dropped);
-    // Renumbering ahead of the caret shifts it by the same amount.
-    const caret = dropCitations(el.value.slice(0, el.selectionStart), citations, dropped).text
-      .length;
-    setCitations(next.citations);
-    change(next.text, caret);
-    return true;
   };
 
   // File comment tokens travel with their snapshots, so a cut comment pastes back whole.
@@ -448,7 +438,7 @@ function QueueEditContent({
       el,
       value.slice(0, selectionStart) + value.slice(selectionEnd),
       selectionStart,
-      applyingCitationCut,
+      applyingCitationEdit,
     );
   };
 
@@ -573,11 +563,19 @@ function QueueEditContent({
     if (pastedComments) {
       event.preventDefault();
       const { value, selectionStart, selectionEnd } = event.currentTarget;
-      setCitations([...citations, ...pastedComments.citations]);
-      change(
-        value.slice(0, selectionStart) + pastedComments.text + value.slice(selectionEnd),
-        selectionStart + pastedComments.text.length,
+      const edit = insertPastedCitations(
+        value,
+        { start: selectionStart, end: selectionEnd },
+        pastedComments.text,
       );
+      // Pasting over a chip deletes its comment like any other user edit.
+      setCitations(
+        citationsAfterEdit(value, edit.text, [...citations, ...pastedComments.citations]),
+      );
+      applyUndoableTextareaEdit(event.currentTarget, edit.text, edit.caret, applyingCitationEdit);
+      // The inline editor reports its input later. Without the text in this same render, React
+      // would put the old draft back into the controlled field first.
+      change(edit.text, edit.caret);
       return;
     }
     const message = messageFromClipboard(data);
@@ -859,8 +857,11 @@ function QueueEditContent({
               const cut = (undo || inputType === "historyRedo") && findCut(undo, el.value);
               if (cut) restoreCut(el, undo ? cut.before : cut.after);
               else if (!applyingCut.current && el.value !== draftRef.current.text) {
-                if (before === null || !dropFileCitationsAfterEdit(el, before))
-                  change(el.value, el.selectionStart ?? el.value.length);
+                // A file comment goes with its last token and returns when undo restores it.
+                const after = el.value;
+                if (before !== null)
+                  setCitations((current) => citationsAfterEdit(before, after, current));
+                change(after, el.selectionStart ?? after.length);
               }
               menus.current?.sync(el);
             }}
@@ -874,7 +875,7 @@ function QueueEditContent({
             frameProps={{ ref: dropBox }}
             frameClassName="[--composer-draft-max-height:20rem]"
             header={
-              citations.length > 0 || draft.attachments.length > 0 ? (
+              hasCitations || draft.attachments.length > 0 ? (
                 <>
                   <ComposerCitations
                     citations={citations}

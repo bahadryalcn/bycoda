@@ -9,7 +9,7 @@ import {
   type Ref,
   type TextareaHTMLAttributes,
 } from "react";
-import { fitTextareaHeight } from "./arc/textarea/textarea";
+import { fitTextareaAfterInput, fitTextareaHeight } from "./arc/textarea/textarea";
 import styles from "./PromptField.module.css";
 
 type FrameProps = HTMLAttributes<HTMLDivElement> & {
@@ -124,9 +124,14 @@ export function PromptField({
   useImperativeHandle(ref, () => field.current!, []);
   useImperativeHandle(overlayRef, () => mirror.current!, []);
   const fit = useCallback(() => {
-    if (autosize && field.current) fitTextareaHeight(field.current);
+    if (autosize && field.current) fitTextareaAfterInput(field.current);
   }, [autosize]);
-  useLayoutEffect(fit, [fit, props.value, minRows, maxRows, maxHeight, textSize, monospace]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Row bounds and font changes can shrink the DOM field, so they always measure it in full before paint.
+  useLayoutEffect(() => {
+    if (autosize && field.current) fitTextareaHeight(field.current);
+  }, [autosize, minRows, maxRows, maxHeight, textSize, monospace]);
+  // Controlled values fit before paint; typing at the end skips the full measure.
+  useLayoutEffect(fit, [fit, props.value]);
   useLayoutEffect(() => {
     const node = field.current;
     if (!autosize || !node || typeof ResizeObserver === "undefined") return;
