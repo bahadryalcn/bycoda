@@ -719,6 +719,14 @@ export async function verify(context: TaskContext, task: HostTask): Promise<void
         if (context.jobs.get(id) === job) {
           context.jobs.delete(id);
           context.jobControllers.delete(id);
+          // A task that left verification may free a slot, finish a dependency or be queued for
+          // a correction. One still verifying waits on its reviewer, whose run end wakes the
+          // scheduler itself. A newly failed task stays visibly blocked until the next timed
+          // tick, which is when an automatic takeover may pick it up.
+          if (latest?.status !== "verifying" && latest?.status !== "blocked" && !context.closing)
+            void context
+              .wake()
+              .catch((error) => console.error("Task scheduling failed:", errorMessage(error)));
         }
       }),
   );

@@ -347,16 +347,8 @@ export function createSubscriptionsRuntime(
       if (!projects.has(id)) streamProjectScopes.delete(id);
   };
   let unattributedVersion = dependencies.engine.store.unattributedChangeVersion;
-  const unsubscribeStoreChanges = dependencies.engine.store.subscribeChanges(() => {
-    const globalChange =
-      unattributedVersion !== dependencies.engine.store.unattributedChangeVersion;
-    unattributedVersion = dependencies.engine.store.unattributedChangeVersion;
-    for (const [projectId, version] of streamProjectVersions) {
-      const current = dependencies.engine.store.projectVersion(projectId);
-      if (current === version) continue;
-      streamProjectVersions.set(projectId, current);
-      subscriptionHub.invalidate({ kind: "project", projectId });
-    }
+  /** Session streams whose own save counter, or whose project scope, moved since their last load. */
+  const wakeSessionStreams = () => {
     for (const [projectId, scope] of streamProjectScopes) {
       const current = dependencies.engine.store.versions.scope(projectId, false);
       if (current === scope) continue;
@@ -370,12 +362,26 @@ export function createSubscriptionsRuntime(
       streamSessionVersions.set(sessionId, current);
       subscriptionHub.invalidate({ kind: "session", sessionId });
     }
+  };
+  const unsubscribeStoreChanges = dependencies.engine.store.subscribeChanges(() => {
+    const globalChange =
+      unattributedVersion !== dependencies.engine.store.unattributedChangeVersion;
+    unattributedVersion = dependencies.engine.store.unattributedChangeVersion;
+    for (const [projectId, version] of streamProjectVersions) {
+      const current = dependencies.engine.store.projectVersion(projectId);
+      if (current === version) continue;
+      streamProjectVersions.set(projectId, current);
+      subscriptionHub.invalidate({ kind: "project", projectId });
+    }
+    wakeSessionStreams();
     // Only SQL outside the session tables (queue, approval, settings…) has no version to
     // explain it and still refreshes every stream. A commit whose session-table writes
     // moved no streamed version changed nothing a project or session stream shows.
     if (globalChange) subscriptionHub.invalidate();
     else subscriptionHub.invalidate({ kind: "environment" });
   });
+  // A streamed-text save changes memory, not SQL: its streams must not wait for the checkpoint.
+  const unsubscribeLiveChanges = dependencies.engine.store.subscribeLiveChanges(wakeSessionStreams);
   // The desktop project directory lives outside the store: a rail change arrives in a
   // heartbeat and a stale heartbeat only ages out, so neither is a store commit.
   const refreshDirectoryStreams = () => subscriptionHub.invalidate({ kind: "environment" });
@@ -410,6 +416,7 @@ export function createSubscriptionsRuntime(
     });
   const unsubscribeChanges = () => {
     unsubscribeStoreChanges();
+    unsubscribeLiveChanges();
     unsubscribeDelegationMessages();
     clearInterval(agingTimer);
     clearTimeout(modelsTimer);
