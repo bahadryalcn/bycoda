@@ -37,7 +37,7 @@ it("paints the provider selection and picker switch inside one shared row", () =
   expect(row?.querySelector("button button")).toBeNull();
 });
 it("keeps CLI versions out of Accounts metadata and marks default and auth semantically", () => {
-  expect(providerMetaLine(entry, true)).not.toContain("1.2.3");
+  expect(providerMetaLine(entry)).not.toContain("1.2.3");
   const html = renderToStaticMarkup(
     createElement(ProviderList, {
       entries: [entry],
@@ -73,9 +73,9 @@ it("shows standalone sign-in once in the header without inferring readiness from
 });
 
 it("uses sign-in metadata without repeated installation filler", () => {
-  expect(providerMetaLine(entry, true)).toBe("Signed in");
-  expect(providerMetaLine({ ...entry, auth: null }, true)).toBe("");
-  expect(providerMetaLine({ ...entry, accountSummary: "3 accounts · 1 signed out" }, true)).toBe(
+  expect(providerMetaLine(entry)).toBe("Signed in");
+  expect(providerMetaLine({ ...entry, auth: null })).toBe("");
+  expect(providerMetaLine({ ...entry, accountSummary: "3 accounts · 1 signed out" })).toBe(
     "3 accounts · 1 signed out",
   );
 });
@@ -144,19 +144,47 @@ it("keeps installed, installable and ACP provider icons beside their labels", ()
   expect(html.match(/provider-cli-option-copy/g)).toHaveLength(3);
 });
 
+it("says a CLI nobody answered for is being checked or not checked, never not installed", () => {
+  const checking = { ...entry, available: false, unknown: "checking" } as const;
+  expect(providerMetaLine(checking)).toBe("Checking CLI…");
+  expect(providerMetaLine({ ...checking, unknown: "unchecked" })).toBe("Not checked");
+  expect(providerMetaLine({ ...entry, available: false })).toBe("Not installed");
+  const render = (probed: boolean) =>
+    renderToStaticMarkup(
+      createElement(ProviderList, {
+        entries: [
+          entry,
+          { ...entry, harness: "codex", available: false, unknown: "unchecked" },
+          { ...entry, harness: "cursor", available: false },
+        ],
+        active: "claude",
+        probed,
+        disabled: false,
+        onSelect: vi.fn(),
+        onPickerVisible: vi.fn(),
+      }),
+    );
+  // Settled: the one known-missing CLI moves to "Available to install"; the unchecked one stays up.
+  const settled = render(true);
+  expect(settled).toContain("Available to install");
+  expect(settled.indexOf("Not checked")).toBeLessThan(settled.indexOf("Available to install"));
+  // Not settled: the order is not final, so nothing is grouped away yet.
+  expect(render(false)).not.toContain("Available to install");
+});
+
 it.each(["low", "exhausted"] as const)("keeps %s visible with several accounts", (tone) => {
   const label = tone === "low" ? "Running low" : "Exhausted";
-  expect(
-    providerMetaLine({ ...entry, accountSummary: "2 accounts", auth: { tone, label } }, true),
-  ).toBe(`2 accounts, ${label}`);
+  expect(providerMetaLine({ ...entry, accountSummary: "2 accounts", auth: { tone, label } })).toBe(
+    `2 accounts, ${label}`,
+  );
 });
 
 it("says a low-limit state once when one account's summary is its own label", () => {
   const low = { tone: "low", label: "Running low" } as const;
-  expect(providerMetaLine({ ...entry, auth: low, accountSummary: "Running low" }, true)).toBe(
+  expect(providerMetaLine({ ...entry, auth: low, accountSummary: "Running low" })).toBe(
     "Running low",
   );
-  expect(providerMetaLine({ ...entry, auth: low, accountSummary: "2 accounts" }, true)).toBe(
+  expect(providerMetaLine({ ...entry, auth: low, accountSummary: "2 accounts" })).toBe(
     "2 accounts, Running low",
   );
 });

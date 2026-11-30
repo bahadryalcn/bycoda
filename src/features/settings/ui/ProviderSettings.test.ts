@@ -22,6 +22,10 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ ask: vi.fn(async () => true) }));
 vi.mock("../../../integrations/harness/core/availability", () => ({
   isHarnessAvailable: (id: string) => id === "claude" || id === "cursor",
   hasProbedHarnessAvailability: () => true,
+  hasSettledHarnessAvailability: () => true,
+  isHarnessAvailabilityProbing: () => false,
+  harnessAvailabilityVerdict: (id: string) =>
+    id === "claude" || id === "cursor" ? "present" : "missing",
   getHarnessAvailabilitySnapshot: () => 0,
   subscribeHarnessAvailability: () => () => {},
   probeHarnessAvailability: async () => {},

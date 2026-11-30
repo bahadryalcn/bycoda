@@ -71,11 +71,7 @@ import { AccountKindTag, SharedCliAccountCard } from "./SharedCliAccountCard";
 import { TerminalProfileDiscovery, type TerminalProfile } from "./TerminalProfileDiscovery";
 import { ProviderAccountDialog, type AccountEditor } from "../../providers/public/accountIdentity";
 import { Button } from "../../../shared/ui/Button";
-import {
-  hasProbedHarnessAvailability,
-  isHarnessAvailable,
-  probeHarnessAvailability,
-} from "../../../integrations/harness/core/availability";
+import { probeHarnessAvailability } from "../../../integrations/harness/core/availability";
 import { refreshHarnessCatalogs } from "../../../integrations/harness/core/registry";
 
 const SETTINGS_HARNESSES: readonly HarnessId[] = [
@@ -89,11 +85,14 @@ export function ProviderAccountsSettings({
   visible = true,
   onBusyChange,
   onStandaloneSignIn,
+  cliMissing = false,
 }: {
   harness?: HarnessId;
   visible?: boolean;
   onBusyChange?: (busy: boolean) => void;
   onStandaloneSignIn?: (provider: HarnessId | null) => void;
+  /** The CLI check answered that the shown provider's CLI is not installed; unchecked is not missing. */
+  cliMissing?: boolean;
 }) {
   useLocale();
   const accountsRevision = useSyncExternalStore(
@@ -611,7 +610,7 @@ export function ProviderAccountsSettings({
           })}
           {standaloneHarness ? (
             <Row label={t("Use the Cursor CLI sign-in on this machine.")}>
-              {hasProbedHarnessAvailability() && !isHarnessAvailable(standaloneHarness) ? (
+              {cliMissing ? (
                 <Text size="micro" tone="secondary">
                   {t("Install the CLI first, then sign in.")}
                 </Text>

@@ -26,6 +26,11 @@ export type ProviderListEntry = {
   harness: HarnessId;
   /** The CLI was found on this machine. */
   available: boolean;
+  /**
+   * No probe has answered for this CLI, so it is neither installed nor missing: still `checking`,
+   * or `unchecked` once the checks ended without an answer.
+   */
+  unknown?: "checking" | "unchecked";
   isDefault: boolean;
   inPicker: boolean;
   /** Hidden for every project, so a project cannot turn it back on. */
@@ -38,8 +43,8 @@ export type ProviderListEntry = {
 };
 
 /** The one-line summary under a provider's name: version, sign-in and picker state. */
-export function providerMetaLine(entry: ProviderListEntry, probed: boolean): string {
-  if (!probed) return t("Checking CLI…");
+export function providerMetaLine(entry: ProviderListEntry): string {
+  if (entry.unknown) return entry.unknown === "checking" ? t("Checking CLI…") : t("Not checked");
   if (!entry.available) return entry.harness === "acp" ? t("Add provider") : t("Not installed");
   if (entry.accountSummary && (entry.auth?.tone === "low" || entry.auth?.tone === "exhausted")) {
     // A single account's summary is already its auth label; say each status once.
@@ -52,14 +57,12 @@ export function providerMetaLine(entry: ProviderListEntry, probed: boolean): str
 
 function ProviderListItem({
   entry,
-  probed,
   selected,
   disabled,
   onSelect,
   onPickerVisible,
 }: {
   entry: ProviderListEntry;
-  probed: boolean;
   selected: boolean;
   disabled: boolean;
   onSelect: (harness: HarnessId) => void;
@@ -67,8 +70,8 @@ function ProviderListItem({
 }) {
   const { harness, available } = entry;
   const title = HARNESS_TITLE[harness];
-  const meta = providerMetaLine(entry, probed);
-  const muted = probed && !available;
+  const meta = providerMetaLine(entry);
+  const muted = !available && !entry.unknown;
   return (
     <ActionHost
       variant="row"
@@ -166,6 +169,7 @@ export function ProviderList({
 }: {
   entries: ProviderListEntry[];
   active: HarnessId | null;
+  /** The first round of CLI checks has ended, so the order is final and missing CLIs can be grouped. */
   probed: boolean;
   disabled: boolean;
   onSelect: (harness: HarnessId) => void;
@@ -180,16 +184,17 @@ export function ProviderList({
   const [expanded, setExpanded] = useState(false);
   const generic = entries.find((entry) => entry.harness === "acp");
   const listed = entries.filter((entry) => entry.harness !== "acp");
-  // Until the first probe finishes nothing is known to be missing, so nothing is grouped away.
-  const installed = probed ? listed.filter((entry) => entry.available) : listed;
-  const missing = probed ? listed.filter((entry) => !entry.available) : [];
+  // Until the first round of checks ends the order is not final, so nothing is grouped away. A
+  // provider no check answered for is not known to be missing and stays in the main list.
+  const isMissing = (entry: ProviderListEntry) => probed && !entry.available && !entry.unknown;
+  const installed = listed.filter((entry) => !isMissing(entry));
+  const missing = listed.filter(isMissing);
   // A selected provider is never hidden inside the collapsed group.
   const open = expanded || missing.some((entry) => entry.harness === active);
   const item = (entry: ProviderListEntry) => (
     <ProviderListItem
       key={entry.harness}
       entry={entry.harness === "grok" ? { ...entry, auth: grokAuth } : entry}
-      probed={probed}
       selected={active === entry.harness}
       disabled={disabled}
       onSelect={onSelect}

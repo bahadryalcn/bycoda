@@ -95,6 +95,27 @@ it("offers setup without a meaningless update check for missing CLIs", () => {
   expect(html).not.toContain("Check for updates");
 });
 
+it("does not call a CLI missing while no check has answered for it", () => {
+  for (const [unknown, label] of [
+    ["checking", "Checking CLI…"],
+    ["unchecked", "Not checked"],
+  ] as const) {
+    const html = renderToStaticMarkup(
+      createElement(ProviderStatusGroup, {
+        harness: "codex",
+        available: false,
+        unknown,
+        checkedAt: null,
+      }),
+    );
+    expect(html).toContain(label);
+    expect(html).not.toContain("Not installed");
+    // The path form stays reachable, but there is no version check to run yet.
+    expect(html).toContain("CLI path");
+    expect(html).not.toContain("Check for updates");
+  }
+});
+
 it("omits repeated bulk-check times and explains unavailable release feeds", () => {
   const html = renderToStaticMarkup(
     createElement(ProviderStatusGroup, {

@@ -15,7 +15,6 @@ import {
   CircleHelp,
   Minus,
 } from "../../../shared/ui/icons";
-import { hasProbedHarnessAvailability } from "../../../integrations/harness/core/availability";
 import { HARNESS_TITLE, type HarnessId } from "../../../shared/model/harnessIdentity";
 import { HarnessIcon } from "../../sessions/public/HarnessIcon";
 import { SettingsFeedback } from "../../../shared/ui/settings";
@@ -94,12 +93,18 @@ export function ProviderStatusGroup({
   id,
   harness,
   available,
+  unknown,
   checkedAt,
   onRowCheck,
 }: {
   id?: string;
   harness: HarnessId;
   available: boolean;
+  /**
+   * No CLI check has answered for this provider: still `checking`, or `unchecked` after the checks
+   * ended without an answer. Neither says the CLI is missing.
+   */
+  unknown?: "checking" | "unchecked";
   /** When this window last finished a version check, if it did. */
   checkedAt: number | null;
   /** Unused; kept optional so callers can drop it. */
@@ -150,9 +155,10 @@ export function ProviderStatusGroup({
   const run: HarnessUpdateRun = runs[harness] ?? { status: "idle" };
   const title = HARNESS_TITLE[harness];
   const notice = updateNotice(harness, run, check);
-  const notFound = hasProbedHarnessAvailability() && !available;
+  const notFound = !unknown && !available;
   const canCheck = UPDATABLE_HARNESSES.has(harness);
-  const busy = canCheck && (checking || rowChecking);
+  // A CLI no probe answered for has nothing to check yet; its version row waits for the answer.
+  const busy = canCheck && !unknown && (checking || rowChecking);
   // An unknown version shows nothing rather than a placeholder.
   const version = !notFound && check && check.status !== "unknown" ? check.installed : null;
   const checkLabel = t("{p0}: {p1}", { p0: t("Check for updates"), p1: title });
@@ -161,17 +167,21 @@ export function ProviderStatusGroup({
       ? t("Updating…")
       : run.status === "failed"
         ? t("Update failed")
-        : busy
-          ? t("Checking…")
-          : notFound
-            ? t("Not installed")
-            : check?.status === "behind"
-              ? t("Update available")
-              : check?.status === "current"
-                ? t("Up to date")
-                : !canCheck
-                  ? t("Unavailable")
-                  : t("Unknown");
+        : unknown
+          ? unknown === "checking"
+            ? t("Checking CLI…")
+            : t("Not checked")
+          : busy
+            ? t("Checking…")
+            : notFound
+              ? t("Not installed")
+              : check?.status === "behind"
+                ? t("Update available")
+                : check?.status === "current"
+                  ? t("Up to date")
+                  : !canCheck
+                    ? t("Unavailable")
+                    : t("Unknown");
   const StatusIcon =
     run.status === "failed"
       ? CircleX
@@ -187,7 +197,7 @@ export function ProviderStatusGroup({
   // The Update button already says an update is waiting, so the mark would say it twice.
   const updateOffered = !notFound && check?.status === "behind";
   const hint =
-    !canCheck && !notFound
+    !canCheck && !notFound && !unknown
       ? t("This CLI has no release feed. Update checks are not available.")
       : lastChecked != null && lastChecked !== checkedAt && !notFound
         ? t("Checked {p0}", { p0: formatRelativeTime(lastChecked) })
@@ -246,7 +256,7 @@ export function ProviderStatusGroup({
               {t("Cancel")}
             </Button>
           ) : null}
-          {!notFound && canCheck ? (
+          {!notFound && !unknown && canCheck ? (
             <Button
               size="sm"
               variant="ghost"
@@ -278,7 +288,7 @@ export function ProviderStatusGroup({
           {notice.text}
         </SettingsFeedback>
       ) : null}
-      {check?.status === "unknown" && !notFound && canCheck ? (
+      {check?.status === "unknown" && !notFound && !unknown && canCheck ? (
         <SettingsFeedback state="warning">
           {t("Could not check: {p0}", { p0: check.error })}
         </SettingsFeedback>
