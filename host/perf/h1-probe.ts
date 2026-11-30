@@ -1,10 +1,22 @@
-import { monitorEventLoopDelay, PerformanceObserver, performance, constants } from "node:perf_hooks";
+import {
+  monitorEventLoopDelay,
+  PerformanceObserver,
+  performance,
+  constants,
+} from "node:perf_hooks";
 import { statSync } from "node:fs";
 import { perfMetrics } from "../diagnostics/perf-metrics";
 import { globalTap, type H1Host } from "./h1-host";
 import { distribution, emptyBag, putDist, putValue, type MetricBag } from "./h1-util";
 
-type WorkerLike = { performance: { eventLoopUtilization: (a?: unknown, b?: unknown) => { utilization: number; active: number; idle: number } } };
+type WorkerLike = {
+  performance: {
+    eventLoopUtilization: (
+      a?: unknown,
+      b?: unknown,
+    ) => { utilization: number; active: number; idle: number };
+  };
+};
 
 const size = (path: string): number | null => {
   try {
@@ -16,7 +28,11 @@ const size = (path: string): number | null => {
 
 /** Clears the cumulative RPC histograms so a window reads only its own calls. */
 function resetPerfMetrics(): void {
-  const series = (perfMetrics as unknown as { series: Map<string, { buckets: Float64Array; count: number; max: number }> }).series;
+  const series = (
+    perfMetrics as unknown as {
+      series: Map<string, { buckets: Float64Array; count: number; max: number }>;
+    }
+  ).series;
   for (const entry of series.values()) {
     entry.buckets.fill(0);
     entry.count = 0;
@@ -48,9 +64,13 @@ export class Probe {
 
   private workers(): Array<{ name: string; worker: WorkerLike }> {
     const found: Array<{ name: string; worker: WorkerLike }> = [];
-    const db = this.host?.store.db as unknown as { worker?: WorkerLike; readPool?: { slots: Array<{ worker: WorkerLike }> } } | undefined;
+    const db = this.host?.store.db as unknown as
+      | { worker?: WorkerLike; readPool?: { slots: Array<{ worker: WorkerLike }> } }
+      | undefined;
     if (db?.worker) found.push({ name: "writer", worker: db.worker });
-    db?.readPool?.slots.forEach((slot, index) => found.push({ name: `reader${index}`, worker: slot.worker }));
+    db?.readPool?.slots.forEach((slot, index) =>
+      found.push({ name: `reader${index}`, worker: slot.worker }),
+    );
     return found;
   }
 
@@ -66,7 +86,10 @@ export class Probe {
         hold: tap.holdMs.length,
         statements: tap.statements,
       };
-      this.workers0 = this.workers().map((entry) => ({ ...entry, at: entry.worker.performance.eventLoopUtilization() }));
+      this.workers0 = this.workers().map((entry) => ({
+        ...entry,
+        at: entry.worker.performance.eventLoopUtilization(),
+      }));
       this.walTimer = setInterval(() => {
         const wal = size(`${host.dbPath}-wal`);
         if (wal !== null) this.walMax = Math.max(this.walMax, wal);
@@ -76,13 +99,19 @@ export class Probe {
     this.fs0 = { ...globalTap.fs };
     this.loads0.clear();
     for (const [kind, entry] of globalTap.loads)
-      this.loads0.set(kind, { loads: entry.loads, unchanged: entry.unchanged, ms: entry.ms.length });
+      this.loads0.set(kind, {
+        loads: entry.loads,
+        unchanged: entry.unchanged,
+        ms: entry.ms.length,
+      });
     this.gcObserver = new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) this.gcMs.push(entry.duration);
     });
     this.gcObserver.observe({ entryTypes: ["gc"] });
     this.eld.enable();
-    this.thread0 = (process as unknown as { threadCpuUsage?: () => NodeJS.CpuUsage }).threadCpuUsage?.();
+    this.thread0 = (
+      process as unknown as { threadCpuUsage?: () => NodeJS.CpuUsage }
+    ).threadCpuUsage?.();
     this.elu0 = performance.eventLoopUtilization();
     this.cpu0 = process.cpuUsage();
     this.t0 = performance.now();
@@ -91,7 +120,9 @@ export class Probe {
   stop(): MetricBag & { info: Record<string, unknown> } {
     const wallMs = performance.now() - this.t0;
     const cpu = process.cpuUsage(this.cpu0);
-    const thread = (process as unknown as { threadCpuUsage?: (p?: NodeJS.CpuUsage) => NodeJS.CpuUsage }).threadCpuUsage;
+    const thread = (
+      process as unknown as { threadCpuUsage?: (p?: NodeJS.CpuUsage) => NodeJS.CpuUsage }
+    ).threadCpuUsage;
     const threadUse = thread && this.thread0 ? thread(this.thread0) : undefined;
     const elu = performance.eventLoopUtilization(this.elu0);
     this.eld.disable();
@@ -115,7 +146,12 @@ export class Probe {
     putValue(bag, "eld.maxMs", count ? this.eld.max / 1e6 : null, "no samples");
     this.eld.reset();
     putValue(bag, "gc.count", this.gcMs.length, "");
-    putValue(bag, "gc.totalMs", this.gcMs.reduce((a, b) => a + b, 0), "");
+    putValue(
+      bag,
+      "gc.totalMs",
+      this.gcMs.reduce((a, b) => a + b, 0),
+      "",
+    );
     putValue(bag, "gc.maxMs", this.gcMs.length ? Math.max(...this.gcMs) : 0, "");
     void constants;
     const memory = process.memoryUsage();
@@ -129,12 +165,27 @@ export class Probe {
       const waits = tap.queueWaitMs.slice(this.tapMark.wait);
       const holds = tap.holdMs.slice(this.tapMark.hold);
       putValue(bag, "db.commitsPerSec", (tap.commits - this.tapMark.commits) / seconds, "");
-      putValue(bag, "db.statementsPerSec", (tap.statements - this.tapMark.statements) / seconds, "");
+      putValue(
+        bag,
+        "db.statementsPerSec",
+        (tap.statements - this.tapMark.statements) / seconds,
+        "",
+      );
       putDist(bag, "db.commitMs", distribution(commitMs), "no commits in the window");
-      putDist(bag, "db.queueWaitMs", distribution(waits), "no top-level database scopes in the window");
+      putDist(
+        bag,
+        "db.queueWaitMs",
+        distribution(waits),
+        "no top-level database scopes in the window",
+      );
       putDist(bag, "db.holdMs", distribution(holds), "no top-level database scopes in the window");
       const wal = size(`${host.dbPath}-wal`);
-      putValue(bag, "wal.maxBytes", wal === null ? null : Math.max(this.walMax, wal), "no WAL file");
+      putValue(
+        bag,
+        "wal.maxBytes",
+        wal === null ? null : Math.max(this.walMax, wal),
+        "no WAL file",
+      );
       putValue(bag, "wal.endBytes", wal, "no WAL file");
       putValue(bag, "db.fileBytes", size(host.dbPath), "no database file");
       const workerNow = this.workers();
@@ -143,12 +194,18 @@ export class Probe {
         const now = workerNow.find((entry) => entry.worker === before.worker);
         if (!now) continue;
         const use = now.worker.performance.eventLoopUtilization(before.at as never);
-        if (before.name === "writer") putValue(bag, "worker.writerBusyPct", use.utilization * 100, "");
+        if (before.name === "writer")
+          putValue(bag, "worker.writerBusyPct", use.utilization * 100, "");
         else readerMax = Math.max(readerMax ?? 0, use.utilization * 100);
       }
       if (!("worker.writerBusyPct" in bag.metrics))
         putValue(bag, "worker.writerBusyPct", null, "the database worker object was not reachable");
-      putValue(bag, "worker.readerMaxBusyPct", readerMax, "no reader worker was alive (pool off or not started)");
+      putValue(
+        bag,
+        "worker.readerMaxBusyPct",
+        readerMax,
+        "no reader worker was alive (pool off or not started)",
+      );
       info.workerBusyNote =
         "Worker busy % is the worker event-loop utilization (time not idle), not OS thread CPU; the main thread also reports process.threadCpuUsage when the runtime has it.";
     }
@@ -162,11 +219,22 @@ export class Probe {
       total += loads;
       unchanged += entry.unchanged - before.unchanged;
       perKind[kind] = loads;
-      putDist(bag, `streamLoad.${kind}Ms`, distribution(entry.ms.slice(before.ms)), `no ${kind} stream loads`);
+      putDist(
+        bag,
+        `streamLoad.${kind}Ms`,
+        distribution(entry.ms.slice(before.ms)),
+        `no ${kind} stream loads`,
+      );
     }
     putValue(bag, "streamLoad.perSec", total / seconds, "");
-    putValue(bag, "streamLoad.unchangedPct", total ? (unchanged / total) * 100 : null, "no stream loads");
-    for (const [kind, loads] of Object.entries(perKind)) putValue(bag, `streamLoad.${kind}PerSec`, loads / seconds, "");
+    putValue(
+      bag,
+      "streamLoad.unchangedPct",
+      total ? (unchanged / total) * 100 : null,
+      "no stream loads",
+    );
+    for (const [kind, loads] of Object.entries(perKind))
+      putValue(bag, `streamLoad.${kind}PerSec`, loads / seconds, "");
 
     const fs = globalTap.fs;
     putValue(bag, "fs.writesPerSec", (fs.writes - this.fs0.writes) / seconds, "");

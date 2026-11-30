@@ -1,4 +1,12 @@
-import { createReadStream, existsSync, mkdtempSync, rmSync, statSync, writeFileSync, readFileSync } from "node:fs";
+import {
+  createReadStream,
+  existsSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+  readFileSync,
+} from "node:fs";
 import { createServer as createHttpServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import os from "node:os";
@@ -46,7 +54,9 @@ function listen(server: Server): Promise<number> {
 }
 
 /** Serves one built folder on 127.0.0.1. No directory listing, no path outside the folder. */
-async function serveStatic(directory: string): Promise<{ origin: string; close: () => Promise<void> }> {
+async function serveStatic(
+  directory: string,
+): Promise<{ origin: string; close: () => Promise<void> }> {
   const root = path.resolve(directory);
   const server = createHttpServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
@@ -64,7 +74,8 @@ async function serveStatic(directory: string): Promise<{ origin: string; close: 
   const port = await listen(server);
   return {
     origin: `http://127.0.0.1:${port}`,
-    close: () => new Promise((resolve) => (server.closeAllConnections(), server.close(() => resolve()))),
+    close: () =>
+      new Promise((resolve) => (server.closeAllConnections(), server.close(() => resolve()))),
   };
 }
 
@@ -148,7 +159,10 @@ export function writeBuildStamp(directory: string, stamp: object) {
 }
 export function readBuildStamp(directory: string): Record<string, unknown> | undefined {
   try {
-    return JSON.parse(readFileSync(join(directory, "harness-build.json"), "utf8")) as Record<string, unknown>;
+    return JSON.parse(readFileSync(join(directory, "harness-build.json"), "utf8")) as Record<
+      string,
+      unknown
+    >;
   } catch {
     return undefined;
   }

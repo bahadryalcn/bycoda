@@ -13,7 +13,12 @@ type Bag = MetricBag & { info?: Record<string, unknown> };
 export function mergeWindow(bag: Bag, window: MetricBag, prefix: string, names: string[]): void {
   for (const name of names) {
     const value = window.metrics[name];
-    putValue(bag, `${prefix}.${name}`, value, window.nullReasons[name] ?? "not measured in this window");
+    putValue(
+      bag,
+      `${prefix}.${name}`,
+      value,
+      window.nullReasons[name] ?? "not measured in this window",
+    );
   }
 }
 
@@ -36,7 +41,10 @@ export const WINDOW_NAMES = [
 ];
 
 /** A parent session that may start subagents: the same grant an agent's tool call carries. */
-export async function openParent(host: H1Host, label: string): Promise<{ parentId: string; token: string }> {
+export async function openParent(
+  host: H1Host,
+  label: string,
+): Promise<{ parentId: string; token: string }> {
   const created = await host.engine.command({
     type: "create",
     workspaceMode: "current",
@@ -73,15 +81,36 @@ export const s12tools: ScenarioDef = {
     return [
       {
         name: `tools-${sessions}-sessions`,
-        params: { templateSessions: sessions, calls, wakes, streamingSessions: ctx.param("streaming", 5), rate: ctx.param("rate", 40) },
-        primary: ["idle.sessionsList.p95", "idle.sessionsRead.p95", "idle.agentsSend.p95", "streaming.sessionsList.p95", "streaming.sessionsRead.p95", "streaming.agentsSend.p95", "wake.idle.p95", "wake.streaming.p95"],
+        params: {
+          templateSessions: sessions,
+          calls,
+          wakes,
+          streamingSessions: ctx.param("streaming", 5),
+          rate: ctx.param("rate", 40),
+        },
+        primary: [
+          "idle.sessionsList.p95",
+          "idle.sessionsRead.p95",
+          "idle.agentsSend.p95",
+          "streaming.sessionsList.p95",
+          "streaming.sessionsRead.p95",
+          "streaming.agentsSend.p95",
+          "wake.idle.p95",
+          "wake.streaming.p95",
+        ],
         run: async (c: Ctx, repeat: number) => toolsRepeat(c, repeat, sessions, calls, wakes),
       },
     ];
   },
 };
 
-async function toolsRepeat(c: Ctx, repeat: number, sessions: number, calls: number, wakes: number): Promise<RepeatResult> {
+async function toolsRepeat(
+  c: Ctx,
+  repeat: number,
+  sessions: number,
+  calls: number,
+  wakes: number,
+): Promise<RepeatResult> {
   fakeProviderFacts();
   const template = await c.template(sessions);
   const label = `s12tools-${repeat}`;
@@ -107,16 +136,29 @@ async function toolsRepeat(c: Ctx, repeat: number, sessions: number, calls: numb
         turn.finish();
       }, 20);
     };
-    const delegated = await tool(host, token, "agents.delegate", { requestId: "h1-peer-0", title: "peer", prompt: "ready", notifyOnCompletion: false });
-    if (delegated.error || !delegated.result?.sessionId) throw new Error(`agents.delegate failed: ${JSON.stringify(delegated.error ?? delegated.result).slice(0, 300)}`);
+    const delegated = await tool(host, token, "agents.delegate", {
+      requestId: "h1-peer-0",
+      title: "peer",
+      prompt: "ready",
+      notifyOnCompletion: false,
+    });
+    if (delegated.error || !delegated.result?.sessionId)
+      throw new Error(
+        `agents.delegate failed: ${JSON.stringify(delegated.error ?? delegated.result).slice(0, 300)}`,
+      );
     const peer = delegated.result as { runId: string; sessionId: string };
     peers.set(peer.sessionId, 0);
     // The first turn started before the peer was known; end it so the peer is idle.
-    for (const turn of host.provider.turns) if (turn.input.sessionId === peer.sessionId && !turn.finished) turn.finish();
+    for (const turn of host.provider.turns)
+      if (turn.input.sessionId === peer.sessionId && !turn.finished) turn.finish();
     await waitFor("peer idle", () => host.provider.latest(peer.sessionId)?.finished, 20_000);
 
     let seq = 0;
-    const record = (store: Record<string, number[]>, name: string, reply: { ms: number; error?: string }) => {
+    const record = (
+      store: Record<string, number[]>,
+      name: string,
+      reply: { ms: number; error?: string },
+    ) => {
       if (reply.error) {
         firstErrors[name] ??= String(reply.error).slice(0, 200);
         problems.push(`${name}: ${String(reply.error).slice(0, 120)}`);
@@ -131,19 +173,33 @@ async function toolsRepeat(c: Ctx, repeat: number, sessions: number, calls: numb
       const { bag: window } = await measureWindow(c, host, `${label}-${name}`, async () => {
         for (let i = 0; i < calls; i++) {
           record(times, "sessionsList", await tool(host, token, "sessions.list", {}));
-          record(times, "sessionsRead", await tool(host, token, "sessions.read", { sessionId: readTarget }));
+          record(
+            times,
+            "sessionsRead",
+            await tool(host, token, "sessions.read", { sessionId: readTarget }),
+          );
           seq++;
           const mark = `[h1:${seq}]`;
-          const sent = await tool(host, token, "agents.send", { requestId: `h1-tools-${seq}`, runId: peer.runId, message: `${mark} hello`, mode: "auto" });
+          const sent = await tool(host, token, "agents.send", {
+            requestId: `h1-tools-${seq}`,
+            runId: peer.runId,
+            message: `${mark} hello`,
+            mode: "auto",
+          });
           record(times, "agentsSend", sent);
           // Reading the answer of an already finished peer: the cheap path of agents.wait.
           for (let attempt = 0; attempt < 6; attempt++) {
-            const waited = await tool(host, token, "agents.wait", { runId: peer.runId, timeoutSeconds: 20 });
+            const waited = await tool(host, token, "agents.wait", {
+              runId: peer.runId,
+              timeoutSeconds: 20,
+            });
             if (waited.error) {
               record(times, "agentsWaitReady", waited);
               break;
             }
-            const answered = Number(/\[h1:(\d+)\]/.exec(String(waited.result?.result ?? ""))?.[1] ?? -1);
+            const answered = Number(
+              /\[h1:(\d+)\]/.exec(String(waited.result?.result ?? ""))?.[1] ?? -1,
+            );
             if (answered >= seq) {
               record(times, "agentsWaitReady", waited);
               break;
@@ -157,13 +213,20 @@ async function toolsRepeat(c: Ctx, repeat: number, sessions: number, calls: numb
           heldTurns.length = 0;
           seq++;
           const mark = `[h1:${seq}]`;
-          const sent = await tool(host, token, "agents.send", { requestId: `h1-tools-${seq}`, runId: peer.runId, message: `${mark} hold`, mode: "auto" });
+          const sent = await tool(host, token, "agents.send", {
+            requestId: `h1-tools-${seq}`,
+            runId: peer.runId,
+            message: `${mark} hold`,
+            mode: "auto",
+          });
           if (sent.error) {
             problems.push(`wake send: ${String(sent.error).slice(0, 120)}`);
             hold = false;
             continue;
           }
-          const turn = await waitFor("held peer turn", () => heldTurns[0], 15_000).catch(() => undefined);
+          const turn = await waitFor("held peer turn", () => heldTurns[0], 15_000).catch(
+            () => undefined,
+          );
           if (!turn) {
             problems.push("wake: the peer turn never started");
             hold = false;
@@ -171,8 +234,13 @@ async function toolsRepeat(c: Ctx, repeat: number, sessions: number, calls: numb
           }
           const waiting = (async () => {
             for (let attempt = 0; attempt < 6; attempt++) {
-              const waited = await tool(host, token, "agents.wait", { runId: peer.runId, timeoutSeconds: 20 });
-              const answered = Number(/\[h1:(\d+)\]/.exec(String(waited.result?.result ?? ""))?.[1] ?? -1);
+              const waited = await tool(host, token, "agents.wait", {
+                runId: peer.runId,
+                timeoutSeconds: 20,
+              });
+              const answered = Number(
+                /\[h1:(\d+)\]/.exec(String(waited.result?.result ?? ""))?.[1] ?? -1,
+              );
               if (waited.error || answered >= seq) return nowMs();
             }
             return nowMs();
@@ -185,7 +253,8 @@ async function toolsRepeat(c: Ctx, repeat: number, sessions: number, calls: numb
           wake.push((await waiting) - finishedAt);
         }
       });
-      for (const [key, values] of Object.entries(times)) putDist(bag, `${name}.${key}`, distribution(values), "no successful call");
+      for (const [key, values] of Object.entries(times))
+        putDist(bag, `${name}.${key}`, distribution(values), "no successful call");
       putDist(bag, `wake.${name}`, distribution(wake), "no wake-up measured");
       mergeWindow(bag, window, `window.${name}`, WINDOW_NAMES);
     };
@@ -195,7 +264,8 @@ async function toolsRepeat(c: Ctx, repeat: number, sessions: number, calls: numb
     const ids = template.sessionIds.slice(0, c.param("streaming", 5));
     const runIds = await startTurns(host, ids, `${label}-stream`);
     const streamer = new Streamer({ rate: c.param("rate", 40), toolEvery: 150, seed: c.seed });
-    for (const [index, id] of ids.entries()) streamer.add(driveTurn(id, host.provider.latest(id)!, c.seed * 1000 + index));
+    for (const [index, id] of ids.entries())
+      streamer.add(driveTurn(id, host.provider.latest(id)!, c.seed * 1000 + index));
     streamer.start();
     try {
       await phase("streaming");
@@ -211,7 +281,11 @@ async function toolsRepeat(c: Ctx, repeat: number, sessions: number, calls: numb
       note: "Calls go over POST /rpc conversation.tools.call with a session grant: sessions.list, sessions.read, agents.send, agents.wait. Wake-up = the harness ends the peer's held turn while agents.wait is pending; the wait's own 1 s re-check after a change is included. sessions.message (queue to another conversation) needs native owner approval and is not measured.",
     };
     sqlOf(c).merge(host.tap.sql);
-    const integrity: Integrity = { ok: problems.length === 0, problems: problems.slice(0, 20), checked: { calls: calls * 4 * 2, wakes: wakes * 2 } };
+    const integrity: Integrity = {
+      ok: problems.length === 0,
+      problems: problems.slice(0, 20),
+      checked: { calls: calls * 4 * 2, wakes: wakes * 2 },
+    };
     return { ...bag, integrity };
   } finally {
     await host.close();

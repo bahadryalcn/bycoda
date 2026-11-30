@@ -33,11 +33,24 @@ const SCRIPT = new Set([
 ]);
 const STYLE = new Set(["UpdateLayoutTree", "RecalculateStyles"]);
 const LAYOUT = new Set(["Layout"]);
-const PAINT = new Set(["PrePaint", "Paint", "Layerize", "UpdateLayer", "UpdateLayerTree", "Commit", "CompositeLayers", "RasterTask", "ImageDecodeTask"]);
+const PAINT = new Set([
+  "PrePaint",
+  "Paint",
+  "Layerize",
+  "UpdateLayer",
+  "UpdateLayerTree",
+  "Commit",
+  "CompositeLayers",
+  "RasterTask",
+  "ImageDecodeTask",
+]);
 
 /** Exclusive (self) time per event name on the renderer main thread, nesting subtracted. */
 function mainThreadSplit(events: TraceEvent[]) {
-  const mains = events.filter((event) => event.ph === "M" && event.name === "thread_name" && event.args?.name === "CrRendererMain");
+  const mains = events.filter(
+    (event) =>
+      event.ph === "M" && event.name === "thread_name" && event.args?.name === "CrRendererMain",
+  );
   // The page's main thread is the busiest one; other renderers (about:blank, workers' hosts) are near empty.
   let best: { pid: number; tid: number; total: number } | undefined;
   for (const main of mains) {
@@ -48,7 +61,13 @@ function mainThreadSplit(events: TraceEvent[]) {
   }
   if (!best) return undefined;
   const own = events
-    .filter((event) => event.ph === "X" && event.pid === best!.pid && event.tid === best!.tid && event.dur !== undefined)
+    .filter(
+      (event) =>
+        event.ph === "X" &&
+        event.pid === best!.pid &&
+        event.tid === best!.tid &&
+        event.dur !== undefined,
+    )
     .sort((a, b) => a.ts - b.ts || (b.dur ?? 0) - (a.dur ?? 0));
   const self = new Map<string, number>();
   const stack: { end: number; name: string; childTime: number; dur: number }[] = [];
@@ -72,7 +91,10 @@ function mainThreadSplit(events: TraceEvent[]) {
     else if (PAINT.has(name)) split.paint += ms;
     else split.other += ms;
   }
-  const names = [...self.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([name, micros]) => ({ name, selfMs: micros / 1000 }));
+  const names = [...self.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 12)
+    .map(([name, micros]) => ({ name, selfMs: micros / 1000 }));
   return { ...split, topEvents: names };
 }
 
@@ -138,7 +160,10 @@ async function topSelf(profile: CpuProfile, origin: string) {
   const samples = profile.samples ?? [];
   const deltas = profile.timeDeltas ?? [];
   for (let index = 0; index < samples.length; index++)
-    selfMicros.set(samples[index]!, (selfMicros.get(samples[index]!) ?? 0) + (deltas[index + 1] ?? deltas[index] ?? 0));
+    selfMicros.set(
+      samples[index]!,
+      (selfMicros.get(samples[index]!) ?? 0) + (deltas[index + 1] ?? deltas[index] ?? 0),
+    );
   const maps = new Map<string, Segment[][] | null>();
   const sourceNames = new Map<string, string[]>();
   const load = async (url: string) => {
@@ -163,7 +188,9 @@ async function topSelf(profile: CpuProfile, origin: string) {
     const frame = byNode.get(id)?.callFrame;
     if (!frame) continue;
     sampled += micros;
-    let where = frame.url ? `${frame.url.replace(origin, "")}:${frame.lineNumber + 1}` : "(native/idle)";
+    let where = frame.url
+      ? `${frame.url.replace(origin, "")}:${frame.lineNumber + 1}`
+      : "(native/idle)";
     const lines = frame.url ? await load(frame.url) : null;
     if (lines) {
       const segment = lookup(lines, frame.lineNumber, frame.columnNumber);
@@ -179,14 +206,22 @@ async function topSelf(profile: CpuProfile, origin: string) {
   const rows = [...totals.values()].sort((a, b) => b.selfMs - a.selfMs);
   return {
     sampledMs: sampled / 1000,
-    top: rows.slice(0, 25).map((row) => ({ ...row, percent: sampled ? (100 * row.selfMs * 1000) / sampled : null })),
+    top: rows
+      .slice(0, 25)
+      .map((row) => ({ ...row, percent: sampled ? (100 * row.selfMs * 1000) / sampled : null })),
   };
 }
 
-export async function summarizeTrace(buffer: Buffer, profile: unknown, options: { origin: string }) {
+export async function summarizeTrace(
+  buffer: Buffer,
+  profile: unknown,
+  options: { origin: string },
+) {
   let events: TraceEvent[] = [];
   try {
-    const parsed = JSON.parse(buffer.toString("utf8")) as { traceEvents?: TraceEvent[] } | TraceEvent[];
+    const parsed = JSON.parse(buffer.toString("utf8")) as
+      | { traceEvents?: TraceEvent[] }
+      | TraceEvent[];
     events = Array.isArray(parsed) ? parsed : (parsed.traceEvents ?? []);
   } catch (error) {
     return { traceRun: true, error: `trace not parsed: ${String(error)}` };

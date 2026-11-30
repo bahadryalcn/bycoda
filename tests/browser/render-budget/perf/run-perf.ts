@@ -68,8 +68,10 @@ function parse(argv: string[]): Options {
     process.exit(0);
   }
   if (flags.has("list")) {
-    for (const scenario of SCENARIOS) console.log(`${scenario.name.padEnd(16)} ${scenario.description}`);
-    for (const [name, reason] of Object.entries(MISSING)) console.log(`${name.padEnd(16)} MISSING: ${reason}`);
+    for (const scenario of SCENARIOS)
+      console.log(`${scenario.name.padEnd(16)} ${scenario.description}`);
+    for (const [name, reason] of Object.entries(MISSING))
+      console.log(`${name.padEnd(16)} MISSING: ${reason}`);
     process.exit(0);
   }
   const text = (name: string) => {
@@ -121,7 +123,8 @@ function git(...args: string[]): string {
 
 function harnessHash(): string {
   const hash = createHash("sha256");
-  for (const file of readdirSync(here).sort()) hash.update(file).update(readFileSync(path.join(here, file)));
+  for (const file of readdirSync(here).sort())
+    hash.update(file).update(readFileSync(path.join(here, file)));
   return hash.digest("hex").slice(0, 16);
 }
 
@@ -133,7 +136,16 @@ function sourceStamp() {
     .split("\n")
     .filter(Boolean)
     .map((line) => line.slice(3));
-  const diff = git("diff", "HEAD", "--stat", "--", "src", "host", "scripts/build", "tests/browser/render-budget");
+  const diff = git(
+    "diff",
+    "HEAD",
+    "--stat",
+    "--",
+    "src",
+    "host",
+    "scripts/build",
+    "tests/browser/render-budget",
+  );
   return {
     head,
     dirty: changed.length > 0,
@@ -159,9 +171,14 @@ type Cdp = {
 };
 
 async function cdpMetrics(cdp: CDPSession): Promise<Cdp> {
-  const { metrics } = (await cdp.send("Performance.getMetrics")) as { metrics: { name: string; value: number }[] };
+  const { metrics } = (await cdp.send("Performance.getMetrics")) as {
+    metrics: { name: string; value: number }[];
+  };
   const get = (name: string) => metrics.find((metric) => metric.name === name)?.value ?? 0;
-  const counters = (await cdp.send("Memory.getDOMCounters")) as { nodes: number; jsEventListeners: number };
+  const counters = (await cdp.send("Memory.getDOMCounters")) as {
+    nodes: number;
+    jsEventListeners: number;
+  };
   return {
     task: get("TaskDuration"),
     script: get("ScriptDuration"),
@@ -193,12 +210,20 @@ type Setup = {
   scan: boolean;
 };
 
-async function runRepeat(browser: Browser, setup: Setup, index: number, traceDir?: string): Promise<Repeat> {
+async function runRepeat(
+  browser: Browser,
+  setup: Setup,
+  index: number,
+  traceDir?: string,
+): Promise<Repeat> {
   const { scenario, params, origin, scan, options } = setup;
   const config = scenario.config(params);
   const reasons: string[] = [];
   const messages = new Set<string>();
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 900 },
+    deviceScaleFactor: 1,
+  });
   const page = await context.newPage();
   let crashed = false;
   page.on("crash", () => (crashed = true));
@@ -214,7 +239,10 @@ async function runRepeat(browser: Browser, setup: Setup, index: number, traceDir
   try {
     await cdp.send("Performance.enable");
     await cdp.send("HeapProfiler.enable");
-    await page.goto(`${origin}${setup.path}?cfg=${encodeConfig(config)}`, { waitUntil: "load", timeout: 120_000 });
+    await page.goto(`${origin}${setup.path}?cfg=${encodeConfig(config)}`, {
+      waitUntil: "load",
+      timeout: 120_000,
+    });
     await page.waitForFunction(
       () => {
         const fixture = window.__fixture;
@@ -266,11 +294,21 @@ async function runRepeat(browser: Browser, setup: Setup, index: number, traceDir
     const after = await cdpMetrics(cdp);
     let traceBuffer: Buffer | undefined;
     if (traceDir) {
-      profile = (await cdp.send("Profiler.stop") as { profile: unknown }).profile;
+      profile = ((await cdp.send("Profiler.stop")) as { profile: unknown }).profile;
       traceBuffer = await browser.stopTracing();
     }
     const status = (await page.evaluate(() => window.__fixture.status())) as {
-      streamStats: Record<string, unknown> & { desyncs: number; hostSimMs: number; eventsDelivered: number; batchesDelivered: number; maxBatchEvents: number; bytesDelivered: number; ipc: Record<string, number>; rpc: Record<string, number>; unhandled: Record<string, number> };
+      streamStats: Record<string, unknown> & {
+        desyncs: number;
+        hostSimMs: number;
+        eventsDelivered: number;
+        batchesDelivered: number;
+        maxBatchEvents: number;
+        bytesDelivered: number;
+        ipc: Record<string, number>;
+        rpc: Record<string, number>;
+        unhandled: Record<string, number>;
+      };
       hostCounts: Record<string, number>;
     };
     const marks = (await page.evaluate(() => window.__fixture.marks())) as Record<string, number>;
@@ -288,11 +326,18 @@ async function runRepeat(browser: Browser, setup: Setup, index: number, traceDir
       const emitted = probe.delta.liveness.finalEmitted;
       for (const [session, token] of Object.entries(emitted))
         if (seen[session] !== token)
-          reasons.push(`visible text did not follow the stream: ${session} showed token ${seen[session] ?? "none"} of ${token}`);
+          reasons.push(
+            `visible text did not follow the stream: ${session} showed token ${seen[session] ?? "none"} of ${token}`,
+          );
       if (probe.delta.liveness.distinctValues < Math.min(10, plan.commits / 4))
-        reasons.push(`transcript not live in the DOM: ${probe.delta.liveness.distinctValues} distinct values`);
+        reasons.push(
+          `transcript not live in the DOM: ${probe.delta.liveness.distinctValues} distinct values`,
+        );
       // `monotonic` is kept in the raw probe only: a re-mounted older block legitimately shows an older token.
-      if (status.streamStats.desyncs > 0) reasons.push(`replay desync: ${status.streamStats.desyncs} events were not the precomputed ones`);
+      if (status.streamStats.desyncs > 0)
+        reasons.push(
+          `replay desync: ${status.streamStats.desyncs} events were not the precomputed ones`,
+        );
     }
     // "ResizeObserver loop completed with undelivered notifications" is a browser notice, not a failure;
     // it is counted in the result (it points at layout work in the app) but does not invalidate a run.
@@ -301,8 +346,10 @@ async function runRepeat(browser: Browser, setup: Setup, index: number, traceDir
     values["errors.resizeObserverLoop"] = resizeNotices;
     if (realErrors.length) reasons.push(`page errors: ${realErrors.slice(0, 3).join(" | ")}`);
     for (const message of messages)
-      if (/falling back to HTTP|crash/i.test(message)) reasons.push(`transport problem: ${message}`);
-    if (!probe.loaf.supported) nullReasons["loaf.count"] = "Chromium here has no long-animation-frame entries";
+      if (/falling back to HTTP|crash/i.test(message))
+        reasons.push(`transport problem: ${message}`);
+    if (!probe.loaf.supported)
+      nullReasons["loaf.count"] = "Chromium here has no long-animation-frame entries";
 
     const idleMs = probe.durationMs;
     const sec = (value: number) => value * 1000;
@@ -400,7 +447,8 @@ async function runRepeat(browser: Browser, setup: Setup, index: number, traceDir
     const firstSnapshot = Object.entries(marks).find(([name]) => name.startsWith("firstSnapshot:"));
     if (firstSnapshot && marks.scriptStart !== undefined)
       values["open.scriptStartToFirstSnapshotMs"] = firstSnapshot[1] - marks.scriptStart;
-    nullReasons["cpu.paintMs"] = "paint time is only in a Chromium trace; rerun with --trace (never mixed with normal results)";
+    nullReasons["cpu.paintMs"] =
+      "paint time is only in a Chromium trace; rerun with --trace (never mixed with normal results)";
     values["cpu.paintMs"] = null;
     if (scan) {
       const meter = renders as { commits: number; renders: number; byName: Record<string, number> };
@@ -414,10 +462,20 @@ async function runRepeat(browser: Browser, setup: Setup, index: number, traceDir
       raw.topComponents = Object.entries(meter.byName)
         .sort((a, b) => b[1] - a[1])
         .slice(0, 15)
-        .map(([name, count]) => ({ name, renders: count, perDelta: deltas ? count / deltas : null }));
+        .map(([name, count]) => ({
+          name,
+          renders: count,
+          perDelta: deltas ? count / deltas : null,
+        }));
     } else {
-      for (const name of ["react.commits", "react.renders", "react.commitsPerDelta", "react.rendersPerDelta"])
-        nullReasons[name] = "needs react-scan on the development build: run with --counts (separate pass)";
+      for (const name of [
+        "react.commits",
+        "react.renders",
+        "react.commitsPerDelta",
+        "react.rendersPerDelta",
+      ])
+        nullReasons[name] =
+          "needs react-scan on the development build: run with --counts (separate pass)";
     }
     raw.probe = probe;
     raw.counters = counters;
@@ -455,7 +513,15 @@ async function runRepeat(browser: Browser, setup: Setup, index: number, traceDir
     await context.close().catch(() => {});
   }
   void options;
-  return { index, warmup: index === 0, valid: reasons.length === 0, invalidReasons: reasons, values, nullReasons, raw };
+  return {
+    index,
+    warmup: index === 0,
+    valid: reasons.length === 0,
+    invalidReasons: reasons,
+    values,
+    nullReasons,
+    raw,
+  };
 }
 
 async function describeBrowser(browser: Browser, headed: boolean) {
@@ -467,7 +533,9 @@ async function describeBrowser(browser: Browser, headed: boolean) {
     };
     const devices = system.gpu?.devices ?? [];
     const features = system.gpu?.featureStatus ?? {};
-    const names = devices.map((device) => `${String(device.vendorString ?? "")} ${String(device.deviceString ?? "")}`);
+    const names = devices.map(
+      (device) => `${String(device.vendorString ?? "")} ${String(device.deviceString ?? "")}`,
+    );
     const compositing = features.gpu_compositing ?? "unknown";
     const software =
       names.some((name) => /swiftshader|basic render|llvmpipe|software/i.test(name)) ||
@@ -480,7 +548,10 @@ async function describeBrowser(browser: Browser, headed: boolean) {
     };
     await session.detach();
   } catch (error) {
-    info.gpu = { rendering: "unknown", reason: error instanceof Error ? error.message : String(error) };
+    info.gpu = {
+      rendering: "unknown",
+      reason: error instanceof Error ? error.message : String(error),
+    };
   }
   return info;
 }
@@ -504,27 +575,49 @@ async function main() {
       let rebuild = true;
       if (options.buildDir && existsSync(options.buildDir)) {
         const existing = readBuildStamp(options.buildDir);
-        if (existing && existing.head === stamp.head && existing.dirtyFilesSha === stamp.dirtyFilesSha && existing.harnessHash === stamp.harnessHash)
+        if (
+          existing &&
+          existing.head === stamp.head &&
+          existing.dirtyFilesSha === stamp.dirtyFilesSha &&
+          existing.harnessHash === stamp.harnessHash
+        )
           rebuild = false;
         else if (!existing && readdirSync(options.buildDir).length)
-          throw new Error(`--build-dir ${options.buildDir} is not empty and was not made by this harness; refusing to overwrite it`);
+          throw new Error(
+            `--build-dir ${options.buildDir} is not empty and was not made by this harness; refusing to overwrite it`,
+          );
       }
-      console.log(rebuild ? "building the production fixture (minified, production React)..." : "reusing the production build in --build-dir");
+      console.log(
+        rebuild
+          ? "building the production fixture (minified, production React)..."
+          : "reusing the production build in --build-dir",
+      );
       production = await serveProduction(options.buildDir, rebuild, stamp);
       if (production.buildSeconds) console.log(`built in ${production.buildSeconds.toFixed(1)} s`);
     }
     if (options.counts) scan = await serveScan();
     browser = await chromium.launch({
       headless: !options.headed,
-      args: ["--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows"],
+      args: [
+        "--disable-background-timer-throttling",
+        "--disable-renderer-backgrounding",
+        "--disable-backgrounding-occluded-windows",
+      ],
     });
     const browserInfo = await describeBrowser(browser, options.headed);
-    console.log(`browser ${String(browserInfo.version)} rendering ${(browserInfo.gpu as { rendering: string }).rendering}`);
+    console.log(
+      `browser ${String(browserInfo.version)} rendering ${(browserInfo.gpu as { rendering: string }).rendering}`,
+    );
 
     for (const name of options.scenarios) {
       const scenario = SCENARIOS.find((entry) => entry.name === name)!;
       for (const effects of options.effects) {
-        const params: Params = { seconds: options.seconds, seed: options.seed, effects, switches: options.switches };
+        const params: Params = {
+          seconds: options.seconds,
+          seed: options.seed,
+          effects,
+          switches: options.switches,
+        };
         const config = scenario.config(params);
         const tag = `${scenario.name}.${effects}`;
         const traceRun = options.trace;
@@ -537,32 +630,79 @@ async function main() {
           harness: { version: HARNESS_VERSION, hash: stamp.harnessHash },
           smoke: options.smoke,
           traceRun,
-          git: { head: stamp.head, dirty: stamp.dirty, dirtyFileCount: stamp.dirtyFileCount, dirtyFilesSha: stamp.dirtyFilesSha },
-          machineInfo: { cpus: os.cpus().length, model: os.cpus()[0]?.model, platform: os.platform(), totalMemoryGB: Math.round(os.totalmem() / 2 ** 30) },
+          git: {
+            head: stamp.head,
+            dirty: stamp.dirty,
+            dirtyFileCount: stamp.dirtyFileCount,
+            dirtyFilesSha: stamp.dirtyFilesSha,
+          },
+          machineInfo: {
+            cpus: os.cpus().length,
+            model: os.cpus()[0]?.model,
+            platform: os.platform(),
+            totalMemoryGB: Math.round(os.totalmem() / 2 ** 30),
+          },
           browser: browserInfo,
           viewport: { width: 1280, height: 900, deviceScaleFactor: 1 },
-          parameters: { ...params, repeats: repeatsWanted, fixedWindow: scenario.fixedWindow === true, config },
+          parameters: {
+            ...params,
+            repeats: repeatsWanted,
+            fixedWindow: scenario.fixedWindow === true,
+            config,
+          },
         };
         if (!options.countsOnly && production) {
           const before = await sampleMachine(options.smoke);
-          const setup: Setup = { options, scenario, params, origin: production.origin, path: production.path, mode: production.mode, scan: false };
+          const setup: Setup = {
+            options,
+            scenario,
+            params,
+            origin: production.origin,
+            path: production.path,
+            mode: production.mode,
+            scan: false,
+          };
           const repeats: Repeat[] = [];
           for (let index = 0; index < repeatsWanted; index++) {
-            const repeat = await runRepeat(browser, setup, index, traceRun ? path.join(options.out, "trace") : undefined);
+            const repeat = await runRepeat(
+              browser,
+              setup,
+              index,
+              traceRun ? path.join(options.out, "trace") : undefined,
+            );
             if (traceRun) repeat.warmup = false;
             repeats.push(repeat);
-            console.log(`  ${tag} repeat ${index + 1}/${repeatsWanted}${repeat.warmup ? " (warm-up)" : ""} ${repeat.valid ? "ok" : `INVALID: ${repeat.invalidReasons[0]}`}`);
+            console.log(
+              `  ${tag} repeat ${index + 1}/${repeatsWanted}${repeat.warmup ? " (warm-up)" : ""} ${repeat.valid ? "ok" : `INVALID: ${repeat.invalidReasons[0]}`}`,
+            );
           }
           const after = await sampleMachine(options.smoke);
           const machine: MachineVerdict = judge(before, after);
           const stats = aggregate(repeats);
           const anyValid = stats.countedRepeats > 0;
-          result.build = { mode: production.mode, minified: true, productionReact: true, sourcemaps: true, buildSeconds: production.buildSeconds };
-          result.machineCheck = { ...machine, note: options.smoke ? "SMOKE: short form (1.5 s CPU sample, 20 MB loop); not comparable with full checks" : "full form (15 s CPU sample, 200 MB loop)" };
+          result.build = {
+            mode: production.mode,
+            minified: true,
+            productionReact: true,
+            sourcemaps: true,
+            buildSeconds: production.buildSeconds,
+          };
+          result.machineCheck = {
+            ...machine,
+            note: options.smoke
+              ? "SMOKE: short form (1.5 s CPU sample, 20 MB loop); not comparable with full checks"
+              : "full form (15 s CPU sample, 200 MB loop)",
+          };
           result.repeats = repeats;
           result.summary = stats;
           const invalid = !machine.valid || !anyValid;
-          result.status = traceRun ? "trace-run" : invalid ? "INVALID" : stats.countedRepeats < 3 ? "few-repeats" : "ok";
+          result.status = traceRun
+            ? "trace-run"
+            : invalid
+              ? "INVALID"
+              : stats.countedRepeats < 3
+                ? "few-repeats"
+                : "ok";
           result.invalidReasons = [
             ...machine.reasons.map((reason) => `machine: ${reason}`),
             ...(anyValid ? [] : ["no valid counted repeat"]),
@@ -575,7 +715,15 @@ async function main() {
           });
         }
         if (options.counts && scan) {
-          const setup: Setup = { options, scenario, params, origin: scan.origin, path: scan.path, mode: scan.mode, scan: true };
+          const setup: Setup = {
+            options,
+            scenario,
+            params,
+            origin: scan.origin,
+            path: scan.path,
+            mode: scan.mode,
+            scan: true,
+          };
           // The first load only warms the development server's transform cache; the second is counted.
           if (!scanWarm) {
             await runRepeat(browser, setup, 0);
@@ -583,7 +731,10 @@ async function main() {
           }
           const repeat = await runRepeat(browser, setup, 1);
           result.renderCountsPass = {
-            build: { mode: scan.mode, note: "development React with react-scan: counts only, never timings" },
+            build: {
+              mode: scan.mode,
+              note: "development React with react-scan: counts only, never timings",
+            },
             repeat,
           };
           countSummaries.push({
@@ -593,7 +744,19 @@ async function main() {
             metrics: Object.fromEntries(
               Object.entries(repeat.values)
                 .filter(([, value]) => typeof value === "number")
-                .map(([name, value]) => [name, { n: 1, median: value as number, min: value as number, max: value as number, range: 0, rangePercentOfMedian: 0, noisy: false, values: [value as number] }]),
+                .map(([name, value]) => [
+                  name,
+                  {
+                    n: 1,
+                    median: value as number,
+                    min: value as number,
+                    max: value as number,
+                    range: 0,
+                    rangePercentOfMedian: 0,
+                    noisy: false,
+                    values: [value as number],
+                  },
+                ]),
             ),
           });
         }
@@ -609,7 +772,10 @@ async function main() {
     await scan?.close().catch(() => {});
   }
   if (summaries.length)
-    printTable(summaries, `H2 ${HARNESS_VERSION}${options.smoke ? " SMOKE" : ""}${options.trace ? " TRACE RUN" : ""}  production build, ${options.seconds}s windows`);
+    printTable(
+      summaries,
+      `H2 ${HARNESS_VERSION}${options.smoke ? " SMOKE" : ""}${options.trace ? " TRACE RUN" : ""}  production build, ${options.seconds}s windows`,
+    );
   if (countSummaries.length) {
     // The count pass prints its own few rows: it must not be read as a timing.
     console.log("\nrender-count pass (development + react-scan; counts only)");

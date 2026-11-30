@@ -76,7 +76,12 @@ export function macrotask(): Promise<void> {
   });
 }
 
-export type PrecomputedEvent = { revision: number; baseRevision?: number; kind: "snapshot" | "delta"; json: string };
+export type PrecomputedEvent = {
+  revision: number;
+  baseRevision?: number;
+  kind: "snapshot" | "delta";
+  json: string;
+};
 
 export class FakeNative {
   readonly stats: TransportStats = {
@@ -185,7 +190,11 @@ export class FakeNative {
       case "host_connection_cancel":
         return undefined;
       case "host_connection_request": {
-        const result = await this.rpc(String(args.method), (args.params ?? {}) as Record<string, unknown>, true);
+        const result = await this.rpc(
+          String(args.method),
+          (args.params ?? {}) as Record<string, unknown>,
+          true,
+        );
         return { generation: this.generation, result };
       }
       default:
@@ -256,7 +265,9 @@ export class FakeNative {
         if (params.known === etag) return { unchanged: true, etag };
         return this.timed(() => ({
           etag,
-          sessions: this.clone(this.host.order.map((id) => this.host.summary(this.host.sessions.get(id)!))),
+          sessions: this.clone(
+            this.host.order.map((id) => this.host.summary(this.host.sessions.get(id)!)),
+          ),
         }));
       }
       case "sessions.sync":
@@ -277,9 +288,9 @@ export class FakeNative {
             const session = this.host.sessions.get(entry.sessionId);
             return !!session && session.revision !== entry.revision;
           });
-        const projectDemand = ((params.projects ?? []) as { projectId: string; known?: string }[]).filter(
-          (entry) => entry.projectId === PROJECT_ID,
-        );
+        const projectDemand = (
+          (params.projects ?? []) as { projectId: string; known?: string }[]
+        ).filter((entry) => entry.projectId === PROJECT_ID);
         if (projectDemand.length) this.bump(this.stats.rpc, "machine.changes[projects]");
         const projectsChanged = () =>
           projectDemand.flatMap((entry) => {
@@ -291,12 +302,17 @@ export class FakeNative {
           reset: false,
           sessions: changed().map((entry) => {
             const session = this.host.sessions.get(entry.sessionId)!;
-            return { sessionId: session.id, revision: session.revision, sourceEpoch: session.sourceEpoch };
+            return {
+              sessionId: session.id,
+              revision: session.revision,
+              sourceEpoch: session.sourceEpoch,
+            };
           }),
           projects: this.timed(projectsChanged),
         });
         const wait = Math.min(typeof params.waitMs === "number" ? params.waitMs : 0, 20_000);
-        const projectPending = () => projectDemand.some((entry) => entry.known !== this.host.projectEtag());
+        const projectPending = () =>
+          projectDemand.some((entry) => entry.known !== this.host.projectEtag());
         if (wait > 0 && !changed().length && !projectPending())
           await new Promise<void>((resolve) => {
             const poll: Poll = {
@@ -324,7 +340,13 @@ export class FakeNative {
         return {
           models: {
             claude: [
-              { id: MODEL_ID, harness: "claude", name: "Claude fixture model", nativeId: "render-measure", settings: [] },
+              {
+                id: MODEL_ID,
+                harness: "claude",
+                name: "Claude fixture model",
+                nativeId: "render-measure",
+                settings: [],
+              },
             ],
           },
           errors: {},
@@ -371,7 +393,13 @@ export class FakeNative {
     return { subscriptionId, streamId };
   }
 
-  private envelope(stream: Stream, kind: "snapshot" | "delta", revision: number, baseRevision: number | undefined, dataJson: string) {
+  private envelope(
+    stream: Stream,
+    kind: "snapshot" | "delta",
+    revision: number,
+    baseRevision: number | undefined,
+    dataJson: string,
+  ) {
     stream.sequence++;
     const params =
       `{"subscriptionId":${JSON.stringify(stream.subscriptionId)},"streamId":${JSON.stringify(stream.streamId)},` +
@@ -389,7 +417,9 @@ export class FakeNative {
     if (!session) return;
     const read = this.timed(() => this.host.streamData(stream.key, session, undefined));
     stream.sentRevision = read.revision;
-    this.enqueue(this.envelope(stream, "snapshot", read.revision, undefined, JSON.stringify(read.data)));
+    this.enqueue(
+      this.envelope(stream, "snapshot", read.revision, undefined, JSON.stringify(read.data)),
+    );
   }
 
   /** Sends the event for one Host commit to every stream that watches the session. */
@@ -400,15 +430,37 @@ export class FakeNative {
     for (const stream of this.streams.values()) {
       if (stream.sessionId !== sessionId) continue;
       const recorded = this.precomputed.get(sessionId)?.[commitIndex];
-      if (recorded && recorded.baseRevision === stream.sentRevision && recorded.revision === session.revision) {
+      if (
+        recorded &&
+        recorded.baseRevision === stream.sentRevision &&
+        recorded.revision === session.revision
+      ) {
         stream.sentRevision = recorded.revision;
-        this.enqueue(this.envelope(stream, recorded.kind, recorded.revision, recorded.baseRevision, recorded.json));
+        this.enqueue(
+          this.envelope(
+            stream,
+            recorded.kind,
+            recorded.revision,
+            recorded.baseRevision,
+            recorded.json,
+          ),
+        );
       } else {
         // The renderer held a different baseline than the dry run assumed: compute it now, and say so.
         this.stats.desyncs++;
-        const read = this.timed(() => this.host.streamData(stream.key, session, stream.sentRevision));
+        const read = this.timed(() =>
+          this.host.streamData(stream.key, session, stream.sentRevision),
+        );
         stream.sentRevision = read.revision;
-        this.enqueue(this.envelope(stream, read.kind, read.revision, read.baseRevision, JSON.stringify(read.data)));
+        this.enqueue(
+          this.envelope(
+            stream,
+            read.kind,
+            read.revision,
+            read.baseRevision,
+            JSON.stringify(read.data),
+          ),
+        );
       }
       this.onEmit(sessionId, performance.now());
     }

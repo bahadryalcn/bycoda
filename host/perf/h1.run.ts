@@ -41,12 +41,18 @@ it("h1 benchmark", async () => {
     profiler: options.profile ? new H1Profiler(options.profileDir) : undefined,
     log,
     param: num,
-    seconds: (fallback) => (options.seconds ?? (options.smoke ? Math.min(fallback, 5) : fallback)),
+    seconds: (fallback) => options.seconds ?? (options.smoke ? Math.min(fallback, 5) : fallback),
     smoke: options.smoke,
     sql,
     template: async (sessions, large = []) => {
       const blocks = num("blocksPerSession", options.smoke ? 12 : 40);
-      const template = await buildTemplate(options.root, `${sessions}-${large.join("_")}`, { sessions, blocksPerSession: blocks, large, seed: options.seed, log });
+      const template = await buildTemplate(options.root, `${sessions}-${large.join("_")}`, {
+        sessions,
+        blocksPerSession: blocks,
+        large,
+        seed: options.seed,
+        log,
+      });
       lastTemplateDb = template.dbPath;
       return template;
     },
@@ -59,18 +65,32 @@ it("h1 benchmark", async () => {
   try {
     const repeats = options.repeats ?? def.defaultRepeats;
     for (const variant of def.variants(ctx)) {
-      const out = { name: variant.name, params: variant.params, primary: variant.primary, repeats: [] as RepeatResult[], integrity: undefined as unknown, info: {} as Record<string, unknown> };
+      const out = {
+        name: variant.name,
+        params: variant.params,
+        primary: variant.primary,
+        repeats: [] as RepeatResult[],
+        integrity: undefined as unknown,
+        info: {} as Record<string, unknown>,
+      };
       variantsOut.push(out);
       for (let repeat = 0; repeat < repeats; repeat++) {
-        log(`${variant.name} repeat ${repeat + 1}/${repeats}${repeat === 0 && repeats > 1 ? " (warm-up, dropped)" : ""}`);
+        log(
+          `${variant.name} repeat ${repeat + 1}/${repeats}${repeat === 0 && repeats > 1 ? " (warm-up, dropped)" : ""}`,
+        );
         try {
           const result = await variant.run(ctx, repeat);
-          if (result.info && "profile" in result.info) profiles.push({ variant: variant.name, repeat, ...(result.info.profile as object) });
+          if (result.info && "profile" in result.info)
+            profiles.push({ variant: variant.name, repeat, ...(result.info.profile as object) });
           out.repeats.push(result);
           const integrity = result.integrity;
           if (integrity && !integrity.ok) {
             const previous = out.integrity as { problems: string[] } | undefined;
-            out.integrity = { ok: false, problems: [...(previous?.problems ?? []), ...integrity.problems], checked: integrity.checked };
+            out.integrity = {
+              ok: false,
+              problems: [...(previous?.problems ?? []), ...integrity.problems],
+              checked: integrity.checked,
+            };
           } else if (integrity && !out.integrity) out.integrity = integrity;
         } catch (error) {
           const message = `${variant.name} repeat ${repeat + 1}: ${(error as Error).stack ?? String(error)}`;
@@ -90,15 +110,27 @@ it("h1 benchmark", async () => {
     } catch (error) {
       sqlPlan = { error: String((error as Error).message) };
     }
-  } else if (options.explain) sqlPlan = { note: "this scenario ran no statements on a seeded database that could be explained" };
+  } else if (options.explain)
+    sqlPlan = {
+      note: "this scenario ran no statements on a seeded database that could be explained",
+    };
   mkdirSync(dirname(options.rawOut), { recursive: true });
   writeFileSync(
     options.rawOut,
     JSON.stringify({
       harnessVersion: HARNESS_VERSION,
       failures,
-      parameters: { seed: options.seed, repeats: options.repeats ?? def.defaultRepeats, secondsOption: options.seconds ?? null, params: options.params, smoke: options.smoke },
-      guard: { ...guardReport, note: "spawn and network guard: only git and 127.0.0.1 are allowed" },
+      parameters: {
+        seed: options.seed,
+        repeats: options.repeats ?? def.defaultRepeats,
+        secondsOption: options.seconds ?? null,
+        params: options.params,
+        smoke: options.smoke,
+      },
+      guard: {
+        ...guardReport,
+        note: "spawn and network guard: only git and 127.0.0.1 are allowed",
+      },
       overhead: {
         note: "Per window: one 10 ms event-loop-delay histogram, one GC observer, a 1 s file-size timer and array pushes per database call. Clients run in the Host process: their handler time is reported separately as client.handlerCpuPctOfOneCore.",
       },

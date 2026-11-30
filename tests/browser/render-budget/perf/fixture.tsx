@@ -3,12 +3,23 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Sidebar } from "../../../../src/app/shell/Sidebar";
 import { TitleBar } from "../../../../src/app/shell/TitleBar";
-import { SessionPane, type SessionPaneProps } from "../../../../src/features/sessions/ui/SessionPane";
+import {
+  SessionPane,
+  type SessionPaneProps,
+} from "../../../../src/features/sessions/ui/SessionPane";
 import { ModelSourceContext } from "../../../../src/features/sessions/ui/modelSource";
 import { newSession, type Session } from "../../../../src/features/sessions/model/session";
-import { modelsFor, resolveModel, findModel, setHarnessModels } from "../../../../src/features/sessions/model/models";
+import {
+  modelsFor,
+  resolveModel,
+  findModel,
+  setHarnessModels,
+} from "../../../../src/features/sessions/model/models";
 import { registerHarness } from "../../../../src/integrations/harness/core/registry";
-import { resetSessionsStore, useShellSessions } from "../../../../src/features/sessions/model/sessionsStore";
+import {
+  resetSessionsStore,
+  useShellSessions,
+} from "../../../../src/features/sessions/model/sessionsStore";
 import { languageReady } from "../../../../src/shared/i18n";
 import {
   applyChatBackground,
@@ -229,9 +240,7 @@ function Fixture() {
     if (lastSwitch.current && lastSwitch.current !== key) probe.noteSwitchCommitted();
     lastSwitch.current = key;
   }, [visible]);
-  const busy = new Set(
-    sessions.filter((session) => session.busy).map((session) => session.id),
-  );
+  const busy = new Set(sessions.filter((session) => session.busy).map((session) => session.id));
   const activeId = `perf-session-${visible[0] ?? 0}`;
   const grid = config.layout === "grid";
   return (
@@ -377,7 +386,9 @@ applyEffects();
 void languageReady.then(() => {
   marks.mount = performance.now();
   createRoot(document.getElementById("root")!).render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
       <Fixture />
     </QueryClientProvider>,
   );

@@ -21,7 +21,12 @@ export type ProxyStats = {
  * direction, like a slow remote link. It copies bytes and never looks at them.
  */
 export class DelayProxy {
-  readonly stats: ProxyStats = { connections: 0, bytesToHost: 0, bytesFromHost: 0, maxBacklogMs: 0 };
+  readonly stats: ProxyStats = {
+    connections: 0,
+    bytesToHost: 0,
+    bytesFromHost: 0,
+    maxBacklogMs: 0,
+  };
   private readonly server: Server;
   private readonly sockets = new Set<Socket>();
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();

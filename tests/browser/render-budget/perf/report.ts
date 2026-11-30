@@ -34,14 +34,32 @@ export function median(values: number[]): number | null {
 export function summarize(values: number[]): Summary {
   const mid = median(values);
   if (mid === null)
-    return { n: 0, median: null, min: null, max: null, range: null, rangePercentOfMedian: null, noisy: false, values };
+    return {
+      n: 0,
+      median: null,
+      min: null,
+      max: null,
+      range: null,
+      rangePercentOfMedian: null,
+      noisy: false,
+      values,
+    };
   const min = Math.min(...values);
   const max = Math.max(...values);
   const range = max - min;
   const percent = mid !== 0 ? (100 * range) / Math.abs(mid) : range === 0 ? 0 : null;
   // Noisy: the range is more than 15 % of the median (any spread around a median of zero counts).
   const noisy = mid !== 0 ? range > 0.15 * Math.abs(mid) : range > 0;
-  return { n: values.length, median: mid, min, max, range, rangePercentOfMedian: percent, noisy, values };
+  return {
+    n: values.length,
+    median: mid,
+    min,
+    max,
+    range,
+    rangePercentOfMedian: percent,
+    noisy,
+    values,
+  };
 }
 
 export function aggregate(repeats: Repeat[]) {
@@ -54,7 +72,10 @@ export function aggregate(repeats: Repeat[]) {
       .map((repeat) => repeat.values[name])
       .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
     const reason = repeats.find((repeat) => repeat.nullReasons[name])?.nullReasons[name];
-    metrics[name] = { ...summarize(values), ...(values.length === 0 && reason ? { nullReason: reason } : {}) };
+    metrics[name] = {
+      ...summarize(values),
+      ...(values.length === 0 && reason ? { nullReason: reason } : {}),
+    };
   }
   return { countedRepeats: counted.length, metrics };
 }
@@ -75,7 +96,11 @@ const KEY_ROWS: [string, string][] = [
 ];
 
 const cell = (value: number | null | undefined, digits = 1) =>
-  value === null || value === undefined ? "-" : Number.isInteger(value) ? String(value) : value.toFixed(digits);
+  value === null || value === undefined
+    ? "-"
+    : Number.isInteger(value)
+      ? String(value)
+      : value.toFixed(digits);
 
 /** A short table: one line per scenario, medians with a `*` for noisy and `!` for an invalid run. */
 export function printTable(
@@ -97,8 +122,11 @@ export function printTable(
       return `${cell(summary?.median)}${summary?.noisy ? "*" : ""}`;
     }),
   ]);
-  const widths = header.map((title, index) => Math.max(title.length, ...lines.map((line) => line[index]!.length)));
-  const format = (line: string[]) => line.map((value, index) => value.padEnd(widths[index]!)).join("  ");
+  const widths = header.map((title, index) =>
+    Math.max(title.length, ...lines.map((line) => line[index]!.length)),
+  );
+  const format = (line: string[]) =>
+    line.map((value, index) => value.padEnd(widths[index]!)).join("  ");
   console.log(`\n${heading}`);
   console.log(format(header));
   for (const line of lines) console.log(format(line));
