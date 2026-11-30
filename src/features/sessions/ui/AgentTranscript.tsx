@@ -2486,21 +2486,17 @@ function UserMessageBlock({
   const deliveryDescription =
     delivery === "pending"
       ? t("This follow-up is still being delivered. Wait before retrying or removing it.")
-      : delivery === "undelivered"
-        ? t("This follow-up was not delivered. Retry when the active turn finishes.")
-        : delivery === "uncertain"
-          ? t(
-              "This follow-up may already have been delivered. Inspect the conversation before retrying.",
-            )
-          : undefined;
+      : delivery === "uncertain"
+        ? t(
+            "This follow-up may already have been delivered. Inspect the conversation before retrying.",
+          )
+        : undefined;
   const deliveryLabel =
     delivery === "pending"
       ? t("Sending…")
-      : delivery === "undelivered"
-        ? t("Not delivered")
-        : delivery === "uncertain"
-          ? t("May have been delivered")
-          : t("Draft");
+      : delivery === "uncertain"
+        ? t("May have been delivered")
+        : t("Draft");
   const heldActionTitle =
     delivery === "pending"
       ? deliveryDescription

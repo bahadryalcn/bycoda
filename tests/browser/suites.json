@@ -1700,7 +1700,7 @@
     {
       "id": "s31-outbox-storage",
       "config": "tests/browser/sessions/playwright.s31-outbox-storage.config.ts",
-      "files": ["s31-outbox-storage.spec.ts", "s31-session-bindings.spec.ts"],
+      "files": ["s31-outbox-storage.spec.ts"],
       "fixture": {
         "config": "tests/browser/sessions/vite.s31-outbox-storage.config.ts",
         "mode": "preview",
@@ -1710,7 +1710,7 @@
         {
           "name": "chromium",
           "browser": "chromium",
-          "files": ["s31-outbox-storage.spec.ts", "s31-session-bindings.spec.ts"]
+          "files": ["s31-outbox-storage.spec.ts"]
         }
       ]
     },

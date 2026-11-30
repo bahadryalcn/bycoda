@@ -5657,8 +5657,6 @@
   "Another computer is running this conversation. The message remains queued; the queue is unchanged.": "Otro equipo está ejecutando esta conversación. El mensaje sigue en cola; la cola no ha cambiado.",
   "The conversation is busy elsewhere. The message remains queued and sends when it is free.": "La conversación está ocupada en otro lugar. El mensaje sigue en cola y se envía cuando quede libre.",
   "The provider confirmed delivery. The message was removed from the queue.": "El proveedor confirmó la entrega. El mensaje se quitó de la cola.",
-  "The follow-up could not be saved to the queue: {p0}": "No se pudo guardar el mensaje de seguimiento en la cola: {p0}",
-  "The follow-up could not be saved to the queue. It is shown above.": "No se pudo guardar el mensaje de seguimiento en la cola. Se muestra arriba.",
   "Discarded. The message was not sent.": "Descartado. El mensaje no se envió.",
   "Marked as delivered. The message was not sent again.": "Marcado como entregado. El mensaje no se volvió a enviar.",
   "Queue held: delivery is not confirmed": "Cola retenida: la entrega no está confirmada",
@@ -6927,7 +6925,6 @@
   "Copy Claude Code example": "Copiar ejemplo de Claude Code",
   "Copy Codex example": "Copiar ejemplo de Codex",
   "This follow-up is still being delivered. Wait before retrying or removing it.": "Este seguimiento aún se está entregando. Espera antes de reintentarlo o quitarlo.",
-  "This follow-up was not delivered. Retry when the active turn finishes.": "Este seguimiento no se entregó. Reinténtalo cuando termine el turno activo.",
   "This follow-up may already have been delivered. Inspect the conversation before retrying.": "Es posible que este seguimiento ya se haya entregado. Revisa la conversación antes de reintentarlo.",
   "Wait for the active turn to finish before retrying or removing this follow-up.": "Espera a que termine el turno activo antes de reintentar o quitar este seguimiento.",
   "Could not load queued messages. Sending is held until the saved queue can be read.": "No se pudieron cargar los mensajes en cola. El envío queda en pausa hasta que se pueda leer la cola guardada.",
@@ -15392,5 +15389,6 @@
   "Panel and menu blur": "Desenfoque de paneles y menús",
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Desenfoque esmerilado detrás de menús, ventanas emergentes, diálogos y paneles flotantes. Con 0 se muestran opacos.",
   "The workspace is switching. Send again in a moment.": "El espacio de trabajo está cambiando. Vuelve a enviar en un momento.",
-  "Refresh this note before linking it.": "Actualiza esta nota antes de vincularla."
+  "Refresh this note before linking it.": "Actualiza esta nota antes de vincularla.",
+  "Steers when ready": "Dirige en cuanto sea posible"
 }

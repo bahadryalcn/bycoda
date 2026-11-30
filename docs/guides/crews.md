@@ -457,7 +457,9 @@ keep their original command identity when delivery must be reconciled.
 
 Interrupted work is retained. Unknown runtime outcomes are not completed work;
 inspect the authoritative run before retrying. A missing coordinator pauses its
-crew without blocking unrelated crews. A missing host shows an update/connection
+crew without blocking unrelated crews. So does a coordinator you stopped, or whose
+turn a restart cut short: later assignment results and requests never start it again.
+They wait, with none lost or sent twice, until you press **Resume**. A missing host shows an update/connection
 error. Older hosts hide unsupported delete/group controls instead of pretending
 they succeeded.
 

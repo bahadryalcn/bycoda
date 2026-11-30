@@ -89,3 +89,11 @@ Owner decision K4, 2026-11-28, work hub plan, source: owner chat (translated):
 > Crews is a separate tool, only team definitions (Teams, Members); the Work tab goes.
 
 Recorded decision: the Crews page has Teams and Members. Crew work is listed on the Work board (Source: Crew, Team filter, `openWorkBoardAt`); a run request opens the crew work dialog (`CrewManagementDialog`) over the page.
+
+## A stopped lead is never restarted by a crew event
+
+Owner decision, 2026-11-30, Stop behavior, source: owner chat (translated):
+
+> Manage it the way another coding tool does.
+
+Recorded decision: a lead the owner stopped (an idle session whose last turn is stopped), or whose turn a restart cut short, pauses its run like an interrupted one, using the shared `isStoppedConversation` rule. Member results and requests then wait without starting a turn; Resume, with its pending delivery, continues. `list` has only status metadata, so the next tick, which reads the lead anyway, applies the full rule.

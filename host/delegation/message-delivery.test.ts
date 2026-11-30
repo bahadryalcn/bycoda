@@ -22,6 +22,9 @@ afterEach(async () => {
 
 function fixture() {
   const command = vi.fn(async (_command: unknown) => ({}));
+  const commandDelivery = vi.fn(
+    async (..._args: unknown[]) => "delivered" as "delivered" | "not_delivered" | "unknown",
+  );
   const enqueueParent = vi.fn(async () => {});
   const continueChild = vi.fn(async () => "started" as const);
   const session = vi.fn(async () => ({
@@ -30,7 +33,7 @@ function fixture() {
     session: { blocks: [] },
   }));
   const deps = {
-    engine: { store: { session }, command },
+    engine: { store: { session }, command, commandDelivery },
     enqueueParent,
   } as unknown as DelegationDependencies;
   const message = {
@@ -42,6 +45,7 @@ function fixture() {
   } as AgentDelivery;
   return {
     command,
+    commandDelivery,
     enqueueParent,
     continueChild,
     session,
@@ -60,6 +64,50 @@ it("steers the captured running turn without replacing its task", async () => {
     runId: "turn-a",
     text: "Question",
   });
+  expect(f.continueChild).not.toHaveBeenCalled();
+});
+
+it("answers steered only after the Host delivered the steer, and waits for that answer", async () => {
+  const f = fixture();
+  expect(await f.deliver(f.message)).toBe("steered");
+  expect(f.commandDelivery).toHaveBeenCalledWith(
+    "child",
+    "turn-a",
+    "message-id",
+    true,
+    expect.any(AbortSignal),
+  );
+});
+
+it("falls back to waiting when an auto steer was certainly not delivered", async () => {
+  const f = fixture();
+  f.commandDelivery.mockResolvedValue("not_delivered");
+  expect(await f.deliver(f.message)).toBe("waiting");
+  // A parent that runs its own turn gets the message in its queue instead.
+  expect(await f.deliver({ ...f.message, target: undefined })).toBe("queued");
+  expect(f.enqueueParent).toHaveBeenCalledOnce();
+  expect(f.continueChild).not.toHaveBeenCalled();
+});
+
+it("reports a steer-mode message that was not delivered as not offered", async () => {
+  const f = fixture();
+  f.commandDelivery.mockResolvedValue("not_delivered");
+  const error = await f.deliver({ ...f.message, mode: "steer" }).catch((reason: unknown) => reason);
+  expect(error).toBeInstanceOf(Error);
+  expect(error).toMatchObject({ notOffered: true });
+  expect((error as Error).message).toMatch(/not delivered|ended/i);
+  expect(f.enqueueParent).not.toHaveBeenCalled();
+});
+
+it("leaves an unknown steer unknown and never sends it again", async () => {
+  const f = fixture();
+  f.commandDelivery.mockResolvedValue("unknown");
+  for (const mode of ["auto", "steer"] as const) {
+    const error = await f.deliver({ ...f.message, mode }).catch((reason: unknown) => reason);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toMatchObject({ notOffered: true });
+  }
+  expect(f.enqueueParent).not.toHaveBeenCalled();
   expect(f.continueChild).not.toHaveBeenCalled();
 });
 

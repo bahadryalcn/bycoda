@@ -5,6 +5,7 @@ import {
   automaticSubagentEmptyReason,
 } from "../../src/shared/model/automaticSubagents";
 import { createHash, randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import type {
   HostModelCatalog,
   HostSession,
@@ -47,7 +48,9 @@ import {
   type SessionRunEngine,
   type SessionRunState,
 } from "../sessions/sessionRuns";
+import { isStoppedConversation } from "../sessions/queue-ready";
 import { lastTurnReply } from "../sessions/turn-reply";
+import type { HostEngine } from "../engine";
 import type { HostStore } from "../store";
 import { DelegationStore, type DelegationRecord } from "./store";
 import { advisorBrief, subagentBrief, replyBrief } from "./prompts";
@@ -71,7 +74,7 @@ import { limitedDelegates, usageLimitMessage, type DelegationQuota } from "./usa
 export type DelegationCatalog = HostModelCatalog & { disabledProviders?: readonly string[] };
 
 export type DelegationDependencies = {
-  engine: SessionRunEngine & { store: HostStore };
+  engine: SessionRunEngine & Pick<HostEngine, "commandDelivery"> & { store: HostStore };
   /** Folder that holds Host feature state. */
   directory: string;
   featureSession: (
@@ -206,6 +209,11 @@ export class ConversationDelegation {
         record.finishedAt !== undefined
       )
         continue;
+      // A stopped or interrupted parent starts nothing on its own; the owner's next turn does.
+      const parent = await this.deps.engine.store
+        .session(record.parentSessionId)
+        .catch(() => undefined);
+      if (parent && isStoppedConversation(parent.status, parent.session)) continue;
       const failure = this.resumeFailures.get(record.runId);
       if (failure && failure.retryAt > now) {
         next = Math.min(next ?? Infinity, failure.retryAt - now);
@@ -290,17 +298,11 @@ export class ConversationDelegation {
   }
 
   /**
-   * Stops every running child of a parent that was cancelled or deleted. With
-   * `keepNotifying`, children that report back to the parent (`notifyOnCompletion`)
-   * are background work and keep running, as the agents tool promises.
+   * Stops every running child of a parent that was stopped or deleted, background ones that
+   * report back included, and closes their notices: a result of theirs never wakes the parent.
    */
-  async cancelChildren(
-    parentSessionId: string,
-    options: { keepNotifying?: boolean } = {},
-  ): Promise<void> {
-    const stopped = (record: DelegationRecord) =>
-      record.parentSessionId === parentSessionId &&
-      !(options.keepNotifying && record.notifyOnCompletion);
+  async cancelChildren(parentSessionId: string): Promise<void> {
+    const stopped = (record: DelegationRecord) => record.parentSessionId === parentSessionId;
     for (const record of await this.store.list())
       if (stopped(record)) await this.store.patch(record.runId, { communicationClosed: true });
     const records = (await this.refresh((await this.store.list()).filter(stopped))).filter(
@@ -1064,14 +1066,27 @@ export class ConversationDelegation {
       }
       const remaining = seconds * 1000 - elapsedSince(started);
       if (statuses.every((status) => status.status !== "running") || remaining <= 0) break;
-      await changes.wait(Date.now() + remaining, () => false, changes.version);
+      const sinceRead = elapsedSince(readAt);
+      if (changes.version !== readVersion) {
+        // A change is already known, so only the throttle stands before the next read: sleep
+        // exactly that long. More changes meanwhile would not move the read, so they do not wake it.
+        await delay(Math.max(0, Math.min(remaining, WAIT_CHANGE_RECHECK_MS - sinceRead)));
+      } else {
+        // Nothing new: the next change, or the safety recheck, ends the sleep.
+        const sleepMs = Math.min(remaining, WAIT_SAFETY_RECHECK_MS - sinceRead);
+        await changes.wait(Date.now() + sleepMs, () => false, readVersion);
+      }
     }
     const runs = await Promise.all(records.map((record) => this.describe(record, locate)));
     return args.runIds === undefined ? runs[0] : { runs };
   }
 
   private async cancel(args: Record<string, unknown>, caller: AgentsCaller, locate: Locate) {
-    const record = await this.follow(await this.owned(args.runId, caller));
+    const owned = await this.owned(args.runId, caller);
+    // The parent chose to cancel this one: its end is not news that wakes the parent.
+    if (owned.notifyOnCompletion)
+      await this.store.patch(owned.runId, { notifyOnCompletion: false });
+    const record = await this.follow(owned);
     if (!record.childSessionId) {
       await this.cancelPending(record);
       return await this.describe((await this.store.find(record.runId))!, locate);

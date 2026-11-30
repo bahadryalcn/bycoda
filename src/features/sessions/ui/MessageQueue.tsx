@@ -120,6 +120,7 @@ export function MessageQueue({
   sessionId,
   parentSessionId,
   messages: queued,
+  steeringIds,
   status,
   onDelete,
   canAttach,
@@ -381,10 +382,13 @@ export function MessageQueue({
   const busyReason = queueClosed
     ? t("Unavailable while the session checkpoint is prepared")
     : sendingReason;
+  // The Host sends these rows itself: they can be edited, reordered and removed, never sent here.
+  const steering = (message: QueuedMessage) => steeringIds?.includes(message.id) ?? false;
   const canSend = (message: QueuedMessage) =>
     canSendQueueMessage(message, {
       blocked:
         queueClosed ||
+        steering(message) ||
         !!pendingAction ||
         pendingDelivery ||
         (delivery?.messageId === message.id && delivery.stage === "unknown") ||
@@ -757,6 +761,17 @@ export function MessageQueue({
                       {label}
                     </Text>
                   </OverflowTooltip>
+                  {steering(message) ? (
+                    <Text
+                      size="micro"
+                      tone="secondary"
+                      className="flex min-w-0 items-center gap-1"
+                      data-queue-steering={message.id}
+                    >
+                      <span className="composer-steer-icon icon-sm" aria-hidden="true" />
+                      {t("Steers when ready")}
+                    </Text>
+                  ) : null}
                   {attachmentGone ? (
                     <Text
                       size="inherit"
@@ -811,7 +826,7 @@ export function MessageQueue({
                         heldByOtherWindow
                       }
                     />
-                  ) : remote ? null : (
+                  ) : remote || steering(message) ? null : (
                     // A worded action: the row's one way to send now reads as such, not as an arrow.
                     <Button
                       size="sm"

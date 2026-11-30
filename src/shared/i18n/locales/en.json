@@ -1400,7 +1400,6 @@
   "Draft": "Draft",
   "Not delivered": "Not delivered",
   "This follow-up is still being delivered. Wait before retrying or removing it.": "This follow-up is still being delivered. Wait before retrying or removing it.",
-  "This follow-up was not delivered. Retry when the active turn finishes.": "This follow-up was not delivered. Retry when the active turn finishes.",
   "This follow-up may already have been delivered. Inspect the conversation before retrying.": "This follow-up may already have been delivered. Inspect the conversation before retrying.",
   "Wait for the active turn to finish before retrying or removing this follow-up.": "Wait for the active turn to finish before retrying or removing this follow-up.",
   "Could not load queued messages. Sending is held until the saved queue can be read.": "Could not load queued messages. Sending is held until the saved queue can be read.",
@@ -6427,8 +6426,6 @@
   "Another computer is running this conversation. The message remains queued; the queue is unchanged.": "Another computer is running this conversation. The message remains queued; the queue is unchanged.",
   "The conversation is busy elsewhere. The message remains queued and sends when it is free.": "The conversation is busy elsewhere. The message remains queued and sends when it is free.",
   "The provider confirmed delivery. The message was removed from the queue.": "The provider confirmed delivery. The message was removed from the queue.",
-  "The follow-up could not be saved to the queue: {p0}": "The follow-up could not be saved to the queue: {p0}",
-  "The follow-up could not be saved to the queue. It is shown above.": "The follow-up could not be saved to the queue. It is shown above.",
   "Discarded. The message was not sent.": "Discarded. The message was not sent.",
   "Queue held: delivery is not confirmed": "Queue held: delivery is not confirmed",
   "Queue paused: the last message was not accepted": "Queue paused: the last message was not accepted",
@@ -15392,5 +15389,6 @@
   "Decorative animations are off.": "Decorative animations are off.",
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.",
   "The workspace is switching. Send again in a moment.": "The workspace is switching. Send again in a moment.",
-  "Refresh this note before linking it.": "Refresh this note before linking it."
+  "Refresh this note before linking it.": "Refresh this note before linking it.",
+  "Steers when ready": "Steers when ready"
 }

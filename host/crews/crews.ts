@@ -21,6 +21,7 @@ import type { HostEngine } from "../engine";
 import type { HostStore } from "../store";
 import type { HostTasks } from "../tasks/tasks";
 import { RequestAuthorizationError } from "../store-db";
+import { isStoppedConversation } from "../sessions/queue-ready";
 import { prepareSavedAgent, withCrewTools } from "./crew-identity";
 import { crewToolCatalog } from "./crew-tools";
 import { listActiveCrewMembers } from "./crew-active";
@@ -83,6 +84,9 @@ const message = (value: unknown, max = 12000): string => {
     throw new Error("Provide bounded crew text");
   return value.trim();
 };
+/** The native-session port omits the transcript, so only a Host-read lead can show an owner Stop. */
+const hasTranscript = (session: object): session is Parameters<typeof isStoppedConversation>[1] =>
+  Array.isArray((session as { blocks?: unknown }).blocks);
 /** Crew ownership extends the existing host task scheduler; it never launches workers itself. */
 
 export class HostCrews {
@@ -1741,7 +1745,11 @@ export class HostCrews {
       ]);
     });
   }
-  /** Read-time truth: a lost or externally stopped coordinator never reads as Active. Never throws. */
+  /**
+   * Read-time truth: a lost or externally stopped coordinator never reads as Active. Never throws.
+   * It only has the status metadata (a list must not read every lead's transcript), so an owner Stop
+   * that settled as idle is caught by the next `tickOwned`, which reads the lead anyway.
+   */
   private async reconcileCoordinator(run: CrewRun, status: string | undefined): Promise<CrewRun> {
     if (run.status !== "active" || !run.coordinatorSessionId) return run;
     let reason: string | undefined;
@@ -1793,8 +1801,13 @@ export class HostCrews {
           continue;
         }
         if (lead.status === "running") continue;
-        if (lead.status === "interrupted" && !run.pendingDelivery) {
-          // Stopped outside Crews: the run cannot keep reporting Active with a dead coordinator.
+        if (
+          (lead.status === "interrupted" ||
+            (hasTranscript(lead.session) && isStoppedConversation(lead.status, lead.session))) &&
+          !run.pendingDelivery
+        ) {
+          // Stopped outside Crews (an owner Stop settles the lead as idle with a stopped turn): the
+          // run cannot keep reporting Active with a dead coordinator, and an event never restarts it.
           await this.pauseCoordinator(run, COORDINATOR_STOPPED);
           continue;
         }

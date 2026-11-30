@@ -127,6 +127,19 @@ function continues(host: readonly Block[], desktop: readonly Block[]): boolean {
   );
 }
 
+/**
+ * Follow-up marks written by 0.7.32: a refused (`undelivered`) or never written (`pending`)
+ * follow-up is now a plain draft, the way the owner left it; only `uncertain` stays marked.
+ */
+function withoutLegacyFollowUpMarks(blocks: Block[]): Block[] {
+  return blocks.map((block) => {
+    const mark = block.followUpDelivery as string | undefined;
+    if (mark !== "undelivered" && mark !== "pending") return block;
+    const { followUpDelivery: _legacy, ...plain } = block;
+    return plain;
+  });
+}
+
 const yieldToEventLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 /**
@@ -134,7 +147,7 @@ const yieldToEventLoop = () => new Promise<void>((resolve) => setImmediate(resol
  * Host copy only with a newer desktop copy that continues it. An older desktop copy never wins,
  * even with more blocks: the Host may have rewound the conversation. It is reported as diverged
  * so nothing is dropped unnoticed. Blocks are already in the Host
- * transcript format (the Host has always adopted them verbatim), so nothing is converted.
+ * transcript format (the Host has always adopted them verbatim), so only the follow-up marks of 0.7.32 are converted.
  * Each session is its own transaction: a failure costs that session only, and a rerun skips
  * what is already imported.
  */
@@ -211,13 +224,14 @@ export async function importDesktopSessions(input: {
         continue;
       }
       const row = db.prepare(rowSql).get(id) as Row | undefined;
-      const blocks = row ? (parseJson(row.blocks_json) as Block[] | undefined) : undefined;
-      if (!row || !Array.isArray(blocks)) {
+      const parsed = row ? (parseJson(row.blocks_json) as Block[] | undefined) : undefined;
+      if (!row || !Array.isArray(parsed)) {
         log(`desktop transcript ${id} is unreadable; not imported`);
         counts.failed++;
         counts.failedIds.push(id);
         continue;
       }
+      const blocks = withoutLegacyFollowUpMarks(parsed);
       const session = sessionFromRow(row, blocks);
       const tail = blocks.slice(-2);
       const interrupted = !isOwnerStoppedTurn(tail) && isTurnInterruptionNotice(tail.at(-1));

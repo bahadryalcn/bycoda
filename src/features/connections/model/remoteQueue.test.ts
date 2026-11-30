@@ -132,11 +132,20 @@ describe("queue transitions", () => {
       queuedMessages: undefined,
       queueStatus: undefined,
       editingQueuedMessageId: undefined,
+      queuedSteerIds: undefined,
     });
     const fields = queueSessionFields(setRemoteEditing(queueOf("a"), "a"));
     expect(fields.queuedMessages).toHaveLength(1);
     expect(fields.queueStatus).toBe("active");
     expect(fields.editingQueuedMessageId).toBe("a");
+  });
+
+  it("lists only the queued rows the Host steers when ready", () => {
+    const queue = { ...queueOf("a", "b"), steerWhenReady: { b: "run-1", gone: "run-1" } };
+    expect(queueSessionFields(queue).queuedSteerIds).toEqual(["b"]);
+    expect(queueSessionFields({ ...queue, steerWhenReady: undefined }).queuedSteerIds).toBe(
+      undefined,
+    );
   });
 });
 

@@ -35,8 +35,7 @@ export function UserDraftFooter({
   const heldReason = deliveryActive
     ? (heldActionTitle ?? t("Wait for the current action to finish."))
     : undefined;
-  const tone =
-    delivery === "undelivered" ? "danger" : delivery === "uncertain" ? "warning" : "neutral";
+  const tone = delivery === "uncertain" ? "warning" : "neutral";
   return (
     <div className="flex flex-wrap items-center justify-end gap-1.5">
       <Tooltip label={deliveryDescription} asChild>
@@ -91,7 +90,7 @@ export function UserDraftFooter({
           {t("Send draft")}
         </Button>
       </span>
-      {delivery === "undelivered" || delivery === "uncertain" ? (
+      {delivery === "uncertain" ? (
         <Text as="span" size="caption" tone="secondary" className="basis-full text-end font-sans">
           {deliveryDescription}
         </Text>

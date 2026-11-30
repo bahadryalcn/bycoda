@@ -486,6 +486,35 @@ it("tells the parent once about a background launch the Host closed before it st
   expect(f.deliver).toHaveBeenCalledOnce();
 });
 
+it("still wakes a parent for a child stopped alone, but never for one the parent cancelled", async () => {
+  const f = await fixture();
+  f.result.mockImplementation(async (record) => ({
+    status: record.status === "cancelled" ? "cancelled" : "running",
+    result: "",
+  }));
+  // The owner stopped only this child: its session ended, its record stayed open.
+  await f.records.patch("a", {
+    notifyOnCompletion: true,
+    childRunId: "turn-a",
+    status: "cancelled",
+  });
+  // The parent cancelled this one through agents.cancel, which switches its notice off.
+  await f.records.patch("b", {
+    notifyOnCompletion: false,
+    childRunId: "turn-b",
+    status: "cancelled",
+  });
+  await f.communication.tick();
+  expect(f.deliver).toHaveBeenCalledOnce();
+  expect(f.deliver).toHaveBeenCalledWith(
+    expect.objectContaining({
+      targetSessionId: "parent",
+      notice: { kind: "delegation", runId: "a", title: "a", reason: "completion" },
+      text: expect.stringContaining("status cancelled"),
+    }),
+  );
+});
+
 it("leaves a completion undecided when its result cannot be read, and reports not-offered failures as failed", async () => {
   const f = await fixture();
   await f.records.patch("a", { notifyOnCompletion: true, childRunId: "turn-a" });

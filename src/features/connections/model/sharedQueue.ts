@@ -46,6 +46,12 @@ export type SharedQueue = RemoteQueue & {
   };
   /** Why the host holds a paused queue ("stopped" after a Stop, else a provider error). */
   holdReason?: string;
+  /**
+   * Read-only: queued rows that steer the running turn as soon as it can take them, by row id
+   * to the run that was running when the steer was accepted. Only the host writes it; a row
+   * that is not listed here is an ordinary queued message.
+   */
+  steerWhenReady?: Record<string, string>;
   /** Wire only: the host understands leases (an older host sends `consumer`). */
   leased?: true;
   /** Wire only: the host clock when this was read, to judge `drain.expiresAt`. */

@@ -661,7 +661,7 @@ it("writes the batch of a turn still held by recovery when the Host shuts down",
   ).toBe(true);
 });
 
-it("keeps notifying children running when the owner stops a turn", async () => {
+it("stops every child, notifying ones too, when the owner stops a turn", async () => {
   const f = await fixture();
   const receipt = await f.send();
   const stopped = vi.fn(async () => {});
@@ -673,5 +673,5 @@ it("keeps notifying children running when the owner stops a turn", async () => {
     runId: receipt.runId,
   });
   await vi.waitFor(() => expect(stopped).toHaveBeenCalledOnce());
-  expect(stopped).toHaveBeenCalledWith(f.id, { keepNotifying: true });
+  expect(stopped).toHaveBeenCalledWith(f.id);
 });

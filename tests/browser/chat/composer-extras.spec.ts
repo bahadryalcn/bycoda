@@ -35,6 +35,26 @@ for (const theme of ["light", "dark"]) {
       }
     });
 
+    test(`queue shows a waiting steer as a queued row ${theme} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.addInitScript(() => localStorage.setItem("bycoda.language", "en"));
+      await page.goto(
+        `/tests/browser/chat/composer-extras.html?chat-layout&queue-state=steering&theme=${theme}`,
+      );
+      const queue = page.locator("[data-message-queue-card]");
+      const waiting = queue.locator("[data-queue-steering='queued']");
+      await expect(waiting).toHaveText("Steers when ready");
+      await expect(waiting).toBeVisible();
+      // Only the ordinary row offers Steer; the waiting one can still be edited and removed.
+      await expect(queue.getByRole("button", { name: "Steer", exact: true })).toHaveCount(1);
+      await expect(queue.getByRole("button", { name: "Edit queued message" })).toHaveCount(2);
+      await expect(queue.getByRole("button", { name: "Remove queued message" })).toHaveCount(2);
+      expect(await queue.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+        true,
+      );
+    });
+
     test(`queued send details ${theme} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
       await page.emulateMedia({ reducedMotion: "reduce" });

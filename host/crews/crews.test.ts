@@ -1488,3 +1488,98 @@ describe("host crews resume after external coordinator loss", () => {
     );
   });
 });
+describe("host crews owner Stop of the lead", () => {
+  // The Host settles an owner Stop as an idle session whose last block is the stop notice.
+  const stopLead = async (f: Awaited<ReturnType<typeof setup>>) => {
+    const lead = await f.store.session("lead-session");
+    lead.status = "idle";
+    lead.session.blocks = [
+      { role: "system", text: "Stopped by you.", notice: "interrupt" },
+    ] as unknown as typeof lead.session.blocks;
+    return lead;
+  };
+  const ownerMessage = (lead: Awaited<ReturnType<typeof stopLead>>) => {
+    lead.session.blocks = [
+      ...lead.session.blocks,
+      { role: "user", text: "Carry on" },
+    ] as unknown as typeof lead.session.blocks;
+  };
+  const sends = (f: Awaited<ReturnType<typeof setup>>) =>
+    (f.engine.command.mock.calls as unknown as Array<[{ type: string; text?: string }]>)
+      .map(([input]) => input)
+      .filter((input) => input.type === "send");
+  const memberEvent = async (f: Awaited<ReturnType<typeof setup>>, kind: "review" | "request") => {
+    if (kind === "request") {
+      await f.service.call(
+        "crews.request",
+        { runId: "run", requestId: "ask", text: "Need a decision" },
+        f.project.id,
+      );
+      return;
+    }
+    await f.assign();
+    f.rows[0]!.status = "review";
+    f.rows[0]!.updatedAt = 5;
+  };
+  it.each(["review", "request"] as const)(
+    "does not start a stopped lead again for a member %s",
+    async (kind) => {
+      const f = await setup();
+      await f.start();
+      await stopLead(f);
+      await memberEvent(f, kind);
+      f.engine.command.mockClear();
+      await f.service.tick();
+      expect(sends(f)).toHaveLength(0);
+      const run = (await f.service.list(f.project.id)).runs[0];
+      expect(run.status).toBe("paused");
+      expect(run.error).toContain("stopped outside Crews");
+    },
+  );
+  it("delivers the held events once after the owner resumes the run", async () => {
+    const f = await setup();
+    await f.start();
+    const lead = await stopLead(f);
+    await memberEvent(f, "review");
+    await f.service.tick();
+    f.engine.command.mockClear();
+    ownerMessage(lead);
+    await f.service.call("crews.resume", { runId: "run" }, f.project.id);
+    await f.service.tick();
+    await f.service.tick();
+    await f.service.tick();
+    const texts = sends(f).map((input) => input.text ?? "");
+    expect(texts).toHaveLength(2);
+    expect(texts[0]).toContain("Resume crew work");
+    expect(texts.filter((text) => text.includes("Feature: review"))).toHaveLength(1);
+  });
+  it("delivers events that arrive after the owner messages the lead before the next tick", async () => {
+    const f = await setup();
+    await f.start();
+    const lead = await stopLead(f);
+    await memberEvent(f, "review");
+    ownerMessage(lead);
+    f.engine.command.mockClear();
+    await f.service.tick();
+    await f.service.tick();
+    const texts = sends(f).map((input) => input.text ?? "");
+    expect(texts).toHaveLength(1);
+    expect(texts[0]).toContain("Feature: review");
+    expect((await f.service.list(f.project.id)).runs[0].status).toBe("active");
+  });
+  it("still delivers a pending delivery to a stopped lead", async () => {
+    const f = await setup();
+    await f.start();
+    await memberEvent(f, "request");
+    f.interruptAcceptance("Unknown delivery");
+    await f.service.tick();
+    await stopLead(f);
+    expect((await readCrewRun(f.store, "run"))!.pendingDelivery).toBeDefined();
+    f.reconcileAcknowledgement();
+    await f.service.tick();
+    const run = (await readCrewRun(f.store, "run"))!;
+    expect(run.status).toBe("active");
+    expect(run.pendingDelivery).toBeUndefined();
+    expect(run.notifications).toEqual({ "request:ask": "sent" });
+  });
+});

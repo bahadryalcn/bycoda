@@ -239,3 +239,11 @@ device's last choice, then the machine's first provider; effort, extras and acce
 from the machine's layers. A choice made in the draft wins. Device preferences (last choice,
 favorites, picker layout) stay on the device. Settings saves a remote project's defaults to its
 machine and reads them back. Hosts without the capability keep device-local behavior.
+
+## Stop and wake-ups work like another coding tool
+
+Owner decision, 2026-11-30, Stop on a parent and when a child's result wakes it, source: owner chat after reading another coding tool's orchestrator:
+
+> another coding tool nasıl yönetiyorsa öyle yönet sende
+
+Recorded decision: Stop on a parent stops all its children, background (`notifyOnCompletion`) ones included, closes their notices, discards the delegation notices still queued and holds the rest of its queue; a late result never starts the parent. A child the parent cancelled itself (`agents.cancel`) does not wake it. Stopping only a child still wakes a parent that was not stopped. A stopped conversation, or one a Host restart interrupted, takes no subagent report (a delegation notice or an `agent_message_` row) and starts no queued launch: they wait and go out after the owner's next message, also when the parent's queue was empty when the notice arrived. The queue waits only while every queued row is such a report: a deliberate message (an owner's, or a `session_control_` row from another conversation or the assistant) runs in queue order, reports ahead of it included. `agents.wait` sleeps only until the next allowed read after a known change.

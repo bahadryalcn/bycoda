@@ -32,7 +32,6 @@ import {
   readCommandReceipt,
   readWorkspaceReceipt,
 } from "./storage/command-receipt-retention";
-import type { StoredCommandReceipt } from "./domains/commands/service";
 import {
   initializeWorkspaceSessionProbe,
   startupSessionStates,
@@ -3197,54 +3196,11 @@ export class HostStore {
   }
   async receiptStatus(
     id: string,
-    options: { admit?: boolean; includeSteer?: boolean } = {},
-  ): Promise<StoredCommandReceipt | undefined> {
-    return this.db.storeScope(async () => {
-      const receipt = await readCommandReceipt(this.db, id, undefined, options);
-      if (
-        !options.includeSteer ||
-        options.admit ||
-        !receipt ||
-        receipt.steer ||
-        receipt.runId ||
-        !receipt.sessionId
-      )
-        return receipt;
-      // Older Hosts recorded admission alone. A retained follow-up draft still carries
-      // authoritative delivery evidence even though its receipt lacks a steer marker.
-      const command = await this.db
-        .prepare(
-          "SELECT json_extract(payload,'$.command.type') AS kind,json_extract(payload,'$.command.runId') AS runId FROM events WHERE session_id=? AND revision=? AND json_extract(payload,'$.command.commandId')=?",
-        )
-        .get(receipt.sessionId, receipt.revision, id);
-      if (command) {
-        if (command.kind === "steer" && typeof command.runId === "string")
-          receipt.steer = { runId: command.runId };
-        return receipt;
-      }
-      const session = await this.find(receipt.sessionId);
-      const block = session?.session.blocks.find((item) => item.id === id);
-      if (block?.followUpDelivery) receipt.steer = { runId: session?.runId ?? id };
-      return receipt;
-    });
+    options: { admit?: boolean } = {},
+  ): Promise<CommandReceipt | undefined> {
+    return this.db.storeScope(() => readCommandReceipt(this.db, id, undefined, options));
   }
-  async bindSteerClaim(id: string, token: string): Promise<void> {
-    this.db.assertCriticalScope();
-    await this.db
-      .prepare("UPDATE receipts SET receipt=json_set(receipt,'$.steer.claimToken',?) WHERE id=?")
-      .run(token, id);
-  }
-  async settleSteerReceipt(id: string, outcome: "delivered" | "not_delivered"): Promise<void> {
-    this.db.assertCriticalScope();
-    for (const table of ["receipts", "compact_command_receipts"]) {
-      await this.db
-        .prepare(
-          `UPDATE ${table} SET receipt=json_set(receipt,'$.steer.outcome',?) WHERE id=? AND json_type(receipt,'$.steer')='object' AND json_type(receipt,'$.steer.outcome') IS NULL`,
-        )
-        .run(outcome, id);
-    }
-  }
-  async recordReceipt(signature: string, receipt: StoredCommandReceipt): Promise<void> {
+  async recordReceipt(signature: string, receipt: CommandReceipt): Promise<void> {
     return this.db.storeScope(() =>
       this.transaction(async () => {
         this.db.assertCriticalScope();

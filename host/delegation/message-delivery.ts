@@ -62,7 +62,28 @@ export function agentMessageDelivery(
           runId: target.runId!,
           text: message.text,
         });
-        return "steered";
+        // The Host only parked the steer. It is "steered" once the Host wrote it into the turn.
+        // This sender admitted no new turn, so the steer is run-only: it never runs from a queue.
+        const delivery = await deps.engine.commandDelivery(
+          message.targetSessionId,
+          target.runId!,
+          message.commandId,
+          true,
+          new AbortController().signal,
+        );
+        if (delivery === "delivered") return "steered";
+        if (delivery === "unknown")
+          throw new Error(
+            "The Host could not confirm that the message reached the running turn. It was not sent again.",
+          );
+        if (message.mode === "steer")
+          throw Object.assign(
+            new Error(
+              "The running turn ended before it could take the message. It was not delivered.",
+            ),
+            { notOffered: true },
+          );
+        return message.target || workParent ? "waiting" : queueParent();
       } catch (error) {
         // These engine refusals precede persistence/provider submission. Nothing was offered.
         if (

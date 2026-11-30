@@ -12,7 +12,10 @@ import {
   resolveAuthorizedQuestionAttachments,
 } from "./sessions/question-reply";
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { SessionMessageAuthor } from "../src/features/sessions/model/session";
+import type { QueuedMessage, SessionMessageAuthor } from "../src/features/sessions/model/session";
+import { QueuedCommandReferenceSchema } from "../src/shared/model/host-contracts/session-commands";
+import type { SteerQueue } from "./sessions/session-queue";
+import { isStoppedConversation } from "./sessions/queue-ready";
 import { executionUserIndex } from "../src/features/sessions/model/executionTurn";
 import { HostRunWriters } from "./execution/run-writers";
 import type { HostRunHandle } from "../src/integrations/harness/core/hostRun";
@@ -218,7 +221,11 @@ function contextualInput(v: Record<string, unknown>): ContextualSessionInput {
 
 export function parseCommand(input: unknown): HostCommand {
   input = clientMessageCommand(input);
-  const command = parseCommandBody(input);
+  let command = parseCommandBody(input);
+  // A steer of a queued row names that row; the Host marks it instead of adding another.
+  const queued = (input as Record<string, unknown>).queued;
+  if (command.type === "steer" && queued !== undefined)
+    command = { ...command, queued: QueuedCommandReferenceSchema.parse(queued) };
   const value = (input as Record<string, unknown>).authorityGeneration;
   if (value === undefined) return command;
   if (!Number.isSafeInteger(value) || Number(value) < 1)
@@ -564,6 +571,13 @@ export interface ManagedTurnHistoryAdapter {
   }): Promise<{ workspaceId: string } | { workspaceMode: "current"; path: string }>;
 }
 
+/** The folder a create asked for, or why it was refused, for the project folder it was checked in. */
+type CreationCheckout = { projectCwd: string } & ({ cwd: string } | { error: unknown });
+/** What a create prepares before it takes the writer. */
+type EarlyCreation =
+  | { value: { workspaceId: string } | undefined; checkout?: CreationCheckout }
+  | { error: unknown };
+
 type ManagedTurnBoundary = {
   workspaceId: string;
   sessionId: string;
@@ -571,12 +585,19 @@ type ManagedTurnBoundary = {
   runId: string;
 };
 
+/** How long a provider that gave its first event may stay unready before waiting steers queue. */
+const STEER_READY_LIMIT_MS = 15_000;
+
 type ActiveHostTurn = {
   runId: string;
   priorBlockIds: Set<string>;
   ready: Promise<void>;
   accepted?: boolean;
   steers: Promise<void>;
+  /** The one promotion pass of waiting steers in flight, and a request to run it again. */
+  steerLoop?: Promise<void>;
+  steerAgain?: boolean;
+  steerTimer?: ReturnType<typeof setTimeout>;
   controls: Promise<void>;
   done: Promise<void>;
   cancelled: boolean;
@@ -724,6 +745,23 @@ export class HostEngine {
     }
   >();
   private running = new Map<string, ActiveHostTurn>();
+  /**
+   * Where accepted steers wait: every steer is a queue row the engine promotes into its run.
+   * Set by the Host's queue wiring.
+   */
+  steerQueue?: SteerQueue;
+  /** The run each session has steers waiting for. In memory: no run survives a restart. */
+  private readonly parkedRuns = new Map<string, string>();
+  /**
+   * Budget checks of steers that wait, run again when the Host writes them. An entry lives only
+   * while its row waits for its run: it goes when the row is settled and when the run ends.
+   */
+  private readonly steerAdmissions = new Map<
+    string,
+    { runId: string; admission: EngineCommandAdmission }
+  >();
+  /** How long a provider may stay unready, after its first event, before waiting steers give up. */
+  steerReadyLimitMs = STEER_READY_LIMIT_MS;
   private readonly questionReplyAuthors = new Map<
     string,
     { runId: string; token: string; reply: unknown; author: SessionMessageAuthor }
@@ -916,11 +954,8 @@ export class HostEngine {
       if (held) this.deletingSessions.delete(id);
     }
   }
-  /**
-   * Stops the children of a parent turn that was cancelled or whose session is deleted.
-   * A cancelled turn passes `keepNotifying`: children that report back keep running.
-   */
-  onParentStopped?: (sessionId: string, options?: { keepNotifying?: boolean }) => Promise<void>;
+  /** Stops every child of a parent turn that was cancelled or whose session is deleted. */
+  onParentStopped?: (sessionId: string) => Promise<void>;
   private async turnHint(session: Session): Promise<string> {
     // A delegated child never gets the owner's persona and style: it does not talk to the owner.
     const child = !!session.modelSettings?.[DELEGATION_PARENT_KEY];
@@ -2313,13 +2348,10 @@ export class HostEngine {
    * Creating a worktree runs git for seconds. Do it before this command takes the store
    * queue, so unrelated reads, heartbeats and writes are not held behind it. Preparation
    * is idempotent by command id and the transaction re-verifies workspace ownership.
+   * The requested checkout is looked up here too, for the same reason.
    * Failures and unparsable input are left for the command itself to raise in order.
    */
-  private async prepareCreationEarly(
-    raw: unknown,
-  ): Promise<
-    { value: Awaited<ReturnType<HostEngine["prepareCreation"]>> } | { error: unknown } | undefined
-  > {
+  private async prepareCreationEarly(raw: unknown): Promise<EarlyCreation | undefined> {
     if (!raw || typeof raw !== "object" || (raw as Record<string, unknown>).type !== "create")
       return undefined;
     let create: Extract<HostCommand, { type: "create" }>;
@@ -2344,23 +2376,58 @@ export class HostEngine {
       return undefined;
     }
     try {
-      return { value: await this.prepareCreation(create) };
+      const value = await this.prepareCreation(create);
+      return { value, checkout: value ? undefined : await this.checkCreationCheckout(create) };
     } catch (error) {
       return { error };
     }
   }
 
+  /** Runs git, so never call it while owning the writer. A refusal is kept for the command. */
+  private async checkCreationCheckout(
+    command: Extract<HostCommand, { type: "create" }>,
+  ): Promise<CreationCheckout | undefined> {
+    if (isProjectlessScope(command.projectId)) return undefined;
+    const project = await this.store.project(command.projectId).catch(() => undefined);
+    if (!project) return undefined;
+    try {
+      const cwd = await resolveHostWorktreeAsync(project.cwd, command.worktreeCwd);
+      return { projectCwd: project.cwd, cwd };
+    } catch (error) {
+      return { projectCwd: project.cwd, error };
+    }
+  }
+
+  /** The checkout found before the writer was taken, unless the project moved since. */
+  private async creationCwd(
+    projectCwd: string,
+    command: Extract<HostCommand, { type: "create" }>,
+    early: EarlyCreation | undefined,
+  ): Promise<string> {
+    const checkout = early && "value" in early ? early.checkout : undefined;
+    if (checkout?.projectCwd !== projectCwd)
+      return await resolveHostWorktreeAsync(projectCwd, command.worktreeCwd);
+    if ("error" in checkout) throw checkout.error;
+    return checkout.cwd;
+  }
+
   private async preparedCreation(
-    early: Awaited<ReturnType<HostEngine["prepareCreationEarly"]>>,
+    early: EarlyCreation | undefined,
     command: Extract<HostCommand, { type: "create" }>,
   ) {
     if (early && "error" in early) throw early.error;
     return early ? early.value : await this.prepareCreation(command);
   }
 
+  /**
+   * `ownerClient` is set only by the command service, for a command an owner's client sent. Never
+   * read from the command itself: a steer that no owner's client sent is run-only.
+   * `early` is set only by this method, for the create inside a create with its first turn.
+   */
   async command(
     raw: unknown,
     validateQuestionAttachments?: () => Promise<void>,
+    options: { ownerClient?: true; early?: EarlyCreation } = {},
   ): Promise<CommandReceipt> {
     raw = clientMessageCommand(raw);
     const admission = this.commandAdmissions.getStore();
@@ -2373,20 +2440,19 @@ export class HostEngine {
       "type" in raw &&
       (raw.type === "cancel" || raw.type === "stopItem");
     if (!stopping) this.store.db.assertWriteAdmission();
-    const early = await this.prepareCreationEarly(raw);
+    const early = options.early ?? (await this.prepareCreationEarly(raw));
     const operationKey =
       typeof raw === "object" && raw !== null && "sessionId" in raw
         ? String(raw.sessionId)
         : `create:${typeof raw === "object" && raw !== null && "commandId" in raw ? raw.commandId : newRequestId()}`;
-    // Internal guarded work waits outside SQLite admission so an owner can
-    // revoke its durable grant while an earlier session operation is pending.
+    // Every command keeps the engine's writer-then-session lock order. Events take both
+    // the same way, so the reverse order would make the two wait for each other.
+    // A command never waits for a busy session while owning the writer: a busy session
+    // releases the untouched scope, waits, and admits again. So an owner can also revoke
+    // the durable grant of guarded work while an earlier session operation is pending.
     // Nested same-session calls remain reentrant inside their existing owner.
-    // Other commands keep the engine's writer-then-session lock order (events take
-    // both the same way), but never wait for a busy session while owning the writer:
-    // a busy session releases the untouched scope, waits, and admits again.
     // `work` enters the session operation first, so it starts at once when idle.
     const admittedScope = async (work: () => Promise<CommandReceipt>) => {
-      if (admission) return this.operations.run(operationKey, () => this.store.db.scope(work));
       for (;;) {
         const admitted = await this.store.db.scope(() =>
           this.operations.idle(operationKey) ? work().then((receipt) => ({ receipt })) : undefined,
@@ -2424,11 +2490,15 @@ export class HostEngine {
           if (previous) return previous;
           const prepared = await this.preparedCreation(early, create);
           return await this.store.transaction(async () => {
-            const created = await this.command({
-              ...create,
-              ...(prepared ? { workspaceId: prepared.workspaceId, worktreeCwd: undefined } : {}),
-              commandId: `${create.commandId}:create`,
-            });
+            const created = await this.command(
+              {
+                ...create,
+                ...(prepared ? { workspaceId: prepared.workspaceId, worktreeCwd: undefined } : {}),
+                commandId: `${create.commandId}:create`,
+              },
+              undefined,
+              { early: early ?? { value: prepared } },
+            );
             const sent = await this.command({ ...first, sessionId: created.sessionId });
             const receipt = { ...sent, commandId: create.commandId };
             await this.store.recordReceipt(signature, receipt);
@@ -2480,6 +2550,7 @@ export class HostEngine {
         if (command.type !== "create" && command.type !== "cancel" && command.type !== "stopItem")
           await this.managedWorkspace(await this.store.session(command.sessionId));
         let effect: ((saved: HostSession) => void) | undefined;
+        let steerWait: { runId: string; rowId: string } | undefined;
         const { receipt, saved } = await this.store.transaction(async () => {
           let value: HostSession;
           if (command.type === "create") {
@@ -2509,8 +2580,7 @@ export class HostEngine {
               throw new Error("Requested session identity does not own this workspace");
             const cwd = projectless
               ? await projectlessSessionCwd(command.commandId)
-              : (managed?.path ??
-                (await resolveHostWorktreeAsync(project.cwd, command.worktreeCwd)));
+              : (managed?.path ?? (await this.creationCwd(project.cwd, command, early)));
             const sessionId = managed?.sessionId ?? command.sessionId ?? randomUUID();
             await this.store.assertAuthority(sessionId, command.authorityGeneration);
             if (await this.store.sessionAuthority(sessionId))
@@ -3098,15 +3168,21 @@ export class HostEngine {
                   }),
                 );
             } else {
+              // An owner's steer whose turn ended or is ending: it is queued as an ordinary row.
+              let late = false;
               if (value.runId !== command.runId || value.status !== "running") {
-                if (command.type === "steer")
+                if (command.type !== "steer")
+                  throw new Error("This request belongs to a finished or replaced turn");
+                // An owner's steer that lost the race with the end of its turn runs from the
+                // queue, never in the turn that replaced it. After a Stop it is refused.
+                late = !!options.ownerClient && !isStoppedConversation(value.status, value.session);
+                if (!late)
                   throw new HostDomainRefusalError(
                     "CONTEXT_CHANGED",
                     "conflict",
                     true,
                     "This request belongs to a finished or replaced turn",
                   );
-                throw new Error("This request belongs to a finished or replaced turn");
               }
               if (command.type === "cancel") {
                 const original = this.running.get(command.sessionId);
@@ -3216,7 +3292,6 @@ export class HostEngine {
                 };
               } else if (command.type === "steer") {
                 assertModelProvider(value.session.harness, value.session.model);
-                const active = this.running.get(command.sessionId);
                 if (!provider.steer)
                   throw new HostDomainRefusalError(
                     "COMMAND_INVALID",
@@ -3224,146 +3299,62 @@ export class HostEngine {
                     false,
                     "This provider cannot steer an active turn",
                   );
-                if (!active || active.cancelled || active.ending)
+                const active = late ? undefined : this.running.get(command.sessionId);
+                if (active?.ending && !active.cancelled && options.ownerClient) late = true;
+                // A turn that was accepted but has not installed its run yet is still starting.
+                if (!late && (active ? active.cancelled || active.ending : this.closing))
                   throw new HostDomainRefusalError(
                     "CONTEXT_CHANGED",
                     "conflict",
                     true,
                     "This turn was stopped",
                   );
-                if (provider.steerReady && !provider.steerReady(command.sessionId))
-                  throw new HostDomainRefusalError(
-                    "COMMAND_BUSY",
-                    "conflict",
-                    true,
-                    "The active turn is not ready for steering.",
+                if (!this.steerQueue) throw new Error("This Host cannot queue a steer");
+                // Fail now, before the message is accepted, on a file that is not there.
+                await resolveAttachments(this.store, command.attachments ?? []);
+                const author = this.messageAuthors.getStore();
+                // The Host owns the message from here on: a durable queue row that steers this
+                // run as soon as it can take it. Only an owner's client may have it run next from
+                // the queue; any other steer (delegation, the assistant, Work) is run-only, because
+                // a queue turn would start work its sender never admitted.
+                if (command.queued) {
+                  if (!options.ownerClient)
+                    throw new HostDomainRefusalError(
+                      "COMMAND_INVALID",
+                      "validation",
+                      false,
+                      "Only an owner's client can steer a queued message",
+                    );
+                  // Its turn is over: the row stays queued, in its place.
+                  if (!late)
+                    await this.steerQueue.markSteer(
+                      command.sessionId,
+                      command.queued.id,
+                      command.runId,
+                    );
+                } else
+                  await this.steerQueue.park(
+                    command.sessionId,
+                    late ? undefined : command.runId,
+                    {
+                      id: command.commandId,
+                      text: command.text,
+                      attachments: command.attachments ?? [],
+                      ...(command.authorityGeneration === undefined
+                        ? {}
+                        : { authorityGeneration: command.authorityGeneration }),
+                      ...(author ? { author } : {}),
+                    },
+                    { runOnly: !options.ownerClient },
                   );
-                const attachments = await resolveAttachments(this.store, command.attachments ?? []);
-                const owner = value.session.blocks[executionUserIndex(value.session.blocks)];
-                value = {
-                  ...value,
-                  session: {
-                    ...value.session,
-                    blocks: [
-                      ...value.session.blocks,
-                      {
-                        id: command.commandId,
-                        role: "user",
-                        ...(owner ? { continuationOf: owner.id } : {}),
-                        ...(this.messageAuthors.getStore()
-                          ? { author: this.messageAuthors.getStore() }
-                          : {}),
-                        text: command.text,
-                        attachments,
-                        draft: true,
-                        followUpDelivery: "pending",
-                      },
-                    ],
-                  },
-                };
-                effect = () => {
-                  let attempted = false;
-                  active.steers = active.steers
-                    .then(async () => {
-                      await active.ready;
-                      if (
-                        active.cancelled ||
-                        active.ending ||
-                        this.running.get(command.sessionId) !== active
-                      )
-                        return;
-                      const files = await Promise.all(
-                        attachments.map(async (file) =>
-                          isVisionImage(file.mimeType) && file.path && file.size <= 20 * 1024 * 1024
-                            ? { ...file, data: (await readFile(file.path)).toString("base64") }
-                            : file,
-                        ),
-                      );
-                      const prompt = await prepareHostSkillPrompt(
-                        command.text,
-                        value.session.cwd,
-                        undefined,
-                        value.session.id,
-                        value.session.harness,
-                      );
-                      if (
-                        active.cancelled ||
-                        active.ending ||
-                        this.running.get(command.sessionId) !== active
-                      )
-                        return;
-                      const managedBoundary = await this.beginManagedTurn(
-                        await this.store.session(command.sessionId),
-                        command.commandId,
-                      );
-                      if (managedBoundary) active.managedTurns.push(managedBoundary);
-                      const steerInput: Parameters<NonNullable<typeof provider.steer>>[0] = {
-                        sessionId: command.sessionId,
-                        cwd: value.session.cwd,
-                        model: value.session.model,
-                        modelSettings: value.session.modelSettings,
-                        text: prompt,
-                        attachments: files,
-                        operationContext: active.operationContext,
-                      };
-                      const preparedSteer = await (provider.prepareOperationPolicy?.(steerInput) ??
-                        steerInput);
-                      if (
-                        active.cancelled ||
-                        active.ending ||
-                        this.running.get(command.sessionId) !== active
-                      )
-                        return;
-                      await this.followUpDelivery(
-                        command.sessionId,
-                        command.runId,
-                        command.commandId,
-                        "uncertain",
-                      );
-                      await this.store.assertAuthority(
-                        command.sessionId,
-                        command.authorityGeneration,
-                      );
-                      if (admission)
-                        await admission.check({
-                          phase: "provider",
-                          sessionId: command.sessionId,
-                          runId: command.runId,
-                        });
-                      await this.checkProviderSchedule(command.sessionId, command.runId);
-                      attempted = true;
-                      await provider.steer!(preparedSteer);
-                      // Cancellation can resolve a provider's steer without submitting it.
-                      // A retired owner therefore cannot establish successful delivery.
-                      if (
-                        !active.cancelled &&
-                        !active.ending &&
-                        this.running.get(command.sessionId) === active
-                      )
-                        await this.followUpDelivery(
-                          command.sessionId,
-                          command.runId,
-                          command.commandId,
-                        );
-                    })
-                    .catch(async (reason) => {
-                      if (this.running.get(command.sessionId) === active) {
-                        const uncertain = attempted && !(reason instanceof TurnNotReadyError);
-                        await this.followUpDelivery(
-                          command.sessionId,
-                          command.runId,
-                          command.commandId,
-                          uncertain ? "uncertain" : "undelivered",
-                        );
-                        this.event(command.sessionId, command.runId, {
-                          type: "status",
-                          text: uncertain
-                            ? `Could not confirm delivery of the follow-up. It is saved as a draft; inspect the provider's work before retrying: ${String(reason)}`
-                            : `The follow-up was not sent. It is saved as a draft. ${String(reason)}`,
-                        });
-                      }
-                    });
-                };
+                // Registered only once the transaction is committed: a rollback leaves no trace.
+                if (!late) {
+                  steerWait = {
+                    runId: command.runId,
+                    rowId: command.queued?.id ?? command.commandId,
+                  };
+                  effect = () => this.kickSteers(command.sessionId);
+                }
               } else if (command.type === "approve") {
                 const pending = value.session.blocks.filter(
                   (block) =>
@@ -3565,20 +3556,17 @@ export class HostEngine {
               : {}),
           };
           if (admission?.onAccepted) await admission.onAccepted(result);
-          await this.store.recordReceipt(
-            signature,
-            command.type === "steer"
-              ? {
-                  ...result,
-                  steer: { runId: command.runId },
-                }
-              : result,
-          );
+          await this.store.recordReceipt(signature, result);
           return { receipt: result, saved };
         }, "critical");
         if (command.type === "cancel") {
           const active = this.running.get(saved.session.id);
           if (active?.runId === command.runId) active.cancelled = true;
+        }
+        if (steerWait) {
+          this.parkedRuns.set(saved.session.id, steerWait.runId);
+          if (admission)
+            this.steerAdmissions.set(steerWait.rowId, { runId: steerWait.runId, admission });
         }
         const live = this.live.get(saved.session.id);
         if (live) live.value = saved;
@@ -3627,9 +3615,11 @@ export class HostEngine {
       ),
     };
     this.dispatching.set(sessionId, entry);
-    void entry.settled.then(() => {
-      if (this.dispatching.get(sessionId) === entry) this.dispatching.delete(sessionId);
-    });
+    void entry.settled
+      .then(() => {
+        if (this.dispatching.get(sessionId) === entry) this.dispatching.delete(sessionId);
+      })
+      .catch((error) => console.error("Could not clear a settled dispatch:", error));
     return work.catch(async (error) => {
       if (this.dispatching.get(sessionId) === entry) this.dispatching.delete(sessionId);
       await this.settleUnstarted(sessionId, runId);
@@ -3661,6 +3651,9 @@ export class HostEngine {
           }),
         ),
       );
+      // Steers that waited for this run stay queued; the failed start holds the queue.
+      if (!this.hasActiveRun(id) && (await this.releaseSteers(id, runId)))
+        await this.onSettled?.(id, { error: "Interrupted: the turn could not start." });
     } catch (error) {
       console.warn("Could not settle a turn whose dispatch failed:", error);
     }
@@ -3907,11 +3900,271 @@ export class HostEngine {
     }
   }
 
-  private async followUpDelivery(
+  /** Wakes the promotion of steers waiting for this session's turn; cheap when none wait. */
+  kickSteers(id: string): void {
+    const active = this.running.get(id);
+    if (!active || this.parkedRuns.get(id) !== active.runId || active.cancelled || active.ending)
+      return;
+    if (active.steerLoop) {
+      active.steerAgain = true;
+      return;
+    }
+    // A provider event or a queue change calls this from inside some other database scope.
+    const loop = this.store.db.outsideScope(async () => {
+      try {
+        do {
+          active.steerAgain = false;
+          await this.promoteSteers(id, active);
+        } while (active.steerAgain && this.parkedRuns.get(id) === active.runId);
+      } catch (error) {
+        console.warn("Steer promotion failed:", error);
+      } finally {
+        active.steerLoop = undefined;
+      }
+    });
+    active.steerLoop = loop;
+    // The turn retires only after its steers have settled.
+    active.steers = Promise.allSettled([active.steers, loop]).then(() => undefined);
+  }
+
+  /** Whether the provider can take a written steer right now. Never before its first event. */
+  private steerable(id: string, active: ActiveHostTurn): boolean {
+    return (
+      active.accepted === true && (!active.provider.steerReady || active.provider.steerReady(id))
+    );
+  }
+
+  /**
+   * Promotes the rows that wait to steer this run, one at a time and in queue order, each at
+   * most once. It stops at the first one that was not delivered.
+   */
+  private async promoteSteers(id: string, active: ActiveHostTurn): Promise<void> {
+    const queue = this.steerQueue;
+    if (!queue) return;
+    for (;;) {
+      if (
+        this.running.get(id) !== active ||
+        active.cancelled ||
+        active.ending ||
+        this.parkedRuns.get(id) !== active.runId
+      )
+        return;
+      if (!this.steerable(id, active)) {
+        // Another provider event asks again. A provider that stays unready past the limit
+        // leaves an owner's rows queued (they run next, in their place) and drops the rest.
+        if (active.accepted && !active.steerTimer) this.armSteerLimit(id, active);
+        return;
+      }
+      // The provider can take a steer: the limit no longer applies, and a timer that fired in the
+      // middle of a delivery would clear the marks of the rows still waiting behind it.
+      this.clearSteerLimit(active);
+      const next = await queue.nextParked(id, active.runId);
+      if (next.kind === "none") {
+        this.endSteers(id, active);
+        return;
+      }
+      if (next.kind === "blocked") return;
+      const outcome = await this.deliverSteer(id, active, next.row);
+      await queue.settleParked(id, next.token, outcome);
+      this.steerAdmissions.delete(next.row.id);
+      if (outcome !== "delivered") {
+        this.endSteers(id, active);
+        return;
+      }
+    }
+  }
+
+  /** Waits `steerReadyLimitMs` for a provider that gave its first event but cannot take a steer yet. */
+  private armSteerLimit(id: string, active: ActiveHostTurn): void {
+    const timer = setTimeout(() => {
+      // A timer that was cleared or replaced never ends a newer wait.
+      if (active.steerTimer !== timer) return;
+      active.steerTimer = undefined;
+      if (this.steerable(id, active)) {
+        this.kickSteers(id);
+        return;
+      }
+      this.endSteers(id, active);
+      void this.steerQueue
+        ?.clearRun(id, active.runId)
+        .catch((error) => console.warn("Could not release waiting steers:", error));
+    }, this.steerReadyLimitMs);
+    timer.unref?.();
+    active.steerTimer = timer;
+  }
+
+  private clearSteerLimit(active: ActiveHostTurn): void {
+    clearTimeout(active.steerTimer);
+    active.steerTimer = undefined;
+  }
+
+  /** No steer waits for this run any more. */
+  private endSteers(id: string, active: ActiveHostTurn): void {
+    this.clearSteerLimit(active);
+    if (this.parkedRuns.get(id) === active.runId) this.parkedRuns.delete(id);
+    this.dropAdmissions(active.runId);
+  }
+
+  /** The budget checks of this run's waiting steers are not needed any more. */
+  private dropAdmissions(runId: string): void {
+    for (const [rowId, entry] of this.steerAdmissions)
+      if (entry.runId === runId) this.steerAdmissions.delete(rowId);
+  }
+
+  /** The turn ended (or never started): its owner's steers stay queued, the others are dropped. */
+  private async releaseSteers(
     id: string,
     runId: string,
-    blockId: string,
-    outcome?: "undelivered" | "uncertain",
+    active?: ActiveHostTurn,
+  ): Promise<boolean> {
+    const waiting = this.parkedRuns.get(id) === runId;
+    if (active) this.endSteers(id, active);
+    else {
+      if (waiting) this.parkedRuns.delete(id);
+      this.dropAdmissions(runId);
+    }
+    if (!this.steerQueue) return false;
+    // Cheap when nothing waited: the queue is read only if a steer was ever accepted for this run.
+    if (waiting || active?.steerLoop) await this.steerQueue.clearRun(id, runId);
+    return waiting;
+  }
+
+  /**
+   * Writes one claimed steer into the running turn. `not_delivered`: nothing was written, the
+   * row stays queued. `unknown`: it may have been written, so it is never sent again.
+   */
+  private async deliverSteer(
+    id: string,
+    active: ActiveHostTurn,
+    row: QueuedMessage,
+  ): Promise<"delivered" | "not_delivered" | "unknown"> {
+    const progress = { blockAdded: false };
+    const outcome = await this.attemptSteer(id, active, row, progress);
+    // Certainly not written: its transcript block goes too, whatever became of the run. Only a
+    // possibly written message leaves a block behind, and that one is `uncertain`.
+    if (outcome === "not_delivered" && progress.blockAdded)
+      await this.dropSteerBlock(id, row.id).catch((error) =>
+        console.warn("Could not remove the block of a steer that was not sent:", error),
+      );
+    return outcome;
+  }
+
+  private async attemptSteer(
+    id: string,
+    active: ActiveHostTurn,
+    row: QueuedMessage,
+    progress: { blockAdded: boolean },
+  ): Promise<"delivered" | "not_delivered" | "unknown"> {
+    const runId = active.runId;
+    const admission = this.steerAdmissions.get(row.id)?.admission;
+    const current = () => !active.cancelled && !active.ending && this.running.get(id) === active;
+    let written = false;
+    try {
+      if (!current()) return "not_delivered";
+      const session = (await this.store.session(id)).session;
+      const attachments = await resolveAttachments(this.store, row.attachments ?? []);
+      const owner = session.blocks[executionUserIndex(session.blocks)];
+      await this.changeSteerBlocks(id, runId, (blocks) => [
+        ...blocks,
+        {
+          id: row.id,
+          role: "user",
+          ...(owner ? { continuationOf: owner.id } : {}),
+          ...(row.author ? { author: row.author } : {}),
+          text: row.text,
+          attachments,
+          draft: true,
+          followUpDelivery: "pending",
+        },
+      ]);
+      progress.blockAdded = true;
+      const files = await Promise.all(
+        attachments.map(async (file) =>
+          isVisionImage(file.mimeType) && file.path && file.size <= 20 * 1024 * 1024
+            ? { ...file, data: (await readFile(file.path)).toString("base64") }
+            : file,
+        ),
+      );
+      const prompt = await prepareHostSkillPrompt(
+        row.text,
+        session.cwd,
+        undefined,
+        session.id,
+        session.harness,
+      );
+      if (!current()) return "not_delivered";
+      const managedBoundary = await this.beginManagedTurn(await this.store.session(id), row.id);
+      if (managedBoundary) active.managedTurns.push(managedBoundary);
+      const steerInput: Parameters<NonNullable<HostProvider["steer"]>>[0] = {
+        sessionId: id,
+        cwd: session.cwd,
+        model: session.model,
+        modelSettings: session.modelSettings,
+        text: prompt,
+        attachments: files,
+        operationContext: active.operationContext,
+      };
+      const prepared = await (active.provider.prepareOperationPolicy?.(steerInput) ?? steerInput);
+      if (!current()) return "not_delivered";
+      // The fence: nothing is written unless the block says `uncertain` first.
+      if (!(await this.followUpDelivery(id, runId, row.id, "uncertain"))) return "not_delivered";
+      await this.store.assertAuthority(id, active.authorityGeneration);
+      if (admission) await admission.check({ phase: "provider", sessionId: id, runId });
+      await this.checkProviderSchedule(id, runId);
+      // The run was replaced or retired after the fence: nothing was written, and the block goes.
+      if (!current()) return "not_delivered";
+      written = true;
+      await active.provider.steer!(prepared);
+      // Cancellation can resolve a provider's steer without submitting it.
+      // A retired owner therefore cannot establish successful delivery.
+      if (!current()) return "unknown";
+      return (await this.followUpDelivery(id, runId, row.id)) ? "delivered" : "unknown";
+    } catch (reason) {
+      if (this.running.get(id) !== active) return written ? "unknown" : "not_delivered";
+      const doubt = written && !(reason instanceof TurnNotReadyError);
+      this.event(id, runId, {
+        type: "status",
+        text: doubt
+          ? `Could not confirm delivery of the follow-up. It stays in the queue; inspect the provider's work before retrying: ${String(reason)}`
+          : `The follow-up was not sent: ${String(reason)}`,
+      });
+      return doubt ? "unknown" : "not_delivered";
+    }
+  }
+
+  /**
+   * The steer certainly was not written: its transcript block goes, also when its run was replaced
+   * or retired meanwhile, so no `pending` or `uncertain` block is left that nothing will settle.
+   */
+  private async dropSteerBlock(id: string, blockId: string): Promise<void> {
+    return this.store.db.scope(() =>
+      this.operations.run(id, async () => {
+        await this.flush(id);
+        const current = await this.store.session(id);
+        if (!current.session.blocks.some((block) => block.id === blockId && block.followUpDelivery))
+          return;
+        const saved = await this.save(
+          {
+            ...current,
+            session: {
+              ...current.session,
+              blocks: current.session.blocks.filter(
+                (block) => block.id !== blockId || !block.followUpDelivery,
+              ),
+            },
+          },
+          { type: "followUp.delivery", blockId, outcome: "withdrawn" },
+        );
+        const live = this.live.get(id);
+        if (live) live.value = saved;
+      }),
+    );
+  }
+
+  private async changeSteerBlocks(
+    id: string,
+    runId: string,
+    change: (blocks: Session["blocks"]) => Session["blocks"],
   ): Promise<void> {
     return this.store.db.scope(() =>
       this.operations.run(id, async () => {
@@ -3921,8 +4174,33 @@ export class HostEngine {
         await this.flush(id);
         const current = await this.store.session(id);
         if (current.runId !== runId) return;
+        const blocks = change(current.session.blocks);
+        const saved = await this.save(
+          { ...current, session: { ...current.session, blocks } },
+          { type: "followUp.delivery", blockId: blocks.at(-1)?.id, outcome: "pending" },
+        );
+        const live = this.live.get(id);
+        if (live) live.value = saved;
+      }),
+    );
+  }
+
+  private async followUpDelivery(
+    id: string,
+    runId: string,
+    blockId: string,
+    outcome?: "uncertain",
+  ): Promise<boolean> {
+    return this.store.db.scope(() =>
+      this.operations.run(id, async () => {
+        const active = this.running.get(id);
+        if (!active || active.runId !== runId) return false;
+        await this.store.assertAuthority(id, active.authorityGeneration);
+        await this.flush(id);
+        const current = await this.store.session(id);
+        if (current.runId !== runId) return false;
         const block = current.session.blocks.find((entry) => entry.id === blockId);
-        if (!block?.followUpDelivery) return;
+        if (!block?.followUpDelivery) return false;
         const saved = await this.save(
           {
             ...current,
@@ -3943,6 +4221,7 @@ export class HostEngine {
         );
         const live = this.live.get(id);
         if (live) live.value = saved;
+        return true;
       }),
     );
   }
@@ -4403,11 +4682,16 @@ export class HostEngine {
     let replayConsumed = false;
     const acceptReplay = async () => {
       // Every later streamed event repeats this; once accepted it has nothing left to do.
-      if (active.accepted && (!rewindReplay || replayConsumed)) return;
+      if (active.accepted && (!rewindReplay || replayConsumed)) {
+        // A steer that waits for the provider asks again on each of its events.
+        if (this.parkedRuns.has(session.id)) this.kickSteers(session.id);
+        return;
+      }
       await this.store.assertAuthority(session.id, value.authorityGeneration);
       active.accepted = true;
       this.store.changes.notify();
       ready();
+      if (this.parkedRuns.has(session.id)) this.kickSteers(session.id);
       if (!rewindReplay || replayConsumed) return;
       replayConsumed = true;
       await this.consumeContextReplay(session.id, runId!, rewindReplay);
@@ -4816,8 +5100,13 @@ export class HostEngine {
             try {
               if (cold) await soft("retirement", () => active.activity?.release());
               active.failureStage = "callback";
+              // Steers still waiting for this run stay queued as ordinary rows, before the
+              // queue is looked at again.
+              await this.releaseSteers(session.id, runId!, active).catch((error) =>
+                console.warn("Could not release waiting steers:", error),
+              );
               if (active.cancelled)
-                this.onParentStopped?.(session.id, { keepNotifying: true }).catch((error) =>
+                this.onParentStopped?.(session.id).catch((error) =>
                   console.warn("Subagent stop failed:", error),
                 );
               await this.onSettled?.(session.id, {
@@ -4950,7 +5239,9 @@ export class HostEngine {
     if (live && original?.runId === runId)
       live.timer ??= this.store.db.outsideScope(() =>
         setTimeout(() => {
-          void this.scheduledFlush(id, original);
+          void this.scheduledFlush(id, original).catch((error) =>
+            console.error("Could not save streamed output:", error),
+          );
         }, FLUSH_MS),
       );
   }
@@ -5137,10 +5428,11 @@ export class HostEngine {
     );
     const session = {
       ...stopped,
-      blocks: stopped.blocks.map((block) =>
-        block.followUpDelivery === "pending"
-          ? { ...block, draft: true, followUpDelivery: "undelivered" as const }
-          : block.role === "plan" && block.plan?.status === "building"
+      // A steer that was never written has no place in the transcript: its queue row runs next.
+      blocks: stopped.blocks
+        .filter((block) => block.followUpDelivery !== "pending")
+        .map((block) =>
+          block.role === "plan" && block.plan?.status === "building"
             ? {
                 ...block,
                 plan: {
@@ -5149,7 +5441,7 @@ export class HostEngine {
                 },
               }
             : block,
-      ),
+        ),
     };
     if (message)
       session.blocks.push({
@@ -5174,8 +5466,34 @@ export class HostEngine {
     if (pending && pending.runId === runId) await pending.settled;
     const active = this.running.get(sessionId);
     const original = active?.runId === runId ? active : undefined;
+    if (steer) return this.steerDelivery(sessionId, commandId, original, signal);
+    const deadline = Date.now() + 10_000;
+    while (!signal.aborted && Date.now() < deadline) {
+      const version = this.store.changes.version;
+      const current = await this.store.session(sessionId);
+      const block = current.session.blocks.find((item) => item.id === commandId);
+      if (!block) return "unknown";
+      if (original?.accepted) return "delivered";
+      if (current.runId !== runId || current.status !== "running") return "unknown";
+      await this.store.changes.wait(deadline, () => signal.aborted, version, signal);
+    }
+    return "unknown";
+  }
+
+  /**
+   * Waits for a steer that no owner's client sent (run-only) to be written or to become certainly
+   * undeliverable. `not_delivered` only when the message can no longer be written: its run ended,
+   * the Host dropped it, or the sender gave up (deadline or abort) while it was still unclaimed
+   * and the row was withdrawn in one atomic step. A row the Host claimed is `unknown`.
+   */
+  private async steerDelivery(
+    sessionId: string,
+    commandId: string,
+    original: ActiveHostTurn | undefined,
+    signal: AbortSignal,
+  ): Promise<"delivered" | "not_delivered" | "unknown"> {
     let steersSettled = !original;
-    if (steer && original) {
+    if (original) {
       const settled = () => {
         steersSettled = true;
         this.store.changes.notify();
@@ -5183,20 +5501,46 @@ export class HostEngine {
       void original.steers.then(settled, settled);
     }
     const deadline = Date.now() + 10_000;
-    while (!signal.aborted && Date.now() < deadline) {
+    for (;;) {
       const version = this.store.changes.version;
-      const current = await this.store.session(sessionId);
-      const block = current.session.blocks.find((item) => item.id === commandId);
-      if (!block) return "unknown";
-      if (steer) {
-        if (block.followUpDelivery === "undelivered") return "not_delivered";
+      const queue = await this.steerQueue?.get(sessionId);
+      // The block is read after the queue: a row is removed only after its block was written.
+      const block = (await this.store.session(sessionId)).session.blocks.find(
+        (item) => item.id === commandId,
+      );
+      if (block) {
         if (!block.followUpDelivery && !block.draft) return "delivered";
         if (block.followUpDelivery === "uncertain" && steersSettled) return "unknown";
-      } else if (original?.accepted) return "delivered";
-      if (current.runId !== runId || current.status !== "running") return "unknown";
-      await this.store.changes.wait(deadline, () => signal.aborted, version, signal);
+      } else {
+        const row = queue?.messages.find((entry) => entry.id === commandId);
+        // Gone with no block: it was never written (dropped at the end of its run, withdrawn,
+        // refused by the provider, or removed by the owner).
+        if (!row) return "not_delivered";
+        if (row.deliveryUnknown) return "unknown";
+      }
+      if (signal.aborted || Date.now() >= deadline) {
+        const withdrawn = await this.steerQueue?.withdrawRunOnly(sessionId, commandId);
+        if (withdrawn === "withdrawn") return "not_delivered";
+        // It was claimed in the meantime (or its block appeared): look once more, then give up.
+        if (withdrawn === "gone" || withdrawn === undefined) {
+          const written = (await this.store.session(sessionId)).session.blocks.find(
+            (item) => item.id === commandId,
+          );
+          return written && !written.followUpDelivery && !written.draft
+            ? "delivered"
+            : written
+              ? "unknown"
+              : "not_delivered";
+        }
+        return "unknown";
+      }
+      await this.store.changes.wait(
+        Math.min(deadline, Date.now() + 100),
+        () => signal.aborted,
+        version,
+        signal,
+      );
     }
-    return "unknown";
   }
   /** A provider question-resolved event proves submission, not model consumption. */
   async questionAnswerDelivery(

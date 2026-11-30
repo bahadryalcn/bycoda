@@ -1685,6 +1685,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       onPlaceInFolder={composerPlaceInFolder}
       onResumeProviderSession={composerResumeProviderSession}
       queuedMessages={session.queuedMessages}
+      queuedSteerIds={session.queuedSteerIds}
       queueStatus={session.queueStatus}
       runningModelTarget={session.runningModelTarget}
       onDeleteQueuedMessage={composerDeleteQueuedMessage}

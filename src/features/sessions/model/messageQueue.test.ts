@@ -19,7 +19,6 @@ import {
   resolveFollowUpRoute,
   failedTurnQueueNotice,
   holdQueueAfterFailedTurn,
-  holdUndeliveredFollowUp,
   sentQueuedMessage,
 } from "./messageQueue";
 import { catalogModelsFor, defaultModelSettings, modelEffortSetting } from "./models";
@@ -70,23 +69,15 @@ it.each(["plan", "orchestrate"] as const)(
   },
 );
 
-it("holds an undelivered follow-up after Stop and removes only its optimistic row", () => {
-  const message = queued("unsent", "Please change direction");
-  const held = holdUndeliveredFollowUp(
-    chat({
-      blocks: [
-        { id: "previous", role: "assistant", text: "Working" },
-        { id: "optimistic", role: "user", text: message.text },
-      ],
-    }),
-    message,
-    "optimistic",
-  );
-  expect(held.blocks.map((block) => block.id)).toEqual(["previous"]);
-  expect(held.queuedMessages).toContainEqual(message);
-  expect(held.queueStatus).toBe("paused");
-  expect(canDispatchQueuedHead(held)).toBe(false);
-  expect(holdUndeliveredFollowUp(held, message).queuedMessages).toHaveLength(3);
+it("never offers a head the Host steers into the running turn, and offers it again when released", () => {
+  const head = queued("steered", "Redirect");
+  const session = chat({
+    queuedMessages: [head],
+    queueStatus: "active",
+    queuedSteerIds: ["steered"],
+  });
+  expect(canDispatchQueuedHead(session)).toBe(false);
+  expect(canDispatchQueuedHead({ ...session, queuedSteerIds: undefined })).toBe(true);
 });
 
 it("snapshots model settings and retains them through reordering", () => {
@@ -624,13 +615,4 @@ describe("ownerQueueRows", () => {
       owner,
     ]);
   });
-});
-
-it("names a blank conversation by the first message its paused queue holds", () => {
-  const blank = { ...newSession("claude", "/tmp/project"), queuedMessages: undefined };
-  const held = holdUndeliveredFollowUp(blank, queued("first", "Remove private repos\nmore"));
-  expect(held.title).toBe("claude · Remove private repos");
-  expect(holdUndeliveredFollowUp(held, queued("second", "Other")).title).toBe(
-    "claude · Remove private repos",
-  );
 });

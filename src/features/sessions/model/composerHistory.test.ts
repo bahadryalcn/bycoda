@@ -65,7 +65,7 @@ describe("userPromptHistory", () => {
     ]);
   });
 
-  it.each(["pending", "undelivered", "uncertain"] as const)(
+  it.each(["pending", "uncertain"] as const)(
     "recalls a retained %s follow-up with ArrowUp while skipping ordinary drafts",
     (followUpDelivery) => {
       const entries = userPromptHistory({

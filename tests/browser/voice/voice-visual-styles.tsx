@@ -43,7 +43,6 @@ import {
 } from "../../../src/app/workspace/bridges/useVoiceWorkspaceActions";
 import type { UsageReportRow } from "../../../src/features/usage/public/usageReport";
 import { leaf, splitPane } from "../../../src/features/workspace/model/layout";
-import { flushHostSessionBindings } from "../../../src/features/connections/public/sessionExecutionBinding";
 import "../../../src/styles/index.css";
 const params = new URLSearchParams(location.search);
 if (params.has("session-form")) {
@@ -66,7 +65,6 @@ const wakeQuickSettings = params.has("wake-quick-settings");
 const PaneTree = params.has("session-outlet")
   ? (await import("../../../src/features/workspace/ui/PaneTree")).PaneTree
   : undefined;
-if (PaneTree) await flushHostSessionBindings();
 const paneQueryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 if (params.has("high-refresh")) noteDisplayRefreshRate(240);
 if (params.has("push-to-talk"))

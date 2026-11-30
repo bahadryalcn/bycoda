@@ -5657,8 +5657,6 @@
   "Another computer is running this conversation. The message remains queued; the queue is unchanged.": "另一台电脑正在运行此对话。消息仍在队列中；队列未改变。",
   "The conversation is busy elsewhere. The message remains queued and sends when it is free.": "该对话正在其他位置忙碌。消息仍在队列中，空闲后将发送。",
   "The provider confirmed delivery. The message was removed from the queue.": "提供商已确认送达。消息已从队列中移除。",
-  "The follow-up could not be saved to the queue: {p0}": "无法将后续消息保存到队列：{p0}",
-  "The follow-up could not be saved to the queue. It is shown above.": "无法将后续消息保存到队列。消息显示在上方。",
   "Discarded. The message was not sent.": "已丢弃。消息未发送。",
   "Marked as delivered. The message was not sent again.": "已标记为已送达。消息未重新发送。",
   "Queue held: delivery is not confirmed": "队列已暂停：投递未确认",
@@ -6927,7 +6925,6 @@
   "Copy Claude Code example": "复制 Claude Code 示例",
   "Copy Codex example": "复制 Codex 示例",
   "This follow-up is still being delivered. Wait before retrying or removing it.": "此后续消息仍在投递中。请等待后再重试或移除。",
-  "This follow-up was not delivered. Retry when the active turn finishes.": "此后续消息未能送达。请在当前轮次结束后重试。",
   "This follow-up may already have been delivered. Inspect the conversation before retrying.": "此后续消息可能已经送达。重试前请先查看对话。",
   "Wait for the active turn to finish before retrying or removing this follow-up.": "请等待当前轮次结束后，再重试或移除此后续消息。",
   "Could not load queued messages. Sending is held until the saved queue can be read.": "无法加载排队的消息。在能读取已保存的队列之前，将暂停发送。",
@@ -15392,5 +15389,6 @@
   "Panel and menu blur": "面板和菜单模糊",
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "菜单、弹出框、对话框和浮动面板背后的磨砂模糊。设为 0 时显示为不透明。",
   "The workspace is switching. Send again in a moment.": "工作区正在切换。请稍后再发送。",
-  "Refresh this note before linking it.": "链接前请先刷新此笔记。"
+  "Refresh this note before linking it.": "链接前请先刷新此笔记。",
+  "Steers when ready": "就绪后转向"
 }

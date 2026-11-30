@@ -305,6 +305,23 @@ it("publishes a local queue and applies edits from the other computer without re
   expect(sessionsRef.current[0].blocks).toBe(blocks);
 });
 
+it("shows the rows the Host steers when ready, and drops the mark when the Host releases it", async () => {
+  await mount();
+  expect(sessionsRef.current[0].queuedSteerIds).toBeUndefined();
+  queue = {
+    ...queue,
+    steerWhenReady: { a: "run-1" },
+    revision: queue.revision + 1,
+  };
+  await wake();
+  expect(sessionsRef.current[0].queuedSteerIds).toEqual(["a"]);
+  // The turn ended first: the row stays, the mark goes, and nothing else about the row changed.
+  queue = { ...queue, steerWhenReady: undefined, revision: queue.revision + 1 };
+  await wake();
+  expect(sessionsRef.current[0].queuedSteerIds).toBeUndefined();
+  expect(sessionsRef.current[0].queuedMessages?.map((message) => message.id)).toEqual(["a"]);
+});
+
 it("preserves a new local row created while the host poll is pending", async () => {
   await mount();
   const original = mocks.request.getMockImplementation()!;

@@ -74,9 +74,9 @@ describe("user turn layout", () => {
     expect(stopped.indexOf("user-message-bubble")).toBeLessThan(stopped.indexOf("Stopped by you"));
 
     const draft = render([
-      { id: "d", role: "user", text: "Later", draft: true, followUpDelivery: "undelivered" },
+      { id: "d", role: "user", text: "Later", draft: true, followUpDelivery: "uncertain" },
     ]);
-    expect(draft).toContain("Not delivered");
-    expect(draft.indexOf("Later")).toBeLessThan(draft.indexOf("Not delivered"));
+    expect(draft).toContain("May have been delivered");
+    expect(draft.indexOf("Later")).toBeLessThan(draft.indexOf("May have been delivered"));
   });
 });

@@ -2,6 +2,8 @@ import { crewManagedSession } from "../crews/crew-managed-session";
 import { hostModelRoutingService } from "../model-routing/runtime";
 import { hostProviderAccounts } from "../providers/provider-accounts";
 import { QueueDrainer, queueRowCommands } from "../sessions/queue-drainer";
+import { createStoppedProbe, waitsForOwner } from "../sessions/queue-ready";
+import { reconcileSteerClaims, steerBlockReader } from "../sessions/steer-reconcile";
 import { createUsageLimitFailover } from "../sessions/usage-limit-failover";
 import { readUsageLimits } from "../usage/limits-report";
 import type { ServerBindings } from "./bindings";
@@ -57,6 +59,10 @@ export async function createSessionQueueRuntime(
     while (usageLimits.size > 256) usageLimits.delete(usageLimits.keys().next().value!);
     return limited;
   };
+  const stoppedConversation = createStoppedProbe({
+    revision: (id) => dependencies.engine.store.sessionRevision(id),
+    session: (id) => dependencies.engine.store.session(id),
+  });
   /** Sends the head of a queue nobody holds the drain lease for. */
   const queueDrainer = new QueueDrainer(
     dependencies.sessionQueues,
@@ -66,12 +72,16 @@ export async function createSessionQueueRuntime(
         try {
           // Agent input does not authorize migrating a Native conversation.
           // Its existing desktop queue consumer retains delivery ownership.
-          const head = (await dependencies.sessionQueues.get(id)).messages[0];
+          const { messages } = await dependencies.sessionQueues.get(id);
+          const head = messages[0];
           if (
             (head?.id.startsWith("agent_message_") || head?.id.startsWith("session_control_")) &&
             !(await dependencies.inHost(id))
           )
             return false;
+          // A stopped or interrupted conversation takes no subagent report (a child's result):
+          // it goes out with the owner's next message.
+          if (await waitsForOwner(messages, () => stoppedConversation(id))) return false;
           return (
             (await dependencies.queueSessionKnown(id)) !== "running" &&
             !(await dependencies.engine.busyReason(id)) &&
@@ -139,6 +149,11 @@ export async function createSessionQueueRuntime(
       .outsideScope(() => usageLimitFailover.settled(id, outcome))
       .catch((error: unknown) => console.warn("Usage limit failover failed", error));
   };
+  // A steer the Host had claimed before it stopped is settled from its transcript block.
+  await reconcileSteerClaims(
+    dependencies.sessionQueues,
+    steerBlockReader((id) => dependencies.engine.store.session(id)),
+  );
   // A turn found running at startup was cut short: its queue waits for the owner.
   for (const id of dependencies.engine.recoveredInterrupted)
     await queueDrainer.settled(id, {
@@ -146,6 +161,13 @@ export async function createSessionQueueRuntime(
       reason: "Host restarted. This turn was interrupted; inspect its work before continuing.",
     });
   dependencies.engine.onUnblocked = () => queueDrainer.kickWaiting();
+  // The engine promotes steer rows from this queue; an owner edit or removal wakes it too.
+  dependencies.engine.steerQueue = dependencies.sessionQueues;
+  const drainerKick = dependencies.sessionQueues.onChange;
+  dependencies.sessionQueues.onChange = (id) => {
+    drainerKick?.(id);
+    dependencies.engine.kickSteers(id);
+  };
   return {
     hostRuns,
     usageLimits,

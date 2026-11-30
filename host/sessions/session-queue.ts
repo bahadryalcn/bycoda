@@ -9,6 +9,7 @@ import {
   type SharedQueue,
 } from "../../src/features/connections/model/sharedQueue";
 import { restoreQueuedMessages } from "../../src/features/sessions/model/queuePersistence";
+import type { QueuedMessage } from "../../src/features/sessions/model/session";
 import { HostDomainRefusalError } from "../domains/context";
 /** The drain lease belongs to someone else, ended, or the epoch moved on. Nothing was sent. */
 export class QueueLeaseError extends HostDomainRefusalError {
@@ -42,6 +43,8 @@ export const CLAIM_LEGACY_GRACE_MS = 60000;
  * time to spare; long enough that a fast heartbeat does not write per beat.
  */
 export const QUEUE_RENEW_AFTER_MS = 15000;
+/** The claimant of a parked steer the host promotes itself. */
+export const HOST_STEER_CLIENT = "host:steer";
 /** Fields the host keeps beyond the shared shape; clients that do not know them ignore them. */
 type StoredClaim = NonNullable<SharedQueue["claim"]> & {
   at?: number;
@@ -55,7 +58,20 @@ type StoredSettled = NonNullable<SharedQueue["settled"]> & {
 };
 type StoredQueue = SharedQueue & {
   holdReason?: string;
+  /**
+   * Rows that may only steer the run they wait for, never run from the queue: steers that no
+   * owner's client sent (delegation, assistant, Work). Host-only and durable. Without a write
+   * to the provider such a row is removed for good; one that may have been written is held.
+   */
+  steerRunOnly?: string[];
 };
+const runOnlyRows = (queue: SharedQueue): string[] => (queue as StoredQueue).steerRunOnly ?? [];
+/** What the engine needs from the queue to hold, promote and release steers. */
+export type SteerQueue = Pick<
+  SessionQueues,
+  "park" | "markSteer" | "nextParked" | "settleParked" | "clearRun" | "withdrawRunOnly" | "get"
+>;
+
 /** Separate durable state: provider snapshots cannot erase it. */
 export class SessionQueues {
   /** Called after a queue was stored or deleted (not for lease renewals). */
@@ -104,11 +120,27 @@ export class SessionQueues {
       .all()) {
       const queue = JSON.parse(String(row.payload)) as SharedQueue;
       const owned = "consumer" in queue;
-      if (!owned && queue.status !== "restored") continue;
-      delete queue.consumer;
+      // No run survives a restart, so a row waiting to steer one is an ordinary queued row.
+      // A run-only steer that was never claimed was certainly not written: it is removed for good.
+      // A claimed one waits for `reconcileSteerClaims` to learn what its block says.
+      const marked = queue.steerWhenReady !== undefined || runOnlyRows(queue).length > 0;
+      if (!owned && queue.status !== "restored" && !marked) continue;
+      delete queue.steerWhenReady;
+      const gone = runOnlyRows(queue).filter((rowId) => queue.claim?.id !== rowId);
+      for (const rowId of gone) await this.removed(String(row.session_id), rowId);
+      queue.messages = queue.messages.filter((entry) => !gone.includes(entry.id));
+      if (gone.includes(queue.editingId ?? "")) queue.editingId = undefined;
+      (queue as StoredQueue).steerRunOnly = runOnlyRows(queue).filter((rowId) =>
+        queue.messages.some((entry) => entry.id === rowId),
+      );
+      if (!(queue as StoredQueue).steerRunOnly?.length) delete (queue as StoredQueue).steerRunOnly;
       if (!queue.messages.length) queue.status = undefined;
-      else if (["active", "resuming", "restored"].includes(String(queue.status)))
-        queue.status = "paused";
+      if (owned || queue.status === "restored") {
+        delete queue.consumer;
+        if (!queue.messages.length) queue.status = undefined;
+        else if (["active", "resuming", "restored"].includes(String(queue.status)))
+          queue.status = "paused";
+      }
       await this.db
         .prepare("UPDATE session_queues SET payload=? WHERE session_id=?")
         .run(JSON.stringify({ ...queue, revision: queue.revision + 1 }), row.session_id);
@@ -337,6 +369,17 @@ export class SessionQueues {
   }
   private async save(id: string, queue: SharedQueue): Promise<SharedQueue> {
     const next = { ...queue, revision: queue.revision + 1 };
+    // A mark lives and dies with its row: a removed or sent row is never promoted.
+    if (next.steerWhenReady) {
+      const kept = Object.entries(next.steerWhenReady).filter(([rowId]) =>
+        next.messages.some((row) => row.id === rowId),
+      );
+      next.steerWhenReady = kept.length ? Object.fromEntries(kept) : undefined;
+    }
+    const runOnly = runOnlyRows(next).filter((rowId) =>
+      next.messages.some((row) => row.id === rowId),
+    );
+    (next as StoredQueue).steerRunOnly = runOnly.length ? runOnly : undefined;
     // Nothing left to send: nobody needs to hold the queue.
     if (!next.messages.length && next.drain && next.drain.expiresAt > 0)
       next.drain = { ...next.drain, expiresAt: 0 };
@@ -478,6 +521,26 @@ export class SessionQueues {
     });
   }
   /**
+   * Removes the delegation notices that wait in a queue, for good: a Stop discards the results
+   * of the children it stopped. A notice being sent right now is left to its claim.
+   */
+  async dropNotices(id: string): Promise<SharedQueue> {
+    return this.db.scope(async () => {
+      await this.ready;
+      const queue = await this.get(id);
+      const dropped = queue.messages.filter(
+        (row) => row.author?.kind === "delegation" && row.id !== queue.claim?.id,
+      );
+      if (!dropped.length) return queue;
+      for (const row of dropped) await this.removed(id, row.id);
+      return await this.save(id, {
+        ...queue,
+        messages: queue.messages.filter((row) => !dropped.includes(row)),
+        editingId: dropped.some((row) => row.id === queue.editingId) ? undefined : queue.editingId,
+      });
+    });
+  }
+  /**
    * Host-authored rows (delegation notices) are never editable by an owner client and an
    * owner cannot author one; only removing such a row is allowed.
    */
@@ -536,17 +599,192 @@ export class SessionQueues {
       if (next.status !== "paused") delete next.holdReason;
       if ((current.settled as StoredSettled | undefined)?.prior && old.status !== incoming.status)
         next.settled = { ...next.settled!, prior: undefined } as StoredSettled;
-      if (next.messages.length > 100 || Buffer.byteLength(JSON.stringify(next)) > 3 * 1024 * 1024)
-        throw new HostDomainRefusalError(
-          "QUEUE_FULL",
-          "validation",
-          false,
-          "Shared queue is full.",
-        );
+      this.assertFits(next);
       for (const row of current.messages)
         if (!next.messages.some((entry) => entry.id === row.id)) await this.removed(id, row.id);
       return sameQueueValue(current, next) ? current : await this.save(id, next);
     });
+  }
+  private assertFits(queue: SharedQueue): void {
+    if (queue.messages.length > 100 || Buffer.byteLength(JSON.stringify(queue)) > 3 * 1024 * 1024)
+      throw new HostDomainRefusalError("QUEUE_FULL", "validation", false, "Shared queue is full.");
+  }
+  /**
+   * Accepts a steer as a queued row at the tail, waiting to steer `runId`. Without a run (its
+   * turn is over) it is an ordinary row. A retry of an accepted steer (the row is queued, or was
+   * sent or removed) changes nothing. `runOnly`: the row never runs from the queue (a steer no
+   * owner's client sent).
+   */
+  async park(
+    id: string,
+    runId: string | undefined,
+    row: QueuedMessage,
+    options: { runOnly?: boolean } = {},
+  ): Promise<void> {
+    return this.db.scope(async () => {
+      await this.ready;
+      const queue = await this.get(id);
+      if (
+        queue.messages.some((entry) => entry.id === row.id) ||
+        (await this.wasRemoved(id, row.id))
+      )
+        return;
+      const next = {
+        ...queue,
+        messages: [...queue.messages, row],
+        status: queue.status ?? "active",
+        ...(runId === undefined
+          ? {}
+          : { steerWhenReady: { ...queue.steerWhenReady, [row.id]: runId } }),
+        ...(options.runOnly ? { steerRunOnly: [...runOnlyRows(queue), row.id] } : {}),
+      } as StoredQueue;
+      this.assertFits(next);
+      await this.save(id, next);
+    });
+  }
+  /** A queued row the owner chose to steer: it steers `runId` as soon as that turn can take it. */
+  async markSteer(id: string, rowId: string, runId: string): Promise<void> {
+    return this.db.scope(async () => {
+      await this.ready;
+      const queue = await this.get(id);
+      if (!queue.messages.some((entry) => entry.id === rowId))
+        throw new HostDomainRefusalError(
+          "QUEUE_CHANGED",
+          "conflict",
+          false,
+          "The shared queue changed. Refresh it before sending.",
+        );
+      if (queue.steerWhenReady?.[rowId] === runId) return;
+      await this.save(id, {
+        ...queue,
+        steerWhenReady: { ...queue.steerWhenReady, [rowId]: runId },
+      });
+    });
+  }
+  /**
+   * The first row waiting to steer `runId`, claimed for the host. `blocked` while its owner edits
+   * the queue, another send is in flight or its delivery is in doubt; `none` when nothing waits.
+   */
+  async nextParked(
+    id: string,
+    runId: string,
+  ): Promise<
+    { kind: "none" } | { kind: "blocked" } | { kind: "claimed"; row: QueuedMessage; token: string }
+  > {
+    return this.db.scope(async () => {
+      await this.ready;
+      const queue = await this.get(id);
+      const row = queue.messages.find((entry) => queue.steerWhenReady?.[entry.id] === runId);
+      if (!row) return { kind: "none" } as const;
+      if (queue.claim || queue.editingId || row.deliveryUnknown)
+        return { kind: "blocked" } as const;
+      const token = randomUUID();
+      await this.save(id, {
+        ...queue,
+        claim: { id: row.id, clientId: HOST_STEER_CLIENT, token, at: this.now() } as StoredClaim,
+      });
+      return { kind: "claimed", row, token } as const;
+    });
+  }
+  /**
+   * What happened to the claimed steer. Delivered removes the row. Otherwise the whole batch of
+   * its run ends: an owner's rows stay queued in place, unmarked, and run next; a run-only row
+   * that certainly was not written is removed for good. A doubt holds the row and pauses the queue.
+   */
+  async settleParked(
+    id: string,
+    token: string,
+    outcome: "delivered" | "not_delivered" | "unknown",
+  ): Promise<void> {
+    return this.db.scope(async () => {
+      await this.ready;
+      const queue = await this.get(id);
+      const rowId =
+        queue.claim?.token === token
+          ? queue.claim.id
+          : queue.settled?.token === token
+            ? queue.settled.id
+            : undefined;
+      const runId = rowId === undefined ? undefined : queue.steerWhenReady?.[rowId];
+      const runOnly = rowId !== undefined && runOnlyRows(queue).includes(rowId);
+      await this.settleSteer(id, token, outcome);
+      if (outcome === "delivered") return;
+      if (runOnly) {
+        // Certainly not written: gone for good. In doubt: held, and never a run-only row again.
+        if (outcome === "not_delivered") await this.removeRows(id, [rowId!]);
+        else await this.clearRunOnly(id, rowId!);
+      }
+      if (runId !== undefined) await this.clearRun(id, runId);
+    });
+  }
+  /**
+   * The run ended or can no longer take steers: its waiting rows stay queued as ordinary rows,
+   * and its run-only rows are removed for good. A row being delivered right now is left to its
+   * claim.
+   */
+  async clearRun(id: string, runId: string): Promise<void> {
+    return this.db.scope(async () => {
+      await this.ready;
+      const queue = await this.get(id);
+      const waiting = Object.entries(queue.steerWhenReady ?? {}).filter(
+        ([rowId, owner]) => owner === runId && queue.claim?.id !== rowId,
+      );
+      if (!waiting.length) return;
+      const runOnly = runOnlyRows(queue);
+      const dropped = waiting.map(([rowId]) => rowId).filter((rowId) => runOnly.includes(rowId));
+      for (const rowId of dropped) await this.removed(id, rowId);
+      const marks = Object.entries(queue.steerWhenReady ?? {}).filter(
+        ([rowId]) => !waiting.some(([waitingId]) => waitingId === rowId),
+      );
+      const messages = queue.messages.filter((row) => !dropped.includes(row.id));
+      await this.save(id, {
+        ...queue,
+        messages,
+        status: messages.length ? queue.status : undefined,
+        editingId: dropped.includes(queue.editingId ?? "") ? undefined : queue.editingId,
+        steerWhenReady: marks.length ? Object.fromEntries(marks) : undefined,
+      });
+    });
+  }
+  /**
+   * Takes a run-only steer back before the Host claimed it: the sender gave up waiting. Atomic with
+   * the claim, so a row is withdrawn or delivered, never both. `claimed`: it is being written,
+   * its outcome is unknown. `held`: it may have been written. `kept`: not a run-only row.
+   */
+  async withdrawRunOnly(
+    id: string,
+    rowId: string,
+  ): Promise<"withdrawn" | "gone" | "claimed" | "held" | "kept"> {
+    return this.db.scope(async () => {
+      await this.ready;
+      const queue = await this.get(id);
+      const row = queue.messages.find((entry) => entry.id === rowId);
+      if (!row) return "gone";
+      if (queue.claim?.id === rowId) return "claimed";
+      if (row.deliveryUnknown) return "held";
+      if (!runOnlyRows(queue).includes(rowId)) return "kept";
+      await this.removeRows(id, [rowId]);
+      return "withdrawn";
+    });
+  }
+  /** Removes rows that certainly were not written, and tombstones them so nothing adds them back. */
+  private async removeRows(id: string, rowIds: readonly string[]): Promise<void> {
+    const queue = await this.get(id);
+    for (const rowId of rowIds) await this.removed(id, rowId);
+    const messages = queue.messages.filter((row) => !rowIds.includes(row.id));
+    await this.save(id, {
+      ...queue,
+      messages,
+      status: messages.length ? queue.status : undefined,
+      editingId: rowIds.includes(queue.editingId ?? "") ? undefined : queue.editingId,
+    });
+  }
+  /** A held row stays for its owner to decide; it is never a run-only row again. */
+  private async clearRunOnly(id: string, rowId: string): Promise<void> {
+    const queue = await this.get(id);
+    const next = runOnlyRows(queue).filter((entry) => entry !== rowId);
+    if (next.length === runOnlyRows(queue).length) return;
+    await this.save(id, { ...queue, steerRunOnly: next } as StoredQueue);
   }
   private async wasRemoved(id: string, messageId: string): Promise<boolean> {
     return !!(await this.db
@@ -592,6 +830,14 @@ export class SessionQueues {
     return this.db.scope(async () => {
       await this.ready;
       const queue = await this.get(id);
+      // The host promotes a parked steer itself; nobody else may send it.
+      if (queue.steerWhenReady?.[rowId])
+        throw new HostDomainRefusalError(
+          "QUEUE_ROW_PARKED",
+          "conflict",
+          false,
+          "This message is waiting to steer the running turn.",
+        );
       if (this.live(queue)) {
         const drain = queue.drain!;
         if (

@@ -181,7 +181,6 @@ import {
   leaseRetryDelay,
   type RemoteQueueDraft,
 } from "../model/remoteQueue";
-import { followUpRefusalEvent, steerWaitReason, type QueueEvent } from "../model/queueState";
 import { isLeaseHeld } from "../../sync/model/runLease";
 import { remoteTurnInterrupted } from "../model/remoteRecovery";
 import { forgetRemoteQueue } from "../model/useRemoteQueue";
@@ -916,7 +915,6 @@ function ConnectedRemoteSession({
     activeSessionId,
     request: (method, params) => ownerRequest(method, params),
   });
-  const reservedFollowUp = useRef<RemoteQueueDraft | undefined>(undefined);
   const followUpGeneration = useRef(0);
   // A queued row the owner steered that needs another model: it is sent alone, after the
   // stopped turn ends and the host switched to its saved model. Stop forgets it.
@@ -2846,57 +2844,26 @@ function ConnectedRemoteSession({
       const version = bindingGen.version;
       const targetSessionId = hostSession.id;
       const runId = snapshot.runId;
-      const unsent = {
-        ...authority,
-        id: queuedId ?? newRequestId(),
-        text,
-        attachments,
-        intent: options?.intent,
-        modelTarget: {
-          harness: hostSession.harness,
-          model: hostSession.model,
-          modelSettings: { ...hostSession.modelSettings },
-          ...(canSelectProviderAccount && supportsProviderAccounts(hostSession.harness)
-            ? { providerAccountId: hostSession.providerAccountId ?? DEFAULT_PROVIDER_ACCOUNT_ID }
-            : {}),
-        },
-      };
+      // The Host stores an accepted steer as a queue row, so a new one must fit in the queue.
       if (
-        !queue.current().messages.some((message) => message.id === unsent.id) &&
-        !canEnqueueRemoteMessage(queue.current(), unsent)
+        !queuedId &&
+        !canEnqueueRemoteMessage(queue.current(), { ...authority, id: "steer", text, attachments })
       ) {
         setError(t("Remote queue is full. Send or remove queued messages before adding more."));
         return false;
       }
-      // Reserve recovery space while upload/steering is in flight. New queued
-      // submissions cannot consume the slot needed if this follow-up is refused.
-      reservedFollowUp.current = unsent;
-      // A follow-up the host did not take is kept. An explicit refusal holds
-      // the queue for the owner; a coordination failure (a desktop-owned turn,
-      // an unreachable host) sent nothing, so it just goes out after the turn.
-      // The composer already let go of the text, so the queue must take it: it is
-      // tried again while the queue is busy, and if it still cannot be kept the
-      // message stays on screen with "Try again" instead of vanishing.
-      const holdFollowUp = async (
-        event: QueueEvent = followUpRefusalEvent(lastRunFailure.current),
-        reason?: string,
-      ): Promise<boolean> => {
-        if (await queue.keep(unsent, event !== "coordination")) return true;
-        if (alive.current) {
-          const intent =
-            unsent.intent === "plan" || unsent.intent === "build" ? unsent.intent : "default";
-          setStarting({
-            ...optimisticTurn(text, attachments, intent),
-            authorityGeneration: authority.authorityGeneration,
-            failed: true,
-          });
-          setError(
-            reason
-              ? t("The follow-up could not be saved to the queue: {p0}", { p0: reason })
-              : t("The follow-up could not be saved to the queue. It is shown above."),
-          );
-        }
-        return false;
+      // The composer let go of the text. Only a Host refusal (or a stale pane) gives it back: the
+      // text returns to an empty composer, otherwise it stays on screen with "Try again". A message
+      // the Host accepted is never handed back; it is a queue row from then on.
+      const giveBack = () => {
+        // A queued row that was not steered is still queued: there is nothing to give back.
+        if (queuedId || !alive.current || version !== bindingGen.version) return;
+        if (options?.onSendRejected?.()) return;
+        setStarting({
+          ...optimisticTurn(text, attachments, "default"),
+          authorityGeneration: authority.authorityGeneration,
+          failed: true,
+        });
       };
       preparingRef.current = true;
       setFollowUpPreparing(true);
@@ -2923,7 +2890,7 @@ function ConnectedRemoteSession({
             version !== bindingGen.version ||
             generation !== followUpGeneration.current
           ) {
-            if (alive.current && version === bindingGen.version) await holdFollowUp("pause");
+            giveBack();
             return;
           }
           const receipt = await run({
@@ -2937,12 +2904,12 @@ function ConnectedRemoteSession({
             ...(queuedId ? { queued: queue.dispatch(queuedId) } : {}),
           });
           accepted = !!receipt;
-          // Explicit rejection clears the outbox. An ambiguous response stays
-          // there under its original command ID and must never also be queued.
-          if (
-            !receipt &&
-            alive.current &&
-            version === bindingGen.version &&
+          // The Host now holds the message as a queue row. Read the queue before the preparing
+          // state ends, so the composer never shows an empty gap before the row appears.
+          if (receipt) await queue.retryRead().catch(() => {});
+          // Explicit rejection clears the outbox: the text goes back. An ambiguous response
+          // stays there under its original command ID and is looked up, never sent twice.
+          else if (
             (
               await readDurableRemoteCommand(
                 project.key,
@@ -2952,16 +2919,15 @@ function ConnectedRemoteSession({
               )
             ).command?.commandId !== commandId
           )
-            await holdFollowUp();
+            giveBack();
         } catch (reason) {
           if (alive.current && version === bindingGen.version) {
-            if (await holdFollowUp(undefined, errorText(reason)))
-              setError(t("Could not deliver the follow-up: {p0}", { p0: errorText(reason) }));
+            setError(t("Could not deliver the follow-up: {p0}", { p0: errorText(reason) }));
+            giveBack();
           }
         } finally {
           onAcceptance?.(accepted);
           ownership?.finishJob(`submit:${commandId}`);
-          if (reservedFollowUp.current === unsent) reservedFollowUp.current = undefined;
           if (submission === submissionGeneration.current) {
             preparingRef.current = false;
             if (alive.current && version === bindingGen.version) {
@@ -2999,13 +2965,7 @@ function ConnectedRemoteSession({
             : {}),
         },
       };
-      const currentQueue = queue.current();
-      const reserved = reservedFollowUp.current;
-      const capacityQueue =
-        reserved && !currentQueue.messages.some((message) => message.id === reserved.id)
-          ? { ...currentQueue, messages: [...currentQueue.messages, reserved] }
-          : currentQueue;
-      if (!canEnqueueRemoteMessage(capacityQueue, queued)) {
+      if (!canEnqueueRemoteMessage(queue.current(), queued)) {
         setError(t("Remote queue is full. Send or remove queued messages before adding more."));
         return false;
       }
@@ -3228,9 +3188,22 @@ function ConnectedRemoteSession({
       unseenActive ? unseenSend?.draftBlockId : undefined,
     ].filter(Boolean),
   );
-  const blocks: Block[] = (hostSession?.blocks ?? []).filter(
-    (block) => !leavingDrafts.has(block.id),
+  // A steer keeps its queue row until the Host has written it into the turn, and the Host adds its
+  // transcript block (pending, then uncertain) a moment before that. One of them shows, never both:
+  // the queue row while the delivery is in doubt, the transcript message once it is delivered.
+  const queuedRowIds = new Set(queue.queue.messages.map((row) => row.id));
+  const hostBlocks = hostSession?.blocks ?? [];
+  const deliveredIds = new Set(
+    hostBlocks.filter((block) => block.role === "user" && !block.draft).map((block) => block.id),
   );
+  const blocks: Block[] = hostBlocks.filter(
+    (block) =>
+      !leavingDrafts.has(block.id) && !(block.followUpDelivery && queuedRowIds.has(block.id)),
+  );
+  const shownQueue = {
+    ...queue.queue,
+    messages: queue.queue.messages.filter((row) => !deliveredIds.has(row.id)),
+  };
   const unconfirmed: Block | undefined =
     unseenActive && unseenSend
       ? {
@@ -3307,7 +3280,7 @@ function ConnectedRemoteSession({
     blocks: unconfirmed ? [...blocks, unconfirmed] : blocks,
     historyPartial: snapshot?.history?.before !== undefined,
     historyLoading: !!snapshot?.historyLoading || remoteHistoryLoading,
-    ...queueSessionFields(queue.queue),
+    ...queueSessionFields(shownQueue),
   };
 
   const catalogFailure = catalog?.errors[configuration.harness] ?? catalogError;
@@ -3345,23 +3318,6 @@ function ConnectedRemoteSession({
       try {
         recovered = await executionClient.commandStatus(pending.commandId);
       } catch (reason) {
-        if (
-          pending.type === "steer" &&
-          classifyCommandFailure(reason) === "definitive" &&
-          steerWaitReason(String(reason))
-        ) {
-          // The Host retained the undelivered draft or queue row. Retire this
-          // command ID so an owner can retry once the turn is ready.
-          await settleDurableRemoteCommand(project.key, machine.environmentId, pending);
-          const remaining = await readDurableRemoteCommand(
-            project.key,
-            machine.environmentId,
-            sessionId ?? null,
-            shell.id,
-          );
-          if (alive.current && version === bindingGen.version) setPending(remaining.command);
-          return "settled";
-        }
         if (!automatic)
           setError(
             t("Couldn’t check whether the host accepted this request: {p0}", {
@@ -4504,7 +4460,14 @@ function ConnectedRemoteSession({
           ),
         );
       const generation = followUpGeneration.current;
-      if (!(await queue.prepareSend(true))) {
+      const otherModel = (row?: RemoteQueueDraft) =>
+        !!row?.modelTarget &&
+        !sameQueuedModelTarget(row.modelTarget, {
+          harness: hostSession.harness,
+          model: hostSession.model,
+          modelSettings: hostSession.modelSettings ?? {},
+        });
+      if (!(await queue.prepareSend(!busy || otherModel(retained)))) {
         // Name why the queue could not be read (a busy Host says so) rather than a bare failure.
         const reason = queue.currentError();
         throw new Error(
@@ -4520,14 +4483,7 @@ function ConnectedRemoteSession({
       if (!message) return false;
       // Another model cannot join the running turn: stop it, then the drain switches the
       // host to the row's saved model and sends only this row, as Steer does locally.
-      if (
-        message.modelTarget &&
-        !sameQueuedModelTarget(message.modelTarget, {
-          harness: hostSession.harness,
-          model: hostSession.model,
-          modelSettings: hostSession.modelSettings ?? {},
-        })
-      ) {
+      if (otherModel(message)) {
         if (busy) await stopTurnAsync();
         if (!alive.current) return false;
         setSteeredId(id);

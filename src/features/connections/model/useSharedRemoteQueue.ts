@@ -231,8 +231,8 @@ export function useSharedRemoteQueue(
       },
       dispatch: (_id: string, _selected = false) => undefined,
       resolveDelivery: async (_id: string, _outcome: DeliveryReviewOutcome) => {},
-      prepareSend: async (selected = false) => {
-        if (selected) fallback.pause();
+      prepareSend: async (pause = true) => {
+        if (pause) fallback.pause();
         return true;
       },
     };
@@ -364,7 +364,12 @@ export function useSharedRemoteQueue(
     },
     canDrain: client.canDrain(),
     dispatch: (id: string, selected = false) => client.dispatch(id, selected),
-    prepareSend: async (selected = false) => {
+    /**
+     * Before the owner sends one chosen row. `pause` holds the other rows while it goes out as its
+     * own turn. A row that steers the running turn leaves the queue as it is: the Host takes the
+     * row itself, and runs it next if the turn ends first.
+     */
+    prepareSend: async (pause = true) => {
       if (client.snapshot().error) {
         // A read that still fails holds the send: the message stays a draft and nothing is written.
         const read = await client.retry().then(
@@ -376,7 +381,7 @@ export function useSharedRemoteQueue(
       if (
         !client.update(
           (queue) => ({
-            ...(selected ? pauseRemoteQueue(queue) : releaseRemoteQueue(queue)),
+            ...(pause ? pauseRemoteQueue(queue) : queue),
             editingId: undefined,
           }),
           true,
@@ -384,7 +389,7 @@ export function useSharedRemoteQueue(
       )
         return false;
       await client.sync();
-      return selected ? client.canSendSelected() : client.canDrain() || client.hostDrains();
+      return client.canSendSelected();
     },
   };
 }

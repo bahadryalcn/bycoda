@@ -802,16 +802,24 @@ function dispatch(command: HostCommand) {
       },
     };
   } else if (host && command.type === "steer") {
-    host = {
-      ...host,
-      revision: host.revision + 1,
-      session: {
-        ...host.session,
-        blocks: [
-          ...host.session.blocks,
-          { id: command.commandId, role: "user", text: command.text },
-        ],
-      },
+    // The Host accepts a steer as a queue row that steers once the turn can take it. It never
+    // answers "delivered": delivery is `deliverSteer` below, later.
+    const id = command.queued?.id ?? command.commandId;
+    const late = host.status !== "running" || host.runId !== command.runId;
+    hostQueue = {
+      ...hostQueue,
+      messages: hostQueue.messages.some((row) => row.id === id)
+        ? hostQueue.messages
+        : [
+            ...hostQueue.messages,
+            { id, text: command.text, attachments: [], authorityGeneration: undefined },
+          ],
+      status: hostQueue.status ?? "active",
+      // A steer whose turn is over is an ordinary row: it runs next.
+      steerWhenReady: late
+        ? hostQueue.steerWhenReady
+        : { ...hostQueue.steerWhenReady, [id]: command.runId },
+      revision: hostQueue.revision + 1,
     };
   } else if (host && command.type === "send") {
     host = {
@@ -894,6 +902,38 @@ function dispatch(command: HostCommand) {
     sessionId: "host-session",
     revision: host?.revision ?? 1,
     ...(command.type === "send" && receiptRunId ? { runId: receiptRunId } : {}),
+  };
+}
+
+/** The Host writes a waiting steer into the turn: its row goes and the message joins the transcript. */
+function deliverSteer(rowId: string) {
+  const row = hostQueue.messages.find((entry) => entry.id === rowId)!;
+  const { [rowId]: _delivered, ...waiting } = hostQueue.steerWhenReady ?? {};
+  hostQueue = {
+    ...hostQueue,
+    messages: hostQueue.messages.filter((entry) => entry.id !== rowId),
+    steerWhenReady: Object.keys(waiting).length ? waiting : undefined,
+    revision: hostQueue.revision + 1,
+  };
+  host = {
+    ...host!,
+    revision: host!.revision + 1,
+    session: {
+      ...host!.session,
+      blocks: [...host!.session.blocks, { id: rowId, role: "user", text: row.text }],
+    },
+  };
+}
+
+/** The turn ends before the Host could steer: the marks go and the rows stay as ordinary rows. */
+function endTurnBeforeSteer() {
+  hostQueue = { ...hostQueue, steerWhenReady: undefined, revision: hostQueue.revision + 1 };
+  host = {
+    ...host!,
+    status: "idle",
+    runId: undefined,
+    revision: host!.revision + 1,
+    session: { ...host!.session, busy: false },
   };
 }
 
@@ -4513,21 +4553,298 @@ slow("redirects a running host turn when steering is supported", async () => {
   expect(container.querySelector("[data-composer-tips]")).not.toBeNull();
 });
 
-it("queues a follow-up refused because a desktop owns the turn without pausing the queue", async () => {
+/** The text of the transcript messages (a delivered steer shows here, never twice). */
+const transcriptTexts = () =>
+  (remoteOverrides.session?.blocks ?? []).filter((block) => block.role === "user" && !block.draft);
+
+/** A steer sent while the turn is starting or thinking: the Host parks it, the app shows it queued. */
+const steerEarly = async (text: string) => {
+  const rejected = vi.fn(() => true);
+  await act(async () => {
+    expect(
+      remoteOverrides.onSubmit!("shell", text, [], {
+        followUpBehavior: "steer",
+        onSendRejected: rejected,
+      }),
+    ).toBe(true);
+  });
+  return rejected;
+};
+
+it("keeps a steer sent while the turn starts as one queued row until the Host delivers it", async () => {
+  sharedQueueSupported = true;
   steerSupported = true;
-  steerFailure =
-    "Host rejected request: This desktop-owned turn cannot be redirected through the host. Queue the message or stop it first.";
   openRunningChat();
   await renderRemoteProbe();
-  await act(async () => {
-    expect(remoteOverrides.onSubmit!("shell", "Send this after the turn", [])).toBe(true);
-  });
+  const rejected = await steerEarly("Redirect early");
+  // The receipt only says the Host holds the message: it shows as one queued row right away.
+  await vi.waitFor(() =>
+    expect(remoteOverrides.session?.queuedMessages?.map((row) => row.text)).toEqual([
+      "Redirect early",
+    ]),
+  );
+  const rowId = remoteOverrides.session!.queuedMessages![0].id;
+  expect(remoteOverrides.session?.queuedSteerIds).toEqual([rowId]);
+  expect(transcriptTexts().map((block) => block.text)).not.toContain("Redirect early");
+  // Nothing sends it from here, and it never goes back to the composer.
   await settle();
-  expect(remoteOverrides.session?.queuedMessages?.map((row) => row.text)).toEqual([
-    "Send this after the turn",
-  ]);
-  expect(remoteOverrides.session?.queueStatus).toBe("active");
-}, 20_000);
+  expect(sends()).toHaveLength(0);
+  expect(rejected).not.toHaveBeenCalled();
+  expect(remoteOverrides.session?.queuedMessages?.map((row) => row.id)).toEqual([rowId]);
+  // The Host steers the turn: the row leaves and the message joins the transcript exactly once.
+  deliverSteer(rowId);
+  await act(async () => notifyRemoteRecovered("env"));
+  await vi.waitFor(() =>
+    expect(transcriptTexts().filter((block) => block.text === "Redirect early")).toHaveLength(1),
+  );
+  await vi.waitFor(() => expect(remoteOverrides.session?.queuedMessages ?? []).toHaveLength(0));
+  expect(remoteOverrides.session?.queuedSteerIds ?? []).toHaveLength(0);
+  expect(sends()).toHaveLength(0);
+  expect(rejected).not.toHaveBeenCalled();
+});
+
+it("shows a steer once while the Host writes it, then once as the delivered message", async () => {
+  sharedQueueSupported = true;
+  steerSupported = true;
+  openRunningChat();
+  await renderRemoteProbe();
+  await steerEarly("Being written");
+  await vi.waitFor(() => expect(remoteOverrides.session?.queuedMessages).toHaveLength(1));
+  const rowId = remoteOverrides.session!.queuedMessages![0].id;
+  // The Host saved the transcript block (pending, then uncertain) while the row still exists.
+  for (const followUpDelivery of ["pending", "uncertain"] as const) {
+    host = {
+      ...host!,
+      revision: host!.revision + 1,
+      session: {
+        ...host!.session,
+        blocks: [
+          ...host!.session.blocks.filter((block) => block.id !== rowId),
+          { id: rowId, role: "user", text: "Being written", draft: true, followUpDelivery },
+        ],
+      },
+    };
+    await act(async () => notifyRemoteRecovered("env"));
+    await settle();
+    const shown = [
+      ...(remoteOverrides.session?.queuedMessages ?? []),
+      ...(remoteOverrides.session?.blocks ?? []).filter(
+        (block) => block.role === "user" && block.id === rowId && !block.draft,
+      ),
+    ];
+    expect(shown).toHaveLength(1);
+    expect(remoteOverrides.session?.queuedMessages?.map((row) => row.id)).toEqual([rowId]);
+    expect(remoteOverrides.session?.blocks.filter((block) => block.id === rowId)).toHaveLength(0);
+  }
+  deliverSteer(rowId);
+  host = {
+    ...host!,
+    session: { ...host!.session, blocks: host!.session.blocks.filter((b) => !b.draft) },
+  };
+  await act(async () => notifyRemoteRecovered("env"));
+  await vi.waitFor(() =>
+    expect(transcriptTexts().filter((block) => block.text === "Being written")).toHaveLength(1),
+  );
+  expect(remoteOverrides.session?.queuedMessages ?? []).toHaveLength(0);
+});
+
+it("releases a waiting steer to the queue as an ordinary row when the turn ends first", async () => {
+  sharedQueueSupported = true;
+  steerSupported = true;
+  openRunningChat();
+  await renderRemoteProbe();
+  const rejected = await steerEarly("Runs next");
+  await vi.waitFor(() => expect(remoteOverrides.session?.queuedMessages).toHaveLength(1));
+  const rowId = remoteOverrides.session!.queuedMessages![0].id;
+  // The Host clears the mark with the turn's settle save; the row keeps its place and its id.
+  endTurnBeforeSteer();
+  await act(async () => notifyRemoteRecovered("env"));
+  await vi.waitFor(() => expect(remoteOverrides.session?.queuedSteerIds ?? []).toHaveLength(0));
+  expect(remoteOverrides.session?.queuedMessages?.map((row) => row.id)).toEqual([rowId]);
+  // Whoever drains it sends it once; this window is not the drainer, so it never steers or sends it.
+  await settle();
+  expect(commands.filter((command) => command.type === "steer")).toHaveLength(1);
+  expect(sends()).toHaveLength(0);
+  expect(rejected).not.toHaveBeenCalled();
+});
+
+it("queues a steer whose turn ended before the Host got it, and never hands the text back", async () => {
+  sharedQueueSupported = true;
+  steerSupported = true;
+  openRunningChat();
+  await renderRemoteProbe();
+  // The turn ends on the Host before this window hears about it.
+  endTurnBeforeSteer();
+  const rejected = await steerEarly("Lost the race");
+  await vi.waitFor(() =>
+    expect(remoteOverrides.session?.queuedMessages?.map((row) => row.text)).toEqual([
+      "Lost the race",
+    ]),
+  );
+  expect(remoteOverrides.session?.queuedSteerIds ?? []).toHaveLength(0);
+  expect(commands.filter((command) => command.type === "steer")).toHaveLength(1);
+  expect(rejected).not.toHaveBeenCalled();
+});
+
+it("keeps a waiting steer's row editable and removable, and never offers to send it", async () => {
+  sharedQueueSupported = true;
+  steerSupported = true;
+  openRunningChat();
+  await renderRemoteProbe();
+  await steerEarly("Original wording");
+  await vi.waitFor(() => expect(remoteOverrides.session?.queuedMessages).toHaveLength(1));
+  const rowId = remoteOverrides.session!.queuedMessages![0].id;
+  await act(async () => {
+    expect(remoteOverrides.onEditQueuedMessage!("shell", rowId, "New wording", [])).not.toBe(false);
+  });
+  await vi.waitFor(() =>
+    expect(remoteOverrides.session?.queuedMessages?.map((row) => row.text)).toEqual([
+      "New wording",
+    ]),
+  );
+  expect(hostQueue.steerWhenReady).toEqual({ [rowId]: "run-1" });
+  await act(async () => {
+    expect(remoteOverrides.onDeleteQueuedMessage!("shell", rowId)).not.toBe(false);
+  });
+  await vi.waitFor(() => expect(remoteOverrides.session?.queuedMessages ?? []).toHaveLength(0));
+  expect(sends()).toHaveLength(0);
+});
+
+it("keeps the draft when the Host refuses the steer, with no queued copy", async () => {
+  sharedQueueSupported = true;
+  steerSupported = true;
+  steerFailure = "Host rejected request: This turn was stopped";
+  openRunningChat();
+  await renderRemoteProbe();
+  const rejected = await steerEarly("Refused for real");
+  await vi.waitFor(() => expect(rejected).toHaveBeenCalledTimes(1));
+  expect(hostQueue.messages).toHaveLength(0);
+  expect(remoteOverrides.session?.queuedMessages ?? []).toHaveLength(0);
+  expect(commands.filter((command) => command.type === "steer")).toHaveLength(0);
+});
+
+it("retries a steer whose reply was lost under the same id and finds one row, not two", async () => {
+  sharedQueueSupported = true;
+  steerSupported = true;
+  commandStatusSupported = true;
+  // The Host stored the steer, but the reply never arrived.
+  steerFailure = "The host did not confirm the request";
+  openRunningChat();
+  await renderRemoteProbe();
+  const rejected = await steerEarly("Reply lost");
+  await vi.waitFor(async () =>
+    expect(
+      (await readDurableRemoteCommand(projectKey, "env", "host-session", "shell")).command,
+    ).toMatchObject({ type: "steer", text: "Reply lost" }),
+  );
+  const held = (await readDurableRemoteCommand(projectKey, "env", "host-session", "shell"))
+    .command!;
+  expect(rejected).not.toHaveBeenCalled();
+  expect(remoteOverrides.session?.queuedMessages ?? []).toHaveLength(0);
+  // The Host did accept it: asking for the receipt settles the same command.
+  steerFailure = undefined;
+  hostQueue = {
+    ...hostQueue,
+    messages: [{ id: held.commandId, text: "Reply lost", attachments: [] }],
+    steerWhenReady: { [held.commandId]: "run-1" },
+    revision: hostQueue.revision + 1,
+  };
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, input) => {
+    const request = input as { method?: string; params?: { commandId?: string } };
+    if (request?.method === "commands.status")
+      return {
+        commandId: held.commandId,
+        sessionId: "host-session",
+        revision: 1,
+      };
+    return original(command, input);
+  });
+  await act(async () => notifyRemoteRecovered("env"));
+  await vi.waitFor(
+    async () =>
+      expect(
+        (await readDurableRemoteCommand(projectKey, "env", "host-session", "shell")).command,
+      ).toBeFalsy(),
+    { timeout: 12_000 },
+  );
+  await vi.waitFor(
+    () =>
+      expect(remoteOverrides.session?.queuedMessages?.map((row) => row.id)).toEqual([
+        held.commandId,
+      ]),
+    { timeout: 12_000 },
+  );
+  expect(
+    commands.filter((command) => command.type === "steer" && command.commandId !== held.commandId),
+  ).toHaveLength(0);
+  expect(rejected).not.toHaveBeenCalled();
+}, 30_000);
+
+it("shows an uncertain delivery as one held queued row, not again in the transcript", async () => {
+  sharedQueueSupported = true;
+  steerSupported = true;
+  openRunningChat();
+  await renderRemoteProbe();
+  await steerEarly("Maybe sent");
+  await vi.waitFor(() => expect(remoteOverrides.session?.queuedMessages).toHaveLength(1));
+  const rowId = remoteOverrides.session!.queuedMessages![0].id;
+  hostQueue = {
+    ...hostQueue,
+    messages: hostQueue.messages.map((row) => ({ ...row, deliveryUnknown: true })),
+    steerWhenReady: undefined,
+    status: "paused",
+    revision: hostQueue.revision + 1,
+  };
+  host = {
+    ...host!,
+    revision: host!.revision + 1,
+    session: {
+      ...host!.session,
+      blocks: [
+        ...host!.session.blocks,
+        { id: rowId, role: "user", text: "Maybe sent", draft: true, followUpDelivery: "uncertain" },
+      ],
+    },
+  };
+  await act(async () => notifyRemoteRecovered("env"));
+  await settle();
+  expect(remoteOverrides.session?.queuedMessages?.map((row) => row.id)).toEqual([rowId]);
+  expect(remoteOverrides.session?.blocks.filter((block) => block.id === rowId)).toHaveLength(0);
+  expect(sends()).toHaveLength(0);
+});
+
+it("steers an existing queued row through the Host and keeps it queued until delivery", async () => {
+  sharedQueueSupported = true;
+  steerSupported = true;
+  hostQueue = {
+    messages: [{ id: "later", text: "Do this now", attachments: [] }],
+    revision: 2,
+    status: "active",
+  };
+  openRunningChat();
+  await renderRemoteProbe();
+  await vi.waitFor(() => expect(remoteOverrides.session?.queuedMessages).toHaveLength(1));
+  await act(async () => {
+    await remoteOverrides.onSteerQueuedMessage!("shell", "later");
+  });
+  const steer = commands.find((command) => command.type === "steer");
+  expect(steer).toMatchObject({
+    type: "steer",
+    runId: "run-1",
+    text: "Do this now",
+    queued: expect.objectContaining({ id: "later" }),
+  });
+  await vi.waitFor(() => expect(remoteOverrides.session?.queuedSteerIds).toEqual(["later"]));
+  expect(remoteOverrides.session?.queuedMessages?.map((row) => row.id)).toEqual(["later"]);
+  expect(sends()).toHaveLength(0);
+  // A paused queue would keep the row from running next when the turn ends before the steer.
+  expect(hostQueue?.status).toBe("active");
+  deliverSteer("later");
+  await act(async () => notifyRemoteRecovered("env"));
+  await vi.waitFor(() => expect(remoteOverrides.session?.queuedMessages ?? []).toHaveLength(0));
+  expect(transcriptTexts().filter((block) => block.text === "Do this now")).toHaveLength(1);
+});
 
 it("queues a send the host refuses with LEASE_HELD while the desktop runs a turn: not paused, no error, no failed message", async () => {
   sendFailure =
@@ -4559,105 +4876,19 @@ it("queues a send the host refuses with LEASE_HELD while the desktop runs a turn
   });
 }, 30_000);
 
-slow(
-  "keeps a refused follow-up in the shared queue while the desktop is claiming one of its rows",
-  async () => {
-    sharedQueueSupported = true;
-    steerSupported = true;
-    steerFailure = "Host rejected request: steering unavailable";
-    hostQueue = {
-      messages: [{ id: "claimed", text: "being sent", attachments: [] }],
-      revision: 3,
-      status: "active",
-      claim: { id: "claimed", clientId: "desktop:win", token: "t" },
-    };
-    openRunningChat();
-    await renderRemoteProbe();
-    await act(async () => {
-      expect(remoteOverrides.onSubmit!("shell", "Keep this follow-up", [])).toBe(true);
-    });
-    // The composer let go of the text. The queue is busy for a moment: it is not lost.
-    setTimeout(() => {
-      hostQueue = {
-        ...hostQueue,
-        messages: hostQueue.messages.slice(1),
-        claim: undefined,
-        revision: 4,
-      };
-    }, 300);
-    await vi.waitFor(
-      () => expect(hostQueue.messages.map((row) => row.text)).toEqual(["Keep this follow-up"]),
-      { timeout: 8_000 },
-    );
-    expect(hostQueue.status).toBe("paused");
-  },
-);
-
-slow(
-  "shows a follow-up the queue could not keep, with a reason and Try again, instead of dropping it",
-  async () => {
-    sharedQueueSupported = true;
-    steerSupported = true;
-    steerFailure = "Host rejected request: steering unavailable";
-    hostQueue = {
-      messages: [{ id: "claimed", text: "being sent", attachments: [] }],
-      revision: 3,
-      status: "active",
-      claim: { id: "claimed", clientId: "desktop:win", token: "t" },
-    };
-    openRunningChat();
-    await render();
-    await whenStopShown();
-    await type("Do not lose me");
-    await act(async () => byLabel("Send")!.click());
-    await vi.waitFor(
-      () => expect(document.body.textContent).toContain("could not be saved to the queue"),
-      {
-        timeout: 12_000,
-      },
-    );
-    expect(container.querySelector("ol[aria-label='Transcript']")?.textContent).toContain(
-      "Do not lose me",
-    );
-    expect(
-      [...document.body.querySelectorAll("button")].some((button) =>
-        button.textContent?.includes("Try again"),
-      ),
-    ).toBe(true);
-    expect(hostQueue.messages.map((row) => row.text)).toEqual(["being sent"]);
-  },
-);
-
-slow(
-  "retires a pending steer on recovered pre-write refusal without sending it again",
-  async () => {
-    steerSupported = true;
-    commandStatusSupported = true;
-    steerFailure = "The host did not confirm the request";
-    openRunningChat();
-    const original = vi.mocked(invoke).getMockImplementation()!;
-    let attempts = 0;
-    vi.mocked(invoke).mockImplementation(async (command, input) => {
-      const request = input as { method?: string; params?: HostCommand };
-      if (request?.method === "commands.dispatch" && request.params?.type === "steer") attempts++;
-      if (request?.method === "commands.status") {
-        statusRequests.push(request.params!.commandId);
-        throw new Error("Host rejected request: The active turn is not ready for steering.");
-      }
-      return original(command, input);
-    });
-    await render();
-    await whenStopShown();
-    await send("Keep my follow-up");
-    await vi.waitFor(async () => {
-      expect(statusRequests.length).toBeGreaterThan(0);
-      expect(
-        (await readDurableRemoteCommand(projectKey, "env", "host-session", "shell")).command,
-      ).toBeFalsy();
-    });
-    expect(attempts).toBe(1);
-  },
-);
+slow("returns a refused steer's text to the composer with the reason", async () => {
+  sharedQueueSupported = true;
+  steerSupported = true;
+  steerFailure = "Host rejected request: This turn was stopped";
+  openRunningChat();
+  await render();
+  await whenStopShown();
+  await type("Do not lose me");
+  await act(async () => byLabel("Send")!.click());
+  await vi.waitFor(() => expect(container.querySelector("textarea")!.value).toBe("Do not lose me"));
+  expect(hostQueue.messages).toHaveLength(0);
+  expect(document.body.textContent).toContain("This turn was stopped");
+});
 
 slow(
   "keeps ambiguous steering under its original outbox ID without creating a second queued send",
@@ -4699,7 +4930,7 @@ slow(
 );
 
 slow(
-  "holds host-owned pending follow-up drafts and retries an undelivered draft once after the run settles",
+  "holds host-owned pending follow-up drafts and lets the owner resend an uncertain one once the run settles",
   async () => {
     steerSupported = true;
     openRunningChat();
@@ -4729,7 +4960,7 @@ slow(
         ...host!.session,
         busy: false,
         blocks: host!.session.blocks.map((block) =>
-          block.id === followup.id ? { ...block, followUpDelivery: "undelivered" } : block,
+          block.id === followup.id ? { ...block, followUpDelivery: "uncertain" } : block,
         ),
       },
     };

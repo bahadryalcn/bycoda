@@ -292,7 +292,9 @@ function Fixture() {
   const queueFeedback = new URLSearchParams(location.search).has("queue-feedback");
   const deliveryProgress = new URLSearchParams(location.search).has("delivery-progress");
   const [queueStatus, setQueueStatus] = useState<"paused" | "active">(
-    ["active", "busy", "one", "empty", "last-success", "writer-wait"].includes(queueVisual ?? "")
+    ["active", "busy", "one", "empty", "last-success", "writer-wait", "steering"].includes(
+      queueVisual ?? "",
+    )
       ? "active"
       : "paused",
   );
@@ -357,7 +359,10 @@ function Fixture() {
   );
   const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>("supervised");
   const [busy, setBusy] = useState(
-    queueVisual === "active" || queueVisual === "busy" || queueVisual === "one",
+    queueVisual === "active" ||
+      queueVisual === "busy" ||
+      queueVisual === "one" ||
+      queueVisual === "steering",
   );
   const [disabled, setDisabled] = useState(false);
   const [accountId, setAccountId] = useState("default");
@@ -410,6 +415,8 @@ function Fixture() {
       <Composer
         onReorderQueuedMessages={queueVisual ? (ids) => setFixtureRows(ids) : undefined}
         onEditQueuedMessage={pastedTextFixture ? () => {} : undefined}
+        // A steer the Host accepted: its row waits to steer the running turn.
+        queuedSteerIds={queueVisual === "steering" ? ["queued"] : undefined}
         queuedMessages={
           queueVisual
             ? [

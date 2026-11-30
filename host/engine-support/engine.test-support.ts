@@ -7,6 +7,7 @@ import type { HostProvider } from "../providers/providers";
 import { HostEngine, type ManagedTurnHistoryAdapter } from "../engine";
 import type { TurnGitRecord, TurnGitSnapshot } from "../workspaces/workspace-contracts";
 import { HostStore } from "../store";
+import { SessionQueues } from "../sessions/session-queue";
 import {
   REMOTE_PROVIDERS,
   type RemoteProvider,
@@ -66,6 +67,9 @@ export async function setup(
     shell,
     managedTurns,
   );
+  // The server wires this in production; every steer is a queued row the engine promotes.
+  const queues = new SessionQueues(store.db);
+  engine.steerQueue = queues;
   let expectedShutdownFailure: unknown;
   await engine.ready;
   const created = await engine.command({
@@ -94,6 +98,7 @@ export async function setup(
     provider,
     project,
     engine,
+    queues,
     turns,
     waitForTurnStart,
     observeExpectedShutdownFailure: async () => {

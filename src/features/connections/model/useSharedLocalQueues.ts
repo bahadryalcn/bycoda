@@ -10,7 +10,7 @@ import {
 import { loadRemoteCapabilities } from "./connections";
 import { isLocalSyncMachine } from "./localSync";
 import type { RemoteMachine } from "./protocol";
-import { queueSessionFields, type RemoteQueue } from "./remoteQueue";
+import { queueSessionFields, steeringQueuedIds, type RemoteQueue } from "./remoteQueue";
 import { nextQueueStatus } from "./queueState";
 import {
   QueueDeferredError,
@@ -780,11 +780,18 @@ export function useSharedLocalQueues(
                   existing.queueStatus === "resuming" && queue.status !== "active"
                     ? { ...queue, status: "resuming" }
                     : queue;
-                if (sameQueueValue(fields(existing), shown))
-                  return woke ? sessions.slice() : sessions;
+                // The Host's "steers when ready" marks are read-only and not part of `fields`.
+                const steering = steeringQueuedIds({
+                  messages: queue.messages,
+                  steerWhenReady: latest.queue.steerWhenReady,
+                });
+                const unchanged = (value: Session) =>
+                  sameQueueValue(fields(value), shown) &&
+                  sameQueueValue(value.queuedSteerIds, steering);
+                if (unchanged(existing)) return woke ? sessions.slice() : sessions;
                 const next = sessions.map((value) =>
-                  value.id === session.id && !sameQueueValue(fields(value), shown)
-                    ? { ...value, ...queueSessionFields(shown) }
+                  value.id === session.id && !unchanged(value)
+                    ? { ...value, ...queueSessionFields(shown), queuedSteerIds: steering }
                     : value,
                 );
                 return next;

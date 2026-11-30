@@ -57,23 +57,12 @@ export function createCommandsRuntime(
   const commandService = createCommandService<HostSession>({
     repository: {
       receiptStatus: (id, options) => dependencies.engine.store.receiptStatus(id, options),
-      bindSteerClaim: (id, token) => dependencies.engine.store.bindSteerClaim(id, token),
-      settleSteerReceipt: (id, outcome) =>
-        dependencies.engine.store.settleSteerReceipt(id, outcome),
       transaction: (operation) => dependencies.engine.store.transaction(operation, "critical"),
       readView: dependencies.readSessionView,
       modelTarget: async (id) => (await dependencies.featureMeta(id)).session,
       touchWorkspace: dependencies.touchSessionWorkspace,
     },
     execution: {
-      steerDelivery: (receipt, runId, signal) =>
-        dependencies.engine.commandDelivery(
-          receipt.sessionId,
-          runId,
-          receipt.commandId,
-          true,
-          signal,
-        ),
       persistenceReady: () => dependencies.engine.store.db.persistenceHealth().state === "ready",
       validateCommand: (command) => {
         parseCommand(command);
@@ -83,10 +72,15 @@ export function createCommandsRuntime(
       previewContextual: (command, value) => dependencies.engine.previewContextual(command, value),
       command: (command, context) => {
         const original = context && { ...context, principalId: context.principalId };
-        return dependencies.engine.command(command, async () => {
-          if (!original) throw new Error("Question attachment identity is unavailable");
-          await commandServiceValidation(command, original);
-        });
+        // Only this path is an owner's client: its steer may run next from the queue.
+        return dependencies.engine.command(
+          command,
+          async () => {
+            if (!original) throw new Error("Question attachment identity is unavailable");
+            await commandServiceValidation(command, original);
+          },
+          { ownerClient: true },
+        );
       },
       clearConversation: (command) => dependencies.engine.clearConversation(command),
       rewind: (command) => dependencies.engine.rewind(command),
@@ -95,11 +89,6 @@ export function createCommandsRuntime(
       isClearCommand: isClearSessionCommand,
     },
     queue: {
-      claimSteer: async (id, row, client, revision, authority) =>
-        (await dependencies.sessionQueues.claim(id, row, client, revision, true, authority)).claim!
-          .token,
-      settleSteer: (id, token, outcome) =>
-        dependencies.sessionQueues.settleSteer(id, token, outcome),
       reapStale: (id) => dependencies.sessionQueues.reapStale(id),
       get: (id) => dependencies.sessionQueues.get(id),
       renew: (id, client) => dependencies.sessionQueues.renew(id, client),

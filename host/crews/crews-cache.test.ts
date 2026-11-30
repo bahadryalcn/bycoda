@@ -363,6 +363,35 @@ it("retains the exact persisted delivery across uncertain send failure and resta
   expect(saved.runs[1].pendingDelivery).toMatchObject({ text: expect.stringContaining("Notice") });
 });
 
+it.each([
+  {
+    status: "interrupted",
+    blocks: [{ role: "system", text: "Host stopped. This turn was interrupted." }],
+  },
+  { status: "idle", blocks: [{ role: "system", text: "Turn interrupted when bycoda quit." }] },
+] as const)(
+  "keeps a run stopped after a restart cut its lead's turn short ($status): no send, nothing queued twice",
+  async ({ status, blocks }) => {
+    const f = await fixture();
+    f.session.mockResolvedValue({
+      ...f.current,
+      status,
+      session: { ...f.current.session, blocks },
+    } as unknown as Awaited<ReturnType<HostStore["session"]>>);
+    const live = run("live");
+    live.messages = [{ id: "request", from: "owner", text: "Notice", createdAt: 1 }];
+    await f.write(state(live));
+    await f.restart();
+    await f.service.tick();
+    await f.service.tick();
+    expect(f.engine.command).not.toHaveBeenCalled();
+    const saved = (await readCrewState(f.writer)).runs[0]!;
+    expect(saved).toMatchObject({ status: "paused", error: expect.stringContaining("stopped") });
+    expect(saved.pendingDelivery).toBeUndefined();
+    expect(saved.notifications).toEqual({});
+  },
+);
+
 it("legacy conflict clauses cannot replace migrated active rows or poison canonical state", async () => {
   const f = await fixture();
   await f.write(state(run("canonical")));

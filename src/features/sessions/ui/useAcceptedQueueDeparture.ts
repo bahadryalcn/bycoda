@@ -51,6 +51,8 @@ export type MessageQueueProps = {
   sessionId?: string;
   parentSessionId?: string;
   messages: QueuedMessage[];
+  /** Rows the Host steers into the running turn as soon as it can take them; read-only. */
+  steeringIds?: readonly string[];
   status?: MessageQueueStatus;
   canAttach: boolean;
   /** The turn runs on another machine: it cannot be steered, and the queue is this app's. */
