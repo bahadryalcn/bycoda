@@ -1020,6 +1020,21 @@ describe("Host HTTP/WS read composition", () => {
     expect(read.result).toBeNull();
   });
 
+  it("reads a running session within the result contract", async () => {
+    const host = await setup();
+    const value = await host.saveSession();
+    await host.store.save(
+      { ...value, revision: 2, status: "running", runId: "fixture-run" },
+      { type: "started" },
+    );
+    const socket = await host.ready();
+    for (const method of ["sessions.get", "sessions.page", "sessions.sync"]) {
+      const response = await host.rpc(socket, method, { sessionId: value.session.id });
+      expect(response.error, method).toBeUndefined();
+      expect(response.result, method).toBeTruthy();
+    }
+  });
+
   it("moves large session JSON to authenticated bulk chunks and purges them on committed deletion", async () => {
     const host = await setup();
     const value = await host.saveSession("large-content-".repeat(100_000));
