@@ -25,12 +25,11 @@ it("accepts a Stop for a run that already ended and changes nothing", async () =
   const before = await store.session(id);
   expect(before.status).toBe("idle");
 
-  const receipt = await engine.command({
-    type: "cancel",
-    commandId: "late-stop",
-    sessionId: id,
-    runId,
-  });
+  const receipt = await engine.command(
+    { type: "cancel", commandId: "late-stop", sessionId: id, runId },
+    undefined,
+    { ownerClient: true },
+  );
 
   expect(receipt).toMatchObject({
     commandId: "late-stop",
@@ -45,8 +44,28 @@ it("accepts a Stop for a run that already ended and changes nothing", async () =
   expect(provider.cancel).not.toHaveBeenCalled();
   // The same Stop sent again (a lost acknowledgement) returns the same receipt.
   await expect(
-    engine.command({ type: "cancel", commandId: "late-stop", sessionId: id, runId }),
+    engine.command({ type: "cancel", commandId: "late-stop", sessionId: id, runId }, undefined, {
+      ownerClient: true,
+    }),
   ).resolves.toEqual(receipt);
+});
+
+it("refuses a late Stop from anything but the owner's client, which must not read it as stopped", async () => {
+  const { engine, store, id, provider, runId, waitForTurnStart } = await finishedTurn();
+  const second = await engine.command({
+    type: "send",
+    commandId: "second",
+    sessionId: id,
+    text: "two",
+  });
+  await waitForTurnStart(2);
+
+  await expect(
+    engine.command({ type: "cancel", commandId: "late-stop", sessionId: id, runId }),
+  ).rejects.toThrow("finished or replaced turn");
+
+  expect(provider.cancel).not.toHaveBeenCalled();
+  expect((await store.session(id)).runId).toBe(second.runId);
 });
 
 it("never lets a late Stop for an older run stop the newer run", async () => {
@@ -61,7 +80,9 @@ it("never lets a late Stop for an older run stop the newer run", async () => {
   expect(second.runId).not.toBe(runId);
 
   await expect(
-    engine.command({ type: "cancel", commandId: "late-stop", sessionId: id, runId }),
+    engine.command({ type: "cancel", commandId: "late-stop", sessionId: id, runId }, undefined, {
+      ownerClient: true,
+    }),
   ).resolves.toMatchObject({ commandId: "late-stop", sessionId: id });
 
   expect(provider.cancel).not.toHaveBeenCalled();
