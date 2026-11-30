@@ -56,10 +56,10 @@ export function ComposerCitations({
   const [unavailable, setUnavailable] = useState(false);
   const localDrafts = useRef(new Map<string, string>());
   const commentDrafts = drafts ?? localDrafts;
-  const editingCitation = citations.find((c) => c.id === editing?.id);
+  const editingCitation = citations.find((c) => c.id === editing?.id && !c.dropped);
   // A file comment keeps its row while its chip sits in the text, so the comment
   // stays readable and editable wherever the chip is placed.
-  const hasRows = !openFileComment && citations.length > 0;
+  const hasRows = !openFileComment && citations.some((citation) => !citation.dropped);
   if (!hasRows && !editingCitation) return null;
   const closeEditor = () => {
     setEditing(null);
@@ -92,81 +92,83 @@ export function ComposerCitations({
   return (
     <div className={hasRows ? styles.root : undefined} role="group" aria-label={t("Quoted reply")}>
       {hasRows
-        ? citations.map((citation, index) => (
-            <div
-              {...surfaceAttributes({ frame: "card", edge: "all", radius: "card" }, styles.row)}
-              key={`${citation.id}:${index}`}
-            >
-              <Button
-                variant="ghost"
-                size="sm"
-                align="start"
-                className={styles.source}
-                aria-label={
-                  citation.file
-                    ? fileCommentLabel(citation.file)
-                    : citation.comment.trim() || citation.text
-                }
-                startIcon={citation.file ? <MessageSquare tone="feature" /> : <BlockQuote />}
-                tooltip={citation.file?.path ?? citation.text}
-                tooltipWide
-                onPointerEnter={() => !citation.file && preview(citation)}
-                onFocus={() => !citation.file && preview(citation)}
-                onClick={(event) =>
-                  citation.file
-                    ? editComment(citation, event.currentTarget)
-                    : preview(citation, true)
-                }
+        ? citations.map((citation, index) =>
+            citation.dropped ? null : (
+              <div
+                {...surfaceAttributes({ frame: "card", edge: "all", radius: "card" }, styles.row)}
+                key={`${citation.id}:${index}`}
               >
-                <Text
-                  as="span"
-                  size="inherit"
-                  tone={citation.file ? "feature" : "accent"}
-                  {...surfaceAttributes(
-                    { radius: "control", tone: "accent", ring: "tone-accent" },
-                    styles.token,
-                  )}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  align="start"
+                  className={styles.source}
+                  aria-label={
+                    citation.file
+                      ? fileCommentLabel(citation.file)
+                      : citation.comment.trim() || citation.text
+                  }
+                  startIcon={citation.file ? <MessageSquare tone="feature" /> : <BlockQuote />}
+                  tooltip={citation.file?.path ?? citation.text}
+                  tooltipWide
+                  onPointerEnter={() => !citation.file && preview(citation)}
+                  onFocus={() => !citation.file && preview(citation)}
+                  onClick={(event) =>
+                    citation.file
+                      ? editComment(citation, event.currentTarget)
+                      : preview(citation, true)
+                  }
                 >
-                  {citation.file
-                    ? fileCommentLabel(citation.file)
-                    : tokenLabel(chatCitationToken(index))}
-                </Text>
-                <Text size="inherit" tone="secondary" truncate className={styles.excerpt}>
-                  {chatCitationPreview(citation)}
-                </Text>
-              </Button>
-              <CopyButton
-                iconOnly
-                label={t("Copy quote")}
-                copiedLabel={t("Quote copied")}
-                size="sm"
-                resetKeys={[citation.id, citation.text]}
-                onCopy={() => copyMessage(citation.text)}
-              />
-              <Button
-                iconOnly
-                label={t("Edit citation comment")}
-                variant="ghost"
-                size="sm"
-                disabled={disabled}
-                disabledReason={t("Action unavailable.")}
-                onClick={(event) => editComment(citation, event.currentTarget)}
-              >
-                <Pencil />
-              </Button>
-              <Button
-                iconOnly
-                label={t("Remove citation")}
-                variant="ghost"
-                size="sm"
-                disabled={disabled}
-                disabledReason={t("Action unavailable.")}
-                onClick={() => removeCitation(index)}
-              >
-                <X />
-              </Button>
-            </div>
-          ))
+                  <Text
+                    as="span"
+                    size="inherit"
+                    tone={citation.file ? "feature" : "accent"}
+                    {...surfaceAttributes(
+                      { radius: "control", tone: "accent", ring: "tone-accent" },
+                      styles.token,
+                    )}
+                  >
+                    {citation.file
+                      ? fileCommentLabel(citation.file)
+                      : tokenLabel(chatCitationToken(index))}
+                  </Text>
+                  <Text size="inherit" tone="secondary" truncate className={styles.excerpt}>
+                    {chatCitationPreview(citation)}
+                  </Text>
+                </Button>
+                <CopyButton
+                  iconOnly
+                  label={t("Copy quote")}
+                  copiedLabel={t("Quote copied")}
+                  size="sm"
+                  resetKeys={[citation.id, citation.text]}
+                  onCopy={() => copyMessage(citation.text)}
+                />
+                <Button
+                  iconOnly
+                  label={t("Edit citation comment")}
+                  variant="ghost"
+                  size="sm"
+                  disabled={disabled}
+                  disabledReason={t("Action unavailable.")}
+                  onClick={(event) => editComment(citation, event.currentTarget)}
+                >
+                  <Pencil />
+                </Button>
+                <Button
+                  iconOnly
+                  label={t("Remove citation")}
+                  variant="ghost"
+                  size="sm"
+                  disabled={disabled}
+                  disabledReason={t("Action unavailable.")}
+                  onClick={() => removeCitation(index)}
+                >
+                  <X />
+                </Button>
+              </div>
+            ),
+          )
         : null}
       {unavailable ? (
         <InlineError>

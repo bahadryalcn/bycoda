@@ -84,7 +84,7 @@
    painted screen stay the same box. The screen shrinks by the bezel to keep it in view. */
 .device-panel-stage[data-device-frame] {
   --device-bezel: var(--space-3);
-  --device-bezel-ink: var(--ui-tone-neutral-solid);
+  --device-bezel-ink: var(--ui-control-border);
 }
 .device-panel-preview-control[data-device-screen] {
   --button-hover: transparent;

@@ -110,6 +110,17 @@ describe("QueuedMessageEditDialog file comments", () => {
     expect(onSave).toHaveBeenCalledWith(withChatCitations("a  b [quote1]", [quote]), []);
   });
 
+  it("binds restored tokens to their own comments after an undo", async () => {
+    const second = { ...comment, id: "second", comment: "second" };
+    const text = "a [quote1] b [quote2]";
+    const { field, save, onSave } = await open(text, [comment, second]);
+    await userEdit(field, "a  b [quote2]");
+    await userEdit(field, "a  b [quote2]!");
+    await userEdit(field, `${text}!`);
+    await save();
+    expect(onSave).toHaveBeenCalledWith(withChatCitations(`${text}!`, [comment, second]), []);
+  });
+
   it("keeps a message quote when its token is deleted", async () => {
     const { field, save, onSave } = await open("see [quote1]", [quote]);
     await userEdit(field, "see ");
@@ -138,11 +149,11 @@ describe("QueuedMessageEditDialog file comments", () => {
     expect(clipboard.get(CITATION_CLIPBOARD_TYPE)).toBeTruthy();
     act(() => field.setSelectionRange(8, 8));
     await act(async () => void field.dispatchEvent(clipboardEvent("paste", clipboard)));
-    expect(field.value).toBe("fix  end[quote1]");
+    expect(field.value).toBe("fix  end [quote2]");
     await save();
     const [text] = onSave.mock.calls[0];
     const saved = extractChatCitations(text);
-    expect(saved.text).toBe("fix  end[quote1]");
+    expect(saved.text).toBe("fix  end [quote1]");
     expect(saved.citations).toMatchObject([{ comment: "rename this", file: comment.file }]);
   });
 });

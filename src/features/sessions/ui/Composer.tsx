@@ -55,12 +55,13 @@ import { ComposerCitations } from "./ComposerCitations";
 import {
   CITATION_CLIPBOARD_TYPE,
   chatCitationTokens,
-  citationTokensRestored,
   citationClipboard,
-  dropCitations,
-  fileCitationsDroppedByEdit,
+  citationsAfterEdit,
+  insertPastedCitations,
+  liveCitations,
   pastedCitations,
-  removeCitationFromText,
+  removeCitation,
+  serializeCitationDraft,
 } from "../model/citationTokens";
 import {
   extractChatCitations,
@@ -834,14 +835,6 @@ export const Composer = memo(function Composer({
       native: boolean;
     }[]
   >([]);
-  /** Edits that took file comments with their last token, so undo and redo can bring them back. */
-  const citationDropHistory = useRef<
-    {
-      generation: number;
-      before: { text: string; citations: ComposerCitation[] };
-      after: { text: string; citations: ComposerCitation[] };
-    }[]
-  >([]);
   const applyingAttachmentCut = useRef(false);
   const applyingCitationEdit = useRef(false);
   const draftResetTokenRef = useRef(draftResetToken);
@@ -918,7 +911,9 @@ export const Composer = memo(function Composer({
     (text: string, includeCitations = true) => {
       draftTextRef.current = text;
       if (mountedClosureRef.current?.retired) return;
-      const persisted = includeCitations ? withChatCitations(text, citationsRef.current) : text;
+      const persisted = includeCitations
+        ? serializeCitationDraft(text, citationsRef.current)
+        : text;
       if (publishedDraft.current === persisted) return;
       const publish = () => onDraftChange?.(persisted);
       if (mountedClosureRef.current && !mountedClosureRef.current.publishCache(publish)) return;
@@ -1117,7 +1112,7 @@ export const Composer = memo(function Composer({
     if (sessionId)
       mountedClosureRef.current?.publishCache(() =>
         setComposerDraftSnapshot(sessionId, {
-          text: withChatCitations(text, citationsRef.current),
+          text: serializeCitationDraft(text, citationsRef.current),
           attachments: attachmentsRef.current,
           mcpTags: selectedMcpRef.current,
           ...(draftModeRef.current ? { mode: "save" as const } : {}),
@@ -1128,7 +1123,10 @@ export const Composer = memo(function Composer({
     sessionId,
     input: ref,
     snapshot: () => ({
-      text: withChatCitations(ref.current?.value ?? draftTextRef.current, citationsRef.current),
+      text: serializeCitationDraft(
+        ref.current?.value ?? draftTextRef.current,
+        citationsRef.current,
+      ),
       attachments: attachmentsRef.current,
       mcpTags: selectedMcpRef.current,
       ...(draftModeRef.current ? { mode: "save" as const } : {}),
@@ -1201,7 +1199,7 @@ export const Composer = memo(function Composer({
   const tokens = useMemo(() => attachmentDraftTokens(attachments), [attachments]);
   const navigationEmpty =
     draft.length === 0 &&
-    citations.length === 0 &&
+    liveCitations(citations).length === 0 &&
     attachments.length === 0 &&
     !inboxCard &&
     !noteCard &&
@@ -1342,7 +1340,7 @@ export const Composer = memo(function Composer({
   const syncHasText = useCallback((text: string) => setHasText(text.trim().length > 0), []);
   const hasValue =
     hasText ||
-    citations.length > 0 ||
+    liveCitations(citations).length > 0 ||
     attachments.length > 0 ||
     !!inboxCard ||
     !!noteCard ||
@@ -1833,7 +1831,13 @@ export const Composer = memo(function Composer({
     if (result.changed) {
       draftRevisionRef.current += 1;
       const incoming = extractChatCitations(result.draft);
-      replaceCitations(incoming.citations);
+      // Serialized above with its dropped comments, so every number still holds.
+      const dropped = new Map(citationsRef.current.map((item) => [item.id, item.dropped]));
+      replaceCitations(
+        incoming.citations.map((item) =>
+          dropped.get(item.id) ? { ...item, dropped: true as const } : item,
+        ),
+      );
       el.value = incoming.text;
       resizeComposer(el);
       setDraft(incoming.text);
@@ -1853,7 +1857,8 @@ export const Composer = memo(function Composer({
     (el: HTMLTextAreaElement) => {
       if (!canMutateDraft()) return false;
       if (!onBtwCommand || inboxCard || noteCard || handoffCard) return false;
-      if (attachmentsRef.current.length > 0 || citationsRef.current.length > 0) return false;
+      if (attachmentsRef.current.length > 0 || liveCitations(citationsRef.current).length > 0)
+        return false;
       const rest = consumeBtwPrefix(el.value);
       if (rest == null || onBtwCommand(rest, { draft: true }) === false) {
         return false;
@@ -2214,8 +2219,11 @@ export const Composer = memo(function Composer({
       sessionId: logicalParentSessionId,
       snapshot: () => ({
         composerSessionId: sessionId,
-        text: withChatCitations(ref.current?.value ?? draftTextRef.current, citationsRef.current),
-        draftText: withChatCitations(draftTextRef.current, citationsRef.current),
+        text: serializeCitationDraft(
+          ref.current?.value ?? draftTextRef.current,
+          citationsRef.current,
+        ),
+        draftText: serializeCitationDraft(draftTextRef.current, citationsRef.current),
         initialDraft,
         draftResetToken,
         currentDraftResetToken: draftResetTokenRef.current,
@@ -2357,7 +2365,7 @@ export const Composer = memo(function Composer({
       return;
     }
     if (
-      citationsRef.current.length &&
+      liveCitations(citationsRef.current).length &&
       (isClearSessionCommand(value) ||
         isCompactCommand(value) ||
         isResumeCommand(value) ||
@@ -2470,7 +2478,7 @@ export const Composer = memo(function Composer({
     }
     if ((draftSelected || draftCommand.matched) && onSaveDraft) {
       const files = attachmentsRef.current;
-      const text = withChatCitations(
+      const text = serializeCitationDraft(
         compactAttachmentDraftTokens(draftCommand.text, files),
         citationsRef.current,
       );
@@ -2536,7 +2544,7 @@ export const Composer = memo(function Composer({
         source: "composer-btw-intent",
         composerSessionId: sessionId,
         rawText: value,
-        text: withChatCitations(btwCommand.text, citationsRef.current),
+        text: serializeCitationDraft(btwCommand.text, citationsRef.current),
       };
       const retained = retainParentInput({
         kind: "composer-parent",
@@ -2545,11 +2553,11 @@ export const Composer = memo(function Composer({
       });
       const accepted = continuation
         ? onBtwCommand(
-            withChatCitations(btwCommand.text, citationsRef.current),
+            serializeCitationDraft(btwCommand.text, citationsRef.current),
             undefined,
             continuation,
           )
-        : onBtwCommand(withChatCitations(btwCommand.text, citationsRef.current));
+        : onBtwCommand(serializeCitationDraft(btwCommand.text, citationsRef.current));
       if (accepted === false) {
         retained.release();
         setPasteError(t("The message was not accepted. Your text and files are kept."));
@@ -2625,14 +2633,15 @@ export const Composer = memo(function Composer({
       ? orchestratorCommand.text
       : composeInboxMessage(sendingInboxCard, orchestratorCommand.text);
     const submittedCitations = [...citationsRef.current];
-    const submittedText = withChatCitations(
+    const hasSubmittedCitations = liveCitations(submittedCitations).length > 0;
+    const submittedText = serializeCitationDraft(
       operatorSelected && !consumeOperatorCommand(text).matched ? `/operator ${text}` : text,
       submittedCitations,
     );
     const files = attachmentsRef.current;
     if (
       !text &&
-      submittedCitations.length === 0 &&
+      !hasSubmittedCitations &&
       files.length === 0 &&
       !sendingNoteCard &&
       !sendingHandoffCard
@@ -2648,7 +2657,7 @@ export const Composer = memo(function Composer({
     // `!command` runs in the shell: it goes out exactly as typed, with none of
     // the context a prompt would carry.
     const shellLine =
-      submittedCitations.length === 0 &&
+      !hasSubmittedCitations &&
       files.length === 0 &&
       !resendEdited &&
       !inboxCard &&
@@ -2743,11 +2752,11 @@ export const Composer = memo(function Composer({
             !ref.current ||
             ref.current.value ||
             attachmentsRef.current.length ||
-            citationsRef.current.length
+            liveCitations(citationsRef.current).length
           )
             return false;
           restoreDraft(
-            withChatCitations(text, submittedCitations),
+            serializeCitationDraft(text, submittedCitations),
             files,
             resendBorrowedAttachmentIds,
           );
@@ -2770,7 +2779,7 @@ export const Composer = memo(function Composer({
                 if (parentChanged.identity() !== originalParentIdentity) return;
                 if (draftRevisionRef.current !== resendDraftRevision) return;
                 restoreDraft(
-                  withChatCitations(text, submittedCitations),
+                  serializeCitationDraft(text, submittedCitations),
                   files,
                   resendBorrowedAttachmentIds,
                 );
@@ -2796,7 +2805,7 @@ export const Composer = memo(function Composer({
       // attached) and bring back the mode the typed /plan or /orchestrate
       // selected, so Enter cannot send a normal turn that may edit files.
       restoreDraft(
-        withChatCitations(shellLine ? value : orchestratorCommand.text, submittedCitations),
+        serializeCitationDraft(shellLine ? value : orchestratorCommand.text, submittedCitations),
         files,
       );
       if (command.planning) setPlanSelected(true);
@@ -3084,7 +3093,7 @@ export const Composer = memo(function Composer({
         disabled: disabled || worktreeRemoved,
         popupOpen: false,
         draftMode: draftActive,
-        text: withChatCitations(e.currentTarget.value, citationsRef.current),
+        text: serializeCitationDraft(e.currentTarget.value, citationsRef.current),
         attachmentCount: attachmentsRef.current.length,
       });
       if (queueChordConsumesKey(e, applies)) {
@@ -3264,49 +3273,6 @@ export const Composer = memo(function Composer({
     if (!event.defaultPrevented) copyCitationSelection(event, cut);
   };
 
-  /** A user edit that took a file comment's last token out of the text takes the comment too. */
-  const dropFileCitationsAfterEdit = (el: HTMLTextAreaElement, before: string) => {
-    const citations = citationsRef.current;
-    const dropped = fileCitationsDroppedByEdit(before, el.value, citations);
-    if (!dropped.length) return;
-    const next = dropCitations(el.value, citations, dropped);
-    // Renumbering ahead of the caret shifts it by the same amount.
-    const caret = dropCitations(el.value.slice(0, el.selectionStart), citations, dropped).text
-      .length;
-    citationDropHistory.current = [
-      {
-        generation: pasteGenerationRef.current,
-        before: { text: before, citations },
-        after: { text: next.text, citations: next.citations },
-      },
-      ...citationDropHistory.current.filter(
-        (item) => item.generation === pasteGenerationRef.current,
-      ),
-    ].slice(0, 12);
-    replaceCitations(next.citations);
-    if (next.text !== el.value) applyTextareaEdit(el, next.text, caret);
-  };
-
-  /** Undo or redo landing on a text a comment drop produced restores that side's comments. */
-  const restoreDroppedCitations = (undo: boolean, before: string, after: string) => {
-    const ids = citationsRef.current.map((citation) => citation.id).join();
-    // Native and CodeMirror history group typing, so an undo may reach further back than the
-    // dropping edit: it only has to land on text that holds every dropped comment's token.
-    const entry = citationDropHistory.current.find((item) => {
-      const current = undo ? item.after : item.before;
-      return (
-        item.generation === pasteGenerationRef.current &&
-        current.citations.map((citation) => citation.id).join() === ids &&
-        (undo
-          ? current.text === before && citationTokensRestored(after, item.before, item.after)
-          : item.after.text === after)
-      );
-    });
-    if (!entry) return false;
-    replaceCitations((undo ? entry.before : entry.after).citations);
-    return true;
-  };
-
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     if (!canMutateDraft()) {
       e.preventDefault();
@@ -3325,12 +3291,12 @@ export const Composer = memo(function Composer({
       replaceCitations([...citationsRef.current, ...pasted.citations]);
       draftRevisionRef.current += 1;
       userEditBeforeRef.current = value;
-      // The field stays the authority: the inline editor follows it like an external draft.
-      applyTextareaEdit(
-        el,
-        value.slice(0, selectionStart) + pasted.text + value.slice(selectionEnd),
-        selectionStart + pasted.text.length,
+      const edit = insertPastedCitations(
+        value,
+        { start: selectionStart, end: selectionEnd },
+        pasted.text,
       );
+      applyUndoableTextareaEdit(el, edit.text, edit.caret, applyingCitationEdit);
       return;
     }
     const message = messageFromClipboard(e.clipboardData);
@@ -3653,9 +3619,14 @@ export const Composer = memo(function Composer({
     if (!canMutateDraft()) return;
     parentChanged();
     const el = ref.current;
-    replaceCitations(next);
+    const current = el?.value ?? draftTextRef.current;
+    const result =
+      removed === undefined
+        ? { text: current, citations: next }
+        : removeCitation(current, citations, removed);
+    const { text } = result;
+    replaceCitations(result.citations);
     draftRevisionRef.current += 1;
-    const text = el ? removeCitationFromText(el.value, citations.length, removed ?? -1) : "";
     if (el && text !== el.value)
       applyTextareaEdit(el, text, Math.min(el.selectionStart, text.length));
     else publishDraft(el?.value ?? draftTextRef.current);
@@ -4286,15 +4257,9 @@ export const Composer = memo(function Composer({
                       removeAttachment(files[index].id);
                     }
                   }
-                  const stepped = inputType === "historyUndo" || inputType === "historyRedo";
-                  if (
-                    !(
-                      stepped &&
-                      restoreDroppedCitations(undo, before ?? draftTextRef.current, el.value)
-                    ) &&
-                    before !== null
-                  )
-                    dropFileCitationsAfterEdit(el, before);
+                  // A file comment goes with its last token and returns when undo restores it.
+                  if (before !== null)
+                    replaceCitations(citationsAfterEdit(before, el.value, citationsRef.current));
                   if (enterBtwFromPrefix(el)) return;
                   inputResize.schedule(el);
                   draftRevisionRef.current += 1;
@@ -4585,7 +4550,7 @@ export const Composer = memo(function Composer({
                     disabled: disabled || worktreeRemoved || workspaceSendBlocked,
                     popupOpen: false,
                     draftMode: draftActive,
-                    text: withChatCitations(draft, citations),
+                    text: serializeCitationDraft(draft, citations),
                     attachmentCount: attachments.length,
                   })
                     ? () => submit(ref.current?.value ?? "", true)
