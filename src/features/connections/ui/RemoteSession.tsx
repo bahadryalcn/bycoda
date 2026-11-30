@@ -466,7 +466,8 @@ function ConnectedRemoteSession({
   useLocale();
   const visibleRef = useRef(visible),
     owner = hostSessionBinding(shell);
-  const projectless = shell.cwd === "~" && !!shell.remoteExecutionEnvironmentId;
+  // On this computer too, where the shell names no other machine.
+  const projectless = shell.cwd === "~";
   const consumedContextReplay = useRef<string | undefined>(undefined);
   const displayPath = (path: string) => (owner ? path : remotePath(machine.environmentId, path));
   const executionClient = sessionExecutionClientForMachine(
