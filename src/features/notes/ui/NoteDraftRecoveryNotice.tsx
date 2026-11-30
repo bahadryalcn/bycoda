@@ -5,12 +5,14 @@ import { Disclosure } from "../../../shared/ui/Disclosure";
 import { t, useLocale } from "../../../shared/i18n";
 import { useEffect, useState } from "react";
 import {
+  closeDraftNotice,
   drafts,
   DRAFT_CHANGED_EVENT,
   enqueueNoteSave,
   notifyDrafts,
   isNotesViewOpen,
   pruneDraft,
+  setDraftError,
   type Draft,
   draftInputOwner,
 } from "../noteDrafts";
@@ -34,8 +36,7 @@ async function retryDraft(id: string, draft: Draft) {
   const work = draftInputOwner(draft).operation("recovery-retry");
   if (!work) return;
   retryingDrafts.add(id);
-  draft.error = null;
-  notifyDrafts();
+  setDraftError(draft, null);
   try {
     await enqueueNoteSave(
       id,
@@ -64,13 +65,11 @@ async function retryDraft(id: string, draft: Draft) {
           draft.edits.current = remaining;
           if (draft.project.current === project) draft.project.current = null;
           draft.saved = saved;
-          draft.error = null;
-          notifyDrafts();
+          setDraftError(draft, null);
           window.dispatchEvent(new Event(NOTES_CHANGED_EVENT));
           return saved;
         } catch (error: unknown) {
-          draft.error = errorText(error);
-          notifyDrafts();
+          setDraftError(draft, errorText(error));
         }
       },
       work,
@@ -87,6 +86,7 @@ async function retryDraft(id: string, draft: Draft) {
 export function NoteDraftRecoveryNotice() {
   useLocale();
   const [, update] = useState(0);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- listens for draft and private input changes, which live outside React, while mounted
   useEffect(() => {
     const changed = () => update((value) => value + 1);
     window.addEventListener(DRAFT_CHANGED_EVENT, changed);
@@ -96,18 +96,26 @@ export function NoteDraftRecoveryNotice() {
       privateChanged();
     };
   }, []);
-  const failed = [...drafts].filter(([id, draft]) => draft.error || retryingDrafts.has(id));
+  const failed = [...drafts].filter(
+    ([id, draft]) => (draft.error || retryingDrafts.has(id)) && !draft.noticeClosed,
+  );
   const privateInputs = getNotePrivateRecoveries();
   const capacityUnavailable = notePrivateInputCapacityUnavailable();
+  // Closing lasts until capacity returns, so the next shortage shows the notice again.
+  const [capacityClosed, setCapacityClosed] = useState(false);
+  if (capacityClosed && !capacityUnavailable) setCapacityClosed(false);
+  const capacityNotice = capacityUnavailable && !capacityClosed;
   const visibleFailed = isNotesViewOpen() ? [] : failed;
-  if (!visibleFailed.length && !privateInputs.length && !capacityUnavailable) return null;
+  if (!visibleFailed.length && !privateInputs.length && !capacityNotice) return null;
   return (
     <>
-      {capacityUnavailable ? (
+      {capacityNotice ? (
         <Toast
           tone="info"
+          durationMs={null}
           title={t("Input capacity is unavailable")}
           message={t("Existing input is kept. Copy retained text to keep a separate copy.")}
+          onDismiss={() => setCapacityClosed(true)}
         />
       ) : null}
       {privateInputs.map((input) => (
@@ -119,6 +127,7 @@ export function NoteDraftRecoveryNotice() {
           tone="danger"
           title={t("Could not save note")}
           detail={draft.error ?? undefined}
+          onDismiss={() => closeDraftNotice(draft)}
           action={{
             label: t("Retry save"),
             pending: retryingDrafts.has(id),

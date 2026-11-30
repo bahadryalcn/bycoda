@@ -25,6 +25,7 @@ export function WorkspaceNotices({ sessionReminders }: WorkspaceNoticesProps) {
         onOpen={sessionReminders.open}
         onSnooze={sessionReminders.schedule}
         onDismiss={sessionReminders.cancel}
+        onDismissError={sessionReminders.dismissError}
         onRetry={sessionReminders.refresh}
       />
       <StatsConsentNotice />

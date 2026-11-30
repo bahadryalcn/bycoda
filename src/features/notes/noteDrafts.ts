@@ -12,6 +12,8 @@ export type Draft = {
   project: { current: { path: string } | null };
   skipSave: { current: boolean };
   error: string | null;
+  /** The user closed the app-wide notice about this error; the next error shows it again. */
+  noticeClosed?: boolean;
   saved?: Note;
   base: Note;
   mounts?: number;
@@ -112,6 +114,18 @@ export function notifyDrafts() {
     else owner?.changed();
   }
   window.dispatchEvent(new Event(DRAFT_CHANGED_EVENT));
+}
+
+/** Every save outcome goes through here, so a new failure shows a notice the user had closed. */
+export function setDraftError(draft: Draft, error: string | null) {
+  draft.error = error;
+  draft.noticeClosed = false;
+  notifyDrafts();
+}
+/** Hides the notice only: the draft and its error stay, and the Notes library still offers both. */
+export function closeDraftNotice(draft: Draft) {
+  draft.noticeClosed = true;
+  notifyDrafts();
 }
 
 // Keep pending saves ordered across editor unmounts and reopened notes.

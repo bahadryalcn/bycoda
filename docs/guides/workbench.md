@@ -744,7 +744,8 @@ a disabled action, the reason it is unavailable; hints never appear on touch. Ri
 (session and link previews, graph commits, the context meter) open after a short rest
 or on keyboard focus, can be entered with the pointer, and close with Escape. Background
 notices, reminders and approval requests stack in one column per screen corner instead of
-overlapping.
+overlapping. Closing a failed note save, a failed reminder load or the input capacity notice
+hides only that notice. A new failure, or capacity running out again, shows it again.
 
 While you scroll up to read earlier messages, the message box shrinks to its text
 (one line when empty) to give the conversation more room. Click or tab into it, or
@@ -889,6 +890,8 @@ Closing the panel flushes pending changes; reopening resumes the
 last note and preserves a failed draft. Private edits that still need review appear in
 a compact Review changes notice with Open note, Copy exact text and expandable recovery text.
 The library keeps its keyboard Save command and shows failures and recovery messages.
+Closing the Could not save note notice keeps the unsaved library draft: open Notes to recover
+it or retry. Until a save succeeds, the text is kept only until the app closes.
 
 Use the plus beside tags to assign an existing library tag or a ready-made tag. Type
 and press Enter for a custom tag. The library shows tag shortcuts beneath search;
