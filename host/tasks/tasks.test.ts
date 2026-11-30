@@ -674,6 +674,9 @@ async function setup(verifyTimeoutMs?: number) {
     },
   } as unknown as TaskWorkspaceServices;
   const tasks = new HostTasks(store, engine, () => clock.now, verifyTimeoutMs, managed);
+  // This fixture scripts every pass against its fake clock; the scheduler's own wakes at a run
+  // or verification end are covered by scheduler-wakeups.test.ts.
+  vi.spyOn(tasks as unknown as { wake(): Promise<void> }, "wake").mockResolvedValue(undefined);
   // The task lifecycle fixture isolates provider delegation; its call contract
   // and refusal paths are covered by repair-policy.test.ts and delegation tests.
   tasks.repairDelegation = {

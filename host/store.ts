@@ -484,6 +484,37 @@ export class HostStore {
       }
     });
   }
+  private liveListeners = new Set<() => void>();
+  private liveWakeQueued = false;
+  /**
+   * Like `subscribeChanges`, but also woken by a commit that only changed in-memory session
+   * state: a streamed-text ("soft") save reaches SQLite at the next checkpoint, yet a read
+   * already sees it. Only the session streams listen; the consumers of `subscribeChanges`
+   * (push, management, resume) keep waking on SQL writes alone.
+   */
+  subscribeLiveChanges(listener: () => void): () => void {
+    if (this.closePromise) return () => undefined;
+    this.liveListeners.add(listener);
+    return () => {
+      this.liveListeners.delete(listener);
+    };
+  }
+  private publishLive(): void {
+    if (this.closePromise || this.liveWakeQueued) return;
+    this.liveWakeQueued = true;
+    queueMicrotask(() => {
+      this.liveWakeQueued = false;
+      if (this.closePromise) return;
+      for (const listener of Array.from(this.liveListeners)) {
+        if (!this.liveListeners.has(listener)) continue;
+        try {
+          listener();
+        } catch {
+          console.error("Committed live listener failed.");
+        }
+      }
+    });
+  }
   get unattributedChangeVersion(): number {
     return this.db.unattributedMutationVersion;
   }
@@ -1004,6 +1035,8 @@ export class HostStore {
             const effects = this.transactionEffects.committed();
             this.db.outsideScope(() => {
               if (this.db.dataMutationVersion !== mutationVersion) this.publishChanges();
+              // A soft save wrote no SQL but moved the session's version: wake its streams now.
+              else if (changed) this.publishLive();
               try {
                 if (changed) this.changes.notify();
               } catch (error) {
@@ -1716,7 +1749,7 @@ export class HostStore {
   async projects(): Promise<HostProject[]> {
     return this.db.readScope(async () => {
       return (await this.db
-        .prepare("SELECT * FROM projects WHERE id<>? ORDER BY name")
+        .prepare("SELECT * FROM projects WHERE id<>? ORDER BY name, rowid")
         .all(PROJECTLESS_SCOPE.id)) as unknown as HostProject[];
     });
   }
@@ -3665,6 +3698,7 @@ export class HostStore {
     if (this.closePromise) return this.closePromise;
     this.maintenance?.stop();
     this.changeListeners.clear();
+    this.liveListeners.clear();
     this.authorityListeners.clear();
     this.authorizationListeners.clear();
     this.authCache.clear();

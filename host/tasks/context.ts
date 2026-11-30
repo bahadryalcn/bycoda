@@ -39,6 +39,9 @@ export interface TaskContext {
   hasRunningEpicWork: HostTasks["hasRunningEpicWork"];
   timer: HostTasks["timer"];
   ticking: HostTasks["ticking"];
+  passScope: HostTasks["passScope"];
+  tickRequested: HostTasks["tickRequested"];
+  runWakes: HostTasks["runWakes"];
   closing: HostTasks["closing"];
   admissionClosed: HostTasks["admissionClosed"];
   disposal: HostTasks["disposal"];
@@ -103,6 +106,7 @@ export interface TaskContext {
   recoverEpicReview: HostTasks["recoverEpicReview"];
   cancel: HostTasks["cancel"];
   tick: HostTasks["tick"];
+  wake: HostTasks["wake"];
   work: HostTasks["work"];
   find: HostTasks["find"];
   taskValue: HostTasks["taskValue"];

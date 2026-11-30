@@ -93,9 +93,28 @@ export async function idle(context: TaskContext): Promise<void> {
 
 export function tick(context: TaskContext): Promise<void> {
   if (context.closing) return Promise.resolve();
-  context.ticking ??= context.work().finally(() => {
-    context.schedulerTasks = undefined;
-    context.ticking = undefined;
+  // A request made during a pass may concern a task saved or settled after that pass took its
+  // snapshot, so it earns one more pass, however many requests arrive. Callers join the
+  // promise that covers it. Nothing here requests a tick: passes cannot repeat on their own.
+  if (context.ticking) {
+    context.tickRequested = true;
+    return context.ticking;
+  }
+  // The pass belongs to the scheduler, not to the request, turn or launch that asked for it.
+  context.ticking = context.passScope.runInAsyncScope(async () => {
+    try {
+      do {
+        context.tickRequested = false;
+        try {
+          await context.work();
+        } finally {
+          context.schedulerTasks = undefined;
+        }
+      } while (context.tickRequested && !context.closing);
+    } finally {
+      context.tickRequested = false;
+      context.ticking = undefined;
+    }
   });
   return context.ticking;
 }

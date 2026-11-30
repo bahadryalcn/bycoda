@@ -19,6 +19,7 @@ it("does not refresh sibling session streams when another session of the project
       notify = listener;
       return () => undefined;
     },
+    subscribeLiveChanges: () => () => undefined,
     subscribeAuthorityChanges: () => () => undefined,
     subscribeAuthorizationChanges: () => () => undefined,
   };
@@ -73,6 +74,7 @@ it("prunes stream version entries of retired targets on the aging timer, not onl
       projectVersion: () => 1,
       versions: { scope: () => 1, session: () => 1 },
       subscribeChanges: () => () => undefined,
+      subscribeLiveChanges: () => () => undefined,
       subscribeAuthorityChanges: () => () => undefined,
       subscribeAuthorizationChanges: () => () => undefined,
     };
@@ -152,6 +154,7 @@ function environmentRuntime() {
     projectVersion: () => 1,
     versions: { scope: () => 1, session: () => 1 },
     subscribeChanges: () => () => undefined,
+    subscribeLiveChanges: () => () => undefined,
     subscribeAuthorityChanges: () => () => undefined,
     subscribeAuthorizationChanges: () => () => undefined,
   };
@@ -309,6 +312,7 @@ it("refreshes every stream for SQL outside the session tables but only the envir
       notify = listener;
       return () => undefined;
     },
+    subscribeLiveChanges: () => () => undefined,
     subscribeAuthorityChanges: () => () => undefined,
     subscribeAuthorizationChanges: () => () => undefined,
   };
@@ -403,6 +407,77 @@ it("streams a delta project target as changed rows and keeps the plain target a 
     runtime.subscriptionHub.invalidate({ kind: "project", projectId: "p" });
     await vi.advanceTimersByTimeAsync(500);
     expect(delta()).toHaveLength(2);
+    runtime.subscriptionHub.close();
+    runtime.unsubscribeChanges();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("wakes only session streams for a live save, without the environment or global refresh", () => {
+  let live!: () => void;
+  const versions = { a: 1, b: 1 };
+  const store = {
+    environmentId: "env",
+    unattributedChangeVersion: 0,
+    projectVersion: () => 1,
+    versions: { scope: () => 1, session: (id: string) => (id === "a" ? versions.a : versions.b) },
+    subscribeChanges: () => () => undefined,
+    subscribeLiveChanges: (listener: () => void) => {
+      live = listener;
+      return () => undefined;
+    },
+    subscribeAuthorityChanges: () => () => undefined,
+    subscribeAuthorizationChanges: () => () => undefined,
+  };
+  const noop = { onDelete: undefined, onChange: undefined };
+  const runtime = createSubscriptionsRuntime({
+    conversationDelegation,
+    engine: { store },
+    tasks: noop,
+    epics: noop,
+    automations: noop,
+    stewards: noop,
+    hostNotes: noop,
+    crews: { definitions: noop, agents: noop, runs: noop },
+    desktop: { live: noop },
+    signal: { notify: () => undefined },
+    catalogs: noop,
+  } as never);
+  const invalidate = vi.spyOn(runtime.subscriptionHub, "invalidate");
+  runtime.streamProjects.set("a", "p");
+  runtime.streamProjectScopes.set("p", 1);
+  runtime.streamSessionVersions.set("a", 1);
+  runtime.streamSessionVersions.set("b", 1);
+
+  live(); // nothing moved: no wake
+  expect(invalidate).not.toHaveBeenCalled();
+
+  versions.a = 2;
+  live();
+  expect(invalidate.mock.calls).toEqual([[{ kind: "session", sessionId: "a" }]]);
+  runtime.unsubscribeChanges();
+});
+
+it("loads a stream at most about four times a second however fast it is woken", async () => {
+  vi.useFakeTimers();
+  try {
+    const { runtime, state, events, open } = environmentRuntime();
+    state.sessions = [{ id: "a", title: "a 0" }];
+    open("plain", undefined, { kind: "project", projectId: "p" });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(events).toHaveLength(1);
+    const before = events.length;
+    for (let step = 1; step <= 20; step++) {
+      state.sessions = [{ id: "a", title: `a ${step}` }];
+      runtime.subscriptionHub.invalidate({ kind: "project", projectId: "p" });
+      runtime.subscriptionHub.acknowledge("connection", "plain", events.at(-1)!.cursor);
+      await vi.advanceTimersByTimeAsync(50);
+    }
+    expect(events.length - before).toBeLessThanOrEqual(5); // 20 wakes in 1 s
+    expect(events.length - before).toBeGreaterThanOrEqual(3);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(events.at(-1)).toMatchObject({ data: { sessions: [{ title: "a 20" }] } });
     runtime.subscriptionHub.close();
     runtime.unsubscribeChanges();
   } finally {

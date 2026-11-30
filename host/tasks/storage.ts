@@ -27,6 +27,7 @@ import {
 import { suspendedTaskDelivery } from "./task-workspace-runtime";
 import { reviewerReply } from "./review-outcomes";
 import type { TaskContext } from "./context";
+import { wakeWhenRunEnds } from "./run-wake";
 export async function revisionCounter(context: TaskContext): Promise<number> {
   return Number(
     (await context.store.db.prepare("SELECT version FROM task_cache_revision WHERE id=1").get())!
@@ -614,6 +615,8 @@ export async function write(
       task.status === "running" ? task : task.status === "verifying" ? task.reviewer : undefined;
     if (run?.sessionId && run.runId && run.startedAt !== undefined) {
       const key = JSON.stringify([run.sessionId, run.runId]);
+      // The saved row names this run as the task's (or its reviewer's): its end needs a pass.
+      context.store.afterCommit(() => wakeWhenRunEnds(context, run));
       if (context.registeredBudgetRuns.get(task.id) !== key) {
         const parent = await context.budgetParent(task);
         const epicId = task.epicId ?? parent?.epicId;

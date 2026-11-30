@@ -1,3 +1,4 @@
+import { AsyncResource } from "node:async_hooks";
 import type { TaskFinalizationPreview } from "./task-workspace-runtime";
 import type { BlockReason } from "./stop-reasons";
 import type { TaskPreflightItem } from "../../src/features/tasks/model/taskPreflight";
@@ -208,6 +209,20 @@ export class HostTasks {
   protected timer?: ReturnType<typeof setInterval>;
 
   protected ticking?: Promise<void>;
+
+  /**
+   * Created with this service, outside any request or turn. A pass runs in its context, never in
+   * the async context of whoever happened to request the tick: that context carries the command
+   * admission, author and authority of an unrelated launch or turn, and every command of the pass
+   * would be composed behind it and refused or recorded under it.
+   */
+  protected readonly passScope = new AsyncResource("host-task-pass");
+
+  /** A tick was requested while a pass was running; that pass is followed by exactly one more. */
+  protected tickRequested = false;
+
+  /** Runs already watched for their end (see `wakeWhenRunEnds`); bounded, oldest forgotten first. */
+  protected readonly runWakes = new Set<string>();
 
   protected closing = false;
 
@@ -560,9 +575,15 @@ export class HostTasks {
   }
 
   /** Settles running and verifying tasks, stops those past their time limit,
-   * then starts queued ones while there is room. A tick already in progress
-   * is not joined by a second one. */
+   * then starts queued ones while there is room. A tick requested during a
+   * pass joins one more pass, however many requests arrive. */
   tick(): Promise<void> {
+    return scheduler.tick(this.context);
+  }
+
+  /** The scheduler's own request for a pass when a run or verification ends, kept apart from
+   * the public `tick` so a scripted-clock fixture can leave these wakes out. */
+  protected wake(): Promise<void> {
     return scheduler.tick(this.context);
   }
 

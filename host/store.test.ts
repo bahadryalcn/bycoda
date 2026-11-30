@@ -586,6 +586,25 @@ describe("project filesystem identity", () => {
     expect((await store.session("legacy-session")).projectId).toBe("legacy");
     expect(await store.projects()).toHaveLength(2);
   });
+  it("lists projects of one name in registration order, not id order", async () => {
+    const directory = open();
+    const store = new HostStore(join(directory, "host.db"));
+    cleanups.push(async () => await store.close());
+    // Ids sort against the order the rows were registered in; names tie.
+    for (const [id, cwd] of [
+      ["z-first", "/dup/a"],
+      ["m-second", "/dup/b"],
+      ["a-third", "/dup/c"],
+    ] as const)
+      await store.db.prepare("INSERT INTO projects VALUES (?, ?, ?)").run(id, cwd, "Same");
+    await store.db.prepare("INSERT INTO projects VALUES (?, ?, ?)").run("b-other", "/dup/d", "Aaa");
+    expect((await store.projects()).map((project) => project.id)).toEqual([
+      "b-other",
+      "z-first",
+      "m-second",
+      "a-third",
+    ]);
+  });
 });
 describe("sparse journal checkpoints", () => {
   async function setup(blocks: Block[]) {
@@ -654,6 +673,30 @@ describe("sparse journal checkpoints", () => {
         await store.db.prepare("SELECT payload FROM session_journal_blocks ORDER BY block_id").all()
       ).map((row) => JSON.parse(String(row.payload)).text),
     ).toEqual(["latest", "second edit"]);
+  });
+  it("wakes live listeners, not committed-change listeners, for a soft save that wrote no SQL", async () => {
+    const { store, base } = await setup([{ id: "a", role: "assistant", text: "before" }]);
+    await edit(store, base, [{ ...base.session.blocks[0], text: "first" }]);
+    await flush(store);
+    const read = vi.spyOn(store, "session");
+    const live = vi.fn();
+    const committed = vi.fn();
+    const stopLive = store.subscribeLiveChanges(() => live());
+    const stopCommitted = store.subscribeChanges(() => committed());
+    const loaded = await store.session("sparse");
+    const next = await edit(store, loaded, [{ ...loaded.session.blocks[0], text: "unsaved" }]);
+    await Promise.resolve();
+    expect(live).toHaveBeenCalledOnce();
+    expect(committed).not.toHaveBeenCalled();
+    expect((await store.session("sparse")).session.blocks[0]).toMatchObject({ text: "unsaved" });
+    expect(next.session.blocks[0]).toMatchObject({ text: "unsaved" });
+    read.mockRestore();
+    stopLive();
+    stopCommitted();
+    live.mockClear();
+    await edit(store, next, [{ ...next.session.blocks[0], text: "after unsubscribe" }]);
+    await Promise.resolve();
+    expect(live).not.toHaveBeenCalled();
   });
   it("restores all pending changes after an enclosing transaction rolls back", async () => {
     const { store, base } = await setup([{ id: "a", role: "assistant", text: "before" }]);

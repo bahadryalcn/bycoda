@@ -798,9 +798,13 @@ export async function launch(
         { code: "run_failed", phase: "worker", message: started.error },
         now,
       );
-    return associated
-      ? current
-      : await context.write({ ...next, status: "running", updatedAt: now });
+    if (associated) return current;
+    // Work may have dispatched this run from its own timer, outside this call's admission, so
+    // no receipt callback associated it. Recording it here is the same step: the checks that
+    // are still ahead of the provider compare against this row, not the one they started from.
+    associated = await context.write({ ...next, status: "running", updatedAt: now });
+    launchExpected = await context.taskValue(ready.id);
+    return associated;
   }, "critical");
 }
 
