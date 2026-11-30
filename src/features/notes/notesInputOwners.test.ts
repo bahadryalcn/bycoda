@@ -385,6 +385,7 @@ it("drops a definitely rejected production upsert request even without an editor
     body: "exact service-only\r\n漢🦀",
     tags: ["original"],
   };
+  const { expectedUpdatedAt, ...sent } = request;
   await expect(upsertNote(request)).rejects.toBe(failure);
   request.body = "caller changed object after failure";
   const gate = close();
@@ -393,7 +394,11 @@ it("drops a definitely rejected production upsert request even without an editor
     .records;
   // A definite Native rejection is returned to the caller; nothing is conserved.
   expect(records).toEqual([]);
-  expect(hostRequest).toHaveBeenCalledExactlyOnceWith("notes.upsert", { note: request }, true);
+  expect(hostRequest).toHaveBeenCalledExactlyOnceWith(
+    "notes.upsert",
+    { note: sent, expectedUpdatedAt },
+    true,
+  );
   expect(gate.current()).toBe(true);
   data.release();
 });
@@ -433,7 +438,12 @@ it("preserves actual production Native success and its request when local result
       }),
     ]),
   );
-  expect(hostRequest).toHaveBeenCalledExactlyOnceWith("notes.upsert", { note: request }, true);
+  const { expectedUpdatedAt, ...sent } = request;
+  expect(hostRequest).toHaveBeenCalledExactlyOnceWith(
+    "notes.upsert",
+    { note: sent, expectedUpdatedAt },
+    true,
+  );
   expect(gate.current()).toBe(true);
   data.release();
   gate.release();

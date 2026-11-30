@@ -44784,9 +44784,9 @@
             "additionalProperties": false,
             "properties": {
               "body": { "type": "string" },
-              "expectedUpdatedAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
               "finalizeSlug": { "type": "boolean" },
               "id": { "type": "string" },
+              "linkSession": { "type": "boolean" },
               "sourceCwd": { "type": "string" },
               "sourceSessionId": { "type": "string" },
               "tags": { "items": { "type": "string" }, "type": "array" },
@@ -93853,13 +93853,9 @@
                   "additionalProperties": false,
                   "properties": {
                     "body": { "type": "string" },
-                    "expectedUpdatedAt": {
-                      "maximum": 9007199254740991,
-                      "minimum": 0,
-                      "type": "integer"
-                    },
                     "finalizeSlug": { "type": "boolean" },
                     "id": { "type": "string" },
+                    "linkSession": { "type": "boolean" },
                     "sourceCwd": { "type": "string" },
                     "sourceSessionId": { "type": "string" },
                     "tags": { "items": { "type": "string" }, "type": "array" },
@@ -98986,5 +98982,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "93cbc5850bbc8726a8cb967d1f899c7d5c6ff1192cbc827258f5948f65429b6f"
+  "schemaHash": "0e87a5111b7466932878e856f4a7e7fefdf3b6374ea3025d85ec60f6df37336b"
 }

@@ -241,11 +241,13 @@ export class HostNotes {
           typeof v.sourceCwd === "string" && v.sourceCwd.trim()
             ? v.sourceCwd.trim()
             : existing?.sourceCwd;
-        const sourceSessionId = existing
-          ? existing.sourceSessionId
-          : typeof v.sourceSessionId === "string" && v.sourceSessionId.trim()
-            ? v.sourceSessionId.trim()
-            : undefined;
+        const requestedSession =
+          (typeof v.sourceSessionId === "string" && v.sourceSessionId.trim()) || undefined;
+        // Ordinary saves keep the link; only an explicit link replaces it, never with nothing.
+        const sourceSessionId =
+          existing && !(v.linkSession === true && requestedSession)
+            ? existing.sourceSessionId
+            : requestedSession;
         const contentChanged =
           !existing ||
           title !== existing.title ||
@@ -256,7 +258,8 @@ export class HostNotes {
           contentChanged ||
           slug !== existing.slug ||
           pending !== existing.slugPending ||
-          sourceCwd !== existing.sourceCwd;
+          sourceCwd !== existing.sourceCwd ||
+          sourceSessionId !== existing.sourceSessionId;
         const note: HostNote = {
           id,
           slug,
@@ -279,7 +282,7 @@ export class HostNotes {
         effectiveChange = changed;
         await this.store.db
           .prepare(
-            "INSERT INTO notes(id,slug,title,body,tags_json,source_session_id,source_cwd,slug_pending,created_at,updated_at,content_updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET slug=excluded.slug,title=excluded.title,body=excluded.body,tags_json=excluded.tags_json,source_cwd=excluded.source_cwd,slug_pending=excluded.slug_pending,updated_at=excluded.updated_at,content_updated_at=excluded.content_updated_at",
+            "INSERT INTO notes(id,slug,title,body,tags_json,source_session_id,source_cwd,slug_pending,created_at,updated_at,content_updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET slug=excluded.slug,title=excluded.title,body=excluded.body,tags_json=excluded.tags_json,source_session_id=excluded.source_session_id,source_cwd=excluded.source_cwd,slug_pending=excluded.slug_pending,updated_at=excluded.updated_at,content_updated_at=excluded.content_updated_at",
           )
           .run(
             id,

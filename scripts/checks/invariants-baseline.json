@@ -49,9 +49,6 @@
     "host/engine-operations.ts": {
       "bycoda/handled-background-promise": 2
     },
-    "host/engine.ts": {
-      "bycoda/handled-background-promise": 2
-    },
     "host/execution/runtime-logs.ts": {
       "bycoda/grapheme-safe-truncate": 1
     },
@@ -1095,9 +1092,6 @@
     },
     "src/features/messaging/hooks/useThreadMessages.ts": {
       "bycoda/effect-names-its-sync": 1
-    },
-    "src/features/notes/notes.ts": {
-      "bycoda/grapheme-safe-truncate": 1
     },
     "src/features/notes/ui/NoteDraftRecoveryNotice.tsx": {
       "bycoda/effect-names-its-sync": 1

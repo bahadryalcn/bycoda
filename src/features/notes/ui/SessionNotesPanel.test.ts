@@ -52,7 +52,10 @@ beforeEach(() => {
   sessionId = `session-${++sequence}`;
   invoke.mockReset();
   invoke.mockImplementation(
-    async (command: string, args?: { note: NoteUpsert; id: string; sessionId: string }) => {
+    async (
+      command: string,
+      args?: { note: NoteUpsert; expectedUpdatedAt?: number; id: string; sessionId: string },
+    ) => {
       if (command === "notes.list") return { notes: stored.map((note) => ({ ...note })) };
       if (command === "notes.get") return stored.find((note) => note.id === args?.id) ?? null;
       if (command === "notes.upsert") {
@@ -465,7 +468,7 @@ it.each([false, true])(
               ? "Newer write failed"
               : "Original write failed",
           );
-        if (args.note.expectedUpdatedAt === 0) await pending;
+        if (args.expectedUpdatedAt === 0) await pending;
       }
       return original(command, args);
     });
@@ -536,14 +539,14 @@ it.each(["copy", "create"])(
       }
       if (
         command === "notes.upsert" &&
-        args.note.expectedUpdatedAt === 0 &&
+        args.expectedUpdatedAt === 0 &&
         failRecovery &&
         failure === "create"
       )
         return Promise.reject(new Error("Recovery creation failed"));
       if (
         command === "notes.upsert" &&
-        args.note.expectedUpdatedAt !== 0 &&
+        args.expectedUpdatedAt !== 0 &&
         !stored.some((note) => note.id === args.note.id)
       )
         return Promise.reject(new Error("This note was deleted. Your draft is preserved."));
@@ -599,7 +602,7 @@ it.each([false, true])(
     const calls = invoke.mock.calls.filter(
       ([command, args]) => command === "notes.upsert" && args.note.id === own.id,
     );
-    expect(calls.at(-1)?.[1].note).toMatchObject({ tags: ["new"], expectedUpdatedAt: 901 });
+    expect(calls.at(-1)?.[1]).toMatchObject({ note: { tags: ["new"] }, expectedUpdatedAt: 901 });
   },
 );
 
@@ -644,7 +647,7 @@ it("retains metadata received while a previous save response is pending", async 
     tags: ["new"],
   });
   expect(
-    invoke.mock.calls.filter(([command]) => command === "notes.upsert").at(-1)?.[1].note
+    invoke.mock.calls.filter(([command]) => command === "notes.upsert").at(-1)?.[1]
       .expectedUpdatedAt,
   ).toBe(902);
 });

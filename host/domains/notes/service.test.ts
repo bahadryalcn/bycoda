@@ -73,10 +73,10 @@ it("delegates full storage CAS and preview scoped reads", async () => {
 });
 it("does not replace the RPC's missing CAS token with embedded note metadata", async () => {
   const f = await fixture();
-  for (const options of [{}, { legacy: true }])
-    await expect(
-      f.service.upsert({ note: { ...input, expectedUpdatedAt: 0 } }, f.context, options),
-    ).rejects.toThrow(/deleted/);
+  const misplaced = { note: { ...input, expectedUpdatedAt: 0 } };
+  // A strict caller is told about the misplaced field; a lenient one never has it read.
+  await expect(f.service.upsert(misplaced, f.context)).rejects.toThrow(/expectedUpdatedAt/);
+  await expect(f.service.upsert(misplaced, f.context, { legacy: true })).rejects.toThrow(/deleted/);
   expect(await f.notes.get(input.id)).toBeNull();
 });
 it("preserves session/project and note/source-session boundaries", async () => {

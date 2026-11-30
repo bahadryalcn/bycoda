@@ -126,6 +126,25 @@ describe("notes in host.db", () => {
     expect(edited.sourceSessionId).toBe("session-a");
     expect(edited.sourceCwd).toBe("/project");
     expect(await notes.get("a")).toEqual(edited);
+    // Only an explicit link moves the note, and it is a change of its own.
+    const linked = await notes.save(
+      {
+        id: "a",
+        title: edited.title,
+        body: edited.body,
+        tags: edited.tags,
+        sourceSessionId: "session-b",
+        linkSession: true,
+      },
+      edited.updatedAt,
+    );
+    expect(linked).toMatchObject({
+      sourceSessionId: "session-b",
+      body: "edited",
+      contentUpdatedAt: edited.contentUpdatedAt,
+    });
+    expect(linked.updatedAt).toBeGreaterThan(edited.updatedAt);
+    expect(await notes.get("a")).toEqual(linked);
   });
   it("rejects stale saves and deletions without overwriting newer changes", async () => {
     const { store, notes } = fixture();

@@ -52,6 +52,7 @@ describe("saved note name", () => {
       "notes.upsert",
       {
         note: expect.objectContaining({ title: "Release checklist" }),
+        expectedUpdatedAt: 1,
       },
       true,
     );
@@ -69,6 +70,7 @@ describe("saved note name", () => {
       "notes.upsert",
       {
         note: expect.objectContaining({ title: "Legacy name" }),
+        expectedUpdatedAt: 1,
       },
       true,
     );
