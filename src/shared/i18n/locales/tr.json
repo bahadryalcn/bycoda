@@ -15395,5 +15395,14 @@
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Menülerin, açılır pencerelerin, iletişim kutularının ve kayan panellerin arkasındaki buzlu cam bulanıklığı. 0 olduğunda opak görünürler.",
   "The workspace is switching. Send again in a moment.": "Çalışma alanı değişiyor. Birazdan tekrar gönderebilirsin.",
   "Refresh this note before linking it.": "Bu notu bağlamadan önce yenile.",
-  "Steers when ready": "Hazır olunca yönlendirilir"
+  "Steers when ready": "Hazır olunca yönlendirilir",
+  "Use /automation from a regular session turn outside Plan mode.": "/automation komutunu Plan modu dışında, normal bir oturum turunda kullanın.",
+  "Automation proposals do not support attachments. Your draft and attachments were kept.": "Otomasyon önerileri ek desteklemez. Taslağınız ve ekleriniz korundu.",
+  "Add a recurring request after /automation.": "/automation komutundan sonra yinelenecek isteği yazın.",
+  "Use /task outside Plan mode.": "/task komutunu Plan modu dışında kullanın.",
+  "Add a request after /{p0}.": "/{p0} komutundan sonra isteğinizi yazın.",
+  "/task does not take attachments. Your draft and attachments were kept.": "/task ek kabul etmez. Taslağınız ve ekleriniz korundu.",
+  "Couldn’t create the task.": "Görev oluşturulamadı.",
+  "Finish or cancel the open automation proposal first.": "Önce açık otomasyon önerisini tamamlayın veya iptal edin.",
+  "Task created: {p0}": "Görev oluşturuldu: {p0}"
 }

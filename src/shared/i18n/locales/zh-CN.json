@@ -15395,5 +15395,14 @@
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "菜单、弹出框、对话框和浮动面板背后的磨砂模糊。设为 0 时显示为不透明。",
   "The workspace is switching. Send again in a moment.": "工作区正在切换。请稍后再发送。",
   "Refresh this note before linking it.": "链接前请先刷新此笔记。",
-  "Steers when ready": "就绪后转向"
+  "Steers when ready": "就绪后转向",
+  "Use /automation from a regular session turn outside Plan mode.": "请在计划模式之外的普通会话轮次中使用 /automation。",
+  "Automation proposals do not support attachments. Your draft and attachments were kept.": "自动化提案不支持附件。您的草稿和附件已保留。",
+  "Add a recurring request after /automation.": "请在 /automation 后添加需要重复执行的请求。",
+  "Use /task outside Plan mode.": "请在计划模式之外使用 /task。",
+  "Add a request after /{p0}.": "请在 /{p0} 后添加请求。",
+  "/task does not take attachments. Your draft and attachments were kept.": "/task 不支持附件。您的草稿和附件已保留。",
+  "Couldn’t create the task.": "无法创建任务。",
+  "Finish or cancel the open automation proposal first.": "请先完成或取消已打开的自动化提案。",
+  "Task created: {p0}": "已创建任务：{p0}"
 }

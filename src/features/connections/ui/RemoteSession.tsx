@@ -53,6 +53,7 @@ import type {
 } from "../../sessions";
 import { t, useLocale } from "../../../shared/i18n";
 import { remotePendingRequestNotice, remoteQueueReadNotice } from "../model/remoteSessionNotice";
+import { useAppCommands } from "./useAppCommands";
 import { canonicalJson } from "../../sync/model/canonicalJson";
 import {
   useEffect,
@@ -2852,6 +2853,25 @@ function ConnectedRemoteSession({
     );
   };
 
+  // Every refusal keeps the composer's text and says why, so Send is never silent.
+  const refused = (reason: string): false => {
+    setRefusal(reason);
+    return false;
+  };
+  const { runAppCommand, taskNotice, dismissTaskNotice } = useAppCommands({
+    session: {
+      ...shell,
+      id: sessionId ?? shell.id,
+      harness: configuration.harness,
+      model: configuration.model,
+      modelSettings: configuration.settings,
+      runtimeMode: configuration.mode,
+      providerAccountId: selectedProviderAccountId,
+    },
+    shellId: shell.id,
+    alive,
+    refuse: refused,
+  });
   const submit = (
     text: string,
     attachments: Attachment[] = [],
@@ -2861,11 +2881,6 @@ function ConnectedRemoteSession({
     queuedId?: string,
     onAcceptance?: (accepted: boolean) => void,
   ): boolean => {
-    // Every refusal below keeps the composer's text and says why, so Send is never silent.
-    const refused = (reason: string): false => {
-      setRefusal(reason);
-      return false;
-    };
     const queuedRow = queuedId
       ? queue.current().messages.find((row) => row.id === queuedId)
       : undefined;
@@ -2886,6 +2901,14 @@ function ConnectedRemoteSession({
             },
           }
         : submitted;
+    if (!asDraft && !planBlockId && !queuedId) {
+      const handled = runAppCommand(text, attachments, options);
+      if (handled !== undefined) {
+        // An earlier refusal no longer says what happened to this message.
+        if (handled) setRefusal("");
+        return handled;
+      }
+    }
     if (
       projectless &&
       descriptor &&
@@ -3733,30 +3756,50 @@ function ConnectedRemoteSession({
                   run: () => setRefusal(""),
                 },
               }
-            : error
+            : taskNotice
               ? {
-                  text: error,
-                  action: {
-                    kind: "dismiss",
-                    get label() {
-                      return t("Dismiss");
-                    },
-                    run: () => setError(""),
-                  },
-                }
-              : catalogProblem
-                ? {
-                    text: t("Couldn’t load models from {p0}.", { p0: hostLabel }),
-                    detail: catalogProblem,
-                    action: {
-                      kind: "retry",
-                      get label() {
-                        return t("Retry");
+                  text: taskNotice.text,
+                  detail: taskNotice.detail,
+                  action: taskNotice.retry
+                    ? {
+                        kind: "retry",
+                        get label() {
+                          return t("Try again");
+                        },
+                        run: taskNotice.retry,
+                      }
+                    : {
+                        kind: "dismiss",
+                        get label() {
+                          return t("Dismiss");
+                        },
+                        run: dismissTaskNotice,
                       },
-                      run: retryCatalog,
+                }
+              : error
+                ? {
+                    text: error,
+                    action: {
+                      kind: "dismiss",
+                      get label() {
+                        return t("Dismiss");
+                      },
+                      run: () => setError(""),
                     },
                   }
-                : undefined;
+                : catalogProblem
+                  ? {
+                      text: t("Couldn’t load models from {p0}.", { p0: hostLabel }),
+                      detail: catalogProblem,
+                      action: {
+                        kind: "retry",
+                        get label() {
+                          return t("Retry");
+                        },
+                        run: retryCatalog,
+                      },
+                    }
+                  : undefined;
 
   // The notice the owner closed; different text or detail shows again.
   const [closedNotice, setClosedNotice] = useState("");

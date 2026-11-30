@@ -15395,5 +15395,14 @@
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.",
   "The workspace is switching. Send again in a moment.": "The workspace is switching. Send again in a moment.",
   "Refresh this note before linking it.": "Refresh this note before linking it.",
-  "Steers when ready": "Steers when ready"
+  "Steers when ready": "Steers when ready",
+  "Use /automation from a regular session turn outside Plan mode.": "Use /automation from a regular session turn outside Plan mode.",
+  "Automation proposals do not support attachments. Your draft and attachments were kept.": "Automation proposals do not support attachments. Your draft and attachments were kept.",
+  "Add a recurring request after /automation.": "Add a recurring request after /automation.",
+  "Use /task outside Plan mode.": "Use /task outside Plan mode.",
+  "Add a request after /{p0}.": "Add a request after /{p0}.",
+  "/task does not take attachments. Your draft and attachments were kept.": "/task does not take attachments. Your draft and attachments were kept.",
+  "Couldn’t create the task.": "Couldn’t create the task.",
+  "Finish or cancel the open automation proposal first.": "Finish or cancel the open automation proposal first.",
+  "Task created: {p0}": "Task created: {p0}"
 }

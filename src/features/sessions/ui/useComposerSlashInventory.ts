@@ -27,6 +27,7 @@ import type { HarnessId } from "../model/session";
 import { useCliCommands } from "./useCliCommands";
 import { useComposerSkills } from "./useComposerSkills";
 
+const HOST_WORK_COMMANDS = [SUBAGENTS_COMMAND, TASK_COMMAND, ...WORK_COMMANDS];
 const noPromptTemplates: PromptTemplate[] = [];
 const emptyPromptTemplates = () => noPromptTemplates;
 
@@ -96,9 +97,7 @@ export function useComposerSlashInventory(input: {
       DRAFT_COMMAND,
       BTW_COMMAND,
       RESUME_COMMAND,
-      SUBAGENTS_COMMAND,
-      TASK_COMMAND,
-      ...WORK_COMMANDS,
+      ...HOST_WORK_COMMANDS,
     ].map((command) => command.name),
     "mono",
     "bycoda",
@@ -118,12 +117,15 @@ export function useComposerSlashInventory(input: {
       ...(remote
         ? [
             ...(remotePlan ? [PLAN_COMMAND] : []),
+            ...HOST_WORK_COMMANDS,
             COMPACT_COMMAND,
             ...skills.filter(
               (skill) =>
                 skill.name !== NEW_SESSION_COMMAND.name &&
                 skill.name !== CLEAR_SESSION_COMMAND.name &&
-                (skill.kind === "file" || skill.kind === "native"),
+                (skill.kind === "native" ||
+                  (skill.kind === "file" &&
+                    !HOST_WORK_COMMANDS.some((command) => command.name === skill.name))),
             ),
             ...cliCommands.slashCommands,
           ]
@@ -132,9 +134,7 @@ export function useComposerSlashInventory(input: {
             MCP_COMMAND,
             ...(hideOrchestrator ? [] : [ORCHESTRATOR_COMMAND]),
             PLAN_COMMAND,
-            SUBAGENTS_COMMAND,
-            TASK_COMMAND,
-            ...WORK_COMMANDS,
+            ...HOST_WORK_COMMANDS,
             ...(canSaveDraft ? [DRAFT_COMMAND] : []),
             COMPACT_COMMAND,
             ...(supportsBtwHarness(harness) ? [BTW_COMMAND] : []),
@@ -162,9 +162,7 @@ export function useComposerSlashInventory(input: {
                     skill.name !== DRAFT_COMMAND.name &&
                     skill.name !== RESUME_COMMAND.name &&
                     skill.name !== BTW_COMMAND.name &&
-                    skill.name !== SUBAGENTS_COMMAND.name &&
-                    skill.name !== TASK_COMMAND.name &&
-                    !WORK_COMMANDS.some((command) => command.name === skill.name))),
+                    !HOST_WORK_COMMANDS.some((command) => command.name === skill.name))),
             ),
             ...cliCommands.slashCommands,
           ]),
