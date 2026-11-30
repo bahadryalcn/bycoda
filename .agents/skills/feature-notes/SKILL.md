@@ -20,7 +20,7 @@ Use for Notes library and session-note surfaces. Markdown rendering is shared se
 - Library grouping/search/paging and selected-note identity must survive filtering and asynchronous results; displayed counts describe their real scope.
 - Keep serialized autosave/explicit-save queues, CAS/expectedUpdatedAt bases, in-flight edits and conflict/new-copy recovery. Clear only submitted fields still unchanged after completion.
 - Images remain note-owned with partial-success and ambiguous-result recovery. Do not replay an uncertain image write or treat a published Markdown path as durability proof.
-- Add to chat prepares exact context without sending or implicit relinking. Navigation, polling and deletion must not overwrite independent drafts.
+- Add to chat prepares exact context without sending or implicit relinking. The composer names the note a message takes (`noteCard` in its options) and detaches it; `RemoteSession` sends it, queues it instead of steering, and attaches a copy again when the message returns. The Host sends a queued note only if it equals its row's. Navigation, polling and deletion must not overwrite independent drafts.
 - A saved row, session-local draft map or Host acknowledgement alone does not prove complete actor coverage, crash recovery or cross-device migration.
 
 ## Workflow

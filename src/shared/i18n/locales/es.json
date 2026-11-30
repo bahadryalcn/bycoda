@@ -7094,6 +7094,7 @@
   "This message was queued for another model. Steer leaves the running turn alone: the message waits for it to end and runs on its own model.": "Este mensaje se puso en cola para otro modelo. Dirigir no toca el turno en curso: el mensaje espera a que termine y se ejecuta con su propio modelo.",
   "Steer waits for the turn": "Dirigir espera al turno",
   "This message waits for the turn to end and then runs on its own model.": "Este mensaje espera a que termine el turno y luego se ejecuta con su propio modelo.",
+  "This message has a note attached, so it waits for the turn to end.": "Este mensaje lleva una nota adjunta, por lo que espera a que termine el turno.",
   "Queued for {p0}": "En cola para {p0}",
   "A steer was not read by the provider and was dropped. Send it again as a new message.": "El proveedor no leyó una indicación de dirección y la descartó. Envíala de nuevo como mensaje nuevo.",
   "All projects on this host": "Todos los proyectos de este host",

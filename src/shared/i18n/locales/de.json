@@ -7094,6 +7094,7 @@
   "This message was queued for another model. Steer leaves the running turn alone: the message waits for it to end and runs on its own model.": "Diese Nachricht wurde für ein anderes Modell eingereiht. „Lenken“ lässt den laufenden Durchlauf in Ruhe: Die Nachricht wartet auf sein Ende und läuft dann mit ihrem eigenen Modell.",
   "Steer waits for the turn": "„Lenken“ wartet auf den Durchlauf",
   "This message waits for the turn to end and then runs on its own model.": "Diese Nachricht wartet auf das Ende des Durchlaufs und läuft dann mit ihrem eigenen Modell.",
+  "This message has a note attached, so it waits for the turn to end.": "An diese Nachricht ist eine Notiz angehängt, daher wartet sie auf das Ende des Durchlaufs.",
   "Queued for {p0}": "In Warteschlange für {p0}",
   "A steer was not read by the provider and was dropped. Send it again as a new message.": "Der Anbieter hat eine Lenkung nicht gelesen und verworfen. Sende sie erneut als neue Nachricht.",
   "All projects on this host": "Alle Projekte auf diesem Host",

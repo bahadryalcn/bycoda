@@ -19,6 +19,7 @@ import { remoteSessionState } from "../model/remoteSessionState";
 import { mergeQueueChange, type SharedQueue } from "../model/sharedQueue";
 import { deliveryResolverFor } from "../../sessions/model/deliveryReview";
 import type { Block, Session } from "../../sessions/model/session";
+import { getSessions, resetSessionsStore } from "../../sessions/model/sessionsStore";
 import { rewindConversationBeforeMessage } from "../../sessions/model/conversationRewind";
 import { SHELL_FOLLOW_UP_PROMPT } from "../../sessions/model/shellRun";
 import type { AgentModel } from "../../sessions/model/models";
@@ -282,6 +283,7 @@ let inlineDelta: SessionSync | undefined;
 let conversationRewindSupported = false;
 let managedCreationSupported = true;
 let contextReplaySupported = true;
+let noteContextSupported = true;
 let workspaceDefaultMode: "current" | "worktree" = "current";
 let additionalDirsSupported = false;
 let creationV2Supported = false;
@@ -302,6 +304,7 @@ let steerFailure: string | undefined;
 let shellFailure: string | undefined;
 /** What the host answers to a `send` (a refusal, as the other computer's turn makes it). */
 let sendFailure: string | undefined;
+let createFailure: string | undefined;
 /** Makes a Stop fail the way a Host that could not confirm it does; `before` runs on the Host first. */
 let cancelFailure: { message: string; before?: () => void } | undefined;
 let commandStatusSupported = false;
@@ -373,6 +376,8 @@ beforeEach(() => {
   conversationRewindSupported = false;
   managedCreationSupported = true;
   contextReplaySupported = true;
+  noteContextSupported = true;
+  createFailure = undefined;
   workspaceDefaultMode = "current";
   additionalDirsSupported = false;
   creationV2Supported = false;
@@ -486,6 +491,7 @@ beforeEach(() => {
           "sessions.plan",
           "sessions.draft",
           ...(contextReplaySupported ? ["sessions.contextReplay.v1"] : []),
+          ...(noteContextSupported ? ["sessions.noteContext.v1"] : []),
           "workspaces.managed.v1",
           "workspaces.policy.v1",
           ...(creationV2Supported ? ["workspaces.creation.v2"] : []),
@@ -725,6 +731,7 @@ beforeEach(() => {
       if (params.type === "steer" && steerFailure) throw new Error(steerFailure);
       if (params.type === "shell" && shellFailure) throw new Error(shellFailure);
       if (params.type === "send" && sendFailure) throw new Error(sendFailure);
+      if (params.type === "create" && createFailure) throw new Error(createFailure);
       if (params.type === "answer" && answerFailure) throw new Error(answerFailure);
       if (params.type === "cancel" && cancelFailure) {
         commands.push(params);
@@ -4627,6 +4634,138 @@ it("shows follow-up attachment preparation and refuses repeated Send while keepi
   ]);
 });
 
+describe("a note attached to a message", () => {
+  const noteCard = { id: "note-a", slug: "review", title: "Review", body: "Check the totals" };
+  const sentNote = () => sends().at(-1);
+  afterEach(() => resetSessionsStore([]));
+
+  it("shows what the app attached to a new conversation", async () => {
+    const inboxCard = { title: "Filters", prompt: "Work on this issue" } as Session["inboxCard"];
+    const linkedWorkItemUpdateCard = { updatedAt: 1 } as Session["linkedWorkItemUpdateCard"];
+    await renderRemoteProbe(true, {
+      ...shell(),
+      noteCard,
+      inboxCard,
+      composerSeed: "> quoted text",
+      linkedWorkItemUpdateCard,
+    });
+    expect(remoteOverrides.session).toMatchObject({
+      noteCard,
+      inboxCard,
+      composerSeed: "> quoted text",
+      linkedWorkItemUpdateCard,
+    });
+  });
+
+  it("goes out as the first message without text, and only with that message", async () => {
+    await renderRemoteProbe();
+    await act(async () =>
+      expect(remoteOverrides.onSubmit!("shell", "", [], { noteCard })).toBe(true),
+    );
+    await settle();
+    expect(sentNote()).toMatchObject({ text: "", noteCard });
+  });
+
+  it("is not added to a message that does not carry it", async () => {
+    openExistingChat();
+    await renderRemoteProbe(true, { ...shell(), noteCard });
+    await act(async () =>
+      expect(remoteOverrides.onSubmit!("shell", "Continue", [], { noteCard: undefined })).toBe(
+        true,
+      ),
+    );
+    await settle();
+    expect(sentNote()).toMatchObject({ text: "Continue" });
+    expect(sentNote()).not.toHaveProperty("noteCard");
+  });
+
+  it("is kept with the draft when the Host cannot take it", async () => {
+    noteContextSupported = false;
+    await renderRemoteProbe();
+    await act(async () =>
+      expect(remoteOverrides.onSubmit!("shell", "Keep my draft", [], { noteCard })).toBe(false),
+    );
+    expect(commands.some((command) => command.type === "send" || command.type === "create")).toBe(
+      false,
+    );
+    expect(document.body.textContent).toContain("Update the Host");
+  });
+
+  it("returns to the conversation when the composer takes its message back", async () => {
+    openExistingChat();
+    resetSessionsStore([shell()]);
+    await renderRemoteProbe();
+    outboxFixture.failWrites = true;
+    const onSendRejected = vi.fn(() => true);
+    await act(async () =>
+      expect(
+        remoteOverrides.onSubmit!("shell", "Look at this", [], { noteCard, onSendRejected }),
+      ).toBe(true),
+    );
+    await settle();
+    outboxFixture.failWrites = false;
+    expect(sends()).toHaveLength(0);
+    expect(onSendRejected).toHaveBeenCalledOnce();
+    const returned = getSessions().find((session) => session.id === "shell")?.noteCard;
+    expect(returned).toEqual(noteCard);
+    // A new object: the composer remembers the one it already handed over.
+    expect(returned).not.toBe(noteCard);
+  });
+
+  slow("stays with a refused message and goes out again with Try again", async () => {
+    openExistingChat();
+    await renderRemoteProbe();
+    sendFailure = "Host rejected request: try later";
+    await act(async () =>
+      expect(remoteOverrides.onSubmit!("shell", "Look at this", [], { noteCard })).toBe(true),
+    );
+    await settle();
+    expect(remoteOverrides.session?.blocks.at(-1)).toMatchObject({
+      text: "Look at this",
+      noteCard: { id: "note-a", slug: "review", title: "Review" },
+    });
+    expect(remoteOverrides.session?.blocks.at(-1)?.noteCard).not.toHaveProperty("body");
+    sendFailure = undefined;
+    const retry = [...document.querySelectorAll("button")].find(
+      (button) => button.textContent === "Try again",
+    );
+    expect(retry).toBeDefined();
+    await act(async () => retry!.click());
+    await vi.waitFor(() => expect(sentNote()).toMatchObject({ text: "Look at this", noteCard }));
+  });
+
+  slow(
+    "waits in the queue instead of joining the running turn, and goes out after it",
+    async () => {
+      steerSupported = true;
+      openRunningChat();
+      await renderRemoteProbe();
+      await act(async () =>
+        expect(
+          remoteOverrides.onSubmit!("shell", "", [], { noteCard, followUpBehavior: "steer" }),
+        ).toBe(true),
+      );
+      await settle();
+      expect(commands).toHaveLength(0);
+      const [row] = remoteOverrides.session!.queuedMessages!;
+      expect(row).toMatchObject({ text: "", noteCard });
+
+      // Steer cannot put the note into the running turn: it says why and leaves the row alone.
+      let outcome: unknown;
+      await act(async () => {
+        outcome = await remoteOverrides.onSteerQueuedMessage!("shell", row.id);
+      });
+      expect(outcome).toMatchObject({ kind: "waiting", message: expect.stringContaining("note") });
+      expect(commands).toHaveLength(0);
+
+      endTurn();
+      await vi.waitFor(() => expect(sentNote()).toMatchObject({ text: "", noteCard }), {
+        timeout: 8_000,
+      });
+    },
+  );
+});
+
 slow("steers an implicit remote follow-up despite the retired queue preference", async () => {
   localStorage.setItem("bycoda.followUpBehavior", "queue");
   steerSupported = true;
@@ -5081,6 +5220,70 @@ it("queues a send the host refuses with LEASE_HELD while the desktop runs a turn
     timeout: 8_000,
   });
 }, 30_000);
+
+slow("starts a new conversation with Try again after the Host refused to create it", async () => {
+  const creates = () =>
+    vi
+      .mocked(invoke)
+      .mock.calls.map(([, input]) => input as { method?: string; params?: HostCommand } | undefined)
+      .filter((input) => input?.method === "commands.dispatch" && input.params?.type === "create")
+      .map((input) => input!.params as Extract<HostCommand, { type: "create" }>);
+  createFailure = "Host rejected request: try later";
+  await renderRemoteProbe();
+  await act(async () => expect(remoteOverrides.onSubmit!("shell", "First", [])).toBe(true));
+  await settle();
+  expect(remoteOverrides.session).toMatchObject({ busy: false });
+  expect(remoteOverrides.session?.blocks.at(-1)?.text).toBe("First");
+  createFailure = undefined;
+  const retry = [...document.querySelectorAll("button")].find(
+    (button) => button.textContent === "Try again",
+  );
+  expect(retry).toBeDefined();
+  await act(async () => retry!.click());
+  await vi.waitFor(() => expect(sentTexts()).toEqual(["First"]));
+  const [refused, created] = creates();
+  // The settled request is not repeated; the conversation it reserved is the same one.
+  expect(created.commandId).not.toBe(refused.commandId);
+  expect(created.sessionId).toBe(refused.sessionId);
+});
+
+slow(
+  "keeps a queued message queued and frees the conversation when the Host refuses it",
+  async () => {
+    sharedQueueSupported = true;
+    steerSupported = true;
+    hostQueue = {
+      messages: [{ id: "refused", text: "Not now", attachments: [] }],
+      revision: 1,
+      status: "active",
+    };
+    openExistingChat();
+    sendFailure = "Host rejected request: try later";
+    await renderRemoteProbe();
+    await vi.waitFor(() => expect(remoteOverrides.session?.queuedMessages).toHaveLength(1));
+    await act(async () => {
+      expect(await remoteOverrides.onSteerQueuedMessage!("shell", "refused")).toBe(false);
+    });
+    await vi.waitFor(() => expect(hostQueue.status).toBe("paused"), { timeout: 6_000 });
+    await settle();
+    expect(hostQueue.messages.map((row) => row.text)).toEqual(["Not now"]);
+    // The refused attempt no longer holds the conversation, and nothing offers it again.
+    expect(remoteOverrides.session?.busy).toBe(false);
+    expect(remoteOverrides.session?.blocks.some((block) => block.text === "Not now")).toBe(false);
+    const attempts = () =>
+      vi
+        .mocked(invoke)
+        .mock.calls.filter(
+          ([, input]) =>
+            (input as { method?: string; params?: HostCommand } | undefined)?.method ===
+              "commands.dispatch" && (input as { params: HostCommand }).params.type === "send",
+        ).length;
+    const before = attempts();
+    expect(before).toBeGreaterThan(0);
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 1_500)));
+    expect(attempts()).toBe(before);
+  },
+);
 
 slow("returns a refused steer's text to the composer with the reason", async () => {
   sharedQueueSupported = true;

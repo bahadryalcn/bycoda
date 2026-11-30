@@ -189,7 +189,12 @@ import {
   usageLimitAfterTargetChange,
 } from "../../sessions/public/inFlight";
 import { consumeOperatorCommand } from "../../sessions/public/operatorCommand";
-import { queuedRowWaitsForTurn, sameQueuedModelTarget } from "../../sessions/public/messageQueue";
+import {
+  queuedNoteWaitsForTurn,
+  queuedRowWaitsForTurn,
+  sameQueuedModelTarget,
+} from "../../sessions/public/messageQueue";
+import { noteCardMeta } from "../../notes";
 import {
   canEnqueueRemoteMessage,
   nextRemoteQueuedMessage,
@@ -709,6 +714,11 @@ function ConnectedRemoteSession({
     localStorage.setItem(creationIdentityKey, id);
     return id;
   };
+  // A create the Host refused keeps its session and workspace but takes a new request id: a
+  // settled id is never sent again, not even after a restart.
+  const createRequestKey = `${creationIdentityKey}:request`;
+  const createRequestId = (reservedSessionId: string) =>
+    localStorage.getItem(createRequestKey) ?? reservedSessionId;
   // The repositories and slug frozen for this creation identity's first prepare, so a retry after
   // a timeout repeats the same Host request. Dropped once the workspace exists.
   const creationSnapshotKey = `${creationIdentityKey}:snapshot`;
@@ -761,6 +771,7 @@ function ConnectedRemoteSession({
       | "turnModel"
       | "attachments"
       | "draftBlockId"
+      | "noteCard"
       | "authorityGeneration"
     > & {
       sessionId: string;
@@ -1778,13 +1789,17 @@ function ConnectedRemoteSession({
     recoveredReceipt?: CommandReceipt,
     generation?: number,
   ): Promise<CommandReceipt | undefined> => {
-    const contextReplay =
+    const sentTurn =
       command.type === "send"
-        ? command.contextReplay
+        ? command
         : command.type === "create" && command.firstTurn?.type === "send"
-          ? command.firstTurn.contextReplay
+          ? command.firstTurn
           : undefined;
-    if (contextReplay && !descriptor?.capabilities.includes("sessions.contextReplay.v1")) {
+    const contextReplay = sentTurn?.contextReplay;
+    if (
+      (contextReplay && !descriptor?.capabilities.includes("sessions.contextReplay.v1")) ||
+      (sentTurn?.noteCard && !descriptor?.capabilities.includes("sessions.noteContext.v1"))
+    ) {
       setError(t("Update the Host to preserve this conversation's context before sending."));
       return undefined;
     }
@@ -1851,6 +1866,7 @@ function ConnectedRemoteSession({
               startedAt: optimistic?.startedAt ?? Date.now(),
               turnModel: optimistic?.turnModel ?? selectedTurnModel(),
               draftBlockId: command.type === "send" ? command.draftBlockId : undefined,
+              noteCard: command.type === "send" ? command.noteCard : undefined,
             },
       );
     // Keep the original ID across disconnects and app restarts. An ambiguous
@@ -2107,6 +2123,21 @@ function ConnectedRemoteSession({
             return undefined;
           }
         }
+        // Nothing sends it again now. A queued message is still a row, held for the owner instead
+        // of being offered in a loop; any other stays on screen as failed, with Try again.
+        const queuedTurn =
+          (command.type === "send" || command.type === "compact") && !!command.queued;
+        if (queuedTurn && !isLeaseHeld(message)) queue.pause();
+        if (command.type === "create") localStorage.setItem(createRequestKey, newRequestId());
+        if (optimistic) {
+          optimistic.saved = false;
+          optimistic.refused = true;
+        } else if (["send", "compact", "create", "draft"].includes(command.type))
+          setStarting((current) =>
+            current && !queuedTurn
+              ? { ...current, failed: true, saved: false, refused: true }
+              : undefined,
+          );
         try {
           setPending(
             (
@@ -2301,6 +2332,7 @@ function ConnectedRemoteSession({
             turn.draftBlockId,
             turn.planBlockId,
             turn.authorityGeneration,
+            turn.noteCard,
           ),
       turn,
       undefined,
@@ -2393,12 +2425,13 @@ function ConnectedRemoteSession({
             turn.draftBlockId,
             turn.planBlockId,
             turn.authorityGeneration,
+            turn.noteCard,
           );
       const atomic = descriptor?.capabilities.includes("sessions.createFirstTurn") ?? false;
       const receipt = await run(
         {
           type: "create",
-          commandId: reservedSessionId,
+          commandId: createRequestId(reservedSessionId),
           ...(managedCreation || projectless ? { sessionId: reservedSessionId } : {}),
           projectId: project.projectId,
           ...(workspace ? { workspaceId: workspace.id } : {}),
@@ -2472,10 +2505,12 @@ function ConnectedRemoteSession({
     draftBlockId?: string,
     planBlockId?: string,
     authorityGeneration?: number,
+    noteCard?: OptimisticTurn["noteCard"],
   ): Extract<HostCommand, { type: "send" | "compact" }> =>
     text.trim().toLowerCase() === "/compact" &&
     !attachments.length &&
     !draftBlockId &&
+    !noteCard &&
     intent === "default"
       ? {
           type: "compact",
@@ -2499,6 +2534,7 @@ function ConnectedRemoteSession({
           intent,
           ...(draftBlockId ? { draftBlockId } : {}),
           ...(planBlockId ? { planBlockId } : {}),
+          ...(noteCard ? { noteCard } : {}),
           // An older Host rejects unknown fields, so only a Host that advertises it gets the list.
           ...(descriptor?.capabilities.includes(HOST_ADDITIONAL_DIRS_CAPABILITY)
             ? {
@@ -2543,6 +2579,7 @@ function ConnectedRemoteSession({
         text: turn.text,
         attachments: turn.attachments,
         intent: turn.intent,
+        ...(turn.noteCard ? { noteCard: turn.noteCard } : {}),
         modelTarget: {
           harness: configuration.harness,
           model: configuration.model,
@@ -2596,7 +2633,9 @@ function ConnectedRemoteSession({
               retryAfterLease();
             } else if (!turn.saved)
               // A saved request is sent again by the pending check; it is not a failure.
-              setStarting(turn.restoredDraft ? undefined : { ...turn, failed: true });
+              setStarting(
+                turn.restoredDraft || turn.queued ? undefined : { ...turn, failed: true },
+              );
           }
       })
       .catch((reason) => {
@@ -2776,7 +2815,7 @@ function ConnectedRemoteSession({
       const cwd = workspace?.path ?? selectedCwd;
       return run({
         type: "create",
-        commandId: reservedSessionId,
+        commandId: createRequestId(reservedSessionId),
         ...(managedCreation ? { sessionId: reservedSessionId } : {}),
         projectId: project.projectId,
         ...(workspace ? { workspaceId: workspace.id } : {}),
@@ -2800,10 +2839,23 @@ function ConnectedRemoteSession({
     return true;
   };
 
+  /** Attaches the note of a message that went back to the composer, so it can be sent again. */
+  const returnNoteCard = (noteCard: OptimisticTurn["noteCard"]) => {
+    if (!noteCard) return;
+    setSessions((sessions) =>
+      sessions.map((session) =>
+        session.id === shell.id && !session.noteCard
+          ? // A copy: the composer does not send a card object it already handed over.
+            { ...session, noteCard: { ...noteCard } }
+          : session,
+      ),
+    );
+  };
+
   const submit = (
     text: string,
     attachments: Attachment[] = [],
-    options?: ComposerTurnOptions,
+    submitted?: ComposerTurnOptions,
     asDraft = false,
     planBlockId?: string,
     queuedId?: string,
@@ -2814,6 +2866,26 @@ function ConnectedRemoteSession({
       setRefusal(reason);
       return false;
     };
+    const queuedRow = queuedId
+      ? queue.current().messages.find((row) => row.id === queuedId)
+      : undefined;
+    // A note goes with the message it was sent with, never with a saved draft or a plan.
+    const noteCard = queuedId
+      ? queuedRow?.noteCard
+      : asDraft || planBlockId || submitted?.draftBlockId
+        ? undefined
+        : submitted?.noteCard;
+    const options =
+      noteCard && !queuedId && submitted?.onSendRejected
+        ? {
+            ...submitted,
+            onSendRejected: () => {
+              const restored = !!submitted.onSendRejected?.();
+              if (restored) returnNoteCard(noteCard);
+              return restored;
+            },
+          }
+        : submitted;
     if (
       projectless &&
       descriptor &&
@@ -2827,11 +2899,12 @@ function ConnectedRemoteSession({
         t("This file belongs to another machine. Remove it or switch back before sending."),
       );
     if (
-      !asDraft &&
-      shell.pendingContextReplay &&
-      shell.pendingContextReplay !== consumedContextReplay.current &&
       descriptor &&
-      !descriptor.capabilities.includes("sessions.contextReplay.v1")
+      ((!asDraft &&
+        shell.pendingContextReplay &&
+        shell.pendingContextReplay !== consumedContextReplay.current &&
+        !descriptor.capabilities.includes("sessions.contextReplay.v1")) ||
+        (noteCard && !descriptor.capabilities.includes("sessions.noteContext.v1")))
     )
       return refused(t("Update the Host to preserve this conversation's context before sending."));
     if (rewindOwner.current) return refused(t("A rewind is in progress. Your message is kept."));
@@ -2854,9 +2927,6 @@ function ConnectedRemoteSession({
       return refused(
         t("Queued messages could not be read, so sending is held. Your message is kept."),
       );
-    const queuedRow = queuedId
-      ? queue.current().messages.find((row) => row.id === queuedId)
-      : undefined;
     if (queuedId && !queuedRow) return refused(t("This queued message is no longer available."));
     const authority = remoteIntentAuthority(
       queuedId ? queuedRow : hostSession ? snapshot : undefined,
@@ -2899,6 +2969,8 @@ function ConnectedRemoteSession({
       !asDraft &&
       !options?.draftBlockId &&
       !planBlockId &&
+      // A running turn cannot take a note: the message waits in the queue below.
+      !noteCard &&
       (!options?.intent || options.intent === "default") &&
       !consumeOperatorCommand(text).matched &&
       options?.followUpBehavior !== "queue" &&
@@ -3007,7 +3079,7 @@ function ConnectedRemoteSession({
       return true;
     }
     if (
-      (text.trim() || attachments.length) &&
+      (text.trim() || attachments.length || noteCard) &&
       shouldQueueRemoteMessage({
         busy,
         working: sending || preparingRef.current || !!pending,
@@ -3023,6 +3095,7 @@ function ConnectedRemoteSession({
         text,
         attachments,
         intent: options?.intent,
+        ...(noteCard ? { noteCard } : {}),
         modelTarget: {
           harness: configuration.harness,
           model: configuration.model,
@@ -3038,7 +3111,7 @@ function ConnectedRemoteSession({
       }
       return queue.enqueue(queued) !== false;
     }
-    if (!text.trim() && !attachments.length) return false;
+    if (!text.trim() && !attachments.length && !noteCard) return false;
     if (sending || preparingRef.current || pending || busy)
       return refused(t("This conversation is busy. Your message is kept."));
     // Budgets set to block stop a new turn (not a saved draft). A send with no matching rule
@@ -3062,6 +3135,7 @@ function ConnectedRemoteSession({
       planBlockId,
     );
     turn.authorityGeneration = authority.authorityGeneration;
+    turn.noteCard = noteCard;
     turn.onSendRejected = options?.onSendRejected;
     if (queuedId) turn.queued = queue.dispatch(queuedId, options?.followUpBehavior === "steer");
     const generation = ++submissionGeneration.current;
@@ -3123,7 +3197,10 @@ function ConnectedRemoteSession({
       reason: t("Session changed while checking its usage budget. Try again."),
     }));
     if (verdict.kind === "stale") {
-      if (!alive.current && !queuedId) keepUnsentAsDraft(shell.id, turn);
+      if (!alive.current && !queuedId) {
+        keepUnsentAsDraft(shell.id, turn);
+        returnNoteCard(turn.noteCard);
+      }
       onAcceptance?.(false);
       return;
     }
@@ -3278,6 +3355,7 @@ function ConnectedRemoteSession({
           role: "user",
           text: unseenSend.text,
           attachments: unseenSend.attachments,
+          ...(unseenSend.noteCard ? { noteCard: noteCardMeta(unseenSend.noteCard) } : {}),
           startedAt: unseenSend.startedAt,
           turnModel: unseenSend.turnModel,
         }
@@ -3286,6 +3364,9 @@ function ConnectedRemoteSession({
             id: pending.commandId,
             role: "user",
             text: pending.type === "send" ? pending.text : "/compact",
+            ...(pending.type === "send" && pending.noteCard
+              ? { noteCard: noteCardMeta(pending.noteCard) }
+              : {}),
           }
         : (startingActive || (starting?.failed && !starting.draft)) && starting
           ? {
@@ -3293,6 +3374,7 @@ function ConnectedRemoteSession({
               role: "user",
               text: starting.text,
               attachments: starting.attachments,
+              ...(starting.noteCard ? { noteCard: noteCardMeta(starting.noteCard) } : {}),
               draft: starting.draft,
               startedAt: starting.startedAt,
               turnModel: starting.turnModel,
@@ -3304,6 +3386,13 @@ function ConnectedRemoteSession({
       blocks: [],
     }),
     id: shell.id,
+    // The app attaches these to the conversation here; the Host does not store them. No handoff
+    // card: its summary would not go out with the message.
+    composerSeed: shell.composerSeed,
+    inboxCard: shell.inboxCard,
+    noteCard: shell.noteCard,
+    linkedWorkItemUpdateCard: shell.linkedWorkItemUpdateCard,
+    linkedWorkItem: shell.linkedWorkItem ?? hostSession?.linkedWorkItem,
     adoptedAuthorityGeneration: hostSession ? snapshot?.authorityGeneration : undefined,
     hostBinding: hostSessionBinding(shell),
     providerAccountId: selectedProviderAccountId,
@@ -3593,7 +3682,11 @@ function ConnectedRemoteSession({
                   return t("Try again");
                 },
                 run: () => {
-                  const turn = { ...starting, failed: false };
+                  const turn = {
+                    ...starting,
+                    failed: false,
+                    ...(starting.refused ? { commandId: newRequestId(), refused: false } : {}),
+                  };
                   const version = bindingGen.version;
                   const generation = ++submissionGeneration.current;
                   setStarting(turn);
@@ -4579,6 +4672,7 @@ function ConnectedRemoteSession({
       // after the turn through the ordinary queue order.
       if (busy && otherModel(retained))
         return { kind: "waiting", message: queuedRowWaitsForTurn() };
+      if (busy && retained?.noteCard) return { kind: "waiting", message: queuedNoteWaitsForTurn() };
       if (!(await queue.prepareSend(!busy))) {
         // Name why the queue could not be read (a busy Host says so) rather than a bare failure.
         const reason = queue.currentError();

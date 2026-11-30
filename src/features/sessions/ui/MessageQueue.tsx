@@ -708,6 +708,7 @@ export function MessageQueue({
                 () => "",
               ).trim() ||
               citations.map(chatCitationPreview).filter(Boolean).join(" · ") ||
+              (!files && message.noteCard?.title.trim()) ||
               (files === 1 ? t("1 attachment") : t("{p0} attachments", { p0: files }));
             return (
               <Text

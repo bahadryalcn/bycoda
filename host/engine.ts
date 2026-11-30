@@ -240,7 +240,6 @@ function parseCommandBody(input: unknown): HostCommand {
   if (
     v.noteCard !== undefined &&
     (v.type !== "send" ||
-      v.queued !== undefined ||
       typeof v.text !== "string" ||
       /^\s*\/(?:clear|compact|new|plan)(?:\s|$)/i.test(v.text))
   )
@@ -373,7 +372,7 @@ function parseCommandBody(input: unknown): HostCommand {
     if (
       v.noteCard !== undefined &&
       (v.type !== "send" ||
-        (v.intent && v.intent !== "default") ||
+        (v.intent && v.intent !== "default" && v.intent !== "plan") ||
         v.planBlockId ||
         v.draftBlockId ||
         v.secondOpinion)
@@ -2902,7 +2901,7 @@ export class HostEngine {
                   ? plan
                     ? buildPlanPrompt(approvedPlanText ?? plan.text)
                     : turnIntent === "plan"
-                      ? planTurnPrompt(command.text)
+                      ? planTurnPrompt(composeNoteContext(command.noteCard, command.text))
                       : command.noteCard
                         ? composeNoteContext(command.noteCard, command.text)
                         : command.text

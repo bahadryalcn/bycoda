@@ -10,7 +10,21 @@ import {
   refuseHost,
   type HostDomainContext,
 } from "../context";
+import { readNoteContext } from "../../../src/features/notes/noteContext";
 import { isApprovalOccurrenceId } from "../../../src/shared/model/approvalOccurrence";
+
+/**
+ * One comparable form of a note: the same note with its fields in another order is equal. The
+ * command's note is valid by now; a stored note that is not simply never equals it.
+ */
+function noteKey(note: unknown): string | undefined {
+  if (note === undefined) return undefined;
+  try {
+    return JSON.stringify(readNoteContext(note));
+  } catch {
+    return `invalid:${JSON.stringify(note)}`;
+  }
+}
 
 /** Commands that act on a conversation; approvals and answers stay with the prompt's owner. */
 const CREW_OWNED_COMMANDS: ReadonlySet<string> = new Set([
@@ -41,6 +55,7 @@ export interface CommandQueueSnapshot {
     id: string;
     text: string;
     intent?: string;
+    noteCard?: unknown;
     attachments: { id: string; size: number }[];
     modelTarget?: ModelTarget;
   }[];
@@ -289,6 +304,16 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
             "validation",
             false,
             "Queued message attachments or intent changed.",
+          );
+        // Only a send can carry the row's note, so a steer or a command of that row is refused.
+        if (
+          noteKey(command.type === "send" ? command.noteCard : undefined) !== noteKey(row.noteCard)
+        )
+          throw new HostDomainRefusalError(
+            "QUEUE_ROW_CHANGED",
+            "validation",
+            false,
+            "Queued message note changed.",
           );
       }
 

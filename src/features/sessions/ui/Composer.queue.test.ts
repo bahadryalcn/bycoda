@@ -289,6 +289,47 @@ describe("an attached card while its send is still starting", () => {
     expect(onSubmit).toHaveBeenCalledOnce();
   });
 
+  it("hands the cards over with the message and detaches them", async () => {
+    const noteCard = { id: "n", slug: "n", title: "Review", body: "Check the totals" };
+    const onInboxCardDismiss = vi.fn();
+    const onNoteCardDismiss = vi.fn();
+    const onSubmit = vi.fn(
+      (_text: string, _files: unknown[], _options?: ComposerTurnOptions) => true,
+    );
+    const textarea = await renderComposer(
+      { inboxCard: { ...inboxCard }, noteCard, onInboxCardDismiss, onNoteCardDismiss },
+      onSubmit as never,
+    );
+    await pressEnter(textarea);
+    expect(onSubmit.mock.calls[0][0]).toContain(inboxCard.prompt);
+    expect(onSubmit.mock.calls[0][2]?.noteCard).toBe(noteCard);
+    expect(onInboxCardDismiss).toHaveBeenCalledOnce();
+    expect(onNoteCardDismiss).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the cards attached when the message is refused or is a native command", async () => {
+    const noteCard = { id: "n", slug: "n", title: "Review", body: "Check the totals" };
+    const onInboxCardDismiss = vi.fn();
+    const onNoteCardDismiss = vi.fn();
+    const onSubmit = vi.fn(
+      (_text: string, _files: unknown[], _options?: ComposerTurnOptions) => false,
+    );
+    const textarea = await renderComposer(
+      { inboxCard: { ...inboxCard }, noteCard, onInboxCardDismiss, onNoteCardDismiss },
+      onSubmit as never,
+    );
+    await type(textarea, "look at this");
+    await pressEnter(textarea);
+    expect(onSubmit.mock.calls[0][2]?.noteCard).toBe(noteCard);
+    onSubmit.mockReturnValue(true);
+    await type(textarea, "/goal finish the review");
+    await pressEnter(textarea);
+    expect(onSubmit.mock.calls.at(-1)![0]).toBe("/goal finish the review");
+    expect(onSubmit.mock.calls.at(-1)![2]).toMatchObject({ noteCard: undefined });
+    expect(onInboxCardDismiss).not.toHaveBeenCalled();
+    expect(onNoteCardDismiss).not.toHaveBeenCalled();
+  });
+
   it("sends a typed follow-up without repeating the card", async () => {
     const onSubmit = vi.fn((_text: string) => true);
     const textarea = await renderComposer({ inboxCard: { ...inboxCard } }, onSubmit as never);
