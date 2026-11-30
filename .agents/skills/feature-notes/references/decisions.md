@@ -45,3 +45,9 @@ The Details popover is gone: the editor header has a Note actions menu (copy as 
 Owner request, 2026-11-30: "not filanda kaydedilmiyor sanki bunlarında düzeltilmesi gerekiyor" (translated: notes and the like don't seem to be saved either; these need fixing too).
 
 `notes.upsert` takes `{ note, expectedUpdatedAt }`. The Host never reads a version inside `note`, and the contract no longer has that field, so strict callers are refused. The app builds every save in `saveOnHost`, and `notesRequests.test.ts` checks its requests against the real contract instead of a mock. An ordinary save keeps a note's session link; only `linkSession: true` with a `sourceSessionId` changes it.
+
+# Closing a failed save notice keeps the draft
+
+Owner request, 2026-11-30: "böyle hatalarda kapatılmıyor ve engelliyor beni. Bunlarda kapatılabiliro lması gerekiyor." (translated: errors like this can't be closed and they get in my way; it must be possible to close these too).
+
+Closing "Could not save note" only sets `noticeClosed` on the library draft: its edits and error stay, and the Notes library still offers Recover draft, also for a note that was never stored. Every library save outcome goes through `setDraftError`, so the next failure shows the notice again, even with the same text. The input capacity notice stays closed until capacity returns.

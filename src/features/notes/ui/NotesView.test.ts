@@ -19,7 +19,8 @@ import { NotesView as RawNotesView } from "./NotesView";
 import { withQueryClient } from "../../../../tests/browser/support/queryTest";
 const NotesView = withQueryClient(RawNotesView);
 import { NoteDraftRecoveryNotice } from "./NoteDraftRecoveryNotice";
-import { drafts } from "../noteDrafts";
+import { drafts, notifyDrafts } from "../noteDrafts";
+import { NoteInputOwner } from "../notesInputOwners";
 import { requestOpenNoteLibrary } from "../noteNavigation";
 import { savePinnedProjects, saveProjectRailOrder } from "../../projects/model/recents";
 
@@ -1422,6 +1423,89 @@ it("hides and restores the global notice when Notes opens and closes", async () 
   expect(button("Retry save")).toBeUndefined();
   await act(async () => root.render(createElement(NoteDraftRecoveryNotice)));
   expect(button("Retry save")).toBeDefined();
+});
+
+/** The close button of the notice on screen, not of an inert copy that is still fading out. */
+const noticeClose = () =>
+  [...document.querySelectorAll<HTMLButtonElement>('[aria-label="Dismiss notice"]')].find(
+    (item) => !item.closest("[inert]"),
+  );
+
+it("closes only the failed save notice: the never stored draft stays and Notes still opens it", async () => {
+  const base = { ...stored, id: "never-stored", title: "Untitled", body: "" };
+  const draft = {
+    base,
+    edits: { current: { title: "Kept title", body: "Kept text" } },
+    project: { current: null },
+    skipSave: { current: false },
+    error: "Outcome unknown",
+  };
+  drafts.set(base.id, draft);
+  await act(async () => root.render(createElement(NoteDraftRecoveryNotice)));
+  await act(async () => noticeClose()!.click());
+  expect(noticeClose()).toBeUndefined();
+  expect(drafts.get(base.id)).toBe(draft);
+  expect(draft.edits.current).toEqual({ title: "Kept title", body: "Kept text" });
+  expect(draft.error).toBe("Outcome unknown");
+  expect(invoke.mock.calls.some(([command]) => command === "notes.upsert")).toBe(false);
+
+  await render();
+  await act(async () => button("Recover draft").click());
+  expect(container.querySelector<HTMLInputElement>('[aria-label="Note title"]')?.value).toBe(
+    "Kept title",
+  );
+});
+
+it("shows a closed notice again when a later save or retry fails with the same text", async () => {
+  const save = invoke.getMockImplementation()!;
+  await render();
+  await editTitle("Still unsaved");
+  invoke.mockImplementation((command, args) =>
+    command === "notes.upsert" ? Promise.reject(new Error("Offline disk")) : save(command, args),
+  );
+  await act(async () => root.render(createElement(NoteDraftRecoveryNotice)));
+  await act(async () => noticeClose()!.click());
+  expect(button("Retry save")).toBeUndefined();
+
+  // The editor opens again and its next save fails the same way.
+  await render();
+  await act(async () => root.render(createElement(NoteDraftRecoveryNotice)));
+  expect(button("Retry save")).toBeDefined();
+
+  // Closing during a retry hides the notice until that retry fails.
+  let reject!: (error: Error) => void;
+  invoke.mockImplementation((command, args) =>
+    command === "notes.upsert"
+      ? new Promise((_, fail) => {
+          reject = fail;
+        })
+      : save(command, args),
+  );
+  await act(async () => button("Retry save").click());
+  await act(async () => noticeClose()!.click());
+  expect(noticeClose()).toBeUndefined();
+  await act(async () => reject(new Error("Offline disk")));
+  expect(button("Retry save")).toBeDefined();
+  expect([...drafts.values()][0]!.edits.current.title).toBe("Still unsaved");
+});
+
+it("closes the input capacity notice until capacity runs out again", async () => {
+  const capacity = vi.spyOn(NoteInputOwner.prototype, "privateCapacityUnavailable");
+  const owner = new NoteInputOwner(() => ({}));
+  try {
+    capacity.mockReturnValue(true);
+    await act(async () => root.render(createElement(NoteDraftRecoveryNotice)));
+    await act(async () => noticeClose()!.click());
+    expect(noticeClose()).toBeUndefined();
+    capacity.mockReturnValue(false);
+    await act(async () => notifyDrafts());
+    capacity.mockReturnValue(true);
+    await act(async () => notifyDrafts());
+    expect(noticeClose()).toBeDefined();
+  } finally {
+    owner.retire();
+    capacity.mockRestore();
+  }
 });
 
 it("releases successfully saved drafts after the editor unmounts", async () => {

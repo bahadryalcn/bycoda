@@ -125,6 +125,7 @@ export function useSessionReminders(
 
   // The Host stores the reminders and delivers them when due: this window reads them on start and
   // whenever the Host heartbeat reports that its reminder list moved (set, cleared or fell due).
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- reads the Host's reminders and listens for reminder, project and notification setting changes while mounted
   useEffect(() => {
     void refresh();
     const policy = () => refreshPolicy();
@@ -159,6 +160,7 @@ export function useSessionReminders(
   // The log keeps every due reminder, also when the banner was suppressed. Windows record
   // the same key and time, which the log stores once.
   const logged = useRef(new Set<string>());
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps the notification log, which lives outside React, in step with the due reminders
   useEffect(() => {
     for (const reminder of due) {
       const key = `reminder:${reminder.sessionId}:${reminder.dueAt}`;
@@ -181,6 +183,8 @@ export function useSessionReminders(
     due,
     error,
     refresh,
+    /** Hides the failed load; the next one that fails shows it again. */
+    dismissError: () => setError(null),
     schedule,
     cancel,
     dismissDue,

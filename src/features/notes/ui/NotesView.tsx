@@ -136,6 +136,7 @@ import {
   enqueueNoteSave,
   draftInputOwner,
   removeNoteDraft,
+  setDraftError,
   type Draft,
   type Edits,
 } from "../noteDrafts";
@@ -1808,9 +1809,8 @@ function NoteEditor({
   const sourceCwd = projectChange?.path ?? note.sourceCwd;
   const [saveError, setSaveErrorState] = useState<string | null>(draftState.error);
   const setSaveError = (error: string | null) => {
-    draftState.error = error;
     setSaveErrorState(error);
-    notifyDrafts();
+    setDraftError(draftState, error);
   };
   const editsRef = draftState.edits;
   const bodyRef = useRef(body);

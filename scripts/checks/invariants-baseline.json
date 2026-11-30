@@ -1093,9 +1093,6 @@
     "src/features/messaging/hooks/useThreadMessages.ts": {
       "bycoda/effect-names-its-sync": 1
     },
-    "src/features/notes/ui/NoteDraftRecoveryNotice.tsx": {
-      "bycoda/effect-names-its-sync": 1
-    },
     "src/features/notes/ui/NoteEditablePreview.tsx": {
       "bycoda/effect-names-its-sync": 4
     },
@@ -1147,9 +1144,6 @@
     },
     "src/features/notifications/hooks/useServerNotifications.ts": {
       "bycoda/effect-names-its-sync": 1
-    },
-    "src/features/notifications/hooks/useSessionReminders.ts": {
-      "bycoda/effect-names-its-sync": 2
     },
     "src/features/notifications/ui/ProjectNotificationSettings.tsx": {
       "bycoda/effect-names-its-sync": 1

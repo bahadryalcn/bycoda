@@ -20,6 +20,7 @@ export function ReminderNotices({
   onOpen,
   onSnooze,
   onDismiss,
+  onDismissError,
   onRetry,
 }: {
   reminders: SessionReminder[];
@@ -27,6 +28,8 @@ export function ReminderNotices({
   onOpen: (reminder: SessionReminder) => void;
   onSnooze: (ids: readonly string[], dueAt: number) => void;
   onDismiss: (ids: readonly string[], expectedDueAt?: number) => void;
+  /** Hides the failed load only; the reminders stay as they are. */
+  onDismissError: () => void;
   onRetry: () => void;
   /** Retired: the notifications-off footer lives in Settings only; callers may stop passing it. */
   onOpenSettings?: () => void;
@@ -55,6 +58,7 @@ export function ReminderNotices({
             elevated
             kind="error"
             title={t("Couldn’t load reminders.")}
+            onDismiss={onDismissError}
             actions={<NoticeActionButton action={{ label: t("Try again"), onClick: onRetry }} />}
           />
         ) : null}

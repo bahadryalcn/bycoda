@@ -108,6 +108,14 @@ Owner decision, 2026-11-11, source: owner chat, pointing at Arc's toast and toas
 
 Recorded decision: every toast is the one shared card (tone glyph, title, description, one pill action at the end of the row, dismiss) in one stack per corner: newest in front, three visible, fanned out on hover or keyboard focus. Feature cards in `ToastSlot` share the corner but stay outside the stack.
 
+## Floating error notices can be closed
+
+Owner decision, 2026-11-30, source: owner chat:
+
+> böyle hatalarda kapatılmıyor ve engelliyor beni. Bunlarda kapatılabiliro lması gerekiyor.
+
+Recorded decision: every error notice that floats over the app has a close control. Closing one hides only the notice: it never discards unsaved input, cancels work or answers a request, and a new failure shows it again.
+
 ## Component families
 
 Owner decision, 2026-11-12, source: owner chat:
