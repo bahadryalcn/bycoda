@@ -51,6 +51,15 @@ function Draft({ initial }: { initial: string }) {
   );
 }
 
+it("measures no layout for an empty draft, however often its references change", async () => {
+  const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(900);
+  await mount("");
+  // The draft owner rebuilds the references with every streamed update.
+  for (let update = 0; update < 3; update++) await mount("");
+  expect(width).not.toHaveBeenCalled();
+  expect(editor()).toBeNull();
+});
+
 async function mount(initial: string) {
   await act(async () => root.render(createElement(Draft, { initial })));
 }

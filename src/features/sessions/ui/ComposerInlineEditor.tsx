@@ -102,8 +102,9 @@ export function ComposerInlineEditor({
       !parent ||
       editor.current ||
       held.current?.composing ||
-      !parent.parentElement?.clientWidth ||
-      !input.value
+      !input.value ||
+      // Read last: the width forces a layout, and this runs with every streamed update.
+      !parent.parentElement?.clientWidth
     )
       return;
     native.current = keepsNativeField(input.value, native.current);
