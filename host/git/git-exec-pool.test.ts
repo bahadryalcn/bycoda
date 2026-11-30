@@ -41,6 +41,21 @@ afterEach(async () => {
   warn.mockClear();
 });
 
+// Git translates its messages, and Homebrew's follows the macOS language with no variable set.
+// The Host reads them ("not a git repository"), so git must always answer in English.
+it("asks git for English messages, also when the caller passes on the Host environment", async () => {
+  vi.stubEnv("LC_ALL", "tr_TR.UTF-8");
+  pool = new GitExecPool();
+  const locale = async (env?: Record<string, string>) => {
+    const args = ["-c", 'alias.show-locale=!printf %s "$LC_ALL"', "show-locale"];
+    return (await pool!.exec("git", args, { timeout: 10_000, env })).stdout;
+  };
+  expect(await locale()).toBe("C.UTF-8");
+  expect(await locale({ GIT_TERMINAL_PROMPT: "0" })).toBe("C.UTF-8");
+  expect(await locale({ ...process.env } as Record<string, string>)).toBe("C.UTF-8");
+  expect((await node("process.stdout.write(process.env.LC_ALL)")).stdout).toBe("tr_TR.UTF-8");
+});
+
 async function markerDirectory() {
   cwd = await mkdtemp(join(tmpdir(), "bycoda-git-pool-"));
   return cwd;

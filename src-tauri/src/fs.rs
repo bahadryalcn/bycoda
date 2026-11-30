@@ -6258,9 +6258,14 @@ fn direct_git() -> Option<&'static DirectGit> {
 /// environment hooks, signers and credential helpers run in.
 fn git_launcher_cmd() -> Command {
     let mut cmd = Command::new("git");
+    cmd.env("LC_ALL", GIT_MESSAGE_LOCALE);
     crate::hide_window_console(&mut cmd);
     cmd
 }
+
+/// Git's messages are read here ("not a git repository"), and they follow the system
+/// language even with no locale variable set. UTF-8 stays on for hooks and helpers.
+const GIT_MESSAGE_LOCALE: &str = "C.UTF-8";
 
 pub(crate) fn git_cmd() -> Command {
     let Some(direct) = direct_git() else {
@@ -6269,6 +6274,7 @@ pub(crate) fn git_cmd() -> Command {
         return cmd;
     };
     let mut cmd = Command::new(&direct.exe);
+    cmd.env("LC_ALL", GIT_MESSAGE_LOCALE);
     cmd.env("PATH", &direct.path);
     if std::env::var_os("MSYSTEM").is_none() {
         cmd.env("MSYSTEM", direct.msystem);
@@ -13262,6 +13268,20 @@ mod tests {
             assert!(cmd
                 .get_envs()
                 .any(|(key, value)| key == std::ffi::OsStr::new("PATH") && value.is_some()));
+        }
+    }
+
+    #[test]
+    fn every_git_command_asks_for_english_messages() {
+        for action in ["status", "rev-parse", "commit", "push", "clone"] {
+            let cmd = git_cmd_for_args_with_path(&[action], || "gui-git-path".into());
+            assert!(
+                cmd.get_envs().any(|(key, value)| {
+                    key == std::ffi::OsStr::new("LC_ALL")
+                        && value == Some(std::ffi::OsStr::new("C.UTF-8"))
+                }),
+                "{action}"
+            );
         }
     }
 
