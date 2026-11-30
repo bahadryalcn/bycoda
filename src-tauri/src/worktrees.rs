@@ -155,7 +155,9 @@ pub(crate) fn contains_working_dir(root: &Path, cwd: &Path) -> bool {
 fn unsaved_editors_verdict(reply: &serde_json::Value) -> Result<(), String> {
     match reply.get("openBuffers").and_then(|value| value.as_array()) {
         Some(buffers) if buffers.is_empty() => Ok(()),
-        Some(_) => Err("Save or close unsaved files under this worktree before removing it.".into()),
+        Some(_) => {
+            Err("Save or close unsaved files under this worktree before removing it.".into())
+        }
         None => Err("This computer's Host did not report unsaved editor files.".into()),
     }
 }
