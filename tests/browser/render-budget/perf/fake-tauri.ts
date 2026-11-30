@@ -261,6 +261,9 @@ export class FakeNative {
       case "projects.open":
         return { id: PROJECT_ID, cwd: PROJECT_CWD, name: "perf-project" };
       case "sessions.list": {
+        // The Host lists one project. The app also asks for the chats without a project; answering
+        // with the fixture's chats would file them there, and their panes would never load.
+        if (params.projectId !== PROJECT_ID) return { etag: "list-empty", sessions: [] };
         const etag = `list-${this.host.listRevision}`;
         if (params.known === etag) return { unchanged: true, etag };
         return this.timed(() => ({
