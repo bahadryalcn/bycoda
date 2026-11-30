@@ -207,7 +207,6 @@ export function createEnvironmentRuntime(
         ...dependencies.providers
           .filter((id) => dependencies.engine.supportsSteer(id))
           .map(providerSteerCapability),
-        "sessions.executionOwner",
         "sessions.queue.claimDispatch",
         "sessions.rewind",
         "sessions.checkpoint-review",

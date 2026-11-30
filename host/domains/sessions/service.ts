@@ -265,7 +265,6 @@ export function createSessionReadService<
             value: {
               ...value,
               ...(epoch ? { sourceEpoch: epoch } : {}),
-              executionOwner: value.status === "running" ? "host" : undefined,
             },
           }),
         };
