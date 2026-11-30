@@ -1,4 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { PROJECTLESS_PROJECT_ID } from "../../../shared/model/host-contracts/projectless-sessions";
 import { remoteRequest } from "./connections";
 import { isLocalSyncMachine } from "./localSync";
 import {
@@ -88,9 +89,13 @@ type SessionListReply =
   | { unchanged: true; etag: string }
   | { etag: string; sessions: HostSessionSummary[] };
 
+/** Chats without a project: the Host lists their sessions, but never the scope as a project. */
+const PROJECTLESS: HostProject = { id: PROJECTLESS_PROJECT_ID, cwd: "~", name: "~" };
+
 /**
- * Re-reads the project list and every project's session list from the Host. Unchanged projects
- * answer from their etag, so a quiet poll is one small reply per project.
+ * Re-reads the project list and every project's session list from the Host, and the chats
+ * without a project. Unchanged lists answer from their etag, so a quiet poll is one small reply
+ * per project.
  */
 export function refreshLocalHostSessions(): Promise<void> {
   refreshing ??= (async () => {
@@ -105,8 +110,9 @@ export function refreshLocalHostSessions(): Promise<void> {
     );
     // One whole-list replace: the folder's first row wins in the Host's order, never the last.
     let dirty = replaceLocalHostProjects(projects);
+    const scopes = [...projects, PROJECTLESS];
     await Promise.all(
-      projects.map(async (project) => {
+      scopes.map(async (project) => {
         const known = etags.get(project.id);
         const reply = await remoteRequest<SessionListReply>(
           host.machineId,
@@ -117,12 +123,15 @@ export function refreshLocalHostSessions(): Promise<void> {
           host.environmentId,
         );
         if (!Array.isArray(reply) && "unchanged" in reply) return;
-        const list = Array.isArray(reply) ? reply : reply.sessions;
+        let list = Array.isArray(reply) ? reply : reply.sessions;
         if (!Array.isArray(reply)) etags.set(project.id, reply.etag);
+        // The Host names each chat's private scratch folder; here it belongs to no folder.
+        if (project === PROJECTLESS)
+          list = list.map((summary) => ({ ...summary, cwd: PROJECTLESS.cwd }));
         if (setLocalHostProjectSessions(project, list)) dirty = true;
       }),
     );
-    if (pruneLocalHostSessions(new Set(projects.map((project) => project.id)))) dirty = true;
+    if (pruneLocalHostSessions(new Set(scopes.map((scope) => scope.id)))) dirty = true;
     if (dirty) localHostChanged();
   })().finally(() => {
     refreshing = undefined;
