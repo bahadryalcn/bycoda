@@ -600,6 +600,10 @@ export async function inspectHostWorktreeRemoval(
   }
   if (submodule) blockers.push("Submodule history requires separate review before removal.");
   const hasReparsePoints = process.platform === "win32" && links.length > 0;
+  // Only dependency junctions (node_modules and the like) can be detached safely before removal;
+  // any other link on Windows stays a blocker.
+  const junctions = hasReparsePoints ? links.filter((link) => link.kind === "dependencyJunction") : [];
+  const reparseBlocked = hasReparsePoints && junctions.length !== links.length;
   const files = (await git(["ls-files", "-z", "--cached", "--others", "--exclude-standard"]))
     .split("\0")
     .filter(Boolean);
@@ -639,7 +643,7 @@ export async function inspectHostWorktreeRemoval(
   const state = createHash("sha256")
     .update(JSON.stringify([review, refs, content, metadata.ino, metadata.birthtimeMs, links]))
     .digest("hex");
-  return { ...review, state, hasReparsePoints, gone: false as const };
+  return { ...review, state, hasReparsePoints, reparseBlocked, junctions, gone: false as const };
 }
 
 export async function removeHostWorktreeDirectory(cwd: string, path: string, force: boolean) {

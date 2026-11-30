@@ -716,6 +716,7 @@ const RPC_METHOD_NAMES: readonly string[] = [
   "editorDrafts.read",
   "harness.command",
   "projects.rebase",
+  "queues.attachmentIds",
   "sessions.deletedIds",
   "sessions.feed",
   "sessions.search",

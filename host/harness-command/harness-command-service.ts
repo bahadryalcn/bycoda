@@ -13,6 +13,8 @@ import { providerLaunch } from "../process";
 import { removeProviderAccountCredentials } from "./account-credentials";
 import { ProviderBinaryPaths } from "./binary-paths";
 import { readProviderTextFile } from "./provider-files";
+import { hostProviderOperationRunner } from "./provider-operation-runner";
+import { ProviderOperations, type ProviderOperationRunner } from "./provider-operations";
 import {
   cancelProviderUpdate,
   latestProviderVersion,
@@ -30,6 +32,8 @@ export type HarnessCommandRuntime = {
   directory: string;
   /** Overrides the running backend was constructed with. */
   activeBinaries: () => HarnessBinaryPaths;
+  /** Runs the provider operations of `provider.start`; the Host's adapters by default. */
+  operationRunner?: ProviderOperationRunner;
 };
 
 const BACKEND_DEADLINE_MS = 15_000;
@@ -44,9 +48,16 @@ const ERROR_MAX_CHARS = 500;
 export class HarnessCommandService {
   private launchCheckClaimed = false;
   private readonly paths: ProviderBinaryPaths;
+  private readonly operations: ProviderOperations;
 
   constructor(private readonly runtime: HarnessCommandRuntime) {
     this.paths = new ProviderBinaryPaths(runtime.directory, runtime.activeBinaries);
+    this.operations = new ProviderOperations(runtime.operationRunner ?? hostProviderOperationRunner);
+  }
+
+  /** Host shutdown: stops the provider operations still running. */
+  close(): void {
+    this.operations.close();
   }
 
   private backend<T>(command: string, args: Record<string, unknown>, label: string): Promise<T> {
@@ -139,6 +150,12 @@ export class HarnessCommandService {
         );
       case "claude.taskOutput.read":
         return this.backend("harness_read_task_output", params.args, "Claude task output read");
+      case "provider.start":
+        return this.operations.start(params.args.operation);
+      case "provider.poll":
+        return this.operations.poll(params.args.id, params.args.after, params.args.waitMs);
+      case "provider.cancel":
+        return this.operations.cancel(params.args.id);
       case "file.readProviderText":
         return withTimeout(
           readProviderTextFile(params.args.path),

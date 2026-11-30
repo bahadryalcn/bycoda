@@ -11,7 +11,7 @@ import {
   forgetHarnessSession,
   isLiveHarness,
 } from "../../integrations/harness/core/registry";
-import { forgetWindowChildren, killAllChildren } from "../../integrations/harness/core/child";
+import { forgetWindowChildren } from "../../integrations/harness/core/child";
 import {
   hasInFlightSessions,
   isInFlightSession,
@@ -948,7 +948,7 @@ async function confirmAndCloseWindow(
         lastDockSide,
         keepTab,
       );
-      await reapWindowRuntime(sessions, tabs, projectTerminals, false);
+      await reapWindowRuntime(sessions, tabs, projectTerminals);
       await closeCurrentWindow();
     } catch (error) {
       quitting = false;
@@ -999,7 +999,6 @@ export async function reapWindowRuntime(
   sessions: Session[],
   tabs: WorkspaceTab[],
   projectTerminals: ProjectTerminalDock[] = [],
-  includeAllChildren = true,
 ): Promise<void> {
   await forgetSessionChildren(sessions);
   await Promise.all(
@@ -1007,12 +1006,8 @@ export async function reapWindowRuntime(
       killPty(id),
     ),
   );
-  // Catalog probes, title generators, and usage scrapers are not session
-  // children. Drop them so an unused Pi/Codex probe cannot outlive the window.
-  if (includeAllChildren)
-    await killAllChildren().catch((error) => {
-      console.warn("appLifecycle operation failed", error);
-    });
+  // Catalog probes, title generators and usage reads run in the Host as operations the window
+  // polls: the Host cancels one when its window stops polling, so nothing is left to kill here.
 }
 
 /**

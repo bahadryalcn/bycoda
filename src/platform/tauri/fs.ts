@@ -1406,7 +1406,15 @@ export function isLocalDirectory(path: string): Promise<boolean> {
     .catch(() => false);
 }
 
+let hostHomeDir: (() => string) | undefined;
+
+/** The Host runs the provider adapters in Node, where there is no Tauri command to ask. */
+export function setHostHomeDir(resolve: () => string): void {
+  hostHomeDir = resolve;
+}
+
 export function homeDir(): Promise<string> {
+  if (hostHomeDir) return Promise.resolve(hostHomeDir());
   return invoke<string>("home_dir");
 }
 

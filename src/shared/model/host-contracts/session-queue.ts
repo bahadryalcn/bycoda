@@ -145,3 +145,14 @@ export const SessionsQueueLeaseParamsSchema = z.strictObject({
 });
 export const SessionsQueueReleaseParamsSchema = z.strictObject(base);
 export type SharedSessionQueue = z.infer<typeof SharedSessionQueueSchema>;
+
+/**
+ * `queues.attachmentIds`: the attachment ids the saved queues reference, per conversation, read
+ * without touching a lease. The desktop decides from it which uploaded files nothing needs any
+ * more, so it must be complete: no `sessionIds` means every saved queue.
+ */
+export const QUEUES_ATTACHMENT_IDS_METHOD = "queues.attachmentIds";
+export const QueuesAttachmentIdsParamsSchema = z.strictObject({
+  sessionIds: z.array(IdentifierSchema).max(500).optional(),
+});
+export type QueuesAttachmentIdsResult = { queues: Record<string, string[]> };

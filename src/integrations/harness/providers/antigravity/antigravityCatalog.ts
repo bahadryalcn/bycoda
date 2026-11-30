@@ -6,6 +6,8 @@ import {
 import { applyProbedCatalog } from "../../core/catalogProbe";
 import { homeDir } from "../../../../platform/tauri/fs";
 import { AcpClient } from "../../core/acp";
+import { providersRunOnHost, runProviderOperation } from "../../core/hostOperation";
+import type { AgentModel } from "../../../../shared/model/agentModel";
 import {
   createChildProcessHandle,
   execChild,
@@ -33,7 +35,10 @@ export function refreshAntigravityCatalog(): Promise<void> {
   return inflight;
 }
 
-export async function discoverAntigravityModels(workingDirectory?: string) {
+export async function discoverAntigravityModels(workingDirectory?: string): Promise<AgentModel[]> {
+  // The window runs no provider; the Host lists the models with its own agy CLI.
+  if (providersRunOnHost() && workingDirectory === undefined)
+    return runProviderOperation<AgentModel[]>({ name: "catalog.discoverAntigravity" });
   const { path, args, transport } = await resolveAntigravityBinary();
   if (transport === "stream-json") {
     // No ACP server on this machine: the CLI lists its own models.

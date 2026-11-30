@@ -17,6 +17,15 @@ const serialized = (payload: EditorDraftPayload) =>
   payload.serializedText ??
   payload.text.replace(/\n/g, payload.eol === "crlf" ? "\r\n" : payload.eol === "cr" ? "\r" : "\n");
 
+/** The stored form of a draft and its digest; refuses one over the size limits. */
+function measure(payload: EditorDraftPayload) {
+  if (bytes(payload.text) > EDITOR_DRAFT_MAX_TEXT_BYTES) throw new Error("draft text is too large");
+  const json = JSON.stringify(payload);
+  const size = bytes(json);
+  if (size > EDITOR_DRAFT_MAX_DOCUMENT_BYTES) throw new Error("draft is too large");
+  return { json, size, payloadDigest: sha(json) };
+}
+
 /** Unsaved editor text per open document, durable in host.db for crash recovery. */
 export class EditorDrafts {
   declare private readonly store: HostStore;
@@ -44,11 +53,7 @@ export class EditorDrafts {
     input: EditorDraftPayload & { expectedRevision: number | null },
   ): Promise<EditorDraftReceipt> {
     const { expectedRevision, ...payload } = input;
-    if (bytes(payload.text) > EDITOR_DRAFT_MAX_TEXT_BYTES) throw new Error("draft text is too large");
-    const json = JSON.stringify(payload);
-    const size = bytes(json);
-    if (size > EDITOR_DRAFT_MAX_DOCUMENT_BYTES) throw new Error("draft is too large");
-    const payloadDigest = sha(json);
+    const { json, size, payloadDigest } = measure(payload);
     await this.ready;
     await this.store.transaction(async () => {
       const db = this.store.db;
@@ -93,6 +98,46 @@ export class EditorDrafts {
       serializedTextDigest: sha(serialized(payload)),
       baselineDigest: sha(payload.diskBaseline),
     };
+  }
+
+  /**
+   * Stores a draft kept from elsewhere (the old desktop store) under the same size limits as
+   * `put`, keeping its own time and hidden state. A document the Host already has a draft for is
+   * never replaced; returns whether the draft was stored.
+   */
+  async adopt(
+    payload: EditorDraftPayload,
+    kept: { updatedAt: number; hidden: boolean },
+  ): Promise<boolean> {
+    const { json, size, payloadDigest } = measure(payload);
+    await this.ready;
+    return await this.store.transaction(async () => {
+      const db = this.store.db;
+      if (await db.prepare("SELECT 1 FROM editor_drafts WHERE document_id=?").get(payload.documentId))
+        return false;
+      const totals = await db
+        .prepare("SELECT COUNT(*) AS n, COALESCE(SUM(bytes),0) AS total FROM editor_drafts")
+        .get();
+      if (Number(totals?.n ?? 0) >= EDITOR_DRAFT_MAX_RECORDS) throw new Error("too many editor drafts");
+      if (Number(totals?.total ?? 0) + size > EDITOR_DRAFT_MAX_TOTAL_BYTES)
+        throw new Error("editor drafts are too large");
+      await db
+        .prepare(
+          `INSERT INTO editor_drafts(document_id,path,payload_json,revision,payload_digest,bytes,hidden,updated_at)
+           VALUES(?,?,?,?,?,?,?,?)`,
+        )
+        .run(
+          payload.documentId,
+          payload.path,
+          json,
+          payload.revision,
+          payloadDigest,
+          size,
+          kept.hidden ? 1 : 0,
+          kept.updatedAt,
+        );
+      return true;
+    });
   }
 
   async read(documentId: string): Promise<EditorDraftPayload | null> {

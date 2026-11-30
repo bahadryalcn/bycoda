@@ -5,7 +5,6 @@ import {
   isLiveHarness,
   probeHarnessAvailability,
   refreshHarnessCatalogs,
-  startHarnessBridge,
 } from "../../../integrations/harness";
 import { mergeModelSettings, resolveModel } from "../../../features/sessions/model/models";
 import type { Session } from "../../../features/sessions/model/session";
@@ -48,7 +47,6 @@ export function useHarnessLifecycle({
   const reaped = useRef(false);
   useEffect(() => {
     if (resumed?.sessions.length) bindResumedSessions(resumed.sessions);
-    const stopBridge = startHarnessBridge();
     const reap = () => {
       if (isAppQuitting()) return;
       if (reaped.current) return;
@@ -76,7 +74,6 @@ export function useHarnessLifecycle({
     return () => {
       window.removeEventListener("pagehide", reap);
       window.removeEventListener("beforeunload", reap);
-      stopBridge();
       harnessQueue.cancelScheduled();
     };
   }, [resumed, readProjectReturnMemory]);

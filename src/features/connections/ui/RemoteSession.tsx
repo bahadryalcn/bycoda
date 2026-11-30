@@ -212,6 +212,12 @@ import {
   remoteErrorText,
 } from "../model/remoteFailure";
 import { errorText } from "../../../shared/lib/errors";
+import { blockingUsageBudgets } from "../../usage/public/sendBudgetGate";
+import {
+  gateSendBudget,
+  keepUnsentAsDraft,
+  type SendBudgetVerdict,
+} from "../model/sendBudgetGate";
 import { useGracedFailure } from "../model/transientFailure";
 import { isQueueRecordPending } from "../model/remoteQueueReadFailure";
 import {
@@ -3012,6 +3018,16 @@ function ConnectedRemoteSession({
     if (!text.trim() && !attachments.length) return false;
     if (sending || preparingRef.current || pending || busy)
       return refused(t("This conversation is busy. Your message is kept."));
+    // Budgets set to block stop a new turn (not a saved draft). A send with no matching rule
+    // stays synchronous; one with a rule waits for the reading below.
+    let blockingBudgets: ReturnType<typeof blockingUsageBudgets> = [];
+    if (!asDraft) {
+      try {
+        blockingBudgets = blockingUsageBudgets(budgetTarget());
+      } catch (reason) {
+        return refused(errorText(reason));
+      }
+    }
     const intent =
       options?.intent === "plan" || options?.intent === "build" ? options.intent : "default";
     const turn = optimisticTurn(
@@ -3029,11 +3045,83 @@ function ConnectedRemoteSession({
     preparingRef.current = true;
     preparingTurn.current = turn;
     setStarting(turn);
+    if (blockingBudgets.length) {
+      void sendAfterBudgetCheck(turn, options, generation, blockingBudgets, queuedId, onAcceptance);
+      return true;
+    }
     if (!online) {
       void sendWhenConnected(turn, options, generation);
       return true;
     }
     return launch(turn, generation, onAcceptance);
+  };
+
+  /** The session and target a new turn would start with, which is what budgets match on. */
+  const budgetTarget = (): Session =>
+    hostSession
+      ? hostSession
+      : {
+          ...shell,
+          cwd: selectedCwd,
+          harness: draft.harness,
+          model: draft.model,
+          modelSettings: draft.settings,
+          runtimeMode: draft.mode,
+          providerAccountId: draft.providerAccountId ?? undefined,
+        };
+  const budgetTargetRef = useRef(budgetTarget);
+  budgetTargetRef.current = budgetTarget;
+  /**
+   * Holds a send until its blocking usage budgets are read (at most a few seconds), then sends it
+   * like any other. The pane stays "preparing", so a second Send is refused instead of sent twice.
+   * A blocked send hands its text back to the composer, or marks the message failed, and a queued
+   * message pauses the queue instead of being tried again in a loop.
+   */
+  const sendAfterBudgetCheck = async (
+    turn: OptimisticTurn,
+    options: ComposerTurnOptions | undefined,
+    generation: number,
+    matching: ReturnType<typeof blockingUsageBudgets>,
+    queuedId: string | undefined,
+    onAcceptance?: (accepted: boolean) => void,
+  ) => {
+    const version = bindingGen.version;
+    const isCurrent = () =>
+      alive.current && version === bindingGen.version && generation === submissionGeneration.current;
+    const verdict = await gateSendBudget({
+      target: budgetTarget(),
+      matching,
+      current: () => budgetTargetRef.current(),
+      isCurrent,
+    }).catch(
+      (): SendBudgetVerdict => ({
+        kind: "blocked",
+        reason: t("Session changed while checking its usage budget. Try again."),
+      }),
+    );
+    if (verdict.kind === "stale") {
+      if (!alive.current && !queuedId) keepUnsentAsDraft(shell.id, turn);
+      onAcceptance?.(false);
+      return;
+    }
+    const rejected = (reason: string) => {
+      preparingRef.current = false;
+      preparingTurn.current = undefined;
+      onAcceptance?.(false);
+      setRefusal(reason);
+      if (queuedId) queue.pause();
+      if (options?.onSendRejected?.())
+        setStarting((current) => (current?.commandId === turn.commandId ? undefined : current));
+      else setStarting({ ...turn, failed: true });
+    };
+    if (verdict.kind === "blocked") return rejected(verdict.reason);
+    if (verdict.warning) setRefusal(verdict.warning);
+    if (!onlineRef.current) return void sendWhenConnected(turn, options, generation);
+    // `launch` clears its own preparing state when it cannot start; the text goes back too.
+    if (!launchRef.current(turn, generation, onAcceptance)) {
+      onAcceptance?.(false);
+      options?.onSendRejected?.();
+    }
   };
 
   const working = sending || !!pending || followUpPreparing;

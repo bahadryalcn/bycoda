@@ -1,6 +1,7 @@
 import type { DesktopImportCounts, DesktopImportState } from "../../../src/shared/model/host-contracts/desktop-import";
 import { elapsedSince, monotonicNow } from "../../../src/shared/lib/time/timestamps";
 import type { HostStore } from "../../store";
+import { hasNativeIdentityFor, readNativeIdentity, saveNativeIdentity } from "./identity";
 import { importDesktopRecords } from "./records";
 import { importDesktopSessions, type ImportLog } from "./sessions";
 import {
@@ -38,6 +39,7 @@ const emptyCounts = (): DesktopImportCounts => ({
   notes: 0,
   noteImages: 0,
   composerDrafts: 0,
+  editorDrafts: 0,
   reminders: 0,
   queues: 0,
   automationsPending: 0,
@@ -135,18 +137,37 @@ export class DesktopImport {
     return latest;
   }
 
+  /** Best effort: a missing or unreadable old database only means old links stay unresolved. */
+  private async keepNativeIdentity(source: string): Promise<void> {
+    try {
+      if (await hasNativeIdentityFor(this.store.db, source)) return;
+      const db = openDesktopDatabase(source);
+      try {
+        const identity = readNativeIdentity(db);
+        if (identity) await saveNativeIdentity(this.store.db, identity, source);
+      } finally {
+        db.close();
+      }
+    } catch (error) {
+      this.log(`could not read the store identity of ${source}`, error);
+    }
+  }
+
   private async importSource(source: string): Promise<DesktopImportState> {
     const receipt = await this.store.db
       .prepare("SELECT imported_at, counts FROM desktop_import_receipts WHERE source=?")
       .get(source);
     const previous = receipt && (JSON.parse(String(receipt.counts)) as DesktopImportCounts);
-    if (receipt && previous && !previous.failedSessionIds.length)
+    if (receipt && previous && !previous.failedSessionIds.length) {
+      // An import from before the identity was kept learns it now, without repeating any record.
+      await this.keepNativeIdentity(source);
       return {
         state: "imported",
         source,
         importedAt: Number(receipt.imported_at),
         counts: previous,
       };
+    }
     const startedAt = monotonicNow();
     const db = openDesktopDatabase(source);
     try {
@@ -161,6 +182,8 @@ export class DesktopImport {
       }
       if (live.length)
         this.log(`ignoring ${live.length} in-flight row(s) of a desktop database idle for a long time`);
+      const identity = readNativeIdentity(db);
+      if (identity) await saveNativeIdentity(this.store.db, identity, source);
       const counts = previous ?? emptyCounts();
       const sessions = await importDesktopSessions({
         store: this.store,

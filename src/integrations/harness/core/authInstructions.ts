@@ -89,6 +89,20 @@ export function offerSignInInstructionLine(key: string, line: string): void {
   notify();
 }
 
+const EXACT_DEVICE_CODE = /^[A-Z0-9]{4}-[A-Z0-9]{4,5}$/;
+
+/** Instructions the Host extracted from the CLI's output; they pass the same checks again here. */
+export function setSignInInstructions(key: string, instructions: SignInInstructions): void {
+  const url = instructions.url ? safeSignInUrl(instructions.url) : undefined;
+  const code =
+    instructions.code && EXACT_DEVICE_CODE.test(instructions.code) ? instructions.code : undefined;
+  const existing = current.get(key);
+  if (!url && !code) return;
+  if (url === existing?.url && code === existing?.code) return;
+  current.set(key, { ...(url ? { url } : {}), ...(code ? { code } : {}) });
+  notify();
+}
+
 export function clearSignInInstructions(key: string): void {
   if (current.delete(key)) notify();
 }

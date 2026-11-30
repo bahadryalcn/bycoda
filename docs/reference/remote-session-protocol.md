@@ -224,10 +224,12 @@ a request, locking the app or disconnecting a device does not discard ownership.
 A new acquisition cancels or supersedes stale release intent; an older generation's
 delayed release cannot release a newly acquired generation. Desktop windows use
 independent ownership scopes. Ownership mutations are never shared-read requests.
-Desktop reconciliation uses `session_attachment_references`, a strict native
-snapshot of draft and queue attachment IDs. Its optional `allSessions` inventory
-also protects exports from a closed window into another local draft. These reads
-neither prune old drafts nor treat malformed JSON as an empty reference set.
+Desktop reconciliation rebuilds draft and queue attachment IDs from this
+computer's Host (`composerDrafts.list` and `queues.attachmentIds`, a plain read
+with no lease) plus what the window still holds in memory (a draft edit awaiting
+its write, an unsaved queue). The global inventory also protects exports from a
+closed window into another local draft. A failed or malformed read rejects, so it
+never counts as an empty reference set and never releases a claim.
 
 The host runs collection at startup and hourly. Explicit release starts a seven-day
 grace period; incomplete uploads may also become eligible after seven idle days.

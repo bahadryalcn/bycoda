@@ -10,6 +10,7 @@ import {
   watchChild,
   writeChild,
 } from "../../core/child";
+import { providersRunOnHost, runProviderOperation } from "../../core/hostOperation";
 import { PiRpc } from "./piClient";
 import { PI_FLAVOR, OMP_FLAVOR, type PiFlavor } from "./piFlavor";
 import { nativeCommandInvocation, type NativeCommand } from "../../core/nativeCommands";
@@ -34,10 +35,19 @@ export type PiSkillCommand = {
 };
 
 export async function discoverPiSkills(cwd: string): Promise<PiSkillCommand[]> {
+  if (providersRunOnHost())
+    return runProviderOperation<PiSkillCommand[]>({ name: "commands.discover", harness: "pi", cwd });
   return piSkillsFromRpcData(await discoverCommands(PI_FLAVOR, cwd, "get_commands"));
 }
 
-export async function discoverOmpCommands(cwd: string): Promise<NativeCommand[]> {
+export async function discoverOmpCommands(cwd: string, sessionId?: string): Promise<NativeCommand[]> {
+  if (providersRunOnHost())
+    return runProviderOperation<NativeCommand[]>({
+      name: "commands.discover",
+      harness: "omp",
+      cwd,
+      ...(sessionId ? { sessionId } : {}),
+    });
   return ompCommandsFromRpcData(await discoverCommands(OMP_FLAVOR, cwd, "get_available_commands"));
 }
 

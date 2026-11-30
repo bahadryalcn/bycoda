@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Session } from "../../sessions/model/session";
 import { idleRateLimits } from "../../providers/model/rateLimits";
-import { createBudgetReader, assertUsageBudgets } from "./usageBudgetReadings";
+import { checkSendBudgets, createBudgetReader } from "./usageBudgetReadings";
 import { saveUsageBudget } from "./usageBudgetStore";
 import type { UsageBudget } from "./usageBudgets";
 
@@ -79,12 +79,21 @@ it("shares native scans, filters projects and sums cache tokens across accounts"
   expect(g.state).toBe("unknown"); // malformed input must not become a valid meter
   expect(mocks.report).toHaveBeenCalledTimes(2);
 });
-it("fails closed on a report error and permits monitoring-only rules", async () => {
+it("warns and sends on a report error and ignores monitoring-only rules", async () => {
   saveUsageBudget(rule);
   mocks.report.mockRejectedValue(new Error("offline"));
-  await expect(assertUsageBudgets(session)).rejects.toThrow("Usage could not be verified");
+  // Unverifiable usage never blocks: the caller warns and lets the message go out.
+  expect(await checkSendBudgets(session)).toEqual({ unverified: { label: "App" } });
   saveUsageBudget({ ...rule, action: "monitor" });
-  await expect(assertUsageBudgets(session)).resolves.toBeUndefined();
+  expect(await checkSendBudgets(session)).toEqual({});
+});
+it("treats a scan that outlasts the wait as unverified, not exceeded", async () => {
+  vi.useFakeTimers();
+  saveUsageBudget(rule);
+  mocks.report.mockReturnValue(new Promise(() => {}));
+  const checked = checkSendBudgets(session);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(await checked).toEqual({ unverified: { label: "App" } });
 });
 it("blocks at the configured allocation and leaves unrelated projects usable", async () => {
   saveUsageBudget(rule);
@@ -101,8 +110,8 @@ it("blocks at the configured allocation and leaves unrelated projects usable", a
       },
     ],
   });
-  await expect(assertUsageBudgets(session)).rejects.toThrow("Budget reached");
-  await expect(assertUsageBudgets({ ...session, cwd: "C:/other" })).resolves.toBeUndefined();
+  expect(await checkSendBudgets(session)).toEqual({ exceeded: { label: "App" } });
+  expect(await checkSendBudgets({ ...session, cwd: "C:/other" })).toEqual({});
 });
 it("reads complete closed session history and does not assume zero when it is missing", async () => {
   const b = { ...rule, scope: "session", target: "s", project: session.cwd } as UsageBudget;
@@ -151,11 +160,9 @@ it("applies account rules only to the selected provider/account", async () => {
     updatedAt: Date.now(),
     weekly: { usedPercent: 50, windowMinutes: 10_080, resetsAt: null },
   });
-  await expect(assertUsageBudgets(session)).rejects.toThrow("Budget reached");
-  await expect(assertUsageBudgets({ ...session, harness: "claude" })).resolves.toBeUndefined();
-  await expect(
-    assertUsageBudgets({ ...session, providerAccountId: "other" }),
-  ).resolves.toBeUndefined();
+  expect(await checkSendBudgets(session)).toEqual({ exceeded: { label: "App" } });
+  expect(await checkSendBudgets({ ...session, harness: "claude" })).toEqual({});
+  expect(await checkSendBudgets({ ...session, providerAccountId: "other" })).toEqual({});
 });
 
 it("returns unknown after a bounded wait when a native report never responds", async () => {
@@ -222,13 +229,13 @@ it("keeps common readings unknown for missing, unsupported and private contribut
   expect((await createBudgetReader([session])(common)).state).toBe("unknown");
 });
 
-it("fails the existing dispatch assertion closed for an unverifiable common blocking rule", async () => {
+it("reports an unverifiable common blocking rule as unverified, never as exceeded", async () => {
   saveUsageBudget({ ...rule, scope: "machine", target: "local", action: "block" });
-  await expect(assertUsageBudgets({ ...session, harness: "cursor" })).rejects.toThrow(
-    "Usage could not be verified",
-  );
+  expect(await checkSendBudgets({ ...session, harness: "cursor" })).toEqual({
+    unverified: { label: "App" },
+  });
   saveUsageBudget({ ...rule, scope: "machine", target: "local", action: "monitor" });
-  await expect(assertUsageBudgets({ ...session, harness: "cursor" })).resolves.toBeUndefined();
+  expect(await checkSendBudgets({ ...session, harness: "cursor" })).toEqual({});
 });
 
 it("does not sum potentially overlapping profile homes without canonical native source identity", async () => {

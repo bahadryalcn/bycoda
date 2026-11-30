@@ -1092,3 +1092,9 @@ if (typeof window !== "undefined") {
   };
 }
 export const bindEditorDraftDocument = defaultManager.bindDocument;
+/**
+ * Writes every pending edit to the Host now and rejects when any write failed. Edits are
+ * debounced (about 1.5 s, at most 5 s), so a Host-side check of unsaved text only sees them after
+ * this resolves.
+ */
+export const flushEditorDrafts = defaultManager.flush;

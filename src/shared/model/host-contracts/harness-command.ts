@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  ProviderOperationCancelArgsSchema,
+  ProviderOperationPollArgsSchema,
+  ProviderOperationStartArgsSchema,
+  type ProviderOperationPoll,
+} from "./provider-operation";
 
 /**
  * Provider CLI management the desktop used to run through local Tauri `harness_*` commands.
@@ -158,6 +164,21 @@ export const HarnessCommandParamsSchema = z.discriminatedUnion("command", [
     command: z.literal("file.readProviderText"),
     args: z.strictObject({ path: PathSchema }),
   }),
+  /**
+   * Provider work that outlasts one RPC (sign-in, catalog probes, quota reads, one-shot text
+   * prompts): `start` names one fixed operation and answers its id, `poll` waits up to
+   * `PROVIDER_OPERATION_POLL_MAX_MS` for progress or the outcome, `cancel` stops the provider
+   * child. A job nobody polls is cancelled by the Host.
+   */
+  z.strictObject({
+    command: z.literal("provider.start"),
+    args: ProviderOperationStartArgsSchema,
+  }),
+  z.strictObject({ command: z.literal("provider.poll"), args: ProviderOperationPollArgsSchema }),
+  z.strictObject({
+    command: z.literal("provider.cancel"),
+    args: ProviderOperationCancelArgsSchema,
+  }),
 ]);
 export type HarnessCommandParams = z.infer<typeof HarnessCommandParamsSchema>;
 export type HarnessCommandName = HarnessCommandParams["command"];
@@ -201,4 +222,7 @@ export type HarnessCommandResults = {
   "claude.workflow.artifacts": HarnessClaudeWorkflowArtifact[];
   "claude.taskOutput.read": HarnessTaskOutput;
   "file.readProviderText": string;
+  "provider.start": { id: string };
+  "provider.poll": ProviderOperationPoll;
+  "provider.cancel": boolean;
 };

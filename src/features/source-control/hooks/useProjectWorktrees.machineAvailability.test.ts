@@ -7,7 +7,7 @@ const { invokeWorkspace, subscribeGitChanged } = vi.hoisted(() => ({
   invokeWorkspace: vi.fn(),
   subscribeGitChanged: vi.fn((_listener: () => void) => () => undefined),
 }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => []) }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => []), isTauri: () => false }));
 vi.mock("../../../platform/tauri/fs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../platform/tauri/fs")>()),
   invokeWorkspace,

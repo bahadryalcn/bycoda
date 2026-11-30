@@ -51,6 +51,7 @@ export function createManagedWorkspaceRuntime(
   options: {
     probe?(workspace: ManagedWorkspace): Promise<WorkspaceActivity[]>;
     withRemovalLease?: WorkspaceCleanupDependencies["withRemovalLease"];
+    unsavedEditors?: WorkspaceCleanupDependencies["unsavedEditors"];
     deferRemovalRecovery?(operationId: string): void;
     retryDeferredRemovals?(): Promise<void>;
     artifactPending?(workspaceId: string, completedDeliveryOperationId?: string): Promise<boolean>;
@@ -284,6 +285,7 @@ export function createManagedWorkspaceRuntime(
   const removal = createWorkspaceRemovalService({
     assertAuthorized: () => store.db.checkAuthorization(),
     withRemovalLease: options.withRemovalLease,
+    unsavedEditors: options.unsavedEditors,
     recoveryBookkeeping: (work) => store.db.runRecoveryBookkeeping(work),
     registry,
     reservations: activity,

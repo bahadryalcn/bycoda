@@ -22,6 +22,11 @@ import {
 import { asRecord } from "../../../integrations/harness/providers/codex/codexProtocol";
 import { JsonRpcClient, JsonRpcResponseError } from "../../../integrations/harness/core/jsonRpc";
 import { newRequestId } from "../../../shared/lib/id/requestId";
+import {
+  providersRunOnHost,
+  runProviderOperation,
+} from "../../../integrations/harness/core/hostOperation";
+import type { ProviderOperation } from "../../../shared/model/host-contracts/provider-operation";
 
 const USAGE_CHILD_ID = "bycoda-codex-usage";
 const DISCOVERY_TIMEOUT_MS = 15_000;
@@ -273,7 +278,47 @@ export async function consumeClaudeLimitReset(
 // overlap or they terminate each other.
 let codexUsageQueue: Promise<unknown> = Promise.resolve();
 
+type CodexAccountRequest = Extract<ProviderOperation, { name: "codex.account" }>["request"];
+
+/** The Host's side of `codex.account`: resolves the CLI and runs the one allowlisted call. */
+export async function runCodexAccountRequestOnHost(
+  accountId: string,
+  method: CodexAccountRequest["method"],
+  params: unknown,
+): Promise<unknown> {
+  return requestCodexAccountLocal<unknown>(
+    (await resolveCodexBinary()).path,
+    await homeDir(),
+    method,
+    params,
+    accountId,
+  );
+}
+
 function requestCodexAccount<T>(
+  path: string,
+  cwd: string,
+  method: string,
+  params: unknown,
+  accountId: string,
+): Promise<T> {
+  // The window runs no provider; path and folder above only matter where the child runs.
+  if (providersRunOnHost()) {
+    const record = (params ?? {}) as { idempotencyKey?: string; creditId?: string };
+    const request: CodexAccountRequest =
+      method === "account/rateLimitResetCredit/consume"
+        ? {
+            method,
+            idempotencyKey: String(record.idempotencyKey),
+            ...(record.creditId ? { creditId: record.creditId } : {}),
+          }
+        : { method: method as "account/rateLimits/read" | "account/read" };
+    return runProviderOperation<T>({ name: "codex.account", accountId, request });
+  }
+  return requestCodexAccountLocal<T>(path, cwd, method, params, accountId);
+}
+
+function requestCodexAccountLocal<T>(
   path: string,
   cwd: string,
   method: string,

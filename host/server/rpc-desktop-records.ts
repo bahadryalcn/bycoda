@@ -9,6 +9,10 @@ import {
 } from "../../src/shared/model/host-contracts/composer-drafts";
 import { DESKTOP_IMPORT_STATUS_METHOD } from "../../src/shared/model/host-contracts/desktop-import";
 import {
+  QUEUES_ATTACHMENT_IDS_METHOD,
+  QueuesAttachmentIdsParamsSchema,
+} from "../../src/shared/model/host-contracts/session-queue";
+import {
   NOTES_IMAGES_DISCARD_METHOD,
   NOTES_IMAGES_READ_METHOD,
   NOTES_IMAGES_SAVE_METHOD,
@@ -83,6 +87,7 @@ export const DESKTOP_RECORD_METHODS = [
   SESSIONS_DELETED_IDS_METHOD,
   SESSIONS_FEED_METHOD,
   PROJECTS_REBASE_METHOD,
+  QUEUES_ATTACHMENT_IDS_METHOD,
 ] as const;
 
 /**
@@ -95,6 +100,7 @@ export async function handleDesktopRecordsRpc(
     | "composerDrafts"
     | "editorDrafts"
     | "sessionReminders"
+    | "sessionQueues"
     | "sessionSearch"
     | "sessionFeed"
     | "hostNotes"
@@ -217,6 +223,13 @@ export async function handleDesktopRecordsRpc(
       request.result = {};
       break;
     }
+    case QUEUES_ATTACHMENT_IDS_METHOD:
+      request.result = {
+        queues: await dependencies.sessionQueues.attachmentIds(
+          QueuesAttachmentIdsParamsSchema.parse(params).sessionIds,
+        ),
+      };
+      break;
     default:
       throw new Error("Unsupported desktop record method");
   }

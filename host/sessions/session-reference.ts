@@ -5,10 +5,11 @@ import {
 } from "../../src/shared/model/host-contracts/session-reads";
 import type { StoreDatabase } from "../store-db";
 import { readStoredAuthorityDecision } from "../storage/authority-journal";
+import { isImportedNativeIdentity } from "../storage/desktop-import/identity";
 
 type ReferencePorts = {
   environmentId: string;
-  database: Pick<StoreDatabase, "scope" | "prepare">;
+  database: Pick<StoreDatabase, "scope" | "prepare" | "exec">;
   localReference(sessionId: string): Promise<SessionReferenceLocator | undefined>;
 };
 
@@ -41,6 +42,16 @@ export async function assertSessionReference(
       return;
     }
     if (actual.environmentId !== ports.environmentId) throw new Error("mismatch");
+    // A conversation imported from this computer's old desktop store keeps its old address:
+    // both ids must be the ones that store carried, and the conversation must exist here.
+    if (
+      await isImportedNativeIdentity(
+        ports.database,
+        reference.sourceStoreId,
+        reference.sourceProfileId,
+      )
+    )
+      return;
     // Only the current committed authority head may preserve an older Native address.
     await ports.database.scope(async () => {
       const row = await ports.database

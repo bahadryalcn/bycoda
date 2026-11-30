@@ -43,6 +43,14 @@ export function forgetRemoteQueue(key: string): void {
   for (const listener of persistedListeners) listener(key, EMPTY_REMOTE_QUEUE);
 }
 
+/** Attachment ids of the queues held in memory (one conversation, or all): not saved anywhere else yet. */
+export function liveRemoteQueueAttachmentIds(key?: string): string[] {
+  const queues = key === undefined ? [...live.values()] : [live.get(key) ?? EMPTY_REMOTE_QUEUE];
+  return queues.flatMap((queue) =>
+    queue.messages.flatMap((row) => row.attachments.map((file) => file.id)),
+  );
+}
+
 type Entry = { key?: string; queue: RemoteQueue };
 
 const initial = (key?: string): Entry => ({

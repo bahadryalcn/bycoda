@@ -11,8 +11,11 @@ import { harnessLoginArgs } from "./authSupport";
 import {
   clearSignInInstructions,
   offerSignInInstructionLine,
+  setSignInInstructions,
   signInInstructionsKey,
 } from "./authInstructions";
+import { providersRunOnHost, runProviderOperation } from "./hostOperation";
+import type { PROVIDER_LOGIN_HARNESSES } from "../../../shared/model/host-contracts/provider-operation";
 import { HarnessLoginError } from "./authErrors";
 import { redactExitStderrLine } from "./exitDiagnostics";
 
@@ -98,6 +101,8 @@ async function runHarnessLogin(
       `${HARNESS_TITLE[harness]} does not offer a single browser sign-in flow.`,
     );
   }
+
+  if (providersRunOnHost()) return loginOnHost(harness, accountId, signal);
 
   const childId = loginChildId(harness, accountId);
   const previous = child.captureChildProcess(childId);
@@ -218,6 +223,36 @@ async function runHarnessLogin(
     signal?.addEventListener("abort", cancel, { once: true });
     if (signal?.aborted) cancel();
   });
+}
+
+/**
+ * The window runs no provider: the Host runs the CLI's sign-in and reports the link and device
+ * code while it waits. Cancelling stops the CLI on the Host and settles like a local cancel.
+ */
+async function loginOnHost(
+  harness: HarnessId,
+  accountId?: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const instructionsKey = signInInstructionsKey(harness, accountId);
+  clearSignInInstructions(instructionsKey);
+  try {
+    await runProviderOperation(
+      {
+        name: "auth.login",
+        harness: harness as (typeof PROVIDER_LOGIN_HARNESSES)[number],
+        ...(accountId ? { accountId } : {}),
+      },
+      {
+        signal,
+        onProgress: (item) => {
+          if (item.kind === "signIn") setSignInInstructions(instructionsKey, item);
+        },
+      },
+    );
+  } finally {
+    clearSignInInstructions(instructionsKey);
+  }
 }
 
 function safeLoginDetail(value: string): string {

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { refreshOpenCodeCatalog } from "../../../integrations/harness/providers/opencode/opencodeCatalog";
+import { refreshHarnessCatalogsStrict } from "../../../integrations/harness/core/registry";
 import { openExternal } from "../../../platform/tauri/openExternal";
 import { errorText } from "../../../shared/lib/errors";
 import { formatBytes } from "../../../shared/i18n/format";
@@ -183,7 +183,7 @@ export function OllamaSettings({ opencodeAvailable }: { opencodeAvailable: boole
     if (!(await run("save", () => ollamaClient.saveOpencode([...models])))) return;
     setDraft(undefined);
     // OpenCode reloads its config by itself; the app's cached model list is read again.
-    void refreshOpenCodeCatalog().catch((reason: unknown) =>
+    void refreshHarnessCatalogsStrict(["opencode"], { force: true }).catch((reason: unknown) =>
       setFailure({ kind: "save", detail: errorText(reason) }),
     );
   };

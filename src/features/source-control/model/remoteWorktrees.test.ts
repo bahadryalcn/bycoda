@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   notifyMachineGitChanged: vi.fn(),
   notifyGitChanged: vi.fn(),
 }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke, isTauri: () => false }));
 vi.mock("../../connections/public/connections", () => ({
   remoteMachineFor: mocks.remoteMachineFor,
   remoteRequest: mocks.remoteRequest,

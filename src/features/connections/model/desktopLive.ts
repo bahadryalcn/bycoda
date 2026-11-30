@@ -65,7 +65,7 @@ type DesktopRemovalLeaseReply = {
   id: string;
   granted: boolean;
   release: boolean;
-  checks?: string[];
+  /** `editors`: pending editor text could not be handed to the Host. */
   reason?: string;
 };
 const removalLeaseReplies = new Map<string, DesktopRemovalLeaseReply>();
@@ -107,6 +107,8 @@ export async function runDesktopLiveTick(deps: {
   /** Receives the event kinds the Host pushes to phones itself; empty when none, unreachable or failed. */
   hostPush?: (kinds: readonly string[]) => void;
   request: (payload: DesktopLivePayload) => Promise<DesktopLiveResult | undefined>;
+  /** Writes pending editor edits to the Host; a removal lease is refused when it rejects. */
+  flushEditors?: () => Promise<void>;
   projectDirectory?: () => DesktopProjectDirectory;
   inbox?: DesktopInboxRunner;
   /** Phones' unlock requests, run with this window's password check; absent on older hosts. */
@@ -216,23 +218,28 @@ export async function runDesktopLiveTick(deps: {
     if (!deps.clientId || job.clientId !== deps.clientId || typeof job.id !== "string") continue;
     const release = job.path === undefined;
     if (!release && typeof job.path !== "string") continue;
-    // The native command refuses with a stable "<code>: message" error; "editors" is the only
-    // code the Host acts on, and `checks` tells it this desktop ran the editor check.
-    const refusal = await invoke<void>("desktop_worktree_removal_lease", {
+    // The Host checks unsaved editor text against its own draft store, which lags the editors by
+    // a debounce: hand the pending edits over first, and refuse the grant (reason "editors")
+    // when that fails. The native command then covers terminals only.
+    if (!release && deps.flushEditors) {
+      const flushed = await deps.flushEditors().then(
+        () => true,
+        () => false,
+      );
+      if (!flushed) {
+        removalLeaseReplies.set(job.id, { id: job.id, granted: false, release, reason: "editors" });
+        continue;
+      }
+    }
+    const granted = await invoke<void>("desktop_worktree_removal_lease", {
       clientId: deps.clientId,
       leaseId: job.id,
       path: job.path ?? null,
     }).then(
-      () => undefined,
-      (error: unknown) => String(error),
+      () => true,
+      () => false,
     );
-    removalLeaseReplies.set(job.id, {
-      id: job.id,
-      granted: refusal === undefined,
-      release,
-      ...(release ? {} : { checks: ["editors"] }),
-      ...(refusal?.startsWith("editors:") ? { reason: "editors" } : {}),
-    });
+    removalLeaseReplies.set(job.id, { id: job.id, granted, release });
   }
   if (deps.groupLock) {
     const runner = deps.groupLock;

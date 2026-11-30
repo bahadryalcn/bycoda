@@ -58,6 +58,7 @@ import { allowedPiSkillPaths, discoverOmpCommands, ompCommandsFromRpcData } from
 import { OMP_FLAVOR } from "./piFlavor";
 import { OmpCompactionError, ompSessionCompactionAvailable } from "../omp/ompCompaction";
 import { spawnChild, watchChild, writeChild } from "../../core/child";
+import { providersRunOnHost } from "../../core/hostOperation";
 import { withSlowStartupNotice } from "../../core/providerStartupStatus";
 import { compactionFailedText, messageStoppedBeforeSentText } from "../../core/providerNotices";
 import {
@@ -284,6 +285,8 @@ function commandContextKey(context: CommandContext): string {
 export const ompCommandProvider: NativeCommandProvider = {
   rawSlashCommands: true,
   async discover(context) {
+    // The window holds no live session; the Host answers from its own (or probes).
+    if (providersRunOnHost()) return discoverOmpCommands(context.cwd, context.sessionId);
     const live = context.sessionId
       ? stateFor(OMP_FLAVOR).liveByThread.get(context.sessionId)
       : undefined;

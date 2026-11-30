@@ -414,6 +414,7 @@ export async function createHostServer(
     desktopImport: desktopRecordsRuntime.desktopImport,
     sessionSearch: desktopRecordsRuntime.sessionSearch,
     reminderDelivery: desktopRecordsRuntime.reminderDelivery,
+    harnessCommands: desktopRecordsRuntime.harnessCommands,
     runtimeLogAccess: socialRuntime.current.runtimeLogAccess,
     conversationAccess: socialRuntime.current.conversationAccess,
     closeResources: lifecycleRuntime.current.closeResources,

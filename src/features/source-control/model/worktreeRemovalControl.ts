@@ -165,6 +165,7 @@ export function createWorktreeRemovalControl(overrides: Partial<Deps> = {}) {
           ? ["Close active worktree processes and conversations first."]
           : []),
         ...(ui.hasOpenFiles ? ["Close worktree files and terminal file panes first."] : []),
+        ...(native.hasUnsavedEditors ? ["Save or close unsaved files in the worktree first."] : []),
         ...(ui.changing ? ["Wait for worktree lifecycle changes to finish."] : []),
       ];
       const review: RemovalReview = {

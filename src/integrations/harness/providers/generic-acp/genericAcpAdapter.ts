@@ -587,6 +587,7 @@ export const genericAcpAdapter: HarnessAdapter = {
     pending(decision);
   },
   refreshCatalog: refreshGenericAcpCatalog,
+  catalogWithoutProvider: true,
 };
 export function ensureGenericAcpRegistered(): void {
   registerHarness(genericAcpAdapter);

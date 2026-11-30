@@ -9,17 +9,24 @@ import {
   invalidateHostWorktrees,
   removeHostWorktreeDirectory,
 } from "../git/git-worktrees";
+import {
+  assertNoUnsavedDrafts,
+  UNSAVED_EDITORS_MESSAGE,
+  unsavedDraftsInWorktree,
+} from "../editor-drafts/worktree-drafts";
 import { sessionsInWorktree } from "../git/worktree-sessions";
-import { fingerprintSource } from "../workspace-cleanup";
+import { detachWorkspaceLinks, fingerprintSource } from "../workspace-cleanup";
+import type { Link } from "../workspaces/workspace-cleanup-paths";
 import { canonicalWorkspaceEntry, workspacePathKey } from "../workspaces/workspace-paths";
 import { handleSessionsRpc } from "./rpc-sessions";
 
 type GitRemovalBindings = Pick<
   ServerBindings,
-  "engine" | "terminals" | "managed" | "withWorkspaceOwner" | "desktop"
+  "engine" | "terminals" | "managed" | "withWorkspaceOwner" | "desktop" | "editorDrafts"
 > &
   Parameters<typeof handleSessionsRpc>[0];
 const hiddenChangesBlocker = "Managed cleanup cannot preserve changes hidden from Git status.";
+const reparseBlocker = "Reparse points require junction-safe managed cleanup.";
 const reviews = new Map<
   string,
   {
@@ -70,7 +77,14 @@ async function worktreeRemoval(deps: GitRemovalBindings, request: OwnerRpcReques
       await authorize();
       const current = await inspect(false);
       if (current.gone) throw new Error("The worktree directory is missing.");
-      const { state, gone: _gone, hasReparsePoints, ...review } = current;
+      const {
+        state,
+        gone: _gone,
+        hasReparsePoints: _reparse,
+        reparseBlocked,
+        junctions: _junctions,
+        ...review
+      } = current;
       const workspace = await managedAt(review.path);
       const managed = workspace
         ? await deps.managed.removal.plan({
@@ -108,8 +122,9 @@ async function worktreeRemoval(deps: GitRemovalBindings, request: OwnerRpcReques
           ...review.blockers,
           ...(managed?.blockers ?? []),
           ...(managedStatusHidden ? [hiddenChangesBlocker] : []),
-          ...(!workspace && hasReparsePoints
-            ? ["Reparse points require junction-safe managed cleanup."]
+          ...(!workspace && reparseBlocked ? [reparseBlocker] : []),
+          ...((await unsavedDraftsInWorktree(deps.editorDrafts, review.path)).length
+            ? [UNSAVED_EDITORS_MESSAGE]
             : []),
         ],
         token: id,
@@ -151,16 +166,16 @@ async function worktreeRemoval(deps: GitRemovalBindings, request: OwnerRpcReques
         }
         if (expected.managedStatusHidden) throw new Error(hiddenChangesBlocker);
         if (current.blockers.length) throw new Error(current.blockers.join(" "));
-        if (!workspace && current.hasReparsePoints)
-          throw new Error("Reparse points require junction-safe managed cleanup.");
+        if (!workspace && current.reparseBlocked) throw new Error(reparseBlocker);
         if (current.hasTerminals || current.hasAgents)
           throw new Error("Stop active terminals and agents before removing the worktree.");
+        await assertNoUnsavedDrafts(deps.editorDrafts, current.path);
         if (current.unpushed) throw new Error("Worktree has unpublished commits.");
         if (current.ignoredEntryCount > 0 && force !== true)
           throw new Error("Confirm removal of ignored local files.");
         if ((current.status || expected.managedPreservationRequired) && !force)
           throw new Error("Worktree has uncommitted changes.");
-        const mutate = async (assertLease: () => void) => {
+        const mutate = async (assertLease: () => void, junctions: readonly Link[]) => {
           await authorize();
           assertLease();
           if (expected.managed) {
@@ -172,6 +187,9 @@ async function worktreeRemoval(deps: GitRemovalBindings, request: OwnerRpcReques
               throw new Error("Managed cleanup did not remove the worktree.");
             invalidateHostWorktrees();
           } else {
+            // Last step before Git removes the folder, after every check above: detach each
+            // dependency junction itself so Git never walks into (and deletes) its target.
+            detachWorkspaceLinks(current.path, junctions);
             await removeHostWorktreeDirectory(
               current.projectCwd,
               current.path,
@@ -193,7 +211,10 @@ async function worktreeRemoval(deps: GitRemovalBindings, request: OwnerRpcReques
               throw new Error("Worktree changed. Review it again before removing it.");
             if (leased.hasTerminals || leased.hasAgents)
               throw new Error("Stop active terminals and agents before removing the worktree.");
-            await mutate(assertLease);
+            if (!workspace && leased.reparseBlocked) throw new Error(reparseBlocker);
+            // Unsaved text may have reached the Host while the lease was being granted.
+            await assertNoUnsavedDrafts(deps.editorDrafts, leased.path);
+            await mutate(assertLease, leased.junctions);
           },
           async () => current.projectCwd,
           // Clean proof (checked above, re-bound by `leased.state`): nothing for force to delete,

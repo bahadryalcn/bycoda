@@ -26,14 +26,15 @@ export const DESKTOP_BEAT_STALE_MS = 20_000;
  * unattended Host (it may only be reconnecting before that). See `withRemovalLease`.
  */
 export const DESKTOP_UNATTENDED_GRACE_MS = 2 * 60_000;
-/** Attended removal requires every desktop grant to confirm it checked open editors. */
-export const REQUIRE_DESKTOP_EDITOR_CHECK = true;
 const EDITORS_REFUSED =
   "Save or close unsaved files under this worktree in the desktop before removing it.";
-const DESKTOP_UPDATE_REQUIRED = "Update the desktop app to remove worktrees from this Host.";
 
-/** What one desktop answered to a removal-lease request. */
-type RemovalLeaseResult = { granted: boolean; checks: string[]; reason?: string };
+/**
+ * What one desktop answered to a removal-lease request. Its grant covers native terminals only:
+ * unsaved editor text is checked by the Host itself against its draft store. Reason `editors`
+ * means the desktop could not hand its pending editor text to the Host first.
+ */
+type RemovalLeaseResult = { granted: boolean; reason?: string };
 
 function directoryPathKey(path: string): string {
   const key = canonicalHostPath(path);
@@ -229,10 +230,6 @@ export class DesktopLive {
       if (result) {
         job.reply?.({
           granted: result.granted === true,
-          // Extra fields are optional: an older desktop sends neither.
-          checks: Array.isArray(result.checks)
-            ? result.checks.filter((check: unknown): check is string => typeof check === "string")
-            : [],
           ...(typeof result.reason === "string" ? { reason: result.reason.slice(0, 40) } : {}),
         });
         if (!job.path) this.removalJobs.delete(key);
@@ -286,7 +283,7 @@ export class DesktopLive {
             new Promise<RemovalLeaseResult>((resolve) => {
               const key = JSON.stringify([id, clientId]);
               const pageToken = pages.get(clientId);
-              const timeout = setTimeout(() => resolve({ granted: false, checks: [] }), 15_000);
+              const timeout = setTimeout(() => resolve({ granted: false }), 15_000);
               const job = {
                 id,
                 clientId,
@@ -307,8 +304,6 @@ export class DesktopLive {
       if (results.some((result) => !result.granted && result.reason === "editors"))
         throw new Error(EDITORS_REFUSED);
       if (!results.every((result) => result.granted)) throw new Error(unavailable);
-      if (this.requireEditorChecks && !results.every((result) => result.checks.includes("editors")))
-        throw new Error(DESKTOP_UPDATE_REQUIRED);
       const assertLease = () => {
         // Leave 150 seconds for a started mutation to finish within the native TTL.
         if (
@@ -373,18 +368,15 @@ export class DesktopLive {
    * for the real wall clock: a test clock is moved by hand and would read as one long sleep.
    */
   declare private readonly verifyHeadless: ReturnType<typeof dedicatedWorktreeVerifier>;
-  declare private readonly requireEditorChecks: boolean;
 
   constructor(
     now: () => number = Date.now,
     watchSuspension: boolean = now === Date.now,
     verifyHeadless = dedicatedWorktreeVerifier(),
-    requireEditorChecks: boolean = REQUIRE_DESKTOP_EDITOR_CHECK,
   ) {
     this.now = now;
     this.watchSuspension = watchSuspension;
     this.verifyHeadless = verifyHeadless;
-    this.requireEditorChecks = requireEditorChecks;
     this.clock = new AwakeClock(now);
     this.startedAwake = this.clock.now();
     this.groupLock = new DesktopGroupLock(now);

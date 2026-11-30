@@ -9,8 +9,10 @@ Source: `host/storage/desktop-import/` (`service.ts`, `sessions.ts`, `records.ts
 - It copies the old desktop database `bycoda.db` into `host.db` and never writes to it (read-only, `query_only`). `desktopImportPaths` finds the release database, or the development one when no release database exists; `BYCODA_DESKTOP_DB` and `BYCODA_DESKTOP_DATA_DIR` override it for isolated runs.
 - A durable receipt row per source file (`desktop_import_receipts`, written in a critical transaction) ends the import. Until it exists every Host start repeats the work, which is idempotent.
 - The import waits while the old database still lists an in-flight turn that was written recently; an in-flight row in a long-idle database is ignored.
-- A receipt that lists failed sessions retries only those sessions at the next Host start. Records (notes, drafts, reminders, queues) are not repeated, because that would bring back notes deleted and drafts sent since.
+- A receipt that lists failed sessions retries only those sessions at the next Host start. Records (notes, drafts, editor text, reminders, queues) are not repeated, because that would bring back notes deleted and drafts sent since.
 - A desktop session the Host lacks is created with its id. A Host copy is replaced only by a newer desktop copy that continues it and is not running. An older desktop copy never overwrites the Host copy, even with more blocks (the Host may have rewound the conversation); when the desktop holds blocks the Host copy lacks, the session is counted as diverged and logged, never merged.
+- Retained editor text (`native_editor_drafts`) is stored through `EditorDrafts.adopt` with the Host size limits: text the old store had reported saved is skipped, the newest copy per document wins, it stays hidden only when the dismissed revision and digest match, and an existing Host draft is never replaced.
+- The old store and profile ids (`native_authority_identity`) are kept in `desktop_native_identities`, also for an import made before; this Host answers an old `native/<store>/<profile>/<session>` link only when both ids match and the session exists (`host/sessions/session-reference.ts`).
 - Notes keep their ids and times, and an existing Host note is never overwritten. Desktop automations are counted (`automationsPending`) and reported, not converted.
 
 ## Preserve

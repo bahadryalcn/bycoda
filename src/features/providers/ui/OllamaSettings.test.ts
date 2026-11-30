@@ -13,8 +13,8 @@ const mock = vi.hoisted(() => ({
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mock.invoke }));
 vi.mock("../../connections/public/connections", () => ({ remoteRequest: mock.remote }));
-vi.mock("../../../integrations/harness/providers/opencode/opencodeCatalog", () => ({
-  refreshOpenCodeCatalog: mock.catalog,
+vi.mock("../../../integrations/harness/core/registry", () => ({
+  refreshHarnessCatalogsStrict: mock.catalog,
 }));
 vi.mock("../../../platform/tauri/openExternal", () => ({ openExternal: mock.open }));
 import { OllamaSettings } from "./OllamaSettings";
@@ -104,7 +104,7 @@ it("lists chat models, marks those without tools and saves the chosen set", asyn
   expect(mock.remote).toHaveBeenCalledWith("local", "ollama.opencode.save", {
     models: ["qwen3:8b", "gemma:2b"],
   });
-  expect(mock.catalog).toHaveBeenCalledTimes(1);
+  expect(mock.catalog).toHaveBeenCalledWith(["opencode"], { force: true });
 });
 
 it("asks the owner to install OpenCode and keeps saving off without it", async () => {

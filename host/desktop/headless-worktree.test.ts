@@ -165,11 +165,8 @@ it("keeps the dedicated verifier path when no desktop is known", async () => {
 });
 
 /** Runs one attended removal lease whose desktop answers with `reply`. */
-async function attendedLease(
-  requireEditorChecks: boolean,
-  reply: { granted: boolean; checks?: string[]; reason?: string },
-) {
-  const live = new DesktopLive(Date.now, false, undefined, requireEditorChecks);
+async function attendedLease(reply: { granted: boolean; reason?: string }) {
+  const live = new DesktopLive(Date.now, false, undefined);
   const beat = { clientId: "desktop", sessions: [] };
   live.beat(beat);
   const removal = live.withRemovalLease("job", "/repo", async (assertLease) => assertLease());
@@ -185,27 +182,14 @@ async function attendedLease(
 }
 
 it("surfaces the editors refusal instead of the generic terminal message", async () => {
-  await expect(attendedLease(false, { granted: false, reason: "editors" })).rejects.toThrow(
+  await expect(attendedLease({ granted: false, reason: "editors" })).rejects.toThrow(
     "Save or close unsaved files under this worktree",
   );
-  await expect(attendedLease(false, { granted: false, reason: "terminals" })).rejects.toThrow(
+  await expect(attendedLease({ granted: false, reason: "terminals" })).rejects.toThrow(
     "native terminal usage",
   );
 });
 
-it("accepts a grant with the editors check and, with the flag off, one without it", async () => {
-  await expect(
-    attendedLease(true, { granted: true, checks: ["editors"] }),
-  ).resolves.toBeUndefined();
-  await expect(
-    attendedLease(false, { granted: true, checks: ["editors"] }),
-  ).resolves.toBeUndefined();
-  await expect(attendedLease(false, { granted: true })).resolves.toBeUndefined();
-});
-
-it("refuses a grant without the editors check once the flag is on", async () => {
-  await expect(attendedLease(true, { granted: true })).rejects.toThrow("Update the desktop app");
-  await expect(attendedLease(true, { granted: true, checks: ["other"] })).rejects.toThrow(
-    "Update the desktop app",
-  );
+it("accepts a terminal-only grant: editors are the Host's own check, not the desktop's claim", async () => {
+  await expect(attendedLease({ granted: true })).resolves.toBeUndefined();
 });

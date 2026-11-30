@@ -43,10 +43,14 @@ manual synthetic writers. Live providers, simultaneous native applications in
 separate worktrees, and installed/released behavior still require acceptance.
 
 Native process leases are released by the same authenticated device only after
-confirmed settlement. The Host stores no editor buffers: a worktree-removal lease
-from a connected desktop refuses with reason `editors` while unsaved files are
-under the path, and every grant carries `checks: ["editors"]`. A grant without it
-(older desktop) is refused. With no desktop connected for 2 minutes (and the Host
+confirmed settlement. The Host's editor draft store holds the unsaved files:
+reviewing and removing a worktree, in the same lease, refuse while a non-hidden
+draft sits under the path (managed or plain, every client, orchestration and
+automation removal included). Before a lease is granted, the desktop flushes its
+debounced editor text to the Host and refuses with reason `editors` when that
+fails. A plain worktree whose only reparse points are dependency junctions has
+each junction detached itself, never followed, right before removal; any other
+link keeps refusing. With no desktop connected for 2 minutes (and the Host
 up 2 minutes), a clean, non-forced removal proceeds and Git's own refusal is the
 backstop. There is no blind timeout that declares a dead or unreachable app
 clean for any other lease. Mobile
