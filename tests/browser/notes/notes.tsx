@@ -7,7 +7,7 @@ import { NoteInputOwner } from "../../../src/features/notes/notesInputOwners";
 import { useEffect, useState } from "react";
 import { OPEN_NOTE_LIBRARY_EVENT } from "../../../src/features/notes/noteNavigation";
 import { setLanguagePreference } from "../../../src/shared/i18n";
-import { summarizeNote, type Note, type NoteUpsert } from "../../../src/features/notes/notes";
+import type { Note, NoteUpsert } from "../../../src/features/notes/notes";
 import "../../../src/styles/index.css";
 
 // Memory-only bridge. This fixture never reads or writes the owner's notes.
@@ -58,9 +58,97 @@ if (parameters.has("recovery")) {
   );
   port.unregister();
 }
+// `command` is the Host method (`notes.get`), as the app sends it.
 const calls: { command: string; id?: string; query?: string; bytes?: number }[] = [];
 const imagePickerControl = { finish: null as null | (() => void) };
+const localHost = {
+  id: "fixture-local-host",
+  name: "This computer (local sync)",
+  localHost: true,
+  environmentId: "fixture-local-host",
+  endpoint: "http://127.0.0.1:1",
+};
+type HostParams = {
+  note?: NoteUpsert;
+  id?: string;
+  query?: string;
+  fileName?: string;
+  noteId?: string;
+  offset?: number;
+};
+// Same bounds as the Host's `notes.list`: bodies cut to a preview, at most 500 notes.
+const LIST_LIMIT = 500;
+const PREVIEW_CHARS = 500;
+// A 1x1 PNG, the bytes `notes.images.read` serves.
+const imageBase64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+async function answerHost(method: string, params: HostParams): Promise<unknown> {
+  if (method.startsWith("notes."))
+    calls.push({ command: method, id: params.id, query: params.query });
+  switch (method) {
+    case "notes.list": {
+      if (parameters.has("pendingNotes")) return new Promise(() => {});
+      if (parameters.has("failedNotes")) throw new Error("Fixture notes unavailable");
+      const offset = params.offset ?? 0;
+      const result = {
+        notes: notes.slice(offset, offset + LIST_LIMIT).map((note) => ({
+          ...structuredClone(note),
+          body: note.body.slice(0, PREVIEW_CHARS),
+          preview: true as const,
+        })),
+        total: notes.length,
+      };
+      calls.at(-1)!.bytes = new TextEncoder().encode(JSON.stringify(result)).byteLength;
+      return result;
+    }
+    case "notes.get":
+      return structuredClone(notes.find((note) => note.id === params.id) ?? null);
+    case "notes.search": {
+      const query = String(params.query).toLocaleLowerCase();
+      return {
+        ids: notes
+          .filter((note) =>
+            `${note.title} ${note.body} ${note.slug}`.toLocaleLowerCase().includes(query),
+          )
+          .map((note) => note.id),
+      };
+    }
+    case "notes.upsert": {
+      if (failSave) {
+        // `saveError=always` keeps failing, as a Host that stays unreachable does.
+        failSave = parameters.get("saveError") === "always";
+        throw new Error("Fixture save unavailable");
+      }
+      const index = notes.findIndex((note) => note.id === params.note!.id);
+      const saved = {
+        ...(index >= 0 ? notes[index] : { createdAt: Date.now(), slug: params.note!.id }),
+        ...params.note!,
+        title: params.note!.title || "Untitled",
+        updatedAt: Date.now(),
+      } as Note;
+      if (index >= 0) notes[index] = saved;
+      else notes.unshift(saved);
+      return structuredClone(saved);
+    }
+    case "notes.delete": {
+      const index = notes.findIndex((note) => note.id === params.id);
+      if (index >= 0) notes.splice(index, 1);
+      return { deleted: true };
+    }
+    case "notes.images.save":
+      return {
+        name: params.fileName,
+        markdownPath: `note-assets/${params.noteId}/${params.fileName}`,
+      };
+    case "notes.images.read":
+      return { mimeType: "image/png", dataBase64: imageBase64 };
+    default:
+      return null;
+  }
+}
 Object.assign(window, {
+  // `localHostRequest` refuses to run outside the native shell.
+  isTauri: true,
   imagePickerControl,
   notesFixture: notes,
   notesFixtureCalls: calls,
@@ -69,55 +157,17 @@ Object.assign(window, {
     metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
     transformCallback: () => 1,
     unregisterCallback: () => {},
-    invoke: async (
-      command: string,
-      args: { note?: NoteUpsert; id?: string; query?: string } = {},
-    ) => {
-      if (command.startsWith("notes_")) calls.push({ command, id: args.id, query: args.query });
+    invoke: async (command: string, args: Record<string, unknown> = {}) => {
       if (command === "plugin:dialog|open") {
         return new Promise<null>((resolve) => {
           imagePickerControl.finish = () => resolve(null);
         });
       }
-      if (command === "notes_list") return structuredClone(notes);
-      if (command === "notes_list_summaries") {
-        if (parameters.has("pendingNotes")) return new Promise(() => {});
-        if (parameters.has("failedNotes")) throw new Error("Fixture notes unavailable");
-        const summaries = notes.map(summarizeNote);
-        calls.at(-1)!.bytes = new TextEncoder().encode(JSON.stringify(summaries)).byteLength;
-        return summaries;
-      }
-      if (command === "notes_get")
-        return structuredClone(notes.find((note) => note.id === args.id) ?? null);
-      if (command === "notes_search") {
-        const query = String(args.query).toLocaleLowerCase();
-        return notes
-          .filter((note) =>
-            `${note.title} ${note.body} ${note.slug}`.toLocaleLowerCase().includes(query),
-          )
-          .map((note) => note.id);
-      }
-      if (command === "notes_upsert") {
-        if (failSave) {
-          failSave = false;
-          throw new Error("Fixture save unavailable");
-        }
-        const index = notes.findIndex((note) => note.id === args.note!.id);
-        const saved = {
-          ...(index >= 0 ? notes[index] : { createdAt: Date.now(), slug: args.note!.id }),
-          ...args.note!,
-          title: args.note!.title || "Untitled",
-          updatedAt: Date.now(),
-        } as Note;
-        if (index >= 0) notes[index] = saved;
-        else notes.unshift(saved);
-        return structuredClone(saved);
-      }
-      if (command === "notes_delete") {
-        const index = notes.findIndex((note) => note.id === args.id);
-        if (index >= 0) notes.splice(index, 1);
-        return;
-      }
+      // The app reaches this computer's Host through `remote_request`, like a remote machine.
+      if (command === "local_host_connect") return localHost;
+      if (command === "remote_machines") return [localHost];
+      if (command === "remote_request" && args.machineId === localHost.id)
+        return answerHost(String(args.method), (args.params ?? {}) as HostParams);
       if (command === "plugin:event|listen") return 1;
       if (command.includes("is_maximized") || command.includes("is_fullscreen")) return false;
       return null;
@@ -134,18 +184,33 @@ function Fixture() {
     window.addEventListener(OPEN_NOTE_LIBRARY_EVENT, open);
     return () => window.removeEventListener(OPEN_NOTE_LIBRARY_EVENT, open);
   }, []);
-  return panel ? (
-    <SessionNotesPanel sessionId="fixture-session" cwd="G:/Projects/upstream" />
-  ) : (
-    <NotesView
-      besideRail
-      cwd="G:/Projects/upstream"
-      recents={[
-        { path: "G:/Projects/upstream", openedAt: 2 },
-        { path: "G:/Projects/mobile", openedAt: 1 },
-      ]}
-      onClose={() => {}}
-    />
+  // `closable` lets a spec leave Notes (and come back), as navigating elsewhere in the app does.
+  const closable = parameters.has("closable");
+  const [open, setOpen] = useState(true);
+  if (panel) return <SessionNotesPanel sessionId="fixture-session" cwd="G:/Projects/upstream" />;
+  if (!open)
+    return (
+      <button type="button" onClick={() => setOpen(true)}>
+        Open Notes
+      </button>
+    );
+  return (
+    <>
+      {closable ? (
+        <button type="button" onClick={() => setOpen(false)}>
+          Leave Notes
+        </button>
+      ) : null}
+      <NotesView
+        besideRail
+        cwd="G:/Projects/upstream"
+        recents={[
+          { path: "G:/Projects/upstream", openedAt: 2 },
+          { path: "G:/Projects/mobile", openedAt: 1 },
+        ]}
+        onClose={() => {}}
+      />
+    </>
   );
 }
 createRoot(document.getElementById("root")!).render(

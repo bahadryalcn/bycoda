@@ -35,7 +35,11 @@ describe("notes in host.db", () => {
       .exec(`WITH RECURSIVE rows(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM rows WHERE n<501)
       INSERT INTO notes(id,slug,title,body,tags_json,source_session_id,source_cwd,slug_pending,created_at,updated_at,content_updated_at)
       SELECT 'foreign-'||n,'foreign-'||n,'Other note','body','[]','session-b','/project',0,1000+n,1000+n,1000+n FROM rows`);
-    expect((await notes.list()).notes).toHaveLength(500);
+    const first = await notes.list();
+    expect(first.notes).toHaveLength(500);
+    const rest = await notes.list(undefined, undefined, 500);
+    expect(rest.total).toBe(502);
+    expect(new Set([...first.notes, ...rest.notes].map((note) => note.id)).size).toBe(502);
     const scoped = await notes.list(undefined, "session-a");
     expect(scoped.total).toBe(1);
     expect(scoped.notes.map((note) => note.id)).toEqual(["old"]);

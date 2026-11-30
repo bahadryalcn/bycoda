@@ -44716,7 +44716,11 @@
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
-        "properties": { "projectId": { "type": "string" }, "sessionId": { "type": "string" } },
+        "properties": {
+          "offset": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+          "projectId": { "type": "string" },
+          "sessionId": { "type": "string" }
+        },
         "type": "object"
       },
       "requiredCapability": "transport.ws.notes.v2",
@@ -93888,6 +93892,7 @@
             "params": {
               "additionalProperties": false,
               "properties": {
+                "offset": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                 "projectId": { "type": "string" },
                 "sessionId": { "type": "string" }
               },
@@ -99092,5 +99097,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "3e65a95c7c31b02e827a0b836cf30c7147a2432ea9bd301ed0b378db6e94852c"
+  "schemaHash": "3b836e165501d9e1903900e355b59416f83c99c363eb9a9ca9e4503937c0db9c"
 }
