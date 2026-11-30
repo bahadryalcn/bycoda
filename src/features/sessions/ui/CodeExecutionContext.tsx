@@ -19,11 +19,13 @@ import {
   type CodeTerminalController,
   type CodeTerminalOptions,
   type RemoteCodeRun,
+  type CodeRunResult,
+  codeRunResult,
   CodeTerminalDialog,
   discardTerminalRun,
   loadCodeRunReport,
-  terminalResultMessage,
 } from "../../terminal/public/codeExecution";
+import { serializeChatCitation } from "../model/chatCitation";
 
 export type CodeExecutionScope = {
   sessionId: string;
@@ -38,25 +40,28 @@ export type CodeExecutionScope = {
 function reportWhenSettled(
   controller: CodeTerminalController,
   options: CodeTerminalOptions,
-  report: ((text: string) => void) | undefined,
+  report: RemoteCodeRun["onReport"],
 ) {
   const unsubscribe = controller.subscribe(() => {
     const state = controller.snapshot();
     if (state.phase !== "exited" && state.phase !== "unknown") return;
     unsubscribe();
     if (state.phase !== "exited" || !report || !loadCodeRunReport()) return;
-    report(
-      terminalResultMessage(
-        options.command,
-        options.cwd,
-        state.shell,
-        state.output,
-        state.exitCode,
-        state.truncated,
-      ),
-    );
+    report(codeRunResult(options, state));
   });
 }
+
+/** The result as one citation, so the draft, queue and sent message show it as a chip. */
+function terminalCitation({ output, ...terminal }: CodeRunResult): string {
+  return serializeChatCitation({
+    version: 1,
+    id: crypto.randomUUID(),
+    text: output,
+    comment: "",
+    terminal,
+  });
+}
+
 const CodeExecutionContext = createContext<
   ((command: string, shellKind: CodeShellKind) => void) | undefined
 >(undefined);
@@ -69,12 +74,13 @@ export function CodeExecutionDisabled({ children }: { children: ReactNode }) {
 export function CodeExecutionProvider({
   scope,
   cwd,
-  onReport,
+  onReport: onAddToChat,
   children,
 }: {
   scope?: CodeExecutionScope;
   cwd?: string;
-  onReport?: (text: string) => void;
+  /** Receives the finished run as a serialized terminal result; `false` means it was not added. */
+  onReport?: (text: string) => boolean | void;
   children: ReactNode;
 }) {
   const t = useT();
@@ -87,10 +93,12 @@ export function CodeExecutionProvider({
   const [run, setRun] = useState<{
     controller: CodeTerminalController;
     options: CodeTerminalOptions;
-    report?: (text: string) => void;
+    report?: RemoteCodeRun["onReport"];
   }>();
   const execute = useStableCallback((command: string, shellKind: CodeShellKind) => {
     if (!scope || !cwd) return;
+    const onReport: RemoteCodeRun["onReport"] =
+      onAddToChat && ((result) => onAddToChat(terminalCitation(result)));
     if (active.current) return;
     active.current = true;
     const options: CodeTerminalOptions = {

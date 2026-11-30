@@ -31,6 +31,29 @@ const messageQuote: ComposerCitation = {
   occurrence: 0,
 };
 
+it("treats a terminal result like a file comment: it lives and travels with its chip", () => {
+  const result: ComposerCitation = {
+    version: 1,
+    id: "run",
+    text: "2 passed",
+    comment: "",
+    terminal: {
+      command: "pnpm test",
+      cwd: "/work/shop",
+      shell: "bash",
+      exitCode: 0,
+      truncated: false,
+    },
+  };
+  expect(fileCitationsDroppedByEdit("a [quote2]", "a ", [messageQuote, result])).toEqual([1]);
+  const copied = citationClipboard("[quote1] and [quote2]", [messageQuote, result])!;
+  expect(copied.plain).toBe("and pnpm test");
+  expect(pastedCitations(copied.payload, 3)).toMatchObject({
+    text: "and [quote4]",
+    citations: [{ text: "2 passed", terminal: { command: "pnpm test" } }],
+  });
+});
+
 describe("file comment lifetime", () => {
   const citations = [fileComment("a", 244, "first"), messageQuote, fileComment("c", 250, "third")];
 

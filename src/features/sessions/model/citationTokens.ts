@@ -1,7 +1,8 @@
 import {
   chatCitationToken,
+  chipCitationLabel,
   extractChatCitations,
-  fileCommentLabel,
+  isChipCitation,
   withChatCitations,
   type ComposerCitation,
 } from "./chatCitation";
@@ -12,7 +13,8 @@ import { findTokenMatches, rewriteTokenMatches, type TokenMatch } from "./attach
  *
  * The citation list stays the authority: a token is plain text that lets the
  * user place a quote inside a sentence. Deleting a message quote's token keeps
- * the quote; a file comment goes with the last token a user edit removes.
+ * the quote; a file comment or terminal result goes with the last token a user
+ * edit removes (`isChipCitation`).
  */
 export function chatCitationTokens(count: number): string[] {
   return Array.from({ length: count }, (_, index) => chatCitationToken(index));
@@ -45,19 +47,19 @@ export function splitCitationTokens(
 }
 
 /**
- * File comments whose last token a user edit took out of the text. A comment
- * that had no token before the edit is kept, so a row-only comment never vanishes.
+ * File comments and terminal results whose last token a user edit took out of the text. One
+ * that had no token before the edit is kept, so a row-only citation never vanishes.
  */
 export function fileCitationsDroppedByEdit(
   before: string,
   after: string,
   citations: readonly ComposerCitation[],
 ): number[] {
-  if (before === after || !citations.some((citation) => citation.file)) return [];
+  if (before === after || !citations.some(isChipCitation)) return [];
   const had = new Set(findCitationTokens(before, citations.length).map((match) => match.index));
   const kept = new Set(findCitationTokens(after, citations.length).map((match) => match.index));
   return citations.flatMap((citation, index) =>
-    citation.file && had.has(index) && !kept.has(index) ? [index] : [],
+    isChipCitation(citation) && had.has(index) && !kept.has(index) ? [index] : [],
   );
 }
 
@@ -98,11 +100,11 @@ export function dropCitations(
 export const CITATION_CLIPBOARD_TYPE = "application/x-bycoda-citations";
 
 /**
- * Clipboard contents for a selection holding file comment chips. `payload` is
+ * Clipboard contents for a selection holding file comment or terminal result chips. `payload` is
  * the selected text with those chips renumbered from `[quote1]` plus their
  * snapshots; `plain` names each chip by its label for other apps. Message quote
  * tokens stay with the draft's quote (a cut keeps it), so they are left out.
- * Null when the selection holds no file comment chip.
+ * Null when the selection holds no such chip.
  */
 export function citationClipboard(
   selected: string,
@@ -110,15 +112,17 @@ export function citationClipboard(
 ): { payload: string; plain: string } | null {
   const matches = findCitationTokens(selected, citations.length);
   const order = [
-    ...new Set(matches.filter((match) => citations[match.index].file).map((m) => m.index)),
+    ...new Set(
+      matches.filter((match) => isChipCitation(citations[match.index])).map((m) => m.index),
+    ),
   ];
   if (!order.length) return null;
   const text = rewriteTokenMatches(selected, matches, (match) =>
-    citations[match.index].file ? chatCitationToken(order.indexOf(match.index)) : "",
+    order.includes(match.index) ? chatCitationToken(order.indexOf(match.index)) : "",
   );
   const plain = rewriteTokenMatches(selected, matches, (match) => {
-    const file = citations[match.index].file;
-    return file ? fileCommentLabel(file) : "";
+    const citation = citations[match.index];
+    return isChipCitation(citation) ? chipCitationLabel(citation) : "";
   });
   return {
     payload: withChatCitations(

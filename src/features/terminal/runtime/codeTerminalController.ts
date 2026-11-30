@@ -14,7 +14,12 @@ import type {
 import { killPty } from "../../../platform/tauri/pty";
 import { listTerminalProfiles, loadTerminalProfile } from "../model/terminalProfiles";
 import { queueTerminalRun, discardTerminalRun } from "../model/terminalLaunchCommand";
-import { CODE_OUTPUT_LIMIT, matchingCodeProfile, type CodeShellKind } from "../model/codeTerminal";
+import {
+  CODE_OUTPUT_LIMIT,
+  matchingCodeProfile,
+  type CodeRunResult,
+  type CodeShellKind,
+} from "../model/codeTerminal";
 import { graphemes } from "../../../shared/lib/text/truncate";
 
 export type CodeTerminalState = {
@@ -41,7 +46,7 @@ export type CodeTerminalOptions = {
 export type RemoteCodeRun = {
   controller: CodeTerminalController;
   options: CodeTerminalOptions;
-  onReport?: (text: string) => boolean | void;
+  onReport?: (result: CodeRunResult) => boolean | void;
 };
 
 /** `progress` made visible progress (or more is pending), `idle` read nothing new, `failed` could not read. */

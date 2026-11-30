@@ -2,6 +2,13 @@ import { useState } from "react";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import { AgentTranscript } from "../../../src/features/sessions/ui/AgentTranscript";
+import { ComposerCitations } from "../../../src/features/sessions/ui/ComposerCitations";
+import {
+  extractChatCitations,
+  withChatCitations,
+  type TerminalCitation,
+} from "../../../src/features/sessions/model/chatCitation";
+import { consumeQuoteRequest } from "../../../src/features/sessions/model/quoteDraft";
 import { TextareaField } from "../../../src/shared/ui/TextareaField";
 
 let terminalId = "";
@@ -34,9 +41,24 @@ Object.assign(window, {
   },
 });
 
+const sentResult: TerminalCitation = {
+  version: 1,
+  id: "sent-result",
+  text: "✓ src/cart.test.ts (4)\n✗ src/price.test.ts (1)\n  Expected 2, received 3",
+  comment: "",
+  terminal: {
+    command: "pnpm test --run src/cart.test.ts src/price.test.ts",
+    cwd: "C:/fixture/project",
+    shell: "PowerShell",
+    exitCode: 1,
+    truncated: false,
+  },
+};
+
 /** Deterministic IPC fixture; never launches a real process. */
 export function CodeTerminalFixture() {
   const [draft, setDraft] = useState("Keep my existing draft.");
+  const { text, citations } = extractChatCitations(draft);
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="min-h-0 flex-1">
@@ -49,8 +71,21 @@ export function CodeTerminalFixture() {
             projectCwd: "C:/fixture/project",
             native: true,
           }}
-          onAddToChat={(text) => setDraft((current) => `${current}\n\n${text}`)}
+          onAddToChat={(added) =>
+            setDraft((current) => consumeQuoteRequest(current, null, { id: 1, text: added }).draft)
+          }
           blocks={[
+            {
+              id: "sent-inline",
+              role: "user",
+              text: withChatCitations("Why does [quote1] fail?", [sentResult]),
+            },
+            { id: "sent-reply", role: "assistant", text: "The price test expects 2." },
+            {
+              id: "sent-block",
+              role: "user",
+              text: withChatCitations("It still fails.", [sentResult]),
+            },
             { id: "request", role: "user", text: "Run the command and keep the result." },
             {
               id: "reply",
@@ -61,10 +96,14 @@ export function CodeTerminalFixture() {
         />
       </div>
       <div className="p-3">
+        <ComposerCitations
+          citations={citations}
+          onChange={(next) => setDraft(withChatCitations(text, next))}
+        />
         <TextareaField
           label="Chat draft"
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
+          value={text}
+          onChange={(event) => setDraft(withChatCitations(event.target.value, citations))}
         />
       </div>
     </div>

@@ -34,6 +34,7 @@ Own terminal reading/input presentation and existing process controllers. Server
 - Keep output/copy bytes, scrollback, PTY/SSH/process identity and active work. Never recolor by rewriting escape bytes, NO_COLOR or shell prompts.
 - Typography and effective canvas/contrast are separate policies; an optional line-height prop must not silently change transparency.
 - Keep saved terminal font/size/weight/lineHeight, stored migration and scoped Ctrl+wheel behavior. Reset returns to saved preference without respawn.
+- Code blocks run in a native terminal only when `sessionRunsHere` says the conversation works on this computer; other conversations run on their Host. Never decide this from the pane's `remoteSession`, which is true for every Host-backed conversation. Finished runs reach the chat as `CodeRunResult`, never as raw text.
 - Preserve wide glyphs, TUI grid fitting, shell spacing restoration, flow/visibility/resize, keyboard/IME, drag/tab/split focus and native approval/history restrictions.
 - Refit the retained terminal after a renderer transition: DOM and WebGL can use different cell metrics even when the host dimensions stay unchanged.
 - Search and ghost suggestions are not executed output; no PTY input until explicit supported acceptance. Reduced motion disables unnecessary cursor motion.

@@ -23,6 +23,7 @@ import {
 } from "./composerInlineReferences";
 import styles from "./ComposerInlineEditor.module.css";
 import { ComposerCitations } from "./ComposerCitations";
+import { TerminalResultDialog } from "./TerminalResult";
 import type { ComposerCitation } from "../model/chatCitation";
 
 type Props = {
@@ -231,6 +232,10 @@ export function ComposerInlineEditor({
       : undefined;
   const skill =
     reference?.kind === "skill" ? references.skillDetails?.get(reference.value) : undefined;
+  const result =
+    reference?.kind === "terminal"
+      ? references.citationSources?.find((item) => item.id === reference.value)
+      : undefined;
   const close = () => setOpened(null);
   return (
     <>
@@ -248,6 +253,7 @@ export function ComposerInlineEditor({
           drafts={citationCommentDrafts}
         />
       ) : null}
+      {result?.terminal ? <TerminalResultDialog citation={result} onClose={close} /> : null}
       {active && attachment ? (
         <ComposerAttachmentPreview
           key={attachment.id}

@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 import { useLocale } from "../../../shared/i18n";
-import { BlockQuote, File, MessageSquare } from "../../../shared/ui/icons";
+import { BlockQuote, File, MessageSquare, Terminal } from "../../../shared/ui/icons";
 import { DraftToken } from "../../../shared/ui/DraftToken";
 import { AttachmentIdentity } from "./AttachmentIdentity";
 import type { Attachment } from "../model/session";
@@ -11,7 +11,7 @@ import {
 } from "../model/attachmentTokens";
 import { attachmentPresentation, formatAttachmentSize } from "../model/attachmentPresentation";
 import { splitCitationTokens } from "../model/citationTokens";
-import { fileCommentLabel, type ComposerCitation } from "../model/chatCitation";
+import { chipCitationLabel, isChipCitation, type ComposerCitation } from "../model/chatCitation";
 import styles from "./ComposerAttachmentHighlight.module.css";
 
 /**
@@ -36,16 +36,17 @@ export function ComposerAttachmentHighlight({
   const renderPlain = (plain: string) =>
     splitCitationTokens(plain, citations).map((part, index) => {
       if ("token" in part) {
-        const file = citationSources?.[part.index]?.file;
+        const source = citationSources?.[part.index];
+        const chip = source && isChipCitation(source) ? source : undefined;
         return (
           <DraftToken
             key={index}
             prefix="["
-            icon={file ? <MessageSquare /> : <BlockQuote />}
-            label={file ? fileCommentLabel(file) : tokenLabel(part.token)}
+            icon={chip?.terminal ? <Terminal /> : chip?.file ? <MessageSquare /> : <BlockQuote />}
+            label={chip ? chipCitationLabel(chip) : tokenLabel(part.token)}
             className={styles.token}
             data-composer-citation-token=""
-            data-file-comment={file ? "" : undefined}
+            data-file-comment={chip?.file ? "" : undefined}
           >
             {part.token.slice(1)}
           </DraftToken>

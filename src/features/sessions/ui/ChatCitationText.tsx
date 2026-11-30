@@ -20,11 +20,13 @@ import {
   chatCitationPreview,
   chatCitationToken,
   fileCommentLabel,
+  isChipCitation,
   type ChatCitation,
   type ComposerCitation,
   type FileCommentCitation,
 } from "../model/chatCitation";
 import { SkillTokenText } from "./SkillTokenText";
+import { TerminalResultPill } from "./TerminalResult";
 import { WorkItemMentionChip } from "./WorkItemMentionChip";
 import { tokenLabel } from "../model/attachmentTokens";
 import { findCitationTokens } from "../model/citationTokens";
@@ -54,7 +56,7 @@ export function ScopedMentionText({ text }: { text: string }) {
   );
 }
 
-/** An inline `[quoteN]` in sent text: hover highlights the source, click jumps to it. */
+/** An inline `[quoteN]` in sent text: click opens a comment or result, or jumps to the source. */
 export function CitationTokenPill({
   token,
   citation,
@@ -62,7 +64,9 @@ export function CitationTokenPill({
   token: string;
   citation: ComposerCitation;
 }) {
-  return citation.file ? (
+  return citation.terminal ? (
+    <TerminalResultPill citation={citation} />
+  ) : citation.file ? (
     <FileCommentPill citation={citation} />
   ) : (
     <ConversationCitationToken token={token} citation={citation} />
@@ -296,13 +300,18 @@ export function ChatCitationList({
   text: string;
 }) {
   const used = new Set(findCitationTokens(text, citations.length).map((match) => match.index));
-  if (!citations.some((citation, index) => !citation.file || !used.has(index))) return null;
+  if (!citations.some((citation, index) => !isChipCitation(citation) || !used.has(index)))
+    return null;
   return (
     <div className={styles.list}>
       {citations.map((citation, index) =>
-        citation.file ? (
+        isChipCitation(citation) ? (
           used.has(index) ? null : (
-            <FileCommentPill key={`${citation.id}:${index}`} citation={citation} />
+            <CitationTokenPill
+              key={`${citation.id}:${index}`}
+              token={chatCitationToken(index)}
+              citation={citation}
+            />
           )
         ) : (
           <Citation

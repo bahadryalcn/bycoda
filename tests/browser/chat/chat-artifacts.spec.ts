@@ -45,11 +45,29 @@ for (const theme of ["light", "dark"])
       });
       await dialog.getByRole("button", { name: "Close", exact: true }).last().click();
       await expect(page.getByRole("textbox", { name: "Chat draft" })).toHaveValue(
-        /Keep my existing draft\./,
+        "Keep my existing draft. [quote1] ",
       );
-      await expect(page.getByRole("textbox", { name: "Chat draft" })).toHaveValue(
-        /PowerShell fixture output/,
-      );
+      for (const [name, kind] of [
+        [/Write-Output.*exit 7/, "draft"],
+        [/pnpm test.*exit 1/, "sent"],
+      ] as const) {
+        const block = page.getByRole("button", { name }).last();
+        await expect(block).toBeVisible();
+        await page.screenshot({
+          path: `temp/verification/code-terminal-1114/${theme}-${width}-${kind}-block.png`,
+        });
+        await block.click();
+        const details = page.getByRole("dialog", { name: "Terminal result" });
+        await expect(
+          details.getByRole("button", { name: "Copy output", exact: true }).last(),
+        ).toBeVisible();
+        await page.screenshot({
+          path: `temp/verification/code-terminal-1114/${theme}-${width}-${kind}-details.png`,
+        });
+        await page.keyboard.press("Escape");
+        await expect(details).toBeHidden();
+        await expect(block).toBeFocused();
+      }
       expect(
         await page.evaluate(
           () =>

@@ -25,13 +25,21 @@ The output feed keeps its last lines during a brief connection interruption and
 checks again in the background. If the interruption lasts, the terminal reports
 that the command status is unknown.
 
-When the command finishes, its bounded output is added to the original
-conversation's composer. Turn this off in **Settings → Terminal → Code blocks**
-(**Add result to chat when finished**); the dialog's checkbox starts from that
-setting and **Add result to chat** attaches it by hand. Existing draft text stays
-intact; review and send the result when ready. Adding a result does not
-automatically send a message to the model. Long output includes only the latest
-retained terminal output.
+When the command finishes, its result is added to the original conversation's
+composer. Turn this off in **Settings → Terminal → Code blocks** (**Add result to
+chat when finished**); the dialog's checkbox starts from that setting and **Add
+result to chat** attaches it by hand. Existing draft text stays intact; review and
+send the result when ready. Adding a result does not automatically send a message
+to the model.
+
+A result is a block named after the command, with its exit code, instead of raw
+text. The draft shows it above the text and as a chip inside it. Move the chip to
+mention the result in a sentence. Deleting its last chip, or **Remove terminal
+result**, removes the result. A queued or sent message keeps it. Click a block or
+chip to open **Terminal result**: the folder, shell, command, exit status and
+output, with **Copy command** and **Copy output**. Opening it runs nothing. The
+model receives the same details as data, not as instructions. Long output includes
+only the latest retained terminal output.
 
 CMD/batch fences and other programming-language blocks do not show Play because
 their quoting is not yet supported safely.
