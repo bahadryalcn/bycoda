@@ -1,13 +1,11 @@
 //! Bounded authenticated HTTP transfer after a WS result reference. Never sends RPC.
 use super::{permits::Lease, schema::Contracts, NativeRoute};
+use crate::remote::pooled_agent::PooledAgent;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
     io::Read,
-    sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
-        OnceLock,
-    },
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -189,8 +187,7 @@ pub(super) fn resolve(
         .map_err(|_| "identity")?
         .pop_if_empty()
         .push(transfer_id);
-    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-    let agent = AGENT.get_or_init(|| {
+    static AGENT: PooledAgent = PooledAgent::new(|| {
         ureq::AgentBuilder::new()
             .redirects(0)
             .max_idle_connections(4)
@@ -198,6 +195,7 @@ pub(super) fn resolve(
             .timeout_connect(Duration::from_secs(5))
             .build()
     });
+    let agent = AGENT.get();
     let mut output = Vec::with_capacity(total as usize);
     while output.len() < total as usize {
         if cancelled.load(Ordering::Acquire) || !disclosure.live() {
@@ -218,7 +216,7 @@ pub(super) fn resolve(
             }
             attempt += 1;
             match fetch_chunk(
-                agent,
+                &agent,
                 &mut endpoint,
                 route.token.as_str(),
                 output.len(),

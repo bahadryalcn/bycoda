@@ -1,6 +1,7 @@
 //! Native-only Room delegation coordinator. Bearer secrets never leave this module.
 use super::assistant_native_signer::NativeSigner;
 use super::*;
+use std::sync::OnceLock;
 use tauri::WebviewWindow;
 
 #[derive(Clone)]
