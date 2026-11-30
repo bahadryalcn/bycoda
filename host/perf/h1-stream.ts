@@ -15,6 +15,8 @@ export type StreamPlan = {
 export type DrivenTurn = {
   sessionId: string;
   turn: FakeTurn;
+  /** Also part of each tool call id: a reused id updates the block of an earlier turn. */
+  seed: number;
   rng: () => number;
   /** Concatenation of every delta text emitted, in order. */
   text: string;
@@ -30,6 +32,7 @@ export function driveTurn(sessionId: string, turn: FakeTurn, seed: number): Driv
   return {
     sessionId,
     turn,
+    seed,
     rng: createRng(seed),
     text: "",
     deltas: 0,
@@ -49,7 +52,7 @@ export function emitDelta(driven: DrivenTurn, plan: StreamPlan): void {
   driven.expect.times.push(now);
   driven.turn.input.onEvent({ type: "message.delta", text });
   if (plan.toolEvery > 0 && driven.deltas % plan.toolEvery === 0) {
-    const callId = `h1-call-${driven.sessionId}-${driven.toolBlocks}`;
+    const callId = `h1-call-${driven.sessionId}-${driven.seed}-${driven.toolBlocks}`;
     driven.toolBlocks++;
     driven.expect.toolBlocks = driven.toolBlocks;
     const events: HarnessEvent[] = [
