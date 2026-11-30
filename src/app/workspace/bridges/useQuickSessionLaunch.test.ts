@@ -7,7 +7,76 @@ import {
   resetSessionsStore,
   setSessions,
 } from "../../../features/sessions/model/sessionsStore";
+import {
+  registerRemoteSessionActions,
+  remoteSessionActions,
+} from "../../../features/connections/model/remoteSessionActions";
 import { useQuickSessionLaunch, type QuickSessionLaunchDeps } from "./useQuickSessionLaunch";
+
+const launchDeps = (
+  overrides: Pick<QuickSessionLaunchDeps, "submitSession"> & Partial<QuickSessionLaunchDeps>,
+): QuickSessionLaunchDeps => ({
+  appendTab: vi.fn(),
+  onSaveDraft: vi.fn(() => true),
+  tabsRef: { current: [] },
+  setTabs: vi.fn(),
+  setActiveTabId: vi.fn(),
+  setComposerFocused: vi.fn(),
+  setSearchViewOpen: vi.fn(),
+  setInboxViewOpen: vi.fn(),
+  setNotesViewOpen: vi.fn(),
+  setAutomationsViewOpen: vi.fn(),
+  setSidebarTab: vi.fn(),
+  setProjectCwd: vi.fn(),
+  setRecents: vi.fn(),
+  ...overrides,
+});
+
+it("saves a quick draft once the new conversation's pane is open", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  resetSessionsStore([]);
+  const release = vi.fn();
+  const deps = launchDeps({
+    submitSession: vi.fn(() => true),
+    onSaveDraft: vi.fn((id: string) => !!remoteSessionActions(id)),
+  });
+  let launch!: ReturnType<typeof useQuickSessionLaunch>["launchQuickSession"];
+  function Harness() {
+    launch = useQuickSessionLaunch(deps).launchQuickSession;
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(Harness)));
+    await act(async () => {
+      const saved = launch(
+        { cwd: "/repo", harness: "codex", prompt: "later", reveal: false, draft: true },
+        "draft-delivery",
+      );
+      await vi.waitFor(() => expect(deps.appendTab).toHaveBeenCalledOnce());
+      release.mockImplementation(
+        registerRemoteSessionActions("draft-delivery", {
+          buildPlan: vi.fn(),
+          submit: vi.fn(() => true),
+          saveDraft: vi.fn(),
+          stop: vi.fn(),
+          rewind: vi.fn(async () => true),
+          compact: vi.fn(() => true),
+          approve: vi.fn(),
+          answer: vi.fn(),
+        }),
+      );
+      await saved;
+    });
+    expect(deps.onSaveDraft).toHaveBeenCalledOnce();
+    expect(getSessions()[0]).toMatchObject({ id: "draft-delivery", quickLaunchAccepted: true });
+  } finally {
+    release();
+    await act(async () => root.unmount());
+    resetSessionsStore([]);
+    vi.unstubAllGlobals();
+  }
+});
 
 it("publishes one quick session before submitting and preserves the accepted turn", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -23,22 +92,7 @@ it("publishes one quick session before submitting and preserves the accepted tur
     );
     return true;
   });
-  const deps: QuickSessionLaunchDeps = {
-    appendTab: vi.fn(),
-    submitSession,
-    onSaveDraft: vi.fn(() => true),
-    tabsRef: { current: [] },
-    setTabs: vi.fn(),
-    setActiveTabId: vi.fn(),
-    setComposerFocused: vi.fn(),
-    setSearchViewOpen: vi.fn(),
-    setInboxViewOpen: vi.fn(),
-    setNotesViewOpen: vi.fn(),
-    setAutomationsViewOpen: vi.fn(),
-    setSidebarTab: vi.fn(),
-    setProjectCwd: vi.fn(),
-    setRecents: vi.fn(),
-  };
+  const deps = launchDeps({ submitSession });
   let launch!: ReturnType<typeof useQuickSessionLaunch>["launchQuickSession"];
   function Harness() {
     launch = useQuickSessionLaunch(deps).launchQuickSession;

@@ -56,6 +56,21 @@ export function subscribeRemoteSessionActions(shellId: string, listener: () => v
     if (!set.size) listeners.delete(shellId);
   };
 }
+/** Waits for the conversation's pane, which sends its messages; false when it does not open. */
+export function waitForRemoteSessionActions(shellId: string, timeoutMs = 10_000): Promise<boolean> {
+  if (remoteSessionActions(shellId)) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const finish = (opened: boolean) => {
+      clearTimeout(timeout);
+      release();
+      resolve(opened);
+    };
+    const release = subscribeRemoteSessionActions(shellId, () => {
+      if (remoteSessionActions(shellId)) finish(true);
+    });
+    const timeout = setTimeout(() => finish(false), timeoutMs);
+  });
+}
 export function publishRemoteSessionActionSource(shellId: string, expected: RemoteActions) {
   const registration = currentModule() ? actions.get(shellId) : undefined;
   if (!registration || registration.actions !== expected) return;

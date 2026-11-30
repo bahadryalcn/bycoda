@@ -1434,6 +1434,7 @@ it("validates note context before special-command side effects and sends only an
   };
   expect((await s.call("environment.describe")).value.result.capabilities).toContain(
     "sessions.noteContext.v1",
+    "sessions.ciContext.v1",
   );
   expect((await s.call("commands.dispatch", { ...command, text: "/clear" })).value.error).toMatch(
     /regular message/,

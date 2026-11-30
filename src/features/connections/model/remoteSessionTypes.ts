@@ -1,4 +1,4 @@
-import type { Attachment, Block, QueuedMessage, RuntimeMode } from "../../sessions";
+import type { Attachment, Block, QueuedMessage, RuntimeMode, TurnOutcome } from "../../sessions";
 import type { HostCommand, RemoteProvider } from "./protocol";
 
 export type Configuration = {
@@ -22,6 +22,9 @@ export type OptimisticTurn = {
   planBlockId?: string;
   /** The note this message takes along; the conversation no longer holds it. */
   noteCard?: QueuedMessage["noteCard"];
+  /** CI evidence the model reads instead of the text. */
+  ciContext?: string;
+  onTurnEnded?: (outcome: TurnOutcome) => void;
   startedAt: number;
   turnModel: NonNullable<Block["turnModel"]>;
   acceptedRun?: { sessionId: string; runId: string; authorityGeneration?: number };

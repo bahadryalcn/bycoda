@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { createVoiceToolSessionOwner, registerVoiceToolSessionSource } from "./useVoiceAppBridge";
 import { useVoiceAppBridge } from "./useVoiceAppBridge";
 import { voiceRailProjects } from "./useVoiceAppBridge";
+import { getComposerDraft } from "../../../features/sessions/public/draftCache";
 import { NOTHING_LOCKED } from "../../../features/group-lock/model/lockState";
 import { pathKey } from "../../../shared/lib/paths";
 import { setHarnessModeLimits, type Session } from "../../../features/sessions/model/session";
@@ -324,7 +325,7 @@ describe("sessions the voice assistant creates", () => {
     }
   });
 
-  async function roomCreate(onSubmit: () => Promise<boolean>) {
+  async function roomCreate(onSubmit: () => Promise<boolean>, submit = true) {
     setHarnessAvailability(
       Object.fromEntries(HARNESSES.map((id) => [id, true])) as Parameters<
         typeof setHarnessAvailability
@@ -353,7 +354,7 @@ describe("sessions the voice assistant creates", () => {
           projectPath: "/project",
           requestId: "r1",
           prompt: "Build a snake game\nwith scores",
-          submit: true,
+          submit,
         },
         "room-1",
       );
@@ -361,6 +362,13 @@ describe("sessions the voice assistant creates", () => {
       await act(async () => root.unmount());
     }
   }
+
+  it("leaves unsent text in the new conversation's composer", async () => {
+    const onSubmit = vi.fn(async () => true);
+    const result = await roomCreate(onSubmit, false);
+    expect(getComposerDraft(String(result.sessionId))).toBe("Build a snake game\nwith scores");
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
 
   it("reports a created session that refused the work as created, not submitted", async () => {
     const { assistantRequest } = await import("../../../features/assistant/model/assistantClient");

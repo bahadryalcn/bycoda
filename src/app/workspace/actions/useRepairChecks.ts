@@ -1,6 +1,6 @@
 import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { t } from "../../../shared/i18n";
-import type { Session } from "../../../features/sessions/model/session";
+import type { Session, TurnOutcome } from "../../../features/sessions/model/session";
 import { newDefaultSession } from "../../../features/sessions/model/session";
 import { linkedWorkItemFromInboxItem } from "../../../features/sessions/model/sessionWorkItem";
 import { isPreparingHandoff } from "../../../features/sessions/model/handoff";
@@ -14,7 +14,7 @@ import type { useSubmitSession } from "../sessions/submit/useSubmitSession";
 
 export interface RepairChecksDeps {
   ensureOpenSession: (sessionId: string) => Promise<Session | null>;
-  onSubmit: ReturnType<typeof useSubmitSession>["onSubmit"];
+  submitWhenOpen: ReturnType<typeof useSubmitSession>["submitWhenOpen"];
   onSelectHistorySession: (sessionId: string) => Promise<unknown>;
   sessionDefaults: Session | undefined;
   sessionsRef: MutableRefObject<Session[]>;
@@ -32,7 +32,7 @@ export function useRepairChecks(deps: RepairChecksDeps): {
 } {
   const {
     ensureOpenSession,
-    onSubmit,
+    submitWhenOpen,
     onSelectHistorySession,
     sessionDefaults,
     sessionsRef,
@@ -80,25 +80,33 @@ export function useRepairChecks(deps: RepairChecksDeps): {
         sessionsRef.current = next;
         setSessions(next);
       }
-      const repairSessionId = session.id;
-      trackCiRepair(cwd, request, repairSessionId, (settle) =>
-        onSubmit(repairSessionId, request.text, [], {
-          ciRepair: request,
-          noteCard: undefined,
-          handoffCard: undefined,
-          onSettled: (outcome) => settle(outcome.status),
-        }),
-      );
       setInboxViewOpen(false);
       setNotesViewOpen(false);
       setSearchViewOpen(false);
       setServersViewOpen?.(false);
       setSidebarTab("sessions", cwd);
+      // The chat's pane sends the message, so the chat opens first.
       await onSelectHistorySession(session.id);
+      let ended: TurnOutcome | undefined;
+      let finish: ((outcome: TurnOutcome) => void) | undefined;
+      const accepted = await submitWhenOpen(session.id, request.text, [], {
+        ciContext: request.prompt,
+        noteCard: undefined,
+        handoffCard: undefined,
+        onTurnEnded: (outcome) => {
+          ended = outcome;
+          finish?.(outcome);
+        },
+      });
+      trackCiRepair(cwd, request, session.id, (settle) => {
+        finish = settle;
+        if (ended) settle(ended);
+        return accepted;
+      });
     },
     [
       ensureOpenSession,
-      onSubmit,
+      submitWhenOpen,
       onSelectHistorySession,
       sessionDefaults?.runtimeMode,
       setInboxViewOpen,

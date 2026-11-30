@@ -1,5 +1,6 @@
 import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { flushSync } from "react-dom";
+import { waitForRemoteSessionActions } from "../../../features/connections/public/remoteSessionActions";
 import { acceptQuickLaunch } from "../../model/quickLaunchSession";
 import { leafIds, splitPane, type WorkspaceTab } from "../../../features/workspace/model/layout";
 import { loadRecents, sameProjectPath } from "../../../features/projects/model/recents";
@@ -101,8 +102,11 @@ export function useQuickSessionLaunch({
             setSidebarTab("sessions", cwd);
           },
           submit: submitSession,
-          saveDraft: (id, prompt, attachments, requestId) =>
-            flushSync(() => onSaveDraft(id, prompt, attachments, requestId)),
+          saveDraft: async (id, prompt, attachments, requestId) => {
+            // The new conversation's pane saves its draft.
+            await waitForRemoteSessionActions(id);
+            return flushSync(() => onSaveDraft(id, prompt, attachments, requestId));
+          },
         },
         placement,
       ),

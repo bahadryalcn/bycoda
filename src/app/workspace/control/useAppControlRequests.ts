@@ -35,6 +35,7 @@ import type { useSessionLoading } from "../sessions/useSessionLoading";
 import type { useSubmitSession } from "../sessions/submit/useSubmitSession";
 import type { createVoiceWorkspaceActions } from "../bridges/useVoiceWorkspaceActions";
 import { handleRoomWorkspaceAction, isRoomWorkspaceAction } from "./roomWorkspaceControl";
+import { waitForRemoteSessionActions } from "../../../features/connections/public/remoteSessionActions";
 import { submitRoomSession } from "./roomSessionSubmit";
 import {
   retireVoiceGeneration,
@@ -923,6 +924,7 @@ export function useAppControlRequests({
             if (target.busy) throw new Error("Session is busy; try again when it finishes");
             if (sessionDraftBlock(target))
               throw new Error("Session already has a draft; send or remove it first");
+            await waitForRemoteSessionActions(id);
             const saved = flushSync(() => saveDraftRef.current(id, prompt, [], requestId));
             if (!saved) throw new Error("Session could not accept a draft");
             return { alreadySaved: false, draft: true };

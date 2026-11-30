@@ -1980,7 +1980,7 @@ function Workspace({
   });
 
   // The composer submit (submitSession / onSubmit) lives in ./workspace/sessions/submit.
-  const { submitSession, onSubmit } = useSubmitSession({
+  const { submitSession, submitWhenOpen, onSubmit } = useSubmitSession({
     refs: {
       windowTransferPendingRef,
       movingSessionIds,
@@ -1989,7 +1989,7 @@ function Workspace({
     },
     workspaceNavigation,
   });
-  submitAfterProjectSyncRef.current = submitSession;
+  submitAfterProjectSyncRef.current = submitWhenOpen;
 
   const onStopRef = useRef<(sessionId: string) => void>(() => undefined);
   const onStopForRoomRef = useRef<(sessionId: string) => Promise<void>>(async () => {
@@ -1998,7 +1998,7 @@ function Workspace({
   const { launchQuickSession } = useQuickSessionLaunch({
     setServersViewOpen,
     appendTab,
-    submitSession,
+    submitSession: submitWhenOpen,
     onSaveDraft,
     tabsRef,
     setTabs,
@@ -2039,14 +2039,14 @@ function Workspace({
     onArchive: onArchiveHistorySession,
     onDelete: onDeleteHistorySession,
     onDeleteNow: (sessionId) => onDeleteHistorySessionNow(sessionId, true),
-    onSubmit: submitSession,
+    onSubmit: submitWhenOpen,
     onStop: (sessionId) => onStopRef.current(sessionId),
     onStopForRoom: (sessionId) => onStopForRoomRef.current(sessionId),
   });
   const launchQuickSessionRef = useRef(launchQuickSession);
   launchQuickSessionRef.current = launchQuickSession;
-  const submitSessionRef = useRef(submitSession);
-  submitSessionRef.current = submitSession;
+  const submitSessionRef = useRef(submitWhenOpen);
+  submitSessionRef.current = submitWhenOpen;
   const saveDraftRef = useRef(onSaveDraft);
   saveDraftRef.current = onSaveDraft;
   const ensureOpenSessionRef = useRef(ensureOpenSession);
@@ -2441,7 +2441,7 @@ function Workspace({
   const { onRepairChecks } = useRepairChecks({
     setServersViewOpen,
     ensureOpenSession,
-    onSubmit,
+    submitWhenOpen,
     onSelectHistorySession,
     sessionDefaults,
     sessionsRef,
