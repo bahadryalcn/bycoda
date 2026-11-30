@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { EditorDrafts } from "../../editor-drafts/editor-drafts";
 import { assertSessionReference } from "../../sessions/session-reference";
+import { SessionQueues } from "../../sessions/session-queue";
 import { HostStore } from "../../store";
 import { isImportedNativeIdentity } from "./identity";
 import { DesktopImport } from "./service";
@@ -65,10 +66,12 @@ function fixture() {
   };
   const store = new HostStore(":memory:");
   stores.push(store);
+  const queues = new SessionQueues(store.db);
   const importer = new DesktopImport(store, {
     dataDir: join(folder, "host"),
     paths: () => [desktop],
     log: () => undefined,
+    queues: () => queues,
   });
   return { db, desktop, draft, store, importer };
 }

@@ -1,6 +1,7 @@
 import type { DesktopImportCounts, DesktopImportState } from "../../../src/shared/model/host-contracts/desktop-import";
 import { elapsedSince, monotonicNow } from "../../../src/shared/lib/time/timestamps";
 import type { HostStore } from "../../store";
+import type { SessionQueues } from "../../sessions/session-queue";
 import { hasNativeIdentityFor, readNativeIdentity, saveNativeIdentity } from "./identity";
 import { importDesktopRecords } from "./records";
 import { importDesktopSessions, type ImportLog } from "./sessions";
@@ -23,6 +24,8 @@ export type DesktopImportOptions = {
   paths?: () => string[];
   log?: ImportLog;
   now?: () => number;
+  /** The live Host queues, read when the import runs. */
+  queues: () => Pick<SessionQueues, "get" | "hold">;
   /** Called with ids of sessions the import wrote, e.g. to bind them to their providers. */
   onSessionsWritten?: (ids: string[]) => Promise<void> | void;
 };
@@ -190,6 +193,7 @@ export class DesktopImport {
         db,
         log: this.log,
         shouldStop: () => this.closed,
+        queues: this.options.queues(),
         ...(previous ? { only: new Set(previous.failedSessionIds) } : {}),
         onWritten: this.options.onSessionsWritten,
       });

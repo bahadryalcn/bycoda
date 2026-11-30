@@ -15,7 +15,7 @@ import { SessionFeed } from "./session-feed";
 
 /** Host-owned homes of the records the desktop app used to keep in its own database. */
 export function createDesktopRecordsRuntime(
-  dependencies: Pick<ServerBindings, "engine" | "pushNotifications">,
+  dependencies: Pick<ServerBindings, "engine" | "pushNotifications" | "sessionQueues">,
 ) {
   const { engine } = dependencies;
   const store = engine.store;
@@ -60,6 +60,7 @@ export function createDesktopRecordsRuntime(
     }),
     desktopImport: new DesktopImport(store, {
       dataDir,
+      queues: () => dependencies.sessionQueues,
       onSessionsWritten: (ids) => engine.bindImported(ids),
     }),
   };
