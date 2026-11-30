@@ -983,6 +983,7 @@ pub fn run() {
             provider_usage::provider_model_prices,
             pty::pty_spawn,
             pty::desktop_worktree_removal_lease,
+            pty::desktop_worktree_terminal_check,
             pty::command::pty_spawn_command,
             pty::pty_write,
             pty::pty_resize,

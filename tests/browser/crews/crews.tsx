@@ -1,5 +1,4 @@
 import { CrewCoordinatorFixture } from "./crew-coordinator-fixture";
-import { hydrateHostSessionBindings } from "../../../src/features/connections/public/sessionExecutionBinding";
 import { hydrateComposerDrafts } from "../../../src/features/sessions/data/composerDraftStore";
 import { createRoot } from "react-dom/client";
 import { useEffect, useState } from "react";
@@ -1048,7 +1047,6 @@ function Fixture() {
   );
 }
 if (params.has("work-model")) {
-  await hydrateHostSessionBindings();
   await hydrateComposerDrafts();
 }
 createRoot(document.getElementById("root")!).render(

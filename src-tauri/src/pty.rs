@@ -594,6 +594,25 @@ pub fn desktop_worktree_removal_lease(
     )
 }
 
+/// Read-only: refuses while a terminal of this desktop runs in the folder. The Host cannot see
+/// them, so a managed-workspace cleanup asks here at preview and again before it applies; the
+/// Host's own removal lease (above) re-checks under its gate.
+#[tauri::command(async)]
+pub fn desktop_worktree_terminal_check(
+    host: State<'_, PtyHost>,
+    path: String,
+) -> Result<(), String> {
+    assert_no_desktop_terminals(&host, std::path::Path::new(&path))
+}
+
+fn assert_no_desktop_terminals(host: &PtyHost, path: &std::path::Path) -> Result<(), String> {
+    let path = crate::worktree_lifecycle::canonical_removal_path(path)?;
+    if host.has_working_dir(&path) {
+        return Err("Close the terminals using this worktree first.".into());
+    }
+    Ok(())
+}
+
 fn acquire_desktop_removal_lease(
     host: &PtyHost,
     path: &std::path::Path,

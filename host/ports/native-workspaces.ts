@@ -10,8 +10,6 @@ import type { NativeWorkspaceOwnerActions } from "../domains/native-workspaces/p
 export function bindNativeWorkspaceOwner(
   managed: ReturnType<typeof createManagedWorkspaceRuntime>,
   owner: WorkspaceOwnerAuthorization,
-  // The existing workspace composition still passes its retired buffer fence until cleanup.
-  _legacyBufferFence?: () => Promise<void>,
 ): NativeWorkspaceOwnerActions {
   return {
     nativeTurns: {

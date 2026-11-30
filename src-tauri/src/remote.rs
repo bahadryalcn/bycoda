@@ -494,6 +494,25 @@ fn rpc_timeout(method: &str, params: &Value) -> std::time::Duration {
     const GIT_MUTATION: std::time::Duration = std::time::Duration::from_secs(450);
     match method {
         "mcp.config.call" => std::time::Duration::from_secs(45),
+        // `update.run` resolves the binary (15 s), then runs the provider updater with 300 s per
+        // attempt; an OpenCode V1 to V2 migration runs up to six (`provider-updates.ts`).
+        "harness.command"
+            if params.get("command").and_then(Value::as_str) == Some("update.run") =>
+        {
+            std::time::Duration::from_secs(1830)
+        }
+        // Binary lookup (15 s) then `--version` (10 s); lookup (15 s) then a CLI sign-out (30 s).
+        // `provider.poll` holds a reply up to 15 s and keeps the default.
+        "harness.command"
+            if matches!(
+                params.get("command").and_then(Value::as_str),
+                Some("binary.inspect" | "account.credentials.remove")
+            ) =>
+        {
+            std::time::Duration::from_secs(60)
+        }
+        // Registry read (15 s), then `npm install` (300 s), then saving the configuration.
+        "generic_acp_install" => std::time::Duration::from_secs(345),
         // Going live or stopping waits on every Social account; the contract allows 120 s.
         "liveStream.live.start" | "liveStream.live.stop" => std::time::Duration::from_secs(125),
         "liveStream.obsSetup" => std::time::Duration::from_secs(65),
@@ -1938,6 +1957,9 @@ fn remote_request_blocking(
     if !live_stream_method_allowed(&method, machine.local_host && is_local_sync(&machine, "")) {
         return Err("This Live streaming action is only available on this computer.".into());
     }
+    if !local_host_method_allowed(&method, machine.local_host && is_local_sync(&machine, "")) {
+        return Err("This action is only available on this computer.".into());
+    }
     if fresh == Some(true) && machine.ssh.is_some() {
         state.tunnels.forget_failure(&machine.id);
     }
@@ -2666,7 +2688,8 @@ pub async fn social_authority_connect(
 #[path = "remote/method_catalog.rs"]
 mod method_catalog;
 use method_catalog::{
-    decision_model_key_allowed, live_stream_method_allowed, supported_remote_method,
+    decision_model_key_allowed, live_stream_method_allowed, local_host_method_allowed,
+    supported_remote_method,
 };
 #[path = "remote/social_endpoint.rs"]
 mod social_endpoint;

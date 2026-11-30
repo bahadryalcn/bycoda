@@ -126,8 +126,20 @@ export function rpcCallLiterals(source, filename) {
   return [...methods];
 }
 
-/** Known transport calls retain unknown literals, so missing registrations fail. */
-export function remoteRpcCallLiterals(source, filename) {
+/** `const NAME = "a.b"` declarations, so a call that names its method by constant is checked. */
+export function methodConstants(source) {
+  return new Map(
+    [...source.matchAll(/\bconst ([A-Z][A-Z0-9_]*)\s*=\s*"([^"]+)"/g)]
+      .filter(([, , value]) => value.includes(".") && method.test(value))
+      .map(([, name, value]) => [name, value]),
+  );
+}
+
+/**
+ * Known transport calls retain unknown literals, so missing registrations fail. A method
+ * passed as an identifier is resolved through `constants` (name to method).
+ */
+export function remoteRpcCallLiterals(source, filename, constants = new Map()) {
   if (
     ![
       "remoteRequest",
@@ -135,6 +147,8 @@ export function remoteRpcCallLiterals(source, filename) {
       "sendHostRequest",
       "hostFeatureRequest",
       "hostToolRequest",
+      "localHostRequest",
+      "hostRequest",
     ].some((name) => source.includes(name))
   )
     return [];
@@ -145,6 +159,8 @@ export function remoteRpcCallLiterals(source, filename) {
     ["sendHostRequest", 1],
     ["hostFeatureRequest", 2],
     ["hostToolRequest", 2],
+    ["localHostRequest", 0],
+    ["hostRequest", 0],
   ]);
   for (const statement of file.statements) {
     if (!ts.isImportDeclaration(statement)) continue;
@@ -156,7 +172,8 @@ export function remoteRpcCallLiterals(source, filename) {
     }
   }
   const add = (node) => {
-    const name = literal(node);
+    const name =
+      node && ts.isIdentifier(node) ? constants.get(node.text) : literal(node);
     if (name) methods.add(name);
   };
   function visit(node) {
@@ -185,4 +202,89 @@ export function remoteRpcCallLiterals(source, filename) {
   }
   visit(file);
   return [...methods];
+}
+
+/**
+ * Native command names a file sends through Tauri's `invoke` (also renamed, or destructured from
+ * a dynamic import of the module): the first argument when it is a string literal, or a
+ * conditional whose branches are. When that argument is a parameter of a named local function,
+ * the literals that function's calls pass in the same file count. Names built any other way
+ * are not seen.
+ */
+export function tauriInvokeCommands(source, filename) {
+  if (!source.includes("@tauri-apps/api/core")) return [];
+  const file = parse(source, filename);
+  const locals = new Set();
+  function bindings(node) {
+    if (
+      ts.isImportDeclaration(node) &&
+      ts.isStringLiteral(node.moduleSpecifier) &&
+      node.moduleSpecifier.text === "@tauri-apps/api/core" &&
+      node.importClause?.namedBindings &&
+      ts.isNamedImports(node.importClause.namedBindings)
+    )
+      for (const entry of node.importClause.namedBindings.elements)
+        if ((entry.propertyName ?? entry.name).text === "invoke") locals.add(entry.name.text);
+    if (
+      ts.isBindingElement(node) &&
+      ts.isIdentifier(node.name) &&
+      ts.isObjectBindingPattern(node.parent) &&
+      ((node.propertyName && ts.isIdentifier(node.propertyName)
+        ? node.propertyName.text
+        : node.name.text) === "invoke")
+    )
+      locals.add(node.name.text);
+    ts.forEachChild(node, bindings);
+  }
+  bindings(file);
+  if (!locals.size) return [];
+  const commands = new Set();
+  const add = (node) => {
+    if (!node) return;
+    if (ts.isStringLiteralLike(node)) commands.add(node.text);
+    else if (ts.isConditionalExpression(node)) {
+      add(node.whenTrue);
+      add(node.whenFalse);
+    } else if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node)) add(node.expression);
+  };
+  // A local wrapper such as `const request = (command) => invoke(command, ...)`: its calls name
+  // the commands.
+  const wrappers = new Map();
+  function wrapper(argument) {
+    for (let node = argument.parent; node; node = node.parent) {
+      if (!ts.isArrowFunction(node) && !ts.isFunctionExpression(node) && !ts.isFunctionDeclaration(node))
+        continue;
+      const index = node.parameters.findIndex(
+        (parameter) => ts.isIdentifier(parameter.name) && parameter.name.text === argument.text,
+      );
+      if (index < 0) continue;
+      const name = ts.isFunctionDeclaration(node)
+        ? node.name
+        : ts.isVariableDeclaration(node.parent)
+          ? node.parent.name
+          : undefined;
+      if (name && ts.isIdentifier(name)) wrappers.set(name.text, index);
+      return;
+    }
+  }
+  function visit(node) {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+      if (locals.has(node.expression.text)) {
+        const first = node.arguments[0];
+        if (first && ts.isIdentifier(first)) wrapper(first);
+        else add(first);
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(file);
+  function visitWrapped(node) {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+      const index = wrappers.get(node.expression.text);
+      if (index !== undefined) add(node.arguments[index]);
+    }
+    ts.forEachChild(node, visitWrapped);
+  }
+  if (wrappers.size) visitWrapped(file);
+  return [...commands];
 }

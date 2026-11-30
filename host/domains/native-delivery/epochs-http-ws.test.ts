@@ -331,74 +331,33 @@ it("holds one shared service prefix for unacknowledged and missing sequence hole
   expect(await receipts(f)).toBe(0);
 });
 
-it("enforces the principal v2 floor at actual direct, legacy and pre-staged helper owners while preserving old receipts", async () => {
-  const f = await fixture(evidenceId),
-    ws = await f.connect(),
-    format = formatter();
-  const oldJson = JSON.stringify(formatParams(f)),
-    old = deliveryIdentity(oldJson);
-  await f.callHttp("native.services.delivery.apply", {
-    ...old,
-    target: formatTarget,
-    paramsJson: oldJson,
-  });
-  const pending = await pendingFinish(f, ws),
-    finish = vi.spyOn(ConversationDesktopRelay.prototype, "finish");
-  // Staging predates the floor. Only the final actual owner may admit its effect.
-  const stagedFormat = await stage(ws, oldJson, formatTarget);
-  const stagedFinish = await stage(ws, JSON.stringify(pending.params), finishTarget);
-  const epoch = await ws.call("native.delivery.epochs.open", { openId: randomUUID() });
-  expect(
-    (
-      await ws.request("native.services.delivery.apply", {
-        ...deliveryIdentity(oldJson),
-        target: formatTarget,
-        paramsJson: oldJson,
-      })
-    ).error,
-  ).toBeDefined();
-  expect(await ws.call("native.buffers.update", report())).toEqual({ acknowledged: true });
-  expect((await ws.request(formatTarget, formatParams(f))).error).toBeDefined();
-  expect((await f.http("workspace.run", formatParams(f))).error).toBeDefined();
-  expect((await ws.request(finishTarget, pending.params)).error).toBeDefined();
-  expect((await f.http("conversation.desktop.finish", pending.params)).error).toBeDefined();
-  for (const commit of [stagedFormat, stagedFinish])
-    expect(await commit()).toMatchObject({ state: "failed", outcome: { delivery: "unknown" } });
-  expect(format).toHaveBeenCalledTimes(1);
-  expect(finish).not.toHaveBeenCalled();
-  expect(
-    await ws.call("native.services.delivery.status", { ...old, target: formatTarget }),
-  ).toMatchObject({ state: "recorded", result: formatted });
-  expect(await f.callHttp("native.services.delivery.ack", formatAck(old))).toMatchObject({
-    state: "retired",
-  });
-  expect(
-    await ws.call("native.services.delivery.apply", {
-      ...old,
-      target: formatTarget,
-      paramsJson: oldJson,
-    }),
-  ).toMatchObject({ state: "retired" });
-  // A fresh v2 winner carries its private matching effect admission through staging.
-  const first = identity(epoch, 1, oldJson);
-  expect(await (await stage(ws, oldJson, formatTarget, first))()).toMatchObject({
-    state: "completed",
-    result: { ...first, target: formatTarget, state: "recorded", result: formatted },
-  });
-  const finishJson = JSON.stringify(pending.params),
-    second = identity(epoch, 2, finishJson);
-  expect(
-    await f.callHttp("native.services.delivery.apply", {
-      ...second,
-      target: finishTarget,
-      paramsJson: finishJson,
-    }),
-  ).toMatchObject({ state: "recorded", result: { accepted: true } });
-  expect(await pending.waiting).toEqual(pending.params.result);
-  expect(format).toHaveBeenCalledTimes(2);
-  expect(finish).toHaveBeenCalledTimes(1);
-  expect(await receipts(f)).toBe(3);
-});
+// The desktop keeps no delivery journal any more, so its replies carry no delivery identity. A
+// profile an older desktop enrolled in v2 refused every one of them, and each call that waited
+// for a desktop reply ran into its 30 s deadline.
+it.each(["direct", "staged"] as const)(
+  "accepts %s desktop replies without a delivery identity from a profile enrolled in v2",
+  async (path) => {
+    const f = await fixture(evidenceId),
+      ws = await f.connect(),
+      format = formatter();
+    await ws.call("native.delivery.epochs.open", { openId: randomUUID() });
+    const pending = await pendingFinish(f, ws);
+    if (path === "direct") {
+      expect(await ws.call(finishTarget, pending.params)).toEqual({ accepted: true });
+      expect(await ws.call(formatTarget, formatParams(f))).toEqual(formatted);
+    } else {
+      expect(
+        await (await stage(ws, JSON.stringify(pending.params), finishTarget))(),
+      ).toMatchObject({ state: "completed", result: { accepted: true } });
+      expect(
+        await (await stage(ws, JSON.stringify(formatParams(f)), formatTarget))(),
+      ).toMatchObject({ state: "completed", result: formatted });
+    }
+    expect(await pending.waiting).toEqual(pending.params.result);
+    expect(format).toHaveBeenCalledTimes(1);
+    expect(await receipts(f)).toBe(0);
+  },
+);
 
 it("keeps a real committed floor after a lost HTTP compaction acknowledgement and never repeats the effect", async () => {
   const f = await fixture(evidenceId),

@@ -6,7 +6,6 @@ import { SessionPane, type SessionPaneProps } from "../../../src/features/sessio
 import { setNotesPanelOpen } from "../../../src/features/notes/notesPanel";
 import { ContextMeter } from "../../../src/features/sessions/ui/ContextMeter";
 import { hydrateComposerDrafts } from "../../../src/features/sessions/data/composerDraftStore";
-import { hydrateHostSessionBindings } from "../../../src/features/connections/public/sessionExecutionBinding";
 import { ModelSourceContext } from "../../../src/features/sessions/ui/modelSource";
 import { newSession, type Block, type Session } from "../../../src/features/sessions/model/session";
 import {
@@ -423,10 +422,7 @@ Object.assign(window, {
     convertFileSrc: (path: string) => path,
   },
 });
-void Promise.all([
-  languageReady,
-  hydrateHostSessionBindings().then(() => hydrateComposerDrafts()),
-]).then(() => {
+void Promise.all([languageReady, hydrateComposerDrafts()]).then(() => {
   seedComposer();
   if (params.has("notes")) setNotesPanelOpen(true);
   return createRoot(document.getElementById("root")!).render(

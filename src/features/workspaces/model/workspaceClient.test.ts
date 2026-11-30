@@ -1,5 +1,6 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
+import { settleEditorDrafts } from "../../source-control/public/worktrees";
 import { hostProjectFor } from "../../automations/model/hostAutomationClient";
 import { machineCapabilities } from "../../automations/model/machineSnapshot";
 import { remoteRequest } from "../../connections/model/connections";
@@ -19,6 +20,7 @@ vi.mock("../../automations/model/hostAutomationClient", () => ({
 }));
 vi.mock("../../automations/model/machineSnapshot", () => ({ machineCapabilities: vi.fn() }));
 vi.mock("../../connections/model/connections", () => ({ remoteRequest: vi.fn() }));
+vi.mock("../../source-control/public/worktrees", () => ({ settleEditorDrafts: vi.fn() }));
 const local = { id: "local-machine", environmentId: "env-local" };
 const remote = { id: "remote-machine", environmentId: "env-remote" };
 beforeEach(() => {
@@ -109,47 +111,100 @@ it("checks the execution machine capability before attempting creation", async (
   expect(remoteRequest).not.toHaveBeenCalled();
 });
 
-it("routes local managed cleanup through native activity checks and the same Host owner plan", async () => {
-  vi.mocked(machineCapabilities).mockResolvedValue(["workspaces.lifecycle.v1"]);
-  vi.mocked(invoke).mockImplementation(async (command) => {
-    if (command === "local_host_connect") return { ...local, localHost: true };
-    if (command === "managed_worktree_removal_plan") return { token: "native-reviewed-plan" };
-    if (command === "managed_worktree_removal_apply") throw new Error("Removal outcome unknown");
-    throw new Error(`Unexpected command ${command}`);
+describe("local managed cleanup", () => {
+  const plan = {
+    token: "reviewed-plan",
+    workspaceId: "owned",
+    expectedRevision: 4,
+    path: "/worktrees/owned",
+    branchRef: "refs/heads/by/owned",
+  };
+  const apply = {
+    workspaceId: "owned",
+    expectedRevision: 4,
+    planToken: "reviewed-plan",
+    idempotencyKey: "remove-once",
+  };
+  const receipt = { workspaceId: "owned", retainedBranchRef: plan.branchRef };
+  let terminalCheck: (path: string) => void;
+  beforeEach(() => {
+    terminalCheck = () => undefined;
+    vi.mocked(machineCapabilities).mockResolvedValue(["workspaces.lifecycle.v1"]);
+    vi.mocked(invoke).mockImplementation(async (command, args) => {
+      if (command === "local_host_connect") return { ...local, localHost: true };
+      if (command === "desktop_worktree_terminal_check")
+        return terminalCheck((args as { path: string }).path);
+      throw new Error(`Unexpected command ${command}`);
+    });
+    vi.mocked(settleEditorDrafts).mockResolvedValue(undefined);
   });
-  await expect(
+  const preview = () =>
     workspaceRequest(
       "workspaces.cleanup.plan",
       { workspaceId: "owned", expectedRevision: 4 },
       { cwd: "/repo" },
-    ),
-  ).resolves.toEqual({ token: "native-reviewed-plan" });
-  await expect(
-    workspaceRequest(
+    );
+  const applyPlan = () => workspaceRequest("workspaces.cleanup.apply", apply, { cwd: "/repo" });
+
+  it("sends the Host's own plan and apply after the desktop checks, and no removed native command", async () => {
+    vi.mocked(remoteRequest).mockResolvedValueOnce(plan).mockResolvedValueOnce(receipt);
+    await expect(preview()).resolves.toEqual(plan);
+    await expect(applyPlan()).resolves.toEqual(receipt);
+    expect(vi.mocked(remoteRequest).mock.calls.map(([, method]) => method)).toEqual([
+      "workspaces.cleanup.plan",
       "workspaces.cleanup.apply",
-      {
-        workspaceId: "owned",
-        expectedRevision: 4,
-        planToken: "native-reviewed-plan",
-        idempotencyKey: "remove-once",
-      },
-      { cwd: "/repo" },
-    ),
-  ).rejects.toThrow("Removal outcome unknown");
-  expect(invoke).toHaveBeenCalledWith("managed_worktree_removal_apply", {
-    request: {
-      workspaceId: "owned",
-      expectedRevision: 4,
-      planToken: "native-reviewed-plan",
-      idempotencyKey: "remove-once",
-    },
+    ]);
+    // Pending editor text goes to the Host first, before each of the two requests.
+    expect(settleEditorDrafts).toHaveBeenCalledTimes(2);
+    expect(
+      vi.mocked(invoke).mock.calls.filter(([command]) => command === "desktop_worktree_terminal_check"),
+    ).toEqual([
+      ["desktop_worktree_terminal_check", { path: plan.path }],
+      ["desktop_worktree_terminal_check", { path: plan.path }],
+    ]);
   });
-  expect(
-    vi
-      .mocked(invoke)
-      .mock.calls.filter(([command]) => command === "managed_worktree_removal_apply"),
-  ).toHaveLength(1);
-  expect(remoteRequest).not.toHaveBeenCalled();
+
+  it("refuses at preview while a desktop terminal is open in the folder", async () => {
+    terminalCheck = () => {
+      throw new Error("Close the terminals using this worktree first.");
+    };
+    vi.mocked(remoteRequest).mockResolvedValueOnce(plan);
+    await expect(preview()).rejects.toThrow("Close the terminals");
+    vi.mocked(remoteRequest).mockClear();
+    // No preview was kept, so the apply cannot reach the Host either.
+    await expect(applyPlan()).rejects.toThrow("preview expired");
+    expect(remoteRequest).not.toHaveBeenCalled();
+  });
+
+  it("refuses the apply when a terminal was opened after the preview", async () => {
+    vi.mocked(remoteRequest).mockResolvedValueOnce(plan);
+    await preview();
+    vi.mocked(remoteRequest).mockClear();
+    terminalCheck = () => {
+      throw new Error("Close the terminals using this worktree first.");
+    };
+    await expect(applyPlan()).rejects.toThrow("Close the terminals");
+    expect(remoteRequest).not.toHaveBeenCalled();
+  });
+
+  it("stops before any request when pending editor text cannot be handed to the Host", async () => {
+    vi.mocked(settleEditorDrafts).mockRejectedValue(new Error("flush failed"));
+    await expect(preview()).rejects.toThrow("flush failed");
+    expect(remoteRequest).not.toHaveBeenCalled();
+  });
+
+  it("rejects a plan for another workspace or revision", async () => {
+    vi.mocked(remoteRequest).mockResolvedValueOnce({ ...plan, expectedRevision: 5 });
+    await expect(preview()).rejects.toThrow("preview again");
+  });
+
+  it("rejects a receipt that retained another branch", async () => {
+    vi.mocked(remoteRequest)
+      .mockResolvedValueOnce(plan)
+      .mockResolvedValueOnce({ ...receipt, retainedBranchRef: "refs/heads/other" });
+    await preview();
+    await expect(applyPlan()).rejects.toThrow("different cleanup receipt");
+  });
 });
 
 it("keeps remote cleanup on its owning machine without a local native removal", async () => {
@@ -167,8 +222,11 @@ it("keeps remote cleanup on its owning machine without a local native removal", 
     true,
   );
   expect(
-    vi.mocked(invoke).mock.calls.some(([command]) => command === "managed_worktree_removal_plan"),
+    vi
+      .mocked(invoke)
+      .mock.calls.some(([command]) => command === "desktop_worktree_terminal_check"),
   ).toBe(false);
+  expect(settleEditorDrafts).not.toHaveBeenCalled();
 });
 
 it("requires publication support for publish reviews and never retries an uncertain write", async () => {

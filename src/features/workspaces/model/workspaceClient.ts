@@ -170,26 +170,68 @@ export async function workspaceRequest<K extends WorkspaceRpcMethod>(
     input = { ...input, projectId: project.id };
   }
   if ("environmentId" in input) input.environmentId = machine.environmentId;
+  const send = () =>
+    context.environmentId
+      ? remoteRequest<WorkspaceRpcResults[K]>(
+          machine.id,
+          method,
+          input,
+          false,
+          true,
+          context.environmentId,
+        )
+      : remoteRequest<WorkspaceRpcResults[K]>(machine.id, method, input, false, true);
   if (
     machine.localHost &&
     (method === "workspaces.cleanup.plan" || method === "workspaces.cleanup.apply")
   )
-    return invoke<WorkspaceRpcResults[K]>(
-      method === "workspaces.cleanup.plan"
-        ? "managed_worktree_removal_plan"
-        : "managed_worktree_removal_apply",
-      { request: input },
-    );
-  return context.environmentId
-    ? remoteRequest<WorkspaceRpcResults[K]>(
-        machine.id,
-        method,
-        input,
-        false,
-        true,
-        context.environmentId,
-      )
-    : remoteRequest<WorkspaceRpcResults[K]>(machine.id, method, input, false, true);
+    return guardedLocalCleanup(method, input, send);
+  return send();
+}
+
+/** What a local cleanup preview promised, by plan token, for the checks before its apply. */
+const localCleanupPlans = new Map<string, { path: string; branchRef: string }>();
+
+/**
+ * This computer's Host removes the folder, but unsaved editor text and terminals live in this
+ * desktop. Pending edits go to the Host first (it refuses while it holds unsaved text), and the
+ * native layer refuses while a terminal here runs in the folder, at preview and again before the
+ * apply. The Host re-checks terminals under its removal lease.
+ */
+// shortcut: previews are remembered in this window only; applying from another window or after a
+// restart asks for a new preview. Upgrade if cleanup must continue across windows.
+async function guardedLocalCleanup<T>(
+  method: "workspaces.cleanup.plan" | "workspaces.cleanup.apply",
+  input: Record<string, unknown>,
+  send: () => Promise<T>,
+): Promise<T> {
+  const { settleEditorDrafts } = await import("../../source-control/public/worktrees");
+  await settleEditorDrafts();
+  if (method === "workspaces.cleanup.plan") {
+    const plan = await send();
+    const { token, path, branchRef, workspaceId, expectedRevision } = plan as {
+      token?: unknown;
+      path?: unknown;
+      branchRef?: unknown;
+      workspaceId?: unknown;
+      expectedRevision?: unknown;
+    };
+    if (typeof token !== "string" || typeof path !== "string" || typeof branchRef !== "string")
+      throw new Error("The Host returned no cleanup preview.");
+    if (workspaceId !== input.workspaceId || expectedRevision !== input.expectedRevision)
+      throw new Error("Workspace cleanup identity or revision changed; preview again");
+    await invoke("desktop_worktree_terminal_check", { path });
+    localCleanupPlans.set(token, { path, branchRef });
+    return plan;
+  }
+  const planned = localCleanupPlans.get(String(input.planToken));
+  if (!planned) throw new Error(t("This preview expired. Close it and open it again."));
+  await invoke("desktop_worktree_terminal_check", { path: planned.path });
+  const receipt = (await send()) as { workspaceId?: unknown; retainedBranchRef?: unknown };
+  if (receipt.workspaceId !== input.workspaceId || receipt.retainedBranchRef !== planned.branchRef)
+    throw new Error("Host returned a different cleanup receipt; reconnect and inspect status");
+  localCleanupPlans.delete(String(input.planToken));
+  return receipt as T;
 }
 
 export function workspaceOperationKey() {
