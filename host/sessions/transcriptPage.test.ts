@@ -485,3 +485,22 @@ describe("digests", () => {
     expect(conversationHead(blocks)).toEqual(conversationHead(value.session.blocks));
   });
 });
+
+it("does not mark a block as cut for a field that is only undefined", () => {
+  // JSON leaves such a field out, so nothing is missing from the preview.
+  const block = {
+    id: "steer",
+    role: "user",
+    text: "short",
+    attachments: [],
+    draft: undefined,
+    followUpDelivery: undefined,
+    tool: { callId: "call", data: undefined, detail: undefined },
+  } as unknown as Block;
+  const preview = previewBlock(block, 4);
+  expect(preview.remoteContent).toBeUndefined();
+  expect(JSON.parse(JSON.stringify(preview))).toEqual(JSON.parse(JSON.stringify(block)));
+  // A value that really is left out still marks the block.
+  const image = { ...block, tool: { callId: "call", data: "bytes" } } as unknown as Block;
+  expect(previewBlock(image, 4).remoteContent).toBeDefined();
+});
