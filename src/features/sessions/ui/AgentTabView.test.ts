@@ -140,6 +140,7 @@ it.each(["worker", "main"])("offers the correct selection actions in %s chat", a
             body: "Keep this sentence",
             sourceSessionId: session.id,
           }),
+          expectedUpdatedAt: 0,
         },
         true,
       );
@@ -224,6 +225,7 @@ it("saves worker prompts and responses with their source session and project", a
             sourceSessionId: session.id,
             sourceCwd: session.cwd,
           }),
+          expectedUpdatedAt: 0,
         },
         true,
       );
