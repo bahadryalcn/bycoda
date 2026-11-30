@@ -348,9 +348,9 @@ describe("note refusals over the Host WebSocket dispatcher", () => {
     notes.delete = async () => {
       throw new Error("private database detail");
     };
-    const error = await dispatch
+    const error = (await dispatch
       .dispatch("notes.delete", { id: "a", expectedUpdatedAt: created.updatedAt }, context)
-      .catch((cause: unknown) => cause);
+      .catch((cause: unknown) => cause)) as Error & { details?: unknown };
     expect(error).toMatchObject({ details: { delivery: "unknown", category: "unavailable" } });
     expect(JSON.stringify(error.details)).not.toContain("private");
     expect(error.message).not.toContain("private");
