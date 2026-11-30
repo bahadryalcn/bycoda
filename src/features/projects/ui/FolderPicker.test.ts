@@ -341,6 +341,61 @@ describe("project folder browser", () => {
     expect(onPick).toHaveBeenCalledWith(["D:/Work"]);
   });
 
+  // A path typed into the field but not submitted with Enter must never be replaced by the folder
+  // that happens to be listed (the home folder on first open): Add takes what the user typed.
+  it("adds the typed path, not the listed folder, when Add is used without pressing Enter", async () => {
+    await render();
+    type("Folder path", "C:/Users/me/Projects");
+    await click("Add");
+    expect(onPick).toHaveBeenCalledTimes(1);
+    expect(onPick).toHaveBeenCalledWith(["C:/Users/me/Projects"]);
+  });
+
+  it("adds the typed path on Mod+Enter and expands a leading ~", async () => {
+    await render();
+    type("Folder path", "~/Projects");
+    await act(async () =>
+      container
+        .querySelector('[aria-label="Folder path"]')!
+        .dispatchEvent(
+          new KeyboardEvent("keydown", { bubbles: true, key: "Enter", ctrlKey: true }),
+        ),
+    );
+    expect(onPick).toHaveBeenCalledWith(["C:/Users/me/Projects"]);
+  });
+
+  it("opens a typed path that cannot be listed for review instead of adding any folder", async () => {
+    await render();
+    fs.listDir.mockImplementation(async (path) => {
+      if (path === "C:/Users/me/Missing") throw new Error("No such folder");
+      return path === "C:/Users/me" ? folders : [];
+    });
+    type("Folder path", "C:/Users/me/Missing");
+    await click("Add");
+    expect(onPick).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("No such folder");
+    expect(isBlocked(button("Add"))).toBe(true);
+  });
+
+  it("keeps the chosen folders when a typed path is added", async () => {
+    await render(true);
+    await act(async () =>
+      option("Notes").querySelector<HTMLElement>("[data-folder-toggle]")!.click(),
+    );
+    type("Folder path", "C:/Users/me/Projects");
+    await click("Add (1)");
+    expect(onPick).toHaveBeenCalledWith(["C:/Users/me/Notes", "C:/Users/me/Projects"]);
+  });
+
+  it("adds the listed folder when the typed text only repeats it", async () => {
+    await render();
+    type("Folder path", "C:/Users/me/");
+    fs.listDir.mockClear();
+    await click("Add");
+    expect(fs.listDir).not.toHaveBeenCalled();
+    expect(onPick).toHaveBeenCalledWith(["C:/Users/me"]);
+  });
+
   it("cleans up an imperative picker and resolves cancellation", async () => {
     let result!: Promise<string[]>;
     const before = document.body.children.length;

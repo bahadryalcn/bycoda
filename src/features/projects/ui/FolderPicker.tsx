@@ -187,16 +187,41 @@ export function FolderPicker({ title, multiple, onPick, onClose }: Props) {
     );
   }
 
-  function pick() {
-    if (busy || loading || !directory || loadFailed) return;
-    onPick(selected.length ? selected : [directory]);
-  }
-
   async function run(action: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
     setError(undefined);
     await settleAction(action, mounted, setError, setBusy);
+  }
+
+  /** The path field's text as a folder path (`~` expanded), or "" when it is empty. */
+  function typedPath() {
+    const path = slash(pathInput.trim());
+    if (path === "~") return home;
+    return path.startsWith("~/") ? `${home}/${path.slice(2)}` : path;
+  }
+
+  function pick() {
+    if (busy || loading || !directory || loadFailed) return;
+    const typed = typedPath();
+    // Typed text that was not submitted with Enter is the user's choice, not the folder that
+    // happens to be listed. It is checked first; a path that cannot be listed opens as an error.
+    if (typed && pathKey(typed) !== pathKey(directory)) {
+      void run(async () => {
+        try {
+          await listDir(typed);
+        } catch {
+          if (!mounted.current) return;
+          navigate(typed);
+          setRevision((value) => value + 1);
+          return;
+        }
+        if (!mounted.current) return;
+        onPick([...selected.filter((path) => pathKey(path) !== pathKey(typed)), typed]);
+      });
+      return;
+    }
+    onPick(selected.length ? selected : [directory]);
   }
 
   async function createFolder() {
@@ -315,9 +340,7 @@ export function FolderPicker({ title, multiple, onPick, onClose }: Props) {
               className="min-w-0 flex-1"
               onSubmit={(event) => {
                 event.preventDefault();
-                let path = slash(pathInput.trim());
-                if (path === "~") path = home;
-                else if (path.startsWith("~/")) path = `${home}/${path.slice(2)}`;
+                const path = typedPath();
                 if (path) {
                   navigate(path);
                   setRevision((value) => value + 1);
