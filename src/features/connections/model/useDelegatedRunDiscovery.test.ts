@@ -220,3 +220,39 @@ it("lists delegated runs with the last etag so an unchanged project costs the Ho
   });
   expect(await listDelegatedRunSummaries("m", "p", "parent")).toEqual([]);
 });
+
+it("does not poll a conversation the Host has not created, and starts once it is", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const owner = (created: boolean) =>
+    ({
+      id: "p",
+      cwd: "/p",
+      modelSettings: {},
+      hostBinding: {
+        kind: "local-host",
+        machineId: "m",
+        environmentId: "e",
+        projectId: "project",
+        sessionId: "p",
+        authorityGeneration: null,
+        created,
+      },
+    }) as unknown as Session;
+  resetSessionsStore([owner(false)]);
+  discover.mockClear();
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(Probe, { id: "p" })));
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(discover).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    await act(async () => setSessions([owner(true)]));
+    expect(discover).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => root.unmount());
+    resetSessionsStore([]);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});

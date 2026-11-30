@@ -4,6 +4,7 @@ import type { HostSession, HostSessionSummary, RemoteMachine } from "./protocol"
 import { hostSessionCopy } from "./hostSessionCopy";
 import { sameProjectPath } from "../../projects/public/recents";
 import { isLocalSyncMachine } from "./localSync";
+import { sameLocalHostFolder } from "./localHostState";
 import { hostSessionBinding, saveHostSessionBinding } from "./sessionExecutionBinding";
 import { remoteSessionFor, remoteShellBoundTo, rememberRemoteSession } from "./connections";
 
@@ -30,17 +31,23 @@ export async function discoverDelegatedRuns(
   nestedListed: Map<string, number> = new Map(),
 ): Promise<Session[]> {
   const binding = hostSessionBinding(parent);
+  // A conversation the Host has never created cannot have subagents: no request, no error.
+  if (binding?.created === false) return [];
   const hostParentId = binding?.sessionId ?? remoteSessionFor(parent.id) ?? parent.id;
-  const { machine, projectId } = await port.host(parent.cwd);
+  const { machine, projectId: folderProjectId } = await port.host(parent.cwd);
   if (
     binding &&
     (machine.environmentId !== binding.environmentId ||
       machine.id !== binding.machineId ||
-      projectId !== binding.projectId)
+      // The session may live under another row of the same folder; any other project is a change.
+      (folderProjectId !== binding.projectId &&
+        !(isLocalSyncMachine(machine) && sameLocalHostFolder(binding.projectId, folderProjectId))))
   )
     throw new Error(
       "The parent conversation's Host changed. Reconnect before loading its subagents.",
     );
+  // Children live under the parent's own project, not the folder's first row.
+  const projectId = binding?.projectId ?? folderProjectId;
   const children: Session[] = [];
   const nested: { id: string; revision: number; running: boolean }[] = [];
   const adopt = async (ownerId: string): Promise<boolean> => {

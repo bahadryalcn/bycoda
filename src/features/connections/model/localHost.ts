@@ -9,6 +9,7 @@ import {
   localHostProject,
   localHostProjectKey,
   pruneLocalHostSessions,
+  replaceLocalHostProjects,
   setLocalHostMachine,
   setLocalHostProject,
   setLocalHostProjectSessions,
@@ -102,10 +103,10 @@ export function refreshLocalHostSessions(): Promise<void> {
       false,
       host.environmentId,
     );
-    let dirty = false;
+    // One whole-list replace: the folder's first row wins in the Host's order, never the last.
+    let dirty = replaceLocalHostProjects(projects);
     await Promise.all(
       projects.map(async (project) => {
-        if (setLocalHostProject(project)) dirty = true;
         const known = etags.get(project.id);
         const reply = await remoteRequest<SessionListReply>(
           host.machineId,
