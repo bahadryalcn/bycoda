@@ -2421,7 +2421,8 @@ export class HostEngine {
 
   /**
    * `ownerClient` is set only by the command service, for a command an owner's client sent. Never
-   * read from the command itself: a steer that no owner's client sent is run-only.
+   * read from the command itself: a steer that no owner's client sent is run-only, and a Stop
+   * for a run that already ended is refused instead of answered.
    * `early` is set only by this method, for the create inside a create with its first turn.
    */
   async command(
@@ -3171,10 +3172,11 @@ export class HostEngine {
               // An owner's steer whose turn ended or is ending: it is queued as an ordinary row.
               let late = false;
               if (value.runId !== command.runId || value.status !== "running") {
-                if (command.type === "cancel") {
-                  // The run this Stop names has ended (or a newer one replaced it): a definite
-                  // answer, not an unknown outcome. There is nothing to stop and the newer run
-                  // is never touched. The session is not rewritten, so it keeps its place.
+                if (command.type === "cancel" && options.ownerClient) {
+                  // The run this owner's Stop names has ended (or a newer one replaced it): a
+                  // definite answer, not an unknown outcome. There is nothing to stop and the
+                  // newer run is never touched. The session is not rewritten, so it keeps its
+                  // place. Other callers are refused below: they would report it as stopped.
                   const result = {
                     commandId: command.commandId,
                     sessionId: value.session.id,
