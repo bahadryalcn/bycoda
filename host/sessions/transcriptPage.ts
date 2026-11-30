@@ -106,6 +106,8 @@ function buildBlockPreview(block: Block): {
     remaining -= 2;
     const result: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value)) {
+      // JSON has no such field, so leaving it out loses nothing.
+      if (item === undefined) continue;
       if (["data", "previewUrl", "loadPreview"].includes(key)) {
         omitted = true;
         continue;

@@ -186,8 +186,12 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
         command.type,
       );
       const claim = changesQueue ? (await ports.queue.reapStale(sessionId)).claim : undefined;
+      // A new steer only adds its own row behind the others, so a claim on another row never
+      // holds it. The Host itself holds one for as long as it writes the steer before it.
+      const addsSteer = command.type === "steer" && !queued;
       if (
         claim &&
+        !addsSteer &&
         !(
           queued?.claimToken &&
           claim.token === queued.claimToken &&
