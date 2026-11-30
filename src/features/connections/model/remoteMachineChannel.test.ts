@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
 import { notifyRemoteRecovered } from "./remoteHealth";
-import { bindMachineEnvironment } from "./remoteLifecycle";
+import { bindMachineEnvironment, invalidateConnection } from "./remoteLifecycle";
 import { cachedRemoteCapabilities, remoteRequest } from "./connections";
 import {
   MachineChannelStreamError,
@@ -606,8 +606,66 @@ function nativeFixture(machineId: string) {
       },
     } as ManagedHostEvent);
   };
-  return { port, emit, calls, stopListening };
+  const block = () =>
+    listener?.({
+      kind: "state",
+      environmentId,
+      generation: 2,
+      phase: "blocked",
+      category: "schema",
+    } as ManagedHostEvent);
+  return { port, emit, calls, stopListening, block };
 }
+
+it("keeps a ready WebSocket route open when a recovery event arrives", async () => {
+  const { port, calls } = nativeFixture("ws-ready");
+  const stop = subscribeRemoteMachineChannel(
+    "ws-ready",
+    { projects: [{ projectId: "p" }] },
+    vi.fn(),
+  );
+  await flushNative();
+  expect(createTauriHostConnection).toHaveBeenCalledTimes(1);
+  expect(calls("subscriptions.open")).toHaveLength(1);
+  notifyRemoteRecovered("env-ws-ready");
+  await flushNative();
+  expect(port.detach).not.toHaveBeenCalled();
+  expect(createTauriHostConnection).toHaveBeenCalledTimes(1);
+  expect(calls("subscriptions.open")).toHaveLength(1);
+  stop();
+});
+
+it("closes and reopens a blocked WebSocket route when the machine recovers", async () => {
+  const { port, block } = nativeFixture("ws-stale");
+  const stop = subscribeRemoteMachineChannel(
+    "ws-stale",
+    { projects: [{ projectId: "p" }] },
+    vi.fn(),
+  );
+  await flushNative();
+  block();
+  await flushNative();
+  notifyRemoteRecovered("env-ws-stale");
+  await flushNative();
+  expect(port.detach).toHaveBeenCalled();
+  expect(createTauriHostConnection).toHaveBeenCalledTimes(2);
+  stop();
+});
+
+it("closes a route when its access changed, even while it is ready", async () => {
+  const { port } = nativeFixture("ws-access");
+  const stop = subscribeRemoteMachineChannel(
+    "ws-access",
+    { projects: [{ projectId: "p" }] },
+    vi.fn(),
+  );
+  await flushNative();
+  invalidateConnection("env-ws-access");
+  await flushNative();
+  expect(port.detach).toHaveBeenCalled();
+  expect(createTauriHostConnection).toHaveBeenCalledTimes(2);
+  stop();
+});
 
 it("shares a capability-gated project stream and ACKs only after every listener commits", async () => {
   const { port, emit, calls, stopListening } = nativeFixture("ws-project");

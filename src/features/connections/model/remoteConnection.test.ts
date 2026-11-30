@@ -413,3 +413,31 @@ describe("indicators", () => {
     expect(blocksSending("connecting")).toBe(false);
   });
 });
+
+describe("a result the app refused (RPC_WS_RESULT)", () => {
+  const refused = Object.assign(new Error("RPC_WS_RESULT: Host result does not match"), {
+    code: "RPC_WS_RESULT",
+  });
+
+  it("is an answer from the machine, never a blocked or unreachable connection", () => {
+    expect(connectionOutcome(refused)).toEqual({ status: "connected" });
+    const connected = { status: "connected", lastSeen: 10 } as const;
+    const next = reduceConnection(connected, { type: "failure", error: refused, at: 20 });
+    expect(next.status).toBe("connected");
+    expect(blocksSending(next.status)).toBe(false);
+  });
+
+  it("does not lift a connection that is really blocked", () => {
+    const blocked = { status: "connection-blocked", error: "TLS", lastSeen: 10 } as const;
+    expect(reduceConnection(blocked, { type: "failure", error: refused, at: 20 })).toBe(blocked);
+  });
+
+  it("gives no status for a request this computer refused before sending it", () => {
+    const local = Object.assign(new Error("RPC_WS_VALIDATION: Host request does not match"), {
+      code: "RPC_WS_VALIDATION",
+    });
+    expect(connectionOutcome(local)).toEqual({});
+    const down = { status: "unreachable", error: "down", lastSeen: 10 } as const;
+    expect(reduceConnection(down, { type: "failure", error: local, at: 20 })).toBe(down);
+  });
+});

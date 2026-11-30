@@ -116,6 +116,9 @@ export function classifyRemoteError(error: unknown): RemoteFailure {
     return { kind: "disabled", message };
   if (code === "RPC_WS_IDENTITY") return { kind: "identity", message };
   if (code === "RPC_WS_UNSUPPORTED") return { kind: "outdated", message };
+  // The Host answered and the lane stays open; only this one result was refused, and asking
+  // again returns the same reply. It is a failed request, never a lost connection.
+  if (code === "RPC_WS_RESULT") return { kind: "other", message };
   if (
     code &&
     [
@@ -240,6 +243,12 @@ function localizeRemoteMessage(message: string): string {
   return known[text] ?? message;
 }
 
+/** This computer refused the request before sending it (it did not match its contract), so the
+ * machine neither answered nor failed to. Such a refusal is no proof of a connection either way. */
+export function isLocalRefusal(error: unknown): boolean {
+  return nativeConnectionFailureCode(error) === "RPC_WS_VALIDATION";
+}
+
 /** The machine itself cannot be asked right now, as opposed to one command failing. */
 export const isConnectionFailure = (failure: RemoteFailure) =>
   failure.kind === "unreachable" || failure.kind === "outdated" || failure.kind === "identity";
@@ -286,6 +295,10 @@ export function presentRemoteError(
 ): string | undefined {
   if (classifyRemoteError(error).kind === "disabled")
     return t("This machine is turned off. Turn it on in Machines settings.");
+  if (nativeConnectionFailureCode(error) === "RPC_WS_RESULT")
+    return t(
+      "This machine’s Host sent a reply this app can’t read, so this request failed. The connection is fine. Update the Host on that machine.",
+    );
   if (!isTransientTransportError(error))
     // An error with no text still needs a visible message.
     return (

@@ -6,7 +6,12 @@ import {
   ROUTE_REJECTED,
   sanitizeConnectionError,
 } from "./connectionReason";
-import { classifyRemoteError, nativeConnectionFailureCode, remoteErrorText } from "./remoteFailure";
+import {
+  classifyRemoteError,
+  isLocalRefusal,
+  nativeConnectionFailureCode,
+  remoteErrorText,
+} from "./remoteFailure";
 import { classifySshFailure, parseSshStartFailure } from "./sshFailure";
 
 /** What this computer last learned about one remote machine, from the outcome
@@ -69,7 +74,7 @@ export function isPairingRefused(state: RemoteConnectionState): boolean {
 
 /** Which status a failed request means. `connected` when the machine itself
  * answered, even if with an error of its own. `status` is undefined for a
- * timeout, a bad answer or a request refused because the machine is turned off here,
+ * timeout, a bad answer, a request this computer refused before sending it or one refused because the machine is turned off here,
  * which say nothing about the machine's state. `specific`
  * is false for the bare "did not answer" that every failed request ends in, which
  * must not replace a more precise reason that is already known. */
@@ -78,6 +83,8 @@ export function connectionOutcome(error: unknown): {
   error?: string;
   specific?: boolean;
 } {
+  // This computer refused the request before sending it: the machine was not asked at all.
+  if (isLocalRefusal(error)) return {};
   if (
     ["RPC_WS_BLOCKED", "RPC_WS_SCHEMA", "RPC_WS_TLS"].includes(
       nativeConnectionFailureCode(error) ?? "",

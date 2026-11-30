@@ -11928,6 +11928,7 @@
   "Update bycoda Host in Machines settings before controlling this desktop turn.": "Aktualisieren Sie bycoda Host in den Rechner-Einstellungen, bevor Sie diesen Desktop-Schritt steuern.",
   "This folder is no longer a registered workspace on this machine. Reopen its project or worktree, then start again.": "Dieser Ordner ist auf diesem Rechner kein registrierter Arbeitsbereich mehr. Öffnen Sie sein Projekt oder seinen Worktree erneut und starten Sie dann neu.",
   "This isn’t available for projects on another machine yet.": "Für Projekte auf einem anderen Rechner ist das noch nicht verfügbar.",
+  "This machine’s Host sent a reply this app can’t read, so this request failed. The connection is fine. Update the Host on that machine.": "Der Host dieses Rechners hat eine Antwort gesendet, die diese App nicht lesen kann, daher ist diese Anfrage fehlgeschlagen. Die Verbindung ist in Ordnung. Aktualisiere den Host auf diesem Rechner.",
   "{p0}'s {p1} Host needs updating to list skills. Update it in Machines settings.": "Der {p1} Host auf {p0} muss aktualisiert werden, um Skills aufzulisten. Aktualisieren Sie ihn in den Rechner-Einstellungen.",
   "Couldn't reach {p0}.": "{p0} war nicht erreichbar.",
   "Search connections": "Verbindungen durchsuchen",

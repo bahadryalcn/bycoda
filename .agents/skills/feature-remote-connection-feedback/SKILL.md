@@ -61,6 +61,8 @@ features own their mutations, retained data, drafts and uncertain outcomes.
   focusing it dials at once.
 - The owner-activity report (`model/ownerActivity.ts`) reaches only connected, enabled
   machines; it never dials a down or off one and is sent again on the next tick after reconnect.
+- `RPC_WS_RESULT` (a refused Host result) fails one request: no outage, block or route
+  close. `RPC_WS_SCHEMA` is the closed lane.
 - A Host capacity refusal is a not-sent `RPC_WS_OVERLOAD`, classified
   `temporary`. Reads retry through `model/transientFailure.ts` and report sustained
   failures after the read grace. The read hook never resends a write.

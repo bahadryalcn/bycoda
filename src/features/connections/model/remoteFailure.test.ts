@@ -6,6 +6,7 @@ import {
   describeRemoteError,
   isConnectionFailure,
   isHostAuthorizationRefusal,
+  isLocalRefusal,
   isTimeoutFailure,
   isTransientTransportError,
   isUnsupportedRemoteRoute,
@@ -476,5 +477,37 @@ describe("a local action's failure text", () => {
 
   it("falls back to the summary alone when there is no detail", () => {
     expect(describeLocalError(new Error(""), summary)).toBe(summary);
+  });
+});
+
+describe("a result the app refused (RPC_WS_RESULT)", () => {
+  const refused = Object.assign(
+    new Error("RPC_WS_RESULT: Host result does not match its contract"),
+    {
+      code: "RPC_WS_RESULT",
+    },
+  );
+
+  it("fails only that request: the Host answered, so it is no connection failure", () => {
+    expect(classifyRemoteError(refused).kind).toBe("other");
+    expect(classifyRemoteError(refused.message).kind).toBe("other");
+    expect(isConnectionFailure(classifyRemoteError(refused))).toBe(false);
+    expect(isTransientTransportError(refused)).toBe(false);
+  });
+
+  it("shows a fixed sentence and keeps the raw text for Details", () => {
+    expect(presentRemoteError(refused, { explicit: true })).toBe(
+      "This machine’s Host sent a reply this app can’t read, so this request failed. The connection is fine. Update the Host on that machine.",
+    );
+    expect(describeRemoteError(refused).details).toContain("RPC_WS_RESULT");
+  });
+
+  it("still treats a local request refusal as no answer from the machine", () => {
+    const local = Object.assign(new Error("RPC_WS_VALIDATION: Host request does not match"), {
+      code: "RPC_WS_VALIDATION",
+    });
+    expect(isLocalRefusal(local)).toBe(true);
+    expect(isLocalRefusal(refused)).toBe(false);
+    expect(isLocalRefusal(new Error("RPC_WS_REMOTE: invalid"))).toBe(false);
   });
 });

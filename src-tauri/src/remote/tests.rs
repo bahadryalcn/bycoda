@@ -2314,7 +2314,12 @@ fn http_fallback_is_allowed_only_when_the_request_was_not_sent() {
         assert!(!super::ws_failure_allows_http_fallback(&sent), "{code}");
     }
     // A definitive Host answer is not a transport miss.
-    for code in ["RPC_WS_REMOTE", "RPC_WS_SCHEMA", "RPC_WS_OVERLOAD"] {
+    for code in [
+        "RPC_WS_REMOTE",
+        "RPC_WS_RESULT",
+        "RPC_WS_SCHEMA",
+        "RPC_WS_OVERLOAD",
+    ] {
         assert!(
             !super::ws_failure_allows_http_fallback(&not_sent(code)),
             "{code}"

@@ -140,6 +140,23 @@ describe("automatic limit", () => {
   });
 });
 
+describe("a command whose result the app refused", () => {
+  it("keeps its uncertain meaning, flagged or not, and is never sent again on its own", () => {
+    expect(classifyCommandFailure(native("RPC_WS_RESULT", "Host result changed", true))).toBe(
+      "uncertain",
+    );
+    expect(classifyCommandFailure(native("RPC_WS_RESULT", "Host result changed"))).toBe(
+      "uncertain",
+    );
+    expect(classifyCommandFailure("RPC_WS_RESULT: Host result changed")).toBe("uncertain");
+  });
+  it("still treats a closed lane as not sent", () => {
+    expect(
+      classifyCommandFailure(native("RPC_WS_SCHEMA", "Host bulk result reference is invalid")),
+    ).toBe("not-sent");
+  });
+});
+
 describe("createCommandRetryBackoff", () => {
   it("is due at once, then waits on the injected clock", () => {
     let now = 1_000;
