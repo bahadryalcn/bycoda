@@ -174,15 +174,15 @@ describe("keybinding overrides", () => {
   });
 
   it("persists a custom shortcut and matches only that combination", () => {
-    saveKeybindingOverride("App: Search", { shortcut: "Command+Shift+KeyM" });
+    saveKeybindingOverride("App: Search", { shortcut: "Command+Shift+KeyX" });
     expect(localStorage.getItem(KEYBINDING_OVERRIDES_KEY)).toBe(
-      '{"App: Search":{"shortcut":"Command+Shift+KeyM"}}',
+      '{"App: Search":{"shortcut":"Command+Shift+KeyX"}}',
     );
     expect(
-      keybindingPressed("App: Search", key("KeyM", { metaKey: true, shiftKey: true }), true),
+      keybindingPressed("App: Search", key("KeyX", { metaKey: true, shiftKey: true }), true),
     ).toBe(true);
     expect(keybindingPressed("App: Search", key("KeyK", { metaKey: true }), true)).toBe(false);
-    expect(matchCustomKeybinding(key("KeyM", { metaKey: true, shiftKey: true }))).toBe(
+    expect(matchCustomKeybinding(key("KeyX", { metaKey: true, shiftKey: true }))).toBe(
       "App: Search",
     );
 
