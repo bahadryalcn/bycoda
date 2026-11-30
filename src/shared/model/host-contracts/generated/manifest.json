@@ -48722,7 +48722,18 @@
                 "required": ["token", "clientId", "accepted"],
                 "type": "object"
               },
-              "status": { "enum": ["active", "paused", "resuming", "restored"], "type": "string" }
+              "status": { "enum": ["active", "paused", "resuming", "restored"], "type": "string" },
+              "steerWhenReady": {
+                "additionalProperties": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "type": "object"
+              }
             },
             "required": ["messages"],
             "type": "object"
@@ -49050,7 +49061,18 @@
                 "required": ["token", "clientId", "accepted"],
                 "type": "object"
               },
-              "status": { "enum": ["active", "paused", "resuming", "restored"], "type": "string" }
+              "status": { "enum": ["active", "paused", "resuming", "restored"], "type": "string" },
+              "steerWhenReady": {
+                "additionalProperties": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "propertyNames": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "type": "object"
+              }
             },
             "required": ["messages"],
             "type": "object"
@@ -49395,7 +49417,18 @@
             "required": ["token", "clientId", "accepted"],
             "type": "object"
           },
-          "status": { "enum": ["active", "paused", "resuming", "restored"], "type": "string" }
+          "status": { "enum": ["active", "paused", "resuming", "restored"], "type": "string" },
+          "steerWhenReady": {
+            "additionalProperties": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "propertyNames": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "type": "object"
+          }
         },
         "required": ["messages", "revision"],
         "type": "object"
@@ -49755,7 +49788,18 @@
             "required": ["token", "clientId", "accepted"],
             "type": "object"
           },
-          "status": { "enum": ["active", "paused", "resuming", "restored"], "type": "string" }
+          "status": { "enum": ["active", "paused", "resuming", "restored"], "type": "string" },
+          "steerWhenReady": {
+            "additionalProperties": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "propertyNames": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "type": "object"
+          }
         },
         "required": ["messages", "revision"],
         "type": "object"
@@ -50118,7 +50162,18 @@
             "required": ["token", "clientId", "accepted"],
             "type": "object"
           },
-          "status": { "enum": ["active", "paused", "resuming", "restored"], "type": "string" }
+          "status": { "enum": ["active", "paused", "resuming", "restored"], "type": "string" },
+          "steerWhenReady": {
+            "additionalProperties": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "propertyNames": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "type": "object"
+          }
         },
         "required": ["messages", "revision"],
         "type": "object"
@@ -50475,7 +50530,18 @@
             "required": ["token", "clientId", "accepted"],
             "type": "object"
           },
-          "status": { "enum": ["active", "paused", "resuming", "restored"], "type": "string" }
+          "status": { "enum": ["active", "paused", "resuming", "restored"], "type": "string" },
+          "steerWhenReady": {
+            "additionalProperties": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "propertyNames": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "type": "object"
+          }
         },
         "required": ["messages", "revision"],
         "type": "object"
@@ -50833,7 +50899,18 @@
             "required": ["token", "clientId", "accepted"],
             "type": "object"
           },
-          "status": { "enum": ["active", "paused", "resuming", "restored"], "type": "string" }
+          "status": { "enum": ["active", "paused", "resuming", "restored"], "type": "string" },
+          "steerWhenReady": {
+            "additionalProperties": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "propertyNames": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "type": "object"
+          }
         },
         "required": ["messages", "revision"],
         "type": "object"
@@ -51190,7 +51267,18 @@
             "required": ["token", "clientId", "accepted"],
             "type": "object"
           },
-          "status": { "enum": ["active", "paused", "resuming", "restored"], "type": "string" }
+          "status": { "enum": ["active", "paused", "resuming", "restored"], "type": "string" },
+          "steerWhenReady": {
+            "additionalProperties": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "propertyNames": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "type": "object"
+          }
         },
         "required": ["messages", "revision"],
         "type": "object"
@@ -95368,6 +95456,17 @@
                     "status": {
                       "enum": ["active", "paused", "resuming", "restored"],
                       "type": "string"
+                    },
+                    "steerWhenReady": {
+                      "additionalProperties": {
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "propertyNames": {
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "type": "object"
                     }
                   },
                   "required": ["messages"],
@@ -95714,6 +95813,17 @@
                     "status": {
                       "enum": ["active", "paused", "resuming", "restored"],
                       "type": "string"
+                    },
+                    "steerWhenReady": {
+                      "additionalProperties": {
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "propertyNames": {
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+                        "type": "string"
+                      },
+                      "type": "object"
                     }
                   },
                   "required": ["messages"],
@@ -98982,5 +99092,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "0e87a5111b7466932878e856f4a7e7fefdf3b6374ea3025d85ec60f6df37336b"
+  "schemaHash": "3e65a95c7c31b02e827a0b836cf30c7147a2432ea9bd301ed0b378db6e94852c"
 }

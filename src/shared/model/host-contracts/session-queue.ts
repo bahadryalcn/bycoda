@@ -96,6 +96,8 @@ const shared = {
     })
     .optional(),
   holdReason: text.optional(),
+  /** Rows that wait to steer a run, each with the run it waits for. The Host alone changes it. */
+  steerWhenReady: z.record(IdentifierSchema, IdentifierSchema).optional(),
   leased: z.literal(true).optional(),
   hostTime: SafeCounterSchema.optional(),
   consumer: IdentifierSchema.optional(),
