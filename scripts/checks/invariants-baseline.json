@@ -1747,9 +1747,6 @@
     "src/features/settings/ui/ProviderSettings.tsx": {
       "bycoda/effect-names-its-sync": 3
     },
-    "src/features/settings/ui/ProvidersPageGate.tsx": {
-      "bycoda/effect-names-its-sync": 1
-    },
     "src/features/settings/ui/SettingsSearch.tsx": {
       "bycoda/effect-names-its-sync": 1
     },

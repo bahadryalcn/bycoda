@@ -583,7 +583,7 @@ ssh -N -L 3776:127.0.0.1:3776 user@your-host
 
 Under **Settings → Machines → Advanced: add manually**, choose **Host URL** and enter `http://127.0.0.1:3776` and the device token.
 
-When the laptop wakes, restore the SSH tunnel. The remote view reconnects automatically and loads the host's latest persisted snapshot. An uncertain request retains its original command ID, including creation of a new session and its first message. **Retry** asks the host for that same command’s receipt, so a lost response does not create another conversation or submit the prompt again. Pending requests survive restarting the desktop and belong to the tab that created them.
+When the laptop wakes, restore the SSH tunnel. The remote view reconnects automatically and loads the host's latest persisted snapshot. An uncertain request retains its original command ID, including creation of a new session and its first message. **Retry** asks the host for that same command’s receipt, so a lost response does not create another conversation or submit the prompt again. When the Host has no receipt for a held question answer, approval or Stop and its run is over, the request is cleared. A cleared question answer is shown in a notice, so you can send it as a message. An answer whose question still waits is sent only when you press **Retry**, with the same command ID. Pending requests survive restarting the desktop and belong to the tab that created them.
 
 Every conversation of a project on this computer runs on this computer's Host, which
 also keeps its notes, drafts, reminders, automations and usage. The desktop app
