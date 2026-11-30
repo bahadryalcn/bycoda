@@ -30,6 +30,7 @@ import {
 import { sessionNeedsInput } from "../../../features/sessions/model/session";
 import { sessionIssue } from "../../../features/sessions/model/sessionIssue";
 import {
+  boundSessionState,
   keepUnchangedFields,
   remoteSessionState,
 } from "../../../features/connections/model/remoteSessionState";
@@ -125,25 +126,7 @@ export function useRemoteHostSync(): RemoteHostSync {
         snapshot.session.id,
         snapshot.authorityGeneration,
       )!;
-      const host = snapshot.session;
-      const next = saveHostSessionBinding(
-        {
-          ...shell,
-          ...host,
-          id: shell.id,
-          cwd: shell.cwd,
-          hostBinding: acknowledged,
-          worktreeCwd: host.worktreeCwd || (host.cwd !== shell.cwd ? host.cwd : undefined),
-          busy: snapshot.status === "running",
-          // The host omits a finished wait; spreading alone would keep the old one.
-          backgroundTasks: host.backgroundTasks,
-          backgroundAgents: host.backgroundAgents,
-          backgroundSince: host.backgroundSince,
-          continuingElsewhere: undefined,
-          historyPartial: snapshot.history?.before !== undefined,
-        },
-        acknowledged,
-      );
+      const next = saveHostSessionBinding(boundSessionState(shell, snapshot), acknowledged);
       setSessions((current) =>
         current.map((entry) => (entry.id === shellId ? keepUnchangedFields(entry, next) : entry)),
       );

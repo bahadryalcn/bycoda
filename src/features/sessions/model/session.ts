@@ -990,13 +990,20 @@ export function hasPendingApproval(blocks: Block[]): boolean {
   return pending;
 }
 
+/**
+ * True unless the question's answer is on its way. An unconfirmed answer (unknown) still holds
+ * the chat for the owner: the Host reads this rule before a message may start a turn there.
+ */
+export function questionAwaitsAnswer(question: UserQuestionPrompt | undefined): boolean {
+  return question != null && !["sending", "queued"].includes(question.delivery ?? "");
+}
+
 export function sessionNeedsInput(session: Session): boolean {
   return (
     !session.worktreeRemoved &&
-    (session.pendingOwnerApproval ||
+    (!!session.pendingOwnerApproval ||
       hasPendingApproval(session.blocks) ||
-      (session.pendingQuestion != null &&
-        !["sending", "queued"].includes(session.pendingQuestion.delivery ?? "")))
+      questionAwaitsAnswer(session.pendingQuestion))
   );
 }
 
