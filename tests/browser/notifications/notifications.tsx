@@ -1,7 +1,6 @@
 import { useState, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import { flushHostSessionBindings } from "../../../src/features/connections/public/sessionExecutionBinding";
 import { ApprovalToasts } from "../../../src/features/sessions/ui/ApprovalToasts";
 import { resetSessionsStore } from "../../../src/features/sessions/model/sessionsStore";
 import { SessionProjectIcon } from "../../../src/features/projects/ui/useSessionProjectAppearance";
@@ -313,9 +312,6 @@ function ToastScenario() {
     </>
   );
 }
-// The app resolves durable session owners at boot before any approval can bind;
-// the fixture mounts the toasts directly, so it hydrates the same store first.
-await flushHostSessionBindings();
 createRoot(document.getElementById("root")!).render(
   params.has("owner") ? <OwnerApprovalScenario /> : <Fixture />,
 );

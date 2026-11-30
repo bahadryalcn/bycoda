@@ -25,7 +25,6 @@ import {
 } from "../../../src/features/sessions/model/sessionsStore";
 import { HarnessEventQueue } from "../../../src/app/model/harnessFlush";
 import type { HarnessEvent } from "../../../src/integrations/harness/core/types";
-import { flushHostSessionBindings } from "../../../src/features/connections/public/sessionExecutionBinding";
 import { languageReady, setLanguagePreference } from "../../../src/shared/i18n";
 import { applyThemePreference } from "../../../src/features/settings/model/appearance";
 import { captureParentInputs } from "../../../src/features/sessions/data/parentInputClosure";
@@ -360,7 +359,7 @@ function Fixture() {
   );
 }
 applyThemePreference("dark");
-void Promise.all([languageReady, flushHostSessionBindings()]).then(() =>
+void languageReady.then(() =>
   createRoot(document.getElementById("root")!).render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}

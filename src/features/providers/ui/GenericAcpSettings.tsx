@@ -12,8 +12,8 @@ import { NumberField } from "../../../shared/ui/NumberField";
 import { PasswordField } from "../../../shared/ui/PasswordField";
 import { t, useLocale } from "../../../shared/i18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { hostFeatureRequest } from "../../connections/model/hostFeatureClient";
+import { localHostRequest } from "../../connections/model/localHost";
 import { parseRemotePath } from "../../connections/model/remoteProjects";
 import { knownRemoteMachine, useRemoteMachines } from "../../connections/model/connections";
 import { refreshGenericAcpCatalog } from "../../../integrations/harness/providers/generic-acp/genericAcpAdapter";
@@ -142,7 +142,7 @@ function GenericAcpMachineSettings({ cwd, embedded }: { cwd: string; embedded: b
     activeRef.current
       ? parseRemotePath(cwd)
         ? hostFeatureRequest<T>(cwd, "generic-acp-v1", command, params)
-        : invoke<T>(command, params)
+        : localHostRequest<T>(command, params, true)
       : Promise.reject(new Error(t("ACP settings closed before the request completed.")));
   async function reload() {
     const result = await request<GenericAcpSummary[]>("generic_acp_list");

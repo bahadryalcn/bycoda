@@ -1213,6 +1213,35 @@ fn assistant_and_desktop_owner_routes_are_finite_and_not_shared_reads() {
         rpc_timeout("assistant.request", &json!({"op":"threads.send"})),
         std::time::Duration::from_secs(160)
     );
+    // A provider update runs the updater up to six times at 300 s each; quick provider commands
+    // keep the default (`provider.poll` holds its reply for at most 15 s).
+    let command = |name: &str| json!({"command": name, "args": {}});
+    assert!(
+        rpc_timeout("harness.command", &command("update.run"))
+            >= std::time::Duration::from_secs(1815)
+    );
+    for name in ["binary.inspect", "account.credentials.remove"] {
+        assert!(
+            rpc_timeout("harness.command", &command(name)) >= std::time::Duration::from_secs(45)
+        );
+    }
+    for name in [
+        "provider.poll",
+        "auth.status",
+        "binary.resolve",
+        "update.cancel",
+    ] {
+        assert_eq!(
+            rpc_timeout("harness.command", &command(name)),
+            DEFAULT_RPC_TIMEOUT,
+            "{name}"
+        );
+    }
+    assert!(rpc_timeout("generic_acp_install", &json!({})) > std::time::Duration::from_secs(320));
+    assert_eq!(
+        rpc_timeout("generic_acp_list", &json!({})),
+        DEFAULT_RPC_TIMEOUT
+    );
     assert_eq!(
         rpc_timeout("assistant.request", &json!({"op":"snapshot"})),
         DEFAULT_RPC_TIMEOUT

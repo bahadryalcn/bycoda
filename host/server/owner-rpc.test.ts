@@ -232,6 +232,9 @@ it("gives long-running methods a deadline beyond their client's and owner comman
   expect(ownerRpcDeadlineMs("appearance.backgroundImage", {})).toBe(280_000);
   expect(ownerRpcDeadlineMs("devices.capture", {})).toBe(220_000);
   expect(ownerRpcDeadlineMs("browser.setup", {})).toBe(1_260_000);
+  expect(ownerRpcDeadlineMs("generic_acp_install", {})).toBe(375_000);
+  expect(ownerRpcDeadlineMs("harness.command", { command: "update.run" })).toBe(1_860_000);
+  expect(ownerRpcDeadlineMs("harness.command", { command: "provider.poll" })).toBe(120_000);
   expect(ownerRpcDeadlineMs("workspace.run", {})).toBe(Infinity);
   expect(ownerRpcDeadlineMs("assistant.request", {})).toBe(Infinity);
   // A prototype key is not a method name.

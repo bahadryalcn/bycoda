@@ -20,7 +20,6 @@ import {
   setHarnessModels,
 } from "../../../src/features/sessions/model/models";
 import { registerHarness } from "../../../src/integrations/harness/core/registry";
-import { flushHostSessionBindings } from "../../../src/features/connections/public/sessionExecutionBinding";
 import {
   setSessions,
   useSessionsSelector,
@@ -634,7 +633,7 @@ function Fixture() {
   );
 }
 
-void Promise.all([languageReady, flushHostSessionBindings()]).then(() =>
+void languageReady.then(() =>
   createRoot(document.getElementById("root")!).render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}

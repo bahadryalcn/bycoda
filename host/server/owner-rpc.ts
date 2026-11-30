@@ -5,6 +5,7 @@ import {
   slowRequestFields,
   type RequestTrace,
 } from "../diagnostics/request-trace";
+import { HARNESS_COMMAND_METHOD } from "../../src/shared/model/host-contracts/harness-command";
 import { WORKSPACE_COMMANDS } from "../workspaces/workspace-commands";
 import type { ServerBindings } from "./bindings";
 import type { OwnerRpcRequest } from "./owner-rpc-context";
@@ -126,10 +127,15 @@ const LONG_RPC_DEADLINE_MS: Record<string, number> = {
   "projects.clone": 660_000,
   "browser.setup": 1_260_000,
   "devices.setup": 1_260_000,
+  generic_acp_install: 375_000,
 };
+/** `harness.command` runs quick probes and, as `update.run`, a provider's own updater. */
+const HARNESS_UPDATE_DEADLINE_MS = 1_860_000;
 /** Owner commands and assistant turns carry their own deadline, so the dispatcher adds none. */
 export function ownerRpcDeadlineMs(method: string, params: Record<string, unknown>): number {
   if (slowRpcThresholdMs(method, params) === Infinity) return Infinity;
+  if (method === HARNESS_COMMAND_METHOD && params.command === "update.run")
+    return HARNESS_UPDATE_DEADLINE_MS;
   return Object.hasOwn(LONG_RPC_DEADLINE_MS, method)
     ? LONG_RPC_DEADLINE_MS[method]!
     : RPC_DEADLINE_MS;

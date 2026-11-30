@@ -1,6 +1,5 @@
 import { createRoot } from "react-dom/client";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import { flushHostSessionBindings } from "../../../src/features/connections/public/sessionExecutionBinding";
 import { SessionWorkspaceActions } from "../../../src/features/workspaces/ui/SessionWorkspaceActions";
 import { applyThemePreference } from "../../../src/features/settings/model/appearance";
 import { setLanguagePreference } from "../../../src/shared/i18n";
@@ -63,14 +62,6 @@ const review = (action: "merge" | "publish", publication?: unknown) =>
     ...(action === "publish" ? { publication } : {}),
   }) as BranchDeliveryPlan;
 mockIPC((command, payload) => {
-  if (command === "managed_worktree_removal_plan" || command === "managed_worktree_removal_apply") {
-    const method =
-      command === "managed_worktree_removal_plan"
-        ? "workspaces.cleanup.plan"
-        : "workspaces.cleanup.apply";
-    command = "remote_request";
-    payload = { method, params: payload.request };
-  }
   if (command.startsWith("plugin:event|")) return null;
   if (command === "local_host_connect") return machine;
   if (command === "remote_machines") return [machine];
@@ -207,9 +198,7 @@ setSessions([
   } as Session,
 ]);
 applyThemePreference(query.get("theme") === "light" ? "light" : "dark");
-// The app resolves durable session owners at boot before any pane renders;
-// the fixture mounts the actions directly, so it hydrates the same store first.
-void Promise.all([setLanguagePreference("en"), flushHostSessionBindings()]).then(() =>
+void setLanguagePreference("en").then(() =>
   createRoot(document.getElementById("root")!).render(
     <main className="min-h-screen bg-(--ui-surface) p-6 text-(--ui-text)">
       <div className="mx-auto grid max-w-4xl gap-6">

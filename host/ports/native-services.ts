@@ -13,7 +13,6 @@ import type {
   NativeAssistantPresence,
 } from "../domains/native-services/ports";
 import { HostDomainAuthorizationError } from "../domains/context";
-import { assertNativeDeliveryEffect } from "../native-delivery/native-delivery-epochs";
 
 export interface NativeServicesAdapters {
   executeAssistantBackground?(
@@ -252,14 +251,7 @@ export function bindNativeServicesOwner(
       take: (options?: { waitMs?: number; signal?: AbortSignal }) =>
         guarded(() => adapters.desktop.take(deviceHash, { ...options, authorized })),
       finish: (id, result, error) =>
-        guarded(async () => {
-          await assertNativeDeliveryEffect(
-            adapters.store,
-            deviceHash,
-            "native.services.conversation.desktop.finish",
-          );
-          return adapters.desktop.finish(id, result, error, deviceHash);
-        }),
+        guarded(() => adapters.desktop.finish(id, result, error, deviceHash)),
       authorize: (id, action) => guarded(() => adapters.desktop.authorize(id, action, deviceHash)),
     },
     social: {
@@ -270,13 +262,9 @@ export function bindNativeServicesOwner(
       reset: () => guarded(() => adapters.peers.resetAuthority()),
     },
     format: (params) =>
-      guarded(async () => {
-        await assertNativeDeliveryEffect(
-          adapters.store,
-          deviceHash,
-          "native.services.workspace.format",
-        );
-        return (await adapters.workspace.run("format_text_file", params.args, deviceHash)) ?? null;
-      }),
+      guarded(
+        async () =>
+          (await adapters.workspace.run("format_text_file", params.args, deviceHash)) ?? null,
+      ),
   };
 }

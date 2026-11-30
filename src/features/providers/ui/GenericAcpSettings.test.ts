@@ -4,13 +4,13 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const mock = vi.hoisted(() => ({
-  invoke: vi.fn(),
+  local: vi.fn(),
   remote: vi.fn(),
   catalog: vi.fn(),
   probe: vi.fn(),
   machine: vi.fn(),
 }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: mock.invoke }));
+vi.mock("../../connections/model/localHost", () => ({ localHostRequest: mock.local }));
 vi.mock("../../connections/model/hostFeatureClient", () => ({ hostFeatureRequest: mock.remote }));
 vi.mock("../../connections/model/connections", () => ({
   knownRemoteMachine: mock.machine,
@@ -39,7 +39,7 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.clearAllMocks();
-  mock.invoke.mockResolvedValue([config]);
+  mock.local.mockResolvedValue([config]);
   mock.remote.mockResolvedValue([config]);
   mock.machine.mockReturnValue(undefined);
   container = document.createElement("div");
@@ -86,7 +86,7 @@ it("keeps every advanced value when editing and saves on the selected host witho
   expect(mock.remote).toHaveBeenCalledWith(cwd, "generic-acp-v1", "generic_acp_save", {
     config: saved,
   });
-  expect(mock.invoke).not.toHaveBeenCalled();
+  expect(mock.local).not.toHaveBeenCalled();
   expect(mock.catalog).not.toHaveBeenCalled();
   expect(mock.probe).not.toHaveBeenCalled();
   expect(container.textContent).toContain("ACP agent saved on the target machine.");
@@ -96,7 +96,7 @@ it("keeps every advanced value when editing and saves on the selected host witho
 it("retains the form after a failed save and allows retry", async () => {
   await render();
   act(() => button("Edit").click());
-  mock.invoke.mockImplementation(async (command) => {
+  mock.local.mockImplementation(async (command) => {
     if (command === "generic_acp_save") throw new Error("Host save failed");
     return [config];
   });
@@ -116,7 +116,7 @@ it("retains the form after a failed save and allows retry", async () => {
   expect(container.querySelector("input")?.value).toBe(config.id);
   expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(false);
   expect(container.textContent).not.toContain("ACP agent saved on the target machine.");
-  mock.invoke.mockResolvedValue([config]);
+  mock.local.mockResolvedValue([config]);
   await act(async () =>
     container
       .querySelector("form")!
@@ -162,7 +162,7 @@ it("names the remote machine in the scope line instead of its environment id", a
 });
 
 it("shows a load failure in details without a raw Error prefix", async () => {
-  mock.invoke.mockRejectedValue(new Error("Host offline"));
+  mock.local.mockRejectedValue(new Error("Host offline"));
   await render();
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(
     "Could not load the ACP agents.",
@@ -193,7 +193,7 @@ it.each([false, true])(
     let now = 1000;
     const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
     let reject!: (reason: Error) => void;
-    mock.invoke.mockImplementation(async (command) => {
+    mock.local.mockImplementation(async (command) => {
       if (command === "generic_acp_remove") {
         if (!removed)
           return new Promise((_resolve, fail) => {
@@ -232,7 +232,7 @@ it.each([false, true])(
 
 it("retains install cancellation across a language change for the original operation", async () => {
   let finish!: () => void;
-  mock.invoke.mockImplementation((command) => {
+  mock.local.mockImplementation((command) => {
     if (command === "generic_acp_registry")
       return Promise.resolve([
         {
@@ -266,9 +266,13 @@ it("retains install cancellation across a language change for the original opera
     const cancel = button("Kurulumu durdur");
     expect(cancel).toBeDefined();
     await act(async () => cancel.click());
-    expect(mock.invoke).toHaveBeenCalledWith("generic_acp_cancel_install", { id: "test-install" });
+    expect(mock.local).toHaveBeenCalledWith(
+      "generic_acp_cancel_install",
+      { id: "test-install" },
+      true,
+    );
     expect(
-      mock.invoke.mock.calls.filter(([command]) => command === "generic_acp_install"),
+      mock.local.mock.calls.filter(([command]) => command === "generic_acp_install"),
     ).toHaveLength(1);
   } finally {
     await act(async () => {
@@ -282,7 +286,7 @@ it("keeps the status line mounted through a reload so the agent list does not mo
   await render();
   const status = container.querySelector<HTMLElement>("[data-acp-status]")!;
   let finish!: (value: (typeof config)[]) => void;
-  mock.invoke.mockImplementation((command) =>
+  mock.local.mockImplementation((command) =>
     command === "generic_acp_list"
       ? new Promise<(typeof config)[]>((resolve) => {
           finish = resolve;

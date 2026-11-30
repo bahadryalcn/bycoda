@@ -432,7 +432,87 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
             | "decisionModels.sources.evaluate"
             | "host.settings.get"
             | "host.settings.save"
+            // Owner RPCs the Host answers by name (no dot or a different spelling), also for a
+            // remote project: ACP agent settings and the handoff archive of a conversation.
+            | "generic_acp_list"
+            | "generic_acp_registry"
+            | "generic_acp_install"
+            | "generic_acp_cancel_install"
+            | "generic_acp_remove"
+            | "generic_acp_save"
+            | "handoff_history_save"
+            // The desktop's own records live on this computer's Host; `local_host_only_method`
+            // keeps every one of these away from other machines.
+            | "harness.command"
+            | "composerDrafts.list"
+            | "composerDrafts.set"
+            | "composerDrafts.clear"
+            | "editorDrafts.put"
+            | "editorDrafts.read"
+            | "editorDrafts.clear"
+            | "editorDrafts.inventory"
+            | "editorDrafts.hide"
+            | "sessionReminders.list"
+            | "sessionReminders.set"
+            | "sessionReminders.clear"
+            | "notes.list"
+            | "notes.search"
+            | "notes.images.save"
+            | "notes.images.read"
+            | "notes.images.discard"
+            | "orchestration.runs.save"
+            | "orchestration.runs.load"
+            | "queues.attachmentIds"
+            | "sessions.import"
+            | "sessions.importKeys"
+            | "sessions.search"
+            | "sessions.searchContent"
+            | "usage.turns.read"
+            | "usage.quotaHistory.read"
+            | "usage.quotaHistory.import"
+            | "worktrees.sessions"
     )
+}
+
+/// Methods only this computer's Host may answer: the desktop keeps its drafts, reminders, notes,
+/// imports, usage and provider commands there, and only this machine's provider binaries,
+/// credentials and checkouts are meant by them. A remote machine never receives them.
+pub(super) fn local_host_only_method(method: &str) -> bool {
+    matches!(
+        method,
+        "harness.command"
+            | "composerDrafts.list"
+            | "composerDrafts.set"
+            | "composerDrafts.clear"
+            | "editorDrafts.put"
+            | "editorDrafts.read"
+            | "editorDrafts.clear"
+            | "editorDrafts.inventory"
+            | "editorDrafts.hide"
+            | "sessionReminders.list"
+            | "sessionReminders.set"
+            | "sessionReminders.clear"
+            | "notes.list"
+            | "notes.search"
+            | "notes.images.save"
+            | "notes.images.read"
+            | "notes.images.discard"
+            | "orchestration.runs.save"
+            | "orchestration.runs.load"
+            | "queues.attachmentIds"
+            | "sessions.import"
+            | "sessions.importKeys"
+            | "sessions.search"
+            | "sessions.searchContent"
+            | "usage.turns.read"
+            | "usage.quotaHistory.read"
+            | "usage.quotaHistory.import"
+            | "worktrees.sessions"
+    )
+}
+
+pub(super) fn local_host_method_allowed(method: &str, local_host: bool) -> bool {
+    !local_host_only_method(method) || local_host
 }
 
 /// Source edits without credentials may target any Host. Keys stay on the desktop's local Host.
@@ -462,7 +542,71 @@ pub(super) fn live_stream_method_allowed(method: &str, local_host: bool) -> bool
 
 #[cfg(test)]
 mod tests {
-    use super::{decision_model_key_allowed, live_stream_method_allowed, supported_remote_method};
+    use super::{
+        decision_model_key_allowed, live_stream_method_allowed, local_host_method_allowed,
+        supported_remote_method,
+    };
+
+    const LOCAL_HOST_ONLY: [&str; 28] = [
+        "harness.command",
+        "composerDrafts.list",
+        "composerDrafts.set",
+        "composerDrafts.clear",
+        "editorDrafts.put",
+        "editorDrafts.read",
+        "editorDrafts.clear",
+        "editorDrafts.inventory",
+        "editorDrafts.hide",
+        "sessionReminders.list",
+        "sessionReminders.set",
+        "sessionReminders.clear",
+        "notes.list",
+        "notes.search",
+        "notes.images.save",
+        "notes.images.read",
+        "notes.images.discard",
+        "orchestration.runs.save",
+        "orchestration.runs.load",
+        "queues.attachmentIds",
+        "sessions.import",
+        "sessions.importKeys",
+        "sessions.search",
+        "sessions.searchContent",
+        "usage.turns.read",
+        "usage.quotaHistory.read",
+        "usage.quotaHistory.import",
+        "worktrees.sessions",
+    ];
+
+    #[test]
+    fn desktop_records_pass_to_this_computers_host_only() {
+        for method in LOCAL_HOST_ONLY {
+            assert!(supported_remote_method(method), "{method}");
+            assert!(!local_host_method_allowed(method, false), "{method}");
+            assert!(local_host_method_allowed(method, true), "{method}");
+        }
+        for method in ["harness.command.anything", "sessionReminders.takeDue"] {
+            assert!(!supported_remote_method(method), "{method}");
+        }
+    }
+
+    #[test]
+    fn acp_settings_and_handoff_archive_pass_to_any_machine() {
+        for method in [
+            "generic_acp_list",
+            "generic_acp_registry",
+            "generic_acp_install",
+            "generic_acp_cancel_install",
+            "generic_acp_remove",
+            "generic_acp_save",
+            "handoff_history_save",
+        ] {
+            assert!(supported_remote_method(method), "{method}");
+            assert!(local_host_method_allowed(method, false), "{method}");
+        }
+        assert!(!supported_remote_method("generic_acp_anything"));
+        assert!(!supported_remote_method("handoff_history_read"));
+    }
 
     #[test]
     fn live_stream_admits_exact_names_and_keeps_sensitive_operations_local() {

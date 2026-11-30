@@ -8,7 +8,6 @@ import {
   createManagedWorkspaceRuntime,
   inManagedWorkspace,
 } from "../managed/managed-workspace-runtime";
-import { assertNativeDeliveryEffect } from "../native-delivery/native-delivery-epochs";
 import { bindNativeWorkspaceOwner } from "../ports/native-workspaces";
 import type { ServerBindings } from "./bindings";
 export function createWorkspacesRuntime(
@@ -160,13 +159,7 @@ export function createWorkspacesRuntime(
     (action) =>
       withWorkspaceOwner(token, async (owner) => {
         const result = await action(
-          bindNativeWorkspaceOwner(managed, owner, () =>
-            assertNativeDeliveryEffect(
-              dependencies.engine.store,
-              createHash("sha256").update(token).digest("hex"),
-              "buffer",
-            ),
-          ),
+          bindNativeWorkspaceOwner(managed, owner),
         );
         if (
           createHash("sha256")

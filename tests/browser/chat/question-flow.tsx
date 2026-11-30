@@ -1,8 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import {
-  flushHostSessionBindings,
-  saveHostSessionBinding,
-} from "../../../src/features/connections/public/sessionExecutionBinding";
+import { saveHostSessionBinding } from "../../../src/features/connections/public/sessionExecutionBinding";
 import { createRoot } from "react-dom/client";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { QuestionForm } from "../../../src/features/sessions/ui/QuestionForm";
@@ -696,15 +693,11 @@ function Fixture() {
   );
 }
 
-// The app resolves durable session owners at boot before any pane renders;
-// the fixture mounts it directly, so it hydrates the same store first.
-await flushHostSessionBindings();
 if (query.has("approval")) {
-  // The synthetic approval conversation is Host-owned; a real Host create writes
-  // its durable owner record before the conversation can answer approvals.
+  // The synthetic approval conversation is Host-owned; a real Host create records its owner
+  // before the conversation can answer approvals.
   const owned = approvalSession();
   saveHostSessionBinding(owned, owned.hostBinding!);
-  await flushHostSessionBindings(owned.id);
 }
 createRoot(document.getElementById("root")!).render(
   query.has("capacity") ? (
