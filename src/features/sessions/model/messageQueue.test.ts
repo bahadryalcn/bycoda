@@ -166,7 +166,7 @@ it("treats a selection with its defaults filled in as the same Steer target", ()
     ...queued("b"),
     modelTarget: { ...running, modelSettings: { ...defaults, [setting.id]: changed } },
   };
-  expect(queuedSteerRoute(session, differing, false)).toBe("restart");
+  expect(queuedSteerRoute(session, differing, false)).toBe("wait");
   expect(queuedSteerRoute(session, differing, true)).toBe("join");
   expect(queuedSteerRoute({ ...session, busy: false }, differing, false)).toBe("join");
 });
@@ -177,12 +177,11 @@ it("routes Steer by the provider and model a row was queued for", () => {
   const row = (modelTarget: QueuedMessage["modelTarget"]) => ({ ...queued("x"), modelTarget });
   expect(queuedSteerRoute(session, row(undefined), false)).toBe("join");
   expect(queuedSteerRoute(session, row(running), false)).toBe("join");
-  expect(queuedSteerRoute(session, row({ ...running, model: "claude:sonnet" }), true)).toBe(
-    "restart",
-  );
+  // A Steer never stops the turn: a row for another model or provider waits for it to end.
+  expect(queuedSteerRoute(session, row({ ...running, model: "claude:sonnet" }), true)).toBe("wait");
   expect(
     queuedSteerRoute(session, row({ harness: "codex", model: "gpt", modelSettings: {} }), true),
-  ).toBe("switch");
+  ).toBe("wait");
 });
 
 it("summarizes the model and effort a row was queued for", () => {

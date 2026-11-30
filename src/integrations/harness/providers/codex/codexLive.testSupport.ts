@@ -42,6 +42,7 @@ vi.mock("../../../../platform/tauri/generatedImages", () => ({
 
 export const {
   compactCodexContext,
+  codexSteerReady,
   steerCodexTurn,
   bindCodexSession,
   cancelCodexTurn,

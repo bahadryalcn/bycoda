@@ -18,6 +18,7 @@ import {
   dequeueQueuedMessage,
   queuedHeadWaitsForSubagents,
   queuedMessageForSubmit,
+  queuedRowWaitsForTurn,
   queuedSteerRoute,
   reorderSessionQueue,
   restoreQueuedMessage,
@@ -75,12 +76,8 @@ export interface QueuedMessageActionDeps {
   onSubmit: Submit;
   enqueueHarnessEvent: (sessionId: string, event: HarnessEvent) => void;
   flushHarnessEvents: () => void;
-  /** Stop-turn action; filled in after this hook is created. */
-  onStopRef: MutableRefObject<(sessionId: string) => void>;
 }
 
-/** How long Steer waits for Stop before giving up on a restart. */
-const STOP_WAIT_MS = 20_000;
 /** How long a queue that could not be coordinated (host busy or unreachable,
  * another computer changed it) waits before its head is offered again. Each
  * further failure doubles the wait up to the cap, so an unreachable host is
@@ -115,8 +112,8 @@ export function autoSendMode(
   if (
     head &&
     canSteerQueuedHeadIntoBackground(session) &&
-    queuedSteerRoute(session, head, steerAppliesModelSettings(runningTargetOf(session).harness)) !==
-      "restart"
+    queuedSteerRoute(session, head, steerAppliesModelSettings(runningTargetOf(session).harness)) ===
+      "join"
   )
     return "steer";
   return undefined;
@@ -192,7 +189,6 @@ export function useQueuedMessageActions(deps: QueuedMessageActionDeps) {
     onSubmit,
     enqueueHarnessEvent,
     flushHarnessEvents,
-    onStopRef,
   } = deps;
   const queueDispatchingRef = useRef(new Set<string>());
   const manualActions = useRef(new Set<string>());
@@ -549,21 +545,6 @@ export function useQueuedMessageActions(deps: QueuedMessageActionDeps) {
     [setSessions],
   );
 
-  /** Resolves true once Stop has settled the turn and the row is still queued. */
-  const waitUntilIdle = (sessionId: string, messageId: string) =>
-    new Promise<boolean>((resolve) => {
-      const started = Date.now();
-      const check = () => {
-        const latest = sessionsRef.current.find((entry) => entry.id === sessionId);
-        if (!latest?.queuedMessages?.some((entry) => entry.id === messageId)) return resolve(false);
-        if (!latest.busy && !latest.continuingElsewhere && !retiringTurns.current.has(sessionId))
-          return resolve(true);
-        if (Date.now() - started > STOP_WAIT_MS) return resolve(false);
-        window.setTimeout(check, 100);
-      };
-      check();
-    });
-
   function showManualRunLeaseResult(
     sessionId: string,
     messageId: string,
@@ -609,23 +590,19 @@ export function useQueuedMessageActions(deps: QueuedMessageActionDeps) {
         flushHarnessEvents();
         return false;
       }
-      const restart =
+      // A Steer never stops the turn. A row for another provider, model or effort cannot join
+      // it: it stays in its place, with its text and files, and runs on its own model after the
+      // turn. Nothing changes in the queue, so a paused queue stays paused.
+      if (
         queuedSteerRoute(
           { ...session, busy: !!session.busy || !!session.continuingElsewhere },
           message,
           steerAppliesModelSettings(runningTargetOf(session).harness),
-        ) === "restart";
-      const queueStatus = session.queueStatus;
+        ) === "wait"
+      )
+        return { kind: "waiting", message: queuedRowWaitsForTurn() };
       manualActions.current.add(sessionId);
       try {
-        // The running turn cannot change model: stop it, then send the row as
-        // a new turn with the model it was queued for.
-        if (restart) {
-          onStopRef.current(sessionId);
-          const stopped = await waitUntilIdle(sessionId, messageId);
-          if (!stopped)
-            throw new Error("The running turn did not stop. The message remains queued.");
-        }
         const accepted = await onSubmit(sessionId, message.text, message.attachments, {
           followUpBehavior: "steer",
           queuedMessageId: message.id,
@@ -634,15 +611,6 @@ export function useQueuedMessageActions(deps: QueuedMessageActionDeps) {
           intent: message.intent,
         });
         if (accepted) clearRunLeaseQueueResult(sessionId, message.id);
-        // Stop paused the queue; the rows behind this one keep their old status.
-        if (restart && accepted && queueStatus !== "paused" && queueStatus !== "resuming")
-          setSessions((prev) =>
-            prev.map((entry) =>
-              entry.id === sessionId && entry.queueStatus === "paused"
-                ? { ...entry, queueStatus: queueStatus === "restored" ? "restored" : "active" }
-                : entry,
-            ),
-          );
         return accepted;
       } catch (error) {
         if (

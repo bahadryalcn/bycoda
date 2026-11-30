@@ -217,7 +217,6 @@ function Probe() {
     onSubmit: onSubmit as never,
     enqueueHarnessEvent: (_id: string, event: any) => world.status.push(event.text),
     flushHarnessEvents: () => {},
-    onStopRef: { current: () => {} },
   });
   return createElement(SharedQueueRecoveryNotice, { sessionId: SESSION });
 }

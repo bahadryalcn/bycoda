@@ -1,6 +1,7 @@
 import {
   bindCodexSession,
   cancelCodexTurn,
+  codexSteerReady,
   compactCodexContext,
   rewindCodexLastTurn,
   forgetCodexSession,
@@ -28,6 +29,7 @@ export const codexAdapter: HarnessAdapter = {
   compactContext: compactCodexContext,
   rewindLastTurn: rewindCodexLastTurn,
   steerTurn: steerCodexTurn,
+  steerReady: codexSteerReady,
   cancelTurn: cancelCodexTurn,
   respondApproval: respondCodexApproval,
   respondQuestion: respondCodexQuestion,

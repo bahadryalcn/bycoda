@@ -1345,6 +1345,94 @@ it("keeps a previously uncertain desktop answer when an old Host cannot confirm 
   expect(commands.filter((entry) => entry.type === "answer")).toHaveLength(0);
 });
 
+/** An answer the Host refused or never got: it was saved, and the Host has no receipt for it. */
+const savedAnswer = {
+  type: "answer" as const,
+  commandId: "saved-answer",
+  sessionId: "host-session",
+  runId: "question-run",
+  requestId: 3,
+  reply: { kind: "answered" as const, answers: { scope: ["Keep drafts"] } },
+};
+const savedRequest = async () =>
+  (await readDurableRemoteCommand(projectKey, "env", "host-session", "shell")).command;
+const retryButton = () =>
+  [...document.body.querySelectorAll("button")].find((button) => button.textContent === "Retry");
+
+it("drops a saved answer whose turn is over, shows its text and frees the chat", async () => {
+  commandStatusSupported = true;
+  seedQuestionHost();
+  host = {
+    ...host!,
+    status: "idle",
+    session: { ...host!.session, busy: false, pendingQuestion: undefined },
+  };
+  savePendingRemoteCommand(projectKey, "env", savedAnswer, "shell");
+  await renderRemoteProbe();
+  for (let i = 0; i < 4; i++) await settle();
+  expect(await savedRequest()).toBeUndefined();
+  expect(commands.filter((entry) => entry.type === "answer")).toHaveLength(0);
+  // The answer was never sent, so its text must not vanish without a word.
+  expect(document.body.textContent).toContain("Keep drafts");
+  expect(document.body.textContent).not.toContain("Saved requests need review");
+});
+
+it("sends a saved answer again only on Retry, once and under its own id, while its question is open", async () => {
+  commandStatusSupported = true;
+  seedQuestionHost();
+  savePendingRemoteCommand(projectKey, "env", savedAnswer, "shell");
+  await renderRemoteProbe();
+  for (let i = 0; i < 4; i++) await settle();
+  expect(await savedRequest()).toMatchObject({ commandId: "saved-answer" });
+  expect(commands.filter((entry) => entry.type === "answer")).toHaveLength(0);
+  await act(async () => retryButton()!.click());
+  for (let i = 0; i < 4; i++) await settle();
+  expect(commands.filter((entry) => entry.type === "answer")).toEqual([
+    expect.objectContaining({ commandId: "saved-answer" }),
+  ]);
+  expect(await savedRequest()).toBeUndefined();
+});
+
+it.each(["sending", "unreadable"] as const)(
+  "keeps a saved answer, and never sends it again, when the Host cannot prove it did not run (%s)",
+  async (state) => {
+    commandStatusSupported = true;
+    seedQuestionHost();
+    if (state === "sending")
+      host!.session.pendingQuestion = { ...host!.session.pendingQuestion!, delivery: "sending" };
+    else {
+      const original = vi.mocked(invoke).getMockImplementation()!;
+      vi.mocked(invoke).mockImplementation(async (command, input) => {
+        if ((input as { method?: string } | undefined)?.method === "sessions.get")
+          throw new Error("RPC_WS_DEADLINE: no answer");
+        return original(command, input);
+      });
+    }
+    savePendingRemoteCommand(projectKey, "env", savedAnswer, "shell");
+    await renderRemoteProbe();
+    for (let i = 0; i < 4; i++) await settle();
+    await act(async () => retryButton()!.click());
+    for (let i = 0; i < 4; i++) await settle();
+    expect(commands.filter((entry) => entry.type === "answer")).toHaveLength(0);
+    expect(await savedRequest()).toMatchObject({ commandId: "saved-answer" });
+  },
+);
+
+it("shows its notice only while its own tab is on screen", async () => {
+  commandStatusSupported = true;
+  seedQuestionHost();
+  host!.session.pendingQuestion = { ...host!.session.pendingQuestion!, delivery: "sending" };
+  savePendingRemoteCommand(projectKey, "env", savedAnswer, "shell");
+  await renderRemoteProbe();
+  for (let i = 0; i < 4; i++) await settle();
+  expect(document.body.textContent).toContain("Saved requests need review");
+  // Every open tab stays mounted, and notices share one stack for the whole window.
+  await renderRemoteProbe(false);
+  expect(document.body.textContent).not.toContain("Saved requests need review");
+  await renderRemoteProbe();
+  expect(document.body.textContent).toContain("Saved requests need review");
+});
+
 it("allows Host-owned controls on a Host without desktop receipt capability", async () => {
   desktopControlReceiptsSupported = false;
   seedQuestionHost();
@@ -4916,6 +5004,53 @@ it("steers an existing queued row through the Host and keeps it queued until del
   await vi.waitFor(() => expect(remoteOverrides.session?.queuedMessages ?? []).toHaveLength(0));
   expect(transcriptTexts().filter((block) => block.text === "Do this now")).toHaveLength(1);
 });
+
+it.each(["active", "paused"] as const)(
+  "never stops the turn when Steer is pressed on a queued row for another model (%s queue)",
+  async (status) => {
+    sharedQueueSupported = true;
+    steerSupported = true;
+    const otherModel = { harness: "codex" as const, model: "another-model", modelSettings: {} };
+    hostQueue = {
+      messages: [
+        { id: "first", text: "First", attachments: [] },
+        { id: "other", text: "Other model", attachments: [], modelTarget: otherModel },
+        { id: "last", text: "Last", attachments: [] },
+      ],
+      revision: 2,
+      status,
+    };
+    openRunningChat();
+    await renderRemoteProbe();
+    await vi.waitFor(() => expect(remoteOverrides.session?.queuedMessages).toHaveLength(3));
+    // Pressed twice: the row only waits. Nothing is stopped, steered or sent, and no row moves.
+    for (let press = 0; press < 2; press++)
+      await act(async () => {
+        expect(await remoteOverrides.onSteerQueuedMessage!("shell", "other")).toMatchObject({
+          kind: "waiting",
+          message: expect.stringContaining("waits for the turn to end"),
+        });
+      });
+    await settle();
+    expect(cancels()).toHaveLength(0);
+    expect(commands.filter((command) => command.type === "steer")).toHaveLength(0);
+    expect(sends()).toHaveLength(0);
+    expect(remoteOverrides.session?.queuedMessages?.map((row) => row.id)).toEqual([
+      "first",
+      "other",
+      "last",
+    ]);
+    expect(remoteOverrides.session?.queuedMessages?.[1].modelTarget).toEqual(otherModel);
+    expect(hostQueue?.status).toBe(status);
+    // The turn ends: a paused queue still starts nothing by itself.
+    if (status === "paused") {
+      endTurn();
+      await settle();
+      expect(sends()).toHaveLength(0);
+      expect(remoteOverrides.session?.queuedMessages).toHaveLength(3);
+    }
+  },
+);
 
 it("queues a send the host refuses with LEASE_HELD while the desktop runs a turn: not paused, no error, no failed message", async () => {
   sendFailure =

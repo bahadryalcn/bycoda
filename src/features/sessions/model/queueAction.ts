@@ -5,14 +5,14 @@ export type QueueAction = QueueActionResult | Promise<QueueActionResult>;
 /** Removal may return an owner-scoped receipt that restores the retained message. */
 export type QueueRemoval = void | boolean | { undo: () => QueueAction; dispose?: () => void };
 
-/** Restart/switch starts a distinct turn and does not need mid-turn input support. */
+/** A row that waits for the turn (another model) answers a press, so it needs no mid-turn input support. */
 export function canSendQueueMessage(
   message: { intent?: string; deliveryUnknown?: boolean },
   state: {
     blocked: boolean;
     busy: boolean;
     steerSupported: boolean;
-    route: "join" | "restart" | "switch";
+    route: "join" | "wait";
   },
 ): boolean {
   if (state.blocked || message.deliveryUnknown) return false;

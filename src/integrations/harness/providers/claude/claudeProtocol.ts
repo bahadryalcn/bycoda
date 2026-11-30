@@ -199,6 +199,11 @@ export function buildClaudeUserMessage(input: {
   text: string;
   attachments?: Attachment[];
   effort?: string | null;
+  /**
+   * Claude Code's queue priority for a message written into a running query. `"next"` queues it
+   * behind the running tool call; `"now"` would cancel the tool calls in flight.
+   */
+  priority?: "now" | "next" | "later";
 }): Record<string, unknown> {
   const text = applyClaudePromptEffortPrefix(
     promptText(input.text, input.attachments ?? []),
@@ -222,6 +227,7 @@ export function buildClaudeUserMessage(input: {
       role: "user",
       content,
     },
+    ...(input.priority ? { priority: input.priority } : {}),
   };
 }
 
@@ -716,6 +722,8 @@ export type ClaudeAgentTaskStarted = {
   taskType: string;
   backgrounded: boolean;
   ambient: boolean;
+  /** Spawned from inside another subagent (`spawn_depth` above 1). */
+  nested: boolean;
 };
 
 export function parseTaskStarted(rec: Record<string, unknown>): ClaudeAgentTaskStarted | null {
@@ -731,6 +739,7 @@ export function parseTaskStarted(rec: Record<string, unknown>): ClaudeAgentTaskS
     taskType: stringField(rec, "task_type") ?? "",
     backgrounded: rec.is_backgrounded === true,
     ambient: rec.ambient === true,
+    nested: typeof rec.spawn_depth === "number" && rec.spawn_depth > 1,
   };
 }
 

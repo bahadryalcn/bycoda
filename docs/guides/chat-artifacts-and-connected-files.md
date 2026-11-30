@@ -178,6 +178,13 @@ Steer does not lose it. Only a Steer you send from the app can run next from the
 a steer from an agent or the assistant goes into its turn or is dropped, never queued
 as a turn. Explicitly choosing **Queue message** always waits for dispatch.
 
+A Steer never stops or restarts what is running: the earlier turn, its commands and its
+background work carry on. On a queued row saved for another model, provider or settings,
+**Steer** leaves the turn alone and the row waits for it to end, then runs with its own
+model. With Claude, a steer is read at the next step, and subagents the turn is waiting on
+move to the background so it can be read sooner. If Claude does not read a steer at all,
+the turn still ends and you get a notice; send the message again as a new message.
+
 For shared queues, the project's Host can send the next message when a desktop
 window stops making progress and the Host verifies the conversation is ready.
 If the window is catching up on Host history, the Host can take over once it
