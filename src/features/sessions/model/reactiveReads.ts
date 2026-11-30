@@ -28,7 +28,7 @@ import { executionUserIndex } from "./executionTurn";
 import { turnChangedFiles } from "./turnChangedFiles";
 import { queuedSteerRoute, queuedTargetSummary } from "./messageQueue";
 import { getModelSnapshot, resolveModel, subscribeModels } from "./models";
-import { modelDisplayName, modelHarness } from "./modelDisplayName";
+import { catalogModelFor, modelDisplayName, modelHarness } from "./modelDisplayName";
 import { advisorModelName } from "./advisorModelName";
 import type { Block, HarnessId, Session, ToolPreview } from "./session";
 import {
@@ -103,6 +103,22 @@ export function useResolvedModelName(
     // `catalog` invalidates the lookup when the catalog changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [harness, model, catalog],
+  );
+}
+
+/**
+ * The name of `SessionProviderHistory.activeModel`: a submitted turn records a display name, which
+ * shows as it is, and a running target an id. Never a fallback model, unlike `useResolvedModelName`.
+ */
+export function useRecordedModelName(
+  recorded: string | undefined,
+  harness: HarnessId,
+): string | undefined {
+  const catalog = useModelCatalogRevision();
+  return useMemo(
+    () => (recorded ? (catalogModelFor(recorded, harness)?.name ?? recorded) : undefined),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- catalog invalidates the live lookup
+    [recorded, harness, catalog],
   );
 }
 
