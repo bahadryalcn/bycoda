@@ -671,7 +671,9 @@ export class SessionQueues {
     id: string,
     runId: string,
   ): Promise<
-    { kind: "none" } | { kind: "blocked" } | { kind: "claimed"; row: QueuedMessage; token: string }
+    | { kind: "none" }
+    | { kind: "blocked" }
+    | { kind: "claimed"; row: QueuedMessage; token: string; ownerText: boolean }
   > {
     return this.db.scope(async () => {
       await this.ready;
@@ -685,7 +687,9 @@ export class SessionQueues {
         ...queue,
         claim: { id: row.id, clientId: HOST_STEER_CLIENT, token, at: this.now() } as StoredClaim,
       });
-      return { kind: "claimed", row, token } as const;
+      // A run-only steer comes from no owner's client, also when its row has no author.
+      const ownerText = !row.author && !runOnlyRows(queue).includes(row.id);
+      return { kind: "claimed", row, token, ownerText } as const;
     });
   }
   /**

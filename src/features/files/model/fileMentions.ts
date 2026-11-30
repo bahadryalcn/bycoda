@@ -1,6 +1,6 @@
 import { isSpace } from "../../../shared/lib/text";
 import { clamp } from "../../../shared/lib/numbers";
-import { loadProjectFiles } from "./fileIndex";
+
 import { rankMentionCandidates, type RankedFile } from "./rankProjectFiles";
 import type { ProjectFile } from "../../../platform/tauri/fs";
 import { isMarkdownBlockquotePosition } from "../../sessions/public/quoteDraft";
@@ -164,20 +164,18 @@ export function fileMentionsInText(
 /**
  * Spell out where each `@name` lives, so the harness does not have to guess
  * which `App.tsx` the user meant. Tokens already written as a project-relative
- * path need no help.
+ * path need no help. `paths` are relative to the project; empty when nothing needs help.
  */
-export async function applyFileMentionsToTurn(text: string, cwd: string): Promise<string> {
-  if (!looksMentioned(text)) return text;
-  const files = await loadProjectFiles(cwd).catch(() => []);
-  if (files.length === 0) return text;
-
-  const index = buildMentionIndex(files);
-  const lines = fileMentionsInText(text, index.labels)
+export function fileReferences(text: string, paths: readonly string[]): string {
+  const files = paths.map((path) => ({
+    name: path.slice(path.lastIndexOf("/") + 1),
+    path,
+    relative: path,
+  }));
+  const lines = fileMentionsInText(text, buildMentionIndex(files).labels)
     .filter((hit) => hit.label !== hit.file.relative)
     .map((hit) => `- @${hit.label} → ${hit.file.relative}`);
-  if (lines.length === 0) return text;
-
-  return [text, "", "---", "Referenced with @ above:", ...lines].join("\n");
+  return lines.length ? ["Referenced with @ above:", ...lines].join("\n") : "";
 }
 
 /** Parent folders of indexed files, so `@` can point at a directory. */
@@ -249,8 +247,9 @@ function resolveLabel(
   return null;
 }
 
-function looksMentioned(text: string): boolean {
-  return /(^|\s)@\S/.test(text);
+/** Whether a text may name a file, so the project's files are worth listing. */
+export function hasFileReference(text: string): boolean {
+  return /(^|\s)@(?!note\/|notes:)\S/i.test(text);
 }
 
 function mentionDirPath(file: ProjectFile, relativeDir: string): string {

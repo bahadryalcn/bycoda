@@ -1,6 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import {
-  applyNotesToTurn,
   getNote,
   invalidateNotes,
   loadNoteSummaries,
@@ -81,20 +80,4 @@ it("deduplicates selected-body reads and does not cache late bodies after invali
   finish(note);
   expect(await Promise.all(reads)).toEqual([note, note]);
   expect(peekNoteDetail(note.id, note.updatedAt)).toBeNull();
-});
-
-it("resolves mention bodies only for referenced notes, preserving the complete prompt", async () => {
-  request.mockImplementation(async (command: string, params?: { id: string }) => {
-    if (command === "notes.list")
-      return listing(summary, { ...summary, id: "two", slug: "unused" });
-    if (command === "notes.get") return params?.id === note.id ? note : null;
-    throw new Error(command);
-  });
-  const prompt = await applyNotesToTurn("Review @notes:plan and @note/plan.");
-  expect(prompt).toContain(note.body);
-  expect(prompt).not.toContain(summary.preview);
-  expect(request.mock.calls.filter(([command]) => command === "notes.get")).toEqual([
-    ["notes.get", { id: "one" }],
-  ]);
-  expect(request.mock.calls.filter(([command]) => command === "notes.list")).toHaveLength(1);
 });

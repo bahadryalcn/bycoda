@@ -3,8 +3,6 @@ import type { CrewDefinition, SavedCrewAgent } from "../../crews/public/mentions
 import {
   crewMentionTargets,
   delegationNote,
-  delegationRequestId,
-  delegationRequestKey,
   findCrewMentions,
   mentionSlug,
   rankCrewMentions,
@@ -120,22 +118,7 @@ describe("findCrewMentions", () => {
   });
 });
 
-describe("delegation identity", () => {
-  it("is stable for one send and differs per turn, queued row and target", () => {
-    const base = { sessionId: "s", userTurns: 2 };
-    const key = delegationRequestKey(base);
-    expect(delegationRequestKey({ ...base })).toBe(key);
-    expect(delegationRequestKey({ ...base, userTurns: 3 })).not.toBe(key);
-    expect(delegationRequestKey({ ...base, queuedMessageId: "q1" })).toBe("s:q1");
-    expect(delegationRequestKey({ ...base, queuedMessageId: "q1", userTurns: 9 })).toBe("s:q1");
-    expect(delegationRequestId(key, { kind: "member", id: "m1" })).toBe(
-      delegationRequestId(key, { kind: "member", id: "m1" }),
-    );
-    expect(delegationRequestId(key, { kind: "member", id: "m1" })).not.toBe(
-      delegationRequestId(key, { kind: "crew", id: "m1" }),
-    );
-  });
-
+describe("delegationNote", () => {
   it("writes one note per delegation", () => {
     expect(delegationNote({ kind: "member", token: "dba" }, "t1")).toBe(
       "Delegated to @dba (task t1); results will appear here.",

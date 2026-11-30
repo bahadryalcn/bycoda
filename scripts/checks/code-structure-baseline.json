@@ -195,9 +195,6 @@
     "src/features/connections/model/protocol.ts": {
       "cross-feature-deep-import": 4
     },
-    "src/features/connections/model/queueState.ts": {
-      "cross-feature-deep-import": 1
-    },
     "src/features/connections/model/remoteOutbox.ts": {
       "cross-feature-deep-import": 1
     },
@@ -596,7 +593,7 @@
       "loose-feature-file": 1
     },
     "src/features/notes/notes.ts": {
-      "cross-feature-deep-import": 4,
+      "cross-feature-deep-import": 3,
       "loose-feature-file": 1
     },
     "src/features/notes/noteServiceIntents.ts": {
@@ -827,7 +824,7 @@
       "cross-feature-deep-import": 1
     },
     "src/features/providers/ui/GenericAcpSettings.tsx": {
-      "cross-feature-deep-import": 3
+      "cross-feature-deep-import": 2
     },
     "src/features/providers/ui/HarnessUpdateNotice.tsx": {
       "cross-feature-deep-import": 3
@@ -972,9 +969,6 @@
       "cross-feature-deep-import": 1
     },
     "src/features/sessions/model/plan.ts": {
-      "cross-feature-deep-import": 1
-    },
-    "src/features/sessions/model/promptPreparation.ts": {
       "cross-feature-deep-import": 1
     },
     "src/features/sessions/model/promptTemplates.ts": {

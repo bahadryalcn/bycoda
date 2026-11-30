@@ -1,4 +1,7 @@
-import type { NoteCardMeta, NoteComposerCard } from "./notes";
+import { isMarkdownBlockquotePosition } from "../sessions/public/quoteDraft";
+import type { Note, NoteCardMeta, NoteComposerCard } from "./notes";
+
+const NOTE_SLUG_RE = /(^|\s)@(?:note\/|notes:)([A-Za-z0-9_-]+)/gi;
 
 /** Shared desktop/host context shape; display metadata never stores the body. */
 export function readNoteContext(value: unknown): NoteComposerCard {
@@ -28,6 +31,21 @@ export function readNoteContext(value: unknown): NoteComposerCard {
   };
 }
 
+/** The notes a text refers to with `@note/<slug>` or `@notes:<slug>`, outside quotes, each once. */
+export function noteSlugsInText(text: string): string[] {
+  const found = new Set<string>();
+  for (const match of text.matchAll(NOTE_SLUG_RE))
+    if (!isMarkdownBlockquotePosition(text, match.index + match[1].length)) found.add(match[2]);
+  return [...found];
+}
+
+/** Referenced notes as context for after a message. */
+export function noteReferences(notes: readonly Pick<Note, "title" | "body">[]): string {
+  return notes
+    .map((note) => `Referenced note "${note.title.trim() || "Untitled"}":\n\n${note.body.trim()}`)
+    .join("\n");
+}
+
 export function noteContextMeta(card: NoteComposerCard): NoteCardMeta {
   return {
     id: card.id,
@@ -39,12 +57,5 @@ export function noteContextMeta(card: NoteComposerCard): NoteCardMeta {
 
 export function composeNoteContext(card: NoteComposerCard | undefined, text: string): string {
   if (!card) return text.trim();
-  return [
-    text.trim() || "Use this note.",
-    "",
-    "---",
-    `Referenced note "${card.title.trim() || "Untitled"}":`,
-    "",
-    card.body.trim(),
-  ].join("\n");
+  return `${text.trim() || "Use this note."}\n\n---\n${noteReferences([card])}`;
 }
