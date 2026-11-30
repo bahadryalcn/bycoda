@@ -1860,7 +1860,8 @@ function NoteEditor({
       },
       onError: setSaveError,
     });
-  useNoteTextInput(inputOwner, "title", titleFieldRef);
+  // A body that starts with a heading replaces the title field, so its port ends there too.
+  useNoteTextInput(inputOwner, "title", titleFieldRef, !(noteHeading(body) && !titleError));
   useNoteInputState(inputOwner, "library-state", {
     mode: visibleMode,
     previewEditing,

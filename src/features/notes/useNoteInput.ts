@@ -66,16 +66,21 @@ export function useNotePreparing(owner: NoteInputOwner) {
   return useSyncExternalStore(owner.subscribe, owner.closed, () => false);
 }
 
-/** Native field port; raw draft/caret stays selectable while admission is closed. */
+/**
+ * Native field port; raw draft/caret stays selectable while admission is closed. `rendered` says
+ * whether the field is in the tree: a port must end with its field, because a detached field keeps
+ * its last text and would later read as input the note never took.
+ */
 export function useNoteTextInput(
   owner: NoteInputOwner,
   key: string,
   ref: RefObject<HTMLInputElement | HTMLTextAreaElement | null>,
+  rendered = true,
 ) {
   const observer = owner.observer(key);
   useLayoutEffect(() => {
     const field = ref.current;
-    if (!field) return;
+    if (!rendered || !field) return;
     const original = field.readOnly;
     let composing = false;
     let settling = false;
@@ -130,7 +135,7 @@ export function useNoteTextInput(
       registration.unregister();
       field.readOnly = original;
     };
-  }, [observer, ref]);
+  }, [observer, ref, rendered]);
 }
 
 export function useNoteExternal(owner: NoteInputOwner, value: unknown) {
