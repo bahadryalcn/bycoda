@@ -5,6 +5,12 @@ type CitationContent = {
   id: string;
   text: string;
   comment: string;
+  /**
+   * Open drafts only, never serialized: the user deleted this file comment or terminal result.
+   * It keeps its place so every `[quoteN]` still names the same citation when an undo brings a
+   * token back.
+   */
+  dropped?: true;
 };
 
 /** A selected, read-only snapshot from an existing message in the current session. */

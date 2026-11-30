@@ -57,10 +57,10 @@ export function ComposerCitations({
   const [unavailable, setUnavailable] = useState(false);
   const localDrafts = useRef(new Map<string, string>());
   const commentDrafts = drafts ?? localDrafts;
-  const editingCitation = citations.find((c) => c.id === editing?.id);
+  const editingCitation = citations.find((c) => c.id === editing?.id && !c.dropped);
   // A file comment keeps its row while its chip sits in the text, so the comment
   // stays readable and editable wherever the chip is placed.
-  const hasRows = !openFileComment && citations.length > 0;
+  const hasRows = !openFileComment && citations.some((citation) => !citation.dropped);
   if (!hasRows && !editingCitation) return null;
   const closeEditor = () => {
     setEditing(null);
@@ -94,7 +94,7 @@ export function ComposerCitations({
     <div className={hasRows ? styles.root : undefined} role="group" aria-label={t("Quoted reply")}>
       {hasRows
         ? citations.map((citation, index) =>
-            citation.terminal ? (
+            citation.dropped ? null : citation.terminal ? (
               <TerminalResultRow
                 key={`${citation.id}:${index}`}
                 citation={citation}

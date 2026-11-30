@@ -100,8 +100,12 @@ Errors from actions you trigger are shown right away.
 The device header holds the device picker, refresh and control state. Each device carries its platform
 icon (Android or iOS), green while the device is running; its version, kind and state
 are in the picker list and tooltip. The screen fills the panel with its controls on a
-vertical rail beside it; **Device options** at the end of the rail holds the
-accessibility snapshot, coordinate controls, setup and zoom. **Setup and access**
+vertical rail beside it. The rail has Home, **Rotate device**, **Save screenshot** (a PNG
+file), **Zoom**, **Device frame** and **Fill panel**; Android devices also have Back and
+Recent apps. Fill panel hides the device header until you select it again or press
+Escape. In a short panel, scroll the rail to reach every control. **Device options**
+holds setup, adding the device to the conversation and, under **Advanced**, **Press by
+coordinates** and the last action output. **Setup and access**
 lets you choose the machine that runs Devices. For iOS simulators, select the paired
 Mac even when the conversation belongs to a Windows project. The runtime status,
 platform checks, and setup and start or stop actions follow that selection. Without a
@@ -149,7 +153,7 @@ between them. Preview bounds appear only when device coordinates match the image
 unsupported coordinate scaling retains the searchable list.
 
 Android supports pointer gestures, arrow-key swipes on the focused preview and
-coordinate controls. Windows Android text input supports printable ASCII with the
+**Press by coordinates**. Windows Android text input supports printable ASCII with the
 displayed platform restrictions; unsupported text stays in its input for editing
 or entry on the device. A failed capture retains the last frame and identifies it
 as stale. Refresh successfully before sending more input. Input controls explain when

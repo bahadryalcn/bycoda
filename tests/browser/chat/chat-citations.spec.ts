@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
+import { extractChatCitations } from "../../../src/features/sessions/model/chatCitation";
 
 const captures = "temp/verification/chat-citations";
 
@@ -80,6 +81,15 @@ test("a file comment chip cuts, pastes and deletes with its comment in the inlin
   await expect(row).toHaveCount(1);
   await expect(row.getByText("Keep the original behavior.")).toBeVisible();
 
+  // The paste is one undo step of its own.
+  await page.keyboard.press("Control+z");
+  await expect(pill).toHaveCount(0);
+  await expect(row).toHaveCount(0);
+  await page.keyboard.press("Control+y");
+  await expect(pill).toHaveCount(1);
+  await expect(row).toHaveCount(1);
+  await expect(row.getByText("Keep the original behavior.")).toBeVisible();
+
   // Backspace from the end reaches the chip, whichever field (inline editor or
   // native textarea) holds the restored draft.
   // The draft moves between the two fields, and a key pressed meanwhile is lost: press, then look.
@@ -107,6 +117,100 @@ test("a file comment chip cuts, pastes and deletes with its comment in the inlin
   await page.keyboard.press("Control+y");
   await expect(pill).toHaveCount(0);
   await expect(row).toHaveCount(0);
+});
+
+for (const trailing of [0, 2]) {
+  test(`undo binds each chip to its own comment after ${trailing} more deletions`, async ({
+    page,
+  }) => {
+    await page.goto("/tests/browser/chat/chat-citations.html?fileComment", {
+      waitUntil: "domcontentloaded",
+    });
+    const composer = page.getByTestId("composer-pane");
+    const pills = composer.locator('[data-inline-reference="file-comment"]');
+    const rows = composer.getByRole("button", { name: "Remove citation", exact: true });
+    for (const [index, comment] of ["First comment", "Second comment"].entries()) {
+      await page.getByRole("button", { name: "Comment on line 149" }).click();
+      await page.getByRole("textbox", { name: "Comment", exact: true }).fill(comment);
+      await page.getByRole("button", { name: "Add to chat", exact: true }).click();
+      await expect(pills).toHaveCount(index + 1);
+    }
+    const field = composer.locator("textarea.composer-field");
+    await expect(field).toHaveValue("Keep my existing draft. [quote1] [quote2] ");
+
+    // Put the caret right after the first chip and delete it, then some prose.
+    await composer.locator(".cm-content").focus();
+    await page.keyboard.press("Control+End");
+    for (let press = 0; press < 3; press++) await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Backspace");
+    await expect(rows).toHaveCount(1);
+    for (let press = 0; press < trailing; press++) await page.keyboard.press("Backspace");
+
+    for (let press = 0; press < 6 && (await pills.count()) < 2; press++)
+      await page.keyboard.press("Control+z");
+    await expect(pills).toHaveCount(2);
+    await expect(rows).toHaveCount(2);
+    await expect(field).toHaveValue("Keep my existing draft. [quote1] [quote2] ");
+    for (const [index, comment] of ["First comment", "Second comment"].entries()) {
+      await pills.nth(index).click();
+      const details = page.getByRole("dialog", { name: "Edit citation comment" });
+      await expect(details.getByRole("textbox")).toHaveValue(comment);
+      await page.keyboard.press("Escape");
+      await expect(details).toHaveCount(0);
+    }
+  });
+}
+
+test("the queued message editor deletes, undoes, cuts and pastes chips with their comments", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/chat/chat-citations.html?queuedComment", {
+    waitUntil: "domcontentloaded",
+  });
+  const dialog = page.getByRole("dialog");
+  const editor = dialog.locator(".cm-content");
+  const pills = editor.locator('[data-inline-reference="file-comment"]');
+  const rows = dialog.getByRole("button", { name: "Remove citation", exact: true });
+  const field = dialog.locator("textarea").first();
+  const original = "Fix [quote1] then [quote2] today";
+  await expect(pills).toHaveCount(2);
+  await expect(rows).toHaveCount(2);
+
+  // Delete the first chip, then undo: each chip keeps its own comment.
+  await editor.focus();
+  await page.keyboard.press("Control+Home");
+  for (let press = 0; press < 5; press++) await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Backspace");
+  await expect(rows).toHaveCount(1);
+  await expect(dialog.getByText("Second comment")).toBeVisible();
+  await page.keyboard.press("Control+z");
+  await expect(field).toHaveValue(original);
+  await expect(rows).toHaveCount(2);
+
+  // Cut everything and paste it back; undo takes the paste out and redo returns it.
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Control+x");
+  await expect(pills).toHaveCount(0);
+  await expect(rows).toHaveCount(0);
+  await page.keyboard.press("Control+v");
+  await expect(pills).toHaveCount(2);
+  await expect(rows).toHaveCount(2);
+  await page.keyboard.press("Control+z");
+  await expect(pills).toHaveCount(0);
+  await expect(rows).toHaveCount(0);
+  await page.keyboard.press("Control+y");
+  await expect(pills).toHaveCount(2);
+  await expect(rows).toHaveCount(2);
+
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  const saved = extractChatCitations(
+    await page.evaluate(() => window.fixtureSavedQueuedText ?? ""),
+  );
+  expect(saved.text).toBe(original);
+  expect(saved.citations.map((citation) => citation.comment)).toEqual([
+    "First comment",
+    "Second comment",
+  ]);
 });
 
 test("interrupted recovery keeps Continue on the right above a distinct composer surface", async ({

@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AgentTranscript } from "../../../src/features/sessions/ui/AgentTranscript";
 import { Composer } from "../../../src/features/sessions/ui/Composer";
+import { QueuedMessageEditDialog } from "../../../src/features/sessions/ui/QueuedMessageEditDialog";
+import { withChatCitations } from "../../../src/features/sessions/model/chatCitation";
 import { InterruptedNotice } from "../../../src/features/sessions/ui/InterruptedNotice";
 import { newSession } from "../../../src/features/sessions/model/session";
 import { markTurnInterrupted } from "../../../src/features/sessions/model/inFlight";
@@ -29,6 +31,21 @@ import "../../../src/styles/index.css";
 const sessionId = "citation-fixture-session";
 const showRecovery = new URLSearchParams(location.search).has("recovery");
 const showFileComment = new URLSearchParams(location.search).has("fileComment");
+const showQueuedComment = new URLSearchParams(location.search).has("queuedComment");
+const queuedMessage = {
+  id: "queued-comment",
+  text: withChatCitations(
+    "Fix [quote1] then [quote2] today",
+    ["First comment", "Second comment"].map((comment, index) => ({
+      version: 1 as const,
+      id: `queued-${index}`,
+      text: "await startTurn();",
+      comment,
+      file: { path: "src/claudeText.ts", line: 149 + index, kind: "add" as const },
+    })),
+  ),
+  attachments: [],
+};
 const recoverySession = markTurnInterrupted({
   ...newSession("claude", "/fixture/chat-citations"),
   busy: true,
@@ -94,6 +111,7 @@ declare global {
   interface Window {
     fixtureClipboardFailure?: boolean;
     fixtureCopiedText?: string;
+    fixtureSavedQueuedText?: string;
     __chatCitationFixture: {
       draft: () => string;
       submitted: () => string;
@@ -109,6 +127,8 @@ function Fixture() {
   const [quoteRequest, setQuoteRequest] = useState<QuoteRequest>();
   const [mount, setMount] = useState(0);
   const [draft, setDraft] = useState("Keep my existing draft.");
+  // Like useSessionComposerDraft: a seed for the mount, never an echo of each edit.
+  const [seed, setSeed] = useState<string | undefined>(draft);
   const [submitted, setSubmitted] = useState("");
   const [continued, setContinued] = useState(false);
   const requestId = useRef(0);
@@ -127,7 +147,10 @@ function Fixture() {
     window.__chatCitationFixture = {
       draft: () => draft,
       submitted: () => submitted,
-      remount: () => setMount((value) => value + 1),
+      remount: () => {
+        setSeed(draft);
+        setMount((value) => value + 1);
+      },
       changeSource: () =>
         setBlocks((current) =>
           current.map((block) =>
@@ -198,7 +221,7 @@ function Fixture() {
             cwd="/fixture/chat-citations"
             executionCwd="/fixture/chat-citations"
             branch="main"
-            initialDraft={draft}
+            initialDraft={seed}
             handoffCard={
               handoff
                 ? {
@@ -220,7 +243,10 @@ function Fixture() {
             onCwdChange={() => {}}
             onModelChange={() => {}}
             onRuntimeModeChange={() => {}}
-            onDraftChange={setDraft}
+            onDraftChange={(text) => {
+              setDraft(text);
+              setSeed(undefined);
+            }}
             onSubmit={(text) => {
               setSubmitted(text);
               setBlocks((current) => [
@@ -256,6 +282,16 @@ void languageReady.then(() =>
             }}
           />
         </main>
+      ) : showQueuedComment ? (
+        <QueuedMessageEditDialog
+          message={queuedMessage}
+          canAttach
+          onSave={(text) => {
+            window.fixtureSavedQueuedText = text;
+          }}
+          onRemove={() => {}}
+          onCancel={() => {}}
+        />
       ) : (
         <Fixture />
       )}

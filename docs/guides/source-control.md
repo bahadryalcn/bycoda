@@ -185,7 +185,8 @@ the line. Use **Add to chat** to insert an inline reference such as
 `build.mjs L20`. The comment's row above the draft stays visible while the
 reference sits in the text; select either to view or edit the comment. Deleting
 the last reference, or removing the row, removes the comment; cutting the
-reference carries the comment, and pasting it back restores both. Sent references
+reference carries the comment, and pasting it back restores both. Undo and redo
+bring back or remove a reference together with its own comment. Sent references
 open the saved comment, file path and source line.
 
 ## GitHub CLI

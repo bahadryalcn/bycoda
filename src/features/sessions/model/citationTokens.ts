@@ -6,7 +6,13 @@ import {
   withChatCitations,
   type ComposerCitation,
 } from "./chatCitation";
-import { findTokenMatches, rewriteTokenMatches, type TokenMatch } from "./attachmentTokens";
+import {
+  findTokenMatches,
+  insertAtSelection,
+  rewriteTokenMatches,
+  type TextSelection,
+  type TokenMatch,
+} from "./attachmentTokens";
 
 /**
  * Inline `[quote1]` references to a draft's or message's citations.
@@ -47,53 +53,89 @@ export function splitCitationTokens(
 }
 
 /**
- * File comments and terminal results whose last token a user edit took out of the text. One
+ * The citation list after a user edit, or the same list when nothing changed. A file comment
+ * or terminal result whose last token the edit removed is marked dropped; one whose token is
+ * back (undo) is live again. Numbers never move, so undo and redo cannot rebind a token. One
  * that had no token before the edit is kept, so a row-only citation never vanishes.
  */
-export function fileCitationsDroppedByEdit(
+export function citationsAfterEdit(
   before: string,
   after: string,
-  citations: readonly ComposerCitation[],
-): number[] {
-  if (before === after || !citations.some(isChipCitation)) return [];
+  citations: ComposerCitation[],
+): ComposerCitation[] {
+  if (before === after || !citations.some(isChipCitation)) return citations;
   const had = new Set(findCitationTokens(before, citations.length).map((match) => match.index));
   const kept = new Set(findCitationTokens(after, citations.length).map((match) => match.index));
-  return citations.flatMap((citation, index) =>
-    isChipCitation(citation) && had.has(index) && !kept.has(index) ? [index] : [],
-  );
+  let changed = false;
+  const next = citations.map((citation, index) => {
+    if (!isChipCitation(citation)) return citation;
+    const dropped = !kept.has(index) && (!!citation.dropped || had.has(index));
+    if (dropped === !!citation.dropped) return citation;
+    changed = true;
+    return withDropped(citation, dropped);
+  });
+  return changed ? next : citations;
+}
+
+function withDropped(citation: ComposerCitation, dropped: boolean): ComposerCitation {
+  const next = { ...citation };
+  if (dropped) next.dropped = true;
+  else delete next.dropped;
+  return next;
+}
+
+/** The citations the user still has; `dropped` ones only hold their number. */
+export function liveCitations(citations: readonly ComposerCitation[]): ComposerCitation[] {
+  return citations.filter((citation) => !citation.dropped);
 }
 
 /**
- * Whether `text` holds a `[quoteN]` token for every comment that the edit from
- * `before` to `after` dropped (numbered as in `before`), so undoing it may bring them back.
+ * Removes the citation at `index` with its tokens. A file comment or terminal result keeps
+ * its number for undo; removing a message quote renumbers the tokens after it.
  */
-export function citationTokensRestored(
-  text: string,
-  before: { citations: readonly ComposerCitation[] },
-  after: { citations: readonly ComposerCitation[] },
-): boolean {
-  const kept = new Set(after.citations.map((citation) => citation.id));
-  const present = new Set(findCitationTokens(text, before.citations.length).map((m) => m.index));
-  const dropped = before.citations.flatMap((citation, index) =>
-    kept.has(citation.id) ? [] : [index],
-  );
-  return dropped.length > 0 && dropped.every((index) => present.has(index));
-}
-
-/** Takes the citations at `indices` out of the list and renumbers the text's tokens. */
-export function dropCitations(
+export function removeCitation(
   text: string,
   citations: readonly ComposerCitation[],
-  indices: readonly number[],
+  index: number,
+): { text: string; citations: ComposerCitation[] } {
+  const removed = citations[index];
+  if (!removed || !isChipCitation(removed))
+    return {
+      text: removeCitationFromText(text, citations.length, index),
+      citations: citations.filter((_, at) => at !== index),
+    };
+  return {
+    text: rewriteTokenMatches(text, findCitationTokens(text, citations.length), (match) =>
+      match.index === index ? "" : match.token,
+    ),
+    citations: citations.map((citation, at) =>
+      at === index ? withDropped(citation, true) : citation,
+    ),
+  };
+}
+
+/** The draft as it is saved and sent: dropped citations gone, tokens numbered without gaps. */
+export function compactCitations(
+  text: string,
+  citations: readonly ComposerCitation[],
 ): { text: string; citations: ComposerCitation[] } {
   let next = text;
   let count = citations.length;
-  for (const index of [...indices].sort((a, b) => b - a)) {
+  for (let index = citations.length - 1; index >= 0; index--) {
+    if (!citations[index].dropped) continue;
     next = removeCitationFromText(next, count, index);
     count -= 1;
   }
-  const dropped = new Set(indices);
-  return { text: next, citations: citations.filter((_, index) => !dropped.has(index)) };
+  return { text: next, citations: liveCitations(citations) };
+}
+
+/** `withChatCitations` for an open draft, which may hold dropped citations. */
+export function serializeCitationDraft(
+  text: string,
+  citations: readonly ComposerCitation[],
+): string {
+  const draft = compactCitations(text, citations);
+  return withChatCitations(draft.text, draft.citations);
 }
 
 /** Clipboard type that carries copied quote tokens together with their snapshots. */
@@ -149,6 +191,19 @@ export function pastedCitations(
     text: rewriteTokenMatches(text, matches, (match) => chatCitationToken(count + match.index)),
     // A pasted copy is its own citation, so editing one comment never edits the other.
     citations: citations.map((citation) => ({ ...citation, id: crypto.randomUUID() })),
+  };
+}
+
+/** Puts pasted chips into the text; one against a word gets a space, or it would not be a token. */
+export function insertPastedCitations(
+  text: string,
+  selection: TextSelection,
+  pasted: string,
+): { text: string; caret: number } {
+  if (pasted.startsWith("[")) return insertAtSelection(text, selection, pasted);
+  return {
+    text: text.slice(0, selection.start) + pasted + text.slice(selection.end),
+    caret: selection.start + pasted.length,
   };
 }
 
