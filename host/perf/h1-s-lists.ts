@@ -1,18 +1,42 @@
 import { join } from "node:path";
 import { mkdirSync } from "node:fs";
 import { copyDatabase, openH1Host, type H1Host } from "./h1-host";
-import { baselineOf, checkIntegrity, connectClient, converge, measureWindow, startTurns, subscribeStandard } from "./h1-common";
+import {
+  baselineOf,
+  checkIntegrity,
+  connectClient,
+  converge,
+  measureWindow,
+  startTurns,
+  subscribeStandard,
+} from "./h1-common";
 import { addRawSessions, type Template } from "./h1-seed";
 import { STREAM_PRIMARY, sqlOf, streamOnHost, streamingRepeat } from "./h1-s-stream";
 import { Streamer, driveTurn } from "./h1-stream";
 import type { Ctx, RepeatResult, ScenarioDef } from "./h1-types";
-import { createRng, distribution, nowMs, putDist, putValue, sleep, wordAt, type MetricBag } from "./h1-util";
+import {
+  createRng,
+  distribution,
+  nowMs,
+  putDist,
+  putValue,
+  sleep,
+  wordAt,
+  type MetricBag,
+} from "./h1-util";
 
-async function timed(host: H1Host, method: string, params: unknown): Promise<{ ms: number; bytes: number; value: any }> {
+async function timed(
+  host: H1Host,
+  method: string,
+  params: unknown,
+): Promise<{ ms: number; bytes: number; value: any }> {
   const start = nowMs();
   const response = await host.call(method, params);
   const ms = nowMs() - start;
-  if (response.status !== 200 || response.value.error) throw new Error(`${method} failed: ${JSON.stringify(response.value.error ?? response.status).slice(0, 200)}`);
+  if (response.status !== 200 || response.value.error)
+    throw new Error(
+      `${method} failed: ${JSON.stringify(response.value.error ?? response.status).slice(0, 200)}`,
+    );
   return { ms, bytes: response.bytes, value: response.value.result };
 }
 
@@ -31,14 +55,25 @@ export const s5: ScenarioDef = {
     [ctx.param("blocksA", 2000), ctx.param("blocksB", 10000)].map((blocks) => ({
       name: `${blocks}-blocks`,
       params: { blocks, seconds: ctx.seconds(20) },
-      primary: ["open.firstSnapshotMs", "delivery.p95", "eld.maxMs", "settle.ms", "settle.eld.maxMs", "bytes.perDelta", "db.commitsPerSec"],
+      primary: [
+        "open.firstSnapshotMs",
+        "delivery.p95",
+        "eld.maxMs",
+        "settle.ms",
+        "settle.eld.maxMs",
+        "bytes.perDelta",
+        "db.commitsPerSec",
+      ],
       run: async (c: Ctx, repeat: number): Promise<RepeatResult> => {
         const template = await c.template(ctx.param("templateSessions", 20), [blocks]);
         const id = template.largeIds[0]!;
         c.log("opening host on a copy of the template");
         const host = await openH1Host({ root: c.root, label: `s5-${blocks}-${repeat}`, template });
         c.log("host open");
-        const bag: MetricBag & { info?: Record<string, unknown> } = { metrics: {}, nullReasons: {} };
+        const bag: MetricBag & { info?: Record<string, unknown> } = {
+          metrics: {},
+          nullReasons: {},
+        };
         try {
           // Opening the large session: the snapshot a client needs before it can show anything.
           const probe = await measureWindow(c, host, `s5-open-${blocks}-${repeat}`, async () => {
@@ -48,7 +83,9 @@ export const s5: ScenarioDef = {
             await client.whenApplied(sub, (s) => s.snapshots > 0, 120_000);
             bag.metrics["open.firstSnapshotMs"] = nowMs() - start;
             bag.metrics["open.snapshotBytes"] = client.stats.bytesIn;
-            bag.metrics["open.blocksInView"] = (sub.known as { session: { blocks: unknown[] } }).session.blocks.length;
+            bag.metrics["open.blocksInView"] = (
+              sub.known as { session: { blocks: unknown[] } }
+            ).session.blocks.length;
             client.close();
           });
           window(bag, "open.", probe.bag, ["eld.maxMs", "cpu.processPct"]);
@@ -93,7 +130,12 @@ async function largeListTemplate(ctx: Ctx, total: number, base: Template): Promi
   } finally {
     await host.close();
   }
-  const template: Template = { ...base, name: label, dbPath: join(ctx.root, label, "host.db"), rawCount: total - base.sessionIds.length };
+  const template: Template = {
+    ...base,
+    name: label,
+    dbPath: join(ctx.root, label, "host.db"),
+    rawCount: total - base.sessionIds.length,
+  };
   rawTemplates.set(total, template);
   return template;
 }
@@ -106,12 +148,22 @@ export const s6: ScenarioDef = {
     [ctx.param("sizeA", 600), ctx.param("sizeB", 10000)].map((total) => ({
       name: `${total}-sessions`,
       params: { total, seconds: ctx.seconds(20) },
-      primary: ["list.cold.p50", "list.known.p95", "stream.project.firstSnapshotMs", "bytes.perDelta", "delivery.p95", "eld.maxMs"],
+      primary: [
+        "list.cold.p50",
+        "list.known.p95",
+        "stream.project.firstSnapshotMs",
+        "bytes.perDelta",
+        "delivery.p95",
+        "eld.maxMs",
+      ],
       run: async (c: Ctx, repeat: number): Promise<RepeatResult> => {
         const base = await c.template(ctx.param("templateSessions", 600));
         const template = await largeListTemplate(c, total, base);
         const host = await openH1Host({ root: c.root, label: `s6-${total}-${repeat}`, template });
-        const bag: MetricBag & { info?: Record<string, unknown> } = { metrics: {}, nullReasons: {} };
+        const bag: MetricBag & { info?: Record<string, unknown> } = {
+          metrics: {},
+          nullReasons: {},
+        };
         try {
           const cold: number[] = [];
           const known: number[] = [];
@@ -119,12 +171,18 @@ export const s6: ScenarioDef = {
           let etag = "";
           const probe = await measureWindow(c, host, `s6-list-${total}-${repeat}`, async () => {
             for (let i = 0; i < 3; i++) {
-              const r = await timed(host, "sessions.list", { projectId: host.projectId, known: "" });
+              const r = await timed(host, "sessions.list", {
+                projectId: host.projectId,
+                known: "",
+              });
               cold.push(r.ms);
               bytes = r.bytes;
               etag = r.value.etag;
             }
-            for (let i = 0; i < 30; i++) known.push((await timed(host, "sessions.list", { projectId: host.projectId, known: etag })).ms);
+            for (let i = 0; i < 30; i++)
+              known.push(
+                (await timed(host, "sessions.list", { projectId: host.projectId, known: etag })).ms,
+              );
           });
           putDist(bag, "list.cold", distribution(cold), "");
           putDist(bag, "list.known", distribution(known), "");
@@ -136,7 +194,11 @@ export const s6: ScenarioDef = {
           const environment = await client.subscribe({ kind: "environment" });
           await client.whenApplied(environment, (s) => s.snapshots > 0, 120_000);
           const t1 = nowMs();
-          const project = await client.subscribe({ kind: "project", projectId: host.projectId, delta: true });
+          const project = await client.subscribe({
+            kind: "project",
+            projectId: host.projectId,
+            delta: true,
+          });
           await client.whenApplied(project, (s) => s.snapshots > 0, 120_000);
           putValue(bag, "stream.environment.firstSnapshotMs", t1 - t0, "");
           putValue(bag, "stream.environment.bytes", environment.bytes, "");
@@ -144,8 +206,24 @@ export const s6: ScenarioDef = {
           putValue(bag, "stream.project.bytes", project.bytes, "");
           client.close();
           // One live session while the list streams are open.
-          const streamBag: MetricBag & { info?: Record<string, unknown> } = { metrics: {}, nullReasons: {} };
-          const { integrity } = await streamOnHost(c, host, template, { sessions: 1, seconds: c.seconds(20), rate: 40, toolEvery: 150, clients: 1, label: `s6-${total}` }, streamBag);
+          const streamBag: MetricBag & { info?: Record<string, unknown> } = {
+            metrics: {},
+            nullReasons: {},
+          };
+          const { integrity } = await streamOnHost(
+            c,
+            host,
+            template,
+            {
+              sessions: 1,
+              seconds: c.seconds(20),
+              rate: 40,
+              toolEvery: 150,
+              clients: 1,
+              label: `s6-${total}`,
+            },
+            streamBag,
+          );
           Object.assign(bag.metrics, streamBag.metrics);
           Object.assign(bag.nullReasons, streamBag.nullReasons);
           bag.info = { ...streamBag.info, hostOpenMs: host.openMs, total };
@@ -168,10 +246,19 @@ export const s7: ScenarioDef = {
       {
         name: `600-sessions-open-${large.join("+")}`,
         params: { sessions: 600, large },
-        primary: ["cold.totalMs", "cold.firstProjectSnapshotMs", "open.large0Ms", "open.large1Ms", "eld.maxMs"],
+        primary: [
+          "cold.totalMs",
+          "cold.firstProjectSnapshotMs",
+          "open.large0Ms",
+          "open.large1Ms",
+          "eld.maxMs",
+        ],
         run: async (c, repeat): Promise<RepeatResult> => {
           const template = await c.template(ctx.param("templateSessions", 600), large);
-          const bag: MetricBag & { info?: Record<string, unknown> } = { metrics: {}, nullReasons: {} };
+          const bag: MetricBag & { info?: Record<string, unknown> } = {
+            metrics: {},
+            nullReasons: {},
+          };
           // The measured window covers the whole start, so the host cannot exist yet: no host-level taps.
           const label = `s7-${repeat}`;
           const start = nowMs();
@@ -184,7 +271,11 @@ export const s7: ScenarioDef = {
             const client = await connectClient(host, "cold");
             const t = nowMs();
             const env = await client.subscribe({ kind: "environment" });
-            const project = await client.subscribe({ kind: "project", projectId: host.projectId, delta: true });
+            const project = await client.subscribe({
+              kind: "project",
+              projectId: host.projectId,
+              delta: true,
+            });
             await client.whenApplied(env, (s) => s.snapshots > 0, 120_000);
             bag.metrics["cold.firstEnvironmentSnapshotMs"] = nowMs() - t;
             await client.whenApplied(project, (s) => s.snapshots > 0, 120_000);
@@ -201,7 +292,10 @@ export const s7: ScenarioDef = {
           });
           Object.assign(bag.metrics, { ...measured.bag.metrics, ...bag.metrics });
           Object.assign(bag.nullReasons, measured.bag.nullReasons);
-          bag.info = { ...measured.bag.info, note: "Cold start is a new HostStore, HostEngine and server in a warm process: modules, JIT and the file cache are warm, so a real process start is slower." };
+          bag.info = {
+            ...measured.bag.info,
+            note: "Cold start is a new HostStore, HostEngine and server in a warm process: modules, JIT and the file cache are warm, so a real process start is slower.",
+          };
           try {
             sqlOf(c).merge(host.tap.sql);
           } finally {
@@ -222,33 +316,74 @@ export const s9: ScenarioDef = {
     {
       name: "search-idle-and-streaming",
       params: { queries: ctx.param("queries", 30), streamSessions: ctx.param("streamSessions", 5) },
-      primary: ["search.idle.p95", "search.streaming.p95", "search.first.ms", "delivery.p95", "eld.maxMs"],
+      primary: [
+        "search.idle.p95",
+        "search.streaming.p95",
+        "search.first.ms",
+        "search.afterCatchUp.ms",
+        "delivery.p95",
+        "eld.maxMs",
+      ],
       run: async (c, repeat): Promise<RepeatResult> => {
         const template = await c.template(ctx.param("templateSessions", 600));
         const host = await openH1Host({ root: c.root, label: `s9-${repeat}`, template });
-        const bag: MetricBag & { info?: Record<string, unknown> } = { metrics: {}, nullReasons: {} };
+        const bag: MetricBag & { info?: Record<string, unknown> } = {
+          metrics: {},
+          nullReasons: {},
+        };
         const rng = createRng(c.seed + repeat);
         const queries = ctx.param("queries", 30);
         const search = async () => {
           const start = nowMs();
-          const result = await timed(host, "sessions.searchContent", { query: `${wordAt(rng)} ${wordAt(rng)}` });
+          const result = await timed(host, "sessions.searchContent", {
+            query: `${wordAt(rng)} ${wordAt(rng)}`,
+          });
           return { ms: nowMs() - start, pending: Number(result.value?.pending ?? 0) };
         };
         try {
+          // The real Host (host/cli.ts) starts the background index right after it listens.
+          host.server.sessionSearch.start();
+          const startedAt = nowMs();
           const first = await search();
-          putValue(bag, "search.first.ms", first.ms, "");
+          putValue(
+            bag,
+            "search.first.ms",
+            first.ms,
+            "first search right after the index started; waits up to its 1,500 ms catch-up limit",
+          );
           putValue(bag, "search.first.pending", first.pending, "");
           // Let the background index catch up before measuring steady-state searches.
-          for (let i = 0; i < 30; i++) {
-            if ((await search()).pending === 0) break;
-            await sleep(500);
+          let caughtUp = first.pending === 0;
+          for (let i = 0; i < 30 && !caughtUp; i++) {
+            caughtUp = (await search()).pending === 0;
+            if (!caughtUp) await sleep(500);
           }
+          putValue(bag, "search.catchUp.reached", caughtUp ? 1 : 0, "");
+          putValue(
+            bag,
+            "search.catchUp.observedMs",
+            caughtUp ? nowMs() - startedAt : null,
+            "the index did not report zero pending conversations within the wait",
+          );
+          // A fresh search once the index reported it had caught up: no catch-up wait left in it.
+          if (caughtUp) putValue(bag, "search.afterCatchUp.ms", (await search()).ms, "");
+          else
+            putValue(
+              bag,
+              "search.afterCatchUp.ms",
+              null,
+              "the index did not catch up, so no search after catch-up exists",
+            );
           const idle: number[] = [];
           const idleWindow = await measureWindow(c, host, `s9-idle-${repeat}`, async () => {
             for (let i = 0; i < queries; i++) idle.push((await search()).ms);
           });
           putDist(bag, "search.idle", distribution(idle), "");
-          window(bag, "search.idle.", idleWindow.bag, ["eld.maxMs", "cpu.processPct", "worker.writerBusyPct"]);
+          window(bag, "search.idle.", idleWindow.bag, [
+            "eld.maxMs",
+            "cpu.processPct",
+            "worker.writerBusyPct",
+          ]);
           const during: number[] = [];
           const { integrity } = await streamOnHost(
             c,
@@ -271,7 +406,12 @@ export const s9: ScenarioDef = {
             },
             bag,
           );
-          putDist(bag, "search.streaming", distribution(during), "no search finished while streaming");
+          putDist(
+            bag,
+            "search.streaming",
+            distribution(during),
+            "no search finished while streaming",
+          );
           bag.info = { ...bag.info, hostOpenMs: host.openMs };
           sqlOf(c).merge(host.tap.sql);
           return { ...bag, integrity };
@@ -283,4 +423,16 @@ export const s9: ScenarioDef = {
   ],
 };
 
-export { Streamer, driveTurn, baselineOf, checkIntegrity, converge, startTurns, subscribeStandard, copyDatabase, mkdirSync, streamingRepeat, STREAM_PRIMARY };
+export {
+  Streamer,
+  driveTurn,
+  baselineOf,
+  checkIntegrity,
+  converge,
+  startTurns,
+  subscribeStandard,
+  copyDatabase,
+  mkdirSync,
+  streamingRepeat,
+  STREAM_PRIMARY,
+};
