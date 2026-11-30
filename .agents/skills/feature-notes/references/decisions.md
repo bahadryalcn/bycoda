@@ -39,3 +39,9 @@ When the body has a level-one heading outside code fences, `upsertNote` stores i
 Owner decision, 2026-11-28: "evet senin dediğin gibi olsun" (translated: yes, do it as you proposed), approving automatic deletion of blank notes and replacing the editor's Details popover.
 
 The Details popover is gone: the editor header has a Note actions menu (copy as Markdown, duplicate, delete) and a status line under the editor shows project, file, size, dates and save state. Delete from either menu opens the library confirmation. A note the user leaves (another selection, or closing the library) is deleted silently only when its stored title is empty or "Untitled", body is blank, it has no tags or session link, and it has no unsaved draft or save in flight. Selection supports Ctrl/Cmd and Shift clicks with bulk move, tag and delete.
+
+# The save version sits beside the note, and linking is explicit
+
+Owner request, 2026-11-30: "not filanda kaydedilmiyor sanki bunlarında düzeltilmesi gerekiyor" (translated: notes and the like don't seem to be saved either; these need fixing too).
+
+`notes.upsert` takes `{ note, expectedUpdatedAt }`. The Host never reads a version inside `note`, and the contract no longer has that field, so strict callers are refused. The app builds every save in `saveOnHost`, and `notesRequests.test.ts` checks its requests against the real contract instead of a mock. An ordinary save keeps a note's session link; only `linkSession: true` with a `sourceSessionId` changes it.

@@ -586,6 +586,58 @@ describe("Host HTTP/WS read composition", () => {
       "fixture.txt",
     );
   });
+  it("stores what the desktop app saves, with nothing between the request and host.db mocked", async () => {
+    const host = await setup();
+    const note = { id: "n1", title: "Plan", body: "First", tags: ["work"] };
+    const created = await host.http("notes.upsert", { note, expectedUpdatedAt: 0 });
+    const edited = await host.http("notes.upsert", {
+      note: { ...note, body: "Second" },
+      expectedUpdatedAt: created.updatedAt,
+    });
+    const linked = await host.http("notes.upsert", {
+      note: { ...note, body: "Second", sourceSessionId: "s1", linkSession: true },
+      expectedUpdatedAt: edited.updatedAt,
+    });
+    expect(await host.http("notes.get", { id: "n1" })).toEqual(linked);
+    expect(linked).toMatchObject({ body: "Second", sourceSessionId: "s1" });
+    expect(await host.http("notes.search", { query: "Second" })).toEqual({ ids: ["n1"] });
+    const image = await host.http("notes.images.save", {
+      noteId: "n1",
+      fileName: "a.png",
+      dataBase64:
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    });
+    expect(await host.http("notes.images.read", { asset: image.markdownPath })).toMatchObject({
+      mimeType: "image/png",
+    });
+
+    await host.http("composerDrafts.set", { sessionId: "s1", draft: { text: "unsent" } });
+    expect((await host.http("composerDrafts.list")).drafts).toEqual([
+      { sessionId: "s1", draft: { text: "unsent" } },
+    ]);
+    await host.http("composerDrafts.clear", { sessionId: "s1" });
+    expect((await host.http("composerDrafts.list")).drafts).toEqual([]);
+
+    const draft = {
+      documentId: "doc",
+      path: "/work/a.ts",
+      text: "unsaved",
+      eol: "lf",
+      diskBaseline: "saved",
+      revision: 1,
+    };
+    await host.http("editorDrafts.put", { ...draft, expectedRevision: null });
+    expect(await host.http("editorDrafts.read", { documentId: "doc" })).toEqual(draft);
+
+    await host.http("sessionReminders.set", { sessionIds: ["s1"], dueAt: 9_000_000_000_000 });
+    expect((await host.http("sessionReminders.list")).reminders).toMatchObject([
+      { sessionId: "s1", dueAt: 9_000_000_000_000 },
+    ]);
+    expect(
+      await host.http("notes.delete", { id: "n1", expectedUpdatedAt: linked.updatedAt }),
+    ).toEqual({ deleted: true });
+    expect(await host.http("notes.get", { id: "n1" })).toBeNull();
+  });
   it("routes Notes through the shared scope and worker ports with validated WS payloads", async () => {
     const note = {
       id: "note",

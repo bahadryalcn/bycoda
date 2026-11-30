@@ -69,7 +69,7 @@ it("copies recovery note assets once, rewrites references and leaves generated a
     `![a](/note-assets/${saved.id}/copy.png) ![b](/note-assets/${saved.id}/copy.png) ![g](/generated-images/image.png) ![web](https://example.com/note-assets/original/image.png)`,
   );
   expect(saved.id).not.toBe("original");
-  expect(request.mock.calls.at(-1)?.[1].note.expectedUpdatedAt).toBe(0);
+  expect(request.mock.calls.at(-1)?.[1].expectedUpdatedAt).toBe(0);
 });
 
 it("does not create a recovery note when copying an asset fails", async () => {

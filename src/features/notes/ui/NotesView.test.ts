@@ -1223,8 +1223,8 @@ it("keeps a conflicting draft on its original version and offers creation as a n
   invoke.mockImplementation((command, args) => {
     if (
       command === "notes.upsert" &&
-      args.note.expectedUpdatedAt !== 0 &&
-      args.note.expectedUpdatedAt !== stored.updatedAt
+      args.expectedUpdatedAt !== 0 &&
+      args.expectedUpdatedAt !== stored.updatedAt
     )
       return Promise.reject(new Error("This note changed elsewhere. Your draft is preserved."));
     return original(command, args);
@@ -1243,8 +1243,8 @@ it("keeps a conflicting draft on its original version and offers creation as a n
   expect(container.textContent).toContain("Could not save note");
   await act(async () => button("Save as new note").click());
   expect(
-    invoke.mock.calls.filter(([command]) => command === "notes.upsert").at(-1)?.[1].note,
-  ).toMatchObject({ title: "My preserved title", expectedUpdatedAt: 0 });
+    invoke.mock.calls.filter(([command]) => command === "notes.upsert").at(-1)?.[1],
+  ).toMatchObject({ note: { title: "My preserved title" }, expectedUpdatedAt: 0 });
 });
 
 it("keeps a focused empty title draft until blur", async () => {
@@ -1519,7 +1519,7 @@ it("keeps a failed create apart from list refreshes and retries the create itsel
   const save = invoke.getMockImplementation()!;
   let createAttempts = 0;
   invoke.mockImplementation((command, args) => {
-    if (command === "notes.upsert" && args?.note.expectedUpdatedAt === 0) {
+    if (command === "notes.upsert" && args?.expectedUpdatedAt === 0) {
       createAttempts += 1;
       if (createAttempts === 1) return Promise.reject(new Error("Create denied"));
     }

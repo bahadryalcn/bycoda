@@ -60,7 +60,10 @@ it("moves every note on its stored version and keeps going after one failure", a
   expect(outcome.failed).toEqual([{ id: "b", message: "Denied" }]);
   const writes = request.mock.calls.filter(([command]) => command === "notes.upsert");
   expect(writes.map(([, args]) => args.note.id)).toEqual(["a", "b", "c"]);
-  expect(writes[0][1].note).toMatchObject({ expectedUpdatedAt: 5, sourceCwd: "/work/new" });
+  expect(writes[0][1]).toMatchObject({
+    expectedUpdatedAt: 5,
+    note: { sourceCwd: "/work/new" },
+  });
   expect(store.get("a")!.sourceCwd).toBe("/work/new");
   expect(store.get("b")!.sourceCwd).toBe("/work/old");
 });

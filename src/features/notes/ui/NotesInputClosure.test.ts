@@ -150,14 +150,14 @@ beforeEach(() => {
   invoke
     .mockReset()
     .mockImplementation(
-      async (command: string, args?: { note: NoteUpsert; id: string; fileName: string }) => {
+      async (
+        command: string,
+        args?: { note: NoteUpsert; expectedUpdatedAt?: number; id: string; fileName: string },
+      ) => {
         if (command === "notes.list") return { notes: [{ ...stored }] };
         if (command === "notes.get") return args?.id === stored.id ? { ...stored } : null;
         if (command === "notes.upsert") {
-          if (
-            args!.note.expectedUpdatedAt !== stored.updatedAt &&
-            args!.note.expectedUpdatedAt !== 0
-          )
+          if (args!.expectedUpdatedAt !== stored.updatedAt && args!.expectedUpdatedAt !== 0)
             throw new Error("original CAS conflict");
           stored = { ...stored, ...args!.note, updatedAt: stored.updatedAt + 1 };
           return { ...stored };

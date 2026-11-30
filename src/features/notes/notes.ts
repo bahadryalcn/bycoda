@@ -2,6 +2,7 @@ import { projectDisplayName } from "../projects/model/projectNames";
 import { localHostRequest } from "../connections/public/localHost";
 import { beginNoteServiceIntent } from "./noteServiceIntents";
 import { fuzzyMatch } from "../../shared/lib/fuzzy";
+import { truncateGraphemes } from "../../shared/lib/text/truncate";
 import type { ProjectFile } from "../../platform/tauri/fs";
 import type { RankedFile } from "../files/model/fileIndex";
 import { isMarkdownBlockquotePosition } from "../sessions/model/quoteDraft";
@@ -314,6 +315,14 @@ export async function resolveNoteImagePath(asset: string, parent?: NoteInputWork
   }
 }
 
+/** One save on the Host. It reads the version the save is based on beside the note, not in it. */
+function saveOnHost({
+  expectedUpdatedAt,
+  ...note
+}: NoteUpsert & { linkSession?: boolean }): Promise<Note> {
+  return localHostRequest<Note>("notes.upsert", { note, expectedUpdatedAt }, true);
+}
+
 export async function upsertNote(input: NoteUpsert, parent?: NoteInputWork): Promise<Note> {
   // The first heading names the note, so the stored name and the text never differ.
   const heading = noteHeading(input.body ?? "");
@@ -324,7 +333,7 @@ export async function upsertNote(input: NoteUpsert, parent?: NoteInputWork): Pro
   try {
     const args = { note };
     return await beginNoteServiceIntent("notes_upsert", args, work).execute(
-      () => localHostRequest<Note>("notes.upsert", args, true),
+      () => saveOnHost(note),
       (saved) => {
         publishNoteInputResult(work, saved);
         const previous = cache;
@@ -382,21 +391,16 @@ export async function linkNoteToSession(
       async () => {
         const note = await localHostRequest<Note | null>("notes.get", { id });
         if (!note) throw new Error(t("Refresh this note before linking it."));
-        return localHostRequest<Note>(
-          "notes.upsert",
-          {
-            note: {
-              id,
-              expectedUpdatedAt: note.updatedAt,
-              title: note.title,
-              body: note.body,
-              tags: note.tags,
-              sourceSessionId: sessionId,
-              ...(note.sourceCwd ? { sourceCwd: note.sourceCwd } : {}),
-            },
-          },
-          true,
-        );
+        return saveOnHost({
+          id,
+          expectedUpdatedAt: note.updatedAt,
+          title: note.title,
+          body: note.body,
+          tags: note.tags,
+          sourceSessionId: sessionId,
+          linkSession: true,
+          ...(note.sourceCwd ? { sourceCwd: note.sourceCwd } : {}),
+        });
       },
       (saved) => {
         publishNoteInputResult(work, saved);
@@ -608,7 +612,7 @@ export function notePreview(text: string, title: string): string {
   }
   const preview = parts.join(" ");
   if (!preview) return "";
-  return preview.length > 120 ? `${preview.slice(0, 119)}…` : preview;
+  return truncateGraphemes(preview, 120);
 }
 
 export function appendNoteReference(draft: string, title: string, body: string): string {

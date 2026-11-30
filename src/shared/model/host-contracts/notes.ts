@@ -22,8 +22,9 @@ export type HostNote = z.infer<typeof HostNoteSchema>;
 export const NotesGetResultSchema = HostNoteSchema.nullable();
 export const HostNoteUpsertSchema = z.strictObject({
   ...fields,
-  expectedUpdatedAt: SafeCounterSchema.optional(),
   finalizeSlug: z.boolean().optional(),
+  /** Links an existing note to `sourceSessionId`; every other save keeps the link it has. */
+  linkSession: z.boolean().optional(),
 });
 export const NotesListParamsSchema = z.strictObject({
   projectId: z.string().optional(),
