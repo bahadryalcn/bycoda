@@ -284,11 +284,12 @@ export function queueRowCommands(
       runtimeMode: session.runtimeMode,
     });
   const text = row.text.trim().toLowerCase();
-  if (text === "/compact") commands.push({ type: "compact", commandId, sessionId });
+  if (text === "/compact" && !row.noteCard)
+    commands.push({ type: "compact", commandId, sessionId });
   else {
     if (
       isClearSessionCommand(row.text) ||
-      row.noteCard ||
+      text === "/compact" ||
       row.handoffCard ||
       (row.intent && !["default", "plan", "build"].includes(row.intent))
     )
@@ -300,6 +301,7 @@ export function queueRowCommands(
       text: row.text,
       attachments: row.attachments,
       ...(row.intent === "plan" || row.intent === "build" ? { intent: row.intent } : {}),
+      ...(row.noteCard ? { noteCard: row.noteCard } : {}),
     });
   }
   return commands.map((command) => ({

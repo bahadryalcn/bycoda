@@ -508,6 +508,41 @@ describe("command domain admission", () => {
       expect(ports.execution.command).not.toHaveBeenCalled();
     },
   );
+  it("sends a queued note only as the row holds it, and never as a steer", async () => {
+    const noteCard = { id: "note-a", slug: "review", title: "Review", body: "Check the totals" };
+    const accepted = queuedSetup();
+    // The same note with its fields in another order is the same note.
+    const { body, ...rest } = noteCard;
+    accepted.queue.messages[0].noteCard = { body, ...rest };
+    await accepted.service.dispatch({ ...accepted.command, noteCard }, accepted.auth);
+    expect(accepted.ports.execution.command).toHaveBeenCalledOnce();
+
+    for (const [held, sent] of [
+      [noteCard, undefined],
+      [undefined, noteCard],
+      [noteCard, { ...noteCard, body: "Something else" }],
+      [{ ...noteCard, id: "not a note id" }, noteCard],
+    ]) {
+      const { service, ports, queue, command, auth } = queuedSetup();
+      if (held) queue.messages[0].noteCard = held;
+      const error = await service
+        .dispatch({ ...command, ...(sent ? { noteCard: sent } : {}) }, auth)
+        .catch((cause: unknown) => cause);
+      expect(error).toMatchObject({
+        code: "QUEUE_ROW_CHANGED",
+        delivery: "not-sent",
+        message: "Queued message note changed.",
+      });
+      expect(ports.execution.command).not.toHaveBeenCalled();
+    }
+
+    const steered = queuedSetup();
+    steered.queue.messages[0].noteCard = noteCard;
+    await expect(
+      steered.service.dispatch({ ...steered.command, type: "steer", runId: "r" }, steered.auth),
+    ).rejects.toMatchObject({ code: "QUEUE_ROW_CHANGED", delivery: "not-sent" });
+    expect(steered.ports.execution.command).not.toHaveBeenCalled();
+  });
   it("deduplicated receipt retries bypass stale queue admission", async () => {
     const { service, ports, receipt, command, auth } = queuedSetup();
     vi.mocked(ports.repository.receiptStatus).mockResolvedValue(receipt);

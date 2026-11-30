@@ -5741,6 +5741,7 @@
   "This message was queued for another model. Steer leaves the running turn alone: the message waits for it to end and runs on its own model.": "This message was queued for another model. Steer leaves the running turn alone: the message waits for it to end and runs on its own model.",
   "Steer waits for the turn": "Steer waits for the turn",
   "This message waits for the turn to end and then runs on its own model.": "This message waits for the turn to end and then runs on its own model.",
+  "This message has a note attached, so it waits for the turn to end.": "This message has a note attached, so it waits for the turn to end.",
   "Queued for {p0}": "Queued for {p0}",
   "A steer was not read by the provider and was dropped. Send it again as a new message.": "A steer was not read by the provider and was dropped. Send it again as a new message.",
   "This message cannot be sent now. Check its attachments and saved model settings, or resume the queue.": "This message cannot be sent now. Check its attachments and saved model settings, or resume the queue.",

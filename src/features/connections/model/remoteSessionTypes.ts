@@ -1,4 +1,4 @@
-import type { Attachment, Block, RuntimeMode } from "../../sessions";
+import type { Attachment, Block, QueuedMessage, RuntimeMode } from "../../sessions";
 import type { HostCommand, RemoteProvider } from "./protocol";
 
 export type Configuration = {
@@ -20,6 +20,8 @@ export type OptimisticTurn = {
   draft?: boolean;
   draftBlockId?: string;
   planBlockId?: string;
+  /** The note this message takes along; the conversation no longer holds it. */
+  noteCard?: QueuedMessage["noteCard"];
   startedAt: number;
   turnModel: NonNullable<Block["turnModel"]>;
   acceptedRun?: { sessionId: string; runId: string; authorityGeneration?: number };
@@ -27,4 +29,6 @@ export type OptimisticTurn = {
   restoredDraft?: boolean;
   /** Its command is in the outbox, so a failed dispatch is retried, not shown as failed. */
   saved?: boolean;
+  /** The Host refused it for good. Its id is settled, so sending it again takes a new one. */
+  refused?: boolean;
 };

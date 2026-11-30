@@ -7094,6 +7094,7 @@
   "This message was queued for another model. Steer leaves the running turn alone: the message waits for it to end and runs on its own model.": "このメッセージは別のモデル向けにキューされています。ステアリングは実行中のターンに触れません。メッセージはターンの終了を待ち、自身のモデルで実行されます。",
   "Steer waits for the turn": "ステアリングはターンの終了を待ちます",
   "This message waits for the turn to end and then runs on its own model.": "このメッセージはターンの終了を待ってから、自身のモデルで実行されます。",
+  "This message has a note attached, so it waits for the turn to end.": "このメッセージにはノートが添付されているため、ターンの終了を待ちます。",
   "Queued for {p0}": "{p0} 用にキュー済み",
   "A steer was not read by the provider and was dropped. Send it again as a new message.": "プロバイダーがステアリングを読み取らず、破棄しました。新しいメッセージとして送り直してください。",
   "All projects on this host": "この Host 上のすべてのプロジェクト",

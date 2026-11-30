@@ -923,7 +923,10 @@ editing, including strikethrough, numbered list, quote, code block, table and di
 The toolbar wraps in narrow panes. Source and Split remain available for exact Markdown work.
 
 Add to chat prepares context in the note's project. Its adjacent menu selects another
-project without moving or relinking the note. The message remains unsent.
+project without moving or relinking the note. The message remains unsent. The note goes out
+with the next message, also in Plan mode and also without any text. While the agent works, that
+message waits in the queue; Steer does not put a note into running work. If the message comes
+back to the composer, the note is attached again.
 
 In the library, Ctrl/Cmd+click adds or removes a note from the selection and Shift+click
 selects every visible note from the last clicked one. While the list has focus, Ctrl/Cmd+A

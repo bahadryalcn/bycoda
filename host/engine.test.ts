@@ -369,15 +369,39 @@ it("rejects unsupported note context actions before changing the conversation", 
     { type: "steer" },
     { type: "draft" },
     { type: "compact" },
-    { intent: "plan" },
+    { intent: "build" },
+    { planBlockId: "plan" },
+    { draftBlockId: "draft" },
     { text: "/clear" },
     { text: "/compact" },
-    { queued: {} },
     { noteCard: { ...noteCard, body: "x".repeat(64_001) } },
   ])
     await expect(engine.command({ ...base, ...extra })).rejects.toThrow();
   expect(await store.session(id)).toEqual(original);
   expect(provider.send).not.toHaveBeenCalled();
+});
+
+it("plans with the attached note as part of the request", async () => {
+  const { engine, store, id, turns, waitForTurnStart } = await setup();
+  const command = {
+    type: "send",
+    commandId: "plan-note",
+    sessionId: id,
+    text: "Plan this",
+    intent: "plan",
+    noteCard: { id: "note-a", slug: "review", title: "Review", body: "Check the totals" },
+  };
+  await engine.command(command);
+  await waitForTurnStart();
+  expect(turns[0].input.text).toContain("You are in plan mode.");
+  expect(turns[0].input.text).toContain(
+    'Plan this\n\n---\nReferenced note "Review":\n\nCheck the totals',
+  );
+  const user = (await store.session(id)).session.blocks.find(
+    (block) => block.id === command.commandId,
+  );
+  expect(user).toMatchObject({ text: "Plan this", noteCard: { id: "note-a" } });
+  turns[0].finish();
 });
 
 it("keeps a Codex goal command leading while carrying reviewed note content in runtime instructions", async () => {

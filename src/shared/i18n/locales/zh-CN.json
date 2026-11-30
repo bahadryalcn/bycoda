@@ -7094,6 +7094,7 @@
   "This message was queued for another model. Steer leaves the running turn alone: the message waits for it to end and runs on its own model.": "此消息已为另一个模型排队。“转向”不会打扰正在运行的轮次：消息会等它结束，再用自己的模型运行。",
   "Steer waits for the turn": "“转向”会等待该轮次",
   "This message waits for the turn to end and then runs on its own model.": "此消息会等待该轮次结束，然后用自己的模型运行。",
+  "This message has a note attached, so it waits for the turn to end.": "此消息附有笔记，因此会等待该轮次结束。",
   "Queued for {p0}": "已排队，等待 {p0}",
   "A steer was not read by the provider and was dropped. Send it again as a new message.": "提供商未读取一条转向消息并将其丢弃。请将它作为新消息重新发送。",
   "All projects on this host": "此主机上的所有项目",

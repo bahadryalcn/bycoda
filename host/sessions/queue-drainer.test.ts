@@ -241,6 +241,24 @@ it("turns a queued row into the host's own commands", () => {
       intent: "plan",
     },
   ]);
+  const noteCard = { id: "note-a", slug: "review", title: "Review", body: "Check the totals" };
+  expect(queueRowCommands("s", row("n", { text: "", noteCard }) as never, session)).toEqual([
+    {
+      type: "send",
+      commandId: "queue-drain:s:n",
+      sessionId: "s",
+      text: "",
+      attachments: [],
+      noteCard,
+    },
+  ]);
+  // A command takes no note, so the row is held instead of losing it.
+  expect(() =>
+    queueRowCommands("s", row("x", { text: "/compact", noteCard }) as never, session),
+  ).toThrow(/desktop/);
+  expect(() =>
+    queueRowCommands("s", row("x", { handoffCard: { brief: "b" } }) as never, session),
+  ).toThrow(/desktop/);
   expect(queueRowCommands("s", row("c", { text: " /Compact " }) as never, session)).toEqual([
     { type: "compact", commandId: "queue-drain:s:c", sessionId: "s" },
   ]);

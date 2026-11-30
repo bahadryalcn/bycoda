@@ -103,6 +103,11 @@ export function queuedRowWaitsForTurn(): string {
   return t("This message waits for the turn to end and then runs on its own model.");
 }
 
+/** The same for a row with a note, which only a new turn can take. */
+export function queuedNoteWaitsForTurn(): string {
+  return t("This message has a note attached, so it waits for the turn to end.");
+}
+
 /** Model name and effort a queued row was saved for, for its queue label. */
 export function queuedTargetSummary(target: ModelTarget): { model: string; effort?: string } {
   const model = resolveModel(target.harness, target.model);

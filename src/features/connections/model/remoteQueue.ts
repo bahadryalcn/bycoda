@@ -50,7 +50,7 @@ export function canEnqueueRemoteMessage(queue: RemoteQueue, message: RemoteQueue
 function queueWithinByteLimit(messages: readonly RemoteQueueDraft[]): boolean {
   let bytes = 0;
   for (const entry of messages) {
-    bytes += entry.text.length * 3;
+    bytes += (entry.text.length + (entry.noteCard?.body.length ?? 0)) * 3;
     for (const attachment of entry.attachments) {
       bytes += (attachment.data?.length ?? 0) * 2;
     }
@@ -66,6 +66,7 @@ export type RemoteQueueDraft = {
   text: string;
   attachments: Attachment[];
   intent?: TurnIntent;
+  noteCard?: QueuedMessage["noteCard"];
 };
 
 /** The queued rows the Host steers into the running turn once it can take them (read-only). */
