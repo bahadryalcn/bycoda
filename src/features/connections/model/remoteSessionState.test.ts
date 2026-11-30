@@ -1,9 +1,9 @@
 import { expect, it } from "vitest";
-import { newSession } from "../../sessions/model/session";
+import { newSession, sessionNeedsInput, type Session } from "../../sessions/model/session";
 import { shouldPersistSession } from "../../sessions/data/sessionStore";
 import { isTextOnlyChange } from "../../sessions/model/sessionsStore";
 import type { HostSession } from "./protocol";
-import { remoteSessionState } from "./remoteSessionState";
+import { boundSessionState, remoteSessionState } from "./remoteSessionState";
 
 it("keeps every non-block field's object across a text-only remote delta", () => {
   const shell = newSession("codex", "remote://env/repo");
@@ -57,6 +57,52 @@ it("drops a background wait the host no longer sends", () => {
   expect(resumed.backgroundTasks).toBeUndefined();
   expect(resumed.backgroundAgents).toBeUndefined();
   expect(resumed.backgroundSince).toBeUndefined();
+});
+
+it.each([
+  [
+    "a session on another machine",
+    "remote://env/repo",
+    (shell: Session, snapshot: HostSession) =>
+      remoteSessionState(shell, snapshot, {
+        key: shell.cwd,
+        environmentId: "env",
+        projectId: "p",
+        cwd: "/repo",
+      }),
+  ],
+  ["a session on this computer's Host", "/repo", boundSessionState],
+])("drops turn state the host no longer sends for %s", (_, cwd, show) => {
+  const shell = { ...newSession("claude", cwd), noteCard: { title: "Local only" } } as Session;
+  const host = (turn: Partial<HostSession["session"]>) => {
+    const { noteCard: _card, ...session } = shell;
+    return {
+      projectId: "p",
+      revision: 1,
+      status: "idle",
+      updatedAt: 1,
+      session: { ...session, id: "host-session", cwd: "/repo", blocks: [], ...turn },
+    } as HostSession;
+  };
+  const turn: Partial<HostSession["session"]> = {
+    pendingQuestion: { requestId: 7, questions: [] },
+    submittedQuestions: [{ requestId: 6, questions: [] }],
+    retryMessage: "Retrying",
+    retryAt: 9,
+    usageLimit: { resetsAt: 9 } as Session["usageLimit"],
+    runningModelTarget: { harness: "claude" } as unknown as Session["runningModelTarget"],
+  };
+  const asking = show(shell, host(turn));
+  expect(asking).toMatchObject(turn);
+  expect(sessionNeedsInput(asking)).toBe(true);
+  // An answered question is omitted from the host's JSON. A copy that kept it left the sidebar
+  // row saying "Question" while the open chat had nothing to answer.
+  const answered = show(asking, host({}));
+  for (const field of Object.keys(turn))
+    expect(answered[field as keyof Session], field).toBeUndefined();
+  expect(sessionNeedsInput(answered)).toBe(false);
+  // Only this window knows its composer cards, so the host not sending them means nothing.
+  expect(answered.noteCard).toEqual({ title: "Local only" });
 });
 
 it("preserves managed execution identity separately from the remote project checkout", () => {

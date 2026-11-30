@@ -12,6 +12,7 @@ import { composeToolTitle } from "../../../integrations/harness/core/preview";
 import { displayPath } from "../../../shared/lib/paths";
 import {
   hasPendingApproval,
+  questionAwaitsAnswer,
   sessionDisplayTitle,
   sessionNeedsInput,
   type Block,
@@ -126,7 +127,10 @@ function toLiveAgent(
   const pending = hasPendingApproval(session.blocks)
     ? session.blocks.find((block) => block.approval && !block.approval.decided)
     : undefined;
-  const pendingQuestion = session.pendingQuestion;
+  // Same rule as the row's own status: a question whose answer is on its way asks for nothing.
+  const pendingQuestion = questionAwaitsAnswer(session.pendingQuestion)
+    ? session.pendingQuestion
+    : undefined;
   const done = (unseenFinished || issue === "failed") && !isWorking(session) && !(wait && !issue);
   const activityBlock = pending ?? lastActivityBlock(session.blocks);
   return {
