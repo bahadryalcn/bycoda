@@ -5,7 +5,7 @@ export interface HostNotesServicePorts {
   session(id: string): Promise<{ projectId: string; session: { id: string } }>;
   project(id: string): Promise<{ cwd: string }>;
   notes: {
-    list(cwd?: string, sessionId?: string): Promise<dto.HostNotesList>;
+    list(cwd?: string, sessionId?: string, offset?: number): Promise<dto.HostNotesList>;
     get(id: unknown): Promise<dto.HostNote | null>;
     save(
       note: unknown,
@@ -50,7 +50,7 @@ export function createHostNotesService(ports: HostNotesServicePorts) {
           ? (await ports.project(params.projectId)).cwd
           : undefined;
       await assertDomainAuthority(context);
-      const result = await ports.notes.list(cwd, session?.session.id);
+      const result = await ports.notes.list(cwd, session?.session.id, params.offset);
       await assertDomainAuthority(context);
       return result;
     },

@@ -31,7 +31,7 @@ test("image picker keeps progress on its button and note content readable", asyn
   expect(
     await page.evaluate(() =>
       (window as any).notesFixtureCalls.filter(
-        (call: { command: string }) => call.command === "notes_upsert",
+        (call: { command: string }) => call.command === "notes.upsert",
       ),
     ),
   ).toHaveLength(0);
@@ -577,11 +577,11 @@ test("bounds a thousand large notes while fetching selected details and moving k
       (window as unknown as { notesFixtureCalls: { command: string; bytes?: number }[] })
         .notesFixtureCalls,
   );
-  expect(initialCalls.some((call) => call.command === "notes_list")).toBe(false);
-  expect(initialCalls.filter((call) => call.command === "notes_get")).toHaveLength(1);
-  expect(initialCalls.find((call) => call.command === "notes_list_summaries")!.bytes).toBeLessThan(
-    650_000,
-  );
+  // A thousand notes are two replies of 500, each with 500-character previews, not full bodies.
+  const lists = initialCalls.filter((call) => call.command === "notes.list");
+  expect(lists).toHaveLength(2);
+  for (const list of lists) expect(list.bytes!).toBeLessThan(400_000);
+  expect(initialCalls.filter((call) => call.command === "notes.get")).toHaveLength(1);
   await page.getByRole("button", { name: "Filters and options", exact: true }).click();
   await choose(page, "Group notes by", "No grouping");
   await page.keyboard.press("Escape");
@@ -627,14 +627,14 @@ test("bounds a thousand large notes while fetching selected details and moving k
         }
       ).notesFixtureCalls,
   );
-  expect(calls.filter((call) => call.command === "notes_get").map((call) => call.id)).toEqual([
+  expect(calls.filter((call) => call.command === "notes.get").map((call) => call.id)).toEqual([
     "note-0",
     `note-${nextIndex}`,
     "note-999",
   ]);
   expect(
     calls.some(
-      (call) => call.command === "notes_search" && call.query === "Search marker past preview 999",
+      (call) => call.command === "notes.search" && call.query === "Search marker past preview 999",
     ),
   ).toBe(true);
   expect(errors).toEqual([]);
@@ -935,4 +935,33 @@ test("new session note saves explicitly and leaves no false title recovery when 
     "Renamed in the header",
   );
   await expect(page.locator("[data-note-private-recovery]")).toHaveCount(0);
+});
+
+test("a failed save notice can be closed and Notes still offers the unsaved text", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/notes/notes.html?saveError=always&closable");
+  await page.getByRole("tab", { name: "Source", exact: true }).click();
+  const editor = page.locator(".note-editor-pane").first().locator(".cm-content");
+  await editor.click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("\nUnsaved recovery line.");
+  await expect(editor).toContainText("Unsaved recovery line.");
+  // The first save fails inside Notes; the app-wide notice waits until Notes is left.
+  await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+  await expect(page.getByText("Could not save note", { exact: true })).toHaveCount(1);
+  await page.getByRole("button", { name: "Leave Notes", exact: true }).click();
+  const notice = page.getByText("Could not save note", { exact: true });
+  await expect(notice).toBeVisible();
+  await expect(page.getByRole("button", { name: "Retry save", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Dismiss notice", exact: true }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Retry save", exact: true })).toHaveCount(0);
+  // Closing only hides the notice: the draft and its error stay for the library.
+  await page.getByRole("button", { name: "Open Notes", exact: true }).click();
+  await page.getByRole("tab", { name: "Source", exact: true }).click();
+  await expect(page.locator(".note-editor-pane").first().locator(".cm-content")).toContainText(
+    "Unsaved recovery line.",
+  );
+  await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
 });

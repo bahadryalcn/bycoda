@@ -1,6 +1,16 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { NotesUpsertParamsSchema } from "../../shared/model/host-contracts/notes";
-import { createNote, invalidateNotes, linkNoteToSession, upsertNote, type Note } from "./notes";
+import {
+  NotesListParamsSchema,
+  NotesUpsertParamsSchema,
+} from "../../shared/model/host-contracts/notes";
+import {
+  createNote,
+  invalidateNotes,
+  linkNoteToSession,
+  loadNoteSummaries,
+  upsertNote,
+  type Note,
+} from "./notes";
 
 const request = vi.hoisted(() => vi.fn());
 vi.mock("../connections/public/localHost", () => ({ localHostRequest: request }));
@@ -47,4 +57,27 @@ it("asks the Host to link an existing note to a session", async () => {
   const [linked] = saves();
   expect(linked.expectedUpdatedAt).toBe(7);
   expect(linked.note).toMatchObject({ sourceSessionId: "session-1", linkSession: true });
+});
+
+/** A Host that serves `ids()` two at a time, as `notes.list` serves 500. */
+function servePages(ids: () => string[]) {
+  request.mockImplementation(async (_method: string, params: unknown = {}) => {
+    const { offset = 0 } = NotesListParamsSchema.parse(params);
+    const all = ids();
+    const page = all.slice(offset, offset + 2);
+    return { notes: page.map((id) => ({ ...note, id, preview: true })), total: all.length };
+  });
+}
+
+it("lists every note when the Host needs more than one reply", async () => {
+  servePages(() => ["a", "b", "c", "d", "e"]);
+  expect((await loadNoteSummaries(true)).map(({ id }) => id)).toEqual(["a", "b", "c", "d", "e"]);
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+it("reads the list again when an edit between two replies moves a note past them", async () => {
+  let reads = 0;
+  // After the first reply "d" is edited and becomes the newest note.
+  servePages(() => (reads++ === 0 ? ["a", "b", "c", "d"] : ["d", "a", "b", "c"]));
+  expect((await loadNoteSummaries(true)).map(({ id }) => id)).toEqual(["d", "a", "b", "c"]);
 });

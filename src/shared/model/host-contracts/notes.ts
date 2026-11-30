@@ -26,11 +26,15 @@ export const HostNoteUpsertSchema = z.strictObject({
   /** Links an existing note to `sourceSessionId`; every other save keeps the link it has. */
   linkSession: z.boolean().optional(),
 });
-export const NotesListParamsSchema = z.strictObject({
+const NotesScopeSchema = z.strictObject({
   projectId: z.string().optional(),
   sessionId: z.string().optional(),
 });
-export const NotesGetParamsSchema = NotesListParamsSchema.extend({ id: z.string() });
+export const NotesListParamsSchema = NotesScopeSchema.extend({
+  /** How many notes to skip: a reply holds a bounded number of the `total` notes. */
+  offset: SafeCounterSchema.optional(),
+});
+export const NotesGetParamsSchema = NotesScopeSchema.extend({ id: z.string() });
 export const NotesUpsertParamsSchema = z.strictObject({
   note: HostNoteUpsertSchema,
   expectedUpdatedAt: SafeCounterSchema.optional(),

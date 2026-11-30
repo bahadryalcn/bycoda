@@ -183,10 +183,28 @@ export function invalidateNotes() {
   detailInflight.clear();
 }
 
-/** The Host's note list: bodies are cut to a preview, the full text comes from `notes.get`. */
-async function listHostNotes(): Promise<Note[]> {
-  const { notes } = await localHostRequest<{ notes: (Note & { preview?: true })[] }>("notes.list");
-  return notes.map(({ preview: _preview, ...note }) => note);
+type HostNotePage = { notes: (Note & { preview?: true })[]; total: number };
+
+/**
+ * The Host's note list: bodies are cut to a preview, the full text comes from `notes.get`.
+ * One reply holds a bounded number of notes, so the rest is read page by page. A change between
+ * two pages can move a note past them; the list is then read again, a few times at most.
+ */
+async function listHostNotes(attempts = 3): Promise<Note[]> {
+  const found = new Map<string, Note>();
+  let page = await localHostRequest<HostNotePage>("notes.list");
+  const { total } = page;
+  let offset = 0;
+  let changed = false;
+  for (;;) {
+    for (const { preview: _preview, ...note } of page.notes) found.set(note.id, note);
+    offset += page.notes.length;
+    if (!page.notes.length || !(offset < total)) break;
+    page = await localHostRequest<HostNotePage>("notes.list", { offset });
+    changed ||= page.total !== total;
+  }
+  if ((changed || found.size < total) && attempts > 1) return listHostNotes(attempts - 1);
+  return [...found.values()];
 }
 
 export async function loadNotes(refresh = false): Promise<Note[]> {

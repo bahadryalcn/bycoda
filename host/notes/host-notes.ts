@@ -85,7 +85,7 @@ export class HostNotes {
     return this.settled();
   }
 
-  async list(sourceCwd?: string, sourceSessionId?: string) {
+  async list(sourceCwd?: string, sourceSessionId?: string, offset = 0) {
     if (sourceSessionId !== undefined) noteIdentifier(sourceSessionId);
     await this.ready;
     const clauses: string[] = [];
@@ -105,9 +105,9 @@ export class HostNotes {
     );
     const rows = await this.store.db
       .prepare(
-        `SELECT id,slug,title,substr(body,1,500) AS body,tags_json,source_session_id,source_cwd,slug_pending,created_at,updated_at,content_updated_at FROM notes${where} ORDER BY content_updated_at DESC,id ASC LIMIT 500`,
+        `SELECT id,slug,title,substr(body,1,500) AS body,tags_json,source_session_id,source_cwd,slug_pending,created_at,updated_at,content_updated_at FROM notes${where} ORDER BY content_updated_at DESC,id ASC LIMIT 500 OFFSET ?`,
       )
-      .all(...bindings);
+      .all(...bindings, offset);
     return {
       notes: rows
         .map(noteFromRow)
