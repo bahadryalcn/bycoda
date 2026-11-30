@@ -90,7 +90,7 @@ import type {
 } from "../model/protocol";
 import { preloadModelPicker } from "../../sessions/ui/ModelPicker";
 import { invalidateMachineSnapshot } from "../../automations/model/machineSnapshot";
-import { ensureLocalHostProject } from "../model/localHost";
+import { ensureLocalHost, ensureLocalHostProject } from "../model/localHost";
 import {
   prefetchLocalSessionPage,
   localSessionPagePreview,
@@ -5542,6 +5542,39 @@ it("local Host opt-in: real creation and first send preserve local cwd, account 
     sessionId: session.id,
     text: "Second local Host message",
   });
+});
+
+it("starts a chat without a project on this computer's Host and loads its models", async () => {
+  localExecutionHost();
+  const local = vi.mocked(invoke).getMockImplementation()!;
+  const modelReads: unknown[] = [];
+  vi.mocked(invoke).mockImplementation(async (command, input) => {
+    const request = input as
+      | { method?: string; params?: { projectId?: string; cwd?: string } }
+      | undefined;
+    const result = () => local(command, input);
+    if (request?.method === "models.list") modelReads.push(request.params?.projectId);
+    if (request?.method === "projects.open") throw new Error("There is no folder to open.");
+    if (request?.method === "environment.describe") {
+      const descriptor = (await result()) as HostDescriptor;
+      return {
+        ...descriptor,
+        capabilities: [...descriptor.capabilities, "sessions.projectless.v1"],
+      };
+    }
+    return result();
+  });
+  await ensureLocalHost();
+  const session = { ...shell(), id: crypto.randomUUID(), cwd: "~" };
+  await render(session);
+  await vi.waitFor(() => expect(modelReads.length).toBeGreaterThan(0));
+  // The Host refuses the reserved projectless id here: no project folder belongs to it.
+  expect(new Set(modelReads)).toEqual(new Set([undefined]));
+  await sendTransport("Run in scratch");
+  await vi.waitFor(() => expect(commands, document.body.textContent ?? "").toHaveLength(1));
+  expect(commands[0]).toMatchObject({ type: "create", projectId: "bycoda-projectless-sessions" });
+  for (const field of ["workspaceId", "worktreeCwd", "workspaceMode"])
+    expect(commands[0]).not.toHaveProperty(field);
 });
 
 it("shows a prefetched local page once and holds sends until its owner verifies it", async () => {
