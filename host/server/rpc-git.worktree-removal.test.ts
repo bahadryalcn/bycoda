@@ -1,4 +1,13 @@
-import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  access,
+  mkdtemp,
+  mkdir,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -32,6 +41,8 @@ async function fixture(headless?: (path: string, project: string) => Promise<voi
   );
   const runningInWorkspace = vi.fn<() => unknown[]>(() => []);
   let clockOffset = 0;
+  /** Paths of the files with unsaved text in the Host's editor draft store. */
+  const drafts: string[] = [];
   const live = new DesktopLive(() => Date.now() + clockOffset, false, headless);
   const deps = {
     engine: {
@@ -53,6 +64,18 @@ async function fixture(headless?: (path: string, project: string) => Promise<voi
       live,
     },
     runLeases: { holder: () => undefined },
+    editorDrafts: {
+      inventory: async () => ({
+        drafts: drafts.map((path, index) => ({
+          documentId: `doc-${index}`,
+          path,
+          revision: 1,
+          payloadDigest: "0".repeat(64),
+          bytes: 1,
+          updatedAt: 1,
+        })),
+      }),
+    },
   };
   const rpc = async (method: string, params: Record<string, unknown> = {}) => {
     const request = {
@@ -65,6 +88,7 @@ async function fixture(headless?: (path: string, project: string) => Promise<voi
     return request.result as {
       token: string;
       status: string;
+      blockers: string[];
       ignoredEntryCount: number;
       ignoredEntryPaths: string[];
       unpushed: number;
@@ -79,6 +103,7 @@ async function fixture(headless?: (path: string, project: string) => Promise<voi
     git,
     startupStates,
     runningInWorkspace,
+    drafts,
     live,
     review: (params?: Record<string, unknown>) => rpc("git.worktreeRemovalReview", params),
     remove,
@@ -92,9 +117,7 @@ async function fixture(headless?: (path: string, project: string) => Promise<voi
           expect(job).toBeDefined();
           live.removalLeaseBeat({
             ...beat,
-            removalLeaseReplies: [
-              { id: job!.id, granted: true, release: false, checks: ["editors"] },
-            ],
+            removalLeaseReplies: [{ id: job!.id, granted: true, release: false }],
           });
         },
         { timeout: 10_000 },
@@ -221,7 +244,7 @@ it("waits for the execution desktop lease and requests release after removal", a
       { timeout: 10_000 },
     );
     if (!job) throw new Error("Missing desktop removal job");
-    const reply = { id: job.id, granted: true, release: false, checks: ["editors"] };
+    const reply = { id: job.id, granted: true, release: false };
     expect(
       f.live.removalLeaseBeat({ ...beat, clientId: "other", removalLeaseReplies: [reply] }).acked,
     ).toEqual([]);
@@ -364,12 +387,8 @@ it("lists ignored local data and requires force even when Git status is clean", 
 
 it.each([
   {
-    reply: { granted: false, reason: "editors", checks: ["editors"] },
+    reply: { granted: false, reason: "editors" },
     message: "Save or close unsaved files",
-  },
-  {
-    reply: { granted: true },
-    message: "Update the desktop app to remove worktrees from this Host.",
   },
 ])("keeps the worktree when the lease returns $message", async ({ reply, message }) => {
   const f = await fixture();
@@ -446,3 +465,105 @@ it("keeps an unmerged branch, reports it and still removes the worktree", async 
     await f.close();
   }
 }, 60_000);
+
+it("blocks removal while the Host holds unsaved editor text inside the worktree", async () => {
+  const f = await fixture();
+  try {
+    f.expireHeartbeat(3 * 60_000);
+    // A neighbouring folder with the same prefix is not inside the worktree.
+    f.drafts.push(`${f.path}-other/file.ts`);
+    const clean = await f.review();
+    expect(clean.blockers).toEqual([]);
+
+    f.drafts.push(join(f.path, "src", "file.ts"));
+    const review = await f.review();
+    expect(review.blockers).toEqual(["Save or close unsaved files under this worktree before removing it."]);
+    await expect(f.remove(clean.token)).rejects.toThrow("Save or close unsaved files");
+    expect(await worktreeListed(f)).toBe(true);
+
+    f.drafts.length = 0;
+    await expect(f.remove((await f.review()).token)).resolves.toMatchObject({ sessionIds: [] });
+    expect(await worktreeListed(f)).toBe(false);
+  } finally {
+    await f.close();
+  }
+}, 60_000);
+
+it("checks unsaved editor text again inside the desktop lease", async () => {
+  const f = await fixture();
+  try {
+    const beat = { clientId: "desktop", sessions: [] };
+    f.live.beat(beat);
+    const { token } = await f.review();
+    const removal = f.remove(token);
+    const refused = expect(removal).rejects.toThrow("Save or close unsaved files");
+    await vi.waitFor(
+      () => {
+        const job = f.live.removalLeaseBeat(beat).jobs.find((entry) => entry.path);
+        expect(job).toBeDefined();
+        // The desktop's pending text reaches the Host while the lease is being granted.
+        f.drafts.push(join(f.path, "late.ts"));
+        f.live.removalLeaseBeat({
+          ...beat,
+          removalLeaseReplies: [{ id: job!.id, granted: true, release: false }],
+        });
+      },
+      { timeout: 10_000 },
+    );
+    await refused;
+    expect(await worktreeListed(f)).toBe(true);
+  } finally {
+    await f.close();
+  }
+}, 30_000);
+
+const windows = process.platform === "win32";
+
+it.skipIf(!windows)(
+  "detaches a dependency junction before removal and leaves its target intact",
+  async () => {
+    const f = await fixture();
+    const target = await mkdtemp(join(tmpdir(), "bycoda-junction-target-"));
+    try {
+      await writeFile(join(target, "package.txt"), "keep");
+      await mkdir(join(target, "nested"));
+      await writeFile(join(target, "nested", "deep.txt"), "keep too");
+      await writeFile(join(f.cwd, ".git", "info", "exclude"), "node_modules\n");
+      await symlink(target, join(f.path, "node_modules"), "junction");
+      const review = await f.review();
+      expect(review.blockers).toEqual([]);
+      await expect(f.removeWithLease(review.token, { force: true })).resolves.toMatchObject({
+        sessionIds: [],
+      });
+      expect(await worktreeListed(f)).toBe(false);
+      await expect(access(f.path)).rejects.toThrow();
+      expect(await readFile(join(target, "package.txt"), "utf8")).toBe("keep");
+      expect(await readFile(join(target, "nested", "deep.txt"), "utf8")).toBe("keep too");
+    } finally {
+      await rm(target, { recursive: true, force: true });
+      await f.close();
+    }
+  },
+  60_000,
+);
+
+it.skipIf(!windows)(
+  "still refuses a link that is not a dependency junction",
+  async () => {
+    const f = await fixture();
+    const target = await mkdtemp(join(tmpdir(), "bycoda-junction-target-"));
+    try {
+      await writeFile(join(target, "outside.txt"), "keep");
+      await symlink(target, join(f.path, "outside-link"), "junction");
+      const review = await f.review();
+      expect(review.blockers).toContain("Reparse points require junction-safe managed cleanup.");
+      await expect(f.remove(review.token, { force: true })).rejects.toThrow("Reparse points");
+      expect(await worktreeListed(f)).toBe(true);
+      expect(await readFile(join(target, "outside.txt"), "utf8")).toBe("keep");
+    } finally {
+      await rm(target, { recursive: true, force: true });
+      await f.close();
+    }
+  },
+  60_000,
+);

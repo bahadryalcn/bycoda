@@ -5,7 +5,7 @@ import { platformConfirm } from "../../shared/model/appConfirm";
 import { registerClosingEditor } from "../../features/files/model/editorClose";
 import { flushComposerDrafts } from "../../features/sessions/data/composerDraftStore";
 import { forgetHarnessSession } from "../../integrations/harness/core/registry";
-import { forgetWindowChildren, killAllChildren } from "../../integrations/harness/core/child";
+import { forgetWindowChildren } from "../../integrations/harness/core/child";
 import { newSession } from "../../features/sessions/model/session";
 import { newTab, splitPane } from "../../features/workspace/model/layout";
 import {
@@ -83,7 +83,6 @@ vi.mock("../../integrations/harness/core/registry", () => ({
   forgetHarnessSession: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("../../integrations/harness/core/child", () => ({
-  killAllChildren: vi.fn().mockResolvedValue(undefined),
   forgetWindowChildren: vi.fn(),
 }));
 vi.mock("../../features/sessions/data/composerDraftStore", async (original) => {
@@ -285,7 +284,6 @@ describe("closing a busy window", () => {
       await closeBusyWindow();
       expect(platformConfirm).toHaveBeenCalled();
       expect(forgetHarnessSession).toHaveBeenCalledWith("cursor", session.id);
-      expect(killAllChildren).not.toHaveBeenCalled();
       expect(invoke).toHaveBeenCalledWith("destroy_window");
       expect(vi.mocked(invoke).mock.calls.some(([command]) => command === "confirm_quit")).toBe(
         false,
@@ -301,7 +299,6 @@ describe("closing a busy window", () => {
     try {
       await closeBusyWindow();
       expect(forgetHarnessSession).not.toHaveBeenCalled();
-      expect(killAllChildren).not.toHaveBeenCalled();
       expect(invoke).not.toHaveBeenCalled();
     } finally {
       release();
@@ -576,7 +573,6 @@ describe("confirming reload", () => {
   it("unload clears page routes without stopping global or Host children", async () => {
     await reapUnloadRuntime([newSession("cursor", "/repo")]);
     expect(forgetWindowChildren).toHaveBeenCalledOnce();
-    expect(killAllChildren).not.toHaveBeenCalled();
     expect(forgetHarnessSession).not.toHaveBeenCalled();
   });
 });

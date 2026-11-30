@@ -661,6 +661,8 @@ Connect another computer using an SSH forward to the loopback port.`);
   try {
     backend.setGenericAcpService(new GenericAcpService(dirname(store.attachmentDir)));
     configureChildBackend(backend);
+    // Adapters ask for the home folder through the desktop's Tauri command; in Node it is this.
+    (await import("../src/platform/tauri/fs")).setHostHomeDir(homedir);
     ensureGenericAcpRegistered();
     const release = await acquireHarnessBridge();
     const { subscribeCodexQuotaObservations } =
@@ -805,6 +807,7 @@ Connect another computer using an SSH forward to the loopback port.`);
           server.desktopImport.close(),
           Promise.resolve(server.sessionSearch.close()),
           server.reminderDelivery.close(),
+          Promise.resolve(server.harnessCommands.close()),
         ]).finally(() => pendingSteps.delete("schedulers"));
         server.close();
         server.closeAllConnections();

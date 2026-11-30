@@ -1,5 +1,5 @@
 import { errorText } from "../../../shared/lib/errors";
-import { hostCommand } from "../../../platform/tauri/hostCommand";
+import { hostCommand, hostRequest } from "../../../platform/tauri/hostCommand";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import {
   isHarnessConstructionId,
@@ -121,11 +121,15 @@ function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> 
   return requireBackend().invoke<T>(command, args);
 }
 
-/** Execute a provider management command on the machine owning its processes. */
+/**
+ * Execute a provider management command on the machine owning its processes. The window has no
+ * backend; the one command it needs, the list of configured ACP agents, is an owner RPC.
+ */
 export function invokeProviderCommand<T>(
   command: string,
   args?: Record<string, unknown>,
 ): Promise<T> {
+  if (!backend && command === "generic_acp_list") return hostRequest<T>(command, args);
   return invoke<T>(command, args);
 }
 
@@ -1250,11 +1254,6 @@ function clearPageChildren(): void {
 /** Discard this page's local routes; native page retirement stops its children. */
 export function forgetWindowChildren(): void {
   clearPageChildren();
-}
-
-export function killAllChildren(): Promise<void> {
-  clearPageChildren();
-  return invoke("harness_kill_all");
 }
 
 export type AntigravityTransport = "acp" | "stream-json";

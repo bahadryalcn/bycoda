@@ -17,7 +17,7 @@ installed acceptance remain separate; a successful slice grants no migration/def
 - Host lifecycle: `src-tauri/src/host_lifecycle/` and `host/service/lifecycle-mode.ts`.
 - Domain effects: `host/workspaces/`, `host/desktop/`, `host/conversation/`, `host/terminals/` and `host/devices/`; public entries are domain services.
 - Desktop: `src/features/connections/model/` and `src/shared/lib/host-runtime/`; schemas are under `src/shared/model/host-contracts/`.
-- Providers: `src/integrations/harness/core/` and `src/integrations/harness/providers/`.
+- Providers: `src/integrations/harness/core/` and `.../providers/`; windows use `provider.*` ops.
 - Agent groups/messages: `host/delegation/`; Work-scoped continuations and opt-in parent queue wakes.
 - Native: `src-tauri/src/host_ws/`, `src-tauri/src/host_lifecycle/`, `src-tauri/src/remote/`. No desktop session database; the one-time import of the old one is `host/storage/desktop-import/`. Mobile transport follows nested `mobile/` rules.
 

@@ -23,10 +23,12 @@ export type DesktopImportCounts = {
   notes: number;
   noteImages: number;
   composerDrafts: number;
+  /** Unsaved editor text the old desktop store retained; text already saved is skipped. */
+  editorDrafts: number;
   reminders: number;
   queues: number;
   automationsPending: number;
-  /** Notes, drafts, reminders and queues that could not be copied; the log names each. */
+  /** Notes, drafts, editor text, reminders and queues that could not be copied; the log names each. */
   recordsFailed: number;
 };
 

@@ -16,9 +16,13 @@ export function assertReferenceProjectVisible(cwd: string): void {
 }
 
 /** Local fallback is proven by Native; paired Hosts retain their own exact identity. */
-async function localHost(environmentId: string): Promise<RemoteMachine> {
+async function localHost(environmentId?: string): Promise<RemoteMachine> {
   const machine = await invoke<RemoteMachine | null>("local_host_connect");
-  if (!machine || !isLocalSyncMachine(machine) || machine.environmentId !== environmentId)
+  if (
+    !machine ||
+    !isLocalSyncMachine(machine) ||
+    (environmentId !== undefined && machine.environmentId !== environmentId)
+  )
     throw new Error(t("This link belongs to another local Host or profile."));
   return machine;
 }
@@ -72,6 +76,12 @@ async function resolvePairedNative(
   reference: LocalSessionReference,
   privacy: ReturnType<typeof getGroupLockView>,
 ) {
+  // A conversation imported from this computer's old desktop store opens on this computer's Host,
+  // which answers only for the exact store and profile ids it imported (the same reference guard).
+  const local = await localHost()
+    .then((machine) => resolveOnHost(machine, reference, privacy, true))
+    .catch(() => null);
+  if (local && getGroupLockView() === privacy) return local;
   const machines = await invoke<RemoteMachine[]>("remote_machines").catch(() => []);
   if (!Array.isArray(machines) || getGroupLockView() !== privacy) throw unavailable();
   // Read only already-paired Hosts. The authenticated reference guard must prove

@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { runGitText } from "../src/shared/lib/processExecution.node";
+import { UNSAVED_EDITORS_MESSAGE } from "./editor-drafts/worktree-drafts";
 import { withHostGitMutation } from "./git/git-mutations";
 import {
   invalidateHostWorktrees,
@@ -453,6 +454,24 @@ export function createExecutionActivityReservations(deps: {
   };
 }
 
+/**
+ * Detaches each inventoried link entry itself: its parents are re-checked without following
+ * links, and a junction or symlink is removed as an entry, never recursively and never through
+ * its target. Returns the detached paths.
+ */
+export function detachWorkspaceLinks(root: string, links: readonly Link[]): string[] {
+  const detached: string[] = [];
+  for (const link of links) {
+    assertNoFollowPath(root, dirname(link.path));
+    if (!lstatSync(link.path).isSymbolicLink())
+      throw new Error("Dependency link changed during cleanup.");
+    if (link.kind === "dependencyJunction") rmdirSync(link.path);
+    else unlinkSync(link.path);
+    detached.push(link.path);
+  }
+  return detached;
+}
+
 export interface GuardedRemovalInput {
   /** Trusted request context; absent for independent autonomous recovery. */
   assertAuthorized?(): Promise<void>;
@@ -541,14 +560,7 @@ export async function guardedRemoveWorkspace(
     // Keep this synchronous batch intact after its grant check; do not add a
     // cancellation yield between detaching entries and recording the phase.
     await input.assertAuthorized?.();
-    for (const link of links) {
-      // Revalidate each link's parents; only detach the entry, never its target.
-      assertNoFollowPath(input.managedRoot, dirname(link.path));
-      if (!lstatSync(link.path).isSymbolicLink())
-        throw new Error("Dependency link changed during cleanup.");
-      if (link.kind === "dependencyJunction") rmdirSync(link.path);
-      else unlinkSync(link.path);
-    }
+    detachWorkspaceLinks(input.managedRoot, links);
     await input.phase?.("links-detached", recoveryIds, archives);
     await validateWorkspaceCleanupPaths(input.managedRoot, input.path);
     await input.assertAuthorized?.();
@@ -699,6 +711,8 @@ export interface WorkspaceCleanupDependencies {
     run: (assertLease: () => void) => Promise<T>,
     project: () => Promise<string>,
   ): Promise<T>;
+  /** True while the Host holds unsaved editor text inside the folder; a removal never starts then. */
+  unsavedEditors?(path: string): Promise<boolean>;
   /** @internal Only the existing failed removal's blocked metadata, never filesystem work. */
   recoveryBookkeeping?<T>(work: () => Promise<T>): Promise<T>;
   registry: Pick<
@@ -785,6 +799,8 @@ export function createWorkspaceRemovalService(
         if ((await deps.reservations.list(workspace.id)).length)
           throw new Error("Workspace is still in use.");
         if (workspace.state === "active") throw new Error("Active workspace cannot be removed.");
+        if (!missing && (await deps.unsavedEditors?.(workspace.path)))
+          throw new Error(UNSAVED_EDITORS_MESSAGE);
         // Siblings keep the primary's safety: locked, re-pointed or dirty ones block the removal.
         for (const sibling of (await deps.siblings?.(workspace)) ?? []) {
           const blocker = await siblingBlocker(sibling);
@@ -895,6 +911,8 @@ export function createWorkspaceRemovalService(
       };
       const start = async (lease?: () => void) => {
         lease?.();
+        // The last check runs inside the lease: unsaved text may have arrived since the preview.
+        if (await deps.unsavedEditors?.(plan.path)) throw new Error(UNSAVED_EDITORS_MESSAGE);
         await deps.registry.saveOperation(op, null);
         return execute(op, false, scheduler, lease);
       };
@@ -944,15 +962,7 @@ export function createWorkspaceRemovalService(
       const links = await inventoryWorkspaceLinks(w.path);
       if (links.some((link) => link.kind === "unsafe"))
         throw new Error("Unsafe or unknown reparse point blocks cleanup.");
-      const detachedPaths: string[] = [];
-      for (const link of links) {
-        assertNoFollowPath(location.managedRoot, dirname(link.path));
-        if (!lstatSync(link.path).isSymbolicLink())
-          throw new Error("Dependency link changed during cleanup.");
-        if (link.kind === "dependencyJunction") rmdirSync(link.path);
-        else unlinkSync(link.path);
-        detachedPaths.push(link.path);
-      }
+      const detachedPaths = detachWorkspaceLinks(location.managedRoot, links);
       await deps.registry.saveOperation(
         { ...op, phase: "links-detached", updatedAt: now() },
         "reserved",

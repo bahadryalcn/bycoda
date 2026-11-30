@@ -1,5 +1,8 @@
+import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { EditorDraftPayloadSchema } from "../../../src/shared/model/host-contracts/editor-drafts";
+import { EditorDrafts } from "../../editor-drafts/editor-drafts";
 import { copyNoteImages } from "../../notes/note-assets";
 import { initializeNotesStore } from "../../notes/notes-schema";
 import type { HostStore } from "../../store";
@@ -10,6 +13,7 @@ export type RecordImportCounts = {
   notes: number;
   noteImages: number;
   composerDrafts: number;
+  editorDrafts: number;
   reminders: number;
   queues: number;
   /** Desktop automations not yet moved to the Host; they are reported, not converted. */
@@ -180,6 +184,59 @@ async function importQueues(store: HostStore, db: DatabaseSync, log: ImportLog):
   });
 }
 
+/**
+ * Unsaved editor text the old desktop store still retained. Text it had already reported as saved
+ * is skipped. Per document the newest retained copy wins; its hidden state survives only when the
+ * dismissed revision and digest are the ones being imported. A draft the Host already holds for
+ * the document is newer than any desktop copy and stays.
+ */
+async function importEditorDrafts(
+  store: HostStore,
+  db: DatabaseSync,
+  log: ImportLog,
+): Promise<number> {
+  if (!hasTable(db, "native_editor_drafts")) return 0;
+  const rows = db
+    .prepare(
+      "SELECT owner_id, document_id, revision, payload_json, payload_digest, updated_at FROM native_editor_drafts WHERE state='retained' ORDER BY updated_at DESC, revision DESC",
+    )
+    .all() as Row[];
+  const hidden = hasTable(db, "native_editor_draft_visibility")
+    ? (db
+        .prepare("SELECT owner_id, document_id, hidden_revision, hidden_digest FROM native_editor_draft_visibility")
+        .all() as Row[])
+    : [];
+  const drafts = new EditorDrafts(store);
+  const seen = new Set<string>();
+  let count = 0;
+  for (const row of rows) {
+    const documentId = String(row.document_id);
+    // Rows come newest first; an older copy of the same document is never imported.
+    if (seen.has(documentId)) continue;
+    seen.add(documentId);
+    try {
+      const raw = String(row.payload_json);
+      if (createHash("sha256").update(raw, "utf8").digest("hex") !== row.payload_digest)
+        throw new Error("the saved text does not match its digest");
+      const parsed = EditorDraftPayloadSchema.parse(JSON.parse(raw));
+      if (parsed.documentId !== documentId || parsed.revision !== Number(row.revision))
+        throw new Error("the saved text belongs to another document or revision");
+      const isHidden = hidden.some(
+        (entry) =>
+          entry.owner_id === row.owner_id &&
+          entry.document_id === row.document_id &&
+          Number(entry.hidden_revision) === parsed.revision &&
+          entry.hidden_digest === row.payload_digest,
+      );
+      if (await drafts.adopt(parsed, { updatedAt: Number(row.updated_at), hidden: isHidden }))
+        count++;
+    } catch (error) {
+      log(`could not import the unsaved editor text of ${documentId}`, error);
+    }
+  }
+  return count;
+}
+
 function countPendingAutomations(db: DatabaseSync): number {
   if (!hasTable(db, "automations")) return 0;
   const migrated = hasTable(db, "automation_host_migrations")
@@ -214,6 +271,7 @@ export async function importDesktopRecords(input: {
     notes: notes.notes,
     noteImages: notes.images,
     composerDrafts: await importComposerDrafts(store, db, log),
+    editorDrafts: await importEditorDrafts(store, db, log),
     reminders: await importReminders(store, db, log),
     queues: await importQueues(store, db, log),
     automationsPending,

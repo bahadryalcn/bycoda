@@ -26,6 +26,7 @@ import {
   WORKTREE_SESSIONS_METHOD,
   type WorktreeSessionsResult,
 } from "../../../shared/model/host-contracts/worktree-sessions";
+import { flushEditorDrafts } from "../../files/public/editorDraftFlush";
 import { isBlankSession } from "../../projects/public/projectReturn";
 import { t } from "../../../shared/i18n/gitCore";
 
@@ -54,6 +55,8 @@ export type WorktreeRemovalReview = {
   sessionIds: string[];
   hasTerminals: boolean;
   hasAgents: boolean;
+  /** The Host still holds unsaved editor text inside the folder. */
+  hasUnsavedEditors?: boolean;
 };
 /** Sessions of this computer's Host whose recorded working copy is `path` or inside it. */
 function hostSessionIdsInWorktree(path: string): string[] {
@@ -66,8 +69,21 @@ function hostSessionIdsInWorktree(path: string): string[] {
 const withHostSessionIds = (ids: readonly string[], path: string) =>
   [...new Set([...ids, ...hostSessionIdsInWorktree(path)])].sort();
 
+/**
+ * The Host decides about unsaved editor text from its own draft store, which lags the editors by
+ * a debounce. Hand every pending edit over first; when that fails the removal stops (fail closed).
+ */
+async function settleEditorDrafts() {
+  try {
+    await flushEditorDrafts();
+  } catch (cause) {
+    throw new Error(t("Close the files and terminals open in this worktree first."), { cause });
+  }
+}
+
 export const reviewWorktreeRemoval = async (cwd: string, path: string) => {
   assertLocalRemoval(cwd, path);
+  await settleEditorDrafts();
   const [review, used] = await Promise.all([
     invoke<WorktreeRemovalReview>("git_worktree_removal_review", { cwd, path }),
     // The Rust review no longer knows sessions, agents or terminals: the Host does.
@@ -80,6 +96,7 @@ export const reviewWorktreeRemoval = async (cwd: string, path: string) => {
     ].sort(),
     hasTerminals: review.hasTerminals || used.hasTerminals,
     hasAgents: review.hasAgents || used.hasAgents,
+    hasUnsavedEditors: used.openBuffers.length > 0,
   };
 };
 
@@ -207,6 +224,7 @@ export async function removeWorktree(
   deleteBranch = false,
 ) {
   assertLocalRemoval(cwd, path);
+  await settleEditorDrafts();
   // This computer's Host removes the worktree and detaches the sessions that used it, like any
   // machine's Host; its review token is the one the removal needs.
   const project = await ensureLocalHostProject(cwd);
@@ -243,6 +261,7 @@ export async function removeWorktree(
 }
 
 export async function removeOrchestrationWorktree(cwd: string, path: string) {
+  await settleEditorDrafts();
   const result = await invoke<{ sessionIds: string[]; projectCwd: string }>(
     "git_orchestration_worktree_remove",
     { cwd, path },

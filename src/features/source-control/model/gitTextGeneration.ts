@@ -1,7 +1,8 @@
-import {
+import type {
   generateCommitMessage as generateSelectedCommitMessage,
   generatePrContent as generateSelectedPrContent,
 } from "../../../integrations/harness/core/textHarness";
+import { localGitTextGeneration } from "./localGitTextGeneration";
 import { resolveGitGenerationChoice } from "./gitGenerationPreferences";
 import { captureTextInput } from "../../../integrations/harness/core/textSource";
 import { REMOTE_PATH_PREFIX } from "../../../shared/lib/remotePaths";
@@ -20,13 +21,17 @@ export async function generateCommitMessage(
     if (!("message" in result)) throw new Error("Host returned no commit message");
     return result.message;
   }
-  return generateSelectedCommitMessage(
+  if (captured) throw new Error("A Host-owned run generates its own commit message.");
+  // The window runs no provider: the Host reads the staged changes and runs the model.
+  const result = await localGitTextGeneration(
     cwd,
+    "commit",
     preferred,
-    signal,
     choice ?? (await resolveGitGenerationChoice(undefined, cwd, preferred)),
-    captured,
+    signal,
   );
+  if (!("message" in result)) throw new Error("Host returned no commit message");
+  return result.message;
 }
 
 export async function generatePrContent(
@@ -39,13 +44,16 @@ export async function generatePrContent(
       if (!("title" in result)) throw new Error("Host returned no pull request content");
       return result;
     }
-    return await generateSelectedPrContent(
+    if (captured) throw new Error("A Host-owned run generates its own pull request text.");
+    const result = await localGitTextGeneration(
       cwd,
+      "pr",
       preferred,
       await resolveGitGenerationChoice(choice, cwd, preferred),
-      captured,
       signal,
     );
+    if (!("title" in result)) throw new Error("Host returned no pull request content");
+    return result;
   } catch (error) {
     // Connection state keeps its own classified message; anything else is a provider or
     // model failure whose raw text may carry account or endpoint details.

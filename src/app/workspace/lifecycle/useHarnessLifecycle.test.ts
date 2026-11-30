@@ -13,7 +13,6 @@ vi.mock("../../model/appLifecycle", () => ({
   bindResumedSessions: vi.fn(),
 }));
 vi.mock("../../../integrations/harness", () => ({
-  startHarnessBridge: () => () => {},
   probeHarnessAvailability: vi.fn(),
   refreshHarnessCatalogs: vi.fn().mockResolvedValue(undefined),
   isLiveHarness: () => false,

@@ -2,6 +2,7 @@ import { AsyncResource } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import { readHostBuildIdentity } from "../build-identity";
 import { HostDomainAuthorizationError, type HostDomainContext } from "../domains/context";
+import { unsavedDraftsInWorktree } from "../editor-drafts/worktree-drafts";
 import { hasShellPhysicalOwner } from "../execution/shell-ownership";
 import {
   createManagedWorkspaceRuntime,
@@ -11,7 +12,7 @@ import { assertNativeDeliveryEffect } from "../native-delivery/native-delivery-e
 import { bindNativeWorkspaceOwner } from "../ports/native-workspaces";
 import type { ServerBindings } from "./bindings";
 export function createWorkspacesRuntime(
-  dependencies: Pick<ServerBindings, "engine" | "desktop" | "terminals" | "tasks">,
+  dependencies: Pick<ServerBindings, "engine" | "desktop" | "terminals" | "tasks" | "editorDrafts">,
 ) {
   const inWorkspace = inManagedWorkspace;
   const pendingRemovalRecovery = new Set<string>();
@@ -24,6 +25,8 @@ export function createWorkspacesRuntime(
     retryDeferredRemovals: async () => {
       if (dependencies.desktop.live.headlessRemovalConfigured) await retryDeferredRemovals();
     },
+    unsavedEditors: async (path) =>
+      (await unsavedDraftsInWorktree(dependencies.editorDrafts, path)).length > 0,
     withRemovalLease: (path, run, project) =>
       dependencies.terminals.withWorktreeRemoval(path, () =>
         dependencies.desktop.live.withRemovalLease(randomUUID(), path, run, project),

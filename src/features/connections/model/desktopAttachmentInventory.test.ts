@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
 import { beforeEach, expect, it, vi } from "vitest";
-import { invoke } from "@tauri-apps/api/core";
+import { setComposerAttachments } from "../../sessions/model/draftCache";
 import { AttachmentOwnership } from "./attachmentOwnership";
 import {
   desktopAttachmentInventory,
   globalDesktopAttachmentInventory,
 } from "./desktopAttachmentInventory";
 import { savePendingRemoteCommand } from "./remoteOutbox";
+
+const host = vi.hoisted(() => ({ request: vi.fn() }));
+vi.mock("../public/localHost", () => ({ localHostRequest: host.request }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));
 const database = vi.hoisted(() => ({ unavailable: false }));
 vi.mock("./remoteOutboxDatabase", async (original) => ({
@@ -17,70 +20,87 @@ vi.mock("./remoteOutboxDatabase", async (original) => ({
   },
   readOutboxDatabaseRecord: async () => ({ revision: 0 }),
 }));
-beforeEach(() => {
-  database.unavailable = false;
-  localStorage.clear();
-  vi.clearAllMocks();
+const file = (id: string) => ({
+  id,
+  name: id,
+  kind: "file" as const,
+  mimeType: "text/plain",
+  size: 1,
 });
-it("holds attachment cleanup when durable outbox storage is unavailable", async () => {
-  database.unavailable = true;
-  vi.mocked(invoke).mockResolvedValue({ draftIds: [], queues: { queue: [] } });
-  await expect(
-    desktopAttachmentInventory(scope(), "machine", "host", "shell", "project", "queue"),
-  ).rejects.toThrow("storage unavailable");
-});
+/** Answers the two Host reads the inventory makes. */
+const answer = (drafts: unknown, queues: unknown) =>
+  host.request.mockImplementation(async (method: string) =>
+    method === "composerDrafts.list" ? { drafts, revision: 1 } : { queues },
+  );
 const scope = () =>
   new AttachmentOwnership(
     JSON.stringify(["composer", "shell", "main"]),
     "inventory",
     async () => {},
   );
-it("requires strict native draft and queue absence in one read-only inventory", async () => {
-  vi.mocked(invoke).mockResolvedValue({ draftIds: ["draft"], queues: { queue: ["queued"] } });
-  expect(
-    await desktopAttachmentInventory(scope(), "machine", "host", "shell", "project", "queue"),
-  ).toEqual({ draft: ["draft"], pending: [], "queue:queue": ["queued"] });
-  expect(invoke).toHaveBeenCalledWith("session_attachment_references", {
-    sessionId: "shell",
-    queueSessionIds: ["queue"],
-  });
-  expect(invoke).toHaveBeenCalledTimes(1);
+const inventory = () =>
+  desktopAttachmentInventory(scope(), "machine", "host", "shell", "project", "queue");
+beforeEach(() => {
+  database.unavailable = false;
+  localStorage.clear();
+  vi.clearAllMocks();
+  setComposerAttachments("shell", []);
+  setComposerAttachments("other", []);
 });
+
+it("holds attachment cleanup when durable outbox storage is unavailable", async () => {
+  database.unavailable = true;
+  answer([], { queue: [] });
+  await expect(inventory()).rejects.toThrow("storage unavailable");
+});
+
+it("rebuilds the draft and queue references from the Host's saved drafts and queues", async () => {
+  answer(
+    [
+      { sessionId: "shell", draft: { attachments: [file("draft")] } },
+      { sessionId: "other", draft: { attachments: [file("elsewhere")] } },
+    ],
+    { queue: ["queued"] },
+  );
+  expect(await inventory()).toEqual({ draft: ["draft"], pending: [], "queue:queue": ["queued"] });
+  expect(host.request).toHaveBeenCalledWith("queues.attachmentIds", { sessionIds: ["queue"] });
+});
+
+it("counts a draft edit still waiting in this window as a reference", async () => {
+  answer([], {});
+  setComposerAttachments("shell", [file("typed-not-saved") as never]);
+  expect((await inventory()).draft).toEqual(["typed-not-saved"]);
+});
+
 it.each([
-  { draftIds: null, queues: { queue: [] } },
-  { draftIds: [42], queues: { queue: [] } },
-  { draftIds: [], queues: {} },
-  { draftIds: [], queues: { queue: null } },
-  { draftIds: [], queues: { queue: [{ id: "lossy" }] } },
-])("never treats malformed native references as absent: %j", async (value) => {
-  vi.mocked(invoke).mockResolvedValue(value);
-  await expect(
-    desktopAttachmentInventory(scope(), "machine", "host", "shell", "project", "queue"),
-  ).rejects.toThrow();
+  [null, {}],
+  [[{ sessionId: "shell", draft: null }], {}],
+  [[{ sessionId: "shell", draft: { attachments: "x" } }], {}],
+  [[{ sessionId: "shell", draft: { attachments: [{ id: 42 }] } }], {}],
+  [[{ sessionId: "shell", draft: { attachments: [{ id: "x".repeat(129) }] } }], {}],
+  [[], null],
+  [[], []],
+  [[], { queue: null }],
+  [[], { queue: [{ id: "lossy" }] }],
+  [[], { queue: [""] }],
+])("never treats a malformed Host answer as absence: %j %j", async (drafts, queues) => {
+  answer(drafts, queues);
+  await expect(inventory()).rejects.toThrow();
 });
-it.each(["Invalid saved draft JSON", "Invalid saved queue row"])(
-  "preserves claims when strict native storage rejects: %s",
-  async (message) => {
-    vi.mocked(invoke).mockRejectedValue(new Error(message));
-    const held = scope();
-    await held.acquire("draft", ["file"]);
-    await expect(
-      desktopAttachmentInventory(held, "machine", "host", "shell", "project", "queue"),
-    ).rejects.toThrow(message);
-  },
-);
-it("combines global strict native references with pending requests from every project of the same host", async () => {
-  vi.mocked(invoke).mockResolvedValue({
-    draftIds: ["saved-draft"],
-    queues: { any: ["saved-queue"] },
+
+it("preserves claims when a Host read fails", async () => {
+  host.request.mockRejectedValue(new Error("Host unreachable"));
+  const held = scope();
+  await held.acquire("draft", ["file"]);
+  await expect(
+    desktopAttachmentInventory(held, "machine", "host", "shell", "project", "queue"),
+  ).rejects.toThrow("Host unreachable");
+});
+
+it("combines the Host's references with pending requests from every project of the same host", async () => {
+  answer([{ sessionId: "any", draft: { attachments: [file("saved-draft")] } }], {
+    any: ["saved-queue"],
   });
-  const file = {
-    id: "pending-other-project",
-    name: "a",
-    kind: "file" as const,
-    mimeType: "text/plain",
-    size: 1,
-  };
   savePendingRemoteCommand(
     "other-project",
     "host",
@@ -89,7 +109,7 @@ it("combines global strict native references with pending requests from every pr
       commandId: "global-pending",
       sessionId: "other-session",
       text: "waiting",
-      attachments: [file],
+      attachments: [file("pending-other-project")],
     },
     "other-shell",
   );
@@ -97,9 +117,5 @@ it("combines global strict native references with pending requests from every pr
   expect(sources.draft).toContain("saved-draft");
   expect(sources.queues).toEqual(["saved-queue"]);
   expect(sources.pending).toEqual(["pending-other-project"]);
-  expect(invoke).toHaveBeenCalledWith("session_attachment_references", {
-    sessionId: "current-shell",
-    queueSessionIds: [],
-    allSessions: true,
-  });
+  expect(host.request).toHaveBeenCalledWith("queues.attachmentIds", {});
 });

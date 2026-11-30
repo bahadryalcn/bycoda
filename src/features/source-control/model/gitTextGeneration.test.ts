@@ -9,10 +9,7 @@ vi.mock("../../connections/public/remoteProjects", async (original) => ({
   ...(await original<typeof import("../../connections/public/remoteProjects")>()),
   remoteProjectFor: remote.project,
 }));
-vi.mock("../../../integrations/harness/core/textHarness", () => ({
-  generateCommitMessage: vi.fn(),
-  generatePrContent: vi.fn(),
-}));
+vi.mock("./localGitTextGeneration", () => ({ localGitTextGeneration: vi.fn() }));
 vi.mock("./gitGenerationPreferences", () => ({ resolveGitGenerationChoice: vi.fn() }));
 vi.mock("../../../platform/tauri/fs", () => ({ gitRangeContext: vi.fn() }));
 import {
@@ -23,10 +20,10 @@ import {
 import { PrGenerationError } from "./prGenerationError";
 import { resolveGitGenerationChoice } from "./gitGenerationPreferences";
 import { gitRangeContext } from "../../../platform/tauri/fs";
-import {
-  generateCommitMessage as localCommit,
-  generatePrContent as localPr,
-} from "../../../integrations/harness/core/textHarness";
+import { localGitTextGeneration } from "./localGitTextGeneration";
+
+const localGit = vi.mocked(localGitTextGeneration);
+const localCommit = localGit;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -41,12 +38,22 @@ it("uses the checkout's explicit commit model ahead of automatic routing", async
     model: "claude:opus-5-5",
     modelSettings: { effort: "high", fast: "true" },
   };
-  vi.mocked(localCommit).mockResolvedValueOnce("Commit message");
+  localGit.mockResolvedValueOnce({ message: "Commit message" });
   await expect(generateCommitMessage("/repo", "codex", undefined, choice)).resolves.toBe(
     "Commit message",
   );
   expect(resolveGitGenerationChoice).not.toHaveBeenCalled();
-  expect(localCommit).toHaveBeenCalledWith("/repo", "codex", undefined, choice, undefined);
+  expect(localGit).toHaveBeenCalledWith("/repo", "commit", "codex", choice, undefined);
+});
+
+it("generates for a local folder on this computer's Host, never in the window", async () => {
+  const choice = { harness: "codex" as const, model: "codex:test", modelSettings: {} };
+  vi.mocked(resolveGitGenerationChoice).mockResolvedValueOnce(choice);
+  localGit.mockResolvedValueOnce({ message: "Fix local generation" });
+  await expect(generateCommitMessage("/repo")).resolves.toBe("Fix local generation");
+  expect(resolveGitGenerationChoice).toHaveBeenCalledWith(undefined, "/repo", undefined);
+  expect(localGit).toHaveBeenCalledWith("/repo", "commit", undefined, choice, undefined);
+  expect(remote.request).not.toHaveBeenCalled();
 });
 
 it("generates on the repository Host without entering the desktop provider", async () => {
@@ -86,9 +93,9 @@ it("routes PR generation to the same Host", async () => {
 // Issue #1369: cancelling stops the provider call, locally and on a Host.
 it("hands the cancel signal to the local harness and to the Host request", async () => {
   const controller = new AbortController();
-  vi.mocked(localPr).mockResolvedValueOnce(null);
+  localGit.mockResolvedValueOnce({ title: "Fix", body: "", base: "main", head: "feature" });
   await generatePrContent("/repo", undefined, undefined, undefined, controller.signal);
-  expect(vi.mocked(localPr).mock.calls[0]?.[4]).toBe(controller.signal);
+  expect(localGit.mock.calls[0]?.[4]).toBe(controller.signal);
 
   controller.abort();
   await expect(
@@ -99,7 +106,7 @@ it("hands the cancel signal to the local harness and to the Host request", async
 
 it("reports a failed PR generation without provider text, locally and on a Host", async () => {
   vi.spyOn(console, "debug").mockImplementation(() => {});
-  vi.mocked(localPr).mockRejectedValueOnce(new Error("401 for account owner@example.com"));
+  localGit.mockRejectedValueOnce(new Error("401 for account owner@example.com"));
   const local = await generatePrContent("/repo").catch((error: unknown) => error);
   expect(local).toBeInstanceOf(PrGenerationError);
   expect((local as Error).message).not.toContain("owner@example.com");

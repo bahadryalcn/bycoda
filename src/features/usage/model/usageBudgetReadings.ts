@@ -148,27 +148,66 @@ export function createBudgetReader(sessions: readonly Session[], now = Date.now(
     withReadTimeout(read(budget)).catch(() => budgetReading(budget, null));
 }
 
-/** A local dispatch gate, not a provider-side quota or an in-flight token ceiling. */
-export async function assertUsageBudgets(session: Session): Promise<void> {
-  const matching = blockingUsageBudgets(session);
-  if (!matching.length) return;
+/**
+ * How long a send waits for its usage readings. A budget set to block stops a send only when its
+ * usage is known to be over the limit; a reading that cannot be verified, or a scan that takes
+ * longer than this, warns and lets the message go out.
+ */
+export const USAGE_CHECK_WAIT_MS = 3000;
+
+/** The outcome of reading the blocking budgets for one send. */
+export type SendBudgetCheck = { exceeded?: { label: string }; unverified?: { label: string } };
+
+/**
+ * The one local send gate for budgets set to "Block new turns" (not a provider-side quota or an
+ * in-flight token ceiling). Callers skip it, and stay synchronous, when `blockingUsageBudgets`
+ * finds no rule for the session.
+ */
+export async function checkSendBudgets(
+  session: Session,
+  matching: readonly UsageBudget[] = blockingUsageBudgets(session),
+  waitMs = USAGE_CHECK_WAIT_MS,
+): Promise<SendBudgetCheck> {
+  if (!matching.length) return {};
   const reader = createBudgetReader(
     matching.some((budget) => budget.scope === "machine")
       ? [...getSessions().filter((current) => current.id !== session.id), session]
       : [session],
   );
-  const readings = await Promise.all(matching.map(async (b) => ({ b, reading: await reader(b) })));
-  const blocked = readings.find(
-    ({ reading }) => reading.state === "exceeded" || reading.state === "unknown",
+  const read = Promise.all(
+    matching.map(async (budget) => ({ budget, reading: await reader(budget) })),
   );
-  if (blocked)
-    throw new Error(
-      `${t("Usage budget")}: ${blocked.b.label}. ${
-        blocked.reading.state === "unknown"
-          ? t("Usage could not be verified. Refresh or edit the budget in Usage settings.")
-          : t("Budget reached. Edit or remove the budget in Usage settings to continue.")
-      }`,
-    );
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const readings = await Promise.race([
+      read,
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), waitMs);
+      }),
+    ]);
+    if (!readings) return { unverified: { label: matching[0].label } };
+    const exceeded = readings.find(({ reading }) => reading.state === "exceeded");
+    if (exceeded) return { exceeded: { label: exceeded.budget.label } };
+    const unknown = readings.find(({ reading }) => reading.state === "unknown");
+    return unknown ? { unverified: { label: unknown.budget.label } } : {};
+  } catch {
+    return { unverified: { label: matching[0].label } };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function exceededBudgetMessage(label: string): string {
+  return `${t("Usage budget")}: ${label}. ${t(
+    "Budget reached. Edit or remove the budget in Usage settings to continue.",
+  )}`;
+}
+
+export function unverifiedBudgetMessage(label: string): string {
+  return t(
+    "Usage budget: {p0}. Usage could not be verified, so the message was sent anyway. Check Usage settings.",
+    { p0: label },
+  );
 }
 
 export function blockingUsageBudgets(session: Session): UsageBudget[] {

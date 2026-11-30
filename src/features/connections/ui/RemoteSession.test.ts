@@ -110,6 +110,24 @@ async function newLocalHostSession(cwd: string, runtimeMode?: RuntimeMode): Prom
 const transportProbe = vi.hoisted(() => ({
   current: undefined as RemoteSessionOverrides | undefined,
 }));
+/** Overrides for the usage budget gate: unset, the real rules and readings apply. */
+const budgetGate = vi.hoisted(() => ({
+  rules: undefined as unknown[] | undefined,
+  check: undefined as (() => Promise<unknown>) | undefined,
+}));
+vi.mock("../../usage/public/sendBudgetGate", async (original) => {
+  const real = await original<typeof import("../../usage/public/sendBudgetGate")>();
+  return {
+    ...real,
+    blockingUsageBudgets: (...args: Parameters<typeof real.blockingUsageBudgets>) =>
+      (budgetGate.rules as ReturnType<typeof real.blockingUsageBudgets>) ??
+      real.blockingUsageBudgets(...args),
+    checkSendBudgets: (...args: Parameters<typeof real.checkSendBudgets>) =>
+      budgetGate.check
+        ? (budgetGate.check() as ReturnType<typeof real.checkSendBudgets>)
+        : real.checkSendBudgets(...args),
+  };
+});
 vi.mock("../model/sessionExecutionBinding", async (original) => ({
   ...(await original<typeof import("../model/sessionExecutionBinding")>()),
 }));
@@ -1306,6 +1324,61 @@ it("does not dispatch when durable outbox admission fails and retains the draft"
   expect(commands.filter((command) => command.type === "send")).toMatchObject([
     { text: "Keep this draft" },
   ]);
+});
+
+describe("a send under a usage budget set to block new turns", () => {
+  afterEach(() => {
+    budgetGate.rules = undefined;
+    budgetGate.check = undefined;
+  });
+
+  it("is refused when usage is over the limit, and the composer keeps the text", async () => {
+    openExistingChat();
+    await render();
+    budgetGate.rules = [{ label: "App" }];
+    budgetGate.check = async () => ({ exceeded: { label: "App" } });
+    await send("Over the limit");
+    expect(sends()).toHaveLength(0);
+    expect(document.body.textContent).toContain("Usage budget: App");
+    expect(document.body.textContent).toContain("Budget reached");
+    expect(container.querySelector("textarea")?.value).toContain("Over the limit");
+  });
+
+  it("warns and still sends when usage cannot be verified", async () => {
+    openExistingChat();
+    await render();
+    budgetGate.rules = [{ label: "App" }];
+    budgetGate.check = async () => ({ unverified: { label: "App" } });
+    await send("Unverifiable");
+    expect(sentTexts()).toEqual(["Unverifiable"]);
+    expect(document.body.textContent).toContain("Usage could not be verified");
+  });
+
+  it("sends once when Send is pressed again while the check is still running", async () => {
+    openExistingChat();
+    await render();
+    let release!: (value: unknown) => void;
+    budgetGate.rules = [{ label: "App" }];
+    budgetGate.check = () => new Promise((resolve) => (release = resolve));
+    await type("Only once");
+    await act(async () => byLabel("Send")!.click());
+    await act(async () => byLabel("Send")?.click());
+    expect(sends()).toHaveLength(0);
+    await act(async () => release({}));
+    await settle();
+    expect(sentTexts()).toEqual(["Only once"]);
+  });
+
+  it("does not wait for any reading when no blocking rule applies", async () => {
+    openExistingChat();
+    await render();
+    budgetGate.rules = [];
+    budgetGate.check = () => {
+      throw new Error("no reading expected");
+    };
+    await send("Plain send");
+    expect(sentTexts()).toEqual(["Plain send"]);
+  });
 });
 
 it("keeps admitted evidence when Stop arrives before the original dispatch", async () => {

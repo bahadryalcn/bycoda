@@ -278,7 +278,7 @@ it("marks already-terminal buffered output unavailable before an ordinary global
     deliveredThrough: 0,
     unavailableReason: null,
   });
-  await f.child.killAllChildren();
+  f.child.forgetWindowChildren();
   f.handle = f.child.createChildProcessHandle("session");
   const received: string[] = [];
   f.child.watchChild(

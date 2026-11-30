@@ -4,7 +4,6 @@ import { StoreDatabase } from "../../../../host/store-db";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import { SessionQueues } from "../../../../host/sessions/session-queue";
-import { invoke } from "@tauri-apps/api/core";
 import { pruneDeadWindowQueues, SharedQueueClient, type QueueTransport } from "./sharedQueueClient";
 import type { Attachment } from "../../sessions/model/session";
 import {
@@ -32,11 +31,20 @@ import {
   attachmentOwnerId,
   attachmentOwnershipScope,
 } from "./attachmentOwnership";
+const inventory = vi.hoisted(() => ({ draftIds: [] as string[] }));
 vi.mock("@tauri-apps/api/core", async (original) => ({
   ...(await original<typeof import("@tauri-apps/api/core")>()),
-  invoke: vi.fn(async (command: string) =>
-    command === "session_attachment_references" ? { draftIds: [], queues: {} } : undefined,
-  ),
+  invoke: vi.fn(async () => undefined),
+}));
+vi.mock("../public/localHost", () => ({
+  localHostRequest: async (method: string) =>
+    method === "composerDrafts.list"
+      ? {
+          drafts: [
+            { sessionId: "draft", draft: { attachments: inventory.draftIds.map((id) => ({ id })) } },
+          ],
+        }
+      : { queues: {} },
 }));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({ label: "main" }),
@@ -506,11 +514,7 @@ it("atomically claims host-owned queue views on every reply and releases only af
 
 it("hands closed-window queue claims to durable global drafts and retires them after that draft clears", async () => {
   recordRemoteCapabilities("closed-queue-host", [ATTACHMENT_OWNERSHIP_CAPABILITY]);
-  let draftIds = ["exported-file"];
-  const original = vi.mocked(invoke).getMockImplementation()!;
-  vi.mocked(invoke).mockImplementation(async (command) =>
-    command === "session_attachment_references" ? { draftIds, queues: {} } : undefined,
-  );
+  inventory.draftIds = ["exported-file"];
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const request: QueueTransport = async (method, params) => {
     calls.push({ method, params });
@@ -552,7 +556,7 @@ it("hands closed-window queue claims to durable global drafts and retires them a
           call.method === "attachments.release" && call.params.ownerId === newClaim?.params.ownerId,
       ),
     ).toBe(false);
-    draftIds = [];
+    inventory.draftIds = [];
     await client.sync();
     await vi.waitFor(() =>
       expect(
@@ -564,17 +568,12 @@ it("hands closed-window queue claims to durable global drafts and retires them a
       ).toBe(true),
     );
   } finally {
-    vi.mocked(invoke).mockImplementation(original);
   }
 });
 
 it("adopts only the global references a retired closed-window owner actually held", async () => {
   recordRemoteCapabilities("narrow-queue-host", [ATTACHMENT_OWNERSHIP_CAPABILITY]);
-  let draftIds = ["held-file", "host-only-file", "other-draft-file"];
-  const original = vi.mocked(invoke).getMockImplementation()!;
-  vi.mocked(invoke).mockImplementation(async (command) =>
-    command === "session_attachment_references" ? { draftIds, queues: {} } : undefined,
-  );
+  inventory.draftIds = ["held-file", "host-only-file", "other-draft-file"];
   const oldOwner = JSON.stringify(["desktop-queue", "narrow-queue-session", "closed-window"]);
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const request: QueueTransport = async (method, params) => {
@@ -614,7 +613,7 @@ it("adopts only the global references a retired closed-window owner actually hel
       .flatMap((call) => call.params.ids as string[]);
     expect(new Set(claimed)).toEqual(new Set(["held-file", "host-only-file"]));
     // A later refresh never widens the adopted set to newer global drafts.
-    draftIds = ["held-file", "host-only-file", "other-draft-file", "new-draft-file"];
+    inventory.draftIds = ["held-file", "host-only-file", "other-draft-file", "new-draft-file"];
     await client.sync();
     await client.sync();
     const after = calls
@@ -623,7 +622,6 @@ it("adopts only the global references a retired closed-window owner actually hel
     expect(after).not.toContain("other-draft-file");
     expect(after).not.toContain("new-draft-file");
   } finally {
-    vi.mocked(invoke).mockImplementation(original);
   }
 });
 

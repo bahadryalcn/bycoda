@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { setHostPushEvents } from "../../../shared/lib/hostPushEvents";
 import { userPresent } from "../../../shared/lib/userPresence";
 import { takeVoiceActivityReport } from "../../../shared/lib/voiceActivity";
+import { flushEditorDrafts } from "../../files/public/editorDraftFlush";
 import type { Session } from "../../sessions/public/session";
 import { useEffect, useRef, type MutableRefObject } from "react";
 
@@ -94,6 +95,7 @@ export function useDesktopLive(
           hostPush: setHostPushEvents,
           request: (payload) =>
             remoteRequest<DesktopLiveResult>(id, "sessions.desktopLive", payload),
+          flushEditors: flushEditorDrafts,
           projectDirectory,
           beat,
           groupLock: {

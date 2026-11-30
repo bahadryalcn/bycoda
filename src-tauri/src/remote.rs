@@ -2388,6 +2388,29 @@ fn require_machine_environment(
     }
     Ok(())
 }
+/// One owner request to this computer's Host over the desktop's automatic local link, for native
+/// commands that need data only the Host holds (no window, no shared reads). It fails when the
+/// link is missing or the Host does not answer, so callers can refuse instead of guessing.
+pub(crate) fn local_host_call(
+    app: &AppHandle,
+    method: &str,
+    params: Value,
+) -> Result<Value, String> {
+    let state: State<'_, RemoteConnections> = app.state();
+    let machine = {
+        let _guard = state
+            .store
+            .lock()
+            .map_err(|_| "Connection store is locked")?;
+        read_shared(&store_path(app)?)?
+            .iter()
+            .find(|machine| machine.local_host && is_local_sync(machine, ""))
+            .cloned()
+            .ok_or("This computer's Host is not connected.")?
+    };
+    machine_rpc(&state, &machine, method, params, true)
+}
+
 fn machine_for_request(
     state: &RemoteConnections,
     path: &Path,

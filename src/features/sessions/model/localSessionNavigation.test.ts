@@ -145,9 +145,51 @@ describe("local session owner resolution", () => {
     mocks.invoke.mockResolvedValue([paired, { ...paired, id: "duplicate" }]);
     await expect(resolveLocalSessionReference({ locator: native })).rejects.toThrow("unavailable");
   });
-  it("rejects a foreign Native origin without retrying the same session id against Host", async () => {
+  it("opens an old Native link on this computer's Host first, with the exact reference guard", async () => {
+    mocks.invoke.mockImplementation(async (command) =>
+      command === "remote_machines" ? [] : machine,
+    );
+    mocks.remoteRequest.mockImplementation(async (_machine, method) =>
+      method === "environment.describe"
+        ? { environmentId: "local-origin", capabilities: ["sessions.references.v1"] }
+        : method === "projects.list"
+          ? [project]
+          : snapshot,
+    );
+    const target = await resolveLocalSessionReference({ locator: native });
+    expect(target.locator).toEqual({
+      kind: "host",
+      environmentId: "local-origin",
+      sessionId: "same-id",
+    });
+    expect(mocks.remoteRequest).toHaveBeenCalledWith(
+      "local-machine",
+      "sessions.get",
+      { sessionId: "same-id", preview: true, summary: true, reference: native },
+      false,
+      true,
+      "local-origin",
+    );
+    expect(mocks.invoke).not.toHaveBeenCalledWith("remote_machines");
+  });
+  it("asks the paired Hosts when this computer's Host refuses the Native link", async () => {
+    const paired = { ...machine, id: "paired", environmentId: "paired-env", localHost: false };
+    mocks.invoke.mockImplementation(async (command) =>
+      command === "remote_machines" ? [paired] : machine,
+    );
+    mocks.remoteRequest.mockImplementation(async (id, method) => {
+      if (method === "environment.describe")
+        return { environmentId: id === paired.id ? "paired-env" : "local-origin", capabilities: ["sessions.references.v1"] };
+      if (id === machine.id && method === "sessions.get") throw new Error("Reference unavailable");
+      return method === "projects.list" ? [project] : snapshot;
+    });
+    const target = await resolveLocalSessionReference({ locator: native });
+    expect(target.locator).toMatchObject({ environmentId: "paired-env" });
+  });
+  it("rejects a foreign Native origin without reading the same session id unguarded", async () => {
     await expect(resolveLocalSessionReference({ locator: native })).rejects.toThrow("unavailable");
-    expect(mocks.remoteRequest).not.toHaveBeenCalled();
+    // Only the capability probe goes out; a bare session id is never read without the guard.
+    expect(mocks.remoteRequest.mock.calls.map((call) => call[1])).toEqual(["environment.describe"]);
   });
 
   it("rejects another environment or a nonlocal endpoint before Host reads", async () => {

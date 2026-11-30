@@ -18,7 +18,7 @@ function fixture() {
     workingCwd: "/repo",
     valid: () => true,
   };
-  const native: WorktreeRemovalReview = {
+  const native: WorktreeRemovalReview & { hasUnsavedEditors: boolean } = {
     projectCwd: "/repo",
     commonDir: "/repo/.git",
     path: "/trees/task",
@@ -29,6 +29,7 @@ function fixture() {
     sessionIds: ["idle"],
     hasTerminals: false,
     hasAgents: false,
+    hasUnsavedEditors: false,
   };
   let ui = {
     signature: "one",

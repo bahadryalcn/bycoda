@@ -10,6 +10,7 @@ export { loadMediaView } from "./model/publicSurfaces";
 export type * as dataMountedEditorClosureApi from "./public/mountedEditorClosure";
 export type * as editorEditorChromeApi from "./public/editorChrome";
 export type * as editorEditorDocApi from "./public/editorDoc";
+export type * as dataEditorDraftFlushApi from "./public/editorDraftFlush";
 export type * as editorEditorGitApi from "./public/editorGit";
 export type * as editorEditorLanguageApi from "./public/editorLanguage";
 export type * as editorEditorReadabilityApi from "./public/editorReadability";

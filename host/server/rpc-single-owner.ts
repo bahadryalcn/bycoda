@@ -1,5 +1,4 @@
 import { isAbsolute } from "node:path";
-import { isEqualOrInside } from "../../src/shared/lib/paths";
 import {
   ORCHESTRATION_RUNS_LOAD_METHOD,
   ORCHESTRATION_RUNS_SAVE_METHOD,
@@ -22,6 +21,7 @@ import {
   type WorktreeSessionsResult,
 } from "../../src/shared/model/host-contracts/worktree-sessions";
 import { assertDomainAuthority } from "../domains/context";
+import { unsavedDraftsInWorktree } from "../editor-drafts/worktree-drafts";
 import { sessionsInWorktree } from "../git/worktree-sessions";
 import { readUsageTurns } from "../usage/turns-read";
 import { canonicalWorkspaceEntry } from "../workspaces/workspace-paths";
@@ -70,16 +70,15 @@ export async function handleSingleOwnerRpc(
       if (!isAbsolute(path)) throw new Error("Choose an absolute worktree path");
       const target = await canonicalWorkspaceEntry(path);
       const { sessions, hasAgents, hasTerminals } = await sessionsInWorktree(dependencies, target);
-      const { drafts } = await dependencies.editorDrafts.inventory();
+      const drafts = await unsavedDraftsInWorktree(dependencies.editorDrafts, path);
       const result: WorktreeSessionsResult = {
         sessions,
         hasAgents,
         hasTerminals,
-        openBuffers: drafts
-          .filter(
-            (draft) => isEqualOrInside(draft.path, target) || isEqualOrInside(draft.path, path),
-          )
-          .map(({ documentId, path: draftPath }) => ({ documentId, path: draftPath })),
+        openBuffers: drafts.map(({ documentId, path: draftPath }) => ({
+          documentId,
+          path: draftPath,
+        })),
       };
       request.result = result;
       break;

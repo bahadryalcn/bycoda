@@ -150,6 +150,28 @@ pub(crate) fn contains_working_dir(root: &Path, cwd: &Path) -> bool {
     WorkingDirKey::new(root).contains(&WorkingDirKey::new(cwd))
 }
 
+/// Reads the Host's `worktrees.sessions` answer: any unsaved editor buffer in the folder, or an
+/// answer that does not say, refuses the removal.
+fn unsaved_editors_verdict(reply: &serde_json::Value) -> Result<(), String> {
+    match reply.get("openBuffers").and_then(|value| value.as_array()) {
+        Some(buffers) if buffers.is_empty() => Ok(()),
+        Some(_) => Err("Save or close unsaved files under this worktree before removing it.".into()),
+        None => Err("This computer's Host did not report unsaved editor files.".into()),
+    }
+}
+
+/// The Host owns unsaved editor text, so a native removal asks it first and refuses when it
+/// cannot be asked.
+fn assert_no_unsaved_editors(app: &tauri::AppHandle, path: &Path) -> Result<(), String> {
+    let reply = crate::remote::local_host_call(
+        app,
+        "worktrees.sessions",
+        serde_json::json!({ "path": path_to_js(path) }),
+    )
+    .map_err(|error| format!("Cannot check unsaved editor files: {error}"))?;
+    unsaved_editors_verdict(&reply)
+}
+
 /// Git status scans are disk-bound; a few at a time keep a repository with many
 /// working copies responsive without starting one process per worktree at once.
 const STATUS_PARALLELISM: usize = 4;
@@ -1380,6 +1402,7 @@ pub async fn git_worktree_remove(
             if terminals.has_working_dir(&path) {
                 return Err("Close the terminals using this worktree first.".into());
             }
+            assert_no_unsaved_editors(&app, &path)?;
             if let Some(expected) = expected_review.as_ref() {
                 if force {
                     return Err("Reviewed removal cannot use force".into());
@@ -1415,6 +1438,7 @@ pub async fn git_orchestration_worktree_remove(
             if terminals.has_working_dir(&path) {
                 return Err("Close the terminals using this worktree first.".into());
             }
+            assert_no_unsaved_editors(&app, &path)?;
             // Directory retirement must retain the local branch and rescue refs.
             remove_tracked(&journal, &root, &path, true)
         })

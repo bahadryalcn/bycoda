@@ -9,6 +9,7 @@ import {
   watchChild,
 } from "../../core/child";
 import { JsonRpcClient, JsonRpcResponseError } from "../../core/jsonRpc";
+import { providersRunOnHost, runProviderOperation } from "../../core/hostOperation";
 import { createProviderRetirementLedger } from "../../core/providerRetirement";
 import { grokSpawnArgs } from "./grokProtocol";
 import {
@@ -81,6 +82,18 @@ async function readGrokRateLimits(
   accountId: string,
   workingDirectory?: string,
 ): Promise<ProviderRateLimits> {
+  // The window runs no provider; the Host reads the quota with its own Grok CLI.
+  if (providersRunOnHost()) {
+    try {
+      return await runProviderOperation<ProviderRateLimits>({
+        name: "grok.quota",
+        accountId,
+        ...(workingDirectory ? { cwd: workingDirectory } : {}),
+      });
+    } catch (error) {
+      return errorRateLimits("grok", errorText(error));
+    }
+  }
   try {
     await retirements.drain();
     let path: string;

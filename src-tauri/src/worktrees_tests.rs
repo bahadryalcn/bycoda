@@ -779,3 +779,15 @@ fn worktree_missing_folder_is_not_mistaken_for_a_managed_workspace() {
         );
     }
 }
+
+#[test]
+fn native_removal_refuses_unsaved_editors_and_an_unreadable_answer() {
+    assert!(unsaved_editors_verdict(&serde_json::json!({ "openBuffers": [] })).is_ok());
+    let unsaved = serde_json::json!({ "openBuffers": [{ "documentId": "a", "path": "/w/a.ts" }] });
+    assert!(unsaved_editors_verdict(&unsaved)
+        .unwrap_err()
+        .contains("unsaved files"));
+    // A Host that does not say fails closed instead of reading as "nothing unsaved".
+    assert!(unsaved_editors_verdict(&serde_json::json!({})).is_err());
+    assert!(unsaved_editors_verdict(&serde_json::json!({ "openBuffers": "none" })).is_err());
+}

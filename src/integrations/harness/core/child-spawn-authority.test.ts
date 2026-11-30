@@ -433,7 +433,7 @@ it.each(["unwatch", "kill", "killAll"])(
       let stopped: Promise<void> | undefined;
       if (cleanup === "unwatch") f.child.unwatchChild(f.latest!);
       else if (cleanup === "kill") stopped = f.child.killChild(f.latest!);
-      else await f.child.killAllChildren();
+      else f.child.forgetWindowChildren();
       const replacementExit = vi.fn();
       f.child.watchChild(newProcess(f), vi.fn(), replacementExit);
       release.resolve();

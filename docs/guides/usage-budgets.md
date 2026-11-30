@@ -115,10 +115,12 @@ are not an immutable billing ledger. Codex cached input is counted once.
 
 ## Actions and availability
 
-**Monitor only** shows the allocation, usage and status. **Block new turns** is
-saved with the rule, but conversations now run on this computer's Host and nothing
-checks a rule before a turn starts, so a blocking rule does not stop a turn yet; it
-shows the same readings as a monitored one. Watch the status on this page.
+**Monitor only** shows the allocation, usage and status. **Block new turns** stops a
+message from this window when its usage is known to be over the limit, and keeps the
+text in the composer. When usage cannot be verified, or the check takes longer than
+three seconds, the message is sent with a warning instead. Steering a running turn and
+messages a Host sends from a saved queue on its own are not checked; the Host cannot
+see these rules.
 
 The desktop refreshes budget readings every minute while this page is open and
 when Usage is refreshed. Expired or unavailable provider windows are unknown.

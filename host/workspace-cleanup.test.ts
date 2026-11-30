@@ -370,6 +370,44 @@ it("detaches a node_modules junction before Git removal and preserves the outsid
   expect([...s.operations.values()].map((op) => op.phase)).toEqual(["complete"]);
 }, 120_000);
 
+it("refuses a managed removal while the Host holds unsaved editor text, at preview and inside the lease", async () => {
+  const s = await setup();
+  let unsaved = true;
+  const paths: string[] = [];
+  s.deps.unsavedEditors = async (path) => {
+    paths.push(path);
+    return unsaved;
+  };
+  const service = createWorkspaceRemovalService(s.deps);
+  const request = () => ({
+    workspaceId: s.workspace.id,
+    expectedRevision: s.workspace.revision,
+  });
+  const blocked = await service.plan(request());
+  expect(blocked.blockers).toEqual(["Save or close unsaved files under this worktree before removing it."]);
+  expect(paths).toEqual([s.workspace.path]);
+  await expect(
+    service.apply(
+      { ...request(), idempotencyKey: "blocked", planToken: blocked.token },
+      { ownerId: "owner", authorizationId: "trusted" },
+    ),
+  ).rejects.toThrow("Save or close unsaved files");
+
+  // Unsaved text that arrives after a clean preview is caught by the check inside the lease.
+  unsaved = false;
+  const clean = await service.plan(request());
+  expect(clean.blockers).toEqual([]);
+  unsaved = true;
+  await expect(
+    service.apply(
+      { ...request(), idempotencyKey: "late", planToken: clean.token },
+      { ownerId: "owner", authorizationId: "trusted" },
+    ),
+  ).rejects.toThrow("Save or close unsaved files");
+  expect(existsSync(s.path)).toBe(true);
+  expect(s.operations.size).toBe(0);
+}, 60_000);
+
 it("cleans a registered workspace below a linked ancestor and detaches only its dependency link", async () => {
   const s = await setup(true);
   const outside = join(s.root, "outside");

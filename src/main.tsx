@@ -32,7 +32,7 @@ import {
   reportQuitPoll,
 } from "./app/model/appLifecycle";
 import { hydrateComposerDrafts } from "./features/sessions/data/composerDraftStore";
-import { configureHostCommand } from "./platform/tauri/hostCommand";
+import { configureHostCommand, configureHostRequest } from "./platform/tauri/hostCommand";
 import { localHostRequest } from "./features/connections/public/localHost";
 import { homeDir, pathEnvironment } from "./platform/tauri/fs";
 import { setHomeDir, setPathEnvironment } from "./shared/lib/paths";
@@ -54,6 +54,7 @@ if (import.meta.hot) import.meta.hot.dispose(removeInputModality);
 configureHostCommand((command, args) =>
   localHostRequest("harness.command", { command, args: args ?? {} }, true),
 );
+configureHostRequest((method, params) => localHostRequest(method, params ?? {}, true));
 import { bootstrap } from "./app/model/bootstrap";
 import { BootFailure } from "./app/shell/BootFailure";
 import { RecoveryBoundary } from "./shared/ui/RecoveryBoundary";
