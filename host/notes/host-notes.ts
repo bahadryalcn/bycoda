@@ -126,6 +126,15 @@ export class HostNotes {
     return note;
   }
 
+  /** The note a message names by its slug. */
+  async bySlug(slug: string): Promise<HostNote | null> {
+    await this.ready;
+    const row = await this.store.db
+      .prepare(`SELECT ${NOTE_COLUMNS} FROM notes WHERE slug=?`)
+      .get(slug);
+    return row ? noteFromRow(row) : null;
+  }
+
   /** Ids of the notes containing `query` as a literal substring, newest content first. */
   async search(raw: unknown): Promise<string[]> {
     const query = typeof raw === "string" ? raw.trim() : "";

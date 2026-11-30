@@ -4,13 +4,11 @@ import {
   deleteNote,
   appendNoteReference,
   composeNoteMessage,
-  injectNotePrompt,
   isNoteMentionPath,
   noteCardMeta,
   noteMentionLabel,
   notePreview,
   noteSourceProject,
-  noteSlugsInText,
   notesAsProjectFiles,
   normalizeNoteTags,
   noteTitle,
@@ -21,6 +19,7 @@ import {
   withoutAssistantNotes,
   type NoteMetadata,
 } from "./notes";
+import { noteReferences, noteSlugsInText } from "./noteContext";
 
 function note(partial: Partial<Note> & Pick<Note, "id" | "slug" | "title">): Note {
   return {
@@ -107,17 +106,14 @@ describe("note mentions", () => {
     expect(noteSlugsInText("@notes: @crews:auth")).toEqual([]);
   });
 
-  it("injects referenced bodies after the prompt", () => {
+  it("writes each referenced note with its title and full body", () => {
     expect(
-      injectNotePrompt("Use this.", [
-        note({
-          id: "n1",
-          slug: "auth",
-          title: "Auth",
-          body: "Use a cookie.",
-        }),
+      noteReferences([
+        { title: "Auth", body: "Use a cookie.\n" },
+        { title: " ", body: "Second" },
       ]),
-    ).toBe('Use this.\n\n---\nReferenced note "Auth":\n\nUse a cookie.');
+    ).toBe('Referenced note "Auth":\n\nUse a cookie.\nReferenced note "Untitled":\n\nSecond');
+    expect(noteReferences([])).toBe("");
   });
 
   it("maps notes to mention files", () => {

@@ -62,7 +62,9 @@ export function mentionSlug(name: string): string | undefined {
  * else the name's slug. Handles claim first, members before crews; a taken token is skipped,
  * so one token never means two things.
  */
-export function crewMentionTargets(source: CrewMentionSource): CrewMentionTarget[] {
+export function crewMentionTargets(
+  source: Pick<CrewMentionSource, "agents" | "definitions" | "memberAsk">,
+): CrewMentionTarget[] {
   const taken = new Set<string>();
   const targets: CrewMentionTarget[] = [];
   const claim = (target: CrewMentionTarget | undefined) => {
@@ -149,26 +151,6 @@ export function findCrewMentions(
     if (target) found.set(`${target.kind}:${target.id}`, target);
   }
   return [...found.values()].slice(0, MAX_DELEGATIONS);
-}
-
-/**
- * One identity per message send, so a retry of the same send repeats the same Host request.
- * A queued row or an app request keeps its own id; a plain send uses its position in the
- * conversation.
- */
-export function delegationRequestKey(input: {
-  sessionId: string;
-  queuedMessageId?: string;
-  appRequestId?: string;
-  userTurns: number;
-}): string {
-  const identity = input.queuedMessageId ?? input.appRequestId ?? `turn-${input.userTurns}`;
-  return `${input.sessionId}:${identity}`;
-}
-
-/** Stable Host request id for one target of one send. */
-export function delegationRequestId(key: string, target: Pick<CrewMentionTarget, "kind" | "id">) {
-  return `chat-mention:${key}:${target.kind}:${target.id}`;
 }
 
 /** The line appended for the conversation's agent after a delegation. */

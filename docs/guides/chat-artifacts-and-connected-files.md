@@ -75,6 +75,13 @@ Type `@` for connected trackers, crews, notes, members, folders and files.
 Choose Jira or GitHub to search that tracker. Type `@notes:` to search and
 reference a note, or `@crews:` to find a crew or member. Sending a crew or
 member mention delegates work through the existing project permissions.
+The agent receives the full text of a mentioned note and the project path of a
+mentioned file. It reads the details of mentioned work items and saved servers
+itself. If a crew or member cannot take the work, the message still goes out
+and the agent tells you why. References work the same in new, queued and
+steered messages, but only in messages you write. The agent does not act on references
+in another agent's message, a quote or a note. A provider's own command, such as
+`/review`, goes out exactly as you type it.
 Complete references are highlighted in the draft and sent message. You can
 still edit or copy the reference text.
 Backspace after a reference or Delete before it removes the whole reference.

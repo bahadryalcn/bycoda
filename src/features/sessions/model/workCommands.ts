@@ -1,4 +1,4 @@
-import { t } from "../../../shared/i18n";
+import { t } from "../../../shared/i18n/core";
 import type { BuiltinSkill } from "../../skills";
 
 export const EPIC_COMMAND: BuiltinSkill = {

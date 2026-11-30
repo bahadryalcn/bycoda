@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  findServerMentionIds,
-  serverMentionRows,
-  withServerMentionContext,
-} from "./serverMentions";
+import { findServerMentionIds } from "./serverMentionIds";
+import { serverMentionRows } from "./serverMentions";
 
 describe("server mentions", () => {
   const servers = [
@@ -32,13 +29,5 @@ describe("server mentions", () => {
         "@srv:saved-one; @SERVER:saved-one `@srv:other` email@srv:other\n> @srv:quote\n~~~\n@srv:code\n~~~\n@server:saved-two @srv:invalid/part",
       ),
     ).toEqual(["saved-one", "saved-two"]);
-  });
-
-  it("adds only confirmed SSH IDs to provider context", () => {
-    const input = "Check @srv:saved-one @server:saved-host @srv:unknown";
-    const result = withServerMentionContext(input, findServerMentionIds(input), servers);
-    expect(result).toContain("servers.get");
-    expect(result.slice(input.length)).toContain("saved-one");
-    expect(result.slice(input.length)).not.toMatch(/saved-host|unknown|Production|secret-/);
   });
 });

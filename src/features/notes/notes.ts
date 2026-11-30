@@ -5,7 +5,6 @@ import { fuzzyMatch } from "../../shared/lib/fuzzy";
 import { truncateGraphemes } from "../../shared/lib/text/truncate";
 import type { ProjectFile } from "../../platform/tauri/fs";
 import type { RankedFile } from "../files/model/fileIndex";
-import { isMarkdownBlockquotePosition } from "../sessions/model/quoteDraft";
 
 import { looksLikeProject } from "../projects/model/recents";
 import { t } from "../../shared/i18n";
@@ -115,7 +114,6 @@ const MAX_TITLE = 200;
 export const MAX_NOTE_TAGS = 20;
 export const MAX_NOTE_TAG_LENGTH = 48;
 const MAX_NOTE_PICKER = 8;
-const NOTE_SLUG_RE = /(^|\s)@(?:note\/|notes:)([A-Za-z0-9_-]+)/gi;
 
 let cache: Note[] | null = null;
 let inflight: Promise<Note[]> | null = null;
@@ -641,50 +639,6 @@ export function appendNoteReference(draft: string, title: string, body: string):
   const separator =
     draft.length === 0 ? "" : draft.endsWith("\n\n") ? "" : draft.endsWith("\n") ? "\n" : "\n\n";
   return `${draft}${separator}${block}\n\n`;
-}
-
-export function noteSlugsInText(text: string): string[] {
-  const found: string[] = [];
-  const seen = new Set<string>();
-  NOTE_SLUG_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = NOTE_SLUG_RE.exec(text))) {
-    if (isMarkdownBlockquotePosition(text, match.index + match[1].length)) continue;
-    const slug = match[2];
-    if (!slug || seen.has(slug)) continue;
-    seen.add(slug);
-    found.push(slug);
-  }
-  return found;
-}
-
-export function injectNotePrompt(text: string, notes: Note[]): string {
-  if (notes.length === 0) return text;
-  const blocks = notes.map((note) => {
-    const heading = note.title.trim() || "Untitled";
-    return [`Referenced note "${heading}":`, "", note.body.trim()].join("\n");
-  });
-  return [text.trimEnd(), "", "---", ...blocks].join("\n");
-}
-
-export async function applyNotesToTurn(text: string): Promise<string> {
-  const slugs = noteSlugsInText(text);
-  if (slugs.length === 0) return text;
-  const notes = await loadNoteSummaries();
-  const picked: NoteSummary[] = [];
-  const seen = new Set<string>();
-  for (const slug of slugs) {
-    const note = notes.find((item) => item.slug === slug);
-    if (!note || seen.has(note.id)) continue;
-    seen.add(note.id);
-    picked.push(note);
-  }
-  if (picked.length === 0) return text;
-  const details = await Promise.all(picked.map((note) => getNote(note.id)));
-  return injectNotePrompt(
-    text,
-    details.filter((note): note is Note => note !== null),
-  );
 }
 
 export function noteComposerCard(note: Note): NoteComposerCard {

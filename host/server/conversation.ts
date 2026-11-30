@@ -1,8 +1,11 @@
 import { ConversationWorkspaceTools } from "../conversation/conversation-workspace-tools";
 import { dirname } from "node:path";
+import type { askCrewMember } from "../crews/crew-member-ask";
 import { HostNotes } from "../notes/host-notes";
 import { hostInbox } from "../notes/host-inbox";
 import { ProviderInboxBridge } from "../providers/provider-inbox";
+import { createMessageReferences } from "../sessions/owner-message";
+import { indexHostFiles } from "../workspaces/workspace";
 import type { ServerBindings } from "./bindings";
 import { sessionFullAccessCoversInbox } from "./management";
 import { isRemoteJiraOperation } from "../../src/features/inbox/model/jiraBoardProtocol";
@@ -18,6 +21,7 @@ export function createConversationRuntime(
     | "conversationDesktop"
     | "featureMeta"
     | "assistant"
+    | "crews"
   >,
 ) {
   const hostNotes = new HostNotes(
@@ -25,6 +29,36 @@ export function createConversationRuntime(
     Date.now,
     dirname(dependencies.engine.store.attachmentDir),
   );
+  dependencies.engine.messageReferences = createMessageReferences({
+    noteBySlug: (slug) => hostNotes.bySlug(slug),
+    files: indexHostFiles,
+    crewLibrary: async (projectId) => {
+      const { agents = [], definitions } = await dependencies.crews.list(projectId);
+      return { agents, definitions };
+    },
+    delegate: async (target, { projectId, sessionId, prompt, requestId }) => {
+      if (target.kind === "member") {
+        const input = { requestId, memberId: target.id, prompt, parentSessionId: sessionId };
+        const asked = (await dependencies.crews.call(
+          "crews.member.ask",
+          input,
+          projectId,
+        )) as Awaited<ReturnType<typeof askCrewMember>>;
+        return asked.taskId;
+      }
+      const run = await dependencies.crews.startRun(
+        projectId,
+        target.id,
+        prompt,
+        requestId,
+        undefined,
+        undefined,
+        true,
+      );
+      if (run.error) throw new Error(run.error);
+      return run.id;
+    },
+  });
   const providerInbox = new ProviderInboxBridge(dependencies.engine.store.db);
   const conversationWorkspace = new ConversationWorkspaceTools(
     dependencies.engine.store,

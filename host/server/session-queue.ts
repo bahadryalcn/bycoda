@@ -98,8 +98,14 @@ export async function createSessionQueueRuntime(
           row,
           (await dependencies.engine.store.session(id)).session,
         );
+        // Only the owner's clients add rows without an author (see `SessionQueues.change`).
         const sendAll = async () => {
-          for (const command of commands) await dependencies.engine.command(command);
+          for (const command of commands)
+            await dependencies.engine.command(
+              command,
+              undefined,
+              row.author ? {} : { ownerRow: row.id },
+            );
         };
         // A system-authored row (delegation notice) is stamped on the transcript block,
         // so it never renders or counts as owner input.

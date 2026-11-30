@@ -48,6 +48,13 @@ describe("notes in host.db", () => {
     expect(await notes.list("/project", "session-a")).toEqual({ notes: [], total: 0 });
     await expect(notes.list(undefined, "")).rejects.toThrow("Invalid note ID");
   });
+  it("finds the full note a message names by its slug", async () => {
+    const { notes } = fixture();
+    const body = "long".repeat(300);
+    const saved = await notes.save({ id: "a", title: "Release plan", body, tags: [] }, 0);
+    expect(await notes.bySlug(saved.slug)).toMatchObject({ id: "a", body });
+    expect(await notes.bySlug("missing")).toBeNull();
+  });
   it("finds notes by a literal substring through the trigram index, and short queries by scan", async () => {
     const { notes } = fixture();
     const first = await notes.save(

@@ -15,6 +15,13 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { QueuedMessage, SessionMessageAuthor } from "../src/features/sessions/model/session";
 import { QueuedCommandReferenceSchema } from "../src/shared/model/host-contracts/session-commands";
 import type { SteerQueue } from "./sessions/session-queue";
+import {
+  expandOwnerCommand,
+  namedReferences,
+  withReferences,
+  type MessageReferences,
+  type OwnerMessage,
+} from "./sessions/owner-message";
 import { isStoppedConversation } from "./sessions/queue-ready";
 import { executionUserIndex } from "../src/features/sessions/model/executionTurn";
 import { HostRunWriters } from "./execution/run-writers";
@@ -749,6 +756,8 @@ export class HostEngine {
    * Set by the Host's queue wiring.
    */
   steerQueue?: SteerQueue;
+  /** Acts on what the owner's messages refer to (`@note/…`, `@file`, `@crew`). Set by the Host's wiring. */
+  messageReferences?: MessageReferences;
   /** The run each session has steers waiting for. In memory: no run survives a restart. */
   private readonly parkedRuns = new Map<string, string>();
   /**
@@ -2422,12 +2431,14 @@ export class HostEngine {
    * `ownerClient` is set only by the command service, for a command an owner's client sent. Never
    * read from the command itself: a steer that no owner's client sent is run-only, and a Stop
    * for a run that already ended is refused instead of answered.
+   * `ownerRow` is set only by the queue's drain: the id of a row the owner typed. Only the
+   * owner's own text expands commands and acts on references, never another author's.
    * `early` is set only by this method, for the create inside a create with its first turn.
    */
   async command(
     raw: unknown,
     validateQuestionAttachments?: () => Promise<void>,
-    options: { ownerClient?: true; early?: EarlyCreation } = {},
+    options: { ownerClient?: true; ownerRow?: string; early?: EarlyCreation } = {},
   ): Promise<CommandReceipt> {
     raw = clientMessageCommand(raw);
     const admission = this.commandAdmissions.getStore();
@@ -2499,7 +2510,11 @@ export class HostEngine {
               undefined,
               { early: early ?? { value: prepared } },
             );
-            const sent = await this.command({ ...first, sessionId: created.sessionId });
+            const sent = await this.command(
+              { ...first, sessionId: created.sessionId },
+              undefined,
+              options.ownerClient ? { ownerClient: true } : {},
+            );
             const receipt = { ...sent, commandId: create.commandId };
             await this.store.recordReceipt(signature, receipt);
             return receipt;
@@ -2896,15 +2911,31 @@ export class HostEngine {
                 throw new Error("The second opinion target does not match this conversation");
               const shellRuns =
                 command.type === "send" ? pendingShellRuns(value.session.blocks) : [];
+              const owner: OwnerMessage | undefined =
+                command.type === "send" &&
+                !plan &&
+                (options.ownerClient || options.ownerRow !== undefined) &&
+                !this.messageAuthors.getStore()
+                  ? {
+                      id: options.ownerRow ?? command.queued?.id ?? command.commandId,
+                      text: command.text,
+                    }
+                  : undefined;
+              const sentText =
+                owner !== undefined
+                  ? expandOwnerCommand(owner.text, turnIntent, value.session.harness)
+                  : command.type === "send"
+                    ? command.text
+                    : "";
               let turnText =
                 command.type === "send"
                   ? plan
                     ? buildPlanPrompt(approvedPlanText ?? plan.text)
                     : turnIntent === "plan"
-                      ? planTurnPrompt(composeNoteContext(command.noteCard, command.text))
+                      ? planTurnPrompt(composeNoteContext(command.noteCard, sentText))
                       : command.noteCard
-                        ? composeNoteContext(command.noteCard, command.text)
-                        : command.text
+                        ? composeNoteContext(command.noteCard, sentText)
+                        : sentText
                   : "";
               const codexGoal =
                 command.type === "send" &&
@@ -2999,7 +3030,12 @@ export class HostEngine {
                     ...(codex && runtimeInstructions ? { runtimeInstructions } : {}),
                   };
                   const preparedBudget = await (prepareSendPolicy?.(budgetInput) ?? budgetInput);
-                  const budgetRequest = [preparedBudget.text, preparedBudget.runtimeInstructions]
+                  const budgetRequest = [
+                    preparedBudget.text,
+                    preparedBudget.runtimeInstructions,
+                    // Added to the request when it is sent; the list of files is too short to count.
+                    owner && !codexGoal ? await this.messageReferences?.notes(owner.text) : "",
+                  ]
                     .filter(Boolean)
                     .join("\n\n");
                   const packet = buildBudgetedHandoff(value.session, {
@@ -3160,6 +3196,7 @@ export class HostEngine {
                         command.commandId,
                         handoffPromptPrepared,
                         prepareSendPolicy,
+                        owner,
                       );
                       if (firstTurn && command.type === "send") {
                         this.generateFirstTurnNames(current, command.text, placeholderTitle);
@@ -3981,7 +4018,7 @@ export class HostEngine {
         return;
       }
       if (next.kind === "blocked") return;
-      const outcome = await this.deliverSteer(id, active, next.row);
+      const outcome = await this.deliverSteer(id, active, next.row, next.ownerText);
       await queue.settleParked(id, next.token, outcome);
       this.steerAdmissions.delete(next.row.id);
       if (outcome !== "delivered") {
@@ -4028,6 +4065,32 @@ export class HostEngine {
       if (entry.runId === runId) this.steerAdmissions.delete(rowId);
   }
 
+  /**
+   * Acts on what the owner's message refers to and adds it as context. Called after skills
+   * expand, so a name inside a note never runs one. A provider's own command (`/review …`)
+   * goes out exactly as typed.
+   */
+  private async addReferences(
+    prompt: string,
+    owner: OwnerMessage | undefined,
+    { id, cwd }: Pick<Session, "id" | "cwd">,
+    projectId: string,
+  ): Promise<string> {
+    const lookup = this.messageReferences;
+    if (!owner || !lookup || /^\s*\/[A-Za-z0-9][\w.:-]*(?=\s|$)/.test(prompt)) return prompt;
+    // The project's files and crews are extras: the message goes out without them.
+    const optional = (what: string, found: Promise<string>) =>
+      found.catch((error) => {
+        console.warn(`Could not read the ${what} a message refers to:`, error);
+        return "";
+      });
+    const files = await optional("files", lookup.files(owner.text, cwd));
+    const notes = await lookup.notes(owner.text);
+    // Last: crews start work, so nothing after them may stop the message.
+    const crews = await optional("crews", lookup.crews(owner, { id, projectId }));
+    return withReferences(prompt, [files, notes, ...namedReferences(owner.text), crews]);
+  }
+
   /** The turn ended (or never started): its owner's steers stay queued, the others are dropped. */
   private async releaseSteers(
     id: string,
@@ -4054,9 +4117,10 @@ export class HostEngine {
     id: string,
     active: ActiveHostTurn,
     row: QueuedMessage,
+    ownerText: boolean,
   ): Promise<"delivered" | "not_delivered" | "unknown"> {
     const progress = { blockAdded: false };
-    const outcome = await this.attemptSteer(id, active, row, progress);
+    const outcome = await this.attemptSteer(id, active, row, ownerText, progress);
     // Certainly not written: its transcript block goes too, whatever became of the run. Only a
     // possibly written message leaves a block behind, and that one is `uncertain`.
     if (outcome === "not_delivered" && progress.blockAdded)
@@ -4070,6 +4134,7 @@ export class HostEngine {
     id: string,
     active: ActiveHostTurn,
     row: QueuedMessage,
+    ownerText: boolean,
     progress: { blockAdded: boolean },
   ): Promise<"delivered" | "not_delivered" | "unknown"> {
     const runId = active.runId;
@@ -4078,7 +4143,7 @@ export class HostEngine {
     let written = false;
     try {
       if (!current()) return "not_delivered";
-      const session = (await this.store.session(id)).session;
+      const { session, projectId } = await this.store.session(id);
       const attachments = await resolveAttachments(this.store, row.attachments ?? []);
       const owner = session.blocks[executionUserIndex(session.blocks)];
       await this.changeSteerBlocks(id, runId, (blocks) => [
@@ -4102,12 +4167,18 @@ export class HostEngine {
             : file,
         ),
       );
-      const prompt = await prepareHostSkillPrompt(
-        row.text,
+      const expanded = await prepareHostSkillPrompt(
+        ownerText ? expandOwnerCommand(row.text, row.intent, session.harness) : row.text,
         session.cwd,
         undefined,
         session.id,
         session.harness,
+      );
+      const prompt = await this.addReferences(
+        expanded,
+        ownerText ? { id: row.id, text: row.text } : undefined,
+        session,
+        projectId,
       );
       if (!current()) return "not_delivered";
       const managedBoundary = await this.beginManagedTurn(await this.store.session(id), row.id);
@@ -4690,6 +4761,8 @@ export class HostEngine {
     userBlockId?: string,
     promptPrepared = false,
     prepareSendPolicy?: (input: SendTurnInput) => SendTurnInput | Promise<SendTurnInput>,
+    /** This message, when the owner wrote it: the Host acts on its references. */
+    owner?: OwnerMessage,
   ): void {
     this.store.db.assertWriteAdmission();
     let session = value.session;
@@ -4872,7 +4945,7 @@ export class HostEngine {
               const chatOnlyHistory = delegatedChatOnlyHistory(session, userBlockId);
               if (chatOnlyHistory !== undefined && attachments?.length)
                 throw new Error("This chat-only provider accepts text without attachments.");
-              const preparedPrompt =
+              const expandedPrompt =
                 chatOnlyHistory === undefined &&
                 !promptPrepared &&
                 (prompt.includes("bycoda-citation:") ||
@@ -4886,6 +4959,10 @@ export class HostEngine {
                       session.harness,
                     )
                   : projectChatCitationsForProvider(prompt);
+              const preparedPrompt =
+                chatOnlyHistory === undefined
+                  ? await this.addReferences(expandedPrompt, owner, session, value.projectId)
+                  : expandedPrompt;
               if (this.closing || active.cancelled) throw new Error("Turn cancelled");
               const thread = {
                 harness: session.harness,

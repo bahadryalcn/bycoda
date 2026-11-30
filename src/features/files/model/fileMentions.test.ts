@@ -1,27 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { ProjectFile } from "../../../platform/tauri/fs";
-import { loadProjectFiles } from "./fileIndex";
 import {
-  applyFileMentionsToTurn,
   buildMentionIndex,
   fileMentionParts,
   fileMentionsInText,
+  fileReferences,
   mentionLabel,
   mentionTokenAt,
   rankMentionFiles,
   replaceMentionToken,
   withMentionDirectories,
 } from "./fileMentions";
-
-vi.mock("./fileIndex", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./fileIndex")>();
-  return {
-    ...actual,
-    loadProjectFiles: vi.fn(actual.loadProjectFiles),
-  };
-});
-
-const list = vi.mocked(loadProjectFiles);
 
 const files: ProjectFile[] = [
   {
@@ -396,27 +385,22 @@ describe("withMentionDirectories", () => {
   });
 });
 
-describe("applyFileMentionsToTurn", () => {
-  beforeEach(() => {
-    list.mockReset();
-    list.mockResolvedValue(files);
+describe("fileReferences", () => {
+  const paths = files.map((file) => file.relative);
+
+  it("maps a spaced-file token to the real relative path", () => {
+    expect(fileReferences("look at @docs/read-me.md", paths)).toBe(
+      "Referenced with @ above:\n- @docs/read-me.md → docs/read me.md",
+    );
   });
 
-  it("maps a spaced-file token to the real relative path on send", async () => {
-    const out = await applyFileMentionsToTurn("look at @docs/read-me.md", "/p");
-    expect(out).toContain("look at @docs/read-me.md");
-    expect(out).toContain("- @docs/read-me.md → docs/read me.md");
+  it("names the project path of a mention ending a sentence", () => {
+    expect(fileReferences("Review @Composer.tsx.", paths)).toContain(
+      "- @Composer.tsx → src/chrome/Composer.tsx",
+    );
   });
 
-  it("adds the project path annotation for a mention ending a sentence", async () => {
-    const text = "Review @Composer.tsx.";
-    const out = await applyFileMentionsToTurn(text, "/p");
-    expect(out).toContain(text);
-    expect(out).toContain("- @Composer.tsx → src/chrome/Composer.tsx");
-  });
-
-  it("does not invent a path from a token that is not in the index", async () => {
-    const out = await applyFileMentionsToTurn("look at @notes/read-me.md~2", "/p");
-    expect(out).toBe("look at @notes/read-me.md~2");
+  it("does not invent a path from a token that is not in the index", () => {
+    expect(fileReferences("look at @notes/read-me.md~2", paths)).toBe("");
   });
 });
