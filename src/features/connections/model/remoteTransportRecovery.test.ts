@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import { loadRemoteSession, sessionAccessForMachine } from "./connections";
+import { loadRemoteSession, remoteRequest, sessionAccessForMachine } from "./connections";
 import type { HostSession } from "./protocol";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -115,4 +115,37 @@ it("does not retain a failed chunk flight and can retry the same page", async ()
   await expect(
     loadRemoteSession("retry-machine", "slow-tail", undefined, { pages: true }),
   ).resolves.toMatchObject({ revision: 2 });
+});
+
+it("clears unsent side questions only after the worktree removal that deleted their chat", async () => {
+  const key = (sessionId: string) => `bycoda.sideQuestions.v1:shop-host:${sessionId}`;
+  localStorage.setItem(key("in-worktree"), "[]");
+  localStorage.setItem(key("elsewhere"), "[]");
+  let fail = true;
+  vi.mocked(invoke).mockImplementation(async (_command, input) => {
+    if ((input as { method?: string } | undefined)?.method !== "git.worktreeRemove") return null;
+    if (fail) throw new Error("The worktree could not be removed.");
+    return { sessionIds: ["in-worktree"], projectCwd: "/shop" };
+  });
+  const remove = () =>
+    remoteRequest(
+      "shop-machine",
+      "git.worktreeRemove",
+      { keepSessions: false },
+      false,
+      false,
+      "shop-host",
+    );
+  try {
+    await expect(remove()).rejects.toThrow();
+    expect(localStorage.getItem(key("in-worktree"))).toBe("[]");
+
+    fail = false;
+    await remove();
+    expect(localStorage.getItem(key("in-worktree"))).toBeNull();
+    expect(localStorage.getItem(key("elsewhere"))).toBe("[]");
+  } finally {
+    localStorage.removeItem(key("in-worktree"));
+    localStorage.removeItem(key("elsewhere"));
+  }
 });
