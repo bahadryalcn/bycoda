@@ -974,9 +974,9 @@ const LocalSessionPane = memo(function LocalSessionPane({
   });
   // Restore a saved run for this lead; its agents render on the sidebar card.
   useEffect(() => {
-    if (!remote && !session.inboxAsk && !session.worktreeRemoved)
-      void orchestrator.hydrate(session.id).catch(console.error);
-  }, [remote, session.id, session.inboxAsk, session.worktreeRemoved]);
+    if (runsHere && !session.inboxAsk && !session.worktreeRemoved)
+      void orchestrator.show(session.id).catch(console.error);
+  }, [runsHere, session.id, session.inboxAsk, session.worktreeRemoved]);
   const btwAvailable =
     !!btwThreads &&
     !isEmpty &&
@@ -1992,7 +1992,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
         sessionId={session.id}
         cwd={session.cwd}
         management={session.managedBy}
-        local={!remote}
+        local={runsHere}
       />
       {projectActions}
     </>

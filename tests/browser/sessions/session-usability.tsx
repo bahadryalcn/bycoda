@@ -19,6 +19,12 @@ import {
 import { SessionImportDialog } from "../../../src/features/sessions/ui/SessionImportDialog";
 import { AdditionalDirsDialog } from "../../../src/features/projects/ui/AdditionalDirsDialog";
 import { saveAdditionalDirs } from "../../../src/features/projects/model/additionalDirs";
+import { fixtureHost } from "./session-usability-host";
+import { answerLocalHost, fixtureLocalHost } from "../support/localHost";
+import {
+  setLocalHostMachine,
+  setLocalHostProject,
+} from "../../../src/features/connections/model/localHostState";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -42,6 +48,7 @@ import {
 } from "../../../src/features/sessions/model/models";
 import { registerHarness } from "../../../src/integrations/harness/core/registry";
 import {
+  getSessions,
   setSessions,
   useSessionsSelector,
 } from "../../../src/features/sessions/model/sessionsStore";
@@ -49,6 +56,13 @@ import { languageReady } from "../../../src/shared/i18n";
 import { applyThemePreference } from "../../../src/features/settings/model/appearance";
 import { recordRemoteConnection } from "../../../src/features/connections/model/remoteHealth";
 import "../../../src/styles/index.css";
+
+// Reviews and imports ask this computer's Host, which only a desktop window reaches.
+if (
+  new URLSearchParams(location.search).has("reviewFixture") ||
+  new URLSearchParams(location.search).has("controlDialogs")
+)
+  Object.assign(globalThis, { isTauri: true });
 
 const machineFixture = new URLSearchParams(location.search).get("machineFixture");
 if (machineFixture) {
@@ -118,7 +132,7 @@ if (new URLSearchParams(location.search).has("projectVisual")) {
 if (new URLSearchParams(location.search).has("controlDialogs")) {
   saveAdditionalDirs("/fixture/project", ["/fixture/extra"]);
   mockIPC(
-    (command) => {
+    (command, args) => {
       if (command === "import_discover") {
         const base = {
           provider: "claude",
@@ -164,7 +178,13 @@ if (new URLSearchParams(location.search).has("controlDialogs")) {
             : [base];
         return { candidates, filesScanned: candidates.length, filesSkipped: 0, elapsedMs: 5 };
       }
-      if (command === "session_import_keys") return [];
+      if (
+        command === "remote_request" &&
+        (args as { method?: string }).method === "sessions.importKeys"
+      )
+        return [];
+      const answer = answerLocalHost(command, args as object | undefined);
+      if (answer !== undefined) return answer;
       if (command === "import_read_claude") throw new Error("Fixture transcript unavailable");
       if (command.startsWith("plugin:event|")) return null;
       return undefined;
@@ -195,9 +215,16 @@ const checkpointDirectories: string[] = [];
 if (reviewFixture !== null) {
   mockIPC(
     (command, args) => {
-      if (command === "session_checkpoint_status") {
+      const request = args as
+        | { method?: string; params?: { command?: string; args?: { cwd: string } } }
+        | undefined;
+      if (
+        command === "remote_request" &&
+        request?.method === "workspace.run" &&
+        request.params?.command === "session_checkpoint_status"
+      ) {
         checkpointReads++;
-        const cwd = (args as { cwd: string }).cwd;
+        const { cwd } = request.params.args!;
         checkpointDirectories.push(cwd);
         if (reviewFixture === "scratch-missing") throw new Error("ENOENT: scratch is missing");
         if (reviewFixture === "worktree-busy" && checkpointReads === 1)
@@ -217,6 +244,8 @@ if (reviewFixture !== null) {
         };
       }
       if (command.startsWith("plugin:event|")) return null;
+      const answer = answerLocalHost(command, args as object | undefined);
+      if (answer !== undefined && answer !== null) return answer;
       throw new Error(`Unavailable in review fixture: ${command}`);
     },
     { shouldMockEvents: true },
@@ -348,7 +377,7 @@ const initial: Session = {
           : secondOpinionFixture
             ? secondOpinionBlocks
             : baseBlocks,
-  ...(historyFixture ? { historyLoading: true, storedHistory: { before: 12, revision: 1 } } : {}),
+  ...(historyFixture ? { historyPartial: true } : {}),
   rewindHistory: new URLSearchParams(location.search).has("rewindFixture")
     ? [
         {
@@ -385,7 +414,13 @@ const events = {
   checkpointDirectories,
 };
 // The real pane resolves approval identity from the canonical session store.
+// This computer's Host is known and owns the folder, as after the app started.
+if (!machineFixture) {
+  setLocalHostMachine(fixtureLocalHost);
+  setLocalHostProject({ id: "fixture-project", cwd: "/fixture", name: "fixture" });
+}
 setSessions([initial]);
+fixtureHost.current = () => getSessions().find((entry) => entry.id === sessionId);
 type Mode = "idle" | "working" | "approval" | "unknown" | "tools" | "long";
 type FixtureControl = {
   mode: (mode: Mode) => void;
@@ -410,7 +445,20 @@ function Fixture() {
       ),
     );
   const [revision, setRevision] = useState(0);
+  const [historyLoading, setHistoryLoading] = useState(false);
   useEffect(() => {
+    fixtureHost.approve = (requestId, decision) => {
+      events.approvals++;
+      setSession((value) => ({
+        ...value,
+        busy: false,
+        blocks: value.blocks.map((block) =>
+          block.approval?.requestId === requestId
+            ? { ...block, approval: { ...block.approval, decided: decision } }
+            : block,
+        ),
+      }));
+    };
     window.sessionUsability = {
       events,
       finishHistoryPage: () => finishHistoryPage?.(),
@@ -432,7 +480,10 @@ function Fixture() {
                     role: "tool",
                     text: "Run pnpm test",
                     tool: { kind: "shell", status: "pending" },
-                    approval: { requestId: 7 },
+                    approval: {
+                      requestId: 7,
+                      occurrenceId: "00000000-0000-4000-8000-000000000007",
+                    },
                   },
                 ]
               : mode === "tools"
@@ -523,17 +574,20 @@ function Fixture() {
       return false;
     },
     onSaveDraft: () => false,
-    onLoadSessionHistory: historyFixture
+    remoteHistoryHasMore: historyFixture && session.blocks.length < historyBlocks.length,
+    remoteHistoryLoading: historyLoading,
+    onLoadRemoteHistory: historyFixture
       ? async () => {
           events.historyPages++;
+          setHistoryLoading(true);
           await new Promise<void>((resolve) => {
             finishHistoryPage = resolve;
           });
           setSession((value) => ({
             ...value,
             blocks: historyBlocks,
-            storedHistory: { revision: 1 },
           }));
+          setHistoryLoading(false);
           return 12;
         }
       : undefined,
@@ -557,18 +611,8 @@ function Fixture() {
     },
     onUsageLimitResumeAtReset: noop,
     onUsageLimitDismiss: noop,
-    onApproval: (_id, requestId, decision) => {
-      events.approvals++;
-      setSession((value) => ({
-        ...value,
-        busy: false,
-        blocks: value.blocks.map((block) =>
-          block.approval?.requestId === requestId
-            ? { ...block, approval: { requestId, decided: decision } }
-            : block,
-        ),
-      }));
-    },
+    // The Host stand-in sends decisions, as the pane's own connection does.
+    onApproval: noop,
     onQuestionReply: noop,
     onOpenFile: noop,
     onOpenDiff: noop,

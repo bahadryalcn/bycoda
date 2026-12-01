@@ -55,22 +55,19 @@ export function providerBinaryPathChangePending(provider: ConfigurableBinaryProv
   return runtimeProviderBinaryPath(provider) !== loadProviderBinaryPath(provider);
 }
 
-export function saveProviderBinaryPath(
+/**
+ * The Host validates and stores the override; it applies to running providers after a restart.
+ * Rejects when it was not saved. The local copy follows only a Host save, as the next start
+ * replaces it with the Host's.
+ */
+export async function saveProviderBinaryPath(
   provider: ConfigurableBinaryProvider,
   path: string | null,
-): boolean {
-  try {
-    const stored = readProviderBinaryPaths();
-    const value = path?.trim();
-    if (value) stored[provider] = value;
-    else delete stored[provider];
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
-    // The Host validates and stores the override; it applies to running providers after a restart.
-    void hostCommand("binary.paths.save", { provider, path: value || null }).catch(
-      (error: unknown) => console.warn("[bycoda] provider binary path was not saved", error),
-    );
-    return true;
-  } catch {
-    return false;
-  }
+): Promise<void> {
+  const value = path?.trim();
+  await hostCommand("binary.paths.save", { provider, path: value || null });
+  const stored = readProviderBinaryPaths();
+  if (value) stored[provider] = value;
+  else delete stored[provider];
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
 }

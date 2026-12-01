@@ -17,15 +17,59 @@ import { setLanguagePreference } from "../../../src/shared/i18n";
 import { Button } from "../../../src/shared/ui/Button";
 import { Sheet } from "../../../src/shared/ui/Sheet";
 import { registerBuiltinHarnesses } from "../../../src/integrations/harness/core/register";
+import {
+  configureHostCommand,
+  configureHostRequest,
+} from "../../../src/platform/tauri/hostCommand";
+import { localHostRequest } from "../../../src/features/connections/public/localHost";
 import { agentDefaultsFixtureCommand } from "../settings/agent-defaults-fixture";
 import "../../../src/styles/index.css";
 
 // Isolated browser storage and memory-only IPC. Never connects to the owner's host.
-// The Host-owned agent defaults sync only runs inside the desktop shell; the provider pickers
-// keep their browser file chooser, so those scenarios stay outside it.
-if (!new URLSearchParams(location.search).has("providers"))
-  Object.assign(globalThis, { isTauri: true });
+Object.assign(globalThis, { isTauri: true });
 mockWindows("main");
+// As in main.tsx: the window runs no provider, so every probe is a request to this computer's Host.
+configureHostCommand((command, args) =>
+  localHostRequest("harness.command", { command, args: args ?? {} }, true),
+);
+configureHostRequest((method, params) => localHostRequest(method, params ?? {}, true));
+
+const binaryPaths: Record<string, string> = {};
+
+/** The Host's provider commands. `?providers` says which CLIs this computer has. */
+function answerProviderCommand(command: string, args: Record<string, unknown>): unknown {
+  const provider = String(args.provider);
+  const installed = new URLSearchParams(location.search).get("providers");
+  const found =
+    installed === "all" ||
+    (installed !== null && installed !== "none" && (provider === "claude" || provider === "codex"));
+  switch (command) {
+    case "binary.resolve":
+    case "binary.inspect": {
+      const path = typeof args.binaryPath === "string" ? args.binaryPath : undefined;
+      if (path?.includes("invalid")) throw new Error("Selected file is not a provider CLI");
+      if (!path && !found)
+        throw new Error(
+          `${provider} is not installed on this host or is missing from its PATH. Install its native CLI or standard npm package.`,
+        );
+      return {
+        path: path ?? `C:/fixture/${provider}.exe`,
+        ...(command === "binary.inspect" ? { version: `${provider}-cli 1.0.0` } : {}),
+      };
+    }
+    case "binary.paths.read":
+      return { saved: { ...binaryPaths }, active: {} };
+    case "binary.paths.save":
+      if (typeof args.path === "string") binaryPaths[provider] = args.path;
+      else delete binaryPaths[provider];
+      return { saved: { ...binaryPaths }, active: {} };
+    case "auth.status":
+      if (provider === "claude") return "signedIn";
+      return provider === "codex" ? "signedOut" : "unknown";
+    default:
+      throw new Error(`Unexpected fixture Host command: ${command}`);
+  }
+}
 mockIPC(
   (command, args) => {
     if (command === "plugin:window|is_visible") return true;
@@ -35,6 +79,21 @@ mockIPC(
     }
     const agentDefaults = agentDefaultsFixtureCommand(command, args);
     if (agentDefaults !== undefined) return agentDefaults;
+    if (command === "remote_request") {
+      const request = args as { method?: string; params?: Record<string, unknown> } | undefined;
+      const params = request?.params ?? {};
+      if (request?.method === "harness.command")
+        return answerProviderCommand(
+          String(params.command),
+          (params.args ?? {}) as Record<string, unknown>,
+        );
+      if (request?.method === "generic_acp_list")
+        return new URLSearchParams(location.search).get("providers") === "all"
+          ? [{ id: "fixture-agent" }]
+          : [];
+      if (request?.method === "sessions.importKeys") return [];
+      throw new Error(`Unexpected fixture Host request: ${request?.method}`);
+    }
     if (command === "provider_terminal_profiles") {
       return [
         {
@@ -49,28 +108,6 @@ mockIPC(
       return { id: "terminal-work", provider: args?.provider, label: "Work", path: args?.path };
     }
     if (new URLSearchParams(location.search).has("providers")) {
-      if (new URLSearchParams(location.search).get("providers") === "all") {
-        if (command === "generic_acp_list") return [{ id: "fixture-agent" }];
-        if (command.startsWith("harness_resolve_") && command !== "harness_resolve_configured")
-          return { path: `C:/fixture/${command.slice(16)}.exe` };
-      }
-      if (
-        new URLSearchParams(location.search).get("providers") !== "none" &&
-        (command === "harness_resolve_claude" || command === "harness_resolve_codex")
-      )
-        return { path: `C:/fixture/${command.slice(16)}.exe` };
-      if (command === "harness_resolve_configured") {
-        if (String(args?.binaryPath).includes("invalid"))
-          throw new Error("Selected file is not a provider CLI");
-        return { path: args?.binaryPath };
-      }
-      if (command === "harness_auth_status")
-        return args?.provider === "claude"
-          ? "signedIn"
-          : args?.provider === "codex"
-            ? "signedOut"
-            : "unknown";
-      if (command === "harness_exec") return "codex-cli 1.0.0";
       if (command === "plugin:dialog|open") {
         const options = args?.options as { title?: string } | undefined;
         return options?.title?.includes("Cursor")
@@ -90,7 +127,6 @@ mockIPC(
               environmentId: "fixture-env",
             },
           ];
-    if (command === "session_import_keys" || command === "generic_acp_list") return [];
     if (command === "import_discover") {
       const base = {
         provider: "claude",

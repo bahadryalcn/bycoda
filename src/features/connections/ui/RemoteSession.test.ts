@@ -354,6 +354,7 @@ let providers: HostDescriptor["providers"];
 let harnessSwitchSupported = false;
 let accountSwitchSupported = false;
 let attachmentOwnershipSupported = false;
+let worktreeReattaches: unknown[] = [];
 let steerSupported = false;
 let lazyHistorySupported = false;
 let inlineSyncSupported = false;
@@ -596,6 +597,7 @@ beforeEach(() => {
           ...(creationV2Supported ? ["workspaces.creation.v2"] : []),
           ...(additionalDirsSupported ? ["sessions.additionalDirs.v1", "git.worktreeCreate"] : []),
           ...(managedCreationSupported ? ["sessions.managedCreation.v1"] : []),
+          "worktrees.reattach.v1",
           ...(steerSupported
             ? ["sessions.steer", ...providers.map((id) => `sessions.steer.${id}`)]
             : []),
@@ -609,6 +611,21 @@ beforeEach(() => {
           ...(commandStatusSupported ? ["commands.status"] : []),
         ],
       };
+    }
+    if (method === "worktrees.reattach") {
+      worktreeReattaches.push(params);
+      const { path } = params as { path?: string };
+      host = {
+        ...host!,
+        revision: host!.revision + 1,
+        session: {
+          ...host!.session,
+          cwd: path!,
+          worktreeCwd: undefined,
+          worktreeRemoved: undefined,
+        },
+      };
+      return { cwd: path };
     }
     if (method === "machine.changes") {
       if (machineChangesFailure) {
@@ -2993,6 +3010,43 @@ it("locks a started remote session to its worktree like a local session", async 
   expect(container.querySelector('[aria-label="Workspace Current checkout"]')?.tagName).toBe("DIV");
   expect(byLabel("Workspace Current checkout")).toBeNull();
   expect(byLabel("Branch main")).not.toBeNull();
+  expect(commands).toHaveLength(0);
+});
+
+it("continues a started chat whose worktree was removed in the folder the owner picks", async () => {
+  host = {
+    projectId: "project",
+    revision: 1,
+    status: "idle",
+    updatedAt: 0,
+    session: {
+      id: "host-session",
+      cwd: "/home/me/repo",
+      worktreeCwd: "/home/me/repo-worktrees/gone",
+      worktreeRemoved: true,
+      harness: "codex",
+      model: "codex:gpt-test",
+      modelSettings: {},
+      runtimeMode: "supervised",
+      title: "Existing conversation",
+      blocks: [{ id: "first", role: "user", text: "Earlier work" }],
+    },
+  };
+  rememberRemoteSession("shell", "host-session");
+  worktreeReattaches = [];
+  await render();
+  const text = (label: string) =>
+    [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+      button.textContent?.includes(label),
+    );
+  expect(text("Continue in main")).toBeDefined();
+  await act(async () => text("Continue in main")!.click());
+  await settle();
+  expect(worktreeReattaches).toEqual([
+    { projectId: "project", sessionId: "host-session", path: "/home/me/repo" },
+  ]);
+  await settle();
+  expect(text("Continue in main")).toBeUndefined();
   expect(commands).toHaveLength(0);
 });
 

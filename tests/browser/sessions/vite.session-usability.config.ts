@@ -1,8 +1,9 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { paneHostFixture } from "../support/paneHost";
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [paneHostFixture("../sessions/session-usability-transport.tsx"), react(), tailwindcss()],
   build: {
     outDir: "temp/build/browser-session-usability",
     emptyOutDir: false,

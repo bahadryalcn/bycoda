@@ -45,6 +45,7 @@ vi.mock("../model/orchestration", async (importOriginal) => ({
     subscribe: () => () => {},
     snapshot: () => emptyRuns,
     hydrate: async () => {},
+    show: async () => {},
     waitingFor: () => undefined,
     resumeBlocker: vi.fn(() => undefined),
     resumeLeadBusy: vi.fn(() => false),

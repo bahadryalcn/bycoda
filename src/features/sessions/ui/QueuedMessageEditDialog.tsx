@@ -271,7 +271,7 @@ function QueueEditContent({
         ? t("Write a message or keep an attachment.")
         : undefined;
   const skillPrefix =
-    suggestions && !suggestions.remote
+    suggestions && (suggestions.runsHere ?? !suggestions.remote)
       ? suggestions.harness === "codex"
         ? ("$" as const)
         : ("/" as const)

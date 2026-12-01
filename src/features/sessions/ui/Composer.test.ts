@@ -1626,6 +1626,39 @@ describe("Composer question focus", () => {
     );
   });
 
+  it.each([true, false])(
+    "offers Skills in the + menu of a Host chat only on this computer (%s)",
+    async (runsHere) => {
+      await act(async () =>
+        root.render(
+          createElement(Composer, {
+            focused: true,
+            harness: "codex",
+            model: "gpt-5",
+            runtimeMode: "supervised",
+            executionCwd: runsHere ? "/repo" : "remote://skills-host/repo",
+            remoteSession: true,
+            runsHere,
+            hideProjectPicker: true,
+            hideBranchPicker: true,
+            onFocus: vi.fn(),
+            onCwdChange: vi.fn(),
+            onModelChange: vi.fn(),
+            onRuntimeModeChange: vi.fn(),
+            onSubmit: vi.fn(() => true),
+          }),
+        ),
+      );
+      await act(async () =>
+        container.querySelector<HTMLButtonElement>('[aria-label="Add files or skills"]')!.click(),
+      );
+      const items = [...document.querySelectorAll('[role="menuitem"]')].map(
+        (item) => item.textContent ?? "",
+      );
+      expect(items.some((item) => item.includes("Skills"))).toBe(runsHere);
+    },
+  );
+
   it("hides /resume when the picker is not wired up", async () => {
     const { option } = await renderWithResume("claude");
     expect(option).toBeUndefined();

@@ -1295,7 +1295,7 @@ export const Composer = memo(function Composer({
   const showSessionDirs =
     !compact &&
     sessionDirsHarness &&
-    (remote
+    (remote && !runsHere
       ? !!parseRemotePath(cwd ?? executionCwd) && !!remoteDirsSupported
       : isLocalProject(cwd ?? executionCwd));
   const attachmentsSupported =
@@ -2554,7 +2554,7 @@ export const Composer = memo(function Composer({
     if (isResumeCommand(value)) {
       if (remote || !onResumeProviderSession || !isImportProvider(harness)) {
         setPasteError(
-          remote
+          remote && !runsHere
             ? t(
                 "Importing terminal conversations from another machine is not available yet. Open {p0} on that machine to import them.",
                 { p0: PRODUCT_IDENTITY.displayName },
@@ -4621,7 +4621,7 @@ export const Composer = memo(function Composer({
                     ? t("Update this machine’s host to attach files")
                     : t("{p0} does not support attachments", { p0: HARNESS_TITLE[harness] })
               }
-              skillPrefix={remote ? undefined : harness === "codex" ? "$" : "/"}
+              skillPrefix={remote && !runsHere ? undefined : harness === "codex" ? "$" : "/"}
               onUpload={() => {
                 if (canMutateDraft()) attachFromPicker();
               }}

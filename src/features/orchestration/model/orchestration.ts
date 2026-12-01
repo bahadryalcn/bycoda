@@ -461,6 +461,22 @@ export class Orchestrator {
       return false;
     }
   }
+  /**
+   * Shows a saved run that has ended. It saves, stops and starts nothing. A run that is active or
+   * paused is left to `hydrate`: its workers may still run on the Host, and it holds its lead.
+   */
+  async show(id: string) {
+    if (this.loaded.has(id) || this.run(id)) return;
+    const loaded = await this.store.load(id);
+    if (!loaded || this.loaded.has(id) || this.run(id) || this.deleted.has(id)) return;
+    const run = normalizeOrchestrationRun(loaded);
+    if (run.status === "active" || run.status === "paused" || run.tasks.some(activeTask)) return;
+    this.loaded.add(id);
+    this.incarnations.set(run.leadId, {});
+    this.runs = [...this.runs, run];
+    this.persisted.set(run.leadId, run);
+    this.emit();
+  }
   async hydrate(id: string) {
     if (this.loaded.has(id) || this.run(id)) return;
     this.loaded.add(id);

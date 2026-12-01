@@ -7,7 +7,8 @@ import { ProviderBinaryControl } from "./ProviderBinarySettings";
 import { Modal } from "../../../shared/ui/Modal";
 import { loadProviderBinaryPath } from "../../providers/model/providerBinaryPaths";
 
-const mock = vi.hoisted(() => ({ inspect: vi.fn(), pick: vi.fn() }));
+const mock = vi.hoisted(() => ({ inspect: vi.fn(), pick: vi.fn(), host: vi.fn() }));
+vi.mock("../../../platform/tauri/hostCommand", () => ({ hostCommand: mock.host }));
 vi.mock("../../../integrations/harness/core/child", () => ({ inspectHarnessBinary: mock.inspect }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: mock.pick }));
 vi.mock("../../../platform/tauri/fs", () => ({ revealPath: vi.fn() }));
@@ -21,6 +22,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   mock.inspect.mockResolvedValue({ path: "D:/custom/codex.exe", version: "codex-cli 1.0.0" });
+  mock.host.mockResolvedValue(undefined);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -76,6 +78,19 @@ it("validates the chosen executable before adding it and keeps picker cancellati
   expect(mock.inspect).toHaveBeenCalledWith("codex", "D:/custom/codex.exe");
   expect(loadProviderBinaryPath("codex")).toBe("D:/custom/codex.exe");
   expect(saved).toHaveBeenCalledOnce();
+});
+
+it("does not add the provider when the Host could not save its path", async () => {
+  await render();
+  await fill("D:/custom/codex.exe");
+  mock.host.mockRejectedValueOnce(new Error("Host is restarting"));
+  await click("Add provider");
+  await expectErrorDetails(document, "Could not save the binary path.", "Host is restarting");
+  expect(saved).not.toHaveBeenCalled();
+  expect(loadProviderBinaryPath("codex")).toBeNull();
+  await click("Add provider");
+  expect(saved).toHaveBeenCalledOnce();
+  expect(loadProviderBinaryPath("codex")).toBe("D:/custom/codex.exe");
 });
 
 it("retains the path and inline error when validation fails", async () => {

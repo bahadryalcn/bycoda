@@ -30,7 +30,10 @@ import { HARNESS_COMMAND_CAPABILITY } from "../../src/shared/model/host-contract
 import { SESSIONS_FEED_CAPABILITY } from "../../src/shared/model/host-contracts/session-feed";
 import { USAGE_TURNS_CAPABILITY } from "../../src/shared/model/host-contracts/usage-turns";
 import { ORCHESTRATION_RUNS_CAPABILITY } from "../../src/shared/model/host-contracts/orchestration-runs";
-import { WORKTREE_SESSIONS_CAPABILITY } from "../../src/shared/model/host-contracts/worktree-sessions";
+import {
+  WORKTREE_REATTACH_CAPABILITY,
+  WORKTREE_SESSIONS_CAPABILITY,
+} from "../../src/shared/model/host-contracts/worktree-sessions";
 import { SESSIONS_IMPORT_CAPABILITY } from "../../src/shared/model/host-contracts/session-import";
 import { SESSIONS_SEARCH_CAPABILITY } from "../../src/shared/model/host-contracts/session-search";
 import { NOTES_ASSETS_CAPABILITY } from "../../src/shared/model/host-contracts/notes-assets";
@@ -369,6 +372,7 @@ export function createEnvironmentRuntime(
         USAGE_TURNS_CAPABILITY,
         ORCHESTRATION_RUNS_CAPABILITY,
         WORKTREE_SESSIONS_CAPABILITY,
+        WORKTREE_REATTACH_CAPABILITY,
         SESSIONS_IMPORT_CAPABILITY,
         "pullRequests.link.v1",
         "providers.center.read",

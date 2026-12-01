@@ -157,6 +157,26 @@ export function ProviderBinaryControl({
     if (restoreFocus) queueMicrotask(() => trigger.current?.focus());
   };
 
+  /** True once the Host has the path and this control still shows the same request. */
+  const persist = async (path: string | null, action: "save" | "auto") => {
+    const generation = request.current;
+    inspectionBusy.current = true;
+    setOperation(action);
+    let failure: { detail: string } | undefined;
+    try {
+      await saveProviderBinaryPath(provider, path);
+    } catch (cause) {
+      failure = { detail: errorText(cause) };
+    }
+    if (!mounted.current || generation !== request.current) return false;
+    inspectionBusy.current = false;
+    setOperation(null);
+    if (!failure) return true;
+    setInspection(undefined);
+    setError({ title: t("Could not save the binary path."), detail: failure.detail });
+    return false;
+  };
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (working) return;
@@ -170,11 +190,7 @@ export function ProviderBinaryControl({
     const next = await inspect(value, "save");
     if (!mounted.current || generation !== request.current || !next) return;
     if (binaryInspectionError(provider, next)) return;
-    if (!saveProviderBinaryPath(provider, value)) {
-      setInspection(undefined);
-      setError({ title: t("Could not save the binary path.") });
-      return;
-    }
+    if (!(await persist(value, "save"))) return;
     setOverridden(true);
     dismiss(true);
     onPathSaved?.();
@@ -191,11 +207,7 @@ export function ProviderBinaryControl({
       binaryInspectionError(provider, next)
     )
       return;
-    if (!saveProviderBinaryPath(provider, null)) {
-      setInspection(undefined);
-      setError({ title: t("Could not save the binary path.") });
-      return;
-    }
+    if (!(await persist(null, "auto"))) return;
     setDraft("");
     setOverridden(false);
     dismiss(true);
