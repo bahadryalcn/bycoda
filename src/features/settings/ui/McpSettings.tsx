@@ -161,6 +161,7 @@ export function McpSettings({ cwd, recents = [] }: { cwd: string; recents?: Rece
             cwd={project}
             railCwd={cwd}
             recents={recents}
+            needsMachine
             chooseLabel={t("Choose project")}
             disabled={disabled}
             appearance="filled"
@@ -174,7 +175,7 @@ export function McpSettings({ cwd, recents = [] }: { cwd: string; recents?: Rece
             ) : (
               <MonitorSmartphone className="icon-sm" />
             )}
-            {machine?.name ?? (needsRemote ? source?.environmentId : machineName)}
+            {machine?.name ?? (needsRemote ? t("Remote computer") : machineName)}
           </Text>
         </>
       )}

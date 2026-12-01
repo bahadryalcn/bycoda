@@ -2,7 +2,7 @@ import { ActionHost, actionContentAttributes } from "../../../shared/ui/ActionHo
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { t } from "../../../shared/i18n/git";
-import { prettyCwd, projectName } from "../../../shared/lib/paths";
+import { projectName, readablePath } from "../../../shared/lib/paths";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { Button } from "../../../shared/ui/Button";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
@@ -137,7 +137,7 @@ export function WorktreeRow({
             </Text>
           </Tooltip>
         )}
-        <Tooltip label={prettyCwd(tree.path)} when="overflow">
+        <Tooltip label={readablePath(tree.path)} when="overflow">
           <Text
             size="caption"
             tone="muted"
@@ -146,7 +146,7 @@ export function WorktreeRow({
             truncate
             className={styles.caption}
           >
-            {prettyCwd(tree.path)}
+            {readablePath(tree.path)}
           </Text>
         </Tooltip>
         {warning && <InlineMessage tone="warning">{warning}</InlineMessage>}

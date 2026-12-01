@@ -11,7 +11,8 @@ import { useT } from "../../../shared/i18n";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useTabGroupLogos } from "../hooks/useTabGroupLogos";
 import { basename } from "../../../platform/tauri/fs";
-import { prettyParent, projectKey, projectName } from "../../../shared/lib/paths";
+import { prettyParent, projectKey, projectName, readablePath } from "../../../shared/lib/paths";
+import { useProjectPlaces } from "../hooks/useProjectPlaces";
 import {
   looksLikeProject,
   isLocalProject,
@@ -90,6 +91,8 @@ type Props = {
   disabledReason?: string;
   /** Hide targets unsupported by desktop-only filesystem integrations. */
   localOnly?: boolean;
+  /** The caller reads from the project's computer, so projects of one that cannot be asked are unavailable. */
+  needsMachine?: boolean;
   mode?: "switch" | "move";
   /** Accessible name before a project is selected. */
   chooseLabel?: string;
@@ -123,6 +126,7 @@ export function SearchableProjectPicker({
   disabled = false,
   disabledReason,
   localOnly = false,
+  needsMachine = false,
   mode = "switch",
   chooseLabel,
   actionLabel,
@@ -160,8 +164,19 @@ export function SearchableProjectPicker({
   const railProjects = open ? projectRailItemsFrom(recents, railCwd ?? cwd, railLayout) : [];
   const currentProject = railProjects.find((item) => sameProjectPath(item.path, cwd));
   const selected = currentProject?.path ?? (inProject ? cwd : undefined);
-  const paths = railProjects.filter((item) => item !== currentProject).map((item) => item.path);
-  if (open && selected) paths.unshift(selected);
+  const others = railProjects.filter((item) => item !== currentProject).map((item) => item.path);
+  const places = useProjectPlaces(
+    [...(open && selected ? [selected] : []), ...others].filter(
+      (path) => !localOnly || isLocalProject(path),
+    ),
+    open,
+  );
+  // The chosen project stays on top, so a long list of another computer never hides the rest.
+  const isCurrent = (path: string) => path === selected;
+  const paths = [
+    ...places.ordered.filter(isCurrent),
+    ...places.ordered.filter((path) => !isCurrent(path)),
+  ];
 
   const closePicker = () => setOpen(false);
   const dismissPicker = () => {
@@ -195,37 +210,41 @@ export function SearchableProjectPicker({
     if (!sameProjectPath(path, cwd)) onSelectProject(path);
   };
 
-  const choices = paths
-    .filter((path) => !localOnly || isLocalProject(path))
-    .map((path) => {
-      const itemKey = projectKey(path);
-      const seed = projectName(path);
-      const title = resolveTabGroupLabel(itemKey, groupLabels, basename(path) || seed);
-      return {
-        value: path,
-        title,
-        searchText: `${title}\n${path}`.toLocaleLowerCase(),
-        meta: prettyParent(path),
-        icon: (
-          <ProjectOptionIcon
-            project={itemKey}
-            seed={seed}
-            logos={groupLogos}
-            color={resolveTabGroupColor(itemKey, groupColors, groupCustomColors, seed)}
-            mascot={resolveTabGroupMascot(itemKey, groupMascots)}
-            logoClassName="icon-sm"
-            mascotClassName="icon-sm"
-          />
-        ),
-        onContextMenu: onProjectContextMenu
-          ? (event: React.MouseEvent<HTMLButtonElement>) => {
-              event.preventDefault();
-              event.stopPropagation();
-              onProjectContextMenu(path, event.clientX, event.clientY, searchRef.current);
-            }
-          : undefined,
-      };
-    });
+  const choices = paths.map((path) => {
+    const itemKey = projectKey(path);
+    const seed = projectName(path);
+    const title = resolveTabGroupLabel(itemKey, groupLabels, basename(path) || seed);
+    const place = places.placeOf(path);
+    return {
+      value: path,
+      title,
+      searchText: [title, readablePath(path), isLocalProject(path) ? path : "", place.computer]
+        .join("\n")
+        .toLocaleLowerCase(),
+      meta: prettyParent(path),
+      group: places.grouped ? (isCurrent(path) ? t("Current project") : place.heading) : undefined,
+      disabled: needsMachine && !isCurrent(path) && !!place.unavailable,
+      disabledReason: needsMachine ? place.unavailable : undefined,
+      icon: (
+        <ProjectOptionIcon
+          project={itemKey}
+          seed={seed}
+          logos={groupLogos}
+          color={resolveTabGroupColor(itemKey, groupColors, groupCustomColors, seed)}
+          mascot={resolveTabGroupMascot(itemKey, groupMascots)}
+          logoClassName="icon-sm"
+          mascotClassName="icon-sm"
+        />
+      ),
+      onContextMenu: onProjectContextMenu
+        ? (event: React.MouseEvent<HTMLButtonElement>) => {
+            event.preventDefault();
+            event.stopPropagation();
+            onProjectContextMenu(path, event.clientX, event.clientY, searchRef.current);
+          }
+        : undefined,
+    };
+  });
 
   const choose = chooseLabel ?? t("Choose project for note");
   const action = actionLabel ?? (mode === "move" ? t("Move note to project") : t("Switch project"));
@@ -243,7 +262,7 @@ export function SearchableProjectPicker({
         type="button"
         disabled={disabled}
         disabledReason={disabled ? (disabledReason ?? t("Not available right now.")) : undefined}
-        tooltip={inProject ? cwd : undefined}
+        tooltip={inProject ? (isLocalProject(cwd) ? cwd : readablePath(cwd)) : undefined}
         aria-label={inProject ? t("{p0}, current project {p1}", { p0: action, p1: label }) : choose}
         selected={open || appearance === "filled"}
         expanded={compact ? undefined : open}

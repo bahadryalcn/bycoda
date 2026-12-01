@@ -4,7 +4,19 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { SearchableProjectPicker } from "./SearchableProjectPicker";
 import { invoke } from "@tauri-apps/api/core";
+import { useMachineReasons } from "../../connections/public/machineAvailability";
 
+const machinesMock = vi.hoisted(() => ({
+  machines: [] as { id: string; name: string; environmentId: string; endpoint: string }[],
+}));
+vi.mock("../../connections/public/connections", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../connections/public/connections")>()),
+  useRemoteMachines: () => ({ machines: machinesMock.machines }),
+}));
+vi.mock("../../connections/public/machineAvailability", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../connections/public/machineAvailability")>()),
+  useMachineReasons: vi.fn(() => []),
+}));
 vi.mock("../hooks/useTabGroupLogos", () => ({ useTabGroupLogos: () => ({}) }));
 vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tauri-apps/api/core")>()),
@@ -62,6 +74,73 @@ it("opens the active project's context menu and restores search focus after nest
   await render(false);
   expect(document.activeElement).toBe(search);
   elsewhere.remove();
+});
+
+it("lists every computer's projects in groups, this computer first, with readable paths", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  machinesMock.machines = ["studio", "laptop"].map((name) => ({
+    id: `machine-${name}`,
+    name,
+    environmentId: `env-${name}`,
+    endpoint: `http://${name}.invalid`,
+  }));
+  vi.mocked(useMachineReasons).mockImplementation((environments) =>
+    environments.map((id) => (id === "env-laptop" ? "offline" : "")),
+  );
+  const onSelectProject = vi.fn();
+  // The order the rail saved: the connected computers' projects come first.
+  const recents = [
+    "remote://env-laptop/srv/blog",
+    "remote://env-studio/srv/shop",
+    "remote://env-studio/srv/docs",
+    "C:/work/app",
+  ].map((path, index) => ({ path, openedAt: 10 - index }));
+  await act(async () =>
+    root.render(
+      createElement(SearchableProjectPicker, {
+        cwd: "remote://env-studio/srv/shop",
+        recents,
+        needsMachine: true,
+        onSelectProject,
+      }),
+    ),
+  );
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click(),
+  );
+  const listbox = document.querySelector('[role="listbox"]')!;
+  const groups = () =>
+    [...listbox.querySelectorAll('[role="group"]')].map((group) => [
+      listbox.ownerDocument.getElementById(group.getAttribute("aria-labelledby")!)?.textContent,
+      ...[...group.querySelectorAll('[role="option"]')].map((option) => option.textContent),
+    ]);
+  expect(groups().map(([heading]) => heading)).toEqual([
+    "Current project",
+    "This computer",
+    "studio",
+    "laptop · Offline",
+  ]);
+  expect(groups()[1]![1]).toContain("C:/work");
+  expect(listbox.textContent).not.toContain("remote://");
+  const option = (name: string) =>
+    [...listbox.querySelectorAll<HTMLElement>('[role="option"]')].find((row) =>
+      row.textContent?.includes(name),
+    )!;
+  expect(option("blog").getAttribute("aria-disabled")).toBe("true");
+  await act(async () => option("blog").click());
+  expect(onSelectProject).not.toHaveBeenCalled();
+  // Search covers every computer, by its name too.
+  const search = document.querySelector<HTMLInputElement>('input[aria-label="Search projects"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      search,
+      "studio",
+    );
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(listbox.querySelectorAll('[role="option"]')).toHaveLength(2);
+  await act(async () => option("docs").click());
+  expect(onSelectProject).toHaveBeenCalledExactlyOnceWith("remote://env-studio/srv/docs");
 });
 
 it("keeps broad search results windowed and selects an offscreen project by path", async () => {

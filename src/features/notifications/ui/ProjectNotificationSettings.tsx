@@ -95,7 +95,9 @@ export function ProjectNotificationSettings({
   const projects = notificationProjects.projects
     .map((project) => {
       const remote = /^remote:\/\/([^/]+)\/(.*)$/.exec(project.detail);
-      const machine = remote ? machines.find((entry) => entry.id === remote[1]) : undefined;
+      const machine = remote
+        ? machines.find((entry) => entry.environmentId === remote[1])
+        : undefined;
       return {
         ...project,
         detail: remote

@@ -8,7 +8,7 @@ import { useProjectBranchesState } from "../hooks/useProjectBranches";
 import { LAYER } from "../../../shared/lib/layers";
 import { type Worktree } from "../model/worktrees";
 import { createProjectWorktree } from "../model/remoteWorktrees";
-import { prettyCwd } from "../../../shared/lib/paths";
+import { readablePath } from "../../../shared/lib/paths";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
@@ -121,11 +121,11 @@ export function CreateWorktreeDialog({
             <span>
               {t(
                 "An independent worktree of {p0}. Existing uncommitted changes stay in their current worktree.",
-                { p0: prettyCwd(cwd) },
+                { p0: readablePath(cwd) },
               )}
             </span>
             {defaultRoot ? (
-              <span>{t("Created in {p0}", { p0: prettyCwd(defaultRoot) })}</span>
+              <span>{t("Created in {p0}", { p0: readablePath(defaultRoot) })}</span>
             ) : null}
           </InfoPopover>
         </div>
