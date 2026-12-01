@@ -54,6 +54,17 @@ it("adds only selected server names to outgoing context", () => {
   expect(mcpContextText([], "Find the docs")).toBe("Find the docs");
 });
 
+it("keeps a work command first, so a tagged server does not turn it into text", () => {
+  for (const text of ["/task Fix it", "/automation daily report", "/epic ", "/subagents 3"])
+    expect(mcpContextText([servers[2]], text)).toBe(text);
+  for (const text of ["/epic Rebuild it", "/subagents 3 Check it", "/crew:Review Check it"]) {
+    const sent = mcpContextText([servers[2]], text);
+    expect(sent.startsWith(`${text}\n\nMCP context: `)).toBe(true);
+    expect(sent).toContain('"docs" (claude)');
+  }
+  expect(mcpContextText([servers[2]], "/tasks list")).toMatch(/^MCP context: /);
+});
+
 it("makes disabled provider entries unselectable even when health says Connected", () => {
   for (const provider of ["claude", "codex", "opencode"] as const) {
     const [server] = mcpPickerServers(

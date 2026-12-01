@@ -91,6 +91,11 @@ stays in the composer. If a task can't be created, your text returns to the
 composer. If you have typed something new, the notice keeps your request and
 offers **Try again**.
 
+If bycoda's command has the same name as a provider's own command, bycoda's
+command runs. To run the provider's, put its id first, for example
+`/claude:task`. The queued message editor leaves out `/automation`, because you
+review its proposal in the desktop composer.
+
 Complete references are highlighted in the draft and sent message. You can
 still edit or copy the reference text.
 Backspace after a reference or Delete before it removes the whole reference.

@@ -1,4 +1,6 @@
+import { consumeDelegationCommand } from "./delegationCommands";
 import type { HarnessId } from "./session";
+import { consumeWorkCommand } from "./workCommands";
 import { MCP_PROVIDER_LABELS, type McpConnection } from "../../settings/public/mcp";
 
 export type McpPickerServer = McpConnection & {
@@ -112,10 +114,17 @@ export function mcpPickerServers(
     );
 }
 
+/** Names the tagged servers. A leading work command keeps its place, or it would go out as text. */
 export function mcpContextText(servers: McpConnection[], text: string): string {
   if (servers.length === 0) return text;
+  const command = consumeWorkCommand(text) ?? consumeDelegationCommand(text);
+  // No turn reads these two, and a task keeps the owner's words unchanged.
+  if (command?.name === "task" || command?.name === "automation") return text;
   const names = servers
     .map((server) => `${JSON.stringify(server.name)} (${server.provider})`)
     .join(", ");
-  return `MCP context: Use the configured server${servers.length === 1 ? "" : "s"} ${names} when relevant to this request.\n\n${text}`;
+  const note = `MCP context: Use the configured server${servers.length === 1 ? "" : "s"} ${names} when relevant to this request.`;
+  // A command without a request stays without one, so it is still refused.
+  if (command) return command.request ? `${text}\n\n${note}` : text;
+  return `${note}\n\n${text}`;
 }
