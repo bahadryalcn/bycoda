@@ -66,6 +66,7 @@ import {
 import { resetAutoContinueForTests } from "../../sessions/model/autoContinue";
 import {
   admitDurableRemoteCommand,
+  markDurableRemoteCommandStopped,
   readDurableRemoteCommand,
   readDurableRemoteEntry,
   savePendingRemoteCommand,
@@ -93,6 +94,7 @@ import {
   type MachineProviderDefaults,
 } from "../../../shared/model/host-contracts/provider-defaults";
 import type { AgentTextOptions } from "../model/agentText";
+import { subscribeSideQuestionAsked } from "../model/sideQuestions";
 import { appRequestCommandId } from "../../../shared/lib/id/appRequestId";
 import { createApprovalOccurrenceId } from "../../../shared/model/approvalOccurrence";
 import type {
@@ -148,7 +150,18 @@ const appWork = vi.hoisted(() => ({
   createSessionTask: vi.fn(),
   openAutomationProposal: vi.fn(),
   openWorkBoardAt: vi.fn(),
+  copySessionTaskRecords: vi.fn(),
 }));
+vi.mock("../../tasks/public/sessionTaskReceipts", async (original) => {
+  const real = await original<typeof import("../../tasks/public/sessionTaskReceipts")>();
+  return {
+    ...real,
+    copySessionTaskRecords: (from: string, to: string) => {
+      appWork.copySessionTaskRecords(from, to);
+      real.copySessionTaskRecords(from, to);
+    },
+  };
+});
 vi.mock("../../tasks/public/workBoard", async (original) => ({
   ...(await original<typeof import("../../tasks/public/workBoard")>()),
   openWorkBoardAt: appWork.openWorkBoardAt,
@@ -401,6 +414,7 @@ const unreachable = "Machine is unreachable. Check the host and SSH tunnel, then
 
 beforeEach(() => {
   hostDrafts.rows = undefined;
+  appWork.copySessionTaskRecords.mockReset();
   resetUnsentMessagesForTests();
   outboxFixture.entries.clear();
   outboxFixture.settlements.clear();
@@ -1544,8 +1558,33 @@ it("allows Host-owned controls on a Host without desktop receipt capability", as
   await settle();
   expect(commands.filter((command) => command.type === "answer")).toHaveLength(1);
 });
-const remoteDataPhase = () =>
-  document.body.querySelector("[data-remote-data-state]")?.getAttribute("data-remote-data-state");
+const STALE_NOTICE = "Showing last loaded conversation. Updates have not been verified.";
+/** Nothing tells the owner that the conversation is old or could not be read. */
+const expectNoReadNotice = () => {
+  expect(document.body.textContent).not.toContain("Couldn’t refresh conversation");
+  expect(document.body.textContent).not.toContain(STALE_NOTICE);
+};
+/** How each read of the conversation's messages ended, in order. */
+const readResults = () =>
+  vi
+    .mocked(invoke)
+    .mock.calls.flatMap(([command, input], index) =>
+      command === "remote_request" &&
+      ["sessions.get", "sessions.sync", "sessions.page"].includes(
+        (input as { method?: string } | undefined)?.method ?? "",
+      )
+        ? [vi.mocked(invoke).mock.settledResults[index]?.type ?? "incomplete"]
+        : [],
+    );
+const answeredReads = () => readResults().filter((result) => result === "fulfilled").length;
+/** The Host answered, so the messages on screen are not only a saved copy. */
+const conversationLoaded = () =>
+  vi.waitFor(() => {
+    expect(answeredReads()).toBeGreaterThan(0);
+    expect(document.body.textContent).toContain("Earlier reply");
+    expect(document.body.textContent).not.toContain("Loading session…");
+    expectNoReadNotice();
+  });
 const type = (text: string) => typeText(container, text);
 async function send(text: string) {
   await type(text);
@@ -1554,9 +1593,9 @@ async function send(text: string) {
 }
 
 /** Exercise transport admission/recovery below the separately tested UI gate. */
-async function sendTransport(text: string) {
+async function sendTransport(text: string, options?: AgentTextOptions) {
   expect(transportProbe.current?.onSubmit).toBeTypeOf("function");
-  await act(async () => transportProbe.current!.onSubmit!("shell", text, []));
+  await act(async () => transportProbe.current!.onSubmit!("shell", text, [], options));
   await settle();
 }
 it("does not dispatch when durable outbox admission fails and retains the draft", async () => {
@@ -1680,6 +1719,74 @@ it("keeps a restored unknown command when stopped without readmitting it", async
   expect(outboxFixture.settlements.size).toBe(0);
   expect(commands.filter((command) => command.type === "send")).toHaveLength(0);
 });
+describe("a saved request that was stopped before its reply", () => {
+  const already = "The task was already created before Stop.";
+  const first = { type: "send", commandId: "stopped-turn", text: "/task Fix the label" } as const;
+  /** Saves the stopped request, and the Host then reports this receipt for it. */
+  const recover = async (command: HostCommand, receipt: object) => {
+    commandStatusSupported = true;
+    extendHost([], {
+      "commands.status": () => ({
+        commandId: command.commandId,
+        sessionId: "host-session",
+        revision: 2,
+        ...receipt,
+      }),
+    });
+    await admitDurableRemoteCommand(projectKey, "env", command, "shell");
+    await markDurableRemoteCommandStopped(projectKey, "env", command.commandId);
+    await renderRemoteProbe();
+  };
+  const entry = async (id: string) => (await readDurableRemoteEntry(projectKey, "env", id)).entry;
+  const cancels = () => commands.filter((command) => command.type === "cancel");
+
+  it("is over when the Host says that no turn runs", async () => {
+    openExistingChat();
+    await recover({ ...first, sessionId: "host-session" }, { turn: "none" });
+    await vi.waitFor(() => expect(document.body.textContent).toContain(already));
+    expect(await entry(first.commandId)).toBeUndefined();
+    expect(commands).toHaveLength(0);
+  });
+
+  it("stays for recovery when the Host names neither a run nor its absence", async () => {
+    openExistingChat();
+    await recover({ ...first, sessionId: "host-session" }, {});
+    await vi.waitFor(async () =>
+      expect(await detailsText()).toContain("without its run ID. It was kept for recovery"),
+    );
+    expect(await entry(first.commandId)).toMatchObject({ stopRequested: true });
+    expect(document.body.textContent).not.toContain(already);
+    expect(commands).toHaveLength(0);
+  });
+
+  it("cancels exactly the run the Host names", async () => {
+    openExistingChat();
+    await recover({ ...first, sessionId: "host-session" }, { runId: "accepted-run" });
+    await vi.waitFor(() => expect(cancels()).toMatchObject([{ runId: "accepted-run" }]));
+    await vi.waitFor(async () => expect(await entry(first.commandId)).toBeUndefined());
+    expect(document.body.textContent).not.toContain(already);
+  });
+
+  it("opens the chat of a stopped create whose message started no turn", async () => {
+    const create = {
+      type: "create",
+      commandId: "stopped-create",
+      sessionId: "host-session",
+      projectId: "project",
+      harness: "codex",
+      model: gpt.id,
+      runtimeMode: "supervised",
+    } as const;
+    dispatch(create);
+    commands = [];
+    await recover({ ...create, firstTurn: first }, { turn: "none" });
+    await vi.waitFor(() => expect(remoteSessionFor("shell")).toBe("host-session"));
+    await vi.waitFor(() => expect(document.body.textContent).toContain(already));
+    expect(await entry(create.commandId)).toBeUndefined();
+    expect(commands).toHaveLength(0);
+  });
+});
+
 // The model panel opens with the model list and the current model's settings side by side.
 async function openModels(triggerLabel: string) {
   // The panel's parts load on demand; have them ready before it opens.
@@ -2189,7 +2296,8 @@ it.each([
   try {
     await render({ ...shell(), workspaceMode: mode });
     if (kind === "draft") await saveDraftTransport("Keep this draft");
-    else await sendTransport(kind === "shell" ? "!git status" : "Keep this message");
+    else if (kind === "shell") await sendTransport("!git status", { shell: true });
+    else await sendTransport("Keep this message");
     expect(commands).toEqual([]);
     expect(remoteSessionFor("shell")).toBeUndefined();
     expect(await detailsText()).toContain(
@@ -2477,10 +2585,19 @@ it("transport: removes a draft-only conversation with its draft, as a local one"
   await saveDraftTransport("Review this later");
   const sessionId = remoteSessionFor("shell");
   expect(sessionId).toBe("host-session");
+  // What a /task of this tab left moves with its messages. Going back, it is copied before the
+  // delete removes it.
+  expect(appWork.copySessionTaskRecords).toHaveBeenCalledWith("shell", sessionId);
+  let deletedAtCopy: string[] | undefined;
+  appWork.copySessionTaskRecords.mockImplementationOnce((from: string, to: string) => {
+    expect([from, to]).toEqual([sessionId, "shell"]);
+    deletedAtCopy = [...deletedSessions];
+  });
   await act(async () => byLabel("Remove remote draft")!.click());
   expect(transcriptItems("Review this later")).toHaveLength(0);
   await settle();
   expect(deletedSessions).toEqual([sessionId]);
+  expect(deletedAtCopy).toEqual([]);
   expect(commands.some((command) => command.type === "removeDraft")).toBe(false);
   expect(remoteSessionFor("shell")).toBeUndefined();
   expect(document.body.textContent).not.toContain("Work on repo.");
@@ -2905,7 +3022,7 @@ it("explains a dropped connection above the session and reconnects from there", 
     "The machine did not answer",
   );
   await act(async () => details.click());
-  expect(document.body.querySelector("[data-remote-data-state]")).toBeNull();
+  expectNoReadNotice();
   expect(container.querySelector("textarea")).not.toBeNull();
   const reconnect = [...document.body.querySelectorAll("button")].find(
     (button) => button.textContent === "Reconnect",
@@ -3627,7 +3744,9 @@ it.each(["send", "draft", "shell"] as const)(
     await renderRemoteProbe();
     await act(async () => {
       if (kind === "draft") remoteOverrides.onSaveDraft!("shell", "new draft", []);
-      else remoteOverrides.onSubmit!("shell", kind === "shell" ? "!echo fixture" : "new send", []);
+      else if (kind === "shell")
+        remoteOverrides.onSubmit!("shell", "!echo fixture", [], { shell: true });
+      else remoteOverrides.onSubmit!("shell", "new send", []);
     });
     await settle();
     expect(commands.find((command) => command.type === kind)).toMatchObject({
@@ -4262,12 +4381,13 @@ it("shows loading until the initial owner tail is verified", async () => {
     release = resolve;
   });
   await render();
-  await vi.waitFor(() => expect(remoteDataPhase()).toBe("loading"));
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Loading session…"), {
+    timeout: 3_000,
+  });
+  expect(document.body.textContent).not.toContain("Earlier reply");
+  expectNoReadNotice();
   release();
-  await vi.waitFor(() => expect(remoteDataPhase()).toBe("ready"));
-  expect(
-    await tooltipText(container.querySelector<HTMLElement>("[data-remote-data-state] button")!),
-  ).toContain("Last verified");
+  await conversationLoaded();
 });
 
 it("re-reads the owner tail when a reset arrives during its initial read", async () => {
@@ -4309,7 +4429,7 @@ it("re-reads the owner tail when a reset arrives during its initial read", async
   });
   await vi.waitFor(() => expect(document.body.textContent).toContain("Current task output"));
   expect(document.body.textContent).not.toContain("Earlier reply");
-  expect(remoteDataPhase()).toBe("ready");
+  expectNoReadNotice();
   expect(tailReads()).toBe(2);
   expect(
     published.some((snapshot) =>
@@ -4355,7 +4475,7 @@ it("coalesces revision hints received during a tail read into one follow-up", as
     return method === "sessions.page" || method === "sessions.sync";
   });
   expect(contentReads).toHaveLength(2);
-  expect(remoteDataPhase()).toBe("ready");
+  expectNoReadNotice();
 });
 
 it("keeps the transcript on disconnect, shows one connection notice and reconnects to verified empty", async () => {
@@ -4363,13 +4483,12 @@ it("keeps the transcript on disconnect, shows one connection notice and reconnec
   lazyHistorySupported = true;
   openExistingChat();
   await render();
-  await vi.waitFor(() => expect(remoteDataPhase()).toBe("ready"));
+  await conversationLoaded();
   machineDown = unreachable;
-  await act(async () => byLabel("Refresh conversation")!.click());
+  await act(async () => notifyRemoteRecovered("env"));
   await vi.waitFor(() => expect(document.body.textContent).toContain("Can’t reach Home server"));
   expect(document.body.textContent).toContain("Earlier reply");
-  expect(document.body.querySelector("[data-remote-data-state]")).toBeNull();
-  expect(document.body.textContent).not.toContain("Couldn’t refresh conversation");
+  expectNoReadNotice();
   machineDown = undefined;
   host = { ...host!, revision: host!.revision + 1, session: { ...host!.session, blocks: [] } };
   await act(async () =>
@@ -4377,33 +4496,49 @@ it("keeps the transcript on disconnect, shows one connection notice and reconnec
       .find((button) => button.textContent === "Reconnect")!
       .click(),
   );
-  await vi.waitFor(() => expect(remoteDataPhase()).toBe("empty"));
-  expect(document.body.textContent).not.toContain("Earlier reply");
+  await vi.waitFor(() => {
+    expect(document.body.textContent).not.toContain("Earlier reply");
+    expect(document.body.textContent).not.toContain("Can’t reach Home server");
+  });
+  expect(document.body.textContent).not.toContain("Loading session…");
+  expectNoReadNotice();
 });
 
-it("keeps the pane online and its transcript through one timed-out read, without a recovery reload", async () => {
-  explainAtOnce();
-  openExistingChat();
-  await render();
-  await vi.waitFor(() => expect(remoteDataPhase()).toBe("ready"));
-  const recovered = vi.fn();
-  const unsubscribe = subscribeRemoteRecovered(recovered);
-  const statusChanges = vi.fn();
-  window.addEventListener("bycoda:remote-machine-status", statusChanges);
-  machineDown = "[RPC_TIMEOUT] the Host did not answer in time";
-  await act(async () => byLabel("Refresh conversation")!.click());
-  await settle();
-  await settle();
-  // The manual refresh stays pending until the retry answers; it is not an error.
-  expect(remoteDataPhase()).not.toBe("error");
-  expect(document.body.textContent).toContain("Earlier reply");
-  expect(document.body.textContent).not.toContain("Can’t reach Home server");
-  // No offline status was published, so nothing announces a recovery later.
-  expect(statusChanges).not.toHaveBeenCalled();
-  expect(recovered).not.toHaveBeenCalled();
-  window.removeEventListener("bycoda:remote-machine-status", statusChanges);
-  unsubscribe();
-});
+slow(
+  "keeps the pane online and its transcript through one timed-out read, without a recovery reload",
+  async () => {
+    explainAtOnce();
+    openExistingChat();
+    await render();
+    await conversationLoaded();
+    const recovered = vi.fn();
+    const unsubscribe = subscribeRemoteRecovered(recovered);
+    const statusChanges = vi.fn();
+    window.addEventListener("bycoda:remote-machine-status", statusChanges);
+    const original = vi.mocked(invoke).getMockImplementation()!;
+    let timedOut = 0;
+    vi.mocked(invoke).mockImplementation(async (command, input) => {
+      const method = (input as { method?: string } | undefined)?.method ?? "";
+      if (!timedOut && ["sessions.get", "sessions.sync", "sessions.page"].includes(method)) {
+        timedOut++;
+        throw "[RPC_TIMEOUT] the Host did not answer in time";
+      }
+      return original(command, input);
+    });
+    // This chat has no change channel, so the pane reads it again by itself.
+    await vi.waitFor(() => expect(timedOut).toBe(1), { timeout: 6_000 });
+    await settle();
+    await settle();
+    expectNoReadNotice();
+    expect(document.body.textContent).toContain("Earlier reply");
+    expect(document.body.textContent).not.toContain("Can’t reach Home server");
+    // No offline status was published, so nothing announces a recovery later.
+    expect(statusChanges).not.toHaveBeenCalled();
+    expect(recovered).not.toHaveBeenCalled();
+    window.removeEventListener("bycoda:remote-machine-status", statusChanges);
+    unsubscribe();
+  },
+);
 
 it("uses one connection recovery for blocked conversation and queue reads without replaying messages", async () => {
   sharedQueueSupported = true;
@@ -4420,7 +4555,7 @@ it("uses one connection recovery for blocked conversation and queue reads withou
   await vi.waitFor(() =>
     expect(remoteOverrides.sendBlockedReason).toContain("Could not load queued messages"),
   );
-  expect(document.body.querySelector("[data-remote-data-state]")).toBeNull();
+  expectNoReadNotice();
   expect(document.body.textContent).not.toContain(
     "Could not load queued messages. Sending is held",
   );
@@ -4446,19 +4581,26 @@ it("refreshes without remounting the composer or clearing its draft", async () =
   lazyHistorySupported = true;
   openExistingChat();
   await render();
-  await vi.waitFor(() => expect(remoteDataPhase()).toBe("ready"));
+  await conversationLoaded();
   await type("keep this unsent draft");
   const composer = container.querySelector("textarea");
   let release!: () => void;
   syncDelay = new Promise<void>((resolve) => {
     release = resolve;
   });
-  await act(async () => byLabel("Refresh conversation")!.click());
-  await vi.waitFor(() => expect(remoteDataPhase()).toBe("refreshing"));
+  const started = readResults().length;
+  const answered = answeredReads();
+  await act(async () => notifyRemoteRecovered("env"));
+  await vi.waitFor(() => expect(readResults().length).toBeGreaterThan(started));
+  expect(answeredReads()).toBe(answered);
+  expect(document.body.textContent).toContain("Earlier reply");
   expect(container.querySelector("textarea")).toBe(composer);
   expect(container.querySelector("textarea")!.value).toBe("keep this unsent draft");
-  release();
-  await vi.waitFor(() => expect(remoteDataPhase()).toBe("ready"));
+  syncDelay = undefined;
+  await act(async () => release());
+  await vi.waitFor(() => expect(answeredReads()).toBeGreaterThan(answered));
+  await settle();
+  expectNoReadNotice();
   expect(container.querySelector("textarea")).toBe(composer);
   expect(container.querySelector("textarea")!.value).toBe("keep this unsent draft");
 });
@@ -4467,7 +4609,7 @@ it("retries a failed content read when the healthy control channel has no revisi
   lazyHistorySupported = true;
   openExistingChat();
   await render();
-  await vi.waitFor(() => expect(remoteDataPhase()).toBe("ready"));
+  await conversationLoaded();
   await type("keep the draft while reconnecting");
   const composer = container.querySelector("textarea");
   const original = vi.mocked(invoke).getMockImplementation()!;
@@ -4480,10 +4622,17 @@ it("retries a failed content read when the healthy control channel has no revisi
     }
     return original(command, input, ...rest);
   });
-  await act(async () => byLabel("Refresh conversation")!.click());
+  const answered = answeredReads();
+  await act(async () => notifyRemoteRecovered("env"));
   await vi.waitFor(() => expect(failed).toBe(true));
   expect(machineSessionRevisionHint).toBeUndefined();
-  await vi.waitFor(() => expect(remoteDataPhase()).toBe("ready"), { timeout: 4_000 });
+  await vi.waitFor(
+    () => {
+      expect(answeredReads()).toBeGreaterThan(answered);
+      expectNoReadNotice();
+    },
+    { timeout: 4_000 },
+  );
   expect(container.querySelector("textarea")).toBe(composer);
   expect(composer!.value).toBe("keep the draft while reconnecting");
 });
@@ -4498,8 +4647,9 @@ it("shows no status control in the header of a running chat whose revision hints
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 250));
   });
-  expect(document.body.querySelector("[data-remote-data-state]")).toBeNull();
+  expectNoReadNotice();
   expect(byLabel("Refresh conversation")).toBeNull();
+  expect(byLabel("Retry loading conversation")).toBeNull();
 });
 
 it("still shows a failed refresh as a notice with Retry", async () => {
@@ -4652,29 +4802,37 @@ describe("one-off reads of a hidden tab", () => {
   });
 });
 
-it("reopens a cached conversation as refreshing, not as an unverified notice", async () => {
+it("reopens a cached conversation with its messages, without a loading view or a notice", async () => {
   openExistingChat();
   await render();
-  await vi.waitFor(() => expect(remoteDataPhase()).toBe("ready"));
+  await conversationLoaded();
   await act(async () => root.unmount());
   root = createRoot(container);
   let release!: () => void;
   syncDelay = new Promise<void>((resolve) => {
     release = resolve;
   });
+  const answered = answeredReads();
   await render();
-  expect(remoteDataPhase()).toBe("refreshing");
-  expect(document.body.textContent).not.toContain("Updates have not been verified");
+  // Long enough for the loading view, which waits a moment before it shows.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 550));
+  });
+  expect(answeredReads()).toBe(answered);
+  expect(document.body.textContent).toContain("Earlier reply");
+  expect(document.body.textContent).not.toContain("Loading session…");
+  expectNoReadNotice();
   syncDelay = undefined;
   await act(async () => release());
-  await vi.waitFor(() => expect(remoteDataPhase()).toBe("ready"));
+  await vi.waitFor(() => expect(answeredReads()).toBeGreaterThan(answered));
+  await conversationLoaded();
 });
 
-it("marks known revision updates refreshing and settles on the new owner snapshot", async () => {
+it("keeps the messages it has while it reads a known update, then shows the update", async () => {
   lazyHistorySupported = true;
   openExistingChat();
   await render();
-  await vi.waitFor(() => expect(remoteDataPhase()).toBe("ready"));
+  await conversationLoaded();
   let release!: () => void;
   syncDelay = new Promise<void>((resolve) => {
     release = resolve;
@@ -4690,11 +4848,15 @@ it("marks known revision updates refreshing and settles on the new owner snapsho
       ],
     },
   };
+  const started = readResults().length;
   machineSessionRevisionHint = host!.revision;
-  await vi.waitFor(() => expect(remoteDataPhase()).toBe("refreshing"));
+  await vi.waitFor(() => expect(readResults().length).toBeGreaterThan(started));
+  expect(document.body.textContent).toContain("Earlier reply");
+  expect(document.body.textContent).not.toContain("Updated on host");
+  expectNoReadNotice();
   release();
   await vi.waitFor(() => expect(document.body.textContent).toContain("Updated on host"));
-  expect(remoteDataPhase()).toBe("ready");
+  expectNoReadNotice();
 });
 
 it("releases transcript demand and stops polling when the host deletes a session", async () => {
@@ -4716,7 +4878,7 @@ it("releases transcript demand and stops polling when the host deletes a session
       }),
     ),
   );
-  expect(container.querySelector("[data-remote-data-state]")).toBeNull();
+  expectNoReadNotice();
   await vi.waitFor(() =>
     expect(
       vi.mocked(invoke).mock.calls.some((call) => {
@@ -4758,7 +4920,7 @@ slow("uses the tail baseline when the control channel recovers with a reset", as
   lazyHistorySupported = true;
   openExistingChat();
   await render();
-  await vi.waitFor(() => expect(remoteDataPhase()).toBe("ready"));
+  await conversationLoaded();
   const tailReads = () =>
     vi.mocked(invoke).mock.calls.filter((call) => {
       const input = call[1] as { method?: string; params?: { before?: number } } | undefined;
@@ -4771,12 +4933,14 @@ slow("uses the tail baseline when the control channel recovers with a reset", as
     machineChangesReset = true;
     await new Promise((resolve) => setTimeout(resolve, 300));
   });
-  expect(remoteDataPhase()).toBe("stale");
+  expect(document.body.textContent).toContain(STALE_NOTICE);
+  expect(document.body.querySelector('[aria-label="Refresh conversation"]')).not.toBeNull();
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 7_500));
   });
   expect(tailReads()).toBeGreaterThan(previousTailReads);
-  expect(remoteDataPhase()).toBe("ready");
+  expect(document.body.textContent).toContain("Earlier reply");
+  expectNoReadNotice();
 });
 
 slow(
@@ -4785,13 +4949,14 @@ slow(
     lazyHistorySupported = true;
     openExistingChat();
     await render();
-    await vi.waitFor(() => expect(remoteDataPhase()).toBe("ready"));
+    await conversationLoaded();
     await act(async () => {
       machineChangesFailure = "control channel unavailable";
       machineSessionDeleted = true;
       await new Promise((resolve) => setTimeout(resolve, 300));
     });
-    expect(remoteDataPhase()).toBe("stale");
+    expect(document.body.textContent).toContain(STALE_NOTICE);
+    expect(document.body.querySelector('[aria-label="Refresh conversation"]')).not.toBeNull();
     const contentReads = vi.mocked(invoke).mock.calls.filter((call) => {
       const input = call[1] as { method?: string } | undefined;
       return input?.method === "sessions.sync" || input?.method === "sessions.page";
@@ -4985,7 +5150,12 @@ describe("side questions", () => {
     const turn = host!.session.blocks;
     budgetGate.rules = [{ label: "App" }];
     budgetGate.check = async () => ({ exceeded: { label: "App" } });
+    // The app keeps a preview tab open on this signal.
+    const asked = vi.fn();
+    const unsubscribe = subscribeSideQuestionAsked(asked);
     try {
+      expect(remoteOverrides.onBtwSubmit!("shell", turn, threadId, "empty", "  ")).toBe(false);
+      expect(asked).not.toHaveBeenCalled();
       await act(async () => {
         expect(
           remoteOverrides.onBtwSubmit!(
@@ -5003,7 +5173,9 @@ describe("side questions", () => {
         ]),
       );
       expect(change).not.toHaveBeenCalled();
+      expect(asked).toHaveBeenCalledExactlyOnceWith("shell");
     } finally {
+      unsubscribe();
       budgetGate.rules = undefined;
       budgetGate.check = undefined;
     }
@@ -5185,6 +5357,122 @@ slow("keeps a !command in the composer when the host is too old to run it", asyn
   expect(document.body.textContent).toContain("Update bycoda Host");
   // The draft is remembered across mounts; leave the composer empty.
   await type("");
+});
+
+describe("text that starts with ! but is no typed command", () => {
+  const noteCard = { id: "note-a", slug: "review", title: "Review", body: "Check the totals" };
+
+  it.each<[string, string, AgentTextOptions]>([
+    ["a quote", "!why? [quote1]", {}],
+    ["a message with a note", "!see note", { noteCard }],
+    ["a Plan request", "!x", { intent: "plan" }],
+    ["a retry with a steer", "!check\n\nls", {}],
+    ["a saved draft, even if marked", "!check", { shell: true, draftBlockId: "draft" }],
+  ])("sends %s as a message", async (_name, text, options) => {
+    shellSupported = true;
+    openExistingChat();
+    await renderRemoteProbe();
+    await act(async () => expect(remoteOverrides.onSubmit!("shell", text, [], options)).toBe(true));
+    await vi.waitFor(() => expect(sends()).toMatchObject([{ text }]));
+    expect(commands.some((command) => command.type === "shell")).toBe(false);
+  });
+
+  it("is never run by Try again, and a typed command still runs", async () => {
+    hostDrafts.rows = new Map();
+    shellSupported = true;
+    openExistingChat();
+    await renderRemoteProbe();
+    sendFailure = "Host rejected request: Not now";
+    await act(async () => void remoteOverrides.onSubmit!("shell", "!check", []));
+    await vi.waitFor(() => expect(unsentButton("Try again", "!check")?.disabled).toBe(false));
+    sendFailure = undefined;
+    await act(async () => unsentButton("Try again", "!check")!.click());
+    await vi.waitFor(() => expect(sends()).toMatchObject([{ text: "!check" }]));
+    expect(commands.some((command) => command.type === "shell")).toBe(false);
+    await vi.waitFor(async () => {
+      let taken: boolean | void = false;
+      await act(async () => {
+        taken = remoteOverrides.onSubmit!("shell", "!ls", [], { shell: true });
+      });
+      expect(taken).toBe(true);
+    });
+    await vi.waitFor(() =>
+      expect(commands.find((command) => command.type === "shell")).toMatchObject({ line: "ls" }),
+    );
+  });
+});
+
+describe("Stop while a !command starts a chat", () => {
+  const start = (onSendRejected: () => boolean) =>
+    act(async () => {
+      expect(remoteOverrides.onSubmit!("shell", "!dir", [], { shell: true, onSendRejected })).toBe(
+        true,
+      );
+    });
+
+  it("runs nothing and returns the text while the workspace is prepared", async () => {
+    shellSupported = true;
+    workspaceDefaultMode = "worktree";
+    const original = vi.mocked(invoke).getMockImplementation()!;
+    const preparing = vi.fn();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.mocked(invoke).mockImplementation(async (command, input) => {
+      if ((input as { method?: string } | undefined)?.method === "workspaces.prepare") {
+        preparing();
+        await held;
+      }
+      return original(command, input);
+    });
+    await renderRemoteProbe();
+    const onSendRejected = vi.fn(() => true);
+    await start(onSendRejected);
+    await vi.waitFor(() => expect(preparing).toHaveBeenCalled());
+    await act(async () => remoteOverrides.onStop!("shell"));
+    await act(async () => release());
+    await vi.waitFor(() => expect(onSendRejected).toHaveBeenCalledOnce());
+    await settle();
+    expect(commands).toHaveLength(0);
+  });
+
+  it.each([true, false])(
+    "does not run it once the chat is created, and keeps the text (composer takes it: %s)",
+    async (returned) => {
+      hostDrafts.rows = new Map();
+      shellSupported = true;
+      await renderRemoteProbe();
+      let release!: () => void;
+      dispatchDelay = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const dispatching = () =>
+        vi
+          .mocked(invoke)
+          .mock.calls.some(
+            ([, input]) => (input as { method?: string })?.method === "commands.dispatch",
+          );
+      const onSendRejected = vi.fn(() => returned);
+      await start(onSendRejected);
+      await vi.waitFor(() => expect(dispatching()).toBe(true));
+      await act(async () => remoteOverrides.onStop!("shell"));
+      await act(async () => {
+        dispatchDelay = undefined;
+        release();
+      });
+      await vi.waitFor(() => expect(onSendRejected).toHaveBeenCalledOnce());
+      await settle();
+      expect(commands.map((command) => command.type)).toEqual(["create"]);
+      expect(remoteSessionFor("shell")).toBeDefined();
+      if (returned) return;
+      // The created chat keeps it. Try again sends it as a message and never runs it.
+      await vi.waitFor(() => expect(unsentButton("Try again", "!dir")?.disabled).toBe(false));
+      await act(async () => unsentButton("Try again", "!dir")!.click());
+      await vi.waitFor(() => expect(sends()).toMatchObject([{ text: "!dir" }]));
+      expect(commands.some((command) => command.type === "shell")).toBe(false);
+    },
+  );
 });
 
 slow("queues a plain Send while the host turn runs, and sends the messages in order", async () => {
@@ -5404,6 +5692,7 @@ describe("commands the app handles itself", () => {
   const buttonNamed = (name: string) =>
     [...document.querySelectorAll("button")].find((button) => button.textContent === name);
   beforeEach(() => {
+    hostDrafts.rows = new Map();
     appWork.createSessionTask.mockReset();
     appWork.openAutomationProposal.mockReset().mockReturnValue(true);
     appWork.openWorkBoardAt.mockReset();
@@ -5422,21 +5711,61 @@ describe("commands the app handles itself", () => {
     machineId: machine.id,
     taskId: "task",
   };
+  const createdTask = { source: "all", task: { machineId: machine.id, taskId: "task" } };
+  const answer = { kind: "answer" };
 
-  it("shows a new task as a success, and opens the board also while offline", async () => {
+  it("shows a new task as a success, and opens it also while offline", async () => {
     appWork.createSessionTask.mockResolvedValue(created);
     openExistingChat();
     await renderRemoteProbe();
     await submitTask();
     const notice = "Task created: Fix the label";
     expect(toastNamed(notice)?.getAttribute("data-toast-tone")).toBe("success");
+    expect(buttonNamed("Create new task")).toBeUndefined();
     try {
       machineDown = unreachable;
       await act(async () => notifyRemoteRecovered("env"));
       await settle();
       expect(buttonNamed("Open")?.disabled).toBe(false);
       await act(async () => buttonNamed("Open")!.click());
-      expect(appWork.openWorkBoardAt).toHaveBeenCalledOnce();
+      expect(appWork.openWorkBoardAt).toHaveBeenCalledExactlyOnceWith(createdTask);
+    } finally {
+      machineDown = undefined;
+      await act(async () => notifyRemoteRecovered("env"));
+    }
+  });
+
+  it("offers to open an existing task or create another, also while offline", async () => {
+    // Its title reads like a connection failure, which must not hide the question.
+    appWork.createSessionTask.mockResolvedValueOnce({
+      ...created,
+      kind: "existing",
+      title: unreachable,
+      answer,
+    });
+    openExistingChat();
+    await renderRemoteProbe();
+    await submitTask();
+    const notice = "This task already exists";
+    expect(toastNamed(notice)?.getAttribute("data-toast-tone")).toBe("info");
+    try {
+      machineDown = unreachable;
+      await act(async () => notifyRemoteRecovered("env"));
+      await vi.waitFor(() => expect(readRemoteConnection("env").status).not.toBe("connected"));
+      await settle();
+      expect(toastNamed(notice)).toBeDefined();
+      expect(buttonNamed("Open")?.disabled).toBe(false);
+      expect(buttonNamed("Create new task")?.disabled).toBe(false);
+      await act(async () => buttonNamed("Open")!.click());
+      expect(appWork.openWorkBoardAt).toHaveBeenCalledExactlyOnceWith(createdTask);
+      expect(appWork.createSessionTask).toHaveBeenCalledOnce();
+      // The answer to a question can be a question again, and that one has its button too.
+      appWork.createSessionTask.mockResolvedValueOnce({ kind: "ask", reason: "unknown", answer });
+      await act(async () => buttonNamed("Create new task")!.click());
+      await settle();
+      expect(appWork.createSessionTask.mock.calls[1]![2]).toMatchObject({ createNew: answer });
+      expect(buttonNamed("Open")).toBeUndefined();
+      expect(buttonNamed("Create new task")?.disabled).toBe(false);
     } finally {
       machineDown = undefined;
       await act(async () => notifyRemoteRecovered("env"));
@@ -5457,22 +5786,33 @@ describe("commands the app handles itself", () => {
     expect(toastNamed(notice)).toBeDefined();
   });
 
-  it("never shows a question about an earlier task as a success", async () => {
-    appWork.createSessionTask.mockResolvedValue({ kind: "ask", reason: "unknown" });
+  it.each([
+    ["unknown", "This message may already have created a task."],
+    ["deleted", "This message’s earlier task was deleted."],
+  ])("asks before it creates another task (%s)", async (reason, question) => {
+    appWork.createSessionTask.mockResolvedValueOnce({ kind: "ask", reason, answer });
     await renderRemoteProbe();
+    const onSendRejected = vi.fn(() => true);
     await act(async () => {
-      remoteOverrides.onSubmit!("shell", "/task Fix the label", [], { onSendRejected: () => true });
+      remoteOverrides.onSubmit!("shell", "/task Fix the label", [], { onSendRejected });
     });
     await settle();
-    const toast = toastNamed("This message may already have created a task.");
-    expect(toast?.getAttribute("data-toast-tone")).toBe("warning");
+    expect(toastNamed(question)?.getAttribute("data-toast-tone")).toBe("warning");
     expect(buttonNamed("Open")).toBeUndefined();
+    expect(onSendRejected).toHaveBeenCalledOnce();
+    expect(appWork.createSessionTask).toHaveBeenCalledOnce();
+    appWork.createSessionTask.mockResolvedValueOnce(created);
+    await act(async () => buttonNamed("Create new task")!.click());
+    await settle();
+    expect(appWork.createSessionTask.mock.calls[1]![2]).toMatchObject({ createNew: answer });
+    expect(toastNamed("Task created: Fix the label")).toBeDefined();
+    expect(sent()).toHaveLength(0);
   });
 
   it("creates a task from /task during a running turn and starts no turn", async () => {
     steerSupported = true;
     openRunningChat();
-    appWork.createSessionTask.mockResolvedValue({ kind: "task", id: "t", title: "Fix the label" });
+    appWork.createSessionTask.mockResolvedValue(created);
     await renderRemoteProbe();
     await act(async () =>
       expect(
@@ -5506,6 +5846,12 @@ describe("commands the app handles itself", () => {
   });
 
   it("keeps the request and offers Try again when the composer has newer text", async () => {
+    const text = "/task Fix the label";
+    const retries = () =>
+      [...document.querySelectorAll("button")].filter(
+        (button) =>
+          button.textContent === "Try again" && button.getAttribute("aria-description") === text,
+      );
     appWork.createSessionTask.mockRejectedValueOnce(new Error("Task store is closed"));
     await renderRemoteProbe();
     await act(async () => {
@@ -5515,16 +5861,43 @@ describe("commands the app handles itself", () => {
     });
     await settle();
     expect(sent()).toHaveLength(0);
-    appWork.createSessionTask.mockResolvedValue({ kind: "task", id: "t", title: "Fix the label" });
-    const retry = buttonNamed("Try again");
-    expect(retry).toBeDefined();
-    await act(async () => retry!.click());
-    await settle();
-    expect(appWork.createSessionTask.mock.calls.map((call) => call[1])).toEqual([
-      "Fix the label",
-      "Fix the label",
-    ]);
-    expect(document.body.textContent).toContain("Task created: Fix the label");
+    expect(document.body.textContent).toContain("Task store is closed");
+    await vi.waitFor(() => expect(retries()[0]?.disabled).toBe(false));
+    // It stays in the list until its result is known, and a new reason replaces the old one.
+    let fail!: (reason: Error) => void;
+    appWork.createSessionTask.mockImplementationOnce(
+      () => new Promise((_resolve, reject) => (fail = reject)),
+    );
+    await act(async () => retries()[0]!.click());
+    await vi.waitFor(() => expect(appWork.createSessionTask).toHaveBeenCalledTimes(2));
+    expect(retries()).toHaveLength(1);
+    await act(async () => fail(new Error("The shop is closed")));
+    await vi.waitFor(() => expect(document.body.textContent).toContain("The shop is closed"));
+    expect(document.body.textContent).not.toContain("Task store is closed");
+    expect(retries()).toHaveLength(1);
+    // The mock also replaces the code that removes the message.
+    appWork.createSessionTask.mockImplementation(
+      async (
+        _session: unknown,
+        _request: string,
+        options: { clearUnsent?: () => Promise<void> | undefined },
+      ) => {
+        await options.clearUnsent?.();
+        return created;
+      },
+    );
+    await vi.waitFor(() => expect(retries()[0]?.disabled).toBe(false));
+    await act(async () => retries()[0]!.click());
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain("Task created: Fix the label"),
+    );
+    await vi.waitFor(() => expect(retries()).toHaveLength(0));
+    expect(appWork.createSessionTask).toHaveBeenCalledTimes(3);
+    for (const [, request, options] of appWork.createSessionTask.mock.calls) {
+      expect(request).toBe("Fix the label");
+      expect(options.createNew).toBeUndefined();
+    }
+    expect(sent()).toHaveLength(0);
   });
 
   it("opens an automation proposal and keeps the draft", async () => {
@@ -5826,6 +6199,55 @@ describe("a handoff attached to a message", () => {
     const returned = getSessions().find((session) => session.id === "shell")?.handoffCard;
     expect(returned).toEqual(handoffCard);
     expect(returned).not.toBe(handoffCard);
+  });
+});
+
+describe("an Inbox item sent with a message", () => {
+  const inboxCard: NonNullable<Session["inboxCard"]> = {
+    provider: "github",
+    kind: "issue",
+    identifier: "shop#12",
+    title: "Filters",
+    url: "https://example.com/shop/issues/12",
+    source: "shop",
+    labels: [],
+    prompt: "Work on this issue",
+  };
+  beforeEach(() => extendHost(["sessions.inboxCard.v1"]));
+  afterEach(() => resetSessionsStore([]));
+
+  it("stays on screen with the message until the Host confirms it", async () => {
+    openExistingChat();
+    await renderRemoteProbe();
+    let release!: () => void;
+    dispatchDelay = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await act(async () => {
+      expect(remoteOverrides.onSubmit!("shell", "Start", [], { inboxCard })).toBe(true);
+    });
+    await settle();
+    expect(remoteOverrides.session?.blocks.at(-1)).toMatchObject({ text: "Start", inboxCard });
+    await act(async () => {
+      dispatchDelay = undefined;
+      release();
+    });
+    await vi.waitFor(() => expect(sends()).toMatchObject([{ text: "Start", inboxCard }]));
+  });
+
+  it("returns as a copy when the composer takes its message back", async () => {
+    openExistingChat();
+    resetSessionsStore([shell()]);
+    await renderRemoteProbe();
+    outboxFixture.failWrites = true;
+    const onSendRejected = vi.fn(() => true);
+    await act(async () => {
+      remoteOverrides.onSubmit!("shell", "Start", [], { inboxCard, onSendRejected });
+    });
+    await vi.waitFor(() => expect(onSendRejected).toHaveBeenCalled(), { timeout: 8_000 });
+    const returned = getSessions().find((session) => session.id === "shell")?.inboxCard;
+    expect(returned).toEqual(inboxCard);
+    expect(returned).not.toBe(inboxCard);
   });
 });
 
@@ -7245,7 +7667,7 @@ it.each(["window", "pane"] as const)(
     const published = vi.fn();
     const currentShell = shell();
     await render(currentShell, { onRemoteSnapshot: published });
-    await vi.waitFor(() => expect(remoteDataPhase()).toBe("ready"));
+    await conversationLoaded();
     if (mode === "window") {
       Object.defineProperty(document, "hidden", { configurable: true, value: true });
       await act(async () => document.dispatchEvent(new Event("visibilitychange")));
@@ -7318,7 +7740,7 @@ it.each(["inline", "mismatched", "legacy"] as const)(
     inlineSyncSupported = true;
     openExistingChat();
     await render();
-    await vi.waitFor(() => expect(remoteDataPhase()).toBe("ready"));
+    await conversationLoaded();
     const syncReads = () =>
       vi
         .mocked(invoke)
@@ -7775,9 +8197,9 @@ describe("a new chat whose account is not known yet", () => {
     path: "C:/fictional/note.txt",
   };
   let answer!: (document: MachineProviderDefaults) => void;
-  const submit = (text: string) =>
+  const submit = (text: string, options?: AgentTextOptions) =>
     act(async () => {
-      expect(remoteOverrides.onSubmit!("shell", text, [])).toBe(true);
+      expect(remoteOverrides.onSubmit!("shell", text, [], options)).toBe(true);
     });
 
   beforeEach(() => {
@@ -7859,7 +8281,7 @@ describe("a new chat whose account is not known yet", () => {
   it("holds a !command that starts the chat, and then uses the project's account", async () => {
     shellSupported = true;
     await renderRemoteProbe();
-    await submit("!dir");
+    await submit("!dir", { shell: true });
     expect(commands).toHaveLength(0);
     await act(async () => answer(projectAccount("remote-work")));
     await vi.waitFor(() =>
@@ -7868,6 +8290,54 @@ describe("a new chat whose account is not known yet", () => {
     expect(creates()[0]).toMatchObject({ providerAccountId: "remote-work" });
     expect(commands[1]).toMatchObject({ line: "dir" });
   });
+
+  it.each(["shell", "draft"] as const)(
+    "shows what the create used until the first snapshot, not a newer choice (%s)",
+    async (kind) => {
+      shellSupported = true;
+      hostDefaults = async () => projectAccount("remote-work");
+      await renderRemoteProbe();
+      let release!: () => void;
+      dispatchDelay = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const dispatching = () =>
+        vi
+          .mocked(invoke)
+          .mock.calls.some(
+            ([, input]) => (input as { method?: string })?.method === "commands.dispatch",
+          );
+      if (kind === "shell") await submit("!dir", { shell: true });
+      else
+        await act(async () => void remoteOverrides.onSaveDraft!("shell", "Review this later", []));
+      await vi.waitFor(() => expect(dispatching()).toBe(true));
+      const newer = { reasoningEffort: "low" };
+      await act(async () => remoteOverrides.onModelSettingsChange!("shell", newer));
+      expect(remoteOverrides.session?.modelSettings).toMatchObject(newer);
+      // The chat's first snapshot does not arrive during this check.
+      let releaseSync!: () => void;
+      syncDelay = new Promise<void>((resolve) => {
+        releaseSync = resolve;
+      });
+      await act(async () => {
+        dispatchDelay = undefined;
+        release();
+      });
+      await vi.waitFor(() =>
+        expect(commands.map((command) => command.type)).toEqual(["create", kind]),
+      );
+      await settle();
+      const [create] = creates();
+      expect(create).toMatchObject({ providerAccountId: "remote-work" });
+      expect(remoteOverrides.session).toMatchObject({
+        model: create!.model,
+        providerAccountId: "remote-work",
+      });
+      expect(remoteOverrides.session?.modelSettings).toEqual(create!.modelSettings ?? {});
+      syncDelay = undefined;
+      await act(async () => releaseSync());
+    },
+  );
 
   it("checks the budgets of the account that arrived late", async () => {
     const check = vi.fn(async (_session: Session) => ({}));

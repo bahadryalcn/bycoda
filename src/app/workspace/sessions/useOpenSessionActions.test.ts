@@ -3,6 +3,7 @@ vi.mock("../../model/sessionWindowOwnership", () => ({
   reserveSessionWindow: vi.fn(async () => async () => {}),
 }));
 import { rememberRemoteSession } from "../../../features/connections/model/connections";
+import { sideQuestionAsked } from "../../../features/connections/model/sideQuestions";
 import { reserveSessionWindow } from "../../model/sessionWindowOwnership";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -126,6 +127,20 @@ it("keeps text and attachments immediately, even if the text is later cleared", 
     undefined,
     sessions[2].id,
   ]);
+});
+
+it("keeps a preview once the owner asks a side question in it", async () => {
+  await preview(sessions[0].id);
+  // A question in another chat says nothing about this one.
+  act(() => sideQuestionAsked(sessions[5].id));
+  expect(deps.tabsRef.current[0].previewSessionId).toBe(sessions[0].id);
+  act(() => sideQuestionAsked(sessions[0].id));
+  await preview(sessions[1].id);
+  expect(deps.tabsRef.current.map((tab) => tab.previewSessionId)).toEqual([
+    undefined,
+    sessions[1].id,
+  ]);
+  expect(leafIds(deps.tabsRef.current[0].layout)).toEqual([sessions[0].id]);
 });
 
 it("keeps all ten sessions when the user works in each", async () => {
