@@ -62,6 +62,16 @@ it("uses the same policy text in the realtime and local prompts", async () => {
   expect(VOICE_SHARED_POLICY).toContain("give_jobs");
 });
 
+it("says only that the chat took the work until the chat confirms more", () => {
+  for (const prompt of [voiceInstructions("en"), VOICE_SHARED_POLICY]) {
+    expect(prompt).toContain(
+      "say only that the chat took the work, not that it was sent, accepted by the agent or started",
+    );
+    expect(prompt).toContain("only after reading the chat shows it");
+    expect(prompt).toContain("do not read it only to confirm unless the owner asks");
+  }
+});
+
 it("keeps absolute paths out of spoken replies by default on every route", () => {
   for (const prompt of [
     voiceInstructions("tr"),

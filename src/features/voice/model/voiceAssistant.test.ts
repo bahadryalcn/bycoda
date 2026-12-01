@@ -170,7 +170,9 @@ it.each([
     expect(finalPrompt).toContain(JSON.stringify(transcript));
     expect(finalPrompt).toContain(prior);
     expect(finalPrompt).toContain(`\\"accepted\\":${accepted}`);
-    expect(finalPrompt).toContain("queued or accepted is not running or completed");
+    expect(finalPrompt).toContain("Queued or accepted is not running or completed");
+    expect(finalPrompt).toContain("that alone never confirms delivery");
+    expect(finalPrompt).not.toContain("Acknowledge delivery");
   },
 );
 
