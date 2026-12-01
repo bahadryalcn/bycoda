@@ -319,15 +319,24 @@ export function useVoiceAppBridge(deps: Deps) {
       throw new Error("Open this remote session before changing it.");
     return id;
   };
-  /** Sends the owner's work to a chat, also while its tab sleeps or is closed. */
-  const submitWork = async (id: string, text: string): Promise<boolean> => {
+  /**
+   * Sends the owner's work to a chat, also while its tab sleeps or is closed. Only the same
+   * `requestId` is a retry. Without one, every call is a new request, also with the same text.
+   */
+  const submitWork = async (
+    id: string,
+    text: string,
+    requestId: string = crypto.randomUUID(),
+  ): Promise<boolean> => {
     const session =
       currentSessions.current.find((entry) => entry.id === id) ?? (await getSession(id));
-    if (!session || !(await goesWithoutPane({ session, text })))
+    const occasion = `voice:${requestId}`;
+    if (!session || !(await goesWithoutPane({ session, text, occasion })))
       return (await latest.current.onSubmit?.(id, text)) ?? false;
     await sendWithoutPane({
       session,
       text,
+      occasion,
       allows: (host) => !host.orchestrationLeadId && !host.inboxAsk,
       admit: () => {
         // A chat without a project is in no project list, and no lock covers it.
@@ -393,7 +402,9 @@ export function useVoiceAppBridge(deps: Deps) {
     onDelete: deps.onDelete ? (id) => latest.current.onDelete!(actionId(id)) : undefined,
     onDeleteNow: deps.onDeleteNow ? (id) => latest.current.onDeleteNow!(actionId(id)) : undefined,
     fullAccess: async () => (await readStandingConsent()).fullAccess,
-    onSubmit: deps.onSubmit ? (id, prompt) => submitWork(actionId(id), prompt) : undefined,
+    onSubmit: deps.onSubmit
+      ? (id, prompt, requestId) => submitWork(actionId(id), prompt, requestId)
+      : undefined,
     onStop: deps.onStop ? (id) => latest.current.onStop!(actionId(id)) : undefined,
     onStopForRoom: deps.onStopForRoom
       ? (id) => latest.current.onStopForRoom!(actionId(id))
@@ -401,7 +412,8 @@ export function useVoiceAppBridge(deps: Deps) {
   });
   return {
     workspace,
-    onSubmit: submitWork,
+    // Voice calls this at most once for each spoken turn.
+    onSubmit: (id: string, text: string) => submitWork(id, text),
     projects,
     projectPath: deps.projectPath,
     sessions: deps.sessions,

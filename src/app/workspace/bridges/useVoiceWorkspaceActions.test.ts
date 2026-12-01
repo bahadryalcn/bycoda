@@ -294,8 +294,33 @@ describe("voice workspace owner actions", () => {
     };
     expect(
       await execute("workspace.sessions.submit", { ...args, text: "my exact request" }),
-    ).toMatchObject({ status: "accepted", sessionId: "first" });
-    expect(onSubmit).toHaveBeenCalledWith("first", "my exact request");
+    ).toMatchObject({
+      status: "accepted",
+      sessionId: "first",
+      verification: expect.stringContaining("can still be refused"),
+    });
+    expect(onSubmit).toHaveBeenCalledWith("first", "my exact request", args.requestId);
+  });
+
+  it("retries only an uncertain request, under its own id, and a refused retry stays uncertain", async () => {
+    const onSubmit = vi.fn().mockRejectedValueOnce(new AppRequestUnknownError());
+    const { execute } = setup({ onSubmit });
+    const send = (requestId: string, text = "continue") =>
+      execute("workspace.sessions.submit", { ...args, requestId, text });
+    expect(await send("r1")).toMatchObject({ status: "uncertain" });
+    onSubmit.mockRejectedValueOnce(new Error("Session is busy"));
+    expect(await send("r1")).toMatchObject({ status: "uncertain" });
+    expect(await send("r1", "other")).toMatchObject({ status: "rejected" });
+    onSubmit.mockResolvedValue(true);
+    expect(await send("r1")).toMatchObject({ status: "accepted" });
+    expect(await send("r1")).toMatchObject({ status: "accepted" });
+    expect(await send("r2")).toMatchObject({ status: "accepted" });
+    expect(onSubmit.mock.calls.map(([, , requestId]) => requestId)).toEqual([
+      "r1",
+      "r1",
+      "r1",
+      "r2",
+    ]);
   });
 
   it("reports work that may have been sent as uncertain, and a refusal with its reason", async () => {

@@ -58,10 +58,18 @@ still reads fine. **Model order** switches to the first entry of the Host's mode
 order (Settings > Models) that is not skipped and is not on the limited account. The
 switch appears in the conversation and Continue is sent on the new target. When
 nothing is available, the notice stays and **Resume at reset** still applies.
-**Resume at reset** also continues a chat whose tab is asleep. If the chat cannot
-take the message, for example because its computer is not connected, a notification
-appears, the limit notice stays, and bycoda tries again every minute. It needs the
-chat's tab: a closed chat does not resume.
+**Resume at reset** also continues a chat whose tab is asleep. The limit notice stays
+until the Host accepts the message. A message you are sending goes first, and automatic
+resume waits for it. If the resume fails, for example because the chat's computer is not
+connected, a notification says why. bycoda tries again after 1, 2, 5, 15, 30 and 60
+minutes. Then it stops, and a notification that stays asks you to check the chat and
+choose **Resume**. Automatic resume needs the chat's tab: a closed chat does not resume.
+
+A reset time counts only for the limit, model and account it came from. If the provider
+did not give one, bycoda looks it up for the limited account, but only for Claude and
+Codex chats on this computer, with the same limited number of tries. Until the time is
+known, nothing is sent. The limit notice says what to do, and after the second try a
+notification does too: open the chat and choose **Try again** once the limit has reset.
 Limits restored at launch are not switched. Conversations running through a Host use
 the setting saved on that computer. Tasks, epics, crews, stewards, automations and
 Assistant work keep their own limit handling and never switch through this setting.

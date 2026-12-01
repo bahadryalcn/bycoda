@@ -128,7 +128,8 @@ export type VoiceWorkspaceActionsDeps = {
   /** Opens the owner deletion flow. The confirmed variant is wired separately and runs only
    * under the native Full access grant (`VoiceSessionDeleteDeps`). */
   onDelete?: (sessionId: string) => void | boolean | Promise<void | boolean>;
-  onSubmit?: (sessionId: string, text: string) => boolean | Promise<boolean>;
+  /** `requestId` is the owner's request: the same one again is a retry, another one is new. */
+  onSubmit?: (sessionId: string, text: string, requestId: string) => boolean | Promise<boolean>;
   onStop?: (sessionId: string) => void | Promise<void>;
   onStopForRoom?: (sessionId: string) => Promise<void>;
   /** Navigation and bounded reads; none of them selects, opens or submits. */

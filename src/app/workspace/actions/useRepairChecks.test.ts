@@ -56,7 +56,7 @@ beforeEach(() => {
     environmentId: "home",
     sessionId: session.id,
   }));
-  host.send.mockReset().mockResolvedValue("request");
+  host.send.mockReset().mockResolvedValue({ requestId: "request", earlier: false });
   host.watch.mockReset();
   host.show.mockReset();
 });
@@ -169,7 +169,7 @@ it("sends to a sleeping or closed chat first, then opens it and follows the turn
   const { start, order } = await setup(submit, chat);
   host.send.mockImplementation(async () => {
     order.push("host");
-    return "request";
+    return { requestId: "request", earlier: false };
   });
   await start();
   expect(order).toEqual(["host", "open"]);
@@ -224,6 +224,21 @@ it("never offers Retry or uses the pane after an unknown outcome", async () => {
   expect(shown()).toMatchObject({ tone: "warning", action: { label: "Open conversation" } });
   expect(submit).not.toHaveBeenCalled();
   expect(isTracked(chat.id)).toBe(false);
+});
+
+it("says when only the earlier repair was sent, and follows that one", async () => {
+  const chat = newSession("codex", "/shop");
+  const { start } = await setup(async () => true, chat);
+  host.send.mockRejectedValueOnce(new AppRequestUnknownError());
+  await start();
+  host.send.mockResolvedValueOnce({ requestId: "request", earlier: true });
+  await start();
+  expect(shown()).toMatchObject({
+    tone: "info",
+    title: "The earlier CI repair was already sent, so no new one was started.",
+  });
+  expect(host.watch).toHaveBeenCalledOnce();
+  expect(isTracked(chat.id)).toBe(true);
 });
 
 it("keeps sending to the pane of an open chat", async () => {

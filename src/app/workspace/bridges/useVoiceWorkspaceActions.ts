@@ -43,7 +43,20 @@ export type VoiceSessionDeleteDeps = {
 export function createVoiceWorkspaceActions(
   read: () => VoiceWorkspaceActionsDeps & VoiceSessionDeleteDeps,
 ) {
-  const receipts = new Map<string, { signature: string; result: Promise<VoiceWorkspaceResult> }>();
+  type Receipt = {
+    signature: string;
+    result: Promise<VoiceWorkspaceResult>;
+    /** The work may have been sent, so the same request may check and send it again. */
+    uncertain?: VoiceWorkspaceResult;
+  };
+  const receipts = new Map<string, Receipt>();
+  const keepUncertain = (receipt: Receipt) =>
+    void receipt.result.then(
+      (value) => {
+        receipt.uncertain = value.status === "uncertain" ? value : undefined;
+      },
+      () => undefined,
+    );
   const project = (path: string) => {
     const found = read()
       .getProjects()
@@ -298,17 +311,30 @@ export function createVoiceWorkspaceActions(
         const work = clean(args.text, "text", 16000);
         let accepted: boolean;
         try {
-          accepted = await (deps.onSubmit ?? unsupported)(id, work);
+          accepted = await (deps.onSubmit ?? unsupported)(
+            id,
+            work,
+            clean(args.requestId, "requestId"),
+          );
         } catch (error) {
           if (!(error instanceof AppRequestUnknownError)) throw error;
           return {
             ...base,
             status: "uncertain",
             error: error.message,
-            next: "Tell the owner that the work may have been sent. Read the session before sending it again, and then use exactly the same text.",
+            next: "Tell the owner that the work may have been sent, and read the session. To retry this request, call this action again with the same requestId and input: it is never sent twice. Use a new requestId only when the owner asks for new work.",
           };
         }
-        return { ...base, status: accepted ? "accepted" : "rejected", accepted };
+        // An open chat takes the work before its budget check and the Host's answer.
+        return accepted
+          ? {
+              ...base,
+              status: "accepted",
+              accepted,
+              verification:
+                "The chat took the work, but it can still be refused. Read the session before you say that it was sent.",
+            }
+          : { ...base, status: "rejected", accepted };
       }
       case "workspace.sessions.stop":
         await (
@@ -351,6 +377,16 @@ export function createVoiceWorkspaceActions(
       if (old) {
         if (old.signature !== signature)
           throw new Error("Request ID was already used with different input.");
+        const before = old.uncertain;
+        if (before) {
+          old.uncertain = undefined;
+          // A refused retry does not say that the first attempt was not sent.
+          old.result = perform(action, { ...args }, workspaceRequestId).then(
+            (value) => (value.status === "accepted" ? value : before),
+            () => before,
+          );
+          keepUncertain(old);
+        }
         return await old.result;
       }
       if (receipts.size >= 500)
@@ -358,7 +394,9 @@ export function createVoiceWorkspaceActions(
           "Voice action history is full. Reopen the voice controller before starting another action.",
         );
       const result = perform(action, { ...args }, workspaceRequestId);
-      receipts.set(requestId, { signature, result });
+      const receipt: Receipt = { signature, result };
+      receipts.set(requestId, receipt);
+      keepUncertain(receipt);
       // A definitive refusal changed nothing, so the owner's corrected retry may reuse the ID.
       result.catch((error: unknown) => {
         if (error instanceof VoiceActionRefusal && receipts.get(requestId)?.result === result)

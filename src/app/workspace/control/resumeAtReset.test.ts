@@ -1,26 +1,24 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { registerRemoteSessionActions } from "../../../features/connections/model/remoteSessionActions";
+import { isResuming } from "../../../features/connections/model/resumeAttempts";
 import { RESUME_PROMPT } from "../../../features/sessions/model/inFlight";
 import { newSession, type Session } from "../../../features/sessions/model/session";
 import { resetSessionsStore, sessionsRef } from "../../../features/sessions/model/sessionsStore";
 
-const host = vi.hoisted(() => ({
-  read: vi.fn(),
-  direct: vi.fn(),
-  send: vi.fn(),
-  wait: vi.fn(),
-}));
-vi.mock("../sessions/submit/paneReady", () => ({ waitForPane: host.wait }));
+const host = vi.hoisted(() => ({ read: vi.fn(), send: vi.fn(), time: vi.fn() }));
 vi.mock("./appRequest", () => ({ readStartedSession: host.read }));
-vi.mock("./messageWithoutPane", () => ({
-  goesWithoutPane: host.direct,
-  sendWithoutPane: host.send,
+vi.mock("./messageWithoutPane", () => ({ sendWithoutPane: host.send }));
+vi.mock("./resetTimes", async (original) => ({
+  ...(await original<typeof import("./resetTimes")>()),
+  knownResetTime: host.time,
 }));
 
-import { resumeAtReset } from "./resumeAtReset";
+import { resumeAtReset, ResumeWaitsError } from "./resumeAtReset";
 
 const past = Date.now() - 3_600_000;
 let chat: Session;
-const inPane = vi.fn();
+const pane = (ownerActing: () => boolean) =>
+  registerRemoteSessionActions(chat.id, { ownerActing } as never);
 
 beforeEach(() => {
   chat = {
@@ -28,85 +26,120 @@ beforeEach(() => {
     usageLimit: { resetsAt: past, resumeAtReset: true },
   };
   resetSessionsStore([chat]);
-  inPane.mockReset();
-  host.wait.mockReset().mockResolvedValue(undefined);
-  host.direct.mockReset().mockResolvedValue(true);
-  host.send.mockReset().mockResolvedValue("request");
+  host.send.mockReset().mockResolvedValue({ requestId: "request", earlier: false });
   host.read.mockReset().mockImplementation(async () => ({ session: { ...chat } }));
+  host.time.mockReset().mockImplementation(({ session }) => session.usageLimit?.resetsAt);
 });
 
-it("sends through an open chat's pane once it is ready", async () => {
-  host.direct.mockResolvedValue(false);
-  inPane.mockReturnValue(true);
-  await resumeAtReset(chat, inPane);
-  expect(host.wait.mock.invocationCallOrder[0]).toBeLessThan(inPane.mock.invocationCallOrder[0]);
-  expect(inPane).toHaveBeenCalledExactlyOnceWith(chat.id, expect.any(Function));
-  expect(host.send).not.toHaveBeenCalled();
+it("sends to the Host with and without a pane, and clears the limit only after it accepted", async () => {
+  for (const open of [false, true]) {
+    resetSessionsStore([chat]);
+    const release = open ? pane(() => false) : () => undefined;
+    let accept!: (value: object) => void;
+    host.send.mockImplementationOnce(() => new Promise((resolve) => (accept = resolve)));
+    const resumed = resumeAtReset(chat);
+    await vi.waitFor(() => expect(accept).toBeDefined());
+    expect(sessionsRef.current[0].usageLimit).toBe(chat.usageLimit);
+    accept({ requestId: "request", earlier: false });
+    await resumed;
+    expect(sessionsRef.current[0].usageLimit).toBeUndefined();
+    release();
+  }
+  expect(host.send).toHaveBeenCalledTimes(2);
 });
 
-it("keeps an open chat's limit and gives the reason when its pane refuses", async () => {
-  host.direct.mockResolvedValue(false);
-  inPane.mockImplementationOnce((_id, onRefused) => {
-    onRefused("A rewind is in progress.");
-    return false;
-  });
-  await expect(resumeAtReset(chat, inPane)).rejects.toThrow("A rewind is in progress.");
-  inPane.mockReturnValue(false);
-  await expect(resumeAtReset(chat, inPane)).rejects.toThrow("The chat did not take the message.");
-  expect(sessionsRef.current[0].usageLimit).toBe(chat.usageLimit);
-});
-
-it("does not send in an open chat when the Host no longer waits", async () => {
-  host.direct.mockResolvedValue(false);
-  host.read.mockResolvedValue({ session: { ...chat, usageLimit: undefined } });
-  await resumeAtReset(chat, inPane);
-  expect(inPane).not.toHaveBeenCalled();
-  expect(sessionsRef.current[0].usageLimit).toBeUndefined();
-});
-
-it("does not send in an open chat that changed while it waited", async () => {
-  host.direct.mockResolvedValue(false);
-  host.wait.mockImplementation(async () => resetSessionsStore([{ ...chat, busy: true }]));
-  await resumeAtReset(chat, inPane);
-  expect(inPane).not.toHaveBeenCalled();
-});
-
-it("resumes a sleeping chat, and only while the Host still waits for the reset", async () => {
-  await resumeAtReset(chat, inPane);
-  expect(inPane).not.toHaveBeenCalled();
+it("sends an automatic message, and only for the limit it read", async () => {
+  await resumeAtReset(chat);
   const sent = host.send.mock.calls[0][0];
-  expect(sent).toMatchObject({ text: RESUME_PROMPT, occasion: `usage-limit:${past}` });
+  expect(sent).toMatchObject({ text: RESUME_PROMPT, automatic: true });
   expect(sent.allows(chat)).toBe(true);
-  expect(sent.allows({ ...chat, usageLimit: undefined })).toBe(false);
-  expect(sent.allows({ ...chat, usageLimit: { resetsAt: past, resumeAtReset: false } })).toBe(
-    false,
-  );
-  expect(sessionsRef.current[0].usageLimit).toBeUndefined();
+  for (const changed of [
+    { usageLimit: undefined },
+    { usageLimit: { resetsAt: past, resumeAtReset: false } },
+    { usageLimit: { resetsAt: past + 1, resumeAtReset: true } },
+    { providerAccountId: "other" },
+    { blocks: [{ id: "new", role: "user" as const, text: "Hello" }] },
+  ])
+    expect(sent.allows({ ...chat, ...changed })).toBe(false);
 });
 
-it("keeps the limit when the chat refuses or the outcome is unknown", async () => {
-  host.send.mockRejectedValue(new Error("Session is busy or has an unsent draft."));
-  await expect(resumeAtReset(chat, inPane)).rejects.toThrow("busy");
-  expect(sessionsRef.current[0].usageLimit).toBe(chat.usageLimit);
+it("keeps one occasion for a retry, and uses another for a new limit", async () => {
+  host.send.mockRejectedValueOnce(new Error("No answer"));
+  await resumeAtReset(chat).catch(() => undefined);
+  await resumeAtReset(chat);
+  resetSessionsStore([chat]);
+  host.read.mockResolvedValue({
+    session: { ...chat, blocks: [{ id: "new", role: "user", text: "Hello" }] },
+  });
+  await resumeAtReset(chat);
+  const [first, retry, next] = host.send.mock.calls.map(([message]) => message.occasion);
+  expect(retry).toBe(first);
+  expect(next).not.toBe(first);
 });
 
-it("sends nothing when a first attempt already continued the chat", async () => {
-  host.read.mockResolvedValue({ session: { ...chat, usageLimit: undefined } });
-  await resumeAtReset(chat, inPane);
-  expect(host.send).not.toHaveBeenCalled();
-  expect(sessionsRef.current[0].usageLimit).toBeUndefined();
+it("keeps the limit when the Host or a budget refuses, and when the outcome is unknown", async () => {
+  for (const reason of ["Session is busy", "Budget reached", "Outcome is unknown"]) {
+    host.send.mockRejectedValueOnce(new Error(reason));
+    await expect(resumeAtReset(chat)).rejects.toThrow(reason);
+    expect(sessionsRef.current[0].usageLimit).toBe(chat.usageLimit);
+    expect(isResuming(chat.id)).toBe(false);
+  }
 });
 
-it("waits for a later reset that only the Host knows", async () => {
+it("lets only one resume run at a time", async () => {
+  let accept!: (value: object) => void;
+  host.send.mockImplementationOnce(() => new Promise((resolve) => (accept = resolve)));
+  const first = resumeAtReset(chat);
+  expect(isResuming(chat.id)).toBe(true);
+  await expect(resumeAtReset(chat)).rejects.toBeInstanceOf(ResumeWaitsError);
+  await vi.waitFor(() => expect(accept).toBeDefined());
+  accept({});
+  await first;
+  expect(host.send).toHaveBeenCalledOnce();
+});
+
+it("lets the owner's message, change or Stop go first, up to the moment it sends", async () => {
+  let acting = false;
+  const release = pane(() => acting);
+  await resumeAtReset(chat);
+  const { admit } = host.send.mock.calls[0][0];
+  resetSessionsStore([chat]);
+  expect(admit).not.toThrow();
+  acting = true;
+  expect(admit).toThrow(ResumeWaitsError);
+  acting = false;
+  for (const sessions of [
+    [],
+    [{ ...chat, busy: true }],
+    [{ ...chat, usageLimit: { ...chat.usageLimit, resumeAtReset: false } }],
+  ]) {
+    resetSessionsStore(sessions);
+    expect(admit).toThrow(ResumeWaitsError);
+  }
+  release();
+});
+
+it("sends nothing when the Host has no limit any more, or one that resets later", async () => {
   const later = { resetsAt: Date.now() + 3_600_000, resumeAtReset: true };
-  host.read.mockResolvedValue({ session: { ...chat, usageLimit: later } });
-  await resumeAtReset(chat, inPane);
+  for (const usageLimit of [undefined, later]) {
+    resetSessionsStore([chat]);
+    host.read.mockResolvedValue({ session: { ...chat, usageLimit } });
+    await resumeAtReset(chat);
+    expect(sessionsRef.current[0].usageLimit).toEqual(usageLimit);
+  }
   expect(host.send).not.toHaveBeenCalled();
-  expect(sessionsRef.current[0].usageLimit).toEqual(later);
 });
 
-it("uses the reset time the app looked up when the Host has none", async () => {
+it("waits when the Host has a new limit without a time, and drops the old limit's time", async () => {
   host.read.mockResolvedValue({ session: { ...chat, usageLimit: { resumeAtReset: true } } });
-  await resumeAtReset(chat, inPane);
+  await resumeAtReset(chat);
+  expect(host.send).not.toHaveBeenCalled();
+  expect(sessionsRef.current[0].usageLimit).toEqual({ resumeAtReset: true });
+});
+
+it("uses the time that was found for the Host's exact limit", async () => {
+  host.read.mockResolvedValue({ session: { ...chat, usageLimit: { resumeAtReset: true } } });
+  host.time.mockReturnValue(past);
+  await resumeAtReset(chat);
   expect(host.send).toHaveBeenCalledOnce();
 });

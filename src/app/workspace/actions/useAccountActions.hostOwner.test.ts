@@ -53,7 +53,7 @@ it("routes account changes for an explicit local Host session before any Native 
   }
 });
 
-it("clears a usage limit only after its chat accepts the resume", async () => {
+it("keeps the usage limit after the pane took Resume, until the Host ends it", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const session = { ...newSession("codex", "/shop"), usageLimit: { resetsAt: 1 } };
   const sessionsRef: UsageLimitAccountActionDeps["sessionsRef"] = { current: [session] };
@@ -72,19 +72,13 @@ it("clears a usage limit only after its chat accepts the resume", async () => {
   }
   try {
     await act(async () => root.render(createElement(Fixture)));
-    const onRefused = vi.fn();
-    expect(actions.onUsageLimitResume(session.id, onRefused)).toBe(false);
-    expect(onSubmit).toHaveBeenCalledWith(session.id, RESUME_PROMPT, [], { onRefused });
-    expect(actions.onUsageLimitResume(session.id, onRefused, true)).toBe(false);
-    expect(onSubmit).toHaveBeenLastCalledWith(session.id, RESUME_PROMPT, [], {
-      onRefused,
-      automatic: true,
-    });
-    expect(sessionsRef.current[0].usageLimit).toBe(session.usageLimit);
-    onSubmit.mockReturnValue(true);
-    expect(actions.onUsageLimitResume(session.id)).toBe(true);
-    expect(onSubmit).toHaveBeenLastCalledWith(session.id, RESUME_PROMPT);
-    expect(sessionsRef.current[0].usageLimit).toBeUndefined();
+    for (const accepted of [false, true]) {
+      onSubmit.mockReturnValue(accepted);
+      actions.onUsageLimitResume(session.id);
+      // The owner's Resume is never marked as automatic.
+      expect(onSubmit).toHaveBeenLastCalledWith(session.id, RESUME_PROMPT);
+      expect(sessionsRef.current[0].usageLimit).toBe(session.usageLimit);
+    }
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();

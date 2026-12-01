@@ -30,8 +30,11 @@ vi.mock("../../../features/assistant/model/assistantClient", () => ({
 }));
 
 const direct = vi.hoisted(() => ({
-  goes: vi.fn(async () => false),
-  send: vi.fn(async (_message: { admit: () => void }) => "request"),
+  goes: vi.fn(async (_message: { occasion: string }) => false),
+  send: vi.fn(async (_message: { admit: () => void; occasion: string }) => ({
+    requestId: "request",
+    earlier: false,
+  })),
 }));
 vi.mock("../control/messageWithoutPane", () => ({
   goesWithoutPane: direct.goes,
@@ -457,7 +460,7 @@ describe("voice work for existing chats", () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     resetSessionsStore([session("chat")]);
     direct.goes.mockReset().mockResolvedValue(true);
-    direct.send.mockReset().mockResolvedValue("request");
+    direct.send.mockReset().mockResolvedValue({ requestId: "request", earlier: false });
     const onSubmit = vi.fn(async () => true);
     const projects = [{ path: "/project", name: "Project" }];
     let value!: ReturnType<typeof useVoiceAppBridge>;
@@ -496,12 +499,23 @@ describe("voice work for existing chats", () => {
       expect(await submitWork("chat", "Check the shop")).toBe(true);
     });
     expect(direct.send).toHaveBeenCalledTimes(2);
+    expect(direct.send.mock.calls[0]![0]).toMatchObject({ occasion: "voice:r1" });
     expect(onSubmit).not.toHaveBeenCalled();
     // The project is checked again up to the moment the message leaves.
     const { admit } = direct.send.mock.calls[0]![0];
     expect(admit).not.toThrow();
     projects.length = 0;
     expect(admit).toThrow("locked");
+  });
+
+  it("gives every spoken request its own occasion, also with the same text", async () => {
+    await bridge(async ({ onSubmit: submitWork }) => {
+      await submitWork("chat", "continue");
+      await submitWork("chat", "continue");
+    });
+    const occasions = direct.send.mock.calls.map(([message]) => message.occasion);
+    expect(new Set(occasions).size).toBe(2);
+    expect(direct.goes.mock.calls.map(([message]) => message.occasion)).toEqual(occasions);
   });
 
   it("keeps using the pane of an open chat", async () => {

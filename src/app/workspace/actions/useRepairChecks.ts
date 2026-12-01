@@ -150,7 +150,8 @@ export function useRepairChecks(deps: RepairChecksDeps): {
           const direct = await findStartedChat(chat, true);
           // An earlier attempt may still arrive, so this never falls back to the pane.
           if (!direct) throw new Error("The computer that runs this chat does not have it.");
-          const requestId = await sendWithoutPane({
+          // After an unknown outcome this only finds the earlier repair, if the Host has it.
+          const { requestId, earlier } = await sendWithoutPane({
             ...message,
             allows: (host) => !host.inboxAsk && !host.orchestrationLeadId,
           });
@@ -162,6 +163,12 @@ export function useRepairChecks(deps: RepairChecksDeps): {
             watchTurnEnd({ machineId, environmentId, commandId, onEnded });
             return true;
           });
+          if (earlier)
+            toast.show({
+              id: toastId,
+              tone: "info",
+              title: t("The earlier CI repair was already sent, so no new one was started."),
+            });
           await open();
           return;
         }
