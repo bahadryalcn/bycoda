@@ -1,4 +1,5 @@
-import { composeInboxMessage, type InboxComposerCard } from "../../inbox/public/inboxCard";
+import { composeInboxMessage } from "../../../shared/model/host-contracts/inbox-cards";
+import type { InboxComposerCard } from "../../inbox/public/inboxCard";
 import type { Block } from "./session";
 import { earlierContextText } from "./subagentRelayText";
 

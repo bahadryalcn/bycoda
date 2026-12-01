@@ -131,7 +131,9 @@ export function createSessionQueueService<
       if (action === "finish") await validateFinish();
       return ports.queues.serve(action, id, clientId, params, change);
     };
-    const result = await ports.transaction(work).catch((error: unknown) => {
+    const serving =
+      action === "get" && params.leaseAware === true ? work() : ports.transaction(work);
+    const result = await serving.catch((error: unknown) => {
       // The merge failed before anything was stored. Without a definite answer, the client
       // could only send the same change again.
       const failure = ports.queues.mergeFailure(error);
@@ -139,7 +141,7 @@ export function createSessionQueueService<
         ? refuseHost(failure.cause, "QUEUE_CHANGED", "conflict", failure.retryable)
         : error;
     });
-    // Even get can renew a legacy drain lease and grant attachment claims. No read cache/retry shim.
+    // A legacy get can still renew its lease. All reads recheck authority before exposing files.
     await assertDomainAuthority(context);
     await context.exposeAttachments(
       result.messages.flatMap((message) => message.attachments.map((file) => file.id)),

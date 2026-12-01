@@ -12,6 +12,8 @@ export type BrowserKey =
   | "opera"
   | "opera-gx"
   | "chromium"
+  | "helium"
+  | "zen"
   | "firefox";
 export type BrowserSource = {
   /** Stable handle the client sends back; never a path. */
@@ -249,6 +251,41 @@ const DEFINITIONS: Definition[] = [
     bundleIds: ["org.chromium.chromium"],
   },
   {
+    key: "helium",
+    name: "Helium",
+    family: "chromium",
+    places: {
+      win32: {
+        executables: [
+          ["LOCALAPPDATA", "imput/Helium/Application/chrome.exe"],
+          ["PROGRAMFILES", "imput/Helium/Application/chrome.exe"],
+          ["PROGRAMFILES(X86)", "imput/Helium/Application/chrome.exe"],
+        ],
+        data: [["LOCALAPPDATA", "imput/Helium/User Data"]],
+      },
+      darwin: mac("Helium.app/Contents/MacOS/Helium", "net.imput.helium"),
+      linux: { executables: [["PATH", "helium"]], data: [["CONFIG", "helium"]] },
+    },
+    bundleIds: ["net.imput.helium"],
+  },
+  {
+    key: "zen",
+    name: "Zen",
+    family: "firefox",
+    places: {
+      win32: { executables: [], data: [["APPDATA", "zen"]] },
+      darwin: mac("Zen.app/Contents/MacOS/zen", "zen"),
+      linux: {
+        executables: [],
+        data: [
+          ["CONFIG", "zen"],
+          ["HOME", ".zen"],
+        ],
+      },
+    },
+    bundleIds: ["app.zen-browser.zen"],
+  },
+  {
     key: "firefox",
     name: "Mozilla Firefox",
     family: "firefox",
@@ -281,8 +318,14 @@ const SAFE_DIRECTORY = /^(?!\.+$)[\w .-]{1,64}$/;
 /** Chromium `Local State` -> profile folders with their display names. */
 export function parseChromiumProfiles(json: string): { dir: string; name: string }[] {
   let cache: unknown;
+  let preferred = "Default";
   try {
-    cache = (JSON.parse(json) as { profile?: { info_cache?: unknown } }).profile?.info_cache;
+    const profile = (
+      JSON.parse(json) as { profile?: { info_cache?: unknown; last_used?: unknown } }
+    )?.profile;
+    cache = profile?.info_cache;
+    if (typeof profile?.last_used === "string" && SAFE_DIRECTORY.test(profile.last_used))
+      preferred = profile.last_used;
   } catch {
     return [];
   }
@@ -295,7 +338,7 @@ export function parseChromiumProfiles(json: string): { dir: string; name: string
     }))
     .sort(
       (left, right) =>
-        Number(right.dir === "Default") - Number(left.dir === "Default") ||
+        Number(right.dir === preferred) - Number(left.dir === preferred) ||
         left.dir.localeCompare(right.dir, "en", { numeric: true }),
     );
 }
@@ -344,6 +387,8 @@ export function parseUserChoiceProgId(output: string) {
 }
 
 export function browserForProgId(progId: string): BrowserKey | null {
+  if (/^HeliumHTM/i.test(progId)) return "helium";
+  if (/^Zen(?:URL|HTML)/i.test(progId)) return "zen";
   if (/^ChromeHTML/i.test(progId)) return "chrome";
   if (/^MSEdgeHTM/i.test(progId)) return "edge";
   if (/^BraveHTML/i.test(progId)) return "brave";
@@ -382,6 +427,8 @@ export function browserForBundleId(bundleId: string): BrowserKey | null {
 
 function browserForDesktopEntry(entry: string): BrowserKey | null {
   const name = entry.toLowerCase();
+  if (name.includes("helium")) return "helium";
+  if (/(^|[.-])zen(?:[.-]|$)/.test(name)) return "zen";
   if (name.includes("firefox")) return "firefox";
   if (name.includes("chromium")) return "chromium";
   if (name.includes("chrome")) return "chrome";

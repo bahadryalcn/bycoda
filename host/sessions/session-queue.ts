@@ -325,6 +325,9 @@ export class SessionQueues {
       after: unknown;
     },
   ): Promise<SharedQueue> {
+    if (action === "get" && params.leaseAware === true) {
+      return this.view(await this.get(id), true);
+    }
     return this.db.scope(async () => {
       await this.ready;
       const aware = params.leaseAware === true;
@@ -450,8 +453,8 @@ export class SessionQueues {
     });
   }
   async get(id: string): Promise<SharedQueue> {
-    return this.db.scope(async () => {
-      await this.ready;
+    await this.ready;
+    return this.db.readScope(async () => {
       const row = await this.db
         .prepare("SELECT payload FROM session_queues WHERE session_id=?")
         .get(id);

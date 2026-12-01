@@ -868,6 +868,16 @@ test("opens the browser and sends input directly from the preview", async ({ pag
       expect.objectContaining({ params: expect.objectContaining({ kind: "key", key: "Enter" }) }),
     ]),
   );
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  const preview = page.getByRole("img", { name: "Shared host browser", exact: true });
+  await preview.dispatchEvent("pointerdown", { button: 4, bubbles: true, cancelable: true });
+  await expect
+    .poll(async () =>
+      (await inputs())
+        .filter((call) => call.params.kind === "history")
+        .map((call) => call.params.direction),
+    )
+    .toEqual(["back", "forward"]);
   await expect(
     page.getByRole("button", { name: "Browser controls and setup", exact: true }),
   ).toHaveCount(0);
@@ -1206,7 +1216,7 @@ test("compact browser keeps preview and keyboard controls usable at all panel wi
   page.on("pageerror", (error) => errors.push(error.message));
   await page.emulateMedia({ reducedMotion: "reduce" });
   for (const theme of ["dark", "light"]) {
-    for (const width of [390, 768, 1024, 1440, 1920]) {
+    for (const width of [390, 800, 1280, 1440, 1920]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`${fixture}?detached=1`);
       await page.evaluate(

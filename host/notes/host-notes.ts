@@ -3,6 +3,7 @@ import { discardNoteImages } from "./note-assets";
 import { HostDomainRefusalError } from "../domains/context";
 import { invalidNote, noteIdentifier } from "./note-id";
 import { initializeNotesStore } from "./notes-schema";
+import { PROJECTLESS_SCOPE } from "../sessions/projectless-scope";
 
 export type HostNote = {
   id: string;
@@ -85,7 +86,7 @@ export class HostNotes {
     return this.settled();
   }
 
-  async list(sourceCwd?: string, sourceSessionId?: string, offset = 0) {
+  async list(sourceCwd?: string, sourceSessionId?: string, offset = 0, scope?: WorkVisibility) {
     if (sourceSessionId !== undefined) noteIdentifier(sourceSessionId);
     await this.ready;
     const clauses: string[] = [];
@@ -97,6 +98,36 @@ export class HostNotes {
     if (sourceSessionId !== undefined) {
       clauses.push("source_session_id=?");
       bindings.push(sourceSessionId);
+    }
+    if (scope) {
+      // Match the directory's Windows/UNC path folding before applying the page offset.
+      const slashes = "replace(source_cwd, char(92), '/')";
+      const normalized = `coalesce(nullif(rtrim(${slashes}, '/'), ''), '/')`;
+      const folder = `CASE WHEN ${slashes} GLOB '[A-Za-z]:/*' OR ${slashes} LIKE '//%'
+        THEN lower(${normalized}) ELSE ${normalized} END`;
+      const bare = "nullif(source_cwd, '') IS NULL";
+      const inFolder = `${folder} IN (SELECT value FROM json_each(?))`;
+      const linked =
+        "SELECT linked.project_id FROM sessions AS linked WHERE linked.id = notes.source_session_id";
+      // Mirrors `noteVisible` of the notes domain.
+      clauses.push(`CASE
+        WHEN nullif(source_session_id, '') IS NULL THEN ${bare} OR ${inFolder}
+        WHEN NOT EXISTS (${linked}) THEN NOT (${bare}) AND ${inFolder}
+        WHEN (${linked}) = ? THEN ${bare} OR ${inFolder} OR source_cwd = ?
+          OR source_cwd = (SELECT state.session_cwd FROM session_state AS state
+            WHERE state.id = notes.source_session_id)
+        ELSE (${bare} OR ${inFolder}) AND (${linked}) IN (SELECT value FROM json_each(?))
+      END`);
+      const folders = JSON.stringify([...scope.folders]);
+      bindings.push(
+        folders,
+        folders,
+        PROJECTLESS_SCOPE.id,
+        folders,
+        PROJECTLESS_SCOPE.cwd,
+        folders,
+        JSON.stringify([...scope.projectIds]),
+      );
     }
     const where = clauses.length ? ` WHERE ${clauses.join(" AND ")}` : "";
     const total = Number(
@@ -124,6 +155,37 @@ export class HostNotes {
     if (note && sourceCwd !== undefined && note.sourceCwd !== sourceCwd)
       throw invalidNote("Note belongs to another project.");
     return note;
+  }
+
+  /** The project of each chat that still exists, and a projectless chat's private folders. */
+  async sources(
+    ids: readonly string[],
+  ): Promise<Map<string, { projectId: string; folders?: string[] }>> {
+    await this.ready;
+    const found = new Map<string, { projectId: string; folders?: string[] }>();
+    if (!ids.length) return found;
+    const rows = await this.store.db
+      .prepare(
+        `SELECT sessions.id AS id, sessions.project_id AS project_id, state.session_cwd AS cwd
+         FROM sessions LEFT JOIN session_state AS state ON state.id = sessions.id
+         WHERE sessions.id IN (SELECT value FROM json_each(?))`,
+      )
+      .all(JSON.stringify(ids));
+    for (const row of rows)
+      found.set(String(row.id), {
+        projectId: String(row.project_id),
+        ...(row.project_id === PROJECTLESS_SCOPE.id
+          ? {
+              folders: [PROJECTLESS_SCOPE.cwd, ...(typeof row.cwd === "string" ? [row.cwd] : [])],
+            }
+          : {}),
+      });
+    // A chat whose first write is still pending has no row yet.
+    for (const id of ids) {
+      const pending = found.has(id) ? undefined : await this.store.sessionAuthority(id);
+      if (pending) found.set(id, { projectId: pending.projectId });
+    }
+    return found;
   }
 
   /** The note a message names by its slug. */
@@ -366,3 +428,4 @@ export class HostNotes {
     return result;
   }
 }
+import type { WorkVisibility } from "../domains/projects/work-visibility";

@@ -21,6 +21,7 @@ export type BrowserViewState = {
   width?: number;
   height?: number;
   viewport?: { width: number; height: number };
+  liveFps?: number;
   navigationId?: string;
   documentId?: string;
   frameSequence?: number;

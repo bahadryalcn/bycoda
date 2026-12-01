@@ -26,6 +26,11 @@ const viewChange =
 // restates the carried request, whatever else the owner said around it.
 const urgesCarried =
   /\b(?:onunla yap\w*|yapsana|yapsin|basla\w*|hangisi\w*|soyledigimi yap\w*|hangisini de yap\w*)\b/;
+// The whole utterance is a follow-up: handed over on its own it names no work at all.
+const bareFollowUp =
+  /^(?:(?:duydun mu beni|hadi|haydi|tamam|evet|peki|lutfen|artik|simdi|o zaman|ok|okay|yes|please|now|then|so) )*(?:(?:hangisini (?:de )?\w+ )?onunla yap\w*|(?:hangisini (?:de )?yapabil\w+|soyledigimi|sunu|bunu|onu) yap(?:sana)?|hangisi(?:ni)? (?:olursa(?: olsun)?|istersen)(?: yap)?|yapsana|yapsin|basla|baslat|basla(?:sana|yin|yalim)|ve (?:bunu |onu |sunu )?ekle|(?:bunu |onu )?koru(?:yun)?|do (?:it|that|this|that one|this one)(?: with (?:it|that|that one|this one))?|do whichever(?: one)? you can|go ahead|start|get started|begin|(?:and )?add(?: it| that)?|also check(?: it| that)?|(?:keep|preserve|retain)(?: it| that)?)(?: (?:hadi|artik|simdi|lutfen|please|now|then))*$/;
+const isBareFollowUp = (speech: string) =>
+  bareFollowUp.test(speech.match(/[\p{L}\p{N}]+/gu)?.join(" ") ?? "");
 const declined =
   /\b(?:hayir|vazgec\w*|iptal\w*|bosver|gerek yok|istemiyorum|durdur\w*|no|nope|cancel\w*|never ?mind|forget it|stop)\b/;
 
@@ -321,16 +326,21 @@ export function voiceWorkRefusal(
   // an utterance that asked for it.
   if (continues && (amendWork.test(speech) || !tracked || trackedHandoff.test(carried)))
     return undefined;
-  if (intent === "ambiguous" && speech.trim() && !tracked) {
+  const bare = !carried && intent === "ambiguous" && isBareFollowUp(speech);
+  const typed = tool !== "submit_work" && handoffText(tool, action, input) === undefined;
+  const missing = bare && (!typed || urgesCarried.test(speech) || amendWork.test(speech));
+  if (intent === "ambiguous" && speech.trim() && !tracked && !missing) {
     // Unrecognized phrasing can use existing typed operation admission. A free-text
     // handoff may carry the owner's words, but cannot expand them without review.
-    const brief = handoffText(tool, action, input);
-    if ((tool !== "submit_work" && brief === undefined) || sameSpokenContent(utterance, brief))
-      return undefined;
+    if (typed || sameSpokenContent(utterance, handoffText(tool, action, input))) return undefined;
   }
-  const details =
-    intent === "ambiguous" && tool === "give_jobs" ? ambiguousJobDetails : refusalDetails[intent];
-  return refused(ambiguousReason(speech, intent, carried), { intent, ...details });
+  const reason = bare ? "no-carried-request" : ambiguousReason(speech, intent, carried);
+  const details = bare
+    ? missingRequestDetails
+    : intent === "ambiguous" && tool === "give_jobs"
+      ? ambiguousJobDetails
+      : refusalDetails[intent];
+  return refused(reason, { intent, ...details });
 }
 
 /**
@@ -390,4 +400,9 @@ const ambiguousJobDetails = {
   error:
     "The latest accepted request does not ask for tracked, followed-up, background or scheduled work. No job was saved.",
   next: "For an ordinary build or fix, call app_tool_call with family workspace and workspace.sessions.create in the matching project, with the owner's own words as prompt and submit true. Use give_jobs only when the owner explicitly asks for tracked, followed-up, background or scheduled work. If it is unclear whether they want a change at all, ask one short question.",
+};
+
+const missingRequestDetails = {
+  error: "The previous work request is unavailable. No work was submitted.",
+  next: "Ask the owner to restate what they want done. Wait for their answer before calling a tool that changes anything.",
 };

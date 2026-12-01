@@ -12,12 +12,6 @@ import type { HostStore } from "../store";
 export type ProviderDefaultsStore = Pick<HostStore, "ready" | "db" | "transaction">;
 const KEY = "providerDefaults";
 
-async function prepare(store: ProviderDefaultsStore) {
-  await store.db.exec(
-    "CREATE TABLE IF NOT EXISTS host_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
-  );
-}
-
 async function read(store: ProviderDefaultsStore): Promise<ProviderDefaultsState> {
   const row = await store.db.prepare("SELECT value FROM host_settings WHERE key=?").get(KEY);
   const empty = () => ({ version: 0, document: structuredClone(EMPTY_MACHINE_PROVIDER_DEFAULTS) });
@@ -37,10 +31,7 @@ export async function readProviderDefaults(
   store: ProviderDefaultsStore,
 ): Promise<ProviderDefaultsState> {
   await store.ready;
-  return store.db.scope(async () => {
-    await prepare(store);
-    return read(store);
-  });
+  return store.db.readScope(() => read(store));
 }
 
 export async function saveProviderDefaults(
@@ -52,7 +43,6 @@ export async function saveProviderDefaults(
 ): Promise<ProviderDefaultsState> {
   await store.ready;
   return store.transaction(async () => {
-    await prepare(store);
     const old = await read(store);
     if (old.version !== expectedVersion)
       throw Object.assign(

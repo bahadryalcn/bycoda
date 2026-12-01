@@ -60,6 +60,17 @@ it("keeps signed-in cookies first within the cookie limit", () => {
   expect(state.cookies.slice(0, 20).every(({ secure }) => secure)).toBe(true);
 });
 
+it("keeps the same cookie name in distinct partitions", () => {
+  const state = limitImportedState(
+    { cookies: [cookie(), cookie({ partitionKey: "https://site.example" })] },
+    NOW,
+  );
+  expect(state.cookies.map(({ partitionKey }) => partitionKey)).toEqual([
+    undefined,
+    "https://site.example",
+  ]);
+});
+
 it("limits origins and rejects non-origin entries", () => {
   const origins = [
     { origin: "https://a.example/path", localStorage: [{ name: "k", value: "v" }] },
@@ -126,13 +137,17 @@ it("reads Firefox cookies from a copy and skips container cookies", async () => 
   }
 });
 
-async function chromiumProfile(encryptedPrefix: string) {
+async function chromiumProfile(encryptedPrefix: string, expiresUtc = 0) {
   const root = await profileRoot();
   await writeFile(join(root, "Local State"), "{}");
   await mkdir(join(root, "Default", "Network"), { recursive: true });
   const db = new DatabaseSync(join(root, "Default", "Network", "Cookies"));
-  db.exec("CREATE TABLE cookies (name TEXT, encrypted_value BLOB)");
-  db.prepare("INSERT INTO cookies VALUES (?, ?)").run("a", Buffer.from(`${encryptedPrefix}xxxx`));
+  db.exec("CREATE TABLE cookies (name TEXT, encrypted_value BLOB, expires_utc INTEGER)");
+  db.prepare("INSERT INTO cookies VALUES (?, ?, ?)").run(
+    "a",
+    Buffer.from(`${encryptedPrefix}xxxx`),
+    expiresUtc,
+  );
   db.close();
   return root;
 }
@@ -175,8 +190,19 @@ it("launches the browser on a temporary copy and removes the copy", async () => 
   }
 });
 
-it("explains app-bound cookies that decrypt to nothing", async () => {
+it("reports app-bound cookies before opening a copy that would omit them", async () => {
   const root = await chromiumProfile("v20");
+  const load = launcher(async () => ({ cookies: [cookie()] }));
+  try {
+    await expect(importBrowserState(chromiumSource(root), load, NOW)).rejects.toThrow("app-bound");
+    expect(load).not.toHaveBeenCalled();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("reports when a browser returned no transferable cookies", async () => {
+  const root = await chromiumProfile("v10");
   try {
     await expect(
       importBrowserState(
@@ -184,7 +210,22 @@ it("explains app-bound cookies that decrypt to nothing", async () => {
         launcher(async () => ({ cookies: [] })),
         NOW,
       ),
-    ).rejects.toThrow("app-bound");
+    ).rejects.toThrow("no transferable cookies");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("does not block transferable cookies because of an expired protected cookie", async () => {
+  const root = await chromiumProfile("v20", (NOW + 11_644_473_599) * 1_000_000);
+  try {
+    await expect(
+      importBrowserState(
+        chromiumSource(root),
+        launcher(async () => ({ cookies: [cookie()] })),
+        NOW,
+      ),
+    ).resolves.toMatchObject({ cookies: [cookie()] });
   } finally {
     await rm(root, { recursive: true, force: true });
   }

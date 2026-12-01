@@ -9,6 +9,7 @@ import { Sidebar } from "../../../src/app/shell/Sidebar";
 import { setWorktreeFocus } from "../../../src/features/source-control/model/worktreeFocus";
 import { remoteMachineFor } from "../../../src/features/connections/model/connections";
 import { rememberRemoteProject } from "../../../src/features/connections/model/remoteProjects";
+import { projectlessMachineProject } from "../../../src/features/connections/model/sessionMachineTarget";
 import { saveSessionFolders } from "../../../src/features/sessions/model/sessionFolders";
 import { setSessionLifecycleList } from "../../../src/features/sessions/model/sessionLifecycleClient";
 import type { SessionSummary } from "../../../src/features/sessions/data/sessionStore";
@@ -37,7 +38,11 @@ import "./session-row-layout.css";
 // Isolated browser-local history and preferences. No native writes or provider calls.
 const params = new URLSearchParams(location.search);
 if (params.has("wide-workspace")) saveSessionSidebarWidth(510);
-if (params.has("remote-settle") || params.has("local-bulk-settle")) {
+if (
+  params.has("remote-settle") ||
+  params.has("local-bulk-settle") ||
+  params.has("projectless-remote")
+) {
   mockWindows("main");
   const local = params.has("local-bulk-settle");
   const machineId = local ? "fixture-local-host" : "office";
@@ -166,6 +171,9 @@ const cwd = params.has("remote-header")
     }).key
   : "/fixture/bycoda";
 const now = Date.now();
+const projectlessOffice = params.has("projectless-remote")
+  ? projectlessMachineProject("fixture-office")
+  : undefined;
 if (params.has("virtual-folders")) {
   saveSessionFolders(cwd, [
     { id: "first", name: "First folder", sessionIds: ["virtual-0"], collapsed: false },
@@ -223,7 +231,7 @@ const initial: SessionSummary[] = [
     cwd,
     harness: "claude",
     model: "claude-sonnet-4-5",
-    title: "Design System Clarity Review",
+    title: "codex · Design System Clarity Review",
     interrupted: true,
     // The repository matches the project, so rows show the branch without a repeated prefix.
     repo: "bycoda",
@@ -474,6 +482,25 @@ function Fixture() {
           }}
           onCloseLastSessions={() => setLastSessionsOpen(false)}
           onSelectListedSession={selectListedSession}
+          onSelectRemoteSession={projectlessOffice ? (_, id) => setSelected(id) : undefined}
+          lastSessionsRemoteRows={
+            projectlessOffice
+              ? [
+                  {
+                    project: projectlessOffice.key,
+                    session: {
+                      id: "office-scratch",
+                      projectId: projectlessOffice.projectId,
+                      revision: 1,
+                      status: "idle",
+                      harness: "codex",
+                      title: "Remote scratch conversation",
+                      updatedAt: now,
+                    },
+                  },
+                ]
+              : undefined
+          }
           onNewListedSession={(path) => {
             if (params.has("create-error")) throw new Error("This project is no longer available.");
             setCreatedProject(path);

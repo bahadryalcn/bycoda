@@ -3636,6 +3636,87 @@ describe("a built-in advisor on a chat that changes account", () => {
       ),
     );
 
+  it("uses the selected account's Host defaults when switching an existing chat to Codex", async () => {
+    claudeChat(advisorOn("acct-a"));
+    hostDefaults = async () => ({
+      ...structuredClone(EMPTY_MACHINE_PROVIDER_DEFAULTS),
+      global: { codex: { effort: "low" } },
+      accounts: { codex: { default: { effort: "high" } } },
+      projects: { "/home/me/repo": { defaults: { codex: { runtimeMode: "full-access" } } } },
+    });
+    await renderRemoteProbe();
+    await act(async () => remoteOverrides.onModelChange!("shell", "codex", gpt.id, "default"));
+    await vi.waitFor(() =>
+      expect(commands.at(-1)).toMatchObject({
+        type: "configure",
+        harness: "codex",
+        model: gpt.id,
+        modelSettings: { reasoningEffort: "high" },
+        runtimeMode: "full-access",
+      }),
+    );
+  });
+
+  it("sends the latest settings once after the new provider's defaults arrive", async () => {
+    claudeChat(advisorOn("acct-a"));
+    let answer!: (document: MachineProviderDefaults) => void;
+    hostDefaults = () => new Promise((resolve) => (answer = resolve));
+    await renderRemoteProbe();
+    await switchTo("codex");
+    expect(commands).toHaveLength(0);
+    await act(async () => {
+      remoteOverrides.onRuntimeModeChange!("shell", "supervised");
+    });
+    await act(async () => {
+      remoteOverrides.onModelSettingsChange!(
+        "shell",
+        { reasoningEffort: "low" },
+        "reasoningEffort",
+      );
+    });
+    await act(async () =>
+      answer({
+        ...structuredClone(EMPTY_MACHINE_PROVIDER_DEFAULTS),
+        global: { codex: { effort: "high", runtimeMode: "full-access" } },
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(commands.at(-1)).toMatchObject({
+        type: "configure",
+        harness: "codex",
+        modelSettings: { reasoningEffort: "low" },
+        runtimeMode: "supervised",
+      }),
+    );
+    await settle();
+    expect(commands.filter(({ type }) => type === "configure")).toHaveLength(1);
+  });
+
+  it("keeps the provider choice unsent after a defaults error and retries on a new pick", async () => {
+    claudeChat(advisorOn("acct-a"));
+    const read = vi
+      .fn<() => Promise<MachineProviderDefaults>>()
+      .mockRejectedValueOnce(new Error("Defaults unavailable"))
+      .mockResolvedValue({
+        ...structuredClone(EMPTY_MACHINE_PROVIDER_DEFAULTS),
+        global: { codex: { effort: "high" } },
+      });
+    hostDefaults = read;
+    await renderRemoteProbe();
+    await switchTo("codex");
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(commands).toHaveLength(0);
+    await switchTo("codex");
+    await vi.waitFor(() =>
+      expect(commands.at(-1)).toMatchObject({
+        type: "configure",
+        harness: "codex",
+        modelSettings: { reasoningEffort: "high" },
+      }),
+    );
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps its saved reference when the account is selected", async () => {
     claudeChat(advisorOn("acct-a"));
     await renderRemoteProbe();
@@ -3743,10 +3824,23 @@ describe("a built-in advisor on a chat that changes account", () => {
     await act(async () =>
       answer({
         ...structuredClone(EMPTY_MACHINE_PROVIDER_DEFAULTS),
-        projects: { "/home/me/repo": { accounts: { claude: "acct-b" } } },
+        projects: {
+          "/home/me/repo": {
+            accounts: { claude: "acct-b" },
+            defaults: { codex: { effort: "high", runtimeMode: "full-access" } },
+          },
+        },
       }),
     );
-    await vi.waitFor(() => expect(commands[0]).toMatchObject({ type: "create", harness: "codex" }));
+    await vi.waitFor(() =>
+      expect(commands[0]).toMatchObject({
+        type: "create",
+        harness: "codex",
+        model: gpt.id,
+        modelSettings: { reasoningEffort: "high" },
+        runtimeMode: "full-access",
+      }),
+    );
     const { modelSettings } = commands[0] as { modelSettings?: Record<string, string> };
     expect(JSON.parse(modelSettings!.crossAdvisor!)).toEqual(JSON.parse(advisorOn("acct-b")));
   });

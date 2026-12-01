@@ -187,6 +187,53 @@ describe("refusal diagnostics", () => {
       reason: "no-carried-request",
     });
   });
+
+  it("asks for the missing request instead of trying a second mutation tool", () => {
+    const speech = "Hangisini yapabiliyorsan onunla yap";
+    const job = voiceWorkRefusal(speech, "give_jobs");
+    const session = createSession(speech, "Create a game.");
+    expect(job).toMatchObject({
+      reason: "no-carried-request",
+      next: expect.stringContaining("restate"),
+    });
+    expect(job?.next).toBe(session?.next);
+    expect(createSession(speech, speech)).toMatchObject({ reason: "no-carried-request" });
+  });
+
+  it.each([
+    "Discord botunu başlat",
+    "Sunucuyu başlat",
+    "Testleri çalıştırmaya başla",
+    "Keep the dev server running",
+    "Also check the logs for errors",
+  ])("hands over the complete request %j in the owner's words", (speech) => {
+    expect(createSession(speech, speech)).toBeUndefined();
+    expect(voiceWorkRefusal(speech, "submit_work", undefined, undefined, speech)).toBeUndefined();
+  });
+
+  it.each([
+    "Onunla yap.",
+    "Hangisini de yapabiliyorsan onunla yap",
+    "Başla",
+    "Hadi başla artık",
+    "Yapsana!",
+    "Ve ekle",
+    "Start",
+    "Do it",
+    "Okay, do it with that one",
+    "Do whichever you can",
+    "And add",
+    "Also check",
+    "Keep it",
+  ])("does not hand over the bare follow-up %j", (speech) => {
+    expect(createSession(speech, speech)).toMatchObject({ reason: "no-carried-request" });
+  });
+
+  it("leaves a typed operation to a short English confirmation", () => {
+    expect(
+      voiceWorkRefusal("Do it", "app_tool_call", "git.push", undefined, {}, "workspace"),
+    ).toBeUndefined();
+  });
   it("reports a target mismatch and bounds heard", () => {
     expect(
       voiceWorkRefusal("Sadece token kullanımını göster", "submit_work", undefined, pacMan, "x"),

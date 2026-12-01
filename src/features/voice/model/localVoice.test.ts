@@ -120,6 +120,40 @@ function callbacks() {
   };
 }
 
+it("ignores an in-flight heartbeat failure after the owner closes the call", async () => {
+  vi.useFakeTimers();
+  setup();
+  const beat = Promise.withResolvers<{ ready: boolean }>();
+  backend.keepAlive.mockReturnValueOnce(beat.promise);
+  const cb = callbacks();
+  const voice = new LocalVoice(cb, "tr");
+  await voice.connect();
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(backend.keepAlive).toHaveBeenCalledOnce();
+  voice.close();
+  beat.reject(new Error("Voice connection expired."));
+  await Promise.resolve();
+  expect(cb.error).not.toHaveBeenCalled();
+});
+
+it("does not send a final transcription after disconnect while it waits for a preview", async () => {
+  setup();
+  const preview = Promise.withResolvers<{ text: string; language: string; inferenceMs: number }>();
+  backend.transcribe.mockReturnValueOnce(preview.promise);
+  const voice = new LocalVoice({ ...callbacks(), partial: vi.fn() }, "tr");
+  await voice.connect();
+  const push = (frame: Int16Array) => nodes[0].port.onmessage({ data: frame.buffer });
+  for (const samples of [18, 6]) {
+    for (let index = 0; index < samples; index++) push(voicedFrame());
+    for (let index = 0; index < 20; index++) push(new Int16Array(1024));
+  }
+  expect(backend.transcribe).toHaveBeenCalledTimes(2);
+  voice.close();
+  preview.resolve({ text: "done", language: "en", inferenceMs: 1 });
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  expect(backend.transcribe).toHaveBeenCalledTimes(2);
+});
+
 it("retirement waits actual local backend lease release", async () => {
   setup();
   const voice = new LocalVoice(callbacks(), "tr");

@@ -228,11 +228,13 @@ export class LocalVoice {
       await this.applyMicrophone();
       if (this.closed) return;
       this.heartbeat = setInterval(() => {
-        if (this.info && !this.closed)
-          void localVoiceBackend.keepAlive(this.info.lease).catch(() => {
-            this.close();
-            this.callbacks.error("Local voice disconnected. Start voice again.", true);
-          });
+        const info = this.info;
+        if (!info || this.closed) return;
+        void localVoiceBackend.keepAlive(info.lease).catch(() => {
+          if (this.closed || this.info !== info) return;
+          this.close();
+          this.callbacks.error("Local voice disconnected. Start voice again.", true);
+        });
       }, 30_000);
       this.callbacks.state("listening");
       return this.info;
@@ -362,6 +364,7 @@ export class LocalVoice {
     try {
       // The Host accepts two recognitions at a time, so a third waits for the preview.
       if (this.requests > 1 && this.previewing) await this.previewing;
+      if (this.closed || epoch <= this.acceptedSpeechEpoch) return;
       const result = await localVoiceBackend.transcribe(
         this.info.lease,
         pcmBase64(resamplePcm(audio, this.audio!.sampleRate)),

@@ -1691,7 +1691,7 @@ it("applies the saved viewport after claiming an explicit initial open", async (
   localStorage.removeItem("bycoda.toolPreferences.browserViewport.v1");
 });
 
-it("keeps the mounted browser viewport default when settings change before opening", async () => {
+it("applies the latest viewport default when settings change before opening", async () => {
   const key = "bycoda.toolPreferences.browserViewport.v1";
   localStorage.setItem(key, JSON.stringify("phone"));
   vi.mocked(hostFeatureRequest).mockImplementation(async (_cwd, _capability, method) => ({
@@ -1709,7 +1709,7 @@ it("keeps the mounted browser viewport default when settings change before openi
         }),
       ),
     );
-    localStorage.setItem(key, JSON.stringify("tablet"));
+    localStorage.setItem(key, JSON.stringify("full-hd"));
     await act(async () =>
       root.render(
         createElement(BrowserPanel, {
@@ -1722,7 +1722,7 @@ it("keeps the mounted browser viewport default when settings change before openi
     const resize = vi
       .mocked(hostFeatureRequest)
       .mock.calls.find((call) => call[2] === "browser.resize");
-    expect(resize?.[3]).toMatchObject({ width: 390, height: 844 });
+    expect(resize?.[3]).toMatchObject({ width: 1920, height: 1080 });
   } finally {
     localStorage.removeItem(key);
   }

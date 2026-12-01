@@ -25,6 +25,7 @@ export function widgetPushPayload(sessions: readonly HostSessionSummary[], now: 
           : s.status === "running"
             ? "running"
             : "done",
+      ...(s.needsInput && s.inputKind ? { inputKind: s.inputKind } : {}),
       status: s.status,
       updatedAt: s.updatedAt,
     }))

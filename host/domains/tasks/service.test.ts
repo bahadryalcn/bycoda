@@ -12,7 +12,7 @@ const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
-async function fixture() {
+async function fixture(visibility?: Parameters<typeof createHostTasksService>[0]["visibility"]) {
   const helpers = vi.fn(async (_taskId: string | undefined, _failedOnly: boolean) => []);
   const root = await mkdtemp(join(tmpdir(), "bycoda-tasks-domain-"));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
@@ -37,6 +37,7 @@ async function fixture() {
   const project = await store.addProject(root, "Fixture");
   const context = { authorized: vi.fn(async () => true) };
   const service = createHostTasksService({
+    visibility,
     project: (id) => store.project(id),
     withAuthorization: (authorized, work) => store.db.withAuthorization(authorized, work),
     tasks,
@@ -76,6 +77,24 @@ it("delegates real task persistence and coherent snapshot/events without startin
   await expect(f.service.events({ after: events.cursor + 100 }, f.context)).rejects.toThrow(
     "ahead",
   );
+  expect(f.send).not.toHaveBeenCalled();
+});
+it("filters locked task rows and events and rejects writes by ID", async () => {
+  const projectIds = new Set<string>();
+  const f = await fixture(async () => ({ projectIds, folders: new Set() }));
+  projectIds.add(f.input.projectId);
+  const saved = await f.service.save({ task: f.input }, f.context);
+  projectIds.clear();
+  expect(await f.service.list({}, f.context)).toEqual([]);
+  expect((await f.service.snapshotWithCursor({}, f.context)).tasks).toEqual([]);
+  expect((await f.service.events({ after: 0 }, f.context)).events).toEqual([]);
+  await expect(f.service.start({ taskId: saved.id }, f.context)).rejects.toMatchObject({
+    delivery: "not-sent",
+  });
+  await expect(
+    f.service.delete({ taskId: saved.id }, f.context, { legacy: true }),
+  ).rejects.toMatchObject({ delivery: "not-sent" });
+  expect(await f.tasks.get(saved.id)).toEqual(saved);
   expect(f.send).not.toHaveBeenCalled();
 });
 it("revoked queued authorization cannot reach actual task persistence", async () => {

@@ -418,13 +418,13 @@ export class LocalVoiceService {
   }
 
   release(lease: unknown) {
-    const known = typeof lease === "string" && this.leases.has(lease);
-    const dictation = typeof lease === "string" && this.dictation.delete(lease);
-    if (typeof lease === "string") this.speech.release(lease);
-    if (typeof lease === "string") this.leases.delete(lease);
+    // A release from an earlier connection has no authority over a replacement worker.
+    if (typeof lease !== "string" || !this.leases.delete(lease)) return { released: true };
+    const dictation = this.dictation.delete(lease);
+    this.speech.release(lease);
     if (this.leases.size || this.warm) return { released: true };
     // Ending dictation keeps a loaded recognizer briefly; the companion unloads.
-    if (known && dictation && this.child && !this.requests.size) this.keepWarm();
+    if (dictation && this.child && !this.requests.size) this.keepWarm();
     else this.close();
     return { released: true };
   }

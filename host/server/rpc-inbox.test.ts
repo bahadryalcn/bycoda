@@ -8,7 +8,7 @@ afterEach(() => {
 
 type InboxResult = { items: { id: string }[]; unavailableProjectIds?: string[] };
 
-function inboxHost(list?: (projectId: string) => Promise<unknown>) {
+function inboxHost(list?: (projectId: string) => Promise<unknown>, visibleIds?: Set<string>) {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -29,7 +29,13 @@ function inboxHost(list?: (projectId: string) => Promise<unknown>) {
     changeVersion: 0,
     projectRegistryVersion: 0,
     db: { dataMutationVersion: 0 },
-    projects: vi.fn(async () => [{ id: "a" }, { id: "b" }]),
+    projects: vi.fn(async () => [
+      { id: "a", cwd: "/a" },
+      { id: "b", cwd: "/b" },
+    ]),
+    deviceAuthorityByHash: vi.fn(async () =>
+      visibleIds ? { kind: "phone" } : { kind: "desktop" },
+    ),
     project: vi.fn(async (id: string) => {
       if (id === "gone") throw new Error("Project not found.");
       return { id };
@@ -38,6 +44,15 @@ function inboxHost(list?: (projectId: string) => Promise<unknown>) {
   };
   const dependencies = {
     engine: { store },
+    desktop: {
+      live: {
+        groupLock: { access: vi.fn() },
+        projectDirectory: (projects: { id: string; cwd: string }[]) => ({
+          privacyReady: true,
+          projects: projects.filter(({ id }) => visibleIds?.has(id)),
+        }),
+      },
+    },
     projectSessionList,
     tasks: { list: vi.fn(async () => []) },
     epics: { list: vi.fn(async () => []) },
@@ -49,6 +64,7 @@ function inboxHost(list?: (projectId: string) => Promise<unknown>) {
       input: { method: "inbox.list" },
       params: projectId === undefined ? {} : { projectId },
       token,
+      domainContext: { principalId: token, authorized: () => store.authenticated(token) },
       result: undefined,
     } as unknown as OwnerRpcRequest;
     await handleInboxRpc(dependencies, request);
@@ -56,6 +72,21 @@ function inboxHost(list?: (projectId: string) => Promise<unknown>) {
   };
   return { call, release, projectSessionList, store, dependencies };
 }
+
+it("reapplies phone group visibility to an already cached inbox", async () => {
+  const visible = new Set(["a"]);
+  const host = inboxHost(
+    async (projectId) => ({
+      list: [{ id: `${projectId}-session`, projectId, needsInput: true, title: "", updatedAt: 1 }],
+    }),
+    visible,
+  );
+  expect((await host.call("phone")).items.map(({ id }) => id)).toEqual(["session:a-session"]);
+  visible.clear();
+  expect((await host.call("phone")).items).toEqual([]);
+  expect(host.projectSessionList).toHaveBeenCalledTimes(2);
+  await expect(host.call("phone", "a")).rejects.toMatchObject({ delivery: "not-sent" });
+});
 
 it("shares one read between concurrent inbox lists and checks each caller's authority", async () => {
   const host = inboxHost();

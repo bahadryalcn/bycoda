@@ -19,7 +19,8 @@ export class LocalPreview {
   private heartbeat?: ReturnType<typeof setInterval>;
   private retry?: ReturnType<typeof setTimeout>;
   private closed = false;
-  private busy = false;
+  /** The recognition in progress; it settles without an error. */
+  running?: Promise<void>;
   /** Length of the current speech (samples) when it was last recognized. */
   private previewed = 0;
   /** Changes with each utterance, so late words cannot appear in the next one. */
@@ -59,15 +60,14 @@ export class LocalPreview {
     show: (text: string) => void,
   ) {
     const { lease, turn } = this;
-    if (!lease || this.busy) return;
+    if (!lease || this.running) return;
     // Long speech is recognized less often, because each preview covers all of it.
     const step = Math.max(rate * PREVIEW_SECONDS, this.previewed * 0.1);
     const audio = speech(this.previewed + step);
     if (!audio) return;
     this.previewed = audio.length;
-    this.busy = true;
     const hint = this.language && /^[a-z]{2}$/.test(this.language) ? this.language : undefined;
-    localVoiceBackend
+    this.running = localVoiceBackend
       .transcribe(lease, pcmBase64(resamplePcm(audio, rate)), hint)
       .then(
         (result) => {
@@ -78,7 +78,7 @@ export class LocalPreview {
         () => {},
       )
       .finally(() => {
-        this.busy = false;
+        this.running = undefined;
       });
   }
 

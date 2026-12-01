@@ -433,6 +433,17 @@
                     "type": "object"
                   },
                   "canvas": { "enum": ["pure", "tinted"], "type": "string" },
+                  "chat": {
+                    "additionalProperties": {
+                      "anyOf": [
+                        { "maxLength": 100, "type": "string" },
+                        { "type": "number" },
+                        { "type": "boolean" }
+                      ]
+                    },
+                    "propertyNames": { "maxLength": 40, "type": "string" },
+                    "type": "object"
+                  },
                   "codeFont": { "maxLength": 60, "minLength": 1, "type": "string" },
                   "codeTheme": { "enum": ["github", "dracula"], "type": "string" },
                   "darkLightness": { "maximum": 30, "minimum": 0, "type": "number" },
@@ -530,6 +541,17 @@
                   "type": "object"
                 },
                 "canvas": { "enum": ["pure", "tinted"], "type": "string" },
+                "chat": {
+                  "additionalProperties": {
+                    "anyOf": [
+                      { "maxLength": 100, "type": "string" },
+                      { "type": "number" },
+                      { "type": "boolean" }
+                    ]
+                  },
+                  "propertyNames": { "maxLength": 40, "type": "string" },
+                  "type": "object"
+                },
                 "codeFont": { "maxLength": 60, "minLength": 1, "type": "string" },
                 "codeTheme": { "enum": ["github", "dracula"], "type": "string" },
                 "darkLightness": { "maximum": 30, "minimum": 0, "type": "number" },
@@ -102483,5 +102505,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "1a207cecd602df2a32aa8cb6c98484b660971e654980393749fd3c42adf91bc5"
+  "schemaHash": "e94551283fc4972faedbec189f518c91f516de7f4285563aab98fcc9d1b130dc"
 }

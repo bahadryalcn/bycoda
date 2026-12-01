@@ -427,6 +427,29 @@ it("honors the configured idle timeout, including immediate unload", async () =>
   }
 });
 
+it("ignores a stale release while the replacement recognizer is starting", async () => {
+  const service = new LocalVoiceService();
+  const ready = Promise.withResolvers<{ model: string; device: string; turn: boolean }>();
+  const kill = vi.fn();
+  const internals = service as unknown as {
+    ensureWorker: () => typeof ready.promise;
+    child?: unknown;
+  };
+  vi.spyOn(internals, "ensureWorker").mockImplementation(() => {
+    internals.child = { kill };
+    return ready.promise;
+  });
+  try {
+    const start = service.start(undefined, true);
+    service.release("lease-from-the-previous-host");
+    ready.resolve({ model: "small", device: "cpu", turn: false });
+    await expect(start).resolves.toMatchObject({ model: "small" });
+    expect(kill).not.toHaveBeenCalled();
+  } finally {
+    service.close();
+  }
+});
+
 it("unloads at once when the voice companion releases the last connection", async () => {
   const service = new LocalVoiceService();
   const inspect = vi

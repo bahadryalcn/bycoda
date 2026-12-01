@@ -1,8 +1,18 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { PassThrough, Writable } from "node:stream";
 import type { GuardianProviderChild } from "./providers/provider-child";
+
+/** Unblock the JS guard's watchdog read after it observes its own provider exit. */
+export function releaseGuardWatchdogOnExit(guard: ChildProcess): void {
+  guard.on("message", (message: unknown) => {
+    if (!message || typeof message !== "object" || !("type" in message)) return;
+    if (message.type !== "child-exited") return;
+    const watchdog = guard.stdio[3];
+    if (watchdog && "end" in watchdog) watchdog.end();
+  });
+}
 
 const MAX_FRAME_BYTES = 1024 * 1024;
 const MAX_DATA_BYTES = 64 * 1024;

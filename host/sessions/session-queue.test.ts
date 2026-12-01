@@ -1,5 +1,5 @@
 import { StoreDatabase } from "../store-db";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import {
   CLAIM_GRACE_MS,
   QUEUE_RENEW_AFTER_MS,
@@ -22,6 +22,20 @@ function setup() {
 }
 afterEach(async () => {
   for (const db of databases.splice(0)) await db.close();
+});
+
+it("reads the queue on the reader path for lease-aware clients", async () => {
+  const { db, queues } = setup();
+  await queues.ready;
+  const readScope = vi.spyOn(db, "readScope");
+  await expect(
+    queues.serve("get", "chat", "desktop:one", { leaseAware: true }),
+  ).resolves.toMatchObject({
+    messages: [],
+    revision: 0,
+    hostTime: expect.any(Number),
+  });
+  expect(readScope).toHaveBeenCalledOnce();
 });
 
 it("admits only the exact claimed row when handing a desktop send to its Host", async () => {

@@ -45,13 +45,14 @@ async function setup(provider: Partial<HostProvider> = {}, terminals?: HostTermi
     },
   });
   const project = await engine.openProject(directory);
+  const desktop = new DesktopSessions();
   const server = await createHostServer(
     engine,
     [],
     undefined,
     undefined,
     undefined,
-    new DesktopSessions(),
+    desktop,
     undefined,
     undefined,
     undefined,
@@ -62,10 +63,10 @@ async function setup(provider: Partial<HostProvider> = {}, terminals?: HostTermi
   const port = (server.address() as AddressInfo).port;
   const device = await store.issueDevice("Fixture");
   const clients: WebSocket[] = [];
-  const http = async (method: string, params = {}) => {
+  const http = async (method: string, params = {}, token = device.token) => {
     const response = await fetch(`http://127.0.0.1:${port}/rpc`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${device.token}` },
+      headers: { Authorization: `Bearer ${token}` },
       body: JSON.stringify({ version: 1, environmentId: store.environmentId, method, params }),
     });
     expect(response.status).toBe(200);
@@ -103,12 +104,12 @@ async function setup(provider: Partial<HostProvider> = {}, terminals?: HostTermi
     socket.send(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
     return await result;
   };
-  const ready = async (token = device.token) => {
+  const ready = async (token = device.token, clientKind: "desktop" | "mobile" = "desktop") => {
     const socket = await connect(token);
     const result = await rpc(socket, "connection.hello", {
       environmentId: store.environmentId,
       clientId: "fixture",
-      clientKind: "desktop",
+      clientKind,
       supportedWireVersions: [2],
       supportedSchemaVersions: [1],
     });
@@ -157,10 +158,64 @@ async function setup(provider: Partial<HostProvider> = {}, terminals?: HostTermi
     await store.save(value, {});
     return value;
   };
-  return { store, project, server, device, http, connect, rpc, ready, saveSession, port };
+  return { store, project, desktop, server, device, http, connect, rpc, ready, saveSession, port };
 }
 
 describe("Host HTTP/WS read composition", () => {
+  it("withholds phone notes on both transports as soon as the desktop conceals a project", async () => {
+    const host = await setup();
+    const phone = await host.store.issueDevice("Phone fixture", "phone");
+    const socket = await host.ready(phone.token, "mobile");
+    const note = {
+      id: "phone-note",
+      title: "Private note",
+      body: "body",
+      tags: [],
+      sourceCwd: host.project.cwd,
+    };
+    const projection = (visible: boolean) => ({
+      clientId: "fixture-desktop",
+      projectDirectory: {
+        version: 1,
+        projects: visible ? [{ cwd: host.project.cwd, name: "Fixture" }] : [],
+        groups: [],
+        excludedPaths: visible ? [] : [host.project.cwd],
+        excludedGroupIds: [],
+      },
+    });
+    host.desktop.live.beat(projection(true));
+    const saved = await host.rpc(socket, "notes.upsert", { note, expectedUpdatedAt: 0 });
+    expect(saved.error).toBeUndefined();
+    expect(await host.http("notes.get", { id: note.id }, phone.token)).toMatchObject({
+      id: note.id,
+    });
+    expect((await host.rpc(socket, "notes.list")).result.total).toBe(1);
+    host.desktop.live.beat(projection(false));
+    const publish = await fetch(`http://127.0.0.1:${host.port}/rpc`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${phone.token}` },
+      body: JSON.stringify({
+        version: 1,
+        environmentId: host.store.environmentId,
+        method: "sessions.desktopLive",
+        params: projection(true),
+      }),
+    });
+    expect(await publish.json()).toMatchObject({
+      error: "Desktop heartbeat requires a desktop credential.",
+    });
+    expect(await host.http("notes.get", { id: note.id }, phone.token)).toBeNull();
+    expect((await host.rpc(socket, "notes.list")).result).toEqual({ total: 0, notes: [] });
+    expect(
+      (
+        await host.rpc(socket, "notes.delete", {
+          id: note.id,
+          expectedUpdatedAt: saved.result.updatedAt,
+        })
+      ).error,
+    ).toBeDefined();
+    expect(await host.http("notes.get", { id: note.id })).toMatchObject({ id: note.id });
+  });
   it("shares Crew request identities and preserves raw versus redacted views across HTTP/WS", async () => {
     const send = vi.fn(async () => {});
     const host = await setup({ send });

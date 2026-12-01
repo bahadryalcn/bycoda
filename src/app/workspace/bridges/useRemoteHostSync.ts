@@ -52,6 +52,8 @@ export interface RemoteHostSync {
   applyListedRunStates: (listed: readonly RemoteRailSession[]) => void;
   /** Open tabs whose machine's list is newer than their transcript: what they wait for. */
   listedInputs: ReadonlyMap<string, ListedInput>;
+  /** Host session represented by each remote shell's last projected state. */
+  projectedRemoteHostIds: ReadonlyMap<string, string>;
 }
 
 /** Forget the snapshot of every shell no longer in `sessions`. */
@@ -90,6 +92,9 @@ export function useRemoteHostSync(): RemoteHostSync {
   const linkedSessionUpdatesRef = useRef<ReadonlyMap<string, LinkedSessionUpdate>>(new Map());
 
   const lastRemoteSnapshot = useRef(new Map<string, HostSession>());
+  const [projectedRemoteHostIds, setProjectedRemoteHostIds] = useState<ReadonlyMap<string, string>>(
+    () => new Map(),
+  );
   const [listedInputs, setListedInputs] = useState<ReadonlyMap<string, ListedInput>>(new Map());
   // The listed version each entry of `listedInputs` came from.
   const listedVersions = useRef(new Map<string, number>());
@@ -98,12 +103,31 @@ export function useRemoteHostSync(): RemoteHostSync {
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- subscribes to the shell store while mounted to prune closed tabs' snapshots
   useEffect(
     () =>
-      subscribeShell(() => pruneClosedSnapshots(lastRemoteSnapshot.current, getShellSessions())),
+      subscribeShell(() => {
+        const sessions = getShellSessions();
+        pruneClosedSnapshots(lastRemoteSnapshot.current, sessions);
+        setProjectedRemoteHostIds((previous) => {
+          if (!previous.size) return previous;
+          const open = new Set(sessions.map((session) => session.id));
+          let next: Map<string, string> | undefined;
+          for (const shellId of previous.keys()) {
+            if (!open.has(shellId)) (next ??= new Map(previous)).delete(shellId);
+          }
+          return next ?? previous;
+        });
+      }),
     [],
   );
   const onRemoteSnapshot = useCallback((shellId: string, snapshot?: HostSession) => {
+    const previousSnapshot = lastRemoteSnapshot.current.get(shellId);
     if (!snapshot) {
       lastRemoteSnapshot.current.delete(shellId);
+      setProjectedRemoteHostIds((previous) => {
+        if (!previous.has(shellId)) return previous;
+        const next = new Map(previous);
+        next.delete(shellId);
+        return next;
+      });
       setSessions((current) =>
         current.map((entry) =>
           entry.id === shellId
@@ -120,7 +144,7 @@ export function useRemoteHostSync(): RemoteHostSync {
       );
       return;
     }
-    if (lastRemoteSnapshot.current.get(shellId) === snapshot) return;
+    if (previousSnapshot === snapshot) return;
     lastRemoteSnapshot.current.set(shellId, snapshot);
     noteShownRun(snapshot.session.id, snapshot);
     // The tab's own transcript is current again, so it decides what the tab waits for.
@@ -148,6 +172,13 @@ export function useRemoteHostSync(): RemoteHostSync {
       );
       return;
     }
+    if (remoteSessionProject(shell) && previousSnapshot?.session.id !== snapshot.session.id) {
+      setProjectedRemoteHostIds((previous) =>
+        previous.get(shellId) === snapshot.session.id
+          ? previous
+          : new Map(previous).set(shellId, snapshot.session.id),
+      );
+    }
     setSessions((current) => {
       const entry = current.find((candidate) => candidate.id === shellId);
       if (!entry) return current;
@@ -172,16 +203,24 @@ export function useRemoteHostSync(): RemoteHostSync {
     const byHostId = new Map(listed.map((row) => [row.session.id, row]));
     const runStates = new Map<string, boolean>();
     const inputs = new Map<string, ListedInput>();
+    const listedBindings = new Map<string, string>();
     listedVersions.current.clear();
     for (const session of sessionsRef.current) {
       // A local session has its Host id; a remote tab is bound to one.
-      const row = byHostId.get(remoteSessionFor(session.id) ?? session.id);
-      const state = listedTabState(row, lastRemoteSnapshot.current.get(session.id), {
-        busy: !!session.busy,
-        needsInput: sessionNeedsInput(session),
-        issue: sessionIssue(session),
-      });
+      const hostId = remoteSessionFor(session.id);
+      const row = byHostId.get(hostId ?? session.id);
+      const snapshot = lastRemoteSnapshot.current.get(session.id);
+      const state = listedTabState(
+        row,
+        snapshot?.session.id === row?.session.id ? snapshot : undefined,
+        {
+          busy: !!session.busy,
+          needsInput: sessionNeedsInput(session),
+          issue: sessionIssue(session),
+        },
+      );
       if (!state || !row) continue;
+      if (hostId) listedBindings.set(session.id, hostId);
       runStates.set(session.id, state.busy);
       listedVersions.current.set(session.id, row.session.updatedAt);
       if (state.input !== "none" || sessionNeedsInput(session)) inputs.set(session.id, state.input);
@@ -190,6 +229,15 @@ export function useRemoteHostSync(): RemoteHostSync {
         requestRemoteStatusRead(session.id);
       }
     }
+    if (listedBindings.size)
+      setProjectedRemoteHostIds((previous) => {
+        // A list updates status. Only a new transcript can replace a prior shell projection.
+        let next: Map<string, string> | undefined;
+        for (const [shellId, hostId] of listedBindings) {
+          if (!previous.has(shellId)) (next ??= new Map(previous)).set(shellId, hostId);
+        }
+        return next ?? previous;
+      });
     setListedInputs((current) =>
       current.size === inputs.size && [...inputs].every(([id, input]) => current.get(id) === input)
         ? current
@@ -223,5 +271,6 @@ export function useRemoteHostSync(): RemoteHostSync {
     onRemoteSnapshot,
     applyListedRunStates,
     listedInputs,
+    projectedRemoteHostIds,
   };
 }

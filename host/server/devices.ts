@@ -66,6 +66,7 @@ export function createDevicesRuntime(
   const profiles = new BrowserProfiles(featureDirectory, {
     // The pinned runtime is the full Playwright module; the shared loader type only names `launch`.
     load: browserRuntime.load as unknown as PlaywrightLauncher,
+    loadSignIn: browserRuntime.loadForSignIn,
   });
   configureClaudeChromeAccess(() => profiles.chromeEnabled().catch(() => false));
   const browserRegistry = new SessionBrowserRegistry(browserRuntime.load, Date.now, {

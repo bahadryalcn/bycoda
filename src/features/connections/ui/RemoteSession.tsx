@@ -333,6 +333,11 @@ import { carryModelSettings, findRemoteModel, sameModelSettings } from "../model
 import { configurationAccountId } from "../model/configurationAccount";
 import { draftCreateRequestKey, draftCreationKey } from "../model/draftCreation";
 import { draftTarget } from "../model/draftTarget";
+import {
+  type ProviderSwitchDefaults,
+  withMachineRunDefaults,
+  withPendingProviderDefaults,
+} from "../model/machineDraftDefaults";
 import { checkFirstSend, type FirstSendCheck } from "../model/firstSend";
 import { useDraftTarget } from "../hooks/useDraftTarget";
 import { usePreparingSend, useSendInProgress } from "../hooks/useSendInProgress";
@@ -906,7 +911,9 @@ function ConnectedRemoteSession({
     | undefined
   >(undefined);
   // Changes to a started session, applied when it is idle.
-  const [changes, setChanges] = useState<Configuration>();
+  const [requestedChanges, setChanges] = useState<
+    Configuration & { switchDefaults?: ProviderSwitchDefaults }
+  >();
   const failedAccountConfiguration = useRef<Configuration | undefined>(undefined);
   const alive = useRef(true);
   useEffect(() => {
@@ -1633,6 +1640,8 @@ function ConnectedRemoteSession({
   // A chosen target stays. An account nobody chose comes from this project on this machine.
   const {
     draft: resolvedDraft,
+    defaults: machineDefaults,
+    retryDefaults,
     choose: chooseDraft,
     gate: draftGate,
   } = useDraftTarget({
@@ -1644,6 +1653,7 @@ function ConnectedRemoteSession({
       mode: shell.runtimeMode,
     },
     sessionId,
+    readExistingDefaults: !!requestedChanges?.switchDefaults,
     machineId: machine.id,
     environmentId: machine.environmentId,
     capabilities: descriptor?.capabilities,
@@ -1669,6 +1679,43 @@ function ConnectedRemoteSession({
     mode: hostSession.runtimeMode,
     providerAccountId: hostSession.providerAccountId ?? null,
   };
+  const modelSource = useMemo<ModelSource>(
+    () =>
+      buildRemoteModelSource({
+        catalog,
+        environmentId: machine.environmentId,
+        hostSession,
+        descriptor,
+        providers,
+        refreshCatalog,
+      }),
+    [
+      catalog,
+      catalogError,
+      refreshCatalog,
+      descriptor,
+      providers,
+      machine.environmentId,
+      hostSession?.harness,
+      hostSession?.model,
+      hostSession?.modelSettings,
+    ],
+  );
+  const waitingForSwitchDefaults =
+    !!requestedChanges?.switchDefaults &&
+    machineDefaults.kind !== "none" &&
+    machineDefaults.kind !== "ready";
+  const changes =
+    requestedChanges?.switchDefaults && machineDefaults.kind === "ready"
+      ? withMachineRunDefaults(requestedChanges, requestedChanges.switchDefaults, {
+          document: machineDefaults.document,
+          hostPath: projectless ? undefined : project.cwd,
+          projectKey: projectless ? undefined : project.key,
+          models: modelSource.modelsFor(requestedChanges.harness),
+          model: modelSource.resolve(requestedChanges.harness, requestedChanges.model),
+          accountId: configurationAccountId(requestedChanges, saved),
+        })
+      : requestedChanges;
   // Between a create's receipt and the chat's first snapshot, the chat has what its create used,
   // not what the draft says by now. The ref is for code that runs after the receipt.
   const [createdWith, setCreatedWith] = useState<{
@@ -1728,12 +1775,20 @@ function ConnectedRemoteSession({
     repicked?: string,
   ) => {
     failedAccountConfiguration.current = undefined;
-    if (saved)
+    if (saved) {
+      const current = changes ?? saved;
+      const next = update(current);
       setChanges({
-        ...update(changes ?? saved),
+        ...next,
+        switchDefaults: withPendingProviderDefaults(
+          current,
+          next,
+          waitingForSwitchDefaults ? requestedChanges?.switchDefaults : undefined,
+          repicked,
+        ),
         authorityGeneration: remoteIntentAuthority(snapshot).authorityGeneration,
       });
-    else chooseDraft(update, accountChosen, repicked);
+    } else chooseDraft(update, accountChosen, repicked);
   };
 
   const accountAvailable = (provider: "codex" | "claude" | "grok", accountId: string): boolean => {
@@ -2555,6 +2610,17 @@ function ConnectedRemoteSession({
   const applied = useRef<Configuration>(undefined);
   useEffect(() => {
     if (!changes || !saved || !hostSession) return;
+    if (waitingForSwitchDefaults) {
+      if (machineDefaults.kind === "failed")
+        setError(describeRemoteError(machineDefaults.reason).message);
+      return;
+    }
+    if (requestedChanges?.switchDefaults) {
+      setChanges((current) =>
+        current === requestedChanges ? { ...changes, switchDefaults: undefined } : current,
+      );
+      return;
+    }
     const same = (a: Configuration, b: Configuration) =>
       a.harness === b.harness &&
       a.model === b.model &&
@@ -4282,29 +4348,6 @@ function ConnectedRemoteSession({
     busy,
   });
 
-  const modelSource = useMemo<ModelSource>(
-    () =>
-      buildRemoteModelSource({
-        catalog,
-        environmentId: machine.environmentId,
-        hostSession,
-        descriptor,
-        providers,
-        refreshCatalog,
-      }),
-    [
-      catalog,
-      catalogError,
-      refreshCatalog,
-      descriptor,
-      providers,
-      machine.environmentId,
-      hostSession?.harness,
-      hostSession?.model,
-      hostSession?.modelSettings,
-    ],
-  );
-
   // Show a message the host has not confirmed yet in the transcript.
   // A draft being sent is replaced by its message at once, as locally.
   const leavingDrafts = new Set(
@@ -5861,6 +5904,9 @@ function ConnectedRemoteSession({
         (!supportsProviderAccounts(harness) || !accountAvailable(harness, accountId))
       )
         return;
+      if (waitingForSwitchDefaults && machineDefaults.kind === "failed") retryDefaults();
+      else if (saved && harness !== configuration.harness && machineDefaults.kind === "ready")
+        retryDefaults();
       // The picker always names an account. On the same provider, the one already shown is no choice.
       const accountChosen =
         canSelectProviderAccount &&
@@ -5898,7 +5944,8 @@ function ConnectedRemoteSession({
     },
     onModelSettingsChange: (_, settings, repicked) =>
       updateConfiguration((current) => ({ ...current, settings }), false, repicked),
-    onRuntimeModeChange: (_, mode) => updateConfiguration((current) => ({ ...current, mode })),
+    onRuntimeModeChange: (_, mode) =>
+      updateConfiguration((current) => ({ ...current, mode }), false, "runtimeMode"),
     onOpenFile: (path, navigation, options) => {
       if (navigation || options) onOpenFile(hostFilePath(path), navigation, options);
       else onOpenFile(hostFilePath(path));

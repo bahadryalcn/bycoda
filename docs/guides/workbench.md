@@ -67,9 +67,10 @@ continues on the Host after you close the screen; the Appearance button and a no
 show its status. Finished results are saved on bycoda Host and survive a restart. Saving
 an image or live scene removes its result from the list; theme and motion results stay
 until you dismiss them. If a result could not be saved, bycoda says so and tries again.
-Work that a restart cut short shows as **Interrupted** and never starts again by itself,
-and neither does a result with damaged files; trying again is a separate run that can
-cost money again. Cancel or retry keeps the prompt, previous preview and active design.
+After a Host update, a theme marked damaged by an older version becomes available
+again if its saved result passes validation. Work that a restart cut short shows
+as **Interrupted**. Starting it again or replacing a damaged result can cost
+money again. Cancel or retry keeps the prompt, previous preview and active design.
 
 A real preview appears before **Apply**. Give the design a name and **Save** to keep it
 in **Saved designs**, which is on every tab; saving does not apply it. Open a saved
@@ -142,7 +143,8 @@ chosen. A draft keeps its choice across tab switches and restarts.
 
 - **No project** defaults to **This computer**. Its first run uses a private scratch
   folder on the chosen machine. Local and remote conversations without a project both
-  appear under **No project**; remote rows show their owner.
+  appear under **No project**. Remote rows use the same machine icon as project rows.
+  Hover over the icon or open the row details to see the machine name.
 - A project draft defaults to the machine that hosts the project's checkout. Choosing
   another machine switches to that machine's copy of the same repository when the rail
   has one. The picker lists machines that already have the project first and offers the
@@ -438,6 +440,8 @@ current title and offers Retry; a concurrent manual rename is preserved.
 Activity lists sessions by turn start time, newest first when known. Each row has
 a status badge, and the header shows a count for each status.
 Select a row to open its conversation or bring its existing window forward.
+When a conversation on a Host is reopened in another tab, Activity follows the
+tab that owns the conversation.
 Unseen completions and sessions with a failed turn also appear in Activity. So do
 questions and approvals of chats that are not open, on this and connected computers.
 A hidden chat tab that failed to read its latest state tries again shortly, so a

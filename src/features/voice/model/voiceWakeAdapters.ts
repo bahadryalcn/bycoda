@@ -90,7 +90,10 @@ export function localWakeDeps(options: {
           return id;
         }
         heartbeat ??= setInterval(() => {
-          void localVoiceBackend.keepAlive(id).catch(noop);
+          void localVoiceBackend.keepAlive(id).catch(() => {
+            // A Host restart can invalidate this lease. Reacquire on the next burst.
+            if (lease === pending) drop();
+          });
         }, 30_000);
         return id;
       });

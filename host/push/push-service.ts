@@ -271,6 +271,16 @@ export class PushNotifications {
     // Rebuilt from the current recipients, so a removed phone's backlog is dropped with it.
     const plan = recipients.map((recipient) => {
       const owed = (this.backlog.get(recipient.deviceHash) ?? []).filter((event) => {
+        if (
+          event.kind === "input" &&
+          events.some(
+            (current) =>
+              current.kind === "input" &&
+              current.sessionId === event.sessionId &&
+              current.inputKind !== event.inputKind,
+          )
+        )
+          return false;
         const fresh =
           event.failedSince === undefined || elapsedSince(event.failedSince, now) <= RETRY_TTL_MS;
         if (!fresh)
@@ -543,12 +553,19 @@ export class PushNotifications {
   }
 
   private message(recipient: PushRecipient, event: PushEvent): ExpoPushMessage {
+    const inputText =
+      event.inputKind === "approval"
+        ? recipient.texts.sessionApproval
+        : event.inputKind === "question"
+          ? recipient.texts.question
+          : undefined;
     return {
       to: recipient.pushToken,
       title: recipient.title,
-      body: recipient.texts[event.kind],
+      body: inputText ?? recipient.texts[event.kind],
       data: {
         kind: event.kind,
+        ...(event.inputKind ? { inputKind: event.inputKind } : {}),
         sessionId: event.sessionId,
         projectId: event.projectId,
         environmentId: this.deps.environmentId,

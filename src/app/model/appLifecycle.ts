@@ -465,14 +465,13 @@ export function loadBootWorkspace(): Promise<BootWorkspace> {
         return { windowTransfer: null, resumed: null, history: [], historyCwd: null };
       }
       const hintedCwd = lastProjectPath();
-      // Awaited together with the restore so the sidebar history is ready at
-      // first paint instead of depending on which query finishes first.
-      const [hinted, resumed] = await Promise.all([
-        listProjectHistory(hintedCwd),
-        loadResumedWorkspace(),
-      ]);
+      const resumed = await loadResumedWorkspace();
+      // The local index is only useful when this hint owns the restored sidebar.
+      // A remote pane reads its history from its own Host after mount.
       const listed =
-        hintedCwd && resumed && sameProjectPath(resumed.projectCwd, hintedCwd) ? hinted : null;
+        hintedCwd && resumed && sameProjectPath(resumed.projectCwd, hintedCwd)
+          ? await listProjectHistory(hintedCwd)
+          : null;
       return {
         windowTransfer: null,
         resumed,
@@ -487,7 +486,7 @@ export function loadBootWorkspace(): Promise<BootWorkspace> {
 async function listProjectHistory(
   cwd: string | null | undefined,
 ): Promise<{ cwd: string; rows: SessionSummary[] } | null> {
-  if (!cwd || cwd === "~") return null;
+  if (!cwd || cwd === "~" || parseRemotePath(cwd)) return null;
   try {
     const rows = await listSessionsByProject(cwd);
     return { cwd: normalizeProjectPath(cwd), rows };
@@ -555,12 +554,14 @@ async function loadResumedWorkspaceOnce(): Promise<ResumedWorkspace | null> {
     ) ?? [],
   );
   const claimIds = new Set(snapshot?.sessions.map((session) => session.id) ?? []);
+  const remoteShellIds = new Set<string>();
   const remoteKeys = new Map<string, string>();
   for (const stub of snapshot?.sessions ?? []) {
-    const remoteId = stub.remoteSessionId ?? remoteSessionFor(stub.id);
     const project = remoteSessionProjectKey(stub);
-    if (remoteId && parseRemotePath(project))
-      remoteKeys.set(stub.id, remoteSessionOwnershipKey(project, remoteId));
+    if (!parseRemotePath(project)) continue;
+    remoteShellIds.add(stub.id);
+    const remoteId = stub.remoteSessionId ?? remoteSessionFor(stub.id);
+    if (remoteId) remoteKeys.set(stub.id, remoteSessionOwnershipKey(project, remoteId));
   }
   for (const tab of snapshot?.tabs ?? [])
     for (const id of leafIds(tab.layout)) if (!paneIds.has(id)) claimIds.add(id);
@@ -671,6 +672,7 @@ async function loadResumedWorkspaceOnce(): Promise<ResumedWorkspace | null> {
   const loaded = new Map<string, Session>();
   await Promise.all(
     [...activeIds].map(async (id) => {
+      if (paneIds.has(id) || remoteShellIds.has(id)) return;
       const record = await getSession(id).catch(() => null);
       if (isSessionDeleted(id)) {
         deleted.add(id);
@@ -710,7 +712,8 @@ async function loadResumedWorkspaceOnce(): Promise<ResumedWorkspace | null> {
 
   if (workspace) {
     workspace.sessions = workspace.sessions.map((session) => {
-      if (activeIds.has(session.id) || !ids.has(session.id)) return session;
+      if (activeIds.has(session.id) || remoteShellIds.has(session.id) || !ids.has(session.id))
+        return session;
       const placeholder = { ...session, historyLoading: true };
       const owns = () =>
         !!(liveWorkspace?.sessions() ?? bootingResumed?.sessions)?.some(

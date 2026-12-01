@@ -23,6 +23,18 @@ export const InboxComposerCardSchema = z.strictObject({
   prompt: z.string(),
 });
 
+/** Formats a sent item and its message for quotation. */
+export function composeInboxMessage(
+  card: Pick<z.infer<typeof InboxComposerCardSchema>, "prompt"> | undefined,
+  text: string,
+): string {
+  const prompt = card?.prompt.trim() ?? "";
+  const note = text.trim();
+  if (!prompt) return note;
+  if (!note) return prompt;
+  return `${prompt}\n\n${note}`;
+}
+
 /** The inbox item a discussion is about; it belongs to the whole conversation. */
 export const InboxAskContextSchema = z.strictObject({
   key: z.string(),

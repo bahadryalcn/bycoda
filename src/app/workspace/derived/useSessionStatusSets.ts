@@ -35,8 +35,11 @@ import {
 import {
   knownRemoteMachine,
   remoteSessionFor,
+  remoteTabBindingsReadable,
 } from "../../../features/connections/model/connections";
+import { useRemoteSessionBindings } from "../../../features/connections/model/useRemoteSessionBinding";
 import { parseRemotePath } from "../../../features/connections/model/remoteProjects";
+import { remoteExecutionEnvironment } from "../../../features/connections/model/sessionMachineTarget";
 import { isProjectLockedIn } from "../../../features/group-lock/model/lockState";
 import type { useLockSnapshot } from "../../../features/group-lock/hooks/useGroupLock";
 import { liveAgentsEqual } from "../../model/sidebarEquality";
@@ -243,6 +246,7 @@ export interface LiveAgentStatusDeps {
   /** Sessions of this computer's Host, opened here or not. */
   listedLocalSessions: readonly RemoteRailSession[];
   listedInputs: ReadonlyMap<string, ListedInput>;
+  projectedRemoteHostIds: ReadonlyMap<string, string>;
   unseenFinishedIds: Set<string>;
   unopenedRemote: Parameters<typeof remoteLiveAgents>[0];
   remoteUnseenFinishedIds: Parameters<typeof remoteLiveAgents>[1];
@@ -258,6 +262,7 @@ export function useLiveAgentStatus({
   listedRemoteSessions,
   listedLocalSessions,
   listedInputs,
+  projectedRemoteHostIds,
   unseenFinishedIds,
   unopenedRemote,
   remoteUnseenFinishedIds,
@@ -265,38 +270,67 @@ export function useLiveAgentStatus({
   liveAgentsEnabled,
 }: LiveAgentStatusDeps) {
   const sessionWaits = useSessionWaits(sessions, listedRemoteSessions);
+  const bindings = useRemoteSessionBindings();
+  const { activitySessions, activityRemote } = useMemo(() => {
+    const stale = new Set<string>();
+    if (projectedRemoteHostIds.size && remoteTabBindingsReadable()) {
+      for (const [shellId, hostId] of projectedRemoteHostIds)
+        if (bindings.sessionFor(shellId) !== hostId) stale.add(shellId);
+    }
+    if (!stale.size) return { activitySessions: sessions, activityRemote: unopenedRemote };
+    // After rebinding a tab, use the new Host summary until its transcript replaces the old one.
+    const rebound = new Set<string>();
+    const current = sessions.filter((session) => {
+      if (!stale.has(session.id)) return true;
+      const bound = bindings.sessionFor(session.id);
+      if (bound) rebound.add(`${remoteExecutionEnvironment(session)}\0${bound}`);
+      return false;
+    });
+    return {
+      activitySessions: current,
+      activityRemote: rebound.size
+        ? [
+            ...unopenedRemote,
+            ...listedRemoteSessions.filter(({ project, session }) =>
+              rebound.has(`${parseRemotePath(project)?.environmentId}\0${session.id}`),
+            ),
+          ]
+        : unopenedRemote,
+    };
+  }, [bindings, listedRemoteSessions, projectedRemoteHostIds, sessions, unopenedRemote]);
   const nextLiveAgents = useMemo(
     () => [
       ...withListedInput(
-        liveAgentsFromSessions(sessions, unseenFinishedIds, sessionWaits),
+        liveAgentsFromSessions(activitySessions, unseenFinishedIds, sessionWaits),
         listedInputs,
-        sessions,
+        activitySessions,
       ),
-      ...remoteLiveAgents(unopenedRemote, remoteUnseenFinishedIds),
+      ...remoteLiveAgents(activityRemote, remoteUnseenFinishedIds),
       ...localWaitingAgents(
         listedLocalSessions,
-        new Set(sessions.map((session) => remoteSessionFor(session.id) ?? session.id)),
+        new Set(activitySessions.map((session) => bindings.sessionFor(session.id) ?? session.id)),
       ),
     ],
     [
-      sessions,
+      activitySessions,
+      bindings,
       unseenFinishedIds,
       sessionWaits,
       listedInputs,
-      unopenedRemote,
+      activityRemote,
       remoteUnseenFinishedIds,
       listedLocalSessions,
     ],
   );
   const stableLiveAgents = useStableState(nextLiveAgents, liveAgentsEqual);
   const ownedLiveSessionKeys = useMemo(() => {
-    const mounted = new Set(sessions.map((session) => session.id));
+    const mounted = new Set(activitySessions.map((session) => session.id));
     return Object.fromEntries(
       [...openSessionIds(tabs)]
         .filter((id) => mounted.has(id))
-        .map((id) => [id, remoteSessionFor(id) ?? id]),
+        .map((id) => [id, bindings.sessionFor(id) ?? id]),
     );
-  }, [sessions, tabs]);
+  }, [activitySessions, bindings, tabs]);
   const windowLiveAgents = useWindowLiveAgents(stableLiveAgents, ownedLiveSessionKeys);
   // Conversations another window runs, including one whose tab closed there mid-turn. Unopened
   // Host summaries have their own rows; sessions mounted here already report their own status.

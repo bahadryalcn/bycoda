@@ -321,6 +321,60 @@ it("reports a damaged record or result as its own failure and keeps the others",
   expect((await readdir(directory)).some((name) => name.includes(badRecord.jobId))).toBe(false);
 });
 
+it("opens a saved theme that includes chat settings", async () => {
+  const host = harness();
+  const themes = {
+    suggestions: [
+      { name: "Lake", hue: 210, saturation: 10, accent: "#5577aa", chat: { layout: "chat" } },
+    ],
+  };
+  const input = await finished(host, params({ kind: "themes" }), themes);
+  await saved(input.jobId, "done");
+
+  const restarted = harness();
+  await expect(restarted.jobs.result(input.jobId, "owner")).resolves.toEqual(themes);
+  expect(restarted.run).not.toHaveBeenCalled();
+});
+
+it("restores a usable theme previously marked damaged without starting a new generation", async () => {
+  const host = harness();
+  const themes = {
+    suggestions: [
+      { name: "Lake", hue: 210, saturation: 10, accent: "#5577aa", chat: { layout: "chat" } },
+    ],
+  };
+  const damaged = await finished(host, params({ kind: "themes" }), themes);
+  const incomplete = await finished(host, params({ kind: "themes" }), { suggestions: [] });
+  for (const input of [damaged, incomplete]) {
+    const record = await saved(input.jobId, "done");
+    const filename = (await records()).find((name) => name.includes(input.jobId))!;
+    await writeFile(
+      join(directory, filename),
+      JSON.stringify({
+        ...record,
+        job: { ...record.job, status: "failed", damaged: true, error: "Damaged" },
+      }),
+    );
+  }
+
+  const restarted = harness();
+  await expect(restarted.jobs.result(damaged.jobId, "owner")).resolves.toEqual(themes);
+  const { jobs } = await restarted.jobs.list("owner");
+  expect(jobs.find((job) => job.jobId === damaged.jobId)).toMatchObject({
+    status: "done",
+    damaged: undefined,
+    error: undefined,
+  });
+  await expect(restarted.jobs.result(incomplete.jobId, "owner")).rejects.toThrow(
+    "no longer available",
+  );
+  expect(await restarted.status(incomplete.jobId)).toBe("failed");
+  await vi.waitFor(async () => {
+    expect(await saved(damaged.jobId, "done")).toMatchObject({ finishedAt: 1_000, readAt: 1_000 });
+  });
+  expect(restarted.run).not.toHaveBeenCalled();
+});
+
 it("starts nothing while the saved jobs cannot be read, and tries again", async () => {
   const host = harness();
   vi.spyOn(host.store, "load").mockRejectedValueOnce(new Error("no access"));

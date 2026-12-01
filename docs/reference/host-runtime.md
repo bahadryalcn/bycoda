@@ -113,6 +113,11 @@ valid default bundle is also included. The executable and bounded manifest are
 checked before spawn without accepting a path from HTTP or looking in PATH.
 Ordinary JavaScript builds do not build Rust. Missing optional bundles retain
 the legacy JS guard and its limited evidence; invalid declared bundles refuse.
+
+On Windows the JS guard reports its provider's exit over private IPC so the Host
+can close the watchdog pipe. Completion still waits for the guard to close and
+drain its output. This lets short provider jobs such as browser sign-in finish
+while the Host remains open.
 The selected packaged guardian currently supports Windows. The Unix runtime
 reports unsupported descendant retirement and is not enabled as a stronger Host
 contract. Surviving recovery after guardian loss, six-target release packaging

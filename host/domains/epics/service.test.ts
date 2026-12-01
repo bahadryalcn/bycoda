@@ -86,6 +86,21 @@ async function fixture() {
 }
 
 describe("paired epic domain", () => {
+  it("hides an epic as soon as any participating project is locked", async () => {
+    const f = await fixture();
+    const epic = await f.seed({ projectIds: [f.project.id, "private"] });
+    const projectIds = new Set([f.project.id, "private"]);
+    const service = createHostEpicsService({
+      epics: f.epics,
+      visibility: async () => ({ projectIds, folders: new Set() }),
+    });
+    expect(await service.list({}, f.context)).toMatchObject([{ id: epic.id }]);
+    projectIds.delete("private");
+    expect(await service.list({}, f.context)).toEqual([]);
+    await expect(service.cancel({ epicId: epic.id }, f.context)).rejects.toMatchObject({
+      delivery: "not-sent",
+    });
+  });
   it("preserves owner Unicode/defaults, approval, budgets and quarantined delivery", async () => {
     const f = await fixture();
     const created = await f.service.create(

@@ -7,10 +7,25 @@ import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps
 import { hostInbox } from "../notes/host-inbox";
 import type { ServerBindings } from "./bindings";
 import type { OwnerRpcRequest } from "./owner-rpc-context";
+import {
+  createWorkAccess,
+  requireWorkVisibility,
+  visibleWorkEpic,
+  visibleWorkProject,
+  workEpicProjects,
+} from "../domains/projects/work-visibility";
+import { loadWorkVisibility } from "./work-visibility";
 export async function handleInboxRpc(
   dependencies: Pick<
     ServerBindings,
-    "providerInbox" | "engine" | "projectSessionList" | "tasks" | "epics" | "automations" | "social"
+    | "providerInbox"
+    | "engine"
+    | "projectSessionList"
+    | "tasks"
+    | "epics"
+    | "automations"
+    | "social"
+    | "desktop"
   >,
   request: OwnerRpcRequest,
 ): Promise<void> {
@@ -62,13 +77,47 @@ export async function handleInboxRpc(
     case "inbox.list": {
       const projectId =
         request.params.projectId === undefined ? undefined : String(request.params.projectId);
-      const { sources, unavailableProjectIds } = await sharedInboxSources(dependencies, projectId);
+      const access = createWorkAccess(loadWorkVisibility(dependencies), request.domainContext);
+      if (projectId) requireWorkVisibility(visibleWorkProject(await access.admit(), projectId));
+      const [{ sources, unavailableProjectIds }] = await Promise.all([
+        sharedInboxSources(dependencies, projectId),
+        projectId ? undefined : access.admit(),
+      ]);
+      const scope = await access.latest();
+      const hasProject = (id: string) => visibleWorkProject(scope, id);
+      const visibleEpics = sources.epics.filter((epic) => visibleWorkEpic(scope, epic));
+      const epicIds = new Set(visibleEpics.map(({ id }) => id));
+      const visibleSources = scope
+        ? {
+            ...sources,
+            sessions: sources.sessions.filter(({ projectId }) => hasProject(projectId)),
+            tasks: sources.tasks.filter(
+              ({ projectId, epicId }) => hasProject(projectId) && (!epicId || epicIds.has(epicId)),
+            ),
+            epics: visibleEpics,
+            automations: sources.automations.filter(
+              ({ projectId }) => !projectId || hasProject(projectId),
+            ),
+          }
+        : sources;
+      const unavailable = unavailableProjectIds.filter(hasProject);
+      if (scope) {
+        access.touch([
+          ...(projectId ? [projectId] : []),
+          ...unavailable,
+          ...visibleSources.sessions.map((row) => row.projectId),
+          ...visibleSources.tasks.map((row) => row.projectId),
+          ...visibleSources.automations.flatMap((row) => row.projectId || []),
+          ...visibleEpics.flatMap(workEpicProjects),
+        ]);
+        request.domainContext.retainResultAuthority?.(access.retained);
+      }
       if (!(await dependencies.engine.store.authenticated(request.token)))
         throw new Error("Session authority revoked.");
       request.result = {
-        ...hostInbox(sources, projectId),
+        ...hostInbox(visibleSources, projectId),
         // A project whose session list missed its deadline is absent, not empty.
-        ...(unavailableProjectIds.length ? { unavailableProjectIds } : {}),
+        ...(unavailable.length ? { unavailableProjectIds: unavailable } : {}),
       };
       break;
     }
