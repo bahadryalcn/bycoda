@@ -187,7 +187,9 @@ import {
 } from "../src/features/sessions/model/shellRun";
 import { newRequestId } from "../src/shared/lib/id/requestId";
 import { sentHandoffMeta, withHandoffCard } from "./sessions/handoff-card";
-import { secondOpinionMeta } from "./sessions/second-opinion-meta";
+import { secondOpinionMeta, shownSecondOpinion } from "./sessions/second-opinion-meta";
+import { withOriginRow } from "./sessions/origin-row";
+import { SECOND_OPINION_TITLE } from "../src/features/sessions/model/secondOpinion";
 import { readHandoffCard } from "../src/features/sessions/model/handoffCard";
 import { utilityCompletionProof } from "./sessions/utility-completion-proof";
 
@@ -2959,8 +2961,11 @@ export class HostEngine {
                 throw new Error("The second opinion target does not match this conversation");
               const shellRuns =
                 command.type === "send" ? pendingShellRuns(value.session.blocks) : [];
-              // CI logs are not the owner's words: no command, skill or reference in them runs.
               const ciContext = command.type === "send" ? command.ciContext : undefined;
+              const secondOpinion = command.type === "send" ? command.secondOpinion : undefined;
+              // CI logs and quoted replies are not the owner's words: no command, skill or
+              // reference in them runs.
+              const quoted = !!ciContext || !!secondOpinion;
               // A queued row is the owner's only if the stored row says so, whoever sends it.
               const rowId =
                 options.ownerRow ?? (command.type === "send" ? command.queued?.id : undefined);
@@ -2971,7 +2976,7 @@ export class HostEngine {
               const owner: OwnerMessage | undefined =
                 command.type === "send" &&
                 !plan &&
-                !ciContext &&
+                !quoted &&
                 !agentText &&
                 (options.ownerClient || options.ownerRow !== undefined) &&
                 !this.messageAuthors.getStore()
@@ -3037,6 +3042,11 @@ export class HostEngine {
               const handoffCard = command.type === "send" ? command.handoffCard : undefined;
               if (handoffCard)
                 value = { ...value, session: withHandoffCard(value.session, handoffCard) };
+              if (secondOpinion)
+                value = {
+                  ...value,
+                  session: withOriginRow(value.session, secondOpinion.source, "secondOpinion"),
+                };
               if (command.type === "send") {
                 const handoff = pendingHandoff(value.session);
                 handoffText = handoff?.text;
@@ -3055,7 +3065,7 @@ export class HostEngine {
                   const request = codexGoal ? command.text : withShellContext(shellRuns, turnText);
                   turnText =
                     !codexGoal &&
-                    !ciContext &&
+                    !quoted &&
                     (request.includes("bycoda-citation:") ||
                       /(^|\s)[/$][A-Za-z0-9][A-Za-z0-9_.:-]*(?=\s|$)/.test(request))
                       ? await prepareHostSkillPrompt(
@@ -3145,8 +3155,11 @@ export class HostEngine {
                   value.session.harness,
                   HARNESS_LABEL[value.session.harness],
                 );
-              // A handed-off conversation keeps the title of the one it continues.
-              const handoffTitle = handoffCard?.source?.title.trim();
+              // A handed-off conversation keeps the title of the one it continues. A second
+              // opinion's request is not a title.
+              const givenTitle = secondOpinion
+                ? SECOND_OPINION_TITLE
+                : handoffCard?.source?.title.trim();
               const model = resolveModel(value.session.harness, value.session.model);
               // A new turn answers the last usage limit, so its notice (and any
               // armed resume) must not outlive it.
@@ -3163,8 +3176,8 @@ export class HostEngine {
                   submittedQuestions: undefined,
                   title:
                     firstTurn && placeholderTitle
-                      ? handoffTitle
-                        ? formatSessionTitle(value.session.harness, handoffTitle)
+                      ? givenTitle
+                        ? formatSessionTitle(value.session.harness, givenTitle)
                         : titleFromPrompt(
                             command.text || handoffCard?.request || "",
                             value.session.harness,
@@ -3206,8 +3219,8 @@ export class HostEngine {
                       // The mode this turn ran in, so the transcript and a failed-turn Retry
                       // on desktop and the phone send it again as a plan turn.
                       ...(turnIntent === "plan" ? { intent: "plan" as const } : {}),
-                      ...(command.type === "send" && command.secondOpinion
-                        ? { secondOpinion: command.secondOpinion }
+                      ...(secondOpinion
+                        ? { secondOpinion: shownSecondOpinion(secondOpinion) }
                         : {}),
                       ...(handoffCard
                         ? { secondOpinion: sentHandoffMeta(handoffCard, value.session.harness) }
@@ -3275,7 +3288,7 @@ export class HostEngine {
                             ).trim()
                           : "",
                         command.commandId,
-                        handoffPromptPrepared || !!ciContext,
+                        handoffPromptPrepared || quoted,
                         prepareSendPolicy,
                         owner,
                       );
@@ -3283,7 +3296,7 @@ export class HostEngine {
                         this.generateFirstTurnNames(
                           current,
                           command.text || handoffCard?.request || "",
-                          placeholderTitle && !handoffTitle,
+                          placeholderTitle && !givenTitle,
                         );
                       }
                     });
