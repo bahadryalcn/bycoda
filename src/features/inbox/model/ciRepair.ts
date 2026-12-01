@@ -1,5 +1,6 @@
 import type { CodeHostProvider } from "./githubPrChecks";
 import type { GithubPrCheck, GithubCheckDetails } from "./githubPrChecks";
+import { firstPart } from "../../sessions/model/quotedData";
 
 export type CiRepairRequest = {
   text: string;
@@ -34,11 +35,11 @@ export function compactCiRepairContext(context: string, maxChars: number): strin
   const evidence = context.slice(prefixEnd);
   const marker = "\n\n[CI evidence truncated]";
   const evidenceBudget = Math.max(0, maxChars - prefix.length - marker.length);
-  return `${prefix}${evidence.slice(0, evidenceBudget)}${marker}`;
+  return `${prefix}${firstPart(evidence, evidenceBudget)}${marker}`;
 }
 
 function clip(value: string, maxChars: number): string {
-  return value.length <= maxChars ? value : `${value.slice(0, maxChars - 1)}…`;
+  return value.length <= maxChars ? value : `${firstPart(value, maxChars - 1)}…`;
 }
 
 export function buildCiRepairRequest({

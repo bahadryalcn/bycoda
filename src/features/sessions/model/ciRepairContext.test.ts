@@ -112,6 +112,35 @@ it("saves second-opinion CI context for a later handoff and another opinion", ()
   }
 });
 
+it.each(["🙂", "é"])(
+  "keeps characters whole where CI evidence is cut, in both modes: %s",
+  (character) => {
+    // Each shift moves the limit to another place in the character.
+    for (let shift = 0; shift < character.length; shift++) {
+      const start = `Rules.\n\nCI evidence:\n${"x".repeat(shift)}`;
+      const ciContext = `${start}${character.repeat(4_000)}`;
+      const second = quoted(
+        buildSecondOpinionPrompt({
+          from: "claude",
+          userRequest: "Fix the shop",
+          report: "Fixed.",
+          files: [],
+          ciContext,
+        }),
+      ).ciContext as string;
+      const handoff = buildDeterministicHandoff({
+        ...newSession("claude", "/web"),
+        blocks: [{ ...repair, ciContext }],
+      });
+      for (const text of [second, handoff]) {
+        const evidence = text.split(start)[1]!.split("\n\n[CI evidence truncated]")[0]!;
+        expect(evidence.length).toBeGreaterThan(100);
+        expect(evidence.replaceAll(character, "")).toBe("");
+      }
+    }
+  },
+);
+
 it("preserves a large selected-check list and session recap in a deterministic handoff", () => {
   const { checks, request, session } = largeRepair();
   const brief = buildDeterministicHandoff(session);

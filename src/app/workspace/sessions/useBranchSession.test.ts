@@ -64,7 +64,10 @@ async function setup(
   );
   const sessionsRef: { current: Session[] } = { current: [source] };
   const openSessionBeside = vi.fn<(id: string, session: Session, ...rest: unknown[]) => void>();
-  const openSession = vi.fn<BranchSessionDeps["openSession"]>(async () => true);
+  const openSession = vi.fn<BranchSessionDeps["openSession"]>(async (id, options) => {
+    options?.onShown?.(id);
+    return true;
+  });
   const openRemoteSession = vi.fn<BranchSessionDeps["openRemoteSession"]>(async () => true);
   let api!: ReturnType<typeof useBranchSession>;
   function Probe() {
@@ -118,15 +121,36 @@ it("opens a closed source that another computer listed, in its new tab", async (
   );
   sessionsRef.current = [...sessionsRef.current, newSession("claude", project)];
   rememberRemoteSession("closed-tab", "host-closed");
-  openRemoteSession.mockImplementation(async () => {
+  openRemoteSession.mockImplementation(async (_project, _id, options) => {
     rememberRemoteSession("new-tab", "host-closed");
+    options?.onShown?.("new-tab");
     return true;
   });
 
   await api.onOpenBranchSource("host-closed", "reply");
-  expect(openRemoteSession).toHaveBeenCalledExactlyOnceWith(project, "host-closed");
+  expect(openRemoteSession).toHaveBeenCalledExactlyOnceWith(project, "host-closed", {
+    onShown: expect.any(Function),
+  });
   expect(openSession).not.toHaveBeenCalled();
   expect(takeJump("new-tab")).toBe("reply");
+});
+
+it("leaves no scroll request when another window shows the source, so opening it later stays still", async () => {
+  const { api, sessionsRef, openSession } = await setup();
+  const source = newSession("claude", "/shop");
+  openSession.mockImplementationOnce(async () => {
+    // The open reads the chat before it finds that another window has it.
+    sessionsRef.current = [...sessionsRef.current, source];
+    return true;
+  });
+  await api.onOpenBranchSource(source.id, "reply");
+  expect(takeJump(source.id)).toBeUndefined();
+  // Opened here later, without the link.
+  await openSession(source.id);
+  expect(takeJump(source.id)).toBeUndefined();
+
+  await api.onOpenBranchSource(source.id, "reply");
+  expect(takeJump(source.id)).toBe("reply");
 });
 
 it("says that a source is not available, and nothing when a newer click replaced this one", async () => {

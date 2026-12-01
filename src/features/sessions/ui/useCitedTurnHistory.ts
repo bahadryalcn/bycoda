@@ -1,10 +1,16 @@
 import { useEffect, useRef } from "react";
 import type { Block } from "../model/session";
-import { dropTranscriptJump, type TranscriptJump } from "../model/transcriptJump";
+import {
+  dropTranscriptJump,
+  LOADED_JUMP_WAIT_MS,
+  viewLoadedTranscriptJump,
+  type TranscriptJump,
+} from "../model/transcriptJump";
 
 /**
  * An explicit citation can demand older bounded pages; ordinary renders never do. A jump that is
- * only for loaded messages never does either, and ends when the first page does not have its block.
+ * only for loaded messages never does either. It ends when the first page does not have its block,
+ * when the transcript cannot go there, and when this pane is hidden or closed.
  */
 export function useCitedTurnHistory({
   visible,
@@ -24,6 +30,19 @@ export function useCitedTurnHistory({
   load?: () => Promise<number | void> | void;
 }) {
   const attempted = useRef("");
+  const loadedToken = visible && jump?.loadedOnly ? jump.token : undefined;
+  const loaded = loadedToken !== undefined && blocks.some((block) => block.id === jump?.blockId);
+  // Tells the jump store that this pane shows the chat; hiding or closing the pane ends the jump.
+  useEffect(
+    () => (loadedToken === undefined ? undefined : viewLoadedTranscriptJump(loadedToken)),
+    [loadedToken],
+  );
+  // Times out a jump whose loaded block cannot be reached, so a later update never moves the chat.
+  useEffect(() => {
+    if (loadedToken === undefined || !loaded) return;
+    const timer = setTimeout(() => dropTranscriptJump(loadedToken), LOADED_JUMP_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [loadedToken, loaded]);
   useEffect(() => {
     if (jump?.loadedOnly) {
       if (visible && blocks.length && !blocks.some((block) => block.id === jump.blockId))

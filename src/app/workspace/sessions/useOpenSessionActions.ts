@@ -123,6 +123,11 @@ export function useOpenSessionActions({
          * request replaced this one, or when a notice already says what failed.
          */
         onUnavailable?: () => void;
+        /**
+         * This window put this conversation on screen. Not called when another window has it, or
+         * when its parent or lead opened instead.
+         */
+        onShown?: (sessionId: string) => void;
         workspaceRequestId?: string;
         privacyToken?: PrivacyMutationToken;
       },
@@ -207,6 +212,10 @@ export function useOpenSessionActions({
         }
         inspectedWorkerId = sessionId;
       }
+      const shownId = session.id;
+      const shown = () => {
+        if (!delegatedChild && !inspectedWorkerId) options?.onShown?.(shownId);
+      };
       const linkedUpdate = linkedSessionUpdatesRef.current.get(session.id);
       const follow = (cwd: string) =>
         options?.privacyToken ? followProject(cwd, options.privacyToken) : followProject(cwd);
@@ -219,6 +228,7 @@ export function useOpenSessionActions({
         if (inspectedWorkerId) setInspectedWorkerId(inspectedWorkerId);
         if (!options?.preview) onKeepSession(session.id);
         if (linkedUpdate) revealLinkedSessionUpdate(session.id, linkedUpdate);
+        shown();
         return true;
       }
       let release: Awaited<ReturnType<typeof reserveSessionWindow>>;
@@ -255,6 +265,7 @@ export function useOpenSessionActions({
             setComposerFocused(true);
             if (linkedUpdate) revealLinkedSessionUpdate(session.id, linkedUpdate);
             revealDelegated();
+            shown();
             retained = true;
             return true;
           }
@@ -273,6 +284,7 @@ export function useOpenSessionActions({
           follow(session.cwd);
           if (linkedUpdate) revealLinkedSessionUpdate(session.id, linkedUpdate);
           revealDelegated();
+          shown();
           retained = true;
           return true;
         }
@@ -288,6 +300,7 @@ export function useOpenSessionActions({
         setComposerFocused(true);
         if (linkedUpdate) revealLinkedSessionUpdate(session.id, linkedUpdate);
         revealDelegated();
+        shown();
         retained = true;
         return true;
       } finally {

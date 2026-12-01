@@ -17,11 +17,19 @@ export interface BranchSessionDeps {
   openSessionBeside: OpenSessionBeside;
   /**
    * Shows a session that is already open or stored, without changing it. `onUnavailable` runs when
-   * it is not here, never when a newer click replaced this one.
+   * it is not here, never when a newer click replaced this one. `onShown` gets the id of its tab
+   * only when this window shows that session, which the result alone does not say.
    */
-  openSession: (sessionId: string, options?: { onUnavailable?: () => void }) => Promise<boolean>;
+  openSession: (
+    sessionId: string,
+    options?: { onUnavailable?: () => void; onShown?: (sessionId: string) => void },
+  ) => Promise<boolean>;
   /** Opens a session that another computer listed for this project. */
-  openRemoteSession: (project: string, hostSessionId: string) => Promise<boolean>;
+  openRemoteSession: (
+    project: string,
+    hostSessionId: string,
+    options?: { onShown?: (sessionId: string) => void },
+  ) => Promise<boolean>;
 }
 
 /** The project of an open chat whose computer listed this Host session. */
@@ -107,22 +115,23 @@ export function useBranchSession({
       const isOpen = sessionsRef.current.some((session) => session.id === id);
       // A closed tab of another computer's chat is not in this computer's list.
       const project = isOpen ? undefined : listedProjectOf(sessionsRef.current, sourceId);
+      // Another window that has the source only gets the focus: the message that focuses it does
+      // not name a reply.
+      const onShown = (shownId: string) => requestLoadedTranscriptJump(shownId, blockId);
       try {
-        const opened = project
-          ? await openRemoteSession(project, sourceId)
-          : await openSession(id, {
-              onUnavailable: () =>
-                toast.show({
-                  id: `branch-source:${sourceId}`,
-                  tone: "warning",
-                  message: t(
-                    "The source chat isn't available here. It may have been deleted, or it may be on another computer.",
-                  ),
-                }),
-            });
-        // Opening a closed chat of another computer can give it a new tab.
-        if (opened)
-          requestLoadedTranscriptJump(windowSessionFor(sessionsRef.current, sourceId), blockId);
+        if (project) await openRemoteSession(project, sourceId, { onShown });
+        else
+          await openSession(id, {
+            onShown,
+            onUnavailable: () =>
+              toast.show({
+                id: `branch-source:${sourceId}`,
+                tone: "warning",
+                message: t(
+                  "The source chat isn't available here. It may have been deleted, or it may be on another computer.",
+                ),
+              }),
+          });
       } catch (error) {
         toast.show({
           id: `branch-source:${sourceId}`,

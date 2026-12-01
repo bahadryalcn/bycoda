@@ -309,6 +309,44 @@ it("says that a conversation is unavailable, but not when a newer open replaced 
   expect(onUnavailable).not.toHaveBeenCalled();
 });
 
+it("reports a conversation as shown only when this window shows that conversation", async () => {
+  const onShown = vi.fn();
+  const open = (id: string, preview = false) =>
+    act(async () => {
+      expect(await actions.onSelectHistorySession(id, { onShown, preview })).toBe(true);
+    });
+  // Another window has it: the conversation was loaded here, but it is not shown here.
+  vi.mocked(reserveSessionWindow).mockResolvedValueOnce(null);
+  await open(sessions[0].id);
+  expect(deps.ensureOpenSession).toHaveBeenCalledWith(sessions[0].id);
+  expect(onShown).not.toHaveBeenCalled();
+
+  // A new tab, its focus, a new preview and a replaced preview.
+  await open(sessions[0].id);
+  await open(sessions[0].id);
+  await open(sessions[1].id, true);
+  await open(sessions[2].id, true);
+  vi.mocked(deps.replaceBlankPaneWithSession).mockReturnValueOnce(true);
+  await open(sessions[3].id);
+  expect(onShown.mock.calls.flat()).toEqual([0, 0, 1, 2, 3].map((index) => sessions[index].id));
+
+  // A child and a worker open through another conversation.
+  onShown.mockClear();
+  sessions[4].modelSettings = {
+    delegationParent: JSON.stringify({
+      parentSessionId: sessions[0].id,
+      runId: "r",
+      kind: "subagent",
+      model: "m",
+      startedAt: 1,
+    }),
+  };
+  sessions[5].orchestrationLeadId = sessions[0].id;
+  await open(sessions[4].id);
+  await open(sessions[5].id);
+  expect(onShown).not.toHaveBeenCalled();
+});
+
 it("releases an in-flight reservation when navigation becomes stale", async () => {
   let resolve!: (value: (retain?: boolean) => Promise<void>) => void;
   const release = vi.fn(async () => {});

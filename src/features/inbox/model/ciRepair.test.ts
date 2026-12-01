@@ -1,5 +1,38 @@
 ﻿import { expect, it } from "vitest";
-import { buildCiRepairRequest } from "./ciRepair";
+import { buildCiRepairRequest, compactCiRepairContext } from "./ciRepair";
+
+it.each(["🙂", "👩‍💻", "é"])("cuts evidence only at a whole character: %s", (character) => {
+  const prefix = "Rules.\n\nCI evidence:\n";
+  const marker = "\n\n[CI evidence truncated]";
+  for (let room = 0; room <= character.length * 2; room++) {
+    expect(
+      compactCiRepairContext(
+        `${prefix}${character.repeat(40)}`,
+        prefix.length + room + marker.length,
+      ),
+    ).toBe(`${prefix}${character.repeat(Math.floor(room / character.length))}${marker}`);
+  }
+});
+
+it("shortens a long check name without half of a character", () => {
+  const { prompt } = buildCiRepairRequest({
+    repo: "acme/web",
+    number: 42,
+    headOid: "abc123",
+    evidence: [
+      {
+        name: `${"a".repeat(158)}🙂b`,
+        workflow: "",
+        state: "fail",
+        url: null,
+        startedAt: null,
+        completedAt: null,
+      },
+    ],
+  });
+  expect(prompt).toContain(`"${"a".repeat(158)}…"`);
+  expect(prompt).not.toContain("\\ud83d");
+});
 
 it("keeps failure evidence for the agent without passing successful steps and timestamps", () => {
   const request = buildCiRepairRequest({

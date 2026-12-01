@@ -800,7 +800,9 @@ original. A reviewer in another checkout may not see uncommitted changes.
 
 **Branch from here** makes a new chat with the conversation up to that reply and
 opens it beside the source, on this computer or on a connected Host. The source does
-not change, and the first row of the new chat links back to it. The new chat keeps
+not change, and the first row of the new chat links back to it. The link opens the
+source at that reply if that part is loaded. If another window has the source, that
+window only gets the focus and does not scroll. The new chat keeps
 the model, settings and account, and uses the same checkout. A managed workspace is
 never shared: the project's workspace setting chooses another place. If the checkout
 is gone, the chat cannot be branched. The whole history stays readable, and the first
