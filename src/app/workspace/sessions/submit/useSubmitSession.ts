@@ -1,8 +1,8 @@
 import { useCallback } from "react";
-import { waitForRemoteSessionActions } from "../../../../features/connections/public/remoteSessionActions";
 import type { Attachment } from "../../../../features/sessions/model/session";
 import type { SubmissionAcceptance } from "../../../model/submissionAcceptance";
 import type { Submit, SubmitOptions } from "../../helpers/types";
+import { waitForPane } from "./paneReady";
 import { routeSubmitSession } from "./submitRouting";
 import { showSubmitNotice } from "./submitNotice";
 import type { SubmitDeps, SubmitInput } from "./submitTypes";
@@ -32,10 +32,10 @@ export function useSubmitSession(deps: SubmitDeps) {
   );
 
   // For callers that open the conversation themselves and wait for the result: the pane that
-  // sends may still be opening. Never for a composer, which would clear its draft too early.
+  // sends may still be opening, or show only cached messages. Never for a composer, which would clear its draft too early.
   const submitWhenOpen = useCallback(
     async (...args: Parameters<Submit>): Promise<boolean> => {
-      await waitForRemoteSessionActions(args[0]);
+      await waitForPane(args[0]);
       return submitSession(...args);
     },
     [submitSession],

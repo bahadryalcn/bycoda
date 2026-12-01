@@ -1,5 +1,17 @@
-import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+} from "react";
+import { hostSessionBinding } from "../../../features/connections/model/sessionExecutionBinding";
+import { watchTurnEnd } from "../../../features/connections/model/turnEnds";
 import { t } from "../../../shared/i18n";
+import { errorText } from "../../../shared/lib/errors";
+import { appRequestCommandId } from "../../../shared/lib/id/appRequestId";
+import { toast } from "../../../shared/ui/ToastRegion";
 import type { Session, TurnOutcome } from "../../../features/sessions/model/session";
 import { newDefaultSession } from "../../../features/sessions/model/session";
 import { linkedWorkItemFromInboxItem } from "../../../features/sessions/model/sessionWorkItem";
@@ -7,12 +19,17 @@ import { isPreparingHandoff } from "../../../features/sessions/model/handoff";
 import { sameProjectPath } from "../../../features/projects/model/recents";
 import { type InboxItem } from "../../../features/inbox/model/githubTasks";
 import type { CiRepairRequest } from "../../../features/inbox/model/ciRepair";
-import { CiRepairStartError } from "../../../features/inbox/model/ciRepairError";
+import {
+  CiRepairStartError,
+  presentCiRepairError,
+} from "../../../features/inbox/model/ciRepairError";
 import { trackCiRepair } from "../../../features/inbox/model/ciRepairTracking";
 import { type SidebarTabId } from "../../../features/settings/model/appearance";
 import type { useSubmitSession } from "../sessions/submit/useSubmitSession";
+import type { SubmitOptionsWithReason } from "../sessions/submit/submitTypes";
+import { AppRequestUnknownError } from "../control/appRequest";
 import { goesWithoutPane, sendWithoutPane } from "../control/messageWithoutPane";
-import { watchRequestedTurn } from "../control/requestedTurn";
+import { findStartedChat } from "../control/startedChat";
 
 export interface RepairChecksDeps {
   ensureOpenSession: (sessionId: string) => Promise<Session | null>;
@@ -46,6 +63,15 @@ export function useRepairChecks(deps: RepairChecksDeps): {
     setSidebarTab,
   } = deps;
 
+  /** The chat each repair opened, by project and target. */
+  const newChats = useRef(new Map<string, string>());
+  const starting = useRef(new Set<string>());
+  /** Attempts that may have been sent. */
+  const uncertain = useRef(new Set<string>());
+  const retry = useRef<
+    (item: InboxItem, request: CiRepairRequest, sessionId?: string) => Promise<void>
+  >(async () => {});
+
   const onRepairChecks = useCallback(
     async (item: InboxItem, request: CiRepairRequest, sessionId?: string) => {
       const cwd = item.projectPath;
@@ -70,29 +96,18 @@ export function useRepairChecks(deps: RepairChecksDeps): {
           "This chat is busy. Choose another chat or start a new one.",
         );
       }
-      // A chat without a pane takes the repair from here: its new pane cannot send before it has
-      // loaded, so waiting for it could lose the repair.
-      let requestId: string | undefined;
-      if (session) {
-        const { prompt, target } = request;
-        const message = {
-          session,
-          text: request.text,
-          ciContext: prompt,
-          occasion: JSON.stringify(target),
-        };
-        if (await goesWithoutPane(message))
-          requestId = await sendWithoutPane({
-            ...message,
-            allows: (host) => !host.inboxAsk && !host.orchestrationLeadId,
-          });
-      }
-      if (session && requestId) {
-        const sent = { session, requestId };
-        trackCiRepair(cwd, request, session.id, (settle) => {
-          watchRequestedTurn(sent.session, sent.requestId, settle);
-          return true;
-        });
+      const key = JSON.stringify([cwd, request.target]);
+      if (!session) {
+        // A retry uses the chat that an earlier attempt opened, as long as it is still empty.
+        // The notice of a refused send is a system block.
+        const opened = newChats.current.get(key);
+        session = sessionsRef.current.find(
+          (entry) =>
+            entry.id === opened &&
+            entry.blocks.every((block) => block.role === "system") &&
+            !entry.busy &&
+            !hostSessionBinding(entry)?.created,
+        );
       }
       if (!session) {
         session = {
@@ -102,34 +117,123 @@ export function useRepairChecks(deps: RepairChecksDeps): {
           },
           linkedWorkItem: linkedWorkItemFromInboxItem(item) ?? undefined,
         };
+        newChats.current.set(key, session.id);
         const next = [...sessionsRef.current, session];
         sessionsRef.current = next;
         setSessions(next);
       }
-      setInboxViewOpen(false);
-      setNotesViewOpen(false);
-      setSearchViewOpen(false);
-      setServersViewOpen?.(false);
-      setSidebarTab("sessions", cwd);
-      // The chat's pane sends the message, so the chat opens first.
-      await onSelectHistorySession(session.id);
-      if (requestId) return;
-      let ended: TurnOutcome | undefined;
-      let finish: ((outcome: TurnOutcome) => void) | undefined;
-      const accepted = await submitWhenOpen(session.id, request.text, [], {
-        ciContext: request.prompt,
-        noteCard: undefined,
-        handoffCard: undefined,
-        onTurnEnded: (outcome) => {
-          ended = outcome;
-          finish?.(outcome);
-        },
-      });
-      trackCiRepair(cwd, request, session.id, (settle) => {
-        finish = settle;
-        if (ended) settle(ended);
-        return accepted;
-      });
+      const chat = session;
+      const attempt = `${key}:${chat.id}`;
+      if (starting.current.has(attempt)) return;
+      starting.current.add(attempt);
+      const toastId = `ci-repair:${attempt}`;
+      toast.dismiss(toastId);
+      const open = async () => {
+        setInboxViewOpen(false);
+        setNotesViewOpen(false);
+        setSearchViewOpen(false);
+        setServersViewOpen?.(false);
+        setSidebarTab("sessions", cwd);
+        await onSelectHistorySession(chat.id);
+      };
+      // Whether the message may have reached the Host. Then it must not be offered again.
+      let handedOver = false;
+      try {
+        const message = {
+          session: chat,
+          text: request.text,
+          ciContext: request.prompt,
+          occasion: JSON.stringify(request.target),
+        };
+        // A chat without a pane takes the repair from here, so it does not wait for a new pane.
+        if (sessionId && (await goesWithoutPane(message))) {
+          const direct = await findStartedChat(chat, true);
+          // An earlier attempt may still arrive, so this never falls back to the pane.
+          if (!direct) throw new Error("The computer that runs this chat does not have it.");
+          const requestId = await sendWithoutPane({
+            ...message,
+            allows: (host) => !host.inboxAsk && !host.orchestrationLeadId,
+          });
+          handedOver = true;
+          uncertain.current.delete(attempt);
+          const commandId = await appRequestCommandId(direct.sessionId, requestId);
+          const { machineId, environmentId } = direct;
+          trackCiRepair(cwd, request, chat.id, (onEnded) => {
+            watchTurnEnd({ machineId, environmentId, commandId, onEnded });
+            return true;
+          });
+          await open();
+          return;
+        }
+        // The chat's pane sends the message, so the chat opens first.
+        await open();
+        let ended: TurnOutcome | undefined;
+        let finish: ((outcome: TurnOutcome) => void) | undefined;
+        let reason = "";
+        const options: SubmitOptionsWithReason = {
+          ciContext: request.prompt,
+          noteCard: undefined,
+          handoffCard: undefined,
+          onTurnEnded: (outcome) => {
+            ended = outcome;
+            finish?.(outcome);
+          },
+          onRefused: (why) => {
+            reason = why;
+          },
+        };
+        // If this throws, nothing says whether the pane took the message.
+        handedOver = true;
+        const accepted = await submitWhenOpen(chat.id, request.text, [], options);
+        handedOver = accepted;
+        if (!accepted) throw new Error(reason || t("The chat did not take the message."));
+        uncertain.current.delete(attempt);
+        trackCiRepair(cwd, request, chat.id, (settle) => {
+          finish = settle;
+          if (ended) settle(ended);
+          return true;
+        });
+      } catch (error) {
+        if (handedOver || error instanceof AppRequestUnknownError) uncertain.current.add(attempt);
+        // The form that started the repair may be gone, so the reason is shown here. A later
+        // refusal does not say that an earlier, uncertain attempt was not sent.
+        if (uncertain.current.has(attempt))
+          toast.show({
+            id: toastId,
+            tone: "warning",
+            title: t("The CI repair may have started."),
+            message: t("Check the chat before you start it again."),
+            detail: errorText(error),
+            durationMs: null,
+            action: {
+              label: t("Open conversation"),
+              onClick: () => void open().catch(console.warn),
+            },
+          });
+        else
+          toast.show({
+            id: toastId,
+            tone: "danger",
+            message: presentCiRepairError(error),
+            durationMs: null,
+            action: {
+              label: t("Retry"),
+              onClick: () => {
+                void retry.current(item, request, sessionId).catch((reason: unknown) =>
+                  toast.show({
+                    id: toastId,
+                    tone: "danger",
+                    message: presentCiRepairError(reason),
+                  }),
+                );
+              },
+            },
+          });
+      } finally {
+        starting.current.delete(attempt);
+        // Only a chat that certainly got nothing is used again.
+        if (handedOver) newChats.current.delete(key);
+      }
     },
     [
       ensureOpenSession,
@@ -146,5 +250,9 @@ export function useRepairChecks(deps: RepairChecksDeps): {
     ],
   );
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- a toast's Retry outlives the render that showed it, so it calls the latest version
+  useEffect(() => {
+    retry.current = onRepairChecks;
+  }, [onRepairChecks]);
   return { onRepairChecks };
 }

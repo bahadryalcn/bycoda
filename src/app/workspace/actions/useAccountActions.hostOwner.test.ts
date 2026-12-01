@@ -53,6 +53,38 @@ it("routes account changes for an explicit local Host session before any Native 
   }
 });
 
+it("clears a usage limit only after its chat accepts the resume", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const session = { ...newSession("codex", "/shop"), usageLimit: { resetsAt: 1 } };
+  const sessionsRef: UsageLimitAccountActionDeps["sessionsRef"] = { current: [session] };
+  const onSubmit = vi.fn<UsageLimitAccountActionDeps["onSubmit"]>(() => false);
+  let actions!: ReturnType<typeof useUsageLimitAccountActions>;
+  const root = createRoot(document.createElement("div"));
+  function Fixture() {
+    actions = useUsageLimitAccountActions({
+      sessionsRef,
+      setSessions: (update) => {
+        sessionsRef.current = typeof update === "function" ? update(sessionsRef.current) : update;
+      },
+      onSubmit,
+    } as unknown as UsageLimitAccountActionDeps);
+    return null;
+  }
+  try {
+    await act(async () => root.render(createElement(Fixture)));
+    const onRefused = vi.fn();
+    expect(actions.onUsageLimitResume(session.id, onRefused)).toBe(false);
+    expect(onSubmit).toHaveBeenCalledWith(session.id, RESUME_PROMPT, [], { onRefused });
+    expect(sessionsRef.current[0].usageLimit).toBe(session.usageLimit);
+    onSubmit.mockReturnValue(true);
+    expect(actions.onUsageLimitResume(session.id)).toBe(true);
+    expect(sessionsRef.current[0].usageLimit).toBeUndefined();
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
 it("keeps a completed local account switch ready for manual continuation after a refused send", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();

@@ -37,6 +37,10 @@ import { type WorkspaceTab } from "../../../features/workspace/model/layout";
 import { notifyFinishedWorkspace } from "../helpers/workspaceNotify";
 import { crewManagedSession } from "../../../features/crews/public/managed";
 import { refuseCrewManagedSession } from "./crewManagedGuard";
+import { remoteSessionFor } from "../../../features/connections/model/connections";
+import { describeRemoteError } from "../../../features/connections/model/remoteFailure";
+import { shownRun } from "../control/shownRuns";
+import { stopWithoutPane } from "../control/stopWithoutPane";
 
 /** Reports whether a stop requested for an orchestrated run is still the current one. */
 type StopGuard = (() => boolean) & { stopOrchestration?: () => Promise<void> };
@@ -52,7 +56,14 @@ export interface SessionStopDeps {
   activeTabIdRef: MutableRefObject<string>;
   projectTerminalFocusedRef: MutableRefObject<boolean>;
   /** Mirror written here; the ref is declared in Workspace because the automation launch hook reads it. */
-  onStopRef: MutableRefObject<(sessionId: string) => void>;
+  onStopRef: MutableRefObject<
+    (
+      sessionId: string,
+      managed?: boolean,
+      current?: StopGuard,
+      awaitOutcome?: boolean,
+    ) => void | Promise<void>
+  >;
 }
 
 /** Stop-turn callback, its onStopRef mirror, and the window Escape stop listener. Verbatim bodies. */
@@ -83,8 +94,25 @@ export function useSessionStop(deps: SessionStopDeps) {
         if (current.stopOrchestration) void current.stopOrchestration().catch(console.error);
         return;
       }
-      if (remote && (hostSessionBinding(remote) || remoteSessionProject(remote))) {
-        remoteSessionActions(sessionId)?.stop();
+      // A closed chat is not in the window's list; only its Host can have a turn for it.
+      const closed = !remote && !managed && !current && !orchestrator.forSession(sessionId);
+      if (closed || (remote && (hostSessionBinding(remote) || remoteSessionProject(remote)))) {
+        const actions = remoteSessionActions(sessionId);
+        // The pane also ends a message it is still preparing.
+        actions?.stop();
+        // A pane without the Host's current messages cannot stop the run itself.
+        if (actions && (!actions.approvalSource || actions.approvalSource())) return;
+        if (actions && !shownRun(remoteSessionFor(sessionId) ?? sessionId)) return;
+        const toastId = `host-stop:${sessionId}`;
+        toast.dismiss(toastId);
+        const failed = (title: string) => toast.show({ id: toastId, tone: "warning", title });
+        const stopping = stopWithoutPane(sessionId, remote, () =>
+          failed(t("Could not stop it. Try again.")),
+        );
+        if (awaitOutcome) return stopping;
+        void stopping.catch((error: unknown) =>
+          failed(t("Could not stop the turn: {p0}", { p0: describeRemoteError(error).message })),
+        );
         return;
       }
       if (!managed) {

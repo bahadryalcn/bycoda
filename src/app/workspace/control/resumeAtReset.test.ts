@@ -3,7 +3,13 @@ import { RESUME_PROMPT } from "../../../features/sessions/model/inFlight";
 import { newSession, type Session } from "../../../features/sessions/model/session";
 import { resetSessionsStore, sessionsRef } from "../../../features/sessions/model/sessionsStore";
 
-const host = vi.hoisted(() => ({ read: vi.fn(), direct: vi.fn(), send: vi.fn() }));
+const host = vi.hoisted(() => ({
+  read: vi.fn(),
+  direct: vi.fn(),
+  send: vi.fn(),
+  wait: vi.fn(),
+}));
+vi.mock("../sessions/submit/paneReady", () => ({ waitForPane: host.wait }));
 vi.mock("./appRequest", () => ({ readStartedSession: host.read }));
 vi.mock("./messageWithoutPane", () => ({
   goesWithoutPane: host.direct,
@@ -23,16 +29,46 @@ beforeEach(() => {
   };
   resetSessionsStore([chat]);
   inPane.mockReset();
+  host.wait.mockReset().mockResolvedValue(undefined);
   host.direct.mockReset().mockResolvedValue(true);
   host.send.mockReset().mockResolvedValue("request");
   host.read.mockReset().mockImplementation(async () => ({ session: { ...chat } }));
 });
 
-it("leaves an open chat to its pane", async () => {
+it("sends through an open chat's pane once it is ready", async () => {
   host.direct.mockResolvedValue(false);
+  inPane.mockReturnValue(true);
   await resumeAtReset(chat, inPane);
-  expect(inPane).toHaveBeenCalledExactlyOnceWith(chat.id);
+  expect(host.wait.mock.invocationCallOrder[0]).toBeLessThan(inPane.mock.invocationCallOrder[0]);
+  expect(inPane).toHaveBeenCalledExactlyOnceWith(chat.id, expect.any(Function));
   expect(host.send).not.toHaveBeenCalled();
+});
+
+it("keeps an open chat's limit and gives the reason when its pane refuses", async () => {
+  host.direct.mockResolvedValue(false);
+  inPane.mockImplementationOnce((_id, onRefused) => {
+    onRefused("A rewind is in progress.");
+    return false;
+  });
+  await expect(resumeAtReset(chat, inPane)).rejects.toThrow("A rewind is in progress.");
+  inPane.mockReturnValue(false);
+  await expect(resumeAtReset(chat, inPane)).rejects.toThrow("The chat did not take the message.");
+  expect(sessionsRef.current[0].usageLimit).toBe(chat.usageLimit);
+});
+
+it("does not send in an open chat when the Host no longer waits", async () => {
+  host.direct.mockResolvedValue(false);
+  host.read.mockResolvedValue({ session: { ...chat, usageLimit: undefined } });
+  await resumeAtReset(chat, inPane);
+  expect(inPane).not.toHaveBeenCalled();
+  expect(sessionsRef.current[0].usageLimit).toBeUndefined();
+});
+
+it("does not send in an open chat that changed while it waited", async () => {
+  host.direct.mockResolvedValue(false);
+  host.wait.mockImplementation(async () => resetSessionsStore([{ ...chat, busy: true }]));
+  await resumeAtReset(chat, inPane);
+  expect(inPane).not.toHaveBeenCalled();
 });
 
 it("resumes a sleeping chat, and only while the Host still waits for the reset", async () => {

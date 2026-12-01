@@ -43,6 +43,7 @@ import {
 } from "../../../features/connections/model/sessionExecutionBinding";
 import type { LinkedSessionUpdate } from "../../../features/inbox/model/linkedSessionUpdates";
 import { t } from "../../../shared/i18n";
+import { noteShownRun } from "../control/shownRuns";
 
 export interface RemoteHostSync {
   localHostReachable: MutableRefObject<boolean>;
@@ -121,6 +122,7 @@ export function useRemoteHostSync(): RemoteHostSync {
     }
     if (lastRemoteSnapshot.current.get(shellId) === snapshot) return;
     lastRemoteSnapshot.current.set(shellId, snapshot);
+    noteShownRun(snapshot.session.id, snapshot);
     // The tab's own transcript is current again, so it decides what the tab waits for.
     if (snapshot.updatedAt >= (listedVersions.current.get(shellId) ?? 0))
       setListedInputs((current) => {
@@ -166,6 +168,7 @@ export function useRemoteHostSync(): RemoteHostSync {
     forgetRemoteStatusReads(open);
     for (const id of statusReadsAsked.current.keys())
       if (!open.has(id)) statusReadsAsked.current.delete(id);
+    for (const { session, fresh } of listed) if (fresh) noteShownRun(session.id, session);
     const byHostId = new Map(listed.map((row) => [row.session.id, row]));
     const runStates = new Map<string, boolean>();
     const inputs = new Map<string, ListedInput>();
