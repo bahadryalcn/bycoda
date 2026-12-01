@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { ProviderDefaultsSaveBar, type DefaultsSaveState } from "./ProviderDefaultsSaveBar";
-import { ProviderDefaultsScopeRow } from "./providerDefaultsTargetsPicker";
+import { ProviderDefaultsScope } from "./providerDefaultsTargetsPicker";
 
 const changesOf = (count: number) =>
   Array.from({ length: count }, (_, index) => ({ id: String(index), label: `Field ${index}` }));
@@ -87,13 +87,12 @@ it("offers one-provider or all-providers at save time, not in the scope row", as
     expect(onDraftChange).toHaveBeenCalledWith(expect.objectContaining({ providerScope: "all" }));
     await act(async () =>
       root.render(
-        createElement(ProviderDefaultsScopeRow, {
+        createElement(ProviderDefaultsScope, {
           targets: [{ kind: "global" }],
           onTargetsChange: vi.fn(),
         }),
       ),
     );
-    expect(container.textContent).toContain("Where these settings apply");
     expect(container.querySelector('[aria-label="Apply to"]')).toBeNull();
   } finally {
     await act(async () => root.unmount());
@@ -110,13 +109,12 @@ it("shows where defaults are saved above the fields, not in the save bar", async
   try {
     await act(async () =>
       root.render(
-        createElement(ProviderDefaultsScopeRow, {
+        createElement(ProviderDefaultsScope, {
           targets: [{ kind: "global" }],
           onTargetsChange: vi.fn(),
         }),
       ),
     );
-    expect(container.textContent).toContain("Where these settings apply");
     expect(
       container.querySelector('[role="radiogroup"][aria-label="Where these settings apply"]'),
     ).not.toBeNull();

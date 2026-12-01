@@ -3,6 +3,7 @@ import type { AgentModel } from "../../sessions/public/models";
 import type { HarnessId, Session } from "../../sessions";
 import { DEFAULT_PROVIDER_ACCOUNT_ID } from "../../providers/public/providerAccounts";
 import type { HostDescriptor, RemoteProvider } from "./protocol";
+import { hostImplicitAccount } from "../../../shared/model/helperSettings";
 import { remoteModelControls } from "./remoteModels";
 import type { useRemoteModelCatalog } from "./useRemoteModelCatalog";
 
@@ -39,6 +40,8 @@ export function buildRemoteModelSource({
     // Only the Host's own lists; a provider it has not reported yet stays absent (unknown).
     accounts,
     accountsKnown: (harness) => !!catalog?.accounts?.[harness as "claude" | "codex" | "grok"],
+    implicitAccount: (harness) =>
+      hostImplicitAccount(catalog?.accounts?.[harness as "claude" | "codex" | "grok"]),
     modelsFor: models,
     resolve: (harness, id = "") => {
       const provider = harness as RemoteProvider;

@@ -21,6 +21,10 @@ import {
   type WorkHelpers,
 } from "../../src/shared/model/host-contracts/work-executor";
 import { hostModelRoutingService } from "./runtime";
+import {
+  providerImplicitAccounts,
+  readProviderAccountStyles,
+} from "../providers/provider-account-styles";
 import type { HostStore } from "../store";
 
 /** The keys Settings > Models layers onto every run; a run's own settings never set them. */
@@ -43,6 +47,8 @@ export function resolveHelpers(input: {
   delegation: ModelRoutingDelegation;
   target: { harness: string; providerAccountId?: string };
   helpers?: WorkHelpers;
+  /** The account a saved entry without one means, per provider; see `implicitHelperAccountId`. */
+  implicitAccounts?: Readonly<Partial<Record<string, string>>>;
 }): { settings: Record<string, string>; resolved: ResolvedHelpers } {
   const { delegation, target } = input;
   const helpers = input.helpers ?? { mode: "settings" as const };
@@ -79,8 +85,13 @@ export function resolveHelpers(input: {
   } else if (helpers.mode === "use") {
     resolvedSource = "task";
     const explicit = allowed !== AUTOMATIC_SUBAGENTS && allowed.length > 0 ? allowed : undefined;
+    // Settings and the task may name the same account in two ways: by id, or not at all.
+    const keyOf = (ref: DelegateModelRef) => {
+      const providerAccountId = ref.providerAccountId ?? input.implicitAccounts?.[ref.harness];
+      return delegateRefKey(providerAccountId ? { ...ref, providerAccountId } : ref);
+    };
     const inList = (ref: DelegateModelRef) =>
-      !explicit || explicit.some((entry) => delegateRefKey(entry) === delegateRefKey(ref));
+      !explicit || explicit.some((entry) => keyOf(entry) === keyOf(ref));
     // An advisor is also allowed by the account it runs on: the run's own, or its named one.
     const onAccount = (ref: DelegateModelRef, account = "default") =>
       delegateRefKey({ ...ref, providerAccountId: account });
@@ -156,7 +167,12 @@ export async function applyHelpers<T extends { harness: string; providerAccountI
   helpers?: WorkHelpers,
 ): Promise<{ modelSettings: Record<string, string>; helpers: ResolvedHelpers }> {
   const { delegation } = await hostModelRoutingService(store).get();
-  const { settings, resolved } = resolveHelpers({ delegation, target, helpers });
+  const { settings, resolved } = resolveHelpers({
+    delegation,
+    target,
+    helpers,
+    implicitAccounts: providerImplicitAccounts(await readProviderAccountStyles(store)),
+  });
   return {
     modelSettings: { ...withoutHelperSettings(target.modelSettings), ...settings },
     helpers: resolved,

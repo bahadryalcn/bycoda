@@ -49,6 +49,7 @@ import {
   type SessionRunState,
 } from "../sessions/sessionRuns";
 import { isStoppedConversation } from "../sessions/queue-ready";
+import { isProfileProvider } from "../providers/provider-accounts";
 import { lastTurnReply } from "../sessions/turn-reply";
 import type { HostEngine } from "../engine";
 import type { HostStore } from "../store";
@@ -83,6 +84,11 @@ export type DelegationDependencies = {
   models: (projectId: string) => Promise<DelegationCatalog>;
   providers: readonly RemoteProvider[];
   defaultAccounts?: () => Promise<Partial<Record<RemoteProvider, string>>>;
+  /**
+   * The account a saved helper without one means, per provider. A provider with accounts that is
+   * absent here has no single answer, so its helper is refused until the owner picks an account.
+   */
+  implicitAccounts?: () => Promise<Partial<Record<RemoteProvider, string>>>;
   authStatus: (
     provider: RemoteProvider,
     accountId?: string,
@@ -402,16 +408,27 @@ export class ConversationDelegation {
       signedOutAccounts,
       defaultAccounts,
     };
-    const allowed = resolveSubagents(session.modelSettings[CROSS_SUBAGENTS_KEY], input);
+    const implicit = await this.deps.implicitAccounts?.();
+    // The original profile stays unnamed, so refs already recorded keep their identity.
+    const onAccount = <T extends DelegateModelRef>(ref: T): T => {
+      const id = implicit?.[ref.harness];
+      return ref.providerAccountId || !id || id === "default"
+        ? ref
+        : { ...ref, providerAccountId: id };
+    };
+    const allowed = resolveSubagents(session.modelSettings[CROSS_SUBAGENTS_KEY], input).map(
+      onAccount,
+    );
     // Claude Code's own advisor answers a Claude conversation's same-account pick in its turn.
     // An advisor on a provider turned off stays listed; `resolve` reports it unavailable.
-    const allowedAdvisor = nativeAdvisor(
+    const savedAdvisor = nativeAdvisor(
       session.harness,
       session.modelSettings,
       session.providerAccountId,
     )
       ? undefined
       : decodeAdvisor(session.modelSettings[CROSS_ADVISOR_KEY]);
+    const allowedAdvisor = savedAdvisor && onAccount(savedAdvisor);
     // A spent account is not offered; the owner's selection itself stays unchanged.
     const limitedSubagents = await limitedDelegates(this.deps.quota, allowed);
     const [limitedAdvisor] = await limitedDelegates(
@@ -797,6 +814,13 @@ export class ConversationDelegation {
   /** A missing or signed-out account is refused; the run never moves to another account. */
   private async verifyAccount(ref: DelegateModelRef) {
     const account = ref.providerAccountId;
+    if (!account && isProfileProvider(ref.harness)) {
+      const implicit = await this.deps.implicitAccounts?.();
+      if (implicit && !implicit[ref.harness])
+        throw new Error(
+          `It is not clear which ${ref.harness} account ${ref.model} should use. Ask the owner to choose its account in the conversation's helper settings.`,
+        );
+    }
     if (account && account !== "default" && this.deps.assertAccount)
       await this.deps.assertAccount(ref.harness, account).catch((cause: unknown) => {
         throw new Error(

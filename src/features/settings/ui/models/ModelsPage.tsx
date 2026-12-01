@@ -16,13 +16,21 @@ import {
 import {
   loadHiddenPickerProviders,
   subscribeModels,
+  subscribePickerVisibility,
+  getPickerVisibilitySnapshot,
   getModelSnapshot,
 } from "../../../sessions/public/models";
 import {
   providerAccounts,
+  providerAccountsStorageRevision,
   subscribeProviderAccounts,
+  supportsProviderAccounts,
 } from "../../../providers/public/providerAccounts";
+import { getAllRateLimits, subscribeRateLimits } from "../../../providers/public/rateLimitsCache";
+import { signedOutAccountKeys } from "../../../sessions/public/modelPickerData";
+import { effectiveDefaultProvider } from "../../model/defaultChoice";
 import {
+  inheritedProjectProviderKey,
   loadOwnProjectProviderSettings,
   projectProviderSettingsPersisted,
   resetProjectSessionPreferences,
@@ -46,6 +54,7 @@ import {
   selectionValue,
   targetStoreKey,
   targetValue,
+  type DefaultsTarget,
 } from "../../model/providerDefaultsDraft";
 import { defaultsDraftChanges } from "./defaultsChanges";
 import { parseRemotePath } from "../../../connections/public/remoteProjects";
@@ -56,8 +65,9 @@ import {
 import { saveDefaultsTargetsWithDelegation } from "../../model/providerDefaultsSave";
 import { useDelegationProfile } from "../../../model-routing/public/delegation";
 import { prepareDefaultsDraft } from "../../model/providerDefaultsSupport";
-import { ProviderDefaultsPanel, storedDefaultProvider } from "../ProviderDefaultsPanel";
-import { ProviderDefaultsScopeRow } from "../providerDefaultsTargetsPicker";
+import { DefaultChoiceGroup } from "../DefaultChoiceGroup";
+import { ProviderDefaultsPanel } from "../ProviderDefaultsPanel";
+import { ProviderDefaultsScope, defaultsScopeInfo } from "../providerDefaultsTargetsPicker";
 import { ProviderDefaultsSaveBar, type DefaultsSaveState } from "../ProviderDefaultsSaveBar";
 import { hasProjectOverrides } from "../providerDefaultsScope";
 import {
@@ -80,8 +90,25 @@ import {
   useSettingsHostScope,
 } from "../../../connections/public/settingsHosts";
 
-function providerAccountsSnapshot() {
-  return JSON.stringify([providerAccounts("claude"), providerAccounts("codex")]);
+/** A provider this computer can run chats on: turned on, with an account that is not signed out. */
+function usableProvider(
+  harness: HarnessId,
+  hidden: readonly HarnessId[],
+  signedOut: ReadonlySet<string>,
+): boolean {
+  if (!isHarnessAvailable(harness) || hidden.includes(harness)) return false;
+  const ids = supportsProviderAccounts(harness)
+    ? providerAccounts(harness).map((account) => account.id)
+    : ["default"];
+  return ids.some((id) => !signedOut.has(`${harness}:${id}`));
+}
+
+/** What an unset value of a project or group follows. */
+function inheritedFromLabel(target: DefaultsTarget): string | undefined {
+  const key = targetStoreKey(target);
+  if (!key) return undefined;
+  const parent = inheritedProjectProviderKey(key);
+  return defaultsTargetLabel(parent ? parseTargetValue(parent) : { kind: "global" });
 }
 
 const retained = {
@@ -134,9 +161,15 @@ export function ModelsPage({
   );
   useSyncExternalStore(
     subscribeProviderAccounts,
-    providerAccountsSnapshot,
-    providerAccountsSnapshot,
+    providerAccountsStorageRevision,
+    providerAccountsStorageRevision,
   );
+  useSyncExternalStore(
+    subscribePickerVisibility,
+    getPickerVisibilitySnapshot,
+    getPickerVisibilitySnapshot,
+  );
+  const rateLimits = useSyncExternalStore(subscribeRateLimits, getAllRateLimits, getAllRateLimits);
   useQuery({
     queryKey: ["settings", "provider-availability"],
     queryFn: async () => {
@@ -156,9 +189,7 @@ export function ModelsPage({
   const [targetChoice, setTargetChoice] = useState(retained.target);
   const leave = useLeaveGuard();
   const [accountScope, setAccountScope] = useState(retained.accountScope);
-  const [activeProvider, setProvider] = useState<HarnessId>(
-    retained.provider ?? storedDefaultProvider({ kind: "global" }),
-  );
+  const [chosenProvider, setProvider] = useState<HarnessId | undefined>(retained.provider);
   // One draft spans every provider and account, so switching them never hides an edit. Adding or
   // removing a group or project keeps it (the change set is applied to the targets at save time);
   // moving between All projects and chosen targets starts a new one.
@@ -194,6 +225,13 @@ export function ModelsPage({
     (left, right) => Number(isHarnessAvailable(right)) - Number(isHarnessAvailable(left)),
   );
   const changes = defaultsDraftChanges(draft, setDraft);
+  const signedOut = signedOutAccountKeys(rateLimits);
+  const usable = orderedHarnesses.filter((id) => usableProvider(id, hiddenGlobally, signedOut));
+  const defaultProvider = effectiveDefaultProvider(target, draft);
+  // The default leads the list, and stands in for a chosen provider that was turned off.
+  const offered = [defaultProvider, ...usable.filter((id) => id !== defaultProvider)];
+  const activeProvider =
+    chosenProvider && offered.includes(chosenProvider) ? chosenProvider : defaultProvider;
   const editedProviders = new Set(
     Object.keys(draft.providers).concat(
       Object.keys(draft.accounts).map((key) => parseAccountDraftKey(key).harness),
@@ -329,23 +367,32 @@ export function ModelsPage({
         data-setting-id="models-chat"
         hidden={tab !== "defaults"}
       >
-        <ProviderDefaultsScopeRow
+        <DefaultChoiceGroup
           targets={targets}
-          cwd={cwd}
-          recents={recents}
-          projectsOnlyChats={delegation.supported}
-          onTargetsChange={(next) => {
-            const value = selectionValue(next);
-            if (value === targetChoice) return;
-            const apply = () => {
-              updateRetainedModelsPage({ target: value });
-              setTargetChoice(value);
-            };
-            // Only leaving All projects, or returning to it, asks about unsaved edits.
-            const scopeChanges = (value === "global") !== (target.kind === "global");
-            if (scopeChanges) leave.guard(apply);
-            else apply();
-          }}
+          draft={draft}
+          onDraftChange={setDraft}
+          providers={usable}
+          info={defaultsScopeInfo(target.kind !== "global", delegation.supported)}
+          inheritedFrom={inheritedFromLabel(target)}
+          scope={
+            <ProviderDefaultsScope
+              targets={targets}
+              cwd={cwd}
+              recents={recents}
+              onTargetsChange={(next) => {
+                const value = selectionValue(next);
+                if (value === targetChoice) return;
+                const apply = () => {
+                  updateRetainedModelsPage({ target: value });
+                  setTargetChoice(value);
+                };
+                // Only leaving All projects, or returning to it, asks about unsaved edits.
+                const scopeChanges = (value === "global") !== (target.kind === "global");
+                if (scopeChanges) leave.guard(apply);
+                else apply();
+              }}
+            />
+          }
         />
         <ProviderDefaultsPanel
           harness={activeProvider}
@@ -362,14 +409,11 @@ export function ModelsPage({
           hostDelegation={delegation.supported ? delegation.state?.delegation : undefined}
           providerControl={{
             // A provider with unsaved edits says so in the picker.
-            // Only usable providers; the open one stays listed so the control never loses it.
-            options: orderedHarnesses
-              .filter((id) => id === activeProvider || isHarnessAvailable(id))
-              .map((id) => ({
-                value: id,
-                label: HARNESS_TITLE[id],
-                edited: editedProviders.has(id),
-              })),
+            options: offered.map((id) => ({
+              value: id,
+              label: HARNESS_TITLE[id],
+              edited: editedProviders.has(id),
+            })),
             onChange: (id) => {
               updateRetainedModelsPage({ provider: id });
               setProvider(id);

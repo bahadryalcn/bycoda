@@ -1304,6 +1304,20 @@ describe("recursion and caller checks", () => {
     expect(await delegation["store"].findByRequestKey("agents:parent:adv-gone")).toBeUndefined();
   });
 
+  it("never runs a helper without an account on an account nobody chose", async () => {
+    setup({ subagents: [claudeSonnet], advisor: claudeSonnet });
+    deps.implicitAccounts = async () => ({ codex: "default" });
+    await expect(consult("adv-unclear")).rejects.toThrow("which claude account");
+    await expect(delegate("sub-unclear")).rejects.toThrow("which claude account");
+    expect(host.commandsOf("create")).toHaveLength(0);
+    // With one account it can only mean that one.
+    deps.implicitAccounts = async () => ({ claude: "work" });
+    expect(await delegate("sub-only")).toMatchObject({ status: "running" });
+    expect(host.commandsOf("create")).toMatchObject([
+      { harness: "claude", providerAccountId: "work" },
+    ]);
+  });
+
   it("keeps an advisor from starting agents runs", async () => {
     setup({ subagents: [codexFive], advisor: codexSix });
     const advisor = await consult("adv-1");

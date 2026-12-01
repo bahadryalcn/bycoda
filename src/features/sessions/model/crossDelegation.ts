@@ -4,7 +4,10 @@ import { isModelEnabled, modelEffortSetting, type AgentModel, type ModelSetting 
 import { modelDisplayName } from "./modelDisplayName";
 import { HARNESS_TITLE, type HarnessId } from "./session";
 import { CLAUDE_SUBAGENT_SETTINGS } from "./claudeSubagents";
-import { clearDefaultAccountId } from "../../../shared/model/helperSettings";
+import {
+  clearDefaultAccountId,
+  implicitHelperAccountId,
+} from "../../../shared/model/helperSettings";
 import {
   DEFAULT_PROVIDER_ACCOUNT_ID,
   providerAccounts,
@@ -12,6 +15,7 @@ import {
 } from "../../providers/public/providerAccounts";
 import {
   accountModelChoices,
+  modelAccountIdentities,
   modelChoiceBaseName,
   type ModelAccountCatalog,
 } from "./accountModelChoices";
@@ -58,6 +62,7 @@ export type DelegationInput = {
     modelsFor(harness: HarnessId): AgentModel[];
     accounts?: ModelAccountCatalog;
     accountsKnown?(harness: HarnessId): boolean;
+    implicitAccount?(harness: HarnessId): string | undefined;
   };
   accountChoices?: boolean;
   currentAccountId?: string;
@@ -89,6 +94,52 @@ function choiceKey(ref: DelegateModelRef): string {
       ? { ...ref, providerAccountId: DEFAULT_PROVIDER_ACCOUNT_ID }
       : ref,
   );
+}
+
+/** The accounts of a provider, or undefined while the computer has not reported them. */
+function knownAccounts(harness: HarnessId, { source }: DelegationInput) {
+  if (!supportsProviderAccounts(harness) || source.accountsKnown?.(harness) === false)
+    return undefined;
+  return source.accounts ? source.accounts[harness] : providerAccounts(harness);
+}
+
+/**
+ * The account a saved entry names, or the one account an entry without one can mean. Undefined
+ * when that is unclear, and wherever accounts are not chosen.
+ */
+function savedAccountId(ref: DelegateModelRef, input: DelegationInput): string | undefined {
+  if (ref.providerAccountId || !input.accountChoices) return ref.providerAccountId;
+  const accounts = knownAccounts(ref.harness, input);
+  if (!accounts) return undefined;
+  return input.source.implicitAccount
+    ? input.source.implicitAccount(ref.harness)
+    : implicitHelperAccountId(accounts);
+}
+
+/** Identity of a saved entry: the account it means, never a listed one while that is unclear. */
+function savedKey(ref: DelegateModelRef, input: DelegationInput): string {
+  const providerAccountId = savedAccountId(ref, input);
+  if (providerAccountId) return choiceKey({ ...ref, providerAccountId });
+  return input.accountChoices && knownAccounts(ref.harness, input)
+    ? `unclear ${delegateRefKey(ref)}`
+    : choiceKey(ref);
+}
+
+/** The accounts to choose from when a saved entry names none or one that no longer exists. */
+function accountFix(ref: DelegateModelRef, input: DelegationInput): DelegationOption["accountFix"] {
+  const accounts = knownAccounts(ref.harness, input);
+  if (!accounts || !input.accountChoices || !input.harnesses.includes(ref.harness))
+    return undefined;
+  const id = savedAccountId(ref, input);
+  const implicit = savedAccountId({ harness: ref.harness, model: ref.model }, input);
+  // A computer can run its original profile without listing it as an account.
+  if (id && (id === implicit || accounts.some((account) => account.id === id))) return undefined;
+  return modelAccountIdentities(ref.harness, accounts).map((account) => ({
+    id: account.id,
+    label: account.accountLabel,
+    number: account.accountNumber,
+    color: account.accountColor,
+  }));
 }
 
 export function isSubagentSetting(setting: ModelSetting): boolean {
@@ -154,6 +205,12 @@ export type DelegationOption = ModelSetting["options"][number] & {
   namedValue?: string;
   /** The account this advisor runs on needs no choice by the owner; see `advisorStart`. */
   settledAccount?: boolean;
+  /** What a pick saves when `value` is a saved entry that does not name its account. */
+  exactValue?: string;
+  /** A saved entry whose account is missing or unclear: the accounts the owner can choose. */
+  accountFix?: { id: string; label: string; number?: number; color?: string }[];
+  /** No pick is possible, such as while the accounts are not known. */
+  disabled?: boolean;
 };
 
 /** What the choice of an advisor account changes in a Claude chat; see `nativeAdvisor`. */
@@ -170,7 +227,7 @@ function subagentModelLabel(harness: HarnessId, name: string): string {
 function advisorKey(ref: DelegateModelRef, input: DelegationInput): string {
   return advisorFollowsChat(input.current.harness, ref)
     ? `chat ${delegateRefKey({ harness: ref.harness, model: ref.model })}`
-    : choiceKey(ref);
+    : savedKey(ref, input);
 }
 
 /**
@@ -271,9 +328,13 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
         model.accountId && input.signedOutAccounts?.has(`${harness}:${model.accountId}`)
           ? (input.signedOutLabel ?? "Not signed in")
           : undefined,
+      // A pick always names its account, so it waits until the accounts are known.
+      ...(input.accountChoices && !model.accountId && supportsProviderAccounts(harness)
+        ? { disabled: true }
+        : {}),
     })),
   );
-  const known = new Set(choices.map((choice) => choiceKey(choice.ref)));
+  const known = new Set(choices.map((choice) => savedKey(choice.ref, input)));
   const unavailable = (ref: DelegateModelRef) => ({
     value: refValue(ref),
     unavailable: true,
@@ -332,6 +393,19 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
       };
     }
     const compact = subagent ? { modelLabel: subagentModelLabel(ref.harness, modelLabel) } : {};
+    const offered = input.source.modelsFor(ref.harness).find((model) => model.id === ref.model);
+    const fix = accountFix(ref, input);
+    if (fix) {
+      const name = subagentModelLabel(ref.harness, offered?.name ?? modelLabel);
+      const detail = t("Choose an account");
+      return {
+        value: refValue(ref),
+        label: `${HARNESS_TITLE[ref.harness]} · ${name} · ${detail}`,
+        modelLabel: name,
+        detail,
+        accountFix: fix,
+      };
+    }
     // An unknown list never condemns a saved ref; the owning Host validates on send.
     if (input.source.accountsKnown?.(ref.harness) === false)
       return {
@@ -340,7 +414,7 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
         ...compact,
       };
     const accountId =
-      ref.providerAccountId ??
+      savedAccountId(ref, input) ??
       (subagent && input.accountChoices ? DEFAULT_PROVIDER_ACCOUNT_ID : undefined);
     const account = accountId
       ? accountModelChoices(
@@ -360,6 +434,15 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
       accountNumber: account?.accountNumber,
       accountLabel: subagent || account?.accountNumber ? account?.accountLabel : undefined,
     };
+    if (!account && accountId === DEFAULT_PROVIDER_ACCOUNT_ID && offered && input.accountChoices) {
+      const accountLabel = t("Default account");
+      return {
+        value: refValue(ref),
+        label: `${HARNESS_TITLE[ref.harness]} · ${offered.name} · ${accountLabel}`,
+        modelLabel: subagentModelLabel(ref.harness, offered.name),
+        accountLabel,
+      };
+    }
     if (!option || (ref.providerAccountId && !account))
       return subagent ? { ...unavailable(ref), ...compact, ...accountIdentity } : unavailable(ref);
     return {
@@ -374,18 +457,23 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
   const option = (
     choice: DelegationChoice,
     saved: DelegateModelRef[],
-    keyOf: (ref: DelegateModelRef) => string = choiceKey,
-  ): DelegationOption => ({
+    keyOf: (ref: DelegateModelRef) => string = (ref) => savedKey(ref, input),
+  ): DelegationOption => {
     // Keep the saved wire value for native selects; normalization is presentation only.
-    value: refValue(saved.find((ref) => keyOf(ref) === keyOf(choice.ref)) ?? choice.ref),
-    label: choice.label,
-    accountColor: choice.accountColor,
-    accountNumber: choice.accountNumber,
-    accountLabel: choice.accountNumber || choice.followsChat ? choice.accountLabel : undefined,
-    modelLabel: choice.modelLabel,
-    detail: choice.detail,
-    ...(choice.followsChat ? { followsChat: true, chatAccountId: choice.chatAccountId } : {}),
-  });
+    const value = refValue(saved.find((ref) => keyOf(ref) === keyOf(choice.ref)) ?? choice.ref);
+    const exactValue = refValue(choice.ref);
+    return {
+      value,
+      label: choice.label,
+      accountColor: choice.accountColor,
+      accountNumber: choice.accountNumber,
+      accountLabel: choice.accountNumber || choice.followsChat ? choice.accountLabel : undefined,
+      modelLabel: choice.modelLabel,
+      detail: choice.detail,
+      ...(choice.followsChat ? { followsChat: true, chatAccountId: choice.chatAccountId } : {}),
+      ...(choice.ref.providerAccountId && exactValue !== value ? { exactValue } : {}),
+    };
+  };
   const subagents: ModelSetting = {
     id: CROSS_SUBAGENTS_KEY,
     label: "Subagents",
@@ -396,11 +484,12 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
       { value: AUTOMATIC_SUBAGENTS, label: "Automatic" },
       ...choices.map((choice) => ({
         ...option(choice, savedSubagents),
+        ...(choice.disabled ? { disabled: true } : {}),
         modelLabel: subagentModelLabel(choice.ref.harness, choice.modelLabel),
         accountLabel: choice.accountLabel,
       })),
       ...savedSubagents
-        .filter((ref) => !known.has(choiceKey(ref)))
+        .filter((ref) => !known.has(savedKey(ref, input)))
         .map((ref) => legacyOption(ref, true)),
     ],
   };
@@ -416,7 +505,7 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
   const savedOnly = (ref: DelegateModelRef): DelegationOption => {
     const row = legacyOption(ref);
     // An unavailable row names no account, so picking it records no choice of one.
-    return row.unavailable && !advisorFollowsChat(input.current.harness, ref)
+    return (row.unavailable || row.accountFix) && !advisorFollowsChat(input.current.harness, ref)
       ? row
       : { ...row, ...pickOf(ref) };
   };
@@ -431,6 +520,9 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
       ...advisorChoices.map((choice) => ({
         ...option(choice, chosenAdvisor ? [chosenAdvisor] : [], advisorKeyOf),
         ...pickOf(choice.ref),
+        ...(choice.disabled && !advisorFollowsChat(input.current.harness, choice.ref)
+          ? { disabled: true }
+          : {}),
         ...(settledAccount(choice, input) ? { settledAccount: true } : {}),
       })),
       ...(chosenAdvisor &&
@@ -485,6 +577,13 @@ function ceilingLevels(input: DelegationInput, saved: DelegateModelRef[]): strin
   return levels.length ? levels : SUBAGENT_EFFORT_LEVELS;
 }
 
+/** Identity of an option value or a saved entry, on the account the menu resolved for it. */
+function rowKey(setting: ModelSetting, ref: DelegateModelRef): string {
+  const value = refValue(ref);
+  const option: DelegationOption | undefined = setting.options.find((item) => item.value === value);
+  return choiceKey(decodeAdvisor(option?.exactValue) ?? ref);
+}
+
 /** Whether an option is on: subagents by membership, the advisor by equality. */
 export function delegationOptionSelected(
   setting: ModelSetting,
@@ -505,7 +604,7 @@ export function delegationOptionSelected(
     const chosen = decodeSubagents(wire);
     if (!value) return chosen.length === 0;
     const ref = decodeAdvisor(value);
-    return !!ref && chosen.some((item) => choiceKey(item) === choiceKey(ref));
+    return !!ref && chosen.some((item) => rowKey(setting, item) === rowKey(setting, ref));
   }
   const chosen = decodeAdvisor(values[CROSS_ADVISOR_KEY] ?? setting.value);
   const ref = decodeAdvisor(value);
@@ -525,7 +624,7 @@ export function delegationOptionSelected(
  */
 export function advisorPick(setting: ModelSetting, value: string): string {
   const option: DelegationOption | undefined = setting.options.find((item) => item.value === value);
-  return option?.chatValue ?? option?.namedValue ?? value;
+  return option?.chatValue ?? option?.namedValue ?? option?.exactValue ?? value;
 }
 
 /**
@@ -537,7 +636,9 @@ export function advisorPick(setting: ModelSetting, value: string): string {
 export function advisorStart(setting: ModelSetting, inherited?: string): string | undefined {
   const rows = setting.options.flatMap((option: DelegationOption) => {
     const ref = decodeAdvisor(option.value);
-    return ref && !option.unavailable ? [{ option, ref }] : [];
+    return ref && !option.unavailable && !option.accountFix && !option.disabled
+      ? [{ option, ref }]
+      : [];
   });
   const above = decodeAdvisor(inherited);
   const chosen = !!(above?.accountChosen && above.providerAccountId);
@@ -586,13 +687,13 @@ export function delegationNextValue(
   const ref = decodeAdvisor(value);
   if (!ref) return values[CROSS_SUBAGENTS_KEY] ?? "";
   const chosen = decodeSubagents(values[CROSS_SUBAGENTS_KEY] ?? setting.value);
-  const key = choiceKey(ref);
-  const removing = chosen.some((item) => choiceKey(item) === key);
+  const key = rowKey(setting, ref);
+  const removing = chosen.some((item) => rowKey(setting, item) === key);
   const next = removing
-    ? chosen.filter((item) => choiceKey(item) !== key)
+    ? chosen.filter((item) => rowKey(setting, item) !== key)
     : chosen.length >= DELEGATION_LIMITS.subagentModels
       ? chosen
-      : [...chosen, ref];
+      : [...chosen, decodeAdvisor(advisorPick(setting, value)) ?? ref];
   return encodeSubagents(next) ?? "[]";
 }
 

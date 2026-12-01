@@ -22,7 +22,13 @@ import {
   delegationShortLabel,
   isDelegationSetting,
   type DelegationInput,
+  type DelegationOption,
 } from "./crossDelegation";
+import {
+  helperAccountProblems,
+  withHelperAccount,
+  withoutHelperAccounts,
+} from "./helperAccountFix";
 
 const CLAUDE_OPUS: AgentModel = { id: "claude:opus-5-5", harness: "claude", name: "Opus 5.5" };
 const CLAUDE_SONNET: AgentModel = { id: "claude:sonnet-5", harness: "claude", name: "Sonnet 5" };
@@ -147,7 +153,10 @@ describe("crossDelegationSettings", () => {
         source: { ...source, accounts: { codex: [{ id: "work", label: "Work" }] } },
         values,
       });
-      expect(crossDelegationSummary(advisor, values)).toContain("Unavailable");
+      // Without an account it can only mean the one account; a removed one waits for a choice.
+      expect(crossDelegationSummary(advisor, values)).toBe(
+        providerAccountId ? "Codex · GPT A · Choose an account" : "Codex · GPT A · Work",
+      );
     },
   );
 
@@ -797,13 +806,13 @@ describe("saved delegation against a Host account list", () => {
     expect(advisor.options.map((o) => o.label).join()).not.toContain("Unavailable");
   });
 
-  it("says Unavailable only when a known list lacks the saved account", () => {
+  it("asks for an account only when a known list lacks the saved one", () => {
     const without = remote({ claude: [{ id: "default", label: "Host main" }] }, true);
     const { advisor, subagents } = run(without, true);
-    expect(labelsOf(subagents)).toContain("Unavailable · Claude Code · Claude Opus 5.5");
-    expect(labelsOf(advisor)).toContain("Unavailable · Claude Code · Claude Opus 5.5");
+    expect(labelsOf(subagents)).toContain("Claude Code · Opus 5.5 · Choose an account");
+    expect(labelsOf(advisor)).toContain("Claude Code · Opus 5.5 · Choose an account");
     // An account nobody chose is not used, so a missing one changes nothing.
-    expect(labelsOf(run(without).advisor).join()).not.toContain("Unavailable");
+    expect(labelsOf(run(without).advisor).join()).not.toContain("Choose an account");
   });
 
   it("labels the saved ref with its account when the known list has it", () => {
@@ -813,5 +822,102 @@ describe("saved delegation against a Host account list", () => {
     expect(labelsOf(subagents)).toContain("Claude Code · Opus 5.5 · Windows");
     expect(labelsOf(advisor)).toContain("Claude Code · Opus 5.5 · Windows");
     expect(labelsOf(advisor).join()).not.toContain("Unavailable");
+  });
+});
+
+describe("saved helpers whose account is not clear", () => {
+  const twoClaude = {
+    claude: [
+      { id: "work", label: "Work", isDefault: true },
+      { id: "home", label: "Home" },
+    ],
+    codex: [{ id: "default", label: "Default", isDefault: true }],
+  };
+  // What Automatic setup saved before it recorded accounts, read by a chat with another provider.
+  const saved = [
+    ref("codex", CODEX_A.id),
+    ref("claude", CLAUDE_SONNET.id),
+    ref("claude", CLAUDE_OPUS.id),
+    { ...ref("claude", CLAUDE_OPUS.id), providerAccountId: "removed" },
+  ];
+  const values = {
+    [CROSS_SUBAGENTS_KEY]: encodeSubagents(saved)!,
+    [CROSS_ADVISOR_KEY]: encodeAdvisor(ref("claude", CLAUDE_OPUS.id))!,
+  };
+  const menu = (overrides: Partial<DelegationInput> = {}) =>
+    settingsFor({
+      current: CURSOR_C,
+      accountChoices: true,
+      source: { ...source, accounts: twoClaude } as DelegationInput["source"],
+      values,
+      ...overrides,
+    });
+
+  it("asks once per provider instead of showing account-less or unavailable models", () => {
+    const { subagents, advisor } = menu();
+    for (const setting of [subagents, advisor]) {
+      const [problem, ...others] = helperAccountProblems(setting, values);
+      expect(others).toEqual([]);
+      expect(problem).toMatchObject({
+        harness: "claude",
+        accounts: [
+          { id: "work", label: "Work" },
+          { id: "home", label: "Home" },
+        ],
+      });
+      expect(setting.options.some((option) => option.label.startsWith("Unavailable"))).toBe(false);
+    }
+    expect(helperAccountProblems(subagents, values)[0]!.models).toEqual(["Sonnet 5", "Opus 5.5"]);
+    expect(
+      subagents.options.filter((option) => (option as DelegationOption).accountFix),
+    ).toHaveLength(3);
+  });
+
+  it("puts every unclear entry on the chosen account, or removes them together", () => {
+    const { subagents, advisor } = menu();
+    const fixed = decodeSubagents(withHelperAccount(subagents, values, "claude", "home"));
+    expect(fixed).toEqual([
+      saved[0],
+      { ...saved[1], providerAccountId: "home" },
+      { ...saved[2], providerAccountId: "home" },
+    ]);
+    expect(decodeSubagents(withoutHelperAccounts(subagents, values, "claude"))).toEqual([saved[0]]);
+    // The owner picks an account for other providers; Claude chats keep their built-in advisor.
+    expect(decodeAdvisor(withHelperAccount(advisor, values, "claude", "home"))).toEqual({
+      ...ref("claude", CLAUDE_OPUS.id),
+      providerAccountId: "home",
+    });
+    expect(withoutHelperAccounts(advisor, values, "claude")).toBe("");
+  });
+
+  it("gives an entry the only account it can mean, and saves that account with the next pick", () => {
+    const accounts = { ...twoClaude, claude: [{ id: "work", label: "Work" }] };
+    const only = [ref("claude", CLAUDE_SONNET.id)];
+    const wire = { [CROSS_SUBAGENTS_KEY]: encodeSubagents(only)! };
+    const { subagents } = menu({
+      values: wire,
+      source: { ...source, accounts } as DelegationInput["source"],
+    });
+    expect(helperAccountProblems(subagents, wire)).toEqual([]);
+    const row = subagents.options.find((option) => option.value === encodeAdvisor(only[0]))!;
+    expect(row.label).toBe("Claude Code · Sonnet 5 · Work");
+    expect(delegationOptionSelected(subagents, wire, row.value)).toBe(true);
+    const off = delegationNextValue(subagents, wire, row.value);
+    expect(off).toBe("[]");
+    expect(
+      decodeSubagents(delegationNextValue(subagents, { [CROSS_SUBAGENTS_KEY]: off }, row.value)),
+    ).toEqual([{ ...only[0], providerAccountId: "work" }]);
+  });
+
+  it("offers no pick without an account while the computer's account list is missing", () => {
+    const { subagents, advisor } = menu({
+      values: {},
+      source: { ...source, accounts: {}, accountsKnown: () => false } as DelegationInput["source"],
+    });
+    for (const setting of [subagents, advisor])
+      for (const option of setting.options as DelegationOption[]) {
+        const model = decodeAdvisor(option.value);
+        if (model && model.harness !== "cursor") expect(option.disabled).toBe(true);
+      }
   });
 });

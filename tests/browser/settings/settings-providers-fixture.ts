@@ -5,6 +5,7 @@ import { HARNESSES } from "../../../src/features/sessions/model/session";
 import {
   setHarnessAvailability,
   markHarnessAvailabilityProbed,
+  markHarnessAvailabilitySettled,
 } from "../../../src/integrations/harness/core/availabilityState";
 import { getHarnessUpdateSnapshot } from "../../../src/features/providers/model/harnessUpdateActions";
 import { setHarnessModels } from "../../../src/features/sessions/model/models";
@@ -57,6 +58,55 @@ const accounts = {
     },
   ],
 };
+
+/** `helperAccounts`: two Claude accounts, neither the original one, and helpers saved without one. */
+function seedHelperAccounts() {
+  const claude = [
+    { id: "account-studio", provider: "claude", label: "Studio", color: "purple", isDefault: true },
+    { id: "account-shop", provider: "claude", label: "Shop", color: "teal" },
+  ];
+  const models = (harness: "claude" | "antigravity", names: string[]) =>
+    setHarnessModels(
+      harness,
+      names.map((name) => ({
+        id: `${harness}:${name.toLowerCase().replaceAll(/[ .]/g, "-")}`,
+        harness,
+        name,
+        settings: [
+          {
+            id: "effort",
+            label: "Effort",
+            kind: "select" as const,
+            value: "medium",
+            options: ["Low", "Medium", "High", "Max"].map((label) => ({
+              value: label.toLowerCase(),
+              label,
+            })),
+          },
+        ],
+      })),
+    );
+  models("claude", ["Opus 5.5", "Sonnet 5.5", "Haiku 5.5"]);
+  models("antigravity", ["Gemini 4 Hydrogen"]);
+  const save = (key: string, value: unknown) =>
+    localStorage.setItem(`bycoda.${key}`, JSON.stringify(value));
+  save("providerAccounts.v2", { claude, codex: accounts.codex });
+  save("lastModel", { harness: "claude", model: "claude:opus-5-5" });
+  save("hiddenPickerProviders", ["opencode", "pi"]);
+  save("projectGroups", [{ id: "shop", name: "Shop projects", collapsed: false }]);
+  save("providerSessionDefaults.v1", {
+    antigravity: {
+      extras: {
+        crossAdvisor: JSON.stringify({ harness: "claude", model: "claude:opus-5-5" }),
+        crossSubagents: JSON.stringify([
+          { harness: "codex", model: "codex:gpt-6.1-terra" },
+          { harness: "claude", model: "claude:sonnet-5-5" },
+          { harness: "claude", model: "claude:haiku-5-5" },
+        ]),
+      },
+    },
+  });
+}
 
 /** Explicit opt-in synthetic state. Mutates this fixture bundle's memory only. */
 export function seedProvidersFixture() {
@@ -126,12 +176,14 @@ export function seedProvidersFixture() {
     "bycoda.defaultModels",
     JSON.stringify({ global: { harness: "codex", model: "codex:gpt-5.3-codex" } }),
   );
+  if (new URLSearchParams(location.search).has("helperAccounts")) seedHelperAccounts();
   setHarnessAvailability(
     Object.fromEntries(
       HARNESSES.map((id) => [id, id in versions || id === "antigravity"]),
     ) as Record<(typeof HARNESSES)[number], boolean>,
   );
   markHarnessAvailabilityProbed();
+  markHarnessAvailabilitySettled();
   getHarnessUpdateSnapshot().checks = Object.entries(versions).map(([harness, installed]) => ({
     harness: harness as (typeof HARNESSES)[number],
     installed,

@@ -89,7 +89,7 @@ import type { RecentProject } from "../../projects/public/recents";
 import { loadClaudeHooks, saveClaudeHooks, subscribeClaudeHooks } from "../model/settings";
 import { providersTabForSetting, type ProvidersTab } from "../model/providerSettingsTabs";
 import { ProviderAccountsSettings } from "./ProviderAccountsSettings";
-import { storedDefaultProvider } from "./ProviderDefaultsPanel";
+import { storedDefaultProvider } from "../model/defaultChoice";
 import { ProviderModelsGroup } from "./ProviderModelsGroup";
 import { ProviderRuntimeGroup } from "./ProviderRuntimeGroup";
 import { ModelsPage as DefaultsPage } from "./models/ModelsPage";

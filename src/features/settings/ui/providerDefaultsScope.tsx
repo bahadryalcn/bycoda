@@ -67,22 +67,20 @@ export function AccountDefaultsScope({
   const accounts = defaultsAccounts(harness);
   if (!accounts.length) return null;
   return (
-    <Row label={t("Account")}>
-      <Select
-        hideLabel
-        label={t("Account")}
-        value={accounts.some((account) => account.id === value) ? value : ""}
-        options={[
-          { value: "", label: t("All accounts") },
-          ...accounts.map((account) => ({
-            value: account.id,
-            label: account.label,
-            icon: <AccountColorDot account={account} />,
-          })),
-        ]}
-        onChange={onChange}
-      />
-    </Row>
+    <Select
+      hideLabel
+      label={t("Account")}
+      value={accounts.some((account) => account.id === value) ? value : ""}
+      options={[
+        { value: "", label: t("All accounts") },
+        ...accounts.map((account) => ({
+          value: account.id,
+          label: account.label,
+          icon: <AccountColorDot account={account} />,
+        })),
+      ]}
+      onChange={onChange}
+    />
   );
 }
 

@@ -114,6 +114,14 @@ still bind fixed models without building a model order.
 - **Providers** holds the provider list and, for the selected provider, accounts,
   version and updates, runtime path and its model catalog.
 
+The first card on the Defaults tab, **New chats start with**, shows what new chats of the
+chosen scope really use: provider, account (also when nobody picked one), model and effort.
+Edit them there without choosing a provider first. In a group or project, the card says when
+everything is inherited, and a reset button appears beside a value the group or project sets
+itself. With **All projects**, **Default account** is the provider's default account, the same
+one as in the Providers tab. **Provider settings** below lists only providers that are turned on
+and have a sign-in; turn others on in the Providers tab. The default provider comes first.
+
 Conversation defaults start with **All projects**. New conversations use them
 unless their project or one of its groups has its own settings. Choose **Groups and
 projects** in **Where these settings apply** when specific groups or projects need

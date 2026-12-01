@@ -299,3 +299,18 @@ Owner decision, 2026-12-01, subagent results, source: owner's 0.7.41 request:
 > Eski "subagent results waiting" yazıları: Eski session'larda hâlâ görünüyor [02.png]. Artık gerekmediğini düşünüyorum, kaldır.
 
 Recorded decision (ours, not the owner's words): a paused queue of only subagent results resumes after a good turn if the Host held it; the owner's pause or Stop ends only with their next accepted send, never an automatic or agent-marked one. A claim, edit, unconfirmed row or live lease blocks both. A new Stop and a committed rewind hold the results until that send. A queued row keeps its stored author, whoever sends it.
+
+## Helpers name their account; the default choice comes first
+
+Owner decision, 2026-12-01, Defaults tab, translated from Turkish: "things that don't exist come
+here ... I have no such models; 2 are connected now", "choosing the default provider, account and
+model should be easy and shown at the very top" and "I'm not sure there is any need to let people
+set up the ones that are turned off".
+
+Recorded decision: automatic setup and every pick save the exact account. A saved helper without
+one means `default` while the owner lists that account, else the only account
+(`implicitHelperAccountId`, the Host's list in `hostImplicitAccount`). Otherwise, and for a removed
+account, the Host refuses the run and every helper list shows one **Choose an account** row per
+provider (`accountFix`). That choice never sets `accountChosen`, so Claude chats keep their
+built-in advisor. The first card on Defaults shows the effective provider, account, model and
+effort of the chosen scope; the per-provider list offers only usable providers.

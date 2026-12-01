@@ -86,7 +86,7 @@ export function delegationPickerOption(
         <ModelAccountNumber account={option} />
       )
     ) : undefined,
-    description: option.detail,
+    description: option.disabled ? t("Loading accounts…") : option.detail,
     group: provider,
     disabled: "disabled" in option && option.disabled === true,
   };
@@ -98,7 +98,9 @@ export function delegationPickerOptions(
   t: (text: string) => string,
 ): SearchableSelectOption[] {
   const seen = new Set<string>();
-  const options = setting.options.flatMap((option) => {
+  const options = setting.options.flatMap((option: DelegationOption) => {
+    // A saved entry that waits for an account is fixed in its own row, never picked.
+    if (option.accountFix) return [];
     const choice = isImageModelsSetting(setting)
       ? option.value !== ""
       : !!decodeAdvisor(option.value);

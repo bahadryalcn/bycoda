@@ -30,6 +30,7 @@ import { settingLabel } from "../model/modelPickerData";
 import type { ModelSetting } from "../model/models";
 import { HARNESS_TITLE } from "../model/session";
 import { DelegationOptionIcon } from "./DelegationSettings";
+import { HelperAccountFix } from "./HelperAccountFix";
 import { ModelAccountNumber } from "./ModelAccountIdentity";
 import type { AccountLimitReason } from "./ModelAccountSwitcher";
 
@@ -71,7 +72,7 @@ export function ModelSettingPicker({
   const needle = query.trim().toLocaleLowerCase();
   const settingOptions: DelegationOption[] = setting.options;
   const entries = settingOptions
-    .filter((option) => !bulk || decodeAdvisor(option.value) !== undefined)
+    .filter((option) => !option.accountFix && (!bulk || decodeAdvisor(option.value) !== undefined))
     .map((option) => {
       const ref = decodeAdvisor(option.value);
       // The limit belongs to the account the choice runs on, not to one its value only names.
@@ -153,18 +154,24 @@ export function ModelSettingPicker({
         <Text size="inherit" tone="inherit" wrap="anywhere">
           {reason}
         </Text>
+      ) : option.disabled ? (
+        t("Loading accounts…")
       ) : bulk ? undefined : (
         option.detail
       ),
       group: accountFilter ? undefined : group,
       disabled:
         disabled ||
+        (option.disabled && !picked) ||
         (!!reason && !newlyExhausted(entry)) ||
         (bulk && !picked && modelCount >= DELEGATION_LIMITS.subagentModels),
     };
   });
   const selected = setting.options
-    .filter((option) => delegationOptionSelected(setting, selection, option.value))
+    .filter(
+      (option: DelegationOption) =>
+        !option.accountFix && delegationOptionSelected(setting, selection, option.value),
+    )
     .map((option) => option.value);
   const choose = (value: string) => {
     if (disabled) return;
@@ -193,7 +200,7 @@ export function ModelSettingPicker({
       delegationOptionSelected(setting, values, option.value),
   ).length;
   const addShown = shown.filter(
-    ({ option, reason }) => !reason && !selected.includes(option.value),
+    ({ option, reason }) => !reason && !option.disabled && !selected.includes(option.value),
   );
   const selectedShown = shown.filter(({ option }) => selected.includes(option.value));
   const clearShown = selectedShown.length > 0 && addShown.length === 0;
@@ -298,6 +305,22 @@ export function ModelSettingPicker({
           ) : null}
         </div>
       ) : null}
+      {multi && !bulk ? null : (
+        <div className="px-2 empty:hidden">
+          <HelperAccountFix
+            setting={setting}
+            value={selection[setting.id] ?? setting.value}
+            disabled={disabled}
+            onChange={(next) => {
+              if (bulk) setDraft(next);
+              else {
+                onChoose(next);
+                onClose();
+              }
+            }}
+          />
+        </div>
+      )}
       <PickerList
         label={label}
         controller={list}
