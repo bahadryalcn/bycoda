@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import type { HostSession } from "../../src/features/connections/model/protocol";
+import { writtenByAgent } from "../../src/features/sessions/model/agentText";
+import { executionUserIndex } from "../../src/features/sessions/model/executionTurn";
 import { startsWithCommand } from "../../src/features/sessions/model/hostWorkModes";
 import { consumeOperatorCommand } from "../../src/features/sessions/model/operatorCommand";
 import {
@@ -83,7 +85,20 @@ export function endOperatorRun(store: object, sessionId: string): void {
 const hasOperator = (store: object, value: HostSession): boolean =>
   value.status === "running" &&
   value.runId !== undefined &&
-  runs.get(store)?.get(value.session.id) === value.runId;
+  runs.get(store)?.get(value.session.id) === value.runId &&
+  !agentTextInRun(value.session.blocks);
+
+/**
+ * Whether a saved message of the current run holds an agent's text. This backs up
+ * `endOperatorRun`. It can only end the approval, never give it.
+ */
+function agentTextInRun(blocks: HostSession["session"]["blocks"]): boolean {
+  // A saved draft is not part of the run. A steer that is still being delivered counts.
+  const sent = blocks.filter((block) => !block.draft || block.followUpDelivery);
+  return sent
+    .slice(Math.max(0, executionUserIndex(sent)))
+    .some((block) => block.role === "user" && writtenByAgent(block));
+}
 
 const FOLDER_CHANGES = new Set([
   "folderCreate",

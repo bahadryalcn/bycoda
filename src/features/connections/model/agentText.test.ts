@@ -80,6 +80,13 @@ it("starts a chat with a marked request only on a Host that keeps the mark", () 
   expect(hostTakesFirstRequest(undefined, request)).toBe(false);
 });
 
+it("keeps a saved Orchestrator request, so its result can be looked up", () => {
+  const read = (intent: string) =>
+    readPendingEntry(JSON.stringify({ command: { ...send, intent } }), send.commandId);
+  expect(read("orchestrate")?.command).toEqual({ ...send, intent: "orchestrate" });
+  expect(read("unknown")).toBeUndefined();
+});
+
 it("keeps the mark of a saved request, and never reads a damaged mark as the owner's text", () => {
   const read = (command: object, followup?: object) =>
     readPendingEntry(

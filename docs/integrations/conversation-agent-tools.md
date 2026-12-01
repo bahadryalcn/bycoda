@@ -32,15 +32,19 @@ boundary; other app CLI operations retain their `/operator` requirement.
 
 ## Operator
 
-Operator is not available yet: no message turns it on, so every action asks as before. The
-approval rules it will use are in `host/operator/operator-access.ts`:
+Operator is not available yet. The Host has its rules but keeps them off (`workModes` in
+`host/engine.ts`), so `/operator` is ordinary text and every action asks as before. The rules are
+in `host/operator/operator-access.ts`:
 
 - The owner's approval belongs to one run and is kept only in the Host's memory. Saved messages,
   branches, imports, handoffs, copies and restarts never carry it.
 - It covers only session folder changes in `projects.organization.patch`, and `sessions.message`
   to a conversation in the same project, at the exact `expectedRevision`, whose access is not
   higher than the caller's. The result then has `approvedBy: "sessionOperator"`.
-- The Host saves the target's access as a limit before it queues such a message.
+- The approval ends before a steer or an answer that the owner did not write reaches the provider.
+  It also covers nothing when a saved message of the run holds an agent's text.
+- The Host saves the target's access as a limit before it queues such a message. The message is
+  held if the access is higher when it would start a turn or join one.
 - It covers nothing in, and no message to, a conversation that other work owns
   (`host/sessions/session-owner.ts`).
 

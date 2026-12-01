@@ -297,13 +297,19 @@ export function queueRowCommands(
     });
   const text = row.text.trim().toLowerCase();
   const inboxCard = inboxCardOf(row);
-  if (text === "/compact" && !row.noteCard && !row.handoffCard && !inboxCard)
+  if (
+    text === "/compact" &&
+    row.intent !== "orchestrate" &&
+    !row.noteCard &&
+    !row.handoffCard &&
+    !inboxCard
+  )
     commands.push({ type: "compact", commandId, sessionId });
   else {
     if (
       isClearSessionCommand(row.text) ||
       text === "/compact" ||
-      (row.intent && !["default", "plan", "build"].includes(row.intent))
+      (row.intent && !["default", "plan", "build", "orchestrate"].includes(row.intent))
     )
       throw new Error("The host cannot send this queued message. Send it from the desktop.");
     commands.push({
@@ -312,7 +318,7 @@ export function queueRowCommands(
       sessionId,
       text: row.text,
       attachments: row.attachments,
-      ...(row.intent === "plan" || row.intent === "build" ? { intent: row.intent } : {}),
+      ...(row.intent && row.intent !== "default" ? { intent: row.intent } : {}),
       ...(row.noteCard ? { noteCard: row.noteCard } : {}),
       ...(row.handoffCard ? { handoffCard: row.handoffCard } : {}),
       ...(inboxCard ? { inboxCard } : {}),

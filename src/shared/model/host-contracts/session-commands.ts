@@ -312,6 +312,8 @@ export const CommandReceiptSchema = z.strictObject({
   revision: SafeCounterSchema,
   ...authority,
   runId: IdentifierSchema.optional(),
+  /** The Host did everything the command asked, without a turn. Never inferred from a missing `runId`. */
+  turn: z.literal("none").optional(),
 });
 export type CommandReceipt = z.infer<typeof CommandReceiptSchema>;
 export const CommandsStatusParamsSchema = z.strictObject({ commandId: IdentifierSchema });

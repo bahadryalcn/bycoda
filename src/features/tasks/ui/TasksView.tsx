@@ -343,20 +343,26 @@ function TasksContent({
   const [crewFilter, setCrewFilter] = useRetainedState(`${viewStateKey}:crew`, "all");
   const [epicFilter, setEpicFilter] = useRetainedState(`${viewStateKey}:epic`, ALL_EPICS);
   const boardRequest = usePendingWorkBoardRequest();
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Applies a Crews, assistant or chat link (a source, crew or epic filter) once per request; the filters live in retained stores, so they are set after commit.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Applies a Crews, assistant or chat link (a source, crew or epic filter, or a task) once per request; the filters live in retained stores, so they are set after commit.
   useEffect(() => {
     if (!boardRequest) return;
     setSourceFilter(boardRequest.source ?? "all");
     setCrewFilter(boardRequest.crewId ?? "all");
-    if (boardRequest.epic) {
+    if (boardRequest.epic || boardRequest.task) {
       setProjectFilter("all");
       setSearchQuery("");
       setStatusFilter("all");
       setCountFilter(null);
       setMachineFilter("all");
       setSprintFilter("");
-      setEpicFilter(epicKey(boardRequest.epic.machineId, boardRequest.epic.epicId));
+      setEpicFilter(
+        boardRequest.epic
+          ? epicKey(boardRequest.epic.machineId, boardRequest.epic.epicId)
+          : ALL_EPICS,
+      );
     }
+    if (boardRequest.task)
+      setSelectedKey(`${boardRequest.task.machineId}:${boardRequest.task.taskId}`);
     setSection("backlog");
     consumeWorkBoardRequest(boardRequest);
   }, [

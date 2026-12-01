@@ -20,6 +20,11 @@ import { useState, useRef, useEffect } from "react";
 import { ModelControlPills } from "../../../src/features/sessions/ui/ModelPicker";
 import { createRoot } from "react-dom/client";
 import { Composer } from "../../../src/features/sessions/ui/Composer";
+import {
+  HOST_OPERATOR_CAPABILITY,
+  HOST_ORCHESTRATE_CAPABILITY,
+  hostWorkModeReasons,
+} from "../../../src/features/sessions/model/hostWorkModes";
 import { SessionAgentIdentity } from "../../../src/features/sessions/ui/SessionAgentIdentity";
 import { ActivityDock } from "../../../src/features/sessions/ui/ActivityDock";
 import { registerHarness } from "../../../src/integrations/harness/core/registry";
@@ -58,6 +63,8 @@ import {
 import { idleRateLimits } from "../../../src/features/providers/model/rateLimits";
 import { setCachedRateLimits } from "../../../src/features/providers/model/rateLimitsCache";
 import "../../../src/styles/index.css";
+
+const WORK_MODE_CAPABILITIES = [HOST_OPERATOR_CAPABILITY, HOST_ORCHESTRATE_CAPABILITY];
 
 // Real composer and catalogs, without a native host or provider invocation.
 setHarnessModels("claude", modelsForClaudeVersion("2.1.295"));
@@ -125,6 +132,11 @@ const chatLayout = new URLSearchParams(location.search).has("chat-layout");
 const pastedTextFixture = new URLSearchParams(location.search).has("pasted-text");
 const workspaceFooter = new URLSearchParams(location.search).has("workspace-footer");
 const remoteLayout = new URLSearchParams(location.search).has("remote");
+/** `?work-modes=on` or `off`. Without it, the Host doesn't say, and both modes are hidden. */
+const modeReasons = () => {
+  const modes = new URLSearchParams(location.search).get("work-modes");
+  return modes ? hostWorkModeReasons(modes === "on" ? WORK_MODE_CAPABILITIES : []) : undefined;
+};
 const remoteAccountCatalog = new URLSearchParams(location.search).has("remote-accounts")
   ? {
       claude: [
@@ -529,7 +541,11 @@ function Fixture() {
         hideTopBar={!chatLayout}
         remoteSession={remoteLayout}
         runsHere={!remoteLayout || new URLSearchParams(location.search).has("runs-here")}
-        remoteFeatures={remoteLayout ? { attachments: true, plan: true, draft: true } : undefined}
+        remoteFeatures={
+          remoteLayout
+            ? { attachments: true, plan: true, draft: true, modeReasons: modeReasons() }
+            : undefined
+        }
         context={chatLayout ? contextSession.context : undefined}
         contextBlocks={
           new URLSearchParams(location.search).has("response-speed")

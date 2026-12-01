@@ -13,6 +13,7 @@ import {
 import { readInboxCard } from "../../../src/features/inbox/public/inboxCard";
 import { readNoteContext } from "../../../src/features/notes/noteContext";
 import { readHandoffCard } from "../../../src/features/sessions/model/handoffCard";
+import { t } from "../../../src/shared/i18n/core";
 import { isApprovalOccurrenceId } from "../../../src/shared/model/approvalOccurrence";
 import type { SessionMessageAuthor } from "../../../src/features/sessions/model/session";
 import { HOST_STEER_CLIENT } from "../../sessions/session-queue";
@@ -345,7 +346,10 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
             ? raw.attachments
             : undefined;
         const attachments = ports.execution.attachmentRefs(rawAttachments);
-        const intent = row.intent === "plan" || row.intent === "build" ? row.intent : "default";
+        const intent =
+          row.intent === "plan" || row.intent === "build" || row.intent === "orchestrate"
+            ? row.intent
+            : "default";
         const rawIntent =
           typeof raw === "object" && raw !== null && "intent" in raw ? raw.intent : undefined;
         if (
@@ -426,6 +430,13 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
         await ports.execution.assertHostMayRun(sessionId);
       }
       if (command.type === "send" && ports.execution.isClearCommand(command.text)) {
+        if ((command.intent as string | undefined) === "orchestrate")
+          throw new HostDomainRefusalError(
+            "COMMAND_INVALID",
+            "validation",
+            false,
+            t("Orchestrator does not take another command. Remove it and send again."),
+          );
         if (
           marksAgentText(command) ||
           (command.draftBlockId !== undefined &&

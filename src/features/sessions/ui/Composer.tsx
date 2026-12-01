@@ -261,6 +261,7 @@ import {
   type ProviderAccountProvider,
 } from "../../providers/model/providerAccounts";
 import { consumePlanCommand, PLAN_COMMAND } from "../model/plan";
+import type { HostWorkModeReasons } from "../model/hostWorkModes";
 import { consumeOperatorCommand, OPERATOR_COMMAND } from "../model/operatorCommand";
 import { readAppCommand } from "../model/appCommands";
 import { consumeOrchestratorCommand, ORCHESTRATOR_COMMAND } from "../model/orchestratorCommand";
@@ -419,6 +420,8 @@ type Props = {
     plan: boolean;
     draft: boolean;
     steer?: boolean;
+    /** Why Operator or Orchestrator is off. Both stay hidden without this. */
+    modeReasons?: HostWorkModeReasons;
   };
   /** Why Send cannot reach its destination right now; Send stays usable and tries again. */
   sendBlockedReason?: string;
@@ -1031,6 +1034,14 @@ export const Composer = memo(function Composer({
   const [planSelected, setPlanSelected] = workMode.plan;
   const [operatorSelected, setOperatorSelected] = workMode.operator;
   const [orchestrationSelected, setOrchestrationSelected] = workMode.orchestration;
+  const modeReasons = remoteSession ? remoteFeatures?.modeReasons : {};
+  const operatorShown = !!modeReasons;
+  const operatorAvailable = !!modeReasons && !modeReasons.operator;
+  const orchestratorShown = !!modeReasons && !hideTopBar && !hideOrchestrator;
+  const orchestratorAvailable = orchestratorShown && !modeReasons.orchestrator;
+  // A saved pick can outlive its mode. It must not show a pill or be sent then.
+  const operatorPicked = operatorSelected && operatorAvailable;
+  const orchestratorPicked = orchestrationSelected && orchestratorAvailable;
   const [draftSelected, setDraftSelectedState] = useState(() =>
     sessionId ? getComposerDraftMode(sessionId) === "save" : false,
   );
@@ -1241,6 +1252,9 @@ export const Composer = memo(function Composer({
     pickerOpen,
     remote,
     remotePlan: !!remoteFeatures?.plan,
+    remoteOperator: operatorAvailable,
+    remoteOrchestrator: orchestratorAvailable,
+    mcpHere: runsHere,
     sideQuestions,
     hideOrchestrator: hideTopBar || hideOrchestrator,
     canStartNewSession: !!onNewSession,
@@ -1365,9 +1379,11 @@ export const Composer = memo(function Composer({
     !!noteCard ||
     !!handoffCard;
   // A leading mode command in the text shows the same pill as picking the mode.
-  const operatorActive = operatorSelected || leadingMode?.name === OPERATOR_COMMAND.name;
+  const operatorActive =
+    operatorAvailable && (operatorSelected || leadingMode?.name === OPERATOR_COMMAND.name);
   const orchestrationActive =
-    orchestrationSelected || leadingMode?.name === ORCHESTRATOR_COMMAND.name;
+    orchestratorAvailable &&
+    (orchestrationSelected || leadingMode?.name === ORCHESTRATOR_COMMAND.name);
   const draftActive = draftSelected || leadingMode?.name === DRAFT_COMMAND.name;
   // Remote draft saving can also create a Host session, so it needs the same bridge.
   const workspaceActionBlocked =
@@ -2136,8 +2152,8 @@ export const Composer = memo(function Composer({
       selectedMcpRef.current.length > 0 ||
       draftModeRef.current ||
       planSelected ||
-      operatorSelected ||
-      orchestrationSelected ||
+      operatorPicked ||
+      orchestratorPicked ||
       sessionFolderSelected ||
       sessionFolderOpen ||
       sessionFolderPending ||
@@ -2655,8 +2671,19 @@ export const Composer = memo(function Composer({
       setPasteError(t("Plan mode is unavailable: {p0}", { p0: planBlocked }));
       return;
     }
+    // Never send a picked mode as a normal message. A hidden mode has no pill to turn it off.
+    if (operatorSelected !== operatorPicked || orchestrationSelected !== orchestratorPicked) {
+      setOperatorSelected(false);
+      setOrchestrationSelected(false);
+      setPasteError(
+        t(
+          "This mode is not available here, so it is now off. Your text is kept. Send it again as a regular message.",
+        ),
+      );
+      return;
+    }
     const orchestratorCommand =
-      !remote && !hideTopBar && !hideOrchestrator && !command.planning
+      orchestratorAvailable && !command.planning
         ? consumeOrchestratorCommand(command.text)
         : { text: command.text, matched: false };
     const nativePrompt = isNativeCommandPrompt(orchestratorCommand.text, harness);
@@ -2808,7 +2835,8 @@ export const Composer = memo(function Composer({
           selectedMcpRef.current = resendSelectedMcp;
           setSelectedMcpState(resendSelectedMcp);
           setPlanSelected(planSelected || command.planning);
-          setOperatorSelected(operatorSelected);
+          // Operator stays on after a send, so never turn it back on if it was turned off since.
+          setOperatorSelected((selected) => selected && operatorSelected);
           setOrchestrationSelected(orchestrationSelected || orchestratorCommand.matched);
           return true;
         },
@@ -2875,7 +2903,7 @@ export const Composer = memo(function Composer({
     setSelectedMcp([]);
     setResendEdited(false);
     setPlanSelected(false);
-    setOperatorSelected(false);
+    // Operator stays on, and its pill shows it, until the owner turns it off.
     setOrchestrationSelected(false);
     setSessionFolderSelected(false);
     setSessionFolderOpen(false);
@@ -3615,7 +3643,7 @@ export const Composer = memo(function Composer({
           },
         ]
       : []),
-    ...(!remote
+    ...(operatorShown
       ? [
           {
             kind: "item" as const,
@@ -3623,11 +3651,15 @@ export const Composer = memo(function Composer({
             label: t("Operator"),
             icon: <CursorMagicSelection />,
             checked: operatorActive,
-            description: t("Give this thread access to") + " " + PRODUCT_IDENTITY.displayName,
+            disabled: !operatorAvailable,
+            title: modeReasons?.operator,
+            description: modeReasons?.operator
+              ? t("Unavailable: {p0}", { p0: modeReasons.operator })
+              : t("Give this thread access to") + " " + PRODUCT_IDENTITY.displayName,
           },
         ]
       : []),
-    ...(!remote && !hideTopBar && !hideOrchestrator
+    ...(orchestratorShown
       ? [
           {
             kind: "item" as const,
@@ -3636,7 +3668,11 @@ export const Composer = memo(function Composer({
             icon: <Share />,
             badge: "v1",
             checked: orchestrationActive,
-            description: t("Plan and coordinate agent work"),
+            disabled: !orchestratorAvailable,
+            title: modeReasons?.orchestrator,
+            description: modeReasons?.orchestrator
+              ? t("Unavailable: {p0}", { p0: modeReasons.orchestrator })
+              : t("Plan and coordinate agent work"),
           },
         ]
       : []),
