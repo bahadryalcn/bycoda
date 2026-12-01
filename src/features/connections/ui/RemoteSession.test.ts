@@ -1265,6 +1265,28 @@ it("holds an uncertain remote answer across remount without issuing a new comman
   expect(attemptCount).toBeGreaterThanOrEqual(1);
 });
 
+it("names the Host's reason when it refuses an answer, and lets the owner send the answer again", async () => {
+  seedQuestionHost();
+  await renderRemoteProbe();
+  answerFailure =
+    "Host rejected request: The answer is too long. Keep it under 100,000 characters.";
+  const reply = { kind: "answered" as const, answers: {}, custom: { scope: "Keep drafts" } };
+  await act(async () => {
+    remoteOverrides.onQuestionReply!("shell", 3, reply);
+  });
+  await settle();
+  expect(remoteOverrides.session?.pendingQuestion?.delivery).toBe("failed");
+  expect(remoteOverrides.session?.pendingQuestion?.error).toContain("The answer is too long");
+  expect(remoteOverrides.session?.pendingQuestion?.error).not.toContain("did not confirm");
+  expect(commands.filter((command) => command.type === "answer")).toHaveLength(0);
+  answerFailure = undefined;
+  await act(async () => {
+    remoteOverrides.onQuestionReply!("shell", 3, reply);
+  });
+  await settle();
+  expect(commands.filter((command) => command.type === "answer")).toHaveLength(1);
+});
+
 it.each(["cancel", "approve", "answer"] as const)(
   "blocks desktop %s on an older Host before dispatch and keeps answer input recoverable",
   async (kind) => {

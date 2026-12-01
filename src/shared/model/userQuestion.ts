@@ -64,3 +64,24 @@ export type UserQuestionReply =
       attachments?: Record<string, UserQuestionAttachment[]>;
     }
   | { kind: "skipped" };
+
+/**
+ * The most text one answer reply may carry, counted by `questionReplyChars`. The card, the saved
+ * request (about 1M characters in the outbox), the draft store (1 MiB) and the 16 MiB RPC body
+ * all hold this much with room to spare, even when every character is escaped to six bytes.
+ */
+export const MAX_QUESTION_REPLY_CHARS = 100_000;
+
+/** Characters of every id, key, custom answer and note in a reply; attachments are bounded apart. */
+export function questionReplyChars(reply: UserQuestionReply): number {
+  if (reply.kind !== "answered") return 0;
+  let total = 0;
+  for (const [id, values] of Object.entries(reply.answers)) {
+    total += id.length;
+    for (const value of values) total += value.length;
+  }
+  for (const record of [reply.custom, reply.notes])
+    for (const [id, value] of Object.entries(record ?? {})) total += id.length + value.length;
+  for (const id of Object.keys(reply.attachments ?? {})) total += id.length;
+  return total;
+}

@@ -4089,12 +4089,14 @@ function ConnectedRemoteSession({
         if (receipt) return; // Host acceptance is followed by the provider's authoritative snapshot.
         // Only an explicit host refusal proves the answer was not accepted.
         // A receipt or snapshot failure must never turn into an automatic resend.
-        const uncertain = !lastRunFailure.current?.includes("Host rejected request:");
+        const refusal = lastRunFailure.current;
+        const uncertain = !refusal?.includes("Host rejected request:");
         updateDelivery(
           uncertain ? "unknown" : "failed",
           uncertain
             ? t("Answer delivery could not be confirmed. Check the connection before continuing.")
-            : t("The host did not confirm the request."),
+            : // The Host's own reason (for example an answer that is too long) tells the owner what to change.
+              describeRemoteError(refusal).message || t("The host did not confirm the request."),
         );
       })
       .catch((error: unknown) => {

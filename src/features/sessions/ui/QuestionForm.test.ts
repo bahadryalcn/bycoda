@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QuestionForm } from "./QuestionForm";
 import type { UserQuestionPrompt, UserQuestionReply } from "../model/userQuestion";
 import { discardQuestionDraft } from "../model/questionDrafts";
+import { MAX_QUESTION_REPLY_CHARS } from "../../../shared/model/userQuestion";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -272,6 +273,53 @@ it.each([false, true])(
     expect(container.textContent).toContain("Add a note");
   },
 );
+
+it("sends a long typed answer, and holds one over the limit with a notice that keeps the text", () => {
+  const onReply = vi.fn();
+  const typed = prompt();
+  typed.questions[0].allowCustom = true;
+  typed.questions[0].options = [];
+  act(() => root.render(createElement(QuestionForm, { prompt: typed, onReply })));
+  const input = container.querySelector<HTMLTextAreaElement>("textarea")!;
+  const type = (value: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+        input,
+        value,
+      );
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  const submit = () =>
+    act(() =>
+      container
+        .querySelector("form")!
+        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+    );
+  const submitButton = () => container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+
+  // Well over the old 10,000 character cap, still inside the limit.
+  const long = "x".repeat(60_000);
+  type(long);
+  expect(container.textContent).not.toContain("too long");
+  expect(submitButton().getAttribute("aria-disabled")).not.toBe("true");
+
+  const over = "x".repeat(MAX_QUESTION_REPLY_CHARS);
+  type(over);
+  expect(input.value).toBe(over);
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "Your answer is too long",
+  );
+  expect(submitButton().getAttribute("aria-disabled")).toBe("true");
+  submit();
+  expect(onReply).not.toHaveBeenCalled();
+
+  type(long);
+  expect(container.textContent).not.toContain("too long");
+  submit();
+  expect(onReply).toHaveBeenCalledTimes(1);
+  const reply = onReply.mock.calls[0][1] as Extract<UserQuestionReply, { kind: "answered" }>;
+  expect(reply.custom?.colour).toBe(long);
+});
 
 describe("question delivery and ownership", () => {
   function render(typed: UserQuestionPrompt, onReply = vi.fn(), draftScope?: string) {

@@ -15404,5 +15404,6 @@
   "/task does not take attachments. Your draft and attachments were kept.": "/task 不支持附件。您的草稿和附件已保留。",
   "Couldn’t create the task.": "无法创建任务。",
   "Finish or cancel the open automation proposal first.": "请先完成或取消已打开的自动化提案。",
-  "Task created: {p0}": "已创建任务：{p0}"
+  "Task created: {p0}": "已创建任务：{p0}",
+  "Your answer is too long. Remove {p0} characters to send it. Your text is kept.": "回答太长。请删除 {p0} 个字符后再发送。你输入的内容已保留。"
 }
