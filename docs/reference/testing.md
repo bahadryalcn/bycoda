@@ -124,7 +124,7 @@ node scripts/checks/browser-tests.mjs --suite settings --list
 node scripts/checks/browser-tests.mjs --suite composer --project webkit
 node scripts/checks/browser-tests.mjs --suite tasks-rewind --project chromium
 node scripts/checks/browser-tests.mjs --suite smoke --project chromium -- --grep "keyboard button hints"
-node scripts/checks/browser-tests.mjs --include-variants --project chromium --shard 1/6
+node scripts/checks/browser-tests.mjs --include-variants --project chromium --shard 1/8
 node scripts/checks/browser-tests.mjs --include-variants --project webkit --shard 1/4
 node scripts/checks/browser-test-inventory.mjs --check
 ```
