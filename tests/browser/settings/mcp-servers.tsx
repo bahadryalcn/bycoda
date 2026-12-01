@@ -74,45 +74,60 @@ const oauth = [
   { name: "notion", state: "none" },
 ];
 const search = new URLSearchParams(location.search);
+const machine = {
+  id: "local",
+  name: "Local",
+  localHost: true,
+  endpoint: "http://127.0.0.1:47321",
+  environmentId: "local",
+};
+const project = { id: "project", name: "fixture", cwd: "C:/fixture" };
 const configs = new Map<string, string>();
 const configKey = (args: Record<string, unknown>) =>
   `${args.provider}:${args.scope}:${args.configPath}:${args.name}`;
 
+// This computer's Host answers only inside the desktop app.
+Object.assign(globalThis, { isTauri: true });
 mockWindows("main");
 mockIPC(
   async (command, args) => {
     const params = (args ?? {}) as Record<string, unknown>;
     if (command.startsWith("plugin:event|")) return;
     if (command === "plugin:opener|open_url") return;
-    if (command === "mcp_discover") return discovered;
-    if (command === "claude_mcp_list")
-      return {
-        output:
-          "firebase: npx firebase - ✓ Connected\nmem0-local: http://localhost - ! Needs authentication",
-        timedOut: false,
-      };
-    if (command === "codex_mcp_list") return [{ name: "linear", authStatus: "o_auth" }];
-    if (command === "mcp_server_config_read" || command === "mcp_server_config_write") {
-      const key = configKey(params);
-      if (command === "mcp_server_config_write") configs.set(key, String(params.config));
-      const config =
-        configs.get(key) ??
-        JSON.stringify({ command: "npx", args: ["-y", `${params.name}-mcp`] }, null, 2);
-      return { config, revision: String(config.length) };
-    }
-    if (command === "remote_machines")
-      return [
-        {
-          id: "local",
-          name: "Local",
-          localHost: true,
-          endpoint: "http://127.0.0.1:47321",
-          environmentId: "local",
-        },
-      ];
+    if (command === "local_host_connect") return machine;
+    if (command === "remote_machines") return [machine];
     if (command !== "remote_request") throw new Error(`Unsupported fixture command: ${command}`);
     const method = params.method;
     const body = (params.params ?? {}) as Record<string, unknown>;
+    if (method === "projects.open") return project;
+    if (method === "mcp.config.call") {
+      const entry = body.args as Record<string, unknown>;
+      // The global scope names no project.
+      if (body.projectId !== undefined && body.projectId !== project.id)
+        throw new Error("Unknown fixture project");
+      if (body.command === "mcp_discover") return discovered;
+      if (body.command === "claude_mcp_list")
+        return {
+          output:
+            "firebase: npx firebase - ✓ Connected\nmem0-local: http://localhost - ! Needs authentication",
+          timedOut: false,
+        };
+      if (body.command === "codex_mcp_list") return [{ name: "linear", authStatus: "o_auth" }];
+      const key = configKey(entry);
+      const config =
+        configs.get(key) ??
+        JSON.stringify({ command: "npx", args: ["-y", `${entry.name}-mcp`] }, null, 2);
+      if (body.command === "mcp_server_config_read")
+        return { config, revision: String(config.length) };
+      if (body.command === "mcp_server_config_write") {
+        if (entry.expectedRevision !== String(config.length))
+          throw new Error("Stale fixture revision");
+        const next = String(entry.config);
+        configs.set(key, next);
+        return { config: next, revision: String(next.length) };
+      }
+      throw new Error(`Unsupported fixture MCP command: ${String(body.command)}`);
+    }
     if (method === "mcp.hub.loading.get")
       return {
         policy,
@@ -141,7 +156,7 @@ mockIPC(
       return { signedOut: true };
     }
     if (method === "mcp.tokens.list") return { tokens: [] };
-    if (method === "projects.list") return [{ id: "project", name: "fixture", cwd: "C:/fixture" }];
+    if (method === "projects.list") return [project];
     throw new Error(`Unsupported fixture method: ${String(method)}`);
   },
   { shouldMockEvents: true },
