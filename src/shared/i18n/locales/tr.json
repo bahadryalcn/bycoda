@@ -15632,5 +15632,14 @@
   "It is not clear which account the advisor or a subagent should use on the computer that runs this conversation. Choose it again with an account, or turn it off.": "Danışmanın veya bir alt ajanın bu sohbeti çalıştıran bilgisayarda hangi hesabı kullanacağı belli değil. Onu bir hesapla yeniden seçin veya kapatın.",
   "MCP servers can only be added to chats on this computer.": "MCP sunucuları yalnızca bu bilgisayardaki sohbetlere eklenebilir.",
   "Commands and skills in the returned message are now plain text, so they don't run with your draft.": "Geri gelen mesajdaki komutlar ve skill’ler artık düz metindir, bu yüzden taslağınızla birlikte çalışmaz.",
-  "A message here was not sent or is still being sent. Its chat does not exist yet, so closing deletes an unsent message. One that is already on its way may still start a chat or create a task.": "Buradaki bir mesaj gönderilmedi veya hâlâ gönderiliyor. Sohbeti henüz oluşturulmadığından, kapatmak gönderilmemiş mesajı siler. Gönderimi başlamış bir mesaj yine de bir sohbet başlatabilir veya bir görev oluşturabilir."
+  "A message here was not sent or is still being sent. Its chat does not exist yet, so closing deletes an unsent message. One that is already on its way may still start a chat or create a task.": "Buradaki bir mesaj gönderilmedi veya hâlâ gönderiliyor. Sohbeti henüz oluşturulmadığından, kapatmak gönderilmemiş mesajı siler. Gönderimi başlamış bir mesaj yine de bir sohbet başlatabilir veya bir görev oluşturabilir.",
+  "No connected account": "Bağlı hesap yok",
+  "Use {p0} for {p1}": "{p1} için {p0} hesabını kullanın",
+  "New chats start with": "Yeni sohbetlerin başlangıç ayarları",
+  "Inherited from {p0}": "Devralındığı yer: {p0}",
+  "Provider and account": "Sağlayıcı ve hesap",
+  "Model and effort": "Model ve akıl yürütme düzeyi",
+  "Use the inherited value": "Devralınan değeri kullanın",
+  "Default effort": "Varsayılan akıl yürütme düzeyi",
+  "The saved account no longer exists, so {p0} is used. Choose an account.": "Kayıtlı hesap artık yok, bu nedenle {p0} kullanılıyor. Lütfen bir hesap seçin."
 }

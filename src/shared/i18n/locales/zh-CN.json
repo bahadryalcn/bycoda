@@ -15632,5 +15632,14 @@
   "It is not clear which account the advisor or a subagent should use on the computer that runs this conversation. Choose it again with an account, or turn it off.": "无法确定顾问或某个子代理在运行此对话的计算机上应使用哪个账户。请重新选择并指定账户，或将其关闭。",
   "MCP servers can only be added to chats on this computer.": "MCP 服务器只能添加到此电脑上的聊天中。",
   "Commands and skills in the returned message are now plain text, so they don't run with your draft.": "返回的消息中的命令和技能现在是普通文本，因此不会随草稿一起运行。",
-  "A message here was not sent or is still being sent. Its chat does not exist yet, so closing deletes an unsent message. One that is already on its way may still start a chat or create a task.": "这里有一条消息未发送或仍在发送。其聊天尚未创建，因此关闭会删除未发送的消息。已在发送途中的消息仍可能创建聊天或任务。"
+  "A message here was not sent or is still being sent. Its chat does not exist yet, so closing deletes an unsent message. One that is already on its way may still start a chat or create a task.": "这里有一条消息未发送或仍在发送。其聊天尚未创建，因此关闭会删除未发送的消息。已在发送途中的消息仍可能创建聊天或任务。",
+  "No connected account": "没有已连接的账户",
+  "Use {p0} for {p1}": "将 {p0} 用于 {p1}",
+  "New chats start with": "新聊天的初始设置",
+  "Inherited from {p0}": "继承自：{p0}",
+  "Provider and account": "提供商和账户",
+  "Model and effort": "模型和推理强度",
+  "Use the inherited value": "使用继承的值",
+  "Default effort": "默认推理强度",
+  "The saved account no longer exists, so {p0} is used. Choose an account.": "已保存的账户不存在，因此使用 {p0}。请选择一个账户。"
 }

@@ -15632,5 +15632,14 @@
   "It is not clear which account the advisor or a subagent should use on the computer that runs this conversation. Choose it again with an account, or turn it off.": "On ne sait pas quel compte le conseiller ou un sous-agent doit utiliser sur l’ordinateur qui exécute cette conversation. Choisissez-le à nouveau avec un compte ou désactivez-le.",
   "MCP servers can only be added to chats on this computer.": "Les serveurs MCP ne peuvent être ajoutés qu’aux discussions sur cet ordinateur.",
   "Commands and skills in the returned message are now plain text, so they don't run with your draft.": "Les commandes et les skills du message récupéré sont maintenant du texte simple. Ils ne s’exécutent donc pas avec votre brouillon.",
-  "A message here was not sent or is still being sent. Its chat does not exist yet, so closing deletes an unsent message. One that is already on its way may still start a chat or create a task.": "Un message n’a pas été envoyé ici ou est encore en cours d’envoi. Son chat n’existe pas encore : la fermeture supprime donc un message non envoyé. Un message déjà en route peut quand même démarrer un chat ou créer une tâche."
+  "A message here was not sent or is still being sent. Its chat does not exist yet, so closing deletes an unsent message. One that is already on its way may still start a chat or create a task.": "Un message n’a pas été envoyé ici ou est encore en cours d’envoi. Son chat n’existe pas encore : la fermeture supprime donc un message non envoyé. Un message déjà en route peut quand même démarrer un chat ou créer une tâche.",
+  "No connected account": "Aucun compte connecté",
+  "Use {p0} for {p1}": "Utiliser {p0} pour {p1}",
+  "New chats start with": "Les nouveaux chats démarrent avec",
+  "Inherited from {p0}": "Hérité de : {p0}",
+  "Provider and account": "Fournisseur et compte",
+  "Model and effort": "Modèle et effort",
+  "Use the inherited value": "Utiliser la valeur héritée",
+  "Default effort": "Effort par défaut",
+  "The saved account no longer exists, so {p0} is used. Choose an account.": "Le compte enregistré n'existe plus, {p0} est donc utilisé. Choisissez un compte."
 }
