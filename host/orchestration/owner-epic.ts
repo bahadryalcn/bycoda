@@ -11,9 +11,12 @@ import { EpicInputError } from "../epics/routing-input";
 import { branchSettings } from "../sessions/branch-transcript";
 import type { ComposeWork } from "../sessions/owner-task";
 import { isProjectlessScope } from "../sessions/projectless-scope";
+import { messageSkillText } from "../sessions/message-context";
+import { recordOwnerWords } from "../sessions/saved-words";
 import { ownedByOtherWork } from "../sessions/session-owner";
 import type { HostStore } from "../store";
 import { WorkRequestUsedError } from "../tasks/work-request";
+import { workRecordId } from "../work/compose";
 
 const TITLE_LENGTH = 80;
 /** Room for the added context in a request, which may hold 256,000 characters. */
@@ -99,6 +102,10 @@ export async function runOwnerEpic(
     throw refusal(error instanceof Error ? error.message : String(error));
   }
   try {
+    // A quote in the message is not the owner's.
+    await recordOwnerWords(input.store.db, "goal", workRecordId(draft.requestId), [
+      messageSkillText(request),
+    ]);
     await compose(draft);
   } catch (error) {
     // Known refusals from before the commit. This transaction rolls back whatever was claimed.

@@ -10,7 +10,7 @@ import {
   matchesCrewLaunch,
 } from "./coordinator-work";
 import { bindSessionWork } from "../work/session-adapter";
-import { sendSavedPrompt } from "../sessions/saved-prompt";
+import { taskWords } from "../sessions/saved-words";
 import { crewTaskPrompt } from "./crew-task-prompt";
 import { CrewRoutingWait, resolveCrewCandidate, retryCrewCoordinatorRouting } from "./crew-routing";
 export { CrewRoutingWait } from "./crew-routing";
@@ -838,6 +838,9 @@ export class HostCrews {
     const launch = run.launch;
     if (!launch) throw new Error("No retained coordinator launch");
     let createdSessionId: string | undefined;
+    const sourceTask = run.sourceTaskId ? await this.tasks.get(run.sourceTaskId) : undefined;
+    // Only this first message has the task's text. Later ones have member reports.
+    const savedWords = sourceTask ? await taskWords(this.store.db, sourceTask) : [];
     let sendReceipt: Awaited<ReturnType<HostEngine["command"]>> | undefined;
     const launched = await launchSessionRun(
       this.store,
@@ -850,12 +853,7 @@ export class HostCrews {
             if (current.status !== "active")
               throw new Error("Crew was paused before the coordinator could start.");
           }
-          // This first message has the linked task's saved prompt. Later ones have member reports.
-          const result = await (type === "send" && run.sourceTaskId
-            ? sendSavedPrompt((command as { commandId: string }).commandId, () =>
-                this.command(command),
-              )
-            : this.command(command));
+          const result = await this.command(command);
           if (type === "send") sendReceipt = result;
           if (type === "create") {
             createdSessionId = result.sessionId;
@@ -898,6 +896,7 @@ export class HostCrews {
           : `crew-${run.id}`,
         title: `${run.definition.name} · Coordinator`.slice(0, 200),
         prompt: `Owner request:\n${launch.prompt}\n\n${this.instructions(run)}\n\n${ask.CREW_TOOL_INSTRUCTIONS}`,
+        savedWords,
       },
       async () => {
         if (this.closing || this.tasks.admissionClosed) return false;

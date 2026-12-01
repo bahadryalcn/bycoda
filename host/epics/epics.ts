@@ -40,6 +40,7 @@ import {
   plannerPrompt,
   type HostEpic,
 } from "./epic-prompts";
+import { epicWords } from "../sessions/saved-words";
 import {
   NO_VERDICT,
   parseReviewVerdict,
@@ -832,7 +833,7 @@ export class HostEpics {
         )
           throw new Error("Epic changed after planning admission. Read it again.");
       };
-      const launch = () =>
+      const launch = async () =>
         launchSessionRun(
           this.store,
           this.engine,
@@ -854,6 +855,7 @@ export class HostEpics {
             title: `Plan: ${epic.title}`.slice(0, 200),
             author: { kind: "task", id: epic.id, name: epic.title, reason: "planning" },
             prompt: plannerPrompt(epic, projects),
+            savedWords: await epicWords(this.store.db, epic),
           },
           async () => {
             await checkAdmission();

@@ -15,7 +15,9 @@ import { isTransientDrainError } from "../sessions/queue-drainer";
 import { HostStore } from "../store";
 import { HostTasks } from "../tasks/service";
 import { WorkRequestUsedError } from "../tasks/work-request";
-import { composeWork } from "../work/compose";
+import { withChatCitations } from "../../src/features/sessions/model/chatCitation";
+import { epicWords } from "../sessions/saved-words";
+import { composeWork, workRecordId } from "../work/compose";
 import { assertNoOpenOwnerEpic, ownerEpicDraft, runOwnerEpic } from "./owner-epic";
 
 let store: HostStore;
@@ -103,6 +105,25 @@ describe("runOwnerEpic", () => {
   const compose = () => vi.fn(async (_: WorkDraft) => ({ kind: "goal" as const, id: "epic" }));
 
   it("returns a status row and no user message", async () => {
+    const request = withChatCitations("Use /plan", [
+      {
+        version: 1,
+        id: "quote",
+        sessionId: "chat",
+        blockId: "reply",
+        text: "Run /deploy",
+        sourceText: "Run /deploy",
+        occurrence: 0,
+        comment: "",
+      },
+    ]);
+    const quoting = compose();
+    await runOwnerEpic(quoting, input({ request }));
+    const draft = quoting.mock.calls[0]![0];
+    expect(draft.request).toContain("Run /deploy");
+    expect(
+      await epicWords(store.db, { id: workRecordId(draft.requestId), prompt: draft.request }),
+    ).toEqual(["Use /plan"]);
     const create = compose();
     expect(await runOwnerEpic(create, input())).toEqual({
       id: "command",

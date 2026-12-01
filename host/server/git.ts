@@ -10,6 +10,7 @@ import { createHostTasksService } from "../domains/tasks/service";
 import { createTerminalService } from "../domains/terminals/service";
 import { createHostWorkService } from "../domains/work/service";
 import { composeWork } from "../work/compose";
+import { ownerSaves, recordMessageTask, withOwnerWords } from "./owner-words";
 import type { ComposeWork } from "../sessions/owner-task";
 import { createHostBranch, hostBranches, switchHostBranch } from "../git/git-branches";
 import { withHostGitMutation } from "../git/git-mutations";
@@ -155,7 +156,8 @@ export function createGitRuntime(
     project: (id) => dependencies.engine.store.project(id),
     notes: dependencies.hostNotes,
   });
-  const tasksService = createHostTasksService({
+  const { store } = dependencies.engine;
+  const tasks = createHostTasksService({
     project: (id) => dependencies.engine.store.project(id),
     tasks: dependencies.tasks,
     helpers: async (taskId, failedOnly) =>
@@ -168,7 +170,24 @@ export function createGitRuntime(
       return context.retargetTask(id, target, autoMerge) as ReturnType<HostTasks["retarget"]>;
     },
   });
-  const epicsService = createHostEpicsService({ epics: dependencies.epics });
+  const tasksService = {
+    ...tasks,
+    save: withOwnerWords(
+      store,
+      tasks.save,
+      ownerSaves.task((id) => dependencies.tasks.get(id)),
+    ),
+  };
+  const epics = createHostEpicsService({ epics: dependencies.epics });
+  const epicsService = {
+    ...epics,
+    create: withOwnerWords(
+      store,
+      epics.create,
+      ownerSaves.epic(async (id) => (await dependencies.epics.read(id)) ?? undefined),
+    ),
+    replan: withOwnerWords(store, epics.replan, ownerSaves.feedback),
+  };
   // One creation call routed to the existing owners; each keeps its own checks and receipts.
   const composeWith =
     (createEpic: (raw: unknown) => Promise<{ id: string }>): ComposeWork =>
@@ -191,15 +210,20 @@ export function createGitRuntime(
         options,
       );
   const compose = composeWith((raw) => dependencies.epics.create(raw));
-  const workService = createHostWorkService({
+  const work = createHostWorkService({
     withAuthorization: (authorized, work) =>
       dependencies.engine.store.db.withAuthorization(authorized, work),
     compose,
   });
+  const workService = { compose: withOwnerWords(store, work.compose, ownerSaves.work) };
   // `createTasksRuntime` has waited for the tasks and epics, so the owner's message never waits
   // for them. The engine holds the writer here, so an epic is only written: its planner starts
   // after the commit.
-  dependencies.engine.composeWork = composeWith((raw) => dependencies.epics.admit(raw));
+  const composeMessage = composeWith((raw) => dependencies.epics.admit(raw));
+  dependencies.engine.composeWork = async (draft, options) => {
+    await recordMessageTask(store, draft);
+    return composeMessage(draft, options);
+  };
   const devServersService = createDevServersService({
     project: (id) => dependencies.engine.store.project(id),
     projects: () => dependencies.engine.store.projects(),

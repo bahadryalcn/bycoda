@@ -4,6 +4,7 @@ import { SessionQueues } from "../sessions/session-queue";
 import type { HostSession } from "../../src/features/connections/model/protocol";
 import type { RuntimeLogSubjectPrincipal } from "../execution/runtime-log-tools";
 import type { QueuedMessage } from "../../src/features/sessions/model/session";
+import type { SharedQueue } from "../../src/features/connections/model/sharedQueue";
 import { dispatchSessionControl } from "./conversation-session-control";
 import { conversationToolCatalog, sessionConversationToolCatalog } from "./conversation-tools";
 import type { SessionControlPorts } from "./conversation-session-control";
@@ -39,11 +40,15 @@ function setup() {
     messages: [{ id: "old", text: "owner draft", attachments: [] }],
     drain: { holder: "desktop", epoch: 1, expiresAt: 123_456 },
   };
+  const change = vi.fn((_next: SharedQueue | undefined) => {});
   const ports = {
     session: vi.fn(async (id: string) => (id === "sender" ? sender : target)),
     queues: {
       get: vi.fn<SessionControlPorts["queues"]["get"]>(async () => before),
-      change: vi.fn<SessionControlPorts["queues"]["change"]>(async () => before),
+      update: vi.fn<SessionControlPorts["queues"]["update"]>(async (_id, next) => {
+        change(next(before));
+        return before;
+      }),
     },
     owned: vi.fn(async () => false),
     cancel: vi.fn<SessionControlPorts["cancel"]>(async (_target, _id, check) => {
@@ -64,7 +69,7 @@ function setup() {
     expectedRevision: 4,
     text: "Please check the API",
   };
-  return { target, sender, before, ports, principal, authorized, input };
+  return { target, sender, before, change, ports, principal, authorized, input };
 }
 
 it("exposes finite control tools to both Room and coding sessions, as writes", () => {
@@ -102,7 +107,7 @@ it("requires exact owner approval and never repeats an uncertain message", async
     state: "uncertain",
   });
   expect(execute).toHaveBeenCalledOnce();
-  expect(f.ports.queues.change).toHaveBeenCalledOnce();
+  expect(f.change).toHaveBeenCalledOnce();
 });
 
 it.each(["session", "assistant-thread"] as const)(
@@ -126,7 +131,7 @@ it.each(["session", "assistant-thread"] as const)(
       f.ports,
     );
     expect(result).toMatchObject({ state: "queued", sessionId: "target" });
-    const next = f.ports.queues.change.mock.calls[0]![2] as { messages: QueuedMessage[] };
+    const next = f.change.mock.calls[0]![0] as { messages: QueuedMessage[] };
     expect(next).toMatchObject({ status: "paused", editingId: "old", drain: f.before.drain });
     expect(next.messages[0]).toEqual(f.before.messages[0]);
     expect(next.messages[1]).toMatchObject({
@@ -153,7 +158,7 @@ it.each(["revoked", "project", "revision", "managed", "self", "owned", "blank"])
     await expect(
       dispatchSessionControl("sessions.message", f.input, f.principal, f.authorized, f.ports),
     ).rejects.toThrow();
-    expect(f.ports.queues.change).not.toHaveBeenCalled();
+    expect(f.change).not.toHaveBeenCalled();
   },
 );
 
@@ -166,7 +171,7 @@ it("rechecks authority after queue reads and preserves existing rows on revocati
   await expect(
     dispatchSessionControl("sessions.message", f.input, f.principal, f.authorized, f.ports),
   ).rejects.toThrow("revoked");
-  expect(f.ports.queues.change).not.toHaveBeenCalled();
+  expect(f.change).not.toHaveBeenCalled();
 });
 
 it("persists approved sender provenance in the real shared queue without taking its lease", async () => {
@@ -216,7 +221,7 @@ it("cancels only the reviewed run and rechecks at command admission", async () =
     dispatchSessionControl("sessions.cancel", input, f.principal, f.authorized, f.ports),
   ).rejects.toThrow("run changed");
   expect(f.ports.cancel).toHaveBeenCalledOnce();
-  expect(f.ports.queues.change).not.toHaveBeenCalled();
+  expect(f.change).not.toHaveBeenCalled();
 });
 
 it("allows streaming revision changes while stopping the same reviewed run", async () => {
@@ -241,7 +246,7 @@ it("keeps an identifiable sender when its Unicode title exceeds the provenance l
   const f = setup();
   f.sender.session.title = "👨‍👩‍👧‍👦".repeat(200);
   await dispatchSessionControl("sessions.message", f.input, f.principal, f.authorized, f.ports);
-  const next = f.ports.queues.change.mock.calls[0]![2] as { messages: QueuedMessage[] };
+  const next = f.change.mock.calls[0]![0] as { messages: QueuedMessage[] };
   expect(next.messages[1]!.author).toMatchObject({ kind: "conversation", name: "sender" });
 });
 

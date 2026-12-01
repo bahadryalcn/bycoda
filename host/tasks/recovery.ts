@@ -24,6 +24,7 @@ import { hasShellPhysicalOwner } from "../execution/shell-ownership";
 import { RETRY_FEEDBACK_LIMIT } from "./constants";
 import { MAX_REPAIR_ATTEMPTS } from "./constants";
 import { workerPrompt } from "./prompts";
+import { taskWords } from "../sessions/saved-words";
 import { OWNER_NOTICE_LIMIT } from "./constants";
 import { MAX_RUNTIME_RETRIES } from "./constants";
 import { MAX_QUESTION_CONTINUATIONS } from "./constants";
@@ -546,6 +547,7 @@ export async function resumeInterrupted(
           ...(task.isolate === false ? { workspaceMode: "current" as const } : {}),
           author: { kind: "task", id: task.id, name: task.title, reason: "kickoff" },
           prompt: workerPrompt(task, (await context.store.project(task.projectId)).cwd),
+          savedWords: await taskWords(context.store.db, task),
         },
         () => context.epicExecutionAllowed(task.epicId),
       );
@@ -578,6 +580,7 @@ export async function resumeInterrupted(
           "",
           workerPrompt(task, project.cwd),
         ].join("\n"),
+        savedWords: await taskWords(context.store.db, task),
       },
       () => context.epicExecutionAllowed(task.epicId),
     );

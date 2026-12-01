@@ -28,6 +28,7 @@ import { git } from "./git";
 import { conflictChildAdmitted } from "./conflict-recovery";
 import { available } from "./git";
 import { workerPrompt } from "./prompts";
+import { taskWords } from "../sessions/saved-words";
 import { canResumeAfterUsageLimit } from "./usage-limit";
 import type { TaskContext } from "./context";
 import { withoutBackgroundOwner } from "../../src/shared/model/host-contracts/delegation";
@@ -649,7 +650,7 @@ export async function launch(
       throw new Error("Guarded assistant recovery admission is unavailable.");
     await context.assistantRecoveryAdmission(ready);
   }
-  const launch = () =>
+  const launch = async () =>
     launchSessionRun(
       context.store,
       context.engine,
@@ -676,6 +677,7 @@ export async function launch(
           ...(recovering ? { operationId: recovery!.operationId } : {}),
         },
         prompt: workerPrompt(ready, projectCwd, sharedEdits),
+        savedWords: await taskWords(context.store.db, ready),
       },
       async () => {
         const current = await launchCurrent();
