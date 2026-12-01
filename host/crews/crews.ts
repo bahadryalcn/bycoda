@@ -10,6 +10,7 @@ import {
   matchesCrewLaunch,
 } from "./coordinator-work";
 import { bindSessionWork } from "../work/session-adapter";
+import { sendSavedPrompt } from "../sessions/saved-prompt";
 import { crewTaskPrompt } from "./crew-task-prompt";
 import { CrewRoutingWait, resolveCrewCandidate, retryCrewCoordinatorRouting } from "./crew-routing";
 export { CrewRoutingWait } from "./crew-routing";
@@ -849,7 +850,12 @@ export class HostCrews {
             if (current.status !== "active")
               throw new Error("Crew was paused before the coordinator could start.");
           }
-          const result = await this.command(command);
+          // This first message has the linked task's saved prompt. Later ones have member reports.
+          const result = await (type === "send" && run.sourceTaskId
+            ? sendSavedPrompt((command as { commandId: string }).commandId, () =>
+                this.command(command),
+              )
+            : this.command(command));
           if (type === "send") sendReceipt = result;
           if (type === "create") {
             createdSessionId = result.sessionId;

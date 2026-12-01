@@ -146,6 +146,28 @@ it("asks the other programs at the same time", async () => {
   expect(await read).toEqual({ servers: "Servers", workItems: "Details" });
 });
 
+it("ends the server check too when the message is not sent any more", async () => {
+  vi.useFakeTimers();
+  try {
+    let current = true;
+    let stop: AbortSignal | undefined;
+    const lookup = {
+      servers: (_text: string, _session: object, signal: AbortSignal) => {
+        stop = signal;
+        return new Promise<string>(() => {});
+      },
+      workItems: async () => "",
+    };
+    const read = readOutsideReferences(lookup, "Fix it", chat, () => current);
+    current = false;
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await read).toBeNull();
+    expect(stop?.aborted).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("stops waiting soon after the message is not sent any more", async () => {
   vi.useFakeTimers();
   try {

@@ -248,10 +248,11 @@ describe("saved servers in the owner's message", () => {
       crews: {},
       conversationDesktop: { call },
     } as never);
-    const text = await context.engine.messageReferences!.servers!("On @srv:build", {
-      id: context.id,
-      cwd: "/shop",
-    });
+    const text = await context.engine.messageReferences!.servers(
+      "On @srv:build",
+      { id: context.id, cwd: "/shop" },
+      new AbortController().signal,
+    );
     expect(text).toContain(expected);
     expect(text).not.toContain("private");
     expect(call).toHaveBeenCalledExactlyOnceWith(
@@ -341,6 +342,31 @@ describe("work items in the owner's message", () => {
   });
 });
 
+it("takes a server check out of the relay when the message is stopped", async () => {
+  const context = await setup("claude");
+  let relay: AbortSignal | undefined;
+  const call = vi.fn((...args: unknown[]) => {
+    relay = args[6] as AbortSignal;
+    return new Promise(() => {});
+  });
+  createConversationRuntime({
+    engine: context.engine,
+    crews: {},
+    conversationDesktop: { call },
+  } as never);
+  const stop = new AbortController();
+  const check = context.engine.messageReferences!.servers(
+    "On @srv:build",
+    { id: context.id, cwd: "/shop" },
+    stop.signal,
+  );
+  await vi.waitFor(() => expect(call).toHaveBeenCalledOnce());
+  expect(relay?.aborted).toBe(false);
+  stop.abort();
+  expect(relay?.aborted).toBe(true);
+  await check;
+});
+
 it("takes a server check out of the relay at its time limit and after an answer", async () => {
   const context = await setup("claude");
   const signals: AbortSignal[] = [];
@@ -355,7 +381,11 @@ it("takes a server check out of the relay at its time limit and after an answer"
     conversationDesktop: { call },
   } as never);
   const check = () =>
-    context.engine.messageReferences!.servers("On @srv:build", { id: context.id, cwd: "/shop" });
+    context.engine.messageReferences!.servers(
+      "On @srv:build",
+      { id: context.id, cwd: "/shop" },
+      new AbortController().signal,
+    );
   expect(await check()).toContain("could not be checked");
   expect(signals[0]!.aborted).toBe(true);
   answer = async () => ({ kind: "ssh" });

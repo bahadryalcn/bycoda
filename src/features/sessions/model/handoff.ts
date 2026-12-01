@@ -346,6 +346,25 @@ export function consumeHandoff(session: Session): Session {
   return patchHandoff(session, last.id, { ...last.handoff, pending: false });
 }
 
+/**
+ * Adds a newer handoff. One that still waits goes along, because it can hold another chat's
+ * summary, which no recap of this chat has.
+ */
+export function appendNextHandoff(
+  session: Session,
+  from: HarnessId,
+  to: HarnessId,
+  text: string,
+): Session {
+  const waiting = pendingHandoff(session);
+  return appendReadyHandoff(
+    waiting ? consumeHandoff(session) : session,
+    from,
+    to,
+    [text, waiting?.text].filter(Boolean).join("\n\n"),
+  );
+}
+
 const runHandoff = (session: Session, runId: string | undefined) =>
   runId === undefined
     ? undefined

@@ -78,7 +78,11 @@ describe("headless native command guidance", () => {
     "/goal Finish the $review checklist",
   ])("preserves Codex %s with a non-null runtime bridge", async (text) => {
     const { engine, store, turns, sessionId } = await setup("codex");
-    await engine.command({ type: "send", commandId: "send-native-command", sessionId, text });
+    await engine.command(
+      { type: "send", commandId: "send-native-command", sessionId, text },
+      undefined,
+      { ownerClient: true },
+    );
     // The real checkpoint preparation can exceed one second on Windows.
     await vi.waitFor(() => expect(turns).toHaveLength(1), { timeout: 10_000 });
     expect(turns[0].input.text).toBe(text);
@@ -107,12 +111,11 @@ describe("headless native command guidance", () => {
         ).toBe(true),
       { timeout: 20_000 },
     );
-    await engine.command({
-      type: "send",
-      commandId: "send-goal",
-      sessionId,
-      text: "/goal Ship it",
-    });
+    await engine.command(
+      { type: "send", commandId: "send-goal", sessionId, text: "/goal Ship it" },
+      undefined,
+      { ownerClient: true },
+    );
     await vi.waitFor(() => expect(turns).toHaveLength(1), { timeout: 10_000 });
     expect(turns[0].input.text).toBe("/goal Ship it");
     expect(turns[0].input.runtimeInstructions).toContain("<user-shell-commands>");
@@ -124,7 +127,9 @@ describe("headless native command guidance", () => {
     async (harness) => {
       const { engine, store, turns, sessionId } = await setup(harness);
       const text = "$review inspect this change";
-      await engine.command({ type: "send", commandId: "send-skill", sessionId, text });
+      await engine.command({ type: "send", commandId: "send-skill", sessionId, text }, undefined, {
+        ownerClient: true,
+      });
       await vi.waitFor(() => expect(turns).toHaveLength(1), { timeout: 10_000 });
       const sent = turns[0].input;
       const guidance = harness === "codex" ? sent.runtimeInstructions : sent.text;

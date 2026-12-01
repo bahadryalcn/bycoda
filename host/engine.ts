@@ -103,6 +103,7 @@ import {
 import {
   applyHarnessEvent,
   promoteLastAssistantToPlan,
+  setQuestionAnswerSource,
   stopStreaming,
 } from "../src/integrations/harness/core/apply";
 import {
@@ -118,6 +119,7 @@ import {
   resolveModel,
 } from "../src/features/sessions/model/models";
 import {
+  appendNextHandoff,
   appendReadyHandoff,
   buildDeterministicHandoff,
   finishHandoffDelivery,
@@ -183,13 +185,18 @@ import { runHostShell } from "./execution/shell";
 import { assertShellOwnershipAvailable, reserveShellOwnership } from "./execution/shell-ownership";
 import { isTaskWorktreeRemoving } from "./tasks/task-worktree-cleanup";
 import { prepareHostSkillPrompt } from "./skills/prompt-skills";
+import { commandWithContextRefusal, hostProviderCommand } from "./skills/provider-command";
+import { isSavedPrompt } from "./sessions/saved-prompt";
 import { DELEGATION_PARENT_KEY } from "../src/shared/model/host-contracts/delegation";
 import {
   delegatedChatOnlyHistory,
   privateDelegateDirectory,
   privateDelegateReplay,
 } from "./delegation/child-native";
-import { projectChatCitationsForProvider } from "../src/features/sessions/model/chatCitation";
+import {
+  extractChatCitations,
+  projectChatCitationsForProvider,
+} from "../src/features/sessions/model/chatCitation";
 import { bykitHint } from "./bykit/bykit-hint";
 import {
   forgetRuntimeHint,
@@ -1384,36 +1391,15 @@ export class HostEngine {
       settle: async (sessionId, authorityGeneration) => {
         await this.ready;
         await this.store.assertAuthority(sessionId, authorityGeneration);
-        const initial = await this.store.session(sessionId);
-        await this.store.assertAuthority(sessionId, authorityGeneration);
-        const assertNothingQueued = async () => {
-          if (this.steerQueue && !(await onlyReportsWait(this.steerQueue, sessionId)))
-            throw new Error(QUEUED_REWIND_REFUSAL);
-        };
-        // Before the running turn is stopped, so a refusal changes nothing.
-        await assertNothingQueued();
-        const active = this.running.get(sessionId);
-        const provider = this.provider(initial.session.harness);
-        if (active) {
-          await this.store.assertAuthority(sessionId, authorityGeneration);
-          active.cancelled = true;
-          await provider.cancel(sessionId);
-          await this.store.assertAuthority(sessionId, authorityGeneration);
-          await provider.stop(sessionId);
-          await active.done;
-        } else {
-          await this.store.assertAuthority(sessionId, authorityGeneration);
-          await provider.stop(sessionId);
-        }
-        await this.store.assertAuthority(sessionId, authorityGeneration);
+        // The gate refuses new commands, and this also waits for the ones already accepted.
         await this.flush(sessionId);
         await this.store.assertAuthority(sessionId, authorityGeneration);
-        // A message can be queued while the turn stops. Git is still unchanged.
-        await assertNothingQueued();
         const latest = await this.store.session(sessionId);
+        // Stopping a turn changes the revision that the preview needs. The rewind would then be
+        // refused, after the turn and its waiting results were lost.
+        if (latest.status === "running" || this.hasActiveRun(sessionId))
+          throw new Error("Stop the current turn before rewinding the conversation");
         if (
-          this.running.has(sessionId) ||
-          latest.status === "running" ||
           latest.session.blocks.some(
             (block) => block.shell?.running || block.shell?.terminationFailed,
           ) ||
@@ -1422,6 +1408,16 @@ export class HostEngine {
           (latest.session.queuedMessages?.length ?? 0) > 0
         )
           throw new Error("Settle background writers, shells and queued messages before rewinding");
+        const assertNothingQueued = async () => {
+          if (this.steerQueue && !(await onlyReportsWait(this.steerQueue, sessionId)))
+            throw new Error(QUEUED_REWIND_REFUSAL);
+        };
+        await assertNothingQueued();
+        await this.store.assertAuthority(sessionId, authorityGeneration);
+        await this.provider(latest.session.harness).stop(sessionId);
+        await this.store.assertAuthority(sessionId, authorityGeneration);
+        // A message can be queued while the provider stops. Git is still unchanged.
+        await assertNothingQueued();
       },
       withSessionGate: async (sessionId, work, authorityGeneration) => {
         await this.ready;
@@ -2894,11 +2890,13 @@ export class HostEngine {
                 changedAccount &&
                 !changedHarness &&
                 !value.session.pendingSwitch &&
-                value.session.blocks.some((block) => block.role === "user")
+                value.session.blocks.some((block) => block.role === "user") &&
+                // A handoff that already waits for a new provider session serves this account too.
+                (configured.providerSessionId || !pendingHandoff(value.session))
               ) {
                 value = {
                   ...value,
-                  session: appendReadyHandoff(
+                  session: appendNextHandoff(
                     value.session,
                     harness,
                     harness,
@@ -3168,16 +3166,30 @@ export class HostEngine {
                       ? planTurnPrompt(cardRequest(sentText, cards))
                       : cardRequest(sentText, cards)
                   : "";
+              // Only the owner's own message and saved prompts may start anything. An agent wrote
+              // the text of a plan, and approving it is not typing it.
+              const typed =
+                command.type === "send" &&
+                !quoted &&
+                !plan &&
+                !agentText &&
+                (fromOwner || isSavedPrompt(command.commandId));
               const skillText =
-                command.type !== "send" || quoted
-                  ? ""
-                  : plan
-                    ? (approvedPlanText ?? plan.text)
-                    : messageSkillText(operator?.text ?? command.text);
+                typed && command.type === "send"
+                  ? messageSkillText(operator?.text ?? command.text)
+                  : "";
               const codexGoal =
+                typed &&
                 command.type === "send" &&
                 value.session.harness === "codex" &&
                 /^\s*\/goal(?=\s|$)/.test(command.text);
+              // `turnText` is what goes out: without a bycoda command, which is already replaced,
+              // and with the plan instructions in front, after which no command runs.
+              const nativeCommand = codexGoal
+                ? "yes"
+                : typed
+                  ? await hostProviderCommand(turnText, value.session)
+                  : "no";
               let handoffPromptPrepared = false;
               let prepareSendPolicy:
                 | ((input: SendTurnInput) => SendTurnInput | Promise<SendTurnInput>)
@@ -3203,6 +3215,22 @@ export class HostEngine {
                       cards: !!(command.noteCard || command.handoffCard || command.inboxCard),
                     })
                   : undefined;
+              // Codex `/goal` takes cards as separate instructions. Elsewhere a card or a quote
+              // would become the command's argument.
+              if (
+                command.type === "send" &&
+                !orchestrate &&
+                taskRequest === undefined &&
+                nativeCommand !== "no" &&
+                ((value.session.harness !== "codex" && (command.noteCard || command.inboxCard)) ||
+                  extractChatCitations(command.text).citations.length > 0)
+              )
+                throw new HostDomainRefusalError(
+                  "COMMAND_INVALID",
+                  "validation",
+                  false,
+                  commandWithContextRefusal(),
+                );
               if (owner && command.type === "send" && (orchestrate || taskRequest !== undefined)) {
                 // No turn starts. The work, its row and the receipt commit together or not at all.
                 const { session, projectId } = value;
@@ -3275,7 +3303,7 @@ export class HostEngine {
                 const brief = buildDeterministicHandoff(value.session, command.text);
                 value = {
                   ...value,
-                  session: appendReadyHandoff(
+                  session: appendNextHandoff(
                     { ...value.session, pendingSwitch: undefined },
                     from,
                     value.session.harness,
@@ -3334,6 +3362,7 @@ export class HostEngine {
                           undefined,
                           value.session.id,
                           value.session.harness,
+                          skillText,
                         )
                       : projectChatCitationsForProvider(request);
                   handoffPromptPrepared = true;
@@ -3364,6 +3393,7 @@ export class HostEngine {
                       ? body
                       : handoffEnvelope +
                         (codex ? body : [hint, body].filter(Boolean).join("\n\n")),
+                    skillText,
                     ...(codex && runtimeInstructions ? { runtimeInstructions } : {}),
                   };
                   const preparedBudget = await (prepareSendPolicy?.(budgetInput) ?? budgetInput);
@@ -3376,7 +3406,12 @@ export class HostEngine {
                   ]
                     .filter(Boolean)
                     .join("\n\n");
-                  const source = value.session;
+                  // After a rewind, the replay already has the conversation. A client's own
+                  // context may be something else, so with that the handoff stays complete.
+                  const source =
+                    rewindReplay && command.type === "send" && !command.contextReplay
+                      ? { ...value.session, blocks: [] }
+                      : value.session;
                   const brief = handoffText;
                   const pack = (request: string) =>
                     buildBudgetedHandoff(source, {
@@ -3581,6 +3616,7 @@ export class HostEngine {
                         codexGoal ? [] : context,
                         skillText,
                         fitHandoff,
+                        nativeCommand,
                       );
                       if (firstTurn && command.type === "send") {
                         this.generateFirstTurnNames(
@@ -3938,7 +3974,9 @@ export class HostEngine {
                 const questionToken = hostQuestionToken(value),
                   liveOwner = this.live.get(command.sessionId),
                   active = this.running.get(command.sessionId),
-                  author = this.messageAuthors.getStore();
+                  author = this.messageAuthors.getStore(),
+                  // The command service sets `ownerClient` for every caller, so it proves nothing alone.
+                  fromAgent = !!author || !options.ownerClient || options.agentText === true;
                 if (
                   !active ||
                   active.runId !== command.runId ||
@@ -3949,11 +3987,16 @@ export class HostEngine {
                   throw new Error("This question belongs to a finished or replaced turn");
                 value = {
                   ...value,
-                  session: applyHarnessEvent(value.session, {
-                    type: "question.updated",
-                    requestId: command.requestId,
-                    delivery: "sending",
-                  }),
+                  // Saved with the question, so its message keeps it however late it is confirmed.
+                  session: setQuestionAnswerSource(
+                    applyHarnessEvent(value.session, {
+                      type: "question.updated",
+                      requestId: command.requestId,
+                      delivery: "sending",
+                    }),
+                    command.requestId,
+                    fromAgent,
+                  ),
                 };
                 effect = () => {
                   const current = this.live.get(command.sessionId);
@@ -3979,11 +4022,14 @@ export class HostEngine {
                       reply: structuredClone(answerReply),
                       author: structuredClone(author),
                     });
-                  // The command service sets `ownerClient` for every caller, so it proves nothing alone.
-                  if (author || !options.ownerClient || options.agentText)
-                    endOperatorRun(this.store, command.sessionId);
+                  if (fromAgent) endOperatorRun(this.store, command.sessionId);
                   try {
-                    provider.answer(command.sessionId, command.requestId, answerReply);
+                    provider.answer(
+                      command.sessionId,
+                      command.requestId,
+                      answerReply,
+                      ...(fromAgent ? [] : [true]),
+                    );
                   } catch {
                     this.event(command.sessionId, command.runId, {
                       type: "question.updated",
@@ -4496,10 +4542,12 @@ export class HostEngine {
     /** How many files the message already has. */
     attached: number,
     current: () => boolean,
+    nativeCommand: "yes" | "no" | "maybe",
     fitHandoff?: FitHandoff,
   ): Promise<{ prompt: string; images: Attachment[] } | null> {
     const lookup = this.messageReferences;
-    if (!owner || !lookup || /^\s*\/[A-Za-z0-9][\w.:-]*(?=\s|$)/.test(prompt))
+    // With earlier context in front, a command is not first and does not run.
+    if (!owner || !lookup || (nativeCommand !== "no" && /^\s*\//.test(prompt)))
       return { prompt, images: [] };
     const folder = worktreeCwd ?? cwd;
     // The project's files and crews are extras: the message goes out without them.
@@ -4612,6 +4660,14 @@ export class HostEngine {
       )
         return "own_turn";
       const { session, projectId } = await this.store.session(id);
+      const steerText = ownerText ? messageSkillText(row.text) : "";
+      const sentText = ownerText
+        ? expandOwnerCommand(row.text, row.intent, session.harness)
+        : row.text;
+      const nativeCommand = ownerText ? await hostProviderCommand(sentText, session) : "no";
+      // Its own send refuses it with the reason, before anything runs.
+      if (nativeCommand !== "no" && extractChatCitations(row.text).citations.length)
+        return "own_turn";
       await assertOperatorLimit(this.store, id, session.runtimeMode, row.author);
       const attachments = await resolveAttachments(this.store, row.attachments ?? []);
       const owner = session.blocks[executionUserIndex(session.blocks)];
@@ -4631,12 +4687,27 @@ export class HostEngine {
       ]);
       progress.blockAdded = true;
       const expanded = await prepareHostSkillPrompt(
-        ownerText ? expandOwnerCommand(row.text, row.intent, session.harness) : row.text,
+        sentText,
         session.cwd,
         undefined,
         session.id,
         session.harness,
+        steerText,
       );
+      const steerBase = {
+        sessionId: id,
+        ...(row.author?.kind === "subagent"
+          ? { requiredProviderSessionId: relayProviderSession(row.author, session) }
+          : {}),
+        cwd: session.cwd,
+        model: session.model,
+        modelSettings: session.modelSettings,
+        skillText: steerText,
+        operationContext: active.operationContext,
+      };
+      // Refuses a typed skill that is off for this provider before any crew starts.
+      if (steerText)
+        await active.provider.prepareOperationPolicy?.({ ...steerBase, text: steerText });
       const references = await this.addReferences(
         expanded,
         ownerText ? { id: row.id, text: row.text } : undefined,
@@ -4644,6 +4715,7 @@ export class HostEngine {
         projectId,
         attachments.length,
         () => !this.closing && current(),
+        nativeCommand,
       );
       if (!references) return "not_delivered";
       const { prompt: referenced, images } = references;
@@ -4658,15 +4730,13 @@ export class HostEngine {
       const managedBoundary = await this.beginManagedTurn(await this.store.session(id), row.id);
       if (managedBoundary) active.managedTurns.push(managedBoundary);
       const steerInput: Parameters<NonNullable<HostProvider["steer"]>>[0] = {
-        sessionId: id,
-        requiredProviderSessionId: relayProviderSession(row.author, session),
-        cwd: session.cwd,
-        model: session.model,
-        modelSettings: session.modelSettings,
-        text: withInboxAsk(session.inboxAsk, referenced),
-        skillText: messageSkillText(row.text),
+        ...steerBase,
+        text: withInboxAsk(
+          session.inboxAsk,
+          referenced,
+          nativeCommand === "yes" && /^\s*\//.test(referenced),
+        ),
         attachments: files,
-        operationContext: active.operationContext,
       };
       const prepared = await (active.provider.prepareOperationPolicy?.(steerInput) ?? steerInput);
       if (!current()) return "not_delivered";
@@ -4676,7 +4746,8 @@ export class HostEngine {
       if (admission) await admission.check({ phase: "provider", sessionId: id, runId });
       await this.checkProviderSchedule(id, runId);
       // The conversation may have changed while the steer was prepared.
-      relayProviderSession(row.author, (await this.store.session(id)).session);
+      if (row.author?.kind === "subagent")
+        relayProviderSession(row.author, (await this.store.session(id)).session);
       // The run was replaced or retired after the fence: nothing was written, and the block goes.
       if (!current()) return "not_delivered";
       // Before the provider gets text the owner did not write.
@@ -5274,6 +5345,8 @@ export class HostEngine {
     context: string[] = [],
     skillText?: string,
     fitHandoff?: FitHandoff,
+    /** Whether the owner's message starts with one of the provider's own commands. */
+    nativeCommand: "yes" | "no" | "maybe" = "no",
   ): void {
     this.store.db.assertWriteAdmission();
     let session = value.session;
@@ -5468,20 +5541,29 @@ export class HostEngine {
               const chatOnlyHistory = delegatedChatOnlyHistory(session, userBlockId);
               if (chatOnlyHistory !== undefined && attachments?.length)
                 throw new Error("This chat-only provider accepts text without attachments.");
+              // Codex runs `/goal` only as the first token, and only the owner's may run.
+              const codexGoal =
+                session.harness === "codex" &&
+                nativeCommand === "yes" &&
+                /^\s*\/goal(?=\s|$)/.test(prompt);
               const expandedPrompt =
                 chatOnlyHistory === undefined &&
                 !promptPrepared &&
                 (prompt.includes("bycoda-citation:") ||
                   /(^|\s)[/$][A-Za-z0-9][A-Za-z0-9_.:-]*(?=\s|$)/.test(prompt)) &&
-                !(session.harness === "codex" && /^\s*\/goal(?:\s|$)/.test(prompt))
+                !codexGoal
                   ? await prepareHostSkillPrompt(
                       prompt,
                       session.cwd,
                       undefined,
                       session.id,
                       session.harness,
+                      skillText,
                     )
                   : projectChatCitationsForProvider(prompt);
+              // Refuses a typed skill that is off for this provider before any crew starts.
+              if (owner && skillText && chatOnlyHistory === undefined)
+                await provider.prepareOperationPolicy?.({ ...input, text: skillText, skillText });
               const references =
                 chatOnlyHistory === undefined
                   ? await this.addReferences(
@@ -5491,6 +5573,7 @@ export class HostEngine {
                       value.projectId,
                       attachments?.length ?? 0,
                       () => !this.closing && !active.cancelled,
+                      nativeCommand,
                       fitHandoff,
                     )
                   : { prompt: expandedPrompt, images: [] };
@@ -5498,10 +5581,7 @@ export class HostEngine {
               fitHandoff = undefined;
               if (!references) throw new Error("Turn cancelled");
               const { prompt: referencedPrompt, images } = references;
-              const preparedPrompt = withInboxAsk(
-                session.inboxAsk,
-                withReferences(referencedPrompt, context),
-              );
+              const message = withReferences(referencedPrompt, context);
               const sentFiles = images.length ? [...(attachments ?? []), ...images] : attachments;
               if (this.closing || active.cancelled) throw new Error("Turn cancelled");
               const thread = {
@@ -5513,12 +5593,16 @@ export class HostEngine {
                   ? pendingRuntimeHint(session.id, thread, await this.turnHint(session))
                   : "";
               const codex = session.harness === "codex";
-              // Codex parses /goal only as the first token; carry replayed
-              // context as runtime instructions instead of prefixing it.
-              const codexGoal = codex && /^\s*\/goal(?=\s|$)/.test(preparedPrompt);
+              // A goal gets replayed context as runtime instructions, so it stays first. Other
+              // text gets a discussion's rules before all earlier context. A command goes out
+              // without them, unless something is in front of it: then it does not run.
               const body = codexGoal
-                ? preparedPrompt
-                : [rewindReplay, preparedPrompt].filter(Boolean).join("\n\n");
+                ? message
+                : withInboxAsk(
+                    session.inboxAsk,
+                    [rewindReplay, message].filter(Boolean).join("\n\n"),
+                    nativeCommand === "yes" && !rewindReplay && /^\s*\//.test(message),
+                  );
               const text = codex ? body : withRuntimeHint(session.harness, body, hint);
               const deliversHint = turnCarriesRuntimeHint(session.harness, body, text, hint);
               const runtimeInstructions = [
@@ -5533,7 +5617,7 @@ export class HostEngine {
               };
               const providerInput: SendTurnInput = {
                 ...input,
-                requiredProviderSessionId,
+                ...(requiredProviderSessionId === undefined ? {} : { requiredProviderSessionId }),
                 ...(chatOnlyHistory === undefined ? {} : { chatOnlyHistory }),
                 ...(!rewindReplay
                   ? { privateDelegateReplay: privateDelegateReplay(session, userBlockId) }
@@ -5708,13 +5792,12 @@ export class HostEngine {
             const latest = await this.store.session(session.id);
             if (latest.runId === runId) {
               // Before the run settles as failed: that failure holds the queue with its reason.
-              await requeueUnsentRelay(this.steerQueue, latest, {
+              const requeued = await requeueUnsentRelay(this.steerQueue, latest, {
                 runId: runId!,
                 userBlockId,
                 failure,
-              }).catch((reason) =>
-                console.warn("Could not queue an unsent subagent message again:", reason),
-              );
+                stopped: active.cancelled,
+              });
               const message = this.closing
                 ? "Host stopped. This turn was interrupted."
                 : active.persistenceFailed
@@ -5725,13 +5808,13 @@ export class HostEngine {
               const finalized =
                 intent === "plan" && !message
                   ? {
-                      ...latest,
+                      ...requeued,
                       session: promoteLastAssistantToPlan(
-                        stopStreaming(latest.session),
+                        stopStreaming(requeued.session),
                         `plan:${runId}`,
                       ),
                     }
-                  : latest;
+                  : requeued;
               const settled = this.settled(
                 finalized,
                 this.closing || active.persistenceFailed ? "interrupted" : "idle",

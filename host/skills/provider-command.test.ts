@@ -1,12 +1,21 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   forgetSessionCommands,
   reportSessionCommands,
 } from "../../src/integrations/harness/core/reportedCommands";
 import { hostProviderCommand } from "./provider-command";
+import * as skills from "./skills";
+
+vi.mock("./skills", async (original) => {
+  const actual = await original<typeof import("./skills")>();
+  return {
+    ...actual,
+    listHostSkillCandidatesAsync: vi.fn(actual.listHostSkillCandidatesAsync),
+  };
+});
 
 let cwd: string;
 beforeEach(async () => {
@@ -30,6 +39,14 @@ it("knows saved and reported commands, and takes a path as text", async () => {
 });
 
 it("uses the rule of each provider", async () => {
+  it("is not sure when the saved names cannot be read", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.mocked(skills.listHostSkillCandidatesAsync).mockRejectedValueOnce(new Error("unreadable"));
+    expect(await check("/src looks wrong")).toBe("maybe");
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
   expect(await check("/goal ship it", "codex")).toBe("yes");
   expect(await check("/src looks wrong", "codex")).toBe("no");
   expect(await check("/src looks wrong", "omp")).toBe("maybe");

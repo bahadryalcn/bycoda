@@ -79,7 +79,8 @@ export interface HostProvider {
     approvalOccurrenceId?: string,
     scope?: import("../../src/shared/model/sessionApprovalGrant").SessionApprovalScope,
   ): void | boolean;
-  answer(id: string, request: number, reply: UserQuestionReply): void;
+  /** Only with `fromOwner` may the answer's text start skills. */
+  answer(id: string, request: number, reply: UserQuestionReply, fromOwner?: boolean): void;
   generateTitle?(input: {
     sessionId: string;
     cwd: string;

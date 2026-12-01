@@ -187,7 +187,10 @@ type Live = {
   /** A successful provider turn ended, but its async questions still need replies. */
   awaitingAsyncAnswers: boolean;
   asyncAnswerTexts: string[];
-  queuedAsyncAnswers: Map<number, { pending: PendingQuestion; reply: UserQuestionReply }>;
+  queuedAsyncAnswers: Map<
+    number,
+    { pending: PendingQuestion; reply: UserQuestionReply; skillText: string }
+  >;
   turnUsage: CodexTurnUsageState;
   /** Running command output by item id; see `CodexCommandOutputState`. */
   commandOutput: CodexCommandOutputState;
@@ -595,6 +598,7 @@ export function respondCodexQuestion(
   sessionId: string,
   requestId: number,
   reply: UserQuestionReply,
+  fromOwner = false,
 ): boolean {
   const live = liveByThread.get(sessionId);
   const pending = live?.questions.get(requestId);
@@ -617,6 +621,7 @@ export function respondCodexQuestion(
     return true;
   }
   const text = codexAsyncQuestionResponse(pending.event.questions, reply);
+  const skillText = fromOwner ? typedAnswers(reply) : "";
   if (!text) {
     pending.resolve({ kind: "skipped" });
     return true;
@@ -627,7 +632,7 @@ export function respondCodexQuestion(
     // queued questions have been answered or skipped.
     pending.sending = true;
     live.asyncAnswerTexts.push(text);
-    live.queuedAsyncAnswers.set(requestId, { pending, reply });
+    live.queuedAsyncAnswers.set(requestId, { pending, reply, skillText });
     live.onEvent({ type: "question.updated", requestId, delivery: "queued" });
     showNextQuestion(live);
     settleAsyncAnswers(live);
@@ -648,7 +653,7 @@ export function respondCodexQuestion(
         threadId: pending.threadId,
         expectedTurnId: turnId,
         prompt: text,
-        skillText: typedAnswers(reply),
+        skillText,
       }),
     )
     .then(() => {
@@ -1425,7 +1430,7 @@ async function runTurn(live: Live, input: SendTurnInput, rpc: JsonRpcWriterView)
       {
         ...input,
         text,
-        skillText: [...queued.values()].map(({ reply }) => typedAnswers(reply)).join("\n\n"),
+        skillText: [...queued.values()].map((answer) => answer.skillText).join("\n\n"),
         attachments: [],
         runtimeInstructions: undefined,
         onAccepted: () => {

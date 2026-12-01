@@ -188,16 +188,22 @@ async function fixture(linkedAncestor = false) {
       reservationEvents.push("release");
     },
   };
+  let gated = false;
   const conversation: ConversationRewindAdapter = {
     async read() {
       const state = await readTranscript();
       return { revision: state.revision, userBlockIds: state.userBlockIds };
     },
     async settle() {
-      reservationEvents.push("settle");
+      reservationEvents.push(gated ? "settle" : "settle outside the gate");
     },
     async withSessionGate(_id, work) {
-      return work();
+      gated = true;
+      try {
+        return await work();
+      } finally {
+        gated = false;
+      }
     },
     async rescue(operationId) {
       // Immutable rescue; retrying a prepare never overwrites the old transcript.

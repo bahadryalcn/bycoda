@@ -1,6 +1,14 @@
+import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanups, setup } from "./engine-support/engine.test-support";
 import { QUEUED_REWIND_REFUSAL } from "./sessions/rewind-queue";
+import { GitSessionRewindService } from "./sessions/session-rewind";
+import { durableWrite, refComponent } from "./git/turn-git-history";
+
+vi.mock("./git/git-mutations", async (original) => ({
+  ...(await original<typeof import("./git/git-mutations")>()),
+  withHostGitMutation: (_cwd: string, work: () => Promise<unknown>) => work(),
+}));
 
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -87,8 +95,18 @@ it("rewinds nothing when another message is queued meanwhile", async () => {
   expect((await t.queues.get(t.id)).status).toBe("active");
 });
 
-it("refuses a managed rewind or undo for a queued message before it stops the turn", async () => {
+/** Rewind and undo both settle the conversation in their gate before they touch Git. */
+function settle(t: Awaited<ReturnType<typeof rewindable>>) {
+  const adapter = t.engine.conversationRewindAdapter();
+  return adapter.withSessionGate(t.id, () => adapter.settle(t.id));
+}
+
+it.each([
+  ["only a result waits", false],
+  ["a message waits too", true],
+])("refuses a managed rewind while a turn runs and changes nothing: %s", async (_name, message) => {
   const t = await rewindable();
+  t.engine.onParentStopped = vi.fn(async () => {});
   const { runId } = await t.engine.command({
     type: "send",
     commandId: "start",
@@ -96,31 +114,169 @@ it("refuses a managed rewind or undo for a queued message before it stops the tu
     text: "first",
   });
   await t.waitForTurnStart();
-  await t.parkMessage();
+  if (message) await t.parkMessage();
   const before = await t.queues.get(t.id);
-  // Rewind and undo both settle the conversation this way before they touch Git.
-  await expect(t.engine.conversationRewindAdapter().settle(t.id)).rejects.toThrow(
-    QUEUED_REWIND_REFUSAL,
-  );
+  await expect(settle(t)).rejects.toThrow("Stop the current turn");
   expect(t.provider.cancel).not.toHaveBeenCalled();
   expect(t.provider.stop).not.toHaveBeenCalled();
   expect((await t.store.session(t.id)).status).toBe("running");
   expect(await t.queues.get(t.id)).toEqual(before);
   t.turns[0].finish();
   await t.engine.waitForRun(t.id, runId);
+  expect(t.engine.onParentStopped).not.toHaveBeenCalled();
 });
 
-it("refuses a managed rewind for a message queued while the turn stops", async () => {
+it("refuses a managed rewind when a send was accepted just before it, and the turn goes on", async () => {
   const t = await rewindable();
-  await t.engine.command({ type: "send", commandId: "start", sessionId: t.id, text: "first" });
-  await t.waitForTurnStart();
-  vi.mocked(t.provider.cancel).mockImplementationOnce(async () => {
-    await t.parkMessage();
-    t.turns[0].finish();
+  // The send is past its own check, but not saved yet.
+  const record = t.store.recordReceipt.bind(t.store);
+  let save = () => {};
+  const saving = new Promise<void>((resolve) => (save = resolve));
+  const spy = vi.spyOn(t.store, "recordReceipt").mockImplementationOnce(async (...args) => {
+    await saving;
+    return record(...args);
   });
-  await expect(t.engine.conversationRewindAdapter().settle(t.id)).rejects.toThrow(
-    QUEUED_REWIND_REFUSAL,
+  const send = t.engine.command({
+    type: "send",
+    commandId: "start",
+    sessionId: t.id,
+    text: "first",
+  });
+  await vi.waitFor(() => expect(spy).toHaveBeenCalledOnce());
+  const refused = expect(settle(t)).rejects.toThrow("Stop the current turn");
+  save();
+  const { runId } = await send;
+  await refused;
+  await t.waitForTurnStart();
+  expect(t.provider.cancel).not.toHaveBeenCalled();
+  t.turns[0].finish();
+  await t.engine.waitForRun(t.id, runId);
+});
+
+it("refuses a managed rewind or undo of an idle chat while a message waits", async () => {
+  const t = await rewindable();
+  await t.parkMessage();
+  const before = await t.queues.get(t.id);
+  await expect(settle(t)).rejects.toThrow(QUEUED_REWIND_REFUSAL);
+  expect(t.provider.stop).not.toHaveBeenCalled();
+  expect(await t.queues.get(t.id)).toEqual(before);
+});
+
+it("refuses a managed rewind for a message queued while the idle provider stops", async () => {
+  const t = await rewindable();
+  const { revision } = await t.store.session(t.id);
+  vi.mocked(t.provider.stop).mockImplementationOnce(async () => {
+    await t.parkMessage();
+  });
+  await expect(settle(t)).rejects.toThrow(QUEUED_REWIND_REFUSAL);
+  expect((await t.store.session(t.id)).revision).toBe(revision);
+  expect(await t.queues.get(t.id)).toMatchObject({
+    messages: [{ id: "result" }, { id: "mine" }],
+    status: "active",
+  });
+});
+
+it("starts no turn and loses no result between a managed rewind's check and its commit", async () => {
+  const t = await rewindable();
+  const send = (commandId: string) =>
+    t.engine.command({ type: "send", commandId, sessionId: t.id, text: "Next" });
+  const adapter = t.engine.conversationRewindAdapter();
+  vi.mocked(t.provider.stop).mockImplementationOnce(async () => {
+    await expect(send("during")).rejects.toThrow("A conversation change is in progress");
+    await t.queues.park(t.id, undefined, {
+      id: "late",
+      text: "Done too",
+      attachments: [],
+      author: { kind: "delegation", runId: "r2", title: "Child", reason: "completion" },
+    });
+  });
+  await adapter.withSessionGate(t.id, async () => {
+    await adapter.settle(t.id);
+    await expect(send("after")).rejects.toThrow("A conversation change is in progress");
+    expect((await t.queues.get(t.id)).status).toBe("active");
+    const { revision } = await adapter.read(t.id);
+    await adapter.rescue("managed", t.id, revision);
+    await adapter.restore({
+      operationId: "managed",
+      sessionId: t.id,
+      userBlockId: "u1",
+      direction: "rewind",
+      expectedRevision: revision,
+    });
+  });
+  expect(await t.queues.get(t.id)).toMatchObject({
+    messages: [{ id: "result" }, { id: "late" }],
+    ...held,
+  });
+  expect(t.turns).toHaveLength(0);
+});
+
+it("changes no queue, turn or message when the Git restore of a managed rewind fails", async () => {
+  const t = await rewindable();
+  t.engine.onParentStopped = vi.fn(async () => {});
+  const { revision } = await t.store.session(t.id);
+  const before = await t.queues.get(t.id);
+  const root = join(t.directory, "rewind");
+  const workspace = {
+    id: "workspace",
+    path: t.directory,
+    revision: 1,
+    owner: { kind: "session", id: t.id },
+    branchRef: "refs/heads/fixture",
+  };
+  const plan = {
+    token: "preview",
+    expiresAt: 60_000,
+    direction: "rewind",
+    workspaceId: workspace.id,
+    sessionId: t.id,
+    userBlockId: "u1",
+    expectedRevision: 1,
+    expectedConversationRevision: revision,
+    branchRef: workspace.branchRef,
+    statusFingerprint: "fingerprint",
+    blockers: [],
+  };
+  await durableWrite(
+    join(root, "plans", `${refComponent(plan.token)}.json`),
+    JSON.stringify({ plan, target: { head: "target", paths: [] } }),
   );
+  const restore = vi.fn(() => Promise.reject(new Error("Git restore failed")));
+  const service = new GitSessionRewindService({
+    root,
+    now: () => 1000,
+    assertAuthority: (id: string, generation?: number) => t.store.assertAuthority(id, generation),
+    conversation: t.engine.conversationRewindAdapter(),
+    registry: {
+      findOperation: async () => null,
+      listOperations: async () => [],
+      saveOperation: async () => {},
+    },
+    history: {
+      workspace: async () => workspace,
+      capture: async () => ({ head: "current", paths: [] }),
+      retain: async () => {},
+      fingerprint: async () => "fingerprint",
+      snapshotFingerprint: () => "fingerprint",
+      restore,
+    },
+    activity: { reserve: async () => ({ id: "reservation" }), release: async () => {} },
+  } as never);
+  await expect(
+    service.apply({
+      workspaceId: workspace.id,
+      sessionId: t.id,
+      expectedRevision: 1,
+      expectedConversationRevision: revision,
+      planToken: plan.token,
+      idempotencyKey: "key",
+    }),
+  ).rejects.toThrow("Git restore failed");
+  expect(restore).toHaveBeenCalledOnce();
+  expect(await t.queues.get(t.id)).toEqual(before);
+  expect((await t.store.session(t.id)).revision).toBe(revision);
+  expect(t.provider.cancel).not.toHaveBeenCalled();
+  expect(t.engine.onParentStopped).not.toHaveBeenCalled();
 });
 
 it("holds waiting results for a managed rewind and its undo, once each", async () => {

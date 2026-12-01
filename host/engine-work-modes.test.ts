@@ -1,8 +1,10 @@
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SessionMessageAuthor } from "../src/features/sessions/model/session";
 import { cleanups, setup } from "./engine-support/engine.test-support";
 import { HostEpics } from "./epics/epics";
 import { operatorCovers } from "./operator/operator-access";
+import { HostStore } from "./store";
 import { HostTasks } from "./tasks/service";
 import { composeWork } from "./work/compose";
 
@@ -202,8 +204,110 @@ describe("Operator", () => {
         options,
       );
     await (by ? t.engine.withMessageAuthor(by, run) : run());
-    expect(t.provider.answer).toHaveBeenCalledOnce();
+    const reply = { kind: "answered" as const, answers: { q1: ["The cart"] } };
+    // Only the owner's answer may start skills.
+    expect(t.provider.answer).toHaveBeenCalledExactlyOnceWith(
+      ...[t.id, 9, reply],
+      ...(stays ? [true] : []),
+    );
     expect(await t.covered()).toBe(stays);
+    expect((await t.store.session(t.id)).session.pendingQuestion?.answeredByAgent).toBe(
+      stays ? undefined : true,
+    );
+    // The same command again gives the same receipt and no second answer.
+    await (by ? t.engine.withMessageAuthor(by, run) : run());
+    expect(t.provider.answer).toHaveBeenCalledOnce();
+    t.turns[0].input.onEvent({
+      type: "question.resolved",
+      requestId: 9,
+      decision: "answered",
+      reply,
+    });
+    const answered = async () =>
+      (await t.store.session(t.id)).session.blocks.findLast((block) => block.role === "user");
+    await vi.waitFor(async () => expect((await answered())?.text).toContain("The cart"));
+    expect((await answered())?.agentText).toBe(stays ? undefined : true);
+    expect((await answered())?.author).toEqual(by);
+    t.turns[0].finish();
+  });
+
+  async function asked() {
+    const t = await running();
+    const { onEvent } = t.turns[0].input;
+    const ask = async (requestId: number) => {
+      onEvent({
+        type: "question.asked",
+        requestId,
+        questions: [
+          { id: "q1", prompt: "Which one?", allowCustom: true, multiSelect: false, options: [] },
+        ],
+      });
+      await vi.waitFor(async () =>
+        expect((await t.store.session(t.id)).session.pendingQuestion?.requestId).toBe(requestId),
+      );
+    };
+    const reply = { kind: "answered" as const, answers: { q1: ["The cart"] } };
+    const answer = (commandId: string, requestId: number, options = {}) =>
+      t.engine.command(
+        { type: "answer", commandId, sessionId: t.id, runId: t.runId, requestId, reply },
+        undefined,
+        options,
+      );
+    const answered = async () =>
+      (await t.store.session(t.id)).session.blocks.findLast((block) =>
+        block.text.includes("The cart"),
+      );
+    return { ...t, onEvent, ask, reply, answer, answered };
+  }
+
+  it("keeps an agent's answer marked when a newer question comes before it is confirmed", async () => {
+    const t = await asked();
+    await t.ask(9);
+    await t.answer("answer", 9, { ...own, agentText: true });
+    t.onEvent({ type: "question.updated", requestId: 9, delivery: "queued" });
+    await t.ask(10);
+    const stored = async () => {
+      const reopened = new HostStore(join(t.directory, "host.db"));
+      try {
+        return (await reopened.session(t.id)).session;
+      } finally {
+        await reopened.close();
+      }
+    };
+    // The mark is saved with the question, and then with its message.
+    const question = async () =>
+      (await stored()).submittedQuestions?.find((entry) => entry.requestId === 9);
+    await vi.waitFor(async () => expect((await question())?.answeredByAgent).toBe(true));
+    t.onEvent({
+      type: "question.resolved",
+      requestId: 9,
+      decision: "answered",
+      reply: t.reply,
+    });
+    await vi.waitFor(async () => expect((await t.answered())?.agentText).toBe(true));
+    expect(
+      (await stored()).blocks.find((block) => block.text.includes("The cart"))?.agentText,
+    ).toBe(true);
+    t.turns[0].finish();
+  });
+
+  it("drops the mark when the owner answers after an agent's answer failed", async () => {
+    const t = await asked();
+    await t.ask(9);
+    await t.answer("agent", 9);
+    t.onEvent({ type: "question.updated", requestId: 9, delivery: "failed", error: "Refused" });
+    await vi.waitFor(async () =>
+      expect((await t.store.session(t.id)).session.pendingQuestion?.delivery).toBe("failed"),
+    );
+    await t.answer("owner", 9, own);
+    t.onEvent({
+      type: "question.resolved",
+      requestId: 9,
+      decision: "answered",
+      reply: t.reply,
+    });
+    await vi.waitFor(async () => expect(await t.answered()).toBeDefined());
+    expect((await t.answered())?.agentText).toBeUndefined();
     t.turns[0].finish();
   });
 });
@@ -329,6 +433,7 @@ describe("Orchestrator", () => {
     const receipt = await t.engine.command(t.orchestrate(), undefined, own);
     expect(await t.engine.command(t.orchestrate(), undefined, own)).toEqual(receipt);
     expect(receipt.runId).toBeUndefined();
+    expect(receipt.turn).toBe("none");
     expect(t.compose).toHaveBeenCalledOnce();
     expect(await t.epics.list()).toEqual([
       expect.objectContaining({

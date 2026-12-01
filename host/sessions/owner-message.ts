@@ -53,7 +53,7 @@ export type MessageReferences = {
   noteImages(text: string, attached: number): Promise<ReferencedImages>;
   files(text: string, cwd: string): Promise<string>;
   /** Says which of the named saved servers exist. */
-  servers(text: string, session: { id: string; cwd: string }): Promise<string>;
+  servers(text: string, session: { id: string; cwd: string }, stop: AbortSignal): Promise<string>;
   /** The details of the named work items. `stop` ends the read when nobody needs it any more. */
   workItems(text: string, chat: MessageChat, stop: AbortSignal): Promise<string>;
   /** Hands the message to each crew and member it names; one message starts each work once. */
@@ -64,7 +64,11 @@ export function createMessageReferences(ports: {
   noteBySlug(slug: string): Promise<ReferencedNote | null>;
   noteImage(asset: string): Promise<NoteImageFile>;
   files(cwd: string): Promise<{ paths: string[]; complete: boolean }>;
-  checkServer(id: string, session: { id: string; cwd: string }): Promise<ServerCheck>;
+  checkServer(
+    id: string,
+    session: { id: string; cwd: string },
+    stop: AbortSignal,
+  ): Promise<ServerCheck>;
   readWorkItems(
     mentions: WorkItemMention[],
     chat: MessageChat,
@@ -79,7 +83,8 @@ export function createMessageReferences(ports: {
         image: ports.noteImage,
       }),
     files: (text, cwd) => resolveFiles(prose(text), cwd, ports.files),
-    servers: (text, session) => resolveServers(prose(text), (id) => ports.checkServer(id, session)),
+    servers: (text, session, stop) =>
+      resolveServers(prose(text), (id) => ports.checkServer(id, session, stop)),
     workItems: (text, chat, stop) =>
       resolveWorkItems(prose(text), (mentions) => ports.readWorkItems(mentions, chat, stop)),
   };
@@ -110,7 +115,7 @@ export async function readOutsideReferences(
   try {
     const found = await Promise.race([
       Promise.all([
-        lookup.servers(text, { id: chat.id, cwd: chat.cwd }),
+        lookup.servers(text, { id: chat.id, cwd: chat.cwd }, stop.signal),
         lookup.workItems(text, chat, stop.signal),
       ]),
       ended,
