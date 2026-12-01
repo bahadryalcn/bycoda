@@ -22,6 +22,7 @@ import {
   inside,
   inventoryWorkspaceLinks,
   validateWorkspaceCleanupPaths,
+  type Link,
 } from "../workspaces/workspace-cleanup-paths";
 import type { ManagedWorkspace, WorkspaceNames } from "../workspaces/workspace-contracts";
 import { managedWorkspaceNames } from "../managed/workspace-branch-naming";
@@ -520,8 +521,41 @@ export async function inspectHostWorktreeRemoval(
     throw new Error("Main cannot be removed.");
   if (tree?.locked) throw new Error("The worktree is locked.");
   if (await entryMissing(path)) {
-    if (allowMissing) return { path, projectCwd, commonDir, gone: true as const };
-    throw new Error("The worktree directory is missing.");
+    if (!allowMissing) throw new Error("The worktree directory is missing.");
+    // Only its branch keeps the commits of a folder that is gone. A missing parent may be a disk
+    // that is not mounted, with the worktree still on it.
+    if (!tree?.branch || (await entryMissing(dirname(path))))
+      return { path, projectCwd, commonDir, gone: true as const, missing: undefined };
+    const activity = await usage(path);
+    const ahead = await git(
+      ["rev-list", "--count", `refs/heads/${tree.branch}`, "--not", "--remotes"],
+      cwd,
+    );
+    const review = {
+      projectCwd,
+      commonDir,
+      path,
+      branch: tree.branch,
+      head: tree.head,
+      status: "",
+      ignoredEntryCount: 0,
+      ignoredEntryPaths: [] as string[],
+      unpushed: Number.parseInt(ahead.trim(), 10),
+      ...activity,
+      blockers: [] as string[],
+    };
+    const state = createHash("sha256")
+      .update(JSON.stringify(["missing", review]))
+      .digest("hex");
+    const missing = {
+      ...review,
+      state,
+      hasReparsePoints: false,
+      reparseBlocked: false,
+      junctions: [] as Link[],
+      gone: true as const,
+    };
+    return { path, projectCwd, commonDir, gone: true as const, missing };
   }
   if (!tree) throw new Error("Choose a registered worktree of this project.");
   await validateWorkspaceCleanupPaths(path, path);
