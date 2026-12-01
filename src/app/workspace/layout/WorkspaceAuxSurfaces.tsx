@@ -134,7 +134,7 @@ function WorkspaceAuxSurfacesComponent({
             const dockVisible =
               (server ? serversVisible : social ? socialVisible : inboxViewOpen) &&
               portal?.sessionId === session.id;
-            const workspace = social || server ? socialWorkspaceTargets[session.id] : undefined;
+            const workspace = socialWorkspaceTargets[session.id];
             const visible = dockVisible || !!workspace?.visible;
             return (
               <SessionSurface key={session.id} host={dockVisible ? portal?.host : workspace?.host}>

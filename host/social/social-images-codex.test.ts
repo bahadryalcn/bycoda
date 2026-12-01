@@ -47,10 +47,10 @@ beforeEach(() => {
   );
 });
 
-function generate() {
+function generate(prompt = "A quiet lake") {
   return codexImages("fixture").generate({
     id: "image",
-    prompt: "A quiet lake",
+    prompt,
     aspectRatio: "16:9",
     signal: new AbortController().signal,
     checkpoint: () => undefined,
@@ -64,6 +64,18 @@ it("fails when Codex exits during the turn instead of waiting for the time limit
   await turnStarted();
   const onExit = calls.watch.mock.calls[0][2] as () => void;
   onExit();
+  await failed;
+});
+
+it("starts no skill or connector that the brief names", async () => {
+  const failed = expect(generate("A lake, $deploy [$mail](app://mail)")).rejects.toThrow("Stop");
+  await turnStarted();
+  const { input } = calls.request.mock.calls.find(([method]) => method === "turn/start")![1];
+  expect(input[0].text).toContain("A lake, $deploy [ $mail](app://mail)");
+  expect(input.slice(1)).toEqual(
+    ["deploy", "mail"].map((name) => ({ type: "skill", name, path: "bycoda-not-a-skill" })),
+  );
+  calls.notify?.("turn/completed", { turn: { status: "failed", error: { message: "Stop" } } });
   await failed;
 });
 

@@ -478,12 +478,20 @@ function Workspace({
     () => [...socialSessionPanel.sessionIds, ...serverAgentPanel.sessionIds],
     [socialSessionPanel.sessionIds, serverAgentPanel.sessionIds],
   );
+  const discussionIds = useStableValue(
+    useMemo(
+      () => sessions.filter((session) => session.inboxAsk).map((session) => session.id),
+      [sessions],
+    ),
+    shallowArrayEqual,
+  );
+  // These chats are mounted once, outside the tabs. A tab that shows one only holds its place.
   const socialSessionTargets = useMemo(
     () => ({
-      sessionIds: panelSessionIds,
+      sessionIds: [...panelSessionIds, ...discussionIds],
       register: socialSessionPanel.registerTarget,
     }),
-    [panelSessionIds, socialSessionPanel.registerTarget],
+    [panelSessionIds, discussionIds, socialSessionPanel.registerTarget],
   );
   const {
     serversViewOpen,
@@ -1386,7 +1394,9 @@ function Workspace({
         ? serverAgentPanel.portal
         : automationsViewOpen && socialBoardShown
           ? socialSessionPanel.portal
-          : inboxAskPortal,
+          : inboxViewOpen
+            ? inboxAskPortal
+            : null,
     isMovingPane,
     workspaceNavigation,
     setMaximizedPane,
@@ -1472,7 +1482,12 @@ function Workspace({
     setLinkedWorkItemUpdateCard,
   });
 
-  const onAskInboxItem = useInboxAskOpen({ openingInboxSessions, sessionsRef, sidebarCwd });
+  const onAskInboxItem = useInboxAskOpen({
+    openingInboxSessions,
+    sessionsRef,
+    sidebarCwd,
+    ensureOpenSession,
+  });
 
   const { onRestartInboxAsk } = useInboxAskRestart({
     onAskInboxItem,
@@ -1480,6 +1495,7 @@ function Workspace({
     removingSessionIds,
     sessionsRef,
     setInboxAskPortal,
+    setTabs,
     inboxAskPortal,
     inboxViewOpen,
     setComposerFocused,

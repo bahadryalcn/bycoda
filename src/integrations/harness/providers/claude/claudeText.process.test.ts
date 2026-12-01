@@ -75,6 +75,17 @@ it.each([
   expect(args[args.indexOf("--model") + 1]).toBe(expected);
 });
 
+it("reads no file and runs no command that a one-shot prompt names", async () => {
+  await runClaudeTextPrompt({ cwd: "/repo", prompt: "/review @.env", ephemeral: true });
+
+  const { content } = JSON.parse(mocks.write.mock.calls[0][1] as string).message;
+  expect(content).toHaveLength(2);
+  expect(content[0].text).toContain("Message:\n\n/review @.env");
+  // Claude reads mentions and commands only in the last block.
+  expect(content[1].text).toContain("No @ mention in the text above was read.");
+  expect(content[1].text).not.toContain(".env");
+});
+
 it("scopes a requested output allowance to the isolated child settings and resumes the same identity when it changes", async () => {
   for (const maxOutputTokens of [120, 240])
     await runClaudeTextPrompt({

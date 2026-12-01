@@ -8,6 +8,7 @@ import {
   type LiveAgent,
 } from "./liveAgents";
 import { newSession, type Block, type Session } from "./session";
+import type { SessionWait } from "./sessionWait";
 
 function chat(cwd: string, patch: Partial<Session> = {}): Session {
   const session = newSession("claude", cwd);
@@ -36,7 +37,7 @@ it("marks local and adopted host projects working and clears completed turns", (
   const host = chat("/host", { continuingElsewhere: true });
   const hidden = chat("/worker", { busy: true, orchestrationLeadId: "lead" });
   const inbox = chat("/inbox", {
-    busy: true,
+    id: "inbox",
     inboxAsk: {
       key: "issue",
       title: "Issue",
@@ -44,6 +45,11 @@ it("marks local and adopted host projects working and clears completed turns", (
       provider: "github",
     },
   });
+  // A discussion shows only while it works, asks or waits.
+  expect(liveAgentsFromSessions([inbox], new Set(["inbox"]))).toEqual([]);
+  expect(liveAgentsFromSessions([{ ...inbox, busy: true }])).toHaveLength(1);
+  const wait = { kind: "pull-request" } as unknown as SessionWait;
+  expect(liveAgentsFromSessions([inbox], new Set(), new Map([["inbox", wait]]))).toHaveLength(1);
   const removed = chat("/removed", { busy: true, worktreeRemoved: true });
   const agents = liveAgentsFromSessions([local, local, host, hidden, inbox, removed]);
   expect(workingProjectPaths(agents)).toEqual(["/local", "/host"]);

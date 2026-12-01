@@ -433,9 +433,9 @@ describe("taskbar attention", () => {
     });
   });
 
-  it("returns each session once, input first, and skips inbox discussions", () => {
+  it("returns each session once, input first, and skips idle inbox discussions", () => {
     const inbox = {
-      ...waiting,
+      ...quiet,
       id: "inbox",
       inboxAsk: {
         key: "i",
@@ -451,6 +451,9 @@ describe("taskbar attention", () => {
     );
     expect(found.input.map((s) => s.id)).toEqual(["wait"]);
     expect(found.unseen.map((s) => s.id)).toEqual(["quiet"]);
+    // A discussion that asks something must be found.
+    const asking = { ...waiting, id: "asking", inboxAsk: inbox.inboxAsk };
+    expect(sessionsNeedingAttention([asking], new Set(), allow).input).toEqual([asking]);
   });
 
   it("flashes only when the count grows while unfocused", () => {

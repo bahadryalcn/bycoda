@@ -154,7 +154,13 @@ export function useOpenSessionActions({
         return false;
       };
       let session = await ensureOpenSession(sessionId);
-      if (request !== openRequest.current || !isCurrent() || !session || session.inboxAsk) {
+      if (
+        request !== openRequest.current ||
+        !isCurrent() ||
+        !session ||
+        // The owner can open a discussion from a list. A Room never can.
+        (session.inboxAsk && options?.privacyToken)
+      ) {
         if (options?.privacyToken) throw new Error("Room session is unavailable.");
         return notOpened();
       }

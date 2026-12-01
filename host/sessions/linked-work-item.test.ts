@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import type { HostSession } from "../../src/features/connections/model/protocol";
 import { SessionSummarySchema } from "../../src/shared/model/host-contracts/session-reads";
+import { readInboxAsk } from "../../src/features/inbox/public/inboxCard";
 import { newSession } from "../../src/features/sessions/model/session";
 import { summary } from "../store";
 import { readLinkedWorkItem } from "./linked-work-item";
@@ -42,8 +43,12 @@ it("marks an inbox discussion in its summary and keeps its text out", () => {
     session: { ...newSession("codex", "/shop"), ...session },
   });
   const ask = summary(host({ inboxAsk }));
-  expect(ask.inboxAsk).toBe(true);
-  expect(JSON.stringify(ask)).not.toContain("Private details");
-  expect(SessionSummarySchema.shape.inboxAsk.parse(ask.inboxAsk)).toBe(true);
+  expect(ask.inboxAsk).toBe(inboxAsk.key);
+  for (const text of [inboxAsk.title, inboxAsk.url, inboxAsk.description])
+    expect(JSON.stringify(ask)).not.toContain(text);
+  expect(SessionSummarySchema.shape.inboxAsk.parse(ask.inboxAsk)).toBe(inboxAsk.key);
+  // Every key the Host takes fits in a row.
+  const longest = readInboxAsk({ ...inboxAsk, key: "k".repeat(4_096) }).key;
+  expect(SessionSummarySchema.shape.inboxAsk.parse(longest)).toBe(longest);
   expect(summary(host({}))).not.toHaveProperty("inboxAsk");
 });

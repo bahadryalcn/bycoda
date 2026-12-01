@@ -30,6 +30,8 @@ import { normalizeProjectPath } from "../../projects/public/recents";
 import { removeSessionAdditionalDirs } from "../../projects/public/additionalDirs";
 import type { HarnessId, LinkedWorkItem, RuntimeMode, Session } from "../model/session";
 import { HARNESSES, newSession } from "../model/session";
+import { listedInboxAsk } from "../../inbox/public/inboxCard";
+import { isHiddenDiscussionRow } from "../model/discussionVisibility";
 import { asRuntimeMode } from "./storedSessionFields";
 import { assistantSessionManagement } from "../model/sessionProvenance";
 import type { DelegationCollectionMetadata } from "../../../shared/model/host-contracts/delegation";
@@ -199,10 +201,11 @@ export function hostRowSummary(row: LocalHostSessionRow): SessionSummary {
 }
 
 /** Host rows that are user conversations. Delegated children and background work are not, and an
- * inbox discussion belongs to its item. */
+ * idle inbox discussion belongs to its item. */
 function hostConversationRows(): LocalHostSessionRow[] {
   return [...localHostSessionRows().values()].filter(
-    ({ summary }) => !summary.delegationParent && !summary.backgroundOwner && !summary.inboxAsk,
+    ({ summary }) =>
+      !summary.delegationParent && !summary.backgroundOwner && !isHiddenDiscussionRow(summary),
   );
 }
 
@@ -376,6 +379,8 @@ export async function getSession(sessionId: string): Promise<Session | null> {
     ...(summary.branch ? { branch: summary.branch } : {}),
     ...(summary.worktreeCwd ? { worktreeCwd: summary.worktreeCwd } : {}),
     ...(summary.linkedWorkItem ? { linkedWorkItem: summary.linkedWorkItem } : {}),
+    // Without it, the chat would open as an ordinary one, also for a Room.
+    ...(row.summary.inboxAsk ? { inboxAsk: listedInboxAsk(row.summary.inboxAsk) } : {}),
     blocks: [],
   };
 }

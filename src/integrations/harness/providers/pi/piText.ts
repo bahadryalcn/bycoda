@@ -1,5 +1,6 @@
 import { captureTextInput, prepareTextProcess, runTextOperation } from "../../core/textSource";
 import { piTurnWriter } from "../turnWriter";
+import { withoutOutsideCommand } from "../../core/ownerText";
 import { killChild } from "../../core/child";
 import {
   settleProviderRetirements,
@@ -208,7 +209,10 @@ async function promptOnLive(
           // A Stop also ends the wait for the reply to the prompt.
           const cancelled = abort.promise ? [abort.promise] : [];
           await Promise.race([
-            writer.request(buildPiPrompt({ text: input.prompt }), timeoutMs),
+            writer.request(
+              buildPiPrompt({ text: withoutOutsideCommand(input.prompt, "") }),
+              timeoutMs,
+            ),
             ...cancelled,
           ]);
           if (session.turnEndPending) finishTurn(session);

@@ -190,9 +190,10 @@ export const SessionSummarySchema = z.strictObject({
   orchestrationLeadId: z.string().min(1).max(256).optional(),
   /** Crew run that owns this conversation (coordinator, task worker or reviewer). */
   crewRunId: z.string().min(1).max(256).optional(),
-  /** Discussion of an inbox item. Lists hide it, but the row stays: clients need its owner to
-   * delete it and to see that its folder is in use. */
-  inboxAsk: z.literal(true).optional(),
+  /** Key of the inbox item this discussion is about. Lists show it only while it works or waits,
+   * but the row stays: clients need it to reopen or delete the discussion and to see that its
+   * folder is in use. Agents never get the key. */
+  inboxAsk: z.string().min(1).max(4_096).optional(),
 });
 export const SessionsListResultSchema = z.union([
   z.array(SessionSummarySchema),

@@ -26,8 +26,23 @@ import {
   newSession,
   type Session,
 } from "../../../features/sessions/model/session";
-import { deleteSession, type SessionSummary } from "../../../features/sessions/data/sessionStore";
+import {
+  deleteSession,
+  isSessionDeleted,
+  type SessionSummary,
+} from "../../../features/sessions/data/sessionStore";
+import {
+  localHostSessionRows,
+  refreshLocalHostSessions,
+} from "../../../features/connections/public/localHost";
+import { getGroupLockView } from "../../../features/group-lock/model/groupLock";
+import { isProjectLockedIn } from "../../../features/group-lock/model/lockState";
 import { setSessions } from "../../../features/sessions/model/sessionsStore";
+import {
+  leafIds,
+  replaceLeafId,
+  type WorkspaceTab,
+} from "../../../features/workspace/model/layout";
 import { sessionChildHarnesses } from "../../../features/sessions/model/handoff";
 import { forgetHarnessSession } from "../../../integrations/harness";
 import { routeWindowDestination } from "../../model/windowNavigation";
@@ -51,11 +66,63 @@ export interface InboxAskOpenDeps {
   openingInboxSessions: MutableRefObject<Map<string, Promise<string>>>;
   sessionsRef: MutableRefObject<Session[]>;
   sidebarCwd: string;
+  ensureOpenSession: (sessionId: string) => Promise<Session | null>;
 }
 
-/** Opens (or reuses) the hidden ask session for an inbox item. */
+/** The item as a discussion gets it, with its description where the inbox list has none. */
+async function readInboxAskItem(item: InboxItem) {
+  const description =
+    item.provider === "linear" || item.provider === "jira"
+      ? await inboxTrackerDescription(item)
+      : item.provider === "gitlab" && (item.kind === "issue" || item.kind === "pr")
+        ? (
+            peekGitlabWorkItemDetails(item.repo, item.kind, item.number) ??
+            (await gitlabWorkItemDetails(item.repo, item.kind, item.number))
+          ).body
+        : item.provider === "azuredevops" && (item.kind === "issue" || item.kind === "pr")
+          ? (
+              peekAzureDevOpsWorkItemDetails(item.repo, item.kind, item.number) ??
+              (await azureDevOpsWorkItemDetails(item.repo, item.kind, item.number))
+            ).body
+          : undefined;
+  return inboxAskContext(item, description);
+}
+
+/** Opens the newest saved discussion of an item. If one may exist but cannot be read or opened,
+ * this throws: a new chat would hide the saved one, which may still run. */
+async function openSavedInboxAsk(
+  key: string,
+  ensureOpenSession: InboxAskOpenDeps["ensureOpenSession"],
+): Promise<Session | undefined> {
+  let failure: unknown;
+  try {
+    // The loaded list can be old, so read it again.
+    await refreshLocalHostSessions();
+    const row = [...localHostSessionRows().values()]
+      .filter(
+        ({ summary }) =>
+          summary.inboxAsk === key && !summary.archived && !isSessionDeleted(summary.id),
+      )
+      .sort((a, b) => b.summary.updatedAt - a.summary.updatedAt)[0];
+    if (!row) return undefined;
+    const { lock } = getGroupLockView();
+    if (
+      !isProjectLockedIn(lock, row.cwd) &&
+      !(row.summary.cwd && isProjectLockedIn(lock, row.summary.cwd))
+    ) {
+      const saved = await ensureOpenSession(row.summary.id);
+      if (saved?.inboxAsk?.key === key) return saved;
+    }
+  } catch (error) {
+    failure = error;
+  }
+  if (failure) console.warn("App operation failed", failure);
+  throw new Error(t("This conversation could not be opened. Try again."));
+}
+
+/** Opens the ask session of an inbox item: a loaded one, a saved one, or else a new one. */
 export function useInboxAskOpen(deps: InboxAskOpenDeps) {
-  const { openingInboxSessions, sessionsRef, sidebarCwd } = deps;
+  const { openingInboxSessions, sessionsRef, sidebarCwd, ensureOpenSession } = deps;
   return useCallback(
     (item: InboxItem): Promise<string> => {
       const key = inboxAskKey(item);
@@ -63,30 +130,18 @@ export function useInboxAskOpen(deps: InboxAskOpenDeps) {
       if (pending) return pending;
       const opening = (async () => {
         let session = sessionsRef.current.find((entry) => entry.inboxAsk?.key === key);
+        session ??= await openSavedInboxAsk(key, ensureOpenSession);
         if (!session) {
           const candidate = item.projectPath || sidebarCwd;
           const cwd =
             candidate && candidate !== "~" ? candidate : await invoke<string>("default_cwd");
-          const description =
-            item.provider === "linear" || item.provider === "jira"
-              ? await inboxTrackerDescription(item)
-              : item.provider === "gitlab" && (item.kind === "issue" || item.kind === "pr")
-                ? (
-                    peekGitlabWorkItemDetails(item.repo, item.kind, item.number) ??
-                    (await gitlabWorkItemDetails(item.repo, item.kind, item.number))
-                  ).body
-                : item.provider === "azuredevops" && (item.kind === "issue" || item.kind === "pr")
-                  ? (
-                      peekAzureDevOpsWorkItemDetails(item.repo, item.kind, item.number) ??
-                      (await azureDevOpsWorkItemDetails(item.repo, item.kind, item.number))
-                    ).body
-                  : undefined;
+          const inboxAsk = await readInboxAskItem(item);
           session = {
             ...newDefaultSession(cwd),
             get title() {
               return t("Ask · {p0}", { p0: item.title });
             },
-            inboxAsk: inboxAskContext(item, description),
+            inboxAsk,
           };
           sessionsRef.current = [...sessionsRef.current, session];
           setSessions(sessionsRef.current);
@@ -100,7 +155,7 @@ export function useInboxAskOpen(deps: InboxAskOpenDeps) {
       );
       return opening;
     },
-    [sidebarCwd],
+    [sidebarCwd, ensureOpenSession],
   );
 }
 
@@ -110,6 +165,7 @@ export interface InboxAskRestartDeps {
   removingSessionIds: MutableRefObject<Set<string>>;
   sessionsRef: MutableRefObject<Session[]>;
   setInboxAskPortal: Dispatch<SetStateAction<InboxSessionPortal | null>>;
+  setTabs: Dispatch<SetStateAction<WorkspaceTab[]>>;
   inboxAskPortal: InboxSessionPortal | null;
   inboxViewOpen: boolean;
   setComposerFocused: Dispatch<SetStateAction<boolean>>;
@@ -123,6 +179,7 @@ export function useInboxAskRestart(deps: InboxAskRestartDeps) {
     removingSessionIds,
     sessionsRef,
     setInboxAskPortal,
+    setTabs,
     inboxAskPortal,
     inboxViewOpen,
     setComposerFocused,
@@ -130,6 +187,9 @@ export function useInboxAskRestart(deps: InboxAskRestartDeps) {
   const onRestartInboxAsk = useCallback(
     async (item: InboxItem): Promise<string> => {
       const id = await onAskInboxItem(item);
+      // A chat opened from the Host's list knows only the item's key. Read the item before
+      // anything is stopped or deleted.
+      const inboxAsk = await readInboxAskItem(item);
       const current = sessionsRef.current.find((session) => session.id === id)!;
       removingSessionIds.current.add(id);
       try {
@@ -159,11 +219,24 @@ export function useInboxAskRestart(deps: InboxAskRestartDeps) {
             stopped.modelSettings,
           ),
           title: stopped.title,
-          inboxAsk: stopped.inboxAsk,
+          inboxAsk,
         };
         const next = sessionsRef.current.map((session) => (session.id === id ? fresh : session));
         sessionsRef.current = next;
         setSessions(next);
+        // A tab that shows the discussion goes on with the new chat.
+        setTabs((tabs) =>
+          tabs.map((tab) =>
+            leafIds(tab.layout).includes(id)
+              ? {
+                  ...tab,
+                  layout: replaceLeafId(tab.layout, id, fresh.id),
+                  focusedId: tab.focusedId === id ? fresh.id : tab.focusedId,
+                  ...(tab.previewSessionId === id ? { previewSessionId: fresh.id } : {}),
+                }
+              : tab,
+          ),
+        );
         setInboxAskPortal((portal) =>
           portal?.sessionId === id ? { ...portal, sessionId: fresh.id } : portal,
         );
@@ -172,7 +245,7 @@ export function useInboxAskRestart(deps: InboxAskRestartDeps) {
         removingSessionIds.current.delete(id);
       }
     },
-    [onAskInboxItem, stopSessionForRemoval],
+    [onAskInboxItem, stopSessionForRemoval, setTabs],
   );
 
   useEffect(() => {

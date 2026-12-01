@@ -283,7 +283,6 @@ function commandContextKey(context: CommandContext): string {
 }
 
 export const ompCommandProvider: NativeCommandProvider = {
-  rawSlashCommands: true,
   async discover(context) {
     // The window holds no live session; the Host answers from its own (or probes).
     if (providersRunOnHost()) return discoverOmpCommands(context.cwd, context.sessionId);

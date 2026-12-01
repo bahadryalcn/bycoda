@@ -155,8 +155,11 @@ export function buildTurnStartParams(input: {
 /** No skill has this path: Codex selects nothing, and no longer looks for the name in the text. */
 const NO_SKILL_PATH = "bycoda-not-a-skill";
 
-/** App-server accepts image inputs, but documents need a path in text. */
-function codexInput(
+/**
+ * App-server accepts image inputs, but documents need a path in text. Every Codex turn uses this
+ * function, because it also stops what outside text mentions.
+ */
+export function codexInput(
   prompt: string | undefined,
   attachments: Attachment[] = [],
   skills?: ReadonlyMap<string, string>,

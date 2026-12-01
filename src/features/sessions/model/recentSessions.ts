@@ -7,6 +7,7 @@ import {
   type DelegationCollectionMetadata,
 } from "../../../shared/model/host-contracts/delegation";
 import { wasTurnInterrupted } from "./inFlight";
+import { isHiddenDiscussion } from "./discussionVisibility";
 import { sessionActivityAt } from "./sessionActivity";
 import { pathKey } from "../../../shared/lib/paths";
 import { isRemoteProjectPath } from "../../projects/public/recents";
@@ -134,7 +135,8 @@ export function liveSessionInfos(
 ): LiveSessionInfo[] {
   const infos: LiveSessionInfo[] = [];
   for (const session of sessions) {
-    if (session.inboxAsk || session.orchestrationLeadId || !isUserConversation(session)) continue;
+    if (isHiddenDiscussion(session) || session.orchestrationLeadId || !isUserConversation(session))
+      continue;
     if (!hasSentTurn(session)) continue;
     const needsInput = sessionNeedsInput(session);
     const busy = !session.worktreeRemoved && (!!session.busy || !!session.continuingElsewhere);

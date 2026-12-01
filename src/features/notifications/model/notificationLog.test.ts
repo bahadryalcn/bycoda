@@ -177,7 +177,7 @@ it("matches the request center on which sessions wait for input", () => {
   ];
   const ids = [...pendingInputNotifications(sessions).values()].map((item) => item.session.id);
   expect(new Set(ids)).toEqual(new Set(pendingApprovalNotices(sessions).map((n) => n.sessionId)));
-  expect(ids).toEqual(expect.arrayContaining(["plain", "worker"]));
+  expect(ids).toEqual(expect.arrayContaining(["plain", "worker", "inbox"]));
   expect(ids).not.toContain("removed");
 });
 

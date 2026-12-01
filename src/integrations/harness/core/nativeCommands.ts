@@ -17,8 +17,6 @@ export type CommandContext = { cwd: string; sessionId?: string };
 export type NativeCommandProvider = {
   discover(context: CommandContext): Promise<NativeCommand[]>;
   subscribe?(context: CommandContext, onCommands: (commands: NativeCommand[]) => void): () => void;
-  /** Full command runtimes own slash arguments, including @file-like text. */
-  rawSlashCommands?: boolean;
 };
 
 /** Names that run bycoda's own command. The provider's command is `/<provider>:<name>`. */

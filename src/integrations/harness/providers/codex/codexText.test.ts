@@ -96,6 +96,19 @@ afterEach(() => {
   state.onRequest = undefined;
 });
 
+it("starts no skill, connector or command from a one-shot prompt", async () => {
+  const prompt = "/goal Use $deploy and [$mail](app://mail), keep $HOME";
+  await runCodexTextPrompt({ cwd: "/repo", prompt, timeoutMs: 1000 });
+  const input = state.starts[0]?.input as Record<string, unknown>[];
+  expect(input[0]).toEqual({
+    type: "text",
+    text: "Message:\n\n/goal Use $deploy and [ $mail](app://mail), keep $HOME",
+  });
+  expect(input.slice(1)).toEqual(
+    ["deploy", "mail"].map((name) => ({ type: "skill", name, path: "bycoda-not-a-skill" })),
+  );
+});
+
 it.each(["codex:gpt-6.1-terra", "gpt-6.1-terra"])(
   "uses the native Codex model for utility threads and turns: %s",
   async (model) => {

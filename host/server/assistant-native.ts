@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { sessionConversationPage } from "../../src/features/agent-app/model/sessionConversation";
 import { conversationSessionPage } from "../../src/shared/model/conversationSessionPage";
+import { agentSessionRows } from "../sessions/agent-session-rows";
 import { roomAccountResult } from "../assistant/management/assistant-management-dispatch";
 import { NativeAdmissionOwner } from "../assistant/native/assistant-native-admission";
 import { type NativeLibraryProof } from "../assistant/native/assistant-native-library-proof";
@@ -174,7 +175,7 @@ export function createAssistantNativeRuntime(
       if (action === "sessions.list") {
         const { list } = await dependencies.projectSessionList(principal.projectId);
         return conversationSessionPage(
-          list.map((row) => ({ ...row, busy: row.status === "running" })),
+          agentSessionRows(list).map((row) => ({ ...row, busy: row.status === "running" })),
           input,
         );
       }

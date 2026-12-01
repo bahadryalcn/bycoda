@@ -46,6 +46,7 @@ import {
 import type { TurnIntent } from "../../../../features/sessions/model/session";
 import type { HarnessEvent, HarnessOperationContext } from "../../core/types";
 import type { TextPromptInput } from "../../core/registry";
+import { withoutOutsideCommand } from "../../core/ownerText";
 import { mergeStream } from "../../core/streamText";
 import { utilityOutputExceeded, validateTextOutputLimit } from "../../core/textOutput";
 import type { ClaudeCliSettings } from "./claudeProtocol";
@@ -324,7 +325,9 @@ async function promptOnLive(input: TextPromptInput): Promise<string> {
       await write(
         JSON.stringify(
           buildClaudeUserMessage({
-            text: input.prompt,
+            // Built for one answer, often from text the owner did not type, so nothing in it runs.
+            text: withoutOutsideCommand(input.prompt, ""),
+            skillText: "",
             effort: settings.promptEffort,
           }),
         ),

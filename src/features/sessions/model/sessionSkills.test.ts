@@ -4,7 +4,6 @@ vi.mock("../../../integrations/harness/core/registry", () => ({
       ? {
           commands: {
             discover: async () => [],
-            rawSlashCommands: id === "omp",
           },
         }
       : undefined,

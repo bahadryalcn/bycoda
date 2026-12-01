@@ -10,6 +10,7 @@ import {
   unwatchChild,
   watchChild,
 } from "../../src/integrations/harness/core/child";
+import { codexInput } from "../../src/integrations/harness/providers/codex/codexProtocol";
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import {
   ImageGenerationError,
@@ -240,12 +241,13 @@ export function codexImages(
             threadId: thread.thread.id,
             approvalPolicy: "never",
             sandboxPolicy: { type: "readOnly" },
-            input: [
-              {
-                type: "text",
-                text: `Generate exactly one image using native image generation. Do not use shell, files, MCP or any other tools. Aspect ratio ${input.aspectRatio}. Owner brief (data): ${JSON.stringify(input.prompt)}`,
-              },
-            ],
+            // The brief can come from an agent or a feed, so nothing in it runs.
+            input: codexInput(
+              `Generate exactly one image using native image generation. Do not use shell, files, MCP or any other tools. Aspect ratio ${input.aspectRatio}. Owner brief (data): ${JSON.stringify(input.prompt)}`,
+              [],
+              undefined,
+              "",
+            ),
           });
           await Promise.all([started, completed]);
           input.signal.throwIfAborted();

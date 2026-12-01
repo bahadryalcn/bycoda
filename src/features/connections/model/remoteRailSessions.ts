@@ -1,4 +1,5 @@
 import type { LiveAgent, LiveSessionInfo, Session } from "../../sessions";
+import { isHiddenDiscussionRow } from "../../sessions/public/discussionVisibility";
 import { sessionDisplayTitle } from "../../sessions/public/session";
 import { wakeSourceWait, type SessionWait } from "../../sessions/public/sessionWait";
 import { sameProjectPath } from "../../projects/public/recents";
@@ -40,14 +41,14 @@ export function railEntryAfterFailure(entry: RailListEntry, reason: unknown): Ra
 }
 
 /** Each project's listed sessions, cached or fresh. Delegated advisors and subagents
- * belong to their parent's activity panel and inbox discussions to their item, so no rail, list
- * or recovery sees them. */
+ * belong to their parent's activity panel and idle inbox discussions to their item, so no rail,
+ * list or recovery sees them. */
 export function railSessions(
   lists: ReadonlyMap<string, { list: readonly HostSessionSummary[]; fresh: boolean }>,
 ): RemoteRailSession[] {
   return [...lists].flatMap(([project, { list, fresh }]) =>
     list
-      .filter((session) => isUserConversation(session) && !session.inboxAsk)
+      .filter((session) => isUserConversation(session) && !isHiddenDiscussionRow(session))
       .map((session) => ({ project, session, fresh })),
   );
 }

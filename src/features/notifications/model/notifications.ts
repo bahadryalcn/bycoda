@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { projectName } from "../../../shared/lib/paths";
 import { t } from "../../../shared/i18n";
 import { sessionDelegationParent } from "../../../shared/model/host-contracts/delegation";
+import { isHiddenDiscussion } from "../../sessions/model/discussionVisibility";
 import type { Session } from "../../sessions/model/session";
 import { loadSoundsEnabled, playCue } from "../../settings/model/sounds";
 import { isProjectLocked } from "../../group-lock/model/groupLock";
@@ -259,7 +260,8 @@ export async function notifySession(
   event: NotificationEvent,
   sessionVisible: boolean,
 ): Promise<boolean> {
-  if (session.inboxAsk) return false;
+  // A finished or failed discussion stays quiet. One that asks something is announced.
+  if (isHiddenDiscussion(session)) return false;
   const occurredAt = Date.now();
   const project = knownNotificationProject(session.cwd);
   if (!project) return false;

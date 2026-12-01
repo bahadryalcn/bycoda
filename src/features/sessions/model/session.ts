@@ -12,7 +12,7 @@ import type { ShellRun } from "./shellRun";
 import type { UserQuestionPrompt } from "./userQuestion";
 import type { HandoffComposerCard } from "./handoff";
 import type { InboxComposerCard } from "../../inbox/model/githubTasks";
-import type { InboxAskContext } from "../../inbox/model/inboxAsk";
+import type { SessionInboxAsk } from "../../inbox/model/inboxAsk";
 import type { NoteCardMeta, NoteComposerCard } from "../../notes";
 import type { OrchestrationProposal } from "../../orchestration/model/orchestrationPlan";
 import type { LinkedWorkItemUpdateCard } from "../../inbox/model/linkedWorkItemActivity";
@@ -634,7 +634,7 @@ export type Session = {
   /** Internal worker: displayed in its lead's panel rather than a workspace tab. */
   orchestrationLeadId?: string;
   /** Temporary Inbox conversation: shares the runtime, never saved as a session. */
-  inboxAsk?: InboxAskContext;
+  inboxAsk?: SessionInboxAsk;
   id: string;
   harness: HarnessId;
   model: string;
