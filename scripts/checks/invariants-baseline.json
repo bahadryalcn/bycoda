@@ -258,9 +258,6 @@
     "src/app/hooks/useAccountPlatform.ts": {
       "bycoda/effect-names-its-sync": 2
     },
-    "src/app/hooks/useIdleSessionDetach.ts": {
-      "bycoda/effect-names-its-sync": 2
-    },
     "src/app/hooks/useInitializeSessions.ts": {
       "bycoda/effect-names-its-sync": 1
     },
@@ -524,7 +521,7 @@
       "bycoda/effect-names-its-sync": 2
     },
     "src/app/workspace/sessions/useSessionHousekeeping.ts": {
-      "bycoda/effect-names-its-sync": 3
+      "bycoda/effect-names-its-sync": 2
     },
     "src/app/workspace/sessions/useSessionLinkActivation.ts": {
       "bycoda/effect-names-its-sync": 2
@@ -767,7 +764,7 @@
       "bycoda/app-locale-formatting": 3
     },
     "src/features/connections/ui/RemoteSession.tsx": {
-      "bycoda/effect-names-its-sync": 25
+      "bycoda/effect-names-its-sync": 24
     },
     "src/features/connections/ui/ServerColorPopover.tsx": {
       "bycoda/effect-names-its-sync": 1,
@@ -1045,9 +1042,6 @@
     },
     "src/features/inbox/hooks/useProviderConnections.ts": {
       "bycoda/effect-names-its-sync": 1
-    },
-    "src/features/inbox/model/ciRepair.ts": {
-      "bycoda/grapheme-safe-truncate": 1
     },
     "src/features/inbox/model/codeHostScopes.ts": {
       "bycoda/effect-names-its-sync": 2
@@ -1483,9 +1477,6 @@
     "src/features/sessions/ui/QuestionFields.tsx": {
       "bycoda/effect-names-its-sync": 2
     },
-    "src/features/sessions/ui/QuestionForm.tsx": {
-      "bycoda/effect-names-its-sync": 1
-    },
     "src/features/sessions/ui/QueueRemovalNotice.tsx": {
       "bycoda/effect-names-its-sync": 1
     },
@@ -1609,7 +1600,6 @@
       "bycoda/effect-names-its-sync": 4
     },
     "src/features/sessions/ui/useComposerCrewMentions.ts": {
-      "bycoda/compiler-owns-memo": 1,
       "bycoda/effect-names-its-sync": 1
     },
     "src/features/sessions/ui/useComposerDockMotion.ts": {
@@ -2108,7 +2098,7 @@
       "jsx-a11y/no-static-element-interactions": 1
     },
     "src/features/voice/ui/VoiceCompanion.tsx": {
-      "bycoda/effect-names-its-sync": 22,
+      "bycoda/effect-names-its-sync": 21,
       "bycoda/shared-resize-observer": 1,
       "oxlint/no-console": 1
     },

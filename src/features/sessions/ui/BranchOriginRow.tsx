@@ -1,11 +1,27 @@
 import { useContext } from "react";
-import { useT } from "../../../shared/i18n";
+import { useT, type t as translator } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { Eye, GitBranch, Replace } from "../../../shared/ui/icons";
 import { Text } from "../../../shared/ui/Text";
-import { ORIGIN_PLACE_NOTES } from "../model/originPlace";
+import type { OriginPlace } from "../model/originPlace";
 import type { Block } from "../model/session";
 import { TranscriptBranchContext } from "./transcriptBranchContext";
+
+/** The owner's translation of `ORIGIN_PLACE_NOTES`. */
+function placeNote(place: OriginPlace, t: typeof translator): string {
+  switch (place) {
+    case "projectFolder":
+      return t(
+        "This chat works in the project folder, not in the source chat's workspace. Its files may differ.",
+      );
+    case "newWorktree":
+      return t(
+        "This chat works in a new worktree. The source chat's uncommitted changes are not in it.",
+      );
+    case "otherFolder":
+      return t("This chat works in a different folder than the source chat. Its files may differ.");
+  }
+}
 
 /**
  * First row of a session made from another one's reply: its source, with a way back to it, and
@@ -57,7 +73,7 @@ export function BranchOriginRow({
       </Text>
       {origin.place ? (
         <Text as="p" size="secondary" tone="secondary">
-          {t(ORIGIN_PLACE_NOTES[origin.place])}
+          {placeNote(origin.place, t)}
         </Text>
       ) : null}
     </div>

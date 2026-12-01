@@ -72,7 +72,7 @@ it("counts every helper choice, also Off, but not the model's own defaults", () 
     {},
     { effort: "high" },
     { advisor: "default", subagentModel: "", subagentPolicy: "fallback" },
-  ])
+  ] as (Record<string, string> | undefined)[])
     expect(choosesHelpers(settings)).toBe(false);
   for (const settings of [
     { crossAdvisor: "null" },

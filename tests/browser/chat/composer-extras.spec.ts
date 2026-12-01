@@ -3405,7 +3405,7 @@ for (const theme of ["dark", "light"] as const) {
     // Only the commands that the Host runs from the queue.
     for (const name of ["subagents", "task", "epic", "crew"])
       await expect(
-        picker.getByRole("option", { name: new RegExp(`^/${name}(?![:\w-])`) }),
+        picker.getByRole("option", { name: new RegExp(`^/${name}(?![:\\w-])`) }),
       ).toHaveCount(1);
     await expect(picker.getByRole("option", { name: /^\/automation/ })).toHaveCount(0);
     await page.screenshot({ path: `temp/verification/queue-edit/skills-${theme}.png` });
@@ -3434,7 +3434,7 @@ test("the message box lists the commands that do not act on the composer alone",
     await expect(
       page
         .locator("[data-skill-picker]")
-        .getByRole("option", { name: new RegExp(`^/${name}(?![:\w-])`) }),
+        .getByRole("option", { name: new RegExp(`^/${name}(?![:\\w-])`) }),
     ).toHaveCount(1);
   }
 });

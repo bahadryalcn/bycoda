@@ -192,7 +192,10 @@ it("fills only open helpers, with those a new chat gets on the computer it is on
       sticky: null,
     });
     expect(configuration.settings).toEqual(fresh?.settings);
-    for (const settings of [{ crossAdvisor: "null" }, { crossSubagents: "[]" }, {}])
+    for (const settings of [{ crossAdvisor: "null" }, { crossSubagents: "[]" }, {}] as Record<
+      string,
+      string
+    >[])
       expect(
         resolveDraft({ ...target, settings }, machine, place()).configuration.settings,
       ).toEqual(settings);

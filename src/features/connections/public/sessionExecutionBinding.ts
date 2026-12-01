@@ -4,4 +4,5 @@ export {
   hostSessionBinding,
   saveHostSessionBinding,
   sessionRunsHere,
+  subscribeHostSessionBindings,
 } from "../model/sessionExecutionBinding";

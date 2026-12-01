@@ -16,7 +16,10 @@ export function beginOperatorRun(
   runId: string | undefined,
   granted: boolean,
 ): void {
-  if (!granted || !runId) return void endOperatorRun(store, sessionId);
+  if (!granted || !runId) {
+    endOperatorRun(store, sessionId);
+    return;
+  }
   let sessions = grants.get(store);
   if (!sessions) grants.set(store, (sessions = new Map()));
   sessions.set(sessionId, runId);

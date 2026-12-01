@@ -79,12 +79,13 @@ export class SideRunGuard {
     this.closed = true;
     for (const unsubscribe of this.unsubscribe.splice(0)) unsubscribe();
     clearTimeout(this.worktreeCheck);
-    for (const controller of [...this.runs.keys()])
+    for (const controller of Array.from(this.runs.keys()))
       controller.abort(new Error("This Host stopped before it finished the side question."));
   }
 
   private end(sessionId: string, reason: () => Error): void {
-    for (const [controller, id] of [...this.runs]) if (id === sessionId) controller.abort(reason());
+    for (const [controller, id] of Array.from(this.runs))
+      if (id === sessionId) controller.abort(reason());
   }
 
   private scheduleWorktreeCheck(): void {
@@ -99,7 +100,7 @@ export class SideRunGuard {
   }
 
   private async stopRemovedWorktrees(): Promise<void> {
-    for (const [controller, id] of [...this.runs]) {
+    for (const [controller, id] of Array.from(this.runs)) {
       if (controller.signal.aborted) continue;
       try {
         if ((await this.store.session(id)).session.worktreeRemoved) this.end(id, worktreeRemoved);

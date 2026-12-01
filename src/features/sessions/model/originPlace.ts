@@ -1,7 +1,7 @@
 /** Where a conversation made from another one works, when its files can differ from the source's. */
 export type OriginPlace = "projectFolder" | "newWorktree" | "otherFolder";
 
-/** The English sentence is also the locale key, the row's plain text and the note to the model. */
+/** The note to the model, always in English. `BranchOriginRow` shows the owner the same sentences. */
 export const ORIGIN_PLACE_NOTES: Record<OriginPlace, string> = {
   projectFolder:
     "This chat works in the project folder, not in the source chat's workspace. Its files may differ.",

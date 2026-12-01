@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import type { BuiltinSkill } from "../../skills";
 import { loadCrewMentionSource } from "../model/crewDelegation";
 import {
@@ -43,22 +43,18 @@ function useCrewSource(cwd: string, active: boolean): ScopedSource | null {
 /** Saved crews for the slash menu, each with the `/crew:name` form the Host accepts. */
 export function useComposerCrewCommands(cwd: string, active: boolean): BuiltinSkill[] {
   const source = useCrewSource(cwd, active)?.source;
-  return useMemo(
-    () =>
-      source
-        ? crewMentionTargets(source)
-            .filter((target) => target.kind === "crew")
-            .map(({ token, name }) => ({
-              kind: "builtin",
-              name: `crew:${token}`,
-              invocation: `crew:${token}`,
-              description: name,
-              scope: "builtin",
-              source: "bycoda",
-            }))
-        : [],
-    [source],
-  );
+  return source
+    ? crewMentionTargets(source)
+        .filter((target) => target.kind === "crew")
+        .map(({ token, name }) => ({
+          kind: "builtin",
+          name: `crew:${token}`,
+          invocation: `crew:${token}`,
+          description: name,
+          scope: "builtin",
+          source: "bycoda",
+        }))
+    : [];
 }
 
 /** Members and crews for `@` mentions, ranked against the query. */
@@ -70,10 +66,7 @@ export function useComposerCrewMentions(input: { cwd: string; active: boolean; q
   const { cwd, active, query } = input;
   const state = useCrewSource(cwd, active);
   const source = state?.source;
-  const rows = useMemo(
-    () => (active && source ? rankCrewMentions(source, query) : NO_ROWS),
-    [active, source, query],
-  );
+  const rows = active && source ? rankCrewMentions(source, query) : NO_ROWS;
   return {
     rows,
     available: Boolean(source),

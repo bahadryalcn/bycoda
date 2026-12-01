@@ -2263,7 +2263,7 @@ export class RealtimeVoice {
           this.silence();
         }
         // These were played to the end, but the old output may never say so.
-        for (const player of [...this.players]) {
+        for (const player of Array.from(this.players)) {
           player.onended?.(new Event("ended"));
           player.stop();
         }

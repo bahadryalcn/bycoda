@@ -102,7 +102,11 @@ describe("ownerEpicDraft", () => {
 });
 
 describe("runOwnerEpic", () => {
-  const compose = () => vi.fn(async (_: WorkDraft) => ({ kind: "goal" as const, id: "epic" }));
+  const compose = () =>
+    vi.fn<(draft: WorkDraft) => Promise<{ kind: "goal"; id: string }>>(async () => ({
+      kind: "goal",
+      id: "epic",
+    }));
 
   it("returns a status row and no user message", async () => {
     const request = withChatCitations("Use /plan", [

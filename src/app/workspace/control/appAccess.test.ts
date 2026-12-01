@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { listedInboxAsk } from "../../../features/inbox/model/inboxAsk";
 import { newSession } from "../../../features/sessions/model/session";
 
 const lock = vi.hoisted(() => ({ folders: new Set<string>() }));
@@ -23,7 +24,7 @@ it("finds a lock on the chat's project and on the folder it works in", () => {
 it("finds every owner that the chat itself names", () => {
   expect(hasOtherOwner(chat)).toBe(false);
   expect(hasOtherOwner({ ...chat, orchestrationLeadId: "lead" })).toBe(true);
-  expect(hasOtherOwner({ ...chat, inboxAsk: true })).toBe(true);
+  expect(hasOtherOwner({ ...chat, inboxAsk: listedInboxAsk("github:shop#1") })).toBe(true);
   for (const key of [
     "backgroundOwner",
     "delegationParent",

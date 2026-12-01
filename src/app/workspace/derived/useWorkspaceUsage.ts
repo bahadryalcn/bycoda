@@ -201,10 +201,15 @@ export function useUsageLimitResume({
                     id: `resume-at-reset:${session.id}`,
                     tone: "warning",
                     title: t("Could not resume {p0} after its usage limit", { p0: latest.title }),
-                    message: stopped
-                      ? t("Automatic resume has stopped. Check the chat, then choose Resume.")
-                      : reason,
-                    ...(stopped ? { detail: reason, durationMs: null } : {}),
+                    detail: reason,
+                    ...(stopped
+                      ? {
+                          message: t(
+                            "Automatic resume has stopped. Check the chat, then choose Resume.",
+                          ),
+                          durationMs: null,
+                        }
+                      : {}),
                   });
                 usageFailedRef.current.set(session.id, {
                   resetsAt,

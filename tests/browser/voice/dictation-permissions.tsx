@@ -208,7 +208,8 @@ function failedWork(): VoiceWorkEntry[] {
     { ...running!, status: "running" },
     {
       ...failed!,
-      ...{ sessionIds: running!.sessionIds, projectPath: running!.projectPath },
+      sessionIds: running!.sessionIds,
+      projectPath: running!.projectPath,
       title: running!.title,
       status: "failed",
       progress: undefined,

@@ -30,7 +30,7 @@ async function relayRows(): Promise<string[]> {
       typeof row === "string" && row.startsWith(RELAY_ROW) ? [row] : [],
     ),
   );
-  for (const row of [...seen])
+  for (const row of seen)
     if (!rows.has(row)) {
       seen.delete(row);
       markUnsentRow(row, false);

@@ -1,5 +1,5 @@
 import type { Block, Session } from "../../sessions/model/session";
-import { operatorUserPrompt } from "../../sessions/model/operatorCommand";
+import { operatorUserPrompt } from "../../sessions/public/operatorCommand";
 import { earlierContextText } from "../../sessions/model/subagentRelayText";
 import {
   localSessionLinkFields,

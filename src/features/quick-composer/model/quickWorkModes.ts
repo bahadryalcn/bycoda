@@ -1,9 +1,9 @@
 import { t } from "../../../shared/i18n/core";
-import { consumeOperatorCommand } from "../../sessions/model/operatorCommand";
+import { consumeOperatorCommand } from "../../sessions/public/operatorCommand";
 import {
   consumeOrchestratorCommand,
   ORCHESTRATOR_COMMAND,
-} from "../../sessions/model/orchestratorCommand";
+} from "../../sessions/public/orchestratorCommand";
 import type { QuickLaunch } from "./quickComposer";
 
 /** A launch that would need Operator or Orchestrator. A draft starts nothing, so it never does. */

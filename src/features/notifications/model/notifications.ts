@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { projectName } from "../../../shared/lib/paths";
 import { t } from "../../../shared/i18n";
 import { sessionDelegationParent } from "../../../shared/model/host-contracts/delegation";
-import { isHiddenDiscussion } from "../../sessions/model/discussionVisibility";
+import { isHiddenDiscussion } from "../../sessions/public/discussionVisibility";
 import type { Session } from "../../sessions/model/session";
 import { loadSoundsEnabled, playCue } from "../../settings/model/sounds";
 import { isProjectLocked } from "../../group-lock/model/groupLock";

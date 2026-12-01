@@ -545,7 +545,7 @@ export class SharedQueueClient {
    * after all. A failed removal is tried again by the next sync.
    */
   private async forgetCopies(): Promise<void> {
-    for (const [rowId, commandId] of [...this.copies])
+    for (const [rowId, commandId] of Array.from(this.copies))
       try {
         await this.refused.forget(this.environmentId, commandId);
         this.copies.delete(rowId);

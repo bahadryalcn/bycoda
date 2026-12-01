@@ -29,7 +29,13 @@ let chat: Session;
 let updatedAt = 1;
 const unconfirmed = vi.fn();
 const running = (runId: string) =>
-  ({ id: chat.id, status: "running", runId, revision: 5, updatedAt: ++updatedAt }) as HostSession;
+  ({
+    id: chat.id,
+    status: "running",
+    runId,
+    revision: 5,
+    updatedAt: ++updatedAt,
+  }) as unknown as HostSession;
 
 beforeEach(() => {
   vi.useFakeTimers();

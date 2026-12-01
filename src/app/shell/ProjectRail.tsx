@@ -389,7 +389,7 @@ export function ProjectRail({
   // The group the failed add targeted keeps Retry pointed at it; Dismiss clears it.
   const [groupMutationError, setGroupMutationError] = useState<{
     groupId: string;
-    message: string;
+    text: string;
     details?: string;
   } | null>(null);
   // One repository on several machines is one row: the other copies fold into it,
@@ -462,15 +462,16 @@ export function ProjectRail({
       revealProject(picked[picked.length - 1]);
     })().catch((error: unknown) => {
       const refused = error instanceof ProjectGroupRefusal;
-      const message = refused
+      const text = refused
         ? error.message
         : t("Could not add projects to the group. Please try again.");
       // The compact rail's popup closes when the folder picker opens.
-      if (navigator) toast.show({ tone: "danger", title: message });
+      // oxlint-disable-next-line bycoda/no-raw-error-text -- ProjectGroupRefusal carries our own translated sentence; every other error shows the translated fallback
+      if (navigator) toast.show({ tone: "danger", title: text });
       else
         setGroupMutationError({
           groupId,
-          message,
+          text,
           ...(refused ? {} : { details: errorText(error) }),
         });
     });
@@ -1126,7 +1127,7 @@ export function ProjectRail({
           retry={{ onRetry: () => handleAddProjectToGroup(groupMutationError.groupId) }}
           secondaryAction={{ label: t("Dismiss"), onClick: () => setGroupMutationError(null) }}
         >
-          {groupMutationError.message}
+          {groupMutationError.text}
         </InlineError>
       )}
       {/* Tools, live summary and update notices can exceed a short window. Above the short-height query the

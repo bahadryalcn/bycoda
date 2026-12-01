@@ -201,6 +201,7 @@ export function ThemeGenerationActivity({
             </div>
             {detail ? (
               <InlineMessage tone="neutral" icon={null} live="off">
+                {/* oxlint-disable-next-line bycoda/no-raw-error-text -- the translated status above is the title; this is our own sentence or one bounded line from themeSuggestionFailureDetail */}
                 {detail}
                 {signedOut
                   ? ` ${

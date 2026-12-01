@@ -1,4 +1,4 @@
-import type { LinkedWorkItemActivity } from "../../inbox/model/linkedWorkItemActivity";
+import type { LinkedWorkItemActivity } from "../../inbox/public/linkedWorkItemActivity";
 import { t } from "../../../shared/i18n";
 import { toast } from "../../../shared/ui/ToastRegion";
 import { getSessions, setSessions } from "../model/sessionsStore";

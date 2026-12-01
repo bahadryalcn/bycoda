@@ -63,16 +63,16 @@ export function SessionEpics({
   const visible = useQueryVisible();
   const { confirm, dialog } = useConfirm();
   const [stopping, setStopping] = useState("");
-  const [error, setError] = useState("");
+  const [stopProblem, setStopProblem] = useState("");
   const { data } = useQuery({
     queryKey: [...SESSION_EPICS_QUERY_KEY, machine.id, machine.environmentId, latestRowId ?? ""],
     queryFn: async () => {
       const [result] = await listBoardEpicResults([machine]);
-      const failure =
+      const loadProblem =
         result?.status === "error"
           ? (presentRemoteError(result.failure ?? result.error, { explicit: true }) ?? undefined)
           : undefined;
-      return { epics: result?.data ?? [], failure };
+      return { epics: result?.data ?? [], loadProblem };
     },
     placeholderData: keepPreviousData,
     enabled: visible,
@@ -80,7 +80,7 @@ export function SessionEpics({
   const epics = sessionEpics(data?.epics ?? [], sessionId);
   // Polls only for an open epic or after a failed read.
   useForegroundQueryFamilyPolling(SESSION_EPICS_QUERY_KEY, 15_000, {
-    enabled: !!data?.failure || epics.some(epicIsOpen),
+    enabled: !!data?.loadProblem || epics.some(epicIsOpen),
   });
   if (!epics.length) return null;
 
@@ -93,12 +93,12 @@ export function SessionEpics({
       confirmLabel: t("Cancel epic"),
     });
     if (!confirmed) return;
-    setError("");
+    setStopProblem("");
     setStopping(epic.id);
     try {
       await cancelEpic(epic);
     } catch (reason) {
-      setError(presentRemoteError(reason, { explicit: true }) ?? "");
+      setStopProblem(presentRemoteError(reason, { explicit: true }) ?? "");
     }
     setStopping("");
     // Read the Host's state again, also when the answer to the cancel was lost.
@@ -135,7 +135,7 @@ export function SessionEpics({
               loading={stopping === epic.id}
               onClick={() => {
                 stop(epic).catch((reason: unknown) => {
-                  setError(presentRemoteError(reason, { explicit: true }) ?? "");
+                  setStopProblem(presentRemoteError(reason, { explicit: true }) ?? "");
                 });
               }}
             >
@@ -147,8 +147,8 @@ export function SessionEpics({
           ) : null}
         </div>
       ))}
-      {data?.failure ? <InlineError>{data.failure}</InlineError> : null}
-      {error ? <InlineError>{error}</InlineError> : null}
+      {data?.loadProblem ? <InlineError>{data.loadProblem}</InlineError> : null}
+      {stopProblem ? <InlineError>{stopProblem}</InlineError> : null}
       {dialog}
     </div>
   );

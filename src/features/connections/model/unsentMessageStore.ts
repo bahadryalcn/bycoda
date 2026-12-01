@@ -424,7 +424,7 @@ export function handOverUnsentMessage(environmentId: string, commandId: string):
     // It leaves the list only after every copy is gone, so a second attempt repeats the cleanup.
     for (const { sessionId } of rows) if (isRowOf(sessionId, stableId)) await clearRow(sessionId);
     returns.delete(stableId);
-    for (const key of [...entries.keys()]) if (isRowOf(key, stableId)) drop(key);
+    for (const key of entries.keys()) if (isRowOf(key, stableId)) drop(key);
     turnEnds.delete(stableId);
     publish();
   });
@@ -440,7 +440,7 @@ export function removeUnsentMessage(environmentId: string, commandId: string): P
   const { stableId } = entry;
   removed.add(stableId);
   returns.delete(stableId);
-  for (const key of [...entries.keys()]) if (isRowOf(key, stableId)) drop(key);
+  for (const key of entries.keys()) if (isRowOf(key, stableId)) drop(key);
   // Whoever sends it has the callback now. A refusal brings it back with the message.
   turnEnds.delete(stableId);
   publish();
@@ -501,7 +501,7 @@ function unfinishedMove(move: {
 /** Moves the known messages in memory, so they are never hidden. Their old rows stay for now. */
 function applyMoves(): void {
   for (const { environmentId, from, to } of moves.values())
-    for (const entry of [...entries.values()]) {
+    for (const entry of Array.from(entries.values())) {
       if (entry.environmentId !== environmentId || entry.chat !== from) continue;
       const key = rowKey(entry.stableId, to);
       const known = entries.get(key);
@@ -673,7 +673,7 @@ async function readSaved(): Promise<SavedRow[]> {
       });
   }
   // Another window sent or deleted these, also when this window has a change it could not save.
-  for (const entry of [...entries.values()])
+  for (const entry of entries.values())
     if (
       entry.onHost &&
       !drafts.has(entry.key) &&
@@ -691,9 +691,9 @@ async function sync(): Promise<Map<string, unknown>> {
   const pendingMoves = [...moves];
   const rows = await readSaved();
   const failed = new Map<string, unknown>();
-  for (const stableId of [...removed])
+  for (const stableId of Array.from(removed))
     await clearCopies(stableId, rows).catch((error: unknown) => failed.set(stableId, error));
-  for (const entry of [...entries.values()])
+  for (const entry of Array.from(entries.values()))
     if (!entry.saved || entry.oldKeys.length)
       await saveEntry(entry.key).catch((error: unknown) => failed.set(entry.stableId, error));
   for (const [id, move] of pendingMoves)
@@ -757,7 +757,7 @@ function cancelTurn(stableId: string): void {
 
 /** Deletes the unsent messages of a computer. Only after the owner confirmed its removal. */
 export function clearUnsentEnvironment(environmentId: string): Promise<void> {
-  for (const entry of [...entries.values()])
+  for (const entry of Array.from(entries.values()))
     if (entry.environmentId === environmentId) forget(entry.key);
   publish();
   goneEnvironments.add(environmentId);

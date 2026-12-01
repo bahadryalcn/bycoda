@@ -191,7 +191,7 @@ import type { SessionFolderTarget } from "../model/sessionFolders";
 import type { SessionOrganizationResult } from "../model/sessionOrganizationStore";
 import { markLinkedSessionUpdateSeen } from "../../inbox/model/linkedSessionSeen";
 import { isAppRequestId } from "../../../shared/lib/id/appRequestId";
-import { sessionTerminalCwd } from "../../terminal/public/sessionTerminal";
+import { useHasSessionTerminal } from "../../terminal/public/useHasSessionTerminal";
 import { remoteSessionActions } from "../../connections/public/remoteSessionActions";
 import { RemoteSession } from "../../connections/public/RemoteSession";
 import { isLocalProjectCwd } from "../../connections/public/localHost";
@@ -1223,6 +1223,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       ? (remote: boolean) => onWorktreeBaseRemoteChange!(session.id, remote)
       : undefined,
   );
+  const hasTerminal = useHasSessionTerminal(session);
   const composerNewTerminal = useStableCallback(() => onNewTerminal(session.id));
   const composerModelChange = useStableCallback(
     (harness: HarnessId, model: string, accountId?: string) =>
@@ -1263,7 +1264,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
     sendBlockedReason ||
     (managed || session.inboxAsk || session.worktreeRemoved || editingLastTurn
       ? t("Messaging is unavailable in this conversation.")
-      : relayBlock && subagentRelayBlockText(relayBlock));
+      : relayBlock && subagentRelayBlockText(relayBlock, t));
   const subagentRelay = useSubagentRelay({
     sessionId: session.id,
     block: subagentSheet.block,
@@ -1736,7 +1737,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       }
       worktreeRemoved={session.worktreeRemoved}
       onManageWorktrees={onManageWorktrees}
-      onNewTerminal={sessionTerminalCwd(session) ? composerNewTerminal : undefined}
+      onNewTerminal={hasTerminal ? composerNewTerminal : undefined}
       onModelChange={composerModelChange}
       onModelSettingsChange={composerModelSettingsChange}
       onRuntimeModeChange={composerRuntimeModeChange}

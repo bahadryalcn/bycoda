@@ -58,7 +58,7 @@ it("shows why the only project's chat did not open", async () => {
   bridge.open.mockRejectedValueOnce(new Error("The computer is not connected."));
   await act(async () => container.querySelector("button")!.click());
   expect(show).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ tone: "danger", message: "The computer is not connected." }),
+    expect.objectContaining({ tone: "danger", detail: "The computer is not connected." }),
   );
 });
 

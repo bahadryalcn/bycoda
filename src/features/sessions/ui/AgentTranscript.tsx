@@ -115,7 +115,7 @@ import { OrchestrationPreview } from "../../orchestration/ui/OrchestrationPrevie
 import { TaskListPreview } from "./TaskListPreview";
 import { HandoffButton, SecondOpinionButton } from "./SecondOpinionButton";
 import { SecondOpinionCard } from "./SecondOpinionCard";
-import { InboxMiniCard } from "../../inbox/ui/InboxMiniCard";
+import { InboxMiniCard } from "../../inbox/public/InboxMiniCard";
 import { NoteMiniCard } from "../../notes/ui/NoteMiniCard";
 import { inboxCardOf } from "../model/sentInboxCard";
 import { Popover } from "../../../shared/ui/Popover";
@@ -573,10 +573,11 @@ function AgentTranscriptComponent({
       latestTurnAccessory ||
       !!backgroundTasks?.length ||
       !!backgroundAgents)
-  )
+  ) {
+    const rendered = new Set(renderedTurns.map((entry) => entry.index));
     for (let index = busy ? runStart : latestIndex; index <= latestIndex; index++)
-      if (!renderedTurns.some((entry) => entry.index === index))
-        renderedTurns.push({ turn: turns[index], index });
+      if (!rendered.has(index)) renderedTurns.push({ turn: turns[index], index });
+  }
   renderedTurns.sort((a, b) => a.index - b.index);
   const hasHiddenNewerTurns =
     lastVisibleTurn < turns.length &&

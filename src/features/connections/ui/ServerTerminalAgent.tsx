@@ -98,7 +98,11 @@ export function ServerTerminalAgent({
           if (session && expanded) setExpanded(false);
           else
             void begin({}).catch((error: unknown) =>
-              toast.show({ tone: "danger", message: errorText(error) }),
+              toast.show({
+                tone: "danger",
+                title: t("Could not open this conversation"),
+                detail: errorText(error),
+              }),
             );
         }}
       >

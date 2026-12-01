@@ -71,7 +71,7 @@ it("clears all native previews at startup", () => {
 it("clears all message text when a group is locked or hidden", async () => {
   syncMessagingAccounts([account("a")]);
   threadListCache.set("a", { threads: [], error: null, loaded: true });
-  rememberThreadPage(JSON.stringify(["a", "t1"]), { messages: [] });
+  rememberThreadPage(JSON.stringify(["a", "t1"]), { messages: [], earlier: null });
   setPrivacy(["group-1"]);
   expect(threadListCache.size).toBe(0);
   expect(threadPageCache.size).toBe(0);

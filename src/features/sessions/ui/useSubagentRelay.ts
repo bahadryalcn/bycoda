@@ -86,7 +86,7 @@ export function useSubagentRelay({
   block,
   blocked,
   deliver,
-  storage = relayRequests,
+  storage: givenStorage,
 }: {
   sessionId: string;
   block?: Block;
@@ -94,6 +94,7 @@ export function useSubagentRelay({
   deliver: Deliver;
   storage?: RelayRequests;
 }) {
+  const [storage] = useState(() => givenStorage ?? relayRequests);
   const [entries, setEntries] = useState<Record<string, Entry>>({});
   const entriesRef = useRef(entries);
   const blockId = block?.id;

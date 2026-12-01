@@ -9,7 +9,6 @@ import { pasteQuestionImages } from "./questionImagePaste";
 import { pastedImageText } from "../model/pastedImages";
 import { dropLimitNotice, pasteLimitNotice } from "../model/pasteLimit";
 import { captureDraft } from "../../../shared/lib/draftRestore";
-import { errorText } from "../../../shared/lib/errors";
 import { questionFormPresentation } from "./questionFormPresentation";
 import { QuestionAttachmentError } from "./QuestionAttachmentError";
 import { InlineError } from "../../../shared/ui/InlineError";
@@ -27,7 +26,7 @@ import {
   MAX_ATTACHMENTS,
 } from "../model/attachments";
 import { questionTransportHeld, runQuestionAttachmentEffect } from "../model/questionAttachments";
-import { formatNumber, useT } from "../../../shared/i18n";
+import { useFormat, useT } from "../../../shared/i18n";
 import { MAX_QUESTION_REPLY_CHARS, questionReplyChars } from "../../../shared/model/userQuestion";
 import { usePresentationNow } from "./AgentClock";
 import { useLayoutEffect, useId, useRef, useState } from "react";
@@ -92,6 +91,7 @@ function QuestionFormContent({
   onInteraction,
 }: Props) {
   const t = useT();
+  const { formatNumber } = useFormat();
   const {
     draft,
     draftRef,
@@ -464,7 +464,8 @@ function QuestionFormContent({
               })
               .catch((error: unknown) => {
                 paste.release();
-                if (mounted.current) setAttachmentError(errorText(error));
+                console.warn("A pasted text could not be placed in the answer", error);
+                if (mounted.current) setAttachmentError(t("Something went wrong. Try again."));
               });
             return;
           }
