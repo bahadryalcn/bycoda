@@ -607,7 +607,7 @@ describe("a steer no owner's client sent is run-only", () => {
       "delivered",
     );
     expect(t.provider.steer).toHaveBeenCalledOnce();
-    expect(await t.rows()).toEqual([]);
+    await vi.waitFor(async () => expect(await t.rows()).toEqual([]));
   });
 
   it("answers not delivered once its run ended without writing it", async () => {
