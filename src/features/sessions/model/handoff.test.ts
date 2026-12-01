@@ -10,8 +10,10 @@ import {
   cancelHandoff,
   consumeHandoff,
   failHandoff,
+  finishHandoffDelivery,
   handoffTurnCard,
   hasSessionEdits,
+  holdHandoff,
   pendingHandoff,
   pendingHarnessSwitch,
   planComposerSwitch,
@@ -19,6 +21,8 @@ import {
   sessionThroughTurn,
   releaseHandoffSource,
   setPreparingHandoffBrief,
+  settleHandoffDelivery,
+  startHandoffDelivery,
   isPreparingHandoff,
   shouldAskOutgoingAgent,
   userMessagesAfterHandoff,
@@ -633,5 +637,57 @@ describe("handoff from a usage-limited harness", () => {
     expect(shouldAskOutgoingAgent(edited({ harness: "fx", pendingSwitch: armed.pending }))).toBe(
       false,
     );
+  });
+});
+
+describe("the delivery of a handoff", () => {
+  const ready = () => appendReadyHandoff(sessionWith([]), "cursor", "fx", "Shop context");
+  const held = () => holdHandoff(ready(), "run");
+
+  it("takes the handoff out of the next message", () => {
+    expect(pendingHandoff(held())).toBeNull();
+    const none = sessionWith([]);
+    expect(holdHandoff(none, "run")).toBe(none);
+  });
+
+  it("makes a handoff that was certainly not sent wait again", () => {
+    for (const { session, notice } of [
+      settleHandoffDelivery(held(), "run"),
+      settleHandoffDelivery(startHandoffDelivery(held(), "run"), "run", true),
+    ]) {
+      expect(notice).toBeUndefined();
+      expect(pendingHandoff(session)?.text).toBe("Shop context");
+      // A later run can take it again.
+      expect(pendingHandoff(holdHandoff(session, "next"))).toBeNull();
+    }
+  });
+
+  it("never sends a handoff again that may have been sent, and says so", () => {
+    const { session, notice } = settleHandoffDelivery(startHandoffDelivery(held(), "run"), "run");
+    expect(pendingHandoff(session)).toBeNull();
+    expect(notice).toContain("may not have reached the agent");
+    expect(settleHandoffDelivery(session, "run")).toEqual({ session });
+  });
+
+  it("says nothing once the provider has accepted it", () => {
+    const sent = finishHandoffDelivery(startHandoffDelivery(held(), "run"), "run");
+    expect(settleHandoffDelivery(sent, "run")).toEqual({ session: sent });
+    expect(pendingHandoff(sent)).toBeNull();
+  });
+
+  it("leaves a newer handoff as it is and says that the older one was not sent", () => {
+    const newer = appendReadyHandoff(held(), "fx", "claude", "Newer context");
+    const { session, notice } = settleHandoffDelivery(newer, "run");
+    expect(pendingHandoff(session)?.text).toBe("Newer context");
+    expect(session.blocks.filter((block) => block.handoff?.pending)).toHaveLength(1);
+    expect(notice).toContain("a newer handoff replaced it");
+  });
+
+  it("changes nothing for another run", () => {
+    const session = held();
+    expect(settleHandoffDelivery(session, "other")).toEqual({ session });
+    expect(settleHandoffDelivery(session, undefined)).toEqual({ session });
+    expect(startHandoffDelivery(session, "other")).toBe(session);
+    expect(finishHandoffDelivery(session, "other")).toBe(session);
   });
 });

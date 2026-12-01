@@ -91,6 +91,8 @@ export class ConversationDesktopRelay {
     principal: RuntimeLogSubjectPrincipal,
     authorized: () => boolean | Promise<boolean> = () => true,
     fullAccess?: () => boolean | Promise<boolean>,
+    /** Ends the request when its caller no longer needs it, also after a desktop claimed it. */
+    signal?: AbortSignal,
   ): Promise<unknown> {
     if (
       principal.kind === "assistant-thread" &&
@@ -111,6 +113,8 @@ export class ConversationDesktopRelay {
       principal.kind === "session" && SESSION_FULL_ACCESS_ACTIONS.has(action)
         ? fullAccess
         : undefined,
+      false,
+      signal,
     );
   }
   callAssistantThread(
@@ -332,6 +336,7 @@ export class ConversationDesktopRelay {
           expectedOwner,
           fullAccess,
           true,
+          signal,
         ),
       );
     }
