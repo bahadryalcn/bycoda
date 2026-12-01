@@ -11,12 +11,12 @@ import {
   newFileTab,
   type WorkspaceTab,
 } from "../../../src/features/workspace/model/layout";
-import type { NativeEditorDraftRecord } from "../../../src/features/files/data/editorDraftPersistence";
+import { createEditorDraftHost, type FixtureDraft } from "../support/editorDraftHost";
 import { applyThemePreference } from "../../../src/features/settings/model/appearance";
 import { Button } from "../../../src/shared/ui/Button";
 import "../../../src/styles/index.css";
 
-// All Native IPC and filesystem effects below are FAKE. Components/hooks above
+// The Host editor drafts and the filesystem below are FAKE. Components/hooks above
 // are production code; this fixture does not start a Host, Native app or provider.
 const query = new URLSearchParams(location.search);
 localStorage.setItem("bycoda.autosave", query.has("autosave") ? "1" : "0");
@@ -24,84 +24,25 @@ localStorage.setItem("bycoda.formatOnSave", "0");
 const filePath = "C:\\fixture\\notes.txt";
 const cwd = "C:\\fixture";
 const initialDocument = "55555555-5555-4555-8555-555555555555";
-const storeInstance = "11111111-1111-4111-8111-111111111111";
-const previousWindow = "22222222-2222-4222-8222-222222222222";
-const currentWindow = "33333333-3333-4333-8333-333333333333";
 const baseline = "Original disk text\r\nSecond line\r\n";
 const sourceText = "Recovered unsaved text\nİstanbul 漢🦀\n";
-const encoder = new TextEncoder();
-async function sha(value: string) {
-  return [...new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value)))]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-}
-const currentOwner = await sha(`${storeInstance}:${currentWindow}`);
-const sourceOwner = await sha(`${storeInstance}:${previousWindow}`);
-type Payload = NativeEditorDraftRecord["payload"];
-async function makeRecord(
-  payload: Payload,
-  previous = false,
-  label = previous ? "Earlier desktop window" : "editor-recovery-fixture",
-): Promise<NativeEditorDraftRecord> {
-  // Explicit serde DraftPayload order; no caller property ordering assumption.
-  const ordered = {
-    documentId: payload.documentId,
-    path: payload.path,
-    text: payload.text,
-    eol: payload.eol,
-    diskBaseline: payload.diskBaseline,
-    revision: payload.revision,
-  };
-  const raw = JSON.stringify(ordered);
-  const serialized =
-    ordered.eol === "lf"
-      ? ordered.text
-      : ordered.text.replace(/\n/g, ordered.eol === "crlf" ? "\r\n" : "\r");
-  return {
-    payload: ordered,
-    metadata: {
-      ownerId: previous ? sourceOwner : currentOwner,
-      storeInstance,
-      windowIncarnation: previous ? previousWindow : currentWindow,
-      windowLabel: label,
-      documentId: ordered.documentId,
-      path: ordered.path,
-      revision: ordered.revision,
-      payloadDigest: await sha(raw),
-      textDigest: await sha(ordered.text),
-      serializedTextDigest: await sha(serialized),
-      baselineDigest: await sha(ordered.diskBaseline),
-      retainedBytes: encoder.encode(raw + ordered.documentId + ordered.path + label).length + 512,
-      state: "retained",
-      saveAckId: null,
-      updatedAt: query.has("catalog") ? Date.now() - 3_600_000 : 1,
-    },
-  };
-}
-let source = await makeRecord(
-  {
-    documentId: "previous-document",
-    path: filePath,
-    text: sourceText,
-    eol: "crlf",
-    diskBaseline: baseline,
-    revision: 3,
-  },
-  true,
-);
+// Over an hour old (clear of the minute-rounded clock), so its row is told apart from drafts
+// this page writes now.
+const draftedAt = Date.now() - 5_400_000;
+const makeDraft = (payload: FixtureDraft["payload"]): FixtureDraft => ({
+  payload,
+  hidden: false,
+  updatedAt: draftedAt,
+});
+let source = makeDraft({
+  documentId: "previous-document",
+  path: filePath,
+  text: sourceText,
+  eol: "crlf",
+  diskBaseline: baseline,
+  revision: 3,
+});
 const originalSource = structuredClone(source);
-const key = (owner: string, document: string) => `${owner}:${document}`;
-const rows = new Map([[key(sourceOwner, source.payload.documentId), source]]);
-const hiddenDigests = new Map<string, string>();
-if (query.has("catalog")) {
-  for (const [documentId, path, text] of [
-    ["worktree-notes", "C:\\fixture\\worktrees\\docs-refresh\\README.md", sourceText],
-    ["disk-copy", "C:\\fixture\\project\\.gitignore", "Original disk text\nSecond line\n"],
-  ]) {
-    const copy = await makeRecord({ ...source.payload, documentId, path, text }, true, "main");
-    rows.set(key(sourceOwner, documentId), copy);
-  }
-}
 let disk: string | null =
   query.get("disk") === "missing"
     ? null
@@ -112,7 +53,6 @@ const writes: Array<{ path: string; content: string }> = [];
 const puts: Array<{ documentId: string; revision: number; text: string }> = [];
 const putRequests: Array<{ documentId: string; revision: number }> = [];
 const reports: Array<Record<string, unknown>> = [];
-const recoveryReads: Array<Record<string, unknown>> = [];
 let holdTarget = query.has("hold-target");
 let releasePut: (() => void) | undefined;
 let failTargetAck = query.has("lost-ack");
@@ -120,6 +60,43 @@ let failedReconciliationReads = 0;
 let currentTabs: WorkspaceTab[] = [];
 let currentDirty: string[] = [];
 let selectedTab = "";
+const known = new Set([initialDocument]);
+const drafts = createEditorDraftHost({
+  beforeRead(documentId) {
+    if (!known.has(documentId) && failedReconciliationReads > 0) {
+      failedReconciliationReads--;
+      throw new Error("Fixture reconciliation temporarily unavailable");
+    }
+  },
+  async beforePut({ documentId, revision }) {
+    putRequests.push({ documentId, revision });
+    if (!known.has(documentId) && holdTarget)
+      await new Promise<void>((resolve) => {
+        releasePut = resolve;
+      });
+  },
+  afterPut({ documentId, revision, text }) {
+    puts.push({ documentId, revision, text });
+    if (!known.has(documentId) && failTargetAck) {
+      failTargetAck = false;
+      failedReconciliationReads = 1;
+      throw new Error("Fixture lost committed target ACK");
+    }
+  },
+  cleared: ({ documentId, revision }) => reports.push({ documentId, revision }),
+});
+function seed(draft: FixtureDraft) {
+  known.add(draft.payload.documentId);
+  drafts.rows.set(draft.payload.documentId, draft);
+}
+seed(source);
+if (query.has("catalog")) {
+  for (const [documentId, path, text] of [
+    ["worktree-notes", "C:\\fixture\\worktrees\\docs-refresh\\README.md", sourceText],
+    ["disk-copy", "C:\\fixture\\project\\.gitignore", "Original disk text\nSecond line\n"],
+  ])
+    seed(makeDraft({ ...source.payload, documentId, path, text }));
+}
 const controls = {
   snapshot: () =>
     structuredClone({
@@ -128,18 +105,15 @@ const controls = {
       puts,
       putRequests,
       reports,
-      recoveryReads,
       source,
       originalSource,
-      rows: [...rows.values()],
+      rows: [...drafts.rows.values()],
       tabs: currentTabs,
       dirty: currentDirty,
       selectedTab,
       held: !!releasePut,
       initialDocument,
       filePath,
-      sourceOwner,
-      currentOwner,
     }),
   setTheme: (light: boolean) => applyThemePreference(light ? "light" : "dark"),
   releasePut() {
@@ -148,15 +122,12 @@ const controls = {
     releasePut = undefined;
   },
   async advanceSource() {
-    source = await makeRecord(
-      {
-        ...source.payload,
-        text: "Updated source revision\nDo not use the old catalog receipt\n",
-        revision: source.payload.revision + 1,
-      },
-      true,
-    );
-    rows.set(key(sourceOwner, source.payload.documentId), source);
+    source = makeDraft({
+      ...source.payload,
+      text: "Updated source revision\nDo not use the old catalog receipt\n",
+      revision: source.payload.revision + 1,
+    });
+    seed(source);
   },
 };
 Object.assign(globalThis, { isTauri: true });
@@ -170,143 +141,8 @@ Object.assign(window, {
     transformCallback: () => 1,
     unregisterCallback: () => {},
     invoke: async (command: string, args: Record<string, any> = {}) => {
-      if (command === "native_editor_draft_open")
-        return { version: 1, qualified: false, ownerEpoch: currentOwner };
-      if (command === "native_editor_draft_inventory") {
-        const { after, limit } = args.request;
-        if (!Number.isInteger(limit) || limit < 1 || limit > 100)
-          throw new Error("NATIVE_EDITOR_DRAFT_INVALID_INVENTORY");
-        const all = [...rows.values()]
-          .map((row) => row.metadata)
-          .filter(
-            (row) => hiddenDigests.get(key(row.ownerId, row.documentId)) !== row.payloadDigest,
-          )
-          .sort((a, b) =>
-            a.ownerId < b.ownerId
-              ? -1
-              : a.ownerId > b.ownerId
-                ? 1
-                : a.documentId < b.documentId
-                  ? -1
-                  : 1,
-          )
-          .filter(
-            (row) =>
-              !after ||
-              row.ownerId > after.ownerId ||
-              (row.ownerId === after.ownerId && row.documentId > after.documentId),
-          );
-        const records = all.slice(0, limit);
-        const last = records.at(-1);
-        return structuredClone({
-          version: 1,
-          qualified: false,
-          records,
-          next:
-            all.length > limit && last
-              ? { ownerId: last.ownerId, documentId: last.documentId }
-              : null,
-        });
-      }
-      if (command === "native_editor_draft_hide_recovery") {
-        const source = args.source;
-        const id = key(source.ownerId, source.documentId);
-        const record = rows.get(id);
-        if (
-          !record ||
-          record.metadata.revision !== source.revision ||
-          record.metadata.payloadDigest !== source.payloadDigest
-        )
-          return Promise.reject("NATIVE_EDITOR_DRAFT_REVISION_CONFLICT");
-        hiddenDigests.set(id, source.payloadDigest);
-        return { version: 1 };
-      }
-      if (command.startsWith("native_editor_draft_")) {
-        const input = args.request ?? args.capture ?? args.document ?? args.saved;
-        if (input?.ownerEpoch !== currentOwner)
-          throw new Error("NATIVE_EDITOR_DRAFT_OWNER_CHANGED");
-        if (command === "native_editor_draft_read_recovery") {
-          recoveryReads.push(structuredClone(input.source));
-          const wanted = input.source;
-          const record = rows.get(key(wanted.ownerId, wanted.documentId));
-          if (
-            !record ||
-            record.metadata.revision !== wanted.revision ||
-            record.metadata.payloadDigest !== wanted.payloadDigest
-          )
-            throw new Error("NATIVE_EDITOR_DRAFT_REVISION_CONFLICT");
-          return structuredClone({ version: 1, qualified: false, record });
-        }
-        if (command === "native_editor_draft_read_current") {
-          if (input.documentId !== initialDocument && failedReconciliationReads > 0) {
-            failedReconciliationReads--;
-            throw new Error("Fixture reconciliation temporarily unavailable");
-          }
-          return structuredClone({
-            version: 1,
-            qualified: false,
-            record: rows.get(key(currentOwner, input.documentId)) ?? null,
-          });
-        }
-        if (command === "native_editor_draft_put") {
-          putRequests.push({ documentId: input.documentId, revision: input.revision });
-          const target = input.documentId !== initialDocument;
-          if (target && holdTarget)
-            await new Promise<void>((resolve) => {
-              releasePut = resolve;
-            });
-          const prior = rows.get(key(currentOwner, input.documentId));
-          const payload = {
-            documentId: input.documentId,
-            path: input.path,
-            text: input.text,
-            eol: input.eol,
-            diskBaseline: input.diskBaseline,
-            revision: input.revision,
-          };
-          if (
-            prior?.metadata.revision === payload.revision &&
-            prior.metadata.payloadDigest === (await sha(JSON.stringify(payload)))
-          )
-            return structuredClone({ version: 1, qualified: false, record: prior.metadata });
-          if (
-            (prior?.metadata.revision ?? null) !== input.expectedRevision ||
-            input.revision <= (prior?.metadata.revision ?? 0)
-          )
-            throw new Error("NATIVE_EDITOR_DRAFT_REVISION_CONFLICT");
-          const record = await makeRecord(payload);
-          rows.set(key(currentOwner, input.documentId), record);
-          puts.push({ documentId: input.documentId, revision: input.revision, text: input.text });
-          if (target && failTargetAck) {
-            failTargetAck = false;
-            failedReconciliationReads = 1;
-            throw new Error("Fixture lost committed target ACK");
-          }
-          return structuredClone({ version: 1, qualified: false, record: record.metadata });
-        }
-        if (command === "native_editor_draft_clear_saved") {
-          const record = rows.get(key(currentOwner, input.documentId));
-          if (
-            !record ||
-            record.metadata.revision !== input.revision ||
-            record.metadata.payloadDigest !== input.payloadDigest ||
-            record.metadata.serializedTextDigest !== input.savedTextDigest
-          )
-            throw new Error("NATIVE_EDITOR_DRAFT_REVISION_CONFLICT");
-          const updated: NativeEditorDraftRecord = {
-            ...record,
-            metadata: {
-              ...record.metadata,
-              state: "save-reported",
-              saveAckId: record.metadata.saveAckId ?? crypto.randomUUID(),
-            },
-          };
-          rows.set(key(currentOwner, input.documentId), updated);
-          reports.push(structuredClone(input));
-          return structuredClone({ version: 1, qualified: false, record: updated.metadata });
-        }
-        throw new Error(`Unexpected fake Native draft command: ${command}`);
-      }
+      const answer = drafts.answer(command, args);
+      if (answer !== undefined) return answer;
       if (command === "read_text_file") {
         if (args.path !== filePath) throw new Error("Fixture path unavailable");
         if (disk === null) throw new Error("Fixture file is missing");
@@ -388,7 +224,7 @@ function Fixture() {
       <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-stroke p-2">
         {recoveryControl}
         <span className="text-ui-caption text-(--ui-text-secondary)">
-          Fixture: Native storage and disk are fake; no conversation journal.
+          Fixture: Host drafts and disk are fake; no conversation journal.
         </span>
       </header>
       <nav

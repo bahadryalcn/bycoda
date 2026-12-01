@@ -122,16 +122,22 @@ test("native draft save reporting never marks edits made during an older disk wr
     "aria-description",
     /Unsaved changes/,
   );
-  expect(
-    await page.evaluate(
+  // The Host keeps the newer text: the older write must not clear it.
+  const draftText = () =>
+    page.evaluate(
       () =>
-        (window as unknown as { fileSaveFixture: { nativeDraft: { metadata: { state: string } } } })
-          .fileSaveFixture.nativeDraft.metadata.state,
-    ),
-  ).toBe("retained");
+        (
+          window as unknown as {
+            fileSaveFixture: { nativeDraft: { payload: { text: string } } | null };
+          }
+        ).fileSaveFixture.nativeDraft?.payload.text ?? null,
+    );
+  expect(await draftText()).toContain("Newer unsaved edit");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByLabel("Disk writes")).toContainText("2: ");
   await expect(page.getByLabel("Disk writes")).toContainText("Newer unsaved edit");
+  // Only the save of that text removes the draft.
+  await expect.poll(draftText).toBeNull();
 });
 
 test("native draft fixture retains actual source edits and retries storage without writing the file", async ({

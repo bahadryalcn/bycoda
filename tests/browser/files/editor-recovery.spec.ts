@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { NativeEditorDraftRecord } from "../../../src/features/files/data/editorDraftPersistence";
+import type { FixtureDraft } from "../support/editorDraftHost";
 import type { WorkspaceTab } from "../../../src/features/workspace/model/layout";
 
 type State = {
@@ -8,9 +8,9 @@ type State = {
   puts: Array<{ documentId: string; revision: number; text: string }>;
   putRequests: Array<{ documentId: string; revision: number }>;
   reports: Array<{ documentId: string }>;
-  source: NativeEditorDraftRecord;
-  originalSource: NativeEditorDraftRecord;
-  rows: NativeEditorDraftRecord[];
+  source: FixtureDraft;
+  originalSource: FixtureDraft;
+  rows: FixtureDraft[];
   tabs: WorkspaceTab[];
   dirty: string[];
   initialDocument: string;
@@ -33,7 +33,9 @@ const sourceRow = (page: Page) =>
   page
     .getByRole("region", { name: "File recovery copies", exact: true })
     .locator("li")
-    .filter({ hasText: "Earlier desktop window" });
+    .filter({ hasText: "notes.txt" })
+    // The earlier draft is an hour old; drafts this page writes are new.
+    .filter({ hasText: /\b1\s?h/ });
 async function openCatalog(page: Page) {
   // The active file editor takes keyboard focus once its document loads. Let that
   // settle first (or the open error show) so the Enter below reaches the recovery
@@ -65,16 +67,14 @@ async function openCopy(page: Page) {
   );
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }
-async function sourceUntouched(page: Page) {
+async function sourceUntouched(page: Page, hidden = false) {
   const state = await snapshot(page);
-  expect(state.source).toEqual(state.originalSource);
+  // Hiding marks the row; everything else about it stays as it was.
+  const expected = { ...state.originalSource, hidden };
+  expect(state.source).toEqual(expected);
   expect(
-    state.rows.find(
-      (row) =>
-        row.metadata.ownerId === state.source.metadata.ownerId &&
-        row.metadata.documentId === state.source.payload.documentId,
-    ),
-  ).toEqual(state.originalSource);
+    state.rows.find((row) => row.payload.documentId === state.source.payload.documentId),
+  ).toEqual(expected);
 }
 
 test("hides the confirmed copy across refreshes while preserving the record", async ({ page }) => {
@@ -96,7 +96,7 @@ test("hides the confirmed copy across refreshes while preserving the record", as
   // Every remaining copy is unsaved, so the filter is not offered and this list already shows all copies.
   await expect(page.getByRole("radio", { name: /All copies/ })).toHaveCount(0);
   await expect(sourceRow(page)).toHaveCount(0);
-  await sourceUntouched(page);
+  await sourceUntouched(page, true);
   expect((await snapshot(page)).disk).toBe(state.disk);
   expect((await snapshot(page)).writes).toHaveLength(0);
   await page.evaluate(() =>
@@ -113,7 +113,7 @@ test("keeps a copy visible if it changes before hiding and explains how to retry
 }) => {
   await page.goto("/tests/browser/files/editor-recovery.html");
   await openCatalog(page);
-  const initialRevision = (await snapshot(page)).source.metadata.revision;
+  const initialRevision = (await snapshot(page)).source.payload.revision;
   await sourceRow(page).getByRole("button", { name: "Hide from list" }).click();
   await page.evaluate(() =>
     (
@@ -127,7 +127,7 @@ test("keeps a copy visible if it changes before hiding and explains how to retry
   ).toBeVisible();
   await confirmation.getByRole("button", { name: "Cancel" }).click();
   await expect(sourceRow(page)).toBeVisible();
-  expect((await snapshot(page)).source.metadata.revision).toBe(initialRevision + 1);
+  expect((await snapshot(page)).source.payload.revision).toBe(initialRevision + 1);
 });
 
 test("file-only recovery persists a separate permanent tab, preserves an existing dirty same-path editor and reports only an explicit save", async ({
@@ -252,7 +252,7 @@ test("changed source metadata produces a retained error, refresh and an exact ne
   expect(state.source.payload.revision).toBe(4);
   expect(state.writes).toHaveLength(0);
   expect(
-    state.rows.filter((row) => row.metadata.ownerId === state.source.metadata.ownerId),
+    state.rows.filter((row) => row.payload.documentId === state.source.payload.documentId),
   ).toEqual([state.source]);
 });
 

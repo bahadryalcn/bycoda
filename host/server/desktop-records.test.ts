@@ -101,10 +101,12 @@ describe("editor drafts", () => {
 
   it("hides a recovery offer from the inventory until the next write and clears by revision", async () => {
     const drafts = new EditorDrafts(memoryStore());
-    await drafts.put({ ...payload(3), expectedRevision: null });
+    const { payloadDigest } = await drafts.put({ ...payload(3), expectedRevision: null });
     expect((await drafts.inventory()).drafts).toHaveLength(1);
-    expect(await drafts.hide("doc-1", 2)).toEqual({ hidden: false });
-    expect(await drafts.hide("doc-1", 3)).toEqual({ hidden: true });
+    expect(await drafts.hide("doc-1", 2, payloadDigest)).toEqual({ hidden: false });
+    // The same revision number with other text is another draft.
+    expect(await drafts.hide("doc-1", 3, "0".repeat(64))).toEqual({ hidden: false });
+    expect(await drafts.hide("doc-1", 3, payloadDigest)).toEqual({ hidden: true });
     expect((await drafts.inventory()).drafts).toHaveLength(0);
     await drafts.put({ ...payload(4), expectedRevision: 3 });
     expect((await drafts.inventory()).drafts).toHaveLength(1);
@@ -112,6 +114,21 @@ describe("editor drafts", () => {
     expect(await drafts.clear("doc-1", 3)).toEqual({ cleared: false });
     expect(await drafts.clear("doc-1", 4)).toEqual({ cleared: true });
     expect(await drafts.read("doc-1")).toBeNull();
+  });
+
+  it("lists which drafts differ from their file, and an unreadable one as unsaved", async () => {
+    const store = memoryStore();
+    const drafts = new EditorDrafts(store);
+    const unsaved = async () =>
+      (await drafts.inventory()).drafts.map(
+        (row) => row.serializedTextDigest !== row.baselineDigest,
+      );
+    await drafts.put({ ...payload(1, "base"), expectedRevision: null });
+    expect(await unsaved()).toEqual([false]);
+    await drafts.put({ ...payload(2), expectedRevision: 1 });
+    expect(await unsaved()).toEqual([true]);
+    await store.db.prepare("UPDATE editor_drafts SET payload_json='{'").run();
+    expect(await unsaved()).toEqual([true]);
   });
 });
 

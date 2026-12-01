@@ -18,6 +18,7 @@ import {
   type useEditorDraftRecovery,
 } from "../files/useEditorDraftRecovery";
 import type { EditorDraftRecoveryMetadata } from "../../../features/files/data/editorDraftRecovery";
+import { errorText } from "../../../shared/lib/errors";
 import { useMinuteNow } from "../../../shared/hooks/useMinuteNow";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 
@@ -60,7 +61,7 @@ export function EditorDraftRecoverySection({ recovery, records }: EditorDraftRec
         try {
           await recovery.hide(row);
         } catch (error) {
-          if (error === "NATIVE_EDITOR_DRAFT_REVISION_CONFLICT")
+          if (errorText(error) === "NATIVE_EDITOR_DRAFT_REVISION_CONFLICT")
             throw new Error(t("This copy changed. Refresh the list before hiding it."));
           throw new Error(t("Could not hide the recovery copy. Try again."));
         }
