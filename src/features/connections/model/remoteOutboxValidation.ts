@@ -82,6 +82,7 @@ export function validCommand(value: unknown, followup = false): value is HostCom
         typeof value.text === "string" &&
         // Without its mark, an AI's text would count as the owner's.
         (value.agentText === undefined || value.agentText === true) &&
+        (value.appRequest === undefined || value.appRequest === true) &&
         (value.attachments === undefined ||
           (Array.isArray(value.attachments) &&
             value.attachments.every(
@@ -100,6 +101,7 @@ export function validCommand(value: unknown, followup = false): value is HostCom
           ["default", "plan", "build", "orchestrate"].includes(value.intent as string)) &&
         optionalString(value.draftBlockId) &&
         optionalString(value.planBlockId) &&
+        (value.automatic === undefined || value.automatic === true) &&
         optionalString(value.expectedPlanText) &&
         (value.additionalDirs === undefined ||
           (Array.isArray(value.additionalDirs) &&

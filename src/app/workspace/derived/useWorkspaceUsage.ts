@@ -101,8 +101,6 @@ export interface UsageLimitResumeDeps {
   windowTransferPending: boolean;
   windowTransferPendingRef: MutableRefObject<boolean>;
   movingWindows: Set<string>;
-  /** Not used: automatic resume sends to the Host. `App.tsx` still passes it. */
-  onUsageLimitResume?: unknown;
 }
 
 /** Resumes sessions once their usage limit resets; asks the provider when the stream gave no reset time. */

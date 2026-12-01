@@ -251,7 +251,11 @@ export type SessionPaneProps = {
   onWorktreeBaseRemoteChange?: (sessionId: string, remote: boolean) => void;
   onManageWorktrees?: () => void;
   onModelChange: (sessionId: string, harness: HarnessId, model: string, accountId?: string) => void;
-  onModelSettingsChange: (sessionId: string, settings: Record<string, string>) => void;
+  onModelSettingsChange: (
+    sessionId: string,
+    settings: Record<string, string>,
+    repicked?: string,
+  ) => void;
   onRuntimeModeChange: (sessionId: string, mode: RuntimeMode) => void;
   onSubmit: (
     sessionId: string,
@@ -1224,8 +1228,9 @@ const LocalSessionPane = memo(function LocalSessionPane({
     (harness: HarnessId, model: string, accountId?: string) =>
       onModelChange(session.id, harness, model, accountId),
   );
-  const composerModelSettingsChange = useStableCallback((settings: Record<string, string>) =>
-    onModelSettingsChange(session.id, settings),
+  const composerModelSettingsChange = useStableCallback(
+    (settings: Record<string, string>, repicked?: string) =>
+      onModelSettingsChange(session.id, settings, repicked),
   );
   const composerRuntimeModeChange = useStableCallback((mode: RuntimeMode) =>
     onRuntimeModeChange(session.id, mode),
@@ -2377,6 +2382,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       </div>
       {pendingRewind ? (
         <EditFromHereDialog
+          block={pendingRewind.block}
           plan={filePlan}
           planLoading={filePlanLoading}
           pending={rewindMode}

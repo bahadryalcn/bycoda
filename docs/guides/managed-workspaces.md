@@ -297,6 +297,10 @@ prompt then stay visible as text but do not run, so they cannot act on the
 draft. The first character of each is shown as code, for example `` `/`epic ``.
 To run one, remove the backticks.
 
+Notes, Inbox items, second opinions, handoffs and CI context do not return to the
+composer. The dialog names them before you confirm. **Edit last message** is not
+offered for a message that has one of these.
+
 Turn on **Also revert file changes** to also restore this session's recorded edits from
 the selected message onward. Created files are removed. Files changed by another
 writer are skipped and listed in a notice. Earlier Git commits and the index are

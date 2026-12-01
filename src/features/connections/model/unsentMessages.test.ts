@@ -14,7 +14,7 @@ const turn = (commandId: string, text = commandId): OptimisticTurn => ({
   attachments: [],
   intent: "default",
   startedAt: 1,
-  turnModel: { harness: "codex", model: "codex:test" } as OptimisticTurn["turnModel"],
+  turnModel: { harness: "codex", id: "codex:test", name: "Test" },
   refused: true,
 });
 
@@ -61,6 +61,11 @@ it("rebuilds a refused message from its saved request, under the message's own i
 });
 
 it("gives only plain text back to a composer", () => {
+  // A refused command goes back as text, and Try again never sends it.
+  const shell = { type: "shell" as const, commandId: "run", sessionId: "chat", line: "ls" };
+  const command = refusedCommandTurn(shell, undefined, "env", turn("one").turnModel)!;
+  expect(command).toMatchObject({ commandId: "run", text: "!ls", command: true });
+  expect(isPlainMessage(command)).toBe(true);
   expect(isPlainMessage(turn("one"))).toBe(true);
   expect(isPlainMessage(turn(`request-${"a".repeat(64)}`))).toBe(false);
   const more: Partial<OptimisticTurn>[] = [

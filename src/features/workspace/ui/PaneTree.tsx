@@ -158,7 +158,11 @@ type Shared = {
   onWorktreeBaseRemoteChange?: (sessionId: string, remote: boolean) => void;
   onManageWorktrees?: () => void;
   onModelChange: (sessionId: string, harness: HarnessId, model: string, accountId?: string) => void;
-  onModelSettingsChange: (sessionId: string, settings: Record<string, string>) => void;
+  onModelSettingsChange: (
+    sessionId: string,
+    settings: Record<string, string>,
+    repicked?: string,
+  ) => void;
   onRuntimeModeChange: (sessionId: string, mode: RuntimeMode) => void;
   onSubmit: (
     sessionId: string,

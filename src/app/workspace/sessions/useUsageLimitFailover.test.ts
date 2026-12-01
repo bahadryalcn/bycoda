@@ -119,7 +119,7 @@ describe("useUsageLimitFailover", () => {
       "claude:claude-opus-5-5",
       "bycoda",
     );
-    expect(deps.onSubmit).toHaveBeenCalledWith(chat.id, RESUME_PROMPT);
+    expect(deps.onSubmit).toHaveBeenCalledWith(chat.id, RESUME_PROMPT, [], { automatic: true });
     expect(statusTexts()).toEqual(["Usage limit reached. Continuing on bycoda · Claude Opus 5.5."]);
   });
 
@@ -173,7 +173,7 @@ describe("useUsageLimitFailover", () => {
     await render([limited]);
     await settle();
     expect(deps.onModelChange).toHaveBeenCalledWith(chat.id, "codex", "codex:gpt-5.5", undefined);
-    expect(deps.onSubmit).toHaveBeenCalledWith(chat.id, RESUME_PROMPT);
+    expect(deps.onSubmit).toHaveBeenCalledWith(chat.id, RESUME_PROMPT, [], { automatic: true });
   });
 });
 

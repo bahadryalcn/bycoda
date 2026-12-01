@@ -195,6 +195,8 @@ export type SecondOpinionMeta = {
  * reviews: the new conversation links back to it, and the message itself does not show it. */
 export type SentSecondOpinion = SecondOpinionMeta & {
   source?: { sessionId: string; blockId: string; title: string };
+  /** The model it asks, never shown. The Host refuses the message in a chat with another one. */
+  model?: string;
 };
 
 /** A mid-turn interjection the harness asked to surface, e.g. OMP advisor notes. */
