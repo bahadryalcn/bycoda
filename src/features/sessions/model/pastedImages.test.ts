@@ -30,8 +30,8 @@ function clipboard(plain: string, html = "", files: File[] = []) {
   };
 }
 
-function paste(plain: string, html = "", files: File[] = [], draft = EMPTY) {
-  return pastedImageText(clipboard(plain, html, files), draft);
+function paste(plain: string, html = "", files: File[] = [], draft = EMPTY, asFile = true) {
+  return pastedImageText(clipboard(plain, html, files), draft, asFile);
 }
 
 function names(result: PastedImageText | null) {
@@ -269,6 +269,75 @@ it("does not attach an image whose marker was deleted, and keeps the caret in pl
   expect(placed.text.slice(placed.caret)).toBe("il");
 });
 
-it("leaves text the Host would refuse to the long paste path", () => {
-  expect(paste(`![a](app://1) ${"a".repeat(260_000)}`)).toBeNull();
+it("saves text too long for a message as a file, attaches its images and lists the missing ones", async () => {
+  const prose = "a".repeat(260_000);
+  const plain = `![gone.png](app://1) ${prose} ![here.png](app://2)`;
+  const result = paste(plain, "", [png("here.png")], { value: "See", start: 3, end: 3 })!;
+  expect(result.text).toBe(" [Text not attached: Pasted text.txt]\n[Image not attached: here.png]");
+  const text = result.images[0];
+  expect(text.file?.name).toBe("Pasted text.txt");
+  expect(await text.file!.text()).toBe(`[Image not attached: gone.png] ${prose} [Image: here.png]`);
+  const done = await attach(result);
+  expect(done.attachments.map(({ name }) => name)).toEqual(["Pasted text.txt", "here.png"]);
+  expect(done.text).toBe(` ${done.tokens[0]}\n${done.tokens[1]}`);
+  expect(done.failed).toBe(false);
+  expect(done.notice).toContain("gone.png");
+  expect(done.notice).not.toContain("here.png");
+  expect(done.notice).not.toContain("Pasted text.txt");
+});
+
+it("keeps long text in the draft when files cannot be attached, and marks a failed save", async () => {
+  const plain = `![gone.png](app://1) ${"a".repeat(260_000)}`;
+  expect(paste(plain, "", [], EMPTY, false)?.text).toBe(
+    plain.replace("![gone.png](app://1)", "[Image not attached: gone.png]"),
+  );
+  vi.mocked(invoke).mockRejectedValue(new Error("disk full"));
+  const done = await attach(paste(plain)!);
+  expect(done.text).toBe("[Text not attached: Pasted text.txt]");
+  expect(done.failed).toBe(true);
+  expect(done.notice).toContain("Could not save attachment Pasted text.txt.");
+  expect(done.notice).toContain("These images were not attached: gone.png.");
+  expect(done.notice).toContain("disk full");
+});
+
+it("gives the last free attachment place to the long text", async () => {
+  const existing = Array.from({ length: MAX_ATTACHMENTS - 1 }, (_, index): Attachment => ({
+    id: `file-${index}`,
+    name: `${index}.txt`,
+    mimeType: "text/plain",
+    kind: "file",
+    size: 1,
+    path: `/shop/${index}.txt`,
+  }));
+  const result = paste(`![a.png](app://1) ${"a".repeat(260_000)}`, "", [png("a.png")])!;
+  const done = await attach(result, existing);
+  expect(done.attachments.at(-1)?.name).toBe("Pasted text.txt");
+  expect(done.text).toContain("[Image not attached: a.png]");
+  expect(done.notice).toContain("a.png");
+});
+
+it("still finds images, but not those in code, in text too large to parse at once", async () => {
+  const line = `${"Shop notes. ".repeat(100)}\n`;
+  const result = paste(
+    [
+      line.repeat(1_800),
+      "![one.png](app://1) and `![inline](app://2)`",
+      "```md",
+      "![fenced](app://3)",
+      "```",
+      "    - ![nested.png](app://4)",
+      "![ref.png][shop]",
+      "",
+      "[shop]: https://shop.example/ref.png",
+    ].join("\n"),
+  )!;
+  expect(result.images.map(({ name }) => name)).toEqual([
+    "Pasted text.txt",
+    "one.png",
+    "nested.png",
+    "ref.png",
+  ]);
+  const content = await result.images[0].file!.text();
+  expect(content).toContain("[Image not attached: one.png] and `![inline](app://2)`");
+  expect(content).toContain("![fenced](app://3)");
 });

@@ -117,6 +117,7 @@ import {
 import {
   attachmentsFromFiles,
   filesFromClipboard,
+  MAX_ATTACHMENTS,
   mergeAttachments,
   pickAttachments,
   retainAttachmentPickerSelection,
@@ -143,6 +144,8 @@ import {
   nativeClipboardAttachments,
 } from "../../../platform/tauri/clipboard";
 import { editDraftText } from "../model/queuedMessageEdit";
+import { pastedImageText, type PastedImageText } from "../model/pastedImages";
+import { pasteComposerImages, type ComposerDraftVersion } from "./composerImagePaste";
 import type { ContextUsage } from "../model/contextUsage";
 import type { Block } from "../model/session";
 import type { SessionUsage } from "../model/sessionUsage";
@@ -2842,6 +2845,7 @@ export const Composer = memo(function Composer({
         e.preventDefault();
         const version = undo ? cut.before : cut.after;
         restoreCutAttachments(version.attachments, cut.borrowed);
+        replaceCitations(citationsAfterEdit(el.value, version.text, citationsRef.current));
         applyTextareaEdit(el, version.text, version.start);
         el.setSelectionRange(version.start, version.end);
         return;
@@ -3254,6 +3258,65 @@ export const Composer = memo(function Composer({
     if (!event.defaultPrevented) copyCitationSelection(event, cut);
   };
 
+  const pasteImages = (
+    el: HTMLTextAreaElement,
+    landing: { value: string; start: number; end: number },
+    pasted: PastedImageText,
+  ) => {
+    // Recorded like a cut, so undo and redo move the text and its attachments together.
+    const record = (
+      field: HTMLTextAreaElement,
+      before: ComposerDraftVersion,
+      after: ComposerDraftVersion,
+      borrowed: ReadonlySet<string> = new Set(borrowedAttachmentIdsRef.current),
+    ) => {
+      const generation = pasteGenerationRef.current;
+      const entry = { generation, before, after, borrowed, native: false };
+      attachmentCutHistory.current = [
+        entry,
+        ...attachmentCutHistory.current.filter((item) => item.generation === generation),
+      ].slice(0, 12);
+      userEditBeforeRef.current = null;
+      entry.native = applyUndoableTextareaEdit(
+        field,
+        after.text,
+        after.start,
+        applyingAttachmentCut,
+      );
+    };
+    pasteComposerImages(el, landing, pasted, {
+      attachmentsSupported,
+      field: () => ref.current,
+      text: () => draftTextRef.current,
+      attachments: () => attachmentsRef.current,
+      replace: (field, before, after) => {
+        const borrowed = new Set(borrowedAttachmentIdsRef.current);
+        parentChanged();
+        // Pasting over a token removes its attachment or comment, like any other user edit.
+        if (after.attachments !== before.attachments)
+          restoreCutAttachments(after.attachments, borrowed);
+        replaceCitations(citationsAfterEdit(before.text, after.text, citationsRef.current));
+        record(field, before, after, borrowed);
+      },
+      record,
+      publish: (text) => {
+        setDraft(text);
+        publishDraft(text);
+      },
+      addAttachments,
+      read: rememberAttachmentRead,
+      stopWaitingSend: () => {
+        if (!submitLockRef.current) return;
+        const generation = pasteGenerationRef.current++;
+        pasteFailuresRef.current += 1;
+        // This is still the same draft, so its undo steps stay valid.
+        for (const entry of attachmentCutHistory.current)
+          if (entry.generation === generation) entry.generation += 1;
+      },
+      notify: setPasteError,
+    });
+  };
+
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     if (!canMutateDraft()) {
       e.preventDefault();
@@ -3329,6 +3392,20 @@ export const Composer = memo(function Composer({
           }),
         );
       });
+      return;
+    }
+    const landing = captureDraft(e.currentTarget);
+    const withImages =
+      !shell &&
+      landing &&
+      pastedImageText(
+        e.clipboardData,
+        landing,
+        attachmentsSupported && attachmentsRef.current.length < MAX_ATTACHMENTS,
+      );
+    if (withImages) {
+      e.preventDefault();
+      pasteImages(e.currentTarget, landing, withImages);
       return;
     }
     const files = filesFromClipboard(e.clipboardData);

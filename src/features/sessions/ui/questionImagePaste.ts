@@ -1,0 +1,85 @@
+import { errorText } from "../../../shared/lib/errors";
+import { insertRestoredText, type CapturedDraft } from "../../../shared/lib/draftRestore";
+import { beginAttachmentRead } from "../model/attachmentReadCapacity";
+import { attachmentsFromFiles, type SkippedAttachment } from "../model/attachments";
+import { missingImagesNotice, type PastedImage, type PastedImageText } from "../model/pastedImages";
+import type { QuestionDraft } from "../model/questionDrafts";
+import type { Attachment } from "../model/session";
+
+/** A pasted text whose images are read into the answer. Answers have no image tokens. */
+export type QuestionImagePaste = {
+  read: (onSkipped: (skipped: SkippedAttachment[]) => void) => Promise<Attachment[]>;
+  /** Put each attached image's file name at its marker. The other markers stay. */
+  place: (draft: QuestionDraft, attached: readonly Attachment[]) => QuestionDraft;
+  /** Names the images that are not among the attached files, and why. */
+  notice: (attached: readonly Attachment[]) => string | null;
+};
+
+/**
+ * Puts the text in the field at once. Returns null when the draft refused the text, so no image
+ * is read for text that is not there.
+ */
+export function pasteQuestionImages(
+  landing: CapturedDraft,
+  { text, images }: PastedImageText,
+  questionId: string,
+  draft: () => QuestionDraft,
+): QuestionImagePaste | null {
+  const before = draft();
+  insertRestoredText(landing, text);
+  const after = draft();
+  const part = (["custom", "notes"] as const).find(
+    (key) => after[key]?.[questionId] !== before[key]?.[questionId],
+  );
+  if (!part) return null;
+
+  const files = new Map<PastedImage, Attachment>();
+  const reasons = new Set<string>();
+  const attachedFile = (image: PastedImage, attached: readonly Attachment[]) => {
+    const id = files.get(image)?.id;
+    return attached.find((file) => file.id === id && !file.missing);
+  };
+  return {
+    async read(onSkipped) {
+      const capacity = beginAttachmentRead(
+        () => Object.values(draft().attachments ?? {}).flat(),
+        new Set(),
+      );
+      for (const image of images) {
+        if (!image.file) continue;
+        try {
+          // One at a time, so each marker gets its own file.
+          const [file] = await attachmentsFromFiles([image.file], {
+            persistBlobs: false,
+            onSkipped,
+            capacity,
+          });
+          if (file) files.set(image, file);
+        } catch (error) {
+          reasons.add(errorText(error));
+        }
+      }
+      const limit = capacity.notice();
+      if (limit) reasons.add(limit);
+      capacity.finish();
+      return [...files.values()];
+    },
+    place(current, attached) {
+      let value = current[part]?.[questionId] ?? "";
+      for (const image of images) {
+        const file = attachedFile(image, attached);
+        if (file) value = value.split(image.marker).join(file.name);
+      }
+      return { ...current, [part]: { ...current[part], [questionId]: value } };
+    },
+    notice: (attached) =>
+      [
+        ...reasons,
+        missingImagesNotice(
+          images.filter((image) => !attachedFile(image, attached)).map(({ name }) => name),
+        ),
+      ]
+        .filter(Boolean)
+        .join(" ") || null,
+  };
+}

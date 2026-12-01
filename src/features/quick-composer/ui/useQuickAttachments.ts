@@ -465,7 +465,13 @@ export function useQuickAttachments(
     }
     const message = messageFromClipboard(event.clipboardData);
     const landing = message ? null : captureDraft(event.target);
-    const withImages = landing && pastedImageText(event.clipboardData, landing);
+    const withImages =
+      landing &&
+      pastedImageText(
+        event.clipboardData,
+        landing,
+        isSupported() && currentFiles().length < MAX_ATTACHMENTS,
+      );
     if (withImages) {
       event.preventDefault();
       pasteImages(landing, withImages);

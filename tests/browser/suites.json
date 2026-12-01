@@ -435,7 +435,12 @@
     {
       "id": "composer",
       "config": "tests/browser/chat/playwright.composer.config.ts",
-      "files": ["composer-extras.spec.ts", "git-generation.spec.ts", "workspace-layout.spec.ts"],
+      "files": [
+        "composer-extras.spec.ts",
+        "composer-pasted-images.spec.ts",
+        "git-generation.spec.ts",
+        "workspace-layout.spec.ts"
+      ],
       "fixture": {
         "config": "tests/browser/chat/vite.composer.config.ts",
         "mode": "preview",
@@ -445,12 +450,22 @@
         {
           "name": "chromium",
           "browser": "chromium",
-          "files": ["composer-extras.spec.ts", "git-generation.spec.ts", "workspace-layout.spec.ts"]
+          "files": [
+            "composer-extras.spec.ts",
+            "composer-pasted-images.spec.ts",
+            "git-generation.spec.ts",
+            "workspace-layout.spec.ts"
+          ]
         },
         {
           "name": "webkit",
           "browser": "webkit",
-          "files": ["composer-extras.spec.ts", "git-generation.spec.ts", "workspace-layout.spec.ts"]
+          "files": [
+            "composer-extras.spec.ts",
+            "composer-pasted-images.spec.ts",
+            "git-generation.spec.ts",
+            "workspace-layout.spec.ts"
+          ]
         }
       ]
     },
@@ -1882,7 +1897,12 @@
     },
     {
       "config": "tests/browser/chat/playwright.composer.config.ts",
-      "files": ["composer-extras.spec.ts", "git-generation.spec.ts", "workspace-layout.spec.ts"],
+      "files": [
+        "composer-extras.spec.ts",
+        "composer-pasted-images.spec.ts",
+        "git-generation.spec.ts",
+        "workspace-layout.spec.ts"
+      ],
       "browsers": ["chromium"]
     },
     {
