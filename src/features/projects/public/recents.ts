@@ -1,6 +1,7 @@
 /** Public projects contract; exports stay explicit to preserve load isolation. */
 export {
   REMOTE_PROJECT_PREFIX,
+  canOpenTerminalIn,
   isLocalProject,
   knownProjectPaths,
   isRemoteProjectPath,

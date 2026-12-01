@@ -30,6 +30,7 @@ const state = vi.hoisted(() => ({
   },
   settle: vi.fn(async () => state.view),
   unsettle: vi.fn(async () => state.view),
+  taskFor: vi.fn(async () => null),
   remoteChange: vi.fn(async () => {}),
   remoteState: undefined as "settling" | "settled" | undefined,
   remoteSupported: true,
@@ -43,6 +44,7 @@ vi.mock("../hooks/useSessionLifecycle", () => ({
   useRemoteSessionLifecycleLists: () => ({
     lists: new Map([
       ["other-host", new Map([["host-session", { state: "settled" }]])],
+      ["local", new Map()],
       ...(state.remoteSupported
         ? [
             [
@@ -59,7 +61,9 @@ vi.mock("../model/sessionLifecycleClient", () => ({
   sessionLifecycleClient: () => state,
   setSessionLifecycle: vi.fn(),
 }));
-vi.mock("../../connections/public/connections", () => ({ remoteRequest: vi.fn() }));
+vi.mock("../../connections/public/connections", () => ({
+  remoteRequest: vi.fn(async () => []),
+}));
 vi.mock("../../connections/public/machineAvailability", () => ({
   readMachineAvailability: () => ({ available: state.remoteConnected }),
 }));
@@ -164,5 +168,35 @@ it.each([
   } finally {
     await act(async () => root.unmount());
     container.remove();
+  }
+});
+
+it.each([
+  { machineId: "local", offered: true },
+  { machineId: "office", offered: false },
+])("offers task linking for a session on $machineId: $offered", async ({ machineId, offered }) => {
+  state.remoteSupported = true;
+  let link: ReturnType<typeof useSessionLifecycleActions>["link"] = null;
+  function Header() {
+    link = useSessionLifecycleActions({
+      sessionId: "shell-session",
+      cwd: "/repo",
+      local: false,
+      hasMessages: true,
+      remoteTarget: { machineId, sessionId: "host-session", projectKey: "/repo" },
+    }).link;
+    return null;
+  }
+  state.taskFor.mockClear();
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(Header)));
+    const action = link as { onSelect?: () => unknown } | null;
+    expect(!!action).toBe(offered);
+    await act(async () => void action?.onSelect?.());
+    if (offered) expect(state.taskFor).toHaveBeenCalledExactlyOnceWith("host-session");
+    else expect(state.taskFor).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
   }
 });

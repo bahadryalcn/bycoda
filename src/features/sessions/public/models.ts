@@ -23,6 +23,7 @@ export {
   resolveModel,
   saveDefaultModel,
   saveLastModelChoice,
+  saveRecentModelChoice,
   saveModelEnabled,
   savePickerProviderVisible,
   setHarnessModels,

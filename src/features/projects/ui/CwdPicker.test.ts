@@ -59,3 +59,38 @@ it("searches beyond the recent preview by path, chooses the filtered keyboard ta
     vi.unstubAllGlobals();
   }
 });
+
+it.each([
+  { cwd: "/work/current", offered: true },
+  { cwd: "~", offered: false },
+])("offers No project in $cwd: $offered", async ({ cwd, offered }) => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const onSelectNoProject = vi.fn();
+  try {
+    await act(async () =>
+      root.render(
+        createElement(CwdPicker, {
+          cwd,
+          recents: [{ path: "/work/shop", openedAt: 1 }],
+          onCwdChange: () => {},
+          onSelectNoProject,
+        }),
+      ),
+    );
+    const trigger = host.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!;
+    await act(async () => trigger.click());
+    const row = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+      (node) => node !== trigger && node.textContent?.includes("No project"),
+    );
+    expect(!!row).toBe(offered);
+    if (row) await act(async () => row.click());
+    expect(onSelectNoProject).toHaveBeenCalledTimes(offered ? 1 : 0);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});

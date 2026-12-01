@@ -7,6 +7,7 @@ export default defineConfig({
   testMatch: [
     "composer-extras.spec.ts",
     "composer-pasted-images.spec.ts",
+    "composer-project-picker.spec.ts",
     "git-generation.spec.ts",
     "workspace-layout.spec.ts",
   ],

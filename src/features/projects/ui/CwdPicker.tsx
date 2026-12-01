@@ -34,6 +34,8 @@ type Props = {
   chevron?: boolean;
   children?: ReactNode;
   onCwdChange: (path: string) => void;
+  /** Offers "No project" while a project is selected. */
+  onSelectNoProject?: () => void;
   onNewTerminal?: () => void;
   onClose?: () => void;
 };
@@ -43,6 +45,7 @@ const MENU_MAX_HEIGHT = 360;
 const SUBMENU_MAX_HEIGHT = 320;
 const PREVIEW = 5;
 const MORE_ID = "more";
+const NO_PROJECT_ID = "no-project";
 const NEW_TERMINAL_ID = "new-terminal";
 const RECENT_PREFIX = "recent:";
 
@@ -60,6 +63,7 @@ export function CwdPicker({
   chevron = false,
   children,
   onCwdChange,
+  onSelectNoProject,
   onNewTerminal,
   onClose,
 }: Props) {
@@ -139,6 +143,10 @@ export function CwdPicker({
       submenuMaxHeight: SUBMENU_MAX_HEIGHT,
       submenu: overflowRecents.map(projectItem),
     });
+  if (onSelectNoProject && inProject) {
+    if (items.length > 0) items.push({ kind: "sep" });
+    items.push({ kind: "item", id: NO_PROJECT_ID, label: t("No project") });
+  }
   if (onNewTerminal)
     items.push(
       { kind: "sep" },
@@ -153,6 +161,7 @@ export function CwdPicker({
   const pick = (id: string) => {
     restoreFocus?.();
     if (id === NEW_TERMINAL_ID) onNewTerminal?.();
+    else if (id === NO_PROJECT_ID) onSelectNoProject?.();
     else if (id.startsWith(RECENT_PREFIX)) onCwdChange(id.slice(RECENT_PREFIX.length));
   };
 

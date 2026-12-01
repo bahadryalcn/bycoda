@@ -2,12 +2,8 @@ import { useRef, type MutableRefObject } from "react";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { t } from "../../../shared/i18n";
 import { toast } from "../../../shared/ui/ToastRegion";
-import {
-  loadRemoteCapabilities,
-  remoteSessionFor,
-} from "../../../features/connections/model/connections";
+import { loadRemoteCapabilities } from "../../../features/connections/model/connections";
 import { PROJECTLESS_SESSIONS_CAPABILITY } from "../../../shared/model/host-contracts/projectless-sessions";
-import { remoteCreateIntent } from "../../../features/connections/model/remoteCreateIntent";
 import { readDurableRemoteCommand } from "../../../features/connections/model/remoteOutbox";
 import { parseRemotePath } from "../../../features/connections/model/remoteProjects";
 import { hostSessionBinding } from "../../../features/connections/model/sessionExecutionBinding";
@@ -16,27 +12,10 @@ import {
   remoteSessionProjectKey,
 } from "../../../features/connections/model/sessionMachineTarget";
 import { withRoomPrivacyMutation } from "../../../features/group-lock/model/roomPrivacyProjection";
-import { isBlankSession } from "../../../features/projects/model/projectReturn";
-import { hasActiveSubmit } from "../../../features/sessions/model/activeSubmits";
-import { newDefaultSession, type Session } from "../../../features/sessions/model/session";
+import type { Session } from "../../../features/sessions/model/session";
 import { setSessions } from "../../../features/sessions/model/sessionsStore";
+import { canMoveDraft, leaveDraftPlace, moveDraft } from "./draftMove";
 import type { useWorkspaceDirectoryActions } from "./useWorkspaceDirectoryActions";
-
-function canRetarget(session: Session): boolean {
-  return (
-    isBlankSession(session) &&
-    !session.inboxAsk &&
-    !session.providerSessionId &&
-    !session.historyLoading &&
-    !session.historyPartial &&
-    !session.worktreePreparing &&
-    !session.queuedMessages?.length &&
-    !hostSessionBinding(session) &&
-    !remoteSessionFor(session.id) &&
-    !remoteCreateIntent(session.id) &&
-    !hasActiveSubmit(session.id)
-  );
-}
 
 export function useSessionMachineActions({
   sessionsRef,
@@ -51,7 +30,7 @@ export function useSessionMachineActions({
   const pendingChoices = useRef(new Map<string, symbol>());
   return useStableCallback((sessionId: string, environmentId: string | undefined) => {
     const source = sessionsRef.current.find((session) => session.id === sessionId);
-    if (!source || !canRetarget(source)) return;
+    if (!source || !canMoveDraft(source)) return;
     pendingChoices.current.delete(sessionId);
     const originalEnvironment = remoteExecutionEnvironment(source);
     if (originalEnvironment === environmentId) return;
@@ -64,7 +43,7 @@ export function useSessionMachineActions({
         pendingChoices.current.get(sessionId) === choice &&
         current.cwd === source.cwd &&
         remoteExecutionEnvironment(current) === originalEnvironment &&
-        canRetarget(current)
+        canMoveDraft(current)
       );
     };
     const change = async () => {
@@ -85,10 +64,12 @@ export function useSessionMachineActions({
       if (!cwd || !stillCurrent()) return;
       if (cwd !== "~" && parseRemotePath(cwd)?.environmentId !== environmentId)
         throw new Error("The folder belongs to a different machine");
-      if (originalEnvironment) {
+      // This computer's Host keeps unfinished requests too.
+      const owner = originalEnvironment ?? hostSessionBinding(source)?.environmentId;
+      if (owner) {
         const pending = await readDurableRemoteCommand(
           remoteSessionProjectKey(source),
-          originalEnvironment,
+          owner,
           null,
           source.id,
         );
@@ -101,23 +82,12 @@ export function useSessionMachineActions({
           onCwdChange(sessionId, cwd, token);
           return;
         }
+        const current = sessionsRef.current.find((session) => session.id === sessionId);
+        if (!current) return;
+        const moved = moveDraft(current, "~", environmentId);
+        leaveDraftPlace(current, moved);
         setSessions((sessions) =>
-          sessions.map((session) => {
-            if (session.id !== sessionId) return session;
-            const { harness, model, modelSettings, providerAccountId } = newDefaultSession(
-              "~",
-              session.runtimeMode,
-            );
-            return {
-              ...session,
-              harness,
-              model,
-              modelSettings,
-              providerAccountId: environmentId ? undefined : providerAccountId,
-              scratchWorkspace: true,
-              remoteExecutionEnvironmentId: environmentId,
-            };
-          }),
+          sessions.map((session) => (session.id === sessionId ? moved : session)),
         );
       });
     };

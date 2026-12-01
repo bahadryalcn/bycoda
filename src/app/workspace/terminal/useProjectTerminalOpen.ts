@@ -16,10 +16,12 @@ import {
   isLocalProject,
   sameProjectPath,
 } from "../../../features/projects/model/recents";
-import { parseRemotePath, remotePath } from "../../../features/connections/public/remoteProjects";
+import { parseRemotePath } from "../../../features/connections/public/remoteProjects";
 import { useRemoteMachines } from "../../../features/connections/public/connections";
 import type { RemoteCodeRun } from "../../../features/terminal/public/codeExecution";
+import { sessionTerminalCwd } from "../../../features/terminal/public/sessionTerminal";
 import { t } from "../../../shared/i18n";
+import { toast } from "../../../shared/ui/ToastRegion";
 import { sessionWorkCwd, type Session } from "../../../features/sessions/model/session";
 import { type ProjectAction } from "../../../features/projects/model/projectActions";
 import { loadTerminalProfile } from "../../../features/terminal/model/terminalProfiles";
@@ -239,16 +241,18 @@ export function useProjectTerminalOpen(deps: ProjectTerminalOpenDeps) {
   const onNewTerminalInSession = useCallback(
     (sessionId: string) => {
       const session = sessionsRef.current.find((entry) => entry.id === sessionId);
-      if (session?.worktreeRemoved) return;
-      const cwd = session ? sessionWorkCwd(session) : projectCwd;
-      const remote = session && parseRemotePath(session.cwd);
-      onOpenTerminal(
-        remote && !parseRemotePath(cwd) ? remotePath(remote.environmentId, cwd) : cwd,
-        false,
-        sessionId,
-      );
+      if (!session || session.worktreeRemoved) return;
+      const cwd = sessionTerminalCwd(session);
+      // Only the dock: a chat's terminal never takes the place of a chat.
+      if (cwd && openProjectTerminal(cwd)) return;
+      toast.show({
+        tone: "warning",
+        message: t(
+          "The terminal panel is available for local folders. Open this project on its machine to use it.",
+        ),
+      });
     },
-    [onOpenTerminal, projectCwd, sessionsRef],
+    [openProjectTerminal, sessionsRef],
   );
 
   const onRunSessionProjectAction = useCallback(

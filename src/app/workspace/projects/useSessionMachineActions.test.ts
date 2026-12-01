@@ -3,6 +3,10 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PROJECTLESS_SESSIONS_CAPABILITY } from "../../../shared/model/host-contracts/projectless-sessions";
+import {
+  hostSessionBinding,
+  saveHostSessionBinding,
+} from "../../../features/connections/model/sessionExecutionBinding";
 import { newDefaultSession } from "../../../features/sessions/model/session";
 import {
   getSessions,
@@ -79,4 +83,42 @@ it("holds the original machine when the first turn is in its durable outbox", as
   expect(getSessions()[0]).toBe(original);
   expect(mocks.outbox).toHaveBeenCalledWith(expect.any(String), "office", null, original.id);
   expect(mocks.toast).toHaveBeenCalled();
+});
+
+function unsentLocalDraft() {
+  const draft = newDefaultSession("~");
+  const bound = saveHostSessionBinding(draft, {
+    kind: "local-host",
+    machineId: "local",
+    environmentId: "home",
+    projectId: "projectless",
+    sessionId: draft.id,
+    authorityGeneration: null,
+    created: false,
+  });
+  resetSessionsStore([bound]);
+  return bound;
+}
+
+it("moves an unsent draft of this computer's Host to another machine", async () => {
+  mocks.preview.mockResolvedValue(capabilities);
+  mocks.outbox.mockResolvedValue({});
+  const draft = unsentLocalDraft();
+  await act(async () => choose(draft.id, "build"));
+  expect(getSessions()[0]).toMatchObject({
+    id: draft.id,
+    cwd: "~",
+    remoteExecutionEnvironmentId: "build",
+    hostBinding: undefined,
+  });
+  expect(hostSessionBinding(getSessions()[0])).toBeUndefined();
+});
+
+it("holds a local draft whose first turn is in this computer's durable outbox", async () => {
+  mocks.preview.mockResolvedValue(capabilities);
+  mocks.outbox.mockResolvedValue({ command: { type: "create" } });
+  const draft = unsentLocalDraft();
+  await act(async () => choose(draft.id, "build"));
+  expect(getSessions()[0]).toBe(draft);
+  expect(mocks.outbox).toHaveBeenCalledWith(expect.any(String), "home", null, draft.id);
 });

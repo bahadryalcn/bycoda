@@ -34,7 +34,8 @@ export type RemoteLifecycleTarget = {
 };
 
 /**
- * Settle follows the session's owning Host. The local header also offers task linking.
+ * Settle follows the session's owning Host. A session this computer's Host owns also offers task
+ * linking: the tasks come from that Host.
  */
 export function useSessionLifecycleActions({
   sessionId,
@@ -63,6 +64,11 @@ export function useSessionLifecycleActions({
   const view = remoteTarget ? remoteViews?.get(remoteTarget.sessionId) : localView;
   if (!machineId || (remoteTarget ? !remoteViews : !localView))
     return { settle: null, link: null, dialog: null };
+  const linkSessionId = remoteTarget
+    ? remoteTarget.machineId === localMachineId
+      ? remoteTarget.sessionId
+      : undefined
+    : sessionId;
   const report = (cause: unknown) =>
     toast.show({
       tone: "danger",
@@ -105,7 +111,7 @@ export function useSessionLifecycleActions({
         ).catch(report);
       },
     },
-    link: remoteTarget
+    link: !linkSessionId
       ? null
       : {
           id: "link-task",
@@ -114,7 +120,7 @@ export function useSessionLifecycleActions({
           onSelect: () => {
             Promise.all([
               remoteRequest<LinkableTask[]>(machineId, "tasks.list", {}),
-              sessionLifecycleClient(machineId).taskFor(sessionId),
+              sessionLifecycleClient(machineId).taskFor(linkSessionId),
             ]).then(
               ([tasks, linkedTaskId]) =>
                 setDialog({
@@ -126,16 +132,18 @@ export function useSessionLifecycleActions({
           },
         },
     dialog:
-      dialog && !remoteTarget ? (
+      dialog && linkSessionId ? (
         <SessionTaskLinkDialog
           sessionTitle={folderName(cwd)}
           tasks={dialog.tasks}
           linkedTaskId={dialog.linkedTaskId}
           onClose={() => setDialog(undefined)}
           onLink={async (taskId) =>
-            void (await sessionLifecycleClient(machineId).link(sessionId, taskId))
+            void (await sessionLifecycleClient(machineId).link(linkSessionId, taskId))
           }
-          onUnlink={async () => void (await sessionLifecycleClient(machineId).unlink(sessionId))}
+          onUnlink={async () =>
+            void (await sessionLifecycleClient(machineId).unlink(linkSessionId))
+          }
         />
       ) : null,
   };

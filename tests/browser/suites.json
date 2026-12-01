@@ -438,6 +438,7 @@
       "files": [
         "composer-extras.spec.ts",
         "composer-pasted-images.spec.ts",
+        "composer-project-picker.spec.ts",
         "git-generation.spec.ts",
         "workspace-layout.spec.ts"
       ],
@@ -453,6 +454,7 @@
           "files": [
             "composer-extras.spec.ts",
             "composer-pasted-images.spec.ts",
+            "composer-project-picker.spec.ts",
             "git-generation.spec.ts",
             "workspace-layout.spec.ts"
           ]
@@ -463,6 +465,7 @@
           "files": [
             "composer-extras.spec.ts",
             "composer-pasted-images.spec.ts",
+            "composer-project-picker.spec.ts",
             "git-generation.spec.ts",
             "workspace-layout.spec.ts"
           ]
@@ -1900,6 +1903,7 @@
       "files": [
         "composer-extras.spec.ts",
         "composer-pasted-images.spec.ts",
+        "composer-project-picker.spec.ts",
         "git-generation.spec.ts",
         "workspace-layout.spec.ts"
       ],
