@@ -19,7 +19,9 @@ import {
 } from "../../src/features/sessions/model/turnInterruption";
 import { readCrewCommand } from "../../src/features/sessions/model/workCommands";
 import { errorText } from "../../src/shared/lib/errors";
+import { trimMessage } from "../../src/shared/lib/text/trimMessage";
 import { CrewRequestConflictError } from "../crews/crew-request-conflict";
+import { operatorRequest } from "../operator/operator-text";
 import {
   crewRefusal,
   INCOMPLETE_CREW_COMMAND,
@@ -38,15 +40,23 @@ export type CrewStart = { id?: string; waiting?: string };
 const prose = (text: string) => extractChatCitations(text).text;
 
 /**
- * Whether `text` is what Retry sends for these messages. The app numbers their file and quote
- * tokens again; the phone only joins the texts. Quotes never reach a crew, so they don't count.
+ * The first of these messages as the crew step got it, if `text` is what Retry sends for them.
+ * The app numbers their file and quote tokens again; the phone only joins the texts. With
+ * Operator on, the engine removes its command, which the blocks keep. Quotes never reach a crew,
+ * so they don't count. Indentation that makes the first line code does.
  */
-function repeats(text: string, sent: readonly Block[]): boolean {
-  const same = (joined: string) => prose(joined).trim() === prose(text).trim();
-  return (
-    same(sent.map((block) => block.text).join("\n\n")) ||
-    same(joinMessages(sent.flatMap((block) => userBlockRecall(block) ?? [])).text)
+function firstRepeated(text: string, sent: readonly Block[]): string | undefined {
+  const key = (value: string) => trimMessage(prose(value));
+  const joined = [
+    sent.map((block) => block.text).join("\n\n"),
+    joinMessages(sent.flatMap((block) => userBlockRecall(block) ?? [])).text,
+  ];
+  const asTyped = (value: string) => value;
+  const asOperator = (value: string) => operatorRequest(value) ?? value;
+  const read = [asTyped, asOperator].find((form) =>
+    joined.some((value) => key(form(value)) === key(text)),
   );
+  return sent[0] && read?.(sent[0].text);
 }
 
 /**
@@ -74,17 +84,14 @@ function originalMessages(message: OwnerMessage, blocks: readonly Block[]): Owne
     (block) =>
       block.role === "user" && !block.draft && !block.internal && !block.questionAnswers?.length,
   );
-  if (
-    failed < 0 ||
-    recovered ||
-    sent.some((block) => writtenByAgent(block) || block.ciContext) ||
-    !repeats(message.text, sent)
-  )
+  if (failed < 0 || recovered || sent.some((block) => writtenByAgent(block) || block.ciContext))
     return [message];
+  const first = firstRepeated(message.text, sent);
+  if (first === undefined) return [message];
   // A queued row's block has the id of the command that sent it; its work is named after the row.
-  const originals = sent.map((block) => ({
+  const originals = sent.map((block, index) => ({
     id: block.ownerMessageId ?? block.id,
-    text: block.text,
+    text: index ? block.text : first,
   }));
   // The prompt can be a retry too. Without its own steers, also drafts, it ends the blocks.
   return [...originalMessages(originals[0]!, earlier.slice(0, start + 1)), ...originals.slice(1)];
@@ -174,7 +181,7 @@ export function createOwnerCrews(ports: {
           });
           const note = delegationNote(target, started.id);
           const again = repeated
-            ? " An earlier copy of this message may have started it already. It did not start twice."
+            ? " An earlier copy of this message may have started it already. It did not start twice. To start new work, send a new message and change the wording."
             : "";
           if (started.waiting)
             report({

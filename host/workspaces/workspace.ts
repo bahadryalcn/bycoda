@@ -101,14 +101,35 @@ export async function gitHasHead(root: string): Promise<boolean> {
     await git(root, ["rev-parse", "--verify", "--quiet", "HEAD"]);
     return true;
   } catch (reason) {
-    const { code, killed, signal } = reason as {
-      code?: unknown;
-      killed?: boolean;
-      signal?: unknown;
-    };
-    if (code === 1 && !killed && !signal) return false;
+    if (answeredNo(reason)) return false;
     throw reason;
   }
+}
+
+/** Exit code 1 is Git's "no" for quiet checks. A pool timeout, abort or crash never is. */
+function answeredNo(reason: unknown): boolean {
+  const { code, killed, signal } = reason as {
+    code?: unknown;
+    killed?: boolean;
+    signal?: unknown;
+  };
+  return code === 1 && !killed && !signal;
+}
+
+/**
+ * Whether Git ignores this folder, or could not say. Git then lists none of its untracked files,
+ * without a warning. Below the repository's root, `--no-index` also finds an ignored folder that
+ * has a tracked file. At the root it would also match a `.gitignore` that ignores `*` and then
+ * allows some folders.
+ */
+async function mayBeIgnored(root: string): Promise<boolean> {
+  const prefix = await git(root, ["rev-parse", "--show-prefix"]).catch(() => undefined);
+  if (prefix === undefined) return true;
+  const index = prefix.trim() ? ["--no-index"] : [];
+  return git(root, ["check-ignore", "-q", ...index, "."]).then(
+    () => true,
+    (reason) => !answeredNo(reason),
+  );
 }
 
 async function git(
@@ -338,6 +359,7 @@ async function scanHostFilePaths(
         complete = false;
       },
     );
+    if (await mayBeIgnored(root)) complete = false;
     const deleted = await git(root, ["ls-files", "-z", "--deleted"], 8 * 1024 * 1024);
     // Cached entries include worktree deletions. Keep those in Changes, but not
     // in file-opening results; both Git lists use the same relative coordinates.

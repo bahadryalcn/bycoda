@@ -4,6 +4,8 @@ import { messageAfterCommand, trimMessage } from "./trimMessage";
 it.each([
   ["    /crew:docs Go \n", "    /crew:docs Go"],
   ["\n \r\n    @crews:docs", "    @crews:docs"],
+  ["\r    /crew:docs Go\r", "    /crew:docs Go"],
+  [" \r\r\n\r\t@crews:docs", "\t@crews:docs"],
   ["\t@crews:docs", "\t@crews:docs"],
   ["  \t@crews:docs", "  \t@crews:docs"],
   ["  /plan Look \n\n", "/plan Look"],
@@ -21,6 +23,8 @@ it.each([
   ["\nFix it", "Fix it"],
   ["\r\n    @crews:docs", "    @crews:docs"],
   [" \n\n    @crews:docs", "    @crews:docs"],
+  ["\r    @crews:docs", "    @crews:docs"],
+  [" \r\r    @crews:docs", "    @crews:docs"],
   ["\n\t@crews:docs", "\t@crews:docs"],
   // The phone puts the command and one space before the message.
   ["     @crews:docs", "    @crews:docs"],
