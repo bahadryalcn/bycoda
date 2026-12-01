@@ -12,6 +12,7 @@ type PickerProps = {
   accountId?: string;
   settingsScope?: string;
   hideSettings?: boolean;
+  closeOnPick?: boolean;
   externalTrigger?: unknown;
   onChange: (harness: string, model: string, accountId?: string) => void;
   onSettingsChange: (settings: Record<string, string>) => void;
@@ -134,14 +135,8 @@ it("adds a picked model from the Add model picker and reuses an existing order e
   await act(() => opened.onChange("codex", "c", "default"));
   expect(applied.routing.pools[0]!.entryIds).toEqual(["a", "b", "c"]);
   expect(applied.routing.entries).toHaveLength(3);
-  // The picker stays open on the added model so its effort and speed can be set.
-  await render(applied);
-  const reopened = pickers.findLast((props) => props.externalTrigger)!;
-  expect(reopened.model).toBe("c");
-  await act(() => reopened.onSettingsChange({ fast: "true" }));
-  expect(applied.routing.pools[0]!.memberSettings).toEqual({
-    c: { fast: "true" },
-  });
+  // One pick adds one member; the picker closes so another click cannot add a second.
+  expect(opened.closeOnPick).toBe(true);
 });
 
 it("opens the full picker on Add model and applies settings chosen before the pick", async () => {
