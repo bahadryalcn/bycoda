@@ -222,8 +222,10 @@ it("reuses remote previews while protecting drafts, explicit keep-open and exist
   try {
     act(() => root.render(createElement(Harness)));
     vi.mocked(reserveSessionWindow).mockResolvedValueOnce(null);
-    await act(async () => actions.onSelectRemoteSession(deps.projectCwd, "foreign"));
+    const onShown = vi.fn();
+    await act(async () => actions.onSelectRemoteSession(deps.projectCwd, "foreign", { onShown }));
     expect(tabsRef.current).toHaveLength(0);
+    expect(onShown).not.toHaveBeenCalled();
     for (let index = 0; index < 10; index++) {
       await act(async () =>
         actions.onSelectRemoteSession(deps.projectCwd, `remote-${index}`, {
@@ -242,14 +244,19 @@ it("reuses remote previews while protecting drafts, explicit keep-open and exist
     );
     expect(tabsRef.current).toHaveLength(2);
     expect(tabsRef.current[0].previewSessionId).toBeUndefined();
-    await act(async () => actions.onSelectRemoteSession(deps.projectCwd, "remote-next"));
+    await act(async () =>
+      actions.onSelectRemoteSession(deps.projectCwd, "remote-next", { onShown }),
+    );
     expect(tabsRef.current[1].previewSessionId).toBeUndefined();
+    expect(onShown).toHaveBeenCalledExactlyOnceWith(tabsRef.current[1].focusedId);
     await act(async () =>
       actions.onSelectRemoteSession(deps.projectCwd, "remote-final", {
         preview: true,
+        onShown,
       }),
     );
     expect(tabsRef.current).toHaveLength(3);
+    expect(onShown).toHaveBeenLastCalledWith(tabsRef.current[2].focusedId);
     await act(async () =>
       actions.onSelectRemoteSession(deps.projectCwd, "remote-9", {
         preview: true,

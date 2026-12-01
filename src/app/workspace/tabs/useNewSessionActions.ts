@@ -117,7 +117,7 @@ export interface NewSessionActions {
   onSelectRemoteSession: (
     project: string,
     remoteSessionId: string,
-    options?: { preview?: boolean },
+    options?: { preview?: boolean; onShown?: (sessionId: string) => void },
   ) => Promise<boolean>;
   onStartInboxItem: (item: InboxItem, body?: string) => Promise<void>;
   onAddNoteToChat: (card: NoteChatRequest) => void;
@@ -216,7 +216,15 @@ export function useNewSessionActions(deps: NewSessionActionDeps): NewSessionActi
   );
 
   const onSelectRemoteSession = useCallback(
-    async (project: string, remoteSessionId: string, options?: { preview?: boolean }) => {
+    async (
+      project: string,
+      remoteSessionId: string,
+      options?: {
+        preview?: boolean;
+        /** Gets the id of the tab that shows it. Not called when another window has it. */
+        onShown?: (sessionId: string) => void;
+      },
+    ) => {
       setSearchViewOpen(false);
       setInboxViewOpen(false);
       setNotesViewOpen(false);
@@ -246,6 +254,7 @@ export function useNewSessionActions(deps: NewSessionActionDeps): NewSessionActi
             tabs.map((tab) => (tab.id === ownedTab.tab.id ? keepSessionTab(tab) : tab)),
           );
         activateTab(ownedTab.tab.id, ownedTab.id);
+        options?.onShown?.(ownedTab.id);
         return true;
       }
       // A session still being created by an open tab is that tab's, not a new one.
@@ -263,6 +272,7 @@ export function useNewSessionActions(deps: NewSessionActionDeps): NewSessionActi
             tabs.map((tab) => (tab.id === existing.tab.id ? keepSessionTab(tab) : tab)),
           );
         activateTab(existing.tab.id, existing.shellId);
+        options?.onShown?.(existing.shellId);
         return true;
       }
       const current = workspaceNavigation.captureRequest?.() ?? (() => true);
@@ -292,6 +302,7 @@ export function useNewSessionActions(deps: NewSessionActionDeps): NewSessionActi
         );
         if (already) {
           activateTab(already.tab.id, already.shellId);
+          options?.onShown?.(already.shellId);
           retained = true;
           return true;
         }
@@ -316,6 +327,7 @@ export function useNewSessionActions(deps: NewSessionActionDeps): NewSessionActi
         } else appendTab(tab, session.cwd);
         setActiveTabId(tab.id);
         if (!scope) followProject(project);
+        options?.onShown?.(session.id);
         retained = true;
         return true;
       } finally {

@@ -4,7 +4,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useCitedTurnHistory } from "./useCitedTurnHistory";
 import type { Block } from "../model/session";
-import { peekTranscriptJump, requestLoadedTranscriptJump } from "../model/transcriptJump";
+import {
+  LOADED_JUMP_WAIT_MS,
+  peekTranscriptJump,
+  requestLoadedTranscriptJump,
+} from "../model/transcriptJump";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -114,10 +118,54 @@ it("waits for the first page of a jump to loaded messages, then ends it without 
   expect(props.load).not.toHaveBeenCalled();
 });
 
-it("keeps a jump to a loaded message until the transcript goes there", async () => {
-  requestLoadedTranscriptJump("source", "tail");
-  const jump = peekTranscriptJump("source")!;
-  await render({ jump });
-  expect(peekTranscriptJump("source")).toEqual(jump);
-  expect(props.load).not.toHaveBeenCalled();
+it("keeps a jump to a loaded message for a short time, until the transcript goes there", async () => {
+  vi.useFakeTimers();
+  try {
+    requestLoadedTranscriptJump("source", "tail");
+    const jump = peekTranscriptJump("source")!;
+    await render({ jump });
+    await act(async () => vi.advanceTimersByTime(LOADED_JUMP_WAIT_MS - 1));
+    expect(peekTranscriptJump("source")).toEqual(jump);
+    await act(async () => vi.advanceTimersByTime(1));
+    expect(peekTranscriptJump("source")).toBeNull();
+    expect(props.load).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each(["hidden", "closed"])(
+  "ends a jump when its pane is %s before the messages load",
+  async (end) => {
+    vi.useFakeTimers();
+    try {
+      requestLoadedTranscriptJump("source", "tail");
+      const jump = peekTranscriptJump("source");
+      await render({ jump, blocks: [] });
+      if (end === "hidden") await render({ visible: false });
+      else {
+        act(() => root.unmount());
+        mounted = false;
+      }
+      await act(async () => vi.advanceTimersByTime(0));
+      expect(peekTranscriptJump("source")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it("keeps a jump through development StrictMode effect replacement", async () => {
+  vi.useFakeTimers();
+  try {
+    requestLoadedTranscriptJump("source", "tail");
+    props = { ...props, jump: peekTranscriptJump("source"), blocks: [] };
+    await act(async () => {
+      root.render(createElement(StrictMode, null, createElement(Harness)));
+    });
+    await act(async () => vi.advanceTimersByTime(0));
+    expect(peekTranscriptJump("source")).not.toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });
