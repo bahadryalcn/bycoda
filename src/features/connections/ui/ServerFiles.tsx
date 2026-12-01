@@ -449,6 +449,7 @@ export function ServerFiles({
                   disabled={busy}
                   onChange={(event) => setResumeOverwrite(event.target.checked)}
                   label={t("I allow replacement if this remote filename already exists.")}
+                  size="caption"
                   className="flex items-start gap-2"
                 />
               ) : null}

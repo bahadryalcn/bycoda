@@ -2,6 +2,59 @@ import { test, expect } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 
 for (const theme of ["dark", "light"]) {
+  for (const width of [390, 800, 1280]) {
+    test(`account channels share columns and one text line: ${theme} ${width}`, async ({
+      page,
+    }, testInfo) => {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.goto(
+        `/tests/browser/settings/settings.html?section=notifications&account=signedIn&theme=${theme}&lang=en`,
+      );
+      const rows = page.getByRole("group").filter({
+        has: page.getByRole("checkbox", { name: "In app", exact: true }),
+      });
+      await expect(rows.first()).toBeVisible();
+      // The size of the row's own label, with the box centred on the text.
+      const layouts = await rows.evaluateAll((groups) =>
+        groups.map((group) =>
+          [...group.querySelectorAll("label")].map((label) => {
+            const range = document.createRange();
+
+            const box = label.querySelector("input")!.getBoundingClientRect();
+            const text = [...label.childNodes].find((node) => node.nodeType === Node.TEXT_NODE)!;
+            range.selectNode(text);
+            const line = range.getBoundingClientRect();
+            return {
+              x: Math.round(box.x),
+              offset: Math.abs(box.y + box.height / 2 - (line.y + line.height / 2)),
+              font: getComputedStyle(label).fontSize,
+              title: getComputedStyle(
+                group.closest(".settings-row")!.querySelector(".settings-row-title")!,
+              ).fontSize,
+              top: Math.round(box.y),
+            };
+          }),
+        ),
+      );
+      for (const row of layouts) {
+        expect(row).toHaveLength(4);
+        expect(row.map((cell) => cell.x)).toEqual(layouts[0]!.map((cell) => cell.x));
+        if (width === 1280) expect(new Set(row.map((cell) => cell.top)).size).toBe(1);
+        for (const cell of row) {
+          expect(cell.offset).toBeLessThanOrEqual(1);
+          expect(cell.font).toBe(cell.title);
+        }
+      }
+      // An absent channel stays out of the accessibility tree and the tab order.
+      const finished = page.getByRole("group", { name: "Agent finished", exact: true }).last();
+      await expect(finished.getByRole("checkbox")).toHaveCount(3);
+      await finished.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: testInfo.outputPath("channels.png"), animations: "disabled" });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+    });
+  }
   for (const width of [390, 768, 800, 1024, 1280, 1440]) {
     test(`notification collection flows with the page and stays searchable: ${theme} ${width}`, async ({
       page,

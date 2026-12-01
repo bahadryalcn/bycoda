@@ -206,6 +206,7 @@ export function NotesTab({ snapshot }: { snapshot: AssistantSnapshot }) {
                   {...surfaceAttributes({ frame: "pane", edge: "block-end" }, styles.listHead)}
                 >
                   <Checkbox
+                    size="inherit"
                     label={
                       checkedNotes.length
                         ? t("{p0} selected", { p0: checkedNotes.length })
