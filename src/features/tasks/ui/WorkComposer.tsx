@@ -617,6 +617,7 @@ export function WorkComposer({
                   ) : null}
                   {repeat && draft.repeat ? (
                     <WorkComposerRepeatLimits
+                      newPlan={!isEdit && draft.shape === "plan"}
                       repeat={draft.repeat}
                       onChange={(next) => onChange({ ...draft, repeat: next })}
                     />

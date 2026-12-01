@@ -8,4 +8,4 @@ export {
   type AutomationDraft,
 } from "../model/automations";
 export { saveHostAutomation } from "../model/hostAutomationClient";
-export { GRACE_OPTIONS, RUNS_PER_DAY_OPTIONS } from "../model/automationLimitOptions";
+export { GRACE_OPTIONS, runsPerDayOptions } from "../model/automationLimitOptions";

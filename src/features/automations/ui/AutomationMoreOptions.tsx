@@ -10,8 +10,8 @@ import { DEFAULT_MISSED_RUN_GRACE_MINUTES } from "../model/automationDraftRules"
 import {
   GRACE_OPTIONS,
   RUN_TIME_LIMIT_OPTIONS,
-  RUNS_PER_DAY_OPTIONS,
   optionLabel,
+  runsPerDayOptions,
 } from "../model/automationLimitOptions";
 import type { AutomationDraft } from "../model/automations";
 import { useAutomationFolderOptions } from "../hooks/useAutomationFolderOptions";
@@ -69,7 +69,7 @@ export function AutomationMoreOptions({
       ? `${t("Run time limit")}: ${optionLabel(RUN_TIME_LIMIT_OPTIONS, draft.maxRunMinutes)}`
       : undefined,
     draft.maxRunsPerDay !== 0
-      ? `${t("Runs per day")}: ${optionLabel(RUNS_PER_DAY_OPTIONS, draft.maxRunsPerDay)}`
+      ? `${t("Runs per day")}: ${optionLabel(runsPerDayOptions(draft), draft.maxRunsPerDay)}`
       : undefined,
   ]
     .filter(Boolean)
@@ -160,7 +160,7 @@ export function AutomationMoreOptions({
           <PillSelect
             label={t("Runs per day")}
             value={String(draft.maxRunsPerDay)}
-            options={RUNS_PER_DAY_OPTIONS}
+            options={runsPerDayOptions(draft)}
             onChange={(value) => update("maxRunsPerDay", Number(value))}
           />
         </Row>

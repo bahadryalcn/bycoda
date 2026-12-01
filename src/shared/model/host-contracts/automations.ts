@@ -11,6 +11,8 @@ import {
 /** Largest distance a one-time (`once`) automation may be scheduled ahead. */
 export const AUTOMATION_ONCE_MAX_AHEAD_MS = 366 * 24 * 60 * 60 * 1000;
 
+/** Event runs are never unlimited: something outside may repeat without end. */
+export const EVENT_RUNS_PER_DAY = 20;
 /** The events every Host with `automations.triggers.v1` reports. */
 export const LEGACY_AUTOMATION_EVENTS = [
   "task.finished",

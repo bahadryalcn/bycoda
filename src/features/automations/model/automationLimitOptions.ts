@@ -1,4 +1,6 @@
 import { t } from "../../../shared/i18n";
+import { EVENT_RUNS_PER_DAY } from "../../../shared/model/host-contracts/automations";
+import type { AutomationDraft } from "./automations";
 
 export const GRACE_OPTIONS = [
   {
@@ -97,4 +99,16 @@ export function optionLabel(
   value: number,
 ): string {
   return options.find((option) => option.value === String(value))?.label ?? String(value);
+}
+
+/** The daily limits, naming what the Host really applies to an event automation without one. */
+export function runsPerDayOptions(
+  draft: Pick<AutomationDraft, "hostTrigger">,
+  newPlan = false,
+): readonly { value: string; label: string }[] {
+  if (draft.hostTrigger?.kind !== "event") return RUNS_PER_DAY_OPTIONS;
+  const label = t("Up to {p0} a day", { p0: newPlan ? 1 : EVENT_RUNS_PER_DAY });
+  return RUNS_PER_DAY_OPTIONS.map((option) =>
+    option.value === "0" ? { value: option.value, label } : option,
+  );
 }

@@ -145,6 +145,11 @@ for (const theme of ["light", "dark"])
     await page.keyboard.press("Escape");
     expect(await fitsWidth(page)).toBe(true);
     await page.screenshot({ path: `${SHOTS}/new-event-${theme}-1280.png` });
+    const more = page.locator("summary").filter({ hasText: /^More options/ });
+    await more.click();
+    await expect(
+      page.getByRole("button", { name: /^Runs per day:.*Up to 20 a day/ }),
+    ).toBeVisible();
     await page.getByRole("button", { name: "Create", exact: true }).click();
     await expect
       .poll(async () => (await savedAutomation(page))?.automation)
