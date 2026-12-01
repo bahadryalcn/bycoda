@@ -12,7 +12,11 @@ vi.mock("../../group-lock/hooks/useGroupLock", () => ({
 }));
 vi.mock("../../group-lock/model/lockState", () => ({ isProjectLockedIn: () => false }));
 vi.mock("../../projects/model/recents", () => ({ loadRecents: () => [] }));
-vi.mock("../../projects/model/projectGroups", () => ({ loadProjectGroups: () => [] }));
+vi.mock("../../projects/model/projectGroups", () => ({
+  loadProjectGroups: () => [],
+  loadProjectGroupAssignments: () => ({}),
+  projectGroupTree: () => [],
+}));
 vi.mock("../../providers/model/providerAccounts", () => ({ providerAccounts: () => [] }));
 vi.mock("../../sessions/model/sessionsStore", () => ({
   useShellSessions: () => [],

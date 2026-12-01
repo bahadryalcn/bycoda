@@ -55,6 +55,29 @@ saveProjectGroupAssignments({
   "g:/team/service": "team",
 });
 savePinnedProjects(["G:/wallet"]);
+// A group with two workspaces and a direct project, which must line up as siblings.
+const nestedWorkspaces = new URLSearchParams(location.search).has("nested-workspaces");
+if (nestedWorkspaces) {
+  const workspace = (id: string, collapsed: boolean) => ({
+    id,
+    name: id,
+    collapsed,
+    workspaceFile: `G:/${id}/${id}.code-workspace`,
+    workspaceFolders: [`G:/${id}/api`],
+  });
+  saveProjectGroups([
+    workspace("shop", true),
+    workspace("docs", false),
+    { id: "team", name: "Team", collapsed: false, kind: "work" },
+  ]);
+  saveProjectGroupAssignments({
+    "g:/shop": "team",
+    "g:/docs": "team",
+    "g:/tools": "team",
+    "g:/shop/api": "shop",
+    "g:/docs/api": "docs",
+  });
+}
 const syncedWorkspace = new URLSearchParams(location.search).has("synced-workspace");
 const syncedRoot = "remote://windows/G:/wallet";
 const syncedChild = `${syncedRoot}/mobile`;
@@ -66,7 +89,7 @@ if (syncedWorkspace) {
   const rootId = projectIdForPath(syncedRoot)!;
   const childId = projectIdForPath(syncedChild)!;
   applyRemoteGroupRecords("fixture-host", [
-    { table: "group", id: "team", rev: 1, value: { id: "team", name: "Firisbe" } },
+    { table: "group", id: "team", rev: 1, value: { id: "team", name: "Team" } },
     { table: "group", id: "wallet", rev: 2, value: { id: "wallet", name: "Wallet" } },
     {
       table: "workspaceLayout",
@@ -235,9 +258,10 @@ function Fixture() {
       <ProjectRail
         visible={!worktreesDemo}
         cwd={cwd}
-        recents={["G:/wallet", "G:/wallet/api", "G:/wallet/mobile", "G:/team/service"].map(
-          (path) => ({ path, openedAt: 1 }),
-        )}
+        recents={(nestedWorkspaces
+          ? ["G:/shop", "G:/shop/api", "G:/docs", "G:/docs/api", "G:/tools"]
+          : ["G:/wallet", "G:/wallet/api", "G:/wallet/mobile", "G:/team/service"]
+        ).map((path) => ({ path, openedAt: 1 }))}
         onSelectProject={setCwd}
         onOpenProject={() => {}}
         onRenameProjectFolder={async (path, name) => {

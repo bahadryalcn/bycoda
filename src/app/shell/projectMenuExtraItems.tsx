@@ -16,7 +16,11 @@ import {
 } from "../../shared/ui/icons";
 import type { ExternalEditor } from "../../platform/tauri/fs";
 import { IS_MAC, IS_WIN } from "../../platform/tauri/platform";
-import type { ProjectGroup } from "../../features/projects/model/projectGroups";
+import {
+  loadProjectGroupAssignments,
+  projectGroupTree,
+  type ProjectGroup,
+} from "../../features/projects/model/projectGroups";
 import type { TabGroupMenuExtraItem } from "../../features/workspace/ui/TabGroupMenu";
 import { notificationMuteActions } from "../../features/notifications/ui/notificationMuteActions";
 import { connectionIndicator } from "../../features/connections/model/remoteConnection";
@@ -75,10 +79,10 @@ export function projectMenuExtraItems(
       },
     },
     ...(projectGroups.length > 0 ? [{ kind: "sep" } as const] : []),
-    ...projectGroups.map((group) => ({
+    ...projectGroupTree(projectGroups, loadProjectGroupAssignments()).map(({ group, label }) => ({
       kind: "item" as const,
       id: `project-group:${group.id}`,
-      label: group.name,
+      label,
       checked: group.id === currentProjectGroupId,
     })),
   ];

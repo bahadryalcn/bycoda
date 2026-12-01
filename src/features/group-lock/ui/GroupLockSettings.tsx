@@ -17,6 +17,7 @@ import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { Lock, MoreHorizontal } from "../../../shared/ui/icons";
 import "./GroupPrivacy.css";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
+import { loadProjectGroupAssignments, projectGroupTree } from "../../projects/public/projectGroups";
 import { useGroupLock } from "../hooks/useGroupLock";
 import { AUTO_LOCK_MINUTES, autoLockLabel, parseAutoLockMinutes } from "../model/autoLock";
 import {
@@ -151,15 +152,20 @@ export function GroupLockSettings({
   const close = () => setDialog(null);
   const hasLockable =
     lock.groups.some((group) => group.lockable) || lock.savedHiddenGroupIds.size > 0;
-  const listedGroups = lock.groups.filter((group) => !lock.savedHiddenGroupIds.has(group.id));
+  // Built from the listed groups only, so a hidden group is never named by its workspaces.
+  const listed = projectGroupTree(
+    lock.groups.filter((group) => !lock.savedHiddenGroupIds.has(group.id)),
+    loadProjectGroupAssignments(lock.groups),
+  );
+  const listedGroups = listed.map(({ group }) => group);
   // Three separate facts: how many groups are listed, how many ask for the password,
   // and how many are locked right now.
   const protectedCount = listedGroups.filter((group) => group.lockable).length;
   const lockedCount = listedGroups.filter((group) => lock.lock.lockedGroupIds.has(group.id)).length;
   const groupSearch = groupQuery.trim().toLocaleLowerCase();
   const visibleGroups = groupSearch
-    ? listedGroups.filter((group) => group.name.toLocaleLowerCase().includes(groupSearch))
-    : listedGroups;
+    ? listed.filter(({ label }) => label.toLocaleLowerCase().includes(groupSearch))
+    : listed;
   const searchable = listedGroups.length >= 6;
   const summaryCounts = { p0: listedGroups.length, p1: protectedCount, p2: lockedCount };
   const groupSummary =
@@ -382,7 +388,7 @@ export function GroupLockSettings({
                   onReset={() => setGroupQuery("")}
                 />
               ) : null}
-              {visibleGroups.map((group) => {
+              {visibleGroups.map(({ group, label }) => {
                 const locked = lock.lock.lockedGroupIds.has(group.id);
                 return (
                   <ActionHost
@@ -402,7 +408,7 @@ export function GroupLockSettings({
                         leading="inherit"
                         className="privacy-group-title"
                       >
-                        {group.name}
+                        {label}
                       </Text>
                       {/* The toggle says protected or not; only a lock that is on right now shows. */}
                       {locked ? (

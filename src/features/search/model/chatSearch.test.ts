@@ -50,6 +50,28 @@ describe("scopeCwds", () => {
     expect(scopeCwds("group", "/work/a", recents, grouping)).toEqual(["/work/a", "/work/b"]);
   });
 
+  it("covers the workspaces in the project's group", () => {
+    const nested: ProjectGrouping = {
+      groups: [
+        { id: "team", name: "Team", collapsed: false },
+        {
+          id: "shop",
+          name: "Shop",
+          collapsed: false,
+          workspaceFile: "/work/shop/shop.code-workspace",
+        },
+      ],
+      assignments: { "/work/shop": "team", "/work/shop/api": "shop", "/work/tools": "team" },
+    };
+    const paths = ["/work/shop", "/work/shop/api", "/work/tools", "/work/free"];
+    const nestedRecents = paths.map((path) => ({ path, openedAt: 0 }));
+    for (const cwd of paths.slice(0, 3))
+      expect(scopeCwds("group", cwd, nestedRecents, nested)).toEqual(paths.slice(0, 3));
+    expect(
+      groupChatSessions([session("s1", "/work/shop/api")], nested).map((row) => row.groupName),
+    ).toEqual(["Team / Shop"]);
+  });
+
   it("falls back to the project when it is not in a group", () => {
     expect(scopeCwds("group", "/work/free", recents, grouping)).toEqual(["/work/free"]);
   });

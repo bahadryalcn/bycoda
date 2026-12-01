@@ -14,6 +14,7 @@ import {
   assignProjectsToNamedGroup,
   loadProjectGroups,
   loadProjectGroupAssignments,
+  projectGroupTree,
   saveProjectGroupAssignments,
   type ProjectGroup,
 } from "../model/projectGroups";
@@ -125,10 +126,10 @@ export function ProjectMultiSelect({
   const groupItems: ExplorerMenuItem[] = [
     { kind: "item", id: "new", label: t("New group…") },
     { kind: "sep" },
-    ...groups.map((group) => ({
+    ...projectGroupTree(groups, loadProjectGroupAssignments()).map(({ group, label }) => ({
       kind: "item" as const,
       id: `group:${group.id}`,
-      label: group.name,
+      label,
     })),
     { kind: "item", id: "ungrouped", label: t("Ungrouped") },
   ];

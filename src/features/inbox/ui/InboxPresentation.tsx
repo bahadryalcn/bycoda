@@ -24,7 +24,8 @@ import { ProjectMascot } from "../../projects/public/ProjectMascot";
 import { useTabGroupLogos } from "../../projects/hooks/useTabGroupLogos";
 import { useGroupLock } from "../../group-lock/hooks/useGroupLock";
 import {
-  projectGroupIdForPath,
+  projectGroupTree,
+  projectOwnerGroupId,
   useProjectGroupAssignments,
 } from "../../projects/model/projectGroups";
 import { inboxItemStatus, type GithubLabel, type InboxItem } from "../model/githubTasks";
@@ -283,15 +284,16 @@ export function InboxProjectPicker({
   useLocale();
   const { groups } = useGroupLock();
   const assignments = useProjectGroupAssignments();
+  const tree = projectGroupTree(groups, assignments);
   const sections = new Map<string | undefined, InboxProjectOption[]>(
-    groups.map((group) => [group.id, []]),
+    tree.map(({ group }) => [group.id, []]),
   );
   sections.set(undefined, []);
   for (const project of projects) {
-    const groupId = projectGroupIdForPath(project.path, assignments);
+    const groupId = projectOwnerGroupId(project.path, groups, assignments);
     (sections.get(groupId) ?? sections.get(undefined))!.push(project);
   }
-  const groupNames = new Map(groups.map((group) => [group.id, group.name]));
+  const groupNames = new Map(tree.map(({ group, label }) => [group.id, label]));
   const selected = projects.find((project) => sameProjectPath(project.path, value)) ?? null;
   return (
     <div className="flex min-w-0 items-center gap-1">
