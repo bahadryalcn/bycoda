@@ -125,7 +125,7 @@ for (const theme of ["light", "dark"])
       ).toBeVisible();
       const hold = page.locator('[data-setting-id="dictation-hold-time"]');
       await hold.scrollIntoViewIfNeeded();
-      await expect(hold).toContainText("0.4 seconds");
+      await expect(hold).toContainText("0.6 seconds");
       await expect(page.locator('[data-setting-id="dictation-engine"]')).toContainText(
         "Text appears while you speak, about once a second.",
       );
