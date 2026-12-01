@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.41]
+
 ### Added
 
 - Hold a key to dictate and press it again to stop, including Caps Lock and Ctrl+Win on Windows. Words that can still change are faded, and Send waits for the last words.
@@ -64,6 +66,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Adding a Claude, Codex or Grok account works again, and a failed sign-in shows the real cause.
 - Waiting tasks and crew assignments start at once, reconnecting no longer reuses a closed Host connection, and the message box is not measured again on every streamed update.
 - A project that is on two computers shows one session list.
+- The message box no longer disappears while a message is being sent, progress shows on the Send button, and a new chat that goes out returns to the newest message.
+- The best match leads when you search skills.
+- Project pickers list every computer's projects in groups with readable paths, and keep 200 projects per computer.
+- Accounts and defaults shows the default provider, account and model first, offers only enabled providers, and asks for an account when a helper's account is unclear instead of using another sign-in.
+- Notification channels and other labelled checkboxes line up.
 - Removed the always-on "Up to date" tick from the chat header, which flickered while a turn ran.
 - Claude advisor calls with no answer say "No answer" instead of "Interrupted".
 - Add model in a group adds one model per pick and closes the picker.
