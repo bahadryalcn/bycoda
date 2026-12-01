@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   SideThreadsChangeParamsSchema,
   SideThreadsReadParamsSchema,
@@ -38,6 +38,8 @@ function setup(existing: SideThread[] = []) {
     fail: undefined as unknown,
     /** The change reached the Host, but its answer was lost. */
     loseAnswer: false,
+    /** Holds the answer to a change that the Host has already accepted. */
+    hold: undefined as Promise<void> | undefined,
   };
   const request = vi.fn(async (method: string, params: unknown): Promise<unknown> => {
     if (method === "sessions.sideThreads.read") {
@@ -74,6 +76,7 @@ function setup(existing: SideThread[] = []) {
       });
     if (change.action === "stop" && current)
       host.threads.set(change.threadId, { ...current, status: "ready", runId: undefined });
+    await host.hold;
     if (host.loseAnswer) throw new Error("The outcome is unknown.");
     return { status: "running" };
   });
@@ -101,6 +104,13 @@ function setup(existing: SideThread[] = []) {
   const requestIds = () =>
     host.changes.flatMap((change) => ("requestId" in change ? [change.requestId] : []));
   return { host, open, finish, budgetBlock, notify, requestIds };
+}
+
+/** Holds one step of a test until it is released. */
+function held() {
+  let release!: () => void;
+  const promise = new Promise<void>((resolve) => (release = resolve));
+  return { promise, release };
 }
 
 const failedThread = (): SideThread => ({
@@ -230,13 +240,130 @@ it("repeats a retry with an unknown result, and uses a new id once the thread ch
 
 it("stops a question that is still on its way by the run the Host gave it", async () => {
   const t = setup();
+  const reply = held();
+  t.host.hold = reply.promise;
   const chat = t.open();
   chat.ask(THREAD, MESSAGE, "Why?", {});
+  await vi.waitFor(() => expect(t.host.changes).toHaveLength(1));
   chat.stop(THREAD);
+  reply.release();
   await vi.waitFor(() =>
     expect(t.host.changes.at(-1)).toMatchObject({ action: "stop", runId: RUN }),
   );
   await shows(chat, "ready");
+});
+
+describe.each(["ask", "retry"] as const)("a question (%s) that has not left yet", (action) => {
+  const start = async () => {
+    const t = setup(action === "retry" ? [failedThread()] : []);
+    const budget = held();
+    t.budgetBlock.mockImplementation(async () => void (await budget.promise));
+    const chat = t.open();
+    if (action === "ask") chat.ask(THREAD, MESSAGE, "Why?", {});
+    else {
+      await shows(chat, "error");
+      chat.retry(THREAD);
+    }
+    await vi.waitFor(() => expect(t.budgetBlock).toHaveBeenCalledOnce());
+    return { ...t, chat, budget };
+  };
+
+  it("is not sent after Stop, and a later Retry sends it once", async () => {
+    const t = await start();
+    t.chat.stop(THREAD);
+    t.budget.release();
+    await shows(t.chat, "error");
+    expect(t.host.changes).toEqual([]);
+    expect(t.chat.getSnapshot()).toMatchObject([{ messages: [{ text: "Why?" }] }]);
+    expect(saved.size).toBe(action === "ask" ? 1 : 0);
+    expect(t.notify).not.toHaveBeenCalled();
+
+    t.chat.retry(THREAD);
+    await vi.waitFor(() => expect(t.host.changes).toMatchObject([{ action }]));
+  });
+
+  it("is not sent after Delete, but the Host still gets the delete", async () => {
+    const t = await start();
+    t.chat.delete(THREAD);
+    t.budget.release();
+    await vi.waitFor(() => expect(t.host.changes).toMatchObject([{ action: "delete" }]));
+    await vi.waitFor(() => expect(saved.size).toBe(0));
+    expect(t.host.changes).toHaveLength(1);
+    expect(t.chat.getSnapshot()).toEqual([]);
+  });
+
+  it("is not sent after its last pane closed, and its text stays", async () => {
+    const t = await start();
+    disconnects.splice(0).forEach((disconnect) => disconnect());
+    t.budget.release();
+    await shows(t.chat, "error");
+    expect(t.host.changes).toEqual([]);
+    expect(t.chat.getSnapshot()).toMatchObject([{ messages: [{ text: "Why?" }] }]);
+  });
+
+  it("is sent through the other pane when one of two panes closed", async () => {
+    const t = await start();
+    const request = vi.fn(async () => {
+      throw new Error("The outcome is unknown.");
+    });
+    const [closeFirst] = disconnects.splice(0);
+    disconnects.push(
+      t.chat.connect({
+        request: request as never,
+        budgetBlock: async () => undefined,
+        notify: vi.fn(),
+      }),
+    );
+    closeFirst!();
+    t.budget.release();
+    await vi.waitFor(() =>
+      expect(request).toHaveBeenCalledWith(
+        "sessions.sideThreads.change",
+        expect.objectContaining({ action }),
+      ),
+    );
+    expect(t.host.changes).toEqual([]);
+  });
+});
+
+it("does not send a stopped question that waits behind another one", async () => {
+  const t = setup();
+  const reply = held();
+  t.host.hold = reply.promise;
+  const chat = t.open();
+  chat.ask(THREAD, MESSAGE, "Why?", {});
+  await vi.waitFor(() => expect(t.host.changes).toHaveLength(1));
+  const waiting = uuid(11);
+  chat.ask(waiting, uuid(12), "How?", {});
+  chat.stop(waiting);
+  reply.release();
+  await vi.waitFor(() =>
+    expect(chat.getSnapshot().find(({ id }) => id === waiting)).toMatchObject({
+      status: "error",
+      messages: [{ text: "How?" }],
+    }),
+  );
+  // The accepted question keeps running.
+  expect(t.host.changes).toMatchObject([{ action: "ask", threadId: THREAD }]);
+  expect(t.host.threads.get(THREAD)?.status).toBe("running");
+});
+
+it("stops an earlier try with an unknown result when its resend is stopped", async () => {
+  const t = setup();
+  const chat = t.open();
+  t.host.loseAnswer = true;
+  chat.ask(THREAD, MESSAGE, "Why?", {});
+  await shows(chat, "error");
+  t.host.loseAnswer = false;
+  const budget = held();
+  t.budgetBlock.mockImplementation(async () => void (await budget.promise));
+  chat.retry(THREAD);
+  await vi.waitFor(() => expect(t.budgetBlock).toHaveBeenCalledTimes(2));
+  chat.stop(THREAD);
+  budget.release();
+  await vi.waitFor(() =>
+    expect(t.host.changes).toMatchObject([{ action: "ask" }, { action: "stop", runId: RUN }]),
+  );
 });
 
 it("tells the Host about a deleted question with an unknown result", async () => {

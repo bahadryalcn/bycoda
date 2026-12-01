@@ -32,16 +32,16 @@ import { assertNotCrewManaged } from "../crews/crew-managed-session";
 import { HostDomainAuthorizationError, HostDomainRefusalError } from "../domains/context";
 import { RevisionWaits } from "../storage/revisionWait";
 import type { HostStore } from "../store";
+import { SideRunGuard } from "./run-guard";
 import { sideQuestionRunInput } from "./run-input";
 import { acquireHostSlot, releaseHostSlot } from "./run-slots";
+import { PhoneSideQuestions } from "./side-question";
 import { SideThreadStore, type LiveSideThread, type StoredSideThread } from "./side-thread-store";
 
 /** Waiting for a free place and answering together. */
 export const SIDE_THREAD_DEADLINE_MS = 180_000;
 /** Streamed text wakes held reads at most this often. */
 const STREAM_WAKE_MS = 250;
-/** How soon a run notices that its chat was deleted. */
-const DELETED_CHECK_MS = 500;
 const ERROR_CHARS = 2_000;
 /** Activity kept with one answer. Past this, only the answer text is saved. */
 const ACTIVITY_CHARS = 150_000;
@@ -53,7 +53,8 @@ type Run = {
   /** The question being answered. */
   messageId: string;
   controller: AbortController;
-  timedOut: boolean;
+  /** Ends the guard's watch over this run. */
+  release: () => void;
   /** The provider and model the live blocks belong to, known when the provider starts. */
   source?: { harness: HarnessId; model: string };
   blocks: Block[];
@@ -101,6 +102,9 @@ export class SideThreads {
   declare private readonly run: typeof runHarnessTextPrompt;
   declare private readonly deadlineMs: number;
   private readonly threads: SideThreadStore;
+  private readonly guard: SideRunGuard;
+  /** Phone questions share the guard, so one close and one deletion rule cover both. */
+  readonly phone: PhoneSideQuestions;
   private readonly epoch = randomUUID();
   private revision = 0;
   /**
@@ -117,8 +121,6 @@ export class SideThreads {
   private wake: ReturnType<typeof setTimeout> | undefined;
   private readonly signal = new ChangeSignal();
   private readonly waits = new RevisionWaits(64, this.signal);
-  private readonly unsubscribe: () => void;
-  private deletedCheck: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
 
   constructor(
@@ -129,8 +131,8 @@ export class SideThreads {
     this.run = options.run ?? runHarnessTextPrompt;
     this.deadlineMs = options.deadlineMs ?? SIDE_THREAD_DEADLINE_MS;
     this.threads = new SideThreadStore(store);
-    // Every way to delete a chat ends in a commit, so no delete path can forget to stop its runs.
-    this.unsubscribe = store.subscribeChanges(() => this.scheduleDeletedCheck());
+    this.guard = new SideRunGuard(store);
+    this.phone = new PhoneSideQuestions(store, this.guard, { run: options.run });
   }
 
   async read(
@@ -187,7 +189,7 @@ export class SideThreads {
     try {
       result = await this.store.transaction(async () => {
         await authorize();
-        if (this.closed) throw refuse("This Host is stopping. Try again after it restarts.");
+        this.guard.assertOpen();
         await this.requireSession(sessionId);
         const row = await this.threads.get(sessionId, threadId);
         const current = row && this.settled(row);
@@ -223,7 +225,9 @@ export class SideThreads {
           await this.threads.put(sessionId, threadId, next);
           await this.store.saveWorkspaceReceipt(scope, change.requestId, digest, {});
           await authorize();
-          // Visible to a Stop or delete as soon as this transaction ends.
+          // Refuses if the Host began to stop during the checks above, which undoes this
+          // transaction. From here on, a shutdown, Stop or delete finds the run.
+          started.release = this.guard.add(sessionId, started.controller);
           this.runs.set(started.id, started);
           return { status: "running" };
         }
@@ -252,7 +256,10 @@ export class SideThreads {
         return { status: "ready" };
       }, "critical");
     } catch (error) {
-      if (started) this.runs.delete(started.id);
+      if (started) {
+        this.runs.delete(started.id);
+        started.release();
+      }
       throw error;
     }
     if (ended) this.runs.get(ended)?.controller.abort();
@@ -269,12 +276,11 @@ export class SideThreads {
   /** Stops every run. Their rows keep "running", which reads as interrupted after the restart. */
   async close(): Promise<void> {
     this.closed = true;
-    this.unsubscribe();
-    clearTimeout(this.deletedCheck);
+    // Before anything can free a place: no waiting question, also from a phone, starts now.
+    this.guard.close();
     clearTimeout(this.wake);
     this.signal.notify();
     const runs = [...this.runs.values()];
-    for (const run of runs) run.controller.abort();
     await Promise.allSettled(runs.map((run) => run.done));
   }
 
@@ -350,7 +356,7 @@ export class SideThreads {
       threadId,
       messageId,
       controller: new AbortController(),
-      timedOut: false,
+      release: () => undefined,
       blocks: [],
       received: 0,
       done: Promise.resolve(),
@@ -359,10 +365,11 @@ export class SideThreads {
 
   private async execute(run: Run, authorize: () => Promise<void>): Promise<void> {
     const { signal } = run.controller;
-    const deadline = setTimeout(() => {
-      run.timedOut = true;
-      run.controller.abort();
-    }, this.deadlineMs);
+    const deadline = setTimeout(
+      () =>
+        run.controller.abort(new BtwThreadError("timedOut", "The side question took too long.")),
+      this.deadlineMs,
+    );
     try {
       let outcome: { text: string } | { error: unknown };
       try {
@@ -374,21 +381,25 @@ export class SideThreads {
         }
       } catch (error) {
         outcome = {
-          error: run.timedOut
-            ? new BtwThreadError("timedOut", "The side question took too long.")
-            : error instanceof ReadOnlyUnsupportedError
+          error:
+            error instanceof ReadOnlyUnsupportedError
               ? new BtwThreadError("providerOutdated", error.message)
               : error,
         };
       }
-      // Stopped, deleted or shutting down: whatever ended this run already decided its result.
-      if (!signal.aborted || (run.timedOut && !this.closed)) await this.finish(run, outcome);
+      const reason: unknown = signal.reason;
+      if (!signal.aborted) await this.finish(run, outcome);
+      // Out of time or without its worktree. Anything else that ended this run (Stop, delete,
+      // shutdown) already decided its result.
+      else if (reason instanceof BtwThreadError && !this.closed)
+        await this.finish(run, { error: reason });
     } catch (error) {
       // The row still says "running". Without its run, it reads as interrupted.
       console.error("Side question result could not be saved:", error);
     } finally {
       clearTimeout(deadline);
       this.runs.delete(run.id);
+      run.release();
       this.bump(run.sessionId, run.threadId);
     }
   }
@@ -405,6 +416,10 @@ export class SideThreads {
     run.source = { harness: input.harness, model: input.model ?? session.model };
     await assertNotCrewManaged(this.store, run.sessionId);
     await authorize();
+    await this.guard.assertChat(run.sessionId, signal);
+    if ((await this.threads.get(run.sessionId, run.threadId))?.runId !== run.id)
+      throw new Error("The side question was cancelled.");
+    // Nothing may wait between this and the provider.
     signal.throwIfAborted();
     const answer = await this.run({
       ...input,
@@ -538,21 +553,5 @@ export class SideThreads {
     entry[change].set(threadId, entry.latest);
     this.revisions.set(sessionId, entry);
     this.signal.notify();
-  }
-
-  private scheduleDeletedCheck(): void {
-    if (this.closed || this.deletedCheck || !this.runs.size) return;
-    this.deletedCheck = setTimeout(() => {
-      this.deletedCheck = undefined;
-      void this.store.db
-        .outsideScope(() => this.stopDeleted())
-        .catch((error: unknown) => console.warn("Side question check failed:", error));
-    }, DELETED_CHECK_MS);
-    this.deletedCheck.unref?.();
-  }
-
-  private async stopDeleted(): Promise<void> {
-    for (const run of [...this.runs.values()])
-      if (!(await this.store.sessionAuthority(run.sessionId))) run.controller.abort();
   }
 }

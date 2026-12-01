@@ -30,6 +30,21 @@ describe("abortTextPromptRace", () => {
     },
   );
 
+  it("leaves no unhandled rejection when the abort comes before anything waits for it", async () => {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      const controller = new AbortController();
+      const race = abortTextPromptRace(controller.signal, () => undefined);
+      controller.abort();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(unhandled).not.toHaveBeenCalled();
+      await expect(race.promise).rejects.toEqual(btwTextCancelled());
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
+  });
+
   it("does not run cleanup after detaching", async () => {
     const controller = new AbortController();
     const cleanup = vi.fn();

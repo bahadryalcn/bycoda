@@ -286,6 +286,8 @@ export async function createLifecycleRuntime(
         }
         pending.push(result.finally(() => pendingDrainLabels.delete(name)));
       };
+      // First, so no side question starts or gets a place while the rest shuts down.
+      drain("sideThreads", () => dependencies.sideThreads.close());
       drain("nativeAuthorityBootstrap", () =>
         dependencies.controls?.nativeAuthorityBootstrap?.close(),
       );
@@ -314,7 +316,6 @@ export async function createLifecycleRuntime(
       });
       drain("retention", () => dependencies.managed.retention.stop());
       drain("queueDrainer", async () => await dependencies.queueDrainer.close());
-      drain("sideThreads", () => dependencies.sideThreads.close());
       drain("localVoice", () => dependencies.localVoice.close());
       drain("voiceRelays", () => dependencies.voiceRelays.close());
       drain("decisionModels", () => dependencies.decisionModels.close());

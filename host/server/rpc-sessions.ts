@@ -26,15 +26,13 @@ import { recordRemoteActivity } from "./remote-activity-record";
 import { clientMessageCommand } from "../sessions/client-message-id";
 import { clientMessageQueue } from "../sessions/client-message-queue";
 import { readLinkedWorkItem } from "../sessions/linked-work-item";
-import { SIDE_CHAT_RPC } from "../../src/shared/model/host-contracts/side-chat";
 import { SubagentMessageParamsSchema } from "../../src/shared/model/host-contracts/subagent-message";
 import { sendSubagentMessage } from "../sessions/subagent-message";
 import {
   inlineVisualIds,
   retireDeletedSessionVisuals,
 } from "../conversation/inline-visual-retention";
-import { askSideQuestion } from "../side-chat/side-question";
-import { changeSideThreads, readSideThreads } from "../side-chat/rpc";
+import { askPhoneSideQuestion, changeSideThreads, readSideThreads } from "../side-chat/rpc";
 import { sessionApprovalGrantsRpc } from "../approvals/session-approval-grants-rpc";
 export async function handleSessionsRpc(
   dependencies: Pick<
@@ -84,14 +82,10 @@ export async function handleSessionsRpc(
       );
       break;
     case "sessions.sideQuestion":
-      await assertDomainAuthority(request.domainContext);
-      request.result = await askSideQuestion(
-        SIDE_CHAT_RPC["sessions.sideQuestion"].params.parse(request.params),
-        {
-          session: (id) => dependencies.engine.store.session(id),
-          authorize: () => assertDomainAuthority(request.domainContext),
-        },
-        request.domainContext.signal,
+      request.result = await askPhoneSideQuestion(
+        dependencies.sideThreads,
+        request.params,
+        request.domainContext,
       );
       break;
     case "sessions.subagentMessage":

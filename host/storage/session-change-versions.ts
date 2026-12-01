@@ -14,6 +14,7 @@ export class SessionChangeVersions {
   private readonly pendingSessions = new Map<string, number>();
   private readonly listed = new Map<string, { key: string; at: number }>();
   private readonly steps = new Map<string, number>();
+  private readonly retiredListeners = new Set<(sessionId: string) => void>();
 
   /** Moves only for changes inside a project that no single session explains. */
   scope(projectId: string, active: boolean): number {
@@ -83,5 +84,13 @@ export class SessionChangeVersions {
     this.sessions.delete(sessionId);
     this.listed.delete(sessionId);
     this.steps.delete(sessionId);
+    for (const listener of this.retiredListeners) listener(sessionId);
+  }
+  /** Called synchronously, in the step that sees a session's deletion commit. */
+  subscribeRetired(listener: (sessionId: string) => void): () => void {
+    this.retiredListeners.add(listener);
+    return () => {
+      this.retiredListeners.delete(listener);
+    };
   }
 }

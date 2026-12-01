@@ -13,6 +13,12 @@ import type { Block } from "../../sessions";
 import { classifyCommandFailure } from "./remoteCommandRetry";
 
 type Ask = Extract<SideThreadsChange, { action: "ask" }>;
+type Retry = Extract<SideThreadsChange, { action: "retry" }>;
+
+/** It never left this device, so its request id, also one with an unknown result, stays valid. */
+class NotSentError extends Error {
+  readonly delivery = "not-sent";
+}
 
 /** A question the Host has not shown yet: on its way, or failed with its reason. */
 type UnsentQuestion = { request: Ask; createdAt: number; error?: string };
@@ -183,15 +189,11 @@ export class SideQuestions {
     const requestId = known?.requestId ?? newRequestId();
     this.retries.set(threadId, { requestId, sending: true, updatedAt });
     this.publish();
-    void this.inOrder(async (ports) => {
-      const blocked = await ports.budgetBlock();
-      if (blocked) throw Object.assign(new Error(blocked), { delivery: "not-sent" });
-      await this.change(ports, {
-        action: "retry",
-        sessionId: this.sessionId,
-        threadId,
-        requestId,
-      });
+    void this.sendInOrder({
+      action: "retry",
+      sessionId: this.sessionId,
+      threadId,
+      requestId,
     }).then(
       async () => {
         await this.read();
@@ -200,17 +202,25 @@ export class SideQuestions {
         this.publish();
         this.follow();
       },
-      (error: unknown) => {
-        if (classifyCommandFailure(error) === "uncertain")
+      async (error: unknown) => {
+        const notSent = error instanceof NotSentError;
+        // An earlier try with an unknown result may be running. Stop that one.
+        if (notSent && this.stops.has(threadId)) await this.read();
+        if (notSent || classifyCommandFailure(error) === "uncertain")
           this.retries.set(threadId, { requestId, sending: false, updatedAt });
         else this.retries.delete(threadId);
         this.stops.delete(threadId);
-        this.failed(error);
+        // The owner ended it, so there is nothing to report. The failed question is still there.
+        if (notSent) this.publish();
+        else this.failed(error);
       },
     );
   }
 
-  /** A question that is still on its way is stopped as soon as the Host shows its run. */
+  /**
+   * A question that has not left yet is not sent, and its text stays. One that has left is
+   * stopped as soon as the Host shows its run.
+   */
   stop(threadId: string): void {
     this.stops.add(threadId);
     this.sendStops();
@@ -265,21 +275,20 @@ export class SideQuestions {
     this.sending.add(threadId);
     this.save();
     this.publish();
-    void this.inOrder(async (ports) => {
-      const blocked = await ports.budgetBlock();
-      if (blocked) throw Object.assign(new Error(blocked), { delivery: "not-sent" });
-      return this.change(ports, entry.request);
-    })
+    void this.sendInOrder(entry.request)
       .then(
         async () => {
           // Kept until the Host's own copy has arrived, so the question never disappears.
           if (!(await this.read())) return;
           if (this.unsent.get(threadId) === entry) this.unsent.delete(threadId);
         },
-        (error: unknown) => {
+        async (error: unknown) => {
+          const notSent = error instanceof NotSentError;
+          // An earlier try with an unknown result may be running. Stop that one.
+          if (notSent && this.stops.has(threadId)) await this.read();
           entry.error = errorText(error);
-          // A request that surely did not run gets a new id. Any other is repeated as it is.
-          if (classifyCommandFailure(error) !== "uncertain")
+          // A refused request gets a new id. An unsent or unknown one is repeated as it is.
+          if (!notSent && classifyCommandFailure(error) !== "uncertain")
             entry.request = { ...entry.request, requestId: newRequestId() };
           this.stops.delete(threadId);
         },
@@ -326,13 +335,24 @@ export class SideQuestions {
     return ports.request<SideThreadsChangeResult>("sessions.sideThreads.change", change);
   }
 
+  /** Every question and retry, the only changes that can cost money, leaves here. */
+  private sendInOrder(request: Ask | Retry): Promise<SideThreadsChangeResult> {
+    return this.inOrder(async (first) => {
+      const blocked = await first.budgetBlock();
+      if (blocked) throw Object.assign(new Error(blocked), { delivery: "not-sent" });
+      // It waited for its turn and the budgets. Nothing may wait between this and the request.
+      const { ports } = this;
+      const { threadId } = request;
+      if (!ports || this.stops.has(threadId) || this.deleted.has(threadId))
+        throw new NotSentError(t("This side question was not sent."));
+      return this.change(ports, request);
+    });
+  }
+
   /** Changes reach the Host one at a time, in the order the owner made them. */
   private inOrder<T>(run: (ports: SideQuestionPorts) => Promise<T>): Promise<T> {
     const next = this.changes.then(() => {
-      if (!this.ports)
-        throw Object.assign(new Error(t("This machine is not connected.")), {
-          delivery: "not-sent",
-        });
+      if (!this.ports) throw new NotSentError(t("This machine is not connected."));
       return run(this.ports);
     });
     this.changes = next.catch(() => undefined);
