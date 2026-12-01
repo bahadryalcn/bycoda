@@ -8,6 +8,8 @@ import {
   attachPastedImages,
   missingImagesNotice,
   pastedImageText,
+  readLongPaste,
+  settlePastedImages,
   type PastedImageText,
 } from "./pastedImages";
 import type { Attachment } from "./session";
@@ -41,13 +43,14 @@ function names(result: PastedImageText | null) {
 /** Attach to `existing` and put the tokens in, the way a draft does. */
 async function attach(result: PastedImageText, existing: Attachment[] = [], text = result.text) {
   const capacity = beginAttachmentRead(() => existing, new Set());
-  const read = await attachPastedImages(result.images, () => text, capacity);
+  const read = await attachPastedImages(result, () => text, capacity);
   const attachments = mergeAttachments(existing, read.files);
+  const placed = read.place(text, 0, attachments);
   return {
     ...read,
+    ...settlePastedImages(result, placed.text, placed.caret),
     attachments,
     tokens: attachmentDraftTokens(attachments),
-    text: read.place(text, 0, attachments).text,
     limit: capacity.notice(),
   };
 }
@@ -133,7 +136,21 @@ it("never opens an address, and keeps one that still means something", () => {
     "[Image not attached: file](file:///shop/file.png)",
     "[Image not attached: app]",
   ]);
-  expect(names(result)).toEqual([undefined, undefined, undefined, undefined, undefined]);
+  // The two HTML images are not in the Markdown, so they are marked and named as well.
+  expect(result.images.map(({ name }) => name)).toEqual([
+    "web",
+    "drive",
+    "file",
+    "app",
+    "ref",
+    "a.png",
+    "b.png",
+  ]);
+  expect(names(result)!.every((name) => name === undefined)).toBe(true);
+  expect(result.text.split("\n").slice(-2)).toEqual([
+    "[Image not attached: a.png]",
+    "[Image not attached: b.png]",
+  ]);
   expect(fetch).not.toHaveBeenCalled();
   expect(invoke).not.toHaveBeenCalled();
 });
@@ -262,42 +279,59 @@ it("does not attach an image whose marker was deleted, and keeps the caret in pl
   ])!;
   const text = `${result.images[1].marker} tail`;
   const capacity = beginAttachmentRead(() => [], new Set());
-  const read = await attachPastedImages(result.images, () => text, capacity);
+  const read = await attachPastedImages(result, () => text, capacity);
   expect(read.files.map(({ name }) => name)).toEqual(["b.png"]);
-  expect(read.notice).toBeNull();
   const placed = read.place(text, text.length - 2, read.files);
   expect(placed.text.slice(placed.caret)).toBe("il");
+  expect(settlePastedImages(result, placed.text, placed.caret).notice).toBeNull();
 });
 
 it("saves text too long for a message as a file, attaches its images and lists the missing ones", async () => {
   const prose = "a".repeat(260_000);
   const plain = `![gone.png](app://1) ${prose} ![here.png](app://2)`;
   const result = paste(plain, "", [png("here.png")], { value: "See", start: 3, end: 3 })!;
-  expect(result.text).toBe(" [Text not attached: Pasted text.txt]\n[Image not attached: here.png]");
-  const text = result.images[0];
-  expect(text.file?.name).toBe("Pasted text.txt");
-  expect(await text.file!.text()).toBe(`[Image not attached: gone.png] ${prose} [Image: here.png]`);
-  const done = await attach(result);
+  expect(result.text).toBe(" [Text not attached: Pasted text.txt]");
+  const done = await attach(result, [], `See${result.text}`);
+  expect(result.longText!.result!.content).toBe(
+    `[Image not attached: gone.png] ${prose} [Image: here.png]`,
+  );
   expect(done.attachments.map(({ name }) => name)).toEqual(["Pasted text.txt", "here.png"]);
-  expect(done.text).toBe(` ${done.tokens[0]}\n${done.tokens[1]}`);
+  expect(done.text).toBe(`See ${done.tokens[0]}\n${done.tokens[1]}`);
   expect(done.failed).toBe(false);
   expect(done.notice).toContain("gone.png");
   expect(done.notice).not.toContain("here.png");
   expect(done.notice).not.toContain("Pasted text.txt");
 });
 
-it("keeps long text in the draft when files cannot be attached, and marks a failed save", async () => {
+it("puts long text back when its file cannot be saved, and keeps it when files are refused", async () => {
   const plain = `![gone.png](app://1) ${"a".repeat(260_000)}`;
-  expect(paste(plain, "", [], EMPTY, false)?.text).toBe(
-    plain.replace("![gone.png](app://1)", "[Image not attached: gone.png]"),
-  );
+  const marked = plain.replace("![gone.png](app://1)", "[Image not attached: gone.png]");
+  const refused = paste(plain, "", [], EMPTY, false)!;
+  expect(refused.text).toBe(plain);
+  const kept = await attach(refused);
+  expect(kept.attachments).toEqual([]);
+  expect(kept.text).toBe(marked);
+  expect(kept.notice).toContain("These images were not attached: gone.png.");
+  expect(kept.notice).not.toContain("could not be saved");
+
   vi.mocked(invoke).mockRejectedValue(new Error("disk full"));
-  const done = await attach(paste(plain)!);
-  expect(done.text).toBe("[Text not attached: Pasted text.txt]");
+  const result = paste(plain)!;
+  const done = await attach(result);
+  expect(done.text).toBe(marked);
   expect(done.failed).toBe(true);
-  expect(done.notice).toContain("Could not save attachment Pasted text.txt.");
+  expect(done.notice).toContain("so it stays in the message.");
   expect(done.notice).toContain("These images were not attached: gone.png.");
   expect(done.notice).toContain("disk full");
+  // A second call must not put the text in twice.
+  expect(settlePastedImages(result, done.text, 0).text).toBe(done.text);
+});
+
+it("puts long text back when nothing was read, but not when the owner deleted its marker", () => {
+  const plain = `![gone.png](app://1) ${"a".repeat(260_000)}`;
+  const unread = paste(plain)!;
+  expect(settlePastedImages(unread, `See ${unread.text}`, 0).text).toBe(`See ${plain}`);
+  const deleted = paste(plain)!;
+  expect(settlePastedImages(deleted, "See", 0)).toMatchObject({ text: "See", notice: null });
 });
 
 it("gives the last free attachment place to the long text", async () => {
@@ -316,8 +350,9 @@ it("gives the last free attachment place to the long text", async () => {
   expect(done.notice).toContain("a.png");
 });
 
-it("still finds images, but not those in code, in text too large to parse at once", async () => {
+it("still finds images, but not those in code, in text too large to read at once", async () => {
   const line = `${"Shop notes. ".repeat(100)}\n`;
+  const draft = { value: "```md\n\n```\n\n", start: 12, end: 12 };
   const result = paste(
     [
       line.repeat(1_800),
@@ -330,14 +365,141 @@ it("still finds images, but not those in code, in text too large to parse at onc
       "",
       "[shop]: https://shop.example/ref.png",
     ].join("\n"),
+    "",
+    [],
+    draft,
   )!;
-  expect(result.images.map(({ name }) => name)).toEqual([
-    "Pasted text.txt",
-    "one.png",
-    "nested.png",
-    "ref.png",
-  ]);
-  const content = await result.images[0].file!.text();
+  await readLongPaste(result);
+  expect(result.images.map(({ name }) => name)).toEqual(["one.png", "ref.png"]);
+  const { content } = result.longText!.result!;
   expect(content).toContain("[Image not attached: one.png] and `![inline](app://2)`");
   expect(content).toContain("![fenced](app://3)");
+  expect(content).toContain("    - ![nested.png](app://4)");
+});
+
+it("returns at once for a long line of brackets and reads it without long pauses", async () => {
+  const result = paste(`![a.png](app://1) ${"[1,2],".repeat(40_000)}`)!;
+  expect(result.text.startsWith("[Image not attached: a.png] [1,2],")).toBe(true);
+  const long = paste(`![a.png](app://1) ${"[1,2],".repeat(350_000)}`)!;
+  expect(long.text).toBe("[Text not attached: Pasted text.txt]");
+  await readLongPaste(long);
+  expect(long.images.map(({ name }) => name)).toEqual(["a.png"]);
+  expect(long.longText!.result!.content).toContain("[Image not attached: a.png] [1,2],");
+});
+
+it("does not parse deeply nested HTML, and still marks and names its image", async () => {
+  const parse = vi.spyOn(DOMParser.prototype, "parseFromString");
+  const html = `${"<b><i>".repeat(6_000)}<img alt="deep > one" src="https://shop.example/a.png">`;
+  const result = paste("Shop", html)!;
+  // The text is in the draft from the start. Its marker is added after the read.
+  expect(result.text).toBe("Shop");
+  expect(parse).not.toHaveBeenCalled();
+  const done = await attach(result);
+  for (const [source] of parse.mock.calls) expect(String(source)).not.toContain("<b>");
+  expect(done.text).toBe("Shop\n[Image not attached: deep one]");
+  expect(done.notice).toContain("deep one");
+});
+
+it("marks a large paste where it landed, or only names its images if the owner changed it", async () => {
+  const html = `${"<b><i>".repeat(6_000)}<img alt="deep" src="a.png">`;
+  const draft = { value: "Shop and ", start: 9, end: 9 };
+  const placed = await attach(paste("Shop", html, [], draft)!, [], "Shop and Shop");
+  expect(placed.text).toBe("Shop and Shop\n[Image not attached: deep]");
+  const changed = await attach(paste("Shop", html, [], draft)!, [], "Shop and the Sh");
+  expect(changed.text).toBe("Shop and the Sh");
+  expect(changed.notice).toContain("deep");
+});
+
+it("still saves long text as a file when its large HTML has no visible image", async () => {
+  const plain = "Shop notes. ".repeat(1_000);
+  const html = `${"<b><i>".repeat(6_000)}<img width="1" src="https://shop.example/p.gif">`;
+  const done = await attach(paste(plain, html)!);
+  expect(done.attachments.map(({ name }) => name)).toEqual(["Pasted text.txt"]);
+  expect(done.text).toBe(done.tokens[0]);
+  expect(done.notice).toBeNull();
+});
+
+it("does not move later images when one image has no match in the plain text", () => {
+  const prose = "The shop opens at nine, closes at six and sends every order on the same day.";
+  const result = paste(
+    `1. Open the shop\n2. Pick a size\n3. Pay now\n4. Wait for it\n\n${prose}`,
+    `<ol><li>Open the shop</li><li>Pick a size <img alt="size" src="${PNG}"></li><li>Pay now</li><li>Wait for it</li></ol><p>${prose} <img alt="map" src="${GIF}"></p>`,
+  )!;
+  expect(result.text).toBe(
+    `1. Open the shop\n2. Pick a size [Image not attached: size]\n3. Pay now\n4. Wait for it\n\n${prose}\n[Image not attached: map]`,
+  );
+  // Nothing around the first image is in the text, so it goes where the next one is.
+  const unmatched = paste(
+    "7 8 9 Alpha Beta Gamma Delta Epsilon end",
+    '<p>x</p><img alt="a" src="a.png"><p>Alpha Beta Gamma Delta Epsilon</p><img alt="b" src="b.png"><p>end</p>',
+  )!;
+  expect(unmatched.text.indexOf("not attached: a]")).toBeLessThan(
+    unmatched.text.indexOf("not attached: b]"),
+  );
+  expect(unmatched.text.endsWith("[Image not attached: b] end")).toBe(true);
+});
+
+it("skips emoji images, but not pictures or images without a description", () => {
+  const image = (alt: string, more = "") =>
+    `<p>Hello <img alt="${alt}" ${more} src="https://shop.example/e.png"></p>`;
+  for (const emoji of ["🎉", "👩‍💻", "👍🏽", "🇹🇷", "1️⃣", "❤️", "🎉 🎉"]) {
+    expect(paste(`Hello ${emoji}`, image(emoji))).toBeNull();
+    // Long text with only emoji images still becomes a file.
+    expect(paste(`Hello ${emoji} ${"Shop notes. ".repeat(1_000)}`, image(emoji))).toBeNull();
+  }
+  for (const real of ["", "12", "©", "🎉 party"])
+    expect(paste("Hello", image(real))?.images).toHaveLength(1);
+  expect(paste("Hello", image("🎉", 'width="640"'))?.images).toHaveLength(1);
+  // The emoji is part of the text, so the next image keeps its place.
+  expect(
+    paste(
+      "Hi 🎉 all done",
+      '<p>Hi <img alt="🎉" src="e.png"> all <img alt="a" src="a.png">done</p>',
+    )?.text,
+  ).toBe("Hi 🎉 all [Image not attached: a] done");
+});
+
+it("treats only lines of file addresses as copied files", () => {
+  expect(paste("File: report.md ![a](app://a)")?.text).toBe(
+    "File: report.md [Image not attached: a]",
+  );
+  expect(paste("File: report.md", "", [png("image.png")])?.text).toBe(
+    "File: report.md\n[Image not attached: image.png]",
+  );
+  expect(paste("file:///shop/a.png\nfile:///shop/b.png", "", [png("a.png")])).toBeNull();
+  expect(paste("file:///shop/a.png\n![a](app://a)")?.images).toHaveLength(1);
+});
+
+it("names HTML images that the Markdown does not show and never swaps two images", () => {
+  const web = (name: string) => `<img alt="${name}" src="https://shop.example/${name}.png">`;
+  // Different counts, and no bytes.
+  expect(
+    paste("![one](app://1) ![two](app://2)", web("one") + web("two") + web("three"))?.images.map(
+      ({ name }) => name,
+    ),
+  ).toEqual(["one", "two", "three"]);
+  expect(
+    paste(
+      "![one](https://shop.example/one.png) ![x](app://x) ![y](app://y)",
+      web("one"),
+    )?.images.map(({ name }) => name),
+  ).toEqual(["one", "x", "y"]);
+  // Equal counts, but another image.
+  const other = paste("![one](app://1)", `<img alt="two" src="${PNG}">`)!;
+  expect(other.text).toBe("[Image not attached: one]\n[Image not attached: two]");
+  expect(names(other)).toEqual([undefined, "two.png"]);
+  expect(names(paste("![one](app://1)", `<img alt="one" src="${PNG}">`))).toEqual(["one.png"]);
+});
+
+it("adds many images quickly and shortens only the notice", () => {
+  const count = 5_000;
+  const plain = Array.from({ length: count }, (_, index) => `![](${index})`).join("");
+  const started = performance.now();
+  const result = paste(plain)!;
+  expect(performance.now() - started).toBeLessThan(2_000);
+  expect(result.images).toHaveLength(count);
+  expect(result.text).toContain("[Image not attached: 4999](4999)");
+  const notice = missingImagesNotice(result.images.map(({ name }) => name))!;
+  expect(notice).toContain("4000");
+  expect(notice.length).toBeLessThan(10_000);
 });

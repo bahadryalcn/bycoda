@@ -19,6 +19,7 @@ let api: ReturnType<typeof useQuickAttachments>;
 let root: Root;
 let container: HTMLDivElement;
 let supported = true;
+let owner: Parameters<typeof useQuickAttachments>[3];
 let nativeEvent: (event: {
   payload: { type: string; paths?: string[]; position?: { x: number; y: number } };
 }) => void;
@@ -28,7 +29,7 @@ const onError = vi.fn();
 /** What a file manager would have put on the native clipboard. */
 let clipboardPaths: string[];
 function Harness() {
-  api = useQuickAttachments(supported, onError, undefined, undefined, { current: frame });
+  api = useQuickAttachments(supported, onError, undefined, owner, { current: frame });
   return null;
 }
 beforeEach(() => {
@@ -36,6 +37,7 @@ beforeEach(() => {
   vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview");
   vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
   supported = true;
+  owner = undefined;
   clipboardPaths = [];
   vi.mocked(pickFiles).mockResolvedValue(["/tmp/image.png"]);
   vi.mocked(invoke).mockImplementation(async (cmd, args) => {
@@ -213,6 +215,130 @@ it("saves text too long for a message as a file and still names its missing imag
   expect(api.files).toMatchObject([{ name: "Pasted text.txt" }]);
   expect(field.value).not.toContain("not attached");
   expect(onError).toHaveBeenLastCalledWith({ title: expect.stringContaining("one.png") });
+});
+
+/** A window owner that keeps a job's finished steps, so the job can be run again. */
+function fakeOwner() {
+  let draft = { attachments: [], prompt: "", choice: { harness: "codex" } };
+  const stages = new Map<string, unknown>();
+  const accepted = {
+    apply: (operation: () => unknown) => operation(),
+    async stage(key: string, operation: () => Promise<unknown>) {
+      if (!stages.has(key)) stages.set(key, await operation());
+      return stages.get(key);
+    },
+  };
+  const fake = {
+    launching: false,
+    attachmentPending: 0,
+    queue: { tail: Promise.resolve(), pending: 0, screenshot: false },
+    draft: () => draft,
+    update: (change: (current: typeof draft) => typeof draft) => (draft = change(draft)),
+    canMutate: () => true,
+    touch: () => {},
+    retry: async () => {},
+    prepare: (operation: (value: typeof accepted) => Promise<void>) => {
+      fake.retry = () => operation(accepted);
+      return operation(accepted);
+    },
+  };
+  return fake;
+}
+
+it("names the image and keeps the error when the provider changes after the read", async () => {
+  const fake = fakeOwner();
+  owner = fake as never;
+  act(() => root.unmount());
+  root = createRoot(container);
+  act(() => root.render(createElement(Harness)));
+  const field = document.createElement("textarea");
+  container.append(field);
+  const write = Promise.withResolvers<string>();
+  vi.mocked(invoke).mockImplementation(() => write.promise);
+  await act(async () => {
+    api.onPaste({
+      target: field,
+      clipboardData: {
+        files: [new File(["test"], "two.png", { type: "image/png" })],
+        items: [],
+        getData: (type: string) => (type === "text/plain" ? "See ![two.png](app://2)" : ""),
+      },
+      preventDefault: vi.fn(),
+    } as never);
+    fake.launching = true;
+    write.resolve("/tmp/two.png");
+    await vi.waitFor(() =>
+      expect(onError).toHaveBeenLastCalledWith({
+        title: expect.stringMatching(/The provider changed.*not attached: two\.png\./),
+      }),
+    );
+  });
+  expect(field.value).toBe("See [Image not attached: two.png]");
+  expect(fake.draft().attachments).toEqual([]);
+});
+
+it.each([
+  ["with images", `![one.png](app://1) ${"Shop notes. ".repeat(22_000)}`],
+  ["without images", "Shop notes. ".repeat(900)],
+])("keeps long text %s once when its file fails, even after a retry", async (_case, text) => {
+  const fake = fakeOwner();
+  owner = fake as never;
+  act(() => root.unmount());
+  root = createRoot(container);
+  act(() => root.render(createElement(Harness)));
+  const field = document.createElement("textarea");
+  container.append(field);
+  const write = Promise.withResolvers<string>();
+  vi.mocked(invoke).mockImplementation(() => write.promise);
+  await act(async () => {
+    api.onPaste({
+      target: field,
+      clipboardData: {
+        files: [],
+        items: [],
+        getData: (type: string) => (type === "text/plain" ? text : ""),
+      },
+      preventDefault: vi.fn(),
+    } as never);
+    fake.launching = true;
+    write.resolve("/tmp/Pasted text.txt");
+    await vi.waitFor(() =>
+      expect(onError).toHaveBeenLastCalledWith({
+        title: expect.stringMatching(/The provider changed.*stays in the message\./),
+      }),
+    );
+  });
+  const kept = field.value;
+  expect(kept).toBe(text.replace("![one.png](app://1)", "[Image not attached: one.png]"));
+  fake.launching = false;
+  await act(() => fake.retry());
+  expect(field.value).toBe(kept);
+  expect(fake.draft().attachments).toEqual([]);
+});
+
+it("keeps long text in the prompt when saving its file fails", async () => {
+  vi.mocked(invoke).mockRejectedValue(new Error("Disk full"));
+  const field = document.createElement("textarea");
+  container.append(field);
+  field.value = "See ";
+  field.setSelectionRange(4, 4);
+  const text = "Shop notes. ".repeat(900);
+  await act(async () => {
+    api.onPaste({
+      target: field,
+      clipboardData: {
+        files: [],
+        items: [],
+        getData: (type: string) => (type === "text/plain" ? text : ""),
+      },
+      preventDefault: vi.fn(),
+    } as never);
+    await vi.waitFor(() => expect(field.value).toBe(`See ${text}`));
+  });
+  expect(onError).toHaveBeenLastCalledWith({
+    title: expect.stringContaining("so it stays in the message."),
+    message: expect.stringContaining("Disk full"),
+  });
 });
 
 it("attaches a copied file instead of leaving its URI in the prompt", async () => {

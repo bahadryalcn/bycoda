@@ -115,7 +115,7 @@ Backspace after a reference or Delete before it removes the whole reference.
 
 ## Pasted text
 
-When you paste 8,000 or more characters into a desktop chat that supports attachments, Bycoda prepares a UTF-8 file and shows a **Pasted text** card in the draft. Open the card to read the text, remove it from the draft, or use **Download** on the sent card to save a copy. A save failure shows an error and leaves the draft as it was before pasting.
+When you paste 8,000 or more characters into a desktop chat that supports attachments, Bycoda prepares a UTF-8 file and shows a **Pasted text** card in the draft. Open the card to read the text, remove it from the draft, or use **Download** on the sent card to save a copy. If the file can't be saved, the text stays in the message and a notice says why.
 
 Text with images stays in the message box instead of becoming a file. Bycoda attaches the images that are in the clipboard and puts them where they belong in the text. If an image is not in the clipboard, or cannot be attached, its place shows **Image not attached** with its name, and a notice lists all the missing images. Bycoda never opens links or file paths from pasted text. T3 Code copies only links to the images in a message, so attach those images yourself. Image links inside code stay as text. Text too long for one message (over 250,000 characters) becomes a file when files can be attached. Its images are attached next to it, and the notice still lists the missing ones. In a free-text answer to a question, the text always stays in the answer, and each attached image's place shows its file name.
 

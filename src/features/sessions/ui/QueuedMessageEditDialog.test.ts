@@ -387,9 +387,46 @@ describe("QueuedMessageEditDialog", () => {
       },
     });
     await act(async () => field.dispatchEvent(event));
-    expect(document.body.textContent).toContain("These images were not attached: one.png.");
+    await act(async () =>
+      vi.waitFor(() =>
+        expect(document.body.textContent).toContain("These images were not attached: one.png."),
+      ),
+    );
     await act(async () => button("Save").click());
     expect(onSave).toHaveBeenCalledWith(`See ${attachmentTokens([file])[0]}`, [file]);
+  });
+
+  it.each([
+    ["with images", `![one.png](app://1) ${"Shop notes. ".repeat(22_000)}`],
+    ["without images", "Shop notes. ".repeat(900)],
+  ])("keeps long text %s in the message when its file cannot be saved", async (_case, text) => {
+    vi.spyOn(attachmentApi, "attachmentsFromFiles").mockRejectedValue(new Error("disk full"));
+    const { field, button, onSave } = await open({
+      message: { id: "long-failed", text: "See end", attachments: [] },
+    });
+    field.setSelectionRange(4, 4);
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        getData: (type: string) => (type === "text/plain" ? text : ""),
+        files: [],
+        items: [],
+      },
+    });
+    await act(async () => field.dispatchEvent(event));
+    await act(async () =>
+      vi.waitFor(() => expect(document.body.textContent).toContain("so it stays in the message.")),
+    );
+    expect(document.body.textContent).toContain("disk full");
+    if (text.startsWith("!")) expect(document.body.textContent).toContain("one.png");
+    expect(field.value.startsWith("See ")).toBe(true);
+    expect(field.value).toContain("Shop notes. ".repeat(900));
+    expect(field.value).not.toContain("Text not attached");
+    await act(async () => button("Save").click());
+    expect(onSave).toHaveBeenCalledWith(
+      expect.stringContaining("Shop notes. ".repeat(900).trim()),
+      [],
+    );
   });
 
   it("replaces a long plain paste with a saved text attachment", async () => {

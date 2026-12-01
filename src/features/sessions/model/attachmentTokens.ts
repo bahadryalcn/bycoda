@@ -1,9 +1,12 @@
 import type { Attachment } from "./session";
 import { formatAttachmentSize } from "./attachmentPresentation";
+import { runNow, scanMarkdown } from "./markdownScan";
 import { parser, GFM, Subscript, Superscript, Emoji } from "@lezer/markdown";
 
 // Match the editor's Markdown dialect without loading the editor and its DOM runtime.
 const markdownParser = parser.configure([GFM, Subscript, Superscript, Emoji]);
+/** The parser's time can grow with the square of the text's length, so longer text is scanned. */
+const MAX_PARSED_CHARS = 5_000;
 
 /**
  * Inline references to a message's attachments: `[Image 1 · 54 KB]`, `[File 2 · 5 KB]`,
@@ -194,10 +197,17 @@ function outsideMarkdownCode(
   // Markdown code must start with a backtick, a tilde fence or four columns of indentation.
   // Anything after the final candidate cannot open a code region around an earlier token.
   if (!knownCode && !/[`~\t\r]| {4}/.test(text.slice(0, last.start))) return matches;
-  const code = knownCode ?? codeRanges(text);
-  return code.length
-    ? matches.filter((match) => !code.some(([from, to]) => match.start >= from && match.start < to))
-    : matches;
+  if (knownCode)
+    return matches.filter(
+      (match) => !knownCode.some(([from, to]) => match.start >= from && match.start < to),
+    );
+  // Both are in text order, so each range is passed once.
+  const code = codeRanges(text);
+  let next = 0;
+  return matches.filter(({ start }) => {
+    while (next < code.length && code[next][1] <= start) next++;
+    return next === code.length || start < code[next][0];
+  });
 }
 
 /** Named references without an owning attachment can still show their filename in the draft. */
@@ -219,6 +229,7 @@ export function splitNamedAttachmentReferences(
 }
 
 function codeRanges(text: string): [number, number][] {
+  if (text.length > MAX_PARSED_CHARS) return runNow(scanMarkdown(text)).code;
   const ranges: [number, number][] = [];
   markdownParser.parse(text).iterate({
     enter(node) {

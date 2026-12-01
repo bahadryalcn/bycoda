@@ -15,7 +15,6 @@ import {
   type AttachedPastedImages,
   attachmentsFromFiles,
   attachmentsFromPaths,
-  attachmentDraftTokens,
   beginAttachmentRead,
   type AttachmentReadCapacity,
   capturePastedTextAttachment,
@@ -23,13 +22,14 @@ import {
   MAX_ATTACHMENTS,
   MAX_EMBED_BYTES,
   mergeAttachments,
-  missingImagesNotice,
   pastedImageText,
+  pasteNeedsRead,
   type PastedImageText,
   pickAttachments,
+  placePastedText,
   retainAttachmentPickerSelection,
-  insertPastedTextReference,
   revokeAttachment,
+  settlePastedImages,
 } from "../../sessions/public/attachments";
 import {
   attachmentDropVerdict,
@@ -94,7 +94,7 @@ function localPreparation(): QuickPreparation {
 
 export function useQuickAttachments(
   supported: boolean,
-  onError: (notice: QuickNotice | null) => void,
+  showError: (notice: QuickNotice | null) => void,
   onAdded?: (added: Attachment[], previous: Attachment[]) => void,
   owner?: QuickComposerOwner,
   /** The element that receives drops; it carries the shared drop mark. */
@@ -107,6 +107,12 @@ export function useQuickAttachments(
     owner?.queue ?? { tail: Promise.resolve(), pending: 0, screenshot: false },
   );
   const alive = useRef(true);
+  // What the last read said, so a paste can add to it instead of replacing it.
+  const said = useRef<QuickNotice | null>(null);
+  const onError = useStableCallback((notice: QuickNotice | null) => {
+    said.current = notice;
+    showError(notice);
+  });
   const nativeDropAt = useRef(0);
   const { show: showFeedback, hide: hideDrop } = useExternalDropFeedback();
   const supportedRef = useRef(supported);
@@ -164,6 +170,12 @@ export function useQuickAttachments(
       /** Wait behind a pending read instead of dropping this one; for pastes that already hold their files. */
       queued = false,
       restorePaste?: (additions: Attachment[], attachments: Attachment[]) => boolean,
+      paste?: {
+        /** False once the text this file belongs to is gone or back in the prompt. */
+        wanted: (file: Attachment) => boolean;
+        /** Runs once, however the read ends, after its error is shown. */
+        finish: () => void;
+      },
     ): Promise<void> => {
       const queue = queueRef.current;
       if (
@@ -171,8 +183,10 @@ export function useQuickAttachments(
         (owner && !owner.canMutate()) ||
         (!captureEarly && !queued && queue.pending > 0) ||
         (captureEarly && queue.screenshot)
-      )
+      ) {
+        paste?.finish();
         return Promise.resolve();
+      }
       if (captureEarly) queue.screenshot = true;
       const previous = queue.tail;
       queue.pending++;
@@ -244,8 +258,12 @@ export function useQuickAttachments(
         }
         accepted.apply(() => {
           const before = currentFiles();
+          // The window owner can retry this after the paste was already put back as text.
+          const unwanted = stored.filter((file) => paste && !paste.wanted(file));
+          unwanted.forEach(revokeAttachment);
           const additions = stored.filter(
             (file) =>
+              !unwanted.includes(file) &&
               !before.some((item) => item.id === file.id || (item.path && item.path === file.path)),
           );
           const attachments = [...before, ...additions];
@@ -256,10 +274,11 @@ export function useQuickAttachments(
       };
       const actual = owner ? owner.prepare(operation) : operation(localPreparation());
       const settled = actual.then(
-        () => undefined,
+        () => paste?.finish(),
         (reason: unknown) => {
           if (!owner) incoming.forEach(revokeAttachment);
           if (alive.current) onError(captureNotice(reason));
+          paste?.finish();
         },
       );
       queue.tail = settled;
@@ -417,45 +436,72 @@ export function useQuickAttachments(
     await previous;
     return { files: file ? await readFiles([file], accepted) : [] };
   };
+  /** Adds to what the read already said, so neither its reason nor the notice is lost. */
+  const addNotice = (notice: string | null) => {
+    if (!notice || !alive.current) return;
+    const current = said.current;
+    if (current?.title.includes(notice)) return;
+    onError({ ...current, title: current ? `${current.title} ${notice}` : notice });
+  };
   /** The text lands at once; each attached image then takes its marker's place. */
-  const pasteImages = (landing: CapturedDraft, { text, images }: PastedImageText) => {
+  const pasteImages = (landing: CapturedDraft, paste: PastedImageText) => {
     const { field } = landing;
     // The browser's own insertion keeps the paste in the field's undo history.
     if (
       field.ownerDocument.activeElement !== field ||
-      !field.ownerDocument.execCommand?.("insertText", false, text)
+      !field.ownerDocument.execCommand?.("insertText", false, paste.text)
     )
-      insertRestoredText(landing, text);
-    if (!supported || !images.some(({ file }) => file)) {
-      const title = missingImagesNotice(images.map(({ name }) => name));
-      onError(title ? { title } : null);
-      return;
-    }
+      insertRestoredText(landing, paste.text);
     // The window owner keeps the prompt when this view is gone.
     const currentText = () =>
       field.isConnected ? field.value : (owner?.draft().prompt ?? field.value);
+    const caretAt = (value: string) =>
+      field.isConnected ? (field.selectionStart ?? value.length) : value.length;
+    const changeText = (value: string, next: { text: string; caret: number }) => {
+      if (next.text === value) return;
+      if (field.isConnected) {
+        insertRestoredText({ field, value, start: 0, end: value.length }, next.text);
+        field.setSelectionRange(next.caret, next.caret);
+      } else owner?.update((draft) => ({ ...draft, prompt: next.text }));
+    };
+    const finish = () => {
+      if (!canMutate()) return;
+      const value = currentText();
+      const settled = settlePastedImages(paste, value, caretAt(value));
+      changeText(value, settled);
+      addNotice(settled.notice);
+    };
+    if (!pasteNeedsRead(paste) || (!supported && !paste.longText)) {
+      onError(null);
+      finish();
+      return;
+    }
+    if (!isSupported()) {
+      // Nothing can be attached, but a large paste still gets its markers.
+      onError(null);
+      void attachPastedImages(paste, currentText, null).then(finish, (error: unknown) =>
+        onError(captureNotice(error)),
+      );
+      return;
+    }
     let pastedImages: AttachedPastedImages | undefined;
     void collect(
       async () => {
         const capacity = beginAttachmentRead(currentFiles, new Set());
-        pastedImages = await attachPastedImages(images, currentText, capacity);
-        const title = [pastedImages.notice, capacity.notice()].filter(Boolean).join(" ");
-        if (title && alive.current) onError({ title });
+        pastedImages = await attachPastedImages(paste, currentText, capacity);
+        addNotice(capacity.notice());
         return pastedImages.files;
       },
       false,
       true,
       (_additions, attachments) => {
         const value = currentText();
-        const caret = field.isConnected ? (field.selectionStart ?? value.length) : value.length;
-        const placed = pastedImages?.place(value, caret, attachments);
+        const placed = pastedImages?.place(value, caretAt(value), attachments);
         if (!placed) return false;
-        if (field.isConnected) {
-          insertRestoredText({ field, value, start: 0, end: value.length }, placed.text);
-          field.setSelectionRange(placed.caret, placed.caret);
-        } else owner?.update((draft) => ({ ...draft, prompt: placed.text }));
+        changeText(value, placed);
         return true;
       },
+      { wanted: (file) => pastedImages?.wanted(file, currentText()) ?? true, finish },
     );
   };
   const onPaste = (event: ClipboardEvent) => {
@@ -518,24 +564,40 @@ export function useQuickAttachments(
     if (paste) {
       event.preventDefault();
       const field = paste.field;
+      let done = false;
+      /** Puts in the file's reference, or the text itself when there is no file. */
+      const place = (file: Attachment | undefined, attachments: Attachment[]) => {
+        done = true;
+        if (field.isConnected) {
+          const { value } = field;
+          const range = paste.range(value);
+          const edit = placePastedText(paste, value, file, attachments);
+          insertRestoredText({ field, value, ...range }, edit.text.slice(range.start, edit.caret));
+        } else if (!file) {
+          // The window owner keeps the prompt when this view is gone.
+          owner?.update((draft) => ({
+            ...draft,
+            prompt: placePastedText(paste, draft.prompt, undefined, []).text,
+          }));
+        }
+      };
       void collect(
         (accepted) => readFiles([paste.file], accepted),
         false,
         true,
         (additions, attachments) => {
-          const index = attachments.indexOf(additions[0]);
-          if (!field.isConnected || index < 0) return true;
-          const range = paste.range(field.value);
-          const edit = insertPastedTextReference(
-            field.value,
-            range,
-            attachmentDraftTokens(attachments)[index],
-          );
-          insertRestoredText(
-            { field, value: field.value, ...range },
-            edit.text.slice(range.start, edit.caret),
-          );
+          place(additions[0], attachments);
           return true;
+        },
+        {
+          wanted: () => !done,
+          finish: () => {
+            if (done || !canMutate()) return;
+            place(undefined, currentFiles());
+            addNotice(
+              t("The pasted text could not be saved as a file, so it stays in the message."),
+            );
+          },
         },
       );
       return;

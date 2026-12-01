@@ -234,11 +234,11 @@ describe("question attachments", () => {
 
   describe("pasted text with images", () => {
     const text = "See ![one.png](t3-context://v1/image/a) and ![two.png](t3-context://v1/image/b)";
-    async function pasteText(files: File[] = []) {
+    async function pasteText(files: File[] = [], plain = text) {
       const event = new Event("paste", { bubbles: true, cancelable: true });
       Object.defineProperty(event, "clipboardData", {
         value: {
-          getData: (type: string) => (type === "text/plain" ? text : ""),
+          getData: (type: string) => (type === "text/plain" ? plain : ""),
           files,
           items: [],
         },
@@ -285,9 +285,25 @@ describe("question attachments", () => {
     });
 
     it("leaves typed fields exactly as they are", async () => {
+      // Their text must match what the provider asked for.
       prompt.questions[0].preserveCustomWhitespace = true;
       render();
       expect((await pasteText([two])).defaultPrevented).toBe(false);
+      expect(mocks.fromFiles).not.toHaveBeenCalled();
+    });
+
+    it("keeps a very large text in the answer and marks its images after it is read", async () => {
+      render();
+      const prose = "Shop notes. ".repeat(22_000);
+      await pasteText([], `![one.png](app://1) ${prose}`);
+      const field = node.querySelector("textarea")!;
+      expect(field.value).toContain(prose);
+      await act(async () =>
+        vi.waitFor(() =>
+          expect(node.textContent).toContain("These images were not attached: one.png."),
+        ),
+      );
+      expect(field.value).toBe(`[Image not attached: one.png] ${prose}`);
       expect(mocks.fromFiles).not.toHaveBeenCalled();
     });
   });

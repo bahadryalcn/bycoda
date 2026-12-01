@@ -29,6 +29,20 @@ function make(kind: Attachment["kind"], name: string, path?: string): Attachment
   };
 }
 
+it("finds tokens outside code in long text without the full parser", () => {
+  const files = [make("image", "a.png")];
+  const [token] = attachmentDraftTokens(files);
+  const brackets = "[1,2],".repeat(40_000);
+  const text = `${token} ${brackets}\n\n\`${token}\`\n\n    ${token}\n\n${token}`;
+  expect(findTokens(text, files).map(({ start }) => start)).toEqual([
+    0,
+    text.length - token.length,
+  ]);
+  const started = performance.now();
+  expect(attachmentsDroppedByEdit(`\`a\` ${token}${brackets}`, brackets, files)).toEqual([0]);
+  expect(performance.now() - started).toBeLessThan(2_000);
+});
+
 const NBSP = "\u00a0";
 /** The generated token form; the test attachments are 1 byte each. */
 const tok = (kind: "Image" | "File", n: number, size = "1 B") =>
