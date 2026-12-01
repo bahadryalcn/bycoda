@@ -1,6 +1,7 @@
 import { emitCodexQuotaObservation } from "./codexQuotaObservations";
 import { errorText } from "../../../../shared/lib/errors";
 import { resumeCodexThread } from "./codexThreadRecovery";
+import { requireProviderSession } from "../../core/providerSession";
 import {
   queueProviderOperation,
   retireProviderEpoch,
@@ -290,6 +291,7 @@ export async function sendCodexTurn(input: SendTurnInput): Promise<void> {
         live.turns = continueAfterFailure(live.turns, async () => {
           if ((cancellationEpoch.get(input.sessionId) ?? 0) !== epoch) return;
           const rpc = await bindWriter();
+          requireProviderSession(input.requiredProviderSessionId, live.threadId);
           if (input.operationContext?.operation)
             writerByOperation.set(input.operationContext.operation, live.handle);
           live.onEvent = input.onEvent;
@@ -524,6 +526,7 @@ export async function steerCodexTurn(input: SteerTurnInput): Promise<void> {
     throw new Error(
       "The previous turn changed before this follow-up was sent. Send it as a new message.",
     );
+  requireProviderSession(input.requiredProviderSessionId, live.threadId);
 
   if (continueParent) {
     const previous = live.turnInput;
@@ -945,6 +948,15 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     observeProviderProcess(input, existing.handle);
     return existing;
   }
+  if (input.requiredProviderSessionId !== undefined) {
+    // Checked before the running process stops or its resume entry is dropped.
+    const resume = resumeByThread.get(input.sessionId);
+    const usable =
+      !privateDelegateHistory &&
+      resume?.cwd === input.cwd &&
+      sameProviderAccountId(resume.providerAccountId, input.providerAccountId);
+    requireProviderSession(input.requiredProviderSessionId, usable ? resume.threadId : undefined);
+  }
   const handle = retirements.admit(
     createChildProcessHandle(input.sessionId, input.nativeControlTurn),
   );
@@ -1200,6 +1212,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     }
 
     if (!threadId) {
+      requireProviderSession(input.requiredProviderSessionId, undefined);
       const opened = await startupRpc.request<{
         thread?: { id?: string; ephemeral?: boolean };
         model?: string;

@@ -1,4 +1,5 @@
 import { errorText } from "../../../../shared/lib/errors";
+import { ProviderSessionChangedError } from "../../core/providerSession";
 import type { JsonRpcWriterView } from "../turnWriter";
 
 export class CodexArchivedThreadError extends Error {
@@ -37,7 +38,9 @@ export async function resumeCodexThread<T extends { thread?: { id?: string } }>(
     result = await resume();
   }
   if (result.thread?.id !== threadId) {
-    throw new Error(`Codex returned a different or missing thread identity for ${threadId}`);
+    throw new ProviderSessionChangedError(
+      `Codex returned a different or missing thread identity for ${threadId}`,
+    );
   }
   return result;
 }

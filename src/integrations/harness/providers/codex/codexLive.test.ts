@@ -16,6 +16,7 @@ import {
   mcpBridge,
   compactCodexContext,
   steerCodexTurn,
+  bindCodexSession,
   cancelCodexTurn,
   keepCodexQuestionOpen,
   respondCodexApproval,
@@ -36,6 +37,51 @@ import {
 } from "./codexLive.testSupport";
 
 describe("codex live turn sequence", () => {
+  const sendTo = (requiredProviderSessionId: string, cwd = "/repo") =>
+    sendCodexTurn({
+      sessionId: "s1",
+      cwd,
+      model: "codex:gpt-5.4",
+      modelSettings: {},
+      runtimeMode: "supervised",
+      text: "for the subagent",
+      requiredProviderSessionId,
+      onEvent: () => undefined,
+    });
+  const changed = { name: "ProviderSessionChangedError" };
+
+  it("starts no thread when the required one cannot be resumed", async () => {
+    await expect(sendTo("thr_1")).rejects.toMatchObject(changed);
+    bindCodexSession("s1", "thr_1", "/repo");
+    await expect(sendTo("thr_1", "/moved")).rejects.toMatchObject(changed);
+    await expect(sendTo("thr_other")).rejects.toMatchObject(changed);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("compares the running thread before a new turn and before a steer", async () => {
+    const { turn } = await startTurn("s1");
+    const steer = (requiredProviderSessionId: string) =>
+      steerCodexTurn({
+        sessionId: "s1",
+        cwd: "/repo",
+        model: "codex:gpt-5.4",
+        text: "for the subagent",
+        requiredProviderSessionId,
+      });
+    const writes = sent.length;
+    await expect(steer("thr_other")).rejects.toMatchObject(changed);
+    expect(sent).toHaveLength(writes);
+    const steered = steer("thr_1");
+    await waitFor(() => parse().some((entry) => entry.method === "turn/steer"), "turn/steer");
+    reply(parse().find((entry) => entry.method === "turn/steer")!.id as number, {});
+    await steered;
+    notify("turn/completed", { threadId: "thr_1", turn: { id: "turn_1", status: "completed" } });
+    await turn;
+    const turns = () => parse().filter((entry) => entry.method === "turn/start").length;
+    await expect(sendTo("thr_other")).rejects.toMatchObject(changed);
+    expect(turns()).toBe(1);
+  });
+
   it("sends no delegated prompt if Codex did not confirm ephemeral history", async () => {
     const sessionId = "codex-private-delegate-unconfirmed";
     const turn = sendCodexTurn({

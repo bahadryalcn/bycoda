@@ -252,6 +252,11 @@ export type HarnessOperationContext = Readonly<{
 }>;
 
 export type HarnessSessionInput = {
+  /**
+   * Claude and Codex: the only provider session that may get this message. Without it nothing
+   * is written and no new session starts; the adapter throws `ProviderSessionChangedError`.
+   */
+  requiredProviderSessionId?: string;
   /** Original local Native authority turn; never serialized into provider input. */
   nativeControlTurn?: import("./controlTurn").ControlTurnHandle;
   /** Private operation observation; never a provider protocol field. */
@@ -305,6 +310,8 @@ export type SendTurnInput = HarnessSessionInput & {
 export type CompactContextInput = HarnessSessionInput;
 
 export type SteerTurnInput = {
+  /** See `HarnessSessionInput.requiredProviderSessionId`. */
+  requiredProviderSessionId?: string;
   /** Captured from the original submitted operation, never the latest turn. */
   nativeControlTurn?: import("./controlTurn").ControlTurnHandle;
   operationContext?: HarnessOperationContext;

@@ -316,7 +316,7 @@ describe("session wire contracts", () => {
     };
     const method = getHostRpcMethod("sessions.queue.get")!;
     expect(method.resultSchema.parse(queue)).toMatchObject({ messages: [{ author }] });
-    // Only the Host's delegation stamp travels; any other author is still refused.
+    // An assistant's author needs its own fields; another kind's do not make one.
     expect(() =>
       method.resultSchema.parse({
         ...queue,

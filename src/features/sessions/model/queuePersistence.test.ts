@@ -8,6 +8,7 @@ import {
   withoutMissingAttachments,
 } from "./queuePersistence";
 import type { Attachment, QueuedMessage } from "./session";
+import { MESSAGE_AUTHORS } from "./messageAuthors.test-support";
 
 function file(patch: Partial<Attachment> = {}): Attachment {
   return { id: "f1", name: "a.txt", mimeType: "text/plain", kind: "file", size: 3, ...patch };
@@ -67,6 +68,15 @@ it("retains Assistant Room follow-up provenance without presenting it as a kicko
   } as const;
   const queue = [message({ author })];
   expect(restoreQueuedMessages(persistableQueue(queue))).toEqual(queue);
+});
+
+it("keeps every author and never turns an unreadable one into the owner", () => {
+  for (const author of MESSAGE_AUTHORS) {
+    const queue = [message({ author })];
+    expect(restoreQueuedMessages(persistableQueue(queue))).toEqual(queue);
+  }
+  const unreadable = { ...message(), author: { kind: "unheard of", name: "Shop" } };
+  expect(restoreQueuedMessages([unreadable, { ...message(), author: null }])).toEqual([]);
 });
 
 it("persists a shared attachment's host identity and does not probe its path on another PC", async () => {

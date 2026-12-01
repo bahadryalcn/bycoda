@@ -1411,6 +1411,60 @@ describe("claude startup failures", () => {
     await turn;
   });
 
+  const sendTo = (requiredProviderSessionId: string, options: { cwd?: string } = {}) =>
+    sendClaudeTurn({
+      sessionId: "s1",
+      cwd: options.cwd ?? "/repo",
+      model: "claude:claude-sonnet-5",
+      modelSettings: {},
+      runtimeMode: "supervised",
+      text: "for the subagent",
+      attachments: [],
+      requiredProviderSessionId,
+      onEvent: () => undefined,
+    });
+  const changed = { name: "ProviderSessionChangedError" };
+
+  it("starts nothing when the required session cannot be resumed", async () => {
+    await expect(sendTo("sess_1")).rejects.toMatchObject(changed);
+    bindClaudeSession("s1", "other", "/repo");
+    await expect(sendTo("sess_1")).rejects.toMatchObject(changed);
+    bindClaudeSession("s1", "sess_1", "/repo");
+    await expect(sendTo("sess_1", { cwd: "/moved" })).rejects.toMatchObject(changed);
+    expect(spawned).toHaveLength(0);
+    // The entry is kept: the next ordinary message still resumes the conversation.
+    const { turn } = await startTurn("s1");
+    expect(spawned[0]).toEqual(expect.arrayContaining(["--resume", "sess_1"]));
+    emit({ type: "result", subtype: "success", session_id: "sess_1" });
+    await turn;
+  });
+
+  it("does not fall back to a new session when the required one is missing", async () => {
+    bindClaudeSession("s1", "missing-session", "/repo");
+    const failed = expect(sendTo("missing-session")).rejects.toMatchObject(changed);
+    await waitFor(() => sent.length > 0, "initialize");
+    onStderr!("No conversation found with session ID: missing-session");
+    onExit!(1);
+    await failed;
+    expect(spawned).toHaveLength(1);
+    expect(parse().some((message) => message.type === "user")).toBe(false);
+  });
+
+  it("compares the running session right before it writes", async () => {
+    const { turn } = await startTurn("s1");
+    emit({ type: "result", subtype: "success", session_id: "sess_1" });
+    await turn;
+    const users = () => parse().filter((message) => message.type === "user").length;
+    const before = users();
+    await expect(sendTo("earlier")).rejects.toMatchObject(changed);
+    expect(users()).toBe(before);
+    expect(spawned).toHaveLength(1);
+    const matching = sendTo("sess_1");
+    await waitFor(() => users() === before + 1, "message for the required session");
+    emit({ type: "result", subtype: "success", session_id: "sess_1" });
+    await matching;
+  });
+
   it("handles an exit before spawn resolves", async () => {
     spawnChild.mockImplementationOnce(async (_id, _path, args) => {
       spawned.push(args);
