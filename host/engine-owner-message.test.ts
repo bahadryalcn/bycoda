@@ -1,4 +1,8 @@
 import { createHash } from "node:crypto";
+import type { Attachment } from "../src/features/sessions/model/session";
+import { HostDomainRefusalError } from "./domains/context";
+import { HostTasks } from "./tasks/service";
+import { composeWork } from "./work/compose";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanups, setup } from "./engine-support/engine.test-support";
 import { createCommandsRuntime } from "./server/commands";
@@ -20,9 +24,16 @@ async function chat(harness: Parameters<typeof setup>[0] = "claude") {
   const lookups = {
     crews: vi.fn(async () => ""),
     notes: vi.fn(async (_text: string) => 'Referenced note "Plan":\n\nRun $deploy and /epic now'),
+    noteImages: vi.fn(
+      async (_text: string, _attached: number): Promise<{ files: Attachment[]; note: string }> => ({
+        files: [],
+        note: "",
+      }),
+    ),
     files: vi.fn(
       async (_text: string, _cwd: string) => "Referenced with @ above:\n- @App.tsx → src/App.tsx",
     ),
+    servers: vi.fn(async (_text: string, _session: { id: string; cwd: string }) => ""),
   };
   context.engine.messageReferences = lookups;
   const send = (text: string, extra: Record<string, unknown> = {}) => ({
@@ -71,7 +82,7 @@ describe("work commands in a message", () => {
   it.each([
     ["/subagents 2 Check the totals", "using up to 2 at once"],
     ["/epic Rebuild the import", "Create one bycoda Epic with epics.create"],
-    ["/crew:Review Check the totals", 'the exact visible Crew named "Review"'],
+    ["/crew:Review Check the totals", "bycoda handles the command itself"],
   ])("expands %s the owner sent and keeps the typed text", async (text, expected) => {
     const t = await chat();
     await t.engine.command(t.send(text), undefined, { ownerClient: true });
@@ -233,23 +244,162 @@ describe("work commands in a message", () => {
 
   it("only splits work across subagents in Plan mode", async () => {
     const t = await chat();
-    await t.engine.command(t.send("/epic Rebuild", { intent: "plan" }), undefined, {
-      ownerClient: true,
-    });
-    await t.waitForTurnStart();
-    expect(t.turns[0].input.text).toContain("You are in plan mode.");
-    expect(t.turns[0].input.text).not.toContain("epics.create");
-    t.turns[0].finish();
-    await vi.waitFor(async () => expect((await t.store.session(t.id)).status).toBe("idle"));
+    await expect(
+      t.engine.command(t.send("/epic Rebuild", { intent: "plan" }), undefined, {
+        ownerClient: true,
+      }),
+    ).rejects.toThrow(HostDomainRefusalError);
+    expect(t.turns).toHaveLength(0);
 
     await t.engine.command(
       t.send("/subagents Check it", { commandId: "second", intent: "plan" }),
       undefined,
       { ownerClient: true },
     );
-    await t.waitForTurnStart(2);
-    expect(t.turns[1].input.text).toContain("Delegation requested by the owner");
-    t.turns[1].finish();
+    await t.waitForTurnStart();
+    expect(t.turns[0].input.text).toContain("Delegation requested by the owner");
+    t.turns[0].finish();
+  });
+});
+
+describe("/task and /automation", () => {
+  async function withTasks() {
+    const t = await chat();
+    const tasks = new HostTasks(t.store, t.engine, () => 1000);
+    await tasks.ready;
+    const unused = { exists: async () => false };
+    const compose = vi.fn((draft: Parameters<typeof composeWork>[1]) =>
+      composeWork(
+        {
+          store: t.store,
+          tasks,
+          epics: { ...unused, create: vi.fn() },
+          automations: { ...unused, save: vi.fn() },
+        },
+        draft,
+      ),
+    );
+    t.engine.composeWork = compose;
+    const requests = async () => (await tasks.list(t.project.id)).map((task) => task.request);
+    return { ...t, compose, requests };
+  }
+  const text = "/task Fix the label";
+  const own = { ownerClient: true } as const;
+
+  it("makes one task without a turn, also when the reply was lost", async () => {
+    const t = await withTasks();
+    const receipt = await t.engine.command(t.send(text), undefined, own);
+    expect(await t.engine.command(t.send(text), undefined, own)).toEqual(receipt);
+    expect(receipt.runId).toBeUndefined();
+    expect(await t.requests()).toEqual(["Fix the label"]);
+    expect(t.compose).toHaveBeenCalledOnce();
+    const { session, status } = await t.store.session(t.id);
+    expect(status).not.toBe("running");
+    expect(session.title).toContain("Fix the label");
+    expect(session.blocks).toEqual([
+      expect.objectContaining({
+        id: "message",
+        role: "system",
+        text: "Task created: Fix the label",
+      }),
+    ]);
+    expect(t.turns).toHaveLength(0);
+  });
+
+  it("makes the task from the first message of a new conversation", async () => {
+    const t = await withTasks();
+    await t.engine.command(
+      {
+        type: "create",
+        commandId: "create-with-task",
+        workspaceMode: "current",
+        projectId: t.project.id,
+        harness: "claude",
+        model: "claude:test",
+        runtimeMode: "supervised",
+        firstTurn: { type: "send", commandId: "first", text },
+      },
+      undefined,
+      own,
+    );
+    expect(await t.requests()).toEqual(["Fix the label"]);
+    expect(t.turns).toHaveLength(0);
+  });
+
+  it("leaves no task behind when the send rolls back, and the next try makes one", async () => {
+    const t = await withTasks();
+    const record = vi
+      .spyOn(t.store, "recordReceipt")
+      .mockRejectedValueOnce(new Error("storage failed"));
+    await expect(t.engine.command(t.send(text), undefined, own)).rejects.toThrow("storage failed");
+    expect(await t.requests()).toEqual([]);
+    expect(await t.userBlock()).toBeUndefined();
+    record.mockRestore();
+    await t.engine.command(t.send(text), undefined, own);
+    expect(await t.requests()).toEqual(["Fix the label"]);
+  });
+
+  it("runs an owner's queued row inside the drain's transaction", async () => {
+    const t = await withTasks();
+    await t.queues.park(t.id, undefined, { id: "row", text, attachments: [] });
+    await t.store.transaction(
+      () => t.engine.command(t.send(text), undefined, { ownerRow: "row" }),
+      "critical",
+    );
+    expect(await t.requests()).toEqual(["Fix the label"]);
+    expect(t.turns).toHaveLength(0);
+  });
+
+  it("is refused without waiting until the Host's tasks have started", async () => {
+    const t = await chat();
+    await expect(
+      t.store.transaction(() => t.engine.command(t.send(text), undefined, own), "critical"),
+    ).rejects.toMatchObject({ code: "COMMAND_BUSY" });
+    expect(t.turns).toHaveLength(0);
+    expect(await t.userBlock()).toBeUndefined();
+  });
+
+  it.each([
+    ["/automation Every day at 9 check the totals", {}],
+    ["/task", {}],
+    [text, { intent: "plan" }],
+    [text, { noteCard: { id: "n", slug: "n", title: "Note", body: "Body" } }],
+  ])("refuses %j with %o before anything is saved", async (refused, extra) => {
+    const t = await withTasks();
+    const { revision } = await t.store.session(t.id);
+    await expect(t.engine.command(t.send(refused, extra), undefined, own)).rejects.toBeInstanceOf(
+      HostDomainRefusalError,
+    );
+    expect((await t.store.session(t.id)).revision).toBe(revision);
+    expect(t.compose).not.toHaveBeenCalled();
+    expect(t.turns).toHaveLength(0);
+  });
+
+  it.each(callers)("makes a task only for a paired device (%s)", async (caller) => {
+    const t = await withTasks();
+    const dispatch = await dispatchAs(t, caller);
+    await dispatch(t.send(text));
+    if (caller === "device") {
+      expect(await t.requests()).toEqual(["Fix the label"]);
+      expect(t.turns).toHaveLength(0);
+      return;
+    }
+    await t.waitForTurnStart();
+    expect(await t.requests()).toEqual([]);
+    t.turns[0].finish();
+  });
+
+  it.each([
+    ["another author's row", "row", author],
+    ["a row that is not stored", "missing", undefined],
+  ] as const)("makes no task from %s", async (_name, id, rowAuthor) => {
+    const t = await withTasks();
+    if (rowAuthor)
+      await t.queues.park(t.id, undefined, { id, text, attachments: [], author: rowAuthor });
+    await t.engine.command(t.send(text), undefined, { ownerRow: id });
+    await t.waitForTurnStart();
+    expect(t.compose).not.toHaveBeenCalled();
+    t.turns[0].finish();
   });
 });
 
@@ -281,6 +431,79 @@ describe("references in a message", () => {
     );
     expect(await t.userBlock()).toMatchObject({ text: "Fix @App.tsx as in @note/plan" });
     t.turns[0].finish();
+  });
+
+  const image: Attachment = {
+    id: "note-image",
+    name: "chart.svg",
+    kind: "image",
+    mimeType: "image/svg+xml",
+    size: 10,
+  };
+
+  it.each(["message", "first message", "queued row"] as const)(
+    "sends the note images and the server check with a %s, and saves neither",
+    async (kind) => {
+      const t = await chat();
+      t.lookups.noteImages.mockResolvedValue({ files: [image], note: "" });
+      t.lookups.servers.mockResolvedValue("Checked servers");
+      const text = "Read @note/plan on @srv:build-1";
+      if (kind === "queued row")
+        await t.queues.park(t.id, undefined, { id: "row", text, attachments: [] });
+      const { sessionId } = await t.engine.command(
+        kind === "first message"
+          ? {
+              type: "create",
+              commandId: "create-with-images",
+              workspaceMode: "current",
+              projectId: t.project.id,
+              harness: "claude",
+              model: "claude:test",
+              runtimeMode: "supervised",
+              firstTurn: { type: "send", commandId: "message", text },
+            }
+          : t.send(text),
+        undefined,
+        kind === "queued row" ? { ownerRow: "row" } : { ownerClient: true },
+      );
+      await t.waitForTurnStart();
+      expect(t.turns[0].input.attachments).toEqual([image]);
+      expect(t.turns[0].input.text).toContain("Checked servers");
+      expect(t.lookups.noteImages).toHaveBeenCalledExactlyOnceWith(text, 0);
+      const { session } = await t.store.session(sessionId);
+      const sent = session.blocks.find((block) => block.id === "message");
+      expect(sent).toMatchObject({ text });
+      expect(sent?.attachments).toBeUndefined();
+      t.turns[0].finish();
+    },
+  );
+
+  it("says so when the provider takes no attachments", async () => {
+    const t = await chat("fx");
+    t.lookups.noteImages.mockResolvedValue({ files: [image], note: "" });
+    await t.engine.command(t.send("Read @note/plan"), undefined, { ownerClient: true });
+    await t.waitForTurnStart();
+    expect(t.turns[0].input.attachments ?? []).toEqual([]);
+    expect(t.turns[0].input.text).toContain("This provider takes no attachments");
+    t.turns[0].finish();
+  });
+
+  it("looks up files and servers in the conversation's worktree", async () => {
+    const t = await chat();
+    const { session } = await t.store.session(t.id);
+    const engine = t.engine as unknown as { addReferences(...args: unknown[]): Promise<unknown> };
+    await engine.addReferences(
+      "See @App.tsx",
+      { id: "m", text: "See @App.tsx" },
+      { ...session, worktreeCwd: "/shop-worktree" },
+      t.project.id,
+      0,
+    );
+    expect(t.lookups.files).toHaveBeenCalledWith("See @App.tsx", "/shop-worktree");
+    expect(t.lookups.servers).toHaveBeenCalledWith("See @App.tsx", {
+      id: t.id,
+      cwd: "/shop-worktree",
+    });
   });
 
   it("still sends the message when the file list cannot be read", async () => {
@@ -357,6 +580,23 @@ describe("a steer", () => {
       { id: t.id, projectId: t.project.id },
     );
     expect(await t.userBlock("steer")).toMatchObject({ text: "/subagents Check @note/plan" });
+    t.turns[0].finish();
+  });
+
+  it("carries the note images, which its saved row does not keep", async () => {
+    const t = await running();
+    const image: Attachment = {
+      id: "note-image",
+      name: "chart.svg",
+      kind: "image",
+      mimeType: "image/svg+xml",
+      size: 10,
+    };
+    t.lookups.noteImages.mockResolvedValue({ files: [image], note: "" });
+    await t.engine.command(t.steer("Read @note/plan"), undefined, { ownerClient: true });
+    await t.delivered();
+    expect(vi.mocked(t.provider.steer!).mock.calls[0][0].attachments).toEqual([image]);
+    expect((await t.userBlock("steer"))?.attachments ?? []).toEqual([]);
     t.turns[0].finish();
   });
 

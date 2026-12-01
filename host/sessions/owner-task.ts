@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Block, Session } from "../../src/features/sessions/model/session";
 import { readAppCommand } from "../../src/features/sessions/model/appCommands";
+import { readCrewCommand } from "../../src/features/sessions/model/workCommands";
 import { t } from "../../src/shared/i18n/core";
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import {
@@ -9,8 +10,13 @@ import {
   type WorkDraft,
 } from "../../src/shared/model/host-contracts/work-draft";
 import { HostDomainRefusalError } from "../domains/context";
-import type { OwnerMessage } from "./owner-message";
 import { isProjectlessScope } from "./projectless-scope";
+
+/**
+ * Creates Work. The Host sets it only after its tasks have started: `/task` runs while the engine
+ * holds the writer, which that start also needs, so waiting for it there would never end.
+ */
+export type ComposeWork = (draft: WorkDraft) => Promise<WorkComposeResult>;
 
 const TITLE_LENGTH = 80;
 
@@ -27,6 +33,8 @@ export function readOwnerTask(
   text: string,
   message: { plan: boolean; attachments: boolean; cards: boolean },
 ): string | undefined {
+  // `owner-crews.ts` starts the crew or explains why not, also for an incomplete command.
+  if (readCrewCommand(text)) return undefined;
   const command = readAppCommand(text, {
     plan: message.plan,
     edited: false,
@@ -39,6 +47,22 @@ export function readOwnerTask(
     throw refusal(t("Send /automation from the desktop composer, where you review it first."));
   if (message.cards) throw refusal(t("/task does not take attached cards. Remove them first."));
   return command.request;
+}
+
+/**
+ * Whether the owner's message is a command the Host runs or refuses itself. Such a message never
+ * joins a running turn: it stays in the queue, whose ordinary send runs the command.
+ */
+export function isHeldCommand(
+  text: string,
+  message: { plan: boolean; attachments: boolean },
+): boolean {
+  try {
+    return readOwnerTask(text, { ...message, cards: false }) !== undefined;
+  } catch (error) {
+    if (error instanceof HostDomainRefusalError) return true;
+    throw error;
+  }
 }
 
 type TaskSession = Pick<
@@ -78,32 +102,38 @@ export function ownerTaskDraft(
 }
 
 /**
- * Creates the task and returns the rows to add: the typed message and its result. No turn starts.
- * The caller saves the rows and the command's receipt in the same transaction, and the task keeps
+ * Creates the task and returns the one row to add. No turn starts. It is not a `user` row: those
+ * count as turns and reach the next provider in a handoff, where the command could run again.
+ * The caller saves the row and the command's receipt in the same transaction, and the task keeps
  * the same id on every attempt, so a lost reply, a retry or a restart makes one task.
  */
 export async function runOwnerTask(
-  compose: (draft: WorkDraft) => Promise<WorkComposeResult>,
+  compose: ComposeWork | undefined,
   input: {
     session: TaskSession;
     projectId: string;
-    message: OwnerMessage;
-    /** The row id of the message: the command's id, which the sending client waits for. */
+    messageId: string;
+    /** The command's id, which the sending client waits for. */
     blockId: string;
     request: string;
   },
-): Promise<Block[]> {
+): Promise<Block> {
   if (isProjectlessScope(input.projectId))
     throw refusal(t("/task needs a project. Open the chat in a project and try again."));
-  const draft = ownerTaskDraft(input.session, input.projectId, input.message.id, input.request);
+  // The queue drain matches this text and tries the row again later.
+  if (!compose)
+    throw new HostDomainRefusalError(
+      "COMMAND_BUSY",
+      "conflict",
+      true,
+      "Task startup is in progress. Try /task again in a moment.",
+    );
+  const draft = ownerTaskDraft(input.session, input.projectId, input.messageId, input.request);
   await compose(draft);
-  return [
-    { id: input.blockId, role: "user", text: input.message.text },
-    {
-      id: `${input.blockId}:task`,
-      role: "system",
-      notice: "info",
-      text: t("Task created: {p0}", { p0: draft.title ?? "" }),
-    },
-  ];
+  return {
+    id: input.blockId,
+    role: "system",
+    notice: "info",
+    text: t("Task created: {p0}", { p0: draft.title ?? "" }),
+  };
 }

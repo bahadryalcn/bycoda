@@ -197,13 +197,6 @@ export function resolveCrewMentions(
   return { found: [...found.values()], refused: [...refused.values()] };
 }
 
-export function findCrewMentions(
-  text: string,
-  targets: readonly CrewMentionTarget[],
-): CrewMentionTarget[] {
-  return resolveCrewMentions(text, targets).found;
-}
-
 /** The line appended for the conversation's agent after a delegation. */
 export function delegationNote(
   target: Pick<CrewMentionTarget, "kind" | "token">,
