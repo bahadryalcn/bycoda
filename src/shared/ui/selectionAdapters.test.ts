@@ -76,6 +76,18 @@ it("keeps a decorative selection mark inside its existing action without a neste
   expect(select).toHaveBeenCalledOnce();
 });
 
+it("gives a checkbox label the default size only when its caller names none", async () => {
+  const render = (size?: "inherit" | "caption") =>
+    act(async () => root.render(createElement(Checkbox, { label: "Folder", size })));
+  const defaulted = () => container.querySelector("label")!.hasAttribute("data-default-size");
+  await render();
+  expect(defaulted()).toBe(true);
+  await render("inherit");
+  expect(defaulted()).toBe(false);
+  await render("caption");
+  expect(defaulted()).toBe(false);
+});
+
 it("keeps padded choice rows interactive without padding the checkbox input", async () => {
   const checked = vi.fn();
   const switched = vi.fn();

@@ -138,10 +138,10 @@ function EventRow({
 }) {
   const locked = isLocked(event);
   return (
-    <Row label={eventLabel(event)}>
+    <Row label={eventLabel(event)} controlWidth="fill">
       <div className={layout.channels} role="group" aria-label={eventLabel(event)}>
-        {NOTIFICATION_CHANNELS.filter((channel) => isChannelApplicable(event, channel)).map(
-          (channel) => (
+        {NOTIFICATION_CHANNELS.map((channel) =>
+          isChannelApplicable(event, channel) ? (
             <Checkbox
               key={channel}
               label={channelLabel(channel)}
@@ -152,6 +152,15 @@ function EventRow({
                 const on = next.currentTarget.checked;
                 onChange((s) => setChannel(s, event, channel, on));
               }}
+            />
+          ) : (
+            // Hidden, but keeps its column as wide as in the rows that have this channel.
+            <Checkbox
+              key={channel}
+              className={layout.absent}
+              label={channelLabel(channel)}
+              checked={false}
+              readOnly
             />
           ),
         )}

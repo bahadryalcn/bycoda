@@ -16,6 +16,11 @@
     gap: var(--space-2);
     min-inline-size: 0;
   }
+  /* Without a size role the label never falls back to the browser's 16px. */
+  .row[data-default-size] {
+    font-size: var(--ui-font-secondary);
+    line-height: var(--ui-leading-secondary);
+  }
 }
 .checkbox {
   --checkbox-box: var(--ui-control-checkbox-size);
@@ -129,8 +134,9 @@
   color: var(--ui-control-disabled-fg);
   cursor: not-allowed;
 }
-/* Box centred on the first text line, whatever the density-scaled hit area is. */
-.control {
+/* Box centred on the first text line, whatever the density-scaled hit area is.
+   The selector outranks the generic checkbox reset (`margin: 0`) in styles/arc.css. */
+.row > .checkbox.control {
   flex: none;
   margin-block: calc((1lh - var(--ui-control-checkbox-size)) / 2);
 }
@@ -138,7 +144,7 @@ html[data-control-density="touch"] .row {
   align-items: center;
   min-block-size: var(--ui-control-height);
 }
-html[data-control-density="touch"] .control {
+html[data-control-density="touch"] .row > .checkbox.control {
   margin-block: 0;
 }
 .text {

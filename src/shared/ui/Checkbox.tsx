@@ -12,7 +12,7 @@ import { useTooltip } from "./Tooltip";
 import { optionalTextAttributes, type TextSize, type TextTone, type TextRoles } from "./Text";
 
 export type CheckboxProps = Omit<ComponentPropsWithRef<"input">, "type" | "size"> & {
-  /** Label type roles; unset preserves existing styling. */
+  /** Label size. Default: `secondary`, the settings row text size; `inherit` keeps the surrounding size. */
   size?: TextSize;
   tone?: TextTone;
   /** Optional hover ink for a labelled choice; resting ink and native input behavior stay unchanged. */
@@ -143,6 +143,7 @@ export function Checkbox({
           [styles.row, className].filter(Boolean).join(" "),
         )}
         data-checkbox-row=""
+        data-default-size={size ? undefined : ""}
         data-choice-appearance={appearance}
         data-interaction-tone={interactionTone}
         style={controlPaddingStyle(padding)}

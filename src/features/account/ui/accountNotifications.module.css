@@ -1,10 +1,20 @@
 .channels {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(4, auto);
   align-items: center;
-  justify-content: flex-end;
   gap: var(--space-2) var(--space-4);
   min-inline-size: 0;
+}
+
+/* A channel this event does not have: an empty cell, out of the tab order and unannounced. */
+.absent {
+  visibility: hidden;
+}
+
+@container (inline-size < 42rem) {
+  .channels {
+    grid-template-columns: repeat(2, auto);
+  }
 }
 
 .times {
