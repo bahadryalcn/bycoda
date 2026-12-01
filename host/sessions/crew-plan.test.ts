@@ -50,6 +50,28 @@ describe("code", () => {
     expect(plan(text).started).toEqual(["docs"]);
   });
 
+  it.each([
+    "/operator\n    @crews:release-team",
+    "/operator     @crews:release-team",
+    "/epic\r\n\t@crews:release-team",
+  ])("starts nothing for code directly after the command in %j", (text) => {
+    expect(plan(text)).toMatchObject({ started: [], notes: [] });
+  });
+
+  it.each(["/crew:docs\n    @crews:release-team", '/crew:"Docs"\n    @crews:release-team'])(
+    "starts only the crew of the command in %j",
+    (text) => {
+      expect(plan(text).started).toEqual(["docs"]);
+    },
+  );
+
+  it.each(["/operator @crews:docs", "/operator\n@crews:docs"])(
+    "starts the crew named in plain text after the command in %j",
+    (text) => {
+      expect(plan(text).started).toEqual(["docs"]);
+    },
+  );
+
   it("ignores code in the request of a command", () => {
     expect(plan("/crew:docs Go\n\n    @crews:release-team").started).toEqual(["docs"]);
   });

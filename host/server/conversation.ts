@@ -11,7 +11,7 @@ import { createMessageReferences } from "../sessions/owner-message";
 import { isProjectlessScope } from "../sessions/projectless-scope";
 import { readGithubWorkItems } from "../work-items/github";
 import { readMentionDetails } from "../work-items/mention-details";
-import { indexHostFiles, listAllHostFiles } from "../workspaces/workspace";
+import { listAllHostFiles } from "../workspaces/workspace";
 import type { ServerBindings } from "./bindings";
 import { sessionFullAccessCoversInbox } from "./management";
 import { isRemoteJiraOperation } from "../../src/features/inbox/model/jiraBoardProtocol";
@@ -79,7 +79,7 @@ export function createConversationRuntime(
   dependencies.engine.messageReferences = {
     ...createMessageReferences({
       noteBySlug: (slug) => hostNotes.bySlug(slug),
-      files: indexHostFiles,
+      files: listAllHostFiles,
       // The saved servers live with the desktop app of this Host's computer. Only whether the
       // id exists is kept; the record itself never reaches the message.
       checkServer: async (id, { id: sessionId, cwd }, stop?: AbortSignal) => {

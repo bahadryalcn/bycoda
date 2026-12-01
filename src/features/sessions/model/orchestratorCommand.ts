@@ -1,4 +1,5 @@
 import { t } from "../../../shared/i18n";
+import { messageAfterCommand } from "../../../shared/lib/text/trimMessage";
 import type { BuiltinSkill } from "../../skills/model/skills";
 
 export const ORCHESTRATOR_COMMAND: BuiltinSkill = {
@@ -17,7 +18,7 @@ export function consumeOrchestratorCommand(text: string): {
   text: string;
   matched: boolean;
 } {
-  const match = text.match(/^\s*\/orchestrator(?=\s|$)\s*/i);
+  const match = text.match(/^\s*\/orchestrator(?=\s|$)/i);
   if (!match) return { text, matched: false };
-  return { text: text.slice(match[0].length), matched: true };
+  return { text: messageAfterCommand(text.slice(match[0].length)), matched: true };
 }
