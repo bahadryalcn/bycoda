@@ -4,10 +4,10 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Block } from "../model/session";
 import type { SubagentMessageOutcome, SubagentMessageRequest } from "../model/subagentRelay";
-import type { RelayStorage } from "../model/subagentRelayStore";
+import type { RelayRequests } from "../model/subagentRelaySaved";
 import { useSubagentRelay } from "./useSubagentRelay";
 
-vi.mock("../model/subagentRelayStore", () => ({ savedRelays: undefined }));
+vi.mock("../model/subagentRelaySaved", () => ({ relayRequests: undefined }));
 
 const agent: Block = {
   id: "agent-1",
@@ -26,10 +26,21 @@ let root = createRoot(container);
 let relay: ReturnType<typeof useSubagentRelay>;
 /** What the Host has saved. It outlives the pane, so a new root is a reload. */
 let saved: { sessionId: string; request: SubagentMessageRequest }[] = [];
+/** Like the browser's lock: one step of a request at a time, whichever window runs it. */
+let steps = new Map<string, Promise<void>>();
 const storage = {
-  find: vi.fn<RelayStorage["find"]>(),
-  save: vi.fn<RelayStorage["save"]>(),
-  remove: vi.fn<RelayStorage["remove"]>(),
+  find: vi.fn<RelayRequests["find"]>(),
+  save: vi.fn<RelayRequests["save"]>(),
+  remove: vi.fn<RelayRequests["remove"]>(),
+  isSaved: vi.fn<RelayRequests["isSaved"]>(),
+  exclusive: (messageId: string, step: () => Promise<void>) => {
+    const next = (steps.get(messageId) ?? Promise.resolve()).then(step);
+    steps.set(
+      messageId,
+      next.catch(() => {}),
+    );
+    return next;
+  },
 };
 function Harness(props: Parameters<typeof useSubagentRelay>[0]) {
   const current = useSubagentRelay({ ...props, storage });
@@ -40,6 +51,12 @@ function Harness(props: Parameters<typeof useSubagentRelay>[0]) {
 }
 beforeEach(() => {
   saved = [];
+  steps = new Map();
+  storage.isSaved
+    .mockReset()
+    .mockImplementation(async (messageId) =>
+      saved.some((row) => row.request.messageId === messageId),
+    );
   storage.find
     .mockReset()
     .mockImplementation(
@@ -50,7 +67,7 @@ beforeEach(() => {
   storage.save.mockReset().mockImplementation(async (sessionId, request) => {
     saved.push({ sessionId, request });
   });
-  storage.remove.mockReset().mockImplementation((_sessionId, messageId) => {
+  storage.remove.mockReset().mockImplementation(async (_sessionId, messageId) => {
     saved = saved.filter((row) => row.request.messageId !== messageId);
   });
 });
@@ -159,7 +176,7 @@ it("treats a thrown send as unknown and can discard its text", async () => {
   write("Hello");
   await act(async () => relay.send());
   expect(relay).toMatchObject({ draft: "Hello", status: "unknown", reason: "offline" });
-  act(() => relay.discard());
+  await act(async () => relay.discard());
   expect(relay.draft).toBe("");
   expect(relay.status).toBeUndefined();
 });
@@ -232,7 +249,7 @@ it("sends nothing new while a saved request is not settled, also from another wi
   await act(async () => relay.send());
   expect(deliver).not.toHaveBeenCalled();
   expect(relay).toMatchObject({ draft: "Hello", status: "unknown" });
-  act(() => relay.discard());
+  await act(async () => relay.discard());
   expect(relay.draft).toBe("Second message");
   expect(saved).toEqual([]);
 });
@@ -262,4 +279,80 @@ it("removes a definitely refused request, so a reload does not offer it", async 
   await act(async () => relay.send());
   await answer({ state: "refused", reason: "This subagent changed." });
   expect(saved).toEqual([]);
+});
+
+/** A second window on the same saved requests. It shows the first window's request as unknown. */
+async function openSecondWindow(deliver: ReturnType<typeof delivery>["deliver"]) {
+  let second!: ReturnType<typeof useSubagentRelay>;
+  function Second() {
+    const current = useSubagentRelay({
+      sessionId: "parent",
+      block: agent,
+      blocked: false,
+      deliver,
+      storage,
+    });
+    useLayoutEffect(() => {
+      second = current;
+    });
+    return null;
+  }
+  const secondRoot = createRoot(document.createElement("div"));
+  await act(async () => secondRoot.render(createElement(Second)));
+  return { read: () => second, close: () => act(() => secondRoot.unmount()) };
+}
+
+it("sends nothing from a second window after the first window's request was refused", async () => {
+  const first = delivery();
+  const other = delivery();
+  render(first.deliver);
+  write("Hello");
+  await act(async () => relay.send());
+  const second = await openSecondWindow(other.deliver);
+  expect(second.read()).toMatchObject({ draft: "Hello", status: "unknown" });
+
+  // Checked while the first request is still running: it waits for that answer.
+  await act(async () => second.read().check());
+  expect(second.read().status).toBe("sending");
+  expect(storage.isSaved).not.toHaveBeenCalled();
+  await first.answer({ state: "refused", reason: "Archived" });
+  expect(second.read()).toMatchObject({ draft: "", status: "settledElsewhere" });
+
+  await act(async () => relay.send());
+  await first.answer({ state: "queued" });
+  expect(first.deliver).toHaveBeenCalledTimes(2);
+  expect(other.deliver).not.toHaveBeenCalled();
+  second.close();
+});
+
+it("stays locked and sends nothing when the saved requests cannot be read", async () => {
+  const { deliver, answer } = delivery();
+  render(deliver);
+  write("Hello");
+  await act(async () => relay.send());
+  await answer({ state: "unknown", reason: "Connection lost" });
+  storage.isSaved.mockRejectedValueOnce(new Error("The Host is unavailable."));
+  await act(async () => relay.check());
+  expect(deliver).toHaveBeenCalledOnce();
+  expect(relay).toMatchObject({
+    draft: "Hello",
+    status: "unknown",
+    reason: "The Host is unavailable.",
+  });
+});
+
+it("allows no new id after a refusal while the old request may still be saved", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const { deliver, answer } = delivery();
+  render(deliver);
+  write("Hello");
+  await act(async () => relay.send());
+  storage.remove.mockRejectedValue(new Error("The Host is unavailable."));
+  await answer({ state: "refused", reason: "Archived" });
+  expect(relay).toMatchObject({ status: "unknown", reason: "The Host is unavailable." });
+  await act(async () => relay.send());
+  await act(async () => relay.discard());
+  expect(relay).toMatchObject({ draft: "Hello", status: "unknown" });
+  expect(deliver).toHaveBeenCalledOnce();
+  warn.mockRestore();
 });

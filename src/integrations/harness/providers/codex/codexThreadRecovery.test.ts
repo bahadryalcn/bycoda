@@ -71,6 +71,11 @@ describe("Codex thread recovery", () => {
 
   it("rejects an invalid resumed identity", async () => {
     const request = vi.fn().mockResolvedValue({ thread: { id: "other" } });
-    await expect(run(request)).rejects.toThrow("different or missing thread identity");
+    // The first line is the sentence of the notice; Codex's id is only in its details.
+    const error = await run(request).catch((reason: Error) => reason);
+    expect((error as Error).message.split("\n")).toEqual([
+      "Codex opened a different session, so the message was not sent.",
+      expect.stringContaining("different or missing thread identity"),
+    ]);
   });
 });

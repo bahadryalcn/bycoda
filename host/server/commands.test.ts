@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { QueueDrainer, queueRowCommands } from "../sessions/queue-drainer";
 import { cleanups, setup } from "../engine-support/engine.test-support";
 import { previewBlock } from "../sessions/transcriptPage";
+import { subagentRelayPrompt } from "../../src/features/sessions/model/subagentRelay";
 import { createCommandsRuntime } from "./commands";
 
 afterEach(async () => {
@@ -375,3 +376,42 @@ it.each([
     t.turns[0].finish();
   },
 );
+
+it("refuses an older phone's Retry that repeats a subagent request as the owner's text", async () => {
+  const t = await setup();
+  const author = {
+    kind: "subagent" as const,
+    name: "Reviewer",
+    blockId: "agent-row",
+    address: { harness: "codex" as const, providerSessionId: "thread-1", id: "child-1" },
+    reason: "message" as const,
+  };
+  const text = subagentRelayPrompt(author, "Check the shop");
+  const current = await t.store.session(t.id);
+  await t.store.save(
+    {
+      ...current,
+      session: { ...current.session, blocks: [{ id: "sent", role: "user", text, author }] },
+    },
+    { type: "test" },
+  );
+  const runtime = createCommandsRuntime({
+    engine: t.engine,
+    readSessionView: (id: string) => t.store.session(id),
+    featureMeta: async (id: string) => ({ session: (await t.store.session(id)).session }),
+    touchSessionWorkspace: async () => {},
+    questionBinding: async () => undefined,
+    attachmentOwnership: {},
+    sessionQueues: t.queues,
+    queueDrainer: { kick: () => {} },
+    crews: { ownerDirective: async () => {} },
+  } as never);
+  await expect(
+    runtime.commandService.dispatch(
+      { type: "send", commandId: "phone-retry", sessionId: t.id, text },
+      { authorized: async () => true, principalId: "owner" },
+    ),
+  ).rejects.toMatchObject({ code: "CONTEXT_CHANGED", delivery: "not-sent" });
+  expect(t.turns).toHaveLength(0);
+  expect(await t.store.receiptStatus("phone-retry")).toBeFalsy();
+});

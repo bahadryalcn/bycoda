@@ -14,6 +14,7 @@ import {
   removeRemoteMessage,
   restoreRemoteMessage,
   reorderRemoteMessages,
+  resolveUnknownRow,
   sentRemoteMessage,
   setRemoteEditing,
   shouldQueueRemoteMessage,
@@ -324,4 +325,22 @@ describe("undoing removed remote messages", () => {
       "Remote queue is full",
     );
   });
+});
+
+it("lets an unconfirmed row with an author only leave the queue", () => {
+  const author = {
+    kind: "subagent",
+    name: "Reviewer",
+    blockId: "agent-row",
+    address: { harness: "codex", providerSessionId: "thread-1", id: "child-1" },
+    reason: "message",
+  } as const;
+  const queue: RemoteQueue = {
+    messages: [{ id: "a", text: "Check", attachments: [], author, deliveryUnknown: true }],
+    status: "paused",
+  };
+  for (const outcome of ["retry", "keep"] as const)
+    expect(resolveUnknownRow(queue, "a", outcome)).toBe(queue);
+  for (const outcome of ["delivered", "discard"] as const)
+    expect(resolveUnknownRow(queue, "a", outcome).messages).toEqual([]);
 });

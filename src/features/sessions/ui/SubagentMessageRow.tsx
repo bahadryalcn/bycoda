@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import type { ReactNode, Ref } from "react";
 import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { ClampText } from "../../../shared/ui/ClampText";
@@ -57,12 +57,15 @@ export function QueuedSubagentMessageRow({
   disabled,
   disabledReason,
   onRemove,
+  review,
 }: {
   message: QueuedMessage;
   itemRef: Ref<HTMLDivElement>;
   disabled: boolean;
   disabledReason?: string;
   onRemove: () => void;
+  /** The warning and choices of a message that may have been delivered. */
+  review?: ReactNode;
 }) {
   const t = useT();
   if (message.author?.kind !== "subagent") return null;
@@ -97,6 +100,7 @@ export function QueuedSubagentMessageRow({
       >
         <Trash2 className="icon-sm" />
       </Button>
+      {review ? <div className="col-span-full pbe-1">{review}</div> : null}
     </Text>
   );
 }

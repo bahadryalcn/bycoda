@@ -322,3 +322,42 @@ it("keeps the owner's answer when the limit changed during the quota read", asyn
   expect(fixture.provider.send).toHaveBeenCalledTimes(1);
   expect((await fixture.store.session(fixture.id)).session.providerAccountId).toBe("work");
 });
+
+it.each([
+  ["a subagent message", false],
+  ["a turn that resumed one", true],
+])("stays and says why when the limit stopped %s", async (_name, resumed) => {
+  const { failover, store, id, provider } = await limitedChat("account");
+  const stored = await store.session(id);
+  const blocks = stored.session.blocks.flatMap((block) =>
+    block.role === "user"
+      ? [
+          {
+            ...block,
+            author: {
+              kind: "subagent" as const,
+              name: "Reviewer",
+              blockId: "agent-row",
+              address: { harness: "codex" as const, providerSessionId: "thread-1", id: "child-1" },
+              reason: "message" as const,
+            },
+          },
+          ...(resumed ? [{ id: "resume", role: "user" as const, text: RESUME_PROMPT }] : []),
+        ]
+      : [block],
+  );
+  await store.save(
+    { ...stored, revision: stored.revision + 1, session: { ...stored.session, blocks } },
+    { type: "test.relay" },
+  );
+
+  await failover.settled(id, {});
+
+  expect(provider.send).toHaveBeenCalledTimes(1);
+  const { session } = await store.session(id);
+  expect(session.providerAccountId).toBe("work");
+  expect(session.usageLimit).toBeDefined();
+  expect(notes(session.blocks)).toContain(
+    "The last turn has a message for a subagent that another account or model cannot reach. Waiting for the usage limit to reset.",
+  );
+});

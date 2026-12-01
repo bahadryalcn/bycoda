@@ -75,6 +75,18 @@ it("reports that the request was added, never that it was delivered", () => {
   );
   render(relay({ draft: "", status: "held" }));
   expect(container.textContent).toContain("paused queue. Delivery is not yet confirmed.");
+  // Another window may have sent it, so this one only says where to look.
+  render(relay({ draft: "", status: "settledElsewhere" }));
+  expect(container.textContent).toContain("Another window already settled this message");
+});
+
+it("says that the main agent passes the message on and that delivery is not certain", () => {
+  const note = "The main agent passes this message on. Delivery cannot be guaranteed.";
+  render(relay());
+  expect(container.textContent).toContain(note);
+  // Nothing can be sent here, so the reason is enough.
+  render(relay({ blockedReason: "A workflow's subagents cannot take messages." }));
+  expect(container.textContent).not.toContain(note);
 });
 
 it("keeps the text after a refusal and says why", () => {

@@ -330,6 +330,26 @@ export function DeliveryProgressNotice({
   };
   if (inlineRowId) {
     if (unknownRow?.id !== inlineRowId || clientState.queue.claim) return null;
+    // Sending it again or keeping it edits the row, and the Host refuses that for these rows.
+    if (unknownRow.author)
+      return (
+        <div data-delivery-progress="unknown" className="min-w-0">
+          <Text as="p" size="caption" tone="warning" className="[overflow-wrap:anywhere]">
+            {t("This message may have been delivered. Check the conversation.")}
+          </Text>
+          <DeliveryReviewChoice
+            working={working || retryDisabled}
+            focusRequest={focusRequest}
+            author={unknownRow.author}
+            onChoose={choose}
+          />
+          {resolveError ? (
+            <InlineError details={resolveError}>
+              {t("Could not record your choice. Try again.")}
+            </InlineError>
+          ) : null}
+        </div>
+      );
     return (
       <div data-delivery-progress="unknown">
         <Button
@@ -382,6 +402,7 @@ export function DeliveryProgressNotice({
             working={working}
             lateSettlement={lateSettlement}
             focusRequest={focusRequest}
+            author={unknownRow.author}
             onChoose={choose}
           />
         ) : null}

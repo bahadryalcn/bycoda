@@ -129,7 +129,9 @@ describe("claude steering", () => {
   it("writes nothing when the required provider session changed", async () => {
     const { turn } = await startTurn();
     lifecycle(primary(), "started");
-    const before = users().length;
+    // A subagent in the foreground: not even the request to move it may go out.
+    runningStates["a subagent"]();
+    const before = [...sent];
     const refused = steerClaudeTurn({
       sessionId: "s1",
       cwd: "/repo",
@@ -139,7 +141,7 @@ describe("claude steering", () => {
     });
     await expect(refused).rejects.toMatchObject({ name: "ProviderSessionChangedError" });
     await expect(refused).rejects.toBeInstanceOf(TurnNotReadyError);
-    expect(users()).toHaveLength(before);
+    expect(sent).toEqual(before);
     result();
     await turn;
   });

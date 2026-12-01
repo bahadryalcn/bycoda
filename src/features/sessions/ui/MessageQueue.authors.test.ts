@@ -48,3 +48,54 @@ it("keeps the owner's row editable without an author", async () => {
   expect(container.textContent).not.toContain("wrote");
   expect(button("Edit queued message")).not.toBeNull();
 });
+
+it("offers Undo only for the owner's own removed row", async () => {
+  const undo = vi.fn(() => true);
+  for (const author of [undefined, ...listed]) {
+    const dispose = vi.fn();
+    await act(async () =>
+      root.render(
+        createElement(MessageQueue, {
+          key: author?.kind ?? "owner",
+          messages: [
+            { id: "row", text: "Check the shop", attachments: [], author },
+            { id: "other", text: "Next", attachments: [] },
+          ],
+          status: "paused",
+          canAttach: true,
+          onDelete: () => ({ undo, dispose }),
+        }),
+      ),
+    );
+    await act(async () => (button("Remove queued message") as HTMLButtonElement).click());
+    const offered = [...document.querySelectorAll("button")].some(
+      (entry) => entry.textContent?.trim() === "Undo" || entry.ariaLabel === "Undo",
+    );
+    expect(offered, author?.kind ?? "owner").toBe(!author);
+    if (author) expect(dispose).toHaveBeenCalledOnce();
+  }
+  expect(undo).not.toHaveBeenCalled();
+});
+
+it.each(listed.map((author) => [author.kind, author] as const))(
+  "warns about an unconfirmed row from %s and offers only choices the Host accepts",
+  async (_kind, author) => {
+    await act(async () =>
+      root.render(
+        createElement(MessageQueue, {
+          messages: [
+            { id: "row", text: "Check the shop", attachments: [], author, deliveryUnknown: true },
+          ],
+          status: "paused",
+          canAttach: true,
+        }),
+      ),
+    );
+    expect(container.textContent).toContain("This message may have been delivered.");
+    const labels = [...container.querySelectorAll("[data-delivery-review] button")].map((entry) =>
+      entry.textContent?.trim(),
+    );
+    expect(labels).toEqual(["Mark as delivered", "Discard"]);
+    expect(container.textContent).not.toContain("Send again");
+  },
+);

@@ -90,7 +90,7 @@ export function SubagentChatComposer({
 export type SubagentRelay = {
   draft: string;
   /** Never a claim that the subagent got the message. `unknown`: the Host may have added it. */
-  status?: "sending" | "queued" | "held" | "refused" | "unknown";
+  status?: "sending" | "queued" | "held" | "refused" | "unknown" | "settledElsewhere";
   /** Why the request was refused or could not be checked. */
   reason?: string;
   blockedReason?: string;
@@ -176,13 +176,22 @@ export function SubagentMessageForm({ name, relay }: { name: string; relay: Suba
                   ? t(
                       "Request added to the main conversation's paused queue. Delivery is not yet confirmed.",
                     )
-                  : ""
+                  : relay.status === "settledElsewhere"
+                    ? t(
+                        "Another window already settled this message, so nothing was sent. Check the conversation.",
+                      )
+                    : ""
           }
         />
+        {relay.blockedReason ? null : (
+          <Text as="p" size="caption" tone="secondary">
+            {t("The main agent passes this message on. Delivery cannot be guaranteed.")}
+          </Text>
+        )}
         <div className="flex flex-wrap items-center justify-end gap-2">
           <InfoTooltip className="me-auto" label={t("How messaging works")}>
             {t(
-              "Via the main agent. Delivery depends on provider support; replies appear in the main conversation.",
+              "The provider can refuse a message, for example for a Claude subagent you stopped. Replies appear in the main conversation.",
             )}
           </InfoTooltip>
           <Button

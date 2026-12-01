@@ -8,6 +8,7 @@ import { newSession } from "./session";
 import { BtwThreadError } from "./btwError";
 import type { BuiltinSkill } from "../../skills/model/skills";
 import { harnessForTurn } from "./secondOpinion";
+import { earlierContextText } from "./subagentRelayText";
 import { groupTurns } from "./transcriptActivity";
 import { resolveModel } from "./models";
 
@@ -285,7 +286,7 @@ export function btwVisibleBlocks(blocks: Block[], sourceEndBlockId: string): Blo
 /** Stable, human-readable representation of one visible transcript block. */
 export function serializeBtwBlock(block: Block, cwd?: string): string {
   const attachments = attachmentSummary(block.attachments);
-  const body = normalizeText(block.text);
+  const body = normalizeText(earlierContextText(block));
   if (block.role === "tool") {
     return [...toolSummary(block, cwd), ...attachments].filter(Boolean).join("\n");
   }

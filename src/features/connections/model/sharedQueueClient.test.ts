@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StoreDatabase } from "../../../../host/store-db";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
+import { HostDomainRefusalError } from "../../../../host/domains/context";
 import { SessionQueues } from "../../../../host/sessions/session-queue";
 import { pruneDeadWindowQueues, SharedQueueClient, type QueueTransport } from "./sharedQueueClient";
 import type { Attachment } from "../../sessions/model/session";
@@ -1785,5 +1786,191 @@ describe("pasted images of queued messages", () => {
     expect(client.snapshot().error).toBeUndefined();
     expect(client.snapshot().queue.status).not.toBe("paused");
     expect(client.snapshot().queue.messages.map((row) => row.id)).toEqual(["a"]);
+  });
+});
+
+describe("a change the Host refuses", () => {
+  const author = {
+    kind: "subagent",
+    name: "Reviewer",
+    blockId: "agent-row",
+    address: { harness: "codex", providerSessionId: "thread-1", id: "child-1" },
+    reason: "message",
+  } as const;
+  const relay = { ...message("relay", "Check the shop"), author };
+
+  /** The real Host queue, with refusals worded as the desktop's connection passes them on. */
+  async function hosted() {
+    const queues = new SessionQueues(database(), () => Date.now());
+    const calls: string[] = [];
+    const state: { down?: string } = {};
+    const request: QueueTransport = async (method, params) => {
+      const action = method.split(".").pop() as "change";
+      calls.push(action);
+      if (state.down) throw new Error(state.down);
+      const change =
+        action === "change" ? { before: params.before, after: params.after } : undefined;
+      try {
+        return structuredClone(
+          await queues.serve(
+            action,
+            String(params.sessionId),
+            String(params.clientId),
+            params,
+            change,
+          ),
+        ) as never;
+      } catch (error) {
+        throw new Error(
+          error instanceof HostDomainRefusalError
+            ? `Host rejected request: ${error.retryable ? "[RPC_WS_RETRYABLE] " : ""}${error.message}`
+            : "RPC_WS_REMOTE: The Host operation could not be confirmed. The operation outcome is unknown.",
+          { cause: error },
+        );
+      }
+    };
+    const kept: { text: string; edited: boolean }[] = [];
+    const keep = vi.fn(
+      async (_host: string, _chat: string, row: { text: string }, edited: boolean) => {
+        kept.push({ text: row.text, edited });
+      },
+    );
+    const show = vi.fn();
+    const make = () =>
+      new SharedQueueClient(
+        "machine",
+        "host",
+        "chat",
+        "remote:pane",
+        request,
+        async (_machine, files) => files,
+        undefined,
+        { keep, show },
+      );
+    const saved = async () => (await queues.get("chat")).messages.map((row) => row.text);
+    return { queues, calls, keep, kept, show, make, saved, state };
+  }
+
+  it.each([
+    ["an added row with an author", { ...relay, id: "again" }],
+    ["a cleared delivery mark", relay],
+  ])("undoes only %s and saves everything else", async (_name, refused) => {
+    const { queues, make, saved, show, kept } = await hosted();
+    const stored = { ...relay, deliveryUnknown: true as const };
+    const owner = message("owner", "Next");
+    await queues.park("chat", undefined, stored);
+    const client = make();
+    await client.initialize();
+    client.update((queue) => ({
+      ...queue,
+      messages: refused.id === relay.id ? [refused, owner] : [stored, refused, owner],
+      status: "paused",
+    }));
+    await client.sync();
+    expect(client.snapshot().error).toBeUndefined();
+    expect((await queues.get("chat")).messages).toEqual([stored, owner]);
+    expect((await queues.get("chat")).status).toBe("paused");
+    expect(client.snapshot().queue.messages).toEqual([stored, owner]);
+    expect(kept).toEqual([]);
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(show).toHaveBeenCalledWith("chat", expect.stringContaining("cannot be edited"), false);
+
+    client.update((queue) => enqueueRemoteMessage(queue, message("later", "Later")));
+    await client.sync();
+    expect(await saved()).toEqual(["Check the shop", "Next", "Later"]);
+    expect(show).toHaveBeenCalledTimes(1);
+  });
+
+  it("also recovers when the refused change was saved before a restart", async () => {
+    const { calls, make, saved, show, state } = await hosted();
+    const before = make();
+    await before.initialize();
+    state.down = "offline";
+    before.update((queue) => ({
+      ...queue,
+      messages: [relay, message("owner", "Next")],
+      status: "paused",
+    }));
+    await expect(before.sync()).rejects.toThrow("offline");
+
+    state.down = undefined;
+    const restarted = make();
+    await restarted.initialize();
+    expect(restarted.snapshot().error).toBeUndefined();
+    expect(await saved()).toEqual(["Next"]);
+    expect(show).toHaveBeenCalledTimes(1);
+
+    calls.length = 0;
+    await make().initialize();
+    expect(calls).not.toContain("change");
+  });
+
+  it("keeps the owner's text of a refused message and a refused edit", async () => {
+    const { queues, make, saved, kept } = await hosted();
+    const client = make();
+    await client.initialize();
+    client.update((queue) => enqueueRemoteMessage(queue, message("a", "First")));
+    await client.sync();
+    const serve = queues.serve.bind(queues);
+    vi.spyOn(queues, "serve").mockImplementation(async (action, id, owner, params, change) => {
+      const rows = (change?.after as SharedQueue | undefined)?.messages ?? [];
+      if (rows.some((row) => row.text.startsWith("Too long")))
+        throw new HostDomainRefusalError("QUEUE_FULL", "validation", false, "Queue is full.");
+      return serve(action, id, owner, params, change);
+    });
+    client.update((queue) => {
+      const edited = editRemoteMessage(queue, "a", "Too long edit", []);
+      const added = enqueueRemoteMessage(edited, message("b", "Too long message"));
+      return enqueueRemoteMessage(added, message("c", "Third"));
+    });
+    await client.sync();
+    expect(kept).toEqual([
+      { text: "Too long edit", edited: true },
+      { text: "Too long message", edited: false },
+    ]);
+    expect(await saved()).toEqual(["First", "Third"]);
+    expect(client.snapshot().queue.messages.map((row) => row.text)).toEqual(["First", "Third"]);
+  });
+
+  it("undoes nothing while the owner's text cannot be kept", async () => {
+    const { queues, make, keep, show } = await hosted();
+    const client = make();
+    await client.initialize();
+    const serve = queues.serve.bind(queues);
+    vi.spyOn(queues, "serve").mockImplementation(async (action, ...rest) => {
+      if (action === "change")
+        throw new HostDomainRefusalError("QUEUE_FULL", "validation", false, "Queue is full.");
+      return serve(action, ...rest);
+    });
+    keep.mockRejectedValue(new Error("not saved"));
+    client.update((queue) => enqueueRemoteMessage(queue, message("a", "First")));
+    await expect(client.sync()).rejects.toThrow("not saved");
+    expect(client.snapshot().queue.messages).toEqual([message("a", "First")]);
+    expect(show).not.toHaveBeenCalled();
+    keep.mockResolvedValue(undefined);
+    await client.sync();
+    expect(client.snapshot().queue.messages).toEqual([]);
+    expect(show).toHaveBeenCalledWith("chat", expect.any(String), true);
+  });
+
+  it.each([
+    "RPC_WS_INTERRUPTED: Host connection ended before the result was known.",
+    "RPC_WS_REMOTE: The Host operation could not be confirmed. The operation outcome is unknown.",
+    "Host rejected request: [RPC_WS_RETRYABLE] Another window holds this queue's drain lease.",
+    "Host rejected request [RPC_AUTHORIZATION]",
+    "Host rejected request: Device authorization is invalid or revoked.",
+  ])("undoes nothing after: %s", async (reason) => {
+    const { make, saved, keep, show, state } = await hosted();
+    const client = make();
+    await client.initialize();
+    state.down = reason;
+    client.update((queue) => enqueueRemoteMessage(queue, message("a", "First")));
+    await expect(client.sync()).rejects.toThrow();
+    expect(client.snapshot().queue.messages).toEqual([message("a", "First")]);
+    expect(keep).not.toHaveBeenCalled();
+    expect(show).not.toHaveBeenCalled();
+    state.down = undefined;
+    await client.sync();
+    expect(await saved()).toEqual(["First"]);
   });
 });

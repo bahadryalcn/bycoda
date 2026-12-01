@@ -432,6 +432,7 @@ for (const theme of ["light", "dark"])
           "otherSession",
           "This subagent belongs to an earlier provider session and cannot be reached.",
         ],
+        ["stopped", "You stopped this subagent, so Claude refuses messages for it."],
       ]) {
         const panel = await open(`off=${state}`);
         await expect(panel.getByText(reason, { exact: true })).toBeVisible();
@@ -439,6 +440,9 @@ for (const theme of ["light", "dark"])
       }
 
       let panel = await open("held");
+      await expect(
+        panel.getByText("The main agent passes this message on. Delivery cannot be guaranteed."),
+      ).toBeVisible();
       await panel.getByRole("textbox").fill("Check the shop");
       await panel.getByRole("textbox").press("Control+Enter");
       await expect(panel.getByRole("status")).toContainText("paused queue");
@@ -468,6 +472,35 @@ for (const theme of ["light", "dark"])
       await expect(page.getByTestId("submission-count")).toHaveText("2");
       await expect(page.getByTestId("message-ids")).toHaveText("1");
       await expect(input).toHaveValue("");
+
+      // Another window settled the saved request, so a check sends nothing.
+      panel = await open("unknown");
+      await panel.getByRole("textbox").fill("Check the shop");
+      await panel.getByRole("textbox").press("Control+Enter");
+      await expect(panel.getByRole("alert")).toContainText("may have been added");
+      await page.evaluate(() => sessionStorage.removeItem("fixture-relay"));
+      await panel.getByRole("button", { name: "Check again" }).click();
+      await expect(panel.getByRole("status")).toContainText("Another window already settled");
+      await expect(page.getByTestId("submission-count")).toHaveText("1");
+      await page.screenshot({ path: testInfo.outputPath("settled-elsewhere.png") });
+    });
+  }
+
+for (const theme of ["light", "dark"])
+  for (const width of [800, 1280]) {
+    test(`unconfirmed queued subagent message ${theme} ${width}`, async ({ page }, testInfo) => {
+      await page.setViewportSize({ width, height: 600 });
+      await page.goto(`/tests/browser/chat/subagent-relay.html?queue-review&theme=${theme}`);
+      await expect(page.getByText("This message may have been delivered.")).toBeVisible();
+      await expect(page.getByText("Check the shop", { exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Mark as delivered" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Discard", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Send again" })).toHaveCount(0);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(overflow).toBe(0);
+      await page.screenshot({ path: testInfo.outputPath("unconfirmed-row.png") });
     });
   }
 

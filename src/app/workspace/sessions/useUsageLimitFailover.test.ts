@@ -176,3 +176,20 @@ describe("useUsageLimitFailover", () => {
     expect(deps.onSubmit).toHaveBeenCalledWith(chat.id, RESUME_PROMPT);
   });
 });
+
+it("stays and says why when the limited turn had a message for a subagent", async () => {
+  const author = {
+    kind: "subagent",
+    name: "Reviewer",
+    blockId: "agent-row",
+    address: { harness: "claude", providerSessionId: "session-1", id: "child-1" },
+    reason: "message",
+  } as const;
+  const blocks = [{ id: "sent", role: "user" as const, text: "Check the shop", author }];
+  await render([{ ...chat, blocks }]);
+  await render([{ ...limited, blocks }]);
+  await settle();
+  expect(deps.onModelChange).not.toHaveBeenCalled();
+  expect(deps.onSubmit).not.toHaveBeenCalled();
+  expect(statusTexts()).toEqual([expect.stringContaining("has a message for a subagent")]);
+});

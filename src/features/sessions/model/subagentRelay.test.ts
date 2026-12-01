@@ -36,6 +36,21 @@ it("names why a subagent cannot take a message", () => {
   ).toBe("workflow");
 });
 
+it("takes no message for a Claude subagent the owner stopped, until it runs again", () => {
+  const withStatus = (harness: "claude" | "codex", status: string): Block => ({
+    ...block,
+    tool: { ...block.tool!, status },
+    agentRun: { ...block.agentRun!, address: { ...address, harness } },
+  });
+  expect(subagentRelayBlock(session, withStatus("claude", "stopped"))).toBe("stopped");
+  expect(subagentRelayBlock(session, withStatus("claude", "in_progress"))).toBeUndefined();
+  expect(subagentRelayBlock(session, withStatus("claude", "failed"))).toBeUndefined();
+  // Codex has no such rule.
+  expect(
+    subagentRelayBlock({ ...session, harness: "codex" }, withStatus("codex", "stopped")),
+  ).toBeUndefined();
+});
+
 it.each([
   "/compact then $deploy @README.md",
   'Quote "this"\nand `that` <tag> [link](x)',

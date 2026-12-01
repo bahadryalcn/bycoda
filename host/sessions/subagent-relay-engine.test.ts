@@ -110,3 +110,86 @@ it("leaves a steer queued when its provider session changes while it is prepared
   expect(provider.steer).not.toHaveBeenCalled();
   expect((await queues.get(id)).messages).toMatchObject([{ id: "relay", author }]);
 });
+
+/** The provider refuses the message only after `during`, and the run has settled on return. */
+async function failAfter(
+  during: (
+    host: Awaited<ReturnType<typeof conversation>>,
+    runId: string,
+    fail: () => void,
+  ) => Promise<unknown>,
+) {
+  const host = await conversation();
+  const { engine, id, provider, store } = host;
+  const settled = vi.fn(async () => {});
+  engine.onSettled = settled;
+  let fail = () => {};
+  vi.mocked(provider.send).mockImplementationOnce(
+    () =>
+      new Promise((_resolve, reject) => {
+        fail = () => reject(new ProviderSessionChangedError());
+      }),
+  );
+  await engine.withMessageAuthor(author, () =>
+    engine.command({ type: "send", commandId: "relay", sessionId: id, text }),
+  );
+  await vi.waitFor(() => expect(provider.send).toHaveBeenCalledOnce());
+  const { runId } = await store.session(id);
+  await during(host, runId!, () => fail());
+  fail();
+  await vi.waitFor(() => expect(settled).toHaveBeenCalled());
+  return host;
+}
+
+it("never puts back a message whose run the owner stopped", async () => {
+  const { id, queues } = await failAfter(({ engine, id: sessionId }, runId) =>
+    engine.command({ type: "cancel", commandId: "stop", sessionId, runId }),
+  );
+  expect((await queues.get(id)).messages).toEqual([]);
+});
+
+it("puts an unsent message back when the Host closes", async () => {
+  const { id, queues } = await failAfter(({ engine, provider }, _runId, fail) => {
+    vi.mocked(provider.stop).mockImplementation(async () => fail());
+    return engine.close();
+  });
+  expect((await queues.get(id)).messages).toMatchObject([{ text, author }]);
+});
+
+it("says in the chat when an unsent message could not be queued again", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const { id, store } = await failAfter(async ({ queues }) => {
+    vi.spyOn(queues, "park").mockRejectedValueOnce(new Error("disk error"));
+  });
+  expect((await store.session(id)).session.blocks).toContainEqual(
+    expect.objectContaining({
+      role: "system",
+      text: expect.stringContaining("could not be queued again"),
+    }),
+  );
+  warn.mockRestore();
+});
+
+it("adds no session check to an ordinary turn or steer", async () => {
+  const { engine, id, provider, store, turns, waitForTurnStart } = await conversation();
+  const reads = vi.spyOn(store, "session");
+  let steered: { input: object; reads: number } | undefined;
+  provider.steer = async (input) => {
+    steered = { input, reads: reads.mock.calls.length };
+  };
+  await engine.command({ type: "send", commandId: "first", sessionId: id, text: "Hello" });
+  await waitForTurnStart();
+  turns[0].input.onAccepted?.();
+  // The last step before the second check: no read of the whole chat may follow it.
+  engine.beforeProviderTurn = async () => void reads.mockClear();
+  const { runId } = await store.session(id);
+  await engine.command(
+    { type: "steer", commandId: "steer", sessionId: id, runId, text: "Go on" },
+    undefined,
+    { ownerClient: true },
+  );
+  await vi.waitFor(() => expect(steered).toBeDefined());
+  expect(steered!.reads).toBe(0);
+  expect(steered!.input).not.toHaveProperty("requiredProviderSessionId");
+  expect(turns[0].input).not.toHaveProperty("requiredProviderSessionId");
+});

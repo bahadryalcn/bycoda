@@ -106,7 +106,7 @@ it.each(["closed", "background tab"])(
               stopRunning: async () => {},
             },
             native: {
-              relay: { draft: "", setDraft: noop, send: noop },
+              relay: { draft: "", setDraft: noop, send: noop, check: noop, discard: noop },
               close: noop,
               open: noop,
               showInTranscript: () => true,

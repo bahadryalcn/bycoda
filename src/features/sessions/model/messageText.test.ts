@@ -1,7 +1,9 @@
 import { expect, it } from "vitest";
 import { withChatCitations } from "./chatCitation";
 import { readableMessageText, shownMessageText } from "./messageText";
-import type { Block } from "./session";
+import { buildDeterministicHandoff } from "./handoff";
+import { buildSecondOpinionRequest } from "./secondOpinion";
+import { newSession, type Block } from "./session";
 import { terminalResultFixture } from "./terminalResult.fixture";
 import { findTranscriptBlocks } from "./transcriptFind";
 
@@ -11,6 +13,39 @@ it("names a terminal result instead of its marker", () => {
   expect(readableMessageText({ text: result })).toBe("Why does pnpm test fail?");
   expect(readableMessageText({ text: " Check\r\nthe shop " })).toBe("Check\nthe shop");
   expect(shownMessageText({ role: "user", text: result })).toBe("Why does pnpm test fail?");
+});
+
+it("uses the original request for a review of a review and for a handoff from a review", () => {
+  const review = (turn: Block[]): Block[] => {
+    const { prompt, options } = buildSecondOpinionRequest({
+      from: "claude",
+      to: "codex",
+      cwd: "/shop",
+      turn,
+    });
+    return [
+      { id: "review", role: "user", text: prompt, secondOpinion: options.secondOpinion },
+      { id: "answer", role: "assistant", text: "The filters work." },
+    ];
+  };
+  const first = review([{ id: "request", role: "user", text: "Fix the shop filters" }]);
+  const second = review(first);
+  expect(second[0]!.secondOpinion!.request).toBe("Fix the shop filters");
+  expect(second[0]!.text).toContain('"userRequest": "Fix the shop filters"');
+  expect(findTranscriptBlocks(second, "shop filters")).toEqual(["review"]);
+  expect(findTranscriptBlocks(second, "Give a second opinion")).toEqual([]);
+
+  const handoff = buildDeterministicHandoff({ ...newSession("codex", "/shop"), blocks: second });
+  expect(handoff).toContain("User: Fix the shop filters");
+  expect(handoff).not.toContain("Give a second opinion");
+
+  // Without a request, the hidden prompt is still not used.
+  const card = { from: "claude", to: "codex" } as const;
+  expect(readableMessageText({ text: "Give a second opinion", secondOpinion: card })).toBe("");
+  // A handoff's message is what the owner wrote.
+  expect(readableMessageText({ text: "Go on", secondOpinion: { ...card, kind: "handoff" } })).toBe(
+    "Go on",
+  );
 });
 
 it("finds a second opinion by its card, not by its prompt", () => {

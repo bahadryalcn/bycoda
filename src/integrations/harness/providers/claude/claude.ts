@@ -528,6 +528,8 @@ export async function steerClaudeTurn(input: SteerTurnInput): Promise<void> {
     input.nativeControlTurn,
     input.operationContext,
   )();
+  // Before anything is written, also the move below. It is checked again after that wait.
+  requireProviderSession(input.requiredProviderSessionId, live.claudeSessionId);
   // A subagent still in the foreground would hold the steer until it returns: ask Claude to move
   // it to the background first (at most `moveLimit.ms` in total, and the steer goes out whatever
   // the answers). Never a command, a nested task or one already in the background.

@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { HostModelCatalog, HostSession } from "../../src/features/connections/model/protocol";
 import { carryModelSettings } from "../../src/features/connections/model/remoteModels";
 import type { UsageLimit } from "../../src/features/sessions/model/session";
+import { lastTurnHasSubagentMessage } from "../../src/features/sessions/model/subagentRelayText";
 import {
   LimitedAccounts,
   failoverAccountKey,
@@ -240,6 +241,16 @@ export function createUsageLimitFailover(ports: UsageLimitFailoverPorts) {
     const defaults = await readHostAgentDefaults(store);
     const mode = defaults.version > 0 ? defaults.usageLimitFailover : "off";
     if (mode === "off" || !(await isOrdinaryChat(value, ports)) || !(await released(id))) return;
+    // Another account or model has no such subagent. Only the owner can decide to go on there.
+    if (lastTurnHasSubagentMessage((await store.session(id)).session.blocks)) {
+      await whileLimited(id, limit, async (current) => {
+        await note(
+          current,
+          "The last turn has a message for a subagent that another account or model cannot reach. Waiting for the usage limit to reset.",
+        );
+      });
+      return;
+    }
     const isLimited = (key: string) => limited.has(key, Date.now());
     const [accounts, catalog] = await Promise.all([
       ports.accounts(),

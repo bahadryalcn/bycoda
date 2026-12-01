@@ -1,3 +1,4 @@
+import type { SessionMessageAuthor } from "../../src/features/sessions/model/session";
 import { describe, expect, it } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -186,4 +187,18 @@ it("replays only prior chat text for the exact tool-free child turn", () => {
   expect(delegatedChatOnlyHistory(session, "old")).toBe("");
   expect(() => delegatedChatOnlyHistory(session, "missing")).toThrow("current chat-only");
   expect(delegatedChatOnlyHistory({ ...session, modelSettings: {} }, "current")).toBeUndefined();
+
+  // A request for another session's subagent is only a record here.
+  const author: SessionMessageAuthor = {
+    kind: "subagent",
+    name: "Reviewer",
+    blockId: "agent-row",
+    address: { harness: "claude", providerSessionId: "main-1", id: "agent-7" },
+    reason: "message",
+  };
+  const [first, ...rest] = session.blocks;
+  const withRequest = { ...session, blocks: [{ ...first!, author }, ...rest] };
+  const record = delegatedChatOnlyHistory(withRequest, "current");
+  expect(record).toContain("Earlier provider session");
+  expect(record).not.toContain("Previous question");
 });
