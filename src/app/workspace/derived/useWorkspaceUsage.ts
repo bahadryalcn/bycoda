@@ -19,7 +19,14 @@ import {
   type FilePaneTab,
   type WorkspaceTab,
 } from "../../../features/workspace/model/layout";
+import { resumeAtReset } from "../control/resumeAtReset";
 import { USAGE_PROVIDERS } from "../helpers/appHelpers";
+import { t } from "../../../shared/i18n";
+import { errorText } from "../../../shared/lib/errors";
+import { toast } from "../../../shared/ui/ToastRegion";
+
+/** A resume that failed is tried again after this time. */
+const RESUME_RETRY_MS = 60_000;
 
 /** Usage footer inputs derived from the active session. */
 export function useWorkspaceUsage(active: Session | undefined) {
@@ -122,6 +129,9 @@ export function useUsageLimitResume({
     previousLimits.current = limited;
   const usageSessions = previousLimits.current;
   const usageResumingRef = useRef(new Set<string>());
+  // Resumes that are being sent; this outlives the timers, which every change sets again.
+  const usageSendingRef = useRef(new Set<string>());
+  const usageFailedRef = useRef(new WeakMap<UsageLimit, { at: number; reason: string }>());
   const usageResetLookups = useRef(new WeakSet<UsageLimit>());
   const [usageLimitTick, setUsageLimitTick] = useState(0);
   useEffect(() => {
@@ -137,7 +147,13 @@ export function useUsageLimitResume({
         nextCheck = Math.min(nextCheck, limit.resetsAt + USAGE_LIMIT_RESUME_GRACE_MS - now);
         continue;
       }
-      if (usageResumingRef.current.has(session.id)) continue;
+      const failed = usageFailedRef.current.get(limit);
+      if (failed && now < failed.at + RESUME_RETRY_MS) {
+        nextCheck = Math.min(nextCheck, failed.at + RESUME_RETRY_MS - now);
+        continue;
+      }
+      if (usageResumingRef.current.has(session.id) || usageSendingRef.current.has(session.id))
+        continue;
       usageResumingRef.current.add(session.id);
       scheduled.add(session.id);
       timers.push(
@@ -148,9 +164,28 @@ export function useUsageLimitResume({
             latest &&
             !windowTransferPendingRef.current &&
             !movingSessionIds.current.has(session.id) &&
+            !usageSendingRef.current.has(session.id) &&
             usageLimitResumeDue(latest, Date.now())
           ) {
-            onUsageLimitResume(session.id);
+            usageSendingRef.current.add(session.id);
+            void resumeAtReset(latest, onUsageLimitResume)
+              .catch((error: unknown) => {
+                const reason = errorText(error);
+                const current = latest.usageLimit!;
+                // The same reason is shown once, not on every retry.
+                if (usageFailedRef.current.get(current)?.reason !== reason)
+                  toast.show({
+                    id: `resume-at-reset:${session.id}`,
+                    tone: "warning",
+                    title: t("Could not resume {p0} after its usage limit", { p0: latest.title }),
+                    message: reason,
+                  });
+                usageFailedRef.current.set(current, { at: Date.now(), reason });
+              })
+              .finally(() => {
+                usageSendingRef.current.delete(session.id);
+                setUsageLimitTick((tick) => tick + 1);
+              });
           }
         }, 0),
       );

@@ -28,6 +28,15 @@ vi.mock("../../../features/assistant/model/assistantClient", () => ({
   assistantRequest: vi.fn(async () => ({})),
 }));
 
+const direct = vi.hoisted(() => ({
+  goes: vi.fn(async () => false),
+  send: vi.fn(async (_message: { admit: () => void }) => "request"),
+}));
+vi.mock("../control/messageWithoutPane", () => ({
+  goesWithoutPane: direct.goes,
+  sendWithoutPane: direct.send,
+}));
+
 const roomStore = vi.hoisted(() => ({ createRoomSession: vi.fn(async () => ({})) }));
 vi.mock("../../../features/sessions/data/sessionStore", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../features/sessions/data/sessionStore")>()),
@@ -414,5 +423,67 @@ describe("sessions the voice assistant creates", () => {
       newSessionMode: "auto",
     });
     expect(await createSubmitted("codex")).toMatchObject({ runtimeMode: "auto" });
+  });
+});
+
+describe("voice work for existing chats", () => {
+  async function bridge(work: (value: ReturnType<typeof useVoiceAppBridge>) => Promise<void>) {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    resetSessionsStore([session("chat")]);
+    direct.goes.mockReset().mockResolvedValue(true);
+    direct.send.mockReset().mockResolvedValue("request");
+    const onSubmit = vi.fn(async () => true);
+    const projects = [{ path: "/project", name: "Project" }];
+    let value!: ReturnType<typeof useVoiceAppBridge>;
+    function Probe() {
+      value = useVoiceAppBridge({
+        projects,
+        sessions: [],
+        projectPath: "/project",
+        launch: vi.fn(async () => {}),
+        appendEmpty: vi.fn(),
+        onSubmit,
+      });
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    try {
+      await act(async () => root.render(createElement(Probe)));
+      await work(value);
+      return { onSubmit, projects };
+    } finally {
+      await act(async () => root.unmount());
+      resetSessionsStore([]);
+    }
+  }
+
+  it("sends to a chat without a pane through the Host, from both voice paths", async () => {
+    const { onSubmit, projects } = await bridge(async ({ workspace, onSubmit: submitWork }) => {
+      expect(
+        await workspace.execute("workspace.sessions.submit", {
+          sessionId: "chat",
+          projectPath: "/project",
+          requestId: "r1",
+          text: "Check the shop",
+        }),
+      ).toMatchObject({ status: "accepted", accepted: true });
+      expect(await submitWork("chat", "Check the shop")).toBe(true);
+    });
+    expect(direct.send).toHaveBeenCalledTimes(2);
+    expect(onSubmit).not.toHaveBeenCalled();
+    // The project is checked again up to the moment the message leaves.
+    const { admit } = direct.send.mock.calls[0]![0];
+    expect(admit).not.toThrow();
+    projects.length = 0;
+    expect(admit).toThrow("locked");
+  });
+
+  it("keeps using the pane of an open chat", async () => {
+    const { onSubmit } = await bridge(async ({ onSubmit: submitWork }) => {
+      direct.goes.mockResolvedValue(false);
+      expect(await submitWork("chat", "Check the shop")).toBe(true);
+    });
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith("chat", "Check the shop");
+    expect(direct.send).not.toHaveBeenCalled();
   });
 });

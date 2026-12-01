@@ -58,6 +58,10 @@ still reads fine. **Model order** switches to the first entry of the Host's mode
 order (Settings > Models) that is not skipped and is not on the limited account. The
 switch appears in the conversation and Continue is sent on the new target. When
 nothing is available, the notice stays and **Resume at reset** still applies.
+**Resume at reset** also continues a chat whose tab is asleep. If the chat is busy,
+has a draft or its computer is not connected, a notification says why, the limit
+notice stays, and bycoda tries again every minute. It needs the chat's tab: a closed
+chat does not resume.
 Limits restored at launch are not switched. Conversations running through a Host use
 the setting saved on that computer. Tasks, epics, crews, stewards, automations and
 Assistant work keep their own limit handling and never switch through this setting.

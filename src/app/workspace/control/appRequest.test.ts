@@ -6,6 +6,10 @@ import { appRequestCommandId } from "../../../shared/lib/id/appRequestId";
 const host = vi.hoisted(() => ({
   created: true,
   status: "idle",
+  projectId: "shop",
+  capabilities: [] as string[],
+  machineEnabled: true,
+  request: vi.fn(),
   session: { id: "", cwd: "", blocks: [] as unknown[] },
   receipts: new Map<string, { commandId: string; sessionId: string; revision: number }>(),
   dispatch: vi.fn(),
@@ -16,11 +20,24 @@ const host = vi.hoisted(() => ({
   getSession: vi.fn(),
 }));
 vi.mock("../../../features/connections/model/connections", () => ({
-  remoteRequest: vi.fn(async () => ({ status: host.status, session: host.session, revision: 1 })),
+  remoteRequest: host.request,
   sessionExecutionClientForMachine: () => ({
     commandStatus: host.statusRead,
     dispatchCommand: host.dispatch,
   }),
+  loadRemoteCapabilities: async () => host.capabilities,
+  remoteMachineFor: async () => ({ id: "laptop" }),
+  remoteSessionFor: (id: string) => (id === "tab" ? "chat" : undefined),
+}));
+vi.mock("../../../features/connections/model/machineEnabled", () => ({
+  isMachineEnabled: () => host.machineEnabled,
+}));
+vi.mock("../../../features/connections/model/sessionMachineTarget", () => ({
+  remoteSessionProject: (session: { cwd: string }) =>
+    session.cwd === "connected:/shop"
+      ? { key: session.cwd, environmentId: "there", projectId: "shop", cwd: "/shop" }
+      : undefined,
+  remoteSessionProjectKey: (session: { cwd: string }) => session.cwd,
 }));
 vi.mock("../../../features/connections/model/localHost", () => ({
   refreshLocalHostSessions: vi.fn(async () => {}),
@@ -29,6 +46,7 @@ vi.mock("../../../features/connections/model/sessionExecutionBinding", () => ({
   hostSessionBinding: (session: { id: string }) => ({
     machineId: "machine",
     environmentId: "here",
+    projectId: "shop",
     sessionId: session.id,
     created: host.created,
   }),
@@ -89,6 +107,15 @@ beforeEach(() => {
   resetSessionsStore([chat]);
   host.created = true;
   host.status = "idle";
+  host.projectId = "shop";
+  host.capabilities = [];
+  host.machineEnabled = true;
+  host.request.mockReset().mockImplementation(async () => ({
+    status: host.status,
+    projectId: host.projectId,
+    session: host.session,
+    revision: 1,
+  }));
   host.session = { ...chat, blocks: [] };
   host.receipts.clear();
   host.dispatch.mockReset().mockImplementation(async (command: Sent) => record(command));
@@ -250,4 +277,43 @@ it("finds a chat that its request already started, after a restart", async () =>
   host.getSession.mockResolvedValue(chat);
   host.session.blocks = [{ id: "first", role: "user", text: "Check the shop" }];
   expect((await readRequestedChat("chat"))?.blocks).toHaveLength(1);
+});
+
+const connectedTab = (): Session => ({ ...chat, id: "tab", cwd: "connected:/shop" });
+
+it("reaches a chat on a connected computer only for the owner's messages", async () => {
+  host.created = false;
+  await expect(send({ session: connectedTab() })).rejects.toThrow("not started");
+  expect(host.dispatch).not.toHaveBeenCalled();
+
+  await send({ session: connectedTab(), connected: true });
+  expect(host.request.mock.calls[0]).toEqual([
+    "laptop",
+    "sessions.get",
+    { sessionId: "chat" },
+    true,
+    false,
+    "there",
+  ]);
+  expect(host.pending).toHaveBeenCalledWith("connected:/shop", "there", "chat", "tab");
+  // An older Host refuses a field it does not know.
+  expect(host.dispatch.mock.calls[0][0]).not.toHaveProperty("additionalDirs");
+});
+
+it("refuses a connected chat that moved, lost its computer or cannot take the context", async () => {
+  const owner = { session: connectedTab(), connected: true };
+  await expect(send({ ...owner, ciContext: "Evidence" })).rejects.toThrow("Update the Host");
+  host.projectId = "other";
+  await expect(send(owner)).rejects.toThrow("unavailable");
+  host.machineEnabled = false;
+  await expect(send(owner)).rejects.toThrow("not connected");
+  expect(host.dispatch).not.toHaveBeenCalled();
+});
+
+it("sends CI evidence beside the text", async () => {
+  await send({ ciContext: "Evidence" });
+  expect(host.dispatch.mock.calls[0][0]).toMatchObject({
+    text: "Check the shop",
+    ciContext: "Evidence",
+  });
 });

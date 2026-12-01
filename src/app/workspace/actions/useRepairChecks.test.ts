@@ -5,7 +5,15 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { buildCiRepairRequest } from "../../../features/inbox/model/ciRepair";
 import { getCiRepairs } from "../../../features/inbox/model/ciRepairTracking";
 import type { InboxItem } from "../../../features/inbox/model/githubTasks";
-import type { Session } from "../../../features/sessions/model/session";
+import { newSession, type Session } from "../../../features/sessions/model/session";
+
+const host = vi.hoisted(() => ({ direct: vi.fn(), send: vi.fn(), watch: vi.fn() }));
+vi.mock("../control/messageWithoutPane", () => ({
+  goesWithoutPane: host.direct,
+  sendWithoutPane: host.send,
+}));
+vi.mock("../control/requestedTurn", () => ({ watchRequestedTurn: host.watch }));
+
 import { useRepairChecks, type RepairChecksDeps } from "./useRepairChecks";
 
 const request = buildCiRepairRequest({
@@ -27,12 +35,15 @@ const item = { projectPath: "/shop", number: 42, title: "Add filters" } as Inbox
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  host.direct.mockReset().mockResolvedValue(true);
+  host.send.mockReset().mockResolvedValue("request");
+  host.watch.mockReset();
 });
 
-async function setup(submit: RepairChecksDeps["submitWhenOpen"]) {
+async function setup(submit: RepairChecksDeps["submitWhenOpen"], chat: Session | null = null) {
   const order: string[] = [];
   const deps: RepairChecksDeps = {
-    ensureOpenSession: vi.fn(async () => null),
+    ensureOpenSession: vi.fn(async () => chat),
     submitWhenOpen: async (...args) => {
       order.push("send");
       return submit(...args);
@@ -53,7 +64,7 @@ async function setup(submit: RepairChecksDeps["submitWhenOpen"]) {
   }
   const root = createRoot(document.createElement("div"));
   await act(async () => root.render(createElement(Probe)));
-  return { order, deps, start: () => repair(item, request) };
+  return { order, deps, start: () => repair(item, request, chat?.id) };
 }
 
 it("opens the chat, sends the evidence with the short message and tracks the turn", async () => {
@@ -76,4 +87,45 @@ it("keeps no repair when the chat does not take the message", async () => {
   await expect(start()).rejects.toThrow("Could not start this fix");
   const { id } = deps.sessionsRef.current[0]!;
   expect(getCiRepairs().some((entry) => entry.sessionId === id)).toBe(false);
+});
+
+it("sends to a sleeping or closed chat first, then opens it and follows the turn", async () => {
+  const chat = newSession("codex", "/shop");
+  const submit = vi.fn<RepairChecksDeps["submitWhenOpen"]>(async () => true);
+  const { start, order } = await setup(submit, chat);
+  host.send.mockImplementation(async () => {
+    order.push("host");
+    return "request";
+  });
+  await start();
+  expect(order).toEqual(["host", "open"]);
+  expect(submit).not.toHaveBeenCalled();
+  expect(host.send.mock.calls[0][0]).toMatchObject({
+    session: chat,
+    text: request.text,
+    ciContext: request.prompt,
+    occasion: JSON.stringify(request.target),
+  });
+  const tracked = () => getCiRepairs().find((entry) => entry.sessionId === chat.id);
+  expect(tracked()).toMatchObject({ phase: "running" });
+  host.watch.mock.calls[0][2]("completed");
+  expect(tracked()).toMatchObject({ phase: "completed" });
+});
+
+it("says why a chat without a pane did not take the repair, and tracks nothing", async () => {
+  const chat = newSession("codex", "/shop");
+  const { start, order } = await setup(async () => true, chat);
+  host.send.mockRejectedValue(new Error("Session is busy or has an unsent draft."));
+  await expect(start()).rejects.toThrow("unsent draft");
+  expect(order).toEqual([]);
+  expect(getCiRepairs().some((entry) => entry.sessionId === chat.id)).toBe(false);
+});
+
+it("keeps sending to the pane of an open chat", async () => {
+  host.direct.mockResolvedValue(false);
+  const submit = vi.fn<RepairChecksDeps["submitWhenOpen"]>(async () => true);
+  const { start, order } = await setup(submit, newSession("codex", "/shop"));
+  await start();
+  expect(order).toEqual(["open", "send"]);
+  expect(host.send).not.toHaveBeenCalled();
 });
