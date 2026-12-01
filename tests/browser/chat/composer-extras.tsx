@@ -1002,6 +1002,70 @@ function BtwInteractionFixture() {
     </main>
   );
 }
+/** Side questions from the Host. Their turn is outside the loaded part of the chat. */
+function BtwHostFixture() {
+  const [retried, setRetried] = useState(false);
+  const base = {
+    sourceEndBlockId: "earlier-answer",
+    turnId: "earlier",
+    harness: "claude" as const,
+  };
+  const question = (id: string, text: string) => ({
+    id: `${id}-question`,
+    role: "user" as const,
+    text,
+    createdAt: 1,
+  });
+  const btw = useBtwConversation({
+    available: true,
+    blocks: [
+      { id: "fixture-user", role: "user", text: "Context", durationMs: 1000 },
+      { id: "fixture-answer", role: "assistant", text: "Done" },
+    ],
+    harness: "claude",
+    threads: [
+      {
+        ...base,
+        id: "ready",
+        createdAt: 1,
+        updatedAt: 1,
+        status: "ready",
+        messages: [
+          question("ready", "Which filter is new?"),
+          { id: "ready-answer", role: "assistant", text: "The price filter.", createdAt: 2 },
+        ],
+      },
+      {
+        ...base,
+        id: "stopped",
+        createdAt: 2,
+        updatedAt: 2,
+        status: retried ? "running" : "error",
+        ...(retried ? {} : { errorCode: "interrupted" as const }),
+        messages: [question("stopped", "Is sorting tested?")],
+      },
+      {
+        ...base,
+        id: "running",
+        createdAt: 3,
+        updatedAt: 3,
+        status: "running",
+        messages: [question("running", "Where is the cart?")],
+        pendingBlocks: [
+          { id: "running-answer", role: "assistant", text: "The cart is in", streaming: true },
+        ],
+      },
+    ],
+    onSubmit: () => false,
+    onRetry: () => setRetried(true),
+  });
+  return (
+    <main>
+      <Button onClick={() => void btw.openWith("")}>Open side questions</Button>
+      <BtwSheet btw={btw} />
+    </main>
+  );
+}
 void languageReady.then(() =>
   createRoot(document.getElementById("root")!).render(
     <QueryClientProvider
@@ -1011,6 +1075,8 @@ void languageReady.then(() =>
         <PickerRootConsumersFixture />
       ) : new URLSearchParams(location.search).has("btw-interaction") ? (
         <BtwInteractionFixture />
+      ) : new URLSearchParams(location.search).has("btw-host") ? (
+        <BtwHostFixture />
       ) : new URLSearchParams(location.search).has("surfaceProbes") ? (
         <SurfaceProbeFixture />
       ) : new URLSearchParams(location.search).has("scalar") ? (

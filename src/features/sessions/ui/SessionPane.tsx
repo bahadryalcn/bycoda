@@ -104,7 +104,7 @@ import {
   type WorkspaceMode,
   type ComposerTurnOptions,
 } from "../model/session";
-import { sessionHasBtwThreads, supportsBtwHarness } from "../model/btw";
+import { supportsBtwHarness } from "../model/btw";
 import { ProviderRetryNotice } from "./ProviderRetryNotice";
 import {
   sameSessionIgnoringStreamingText,
@@ -123,6 +123,8 @@ import { CONTINUE_PROMPT } from "../model/inFlight";
 import { useSubagentSheet } from "./SubagentSheet";
 import { SessionSubagentSheet, useDockActions } from "./SessionSubagentSheet";
 import { AdvisorPanelHost } from "./AdvisorRow";
+import { subagentRelayBlock, subagentRelayBlockText } from "../model/subagentRelay";
+import { confirmSessionDelete } from "../model/confirmSessionDelete";
 import { useSubagentRelay } from "./useSubagentRelay";
 import { dockTurnOpen, isBackgroundOnly } from "../model/activityDock";
 import { requestOpenSubagent } from "./subagentFocus";
@@ -188,6 +190,9 @@ import {
 import type { SessionFolderTarget } from "../model/sessionFolders";
 import type { SessionOrganizationResult } from "../model/sessionOrganizationStore";
 import { markLinkedSessionUpdateSeen } from "../../inbox/model/linkedSessionSeen";
+import { isAppRequestId } from "../../../shared/lib/id/appRequestId";
+import { sessionTerminalCwd } from "../../terminal/public/sessionTerminal";
+import { remoteSessionActions } from "../../connections/public/remoteSessionActions";
 import { RemoteSession } from "../../connections/public/RemoteSession";
 import { isLocalProjectCwd } from "../../connections/public/localHost";
 import {
@@ -325,6 +330,9 @@ export type SessionPaneProps = {
   onBtwRetry?: (sessionId: string, turn: Block[], threadId: string) => void;
   onBtwDelete?: (sessionId: string, turn: Block[], threadId: string) => void;
   onBtwStop?: (sessionId: string, turn: Block[], threadId: string) => void;
+  /** The chat's side questions, stored by its Host. Missing when the Host does not offer them. */
+  btwThreads?: Parameters<typeof useBtwConversation>[0]["threads"];
+  onBtwOpen?: () => void;
   onBtwModelChange?: (
     sessionId: string,
     turn: Block[],
@@ -553,6 +561,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
   onBtwDelete,
   onBtwStop,
   onBtwModelChange,
+  btwThreads,
+  onBtwOpen,
   onNewTerminal,
   onRunProjectAction,
   onRunCode,
@@ -759,7 +769,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       !sendBlockedReason &&
       draftBlock &&
       !draftBlock.followUpDelivery &&
-      !draftBlock.appRequestId
+      !isAppRequestId(draftBlock.id)
       ? draftBlock
       : undefined,
   );
@@ -915,17 +925,20 @@ const LocalSessionPane = memo(function LocalSessionPane({
     if (!remote && !session.inboxAsk && !session.worktreeRemoved)
       void orchestrator.hydrate(session.id).catch(console.error);
   }, [remote, session.id, session.inboxAsk, session.worktreeRemoved]);
+  const btwAvailable =
+    !!btwThreads &&
+    !isEmpty &&
+    !managed &&
+    !session.inboxAsk &&
+    !session.worktreeRemoved &&
+    !!onBtwSubmit &&
+    !!onBtwRetry &&
+    (supportsBtwHarness(session.harness) || btwThreads.length > 0);
   const btw = useBtwConversation({
     parentSessionId: session.id,
-    available:
-      !remote &&
-      !isEmpty &&
-      !managed &&
-      !session.inboxAsk &&
-      !session.worktreeRemoved &&
-      !!onBtwSubmit &&
-      !!onBtwRetry &&
-      (supportsBtwHarness(session.harness) || sessionHasBtwThreads(stableBlocks)),
+    available: btwAvailable,
+    threads: btwThreads,
+    onOpen: onBtwOpen,
     blocks: stableBlocks,
     harness: session.harness,
     managed,
@@ -1074,7 +1087,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
   const workCwd = sessionWorkCwd(session);
   const reviewApplicable = !session.inboxAsk && !session.worktreeRemoved && !draftBlock;
   const showReview = useSessionReviewEligibility(session.cwd, reviewApplicable ? workCwd : "");
-  const showDeckProjectPicker = isEmpty && !looksLikeProject(session.cwd);
   const dockComposer =
     remoteSessionLoading ||
     ((!draftBlock || savedDraftProjection.ready) &&
@@ -1085,10 +1097,12 @@ const LocalSessionPane = memo(function LocalSessionPane({
     !!remoteDraftProjectChange &&
     !remoteSessionStarted &&
     !remoteSessionRetargetBlocked &&
-    !session.hostBinding &&
+    !session.hostBinding?.created &&
     !session.providerSessionId &&
     !session.queuedMessages?.length &&
     isBlankSession(session);
+  // A blank docked chat has no hero heading, so it changes project from the chip.
+  const showDeckProjectPicker = isEmpty && !managed && remoteDraftRetargetable;
   const projectInHero =
     isEmpty &&
     !dockComposer &&
@@ -1179,7 +1193,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
         ? rootMutation(() => onNewSessionProp?.(session.id, options), original)
         : onNewSession?.(session.id, options),
   );
-  const composerCwdChange = useStableCallback((cwd: string) => onCwdChange(session.id, cwd));
   const heroProjectChange = useStableCallback((cwd: string) =>
     remoteSession ? remoteDraftProjectChange?.(session.id, cwd) : onCwdChange(session.id, cwd),
   );
@@ -1236,16 +1249,21 @@ const LocalSessionPane = memo(function LocalSessionPane({
     },
   );
   const composerBtwCommand = useStableCallback(btw.openWith);
+  const relayBlock = subagentSheet.block && subagentRelayBlock(session, subagentSheet.block);
   const subagentRelayBlockedReason =
     sendBlockedReason ||
-    (managed || remote || session.inboxAsk || session.worktreeRemoved || editingLastTurn
+    (managed || session.inboxAsk || session.worktreeRemoved || editingLastTurn
       ? t("Messaging is unavailable in this conversation.")
-      : undefined);
+      : relayBlock && subagentRelayBlockText(relayBlock));
   const subagentRelay = useSubagentRelay({
     sessionId: session.id,
     block: subagentSheet.block,
     blocked: !!subagentRelayBlockedReason,
-    onSubmit: (text, options) => onSubmit(session.id, text, [], options),
+    deliver: async (message) =>
+      (await remoteSessionActions(session.id)?.subagentMessage?.(message)) ?? {
+        state: "refused" as const,
+        reason: t("Wait for this conversation to load, then try again."),
+      },
   });
   const composerStop = useStableCallback(() => onStop(session.id));
   const composerCompactContext = useStableCallback((original?: ParentAdmission) =>
@@ -1337,7 +1355,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
   const sendDraft = useStableCallback((block: Block) =>
     onSubmit(session.id, block.text, block.attachments ?? [], {
       draftBlockId: block.id,
-      ...(block.appRequestId ? { appRequestId: block.appRequestId } : {}),
     }),
   );
   const removeDraft = useStableCallback((block: Block) => onRemoveDraft(session.id, block.id));
@@ -1368,7 +1385,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
     branchBlockedReasonOf(stableSession, turn),
   );
   const branch: TranscriptBranch | undefined =
-    onBranchFromReply && !remote && !session.inboxAsk
+    onBranchFromReply && !session.inboxAsk
       ? {
           blockedReason: branchBlockedReason,
           branch: branchSession,
@@ -1566,6 +1583,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       subagents={sessionSubagentRows}
       onOpenSubagent={openDockAgent}
       remoteSession={remoteSession}
+      runsHere={runsHere}
       adoptedSteerSupported={
         adoptedSteerSupported === undefined
           ? undefined
@@ -1615,7 +1633,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
                 onSessionMachineChange &&
                 !remoteSessionStarted &&
                 !remoteSessionRetargetBlocked &&
-                !session.hostBinding &&
+                !session.hostBinding?.created &&
                 !session.providerSessionId &&
                 !session.queuedMessages?.length &&
                 isBlankSession(session)
@@ -1682,7 +1700,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       onQuestionReply={replyQuestion}
       onQuestionInteraction={composerQuestionInteraction}
       onFocus={composerFocus}
-      onCwdChange={composerCwdChange}
+      onCwdChange={heroProjectChange}
       onBranchChange={composerBranchChange}
       onWorktreeChange={composerWorktreeChange}
       draftWorkspace={
@@ -1707,7 +1725,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       }
       worktreeRemoved={session.worktreeRemoved}
       onManageWorktrees={onManageWorktrees}
-      onNewTerminal={composerNewTerminal}
+      onNewTerminal={sessionTerminalCwd(session) ? composerNewTerminal : undefined}
       onModelChange={composerModelChange}
       onModelSettingsChange={composerModelSettingsChange}
       onRuntimeModeChange={composerRuntimeModeChange}
@@ -1723,10 +1741,11 @@ const LocalSessionPane = memo(function LocalSessionPane({
       onSaveDraft={composerSaveDraft}
       onSubmit={composerSubmit}
       onBtwCommand={composerBtwCommand}
+      sideQuestions={btwAvailable && supportsBtwHarness(session.harness)}
       onStop={composerStop}
       onCompactContext={composerCompactContext}
       onNewSession={onNewSessionProp ? composerNewSession : undefined}
-      onPlaceInFolder={composerPlaceInFolder}
+      onPlaceInFolder={runsHere ? composerPlaceInFolder : undefined}
       onResumeProviderSession={composerResumeProviderSession}
       queuedMessages={session.queuedMessages}
       queuedSteerIds={session.queuedSteerIds}
@@ -1863,7 +1882,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
 
   const headerActions = (
     <>
-      <AssistantManagedBadge management={session.managedBy} local={!remote} />
+      <AssistantManagedBadge management={session.managedBy} local={runsHere} />
       <AssistantSessionControl
         sessionId={session.id}
         cwd={session.cwd}
@@ -1993,7 +2012,11 @@ const LocalSessionPane = memo(function LocalSessionPane({
                   : undefined
               }
               onDeleteSession={
-                onDeleteSession && !crewManaged ? () => onDeleteSession(session.id) : undefined
+                onDeleteSession && !crewManaged
+                  ? async () =>
+                      (await confirmSessionDelete({ count: 1, title: session.title })) &&
+                      (await onDeleteSession(session.id))
+                  : undefined
               }
             />
           ) : null}

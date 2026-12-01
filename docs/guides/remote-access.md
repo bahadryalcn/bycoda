@@ -312,9 +312,10 @@ This is an explicit option for new conversations. Existing local conversations
 and the ordinary new-conversation action keep their current execution behavior.
 It does not migrate an existing conversation.
 
-The Host conversation stays attached to its project even before its first send.
-Selecting another project opens a separate conversation using the ordinary
-project defaults.
+Before its first send, a conversation can move to another project. Its draft stays,
+and so do its model and settings when the new project offers that provider. The
+account, workspace and additional folders follow the new project. After the first
+send starts, choosing another project opens a separate conversation.
 
 Use the existing Host connection and pairing workflow to reach Host conversations
 from another device; installed

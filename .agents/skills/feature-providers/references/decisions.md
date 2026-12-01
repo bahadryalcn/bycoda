@@ -261,3 +261,19 @@ Owner decision, 2026-11-30, Stop on a parent and when a child's result wakes it,
 > another coding tool nasıl yönetiyorsa öyle yönet sende
 
 Recorded decision: Stop on a parent stops all its children, background (`notifyOnCompletion`) ones included, closes their notices, discards the delegation notices still queued and holds the rest of its queue; a late result never starts the parent. A child the parent cancelled itself (`agents.cancel`) does not wake it. Stopping only a child still wakes a parent that was not stopped. A stopped conversation, or one a Host restart interrupted, takes no subagent report (a delegation notice or an `agent_message_` row) and starts no queued launch: they wait and go out after the owner's next message, also when the parent's queue was empty when the notice arrived. The queue waits only while every queued row is such a report: a deliberate message (an owner's, or a `session_control_` row from another conversation or the assistant) runs in queue order, reports ahead of it included. `agents.wait` sleeps only until the next allowed read after a known change.
+
+## Only account sign-in creates a profile folder
+
+Owner decision, 2026-12-01, account sign-in, source: owner's 0.7.41 request:
+
+> Yeni hesap eklenip giriş yapılabilmeli.
+
+Recorded decision: Add account and Settings sign-in set `createProfile`; a failed or cancelled sign-in removes the folder it created; a conversation with a missing account is refused.
+
+## Waiting subagent results never stay stuck
+
+Owner decision, 2026-12-01, subagent results, source: owner's 0.7.41 request:
+
+> Eski "subagent results waiting" yazıları: Eski session'larda hâlâ görünüyor [02.png]. Artık gerekmediğini düşünüyorum, kaldır.
+
+Recorded decision (ours, not the owner's words): a paused queue of only subagent results resumes after a good turn if the Host held it; the owner's pause or Stop ends only with their next accepted send. A claim, edit, unconfirmed row or live lease blocks both. Rewind keeps the results held until that send. A queued row keeps its stored author, whoever sends it.

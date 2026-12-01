@@ -1745,14 +1745,8 @@ function RemoteBlockLoad({
 }
 function branchBlockedText(t: ReturnType<typeof useT>, reason: BranchBlockedReason): string {
   switch (reason) {
-    case "host":
-      return t("This conversation is owned by a bycoda Host, so it cannot be branched from here.");
-    case "managed":
-      return t("This conversation has its own managed workspace, so it cannot be branched.");
     case "removed":
       return t("This conversation's workspace was removed, so it cannot be branched.");
-    case "loading":
-      return t("The conversation is still loading. Branch it once it has loaded.");
     case "approval":
       return t("Answer the open approval before branching from this reply.");
     default:

@@ -7,13 +7,10 @@ export interface HistoryStateDeps {
   bootHistoryCwd: string | null;
 }
 
-/** Linked-session list, btw request map, loaded project set and listing error state. */
+/** Linked-session list, loaded project set and listing error state. */
 export function useHistoryState({ bootHistory, bootHistoryCwd }: HistoryStateDeps) {
   const [storedLinkedSessions, setStoredLinkedSessions] = useState<SessionSummary[]>(() =>
     bootHistory.filter((session) => session.linkedWorkItem),
-  );
-  const btwRequestsRef = useRef(
-    new Map<string, { sessionId: string; controller: AbortController }>(),
   );
   /**
    * Projects whose rows are already in `history`. This has to be state, not a
@@ -30,7 +27,6 @@ export function useHistoryState({ bootHistory, bootHistoryCwd }: HistoryStateDep
   return {
     storedLinkedSessions,
     setStoredLinkedSessions,
-    btwRequestsRef,
     loadedProjects,
     setLoadedProjects,
     loadedProjectsRef,

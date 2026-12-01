@@ -2,6 +2,8 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
+import { DRAFT_COMMAND } from "../model/draftCommand";
+import { SESSION_FOLDER_COMMAND } from "../model/sessionFolderCommand";
 import { useComposerSlashInventory } from "./useComposerSlashInventory";
 
 const catalog = vi.hoisted(() => ({ skills: [] as unknown[] }));
@@ -122,6 +124,40 @@ it.each([true, false])(
     await act(async () => root.render(createElement(Probe)));
     expect(names.filter((name) => name.endsWith(":btw"))).toEqual([
       sideQuestions ? "builtin:btw" : "file:btw",
+    ]);
+    await act(async () => root.unmount());
+  },
+);
+
+it.each([true, false])(
+  "lists the folder and draft commands once in a Host conversation (canSaveDraft: %s)",
+  async (canSaveDraft) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    catalog.skills = [skill(SESSION_FOLDER_COMMAND.name), skill(DRAFT_COMMAND.name)];
+    let names: string[] = [];
+    function Probe() {
+      const inventory = useComposerSlashInventory({
+        harness: "codex",
+        executionCwd: "/repo",
+        pickerOpen: true,
+        remote: true,
+        remotePlan: true,
+        hideOrchestrator: true,
+        canStartNewSession: false,
+        canSaveDraft,
+        canResumeProviderSession: false,
+        slashTrigger: undefined,
+        slashQuery: "",
+      });
+      names = inventory.rankedSkills.map((entry) => `${entry.kind}:${entry.name}`);
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    await act(async () => root.render(createElement(Probe)));
+    const listed = (name: string) => names.filter((entry) => entry.endsWith(`:${name}`));
+    expect(listed(SESSION_FOLDER_COMMAND.name)).toEqual([`builtin:${SESSION_FOLDER_COMMAND.name}`]);
+    expect(listed(DRAFT_COMMAND.name)).toEqual([
+      `${canSaveDraft ? "builtin" : "file"}:${DRAFT_COMMAND.name}`,
     ]);
     await act(async () => root.unmount());
   },

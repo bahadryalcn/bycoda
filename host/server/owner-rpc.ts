@@ -293,6 +293,7 @@ type Dependencies = Pick<
   | "sessionSearch"
   | "sessionFeed"
   | "orchestrationRuns"
+  | "sideThreads"
   | "sessionImport"
   | "harnessCommands"
   | "sessionReminders"
@@ -486,6 +487,8 @@ const handlers: Record<
   "sessions.delete": handleSessionsRpc,
   "sessions.page": handleSessionsRpc,
   "sessions.sideQuestion": handleSessionsRpc,
+  "sessions.sideThreads.read": handleSessionsRpc,
+  "sessions.sideThreads.change": handleSessionsRpc,
   "sessions.subagentMessage": handleSessionsRpc,
   "sessions.sync": handleSessionsRpc,
   "commands.status": handleSessionsRpc,

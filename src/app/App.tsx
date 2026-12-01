@@ -110,11 +110,9 @@ import { useUsageLimitFailover } from "./workspace/sessions/useUsageLimitFailove
 import { useSessionDraftActions } from "./workspace/sessions/useSessionDraftActions";
 import { useSubmitSession } from "./workspace/sessions/submit/useSubmitSession";
 import { useQueuedMessageActions } from "./workspace/sessions/useQueuedMessageActions";
-import { useSessionStop } from "./workspace/sessions/useSessionStop";
+import { useSessionStop, type SessionStopDeps } from "./workspace/sessions/useSessionStop";
 import { useApprovalActions } from "./workspace/sessions/useApprovalActions";
 import { useSecondOpinion } from "./workspace/sessions/useSecondOpinion";
-import { useBtwThreads } from "./workspace/sessions/useBtwThreads";
-import { useBtwActions } from "./workspace/sessions/useBtwActions";
 import { useHandoff } from "./workspace/sessions/useHandoff";
 import { useBranchSession } from "./workspace/sessions/useBranchSession";
 import { useAutoContinue } from "./workspace/sessions/useAutoContinue";
@@ -164,7 +162,7 @@ import { setAdditionalDirsResolver } from "../integrations/harness/core/addition
 import { leafIds, newTab } from "../features/workspace/model/layout";
 import { idleWorkspaceTabIds } from "../features/workspace/model/idleTabs";
 import { useCloseForeignEmptyTabs } from "./workspace/tabs/useCloseForeignEmptyTabs";
-import { composerDraftOf } from "../features/sessions/model/draftCache";
+import { hasUnsentComposerDraft } from "../features/sessions/model/draftCache";
 import { type WindowTransferPayload } from "./model/windowTransfer";
 import { paneDropFromPoint } from "../features/workspace/model/paneDrop";
 import {
@@ -557,7 +555,6 @@ function Workspace({
   const {
     storedLinkedSessions,
     setStoredLinkedSessions,
-    btwRequestsRef,
     loadedProjects,
     setLoadedProjects,
     loadedProjectsRef,
@@ -663,8 +660,6 @@ function Workspace({
   };
   const sessionNavigationIdsRef = useRef<readonly SessionNavigationItem[]>([]);
   useSessionHousekeeping({
-    sessions,
-    btwRequestsRef,
     notesEnabled,
     notesViewOpen,
     setNotesViewOpen,
@@ -1166,10 +1161,7 @@ function Workspace({
         unseenFinishedIds,
         dirtyFileIds: dirtyIds ?? dirtyFilesRef.current,
         movingTabIds: movingTabIds.current,
-        hasComposerDraft: (sessionId) => {
-          const draft = composerDraftOf(sessionId);
-          return draft.text.trim().length > 0 || draft.attachments.length > 0;
-        },
+        hasComposerDraft: hasUnsentComposerDraft,
       }),
     [
       tabs,
@@ -1998,7 +1990,7 @@ function Workspace({
   });
   submitAfterProjectSyncRef.current = submitWhenOpen;
 
-  const onStopRef = useRef<(sessionId: string) => void>(() => undefined);
+  const onStopRef = useRef<SessionStopDeps["onStopRef"]["current"]>(() => undefined);
   const onStopForRoomRef = useRef<(sessionId: string) => Promise<void>>(async () => {
     throw new Error("Session stop owner unavailable.");
   });
@@ -2047,7 +2039,7 @@ function Workspace({
     onDelete: onDeleteHistorySession,
     onDeleteNow: (sessionId) => onDeleteHistorySessionNow(sessionId, true),
     onSubmit: submitWhenOpen,
-    onStop: (sessionId) => onStopRef.current(sessionId),
+    onStop: (sessionId) => onStopRef.current(sessionId, false, undefined, true),
     onStopForRoom: (sessionId) => onStopForRoomRef.current(sessionId),
   });
   const launchQuickSessionRef = useRef(launchQuickSession);
@@ -2129,27 +2121,10 @@ function Workspace({
     appendTab,
     submitWhenOpen,
   });
-  const { updateBtwThread, removeBtwThread, runBtwRequest } = useBtwThreads({
-    btwRequestsRef,
-    sessionsRef,
-    setSessions,
-  });
-
-  const { onBtwSubmit, onBtwModelChange, onBtwDelete, onBtwStop, onBtwRetry } = useBtwActions({
-    sessionsRef,
-    btwRequestsRef,
-    updateBtwThread,
-    removeBtwThread,
-    runBtwRequest,
-  });
   const { onHandoff } = useHandoff({ sessionsRef, openSessionBeside });
   const { onBranchFromReply, onOpenBranchSource } = useBranchSession({
     sessionsRef,
-    setSessions,
-    setActiveTabId,
-    setProjectTerminalFocused,
-    setComposerFocused,
-    appendTab,
+    openSessionBeside,
     openSession: (sessionId) => void onPreviewHistorySession(sessionId, { keepOpen: true }),
   });
   useAutoContinue({
@@ -2858,11 +2833,6 @@ function Workspace({
     onHandoff,
     onBranchFromReply,
     onOpenBranchSource,
-    onBtwSubmit,
-    onBtwRetry,
-    onBtwDelete,
-    onBtwStop,
-    onBtwModelChange,
     onNewTerminalInSession,
     onRunSessionProjectAction,
     onRunSessionCode,

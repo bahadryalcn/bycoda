@@ -11,6 +11,10 @@ the shell on its bycoda Host in that machine's default shell. Its output is read
 from the Host about every second while idle and faster while you type or the
 shell prints. Closing the terminal ends the shell on the Host.
 
+**New terminal** in a chat's project menu opens in the terminal dock, in the chat's
+worktree if it has one, otherwise in its project. It is hidden for a chat without a
+project on another computer.
+
 ## Run commands from chat
 
 Completed PowerShell (`powershell`, `pwsh`, `ps1`) and POSIX shell (`bash`, `sh`,

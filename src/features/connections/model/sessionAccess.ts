@@ -1,3 +1,4 @@
+import type { BranchCommand } from "../../../shared/model/host-contracts/session-branch";
 import type {
   CommandReceipt,
   HostCommand,
@@ -50,7 +51,7 @@ export interface SessionAccess {
   ): Promise<SessionSyncResponse>;
   block(sessionId: string, blockId: string, revision: number): Promise<SessionSyncResponse>;
   workedTime(sessionId: string): Promise<{ workedMs: number }>;
-  dispatch(command: HostCommand): Promise<CommandReceipt>;
+  dispatch(command: HostCommand | BranchCommand): Promise<CommandReceipt>;
   status(commandId: string): Promise<CommandReceipt | null>;
   update(sessionId: string, patch: Record<string, unknown>): Promise<unknown>;
   pinState(

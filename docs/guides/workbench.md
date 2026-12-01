@@ -49,23 +49,30 @@ The offline Three.js runtime exposes a bounded set of real Three.js r180 exports
 including `CircleGeometry`, `PointLight` and `Reflector`. Tool descriptions and
 background status report the exact shipped list; unavailable addons/loaders must not
 be guessed or fetched from a CDN. Generated scenes render once under reduced motion,
-pause while hidden, cap pixel ratio/frame rate and dispose GPU resources on pagehide.
+pause while hidden, cap pixel ratio and dispose GPU resources on pagehide. bycoda limits
+HTML scenes to about 30 animation frames a second, but not their CSS animations.
 
 ### Create, save and reuse a design
 
-Use **Create background**, **Create scene** beside Live background, or **Create
-motion preset** in Motion. Describe the result in a short prompt, choose the
-provider/model, then **Create**. Images use the selected image provider; scenes
-use the ordinary conversation model to write HTML/CSS/JavaScript. Motion presets
-change existing motion settings. This does not synthesize video. Cancel or retry
-keeps the prompt, previous preview and active design.
+Every entry point opens **Generate with AI**, where you choose Theme, Image, Live
+scene or Motion preset. Each kind keeps its own draft; **Discard draft** clears it.
+Describe the result and choose the provider and model. Images use the selected image
+provider; scenes use the ordinary conversation model to write HTML/CSS/JavaScript.
+Motion presets change existing motion settings. This does not synthesize video. A
+switch, off by default, changes the open scene instead of making a new one. The work
+continues on the Host after you close the screen; the Appearance button and a notice
+show its status. Cancel or retry keeps the prompt, previous preview and active design.
 
-The creation sheet shows a real preview before **Apply**. Give it a name and
-**Save** to keep it in **Saved designs**; saving does not apply it. Open a saved
+A real preview appears before **Apply**. Give the design a name and **Save** to keep it
+in **Saved designs**, which is on every tab; saving does not apply it. Open a saved
 design to revise its prompt or source, save changes or save a copy, and explicitly
-apply to the app or project. Motion presets apply to the app. Current and saved
-draft badges describe separate states. Unsaved source edits must update the
-preview before saving or applying.
+apply it. **Apply to** appears only when you open the screen from a project; motion
+presets always apply to the app. Current and saved draft badges describe separate
+states. Unsaved source edits must update the preview before saving or applying.
+
+You can also remove a design you are using; bycoda asks first. A project then uses the
+app background, and the app shows no background or scene. If another design is in use
+by then, nothing is removed. Saved designs and media stay.
 
 **Saved designs** supports rename, deliberate delete, and **Export**. Export writes
 a `.bycoda-design.json` file containing the media, prompt and relevant preferences,
@@ -75,7 +82,8 @@ an export outside the application data folder to restore after reinstallation.
 Missing media, unsupported codecs, failed writes and conflicting sibling edits
 leave the usable selection intact. Named records share the existing saved-theme
 store and protected media library; the recent-selection history is not their
-storage. Deleting a design does not delete its imported media or active selection.
+storage. Deleting a design keeps its imported media. If the app is using it, bycoda
+asks first and also removes it from the app.
 
 Ordinary Background settings also provide **Save background** beside the current
 selection and on every unnamed Library tile. Enter a name there, without opening
@@ -422,7 +430,10 @@ current title and offers Retry; a concurrent manual rename is preserved.
 Activity lists sessions by turn start time, newest first when known. Each row has
 a status badge, and the header shows a count for each status.
 Select a row to open its conversation or bring its existing window forward.
-Unseen completions and sessions with a failed turn also appear in Activity.
+Unseen completions and sessions with a failed turn also appear in Activity. So do
+questions and approvals of chats that are not open, on this and connected computers.
+A hidden chat tab that failed to read its latest state tries again shortly, so a
+question or approval is not missed.
 Conversation history retains the results, and the Settled shelf shows conversations
 that have been settled. A conversation whose own subagents
 or background commands still run counts as running and shows **Working**; its tooltip
@@ -768,8 +779,27 @@ While you scroll up to read earlier messages, the message box shrinks to its tex
 open one of its menus, and it returns to full size; it shrinks again when you go
 back to reading, and returns to full size at the end of the conversation. Your
 draft, cursor and attachments stay as they are. Actions under an assistant reply
-(copy, save as note, handoff, second opinion, turn details) are a compact icon row
-with tooltips; a failed copy or save shows the reason and a retry icon in place.
+(copy, save as note, branch, handoff, second opinion, turn details) are a compact icon
+row with tooltips; a failed copy or save shows the reason and a retry icon in place.
+
+Handoff prepares a summary on the computer that runs the chat, then opens a new chat
+beside it with the summary attached. You can cancel while it is prepared, or retry if
+it fails. The summary goes out once, with your first message. It stays attached after a
+reload or a refused send. The new chat links back to the original.
+
+Second opinion asks another model to review a reply. The computer that runs the chat
+prepares the request, then a new chat opens beside it and sends it. You can cancel while
+it is prepared. If it isn't sent, the app offers to try again. The new chat names the
+original. A reviewer in another checkout may not see uncommitted changes.
+
+**Branch from here** makes a new chat with the conversation up to that reply and
+opens it beside the source, on this computer or on a connected Host. The source does
+not change, and the first row of the new chat links back to it. The new chat keeps
+the model, settings and account, and uses the same checkout. A managed workspace is
+never shared: the project's workspace setting chooses another place. If the checkout
+is gone, the chat cannot be branched. The whole history stays readable, and the first
+message gives the model a limited copy of it. If the new chat could not be created, a
+notice says why and has Retry. Retry does not make a second chat.
 
 The notifications sheet lists pending requests and **Recent**, the common log of
 what the app announced (the last 100): questions, approvals, finished and failed
@@ -984,5 +1014,5 @@ during an answer, or the answer takes longer than three minutes, the question
 stays with **Retry**. A question that could not be sent also stays, on this
 device. Usage budgets that block new turns also block side questions.
 
-Claude, Codex, Cursor, OpenCode, Pi and OMP can answer side questions. Grok cannot,
-because its command line has no mode that is sure to change nothing.
+Claude, Codex, OpenCode, Pi and OMP can answer side questions. Cursor and Grok
+cannot, because neither has a mode that is sure to change nothing.

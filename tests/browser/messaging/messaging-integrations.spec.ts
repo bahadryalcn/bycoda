@@ -84,6 +84,33 @@ for (const theme of themes) {
       await capture(page, `h-services-${suffix}`);
     });
 
+    test(`mail and Slack have their own tabs (${suffix})`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`${fixture}?view=messages&theme=${theme}`, { waitUntil: "domcontentloaded" });
+      const tabs = page.getByRole("tablist", { name: "Inbox source" }).getByRole("tab");
+      await expect(tabs).toHaveText(["GitHub", "Mail", "Slack", "Discord", "Microsoft Teams"]);
+      const list = page.getByRole("list", { name: "Conversations" });
+      const roadmap = list.getByRole("button", { name: /Q4 roadmap review/ });
+      const design = list.getByRole("button", { name: /#design-reviews/ });
+      const archiveError = page.getByText(/Could not refresh Archive/);
+      await expect(roadmap).toBeVisible();
+      await expect(archiveError).toBeVisible();
+      await expect(design).toHaveCount(0);
+      await capture(page, `i-source-mail-${suffix}`, false);
+
+      const slack = tabs.filter({ hasText: "Slack" });
+      await slack.click();
+      await expect(design).toBeVisible();
+      await expect(roadmap).toHaveCount(0);
+      await expect(archiveError).toHaveCount(0);
+      await expect(slack).toBeFocused();
+      await capture(page, `i-source-slack-${suffix}`, false);
+
+      await tabs.filter({ hasText: "Mail" }).click();
+      await expect(roadmap).toBeVisible();
+      await expect(design).toHaveCount(0);
+    });
+
     test(`messages list and thread (${suffix})`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width, height: 800 });
       await page.goto(`${fixture}?view=messages&theme=${theme}`, { waitUntil: "domcontentloaded" });
