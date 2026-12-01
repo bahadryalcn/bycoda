@@ -363,6 +363,8 @@ export async function sendAppRequest(input: AppRequestInput): Promise<AppRequest
     text,
     attachments: [],
     ...agentTextMark(input),
+    // The owner's own messages use this path too. Only a Room's or an agent's have the text mark.
+    ...(input.agentText ? { appRequest: true as const } : {}),
   };
   await admit();
   try {

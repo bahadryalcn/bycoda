@@ -46,4 +46,4 @@ Owner decision D6, 2026-11-28 (translated from "hepsini düzeltmeye başla", app
 
 ## Room messages to Host chats
 
-Owner decision, 2026-12-01: "Host'ta başlamış sohbetlere Room üzerinden mesaj gönderilebilmeli." Room and agent requests to started chats share one path in `app/workspace/control/appRequest.ts`. The Host command id comes from the chat and request ids. The Host record is the result; unknown stays unknown. Room authority stays limited to this computer.
+Owner decision, 2026-12-01: "Host'ta başlamış sohbetlere Room üzerinden mesaj gönderilebilmeli." Room and agent requests to started chats share one path in `app/workspace/control/appRequest.ts`. The Host command id comes from the chat and request ids. The Host record is the result; unknown stays unknown. Room authority stays limited to this computer. `appRequest` marks them: the Host refuses a new one in a chat that other work owns. Locks are checked before each effect.

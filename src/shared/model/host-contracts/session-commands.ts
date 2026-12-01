@@ -139,12 +139,19 @@ const prompt = { text, attachments: z.array(RemoteAttachmentSchema).max(20).opti
  * It can only take the owner's rights away: the Host combines it with its own decision.
  */
 const agentText = { agentText: z.literal(true).optional() };
+/**
+ * A Room or a `bycoda app` call asked for this message (capability `sessions.agentText.v1`). It
+ * only adds a refusal: the Host does not take it in a conversation that other work owns. Without
+ * it, the Host still refuses every sender that it knows is neither the owner's device nor a Crew.
+ */
+const appRequest = { appRequest: z.literal(true).optional() };
 export const SendCommandSchema = z.strictObject({
   ...commandBase,
   ...queued,
   type: z.literal("send"),
   ...prompt,
   ...agentText,
+  ...appRequest,
   /**
    * The app sent it without the owner (capability `sessions.automaticSend.v1`). It never ends the
    * owner's pause, and says nothing about who wrote the text.
@@ -174,6 +181,7 @@ export const DraftCommandSchema = z.strictObject({
   expectedRevision: SafeCounterSchema.optional(),
   ...prompt,
   ...agentText,
+  ...appRequest,
 });
 /** A nested first turn inherits the outer reserved session ID or Host allocation.
  * Its deprecated sessionId field is a legacy placeholder and never selects the

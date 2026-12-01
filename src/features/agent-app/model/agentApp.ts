@@ -50,11 +50,22 @@ export type AppSessionPlacement = {
   besideSessionId: string;
 };
 
+/**
+ * What the Host recorded for a new chat's first message. `unknown` means that it may still be
+ * sent; only a retry with the same request ID is safe. A refusal is an error instead.
+ */
+export type AppStartOutcome = "sent" | "draft" | "unknown";
+
 export type AgentAppHost = {
-  start(launch: QuickLaunch, id: string, placement?: AppSessionPlacement): Promise<void>;
+  start(launch: QuickLaunch, id: string, placement?: AppSessionPlacement): Promise<AppStartOutcome>;
   sessions(cwd: string): Promise<AppSessionListing[]>;
   /** Exact read by id; callers re-check that it belongs to the source project. */
   session(id: string): Promise<Session | null>;
+  /**
+   * Reads a chat for a wait without loading all of it each time; `turnId` is the turn it waits
+   * for. `last` is the wait's final read. Without this, the wait uses `session`.
+   */
+  waitReader?(id: string, turnId?: string): (last: boolean) => Promise<Session | null>;
   /** Wakes a waiter when the session's record changes; callers keep a fallback timer. */
   subscribeSession?(id: string, listener: () => void): () => void;
   /** Return only an identity proven against its persisted owner. */
@@ -160,7 +171,10 @@ async function projectSession(source: Session, id: string, host: AgentAppHost): 
   const cwd = requireProject(source);
   // One exact identity read; project membership comes from the fetched session itself,
   // not from listing every session in the project.
-  const target = await host.session(id);
+  return inProject(cwd, await host.session(id));
+}
+
+function inProject(cwd: string, target: Session | null): Session {
   if (!target || target.orchestrationLeadId || !sameProjectPath(target.cwd, cwd))
     throw new Error("Session was not found in this project");
   return target;
@@ -350,7 +364,14 @@ export async function handleAgentApp(
       )
         throw new Error("timeoutSeconds must be an integer from 1 to 25");
       const maxChars = input.maxChars as number | undefined;
-      await projectSession(source, id, host);
+      const cwd = requireProject(source);
+      // The Host gives a request's message the request's command id.
+      const sentTurnId = sentRequestId
+        ? await appRequestCommandId(id, await agentRequestKey(source.id, sentRequestId, 512))
+        : undefined;
+      const read = host.waitReader?.(id, sentTurnId) ?? (() => host.session(id));
+      // A chat of another project is refused before its state can hold this one's wait.
+      inProject(cwd, await read(false));
       if (waitingSources.has(source.id))
         throw new Error("This session is already waiting; wait for one session at a time");
       waitingSources.add(source.id);
@@ -362,26 +383,22 @@ export async function handleAgentApp(
         wake?.();
       });
       try {
-        // The Host gives a request's message the request's command id.
-        const sentTurnId =
-          sentRequestId &&
-          (await appRequestCommandId(id, await agentRequestKey(source.id, sentRequestId, 512)));
         const deadline = Date.now() + (timeoutSeconds as number) * 1000;
         let interval = WAIT_POLL_MS;
         for (;;) {
           dirty = false;
-          const target = await host.session(id);
-          if (!target) throw new Error("Session was not found in this project");
+          // Checked again each time: the chat's group can be locked while this waits.
+          const last = Date.now() >= deadline;
+          const target = inProject(cwd, await read(last));
           const turn = sessionConversationTurn(target, sentTurnId, maxChars);
           const settled = sentTurnId
             ? !!turn &&
               (!target.busy ||
                 sessionConversationTurn(target, undefined, maxChars)?.turnId !== turn.turnId)
             : !target.busy;
-          if (settled || Date.now() >= deadline)
-            return { sessionId: id, settled, busy: !!target.busy, turn };
+          if (settled || last) return { sessionId: id, settled, busy: !!target.busy, turn };
           if (!dirty) {
-            const delay = Math.min(interval, deadline - Date.now());
+            const delay = Math.max(0, Math.min(interval, deadline - Date.now()));
             await new Promise<void>((resolve) => {
               const done = () => {
                 clearTimeout(timer);
@@ -429,20 +446,23 @@ export async function handleAgentApp(
           ? undefined
           : (optionalString(input.besideSessionId, "besideSessionId", 256) ?? source.id);
       const id = await agentRequestKey(source.id, requestId);
-      if (besideSessionId)
-        await host.start(launch, id, {
-          direction: placement as SplitDir,
-          besideSessionId,
-        });
-      else await host.start(launch, id);
+      const outcome = await (besideSessionId
+        ? host.start(launch, id, { direction: placement as SplitDir, besideSessionId })
+        : host.start(launch, id));
       return {
         id,
         requestId,
         cwd: launch.cwd,
         harness: launch.harness,
         model: launch.model,
-        submitted: !launch.draft,
-        draft: !!launch.draft,
+        outcome,
+        submitted: outcome === "sent",
+        draft: outcome === "draft",
+        ...(outcome === "unknown"
+          ? {
+              next: "The chat exists, but its first message is not confirmed. Check the chat, or retry with the same request ID. Do not start another chat.",
+            }
+          : {}),
       };
     }
     case "worktrees.list":

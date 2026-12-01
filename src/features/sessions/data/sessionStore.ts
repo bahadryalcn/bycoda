@@ -23,7 +23,7 @@ import {
   getSessionRecovery,
   hasInitializedSessionRecovery,
 } from "../../workspace/model/sessionRecovery";
-import { pathKey } from "../../../shared/lib/paths";
+import { pathKey, sameProjectPath } from "../../../shared/lib/paths";
 import { clearComposerDraft, clearUnsentRows, discardComposerDraft } from "../model/draftCache";
 import { retireToolsDraftsForSession } from "../../host-tools/toolsDraftTransfer";
 import { normalizeProjectPath } from "../../projects/public/recents";
@@ -184,7 +184,11 @@ export function hostRowSummary(row: LocalHostSessionRow): SessionSummary {
   return normalizeSummary({
     ...(summary as unknown as SessionSummary),
     id: summary.id,
-    cwd: summary.cwd ?? row.cwd,
+    // The Host's own `cwd` is the folder the chat works in, which can be a worktree.
+    cwd: row.cwd,
+    worktreeCwd:
+      summary.worktreeCwd ??
+      (summary.cwd && !sameProjectPath(summary.cwd, row.cwd) ? summary.cwd : undefined),
     harness: summary.harness as SessionSummary["harness"],
     model: summary.model ?? "",
     title: summary.title,

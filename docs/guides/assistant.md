@@ -87,7 +87,9 @@ your Room approvals still apply. The same request is recorded only once, even
 after a reload or a lost reply. `/clear` and `/compact` cannot be sent this way.
 Chats that run on connected computers are not included. Text that the Room or an
 agent sends through the app does not count as yours, so it has none of your
-rights in that chat.
+rights in that chat. Chats in a worktree of the project are included. Chats that
+other work runs, such as a task, a Crew or a subagent, are not. Agents cannot
+list, read, start or message chats in a locked group.
 
 Global scope does not grant every account or remote Host. In a social account's
 settings, **Assistant account access** separately permits reading and preparing

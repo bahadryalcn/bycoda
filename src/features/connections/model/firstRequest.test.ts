@@ -2,9 +2,11 @@ import { expect, it, vi } from "vitest";
 import {
   admitFirstRequest,
   confirmFirstRequest,
+  firstRequestMark,
   handedOverRequest,
   handOverFirstRequest,
   refuseFirstRequest,
+  refuseUnsavedFirstRequest,
   type FirstRequest,
 } from "./firstRequest";
 
@@ -79,6 +81,11 @@ it("is not a refusal when the authority is lost after the save", async () => {
 });
 
 it("is a refusal when the Host definitely refused it", async () => {
+  const marked = request();
+  expect(firstRequestMark(marked.commandId)).toEqual({});
+  handOverFirstRequest({ ...marked, agentText: true }, pane().submit);
+  expect(firstRequestMark(marked.commandId)).toEqual({ appRequest: true });
+
   const { submit, end } = pane();
   const entry = handOverFirstRequest(request(), submit)!;
   await admitFirstRequest(entry.commandId, current);
@@ -89,7 +96,40 @@ it("is a refusal when the Host definitely refused it", async () => {
   expect(handedOverRequest(entry.commandId)).toBeUndefined();
 });
 
-it("leaves every other turn alone", async () => {
+it("is a refusal when the save failed and nothing is stored, and unknown otherwise", async () => {
+  // A failed save with nothing stored is certain, so a retry can send it.
+  const unsaved = pane();
+  const first = request();
+  const entry = handOverFirstRequest(first, unsaved.submit)!;
+  await admitFirstRequest(first.commandId, current);
+  await refuseUnsavedFirstRequest(first.commandId, "disk full", async () => undefined);
+  unsaved.end();
+  await vi.waitFor(() => expect(handedOverRequest(first.commandId)).toBeUndefined());
+  expect(entry.refusal).toBe("disk full");
+  expect(handOverFirstRequest(first, pane().submit)).toBeDefined();
+
+  // This window's or another window's saved create, or a failed read, can still be sent.
+  for (const readPending of [
+    async () => ({ type: "create" }),
+    async () => {
+      throw new Error("database closed");
+    },
+  ]) {
+    const saved = pane();
+    const kept = handOverFirstRequest(request(), saved.submit)!;
+    await admitFirstRequest(kept.commandId, current);
+    await refuseUnsavedFirstRequest(kept.commandId, "disk full", readPending);
+    saved.end();
+    await vi.waitFor(() => expect(kept.finished).toBe(true));
+    expect(kept.refusal).toBeUndefined();
+    expect(handedOverRequest(kept.commandId)).toBe(kept);
+  }
+});
+
+it("gives every other turn no refusal and no mark", async () => {
+  await refuseUnsavedFirstRequest("other", "disk full", async () => undefined);
+  expect(firstRequestMark("other")).toEqual({});
+  expect(firstRequestMark(undefined)).toEqual({});
   await expect(admitFirstRequest("other", () => false)).resolves.toBeUndefined();
   await expect(admitFirstRequest(undefined, () => false)).resolves.toBeUndefined();
   expect(() => refuseFirstRequest("other", "refused")).not.toThrow();

@@ -327,6 +327,35 @@ it("refuses a connected chat that moved, lost its computer or cannot take the co
   expect(host.dispatch).not.toHaveBeenCalled();
 });
 
+it("sends and saves drafts in a worktree chat, but never in another project's", async () => {
+  // Like the Host: its copy has the worktree as cwd.
+  for (const saved of [{ cwd: "/shop-wt/a", worktreeCwd: "/shop-wt/a" }, { cwd: "/shop-wt/a" }]) {
+    host.session = { ...chat, ...saved, blocks: [] };
+    const allows = vi.fn((target: Session) => target.cwd === "/shop");
+    await send({ requestId: `send-${Object.keys(saved).length}`, allows });
+    await send({ requestId: `draft-${Object.keys(saved).length}`, draft: true, allows });
+    expect(allows.mock.calls.every(([target]) => target.worktreeCwd === "/shop-wt/a")).toBe(true);
+  }
+  expect(host.dispatch).toHaveBeenCalledTimes(4);
+
+  host.projectId = "bakery";
+  for (const cwd of ["/bakery-wt/a", "/shop", "/shop-wt/a"]) {
+    host.session = { ...chat, cwd, blocks: [] };
+    await expect(
+      send({ requestId: "foreign", allows: (target) => target.cwd === "/shop" }),
+    ).rejects.toThrow("unavailable");
+  }
+  expect(host.dispatch).toHaveBeenCalledTimes(4);
+});
+
+it("keeps the answer of a recorded message after other work takes the chat over", async () => {
+  await send();
+  const allows = vi.fn(() => false);
+  expect(await send({ allows })).toEqual({ alreadyRecorded: true, draft: false });
+  await expect(send({ requestId: "request-2", allows })).rejects.toThrow("unavailable");
+  expect(host.dispatch).toHaveBeenCalledTimes(1);
+});
+
 const start = ({ commandId, text, draft }: FirstRequest) => {
   record({ type: draft ? "draft" : "send", commandId, sessionId: "chat", text });
   host.created = true;
@@ -553,11 +582,20 @@ it("uses the direct path with the same id when the chat starts while it opens", 
 it("marks the message and draft of an AI, and never adds the mark by itself", async () => {
   host.capabilities = ["sessions.agentText.v1"];
   await send({ agentText: true });
-  expect(host.dispatch.mock.calls[0][0]).toMatchObject({ type: "send", agentText: true });
+  expect(host.dispatch.mock.calls[0][0]).toMatchObject({
+    type: "send",
+    agentText: true,
+    appRequest: true,
+  });
   await send({ requestId: "owner" });
   expect(host.dispatch.mock.calls[1][0]).not.toHaveProperty("agentText");
+  expect(host.dispatch.mock.calls[1][0]).not.toHaveProperty("appRequest");
   await send({ requestId: "draft", draft: true, agentText: true });
-  expect(host.dispatch.mock.calls[2][0]).toMatchObject({ type: "draft", agentText: true });
+  expect(host.dispatch.mock.calls[2][0]).toMatchObject({
+    type: "draft",
+    agentText: true,
+    appRequest: true,
+  });
 });
 
 it("keeps the mark when the same request is sent again after a lost dispatch", async () => {
