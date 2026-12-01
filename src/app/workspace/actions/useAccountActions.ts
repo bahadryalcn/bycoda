@@ -228,14 +228,18 @@ export function useUsageLimitAccountActions(deps: UsageLimitAccountActionDeps): 
   );
 
   const onUsageLimitResume = useCallback(
-    (sessionId: string, onRefused?: (reason: string) => void) => {
+    (sessionId: string, onRefused?: (reason: string) => void, automatic?: true) => {
       const session = sessionsRef.current.find((entry) => entry.id === sessionId);
       const limit = session?.usageLimit;
       if (!limit || session.busy) return false;
-      const options: SubmitOptions = { onRefused };
-      const accepted = onRefused
-        ? onSubmit(sessionId, RESUME_PROMPT, [], options)
-        : onSubmit(sessionId, RESUME_PROMPT);
+      const options: SubmitOptions = {
+        ...(onRefused ? { onRefused } : {}),
+        ...(automatic ? { automatic } : {}),
+      };
+      const accepted =
+        onRefused || automatic
+          ? onSubmit(sessionId, RESUME_PROMPT, [], options)
+          : onSubmit(sessionId, RESUME_PROMPT);
       // A refused send keeps the limit, so it can be tried again. Submission clears a switched
       // limit once a turn starts.
       if (accepted && !limit.recoveryFrom)

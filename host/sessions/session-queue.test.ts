@@ -1051,3 +1051,45 @@ it("still refuses to mark a row during a client's send, an edit, a lease or a do
     change(queues, { messages: [message("a"), { ...message("b"), deliveryUnknown: true }] }),
   );
 });
+
+it.each(["after its removal", "together with its removal"])(
+  "keeps an agent's row the agent's when Undo adds it back %s",
+  async (when) => {
+    const { db, queues } = setup();
+    const author = { kind: "conversation" as const, id: "other", name: "Other", reason: "send" };
+    const signed = { ...message("signed", "Check the cart"), author };
+    await queues.park("chat", undefined, message("plain", "/epic Shop"), { agentText: true });
+    await queues.park("chat", undefined, signed);
+    await queues.park("chat", undefined, message("mine", "/epic Cart"));
+    const before = await queues.get("chat");
+    const back = {
+      ...before,
+      messages: [
+        { ...message("plain-2"), text: " /epic Shop " },
+        { ...signed, id: "signed-2" },
+        message("mine-2", "/epic Cart"),
+      ],
+    };
+    const serve = (host: SessionQueues, from: unknown, after: unknown) =>
+      host.serve("change", "chat", "desktop:pc1", { leaseAware: true }, { before: from, after });
+    let host = queues;
+    let from: unknown = before;
+    if (when === "after its removal") {
+      from = await serve(queues, before, { ...before, messages: [] });
+      // The Host restarts before Undo.
+      host = new SessionQueues(db);
+    }
+    await serve(host, from, back);
+    expect(await host.rowSource("chat", "plain-2")).toEqual({ owner: false });
+    expect(await host.rowSource("chat", "signed-2")).toEqual({ owner: false, author });
+    expect(await host.rowSource("chat", "mine-2")).toEqual({ owner: true });
+
+    // The row with an author comes back only once. Changed or invented ones are refused.
+    const now = await host.get("chat");
+    const add = (row: object) => serve(host, now, { ...now, messages: [...now.messages, row] });
+    await expect(add({ ...signed, id: "signed-3" })).rejects.toThrow("cannot be edited");
+    await expect(add({ ...signed, id: "forged", text: "Other" })).rejects.toThrow(
+      "cannot be edited",
+    );
+  },
+);

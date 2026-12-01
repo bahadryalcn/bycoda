@@ -597,3 +597,10 @@ it("sends CI evidence beside the text", async () => {
     ciContext: "Evidence",
   });
 });
+
+it("marks a message that the app sends by itself", async () => {
+  await send({ requestId: "automatic", automatic: true });
+  expect(host.dispatch.mock.calls[0][0]).toMatchObject({ automatic: true });
+  await send({ requestId: "owner" });
+  expect(host.dispatch.mock.calls[1][0]).not.toHaveProperty("automatic");
+});

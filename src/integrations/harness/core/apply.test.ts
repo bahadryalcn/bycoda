@@ -10,6 +10,7 @@ import {
   applyHarnessEvents,
   appendSteerUser,
   promoteLastAssistantToPlan,
+  setQuestionAnswerSource,
   stopStreaming,
 } from "./apply";
 import type { HarnessEvent } from "./types";
@@ -1648,6 +1649,44 @@ describe("clarifying questions", () => {
     ]);
     expect(applyHarnessEvent(session, accepted)).toBe(session);
     expect(stopStreaming(session).submittedQuestions).toBeUndefined();
+  });
+
+  it("keeps an agent's answer the agent's, also after a newer question", () => {
+    const ask = (requestId: number): HarnessEvent => ({
+      type: "question.asked",
+      requestId,
+      questions,
+      behavior: "nonBlocking",
+    });
+    const resolve = (requestId: number): HarnessEvent => ({
+      type: "question.resolved",
+      requestId,
+      decision: "answered",
+      reply: { kind: "answered", answers: { "Which file?": ["a.ts"] } },
+    });
+    // An agent's answer stays the agent's, also when a newer question is asked first.
+    let marked = applyHarnessEvent(newSession("codex", "/repo"), ask(3));
+    marked = setQuestionAnswerSource(marked, 3, true);
+    marked = applyHarnessEvent(marked, {
+      type: "question.updated",
+      requestId: 3,
+      delivery: "queued",
+    });
+    marked = applyHarnessEvent(marked, ask(4));
+    marked = setQuestionAnswerSource(marked, 4, false);
+    // Saved and read again, as after a restart.
+    marked = JSON.parse(JSON.stringify(marked));
+    marked = applyHarnessEvent(marked, resolve(3));
+    expect(marked.blocks.at(-1)).toMatchObject({ role: "user", agentText: true });
+    marked = applyHarnessEvent(marked, resolve(4));
+    expect(marked.blocks).toHaveLength(2);
+    expect(marked.blocks[1]).not.toHaveProperty("agentText");
+    // The owner answers after an agent's answer failed.
+    let replaced = applyHarnessEvent(newSession("codex", "/repo"), ask(5));
+    replaced = setQuestionAnswerSource(replaced, 5, true);
+    replaced = setQuestionAnswerSource(replaced, 5, false);
+    replaced = applyHarnessEvent(replaced, resolve(5));
+    expect(replaced.blocks.at(-1)).not.toHaveProperty("agentText");
   });
 
   it("clears an uncertain answer card once the provider process is gone, keeping it only while the process lives", () => {

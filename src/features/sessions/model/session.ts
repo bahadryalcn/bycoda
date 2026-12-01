@@ -90,8 +90,15 @@ export type ComposerTurnOptions = {
   secondOpinion?: SentSecondOpinion;
   /** CI repair instructions and evidence: the model reads them instead of the visible text. */
   ciContext?: string;
+  /** The app sends it without the owner, so it never ends their pause or Stop. */
+  automatic?: true;
   /** Called once when the turn this message starts has ended, while its pane is open. */
   onTurnEnded?: (outcome: TurnOutcome) => void;
+  /**
+   * The composer sends this text as a `!command`. Only the composer sets this, for that one send:
+   * never keep it with a draft, queued message or retry. Without it, no text runs in the shell.
+   */
+  shell?: true;
 };
 
 export type PlanStatus = "streaming" | "ready" | "building" | "built";

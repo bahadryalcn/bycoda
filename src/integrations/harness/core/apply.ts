@@ -366,6 +366,7 @@ export function applyHarnessEvent(
       answered.blocks[answered.blocks.length - 1] = {
         ...answered.blocks[answered.blocks.length - 1],
         questionAnswers,
+        ...(pending.answeredByAgent ? { agentText: true as const } : {}),
         ...(reply?.attachments ? { attachments: Object.values(reply.attachments).flat() } : {}),
       };
       return { ...answered, busy: session.busy };
@@ -793,6 +794,28 @@ export function appendUser(
 }
 
 /** Append a follow-up user message during an active turn without sealing streams. */
+/**
+ * Saves on the question itself who answers it. An answer can be confirmed after a newer question
+ * was asked. Call it with each accepted answer: a new answer replaces one that certainly failed.
+ */
+export function setQuestionAnswerSource(
+  session: Session,
+  requestId: number,
+  byAgent: boolean,
+): Session {
+  const mark = <T extends { requestId: number }>(question: T) =>
+    question.requestId === requestId
+      ? { ...question, answeredByAgent: byAgent ? (true as const) : undefined }
+      : question;
+  return {
+    ...session,
+    ...(session.pendingQuestion ? { pendingQuestion: mark(session.pendingQuestion) } : {}),
+    ...(session.submittedQuestions
+      ? { submittedQuestions: session.submittedQuestions.map(mark) }
+      : {}),
+  };
+}
+
 export function appendSteerUser(
   session: Session,
   text: string,

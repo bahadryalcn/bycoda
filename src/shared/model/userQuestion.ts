@@ -50,6 +50,8 @@ export type UserQuestionPrompt = {
   /** Transport state, never a claim that the model consumed the answer. */
   delivery?: UserQuestionDelivery;
   error?: string;
+  /** An agent gave the answer being delivered, so its message is not the owner's. Set by the Host. */
+  answeredByAgent?: true;
   /** Deadline owned by the harness; interaction can disable automatic skipping. */
   autoResolveAt?: number;
 };

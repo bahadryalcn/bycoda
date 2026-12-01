@@ -59,7 +59,7 @@ export function useAutoContinue({
         ) {
           continue;
         }
-        onSubmit(id, CONTINUE_PROMPT);
+        onSubmit(id, CONTINUE_PROMPT, [], { automatic: true });
       }
     }, 0);
     return () => window.clearTimeout(timer);
