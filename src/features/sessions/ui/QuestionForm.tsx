@@ -8,6 +8,7 @@ import { useQuestionAttachmentReader } from "./useQuestionAttachmentReader";
 import { pasteQuestionImages } from "./questionImagePaste";
 import { pastedImageText } from "../model/pastedImages";
 import { captureDraft } from "../../../shared/lib/draftRestore";
+import { errorText } from "../../../shared/lib/errors";
 import { questionFormPresentation } from "./questionFormPresentation";
 import { QuestionAttachmentError } from "./QuestionAttachmentError";
 import { InlineError } from "../../../shared/ui/InlineError";
@@ -423,8 +424,24 @@ function QuestionFormContent({
               () => draftRef.current,
             );
             if (!paste) return;
-            if (withImages.images.some(({ file }) => file)) readAttachments(paste.read, paste);
-            else setAttachmentError(paste.notice([]));
+            const attach = () => {
+              if (paste.hasFiles()) readAttachments(paste.read, paste);
+              else setAttachmentError(paste.notice([]));
+            };
+            if (!paste.prepare) {
+              attach();
+              return;
+            }
+            void paste.prepare().then(
+              (mark) => {
+                if (!mounted.current) return;
+                updateDraft(mark);
+                attach();
+              },
+              (error: unknown) => {
+                if (mounted.current) setAttachmentError(errorText(error));
+              },
+            );
             return;
           }
           const pasted = filesFromClipboard(event.clipboardData);

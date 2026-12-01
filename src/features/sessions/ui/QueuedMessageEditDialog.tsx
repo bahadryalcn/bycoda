@@ -23,7 +23,8 @@ import { isImeComposition } from "../../../shared/lib/keyboard";
 import { captureDraft, dropPastedText, insertRestoredText } from "../../../shared/lib/draftRestore";
 import {
   capturePastedTextAttachment,
-  insertPastedTextReference,
+  placePastedText,
+  type PastedTextAttachment,
 } from "../model/pastedTextAttachment";
 import { droppedFileCount } from "../../../shared/lib/externalDrop";
 import { useExternalDropFeedback } from "../../../shared/hooks/useExternalDropFeedback";
@@ -47,8 +48,9 @@ import { beginAttachmentRead, type AttachmentReadCapacity } from "../model/attac
 import { attachmentDraftTokens, insertAtSelection } from "../model/attachmentTokens";
 import {
   attachPastedImages,
-  missingImagesNotice,
   pastedImageText,
+  pasteNeedsRead,
+  settlePastedImages,
   type AttachedPastedImages,
   type PastedImageText,
 } from "../model/pastedImages";
@@ -379,16 +381,17 @@ function QueueEditContent({
     updateDraft(edit.draft);
   };
 
-  const attach = (incoming: Attachment[], pasteLayout?: QueuedPasteLayout) => {
-    if (!alive.current || saved.current || !canAttachRef.current) {
-      incoming.forEach(revokeAttachment);
-      return;
-    }
-    if (incoming.length === 0) return;
+  const attach = (received: Attachment[], pasteLayout?: QueuedPasteLayout) => {
+    const open = alive.current && !saved.current;
+    const incoming = open && canAttachRef.current ? received : [];
+    if (!incoming.length) received.forEach(revokeAttachment);
+    // A paste can have text to put back even when none of its files was attached.
+    if (!open || (!incoming.length && !pasteLayout?.caret)) return;
     const el = field.current;
     const caret = pendingCaret.current;
     const selection = caret === null ? captureDraft(el) : { start: caret, end: caret };
     const result = addDraftAttachments(draftRef.current, incoming, selection, pasteLayout);
+    if (!incoming.length && result.draft.text === draftRef.current.text) return;
     for (const file of incoming) {
       if (result.draft.attachments.includes(file)) {
         added.current.set(file.id, file);
@@ -644,23 +647,7 @@ function QueueEditContent({
         : undefined;
     if (paste) {
       event.preventDefault();
-      void attachBlobs([paste.file], (incoming) => {
-        const value = draftRef.current.text;
-        const range = paste.range(value);
-        return {
-          range,
-          textWithAttachments: (attachments) => {
-            const index = attachments.findIndex((file) => file.id === incoming[0]?.id);
-            if (index < 0) return value.slice(range.start, range.end);
-            const edit = insertPastedTextReference(
-              value,
-              range,
-              attachmentDraftTokens(attachments)[index],
-            );
-            return edit.text.slice(range.start, edit.caret);
-          },
-        };
-      });
+      pasteText(paste);
       return;
     }
     if (!canAttach || (text && !isFileReferenceText(text))) return;
@@ -687,8 +674,9 @@ function QueueEditContent({
   const pasteImages = (
     el: HTMLTextAreaElement,
     { value, start, end }: { value: string; start: number; end: number },
-    { text, images }: PastedImageText,
+    paste: PastedImageText,
   ) => {
+    const { text } = paste;
     const before = draftRef.current;
     const edited = editDraftText(
       before,
@@ -698,15 +686,19 @@ function QueueEditContent({
     setCitations(citationsAfterEdit(value, edited.draft.text, citations));
     applyUndoableDraft(el, { ...before, start, end }, edited);
     pendingCaret.current = edited.caret;
-    if (!canAttach || !images.some(({ file }) => file)) {
-      setError(missingImagesNotice(images.map(({ name }) => name)));
+    const notice = () => settlePastedImages(paste, draftRef.current.text, 0).notice;
+    if (!pasteNeedsRead(paste) || (!canAttach && !paste.longText)) {
+      setError(notice());
       return;
     }
     let pasted: AttachedPastedImages | undefined;
     void collect(
       async (capacity) => {
-        pasted = await attachPastedImages(images, () => draftRef.current.text, capacity);
-        if (alive.current) setError(pasted.notice);
+        pasted = await attachPastedImages(
+          paste,
+          () => draftRef.current.text,
+          canAttach ? capacity : null,
+        );
         return pasted.files;
       },
       undefined,
@@ -723,7 +715,59 @@ function QueueEditContent({
           caret: () => caret,
         };
       },
-    );
+    ).then(() => addNotice(notice()));
+  };
+
+  /** Long text without images. It becomes a file, and stays in the message when that fails. */
+  const pasteText = (paste: PastedTextAttachment) => {
+    let reason: string | null = null;
+    let kept = false;
+    void collect(
+      async (capacity) => {
+        const skips = collectSkippedAttachments();
+        const attached = await attachmentsFromFiles([paste.file], {
+          onSkipped: skips.onSkipped,
+          capacity,
+        }).catch((error: unknown): Attachment[] => {
+          reason = errorText(error);
+          return [];
+        });
+        if (!reason) reason = skips.notice();
+        return attached;
+      },
+      undefined,
+      (incoming) => {
+        const value = draftRef.current.text;
+        const range = paste.range(value);
+        let caret = range.start;
+        return {
+          range,
+          textWithAttachments: (attachments) => {
+            kept = !attachments.some((file) => file.id === incoming[0]?.id);
+            const edit = placePastedText(paste, value, incoming[0], attachments);
+            caret = edit.caret;
+            return edit.text.slice(range.start, edit.caret);
+          },
+          caret: () => caret,
+        };
+      },
+    ).then(() => {
+      if (kept)
+        addNotice(t("The pasted text could not be saved as a file, so it stays in the message."));
+      addNotice(reason);
+    });
+  };
+
+  /** Adds to what the read already said. */
+  const addNotice = (notice: string | null) => {
+    if (!notice || !alive.current) return;
+    setError((current) => {
+      const title = typeof current === "string" ? current : current?.title;
+      if (!title) return notice;
+      if (title.includes(notice)) return current;
+      const joined = `${title} ${notice}`;
+      return typeof current === "object" ? { ...current, title: joined } : joined;
+    });
   };
 
   const collect = async (

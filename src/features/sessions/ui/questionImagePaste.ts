@@ -2,12 +2,21 @@ import { errorText } from "../../../shared/lib/errors";
 import { insertRestoredText, type CapturedDraft } from "../../../shared/lib/draftRestore";
 import { beginAttachmentRead } from "../model/attachmentReadCapacity";
 import { attachmentsFromFiles, type SkippedAttachment } from "../model/attachments";
-import { missingImagesNotice, type PastedImage, type PastedImageText } from "../model/pastedImages";
+import {
+  missingImagesNotice,
+  readLongPaste,
+  settlePastedImages,
+  type PastedImage,
+  type PastedImageText,
+} from "../model/pastedImages";
 import type { QuestionDraft } from "../model/questionDrafts";
 import type { Attachment } from "../model/session";
 
 /** A pasted text whose images are read into the answer. Answers have no image tokens. */
 export type QuestionImagePaste = {
+  /** Finds the images of a paste that was too large to read at once. Their markers go in after. */
+  prepare?: () => Promise<(draft: QuestionDraft) => QuestionDraft>;
+  hasFiles: () => boolean;
   read: (onSkipped: (skipped: SkippedAttachment[]) => void) => Promise<Attachment[]>;
   /** Put each attached image's file name at its marker. The other markers stay. */
   place: (draft: QuestionDraft, attached: readonly Attachment[]) => QuestionDraft;
@@ -21,12 +30,12 @@ export type QuestionImagePaste = {
  */
 export function pasteQuestionImages(
   landing: CapturedDraft,
-  { text, images }: PastedImageText,
+  paste: PastedImageText,
   questionId: string,
   draft: () => QuestionDraft,
 ): QuestionImagePaste | null {
   const before = draft();
-  insertRestoredText(landing, text);
+  insertRestoredText(landing, paste.text);
   const after = draft();
   const part = (["custom", "notes"] as const).find(
     (key) => after[key]?.[questionId] !== before[key]?.[questionId],
@@ -40,12 +49,25 @@ export function pasteQuestionImages(
     return attached.find((file) => file.id === id && !file.missing);
   };
   return {
+    ...(paste.longText
+      ? {
+          async prepare() {
+            await readLongPaste(paste);
+            return (current: QuestionDraft) => {
+              const value = current[part]?.[questionId] ?? "";
+              const { text } = settlePastedImages(paste, value, 0);
+              return { ...current, [part]: { ...current[part], [questionId]: text } };
+            };
+          },
+        }
+      : {}),
+    hasFiles: () => paste.images.some(({ file }) => file),
     async read(onSkipped) {
       const capacity = beginAttachmentRead(
         () => Object.values(draft().attachments ?? {}).flat(),
         new Set(),
       );
-      for (const image of images) {
+      for (const image of paste.images) {
         if (!image.file) continue;
         try {
           // One at a time, so each marker gets its own file.
@@ -66,7 +88,7 @@ export function pasteQuestionImages(
     },
     place(current, attached) {
       let value = current[part]?.[questionId] ?? "";
-      for (const image of images) {
+      for (const image of paste.images) {
         const file = attachedFile(image, attached);
         if (file) value = value.split(image.marker).join(file.name);
       }
@@ -75,8 +97,9 @@ export function pasteQuestionImages(
     notice: (attached) =>
       [
         ...reasons,
+        ...(paste.reasons ?? []),
         missingImagesNotice(
-          images.filter((image) => !attachedFile(image, attached)).map(({ name }) => name),
+          paste.images.filter((image) => !attachedFile(image, attached)).map(({ name }) => name),
         ),
       ]
         .filter(Boolean)

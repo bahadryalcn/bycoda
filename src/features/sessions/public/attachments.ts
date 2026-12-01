@@ -23,12 +23,10 @@ export type { Attachment } from "../model/session";
 export { beginAttachmentRead, type AttachmentReadCapacity } from "../model/attachmentReadCapacity";
 export {
   attachPastedImages,
-  missingImagesNotice,
   pastedImageText,
+  pasteNeedsRead,
+  settlePastedImages,
   type AttachedPastedImages,
   type PastedImageText,
 } from "../model/pastedImages";
-export {
-  capturePastedTextAttachment,
-  insertPastedTextReference,
-} from "../model/pastedTextAttachment";
+export { capturePastedTextAttachment, placePastedText } from "../model/pastedTextAttachment";
