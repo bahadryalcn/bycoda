@@ -298,6 +298,42 @@ it("says so when the Host no longer has a running job", async () => {
   expect(count("appearance.jobs.start")).toBe(1);
 });
 
+it("shows a job the Host restart interrupted and starts a new one only on Retry", async () => {
+  const id = start();
+  await poll();
+  Object.assign(host.jobs.get(id)!, { status: "failed", interrupted: true, error: "stopped" });
+  await poll();
+  expect(view(id)).toMatchObject({ phase: "failed", interrupted: true });
+  expect(view(id)?.detail).toContain("can cost money again");
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(count("appearance.jobs.start")).toBe(1);
+  expect(jobs.retryAppearanceJob(view(id)!)).toBe(true);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(count("appearance.jobs.start")).toBe(2);
+  // It is a new attempt with its own id.
+  expect(host.jobs.has(id)).toBe(false);
+});
+
+it("keeps the interrupted state after an app reload, when Retry can only fill the prompt", async () => {
+  const id = crypto.randomUUID();
+  hold(id);
+  Object.assign(host.jobs.get(id)!, { status: "failed", interrupted: true, error: "stopped" });
+  jobs.recoverAppearanceJobs()();
+  await poll();
+  expect(view(id)).toMatchObject({ phase: "failed", interrupted: true });
+  expect(jobs.retryAppearanceJob(view(id)!)).toBe(false);
+  expect(count("appearance.jobs.start")).toBe(0);
+});
+
+it("says when the Host could not save a result", async () => {
+  const id = start();
+  await poll();
+  finish(id);
+  Object.assign(host.jobs.get(id)!, { error: "disk full" });
+  await poll();
+  expect(view(id)).toMatchObject({ phase: "done", unsaved: true });
+});
+
 it("recovers jobs after a reload and waits for Open before it reads a result", async () => {
   const id = start();
   await poll();
@@ -412,4 +448,31 @@ it("keeps a dismissed job away even when the Host could not forget it", async ()
   start();
   await poll();
   expect(view(id)).toBeUndefined();
+});
+
+it("dismisses again, also after a reload, until the Host lets go of the job", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const id = start();
+  await poll();
+  finish(id);
+  await poll();
+  let offline = true;
+  host.before = (method) => {
+    if (offline && method === "appearance.jobs.dismiss") throw new Error("offline");
+  };
+  await jobs.dismissAppearanceJob(id);
+  await vi.advanceTimersByTimeAsync(16_000);
+  expect(count("appearance.jobs.dismiss")).toBeGreaterThan(1);
+  expect(host.jobs.has(id)).toBe(true);
+
+  jobs.resetAppearanceJobs();
+  session.resetGeneratorSession();
+  offline = false;
+  jobs.recoverAppearanceJobs()();
+  await vi.advanceTimersByTimeAsync(31_000);
+  expect(host.jobs.has(id)).toBe(false);
+  expect(view(id)).toBeUndefined();
+  const reads = count("appearance.jobs.list");
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(count("appearance.jobs.list")).toBe(reads);
 });

@@ -74,7 +74,7 @@ describe("appearance background image", () => {
     }
   });
 
-  it("keeps an image longer than the 24 hours its job stays listed", async () => {
+  it("keeps an image for a day in case its job could not save it", async () => {
     const adapters: SocialImageAdapters = {
       codex: {
         capability: async () => available("codex"),

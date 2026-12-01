@@ -49,8 +49,11 @@ The offline Three.js runtime exposes a bounded set of real Three.js r180 exports
 including `CircleGeometry`, `PointLight` and `Reflector`. Tool descriptions and
 background status report the exact shipped list; unavailable addons/loaders must not
 be guessed or fetched from a CDN. Generated scenes render once under reduced motion,
-pause while hidden, cap pixel ratio and dispose GPU resources on pagehide. bycoda limits
-HTML scenes to about 30 animation frames a second, but not their CSS animations.
+pause while hidden, cap frame rate and pixel ratio and dispose GPU resources on pagehide.
+Up to about 118 Hz, bycoda passes every display refresh on to an HTML scene. On faster
+displays it evenly skips refreshes beyond about 60 a second. A scene's own frame limit
+works as before. CSS animations, timers and a scene's own replacement for
+`requestAnimationFrame` are not paced.
 
 ### Create, save and reuse a design
 
@@ -61,7 +64,10 @@ provider; scenes use the ordinary conversation model to write HTML/CSS/JavaScrip
 Motion presets change existing motion settings. This does not synthesize video. A
 switch, off by default, changes the open scene instead of making a new one. The work
 continues on the Host after you close the screen; the Appearance button and a notice
-show its status. Cancel or retry keeps the prompt, previous preview and active design.
+show its status. Finished results survive a Host restart and stay until you save or
+dismiss them. Work that a restart cut short shows as **Interrupted** and never starts
+again by itself; trying again is a separate run that can cost money again. Cancel or
+retry keeps the prompt, previous preview and active design.
 
 A real preview appears before **Apply**. Give the design a name and **Save** to keep it
 in **Saved designs**, which is on every tab; saving does not apply it. Open a saved

@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { beforeEach, expect, it, vi } from "vitest";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeEach, expect, it, vi } from "vitest";
 import type { OwnerRpcRequest } from "./owner-rpc-context";
 
 const create = vi.hoisted(() => vi.fn());
@@ -9,11 +12,15 @@ vi.mock("../appearance/theme-suggestions", () => ({ generateThemeSuggestions: vi
 
 const { handleAppearanceRpc } = await import("./rpc-appearance");
 
+const data = await mkdtemp(join(tmpdir(), "appearance-rpc-"));
+afterAll(() => rm(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 }));
+
 const listeners = new Set<() => void>();
 const authenticated = vi.fn(async (_token: string) => true);
 const dependencies = {
   engine: {
     store: {
+      attachmentDir: join(data, "attachments"),
       authenticated,
       subscribeAuthorizationChanges: (listener: () => void) => {
         listeners.add(listener);
@@ -85,8 +92,11 @@ it("starts a job without waiting for it and serves its result later", async () =
   );
   const read = await call("appearance.jobs.result", { jobId: params.jobId }, "owner-a");
   expect(read.result).toMatchObject({ design: { name: "Lake" } });
+  // Results live in the Host's data folder, beside the attachments.
+  const files = await readdir(join(data, "appearance-jobs"));
+  expect(files.some((name) => name.endsWith(`${params.jobId}.scene.result.json`))).toBe(true);
   // The settled job no longer follows the credential.
-  expect(listeners.size).toBe(0);
+  await vi.waitFor(() => expect(listeners.size).toBe(0));
   const dismissed = await call("appearance.jobs.dismiss", { jobId: params.jobId }, "owner-a");
   expect(dismissed.result).toEqual({ dismissed: true });
 });
@@ -122,8 +132,8 @@ it("stops the provider work when its device is revoked", async () => {
   await vi.waitFor(() => expect(listeners.size).toBe(0));
 });
 
-it("stops the provider work when the Host closes after the reply", async () => {
-  vi.useFakeTimers();
+it("stops the provider work when the Host closes after the reply, as an interruption", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   try {
     const signals = holdUntilAborted();
     const { request } = await call("appearance.jobs.start", startParams(), "owner-e");
@@ -132,6 +142,9 @@ it("stops the provider work when the Host closes after the reply", async () => {
     request.closing = true;
     await vi.advanceTimersByTimeAsync(600);
     expect(signals[0].aborted).toBe(true);
+    expect((await call("appearance.jobs.list", {}, "owner-e")).result).toMatchObject({
+      jobs: [{ status: "failed", interrupted: true }],
+    });
   } finally {
     vi.useRealTimers();
   }

@@ -31,6 +31,7 @@ export function generationRunningLabel(job: AppearanceJobView) {
 }
 
 export function generationFailedLabel(job: AppearanceJobView) {
+  if (job.interrupted) return t("Interrupted");
   switch (job.kind) {
     case "themes":
       return t("Theme generation failed.");
@@ -41,6 +42,12 @@ export function generationFailedLabel(job: AppearanceJobView) {
     case "motion":
       return t("Motion preset generation failed.");
   }
+}
+
+export function generationUnsavedLabel() {
+  return t(
+    "bycoda Host could not save this result. Save it before the Host restarts, or it will be lost.",
+  );
 }
 
 function status(job: AppearanceJobView) {
@@ -96,7 +103,9 @@ export function ThemeGenerationActivity({
               ? job.startError
               : undefined;
         const signedOut =
-          detail && /authenticat|log ?in|credential|expired|unauthori/i.test(detail);
+          !job.interrupted &&
+          detail &&
+          /authenticat|log ?in|credential|expired|unauthori/i.test(detail);
         // A second job of this kind has to wait, but reading a finished result again never does.
         const retryBlocked =
           !job.hostDone &&
@@ -142,7 +151,8 @@ export function ThemeGenerationActivity({
                     {t("Cancel")}
                   </Button>
                 ) : null}
-                {job.phase === "failed" ? (
+                {/* A damaged record has no description to start from; it can only be dismissed. */}
+                {job.phase === "failed" && job.prompt ? (
                   <Button
                     size="sm"
                     variant="ghost"
@@ -201,6 +211,9 @@ export function ThemeGenerationActivity({
                     }`
                   : null}
               </InlineMessage>
+            ) : null}
+            {job.phase === "done" && job.unsaved ? (
+              <InlineMessage tone="warning">{generationUnsavedLabel()}</InlineMessage>
             ) : null}
             {job.phase === "running" && job.cancelFailed ? (
               <InlineMessage tone="warning">

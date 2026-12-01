@@ -50,6 +50,8 @@ export type AppearanceJobView = Omit<HostJob, "status" | "error"> &
     phase: "running" | "cancelling" | "saving" | "done" | "failed" | "cancelled";
     /** Why it failed, or why a cancel could not be confirmed. */
     detail?: string;
+    /** The Host could not save the result, so it is lost when the Host restarts. */
+    unsaved?: boolean;
     cancelFailed?: boolean;
     /** The Host holds the result, so a retry reads it again instead of paying for a new one. */
     hostDone?: boolean;
@@ -243,14 +245,29 @@ export function startAppearanceJob(
   return jobId;
 }
 
+/** Why a job ended, in the owner's words where the Host only names the reason. */
+function hostDetail({ interrupted, error }: HostJob) {
+  return interrupted
+    ? t(
+        "bycoda Host stopped before this finished. It does not start again by itself. A new try is a separate run and can cost money again.",
+      )
+    : error;
+}
+
 function merge(host: HostJob) {
-  if (isDismissed(host.jobId)) return;
+  if (isDismissed(host.jobId)) {
+    // An earlier dismiss did not arrive, or came before the job had settled on the Host.
+    if (host.status !== "running") void dismissOnHost(host.jobId, false).catch(console.error);
+    return;
+  }
   const { status, error, ...job } = host;
+  const detail = status === "done" ? undefined : hostDetail(host);
+  const unsaved = status === "done" && !!error;
   const known = find(host.jobId);
   if (!known) {
     write((jobs) => [
       ...jobs,
-      { ...job, phase: status, detail: error, confirmed: true, hostDone: status === "done" },
+      { ...job, phase: status, detail, unsaved, confirmed: true, hostDone: status === "done" },
     ]);
     return;
   }
@@ -266,12 +283,15 @@ function merge(host: HostJob) {
     if (known.unresolved) update(host.jobId, { ...ANSWERED, phase: "running", detail: undefined });
     else if (!known.confirmed || known.startError || known.waiting) update(host.jobId, ANSWERED);
   } else if (status === "done" && known.request) {
+    update(host.jobId, { unsaved });
     void loadAppearanceResult(host.jobId, true).catch(console.error);
   } else {
     update(host.jobId, {
       ...ANSWERED,
       phase: status,
-      detail: error,
+      detail,
+      unsaved,
+      interrupted: host.interrupted,
       cancelFailed: false,
       hostDone: status === "done",
     });
@@ -349,7 +369,8 @@ async function refresh() {
     if (elapsedSince(unansweredSince) >= UNANSWERED_MS) markUnanswered();
     return;
   }
-  recovered = true;
+  // A dismissed job the Host still lists has to be dismissed again, so polling goes on.
+  recovered = !listed.some((job) => isDismissed(job.jobId));
   unansweredSince = null;
   listed.forEach(merge);
   const known = new Set(listed.map((job) => job.jobId));
@@ -467,12 +488,34 @@ export async function dismissAppearanceJob(jobId: string) {
   dismissed.add(jobId);
   dismissedJobs.save([jobId, ...ids(dismissedJobs.load())].slice(0, 200).join(" "));
   write((jobs) => jobs.filter((entry) => entry.jobId !== jobId));
+  await dismissOnHost(jobId);
+}
+
+const dismissing = new Set<string>();
+
+/**
+ * The Host keeps a result until it is dismissed, and kept results count towards its limit. If this
+ * fails, polling goes on until a list without the job shows that the Host has let go of it.
+ */
+async function dismissOnHost(jobId: string, userInitiated = true) {
+  if (dismissing.has(jobId)) return;
+  dismissing.add(jobId);
+  let removed = false;
   try {
-    await call(AppearanceJobDismissResultSchema, "appearance.jobs.dismiss", { jobId });
+    ({ dismissed: removed } = await call(
+      AppearanceJobDismissResultSchema,
+      "appearance.jobs.dismiss",
+      { jobId },
+      userInitiated,
+    ));
   } catch (error) {
-    // The Host forgets settled jobs by itself; until then a reload can list this one again.
     console.warn("Could not dismiss the generation on the Host", error);
+  } finally {
+    dismissing.delete(jobId);
   }
+  if (removed) return;
+  recovered = false;
+  syncPolling();
 }
 
 /**
@@ -525,5 +568,6 @@ export function resetAppearanceJobs() {
   recovered = false;
   unansweredSince = null;
   dismissed.clear();
+  dismissing.clear();
   loading.clear();
 }
