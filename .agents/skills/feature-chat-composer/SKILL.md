@@ -26,16 +26,16 @@ Own input preparation and its UI state. Provider/account policy belongs to featu
 ## Preserve
 
 - The shared text-selection menu sizes to its contents, with actions on one row in composer, transcript, preview and terminal. Its action rail scrolls on narrow viewports without dismissing the selection; page scrolling dismisses it.
-- Drafts survive hibernation/remount and provider/model/account changes; preserve caret, selection, IME and configured shortcuts.
+- Drafts survive remount and provider/model/account changes; keep caret, selection, IME and shortcuts.
 - A saved draft card offers Edit only for local chats: it removes the block and returns its text/files through composer recall. Host-bound drafts keep Send/Remove, because removing a host session's only draft discards that session.
 - Preserve queue order, edit/reorder/cancel, held messages and lease ownership. Unknown delivery is held, never automatically resent.
-- The unsent list holds only messages that never reached the outbox or that the Host refused for good; the outbox owns a saved message until then. Save before settling its request. Try again uses the normal submit and a new id. Rows live beside drafts (`UNSENT_ROW_PREFIX`).
-- Before publishing legacy local queues, save inline attachments natively (`queuedAttachmentStorage.ts`). Validate paths, retain bytes on failure, reuse writes, keep concurrent edits. Pending storage never bypasses shared claims.
+- The unsent list holds only messages that never reached the outbox or that the Host refused for good; the outbox owns a saved message until then. Save before settling its request. Try again saves its id first and hands the row over before dispatch. After a restart only the owner resends, and a saved `!command` goes back to the composer, never through Try again. Rows live beside drafts (`UNSENT_ROW_PREFIX`).
+- Save inline queue attachments natively before publishing (`queuedAttachmentStorage.ts`): validate paths, keep bytes on failure, reuse writes. Pending storage never bypasses shared claims.
 - Queue write-through (`queuePersistenceSync.ts`) retries with bounded backoff, with one persistent notice after repeated failures. Only the newest queue is written; an edit, send or removal cancels the old retry, so a stale queue never brings back a delivered message.
 - An accepted steer is a Host queue row, never handed back: its row says "Steers when ready" (`queuedSteerIds`, from `steerWhenReady`) with no send or steer, but edit, reorder and remove. A real Host refusal returns the text. Its row and its pending/uncertain transcript block show as one; no dispatcher sends it.
 - Keep provider, model, reasoning, account and workspace choices independent, also for custom IDs and first-send errors.
-- Handoff budgets may trim earlier history/recap but keep an archive reference; keep the current request and never reject send only because optional handoff context does not fit.
-- Retain attachment owning-Host identity, saved/recovered context, permission gates and resource cleanup. Failed/cancelled handoffs settle visible preparation state and keep original-source cleanup.
+- Handoff budgets may trim earlier history but keep an archive reference and the current request; optional handoff context never rejects a send.
+- Keep attachment owning-Host identity, recovered context, permission gates and cleanup. Failed or cancelled handoffs settle their visible state and clean the source.
 - Thumbnails, pasted/dropped blobs (path saved before admission, skipped names via `attachmentsFromFiles({ onSkipped })`), the total embed budget (`MAX_TOTAL_EMBED_BYTES`) and question-answer files follow [attachment contracts](references/attachments.md); never silently drop, reject or reorder a draft for them.
 - Stop/cancel remains usable during preparation. Question drafts retain exact input and separate semantic lineages; bounded admission must not evict pending/unknown data.
 - Citation snapshots persist with the draft outside the textarea, which holds only `[quoteN]` tokens (`citationTokens.ts`). Preserve them through remount, rejection and retained input; removing a quote drops its token and renumbers. A file comment or terminal result (`isChipCitation`) goes with its last token, renumbers on save and survives undo/cut/paste. Providers get expanded input plus literal snapshots tagged with `ref`, so quotes never trigger file or skill expansion.
@@ -45,7 +45,7 @@ Own input preparation and its UI state. Provider/account policy belongs to featu
 ## Focused checks
 
 - Choose Composer keys/IME/draftOwnership/queueHeld, composerDraftStore and QuickComposer suites from the surface map; add submit/queue/attachment tests only for changed behavior.
-- Use the project UI matrix. Send/lease/stop changes also need isolated Host/native execution; a layout fixture cannot prove real-provider delivery.
+- Use the project UI matrix. Send/lease/stop changes also need isolated Host/native runs; a layout fixture cannot prove delivery.
 
 ## References
 
