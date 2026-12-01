@@ -1,6 +1,7 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import type { useT } from "../../../shared/i18n";
 import type { Attachment } from "../model/session";
+import type { QuestionImagePaste } from "./questionImagePaste";
 import { questionDraftKey, type QuestionDraft } from "../model/questionDrafts";
 import type { UserQuestionPrompt } from "../model/userQuestion";
 import type { UserQuestion } from "../../../shared/model/userQuestion";
@@ -54,16 +55,26 @@ export function useQuestionAttachmentReader({
   question,
   t,
 }: Options) {
-  return (read: (onSkipped: (skipped: SkippedAttachment[]) => void) => Promise<Attachment[]>) => {
-    if (!canAttach || held || attachmentFlight.current || !parentChanged.canMutate()) return;
-    const admission = parentChanged.admit();
-    if (!admission) return;
+  return (
+    read: (onSkipped: (skipped: SkippedAttachment[]) => void) => Promise<Attachment[]>,
+    /** The pasted text these files belong to. Its missing images are always listed. */
+    paste?: QuestionImagePaste,
+  ) => {
+    const admission =
+      canAttach && !held && !attachmentFlight.current && parentChanged.canMutate()
+        ? parentChanged.admit()
+        : null;
+    if (!admission) {
+      if (paste) setAttachmentError(paste.notice([]));
+      return;
+    }
     interact();
     attachmentFlight.current = true;
     setReadingAttachments(true);
     setAttachmentError(null);
     void (async () => {
       let incoming: Attachment[] = [];
+      let attached: Attachment[] = [];
       try {
         const skips = collectSkippedAttachments();
         incoming = await read(skips.onSkipped);
@@ -107,17 +118,21 @@ export function useQuestionAttachmentReader({
           : await prepareQuestionAttachments(incoming);
         admission.apply(() => {
           if (!mounted.current || !reservation.current?.current()) return;
-          updateDraft((current) => ({
-            ...current,
-            attachments: {
-              ...current.attachments,
-              [question.id]: sessionId
-                ? (current.attachments?.[question.id] ?? []).map(
-                    (file) => prepared.find((item) => item.id === file.id) ?? file,
-                  )
-                : [...(current.attachments?.[question.id] ?? []), ...prepared],
-            },
-          }));
+          const saved = updateDraft((current) => {
+            const next = {
+              ...current,
+              attachments: {
+                ...current.attachments,
+                [question.id]: sessionId
+                  ? (current.attachments?.[question.id] ?? []).map(
+                      (file) => prepared.find((item) => item.id === file.id) ?? file,
+                    )
+                  : [...(current.attachments?.[question.id] ?? []), ...prepared],
+              },
+            };
+            return paste ? paste.place(next, prepared) : next;
+          });
+          if (saved) attached = prepared;
         });
       } catch (error) {
         if (mounted.current)
@@ -125,7 +140,13 @@ export function useQuestionAttachmentReader({
       } finally {
         incoming.forEach(revokeAttachment);
         attachmentFlight.current = false;
-        if (mounted.current) setReadingAttachments(false);
+        if (mounted.current) {
+          setReadingAttachments(false);
+          const missing = paste?.notice(attached);
+          // Joins the reason that a failed read or save already gave.
+          if (missing)
+            setAttachmentError((current) => [current, missing].filter(Boolean).join(" "));
+        }
         admission.finish();
       }
     })();

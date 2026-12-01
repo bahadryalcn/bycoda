@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_ATTACHMENTS, MAX_EMBED_BYTES } from "../model/attachments";
+import { withChatCitations } from "../model/chatCitation";
 import { Composer } from "./Composer";
 import { openErrorDetails } from "./errorDetails.fixture";
 
@@ -669,6 +670,199 @@ it("reserves the final slot across overlapping pastes before reading or writing 
   await settle();
   expect(invoke.mock.calls.filter(([cmd]) => cmd === "write_attachment")).toHaveLength(1);
   expect(alert()).toContain("0 of 2");
+});
+
+describe("pasted text with images", () => {
+  const png = (name: string) => new File([PNG_BYTES], name, { type: "image/png" });
+  const links = (gap: string) =>
+    `1. ![one.png](t3-context://v1/image/a)${gap}2. ![two.png](t3-context://v1/image/b)`;
+
+  function pasteRich(
+    target: HTMLTextAreaElement,
+    plain: string,
+    { html = "", files = [] as File[] } = {},
+  ) {
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        getData: (type: string) =>
+          type === "text/plain" ? plain : type === "text/html" ? html : "",
+        files,
+        items: [],
+      },
+    });
+    act(() => {
+      target.dispatchEvent(event);
+    });
+    return event;
+  }
+
+  async function undo(field: HTMLTextAreaElement, shiftKey = false) {
+    await act(async () => {
+      field.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "z",
+          ctrlKey: true,
+          shiftKey,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+  }
+
+  beforeEach(() => {
+    const original = invoke.getMockImplementation()!;
+    let saved = 0;
+    invoke.mockImplementation(async (command: string, args?: never) =>
+      command === "write_attachment" ? `/attachments/${++saved}` : original(command, args),
+    );
+  });
+
+  // One line over 16,000 characters is the length that moves a draft to the native field.
+  it.each([
+    ["many lines", "\nShop notes.\n".repeat(900)],
+    ["one very long line", " Shop notes.".repeat(1_500)],
+  ])("stays in the box and names every missing image: %s", async (_name, gap) => {
+    const field = render("Before  after");
+    field.setSelectionRange(7, 7);
+    const event = pasteRich(field, links(gap));
+    await settle();
+    expect(event.defaultPrevented).toBe(true);
+    const marked = `Before 1. [Image not attached: one.png]${gap}2. [Image not attached: two.png] after`;
+    expect(field.value).toBe(marked);
+    expect(chipCount()).toBe(0);
+    expect(alert()).toBe(
+      "These images were not attached: one.png, two.png. Their places are marked in the text.",
+    );
+    await undo(field);
+    expect(field.value).toBe("Before  after");
+    await undo(field, true);
+    expect(field.value).toBe(marked);
+    await send();
+    expect(submit.mock.calls[0][0]).toBe(marked.trim());
+  });
+
+  it("puts images in their places, sends them in order, and undoes text and files together", async () => {
+    const field = render();
+    const html =
+      '<p>First <img alt="one" src="data:image/png;base64,iVBORw0KGgo="> then ' +
+      '<img alt="two" src="data:image/gif;base64,R0lGODlh"> end</p>';
+    pasteRich(field, "First then end", { html });
+    const marked = field.value;
+    expect(marked).toContain("[Image not attached: one]");
+    await waitForAttachments(2);
+    const placed = field.value;
+    expect(placed).toMatch(/^First \[Image.1[^\]]*\] then \[Image.2[^\]]*\] end$/);
+    expect(alert()).toBeNull();
+    await undo(field);
+    expect(field.value).toBe(marked);
+    expect(chipCount()).toBe(0);
+    await undo(field);
+    expect(field.value).toBe("");
+    await undo(field, true);
+    await undo(field, true);
+    expect(field.value).toBe(placed);
+    expect(chipCount()).toBe(2);
+    await send();
+    expect(submit.mock.calls[0][1]).toMatchObject([
+      { name: "one.png", path: "/attachments/1", data: expect.any(String) },
+      { name: "two.gif", path: "/attachments/2", data: expect.any(String) },
+    ]);
+  });
+
+  it("stops a waiting Send when an image fails, and keeps its marker", async () => {
+    const original = invoke.getMockImplementation()!;
+    let fail!: (error: Error) => void;
+    invoke.mockImplementation((command: string, args?: never) =>
+      command === "write_attachment"
+        ? new Promise((_resolve, reject) => {
+            fail = reject;
+          })
+        : original(command, args),
+    );
+    const field = render();
+    pasteRich(field, "See ![one.png](app://1) now", { files: [png("one.png")] });
+    await settleUntil(() => Boolean(fail), "image write");
+    await send();
+    await act(async () => fail(new Error("disk full")));
+    await waitForAlert();
+    expect(submit).not.toHaveBeenCalled();
+    expect(field.value).toBe("See [Image not attached: one.png] now");
+    expect(alert()).toContain("one.png");
+    expect(alert()).toContain("disk full");
+    // The failure belongs to the same draft, so the paste can still be undone.
+    await undo(field);
+    expect(field.value).toBe("");
+  });
+
+  it("removes a file whose token was pasted over and brings it back on undo", async () => {
+    clipboardPaths = ["/shop/first.txt", "/shop/second.txt"];
+    const field = render();
+    paste(field);
+    await waitForAttachments(2);
+    const before = field.value;
+    field.setSelectionRange(0, before.indexOf("]") + 1);
+    pasteRich(field, "![gone.png](app://1)");
+    await settle();
+    expect(chipCount()).toBe(1);
+    expect(field.value).toContain("[Image not attached: gone.png]");
+    expect(field.value).toContain("second.txt");
+    expect(field.value).not.toContain("first.txt");
+    await undo(field);
+    expect(field.value).toBe(before);
+    expect(chipCount()).toBe(2);
+  });
+
+  it("drops a comment whose chip was pasted over and brings it back on undo", async () => {
+    const field = render(
+      withChatCitations("See [quote1] now", [
+        {
+          version: 1,
+          id: "f1",
+          text: "checkout()",
+          comment: "Cover the timeout",
+          file: { path: "src/shop.ts", line: 4, kind: "add" },
+        },
+      ]),
+    );
+    expect(container.textContent).toContain("Cover the timeout");
+    field.setSelectionRange(4, "See [quote1]".length);
+    pasteRich(field, "![gone.png](app://1)");
+    await settle();
+    expect(container.textContent).not.toContain("Cover the timeout");
+    await undo(field);
+    expect(field.value).toBe("See [quote1] now");
+    expect(container.textContent).toContain("Cover the timeout");
+  });
+
+  it("saves text too long for a message as a file and still names its missing image", async () => {
+    const field = render();
+    pasteRich(field, links(" Shop notes.".repeat(22_000)), { files: [png("two.png")] });
+    expect(field.value).toContain("[Text not attached: Pasted text.txt]");
+    await waitForAttachments(2);
+    expect(alert()).toBe(
+      "These images were not attached: one.png. Their places are marked in the text.",
+    );
+    expect(field.value).not.toContain("not attached");
+    await send();
+    expect(submit.mock.calls[0][1]).toMatchObject([
+      { name: "Pasted text.txt" },
+      { name: "two.png" },
+    ]);
+  });
+
+  it("leaves a shell composer's paste alone and still saves long plain text as a file", async () => {
+    draw({ shell: true });
+    const shell = container.querySelector("textarea")!;
+    expect(pasteRich(shell, links(" ")).defaultPrevented).toBe(false);
+    act(() => root.unmount());
+    root = createRoot(container);
+    pasteRich(render(), "Shop notes. ".repeat(900));
+    await waitForAttachments(1);
+    await send();
+    expect(submit.mock.calls[0][1]).toMatchObject([{ name: "Pasted text.txt" }]);
+  });
 });
 
 it("reports why a clipboard image could not be attached", async () => {

@@ -38,6 +38,7 @@ import {
 import {
   attachmentsFromFiles,
   filesFromClipboard,
+  MAX_ATTACHMENTS,
   pickAttachments,
   revokeAttachment,
 } from "../model/attachments";
@@ -597,7 +598,13 @@ function QueueEditContent({
     }
     const message = messageFromClipboard(data);
     const landing = message ? null : captureDraft(event.currentTarget);
-    const withImages = landing && pastedImageText(data, landing);
+    const withImages =
+      landing &&
+      pastedImageText(
+        data,
+        landing,
+        canAttach && draftRef.current.attachments.length < MAX_ATTACHMENTS,
+      );
     if (withImages) {
       event.preventDefault();
       pasteImages(event.currentTarget, landing, withImages);

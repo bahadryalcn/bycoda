@@ -5,6 +5,9 @@ import { QuestionFields, updateCustomAnswer, nextSelection } from "./QuestionFie
 import { useQuestionFormDraft } from "./useQuestionFormDraft";
 import { useQuestionAttachmentRecovery } from "./useQuestionAttachmentRecovery";
 import { useQuestionAttachmentReader } from "./useQuestionAttachmentReader";
+import { pasteQuestionImages } from "./questionImagePaste";
+import { pastedImageText } from "../model/pastedImages";
+import { captureDraft } from "../../../shared/lib/draftRestore";
 import { questionFormPresentation } from "./questionFormPresentation";
 import { QuestionAttachmentError } from "./QuestionAttachmentError";
 import { InlineError } from "../../../shared/ui/InlineError";
@@ -404,6 +407,26 @@ function QuestionFormContent({
         aria-description={waitingDescription}
         aria-busy={sending}
         onPaste={(event) => {
+          // Typed fields keep their exact text, and locked fields take none.
+          const landing =
+            question.allowCustom && !question.preserveCustomWhitespace && !held
+              ? captureDraft(event.target)
+              : null;
+          const withImages = landing && pastedImageText(event.clipboardData, landing, false);
+          if (withImages) {
+            event.preventDefault();
+            event.stopPropagation();
+            const paste = pasteQuestionImages(
+              landing,
+              withImages,
+              question.id,
+              () => draftRef.current,
+            );
+            if (!paste) return;
+            if (withImages.images.some(({ file }) => file)) readAttachments(paste.read, paste);
+            else setAttachmentError(paste.notice([]));
+            return;
+          }
           const pasted = filesFromClipboard(event.clipboardData);
           if (!canAttach || !pasted.length) return;
           event.preventDefault();

@@ -193,6 +193,28 @@ it("keeps long text with images in the prompt and puts each attached image in it
   expect(onError).toHaveBeenLastCalledWith({ title: expect.stringContaining("one.png") });
 });
 
+it("saves text too long for a message as a file and still names its missing image", async () => {
+  const field = document.createElement("textarea");
+  container.append(field);
+  await act(async () => {
+    api.onPaste({
+      target: field,
+      clipboardData: {
+        files: [],
+        items: [],
+        getData: (type: string) =>
+          type === "text/plain" ? `![one.png](app://1) ${"Shop notes. ".repeat(22_000)}` : "",
+      },
+      preventDefault: vi.fn(),
+    } as never);
+    expect(field.value).toBe("[Text not attached: Pasted text.txt]");
+    await vi.waitFor(() => expect(api.files).toHaveLength(1));
+  });
+  expect(api.files).toMatchObject([{ name: "Pasted text.txt" }]);
+  expect(field.value).not.toContain("not attached");
+  expect(onError).toHaveBeenLastCalledWith({ title: expect.stringContaining("one.png") });
+});
+
 it("attaches a copied file instead of leaving its URI in the prompt", async () => {
   clipboardPaths = ["/tmp/image.png"];
   const preventDefault = vi.fn();

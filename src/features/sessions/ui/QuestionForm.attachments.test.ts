@@ -196,7 +196,9 @@ describe("question attachments", () => {
     render();
     const image = new File(["image"], "screen.png", { type: "image/png" });
     const event = new Event("paste", { bubbles: true, cancelable: true });
-    Object.defineProperty(event, "clipboardData", { value: { files: [image], items: [] } });
+    Object.defineProperty(event, "clipboardData", {
+      value: { getData: () => "", files: [image], items: [] },
+    });
     await act(async () => node.querySelector("textarea")!.dispatchEvent(event));
     expect(event.defaultPrevented).toBe(true);
     expect(mocks.fromFiles).toHaveBeenCalledWith([image], {
@@ -220,12 +222,74 @@ describe("question attachments", () => {
       },
     );
     const event = new Event("paste", { bubbles: true, cancelable: true });
-    Object.defineProperty(event, "clipboardData", { value: { files: [huge, image], items: [] } });
+    Object.defineProperty(event, "clipboardData", {
+      value: { getData: () => "", files: [huge, image], items: [] },
+    });
     await act(async () => node.querySelector("textarea")!.dispatchEvent(event));
 
     expect(node.textContent).toContain(file.name);
     expect(node.textContent).toContain("backup.zip is larger than 20 MB and was not attached.");
     expect(node.textContent).not.toContain("Try attaching them again");
+  });
+
+  describe("pasted text with images", () => {
+    const text = "See ![one.png](t3-context://v1/image/a) and ![two.png](t3-context://v1/image/b)";
+    async function pasteText(files: File[] = []) {
+      const event = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", {
+        value: {
+          getData: (type: string) => (type === "text/plain" ? text : ""),
+          files,
+          items: [],
+        },
+      });
+      await act(async () => node.querySelector("textarea")!.dispatchEvent(event));
+      return event;
+    }
+    const two = new File(["image"], "two.png", { type: "image/png" });
+    const marked = "See [Image not attached: one.png] and [Image not attached: two.png]";
+
+    it("keeps both, names the attached image in the text and lists the missing one", async () => {
+      const attached = { ...file, id: "two", name: "two.png" };
+      mocks.fromFiles.mockResolvedValue([attached]);
+      const onReply = render();
+      await pasteText([two]);
+      expect(node.textContent).toContain(
+        "These images were not attached: one.png. Their places are marked in the text.",
+      );
+      act(() => button("Send answer").click());
+      expect(onReply).toHaveBeenCalledWith(
+        prompt.requestId,
+        expect.objectContaining({
+          custom: { answer: "See [Image not attached: one.png] and two.png" },
+          attachments: { answer: [attached] },
+        }),
+      );
+    });
+
+    it("keeps every marker and the reason when the image cannot be saved", async () => {
+      mocks.prepare.mockRejectedValueOnce(new Error("disk full"));
+      render();
+      await pasteText([two]);
+      expect(node.querySelector("textarea")!.value).toBe(marked);
+      expect(node.textContent).toContain("disk full");
+      expect(node.textContent).toContain("These images were not attached: one.png, two.png.");
+    });
+
+    it("reads no files when the clipboard has no image bytes", async () => {
+      render();
+      await pasteText();
+      expect(node.querySelector("textarea")!.value).toBe(marked);
+      expect(mocks.fromFiles).not.toHaveBeenCalled();
+      expect(node.textContent).toContain("These images were not attached: one.png, two.png.");
+    });
+
+    it("leaves typed fields exactly as they are", async () => {
+      prompt.questions[0].preserveCustomWhitespace = true;
+      render();
+      expect((await pasteText([two])).defaultPrevented).toBe(false);
+      expect(mocks.fromFiles).not.toHaveBeenCalled();
+    });
   });
 
   it("uses the shared file-drop read path", async () => {

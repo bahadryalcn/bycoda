@@ -4,7 +4,12 @@ import { fileURLToPath } from "node:url";
 export default defineConfig({
   testDir: "..",
   outputDir: "../../../temp/test-results/browser-composer",
-  testMatch: ["composer-extras.spec.ts", "git-generation.spec.ts", "workspace-layout.spec.ts"],
+  testMatch: [
+    "composer-extras.spec.ts",
+    "composer-pasted-images.spec.ts",
+    "git-generation.spec.ts",
+    "workspace-layout.spec.ts",
+  ],
   workers: 1,
   timeout: 60_000,
   use: { baseURL: "http://127.0.0.1:1436", trace: "retain-on-failure" },

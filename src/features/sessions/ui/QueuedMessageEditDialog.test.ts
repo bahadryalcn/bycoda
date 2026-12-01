@@ -363,6 +363,35 @@ describe("QueuedMessageEditDialog", () => {
     );
   });
 
+  it("saves text too long for a message as a file and still names its missing image", async () => {
+    const file: Attachment = {
+      id: "pasted",
+      name: "Pasted text.txt",
+      mimeType: "text/plain",
+      size: 9000,
+      kind: "file",
+      path: "/test/pasted.txt",
+    };
+    vi.spyOn(attachmentApi, "attachmentsFromFiles").mockResolvedValue([file]);
+    const { field, button, onSave } = await open({
+      message: { id: "long-images", text: "See", attachments: [] },
+    });
+    field.setSelectionRange(3, 3);
+    const text = `![one.png](app://1) ${"Shop notes. ".repeat(22_000)}`;
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        getData: (type: string) => (type === "text/plain" ? text : ""),
+        files: [],
+        items: [],
+      },
+    });
+    await act(async () => field.dispatchEvent(event));
+    expect(document.body.textContent).toContain("These images were not attached: one.png.");
+    await act(async () => button("Save").click());
+    expect(onSave).toHaveBeenCalledWith(`See ${attachmentTokens([file])[0]}`, [file]);
+  });
+
   it("replaces a long plain paste with a saved text attachment", async () => {
     const file: Attachment = {
       id: "pasted",

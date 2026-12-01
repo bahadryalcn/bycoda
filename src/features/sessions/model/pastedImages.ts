@@ -4,6 +4,7 @@ import { decodeBase64 } from "../../../shared/lib/base64";
 import { errorText } from "../../../shared/lib/errors";
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import type { AttachmentReadCapacity } from "./attachmentReadCapacity";
+import { PASTED_TEXT_FILENAME } from "./attachmentPresentation";
 import { attachmentDraftTokens } from "./attachmentTokens";
 import {
   attachmentsFromFiles,
@@ -25,9 +26,10 @@ import type { Attachment } from "./session";
  * leaves text that already says which image is missing.
  */
 
-// shortcut: Markdown above this size is not parsed on the UI thread, upgrade by parsing in a worker.
+// shortcut: above this size each line is parsed alone, so a reference that spans lines is missed.
+// Upgrade by parsing the whole text in a worker.
 const MAX_PARSED_CHARS = 2_000_000;
-/** The Host refuses a message above 256,000 characters, so longer text still becomes a file. */
+/** The Host refuses a message above 256,000 characters, so longer text becomes a file. */
 const MAX_DRAFT_CHARS = 250_000;
 const MAX_HTML_CHARS = Math.ceil(MAX_EMBED_BYTES / 3) * 4 + 4 * 1024 * 1024;
 const MAX_BASE64_CHARS = Math.ceil(MAX_EMBED_BYTES / 3) * 4;
@@ -57,7 +59,11 @@ type ImageSource = {
 type ImagePlace = { start: number; end: number; image: ImageSource };
 type HtmlImage = { name: string; url: string; offset: number };
 
-export type PastedImage = { name: string; marker: string; file?: File };
+/**
+ * One image of the paste, or the file of a text that is too long for a message. The marker is
+ * empty when the image has no bytes and its place is in that file instead of the draft.
+ */
+export type PastedImage = { name: string; marker: string; file?: File; isText?: true };
 export type PastedImageText = { text: string; images: PastedImage[] };
 
 type ClipboardSource = Pick<DataTransfer, "getData"> & Parameters<typeof filesFromClipboard>[0];
@@ -65,13 +71,17 @@ type ClipboardSource = Pick<DataTransfer, "getData"> & Parameters<typeof filesFr
 /**
  * The pasted text with a marker for each of its images, or null when the paste is not text with
  * images. `draft` is the field the paste lands in: an image link that lands in its code is text.
+ * With `longTextAsFile`, text too long for a message goes into a file. Only that file's marker
+ * and the markers of images with bytes go into the draft. Leave it off where files cannot be
+ * attached, so the text itself stays.
  */
 export function pastedImageText(
   clipboard: ClipboardSource,
   draft: { value: string; start: number; end: number },
+  longTextAsFile: boolean,
 ): PastedImageText | null {
   const plain = clipboard.getData("text/plain").replace(/\r\n?/g, "\n");
-  if (draft.value.length + plain.length > MAX_PARSED_CHARS || /^\s*file:/i.test(plain)) return null;
+  if (/^\s*file:/i.test(plain)) return null;
   // A `!command` line runs exactly as it was pasted. `![` starts an image, not a command.
   if (/^!(?!\[)/.test(draft.value.slice(0, draft.start) + plain.slice(0, 2))) return null;
   const files = filesFromClipboard(clipboard);
@@ -115,41 +125,64 @@ export function pastedImageText(
   // An image copied on its own can be only on the native clipboard, which is read separately.
   if (!places.length || (!plain.trim() && !places.some(({ image }) => image.file))) return null;
 
-  const taken = new Set<string>();
+  // Each marker is unique in the draft, so a finished read replaces only its own.
+  const taken = new Set(
+    `${draft.value}\n${plain}`.match(/\[(?:Image|Text) not attached: [^[\]\n]*\]/g),
+  );
+  const copies = new Map<string, number>();
+  const uniqueMarker = (kind: "Image" | "Text", name: string) => {
+    let label = name;
+    let copy = copies.get(name) ?? 1;
+    while (taken.has(`[${kind} not attached: ${label}]`)) label = `${name} (${++copy})`;
+    copies.set(name, copy);
+    const marker = `[${kind} not attached: ${label}]`;
+    taken.add(marker);
+    return { name: label, marker };
+  };
   for (const { image } of places) {
     if (image.marker) continue;
-    const name = imageName(image);
-    let label = name;
-    let marker = `[Image not attached: ${label}]`;
-    // Each marker is unique in the draft, so a finished read replaces only its own.
-    for (
-      let copy = 2;
-      taken.has(marker) || draft.value.includes(marker) || plain.includes(marker);
-      copy++
-    ) {
-      label = `${name} (${copy})`;
-      marker = `[Image not attached: ${label}]`;
-    }
-    taken.add(marker);
-    image.name = label;
+    const { name, marker } = uniqueMarker("Image", imageName(image));
+    image.name = name;
     image.marker = marker + (image.file ? "" : keptAddress(image.url, fromMarkdown));
   }
-  const text = withMarkers(plain, places);
-  if (text.length > MAX_DRAFT_CHARS) return null;
+  const text = withMarkers(plain, places, ({ marker }) => marker!);
+  const images = [...new Set(places.map(({ image }) => image))].map(({ name, marker, file }) => ({
+    name,
+    marker: marker!,
+    ...(file ? { file } : {}),
+  }));
+  if (!longTextAsFile || text.length <= MAX_DRAFT_CHARS) return { text, images };
+
+  // The file cannot change after its images are read, so it names an image that has bytes
+  // without saying whether it was attached. The draft's markers and the notice say that.
+  const content = withMarkers(plain, places, ({ marker, file }) =>
+    file ? `[Image: ${imageName({ name: file.name, url: "" })}]` : marker!,
+  );
+  const file = new File([content], PASTED_TEXT_FILENAME, { type: "text/plain" });
+  // Too large for a file as well: the text stays in the draft instead of being lost.
+  if (file.size > MAX_EMBED_BYTES) return { text, images };
+  const longText: PastedImage = {
+    ...uniqueMarker("Text", PASTED_TEXT_FILENAME),
+    file,
+    isText: true,
+  };
+  const before = draft.value.slice(0, draft.start);
+  const after = draft.value.slice(draft.end);
+  const markers = [longText, ...images.filter((image) => image.file)].map(({ marker }) => marker);
   return {
-    text,
-    images: [...new Set(places.map(({ image }) => image))].map(({ name, marker, file }) => ({
-      name,
-      marker: marker!,
-      ...(file ? { file } : {}),
-    })),
+    text:
+      (/\S$/.test(before) ? " " : "") +
+      markers.join("\n") +
+      (/^[^\s,.;:!?)]/.test(after) ? " " : ""),
+    // The text comes first, so it also gets the last free attachment place.
+    images: [longText, ...images.map((image) => (image.file ? image : { ...image, marker: "" }))],
   };
 }
 
 /** Names the images that have no bytes to attach. Null when every image has them. */
 export function missingImagesNotice(names: readonly string[]): string | null {
   return names.length
-    ? t("These images were not attached: {p0}. Their places are marked in the message.", {
+    ? t("These images were not attached: {p0}. Their places are marked in the text.", {
         p0: names.join(", "),
       })
     : null;
@@ -218,12 +251,14 @@ export async function attachPastedImages(
   const missing = images.filter(
     (image) => (!image.file || failures.has(image)) && text.includes(image.marker),
   );
+  const missingText = missing.find(({ isText }) => isText);
   return {
     files: kept.map(({ file }) => file),
     failed: missing.some((image) => failures.has(image)),
     notice:
       [
-        missingImagesNotice(missing.map(({ name }) => name)),
+        missingText ? t("Could not save attachment {p0}.", { p0: missingText.name }) : null,
+        missingImagesNotice(missing.filter(({ isText }) => !isText).map(({ name }) => name)),
         tooLarge
           ? t("An image can be up to {p0} MB.", { p0: Math.round(MAX_EMBED_BYTES / 1024 / 1024) })
           : null,
@@ -274,39 +309,60 @@ function markdownImages(
   draft: { value: string; start: number; end: number },
 ): ImagePlace[] {
   if (!plain.includes("![")) return [];
-  const text = draft.value.slice(0, draft.start) + plain + draft.value.slice(draft.end);
-  const until = draft.start + plain.length;
   const found: { start: number; end: number; alt: string; url?: string; label?: string }[] = [];
   const definitions = new Map<string, string>();
-  markdown.parse(text).iterate({
-    enter({ name, node }) {
-      const child = (type: string) => {
-        const part = node.getChild(type);
-        return part ? text.slice(part.from, part.to) : undefined;
-      };
-      if (name === "LinkReference") {
-        const label = child("LinkLabel");
-        const url = child("URL");
-        if (label && url && !definitions.has(labelKey(label)))
-          definitions.set(labelKey(label), url);
+  /** `offset` is where `text` starts, counted from the start of the pasted text. */
+  const scan = (text: string, offset: number) =>
+    markdown.parse(text).iterate({
+      enter({ name, node }) {
+        const child = (type: string) => {
+          const part = node.getChild(type);
+          return part ? text.slice(part.from, part.to) : undefined;
+        };
+        if (name === "LinkReference") {
+          const label = child("LinkLabel");
+          const url = child("URL");
+          if (label && url && !definitions.has(labelKey(label)))
+            definitions.set(labelKey(label), url);
+          return false;
+        }
+        if (name !== "Image") return;
+        const [open, close] = node.getChildren("LinkMark");
+        const start = node.from + offset;
+        const end = node.to + offset;
+        if (open && close && start >= 0 && end <= plain.length) {
+          const alt = text.slice(open.to, close.from);
+          const label = child("LinkLabel");
+          found.push({
+            start,
+            end,
+            alt,
+            url: child("URL"),
+            label: label && label !== "[]" ? label : `[${alt}]`,
+          });
+        }
         return false;
+      },
+    });
+  if (draft.value.length + plain.length <= MAX_PARSED_CHARS)
+    scan(draft.value.slice(0, draft.start) + plain + draft.value.slice(draft.end), -draft.start);
+  else {
+    let fence = "";
+    let at = 0;
+    for (const line of plain.split("\n")) {
+      const mark = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/.exec(line)?.[1];
+      if (fence) {
+        // A closing fence has the same character, is at least as long and stands alone.
+        if (mark?.startsWith(fence) && line.trim() === mark) fence = "";
+      } else if (mark) fence = mark;
+      else if (line.includes("![") || /^ {0,3}\[[^\]]+\]:/.test(line)) {
+        // Without its list, a nested item would look like indented code.
+        const content = line.trimStart();
+        scan(content, at + line.length - content.length);
       }
-      if (name !== "Image") return;
-      const [open, close] = node.getChildren("LinkMark");
-      if (open && close && node.from >= draft.start && node.to <= until) {
-        const alt = text.slice(open.to, close.from);
-        const label = child("LinkLabel");
-        found.push({
-          start: node.from - draft.start,
-          end: node.to - draft.start,
-          alt,
-          url: child("URL"),
-          label: label && label !== "[]" ? label : `[${alt}]`,
-        });
-      }
-      return false;
-    },
-  });
+      at += line.length + 1;
+    }
+  }
   const byUrl = new Map<string, ImageSource>();
   return found.flatMap(({ start, end, alt, url, label }) => {
     const address = url ?? (label ? definitions.get(labelKey(label)) : undefined);
@@ -508,7 +564,11 @@ function keptAddress(url: string, fromMarkdown: boolean): string {
   return fromMarkdown && url && !hasPrivateScheme(url) ? `(${url})` : "";
 }
 
-function withMarkers(plain: string, places: ImagePlace[]): string {
+function withMarkers(
+  plain: string,
+  places: ImagePlace[],
+  label: (image: ImageSource) => string,
+): string {
   let out = "";
   let at = 0;
   for (const { start, end, image } of places) {
@@ -516,9 +576,9 @@ function withMarkers(plain: string, places: ImagePlace[]): string {
     // A replaced reference already has its spacing. An added marker must not join a word.
     if (start === end) {
       if (out && !/\s$/.test(out)) out += start === plain.length && plain.trim() ? "\n" : " ";
-      out += image.marker;
+      out += label(image);
       if (/^[^\s,.;:!?)]/.test(plain.slice(end, end + 1))) out += " ";
-    } else out += image.marker;
+    } else out += label(image);
     at = end;
   }
   return out + plain.slice(at);
