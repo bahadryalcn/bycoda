@@ -178,6 +178,8 @@ export const SessionSummarySchema = z.strictObject({
     })
     .optional(),
   needsInput: z.boolean().optional(),
+  /** What the session waits for; present only while `needsInput` is true. */
+  inputKind: z.enum(["approval", "question"]).optional(),
   /** Host-run turn held open by background work, or delegated children still running. */
   waiting: SessionWaitSchema.optional(),
   wakeSources: z.array(SessionWakeSourceSchema).max(10).optional(),

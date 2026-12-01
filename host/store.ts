@@ -72,7 +72,11 @@ import type {
   RemoteProvider,
   SessionSync,
 } from "../src/features/connections/model/protocol";
-import { sessionNeedsInput, type Block } from "../src/features/sessions/model/session";
+import {
+  questionAwaitsAnswer,
+  sessionNeedsInput,
+  type Block,
+} from "../src/features/sessions/model/session";
 import { changedBlocks } from "../src/features/sessions/model/blockChanges";
 import { streamingTextUpdate } from "../src/features/sessions/model/stableBlocks";
 import { snapshotWeight } from "../src/features/connections/model/snapshotWeight";
@@ -95,6 +99,8 @@ export { blockRevisions } from "./sessions/block-revisions";
 const hasCurrentSummaryFields = (cached: HostSessionSummary): boolean =>
   typeof cached.model === "string" &&
   cached.needsInput !== undefined &&
+  // A waiting row written before the kind existed is rebuilt once.
+  (!cached.needsInput || cached.inputKind !== undefined) &&
   cached.providerSessionId !== undefined &&
   cached.providerHistory !== undefined &&
   cached.delegationParent !== undefined &&
@@ -3719,10 +3725,21 @@ export function summary(value: HostSession): HostSessionSummary {
       ? { orchestrationLeadId: value.session.orchestrationLeadId }
       : {}),
     ...hostTurnWait(value),
-    needsInput:
-      !value.session.worktreeRemoved &&
-      (root.approval > 0 || value.session.pendingQuestion != null),
+    ...summaryInput(value, root.approval > 0),
   };
+}
+/** `sessionNeedsInput` over the block index. An answer on its way asks for nothing, so the
+ * question leaves every device's list as soon as one of them answers it. */
+function summaryInput(
+  { session }: HostSession,
+  approval: boolean,
+): Pick<HostSessionSummary, "needsInput" | "inputKind"> {
+  if (session.worktreeRemoved) return { needsInput: false };
+  if (questionAwaitsAnswer(session.pendingQuestion))
+    return { needsInput: true, inputKind: "question" };
+  return approval || session.pendingOwnerApproval
+    ? { needsInput: true, inputKind: "approval" }
+    : { needsInput: false };
 }
 function summaryFromBlocks(value: HostSession): HostSessionSummary {
   const issue = sessionIssue({ ...value.session, busy: value.status === "running" });

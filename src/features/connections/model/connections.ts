@@ -23,7 +23,8 @@ import {
   type SessionSyncResponse,
 } from "./protocol";
 import { MachineChannelStreamError, subscribeRemoteMachineChannel } from "./remoteMachineChannel";
-import { remoteProjectFor } from "./remoteProjects";
+import { isRemoteProjectPath } from "../../../shared/lib/paths";
+import { remoteProjectFor, type RemoteProject } from "./remoteProjects";
 import { projectlessMachineProject, remoteSessionProjectAtKey } from "./sessionMachineTarget";
 import {
   PROJECTLESS_PROJECT_ID,
@@ -80,6 +81,12 @@ import { TimeoutError, withTimeout } from "../../../shared/lib/withTimeout";
 import { queueRemoteSummaryCache } from "./remoteSummaryCache";
 import { forgetDeletedRemotePage } from "./remotePageCache";
 import { isLocalSyncMachine } from "./localSync";
+import {
+  localHostIdentity,
+  localHostMachine,
+  localHostProject,
+  subscribeLocalHost,
+} from "./localHostState";
 import { sameMachineRoutes } from "./machineRoute";
 import { sessionExecutionClient } from "./sessionExecutionClient";
 import type { SessionExecutionClient } from "../../../shared/model/host-contracts/session-execution";
@@ -1856,7 +1863,30 @@ function cachedRailSnapshot(projects: readonly string[]): {
   return { sessions: railSessions(cachedRailLists(projects)), freshProjects: [] };
 }
 
-/** Lists the host sessions of every remote project on the rail, so one that
+/** A rail project on a connected machine, or a local folder on this computer's own Host. */
+function railProject(key: string): RemoteProject | undefined {
+  if (isRemoteProjectPath(key)) return remoteSessionProjectAtKey(key);
+  const identity = localHostIdentity();
+  if (!identity) return undefined;
+  if (key === "~")
+    return {
+      key,
+      environmentId: identity.environmentId,
+      projectId: PROJECTLESS_PROJECT_ID,
+      cwd: key,
+    };
+  const project = localHostProject(key);
+  return (
+    project && {
+      key,
+      environmentId: identity.environmentId,
+      projectId: project.id,
+      cwd: project.cwd,
+    }
+  );
+}
+
+/** Lists the host sessions of every project on the rail, remote or local, so one that
  * runs on its machine shows up without its project being opened here. A
  * project whose machine does not answer keeps its last list. */
 export function useRemoteRailSessions(
@@ -1875,12 +1905,19 @@ export function useRemoteRailSessions(
   const projectlessEnvironmentIds = projectlessMachines
     .map((machine) => machine.environmentId)
     .join("\n");
+  const localEnvironmentId = useSyncExternalStore(subscribeLocalHost, () =>
+    projects.some((project) => !isRemoteProjectPath(project))
+      ? (localHostIdentity()?.environmentId ?? "")
+      : "",
+  );
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep advertised Host capabilities current as the list gains machine connections.
   useEffect(() => {
-    for (const environment of projectlessEnvironmentIds.split("\n").filter(Boolean)) {
+    for (const environment of [...projectlessEnvironmentIds.split("\n"), localEnvironmentId].filter(
+      Boolean,
+    )) {
       void loadRemoteCapabilities(environment).catch(() => {});
     }
-  }, [projectlessEnvironmentIds]);
+  }, [projectlessEnvironmentIds, localEnvironmentId]);
   const listedProjects = [
     ...projects,
     ...projectlessMachines.flatMap((machine) =>
@@ -1890,13 +1927,27 @@ export function useRemoteRailSessions(
     ),
   ];
   const key = listedProjects.join("\n");
+  // A local folder is listed once the local Host is known and has registered it. The snapshot
+  // is a string, so the Host's other changes restart nothing.
+  const localProjectIds = useSyncExternalStore(subscribeLocalHost, () =>
+    listedProjects
+      .filter((project) => !isRemoteProjectPath(project))
+      .map((project) => railProject(project)?.projectId ?? "")
+      .join("\n"),
+  );
   // Pollers and machine channels restart only when a machine they reach changes its identity
   // or route, not when the inventory is re-read, renamed or gains an unrelated machine.
   const railEnvironments = new Set(
-    listedProjects.map((project) => remoteSessionProjectAtKey(project)?.environmentId),
+    listedProjects.map((project) => railProject(project)?.environmentId),
   );
+  const localMachine = localHostMachine();
   const machines = useRouteStableMachines(
-    inventory.filter((entry) => railEnvironments.has(entry.environmentId)),
+    [
+      ...inventory,
+      ...(localMachine && !inventory.some((entry) => entry.id === localMachine.id)
+        ? [localMachine]
+        : []),
+    ].filter((entry) => railEnvironments.has(entry.environmentId)),
   );
   // The rail starts from each project's last known list: a start, a slow machine or an offline
   // one shows its sessions at once instead of an empty list that fills in later.
@@ -1907,7 +1958,7 @@ export function useRemoteRailSessions(
   useEffect(() => subscribeRemoteCapabilities(() => setCapabilityVersion((v) => v + 1)), []);
   useEffect(() => {
     const targets = (key ? key.split("\n") : []).flatMap((project) => {
-      const remote = remoteSessionProjectAtKey(project);
+      const remote = railProject(project);
       const machine =
         remote && machines.find((entry) => entry.environmentId === remote.environmentId);
       return remote && machine ? [{ project, remote, machine }] : [];
@@ -1934,6 +1985,11 @@ export function useRemoteRailSessions(
     publish();
     const save = (project: string, next: HostSessionSummary[]) => {
       lists.set(project, { list: next, fresh: true, failures: 0 });
+      // The local Host answers at once, so its lists need no saved copy.
+      if (!isRemoteProjectPath(project)) {
+        publish();
+        return;
+      }
       const stored = JSON.stringify(next);
       try {
         if (localStorage.getItem(historyKey(project)) !== stored) {
@@ -2043,7 +2099,15 @@ export function useRemoteRailSessions(
             const changed = changes.projects.find((entry) => entry.projectId === remote.projectId);
             const next =
               changed &&
-              applyProjectChange(sharedSessionLists, machine, remote, changed, changes.reset);
+              (isRemoteProjectPath(project)
+                ? applyProjectChange(sharedSessionLists, machine, remote, changed, changes.reset)
+                : // This computer's own changes are not another device's activity.
+                  sharedSessionLists.applyChange(
+                    machine.id,
+                    remote.projectId,
+                    changed,
+                    changes.reset,
+                  ));
             if (next) save(project, next);
             else if (changed || changes.reset || recovering) reload();
           },
@@ -2062,6 +2126,6 @@ export function useRemoteRailSessions(
       limiters.forEach((slots) => slots.drain());
       cleanups.forEach((cleanup) => cleanup());
     };
-  }, [key, machines, capabilityVersion]);
+  }, [key, localProjectIds, machines, capabilityVersion]);
   return snapshot;
 }

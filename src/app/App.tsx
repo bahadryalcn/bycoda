@@ -565,8 +565,13 @@ function Workspace({
     setHistoryErrorCwd,
   } = useHistoryState({ bootHistory, bootHistoryCwd });
 
-  const { localHostReachable, linkedSessionUpdatesRef, onRemoteSnapshot, applyListedRunStates } =
-    useRemoteHostSync();
+  const {
+    localHostReachable,
+    linkedSessionUpdatesRef,
+    onRemoteSnapshot,
+    applyListedRunStates,
+    listedInputs,
+  } = useRemoteHostSync();
   const linkedWorkItemActivityFetches = useRef(new Map<string, number>());
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
@@ -825,7 +830,7 @@ function Workspace({
     currentProjectDock,
   });
 
-  const approvalSessionIds = useApprovalSessionIds(sessions);
+  const approvalSessionIds = useApprovalSessionIds(sessions, listedInputs);
 
   const activeSessionId =
     serversViewOpen && serverAgentPanel.portal
@@ -847,6 +852,7 @@ function Workspace({
   const {
     listedRemoteSessions,
     freshRemoteProjects,
+    listedLocalSessions,
     loadedRemoteHostIds,
     unopenedRemote,
     unopenedRemoteRef,
@@ -855,12 +861,11 @@ function Workspace({
     sessionRecovery,
     lockSnapshot,
     sessions,
-    includeProjectless: sidebarCwd === "~" || lastSessionsOpen,
   });
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Hidden remote tabs read no transcript: copy each machine's listed run state into them so Activity shows finished turns.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Hidden tabs read no transcript: copy each Host's listed state into them so Activity shows finished and asking turns.
   useEffect(
-    () => applyListedRunStates(listedRemoteSessions),
-    [applyListedRunStates, listedRemoteSessions],
+    () => applyListedRunStates([...listedRemoteSessions, ...listedLocalSessions]),
+    [applyListedRunStates, listedRemoteSessions, listedLocalSessions],
   );
   // The unopened list already leaves out loaded sessions and the one a tab is
   // creating, so the user's own first turn never shows as finished elsewhere.
@@ -875,6 +880,8 @@ function Workspace({
       sessions,
       tabs,
       listedRemoteSessions,
+      listedLocalSessions,
+      listedInputs,
       unseenFinishedIds,
       unopenedRemote,
       remoteUnseenFinishedIds,
@@ -2226,7 +2233,12 @@ function Workspace({
     onSubmit,
   });
 
-  useLiveAgentAnnouncements({ onFocusOwnedApprovalSession, unopenedRemote });
+  useLiveAgentAnnouncements({
+    onFocusOwnedApprovalSession,
+    unopenedRemote,
+    listedLocalSessions,
+    sessions,
+  });
   const { railLiveSessions, recentSessions, titleTabs } = useRailSessionLists({
     sessions,
     unseenFinishedIds,

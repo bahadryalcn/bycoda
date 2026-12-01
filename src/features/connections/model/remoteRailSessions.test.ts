@@ -6,6 +6,7 @@ import { workingProjectPaths } from "../../sessions/model/liveAgents";
 import type { HostSessionSummary } from "./protocol";
 import {
   listedTabState,
+  localWaitingAgents,
   nextRemoteUnseenFinished,
   railEntryAfterFailure,
   type RailListEntry,
@@ -14,6 +15,7 @@ import {
   remoteLiveSessionInfos,
   remoteSessionWait,
   unopenedRemoteSessions,
+  withListedInput,
   type RemoteRailSession,
 } from "./remoteRailSessions";
 
@@ -39,16 +41,25 @@ it("takes an open tab's state from a fresh list only when it is newer than the s
   const working = { busy: true, needsInput: false };
   const idle = { busy: false, needsInput: false };
   // A hidden tab kept the running snapshot of the turn that has since ended.
-  expect(listedTabState(row({}), { updatedAt: 10 }, working)).toEqual({ busy: false, read: true });
+  expect(listedTabState(row({}), { updatedAt: 10 }, working)).toEqual({
+    busy: false,
+    read: true,
+    input: "none",
+  });
   // A tab that never loaded its transcript follows the list too.
   expect(listedTabState(row({ status: "running" }), undefined, idle)).toEqual({
     busy: true,
     read: true,
+    input: "none",
   });
   // Asking, failing and retrying are read from the transcript; the run state alone cannot show them.
   expect(
-    listedTabState(row({ status: "running", needsInput: true }), { updatedAt: 10 }, working),
-  ).toEqual({ busy: true, read: true });
+    listedTabState(
+      row({ status: "running", needsInput: true, inputKind: "question" }),
+      { updatedAt: 10 },
+      working,
+    ),
+  ).toEqual({ busy: true, read: true, input: "question" });
   expect(listedTabState(row({ issue: "failed" }), { updatedAt: 10 }, idle)?.read).toBe(true);
   expect(
     listedTabState(row({ status: "running", issue: "retrying" }), { updatedAt: 10 }, working)?.read,
@@ -57,11 +68,70 @@ it("takes an open tab's state from a fresh list only when it is newer than the s
   expect(listedTabState(row({ status: "running" }), { updatedAt: 10 }, working)).toEqual({
     busy: true,
     read: false,
+    input: "none",
   });
   // The snapshot is as new as the list, or the list is only cached: the tab keeps its own state.
   expect(listedTabState(row({}), { updatedAt: 20 }, working)).toBeUndefined();
   expect(listedTabState({ ...row({}), fresh: false }, { updatedAt: 10 }, working)).toBeUndefined();
   expect(listedTabState(undefined, { updatedAt: 10 }, working)).toBeUndefined();
+});
+
+const tabAgent = {
+  id: "tab",
+  cwd: project,
+  title: "Shop",
+  harness: "claude" as const,
+  activity: "Working",
+  needsApproval: false,
+  done: false,
+};
+const tab = { id: "tab", cwd: project, title: "Shop", harness: "claude" as const, busy: true };
+
+it("shows the listed question of an open tab before its transcript is read", () => {
+  const asking = { id: "tab", needsApproval: true, inputKind: "question", done: false };
+  const inputs = new Map([["tab", "question" as const]]);
+  expect(withListedInput([tabAgent], inputs, [tab])).toMatchObject([asking]);
+  // A tab that has no Activity row yet gets one.
+  expect(withListedInput([], inputs, [tab])).toMatchObject([asking]);
+  expect(withListedInput([], inputs, [])).toEqual([]);
+  expect(withListedInput([tabAgent], new Map(), [tab])).toEqual([tabAgent]);
+});
+
+it("clears a question answered on another device before the tab reads its transcript", () => {
+  const asked = { ...tabAgent, needsApproval: true, inputKind: "question" as const };
+  const inputs = new Map([["tab", "none" as const]]);
+  const [working] = withListedInput([asked], inputs, [tab]);
+  expect(working).toMatchObject({ activity: "Working", needsApproval: false });
+  expect(working.inputKind).toBeUndefined();
+  expect(withListedInput([asked], inputs, [{ ...tab, busy: false }])).toEqual([]);
+});
+
+it("lists this computer's asking sessions without a tab as local rows", () => {
+  const local = (session: Partial<HostSessionSummary> & { id: string }, fresh = true) => ({
+    ...listed({ status: "running", needsInput: true, inputKind: "question", ...session }),
+    project: "C:/shop",
+    fresh,
+  });
+  const agents = localWaitingAgents(
+    [
+      local({ id: "asking" }),
+      local({ id: "open" }),
+      local({ id: "working", needsInput: false, inputKind: undefined }),
+      local({ id: "archived", archived: true }),
+      local({ id: "cached" }, false),
+    ],
+    new Set(["open"]),
+  );
+  expect(agents).toMatchObject([{ id: "asking", cwd: "C:/shop", inputKind: "question" }]);
+  expect(agents[0].listedRemote).toBeUndefined();
+});
+
+it("labels an unopened session's question and approval apart", () => {
+  const kinds = (["question", "approval"] as const).map(
+    (inputKind) =>
+      remoteLiveAgents([listed({ id: inputKind, needsInput: true, inputKind })])[0].inputKind,
+  );
+  expect(kinds).toEqual(["question", "approval"]);
 });
 
 it("leaves out sessions an open tab has loaded, archived ones and drafts", () => {
