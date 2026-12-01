@@ -272,8 +272,10 @@ function ScopeAuditFixture() {
         <InboxConnectMenu
           anchor={anchor}
           sources={["github", "jira", "gitlab", "azuredevops", "linear"]}
+          messagingSources={["email", "slack"]}
           onClose={() => setConnect(false)}
           onConnect={() => setConnect(false)}
+          onConnectMessaging={() => setConnect(false)}
         />
       ) : null}
       <InboxScopeCollection

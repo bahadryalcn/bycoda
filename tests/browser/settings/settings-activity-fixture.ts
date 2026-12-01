@@ -9,16 +9,15 @@ export function activityFixture(command: string, args: Record<string, unknown>):
   const midnight = new Date(now);
   midnight.setHours(0, 0, 0, 0);
   const start = Math.max(midnight.getTime(), now - 9 * hour);
-  if (command === "remote_machines")
-    return [
-      {
-        id: "fixture-local",
-        name: "This computer",
-        localHost: true,
-        endpoint: "http://127.0.0.1:9999",
-        environmentId: "fixture-local",
-      },
-    ];
+  const machine = {
+    id: "fixture-local",
+    name: "This computer",
+    localHost: true,
+    endpoint: "http://127.0.0.1:9999",
+    environmentId: "fixture-local",
+  };
+  if (command === "local_host_connect") return machine;
+  if (command === "remote_machines") return [machine];
   if (command === "remote_request" && args.method === "activity.summary") {
     const last7Days = Array.from({ length: 7 }, (_, index) => {
       const day = new Date(now - (6 - index) * 24 * hour);
@@ -30,7 +29,7 @@ export function activityFixture(command: string, args: Record<string, unknown>):
     });
     return { today: 101, week: 466, month: 1_240, year: 8_310, last7Days };
   }
-  if (command === "session_usage_report") {
+  if (command === "remote_request" && args.method === "usage.turns.read") {
     const projects = [
       ["/fixture/upstream", "Backend performance", 4.1],
       ["/fixture/upstream", "Session detail card", 1.6],

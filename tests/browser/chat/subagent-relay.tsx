@@ -23,6 +23,7 @@ import { sessionSubagents } from "../../../src/features/sessions/model/sessionSu
 import { SubagentStack } from "../../../src/features/sessions/ui/SubagentCards";
 import { SubagentStateLine } from "../../../src/features/sessions/ui/SubagentAnatomy";
 import { Button } from "../../../src/shared/ui/Button";
+import { t } from "../../../src/shared/i18n";
 import type { AgentStep, Block } from "../../../src/features/sessions/model/session";
 import { installInputModality } from "../../../src/shared/ui/inputModality";
 import "../../../src/styles/index.css";
@@ -274,7 +275,7 @@ function Fixture() {
       : undefined;
   const blockedReason = params.has("blocked")
     ? "Messaging is unavailable in this conversation."
-    : block && subagentRelayBlockText(block);
+    : block && subagentRelayBlockText(block, t);
   const relay = useSubagentRelay({
     sessionId: "fixture",
     block: sheet.block,

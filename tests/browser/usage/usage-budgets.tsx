@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { UsageBudgets } from "../../../src/features/usage/ui/UsageBudgets";
+import { setLocalHostMachine } from "../../../src/features/connections/model/localHostState";
 import { UsagePage } from "../../../src/features/usage/ui/UsagePage";
 import { UsageFooter } from "../../../src/app/shell/UsageFooter";
 import { resetSessionsStore } from "../../../src/features/sessions/model/sessionsStore";
@@ -147,7 +148,11 @@ const fixtureMachines = [
   { id: "m-office", name: "Office PC", endpoint: "", environmentId: "env-office" },
   { id: "m-lab", name: "Lab server", endpoint: "", environmentId: "env-lab" },
 ];
+// The page reads recorded turns from this computer's Host, which `usage.turns.read` stands in for.
+setLocalHostMachine(fixtureMachines[0]);
 mockIPC((command, args) => {
+  const turnsRead =
+    command === "remote_request" && (args as { method?: string }).method === "usage.turns.read";
   if (machinesFixture && command === "remote_machines") return fixtureMachines;
   if (machinesFixture && command === "remote_request") {
     const request = args as { machineId: string; method: string; params: { sinceMs: number } };
@@ -184,8 +189,7 @@ mockIPC((command, args) => {
   }
   if (
     params.get("visualCaller") === "grok" ||
-    (holdUsageVisualReads &&
-      (command === "provider_usage_report" || command === "session_usage_report"))
+    (holdUsageVisualReads && (command === "provider_usage_report" || turnsRead))
   )
     return new Promise(() => {});
   if (command === "fetch_claude_usage") {
@@ -195,7 +199,7 @@ mockIPC((command, args) => {
       error: "Claude usage will update when this account is used again.",
     };
   }
-  if (command === "session_usage_report") {
+  if (turnsRead) {
     const date = new Date();
     date.setDate(date.getDate() - 1);
     date.setHours(14, 0, 0, 0);

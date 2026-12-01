@@ -186,11 +186,10 @@ export function DesignEditor({
     // The name may have changed while this was saving; that edit stays an unsaved one.
     const now = readDraftSlot(kind);
     if (!now || now.draft.path !== draft.path) return;
-    const edited = now.draft.name !== draft.name || sourcePending(now);
     writeDraftSlot(kind, {
       ...now,
       draft: { ...now.draft, saved },
-      dirty: edited,
+      dirty: now.draft.name !== draft.name,
       resultOf: undefined,
     });
     // Saving synced its file to the background library on disk, so the Host can let go of its
@@ -217,7 +216,7 @@ export function DesignEditor({
             <Text weight="medium">{t("Preview")}</Text>
             {draft ? (
               <Badge size="sm">
-                {slot?.dirty || !draft.saved ? t("Unsaved draft") : t("Saved")}
+                {slot?.dirty || pending || !draft.saved ? t("Unsaved draft") : t("Saved")}
               </Badge>
             ) : null}
             {current ? (
@@ -327,7 +326,7 @@ export function DesignEditor({
                     {scopedProject ? t("Remove from project") : t("Remove from app")}
                   </Button>
                 ) : null}
-                {slot.dirty || !draft.saved ? (
+                {slot.dirty || pending || !draft.saved ? (
                   <Button
                     variant="ghost"
                     tone="danger"
@@ -401,9 +400,6 @@ export function DesignEditor({
               writeDraftSlot(kind, {
                 ...slot,
                 sourceEdit: event.target.value,
-                dirty: true,
-                jobId: undefined,
-                resultOf: undefined,
               })
             }
           />
@@ -425,6 +421,9 @@ export function DesignEditor({
                     ...now,
                     draft: { ...next, name: now.draft.name },
                     sourceEdit: undefined,
+                    dirty: true,
+                    jobId: undefined,
+                    resultOf: undefined,
                   });
                 })
               }
