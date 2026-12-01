@@ -323,6 +323,10 @@ describe("MCP hub children", () => {
     );
     await hub.serve("fake-a", "session-1", call("a"));
     await hub.serve("rea", "shared", call("r"));
+    // A child lists its tools after the handshake, and a child with a request in flight is never evicted.
+    await vi.waitFor(async () =>
+      expect((await hub.status()).children.map((child) => child.pending)).toEqual([0, 0]),
+    );
     await hub.serve("fake-b", "session-2", call("b"));
     const status = await hub.status();
     expect(status.running).toBe(2);
