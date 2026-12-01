@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { createVoiceToolSessionOwner, registerVoiceToolSessionSource } from "./useVoiceAppBridge";
@@ -9,7 +9,12 @@ import { draftTarget } from "../../../features/connections/model/draftTarget";
 import { getComposerDraft } from "../../../features/sessions/public/draftCache";
 import { NOTHING_LOCKED } from "../../../features/group-lock/model/lockState";
 import { pathKey } from "../../../shared/lib/paths";
-import { setHarnessModeLimits, type Session } from "../../../features/sessions/model/session";
+import { saveGlobalSessionDefaults } from "../../../features/sessions/model/providerSessionDefaults";
+import {
+  newSession,
+  setHarnessModeLimits,
+  type Session,
+} from "../../../features/sessions/model/session";
 import { setHarnessAvailability } from "../../../integrations/harness/core/availabilityState";
 import { HARNESSES } from "../../../features/sessions/model/session";
 import { saveTabGroupLabel } from "../../../features/workspace/model/tabGroups";
@@ -252,6 +257,10 @@ describe("voice management source ownership", () => {
 });
 
 describe("sessions the voice assistant creates", () => {
+  const helpers = {
+    crossAdvisor: JSON.stringify({ harness: "codex", model: "codex:test" }),
+    crossSubagents: JSON.stringify([{ harness: "codex", model: "codex:test" }]),
+  };
   async function createSubmitted(harness: Session["harness"]) {
     setHarnessAvailability(
       Object.fromEntries(HARNESSES.map((id) => [id, true])) as Parameters<
@@ -381,24 +390,36 @@ describe("sessions the voice assistant creates", () => {
     }
   }
 
+  /** Checks that this computer's helper defaults, saved below, are in new chats but not in `target`. */
+  const expectNoHelpers = (target: ReturnType<typeof draftTarget>) => {
+    expect(newSession("codex", "/project").modelSettings).toMatchObject(helpers);
+    for (const id of Object.keys(helpers)) expect(target?.settings).not.toHaveProperty(id);
+    expect(target).not.toHaveProperty("helpersChosen");
+  };
+  beforeEach(() => saveGlobalSessionDefaults("codex", { extras: helpers }));
+  afterEach(() => saveGlobalSessionDefaults("codex", {}));
+
   it("keeps only what the request chose for the new conversation", async () => {
     const created = async (choice?: { harness?: string; model?: string }) =>
       draftTarget(String((await roomCreate(async () => true, true, choice)).sessionId));
-    expect(await created({ harness: "codex", model: "codex:test" })).toMatchObject({
-      harness: "codex",
-      chosen: "model",
-    });
-    expect(await created({ harness: "codex" })).toMatchObject({
-      harness: "codex",
-      chosen: "provider",
-    });
+    const asked = [
+      await created({ harness: "codex", model: "codex:test" }),
+      await created({ harness: "codex" }),
+    ];
+    expect(asked).toMatchObject([
+      { harness: "codex", chosen: "model", helpersOpen: true },
+      { harness: "codex", chosen: "provider", helpersOpen: true },
+    ]);
     expect(await created()).toBeUndefined();
+    for (const target of asked) expectNoHelpers(target);
   });
 
   it("does not count the default model a launch carries as chosen", async () => {
     const launched = await createSubmitted("codex");
     expect(launched.model).toEqual(expect.any(String));
-    expect(draftTarget(launched.id)).toMatchObject({ harness: "codex", chosen: "provider" });
+    const target = draftTarget(launched.id);
+    expect(target).toMatchObject({ harness: "codex", chosen: "provider", helpersOpen: true });
+    expectNoHelpers(target);
   });
 
   it("leaves unsent text in the new conversation's composer", async () => {

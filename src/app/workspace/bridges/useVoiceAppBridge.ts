@@ -222,9 +222,10 @@ export function useVoiceAppBridge(deps: Deps) {
     );
     const launches = !request.workspaceRequestId && !!(request.prompt.trim() || request.submit);
     // Only a model the request names counts as chosen. A launch also carries a default one, so
-    // this is saved before the launch would count that one too.
-    if (request.model) chooseDraftTarget(session, "model");
-    else if (request.harness || launches) chooseDraftTarget(session, "provider");
+    // this is saved before the launch would count that one too. A request cannot name helpers, so
+    // this computer's are never saved as chosen.
+    if (request.model) chooseDraftTarget(session, "model", undefined, true);
+    else if (request.harness || launches) chooseDraftTarget(session, "provider", undefined, true);
     if (request.workspaceRequestId) {
       // A submitted request sends through the normal submit path; the Host creates the session
       // at the first turn.

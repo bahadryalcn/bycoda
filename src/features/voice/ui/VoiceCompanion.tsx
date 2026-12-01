@@ -1528,7 +1528,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const workAttempt = useRef<{
     sessionId: string;
     text: string;
-    result: Promise<{ accepted: boolean }>;
+    result: Promise<{ accepted: boolean; verification?: string }>;
   } | null>(null);
   const shellTarget = voiceTarget(props.activeId, pinned, props.sessions);
   const target = useSession(open ? shellTarget?.id : undefined) ?? shellTarget;
@@ -2221,7 +2221,14 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           assistantId: session.blocks.filter((block) => block.role === "assistant").slice(-1)[0]
             ?.id,
         });
-      return { accepted };
+      // An open chat takes the work before its budget check and the Host's answer.
+      return accepted
+        ? {
+            accepted,
+            verification:
+              "The chat took the work, but it can still be refused. Read the session before you say that it was sent.",
+          }
+        : { accepted };
     });
     workAttempt.current = { sessionId: session.id, text, result };
     return result;
