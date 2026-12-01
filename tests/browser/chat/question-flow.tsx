@@ -629,6 +629,13 @@ function Fixture() {
     if (!scroller || !query.has("scrolledup")) return;
     scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }));
     scroller.scrollTop = 0;
+    // The first turn in the window is the reader's place. Earlier turns still mount above it.
+    const turn = scroller.querySelector<HTMLElement>("[data-transcript-turn]");
+    if (!turn) return;
+    scroller.dataset.readerTurn = turn.dataset.transcriptTurn;
+    scroller.dataset.readerOffset = String(
+      turn.getBoundingClientRect().top - scroller.getBoundingClientRect().top,
+    );
   }, [scroller]);
   const jumpToQuestion = !!prompt && !inView && questionAwaitsAnswer(prompt);
 

@@ -3,6 +3,8 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { SessionPane, type SessionPaneProps } from "../../../src/features/sessions/ui/SessionPane";
 import { rememberRemoteProject } from "../../../src/features/connections/model/remoteProjects";
+import { ensureLocalHost } from "../../../src/features/connections/model/localHost";
+import { saveHostSessionBinding } from "../../../src/features/connections/model/sessionExecutionBinding";
 import { ModelSourceContext } from "../../../src/features/sessions/ui/modelSource";
 import "../../../src/features/connections/model/remoteCommands";
 import { registerHarness } from "../../../src/integrations/harness/core/registry";
@@ -111,7 +113,10 @@ if (query.has("remoteCreate"))
 let failApply = query.has("failApply");
 let recoveryBlocked = query.has("remoteRecovery");
 let workspacePathError = false;
+const composerDrafts = new Map<string, unknown>();
+let composerDraftRevision = 0;
 Object.assign(window, {
+  isTauri: true,
   rewindFixtureCalls: calls,
   // Synthetic transport fault; no live Host or repository is contacted.
   breakRemoteRecovery: () => {
@@ -373,6 +378,15 @@ Object.assign(window, {
             };
           }
           return { id: "workspace", revision, owner: { kind: "session", id: original.id } };
+        // A message and its draft are saved on this computer's Host before anything is sent.
+        case "composerDrafts.list":
+          return { drafts: [...composerDrafts.values()], revision: composerDraftRevision };
+        case "composerDrafts.set":
+          composerDrafts.set(args.params.sessionId, args.params);
+          return { revision: ++composerDraftRevision };
+        case "composerDrafts.clear":
+          composerDrafts.delete(args.params.sessionId);
+          return { revision: ++composerDraftRevision };
         case "sessions.queue.get":
           return { revision: 0, messages: [], status: "idle" };
         case "sessions.get":
@@ -633,7 +647,21 @@ function Fixture() {
   );
 }
 setLanguagePreference("en");
-void languageReady.then(() =>
+// A local chat belongs to this computer's Host: the app knows that Host and the chat's owner.
+const connected = query.has("pane")
+  ? ensureLocalHost().then(({ machineId, environmentId }) =>
+      saveHostSessionBinding(original, {
+        kind: "local-host",
+        machineId,
+        environmentId,
+        projectId: "project",
+        sessionId: original.id,
+        authorityGeneration: null,
+        created: true,
+      }),
+    )
+  : undefined;
+void Promise.all([languageReady, connected]).then(() =>
   createRoot(document.getElementById("root")!).render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}

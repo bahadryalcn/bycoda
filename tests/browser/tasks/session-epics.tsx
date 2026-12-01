@@ -38,7 +38,7 @@ const epics = statuses.filter(Boolean).map((status, index) => ({
 }));
 client.setQueryData(["session-epics", machine.id, machine.environmentId, "row"], {
   epics,
-  ...(query.has("offline") ? { failure: "This computer's Host did not answer." } : {}),
+  ...(query.has("offline") ? { loadProblem: "This computer's Host did not answer." } : {}),
 });
 // The strip asks the Work board for one epic. Show which event it sent.
 window.addEventListener(OPEN_WORK_BOARD_EVENT, () => {

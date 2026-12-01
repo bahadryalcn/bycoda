@@ -3,11 +3,17 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath } from "node:url";
 import { reactCompiler } from "../../../scripts/build/react-compiler";
+import { paneHostFixture } from "../support/paneHost";
 
 // Same transform pipeline as the app's vite.config.ts (React + React Compiler), so the counted
 // renders are those of compiled components. Dev server only; no HMR or file watching during a run.
 export default defineConfig({
-  plugins: [react(), reactCompiler(), tailwindcss()],
+  plugins: [
+    paneHostFixture("../render-budget/LivePaneTransport.tsx"),
+    react(),
+    reactCompiler(),
+    tailwindcss(),
+  ],
   resolve: { alias: { "@": fileURLToPath(new URL("../../../src", import.meta.url)) } },
   clearScreen: false,
   optimizeDeps: {
