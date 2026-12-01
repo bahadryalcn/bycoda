@@ -192,7 +192,8 @@ effect, so a saved account alone proves no choice: only a row that names a Claud
 chat's advisor is built in on whichever account the chat uses (`advisorFollowsChat`), so an
 account switch rewrites nothing. Outside Claude a saved account still counts and none means
 `default`. A "Chat's account" pick saves no account in any layer or form (`advisorPick`), so
-another page's account is never used. Outside one account's own defaults its row shows no
+another page's account is never used. A pick of a row that names a Claude account always saves
+`accountChosen`, also when that row is already selected. Outside one account's own defaults its row shows no
 account's sign-in state. The switch (`advisorStart`) keeps an inherited account the owner chose.
 Otherwise it uses the chat's account in Claude chats and the Host's default account elsewhere; if
 that account is unclear, the owner must pick. A chat that leaves Claude keeps the account its

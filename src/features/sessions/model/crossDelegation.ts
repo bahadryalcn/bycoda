@@ -146,6 +146,11 @@ export type DelegationOption = ModelSetting["options"][number] & {
   chatAccountId?: string;
   /** An advisor on the chat's account: what picking it saves, whatever account `value` names. */
   chatValue?: string;
+  /**
+   * An advisor on a named Claude account: what picking it saves, with `accountChosen`. `value`
+   * can be the saved advisor without the marker, or without the default account's id.
+   */
+  namedValue?: string;
   /** The account this advisor runs on needs no choice by the owner; see `advisorStart`. */
   settledAccount?: boolean;
 };
@@ -404,10 +409,19 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
   const chosenAdvisor = savedAdvisor ?? legacyAdvisor;
   const advisorChoices = advisorRows(choices, input, chosenAdvisor);
   const advisorKeyOf = (ref: DelegateModelRef) => advisorKey(ref, input);
-  const chatValueOf = (ref: DelegateModelRef): Pick<DelegationOption, "chatValue"> =>
+  const pickOf = (ref: DelegateModelRef): Pick<DelegationOption, "chatValue" | "namedValue"> =>
     advisorFollowsChat(input.current.harness, ref)
       ? { chatValue: refValue({ harness: ref.harness, model: ref.model }) }
-      : {};
+      : ref.harness === "claude" && ref.providerAccountId
+        ? { namedValue: refValue({ ...ref, accountChosen: true }) }
+        : {};
+  const savedOnly = (ref: DelegateModelRef): DelegationOption => {
+    const row = legacyOption(ref);
+    // An unavailable row names no account, so picking it records no choice of one.
+    return row.unavailable && !advisorFollowsChat(input.current.harness, ref)
+      ? row
+      : { ...row, ...pickOf(ref) };
+  };
   const advisor: ModelSetting = {
     id: CROSS_ADVISOR_KEY,
     label: "Advisor",
@@ -418,12 +432,12 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
       OFF,
       ...advisorChoices.map((choice) => ({
         ...option(choice, chosenAdvisor ? [chosenAdvisor] : [], advisorKeyOf),
-        ...chatValueOf(choice.ref),
+        ...pickOf(choice.ref),
         ...(settledAccount(choice, input) ? { settledAccount: true } : {}),
       })),
       ...(chosenAdvisor &&
       !advisorChoices.some((choice) => advisorKeyOf(choice.ref) === advisorKeyOf(chosenAdvisor))
-        ? [{ ...legacyOption(chosenAdvisor), ...chatValueOf(chosenAdvisor) }]
+        ? [savedOnly(chosenAdvisor)]
         : []),
     ],
   };
@@ -507,12 +521,13 @@ export function delegationOptionSelected(
 }
 
 /**
- * What picking an advisor row saves. The row of a saved advisor holds its exact value so it
- * stays selected, but an advisor on the chat's account is always saved without an account.
+ * What picking an advisor row saves, also when the row is already selected. The row of a saved
+ * advisor holds its exact value so it stays selected. A pick always saves an advisor on the
+ * chat's account without an account, and one on a named Claude account as chosen.
  */
 export function advisorPick(setting: ModelSetting, value: string): string {
   const option: DelegationOption | undefined = setting.options.find((item) => item.value === value);
-  return option?.chatValue ?? value;
+  return option?.chatValue ?? option?.namedValue ?? value;
 }
 
 /**

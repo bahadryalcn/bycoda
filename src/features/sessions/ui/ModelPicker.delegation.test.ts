@@ -289,7 +289,7 @@ describe("cross-provider delegation rows", () => {
     });
 
     it("reads the limit of the chat's account for an advisor saved with another one", async () => {
-      await openWithExhaustedAccount({
+      const { onSettingsChange } = await openWithExhaustedAccount({
         crossAdvisor: encodeAdvisor({ ...ref, providerAccountId: "work" })!,
       });
       const advisors = await choices(await showAgents(), "Advisor");
@@ -299,6 +299,14 @@ describe("cross-provider delegation rows", () => {
       expect(selected[0]!.getAttribute("aria-disabled")).toBe("true");
       const work = advisors.find((option) => option.textContent?.includes("Work"))!;
       expect(work.getAttribute("aria-disabled")).toBeNull();
+      // A pick of the selected row is saved too.
+      await act(async () => writeUsage(80, Date.now() + 60_000));
+      await act(async () => selected[0]!.click());
+      expect(onSettingsChange).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          crossAdvisor: encodeAdvisor({ harness: ref.harness, model: ref.model }),
+        }),
+      );
     });
 
     it("prevents applying a new subagent that exhausts during editing", async () => {

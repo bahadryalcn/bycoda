@@ -370,6 +370,36 @@ it("advisor: asks for a model when no account is clear, and keeps one chosen a l
   expect(onChange).toHaveBeenLastCalledWith(chosen);
 });
 
+it("advisor: saves a real pick of the row that is already selected", () => {
+  const saved = encodeAdvisor({ ...ref(claude), providerAccountId: "work" })!;
+  const advisor = crossDelegationSettings({
+    ...input({ [CROSS_ADVISOR_KEY]: saved }),
+    current: codex,
+    accountChoices: true,
+    source: {
+      ...input().source,
+      accounts: {
+        claude: [
+          { id: "work", label: "Work" },
+          { id: "default", label: "Main" },
+        ],
+      },
+    },
+  }).find((item) => item.id === CROSS_ADVISOR_KEY)!;
+  const onChange = vi.fn();
+  act(() =>
+    root.render(createElement(AdvisorControl, { setting: advisor, value: saved, onChange })),
+  );
+  act(() => container.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')!.click());
+  const row = document.querySelector<HTMLElement>('[role="option"][aria-selected="true"]')!;
+  expect(row.textContent).toContain("Work");
+  expect(onChange).not.toHaveBeenCalled();
+  act(() => row.click());
+  expect(onChange).toHaveBeenCalledExactlyOnceWith(
+    encodeAdvisor({ ...ref(claude), providerAccountId: "work", accountChosen: true }),
+  );
+});
+
 it("advisor: a switch that starts on the first model and turns off with an empty value", () => {
   const advisor = setting(CROSS_ADVISOR_KEY);
   const onChange = vi.fn();
