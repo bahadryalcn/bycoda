@@ -7,11 +7,27 @@ import {
   type SetStateAction,
 } from "react";
 import type { OrchestrationRun } from "../../features/orchestration/model/orchestration";
+import { remoteSessionFor } from "../../features/connections/model/connections";
+import { remoteSessionProjectKey } from "../../features/connections/model/sessionMachineTarget";
 import { isDelegatedChildOf } from "../../features/sessions/model/delegatedAgents";
 import type { Session } from "../../features/sessions/model/session";
 import { leafIds, type WorkspaceTab } from "../../features/workspace/model/layout";
+import { isRemoteProjectPath } from "../../shared/lib/paths";
 
 const SESSION_DETACH_DELAY_MS = 250;
+
+/**
+ * Closing a remote tab, or opening its Host session in another tab, removes the shell's
+ * binding. Nothing updates the shell after that, so its last run state never ends and
+ * Activity would list the conversation again beside its new tab or Host row.
+ */
+function lostRemoteBinding(session: Session): boolean {
+  return (
+    !session.orchestrationLeadId &&
+    isRemoteProjectPath(remoteSessionProjectKey(session)) &&
+    !remoteSessionFor(session.id)
+  );
+}
 
 export function useIdleSessionDetach({
   sessions,
@@ -76,11 +92,12 @@ export function useIdleSessionDetach({
     const keepUnseen = liveAgentsEnabled;
     const isAttached = (session: Session) =>
       visibleIds.has(session.id) ||
-      session.busy ||
-      session.continuingElsewhere ||
       openingSessionIds.current.has(session.id) ||
-      (keepUnseen && unseenFinishedRef.current.has(session.id)) ||
-      skipForgetSessionIds.current.has(session.id);
+      skipForgetSessionIds.current.has(session.id) ||
+      ((session.busy ||
+        session.continuingElsewhere ||
+        (keepUnseen && unseenFinishedRef.current.has(session.id))) &&
+        !lostRemoteBinding(session));
     // Resolve worker retention first: an idle worker can itself own delegated
     // children. Their cards and open sheets must survive between discovery polls.
     // Twice: a kept child keeps its own subagents (one level, the Host's limit).
@@ -108,6 +125,7 @@ export function useIdleSessionDetach({
     setSessions,
   ]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Schedules the detach timer after a session, tab or owner change has painted.
   useEffect(() => {
     if (detachTimer.current != null) return;
     detachTimer.current = window.setTimeout(detachIdleSessions, SESSION_DETACH_DELAY_MS);
@@ -120,6 +138,7 @@ export function useIdleSessionDetach({
     detachIdleSessions,
   ]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Clears the pending detach timer when the workspace unmounts.
   useEffect(
     () => () => {
       if (detachTimer.current != null) window.clearTimeout(detachTimer.current);

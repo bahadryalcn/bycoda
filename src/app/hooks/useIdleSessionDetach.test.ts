@@ -10,6 +10,8 @@ import {
   setComposerDraft,
 } from "../../features/sessions/model/draftCache";
 import { liveAgentsFromSessions } from "../../features/sessions/model/liveAgents";
+import { rememberRemoteSession } from "../../features/connections/model/connections";
+import { remotePath } from "../../features/connections/model/remoteProjects";
 import { newSession, type Session } from "../../features/sessions/model/session";
 import { newTab, type WorkspaceTab } from "../../features/workspace/model/layout";
 import { useIdleSessionDetach } from "./useIdleSessionDetach";
@@ -28,6 +30,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root?.unmount());
   container.remove();
+  localStorage.clear();
   vi.clearAllTimers();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -395,6 +398,66 @@ describe("idle session detachment", () => {
     expect(workspace.ids()).toEqual(["other"]);
     expect(getComposerDraft("ordinary")).toBe("Follow-up still being written");
     clearComposerDraft("ordinary");
+  });
+
+  it.each([
+    ["busy", { busy: true }],
+    ["continuing", { continuingElsewhere: true }],
+  ])(
+    "drops a closed %s remote tab once another tab shows its Host session",
+    async (_, state: Partial<Session>) => {
+      const cwd = remotePath("env", "/srv/app");
+      const closed = chat("closed-shell", { cwd, ...state });
+      const reopened = chat("reopened-shell", { cwd, busy: true });
+      rememberRemoteSession(closed.id, "host-session");
+      const workspace = mountWorkspace({
+        sessions: [closed],
+        tabs: [],
+        orchestrationRuns: [],
+        busySessionIds: new Set([closed.id]),
+      });
+      await advance();
+      // Still bound: its machine's list keeps its run state current.
+      expect(workspace.ids()).toEqual([closed.id]);
+
+      rememberRemoteSession(reopened.id, "host-session");
+      workspace.update({
+        sessions: [closed, reopened],
+        tabs: [newTab(reopened.id)],
+        busySessionIds: new Set([closed.id, reopened.id]),
+      });
+      await advance();
+      const agents = liveAgentsFromSessions(workspace.snapshot().sessions);
+      expect(agents.map((agent) => agent.id)).toEqual([reopened.id]);
+    },
+  );
+
+  it("drops a running remote tab whose close removed its binding", async () => {
+    const shell = chat("shell", { cwd: remotePath("env", "/srv/app"), busy: true });
+    rememberRemoteSession(shell.id, "host-session");
+    const workspace = mountWorkspace({
+      sessions: [shell],
+      tabs: [newTab(shell.id)],
+      orchestrationRuns: [],
+      busySessionIds: new Set([shell.id]),
+    });
+    await advance();
+    rememberRemoteSession(shell.id);
+    workspace.update({ tabs: [] });
+    await advance();
+    expect(workspace.ids()).toEqual([]);
+  });
+
+  it("keeps an unbound remote tab that is still open while its first message runs", async () => {
+    const shell = chat("new-shell", { cwd: remotePath("env", "/srv/app"), busy: true });
+    const workspace = mountWorkspace({
+      sessions: [shell],
+      tabs: [newTab(shell.id)],
+      orchestrationRuns: [],
+      busySessionIds: new Set([shell.id]),
+    });
+    await advance();
+    expect(workspace.ids()).toEqual([shell.id]);
   });
 
   it("cancels pending detachment when the workspace unmounts", async () => {
