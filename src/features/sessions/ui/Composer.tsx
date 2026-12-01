@@ -2707,10 +2707,11 @@ export const Composer = memo(function Composer({
             : orchestrationSelected || orchestratorCommand.matched
               ? "orchestrate"
               : "default",
-        // Named either way: without a note, the message must not take the attached one.
+        // Named either way: without a card, the message must not take the attached one.
         ...(noteCard ? { noteCard: sentCards.includes(noteCard) ? noteCard : undefined } : {}),
-        // The session still holds this until the earlier send commits.
-        ...(handoffCard && !sendingHandoffCard ? { handoffCard: undefined } : {}),
+        ...(handoffCard
+          ? { handoffCard: sentCards.includes(handoffCard) ? handoffCard : undefined }
+          : {}),
         // Both project preparation and remote reconnect may reject after the
         // composer cleared. A newer draft keeps ownership of the composer.
         onSendRejected: () => {
@@ -2789,9 +2790,10 @@ export const Composer = memo(function Composer({
     if (!sendRejected) {
       sentCards.forEach((card) => dispatchedCards.add(card));
       // The message has them now: the inbox text is part of it, and the pane that sends it
-      // attaches the note again if the message comes back.
+      // attaches the note and the handoff again if the message comes back.
       if (inboxCard && sentCards.includes(inboxCard)) onInboxCardDismiss?.();
       if (noteCard && sentCards.includes(noteCard)) onNoteCardDismiss?.();
+      if (handoffCard && sentCards.includes(handoffCard)) onHandoffCardDismiss?.();
     }
     retained.update({ ...dispatchInput, disposition: "accepted-unknown" });
     pasteGenerationRef.current += 1;

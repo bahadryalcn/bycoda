@@ -22,6 +22,8 @@ export type OptimisticTurn = {
   planBlockId?: string;
   /** The note this message takes along; the conversation no longer holds it. */
   noteCard?: QueuedMessage["noteCard"];
+  /** The handoff summary this message takes along, on the same terms. */
+  handoffCard?: QueuedMessage["handoffCard"];
   /** CI evidence the model reads instead of the text. */
   ciContext?: string;
   onTurnEnded?: (outcome: TurnOutcome) => void;

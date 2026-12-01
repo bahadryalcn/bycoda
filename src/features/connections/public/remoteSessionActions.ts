@@ -1,6 +1,7 @@
 /** Public connections contract; exports stay explicit to preserve load isolation. */
 export {
   captureRemoteSessionActions,
+  remoteSessionActions,
   remoteSessionActionsObservation,
   subscribeRemoteSessionActions,
   waitForRemoteSessionActions,

@@ -284,13 +284,12 @@ export function queueRowCommands(
       runtimeMode: session.runtimeMode,
     });
   const text = row.text.trim().toLowerCase();
-  if (text === "/compact" && !row.noteCard)
+  if (text === "/compact" && !row.noteCard && !row.handoffCard)
     commands.push({ type: "compact", commandId, sessionId });
   else {
     if (
       isClearSessionCommand(row.text) ||
       text === "/compact" ||
-      row.handoffCard ||
       (row.intent && !["default", "plan", "build"].includes(row.intent))
     )
       throw new Error("The host cannot send this queued message. Send it from the desktop.");
@@ -302,6 +301,7 @@ export function queueRowCommands(
       attachments: row.attachments,
       ...(row.intent === "plan" || row.intent === "build" ? { intent: row.intent } : {}),
       ...(row.noteCard ? { noteCard: row.noteCard } : {}),
+      ...(row.handoffCard ? { handoffCard: row.handoffCard } : {}),
     });
   }
   return commands.map((command) => ({

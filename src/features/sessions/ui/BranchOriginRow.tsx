@@ -1,12 +1,12 @@
 import { useContext } from "react";
 import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
-import { GitBranch } from "../../../shared/ui/icons";
+import { GitBranch, Replace } from "../../../shared/ui/icons";
 import { Text } from "../../../shared/ui/Text";
 import type { Block } from "../model/session";
 import { TranscriptBranchContext } from "./transcriptBranchContext";
 
-/** First row of a branched session: where it was cut from, with a way back to that reply. */
+/** First row of a branched or handed-off session: its source, with a way back to that reply. */
 export function BranchOriginRow({
   origin,
   embedded = false,
@@ -16,7 +16,11 @@ export function BranchOriginRow({
 }) {
   const t = useT();
   const branch = useContext(TranscriptBranchContext);
-  const label = t("Branched from {p0}", { p0: origin.title });
+  const handoff = origin.kind === "handoff";
+  const label = handoff
+    ? t("Handed off from {p0}", { p0: origin.title })
+    : t("Branched from {p0}", { p0: origin.title });
+  const Icon = handoff ? Replace : GitBranch;
   return (
     <div className={`min-w-0 pbs-1 pbe-2 font-sans ${embedded ? "" : "px-4"}`} data-branch-origin>
       <Text
@@ -25,7 +29,7 @@ export function BranchOriginRow({
         tone="secondary"
         className="flex min-w-0 items-center gap-1.5 py-1"
       >
-        <GitBranch className="icon-sm shrink-0" tone="muted" aria-hidden="true" />
+        <Icon className="icon-sm shrink-0" tone="muted" aria-hidden="true" />
         {branch ? (
           <Button
             motion="none"

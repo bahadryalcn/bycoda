@@ -26,6 +26,8 @@ export type HandoffComposerCard = {
   brief: string;
   request?: string;
   files?: number;
+  /** The Host conversation and reply it was made from. */
+  source?: { sessionId: string; blockId: string; title: string };
 };
 
 export function buildHandoffComposerCard(input: {
@@ -34,6 +36,7 @@ export function buildHandoffComposerCard(input: {
   brief: string;
   userRequest: string;
   files: string[];
+  source?: HandoffComposerCard["source"];
 }): HandoffComposerCard {
   const request = input.userRequest.replace(/\s+/g, " ").trim();
   return {
@@ -42,6 +45,7 @@ export function buildHandoffComposerCard(input: {
     brief: input.brief,
     ...(request ? { request: request.slice(0, 240) } : {}),
     ...(input.files.length > 0 ? { files: input.files.length } : {}),
+    ...(input.source ? { source: input.source } : {}),
   };
 }
 

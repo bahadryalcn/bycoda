@@ -11,18 +11,19 @@ import {
   type HostDomainContext,
 } from "../context";
 import { readNoteContext } from "../../../src/features/notes/noteContext";
+import { readHandoffCard } from "../../../src/features/sessions/model/handoffCard";
 import { isApprovalOccurrenceId } from "../../../src/shared/model/approvalOccurrence";
 
 /**
- * One comparable form of a note: the same note with its fields in another order is equal. The
- * command's note is valid by now; a stored note that is not simply never equals it.
+ * One comparable form of a card: the same card with its fields in another order is equal. The
+ * command's card is valid by now; a stored card that is not simply never equals it.
  */
-function noteKey(note: unknown): string | undefined {
-  if (note === undefined) return undefined;
+function cardKey(card: unknown, read: (value: unknown) => unknown): string | undefined {
+  if (card === undefined) return undefined;
   try {
-    return JSON.stringify(readNoteContext(note));
+    return JSON.stringify(read(card));
   } catch {
-    return `invalid:${JSON.stringify(note)}`;
+    return `invalid:${JSON.stringify(card)}`;
   }
 }
 
@@ -56,6 +57,7 @@ export interface CommandQueueSnapshot {
     text: string;
     intent?: string;
     noteCard?: unknown;
+    handoffCard?: unknown;
     attachments: { id: string; size: number }[];
     modelTarget?: ModelTarget;
   }[];
@@ -306,14 +308,21 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
             "Queued message attachments or intent changed.",
           );
         // Only a send can carry the row's note, so a steer or a command of that row is refused.
-        if (
-          noteKey(command.type === "send" ? command.noteCard : undefined) !== noteKey(row.noteCard)
-        )
+        const sentNote = command.type === "send" ? command.noteCard : undefined;
+        if (cardKey(sentNote, readNoteContext) !== cardKey(row.noteCard, readNoteContext))
           throw new HostDomainRefusalError(
             "QUEUE_ROW_CHANGED",
             "validation",
             false,
             "Queued message note changed.",
+          );
+        const sentHandoff = command.type === "send" ? command.handoffCard : undefined;
+        if (cardKey(sentHandoff, readHandoffCard) !== cardKey(row.handoffCard, readHandoffCard))
+          throw new HostDomainRefusalError(
+            "QUEUE_ROW_CHANGED",
+            "validation",
+            false,
+            "Queued message handoff changed.",
           );
       }
 

@@ -45,6 +45,25 @@ it("restores the remote Host of a projectless draft and its acknowledged convers
   expect(remoteSessionFor(draft.id)).toBe("office-session");
 });
 
+it("restores an unsent handoff card and drops a damaged one", () => {
+  const handoffCard = {
+    from: "claude" as const,
+    to: "codex" as const,
+    brief: "Finish search",
+    source: { sessionId: "source-chat", blockId: "reply", title: "Shop search" },
+  };
+  const target = { ...newSession("codex", "/shop"), handoffCard };
+  const tab = newTab(target.id);
+  const snapshot = JSON.parse(
+    JSON.stringify(collectWorkspaceSnapshot([tab], [target], tab.id, "/shop", new Map())),
+  );
+  expect(hydrateWorkspaceSnapshot(snapshot, new Map())?.sessions[0].handoffCard).toEqual(
+    handoffCard,
+  );
+  snapshot.sessions[0].handoffCard.brief = "";
+  expect(hydrateWorkspaceSnapshot(snapshot, new Map())?.sessions[0].handoffCard).toBeUndefined();
+});
+
 it("restores the scratch directory without upgrading old projectless tabs", () => {
   const scratch = newSession("codex", "~");
   const legacy = { ...newSession("codex", "~"), scratchWorkspace: undefined };
