@@ -139,6 +139,7 @@ describe("session wire contracts", () => {
       { type: "compact", resumeAtReset: true },
       { type: "removeDraft", draftBlockId: "block-a" },
       { type: "rewind", blockId: "block-a", expectedRevision: 4 },
+      { type: "branch", blockId: "block-a", expectedRevision: 4 },
       { type: "shell", line: "git status" },
       { type: "usageLimit", action: "disarm" },
       { type: "cancel", runId: "run-a" },

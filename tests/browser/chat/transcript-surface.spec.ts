@@ -399,3 +399,75 @@ test.describe("surface modes", () => {
     expect(fill.a).toBe(255);
   });
 });
+
+for (const theme of ["light", "dark"] as const) {
+  for (const width of [1280, 800]) {
+    test.describe(`a new chat from a reply (${theme}, ${width} px)`, () => {
+      test.use({ viewport: { width, height: 800 } });
+      test.beforeEach(({ page }) => page.emulateMedia({ reducedMotion: "reduce" }));
+      const action = (page: Page) =>
+        page
+          .locator("[data-transcript-turn]")
+          .filter({ hasText: "The shop has filters now." })
+          .getByRole("button", { name: "Branch from here" });
+      const origin = (page: Page) =>
+        page.getByRole("button", { name: "Branched from Shop search" });
+      const requests = (page: Page) =>
+        page.evaluate(() => (window as unknown as { branchRequests: string[] }).branchRequests);
+      const expectBranch = async (page: Page) => {
+        await expect(origin(page)).toBeVisible();
+        await expect(page.getByText("The shop has filters now.")).toBeVisible();
+        await expect(page.getByText("The shop has sorting now.")).toHaveCount(0);
+      };
+
+      test("opens the history up to the reply and links back, by keyboard", async ({ page }) => {
+        await open(page, { theme, scene: "branch" });
+        await action(page).focus();
+        await page.keyboard.press("Enter");
+        await expectBranch(page);
+        await origin(page).focus();
+        await page.keyboard.press("Enter");
+        await expect(page.getByText("The shop has sorting now.")).toBeVisible();
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(overflow).toBeLessThanOrEqual(0);
+      });
+
+      test("shows progress and sends one request for two clicks", async ({ page }) => {
+        await open(page, { theme, scene: "branch", result: "wait" });
+        await action(page).click();
+        await expect(
+          page.locator("[data-toast-item]").filter({ hasText: "Creating a new chat…" }),
+        ).toBeVisible();
+        await action(page).click();
+        expect(await requests(page)).toEqual(["branch-1"]);
+      });
+
+      test("says why a refused request failed, and Retry sends a new one", async ({ page }) => {
+        await open(page, { theme, scene: "branch", result: "fail" });
+        await action(page).click();
+        const notice = page
+          .locator("[data-toast-item]")
+          .filter({ hasText: "The new chat could not be created." });
+        await expect(notice).toBeVisible();
+        await notice.getByRole("button", { name: "Retry" }).click();
+        await expectBranch(page);
+        expect(await requests(page)).toEqual(["branch-1", "branch-2"]);
+      });
+
+      test("Retry repeats a request that may have run", async ({ page }) => {
+        await open(page, { theme, scene: "branch", result: "uncertain" });
+        await action(page).click();
+        await page.getByRole("button", { name: "Retry" }).click();
+        await expectBranch(page);
+        expect(await requests(page)).toEqual(["branch-1", "branch-1"]);
+      });
+
+      test("is unavailable while an approval before the reply is open", async ({ page }) => {
+        await open(page, { theme, scene: "branch", approval: "open" });
+        await expect(action(page)).toBeDisabled();
+      });
+    });
+  }
+}

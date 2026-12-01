@@ -8,7 +8,7 @@ import {
   canonicalWorkspaceEntry,
   workspacePathKey,
 } from "../workspaces/workspace-paths";
-import type { HostEngine } from "../engine";
+import type { HostEngine, ManagedTurnHistoryAdapter } from "../engine";
 import type { HostStore } from "../store";
 import type { ManagedWorkspace, WorkspaceActivity } from "../workspaces/workspace-contracts";
 import type { WorkspaceOwnerAuthorization } from "../workspaces/workspace-service-contracts";
@@ -326,7 +326,7 @@ export function createManagedWorkspaceRuntime(
       return (await workspace(id)).path;
     },
   });
-  engine.setManagedTurnHistoryAdapter({
+  const turnHistory: ManagedTurnHistoryAdapter = {
     exactGitRewindEnabled: exactGitRewind.enabled,
     history,
     assertWritable,
@@ -456,8 +456,11 @@ export function createManagedWorkspaceRuntime(
         await registry.touchActivity(id);
       };
     },
-  });
+  };
+  engine.setManagedTurnHistoryAdapter(turnHistory);
   return {
+    /** Which workspace a conversation has, and where a new one made from it works. */
+    turnHistory,
     exactGitRewind,
     registry,
     policy,

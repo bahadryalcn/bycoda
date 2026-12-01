@@ -45,6 +45,18 @@ opinion works the same way, but its text is the whole request, sent at once with
 no command, skill or reference in it runs. It always starts its own turn. Its
 `source` adds the row that links back.
 
+A branch is a new conversation with the source's history up to one reply. On a host
+with `sessions.branch.v1`, `commands.dispatch` takes `{type: "branch", commandId,
+sessionId, blockId, expectedRevision, authorityGeneration?}`. `sessionId` is the
+source, which does not change. The receipt names the new conversation. A repeated
+`commandId` returns the same receipt, so after an unknown outcome a client checks
+`commands.status` and then repeats the same command. The host refuses a reply that
+is missing or that changed after `expectedRevision` before it writes anything
+(`CONTEXT_CHANGED`). Runs, queued and unsent messages, questions, approval grants and
+provider conversations stay with the source. The first message gives the model the
+bounded replay that a rewind uses. The branch never shares a managed workspace; it
+shares any other checkout and is refused when that checkout is gone.
+
 Writes are serialized through the owning host's `commands.dispatch` and existing
 provider rules. A second client does not gain permission to start another agent.
 Existing queue/busy behavior applies when the host is occupied. The remote queue

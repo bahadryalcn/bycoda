@@ -6,13 +6,20 @@
 // is its alias), surfaceBlur (px), bodyInk (80..100), chromeInk (50..100), contrast=75|100|150,
 // cards=inset|outline|solid, actions=always|hover. scene=interleaved shows the interleaved turns
 // instead of the default ones; streaming=1 makes the last block a streaming reply of a busy session.
+// scene=branch makes a new chat from a reply and opens it: result=ok|wait|fail|uncertain, and
+// approval=open leaves an approval of the first turn open.
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { SessionPane, type SessionPaneProps } from "../../../src/features/sessions/ui/SessionPane";
 import { ModelSourceContext } from "../../../src/features/sessions/ui/modelSource";
+import { AgentTranscript } from "../../../src/features/sessions/ui/AgentTranscript";
+import { branchBlockedReason } from "../../../src/features/sessions/model/conversationBranch";
 import { newSession, type Block, type Session } from "../../../src/features/sessions/model/session";
+import { registerRemoteSessionActions } from "../../../src/features/connections/model/remoteSessionActions";
+import { useBranchSession } from "../../../src/app/workspace/sessions/useBranchSession";
+import { ToastRegion } from "../../../src/shared/ui/ToastRegion";
 import {
   modelsFor,
   resolveModel,
@@ -633,12 +640,120 @@ function Fixture() {
   );
 }
 
+/** The real hook and transcript, with a Host that answers as `result` says. */
+const branchSource: Session = {
+  ...newSession("claude", "/shop", modelId),
+  id: "branch-source",
+  title: "Shop search",
+  blocks: [
+    { id: "branch-ask-1", role: "user", text: "Add filters to the shop.", durationMs: 4000 },
+    {
+      id: "branch-approval",
+      role: "approval",
+      text: "Run pnpm test",
+      approval: { requestId: 1, ...(q.get("approval") === "open" ? {} : { decided: "allow" }) },
+    },
+    { id: "branch-reply-1", role: "assistant", text: "The shop has filters now." },
+    { id: "branch-ask-2", role: "user", text: "Add sorting.", durationMs: 3000 },
+    { id: "branch-reply-2", role: "assistant", text: "The shop has sorting now." },
+  ],
+};
+const branchSessions = { current: [branchSource] };
+let branchedReply = "";
+
+function BranchFixture() {
+  const [session, setSession] = useState(branchSource);
+  const { onBranchFromReply, onOpenBranchSource } = useBranchSession({
+    sessionsRef: branchSessions,
+    openSession: (id) =>
+      setSession(branchSessions.current.find((entry) => entry.id === id) ?? branchSource),
+    openSessionBeside: (_sourceId, opened) => {
+      // The Host copy, as the pane of the new chat loads it.
+      const end = branchSource.blocks.findIndex((block) => block.id === branchedReply);
+      const branch: Session = {
+        ...opened,
+        blocks: [
+          {
+            id: "branch-origin",
+            role: "system",
+            text: "Branched from Shop search",
+            branchOrigin: {
+              sessionId: branchSource.id,
+              blockId: branchedReply,
+              title: "Shop search",
+            },
+          },
+          ...branchSource.blocks.slice(0, end + 1),
+        ],
+      };
+      branchSessions.current = [branchSource, branch];
+      setSession(branch);
+    },
+  });
+  return (
+    <main className="relative h-dvh min-h-0 min-w-0 bg-(--ui-surface) text-content">
+      <AgentTranscript
+        key={session.id}
+        blocks={session.blocks}
+        harness="claude"
+        branch={{
+          blockedReason: (turn) => branchBlockedReason(session, turn),
+          branch: (turn) => void onBranchFromReply(session.id, turn),
+          openSource: onOpenBranchSource,
+        }}
+      />
+      <ToastRegion />
+    </main>
+  );
+}
+
+function registerBranchHost() {
+  const noop = () => {};
+  const requests: string[] = [];
+  Object.assign(window, { branchRequests: requests });
+  const result = q.get("result") ?? "ok";
+  registerRemoteSessionActions(branchSource.id, {
+    buildPlan: noop,
+    submit: () => false,
+    saveDraft: () => false,
+    stop: noop,
+    rewind: async () => false,
+    compact: () => false,
+    approve: noop,
+    answer: noop,
+    branch: (turn) => {
+      const commandId = `branch-${requests.length + 1}`;
+      let runs = 0;
+      branchedReply = turn[turn.length - 1].id;
+      return {
+        uncertain: () => result === "uncertain" && runs > 0,
+        run: async () => {
+          requests.push(commandId);
+          runs += 1;
+          if (result === "wait") await new Promise(() => {});
+          if (result === "fail" && requests.length === 1)
+            throw new Error("This reply changed. Review it and try again.");
+          if (result === "uncertain" && runs === 1)
+            throw new Error("The Host did not answer in time.");
+          return {
+            machineId: "shop-machine",
+            environmentId: "shop-host",
+            projectId: "shop",
+            sessionId: "shop-branch",
+          };
+        },
+      };
+    },
+  });
+}
+if (q.get("scene") === "branch") registerBranchHost();
+
 void languageReady.then(() =>
   createRoot(document.getElementById("root")!).render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <Fixture />
+      {q.get("scene") === "branch" ? <BranchFixture /> : <Fixture />}
     </QueryClientProvider>,
   ),
 );
