@@ -14,6 +14,7 @@ import {
 import { projectMascot } from "./projectMascots";
 import {
   loadProjectGroupAssignments,
+  orderProjectGroupMembers,
   projectGroupColor,
   projectGroupParentId,
   projectGroupWorkspaceRoot,
@@ -26,8 +27,9 @@ import {
   loadRecents,
   projectRailItems,
 } from "./recents";
-import { loadSessionFolders } from "../../sessions/public/sessionFolders";
+import { folderAccent, loadSessionFolders } from "../../sessions/public/sessionFolders";
 import { loadSessionOrder } from "../../sessions/public/sessionOrder";
+import { projectIdForPath } from "../../sync/public/projectIds";
 import { DIRECTORY_STORAGE_PREFIXES, directoryStorageGeneration } from "./directoryStorageSignal";
 
 /** Projects the desktop can already show; this does not unlock or change any group. */
@@ -68,9 +70,11 @@ export function projectMobileDirectory(input: {
     const key = pathKey(cwd);
     if (!isLocalProject(cwd) || seen.has(key) || input.lock.lockedProjectKeys.has(key)) continue;
     seen.add(key);
-    const assigned = input.assignments[key] ?? workspaceGroups.get(key);
+    // A workspace header stands for its root, so the root belongs to that group; the
+    // root's own assignment says which group the workspace is nested in.
+    const assigned = workspaceGroups.get(key) ?? input.assignments[key];
     const folders = loadSessionFolders(cwd).map(
-      ({ id, name, sessionIds, collapsed, ordered, parentId, pinned }) => ({
+      ({
         id,
         name,
         sessionIds,
@@ -78,6 +82,17 @@ export function projectMobileDirectory(input: {
         ordered,
         parentId,
         pinned,
+        colorIndex,
+        customColor,
+      }) => ({
+        id,
+        name,
+        sessionIds,
+        collapsed,
+        ordered,
+        parentId,
+        pinned,
+        color: folderAccent(colorIndex, customColor),
       }),
     );
     const order = loadSessionOrder(cwd);
@@ -100,27 +115,59 @@ export function projectMobileDirectory(input: {
   return {
     version: 1,
     projects,
-    groups: groups.map((group) => ({
-      id: group.id,
-      name: group.name,
-      color: projectGroupColor(group),
-      collapsed: group.collapsed,
-      ...(group.mascot
-        ? {
-            appearance: {
-              color: projectGroupColor(group),
-              icon: {
-                path: projectMascot(group.id, group.mascot).restPath,
-                highlight: projectMascot(group.id, group.mascot).highlight,
-              },
-            },
-          }
-        : {}),
-    })),
+    groups: railGroups(groups, projects, input.assignments).map(({ group, ...place }) => {
+      const color = projectGroupColor(group);
+      const mascot = projectMascot(group.id, group.mascot);
+      return {
+        id: group.id,
+        name: group.name,
+        color,
+        collapsed: group.collapsed,
+        appearance: { color, icon: { path: mascot.restPath, highlight: mascot.highlight } },
+        ...place,
+      };
+    }),
     excludedPaths: [...input.lock.lockedProjectKeys],
     excludedGroupIds: [...input.lock.lockedGroupIds],
     ...(input.lock.lockedGroupIds.size ? { concealed: concealedGroups(input) } : {}),
   };
+}
+
+/**
+ * The rail's order: each top-level group, then the workspaces nested in it with their slot
+ * among its projects. Parents are looked up in `groups` only, so one left out of it (locked
+ * or hidden) is never named and its workspaces read as top-level groups.
+ */
+function railGroups(
+  groups: readonly ProjectGroup[],
+  projects: DesktopProjectDirectory["projects"],
+  assignments: Record<string, string>,
+): { group: ProjectGroup; parentId?: string; memberIndex?: number }[] {
+  const parents = new Map(
+    groups.map((group) => [group.id, projectGroupParentId(group, groups, assignments)]),
+  );
+  return groups
+    .filter((group) => !parents.get(group.id))
+    .flatMap((parent) => {
+      const nested = new Map(
+        groups
+          .filter((group) => parents.get(group.id) === parent.id)
+          .map((group) => [group.id, group]),
+      );
+      let memberIndex = 0;
+      const members = orderProjectGroupMembers(
+        projects.filter((project) => project.groupId === parent.id).map((project) => project.cwd),
+        [...nested.keys()],
+        parent.memberOrder,
+        projectIdForPath,
+      ).flatMap((member) => {
+        const group = member.kind === "group" ? nested.get(member.id) : undefined;
+        if (group) return [{ group, parentId: parent.id, memberIndex }];
+        memberIndex += 1;
+        return [];
+      });
+      return [{ group: parent }, ...members];
+    });
 }
 
 /**
@@ -158,14 +205,11 @@ function concealedGroups(
   return {
     locked: open.groups
       .filter((group) => lockedIds.has(group.id))
-      .map((group) => {
-        const parentId = byId.has(group.id) ? parentOf(byId.get(group.id)!) : undefined;
-        return {
-          ...group,
-          ...(parentId ? { parentId } : {}),
-          projects: open.projects.filter((project) => project.groupId === group.id),
-        };
-      }),
+      .map((group) => ({
+        ...group,
+        projects: open.projects.filter((project) => project.groupId === group.id),
+      })),
+    order: open.groups.filter(({ id }) => !underHidden(byId.get(id)!)).map(({ id }) => id),
     hidden: input.groups
       .filter((group) => hiddenIds.has(group.id) && input.lock.lockedGroupIds.has(group.id))
       .map((group) => ({ id: group.id, name: group.name, color: projectGroupColor(group) })),

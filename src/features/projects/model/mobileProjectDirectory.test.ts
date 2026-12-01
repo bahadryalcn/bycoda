@@ -108,6 +108,124 @@ describe("mobile desktop projection", () => {
       buildMobileProjectDirectory(["/archived"]).projects.map((project) => project.cwd),
     ).toEqual(["/two", "/one"]);
   });
+  describe("nested workspaces", () => {
+    const open = { lockedGroupIds: new Set<string>(), lockedProjectKeys: new Set<string>() };
+    const workspace = (id: string, extra = {}) => ({
+      id,
+      name: id,
+      collapsed: false,
+      workspaceFile: `/${id}/${id}.code-workspace`,
+      ...extra,
+    });
+    const input = {
+      paths: ["/a", "/first", "/b", "/second", "/second/pkg"],
+      groups: [
+        workspace("first"),
+        { id: "last", name: "Last", collapsed: false },
+        {
+          id: "client",
+          name: "Client",
+          collapsed: false,
+          memberOrder: ["group:second", "/a", "group:first", "/b"],
+        },
+        workspace("second"),
+      ],
+      assignments: {
+        "/a": "client",
+        "/b": "client",
+        "/first": "client",
+        "/second": "client",
+        "/second/pkg": "second",
+      },
+      lock: open,
+    };
+    const places = (directory: ReturnType<typeof projectMobileDirectory>) =>
+      directory.groups.map(({ id, parentId, memberIndex }) => [id, parentId, memberIndex]);
+
+    it("publishes the rail order, the parent and the slot among the parent's projects", () => {
+      const result = projectMobileDirectory(input);
+      expect(places(result)).toEqual([
+        ["last", undefined, undefined],
+        ["client", undefined, undefined],
+        ["second", "client", 0],
+        ["first", "client", 1],
+      ]);
+      // A workspace's root is its header, so it belongs to the workspace and not to the parent.
+      expect(result.projects.map((project) => [project.cwd, project.groupId])).toEqual([
+        ["/a", "client"],
+        ["/first", "first"],
+        ["/b", "client"],
+        ["/second", "second"],
+        ["/second/pkg", "second"],
+      ]);
+    });
+
+    it("does not name a hidden or locked parent, not even by a slot", () => {
+      const result = projectMobileDirectory({
+        ...input,
+        lock: { lockedGroupIds: new Set(["client"]), lockedProjectKeys: new Set(["/a", "/b"]) },
+        hiddenGroupIds: new Set(["client"]),
+      });
+      expect(places(result)).toEqual([
+        ["first", undefined, undefined],
+        ["last", undefined, undefined],
+        ["second", undefined, undefined],
+      ]);
+      expect(JSON.stringify(result.groups)).not.toContain("client");
+      // Everything under a hidden group stays out of the concealed order too.
+      expect(result.concealed?.order).toEqual(["last"]);
+    });
+
+    it("gives the Host one order of open and locked groups, with a locked group's place", () => {
+      const result = projectMobileDirectory({
+        ...input,
+        lock: {
+          lockedGroupIds: new Set(["last", "second"]),
+          lockedProjectKeys: new Set(["/second", "/second/pkg"]),
+        },
+        hiddenGroupIds: new Set(["last"]),
+      });
+      expect(result.groups.map((group) => group.id)).toEqual(["client", "first"]);
+      expect(result.concealed?.order).toEqual(["client", "second", "first"]);
+      expect(result.concealed?.locked).toMatchObject([
+        { id: "second", parentId: "client", memberIndex: 0 },
+      ]);
+    });
+  });
+  it("publishes the icon the rail draws, chosen or not, for open and locked groups", () => {
+    const result = projectMobileDirectory({
+      paths: [],
+      groups: [
+        { id: "plain", name: "Plain", collapsed: false },
+        { id: "picked", name: "Picked", collapsed: false, mascot: "union" },
+      ],
+      assignments: {},
+      lock: { lockedGroupIds: new Set(["picked"]), lockedProjectKeys: new Set() },
+    });
+    expect(result.groups[0].appearance?.icon?.path).toBe(projectMascot("plain").restPath);
+    expect(result.concealed?.locked[0].appearance?.icon?.path).toBe(
+      projectMascot("picked", "union").restPath,
+    );
+  });
+  it("exports the chosen session folder color only", () => {
+    const folder = { sessionIds: ["s"], collapsed: false };
+    saveSessionFolders("/work", [
+      { ...folder, id: "custom", name: "Custom", customColor: "#aabbcc" },
+      { ...folder, id: "palette", name: "Palette", colorIndex: 2 },
+      { ...folder, id: "plain", name: "Plain" },
+    ]);
+    const result = projectMobileDirectory({
+      paths: ["/work"],
+      groups: [],
+      assignments: {},
+      lock: { lockedGroupIds: new Set(), lockedProjectKeys: new Set() },
+    });
+    expect(result.projects[0].sessionLayout?.folders.map(({ color }) => color)).toEqual([
+      "#aabbcc",
+      TAB_GROUP_COLORS[2],
+      undefined,
+    ]);
+  });
   it("exports current rail names and updates them without changing project identity", () => {
     const path = "G:/Projects/upstream";
     const input = {

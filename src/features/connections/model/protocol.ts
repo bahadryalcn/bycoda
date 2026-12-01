@@ -126,6 +126,8 @@ export type HostSessionLayout = {
     ordered?: boolean;
     parentId?: string;
     pinned?: boolean;
+    /** Chosen folder color; absent for the default look. */
+    color?: string;
   }[];
   order: { loose?: string[]; pinned?: string[] };
 };
@@ -135,6 +137,10 @@ export type HostProjectGroup = {
   color?: string;
   collapsed?: boolean;
   appearance?: HostProjectAppearance;
+  /** The listed group this one is nested in; a parent that is not listed is never named. */
+  parentId?: string;
+  /** Nested groups: how many of the parent's listed projects come before it. */
+  memberIndex?: number;
 };
 /** A privacy-filtered directory. Each registered host ID remains a separate row. */
 export type HostProjectDirectory = {
@@ -151,7 +157,9 @@ export type HostProjectDirectory = {
   })[];
   groups: HostProjectGroup[];
   /** Password-locked groups by name; their contents need a grant on this device. */
-  lockedGroups?: Pick<HostProjectGroup, "id" | "name" | "color" | "appearance">[];
+  lockedGroups?: Omit<HostProjectGroup, "collapsed">[];
+  /** Rail order of exactly the ids in `groups` and `lockedGroups`; sent with `lockedGroups`. */
+  groupOrder?: string[];
   /** Hidden groups; sent only to a device that passed the hidden-list password. */
   hiddenGroups?: Pick<HostProjectGroup, "id" | "name" | "color">[];
 };
@@ -170,8 +178,10 @@ export type DesktopDirectoryProject = {
  * one that passed the hidden-list password; it never forwards this object.
  */
 export type DesktopConcealedGroups = {
-  /** Password-locked groups (not hidden). `parentId` is a concealed group that must be open first. */
-  locked: (HostProjectGroup & { parentId?: string; projects: DesktopDirectoryProject[] })[];
+  /** Password-locked groups (not hidden). A `parentId` that is also locked must be open first. */
+  locked: (HostProjectGroup & { projects: DesktopDirectoryProject[] })[];
+  /** Rail order of every group that is not hidden, open and locked together. */
+  order: string[];
   /** Hidden groups, names only: unhiding them is the only action, it unlocks nothing. */
   hidden: Pick<HostProjectGroup, "id" | "name" | "color">[];
 };

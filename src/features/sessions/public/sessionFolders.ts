@@ -5,6 +5,7 @@ export {
   arrangeFolderSessions,
   canMoveFolder,
   createFolderWithSessions,
+  folderAccent,
   folderDepth,
   loadSessionFolders,
   moveFolder,
