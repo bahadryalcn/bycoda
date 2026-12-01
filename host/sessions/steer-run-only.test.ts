@@ -273,3 +273,41 @@ it("a read error at startup never makes a claimed steer run again", async () => 
   expect(queue.messages[0].deliveryUnknown).toBe(true);
   expect(queue.status).toBe("paused");
 });
+
+async function givenUp() {
+  const { db, queues } = setup();
+  await queues.park("chat", "run-1", row("internal"), runOnly);
+  const first = await queues.nextParked("chat", "run-1");
+  if (first.kind !== "claimed") throw new Error("expected a claim");
+  await queues.reapStale("chat", first.token);
+  return { db, queues, token: first.token };
+}
+
+it.each([
+  ["unknown", ["internal"]],
+  ["not_delivered", []],
+  ["delivered", []],
+] as const)(
+  "a run that ends never drops a steer given up on mid-write; it then settles as %s",
+  async (outcome, remaining) => {
+    const { queues, token } = await givenUp();
+    await queues.clearRun("chat", "run-1");
+    expect((await queues.get("chat")).messages).toMatchObject([
+      { id: "internal", deliveryUnknown: true },
+    ]);
+    expect(await queues.rowSource("chat", "internal")).toEqual({ owner: false });
+    await queues.settleParked("chat", token, outcome);
+    expect(await ids(queues)).toEqual(remaining);
+    expect((await queues.get("chat")).steerWhenReady).toBeUndefined();
+  },
+);
+
+it("a restart keeps a steer given up on mid-write, held and never the owner's", async () => {
+  const { db } = await givenUp();
+  const restarted = new SessionQueues(db);
+  await restarted.ready;
+  const queue = await restarted.get("chat");
+  expect(queue.messages).toMatchObject([{ id: "internal", deliveryUnknown: true }]);
+  expect(queue.status).toBe("paused");
+  expect(await restarted.rowSource("chat", "internal")).toEqual({ owner: false });
+});

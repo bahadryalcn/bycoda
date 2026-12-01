@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { CrewDefinition, SavedCrewAgent } from "../../src/features/crews/public/handles";
 import { hasFileReference } from "../../src/features/files/model/fileMentions";
 import { extractChatCitations } from "../../src/features/sessions/model/chatCitation";
+import { writtenByAgent } from "../../src/features/sessions/model/agentText";
 import {
   crewMentionTargets,
   delegationNote,
@@ -61,7 +62,7 @@ function originalMessages(
   if (
     failed < 0 ||
     recovered ||
-    sent.some((block) => block.author || block.ciContext) ||
+    sent.some((block) => writtenByAgent(block) || block.ciContext) ||
     sent.map((block) => block.text.trim()).join("\n\n") !== message.text.trim()
   )
     return [message];

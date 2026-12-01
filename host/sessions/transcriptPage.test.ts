@@ -148,6 +148,21 @@ it("preserves required IDs and tool output state while stripping inline attachme
   expect(preview.attachments?.[0]).not.toHaveProperty("data");
 });
 
+it("keeps who wrote a message in its preview, however long the text is", () => {
+  const author = {
+    kind: "delegation" as const,
+    runId: "r",
+    title: "Child",
+    reason: "completion" as const,
+  };
+  const block: Block = { id: "u", role: "user", text: "x".repeat(350_000), author };
+  expect(previewBlock({ ...block, agentText: true }, 1)).toMatchObject({
+    author,
+    agentText: true,
+    remoteContent: { revision: 1 },
+  });
+});
+
 it("preserves durable stopped-turn markers in bounded block previews", () => {
   const preview = previewBlock(
     {

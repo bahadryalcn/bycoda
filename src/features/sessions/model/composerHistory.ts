@@ -1,19 +1,26 @@
 import { stripAttachmentTokens } from "./attachmentTokens";
+import { writtenByAgent } from "./agentText";
 import { citationProse } from "./citationTokens";
 import { isOperatorUserTurn, operatorUserPrompt } from "./operatorCommand";
 import { resumePromptKind } from "./resumePrompt";
 import type { Session } from "./session";
+import { isSubagentReport } from "./subagentReports";
 
 /** The note the composer prepends when MCP servers are tagged (see `mcpContextText`). */
 const MCP_CONTEXT =
   /^MCP context: Use the configured servers? .*? when relevant to this request\.\n\n/s;
+/** The same note after a command, which must stay first. */
+const MCP_CONTEXT_END =
+  /\n\nMCP context: Use the configured servers? [^\n]* when relevant to this request\.$/;
 
 /** What the user typed: no MCP context note, and nothing of files or citations not restored. */
 function typedText(
   text: string,
   attachments: Parameters<typeof stripAttachmentTokens>[1] = [],
 ): string {
-  return stripAttachmentTokens(citationProse(text.replace(MCP_CONTEXT, "")), attachments).trim();
+  // Quote markers follow the note, so they go first.
+  const prose = citationProse(text).replace(MCP_CONTEXT, "").replace(MCP_CONTEXT_END, "");
+  return stripAttachmentTokens(prose, attachments).trim();
 }
 
 /**
@@ -28,6 +35,7 @@ export function userPromptHistory(session: Pick<Session, "blocks" | "queuedMessa
     if (text && entries[entries.length - 1] !== text) entries.push(text);
   };
   for (const message of [...(session.queuedMessages ?? [])].reverse()) {
+    if (message.author || isSubagentReport(message)) continue;
     push(typedText(message.text, message.attachments));
   }
   for (let index = session.blocks.length - 1; index >= 0; index -= 1) {
@@ -36,6 +44,7 @@ export function userPromptHistory(session: Pick<Session, "blocks" | "queuedMessa
       block.role !== "user" ||
       block.internal ||
       (block.draft && !block.followUpDelivery) ||
+      writtenByAgent(block) ||
       block.secondOpinion ||
       block.ciContext ||
       resumePromptKind(block.text)

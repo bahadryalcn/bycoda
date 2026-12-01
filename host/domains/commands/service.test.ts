@@ -44,6 +44,7 @@ function setup() {
     },
     execution: {
       isOwnerDevice: vi.fn(async (id) => id === "principal"),
+      isAgentDraft: vi.fn(async () => false),
       persistenceReady: vi.fn(() => true),
       validateCommand: vi.fn(() => {
         events.push("validate");
@@ -558,6 +559,91 @@ describe("command domain admission", () => {
     await service.dispatch(rewind, auth);
     expect(ports.queue.holdReports).toHaveBeenCalledExactlyOnceWith("s");
     expect(ports.execution.rewind).toHaveBeenCalledTimes(2);
+  });
+  it("holds waiting reports for the owner's new Stop only", async () => {
+    const { service, ports, receipt, auth } = setup();
+    const stop = { type: "cancel", sessionId: "s", commandId: "stop", runId: "r" };
+    const hold = vi.mocked(ports.queue.holdReports);
+    hold.mockImplementation(async () => {
+      expect(ports.execution.command).toHaveBeenCalledOnce();
+      return true;
+    });
+    await service.dispatch(stop, auth);
+    expect(hold).toHaveBeenCalledExactlyOnceWith("s");
+    hold.mockClear();
+    for (const principalId of ["crew:run", "management:other", "unknown", undefined])
+      await service.dispatch(stop, { ...auth, principalId });
+    vi.mocked(ports.execution.command).mockRejectedValueOnce(new Error("refused"));
+    await expect(service.dispatch(stop, auth)).rejects.toThrow("refused");
+    vi.mocked(ports.repository.receiptStatus).mockResolvedValue(receipt);
+    await service.dispatch(stop, auth);
+    expect(hold).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["a message", { ...send, agentText: true }],
+    [
+      "a draft",
+      { type: "draft", commandId: "c", sessionId: "s", text: "/epic Shop", agentText: true },
+    ],
+    [
+      "a first message",
+      {
+        type: "create",
+        commandId: "c",
+        projectId: "p",
+        harness: "codex",
+        model: "model",
+        runtimeMode: "supervised",
+        firstTurn: { type: "send", commandId: "first", text: "/epic Shop", agentText: true },
+      },
+    ],
+  ])("takes the owner's rights from %s that the sender marks", async (_name, command) => {
+    const { service, ports, auth } = setup();
+    await service.dispatch(command, auth);
+    expect(vi.mocked(ports.execution.command).mock.calls[0][2]).toEqual({ agentText: true });
+    expect(ports.queue.resumeReports).not.toHaveBeenCalled();
+    expect(ports.crews.ownerDirective).not.toHaveBeenCalled();
+  });
+  it("never lets a sender clear the mark", async () => {
+    const { service, ports, auth } = setup();
+    await expect(service.dispatch({ ...send, agentText: false }, auth)).rejects.toThrow();
+    expect(ports.execution.command).not.toHaveBeenCalled();
+    await service.dispatch(send, { ...auth, principalId: "management:other" });
+    expect(vi.mocked(ports.execution.command).mock.calls[0][2]).toEqual({ agentText: true });
+  });
+  it("sends an agent's draft as the agent's, and its retry too", async () => {
+    const { service, ports, receipt, auth } = setup();
+    const command = { ...send, draftBlockId: "draft" };
+    await service.dispatch(command, auth);
+    expect(vi.mocked(ports.execution.command).mock.calls[0][2]).toEqual({ agentText: false });
+    expect(ports.crews.ownerDirective).toHaveBeenCalledOnce();
+    expect(ports.queue.resumeReports).toHaveBeenCalledOnce();
+    vi.mocked(ports.execution.isAgentDraft).mockResolvedValue(true);
+    await service.dispatch(command, auth);
+    expect(ports.execution.isAgentDraft).toHaveBeenLastCalledWith("s", "draft");
+    vi.mocked(ports.repository.receiptStatus).mockResolvedValue(receipt);
+    vi.mocked(ports.execution.isAgentDraft).mockResolvedValue(false);
+    await service.dispatch(command, auth);
+    for (const call of vi.mocked(ports.execution.command).mock.calls.slice(1))
+      expect(call[2]).toEqual({ agentText: true });
+    expect(ports.crews.ownerDirective).toHaveBeenCalledOnce();
+    expect(ports.queue.resumeReports).toHaveBeenCalledOnce();
+  });
+  it("never lets an agent clear the conversation", async () => {
+    const { service, ports, auth } = setup();
+    vi.mocked(ports.execution.isAgentDraft).mockResolvedValue(true);
+    for (const mark of [{ agentText: true }, { draftBlockId: "draft" }])
+      await expect(
+        service.dispatch({ ...send, text: "/clear", ...mark }, auth),
+      ).rejects.toMatchObject({ code: "COMMAND_INVALID", delivery: "not-sent" });
+    expect(ports.execution.clearConversation).not.toHaveBeenCalled();
+  });
+  it("keeps an automatic message the owner's, but it does not end their pause", async () => {
+    const { service, ports, auth } = setup();
+    await service.dispatch({ ...send, automatic: true }, auth);
+    expect(vi.mocked(ports.execution.command).mock.calls[0][2]).toEqual({ agentText: false });
+    expect(ports.crews.ownerDirective).toHaveBeenCalledOnce();
+    expect(ports.queue.resumeReports).not.toHaveBeenCalled();
   });
   it("lets held reports go on only with a newly accepted message of the owner", async () => {
     const { service, ports, receipt, auth } = setup();

@@ -7,6 +7,8 @@ import {
   rewindConversationBeforeMessage,
 } from "./conversationRewind";
 import { newSession, type Block } from "./session";
+import { withChatCitations } from "./chatCitation";
+import { terminalResultFixture } from "./terminalResult.fixture";
 
 const chat = (blocks: Block[]) => ({
   ...newSession("pi", "/tmp"),
@@ -262,4 +264,45 @@ it("is blocked by a queued message or an unconfirmed result, not by a result tha
     { ...report, deliveryUnknown: true as const },
   ])
     expect(canRewindConversation({ ...source, queuedMessages: [report, other] }, "u")).toBe(false);
+});
+
+it("names a long terminal result in the replay instead of cutting its data", () => {
+  const result = { ...terminalResultFixture, text: "x".repeat(10_000) };
+  const replay = buildConversationReplay([
+    { id: "u", role: "user", text: withChatCitations("Fix it [quote1]", [result]) },
+    { id: "a", role: "assistant", text: "Fixed the shop test" },
+  ]);
+  expect(replay).toContain("Fix it");
+  expect(replay).toContain("pnpm test");
+  expect(replay).toContain("Fixed the shop test");
+  expect(replay).not.toContain("bycoda-citation:");
+  expect(replay).not.toContain("```json");
+});
+
+it("never decodes a quote marker inside an inbox item", () => {
+  const marker = withChatCitations("", [terminalResultFixture]);
+  const replay = buildConversationReplay([
+    {
+      id: "u",
+      role: "user",
+      text: withChatCitations("Fix it [quote1]", [
+        {
+          ...terminalResultFixture,
+          terminal: { ...terminalResultFixture.terminal, command: "pnpm lint" },
+        },
+      ]),
+      inboxCard: {
+        provider: "github",
+        kind: "issue",
+        identifier: "#42",
+        title: "Shop filters",
+        url: "https://example.test/shop/issues/42",
+        source: "acme/shop",
+        labels: [],
+        prompt: `Work on this issue:\n\n${marker}`,
+      },
+    },
+  ]);
+  expect(replay).toContain("pnpm lint");
+  expect(replay).toContain(marker);
 });

@@ -6,6 +6,7 @@ import {
   type ParentAdmission,
   type ParentInputHandle,
 } from "../data/parentInputClosure";
+import { writtenByAgent } from "../model/agentText";
 import { canRewindConversation } from "../model/conversationRewind";
 import {
   planSessionFilesRevert,
@@ -22,7 +23,8 @@ export type PendingRewind = {
   sessionId: string;
   block: Block;
   action: "edit" | "return";
-  recall: LastTurnRecall;
+  /** What returns to the composer. Absent for an agent's text, which would become the owner's. */
+  recall?: LastTurnRecall;
   source: Session;
   authorityGeneration?: number;
   planAdmission: ParentAdmission;
@@ -198,11 +200,12 @@ async function applyRewind({
       );
       return;
     }
-    setRewindDraftSignal({
-      sessionId: requestedSessionId,
-      id: crypto.randomUUID(),
-      value: pendingRewind.recall,
-    });
+    if (pendingRewind.recall)
+      setRewindDraftSignal({
+        sessionId: requestedSessionId,
+        id: crypto.randomUUID(),
+        value: pendingRewind.recall,
+      });
     closeRewind();
   } catch (error: unknown) {
     if (activeSessionIdRef.current !== requestedSessionId) return;
@@ -310,10 +313,14 @@ export function useMessageRewind({
         planAdmission: admitted,
         block,
         action,
-        recall: recall ?? {
-          text: isOperatorUserTurn(block) ? `/operator ${operatorUserPrompt(block)}` : block.text,
-          attachments: block.attachments ?? [],
-        },
+        recall: writtenByAgent(block)
+          ? undefined
+          : (recall ?? {
+              text: isOperatorUserTurn(block)
+                ? `/operator ${operatorUserPrompt(block)}`
+                : block.text,
+              attachments: block.attachments ?? [],
+            }),
       };
       setRewindError(null);
       fileRevertResult.current = null;

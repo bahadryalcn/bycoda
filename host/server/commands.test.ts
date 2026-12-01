@@ -1,4 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
+import { QueueDrainer, queueRowCommands } from "../sessions/queue-drainer";
 import { cleanups, setup } from "../engine-support/engine.test-support";
 import { previewBlock } from "../sessions/transcriptPage";
 import { createCommandsRuntime } from "./commands";
@@ -175,4 +177,137 @@ it("refuses to send a waiting subagent message by hand once its subagent is out 
   expect((await t.queues.get(t.id)).messages.map((row) => row.id)).toEqual(["row"]);
   expect(t.turns).toHaveLength(0);
   expect(await t.store.receiptStatus("by-hand")).toBeFalsy();
+  // Steering the row into a running turn needs the same subagent.
+  const { runId } = await t.engine.command({
+    type: "send",
+    commandId: "start",
+    sessionId: t.id,
+    text: "first",
+  });
+  await t.waitForTurnStart();
+  const current = await t.queues.get(t.id);
+  await expect(
+    runtime.commandService.dispatch(
+      {
+        type: "steer",
+        commandId: "steer-by-hand",
+        sessionId: t.id,
+        runId,
+        text,
+        queued: { id: "row", clientId: "mobile:a", revision: current.revision },
+      },
+      { authorized: async () => true, principalId: "owner" },
+    ),
+  ).rejects.toThrow("earlier provider session");
+  expect((await t.queues.get(t.id)).steerWhenReady).toBeUndefined();
+  expect(await t.store.receiptStatus("steer-by-hand")).toBeFalsy();
+  t.turns[0].finish();
+});
+
+/** A paired device, with the real service, engine, queue and drainer. One result waits, paused. */
+async function withPausedResult(reason: string) {
+  const t = await setup();
+  // Held before the drainer exists, so nothing is sent before the test says so.
+  await t.queues.park(t.id, undefined, {
+    id: "result",
+    text: "The totals are right",
+    attachments: [],
+    author: { kind: "delegation", runId: "r", title: "Child", reason: "completion" },
+  });
+  await t.queues.hold(t.id, reason);
+  const drainer = new QueueDrainer(t.queues, {
+    outsideScope: (action) => t.store.db.outsideScope(action),
+    ready: async (id) =>
+      (await t.store.session(id)).status !== "running" && !(await t.engine.busyReason(id)),
+    send: async (id, row) => {
+      const commands = queueRowCommands(id, row, (await t.store.session(id)).session);
+      await t.engine.withMessageAuthor(row.author!, async () => {
+        for (const command of commands) await t.engine.command(command);
+      });
+    },
+    transaction: async (action) => await t.store.transaction(action, "critical"),
+  });
+  cleanups.push(() => drainer.close());
+  await drainer.ready;
+  t.engine.onSettled = (id, outcome) => drainer.settled(id, outcome);
+  t.engine.onUnblocked = () => drainer.kickWaiting();
+  const { commandService } = createCommandsRuntime({
+    engine: t.engine,
+    readSessionView: (id: string) => t.store.session(id),
+    featureMeta: async (id: string) => ({ session: (await t.store.session(id)).session }),
+    touchSessionWorkspace: async () => {},
+    questionBinding: async () => undefined,
+    attachmentOwnership: {},
+    sessionQueues: t.queues,
+    queueDrainer: drainer,
+    crews: { ownerDirective: async () => {} },
+  } as never);
+  const principalId = createHash("sha256")
+    .update((await t.store.issueDevice("Desktop", "desktop")).token)
+    .digest("hex");
+  await drainer.idle();
+  return {
+    ...t,
+    drainer,
+    dispatch: (command: unknown) =>
+      commandService.dispatch(command, { authorized: async () => true, principalId }),
+    message: (commandId: string, extra: object = {}) => ({
+      type: "send",
+      commandId,
+      sessionId: t.id,
+      text: commandId,
+      ...extra,
+    }),
+  };
+}
+
+it("lets a stopped result go on after the owner's next message, once", async () => {
+  const t = await withPausedResult("stopped");
+  expect(t.turns).toHaveLength(0);
+  const { runId } = await t.dispatch(t.message("mine"));
+  await t.waitForTurnStart();
+  expect((await t.queues.get(t.id)).status).toBe("active");
+  t.turns[0].finish();
+  await t.engine.waitForRun(t.id, runId);
+  await t.waitForTurnStart(2);
+  expect(t.turns[1].input.text).toContain("The totals are right");
+  expect((await t.queues.get(t.id)).messages).toEqual([]);
+  t.turns[1].finish();
+});
+
+it.each([["automatic"], ["agentText"]])(
+  "keeps the owner's pause after a message marked %s",
+  async (mark) => {
+    const t = await withPausedResult("stopped");
+    const { runId } = await t.dispatch(t.message("marked", { [mark]: true }));
+    await t.waitForTurnStart();
+    t.turns[0].finish();
+    await t.engine.waitForRun(t.id, runId);
+    await t.drainer.idle();
+    expect(t.turns).toHaveLength(1);
+    expect(await t.queues.get(t.id)).toMatchObject({
+      messages: [{ id: "result" }],
+      status: "paused",
+      holdReason: "stopped",
+    });
+  },
+);
+
+it("holds a result for a Stop that arrives after its turn ended well, and only once", async () => {
+  const t = await withPausedResult("Provider crashed");
+  // The good end already released the hold, but the result has not gone out yet.
+  const { runId } = await t.engine.command(t.message("mine"));
+  await t.waitForTurnStart();
+  vi.spyOn(t.drainer, "kick").mockImplementation(() => {});
+  t.turns[0].finish();
+  await t.engine.waitForRun(t.id, runId);
+  await vi.waitFor(async () => expect((await t.queues.get(t.id)).status).toBe("active"));
+  const stop = { type: "cancel", commandId: "stop", sessionId: t.id, runId };
+  await t.dispatch(stop);
+  expect(await t.queues.get(t.id)).toMatchObject({ status: "paused", holdReason: "stopped" });
+  expect(t.turns).toHaveLength(1);
+  // The owner writes again. The repeated Stop must not hold the result a second time.
+  await t.queues.resumeReports(t.id, "message");
+  await t.dispatch(stop);
+  expect((await t.queues.get(t.id)).status).toBe("active");
 });

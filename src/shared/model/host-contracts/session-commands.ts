@@ -132,11 +132,22 @@ export const QueuedCommandReferenceSchema = z.strictObject({
 });
 const queued = { queued: QueuedCommandReferenceSchema.optional() };
 const prompt = { text, attachments: z.array(RemoteAttachmentSchema).max(20).optional() };
+/**
+ * The sender says that the owner did not write this text (capability `sessions.agentText.v1`).
+ * It can only take the owner's rights away: the Host combines it with its own decision.
+ */
+const agentText = { agentText: z.literal(true).optional() };
 export const SendCommandSchema = z.strictObject({
   ...commandBase,
   ...queued,
   type: z.literal("send"),
   ...prompt,
+  ...agentText,
+  /**
+   * The app sent it without the owner (capability `sessions.automaticSend.v1`). It never ends the
+   * owner's pause, and says nothing about who wrote the text.
+   */
+  automatic: z.literal(true).optional(),
   /** Owner-supplied context for this turn, kept outside the visible user message. */
   contextReplay: text.optional(),
   resumeAtReset: z.boolean().optional(),
@@ -160,6 +171,7 @@ export const DraftCommandSchema = z.strictObject({
   type: z.literal("draft"),
   expectedRevision: SafeCounterSchema.optional(),
   ...prompt,
+  ...agentText,
 });
 /** A nested first turn inherits the outer reserved session ID or Host allocation.
  * Its deprecated sessionId field is a legacy placeholder and never selects the

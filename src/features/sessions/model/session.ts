@@ -437,6 +437,8 @@ export type AssistantSessionManagement = {
 
 export type Block = {
   author?: SessionMessageAuthor;
+  /** The Host's mark on a user message the owner did not write, also when its author is unknown. */
+  agentText?: true;
   /** Immutable self-contained visual published by a completed Conversation Tool. */
   inlineVisual?: InlineVisual;
   /** Bounded remote preview; full content is requested explicitly, never persisted. */

@@ -7,6 +7,7 @@ import { CREW_MANAGED_SESSION_MESSAGE, crewManagedSession } from "../crews/crew-
 import { createCommandService } from "../domains/commands/service";
 import { HostDomainAuthorizationError } from "../domains/context";
 import { parseCommand } from "../engine";
+import { writtenByAgent } from "../../src/features/sessions/model/agentText";
 import { branchSession } from "../sessions/branch-session";
 import { assertSubagentTarget } from "../sessions/subagent-message";
 import type { ServerBindings } from "./bindings";
@@ -69,6 +70,10 @@ export function createCommandsRuntime(
       // The Host's own record of paired devices. A principal is never judged by its text.
       isOwnerDevice: async (principalId) =>
         !!(await dependencies.engine.store.deviceAuthorityByHash(principalId)),
+      isAgentDraft: async (sessionId, blockId) =>
+        (await dependencies.engine.store.session(sessionId)).session.blocks.some(
+          (block) => block.id === blockId && writtenByAgent(block),
+        ),
       persistenceReady: () => dependencies.engine.store.db.persistenceHealth().state === "ready",
       validateCommand: (command) => {
         // `branchSession` runs a branch, not the engine. Its strict schema is its whole check.

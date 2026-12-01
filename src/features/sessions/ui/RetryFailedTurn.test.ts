@@ -291,6 +291,45 @@ it("holds retry during work, questions, queued sends, and incomplete history", (
   expect(host.querySelector("button")).toBeNull();
 });
 
+it("offers Retry while a subagent result only waits, not while one is unconfirmed", () => {
+  const report = {
+    id: "n",
+    text: "Done",
+    attachments: [],
+    author: {
+      kind: "delegation" as const,
+      runId: "r",
+      title: "Child",
+      reason: "completion" as const,
+    },
+  };
+  expect(failedTurnRetry({ ...chat(), queuedMessages: [report] })).not.toBeNull();
+  expect(
+    failedTurnRetry({ ...chat(), queuedMessages: [{ ...report, deliveryUnknown: true }] }),
+  ).toBeNull();
+});
+
+it.each([
+  ["a known author", { author: { kind: "task", id: "t", name: "Shop", reason: "kickoff" } }],
+  ["only the Host's mark", { agentText: true }],
+] as [string, Partial<Block>][])(
+  "never sends an agent's text again as the owner's, and says why: %s",
+  (_name, mark) => {
+    const prompt: Block = { id: "user", role: "user", text: "/epic Plan the shop @reviewer" };
+    const onSubmit = vi.fn();
+    const started = { ...chat(), blocks: [{ ...prompt, ...mark }, blocks[1]] };
+    expect(failedTurnRetry(started)).toBeNull();
+    view(started, onSubmit);
+    expect(host.querySelector("button")).toBeNull();
+    expect(host.querySelector("[data-retry-failed-turn]")).toBeNull();
+    expect(host.textContent).toContain("can’t be retried as yours");
+    // One agent message steered into the owner's turn is enough.
+    const steered: Block = { ...prompt, ...mark, id: "steer", continuationOf: "user" };
+    expect(failedTurnRetry({ ...chat(), blocks: [blocks[0], steered, blocks[1]] })).toBeNull();
+    expect(onSubmit).not.toHaveBeenCalled();
+  },
+);
+
 it("retries the original prompt, not an answer to the agent's question", () => {
   const session = {
     ...chat(),

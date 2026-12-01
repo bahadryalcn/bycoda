@@ -20,7 +20,10 @@ it("leaves out waiting reports, but keeps an unconfirmed one and every other mes
   const unconfirmed = { ...notice, id: "unconfirmed", deliveryUnknown: true as const };
   const mine = row("mine");
   const control = row("session_control_1");
-  expect(rowsBesideReports([notice, row("agent_message_1")])).toEqual([]);
+  expect(rowsBesideReports([notice, { ...notice, id: "agent_message_2" }])).toEqual([]);
+  // Without an author the queue panel lists it, so it is not a hidden report.
+  const visible = row("agent_message_1");
+  expect(rowsBesideReports([notice, visible])).toEqual([visible]);
   expect(rowsBesideReports([notice, unconfirmed, mine, control])).toEqual([
     unconfirmed,
     mine,
