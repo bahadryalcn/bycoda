@@ -1,5 +1,41 @@
-/* Account forms and device sign-in for Settings > Integrations. Collections, tabs and field
+/* Service rows, account forms and device sign-in for Settings > Services. Collections and field
    widths reuse InboxSettings.css and SettingsCollection.css. */
+/* Services list: one framed row per service, all visible; a row opens its settings in place. */
+.service-list {
+  display: grid;
+  gap: var(--ui-space-2, 0.5rem);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-inline-size: 0;
+}
+.service-list > li {
+  min-inline-size: 0;
+}
+.service-row-summary {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-1, 0.25rem) var(--ui-space-3, 0.75rem);
+  min-inline-size: 0;
+  padding-block: var(--ui-space-1, 0.25rem);
+}
+.service-row-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+}
+/* The name and account share the width the badge leaves; each truncates alone. */
+.service-row-text {
+  display: grid;
+  flex: 1 1 8rem;
+  min-inline-size: 0;
+}
+.service-row-summary > [data-tone] {
+  flex: none;
+}
+
 .integration-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));

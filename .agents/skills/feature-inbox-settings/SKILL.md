@@ -10,7 +10,7 @@ Use for Settings integration management for GitHub CLI, GitLab, Azure DevOps, Ji
 ## Source starts
 
 - `src/features/settings/ui/InboxSettings.tsx`, `JiraSettings.tsx` and `InboxConnectionStatus.tsx` own provider forms/status.
-- The cards render in Settings > Integrations (`src/features/settings/ui/integrations/`), next to the messaging cards owned by [Messaging](../feature-messaging/SKILL.md); the old `inbox` section id redirects there.
+- Settings > Services (`src/features/settings/ui/integrations/`) lists every service as one `ServiceRow`; its card opens in place, one at a time, and a reveal id opens its row. `useServiceSummaries.ts` reads only status flags, hosts and account labels for the rows. Messaging cards there are owned by [Messaging](../feature-messaging/SKILL.md); the old `inbox` section id redirects here.
 - `src/features/settings/ui/useInboxScopePreference.ts` and `InboxScopeCollection.tsx` own durable scope editing; provider models are under `src/features/inbox/model/`.
 - Read [surfaces](references/surfaces.md) for native validation, Host/mobile access and relevant checks.
 
@@ -38,4 +38,5 @@ Use the tests in the [surface map](references/surfaces.md) for the changed opera
 ## References
 
 - Read [surfaces](references/surfaces.md) for source owners and operation identifiers.
+- Read [decisions](references/decisions.md) for owner decisions on the Services layout.
 - For shared Settings shell/search behavior also read [Settings](../feature-settings/SKILL.md).

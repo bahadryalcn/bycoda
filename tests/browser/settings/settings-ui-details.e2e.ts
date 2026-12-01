@@ -367,8 +367,7 @@ for (const theme of ["light", "dark"]) {
       await page.goto(
         `/tests/browser/settings/settings.html?section=integrations&collectionMessaging=1&theme=${theme}&lang=en`,
       );
-      await page.getByRole("button", { name: /^Services:/ }).click();
-      await page.getByRole("option", { name: "Email", exact: true }).click();
+      await page.locator('[data-service="email"] > summary').click();
       const panel = page.getByRole("region", { name: "Connection", exact: true });
       const account = panel.getByRole("listitem").filter({ hasText: "Work email" });
       await account.getByRole("button", { name: "Edit" }).click();
