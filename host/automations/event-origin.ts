@@ -107,6 +107,8 @@ export async function startedByAutomation(
 /** A provider or `gh` finishes a little before or after the Host records it. */
 const BEFORE_MS = 2 * 60_000;
 const AFTER_MS = 10 * 60_000;
+/** An interrupted helper never records its end; without this it would count as working forever. */
+const UNSETTLED_MS = 24 * 60 * 60_000;
 
 /** Whether an agent run that an automation or steward started was going at this time. */
 export async function automationWorkedAt(store: HostStore, at: number): Promise<boolean> {
@@ -116,18 +118,26 @@ export async function automationWorkedAt(store: HostStore, at: number): Promise<
   if (!ledger) return false;
   const runs = await store.db
     .prepare(
-      `SELECT session_id,task_id,goal_id FROM task_run_budget_ledger
+      `SELECT session_id,run_id,task_id,goal_id,
+          json_extract(value,'$.settledAt') IS NULL
+            AND json_extract(value,'$.startedAt')<? AS unsettled_long
+        FROM task_run_budget_ledger
         WHERE json_extract(value,'$.startedAt')<=?
           AND coalesce(json_extract(value,'$.settledAt'),?)>=?`,
     )
-    .all(at + BEFORE_MS, at, at - AFTER_MS);
+    .all(at - UNSETTLED_MS, at + BEFORE_MS, at, at - AFTER_MS);
+  const running = runs.some((run) => run.unsettled_long) ? await store.runningSessionRuns() : [];
   for (const run of runs)
     if (
-      await startedByAutomation(store, {
+      (!run.unsettled_long ||
+        running.some(
+          (entry) => entry.sessionId === run.session_id && entry.runId === run.run_id,
+        )) &&
+      (await startedByAutomation(store, {
         sessionId: String(run.session_id),
         ...(typeof run.task_id === "string" ? { taskId: run.task_id } : {}),
         ...(typeof run.goal_id === "string" ? { epicId: run.goal_id } : {}),
-      })
+      }))
     )
       return true;
   return false;

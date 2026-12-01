@@ -1,12 +1,13 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { HostTaskBudgets } from "../tasks/task-budgets";
 import { HostStore } from "../store";
 import { automationBranch, automationWorkedAt, startedByAutomation } from "./event-origin";
 
 const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -99,6 +100,36 @@ it("keeps the owner's work, also when its records point at each other", async ()
   expect(await automationBranch(f.store, "mine")).toBe(false);
 });
 
+it("stops counting a run whose end was never recorded, unless its chat still runs it", async () => {
+  const f = await fixture();
+  await f.store.db.exec("DELETE FROM task_run_budget_ledger");
+  const now = 10 * DAY;
+  // A room automation's helper the Host stopped in the middle of, days ago.
+  await f.store.db
+    .prepare("INSERT INTO work_queue(id,value) VALUES (?,?)")
+    .run(
+      "room",
+      JSON.stringify({ source: { kind: "automation" }, receipt: { sessionId: "room-helper" } }),
+    );
+  await f.store.db
+    .prepare(
+      "INSERT INTO task_run_budget_ledger (session_id,run_id,value) VALUES ('room-helper','run',?)",
+    )
+    .run(JSON.stringify({ receiptKind: "helper", startedAt: now - 3 * DAY }));
+  expect(await automationWorkedAt(f.store, now - 3 * DAY + MINUTE)).toBe(true);
+  expect(await automationWorkedAt(f.store, now)).toBe(false);
+  // A task that really works for days keeps counting.
+  await f.run("root-chat", { taskId: "root" }, now - 3 * DAY);
+  expect(await automationWorkedAt(f.store, now)).toBe(false);
+  const running = vi.spyOn(f.store, "runningSessionRuns");
+  running.mockResolvedValue([{ sessionId: "root-chat", projectId: "shop", runId: "a-later-run" }]);
+  expect(await automationWorkedAt(f.store, now)).toBe(false);
+  running.mockResolvedValue([
+    { sessionId: "root-chat", projectId: "shop", runId: "run-root-chat" },
+  ]);
+  expect(await automationWorkedAt(f.store, now)).toBe(true);
+});
+
 it("knows when an automation's agent was working", async () => {
   const f = await fixture();
   await f.store.db.exec("DELETE FROM task_run_budget_ledger");
@@ -107,7 +138,7 @@ it("knows when an automation's agent was working", async () => {
   expect(await automationWorkedAt(f.store, start)).toBe(false);
   await f.run("root-chat", { taskId: "root" }, start);
   expect(await automationWorkedAt(f.store, start - 5 * MINUTE)).toBe(false);
-  // Still running: every later moment counts until it settles.
+  // Not settled yet, so it may still be working.
   expect(await automationWorkedAt(f.store, start + 300 * MINUTE)).toBe(true);
   await f.store.db
     .prepare(
