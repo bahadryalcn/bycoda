@@ -43,6 +43,7 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { prettyParent } from "../../../shared/lib/paths";
+import { trimMessage } from "../../../shared/lib/text/trimMessage";
 import { isImeComposition } from "../../../shared/lib/keyboard";
 import { Plus, X, ImagePlus, Maximize2 } from "../../../shared/ui/icons";
 import { QuickProjectIcon, loadQuickProjectAppearance } from "./QuickProjectIcon";
@@ -425,8 +426,8 @@ export function QuickComposer({
       current.cwd ?? undefined,
       current.pickedRuntimeMode,
     );
-    const launchMode = quickPromptMode(submittedPrompt.trim());
-    const typed = compactAttachmentDraftTokens(launchMode.prompt.trim(), current.attachments);
+    const launchMode = quickPromptMode(trimMessage(submittedPrompt));
+    const typed = compactAttachmentDraftTokens(launchMode.prompt, current.attachments);
     // A saved group the new session cannot resolve would start it with an unknown command.
     const unavailableGroups = recoveringLaunch ? [] : unavailableSkillGroups(typed, skillGroups);
     if (unavailableGroups.length) {

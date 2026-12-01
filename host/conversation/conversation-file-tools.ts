@@ -4,7 +4,7 @@ import {
   existingPath,
   hostFileDiff,
   hostGitIndex,
-  indexHostFiles,
+  listAllHostFiles,
   listHostFiles,
   readHostFile,
   searchHostContent,
@@ -168,8 +168,8 @@ export async function callFileConversationTool(
   }
   if (action === "files.list") return page(await listHostFiles(root, input.path ?? "."), input);
   if (action === "files.index") {
-    const items = await indexHostFiles(root);
-    return { ...page(items, input), truncated: items.length >= 20000 };
+    const { paths, complete } = await listAllHostFiles(root);
+    return { ...page(paths, input), truncated: !complete };
   }
   if (action === "files.search") {
     const items = await searchHostFiles(root, input.query);

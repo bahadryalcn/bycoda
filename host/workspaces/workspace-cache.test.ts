@@ -15,6 +15,7 @@ import {
   indexHostFiles,
   invalidateHostFilePaths,
   invalidateHostGitIndex,
+  listAllHostFiles,
   parseHostBranchStatus,
 } from "./workspace";
 
@@ -178,4 +179,30 @@ it("starts the file-list freshness window on completion and keeps another root c
   now++;
   invalidateHostFilePaths(a);
   expect(await indexHostFiles(b)).toEqual(["a.txt"]);
+});
+
+it("keeps a file list incomplete when Git could not open a folder or lists too many files", async () => {
+  const root = await repo();
+  let listing = { stdout: "a.txt\0", stderr: "warning: could not open directory 'docs/'" };
+  api.exec.mockImplementation(async (_file: string, args: string[]) => {
+    if (args.includes("--is-inside-work-tree")) return { stdout: "true", stderr: "" };
+    return args.includes("--others") ? listing : { stdout: "", stderr: "" };
+  });
+  const partial = { paths: ["a.txt"], complete: false };
+  expect(await listAllHostFiles(root)).toEqual(partial);
+  const calls = api.exec.mock.calls.length;
+  expect(await listAllHostFiles(root)).toEqual(partial);
+  expect(api.exec).toHaveBeenCalledTimes(calls);
+
+  const files = (count: number) => Array.from({ length: count }, (_, index) => `${index}\0`);
+  for (const [count, complete] of [
+    [20_000, true],
+    [20_001, false],
+  ] as const) {
+    listing = { stdout: files(count).join(""), stderr: "" };
+    invalidateHostFilePaths(root);
+    const list = await listAllHostFiles(root);
+    expect(list.paths).toHaveLength(20_000);
+    expect(list.complete).toBe(complete);
+  }
 });

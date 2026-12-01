@@ -436,3 +436,13 @@ it("names every listed file and folder in lower case, also one with spaces", () 
   for (const name of ["docs", "my-team", "reviewer", "a/b"]) expect(names).toContain(name);
   expect(names).not.toContain("b");
 });
+
+it("names files that share a name, also with spaces", () => {
+  const names = fileMentionNames([
+    "tools/Reviewer",
+    "old/Reviewer",
+    "a/Release Team",
+    "b/Release Team",
+  ]);
+  for (const name of ["reviewer", "release-team"]) expect(names).toContain(name);
+});

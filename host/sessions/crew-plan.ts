@@ -27,16 +27,24 @@ const CODE = new Set([
   "HTMLBlock",
   "CommentBlock",
   "Comment",
+  "ProcessingInstructionBlock",
 ]);
 
 /**
  * Marks code and quotes. The shared rule keeps this the same as for notes, files and servers. The
- * parser adds what only the document's structure shows: indented code and code inside lists.
+ * parser adds what only the document's structure shows: indented code, and code and quotes
+ * inside lists.
  */
 function ignoredText(text: string): Uint8Array {
   const ignored = ignoredMentionMarkdown(text);
   markdown.parse(text).iterate({
     enter(node) {
+      if (node.name === "QuoteMark") {
+        // Only this line. A `Blockquote` node also holds the owner's next line without a `>`.
+        const end = text.indexOf("\n", node.from);
+        ignored.fill(1, node.from, end < 0 ? text.length : end);
+        return;
+      }
       if (!CODE.has(node.name)) return;
       ignored.fill(1, node.from, node.to);
       return false;

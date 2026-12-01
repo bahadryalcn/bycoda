@@ -278,10 +278,14 @@ agent tells you why. Plan mode starts nothing either. A crew's work is on the Wo
 board, where you can follow, open and stop it. A member's work also shows as a card
 in the chat. If the turn failed or was stopped and you send the same message again,
 it does not start that work a second time. To start it again, change the text.
-After you stop a turn, it starts no further crews or members. Work that has already
-started continues until you stop it on the Work board. If you edit a queued message
-whose crew or member already started, the new text does not reach that work, and a
-note tells you. Send the new text as a new message to start work with it.
+If you go back to an earlier message and send it again, its work can start again,
+also with the same text. After you stop a turn, it starts no further crews or
+members. Work that has already started continues until you stop it on the Work board.
+That also applies when you edit a queued message whose crew or member already
+started. If the edited message still names that crew or member, the new text does
+not reach it, and a note tells you. To start new work, send a new message and change
+the wording. If it names another crew or member instead, the new one starts. The
+first one keeps working, and no note says so.
 
 ## Member library and copies
 

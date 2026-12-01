@@ -1,11 +1,34 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { indexHostFiles, invalidateHostFilePaths, searchHostFiles } from "./workspace";
+
+const unreadable = vi.hoisted(() => new Set<string>());
+vi.mock("node:fs/promises", async (original) => {
+  const actual = await original<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    readdir: (path: string, ...options: unknown[]) =>
+      unreadable.has(path)
+        ? Promise.reject(new Error("EACCES"))
+        : (actual.readdir as (...input: unknown[]) => Promise<unknown>)(path, ...options),
+  };
+});
+
+import {
+  indexHostFiles,
+  invalidateHostFilePaths,
+  listAllHostFiles,
+  searchHostFiles,
+} from "./workspace";
 
 const roots: string[] = [];
+function folder() {
+  const root = mkdtempSync(join(tmpdir(), "bycoda-file-index-"));
+  roots.push(root);
+  return root;
+}
 function repository() {
   const root = mkdtempSync(join(tmpdir(), "bycoda-file-index-"));
   roots.push(root);
@@ -19,6 +42,7 @@ function repository() {
 }
 
 afterEach(() => {
+  unreadable.clear();
   for (const root of roots.splice(0)) {
     invalidateHostFilePaths(root);
     if (!resolve(root).startsWith(resolve(join(tmpdir(), "bycoda-file-index-"))))
@@ -129,4 +153,56 @@ it("honors nested repository ignores when the selected workspace is not a reposi
   writeFileSync(join(nested, "secret.txt"), "private");
   writeFileSync(join(nested, "visible.ts"), "visible");
   expect((await indexHostFiles(root)).sort()).toEqual(["package/.gitignore", "package/visible.ts"]);
+});
+
+describe("whether the list is complete", () => {
+  it("says so for a folder and a repository whose files are all listed", async () => {
+    const plain = folder();
+    mkdirSync(join(plain, "docs"));
+    writeFileSync(join(plain, "docs/intro.md"), "");
+    expect(await listAllHostFiles(plain)).toEqual({ paths: ["docs/intro.md"], complete: true });
+    const root = repository();
+    expect(await listAllHostFiles(root)).toEqual({ paths: ["kept.txt"], complete: true });
+  });
+
+  it.each(["", "docs"])("is false when the folder %j cannot be read", async (name) => {
+    const root = folder();
+    mkdirSync(join(root, "docs"));
+    writeFileSync(join(root, "docs/intro.md"), "");
+    unreadable.add(resolve(root, name));
+    expect(await listAllHostFiles(root)).toEqual({ paths: [], complete: false });
+    // Also from the cache, and the list for display still works.
+    expect(await listAllHostFiles(root)).toMatchObject({ complete: false });
+    expect(await indexHostFiles(root)).toEqual([]);
+  });
+
+  it("is false when the scan stops at its limit before every folder is read", async () => {
+    const root = folder();
+    for (const name of ["a", "b"]) {
+      mkdirSync(join(root, name));
+      for (let index = 0; index < 5_000; index++) writeFileSync(join(root, name, `${index}`), "");
+    }
+    const { paths, complete } = await listAllHostFiles(root);
+    expect(paths).toHaveLength(5_000);
+    expect(complete).toBe(false);
+  }, 60_000);
+
+  it("is false when a nested folder is listed only in part", async () => {
+    // Git lists the nested repository only as a folder, and it has no files.
+    const root = repository();
+    mkdirSync(join(root, "docs"));
+    execFileSync("git", ["init", "-q"], { cwd: join(root, "docs"), windowsHide: true });
+    expect(await listAllHostFiles(root)).toEqual({ paths: ["kept.txt"], complete: false });
+
+    const plain = folder();
+    mkdirSync(join(plain, "docs"));
+    execFileSync("git", ["init", "-q"], { cwd: join(plain, "docs"), windowsHide: true });
+    expect(await listAllHostFiles(plain)).toEqual({ paths: [], complete: false });
+  });
+
+  it("is false when a folder is a link", async () => {
+    const root = folder();
+    symlinkSync(folder(), join(root, "docs"), "junction");
+    expect(await listAllHostFiles(root)).toEqual({ paths: [], complete: false });
+  });
 });

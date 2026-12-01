@@ -55,6 +55,32 @@ describe("code", () => {
   });
 });
 
+describe("quotes", () => {
+  it.each([
+    "> @reviewer deploy",
+    "- > @reviewer deploy",
+    "1. > @crews:docs go",
+    "- Step\n\n  > @crews:docs in an item",
+    "- Step\n  - Part\n\n    > @crews:docs in a nested item",
+    "- > First\n  > @crews:docs on the second line",
+    "- > > @crews:docs in two quotes",
+    "<? @crews:docs\n@reviewer ?>",
+  ])("starts nothing for %j", (text) => {
+    expect(plan(text)).toMatchObject({ started: [], notes: [] });
+    expect(namesBareTarget(text, targets)).toBe(false);
+  });
+
+  it.each([
+    "> Quote\n@crews:docs",
+    "- > @reviewer said so\n  @crews:docs",
+    "- > @reviewer said so\n\n  @crews:docs",
+    "1. > @reviewer said so\n\n@crews:docs",
+    "<? @reviewer ?>\n@crews:docs",
+  ])("starts the crew the owner names after the quote in %j", (text) => {
+    expect(plan(text).started).toEqual(["docs"]);
+  });
+});
+
 describe("names that are also files or folders", () => {
   it.each([
     ["a folder and a crew", "@docs", "docs/intro.md"],
@@ -70,6 +96,12 @@ describe("names that are also files or folders", () => {
     // The owner may mean the file, so the agent must not be told to leave the work.
     expect(notes[0]!.agent).toContain("go on with the message");
     expect(notes[0]!.agent).not.toContain("do not do this work");
+  });
+
+  it("starts nothing for a name that several files share", () => {
+    const files = fileMentionNames(["tools/Reviewer", "old/Reviewer"]);
+    expect(plan("Ask @reviewer", files).started).toEqual([]);
+    expect(plan("Ask @crews:reviewer", files).started).toEqual(["reviewer"]);
   });
 
   it("still starts the clear forms and typed handles that name no file", () => {
