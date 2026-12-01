@@ -16,13 +16,16 @@ import {
   UsageTurnsParamsSchema,
 } from "../../src/shared/model/host-contracts/usage-turns";
 import {
+  WORKTREE_REATTACH_METHOD,
   WORKTREE_SESSIONS_METHOD,
+  WorktreeReattachParamsSchema,
   WorktreeSessionsParamsSchema,
   type WorktreeSessionsResult,
 } from "../../src/shared/model/host-contracts/worktree-sessions";
 import { assertDomainAuthority } from "../domains/context";
 import { unsavedDraftsInWorktree } from "../editor-drafts/worktree-drafts";
 import { sessionsInWorktree } from "../git/worktree-sessions";
+import { reattachWorktreeSession } from "../sessions/worktree-reattach";
 import { readUsageTurns } from "../usage/turns-read";
 import { canonicalWorkspaceEntry } from "../workspaces/workspace-paths";
 import type { ServerBindings } from "./bindings";
@@ -34,6 +37,7 @@ export const SINGLE_OWNER_METHODS = [
   ORCHESTRATION_RUNS_SAVE_METHOD,
   ORCHESTRATION_RUNS_LOAD_METHOD,
   WORKTREE_SESSIONS_METHOD,
+  WORKTREE_REATTACH_METHOD,
   SESSIONS_IMPORT_METHOD,
   SESSIONS_IMPORT_KEYS_METHOD,
 ] as const;
@@ -41,7 +45,7 @@ export const SINGLE_OWNER_METHODS = [
 export async function handleSingleOwnerRpc(
   dependencies: Pick<
     ServerBindings,
-    "engine" | "terminals" | "orchestrationRuns" | "sessionImport" | "editorDrafts"
+    "engine" | "terminals" | "orchestrationRuns" | "sessionImport" | "editorDrafts" | "managed"
   >,
   request: OwnerRpcRequest,
 ): Promise<void> {
@@ -83,6 +87,16 @@ export async function handleSingleOwnerRpc(
       request.result = result;
       break;
     }
+    case WORKTREE_REATTACH_METHOD:
+      request.result = await reattachWorktreeSession(
+        {
+          engine: dependencies.engine,
+          managedPaths: async () => (await dependencies.managed.list()).map(({ path }) => path),
+          authorize: () => assertDomainAuthority(request.domainContext),
+        },
+        WorktreeReattachParamsSchema.parse(params),
+      );
+      break;
     case SESSIONS_IMPORT_METHOD:
       request.result = await dependencies.sessionImport.import(
         SessionsImportParamsSchema.parse(params),

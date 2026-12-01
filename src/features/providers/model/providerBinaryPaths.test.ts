@@ -22,13 +22,13 @@ afterEach(() => {
 });
 
 describe("provider binary paths", () => {
-  it("repairs malformed storage when saving a path and forwards it to the Host", () => {
+  it("repairs malformed storage when saving a path and forwards it to the Host", async () => {
     let stored = "not json";
     vi.mocked(localStorage.getItem).mockImplementation(() => stored);
     vi.mocked(localStorage.setItem).mockImplementation((_key, value) => {
       stored = value;
     });
-    expect(saveProviderBinaryPath("codex", "/opt/codex")).toBe(true);
+    await saveProviderBinaryPath("codex", "/opt/codex");
     expect(loadProviderBinaryPath("codex")).toBe("/opt/codex");
     expect(mocks.hostCommand).toHaveBeenCalledWith("binary.paths.save", {
       provider: "codex",
@@ -71,7 +71,7 @@ describe("provider binary paths", () => {
     await firstWindow.initializeProviderBinaryPaths();
     expect(firstWindow.runtimeProviderBinaryPath("cursor")).toBe("/opt/cursor/old");
 
-    firstWindow.saveProviderBinaryPath("cursor", "/opt/cursor/new");
+    await firstWindow.saveProviderBinaryPath("cursor", "/opt/cursor/new");
     expect(firstWindow.runtimeProviderBinaryPath("cursor")).toBe("/opt/cursor/old");
     expect(firstWindow.providerBinaryPathChangePending("cursor")).toBe(true);
 
@@ -96,11 +96,20 @@ describe("provider binary paths", () => {
     expect(restartedWindow.providerBinaryPathChangePending("cursor")).toBe(false);
   });
 
-  it("reports storage failures without claiming the path was saved", () => {
+  it("keeps the old path and reports the failure when the Host refuses the new one", async () => {
+    mocks.hostCommand.mockRejectedValue(new Error("Host is restarting"));
+    await expect(saveProviderBinaryPath("codex", "/opt/codex")).rejects.toThrow(
+      "Host is restarting",
+    );
+    expect(localStorage.setItem).not.toHaveBeenCalled();
+  });
+
+  it("reports storage failures without claiming the path was saved", async () => {
     vi.mocked(localStorage.setItem).mockImplementation(() => {
       throw new Error("storage full");
     });
-    expect(saveProviderBinaryPath("opencode", "/opt/opencode")).toBe(false);
-    expect(mocks.hostCommand).not.toHaveBeenCalled();
+    await expect(saveProviderBinaryPath("opencode", "/opt/opencode")).rejects.toThrow(
+      "storage full",
+    );
   });
 });

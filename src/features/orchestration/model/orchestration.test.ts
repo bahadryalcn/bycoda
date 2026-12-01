@@ -797,6 +797,28 @@ describe("local orchestration", () => {
     );
     expect(restored.run("lead")!.tasks).toHaveLength(1);
   });
+  it.each(["stopped", "paused", "active"] as const)(
+    "shows a saved %s run only once it ended, without saving, stopping or starting anything",
+    async (status) => {
+      const f = setup();
+      await f.start();
+      await f.manager.stopRun("lead");
+      f.saved.set("lead", { ...f.saved.get("lead")!, status });
+      f.store.save.mockClear();
+      vi.mocked(f.host.stop).mockClear();
+      vi.mocked(f.host.submit).mockClear();
+      const restored = new Orchestrator(f.store);
+      restored.bind(f.host);
+      const changed = vi.fn();
+      restored.subscribe(changed);
+      await restored.show("lead");
+      expect(restored.run("lead")?.status).toBe(status === "stopped" ? "stopped" : undefined);
+      expect(changed).toHaveBeenCalledTimes(status === "stopped" ? 1 : 0);
+      expect(f.store.save).not.toHaveBeenCalled();
+      expect(f.host.stop).not.toHaveBeenCalled();
+      expect(f.host.submit).not.toHaveBeenCalled();
+    },
+  );
   it("rejects conflicting reuse of an in-flight request ID", async () => {
     const f = setup();
     await f.start();

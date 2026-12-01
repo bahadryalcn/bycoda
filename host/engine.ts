@@ -232,6 +232,8 @@ import {
   type ShellResult,
 } from "../src/features/sessions/model/shellRun";
 import { newRequestId } from "../src/shared/lib/id/requestId";
+import { errorText } from "../src/shared/lib/errors";
+import { assertSessionFolder } from "./sessions/session-folder";
 import { sentHandoffMeta, withHandoffCard } from "./sessions/handoff-card";
 import {
   secondOpinionFits,
@@ -1138,6 +1140,7 @@ export class HostEngine {
     if (this.rewinding.has(sessionId)) return "A conversation change is in progress";
     try {
       const value = await this.store.session(sessionId);
+      assertSessionFolder(value.session);
       await this.managedWorkspace(value);
       if (this.switchingProjects.has(value.projectId)) return "A branch switch is in progress";
     } catch (error) {
@@ -2722,7 +2725,16 @@ export class HostEngine {
                 await this.store
                   .session(command.sessionId)
                   .then(({ session: s }) => s.worktreeCwd ?? s.cwd),
-              )
+              ).catch((cause: unknown) => {
+                // Nothing was written: a deleted folder must not leave the message undecided.
+                throw new HostDomainRefusalError(
+                  "COMMAND_INVALID",
+                  "validation",
+                  false,
+                  errorText(cause),
+                  { cause },
+                );
+              })
             : undefined;
         // Reads folders, so never inside the transaction below. A missing chat is refused there.
         const savedCommands =
@@ -2843,6 +2855,8 @@ export class HostEngine {
               this.switchingProjects.has(value.projectId)
             )
               throw new Error("Wait for the branch switch to finish");
+            if (command.type === "send" || command.type === "compact" || command.type === "shell")
+              assertSessionFolder(value.session);
             const provider = this.provider(value.session.harness);
             if (command.type === "configure") {
               if (value.status === "running")
@@ -4949,6 +4963,7 @@ export class HostEngine {
       try {
         await this.store.assertAuthority(id, authorityGeneration);
         const value = await this.store.session(id);
+        assertSessionFolder(value.session);
         release = await this.executionActivity(value, "shell");
         await this.store.assertAuthority(id, authorityGeneration);
         // Resolve once more at admission; never execute a renderer-supplied cwd.
@@ -5508,10 +5523,10 @@ export class HostEngine {
           if (!this.closing && !active.cancelled) {
             active.activity = this.reserveProviderActivity(session.id, provider);
             try {
-              await active.activity.start(
-                () => this.executionActivity(value, "provider"),
-                session.harness,
-              );
+              await active.activity.start(() => {
+                assertSessionFolder(value.session);
+                return this.executionActivity(value, "provider");
+              }, session.harness);
             } catch (reason) {
               active.admissionRefused = true;
               throw reason;

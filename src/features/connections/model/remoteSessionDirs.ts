@@ -8,7 +8,11 @@ import { parseRemotePath } from "./remoteProjects";
  */
 export function remoteSessionAdditionalDirs(sessionId: string, projectKey: string): string[] {
   const owner = parseRemotePath(projectKey);
-  if (!owner) return [];
+  // A project of this computer: its own Host takes the folders as they are.
+  if (!owner)
+    return providerAdditionalDirsForSession(sessionId, projectKey).filter(
+      (dir) => !parseRemotePath(dir),
+    );
   return providerAdditionalDirsForSession(sessionId, projectKey).flatMap((dir) => {
     const remote = parseRemotePath(dir);
     return remote?.environmentId === owner.environmentId ? [remote.hostPath] : [];

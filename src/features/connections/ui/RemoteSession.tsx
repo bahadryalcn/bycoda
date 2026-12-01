@@ -179,6 +179,11 @@ import {
 } from "../../projects/public/additionalDirs";
 import { newCreationProgressId } from "../../workspaces/model/creationProgress";
 import { withAdvisorOnSwitch } from "../../../shared/model/host-contracts/delegation";
+import {
+  WORKTREE_REATTACH_CAPABILITY,
+  WORKTREE_REATTACH_METHOD,
+  type WorktreeReattachResult,
+} from "../../../shared/model/host-contracts/worktree-sessions";
 import { HOST_ADDITIONAL_DIRS_CAPABILITY } from "../../../shared/model/host-contracts/session-additional-dirs";
 import {
   MachineChannelStreamError,
@@ -4947,8 +4952,32 @@ function ConnectedRemoteSession({
       : parseRemotePath(tree.path);
     if (!parsed || parsed.environmentId !== machine.environmentId)
       throw new Error(t("Choose a worktree on this machine"));
-    if (sessionId)
-      throw new Error(t("This session’s worktree is fixed. Start a new session to use another."));
+    if (sessionId) {
+      if (
+        !snapshot ||
+        !hostSession?.worktreeRemoved ||
+        !descriptor?.capabilities.includes(WORKTREE_REATTACH_CAPABILITY)
+      )
+        throw new Error(t("This session’s worktree is fixed. Start a new session to use another."));
+      const version = bindingGen.version;
+      await remoteRequest<WorktreeReattachResult>(
+        machine.id,
+        WORKTREE_REATTACH_METHOD,
+        {
+          projectId: snapshot.projectId,
+          sessionId: hostSession.id,
+          path: parsed.hostPath,
+          ...remoteIntentAuthority(snapshot),
+        },
+        false,
+        true,
+        machine.environmentId,
+      );
+      if (!alive.current || bindingGen.version !== version) return;
+      notifyGitChanged();
+      refreshOwnerContent();
+      return;
+    }
     if (parsed.hostPath === executionCwd) return;
     rememberRemotePendingWorktree(shell.id, parsed.hostPath);
     setSelectedCwd(parsed.hostPath);

@@ -14,6 +14,20 @@ export const WorktreeSessionsParamsSchema = z.strictObject({
   path: z.string().min(1).max(4096),
 });
 
+/** Continues a chat whose worktree was removed in another checkout of its project. */
+export const WORKTREE_REATTACH_METHOD = "worktrees.reattach";
+export const WORKTREE_REATTACH_CAPABILITY = "worktrees.reattach.v1";
+
+export const WorktreeReattachParamsSchema = z.strictObject({
+  projectId: z.string().min(1).max(4096),
+  sessionId: z.string().min(1).max(4096),
+  /** The project folder or one of its worktrees. */
+  path: z.string().min(1).max(4096),
+  authorityGeneration: z.int().min(1).optional(),
+});
+export type WorktreeReattachParams = z.infer<typeof WorktreeReattachParamsSchema>;
+export type WorktreeReattachResult = { cwd: string };
+
 export type WorktreeSessionRow = {
   sessionId: string;
   projectId: string;

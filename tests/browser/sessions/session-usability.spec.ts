@@ -455,7 +455,12 @@ for (const light of [false, true]) {
       expect(Math.abs((await plan.boundingBox())!.height - initialHeight)).toBeLessThan(1);
       const geometry = await geometryOf(menu);
       expect(geometry.inside).toBe(true);
-      expect(geometry.rows).toHaveLength(4);
+      // Operator and Orchestrator stay off in this release, so the menu offers exactly these two.
+      expect(geometry.rows).toHaveLength(2);
+      await expect(menu.getByRole("menuitemcheckbox")).toHaveCount(2);
+      await expect(
+        menu.getByRole("menuitemcheckbox", { name: "Draft", exact: true }),
+      ).toBeVisible();
       expect(geometry.rows.every((row) => row.aligned && row.fits)).toBe(true);
       await page.screenshot({
         path: info.outputPath(`composer-menu-${width}.png`),
