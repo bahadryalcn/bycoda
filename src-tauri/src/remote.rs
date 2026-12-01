@@ -591,14 +591,10 @@ fn rpc_timeout(method: &str, params: &Value) -> std::time::Duration {
         // Pi/OMP discovery can use 45 seconds, plus binary resolution and teardown.
         "models.list" => std::time::Duration::from_secs(60),
         // Model calls, offline discovery and device start can exceed ordinary RPC reads.
-        // Contract deadlines (`responseTimeoutMs`): the image adapter stops at 180 s and the
-        // contract allows 240 s; suggestions allow 100 s. Over HTTP the desktop must outlast
-        // them, or it reports failure for work the Host still completes.
-        // Design creation shares the image adapter's 240 s contract.
-        "appearance.backgroundImage" | "appearance.createDesign" => {
-            std::time::Duration::from_secs(250)
-        }
-        m if m.starts_with("appearance.") => std::time::Duration::from_secs(110),
+        // The gradient suggestion allows 100 s (`responseTimeoutMs`). Over HTTP the desktop must
+        // outlast it, or it reports failure for work the Host still completes. Every other
+        // appearance generation is a Host job, so its calls keep the default.
+        "appearance.backgroundSuggestions" => std::time::Duration::from_secs(110),
         // Decision-model setup: contract 95 s (local start, source test) and 45 s (manual verify).
         "decisionModels.local.start" | "decisionModels.sources.test" => {
             std::time::Duration::from_secs(105)

@@ -6,11 +6,14 @@ import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { chatBackgroundKind } from "../../../../../shared/lib/chatBackgroundKind";
 import { CrewScene } from "../../../../sessions/public/CrewScene";
 import { ChatBackgroundMedia } from "../../ChatBackgroundMedia";
+import { usePrefersReducedMotion } from "../../../model/decorativeMotion";
 import type { DesignDraft } from "../../../model/designs";
 import { LiveBackgroundCanvas } from "../../LiveBackgroundCanvas";
 
 /** The real renderer previews a draft while active preferences remain untouched. */
 export function DesignPreview({ draft }: { draft: DesignDraft | null }) {
+  const reduced = usePrefersReducedMotion();
+  const plays = !!draft?.look.motion?.decorative && !reduced;
   return (
     <div
       {...surfaceAttributes({ frame: "pane", radius: "preview" }, "design-studio-preview")}
@@ -21,7 +24,7 @@ export function DesignPreview({ draft }: { draft: DesignDraft | null }) {
           context="panel"
           illustration="preview-waiting"
           title={t("Your preview appears here")}
-          description={t("Describe a background or try the mountain lake example.")}
+          description={t("Describe what you want, or open a saved design.")}
         />
       ) : draft.kind === "motion" ? (
         <div className="design-studio-motion">
@@ -29,14 +32,21 @@ export function DesignPreview({ draft }: { draft: DesignDraft | null }) {
             <LiveBackgroundCanvas
               effect={draft.look.live.scene}
               intensity={draft.look.live.intensity}
-              still={!draft.look.motion?.decorative}
+              // These scenes move with a reply, so the preview plays a sample one.
+              demoSpeech
+              draft
+              still={!plays}
               className="absolute inset-0"
             />
           ) : draft.look.motion?.showCrew ? (
             <CrewScene
               workingCount={3}
-              paused={!draft.look.motion.decorative}
-              preview={{ theme: draft.look.motion.crewTheme, growth: draft.look.motion.crewGrowth }}
+              paused={!plays}
+              preview={{
+                theme: draft.look.motion.crewTheme,
+                growth: draft.look.motion.crewGrowth,
+                motion: plays,
+              }}
             />
           ) : (
             <Text tone="muted">{t("Crew hidden")}</Text>

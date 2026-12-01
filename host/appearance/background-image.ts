@@ -2,8 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { z } from "zod";
-import type { AppearanceBackgroundImageParamsSchema } from "../../src/shared/model/host-contracts/appearance";
+
 import {
   createSocialImageAdapters,
   validateGeneratedImage,
@@ -11,11 +10,11 @@ import {
 } from "../social/social-images";
 import { writeFileAtomic } from "../storage/atomic-write";
 
-type Params = z.infer<typeof AppearanceBackgroundImageParamsSchema>;
+type Params = { prompt: string; provider: "codex" | "gemini" };
 
 const IMAGE_DIRECTORY = join(tmpdir(), "bycoda-appearance-images");
-/** The adapter stops its own HTTP work at 180 s; this also bounds the Codex turn. */
-const TIMEOUT_MS = 200_000;
+/** Bounds the provider work itself. It runs in a Host job, so no request waits for it. */
+const TIMEOUT_MS = 600_000;
 const IMAGE_RETENTION_MS = 60 * 60 * 1_000;
 
 /** The owner's words stay quoted data; the frame keeps the image usable behind chat text. */

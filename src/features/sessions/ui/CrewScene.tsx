@@ -91,7 +91,12 @@ const AGE_CHANGE_MS = 900;
 
 type SceneProps = {
   /** Appearance preview only; never changes the saved crew settings. */
-  preview?: { theme: ReturnType<typeof loadCrewTheme>; growth: boolean };
+  preview?: {
+    theme: ReturnType<typeof loadCrewTheme>;
+    growth: boolean;
+    /** A design that is not applied yet decides this itself, reduced motion included. */
+    motion?: boolean;
+  };
   className?: string;
   variant?: "hero" | "background";
   /** The session whose crew this is; without one every uncle sits. */
@@ -238,7 +243,8 @@ function CrewStage({
   /** `paintedFor` is the motion/seat state of the last paint, so a paused scene still draws a changed state once. */
   const painter = useRef<{ draw: CodeArtPainter; paintedFor: string | null } | null>(null);
   const startedAt = useRef<number | null>(null);
-  const enabled = useDecorativeMotionEnabled();
+  const savedMotion = useDecorativeMotionEnabled();
+  const enabled = preview?.motion ?? savedMotion;
   const windowVisible = useMotionWindowVisible();
   // Typing holds the last frame like a streaming reply does: the scene keeps its pose, only the
   // motion timer and repaints stop, and it resumes a moment after the last key.

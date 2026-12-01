@@ -65,3 +65,15 @@ Owner quote, 2026-11-28 (translated):
 > as soon as I pick any option it generates an image, I shouldn't need to press Generate image under it... the AI was supposed to edit every Appearance setting but it doesn't; it always leaves things without animation, it doesn't even know about the Chat tab. Let it know and edit everything.
 
 Choosing a generated or random look applies it but never draws; only the card's Generate image draws. Generated themes carry a group per Appearance tab, including Chat, and a theme or saved look applies decorative motion as given, so the high refresh default no longer blocks a look from turning motion on. Behavior and accessibility preferences (word wrap, wheel zoom, collapsed rail, follow system motion) and per-kind file tones stay outside generated themes.
+
+## Generations run on the Host and share one screen
+
+Owner quote, 2026-12-01:
+
+> Ekranlar kapatılınca veya alta alınınca işlem sürüyor ama takip edilemiyor. Durumunu toast ile göster, toast'a tıklayınca ekran geri açılsın. Sağdaki "Create a design" ekranı çok kötü ve bir sürü hatası var, baştan düzenle. Motion hiç çalışmıyor, onu da düzelt. [...] Kaldırma seçeneği yok, ekle. [...] İki ekranı birleştirmek gerekir mi emin değilim, değerlendir.
+
+The owner left the merge open. Create a design and Generate with AI are one screen, because they stacked two prompts, two model pickers and two unrelated statuses. The app shell hosts it, so it opens from any screen and outlives Settings.
+
+The Host owns each generation as a job instead of holding a request open. The toolbar button and one toast show the same status; the owner asked for both, which is the exception to one message per fact. The toast stays until dismissed and opens the screen.
+
+The automatic decorative motion off on fast displays no longer stops live scenes and video backgrounds the owner chose. An explicit off and reduced motion still do. Applying a saved look does not turn that automatic off into an explicit choice. A motion preset always writes its own motion choice.

@@ -1,20 +1,75 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { t } from "../../../../../shared/i18n";
 import { Button } from "../../../../../shared/ui/Button";
+import { DropdownMenu } from "../../../../../shared/ui/DropdownMenu";
+import { MoreHorizontal, Trash2 } from "../../../../../shared/ui/icons";
 import { Text } from "../../../../../shared/ui/Text";
 import { Heading } from "../../../../../shared/ui/Heading";
 import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { useConfirm } from "../../../../../shared/ui/ConfirmDialog";
 import { useSavedThemes, loadSavedThemes, type SavedTheme } from "../../../model/savedThemes";
+import type { DesignDraft } from "../../../model/designs";
 import { exportDesign, importDesign } from "../../../runtime/savedDesigns";
 import { renameTheme, deleteTheme } from "./savedThemeActions";
 import { ThemeNameDialog } from "./ThemeNameDialog";
 
+function DesignMenu({
+  name,
+  disabled,
+  disabledReason,
+  onPick,
+}: {
+  name: string;
+  disabled: boolean;
+  disabledReason?: string;
+  onPick: (action: "rename" | "export" | "delete") => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <Button
+        ref={trigger}
+        iconOnly
+        size="sm"
+        variant="ghost"
+        label={`${t("More actions")} ${name}`}
+        disabled={disabled}
+        disabledReason={disabledReason}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+      >
+        <MoreHorizontal />
+      </Button>
+      {open ? (
+        <DropdownMenu
+          anchor={trigger}
+          returnFocusRef={trigger}
+          label={t("More actions")}
+          items={[
+            { kind: "item", id: "rename", label: t("Rename") },
+            { kind: "item", id: "export", label: t("Export") },
+            { kind: "item", id: "delete", label: t("Delete"), icon: <Trash2 />, danger: true },
+          ]}
+          onClose={() => setOpen(false)}
+          onPick={(id) => {
+            if (id === "rename" || id === "export" || id === "delete") onPick(id);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** Every saved design of every kind, with its actions. */
 export function SavedDesignLibrary({
   disabled,
   disabledReason,
   onOpen,
   onApply,
+  appliedTheme,
+  onRemove,
   onError,
 }: {
   disabled: boolean;
@@ -22,6 +77,10 @@ export function SavedDesignLibrary({
   disabledReason?: string;
   onOpen: (theme: SavedTheme) => Promise<void>;
   onApply: (theme: SavedTheme) => Promise<void>;
+  /** The design behind this entry when the app shows it now, else `null`. */
+  appliedTheme: (theme: SavedTheme) => Promise<DesignDraft | null>;
+  /** Takes an applied design off the app. */
+  onRemove: (applied: DesignDraft) => Promise<void>;
   onError: (error: unknown) => void;
 }) {
   const themes = useSavedThemes().filter((theme) => theme.creation);
@@ -46,6 +105,27 @@ export function SavedDesignLibrary({
     } finally {
       setPending(false);
     }
+  };
+  const remove = async (theme: SavedTheme) => {
+    const applied = await appliedTheme(theme);
+    await confirm({
+      title: t("Delete design"),
+      message: applied
+        ? t(
+            "{p0} is in use. Deleting it also removes it from the app. Imported media stays on this device.",
+            {
+              p0: theme.name,
+            },
+          )
+        : t("Delete {p0}? Imported media stays on this device.", { p0: theme.name }),
+      confirmLabel: t("Delete"),
+      onConfirm: async () => {
+        guard(theme);
+        // Take it off first: when that fails, the design is still saved and still in use.
+        if (applied && (await appliedTheme(theme))) await onRemove(applied);
+        if (!deleteTheme(theme.id)) throw new Error(t("Could not save the theme."));
+      },
+    });
   };
   return (
     <div className="flex min-w-0 flex-col gap-2">
@@ -98,46 +178,16 @@ export function SavedDesignLibrary({
               >
                 {t("Apply")}
               </Button>
-              <Button
-                size="sm"
-                variant="ghost"
+              <DesignMenu
+                name={theme.name}
                 disabled={disabled || pending}
                 disabledReason={blockedReason}
-                onClick={() => setRenaming(theme)}
-              >
-                {t("Rename")}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={disabled || pending}
-                disabledReason={blockedReason}
-                onClick={() => void run(() => exportDesign(theme))}
-              >
-                {t("Export")}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                tone="danger"
-                disabled={disabled || pending}
-                disabledReason={blockedReason}
-                onClick={() =>
-                  void confirm({
-                    title: t("Delete design"),
-                    message: t("Delete {p0}? Imported media stays on this device.", {
-                      p0: theme.name,
-                    }),
-                    confirmLabel: t("Delete"),
-                    onConfirm: () => {
-                      guard(theme);
-                      if (!deleteTheme(theme.id)) throw new Error(t("Could not save the theme."));
-                    },
-                  }).catch(onError)
-                }
-              >
-                {t("Delete")}
-              </Button>
+                onPick={(action) => {
+                  if (action === "rename") setRenaming(theme);
+                  else if (action === "export") void run(() => exportDesign(theme));
+                  else void remove(theme).catch(onError);
+                }}
+              />
             </li>
           ))}
         </ul>

@@ -14,18 +14,23 @@ import {
   applyDesign,
   importDesign,
   exportDesign,
+  canRemoveApplied,
+  removeAppliedDesign,
 } from "./savedDesigns";
 import {
+  clearProjectChatBackgroundSetting,
   loadProjectChatBackgroundSettings,
   saveProjectChatBackgroundSettings,
 } from "../../projects/public/projectChatBackground";
 import {
+  clearProjectChatBackground,
   validateChatBackgroundMedia,
   saveChatBackgroundFrom,
 } from "../../projects/public/chatBackground";
+import { loadLiveBackground, saveLiveBackground } from "../model/liveBackground";
 import type { DesignDraft } from "../model/designs";
 import type { AppearanceSettings } from "../ui/useAppearanceSettings";
-import { saveChatBackgroundPath } from "../model/appearance";
+import { loadChatBackgroundPath, saveChatBackgroundPath } from "../model/appearance";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
@@ -38,10 +43,12 @@ vi.mock("../model/backgroundLibrary", () => ({
   listBackgroundLibrary: vi.fn(),
 }));
 vi.mock("../../projects/public/projectChatBackground", () => ({
+  clearProjectChatBackgroundSetting: vi.fn(),
   loadProjectChatBackgroundSettings: vi.fn(),
   saveProjectChatBackgroundSettings: vi.fn(),
 }));
 vi.mock("../../projects/public/chatBackground", () => ({
+  clearProjectChatBackground: vi.fn(async () => undefined),
   validateChatBackgroundMedia: vi.fn(),
   saveChatBackgroundFrom: vi.fn(),
 }));
@@ -203,6 +210,56 @@ it("rejects unreadable imports and opens before modifying the saved library", as
   await expect(importDesign()).rejects.toThrow("codec");
   expect(addBackgroundLibraryImage).not.toHaveBeenCalled();
   expect(loadSavedThemes()).toEqual([]);
+});
+
+it("removes an applied background from the app and reports a failed clear", async () => {
+  saveChatBackgroundPath("/owned/asset.html");
+  const onClearChatBackground = vi.fn(async () => undefined);
+  // The setter keeps the old background when it fails, and it does not throw.
+  await expect(removeAppliedDesign({ onClearChatBackground }, draft)).rejects.toThrow(
+    "previous appearance remains active",
+  );
+  onClearChatBackground.mockImplementation(async () => {
+    saveChatBackgroundPath(null);
+  });
+  await removeAppliedDesign({ onClearChatBackground }, draft);
+  expect(loadChatBackgroundPath()).toBeNull();
+  expect(deleteBackgroundLibraryImage).not.toHaveBeenCalled();
+});
+
+it("returns a project to the app background, or keeps its own when that fails", async () => {
+  const previous = {
+    path: "/project.png",
+    scope: "all" as const,
+    effect: "none" as const,
+    emptyOpacity: 0.3,
+    sessionOpacity: 0.2,
+  };
+  vi.mocked(loadProjectChatBackgroundSettings).mockReturnValue(previous);
+  const onClearChatBackground = vi.fn(async () => undefined);
+  await removeAppliedDesign({ onClearChatBackground }, draft, "/project");
+  expect(clearProjectChatBackgroundSetting).toHaveBeenCalledOnce();
+  expect(saveProjectChatBackgroundSettings).not.toHaveBeenCalled();
+  vi.mocked(clearProjectChatBackground).mockRejectedValueOnce(new Error("locked"));
+  await expect(removeAppliedDesign({ onClearChatBackground }, draft, "/project")).rejects.toThrow(
+    "locked",
+  );
+  expect(vi.mocked(saveProjectChatBackgroundSettings).mock.calls[0][1]).toEqual(previous);
+  expect(onClearChatBackground).not.toHaveBeenCalled();
+});
+
+it("takes a preset's live scene off and offers nothing for plain switches", async () => {
+  const preset: DesignDraft = {
+    kind: "motion",
+    name: "Waves",
+    prompt: "",
+    look: { live: { scene: "silk", intensity: 0.3 } },
+  };
+  expect(canRemoveApplied(preset)).toBe(true);
+  expect(canRemoveApplied({ ...preset, look: {} })).toBe(false);
+  saveLiveBackground("silk");
+  await removeAppliedDesign({ onClearChatBackground: vi.fn() }, preset);
+  expect(loadLiveBackground()).toBe("none");
 });
 
 it("records the draft's real origin in the library", async () => {

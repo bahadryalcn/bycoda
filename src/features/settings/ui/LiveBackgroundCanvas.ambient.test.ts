@@ -13,7 +13,8 @@ const state = vi.hoisted(() => ({
   create: vi.fn(),
 }));
 vi.mock("../model/decorativeMotion", () => ({
-  decorativeMotionEnabled: () => state.enabled,
+  backgroundPlaybackEnabled: () => state.enabled,
+  prefersReducedMotion: () => false,
   backgroundMotionVisible: () => state.windowVisible,
   subscribeDecorativeMotion: (fn: () => void) => {
     state.listeners.add(fn);

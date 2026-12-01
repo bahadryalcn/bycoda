@@ -1,55 +1,38 @@
 import type { z } from "zod";
 import type { HostRpcMethodDefinition } from "./methods";
 import {
-  AppearanceCreateDesignParamsSchema,
-  AppearanceCreateDesignResultSchema,
-  AppearanceCancelDesignParamsSchema,
-  AppearanceCancelDesignResultSchema,
-  AppearanceBackgroundImageParamsSchema,
-  AppearanceBackgroundImageResultSchema,
   AppearanceBackgroundSuggestionsParamsSchema,
   AppearanceBackgroundSuggestionsResultSchema,
-  AppearanceCancelGenerationParamsSchema,
-  AppearanceCancelGenerationResultSchema,
-  AppearanceThemeSuggestionsParamsSchema,
-  AppearanceThemeSuggestionsResultSchema,
+  AppearanceJobCancelResultSchema,
+  AppearanceJobDismissResultSchema,
+  AppearanceJobListParamsSchema,
+  AppearanceJobListResultSchema,
+  AppearanceJobParamsSchema,
+  AppearanceJobResultSchema,
+  AppearanceJobSchema,
+  AppearanceJobStartParamsSchema,
 } from "./appearance";
 
+type Definition = (paramsSchema: z.ZodType, resultSchema: z.ZodType) => HostRpcMethodDefinition;
+
 /**
- * Appearance Host commands: one isolated model call each. Never retried, so a slow generation
- * cannot double-spend; the caller passes its control-method builder in.
+ * Appearance Host commands. Themes, images, scenes and motion presets are Host jobs: starting one
+ * answers at once, and its status and result are read later. Only the short gradient suggestion
+ * still answers in its own call. The caller passes its method builders in.
  */
-export function appearanceMethods(
-  control: (paramsSchema: z.ZodType, resultSchema: z.ZodType) => HostRpcMethodDefinition,
-) {
+export function appearanceMethods(control: Definition, read: Definition) {
   return {
-    "appearance.createDesign": {
-      ...control(AppearanceCreateDesignParamsSchema, AppearanceCreateDesignResultSchema),
-      responseTimeoutMs: 240_000,
-    },
-    "appearance.cancelDesign": control(
-      AppearanceCancelDesignParamsSchema,
-      AppearanceCancelDesignResultSchema,
-    ),
-    "appearance.cancelGeneration": control(
-      AppearanceCancelGenerationParamsSchema,
-      AppearanceCancelGenerationResultSchema,
-    ),
-    "appearance.themeSuggestions": {
-      ...control(AppearanceThemeSuggestionsParamsSchema, AppearanceThemeSuggestionsResultSchema),
-      responseTimeoutMs: 100_000,
-    },
+    "appearance.jobs.start": control(AppearanceJobStartParamsSchema, AppearanceJobSchema),
+    "appearance.jobs.list": read(AppearanceJobListParamsSchema, AppearanceJobListResultSchema),
+    "appearance.jobs.result": read(AppearanceJobParamsSchema, AppearanceJobResultSchema),
+    "appearance.jobs.cancel": control(AppearanceJobParamsSchema, AppearanceJobCancelResultSchema),
+    "appearance.jobs.dismiss": control(AppearanceJobParamsSchema, AppearanceJobDismissResultSchema),
     "appearance.backgroundSuggestions": {
       ...control(
         AppearanceBackgroundSuggestionsParamsSchema,
         AppearanceBackgroundSuggestionsResultSchema,
       ),
       responseTimeoutMs: 100_000,
-    },
-    // Native image generation is slower than a text prompt; the adapter itself stops at 180 s.
-    "appearance.backgroundImage": {
-      ...control(AppearanceBackgroundImageParamsSchema, AppearanceBackgroundImageResultSchema),
-      responseTimeoutMs: 240_000,
     },
   };
 }

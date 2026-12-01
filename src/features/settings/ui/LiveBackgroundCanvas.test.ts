@@ -6,6 +6,7 @@ import { LiveBackgroundCanvas } from "./LiveBackgroundCanvas";
 
 const state = vi.hoisted(() => ({
   enabled: true,
+  reduced: false,
   windowVisible: true,
   awake: false,
   listeners: new Set<() => void>(),
@@ -14,7 +15,8 @@ const state = vi.hoisted(() => ({
   create: vi.fn(),
 }));
 vi.mock("../model/decorativeMotion", () => ({
-  decorativeMotionEnabled: () => state.enabled,
+  backgroundPlaybackEnabled: () => state.enabled,
+  prefersReducedMotion: () => state.reduced,
   backgroundMotionVisible: () => state.windowVisible,
   subscribeDecorativeMotion: (fn: () => void) => {
     state.listeners.add(fn);
@@ -144,6 +146,31 @@ it("stops immediately through the central gate without repainting, and cleans su
   act(() => root.unmount());
   expect(state.listeners.size).toBe(0);
   expect(state.dispose).toHaveBeenCalledOnce();
+});
+
+it.each([
+  [false, 1],
+  [true, 0],
+])("plays an unapplied design with saved motion off (reduced motion: %s)", (reduced, frames) => {
+  state.enabled = false;
+  state.reduced = reduced;
+  try {
+    act(() =>
+      root.render(
+        createElement(LiveBackgroundCanvas, {
+          effect: "latent-face",
+          intensity: 0.4,
+          demoSpeech: true,
+          draft: true,
+        }),
+      ),
+    );
+    intersect(true);
+    expect(raf).toHaveBeenCalledTimes(frames);
+  } finally {
+    state.enabled = true;
+    state.reduced = false;
+  }
 });
 
 it("caps painting at 30 fps even on a faster display", () => {

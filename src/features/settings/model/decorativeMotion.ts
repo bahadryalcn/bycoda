@@ -134,7 +134,18 @@ export function decorativeMotionEnabled(): boolean {
 /** Audio feedback paints at a capped frame rate, so the display's automatic
  * high-refresh fallback does not disable it. Explicit and accessibility choices still win. */
 export function audioFeedbackMotionEnabled(): boolean {
-  return exposedState().audio;
+  return exposedState().capped;
+}
+
+/** The owner's own choice, without the automatic high-refresh fallback. */
+export function loadMotionChoice(): boolean {
+  return unsaved ?? readFlag(DECORATIVE_MOTION_KEY) ?? DECORATIVE_MOTION_DEFAULT;
+}
+
+/** A background the owner chose paints at a capped rate too, so the same rule as audio applies:
+ * a 120 Hz display alone never freezes it. Explicit and accessibility choices still win. */
+export function backgroundPlaybackEnabled(): boolean {
+  return exposedState().capped;
 }
 
 /** A visible window can keep animating while input goes to another app. */
@@ -176,7 +187,7 @@ function exposedState() {
     pauseUnfocused,
     backgrounds: visible && !(pauseUnfocused && getWindowState()?.focused === false),
     decorative: preference && !reduced && visible,
-    audio: (saved ?? DECORATIVE_MOTION_DEFAULT) && !reduced && visible,
+    capped: (saved ?? DECORATIVE_MOTION_DEFAULT) && !reduced && visible,
   };
 }
 
@@ -305,7 +316,16 @@ export function useDecorativeMotionEnabled(): boolean {
 export function useAudioFeedbackMotionEnabled(): boolean {
   return useSyncExternalStore(
     subscribeDecorativeMotion,
-    () => published?.audio ?? audioFeedbackMotionEnabled(),
+    () => published?.capped ?? audioFeedbackMotionEnabled(),
+    () => false,
+  );
+}
+
+/** Only for backgrounds the owner chose; see `backgroundPlaybackEnabled`. */
+export function useBackgroundPlaybackEnabled(): boolean {
+  return useSyncExternalStore(
+    subscribeDecorativeMotion,
+    () => published?.capped ?? backgroundPlaybackEnabled(),
     () => false,
   );
 }

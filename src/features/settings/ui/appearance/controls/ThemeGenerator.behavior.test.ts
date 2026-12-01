@@ -3,29 +3,23 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({
-  image: vi.fn(),
-  themes: vi.fn(),
-  apply: vi.fn(),
-  add: vi.fn(),
-  cancel: vi.fn(),
-}));
+const mocks = vi.hoisted(() => ({ start: vi.fn(), apply: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
+  isTauri: () => false,
   convertFileSrc: (path: string) => path,
 }));
-vi.mock("./themeSuggestionRequest", () => ({
-  requestBackgroundImage: mocks.image,
-  requestThemeSuggestions: mocks.themes,
-  createAppearanceGeneration: () => ({ cancel: mocks.cancel }),
-  themeSuggestionFailureDetail: (error: unknown) => (error instanceof Error ? error.message : ""),
+// Cancel, retry, recovery and delivery are tested in runtime/appearanceJobs.test.ts.
+vi.mock("../../../runtime/appearanceJobs", async (original) => ({
+  ...(await original<typeof import("../../../runtime/appearanceJobs")>()),
+  startAppearanceJob: mocks.start,
 }));
 vi.mock("./applyThemeSuggestion", () => ({
   applyThemeSuggestion: mocks.apply,
   applyDrawnImageTuning: vi.fn(),
 }));
 vi.mock("../../../model/backgroundLibrary", () => ({
-  addBackgroundLibraryImage: mocks.add,
+  addBackgroundLibraryImage: vi.fn(),
   libraryImageSrc: (image: { path: string }) => image.path,
   loadCurrentLibraryImageId: () => null,
   subscribeBackgroundLibrary: () => () => {},
@@ -33,8 +27,6 @@ vi.mock("../../../model/backgroundLibrary", () => ({
 vi.mock("./useThemeGeneratorModel", () => ({
   useThemeGeneratorModel: () => [{ harness: "codex", model: "test" }, vi.fn()],
 }));
-vi.mock("../../../../../integrations/harness", () => ({ canRunHarnessTextPrompt: () => true }));
-vi.mock("./SaveLookButton", () => ({ SaveLookButton: () => null }));
 vi.mock("../../../../../shared/ui/ImageLightbox", () => ({
   ImageLightbox: ({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) =>
     createElement(
@@ -43,13 +35,12 @@ vi.mock("../../../../../shared/ui/ImageLightbox", () => ({
       createElement("button", { onClick: onClose }, "Close preview"),
     ),
 }));
-vi.mock("./ImageProviderButton", () => ({
-  ImageProviderButton: ({ onChange }: { onChange: (value: string) => void }) =>
-    createElement("button", { onClick: () => onChange("none") }, "None"),
-}));
 const { ThemeGenerator } = await import("./ThemeGenerator");
 const { resetGeneratorSession, writeGeneratorValue, generatorSession } =
   await import("./themeGeneratorSession");
+const { readAppearanceJobs } = await import("../../../runtime/appearanceJobs");
+const { placeJobContent, replaceSuggestions } =
+  await import("../../../runtime/deliverAppearanceJob");
 const suggestions = [
   { name: "Ocean", hue: 180, saturation: 50, accent: "#336699" },
   { name: "Forest", hue: 120, saturation: 40, accent: "#228844" },
@@ -75,30 +66,39 @@ function draw(look: string) {
   if (!found) throw new Error(`Missing Generate image for ${look}: ${host.textContent}`);
   found.click();
 }
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<T>((yes, no) => {
-    resolve = yes;
-    reject = no;
+const image = (path: string) => ({
+  id: path,
+  path,
+  createdMs: 1,
+  bytes: 1,
+  source: "generated" as const,
+  prompt: null,
+});
+/** What the job store does when the Host finishes the newest drawing. */
+const finishDrawing = (path: string) =>
+  act(async () => {
+    const jobs = readAppearanceJobs();
+    const done = { ...jobs[0], phase: "done" as const, image: image(path) };
+    writeGeneratorValue("generationJobs", [done, ...jobs.slice(1)], []);
+    placeJobContent(done, { image: done.image }, readAppearanceJobs());
   });
-  return { promise, resolve, reject };
-}
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.clearAllMocks();
   resetGeneratorSession();
   writeGeneratorValue("suggestions", suggestions, []);
   writeGeneratorValue("withImage", true, false);
-  writeGeneratorValue("prompt", "ocean", "");
-  mocks.add.mockResolvedValue({
-    id: "image",
-    path: "/image.png",
-    source: "generated",
-    createdMs: 1,
-    bytes: 1,
-    prompt: null,
-  });
+  mocks.start.mockImplementation(
+    (request: { kind: string; name: string; prompt: string }, placement: object) =>
+      writeGeneratorValue<unknown[]>(
+        "generationJobs",
+        (jobs) => [
+          { ...request, ...placement, jobId: request.name, phase: "running", confirmed: true },
+          ...jobs,
+        ],
+        [],
+      ),
+  );
   chooseBackground.mockResolvedValue(true);
   clearBackground.mockResolvedValue(undefined);
   chatBackgroundPath = null;
@@ -131,24 +131,19 @@ it("choosing a look applies it without drawing an image", async () => {
     button("Apply Forest").click();
   });
   expect(mocks.apply).toHaveBeenCalledTimes(2);
-  expect(mocks.image).not.toHaveBeenCalled();
+  expect(mocks.start).not.toHaveBeenCalled();
   expect(clearBackground).not.toHaveBeenCalled();
 });
 it("draws once and waits for explicit use after preview", async () => {
-  const pending = deferred<string>();
-  mocks.image.mockReturnValue(pending.promise);
   await act(async () => {
     button("Apply Ocean").click();
     draw("Ocean");
     draw("Ocean");
   });
   expect(mocks.apply).toHaveBeenCalledOnce();
-  expect(mocks.image).toHaveBeenCalledOnce();
+  expect(mocks.start).toHaveBeenCalledOnce();
   expect(clearBackground).not.toHaveBeenCalled();
-  await act(async () => {
-    pending.resolve("/source.png");
-    await pending.promise;
-  });
+  await finishDrawing("/image.png");
   expect(chooseBackground).not.toHaveBeenCalled();
   await act(async () => button("Preview Ocean").click());
   const preview = host.querySelector("[data-image-preview]");
@@ -159,43 +154,33 @@ it("draws once and waits for explicit use after preview", async () => {
   expect(chooseBackground).not.toHaveBeenCalled();
   await act(async () => button("Use image").click());
   expect(chooseBackground).toHaveBeenCalledOnce();
-  expect(mocks.image).toHaveBeenCalledOnce();
+  expect(mocks.start).toHaveBeenCalledOnce();
 });
 
 it("keeps the first preview and installed background while drawing a replacement", async () => {
-  const replacement = deferred<string>();
   chatBackgroundPath = "/installed.png";
   await render();
-  mocks.image.mockResolvedValueOnce("/first.png").mockReturnValueOnce(replacement.promise);
   await act(async () => button("Apply Ocean").click());
   await act(async () => draw("Ocean"));
+  await finishDrawing("/first.png");
   await act(async () => button("Change image").click());
+  expect(mocks.start).toHaveBeenCalledTimes(2);
+  const previewed = () =>
+    host.querySelector("[data-image-preview]")?.getAttribute("data-image-preview");
   await act(async () => button("Preview Ocean").click());
-  expect(host.querySelector("[data-image-preview]")?.getAttribute("data-image-preview")).toBe(
-    "/image.png",
-  );
+  expect(previewed()).toBe("/first.png");
   await act(async () => button("Close preview").click());
+  await finishDrawing("/replacement.png");
+  await act(async () => button("Preview Ocean").click());
+  expect(previewed()).toBe("/replacement.png");
   expect(chooseBackground).not.toHaveBeenCalled();
   expect(clearBackground).not.toHaveBeenCalled();
-  mocks.add.mockResolvedValueOnce({ id: "replacement", path: "/replacement.png" });
-  await act(async () => replacement.resolve("/source.png"));
-  await act(async () => button("Preview Ocean").click());
-  expect(host.querySelector("[data-image-preview]")?.getAttribute("data-image-preview")).toBe(
-    "/replacement.png",
-  );
-  expect(chooseBackground).not.toHaveBeenCalled();
 });
 it("does not apply a drawing after the owner moved to another look", async () => {
-  const pending = deferred<string>();
-  mocks.image.mockReturnValueOnce(pending.promise);
   await act(async () => draw("Ocean"));
-  await act(async () => {
-    button("Apply Forest").click();
-    pending.resolve("/source.png");
-    await pending.promise;
-  });
+  await act(async () => button("Apply Forest").click());
+  await finishDrawing("/image.png");
   expect(chooseBackground).not.toHaveBeenCalled();
-  expect(mocks.image).toHaveBeenCalledOnce();
 });
 it("removes the previous look's image when the new look has none", async () => {
   await act(async () => writeGeneratorValue("withImage", false, false));
@@ -204,84 +189,15 @@ it("removes the previous look's image when the new look has none", async () => {
   await act(async () => button("Apply Ocean").click());
   expect(mocks.apply).toHaveBeenCalledOnce();
   expect(clearBackground).toHaveBeenCalledOnce();
-  expect(mocks.image).not.toHaveBeenCalled();
+  expect(mocks.start).not.toHaveBeenCalled();
 });
-it("retains previous suggestions when refresh fails", async () => {
-  mocks.themes.mockRejectedValue(new Error("offline"));
-  await act(async () => button("Generate themes").click());
-  expect(host.textContent).toContain("Ocean");
-  expect(host.textContent).toContain("offline");
-});
-it("tracks an earlier drawing after new suggestions arrive and cancels it independently", async () => {
-  const ocean = deferred<string>();
-  const forest = deferred<string>();
-  mocks.image.mockReturnValueOnce(ocean.promise).mockReturnValueOnce(forest.promise);
-  mocks.themes.mockResolvedValue([{ ...suggestions[0], name: "Dawn" }]);
-  mocks.cancel.mockResolvedValue(true);
+it("never puts a drawing for an older list on a new card", async () => {
   await act(async () => draw("Ocean"));
-  await act(async () => button("Generate themes").click());
+  await act(async () => replaceSuggestions([{ ...suggestions[0], name: "Dawn" }], "dawn"));
+  await finishDrawing("/ocean.png");
   expect(button("Apply Dawn")).toBeTruthy();
-  expect(button("Cancel Ocean")).toBeTruthy();
-  await act(async () => draw("Dawn"));
-  await act(async () => button("Cancel Ocean").click());
-  expect(host.textContent).toContain("Cancelled");
-  expect(button("Cancel Dawn")).toBeTruthy();
-  await act(async () => {
-    ocean.resolve("/cancelled.png");
-    forest.resolve("/dawn.png");
-  });
-  expect(mocks.add).toHaveBeenCalledExactlyOnceWith("/dawn.png", expect.anything());
+  expect(host.textContent).not.toContain("Use image");
   expect(chooseBackground).not.toHaveBeenCalled();
-});
-it("keeps a drawing visible when cancellation is unconfirmed", async () => {
-  const pending = deferred<string>();
-  mocks.image.mockReturnValueOnce(pending.promise);
-  mocks.cancel.mockResolvedValueOnce(false);
-  await act(async () => draw("Ocean"));
-  await act(async () => button("Cancel Ocean").click());
-  expect(host.textContent).toContain("Cancellation could not be confirmed.");
-  expect(button("Cancel Ocean")).toBeTruthy();
-  await act(async () => pending.resolve("/ocean.png"));
-  expect(chooseBackground).not.toHaveBeenCalled();
-  expect(host.textContent).toContain("Ready");
-});
-
-it("previews a finished earlier drawing without applying it to the new theme", async () => {
-  const pending = deferred<string>();
-  mocks.image.mockReturnValueOnce(pending.promise);
-  mocks.themes.mockResolvedValue([{ ...suggestions[0], name: "Dawn" }]);
-  await act(async () => draw("Ocean"));
-  await act(async () => button("Generate themes").click());
-  await act(async () => pending.resolve("/ocean.png"));
-  expect(mocks.add).toHaveBeenCalledExactlyOnceWith("/ocean.png", expect.anything());
-  expect(chooseBackground).not.toHaveBeenCalled();
-  await act(async () => button("Preview Ocean").click());
-  expect(host.querySelector("[data-image-preview]")?.getAttribute("aria-label")).toBe("Ocean");
-});
-
-it("keeps earlier drawings visible after closing and reopening the generator", async () => {
-  const pending = deferred<string>();
-  mocks.image.mockReturnValueOnce(pending.promise);
-  await act(async () => draw("Ocean"));
-  await act(async () => root.render(null));
-  await render();
-  expect(button("Cancel Ocean")).toBeTruthy();
-  await act(async () => pending.resolve("/ocean.png"));
-  expect(button("Preview Ocean")).toBeTruthy();
-});
-it("shows the chosen look's image failure and permits retry", async () => {
-  const pending = deferred<string>();
-  mocks.image.mockReturnValueOnce(pending.promise).mockReturnValueOnce(new Promise(() => {}));
-  await act(async () => draw("Ocean"));
-  await act(async () => {
-    pending.reject(new Error("provider unavailable"));
-    try {
-      await pending.promise;
-    } catch {}
-  });
-  expect(host.textContent).toContain("provider unavailable");
-  await act(async () => button("Retry").click());
-  expect(mocks.image).toHaveBeenCalledTimes(2);
 });
 
 it("revokes an explicit image use while its copy is pending", async () => {
@@ -313,7 +229,7 @@ it("revokes an explicit image use while its copy is pending", async () => {
     ),
   );
   await act(async () => button("Apply Ocean").click());
-  expect(mocks.image).not.toHaveBeenCalled();
+  expect(mocks.start).not.toHaveBeenCalled();
   await act(async () => button("Use image").click());
   expect(typeof chooseBackground.mock.calls.at(-1)?.[1]?.isCurrent).toBe("function");
   generatorSession.invalidateImageIntent();

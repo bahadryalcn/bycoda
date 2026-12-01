@@ -10,6 +10,7 @@ import {
   unwatchChild,
   watchChild,
 } from "../../src/integrations/harness/core/child";
+import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import {
   ImageGenerationError,
   validateGeneratedImage,
@@ -40,6 +41,7 @@ export function codexImages(
     work: (
       rpc: JsonRpcClient,
       on: (handler: (method: string, p: any) => void) => void,
+      onExit: (handler: () => void) => void,
     ) => Promise<T>,
   ): Promise<T> {
     const id = `social-image-${randomUUID()}`;
@@ -48,6 +50,8 @@ export function codexImages(
       void method;
       void p;
     };
+    let exited = false;
+    let exitHandler = () => {};
     const rpc = new JsonRpcClient(
       imageProcess,
       {
@@ -67,7 +71,11 @@ export function codexImages(
     watchChild(
       imageProcess,
       (line) => rpc.pushLine(line),
-      () => rpc.close(new Error("ImageGen process exited.")),
+      () => {
+        exited = true;
+        rpc.close(new Error("ImageGen process exited."));
+        exitHandler();
+      },
     );
     try {
       await checkAuthority();
@@ -93,9 +101,16 @@ export function codexImages(
       });
       await checkAuthority();
       await rpc.notify("initialized");
-      return await work(rpc, (h) => {
-        handler = h;
-      });
+      return await work(
+        rpc,
+        (h) => {
+          handler = h;
+        },
+        (h) => {
+          exitHandler = h;
+          if (exited) h();
+        },
+      );
     } finally {
       rpc.close();
       unwatchChild(imageProcess);
@@ -153,7 +168,7 @@ export function codexImages(
           "unavailable",
           "This Codex runtime only exposes its native default image model.",
         );
-      return connect(async (rpc, on) => {
+      return connect(async (rpc, on, onExit) => {
         input.signal.throwIfAborted();
         let outputPath: string | undefined,
           inlineImage: string | undefined,
@@ -165,6 +180,15 @@ export function codexImages(
         });
         // An abort can arrive during thread setup, before the turn is awaited.
         void completed.catch(() => undefined);
+        // Once the turn has started, no pending request notices that the process is gone.
+        onExit(() =>
+          rejectTurn(
+            new ImageGenerationError(
+              "uncertain",
+              "Codex stopped before it returned an image. Review before retry.",
+            ),
+          ),
+        );
         on((method, p) => {
           if (
             method === "item/completed" &&
@@ -181,11 +205,17 @@ export function codexImages(
             if (result && !isAbsolute(result)) inlineImage = result;
           }
           if (method === "turn/completed") {
-            if (p.turn?.status === "failed")
+            if (p.turn?.status === "failed") {
+              const reason = p.turn.error?.message;
               rejectTurn(
-                new ImageGenerationError("refused", "ImageGen failed or refused the image."),
+                new ImageGenerationError(
+                  "refused",
+                  typeof reason === "string" && reason.trim()
+                    ? `ImageGen failed or refused the image. ${truncateGraphemes(reason.replace(/\s+/g, " ").trim(), 300)}`
+                    : "ImageGen failed or refused the image.",
+                ),
               );
-            else finish();
+            } else finish();
           }
         });
         const abort = () =>

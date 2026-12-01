@@ -6,160 +6,198 @@ import { Maximize2, X } from "../../../../../shared/ui/icons";
 import { Spinner } from "../../../../../shared/ui/Spinner";
 import { Text } from "../../../../../shared/ui/Text";
 import { OverflowTooltip } from "../../../../../shared/ui/Tooltip";
-import type { BackgroundLibraryImage } from "../../../model/backgroundLibrary";
 import {
-  dismissGenerationJob,
-  isActiveGeneration,
-  type ThemeGenerationJob,
-} from "./themeGenerationJobs";
+  cancelAppearanceJob,
+  dismissAppearanceJob,
+  isActiveJob,
+  retryAppearanceJob,
+  type AppearanceJobView,
+} from "../../../runtime/appearanceJobs";
 
-function status(job: ThemeGenerationJob) {
-  switch (job.status) {
-    case "running":
-      return job.kind === "image" ? t("Drawing a background image…") : t("Generating…");
-    case "saving":
-      return t("Saving…");
+export function generationRunningLabel(job: AppearanceJobView) {
+  if (job.phase === "cancelling") return t("Cancelling…");
+  if (job.phase === "saving") return t("Saving…");
+  switch (job.kind) {
+    case "themes":
+      return t("Generating themes…");
+    case "image":
+      return t("Drawing a background image…");
+    case "scene":
+      return t("Creating a live scene…");
+    case "motion":
+      return t("Creating a motion preset…");
+  }
+}
+
+export function generationFailedLabel(job: AppearanceJobView) {
+  switch (job.kind) {
+    case "themes":
+      return t("Theme generation failed.");
+    case "image":
+      return t("Background image generation failed.");
+    case "scene":
+      return t("Live scene generation failed.");
+    case "motion":
+      return t("Motion preset generation failed.");
+  }
+}
+
+function status(job: AppearanceJobView) {
+  switch (job.phase) {
     case "cancelled":
       return t("Cancelled");
     case "done":
       return t("Ready");
     case "failed":
-      return job.kind === "image"
-        ? t("Background image generation failed.")
-        : t("Theme generation failed.");
+      return generationFailedLabel(job);
+    default:
+      return generationRunningLabel(job);
   }
 }
 
+function kindLabel(job: AppearanceJobView) {
+  switch (job.kind) {
+    case "themes":
+      return t("Theme");
+    case "image":
+      return job.imageProvider === "gemini" ? "Gemini" : "Codex";
+    case "scene":
+      return t("Live scene");
+    case "motion":
+      return t("Motion preset");
+  }
+}
+
+/** The studio's one status area: every generation with its state, reason and actions. */
 export function ThemeGenerationActivity({
   jobs,
-  currentImageIds,
-  onPreview,
+  onOpen,
+  onReuse,
 }: {
-  jobs: ThemeGenerationJob[];
-  currentImageIds: ReadonlySet<string>;
-  onPreview: (
-    image: BackgroundLibraryImage,
-    job: { name: string; batch: number; index: number },
-  ) => void;
+  jobs: readonly AppearanceJobView[];
+  /** Shows a finished job's result. */
+  onOpen: (job: AppearanceJobView) => void;
+  /** Fills the description again when a failed job's other settings were lost. */
+  onReuse: (job: AppearanceJobView) => void;
 }) {
   const [showRecent, setShowRecent] = useState(false);
   if (!jobs.length) return null;
-  const active = jobs.filter(isActiveGeneration);
-  const recent = jobs.filter((job) => !isActiveGeneration(job));
+  const active = jobs.filter(isActiveJob);
+  const recent = jobs.filter((job) => !isActiveJob(job));
   const visible = [...active, ...(showRecent ? recent : recent.slice(0, 1))];
   return (
     <div className="theme-generation-activity" role="group" aria-label={t("Generation")}>
       {visible.map((job) => {
-        const detail = job.status === "failed" ? job.detail : undefined;
+        const detail = job.phase === "failed" ? job.detail : undefined;
         const signedOut =
           detail && /authenticat|log ?in|credential|expired|unauthori/i.test(detail);
-        const image =
-          job.status === "done" && job.image && !currentImageIds.has(job.image.id)
-            ? job.image
-            : undefined;
+        // A second job of this kind has to wait, but reading a finished result again never does.
+        const retryBlocked =
+          !job.hostDone &&
+          !job.look &&
+          active.some((entry) => entry.kind === job.kind && !entry.look);
         return (
-          <div className="theme-generation-entry" key={job.id}>
+          <div className="theme-generation-entry" key={job.jobId}>
             <div className="theme-generation-row">
               <div className="theme-generation-name">
                 <OverflowTooltip label={job.name}>
                   <Text truncate>{job.name}</Text>
                 </OverflowTooltip>
                 <Text size="caption" tone="secondary">
-                  {job.kind === "themes"
-                    ? t("Theme")
-                    : job.provider === "codex"
-                      ? "Codex"
-                      : "Gemini"}
+                  {kindLabel(job)}
                 </Text>
               </div>
               {/* While cancelling, the Cancel action itself says so beside its spinner. */}
-              {job.status === "cancelling" ? null : (
+              {job.phase === "cancelling" ? null : (
                 <InlineMessage
                   tone={
-                    job.status === "failed"
-                      ? "danger"
-                      : job.status === "done"
-                        ? "success"
-                        : "neutral"
+                    job.phase === "failed" ? "danger" : job.phase === "done" ? "success" : "neutral"
                   }
                   icon={
-                    isActiveGeneration(job) ? (
+                    isActiveJob(job) ? (
                       <Spinner size="xs" />
-                    ) : job.status === "cancelled" ? null : undefined
+                    ) : job.phase === "cancelled" ? null : undefined
                   }
                 >
                   {status(job)}
                 </InlineMessage>
               )}
               <div className="theme-generation-actions">
-                {job.status === "running" || job.status === "cancelling" ? (
+                {job.phase === "running" || job.phase === "cancelling" ? (
                   <Button
                     size="sm"
                     variant="ghost"
                     aria-label={`${t("Cancel")} ${job.name}`}
-                    loading={job.status === "cancelling"}
+                    loading={job.phase === "cancelling"}
                     loadingLabel={t("Cancelling…")}
-                    onClick={job.status === "running" ? job.cancel : undefined}
+                    onClick={() => void cancelAppearanceJob(job.jobId).catch(console.error)}
                   >
                     {t("Cancel")}
                   </Button>
                 ) : null}
-                {job.status === "failed" ? (
+                {job.phase === "failed" ? (
                   <Button
                     size="sm"
                     variant="ghost"
-                    disabled={
-                      job.kind === "themes" && active.some((entry) => entry.kind === "themes")
-                    }
-                    disabledReason={t("Wait for the current theme generation to finish.")}
-                    onClick={job.retry}
+                    disabled={retryBlocked}
+                    disabledReason={t("Wait for the current action to finish.")}
+                    onClick={() => {
+                      if (!retryAppearanceJob(job)) onReuse(job);
+                    }}
                   >
                     {t("Retry")}
                   </Button>
                 ) : null}
-                {image && job.kind === "image" ? (
+                {job.phase === "done" && job.image ? (
                   <Button
                     iconOnly
                     size="sm"
                     variant="ghost"
                     label={t("Preview {p0}", { p0: job.name })}
-                    onClick={() => onPreview(image, job)}
+                    onClick={() => onOpen(job)}
                   >
                     <Maximize2 />
                   </Button>
+                ) : job.phase === "done" ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={`${t("Open")} ${job.name}`}
+                    onClick={() => onOpen(job)}
+                  >
+                    {t("Open")}
+                  </Button>
                 ) : null}
-                {!isActiveGeneration(job) ? (
+                {!isActiveJob(job) ? (
                   <Button
                     iconOnly
                     size="sm"
                     variant="ghost"
                     label={`${t("Dismiss")} ${job.name}`}
-                    onClick={() => dismissGenerationJob(job.id)}
+                    onClick={() => void dismissAppearanceJob(job.jobId).catch(console.error)}
                   >
                     <X />
                   </Button>
                 ) : null}
               </div>
             </div>
-            {detail || signedOut ? (
+            {detail ? (
               <InlineMessage tone="neutral" icon={null} live="off">
                 {detail}
                 {signedOut
                   ? ` ${
-                      job.kind === "themes"
-                        ? t(
+                      job.kind === "image"
+                        ? t("Check the selected image provider and sign in again.")
+                        : t(
                             "Pick a signed-in account in the model picker, or sign in to the provider again.",
                           )
-                        : t("Check the selected image provider and sign in again.")
                     }`
                   : null}
               </InlineMessage>
             ) : null}
-            {job.status === "running" && job.cancelError !== undefined ? (
+            {job.phase === "running" && job.cancelFailed ? (
               <InlineMessage tone="warning">
-                {[t("Cancellation could not be confirmed."), job.cancelError]
-                  .filter(Boolean)
-                  .join(" ")}
+                {[t("Cancellation could not be confirmed."), job.detail].filter(Boolean).join(" ")}
               </InlineMessage>
             ) : null}
           </div>

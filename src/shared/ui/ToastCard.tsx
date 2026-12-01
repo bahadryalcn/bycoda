@@ -164,6 +164,12 @@ export type ToastContentProps = {
   children?: ReactNode;
   /** One secondary action (Undo, Retry, Open), at the end of the row. */
   action?: ToastAction;
+  /**
+   * A click anywhere on the card also runs `action` (Open). Controls inside the card and text
+   * selection keep their own behavior. The action button stays the keyboard and screen reader way
+   * in, so never use this for an action that changes or deletes anything.
+   */
+  actionOnCardClick?: boolean;
   /** Additional structured actions under the message, such as "Update all" or Yes / Later / No. */
   actions?: NoticeAction[];
   /**
@@ -242,6 +248,7 @@ export function ToastCard({
   count,
   children,
   action,
+  actionOnCardClick = false,
   actions,
   detail,
   extra,
@@ -333,6 +340,7 @@ export function ToastCard({
     ) : detailTrigger ? null : (
       actionRow("header")
     );
+  const cardAction = actionOnCardClick && !action?.pending && !action?.disabled ? action : null;
   const hasBody = Boolean(children || progress || (hasActions && actionsPlacement === "header"));
   // The card is the announced region and the hover/focus timer surface in one element.
   return (
@@ -372,8 +380,24 @@ export function ToastCard({
         ) : null
       }
       aria-label={ariaLabel}
+      onClick={
+        cardAction
+          ? (event) => {
+              const target = event.target;
+              // React also bubbles clicks from a popup the card opened, such as Details.
+              if (!(target instanceof Element) || !event.currentTarget.contains(target)) return;
+              if (target.closest("button, a") || window.getSelection()?.toString()) return;
+              cardAction.onClick();
+            }
+          : undefined
+      }
       style={style}
-      className={[stack ? null : position, stack ? null : WIDTH[width], className]
+      className={[
+        stack ? null : position,
+        stack ? null : WIDTH[width],
+        cardAction ? "cursor-pointer" : null,
+        className,
+      ]
         .filter(Boolean)
         .join(" ")}
     >

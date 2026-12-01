@@ -19,6 +19,7 @@ import { initAppearancePreferences } from "../../../src/features/settings/model/
 import { initWorkspaceBackground } from "../../../src/features/settings/model/workspaceBackground";
 import { installInputModality } from "../../../src/shared/ui/inputModality";
 import { createRoot } from "react-dom/client";
+import { AppearanceStudioHost } from "../../../src/features/settings/public/DesignStudio";
 import { ModelOrderLimits } from "../../../src/features/model-routing/ui/order/ModelOrderLimits";
 import { workSettingsFixture } from "./settings-work-fixture";
 import { orderDraft } from "../../../src/features/model-routing/model/modelRoutingDraft";
@@ -200,18 +201,97 @@ const consentFixture = new Map<
   }
 >();
 const imageReviewFixture = new URLSearchParams(location.search).has("appearanceImageReview");
+/** `appearanceJob=running|done|failed` starts with one job that outlived a reload. */
+const seededJob = new URLSearchParams(location.search).get("appearanceJob");
 const generationFixture =
-  imageReviewFixture || new URLSearchParams(location.search).has("appearanceGeneration");
+  imageReviewFixture ||
+  !!seededJob ||
+  new URLSearchParams(location.search).has("appearanceGeneration");
 let generatedImageNumber = 0;
-const pendingDrawings = new Map<
-  string,
-  { resolve: (path: { path: string }) => void; reject: (error: Error) => void }
->();
+type FixtureJob = {
+  jobId: string;
+  kind: string;
+  name: string;
+  prompt: string;
+  imageProvider?: string;
+  status: string;
+  startedAt: number;
+  error?: string;
+};
+const appearanceJobs = new Map<string, FixtureJob>();
+const appearanceDrawings = new Map<string, string>();
+if (seededJob)
+  appearanceJobs.set("11111111-1111-4111-8111-111111111111", {
+    jobId: "11111111-1111-4111-8111-111111111111",
+    kind: "image",
+    name: "Pine forest at dawn",
+    prompt: "Pine forest at dawn",
+    imageProvider: "codex",
+    status: seededJob,
+    startedAt: Date.now(),
+    ...(seededJob === "failed"
+      ? { error: "Codex stopped before it returned an image. Review before retry." }
+      : {}),
+  });
+/** The Host's job store, in memory: a start answers at once and the work finishes later. */
+function appearanceJobRequest(
+  method: string,
+  params: { jobId: string; kind: string; name: string; prompt: string; imageProvider?: string },
+) {
+  const job = appearanceJobs.get(params.jobId);
+  switch (method) {
+    case "appearance.jobs.start": {
+      if (job) return job;
+      const { jobId, kind, name, prompt, imageProvider } = params;
+      const started: FixtureJob = {
+        jobId,
+        kind,
+        name,
+        prompt,
+        ...(kind === "image" ? { imageProvider: imageProvider ?? "codex" } : {}),
+        status: kind === "themes" || imageReviewFixture ? "done" : "running",
+        startedAt: Date.now(),
+      };
+      appearanceJobs.set(jobId, started);
+      return started;
+    }
+    case "appearance.jobs.list":
+      return { jobs: [...appearanceJobs.values()].reverse() };
+    case "appearance.jobs.result": {
+      if (job?.kind === "themes")
+        return {
+          suggestions: [
+            {
+              name: "Alpine",
+              hue: 210,
+              saturation: 24,
+              accent: "#528fea",
+              imagePrompt: "Mountain silhouettes",
+            },
+            { name: "Haze", hue: 270, saturation: 18, accent: "#aa80d9" },
+          ],
+        };
+      // Reading a result again returns the same drawing.
+      if (!appearanceDrawings.has(params.jobId))
+        appearanceDrawings.set(params.jobId, `/fixture/image-${++generatedImageNumber}.png`);
+      return {
+        design: { kind: "image", name: "Background", path: appearanceDrawings.get(params.jobId) },
+      };
+    }
+    case "appearance.jobs.cancel":
+      if (job?.status === "running") appearanceJobs.set(job.jobId, { ...job, status: "cancelled" });
+      return { status: appearanceJobs.get(params.jobId)?.status ?? null };
+    case "appearance.jobs.dismiss":
+      appearanceJobs.delete(params.jobId);
+      return { dismissed: true };
+    default:
+      throw new Error(`Unexpected ${method}`);
+  }
+}
 if (generationFixture) {
   window.addEventListener("fixture-complete-appearance-drawings", () => {
-    for (const drawing of pendingDrawings.values())
-      drawing.resolve({ path: `/fixture/image-${++generatedImageNumber}.png` });
-    pendingDrawings.clear();
+    for (const [id, job] of appearanceJobs)
+      if (job.status === "running") appearanceJobs.set(id, { ...job, status: "done" });
   });
 }
 const signedInAccount = new URLSearchParams(location.search).get("account") === "signedIn";
@@ -431,7 +511,7 @@ mockIPC(
         source: "generated",
         prompt: args.prompt,
       };
-    if (imageReviewFixture && command === "save_chat_background") return args.sourcePath;
+    if (generationFixture && command === "save_chat_background") return args.sourcePath;
     if (generationFixture && command === "remote_machines")
       return [
         {
@@ -445,35 +525,12 @@ mockIPC(
     if (
       generationFixture &&
       command === "remote_request" &&
-      String(args.method).startsWith("appearance.")
-    ) {
-      const { generationId } = args.params as { generationId: string };
-      if (args.method === "appearance.themeSuggestions")
-        return {
-          suggestions: [
-            {
-              name: "Alpine",
-              hue: 210,
-              saturation: 24,
-              accent: "#528fea",
-              imagePrompt: "Mountain silhouettes",
-            },
-            { name: "Haze", hue: 270, saturation: 18, accent: "#aa80d9" },
-          ],
-        };
-      if (args.method === "appearance.backgroundImage" && imageReviewFixture)
-        return { path: `/fixture/image-${++generatedImageNumber}.png` };
-      if (args.method === "appearance.backgroundImage")
-        return new Promise<{ path: string }>((resolve, reject) =>
-          pendingDrawings.set(generationId, { resolve, reject }),
-        );
-      if (args.method === "appearance.cancelGeneration") {
-        const cancel = pendingDrawings.get(generationId);
-        pendingDrawings.delete(generationId);
-        cancel?.reject(new Error("Cancelled"));
-        return { cancelled: Boolean(cancel) };
-      }
-    }
+      String(args.method).startsWith("appearance.jobs.")
+    )
+      return appearanceJobRequest(
+        String(args.method),
+        args.params as Parameters<typeof appearanceJobRequest>[1],
+      );
     if (command === "assistant_consent_get")
       return structuredClone(consentFixture.get(String(args.environmentId)) ?? null);
     if (command === "assistant_consent_set") {
@@ -1562,6 +1619,7 @@ void Promise.all([
       )}
       {/* The app mounts this globally (WorkspaceNotices); Settings rows open it. */}
       <FeedbackDialog />
+      <AppearanceStudioHost />
     </QueryClientProvider>,
   ),
 );

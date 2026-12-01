@@ -151,6 +151,7 @@ for (const theme of ["light", "dark"])
       await page.getByRole("button", { name: "Generate with AI", exact: true }).click();
       const generator = page.getByRole("dialog", { name: "Generate with AI", exact: true });
       await expect(generator.getByRole("button", { name: /Composer 2\.5/ }).first()).toBeVisible();
+      await expect(generator.getByRole("radio", { name: "Theme", exact: true })).toBeChecked();
       await page.screenshot({ path: `${output}/generator-${theme}-${width}.png` });
       await generator.getByRole("button", { name: "Close", exact: true }).click();
       await expect(generator).toHaveCount(0);
@@ -162,7 +163,10 @@ for (const theme of ["light", "dark"])
         .first()
         .click();
       await page.getByRole("button", { name: "Create scene", exact: true }).click();
-      const studio = page.getByRole("dialog", { name: "Create a design" });
+      // One screen for every kind: never a second surface stacked on the first.
+      const studio = generator;
+      await expect(studio).toHaveCount(1);
+      await expect(studio.getByRole("radio", { name: "Live scene", exact: true })).toBeChecked();
       await expect(studio.getByLabel("Describe the result")).toBeVisible();
       await studio.getByRole("button", { name: "Try mountain lake", exact: true }).click();
       await expect(studio.locator("iframe")).toHaveCount(1);
@@ -193,12 +197,26 @@ for (const theme of ["light", "dark"])
       await page.getByRole("tab", { name: "Motion", exact: true }).click();
       await page.screenshot({ path: `${output}/motion-${theme}-${width}.png` });
       await page.getByRole("button", { name: "Create motion preset", exact: true }).click();
-      await expect(studio.getByLabel("Describe the result")).toHaveValue(/mountain lake/);
-      await expect(studio.getByText("Current", { exact: true })).toBeVisible();
+      await expect(studio.getByRole("radio", { name: "Motion preset", exact: true })).toBeChecked();
+      // Each kind keeps its own draft, so the scene is not shown as a motion preset.
+      await expect(studio.getByLabel("Design name", { exact: true })).toHaveCount(0);
       await studio.getByRole("button", { name: "Open", exact: true }).click();
       await expect(studio.getByLabel("Design name", { exact: true })).toHaveValue("My dusk lake");
+      await expect(studio.getByText("Current", { exact: true })).toBeVisible();
       await page.screenshot({ path: `${output}/studio-current-${theme}-${width}.png` });
       expect(await studio.evaluate((node) => node.scrollWidth <= node.clientWidth + 2)).toBe(true);
+      await studio.getByRole("button", { name: "Remove from app", exact: true }).click();
+      await page
+        .getByRole("dialog", { name: "Remove from app", exact: true })
+        .getByRole("button", { name: "Remove", exact: true })
+        .click();
+      await expect(studio.getByText("Current", { exact: true })).toHaveCount(0);
+      expect(
+        await page.evaluate(() => localStorage.getItem("bycoda.chatBackgroundPath")),
+      ).toBeNull();
+      // The saved design is still there and can be applied again.
+      await expect(studio.getByText("My dusk lake", { exact: true })).toBeVisible();
+      await page.screenshot({ path: `${output}/studio-removed-${theme}-${width}.png` });
       await page.keyboard.press("Escape");
       await page.goto(
         `/tests/browser/settings/settings.html?backgroundProbe&backgroundProject&theme=${theme}&lang=en`,
@@ -499,7 +517,8 @@ for (const theme of ["dark", "light"])
       await preview.getByRole("button", { name: "Change image" }).click();
       await expect(preview).toHaveCount(0);
       await page.getByRole("button", { name: "Recent activity", exact: true }).click();
-      await expect(page.getByRole("button", { name: "Preview Meadow" })).toHaveCount(2);
+      // Both drawings in the activity list, and the newest one on its card.
+      await expect(page.getByRole("button", { name: "Preview Meadow" })).toHaveCount(3);
       expect(await activeImage()).toBeNull();
       await page.screenshot({
         path: info.outputPath(`appearance-image-cards-${theme}-${width}.png`),
@@ -526,9 +545,9 @@ for (const theme of ["dark", "light"])
       const colorScheme = page.getByText("Color scheme", { exact: true });
       const schemeY = (await colorScheme.boundingBox())?.y;
       expect(schemeY).toBeDefined();
-      await expect(page.getByRole("textbox", { name: "Describe a theme" })).toHaveCount(0);
+      await expect(page.getByRole("textbox", { name: "Describe the result" })).toHaveCount(0);
       await launcher.click();
-      await expect(dialog.getByRole("textbox", { name: "Describe a theme" })).toBeFocused();
+      await expect(dialog.getByRole("textbox", { name: "Describe the result" })).toBeFocused();
       // Choosing a theme applies it without drawing; only "Generate image" starts a drawing.
       const themeCard = (name: string) =>
         dialog
@@ -536,7 +555,7 @@ for (const theme of ["dark", "light"])
           .filter({ has: page.getByRole("button", { name: `Apply ${name}` }) });
       await themeCard("Meadow").getByRole("button", { name: "Generate image" }).click();
       await page
-        .getByRole("textbox", { name: "Describe a theme" })
+        .getByRole("textbox", { name: "Describe the result" })
         .fill("Midnight blue with mountain silhouettes");
       const generate = page.getByRole("button", { name: "Generate themes", exact: true });
       await expect(generate).toBeEnabled();
@@ -564,7 +583,7 @@ for (const theme of ["dark", "light"])
         animations: "disabled",
       });
       await launcher.click();
-      await expect(dialog.getByRole("textbox", { name: "Describe a theme" })).toHaveValue(
+      await expect(dialog.getByRole("textbox", { name: "Describe the result" })).toHaveValue(
         "Midnight blue with mountain silhouettes",
       );
       await expect(activity.getByRole("button", { name: "Cancel Alpine" })).toBeVisible();
@@ -586,10 +605,52 @@ for (const theme of ["dark", "light"])
         path: info.outputPath(`appearance-ai-closed-${theme}-${width}.png`),
         animations: "disabled",
       });
-      await launcher.click();
-      await expect(dialog.getByRole("button", { name: "Preview Alpine" })).toBeVisible();
+      // The toast says the same as the button, and a click on the card opens the same screen.
+      const notice = page.locator('[data-toast-tone="success"]');
+      await expect(notice).toHaveCount(1);
+      await notice.getByText("Your design is ready", { exact: true }).click();
+      await expect(dialog.getByRole("button", { name: "Preview Alpine" }).first()).toBeVisible();
+      await expect(notice).toHaveCount(0);
     });
   }
+
+for (const theme of ["dark", "light"])
+  for (const width of [1280, 800])
+    for (const [state, tone] of [
+      ["running", "info"],
+      ["done", "success"],
+      ["failed", "danger"],
+    ]) {
+      test(`appearance job after a reload, ${state}: ${theme} ${width}`, async ({ page }, info) => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.goto(
+          `/tests/browser/settings/settings.html?section=appearance&theme=${theme}&lang=en&appearanceJob=${state}`,
+        );
+        const notice = page.locator(`[data-toast-tone="${tone}"]`);
+        await expect(notice).toHaveCount(1);
+        await page.screenshot({
+          path: info.outputPath(`appearance-job-toast-${state}-${theme}-${width}.png`),
+          animations: "disabled",
+        });
+        await notice.getByText("Pine forest at dawn", { exact: true }).click();
+        const studio = page.getByRole("dialog", { name: "Generate with AI", exact: true });
+        await expect(studio.getByRole("radio", { name: "Image", exact: true })).toBeChecked();
+        const activity = studio.getByRole("group", { name: "Generation", exact: true });
+        await expect(activity.getByText("Pine forest at dawn", { exact: true })).toBeVisible();
+        if (state === "done") {
+          await activity.getByRole("button", { name: "Open Pine forest at dawn" }).click();
+          await expect(studio.getByText("Unsaved draft", { exact: true })).toBeVisible();
+        }
+        expect(await studio.evaluate((node) => node.scrollWidth <= node.clientWidth + 2)).toBe(
+          true,
+        );
+        await page.screenshot({
+          path: info.outputPath(`appearance-studio-${state}-${theme}-${width}.png`),
+          animations: "disabled",
+        });
+      });
+    }
 
 /** Appearance is tabbed; every tab stays mounted but only the selected one is visible. */
 async function openAppearanceTab(page: Page, name: string) {

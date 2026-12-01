@@ -1,4 +1,33 @@
 /* Creation layout stays intrinsic; controls and type retain shared semantic roles. */
+.ai-studio,
+.ai-studio-composer,
+.design-studio-column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-inline-size: 0;
+}
+.ai-studio {
+  gap: 1rem;
+}
+.ai-studio-composer {
+  gap: 0.5rem;
+}
+.design-studio-column {
+  gap: 0.75rem;
+}
+.ai-studio-bar,
+.ai-studio-config,
+.design-studio-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-inline-size: 0;
+}
+.ai-studio-bar {
+  align-items: flex-end;
+  justify-content: space-between;
+}
 .design-studio-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));

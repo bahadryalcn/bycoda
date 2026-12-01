@@ -49,24 +49,25 @@ The language selector applies immediately. Reopen the flow from Settings → Gen
   or a custom color with an adjustable strength. Preview in app turns Settings
   into a side panel without dimming, so live backgrounds, the crew and glass can
   be judged on the real workspace; Escape returns to the full dialog.
-  Open Generate with AI from the Appearance toolbar. Minimize puts generation status
-  at the bottom of the page. Close removes the dialog and dock, and the toolbar keeps
-  showing active work and new results. Reopen the dialog to see individual jobs or
-  cancel one. The theme generator's dice fills the prompt with a new combination of scene, light
-  and finish. Generate themes and Random look show three suggestion cards; choosing a
-  card applies the whole look across every tab, including Chat reading settings and
-  motion (a generated theme may turn animations on even on a high refresh display); a
+  Open Generate with AI from the Appearance toolbar to make a theme, an image, a live
+  scene or a motion preset. Generations run on bycoda Host, so you can close the
+  screen or Settings, reload the app or lose the connection without stopping them. The
+  toolbar button shows running work, new results and failures. While the screen is
+  closed, one notice also follows the work until you dismiss it; click it to open the
+  screen again. The dice fills the prompt with a new combination of scene, light and
+  finish. Generate themes and Random look show suggestion cards; choosing a card
+  applies the whole look across every tab, including Chat reading settings and motion
+  (a generated theme may turn animations on even on a high refresh display); a
   suggestion without its own gradient switches the previous gradient off. Choosing a
   card never draws an image: with an image provider (Codex or Gemini) each card shows
   Generate image, which draws only when clicked. Preview opens the finished image in
   the shared viewer. Change image draws another candidate and keeps the previous one
   available while it runs. Use image applies the chosen drawing. With None, a theme
-  without an image clears the previous background image. Failed images can be
-  retried from generation activity, and a failed theme refresh keeps the previous suggestions.
-  Generation activity shows each request with its own status and Cancel action. A new
-  set of themes keeps earlier images visible in activity as they finish. Recent
-  activity lets you preview finished images even after their original cards are gone.
-  A saved look is
+  without an image clears the previous background image. A failed theme refresh keeps
+  the previous suggestions. Generation activity lists every request with its own
+  status and Cancel or Retry. Recent activity opens finished results, including images
+  whose original cards are gone. Results stay available for up to 50 minutes. Restarting
+  bycoda Host ends running generations and clears results you have not opened.
   a snapshot of the current appearance and includes the image in use.
   Gradient generation uses the theme generator model and applies when ready unless a
   newer look supersedes it. Selecting a suggested or saved
