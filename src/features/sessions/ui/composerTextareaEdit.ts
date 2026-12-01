@@ -129,6 +129,8 @@ type DictationPreview = {
   shown: string;
   /** The owner changed, removed or sent the partial text. */
   edited: boolean;
+  /** The owner's edit reached the end of the text, so later words have no clear place. */
+  unplaced?: boolean;
 };
 
 const dictationPreviews = new WeakMap<HTMLTextAreaElement, DictationPreview>();
@@ -150,21 +152,41 @@ function notifyPreview() {
   for (const listener of previewListeners) listener();
 }
 
-/** Moves the range with edits outside it. An edit inside it makes the text the owner's. */
+/**
+ * Moves the range with edits outside it. An edit inside it makes the text the owner's. Its
+ * end is then still followed, because later words of the utterance belong there.
+ */
 function trackPreview(el: HTMLTextAreaElement): DictationPreview | undefined {
   const live = dictationPreviews.get(el);
-  if (!live || live.edited || live.value === el.value) return live;
-  const { from, to, insert } = changesBetween(live.value, el.value);
-  const shift = to <= live.start ? insert.length - (to - from) : 0;
+  if (!live || live.value === el.value) return live;
+  const change = changesBetween(live.value, el.value);
+  const { from, to, insert } = change;
+  const grown = insert.length - (to - from);
+  const edited = live.edited || (to > live.start && from < live.end);
+  const before = edited ? to < live.end : to <= live.start;
   const next = {
     ...live,
-    start: live.start + shift,
-    end: live.end + shift,
+    start: to <= live.start ? live.start + grown : live.start,
+    end: before ? live.end + grown : live.end,
     value: el.value,
-    edited: to > live.start && from < live.end,
+    edited,
+    unplaced: edited && (live.unplaced || (!before && reachesEnd(live, change))),
   };
+  // In an empty draft there is only one place.
+  if (edited && !el.value) Object.assign(next, { start: 0, end: 0, unplaced: false });
   dictationPreviews.set(el, next);
   return next;
+}
+
+/** Whether an edit touches the end of the range. New words typed after it do not. */
+function reachesEnd(
+  { value, end }: DictationPreview,
+  { from, to, insert }: ReturnType<typeof changesBetween>,
+): boolean {
+  if (from > end) return false;
+  const typedAfter = from === end && to === end && /^\s/.test(insert);
+  // An insertion that repeats the text before it could also have been made earlier.
+  return !typedAfter || insert[insert.length - 1] === value[end - 1];
 }
 
 /** Where the unedited partial text is now, for painting it faded. */
@@ -238,7 +260,8 @@ export function holdDictationDuringComposition(el: HTMLTextAreaElement): () => v
     clearTimeout(composition.timer);
     if (compositions.get(el) === composition) compositions.delete(el);
     // The box is closing, so its draft can no longer take these words.
-    for (const [utterance, { text }] of composition.waiting) keepDictation(el, utterance, text);
+    for (const [utterance, { text, final, raw }] of composition.waiting)
+      keepUnseen(el, text, utterance, final ? raw : text);
     composition.waiting.clear();
     notifyPreview();
   };
@@ -270,12 +293,23 @@ export function keepDictatedText(
   text: string,
   final: boolean,
   utterance: string,
+  raw?: string,
 ) {
-  if (!final) return;
+  if (final) keepUnseen(el, text, utterance, raw);
+}
+
+/** Keeps only the words that were not in the draft yet, or all of them if that is unclear. */
+function keepUnseen(
+  el: HTMLTextAreaElement,
+  text: string,
+  utterance: string,
+  raw: string | undefined,
+) {
   const live = trackPreview(el);
-  const shown = live?.utterance === utterance ? live : undefined;
-  if (shown) setPreview(el, undefined);
-  if (!shown || shown.edited || shown.shown !== text) keepDictation(el, utterance, text);
+  const shown = live?.utterance === utterance ? live.shown : undefined;
+  if (shown !== undefined) setPreview(el, undefined);
+  const rest = shown === undefined ? undefined : unseenDictation(shown, raw, text);
+  keepDictation(el, utterance, rest ?? text);
 }
 
 /** Inserts kept text at the caret without replacing a selection or splitting partial text. */
@@ -309,8 +343,14 @@ function writeDictatedText(
     if (!final) return;
     const rest = unseenDictation(live.shown, raw, text);
     setPreview(el, undefined);
-    if (rest === undefined) keepDictation(el, utterance, text);
-    else if (rest) insertAfter(el, rest, el.selectionEnd);
+    // The caret may be anywhere now. The words go after the ones they were said after.
+    if (rest === undefined || live.unplaced) keepDictation(el, utterance, rest ?? text);
+    else if (rest) {
+      const { end } = live;
+      const lead = end && !/\s$/.test(el.value.slice(0, end)) ? " " : "";
+      const tail = end < el.value.length && !/^\s/.test(el.value.slice(end)) ? " " : "";
+      replaceKeepingSelection(el, end, end, lead + rest + tail);
+    }
     return;
   }
   if (!live && !text) return;

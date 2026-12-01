@@ -207,3 +207,60 @@ it("keeps held text when its message box closes during IME input", () => {
   expect(el.value).toBe("");
   expect(dictationBox(el).kept).toEqual([{ id: "one", text: "open the shop" }]);
 });
+
+it.each([
+  ["inside the text", 18],
+  ["in other text", 3],
+  ["after the text", 27],
+])("adds later words after the edited text, not at a caret %s", (_name, caret) => {
+  const el = textarea("Hi", 2);
+  insertDictatedText(el, "please delete old logs", false, "one");
+  el.value = "Hi please delete tmp logs";
+  expect(dictationPreviewRange(el)).toBeUndefined();
+  // Other edits still move the place.
+  el.value = "Hi, please delete tmp logs";
+  expect(dictationPreviewRange(el)).toBeUndefined();
+  el.value += " today";
+  expect(dictationPreviewRange(el)).toBeUndefined();
+  el.setSelectionRange(caret, caret);
+  const final = "please delete old logs but not the backups";
+  insertDictatedText(el, final, true, "one", final);
+  expect(el.value).toBe("Hi, please delete tmp logs but not the backups today");
+  expect(el.selectionStart).toBe(caret === 27 ? 27 + " but not the backups".length : caret);
+  expect(dictationBox(el).kept).toEqual([]);
+});
+
+it.each([
+  ["replaced the last word", "delete old tmp"],
+  ["removed the last word", "delete old"],
+  ["typed into the last word", "delete tmp logsX"],
+  ["repeated the last word", "delete tmp logs logs"],
+])("keeps only the later words when the owner %s", (_name, value) => {
+  const el = textarea("", 0);
+  insertDictatedText(el, "delete old logs", false, "one");
+  if (value.includes("tmp logs")) {
+    el.value = "delete tmp logs";
+    dictationPreviewRange(el);
+  }
+  el.value = value;
+  insertDictatedText(el, "delete old logs but wait", true, "one", "delete old logs but wait");
+  expect(el.value).toBe(value);
+  expect(dictationBox(el).kept).toEqual([{ id: "one", text: "but wait" }]);
+});
+
+it("keeps only words that are not in a locked draft yet", () => {
+  const el = textarea("", 0);
+  insertDictatedText(el, "open the", false, "one");
+  keepDictatedText(el, "open the shop", true, "one", "open the shop");
+  expect(dictationBox(el).kept).toEqual([{ id: "one", text: "shop" }]);
+});
+
+it("keeps only the unseen words when the box closes during IME input", () => {
+  const el = textarea("", 0);
+  const release = holdDictationDuringComposition(el);
+  insertDictatedText(el, "open the", false, "one");
+  el.dispatchEvent(new Event("compositionstart"));
+  insertDictatedText(el, "open the shop", false, "one");
+  release();
+  expect(dictationBox(el).kept).toEqual([{ id: "one", text: "shop" }]);
+});

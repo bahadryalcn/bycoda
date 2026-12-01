@@ -7,7 +7,7 @@ import { useQuestionAttachmentRecovery } from "./useQuestionAttachmentRecovery";
 import { useQuestionAttachmentReader } from "./useQuestionAttachmentReader";
 import { pasteQuestionImages } from "./questionImagePaste";
 import { pastedImageText } from "../model/pastedImages";
-import { pasteLimitNotice } from "../model/pasteLimit";
+import { dropLimitNotice, pasteLimitNotice } from "../model/pasteLimit";
 import { captureDraft } from "../../../shared/lib/draftRestore";
 import { errorText } from "../../../shared/lib/errors";
 import { questionFormPresentation } from "./questionFormPresentation";
@@ -408,6 +408,13 @@ function QuestionFormContent({
         // legend names the choices and no status line repeats it.
         aria-description={waitingDescription}
         aria-busy={sending}
+        onDrop={(event) => {
+          const tooLong = held ? null : dropLimitNotice(event, event.target, canAttach);
+          if (!tooLong) return;
+          event.preventDefault();
+          event.stopPropagation();
+          setAttachmentError(tooLong);
+        }}
         onPaste={(event) => {
           // Locked fields take no text.
           const target = held ? null : captureDraft(event.target);
@@ -436,22 +443,29 @@ function QuestionFormContent({
             if (!paste) return;
             const attach = () => {
               if (paste.hasFiles()) readAttachments(paste.read, paste);
-              else setAttachmentError(paste.notice([]));
+              else {
+                setAttachmentError(paste.notice([]));
+                paste.release();
+              }
             };
             if (!paste.prepare) {
               attach();
               return;
             }
-            void paste.prepare().then(
-              (mark) => {
-                if (!mounted.current) return;
+            paste
+              .prepare()
+              .then((mark) => {
+                if (!mounted.current) {
+                  paste.release();
+                  return;
+                }
                 updateDraft(mark);
                 attach();
-              },
-              (error: unknown) => {
+              })
+              .catch((error: unknown) => {
+                paste.release();
                 if (mounted.current) setAttachmentError(errorText(error));
-              },
-            );
+              });
             return;
           }
           const pasted = filesFromClipboard(event.clipboardData);

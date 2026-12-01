@@ -20,7 +20,19 @@ import {
   type SplitHtml,
 } from "./pastedHtml";
 import { decodeImage, type ImageSource, imageName, keptAddress } from "./pastedImageSource";
+import { type CompactText, takeOutImageData } from "./pastedImageData";
 import { MIN_PASTED_TEXT_LENGTH } from "./pastedTextAttachment";
+import {
+  findCopy,
+  followEdit,
+  holdMarkers,
+  type MarkerHold,
+  markersIn,
+  releaseCopy,
+  releaseMarkers,
+  trackCopy,
+  uniqueMarkers,
+} from "./pasteMarkers";
 import type { Attachment } from "./session";
 
 /**
@@ -34,12 +46,17 @@ import type { Attachment } from "./session";
  *
  * A paste must not block the window, whatever it holds. A normal paste is read at once, in time
  * that grows with its size. A larger one is read in short slices: see `LongText`.
+ *
+ * Only text without images becomes a file. Text with images always stays in the draft.
  */
 
-/** The Host refuses a message above 256,000 characters, so longer text becomes a file. */
+/** The Host refuses a message above 256,000 characters. Longer text is read in slices. */
 const MAX_DRAFT_CHARS = 250_000;
-/** More image data than this is decoded in slices. */
-const MAX_DATA_CHARS_AT_ONCE = 4_000_000;
+/**
+ * More image data than this is read in slices. Only 20 MB of it is ever decoded, and the same
+ * image can be in the text and twice in the HTML.
+ */
+const MAX_DATA_CHARS_AT_ONCE = 90_000_000;
 /** About what one marker adds to the text. */
 const MARKER_CHARS = 30;
 const MAX_NAMES_CHARS = 20_000;
@@ -55,19 +72,11 @@ const MAX_SEARCHED_CHARS = 4_000_000;
 
 /** A place in the plain text that `image` takes. `start` equals `end` when nothing is replaced. */
 type ImagePlace = { start: number; end: number; image: ImageSource };
-type Draft = { value: string; start: number; end: number };
+type Draft = { value: string; start: number; end: number; field?: { isConnected: boolean } };
 
 export type PastedImage = { name: string; marker: string; file?: File };
-type ReadText = {
-  /** With a marker for every image. */
-  text: string;
-  /**
-   * For a file, which cannot change after its images are read. An image that has bytes is named
-   * without saying whether it was attached: the draft's markers and the notice say that.
-   */
-  content: string;
-  images: PastedImage[];
-};
+/** The text has a marker for every image. */
+type ReadText = { text: string; images: PastedImage[] };
 /**
  * Text that is too long for a message, or a paste that is too large to read at once. Nothing
  * else in the paste is known until `read` is done.
@@ -75,14 +84,14 @@ type ReadText = {
 type LongText = {
   /** What the draft holds until then: the marker of the text's file, or the text itself. */
   marker: string;
-  /** Where the marker was put. The owner can type before it. */
-  start: number;
-  /** The marker was not in the draft before, so it is still the paste if it moved. */
-  unique: boolean;
   original: string;
-  /** The text becomes a file. If that fails, it stays in the draft or goes back into it. */
+  field: Draft["field"];
+  /**
+   * The text becomes a file, unless its read finds images. If that fails, it stays in the draft
+   * or goes back into it.
+   */
   asFile: boolean;
-  read: () => Promise<ReadText>;
+  read: (currentText: () => string) => Promise<ReadText>;
   result?: ReadText;
   /** Where the text is, once it has replaced `marker`. */
   placed?: "file" | "draft";
@@ -94,6 +103,9 @@ export type PastedImageText = {
   longText?: LongText;
   /** Why something could not be attached. */
   reasons?: Set<string>;
+  /** Its markers, which no other paste may use before `releasePastedImages`. */
+  hold: MarkerHold;
+  released?: boolean;
 };
 
 type ClipboardSource = Pick<DataTransfer, "getData"> & Parameters<typeof filesFromClipboard>[0];
@@ -101,14 +113,57 @@ type ClipboardSource = Pick<DataTransfer, "getData"> & Parameters<typeof filesFr
 /**
  * The pasted text with a marker for each of its images, or null when the paste is not text with
  * images. `draft` is the field the paste lands in: an image link that lands in its code is text.
- * With `longTextAsFile`, text too long for a message goes into a file. Leave it off where files
- * cannot be attached, so the text itself stays.
+ * With `longTextAsFile`, long text goes into a file if its read finds no images. Leave it off
+ * where files cannot be attached, so the text itself stays.
+ *
+ * Put the text at the draft's selection at once. If `pasteNeedsRead`, call
+ * `releasePastedImages` when the paste is done.
  */
 export function pastedImageText(
   clipboard: ClipboardSource,
   draft: Draft,
   longTextAsFile: boolean,
 ): PastedImageText | null {
+  const hold = holdMarkers();
+  let paste: PastedImageText | null = null;
+  try {
+    paste = readClipboard(clipboard, draft, longTextAsFile, hold);
+    if (!paste) return null;
+    const { longText } = paste;
+    followEdit(draft, paste.text);
+    if (longText && longText.marker === longText.original)
+      trackCopy(draft, longText.original, longText);
+    return paste;
+  } finally {
+    if (!paste || !pasteNeedsRead(paste)) releaseMarkers(hold);
+  }
+}
+
+/**
+ * How long the pasted text will be in the draft. Data of Markdown images always leaves the text,
+ * whether or not the image can be attached. Data in code or in a link stays, so it counts. So
+ * does all data in text that is too large to read at once, because that lands as it is.
+ */
+export function pastedTextLength(clipboard: ClipboardSource, draft: Draft): number {
+  const raw = clipboard.getData("text/plain");
+  const paste = raw.includes("data:image/") ? inspectClipboard(clipboard, draft) : null;
+  if (!paste?.small || !paste.compact.dataChars) return raw.length;
+  const { text, restore } = paste.compact;
+  let length = raw.length;
+  for (const { start, end } of runNow(markdownImages(paste.compact, draft))) {
+    const image = text.slice(start, end);
+    length -= restore(image).length - image.length;
+  }
+  return length;
+}
+
+/** Whether the paste may be text with images. Only reading it tells for sure. */
+export function mayHavePastedImages(clipboard: ClipboardSource, draft: Draft): boolean {
+  return !!inspectClipboard(clipboard, draft);
+}
+
+/** What can be known without reading the text. Null when this is not text with images. */
+function inspectClipboard(clipboard: ClipboardSource, draft: Draft) {
   const raw = clipboard.getData("text/plain");
   if (isFileAddresses(raw)) return null;
   // A `!command` line runs exactly as it was pasted. `![` starts an image, not a command.
@@ -120,90 +175,87 @@ export function pastedImageText(
   if (files.length && (!hasText || namesOnly(raw, files))) return null;
 
   const html = clipboard.getData("text/html") ?? "";
-  const links = countOf(raw, "![", MAX_DRAFT_CHARS);
+  const compact = takeOutImageData(raw);
+  const links = countOf(compact.text, "![", MAX_DRAFT_CHARS);
   const rich = splitHtml(html);
   if (!links && !rich.html && !files.length) return null;
-  const markers = links * MARKER_CHARS;
-  const asFile = longTextAsFile && raw.length + markers > MAX_DRAFT_CHARS;
-  // A file's text is not in the draft, so its line ends can be changed in slices as well.
-  const plain = asFile ? raw : runNow(unixLines(raw));
-  const atOnce =
-    !asFile &&
+  const length = compact.text.length + links * MARKER_CHARS;
+  const small =
     !rich.large &&
     (!hasText ||
-      (draft.value.length + plain.length + markers <= MAX_DRAFT_CHARS &&
-        html.length - rich.html.length <= MAX_DATA_CHARS_AT_ONCE));
+      (draft.value.length + length <= MAX_DRAFT_CHARS &&
+        compact.dataChars + html.length - rich.html.length <= MAX_DATA_CHARS_AT_ONCE));
+  return { raw, compact, rich, files, hasText, small, long: length > MAX_DRAFT_CHARS };
+}
 
-  if (atOnce) {
-    const result = runNow(readText(plain, rich, files, draft));
-    if (!result) return null;
-    if (!longTextAsFile || result.text.length <= MAX_DRAFT_CHARS)
-      return { text: result.text, images: result.images };
-    return longPaste(plain, draft, true, () => Promise.resolve(result));
+function readClipboard(
+  clipboard: ClipboardSource,
+  draft: Draft,
+  longTextAsFile: boolean,
+  hold: MarkerHold,
+): PastedImageText | null {
+  const found = inspectClipboard(clipboard, draft);
+  if (!found) return null;
+  const { raw, compact, rich, files, hasText } = found;
+  const asFile = longTextAsFile && found.long;
+  if (found.small && !asFile) {
+    const plain = { ...compact, text: runNow(unixLines(compact.text)) };
+    const result = runNow(readText(plain, rich, files, draft, hold, () => draft.value));
+    return result && { ...result, hold };
   }
   // An image copied on its own can be only on the native clipboard, which is read separately.
   if (!hasText) return null;
-  const paste = longPaste(plain, draft, asFile, async () => {
-    const text = asFile ? await runInSlices(unixLines(plain)) : plain;
-    const result = await runInSlices(readText(text, rich, files, draft));
+  // A file's text is not in the draft, so its line ends can be changed in slices as well.
+  const original = asFile ? raw : runNow(unixLines(raw));
+  const paste = longPaste(original, draft, asFile, hold, async (currentText) => {
+    const plain = { ...compact, text: await runInSlices(unixLines(compact.text)) };
+    const result = await runInSlices(readText(plain, rich, files, draft, hold, currentText));
     if (result) {
-      if (longTextAsFile && result.text.length > MAX_DRAFT_CHARS) paste.longText!.asFile = true;
+      paste.longText!.asFile = false;
       return result;
     }
     // There are no images after all, so this follows the rule for long text.
+    const text = plain.restore(plain.text);
     if (longTextAsFile && text.length >= MIN_PASTED_TEXT_LENGTH) paste.longText!.asFile = true;
-    return { text, content: text, images: [] };
+    return { text, images: [] };
   });
   return paste;
 }
 
 function longPaste(
-  plain: string,
+  original: string,
   draft: Draft,
   asFile: boolean,
-  read: () => Promise<ReadText>,
+  hold: MarkerHold,
+  read: LongText["read"],
 ): PastedImageText {
-  if (!asFile) {
-    // The text itself is its own marker, so it is in the draft from the start.
-    return {
-      text: plain,
-      images: [],
-      longText: {
-        marker: plain,
-        start: draft.start,
-        unique: !draft.value.includes(plain),
-        original: plain,
-        asFile,
-        read,
-      },
-    };
-  }
-  const taken = runNow(markersIn(draft.value));
-  const { marker } = runNow(uniqueMarkers(taken)("Text", PASTED_TEXT_FILENAME));
+  const longText = { original, field: draft.field, asFile, read };
+  // Without a file the text itself is its own marker, so it is in the draft from the start.
+  if (!asFile)
+    return { text: original, images: [], hold, longText: { ...longText, marker: original } };
+  const unique = runNow(uniqueMarkers(hold, () => draft.value));
+  const { marker } = runNow(unique("Text", PASTED_TEXT_FILENAME, true));
   const space = /\S$/.test(draft.value.slice(Math.max(0, draft.start - 1), draft.start));
   return {
     text: (space ? " " : "") + marker + spaceAfter(draft.value, draft.end),
     images: [],
-    longText: {
-      marker,
-      start: draft.start + (space ? 1 : 0),
-      unique: true,
-      original: plain,
-      asFile,
-      read,
-    },
+    hold,
+    longText: { ...longText, marker },
   };
 }
 
-/** Null when the paste has no images. */
+/** Null when the paste has no images. `currentText` is the live draft. */
 function* readText(
-  plain: string,
+  compact: CompactText,
   html: SplitHtml,
   files: File[],
   draft: Draft,
+  hold: MarkerHold,
+  currentText: () => string,
 ): Generator<void, ReadText | null> {
+  const plain = compact.text;
   const rich = yield* readPastedHtml(html);
-  const places = yield* markdownImages(plain, draft);
+  const places = yield* markdownImages(compact, draft);
   const linked = (yield* distinctBy(places, ({ image }) => image)).map(({ image }) => image);
   const fromMarkdown = linked.length > 0;
   const decode = decodeImage(MAX_ATTACHMENTS, MAX_EMBED_BYTES);
@@ -240,13 +292,13 @@ function* readText(
   // An image copied on its own can be only on the native clipboard, which is read separately.
   if (!sources.length || (!/\S/.test(plain) && !sources.some(({ file }) => file))) return null;
 
-  // Each marker is unique in the draft, so a finished read replaces only its own.
-  const taken = yield* markersIn(draft.value);
-  const unique = uniqueMarkers(yield* markersIn(plain, taken));
+  // Markers that are part of the pasted text are not free either, before or after it lands.
+  yield* markersIn(plain, hold);
+  const unique = yield* uniqueMarkers(hold, currentText);
   const images: PastedImage[] = [];
   const marked = new Map<ImageSource, PastedImage>();
   for (const source of sources) {
-    const { name, marker } = yield* unique("Image", imageName(source));
+    const { name, marker } = yield* unique("Image", imageName(source), !!source.file);
     const image: PastedImage = {
       name,
       // Only the Markdown's own images, which come first, had their address in the text.
@@ -259,12 +311,7 @@ function* readText(
     if (images.length % PLACES_PER_SLICE === 0) yield;
   }
   const text = yield* withMarkers(plain, places, (source) => marked.get(source)!.marker);
-  const content = yield* withMarkers(plain, places, (source) =>
-    source.file
-      ? `[Image: ${imageName({ name: source.file.name, url: "" })}]`
-      : marked.get(source)!.marker,
-  );
-  return { text, content, images };
+  return { text: compact.restore(text), images };
 }
 
 /** Names the images that have no bytes to attach. Null when every image has them. */
@@ -282,16 +329,33 @@ export function pasteNeedsRead({ images, longText }: PastedImageText): boolean {
   return !!longText || images.some(({ file }) => file);
 }
 
-/** Finds the images of a paste that was too large to read at once. Never fails. */
-export async function readLongPaste(paste: PastedImageText): Promise<void> {
+/**
+ * Finds the images of a paste that was too large to read at once. Their markers must be new in
+ * the live draft. Never fails.
+ */
+export async function readLongPaste(
+  paste: PastedImageText,
+  currentText: () => string,
+): Promise<void> {
   const { longText } = paste;
   if (!longText || longText.result) return;
   try {
-    longText.result = await longText.read();
+    longText.result = await longText.read(currentText);
     paste.images = longText.result.images;
   } catch (error) {
     (paste.reasons ??= new Set()).add(errorText(error));
   }
+}
+
+/**
+ * Call this when the paste is done, after its last `place` or `settlePastedImages`. Call it also
+ * after an error, a refused read or a closed view. Another paste can use its markers then, so
+ * this one changes nothing more, even if its job runs again.
+ */
+export function releasePastedImages(paste: PastedImageText) {
+  paste.released = true;
+  releaseMarkers(paste.hold);
+  if (paste.longText) releaseCopy(paste.longText);
 }
 
 export type AttachedPastedImages = {
@@ -322,10 +386,12 @@ export async function attachPastedImages(
 ): Promise<AttachedPastedImages> {
   const reasons = (paste.reasons ??= new Set());
   const { longText } = paste;
-  await readLongPaste(paste);
+  await readLongPaste(paste, currentText);
   // While the long text is not placed, its marker stands for its images as well.
   const isWanted = (marker: string, text: string) =>
-    text.includes(marker) || (!!longText && !longText.placed && findLongText(text, longText) >= 0);
+    !paste.released &&
+    ((marker !== longText?.original && text.includes(marker)) ||
+      (!!longText && !longText.placed && findLongText(text, longText) >= 0));
   const attached: { marker: string; file: Attachment }[] = [];
   let embedded = 0;
   const attach = async (marker: string, source: File) => {
@@ -355,9 +421,10 @@ export async function attachPastedImages(
       reasons.add(errorText(error));
     }
   };
-  const content = longText?.result?.content ?? longText?.original ?? "";
   // Each character is at least one byte, so longer text can never be attached.
-  if (longText?.asFile && content.length <= MAX_EMBED_BYTES)
+  // Without a result nobody knows whether the text has images, so it stays in the draft.
+  const content = longText?.asFile ? longText.result?.text : undefined;
+  if (longText && content !== undefined && content.length <= MAX_EMBED_BYTES)
     await attach(
       longText.marker,
       new File([content], PASTED_TEXT_FILENAME, { type: "text/plain" }),
@@ -377,6 +444,7 @@ export async function attachPastedImages(
       return !item || isWanted(item.marker, value);
     },
     place(value, caret, attachments) {
+      if (paste.released) return { text: value, caret };
       const tokens = attachmentDraftTokens(attachments);
       const tokenByMarker = new Map<string, string>();
       for (const { marker, file } of kept) {
@@ -410,8 +478,7 @@ export function settlePastedImages(
   // The owner changed the text while it was read, so it has no markers.
   const unmarked = !!longText && !longText.placed && longText.marker === longText.original;
   const missing = paste.images.filter(({ marker, file }) => {
-    // The markers of images without bytes can be in the file.
-    if (unmarked || (!file && (many || longText?.placed === "file"))) return true;
+    if (unmarked || (!file && many)) return true;
     const label = marker.slice(0, marker.indexOf("]") + 1);
     return marked ? marked.has(label) : next.text.includes(label);
   });
@@ -434,26 +501,25 @@ type Edit = { text: string; caret: number };
 
 /** Replace the long text's marker with its file's token, or with the text when it has no file. */
 function placeLongText(
-  { longText, images }: PastedImageText,
+  { longText, released }: PastedImageText,
   edit: Edit,
   tokens: ReadonlyMap<string, string>,
 ): Edit {
-  if (!longText || longText.placed) return edit;
-  const { marker, result, original } = longText;
+  if (!longText || longText.placed || released) return edit;
+  const { marker, result, original, field } = longText;
   const start = findLongText(edit.text, longText);
   if (start < 0) return edit;
   const token = tokens.get(marker);
   longText.placed = token ? "file" : "draft";
-  const replacement = token
-    ? [token, ...images.filter(({ file }) => file).map((image) => image.marker)].join("\n")
-    : (result?.text ?? original);
+  const replacement = token ?? result?.text ?? original;
+  followEdit({ field, value: edit.text, start, end: start + marker.length }, replacement);
   return replaceAt(edit, start, marker.length, replacement);
 }
 
-/** Returns -1 when it is gone, or when the same words in the draft may not be the paste. */
-function findLongText(text: string, { marker, start, unique }: LongText): number {
-  if (text.startsWith(marker, start)) return start;
-  return unique ? text.indexOf(marker) : -1;
+/** Returns -1 when it is gone, or when the same words in the draft may not be this paste. */
+function findLongText(text: string, longText: LongText): number {
+  const { marker, original } = longText;
+  return marker === original ? findCopy(longText, text) : text.indexOf(marker);
 }
 
 function replaceMarker(edit: Edit, marker: string, token: string): Edit {
@@ -514,7 +580,10 @@ function countOf(text: string, part: string, max: number): number {
 }
 
 /** Real Markdown images of the pasted part. The whole draft is read, so its code counts. */
-function* markdownImages(plain: string, draft: Draft): Generator<void, ImagePlace[]> {
+function* markdownImages(
+  { text: plain, restore }: CompactText,
+  draft: Draft,
+): Generator<void, ImagePlace[]> {
   if (!plain.includes("![")) return [];
   const text = draft.value.slice(0, draft.start) + plain + draft.value.slice(draft.end);
   const { images } = yield* scanMarkdown(text);
@@ -524,7 +593,7 @@ function* markdownImages(plain: string, draft: Draft): Generator<void, ImagePlac
     if (start < draft.start || end > draft.start + plain.length) continue;
     // The same address twice is one image with two places.
     let image = byUrl.get(url);
-    if (!image) byUrl.set(url, (image = { name: alt, url }));
+    if (!image) byUrl.set(url, (image = { name: restore(alt), url: restore(url) }));
     places.push({ start: start - draft.start, end: end - draft.start, image });
   }
   return places;
@@ -700,39 +769,6 @@ function* assignFiles(sources: ImageSource[], files: File[]): Generator<void, Fi
     image.file = left[index];
   });
   return [];
-}
-
-/** Every marker in the text, without the address that can follow it. */
-function* markersIn(text: string, found = new Set<string>()): Generator<void, Set<string>> {
-  const part = " not attached: ";
-  const marker = /\[(?:Image|Text) not attached: [^[\]\n]{0,1200}\]/y;
-  let count = 0;
-  for (let at = text.indexOf(part); at >= 0; at = text.indexOf(part, at + part.length)) {
-    marker.lastIndex = Math.max(0, at - (text[at - 1] === "t" ? 5 : 6));
-    const match = marker.exec(text);
-    if (match) found.add(match[0]);
-    if (++count % PLACES_PER_SLICE === 0) yield;
-  }
-  return found;
-}
-
-function uniqueMarkers(taken: Set<string>) {
-  const copies = new Map<string, number>();
-  return function* (
-    kind: "Image" | "Text",
-    name: string,
-  ): Generator<void, { name: string; marker: string }> {
-    let label = name;
-    let copy = copies.get(name) ?? 1;
-    while (taken.has(`[${kind} not attached: ${label}]`)) {
-      label = `${name} (${++copy})`;
-      if (copy % PLACES_PER_SLICE === 0) yield;
-    }
-    copies.set(name, copy);
-    const marker = `[${kind} not attached: ${label}]`;
-    taken.add(marker);
-    return { name: label, marker };
-  };
 }
 
 /** A marker must not join the word after it. */

@@ -120,7 +120,6 @@ import {
 import {
   attachmentsFromFiles,
   filesFromClipboard,
-  MAX_ATTACHMENTS,
   mergeAttachments,
   pickAttachments,
   retainAttachmentPickerSelection,
@@ -148,7 +147,7 @@ import {
 } from "../../../platform/tauri/clipboard";
 import { editDraftText } from "../model/queuedMessageEdit";
 import { pastedImageText } from "../model/pastedImages";
-import { pastedTextFiles, pasteLimitNotice } from "../model/pasteLimit";
+import { dropLimitNotice, pastedTextFilesInDraft, pasteLimitNotice } from "../model/pasteLimit";
 import {
   pasteComposerImages,
   pasteComposerText,
@@ -869,6 +868,9 @@ export const Composer = memo(function Composer({
   /** Raised only when the draft is thrown away, so its pending pastes do not come back. */
   const draftDiscardsRef = useRef(0);
   const sendIntentRef = useRef(0);
+  const endedTurnsRef = useRef(0);
+  /** Files were still read when Send began to wait for dictation. They belong to the message. */
+  const sendAwaitsFilesRef = useRef(false);
   const dictationRef = useRef<DictationHandle>(null);
   /** Pasted and dropped files still reading when Send is pressed. */
   const pasteFlightRef = useRef<Promise<void> | null>(null);
@@ -884,6 +886,7 @@ export const Composer = memo(function Composer({
   const previousBusyRef = useRef(busy);
   useEffect(() => {
     if (previousBusyRef.current && !busy) {
+      endedTurnsRef.current += 1;
       sendIntentRef.current += 1;
       submitLockRef.current = null;
       setSubmission(null);
@@ -2422,8 +2425,27 @@ export const Composer = memo(function Composer({
     field: ref,
     dictation: dictationRef,
     identity: () => parentChanged.identity(),
-    // Stop changes the first number; clearing or replacing the draft changes the second.
-    intent: () => `${sendIntentRef.current}:${pasteGenerationRef.current}`,
+    // Stop changes the first number; clearing or replacing the draft changes the second. The
+    // rest goes with the message besides its text.
+    intent: () =>
+      [
+        sendIntentRef.current,
+        pasteGenerationRef.current,
+        machineEnvironmentId,
+        cwd,
+        planSelected,
+        operatorPicked,
+        orchestratorPicked,
+        draftModeRef.current,
+        !!inboxCard,
+        !!noteCard,
+        !!handoffCard,
+        ...citationsRef.current.map((citation) => citation.id),
+        ...(sendAwaitsFilesRef.current
+          ? []
+          : [!!pasteFlightRef.current, ...attachmentsRef.current.map((file) => file.id)]),
+      ].join("\n"),
+    turn: () => endedTurnsRef.current,
     send: (queue) => submitNow(ref.current?.value ?? "", queue),
   });
   const submit = (value: string, queue = false) => {
@@ -2435,6 +2457,7 @@ export const Composer = memo(function Composer({
       !worktreeRemoved &&
       !workspaceActionBlocked &&
       !sendHeldReason;
+    if (!finishing) sendAwaitsFilesRef.current = !!pasteFlightRef.current;
     // Wait before the submit lock: it can make the draft refuse the final text.
     if (canStart && waitForDictation(queue)) return;
     submitNow(value, queue);
@@ -3462,7 +3485,8 @@ export const Composer = memo(function Composer({
       discards: () => draftDiscardsRef.current,
       // Only Send stops. Other pastes that are still read belong to the same draft.
       stopWaitingSend: () => {
-        if (submitLockRef.current) sendIntentRef.current += 1;
+        // A Send that waits for dictation holds no lock yet.
+        sendIntentRef.current += 1;
       },
       notify: setPasteError,
     };
@@ -3475,25 +3499,26 @@ export const Composer = memo(function Composer({
     }
     setPasteError(null);
     const target = captureDraft(e.currentTarget);
-    const tooLong =
-      target &&
-      pasteLimitNotice(
-        e.clipboardData,
-        target,
-        pastedTextFiles(
+    const citationPayload = e.clipboardData.getData(CITATION_CLIPBOARD_TYPE);
+    const pasted = citationPayload
+      ? pastedCitations(citationPayload, citationsRef.current.length)
+      : null;
+    const message = pasted ? null : messageFromClipboard(e.clipboardData);
+    const textFiles = target
+      ? pastedTextFilesInDraft(
+          e.clipboardData,
+          target,
           attachmentsSupported && !shell,
-          attachmentsRef.current.length >= MAX_ATTACHMENTS,
-        ),
-      );
+          attachmentsRef.current,
+        )
+      : "unsupported";
+    const tooLong =
+      target && pasteLimitNotice(e.clipboardData, target, textFiles, (pasted ?? message)?.text);
     if (tooLong) {
       e.preventDefault();
       setPasteError(tooLong);
       return;
     }
-    const citationPayload = e.clipboardData.getData(CITATION_CLIPBOARD_TYPE);
-    const pasted = citationPayload
-      ? pastedCitations(citationPayload, citationsRef.current.length)
-      : null;
     if (pasted) {
       e.preventDefault();
       const el = e.currentTarget;
@@ -3510,7 +3535,6 @@ export const Composer = memo(function Composer({
       applyUndoableTextareaEdit(el, edit.text, edit.caret, applyingCitationEdit);
       return;
     }
-    const message = messageFromClipboard(e.clipboardData);
     if (message) {
       e.preventDefault();
       const el = e.currentTarget;
@@ -3563,13 +3587,7 @@ export const Composer = memo(function Composer({
     }
     const landing = captureDraft(e.currentTarget);
     const withImages =
-      !shell &&
-      landing &&
-      pastedImageText(
-        e.clipboardData,
-        landing,
-        attachmentsSupported && attachmentsRef.current.length < MAX_ATTACHMENTS,
-      );
+      !shell && landing && pastedImageText(e.clipboardData, landing, textFiles === "allowed");
     if (withImages) {
       e.preventDefault();
       pasteComposerImages(e.currentTarget, landing, withImages, pasteTarget());
@@ -4290,6 +4308,12 @@ export const Composer = memo(function Composer({
           data-ui-focus-group=""
           data-ui-focus-quiet=""
           onPointerDown={focusFromComposerSpace}
+          onDrop={(event) => {
+            const tooLong = dropLimitNotice(event, ref.current, attachmentsSupported && !shell);
+            if (!tooLong) return;
+            event.preventDefault();
+            setPasteError(tooLong);
+          }}
           data-composer-editing={resendEdited ? "" : undefined}
           // z-10: in-pane stacking above sibling layers; no in-pane layer scale exists, so the literal stays.
           {...surfaceAttributes(
@@ -4299,7 +4323,7 @@ export const Composer = memo(function Composer({
         >
           <ComposerCitations
             citations={citations}
-            disabled={parentClosed || !!submission}
+            disabled={parentClosed || !!submission || finishing !== null}
             onChange={changeCitations}
             drafts={citationCommentDrafts}
           />
@@ -4724,7 +4748,7 @@ export const Composer = memo(function Composer({
                   if (!el) return;
                   if (canMutateDraft()) insertDictatedText(el, text, final, run, raw);
                   // The draft cannot change now. Final text waits for Insert.
-                  else keepDictatedText(el, text, final, run);
+                  else keepDictatedText(el, text, final, run, raw);
                 }}
                 onError={setPasteError}
               />
@@ -4797,7 +4821,7 @@ export const Composer = memo(function Composer({
             aria-label={t("Chat workspace")}
             className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-2 pb-1 pt-1.5"
           >
-            {machinePicker?.(!!submission || busy)}
+            {machinePicker?.(!!submission || finishing !== null || busy)}
             {projectContextPicker}
           </div>
         ) : null}
@@ -4818,7 +4842,7 @@ export const Composer = memo(function Composer({
               data-composer-workspace-controls
               className="flex min-w-0 flex-1 flex-wrap items-center justify-start gap-x-3 gap-y-1"
             >
-              {machinePicker?.(!!submission || busy)}
+              {machinePicker?.(!!submission || finishing !== null || busy)}
               {projectContextPicker}
               {hasProject && draftWorkspace && onWorkspaceModeChange && onWorktreeBaseChange ? (
                 <>

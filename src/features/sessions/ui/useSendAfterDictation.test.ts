@@ -13,6 +13,7 @@ let finish: (result: Result) => void;
 let dictating: boolean;
 let chat: string;
 let intent: number;
+let turn: number;
 let finishing: string | null;
 let waitForDictation: (queue: boolean) => boolean;
 const sent = vi.fn<(text: string, queue: boolean) => void>();
@@ -34,6 +35,7 @@ function Box() {
     },
     identity: () => chat,
     intent: () => intent,
+    turn: () => turn,
     send: (queue) => sent(field.value, queue),
   });
   ({ finishing, waitForDictation } = result);
@@ -53,6 +55,7 @@ beforeEach(async () => {
   dictating = true;
   chat = "shop";
   intent = 0;
+  turn = 0;
   root = createRoot(document.createElement("div"));
   await act(async () => root.render(createElement(Box)));
 });
@@ -141,6 +144,38 @@ it.each<[string, () => void]>([
   await end({ complete: true });
   expect(sent).not.toHaveBeenCalled();
   expect(dictationBox(field).notice).toContain("The draft changed");
+});
+
+it("says that the turn ended when that stopped the send", async () => {
+  field.value = "open the shop";
+  await begin(true);
+  intent += 1;
+  turn += 1;
+  await end({ complete: true });
+  expect(sent).not.toHaveBeenCalled();
+  expect(dictationBox(field).notice).toContain("The turn ended");
+});
+
+it("sends later words after the text the owner edited", async () => {
+  insertDictatedText(field, "please delete old logs", false, "one");
+  field.value = "please delete tmp logs";
+  field.setSelectionRange(17, 17);
+  await begin();
+  const final = "please delete old logs but not the backups";
+  insertDictatedText(field, final, true, "one", final);
+  await end({ complete: true });
+  expect(sent.mock.calls).toEqual([["please delete tmp logs but not the backups", false]]);
+});
+
+it("does not send when later words have no clear place", async () => {
+  insertDictatedText(field, "delete old logs", false, "one");
+  field.value = "delete old tmp";
+  await begin();
+  insertDictatedText(field, "delete old logs but wait", true, "one", "delete old logs but wait");
+  await end({ complete: true });
+  expect(sent).not.toHaveBeenCalled();
+  expect(field.value).toBe("delete old tmp");
+  expect(dictationBox(field).kept).toEqual([{ id: "one", text: "but wait" }]);
 });
 
 it("never sends from another chat or a closed box", async () => {

@@ -133,11 +133,21 @@ export function watchSleep(onSleep: () => void): () => void {
     if (payload.id === id && payload.signal === "suspended") onSleep();
   });
   let watching = false;
+  let renewal: ReturnType<typeof setInterval> | undefined;
+  const ask = () =>
+    invoke("dictation_key_watch", { trigger: "Sleep", holdMs: 0, id, renew: false });
   queue = queue.then(async () => {
     if (stopped) return;
     try {
-      await invoke("dictation_key_watch", { trigger: "Sleep", holdMs: 0, id, renew: false });
+      await ask();
       watching = true;
+      if (stopped) return;
+      // The listener forgets it when any WebView process fails; asking twice changes nothing.
+      renewal = setInterval(() => {
+        enqueue(async () => {
+          if (!stopped) await ask();
+        });
+      }, RENEW_MS);
     } catch {
       // Callers have a slower check for systems without this notice.
     }
@@ -145,6 +155,7 @@ export function watchSleep(onSleep: () => void): () => void {
   return () => {
     if (stopped) return;
     stopped = true;
+    clearInterval(renewal);
     unlisten();
     enqueue(async () => {
       if (watching) await invoke<void>("dictation_key_unwatch", { id });

@@ -1,5 +1,6 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import type { useT } from "../../../shared/i18n";
+import { errorText } from "../../../shared/lib/errors";
 import type { Attachment } from "../model/session";
 import type { QuestionImagePaste } from "./questionImagePaste";
 import { questionDraftKey, type QuestionDraft } from "../model/questionDrafts";
@@ -12,6 +13,7 @@ import {
   prepareOwnedQuestionAttachments,
   prepareQuestionAttachments,
   questionAttachmentIdentity,
+  releaseQuestionAttachments,
 } from "../model/questionAttachments";
 
 type Options = {
@@ -66,6 +68,7 @@ export function useQuestionAttachmentReader({
         : null;
     if (!admission) {
       if (paste) setAttachmentError(paste.notice([]));
+      paste?.release();
       return;
     }
     interact();
@@ -122,6 +125,19 @@ export function useQuestionAttachmentReader({
                 setAttachmentError(String(error instanceof Error ? error.message : error));
             })
           : await prepareQuestionAttachments(incoming);
+        // The owner can also delete a marker while its image is saved. Its saved copy goes
+        // first, so a copy that cannot be removed stays visible.
+        const dropped = new Set<string>();
+        for (const file of prepared) {
+          if (!paste || paste.wanted(file)) continue;
+          try {
+            await releaseQuestionAttachments([file]);
+            dropped.add(file.id);
+          } catch (error) {
+            if (mounted.current) setAttachmentError(errorText(error));
+          }
+        }
+        const kept = prepared.filter(({ id }) => !dropped.has(id));
         admission.apply(() => {
           if (!mounted.current || !reservation.current?.current()) return;
           const saved = updateDraft((current) => {
@@ -130,15 +146,15 @@ export function useQuestionAttachmentReader({
               attachments: {
                 ...current.attachments,
                 [question.id]: sessionId
-                  ? (current.attachments?.[question.id] ?? []).map(
-                      (file) => prepared.find((item) => item.id === file.id) ?? file,
-                    )
-                  : [...(current.attachments?.[question.id] ?? []), ...prepared],
+                  ? (current.attachments?.[question.id] ?? [])
+                      .filter(({ id }) => !dropped.has(id))
+                      .map((file) => kept.find((item) => item.id === file.id) ?? file)
+                  : [...(current.attachments?.[question.id] ?? []), ...kept],
               },
             };
-            return paste ? paste.place(next, prepared) : next;
+            return paste ? paste.place(next, kept) : next;
           });
-          if (saved) attached = prepared;
+          if (saved) attached = kept;
         });
       } catch (error) {
         if (mounted.current)
@@ -153,6 +169,7 @@ export function useQuestionAttachmentReader({
           if (missing)
             setAttachmentError((current) => [current, missing].filter(Boolean).join(" "));
         }
+        paste?.release();
         admission.finish();
       }
     })();

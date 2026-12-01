@@ -160,3 +160,13 @@ it("ignores that a system has no sleep notice", async () => {
   await settle();
   expect(calls()).toEqual(["watch Sleep"]);
 });
+
+it("renews the sleep notice until it stops", async () => {
+  const stop = watchSleep(vi.fn());
+  await settle();
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(calls()).toEqual(["watch Sleep", "watch Sleep"]);
+  stop();
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(calls().slice(2)).toEqual(["unwatch"]);
+});

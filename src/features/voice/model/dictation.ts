@@ -217,11 +217,10 @@ export class Dictation {
   }
 
   private stopWhenSilent(seconds: number) {
-    // Preparing and transcribing can take a while without any new words.
-    if (!this.ready || this.finals) {
-      this.withoutWords = 0;
-      return;
-    }
+    if (!this.ready) this.withoutWords = 0;
+    // Transcribing can take a while without any new words, so the count waits for it. Only
+    // words restart it: without the silence filter, silence is transcribed too.
+    if (!this.ready || this.finals) return;
     this.withoutWords += seconds;
     if (this.withoutWords < SILENT_STOP_SECONDS || this.ended()) return;
     this.reportProblem(t("Dictation stopped after 2 minutes without speech."));
@@ -238,7 +237,8 @@ export class Dictation {
     };
     if (!final) this.partial = utterance;
     else if (this.partial?.id === id) this.partial = undefined;
-    if (text) this.withoutWords = 0;
+    // Partial words of unfiltered audio can be invented from silence.
+    if (text && (final || this.processing.silenceFilter !== false)) this.withoutWords = 0;
     this.callbacks.utterance(utterance);
   }
 

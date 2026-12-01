@@ -609,7 +609,9 @@ export class LocalVoice {
         // The output reports why it cannot play.
         const lost = (this.held?.length ?? 0) + this.playback.size;
         this.held = undefined;
-        if (this.closed || !lost) return;
+        if (this.closed) return;
+        // The last part may have just ended, and its event was removed with the old output.
+        if (!lost) return this.setPlayback(false);
         this.silence();
         this.callbacks.replyCutOff?.();
       });

@@ -648,3 +648,30 @@ it("finishes the phrase and explains when the microphone is unplugged", async ()
     "The microphone was disconnected. Dictation stopped.",
   );
 });
+
+it("stops after two minutes without words when the silence filter is off", async () => {
+  const events = setup();
+  backend.cloudTranscribe.mockResolvedValue({ text: "" });
+  // Words that a live preview invents from silence do not count.
+  backend.transcribe.mockResolvedValue({ text: "thank you" });
+  const dictation = new Dictation(events, "en", { natural: false }, undefined, "xai", undefined, {
+    silenceFilter: false,
+  });
+  await dictation.start();
+  await vi.waitFor(() => expect(events.state).toHaveBeenLastCalledWith("listening"));
+  let seconds = 0;
+  for (; seconds < 150 && !track.stop.mock.calls.length; seconds++) {
+    port.onmessage!({ data: new Int16Array(16000).buffer });
+    await new Promise((resolve) => setTimeout(resolve));
+  }
+  // Every 19 s the audio is sent, and the count only pauses while that is transcribed.
+  expect(backend.cloudTranscribe.mock.calls.length).toBeGreaterThan(3);
+  expect(seconds).toBeGreaterThanOrEqual(120);
+  expect(seconds).toBeLessThan(140);
+  await vi.waitFor(() => expect(events.state).toHaveBeenLastCalledWith("idle"));
+  expect(events.error).toHaveBeenCalledExactlyOnceWith(
+    "Dictation stopped after 2 minutes without speech.",
+  );
+  backend.cloudTranscribe.mockReset();
+  backend.transcribe.mockReset();
+});

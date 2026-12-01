@@ -7,6 +7,7 @@ import { attachmentsFromFiles, revokeAttachment } from "../model/attachments";
 import {
   attachPastedImages,
   pasteNeedsRead,
+  releasePastedImages,
   settlePastedImages,
   type PastedImageText,
 } from "../model/pastedImages";
@@ -98,6 +99,7 @@ export function pasteComposerImages(
   const settle = () => settlePastedImages(paste, currentText(target), caretOf(target));
   if (!pasteNeedsRead(paste) || (unsupported && !paste.longText)) {
     notifyAfterEdit(target, [unsupported, settle().notice]);
+    releasePastedImages(paste);
     return;
   }
   readPaste(
@@ -145,6 +147,7 @@ export function pasteComposerImages(
       // An empty draft was sent or cleared, so nothing in it is missing.
       return settled.text.trim() ? settled.notice : null;
     },
+    () => releasePastedImages(paste),
   );
 }
 
@@ -226,18 +229,23 @@ export function pasteComposerText(paste: PastedTextAttachment, target: ComposerP
 /**
  * `finish` runs after every pending read. It saves what a read that failed or no longer applies
  * left behind. Its notice is shown again, because another paste that succeeds clears it.
+ * `release` runs last, however the paste ended.
  */
 function readPaste(
   target: ComposerPasteTarget,
   run: Parameters<ComposerPasteTarget["read"]>[0],
   finish: () => string | null,
+  release: () => void = () => {},
 ) {
   const identity = target.identity?.();
   const discards = target.discards?.();
   const isSameDraft = () => target.identity?.() === identity && target.discards?.() === discards;
-  target.read(run);
   const { pendingReads } = target;
-  if (!pendingReads) return;
+  if (!pendingReads) {
+    target.read((accepted) => run(accepted).finally(release));
+    return;
+  }
+  target.read(run);
   const finishAfterReads = async () => {
     for (let pending = pendingReads(); pending; pending = pendingReads()) await pending;
     if (!isSameDraft()) return;
@@ -247,9 +255,11 @@ function readPaste(
         if (isSameDraft()) target.notify((current) => withNotice(current, notice));
       });
   };
-  finishAfterReads().catch((error: unknown) => {
-    if (isSameDraft()) target.notify(errorText(error));
-  });
+  finishAfterReads()
+    .catch((error: unknown) => {
+      if (isSameDraft()) target.notify(errorText(error));
+    })
+    .finally(release);
 }
 
 function withNotice(current: ComposerFeedback, notice: string): ComposerFeedback {

@@ -4,6 +4,9 @@ import { localVoiceBackend, type VoiceRuntimeConfig } from "./localVoiceClient";
 /** New speech (seconds) before the words so far are recognized again. */
 export const PREVIEW_SECONDS = 0.9;
 const KEEP_ALIVE_MS = 30_000;
+/** Wake listening gives up the recognizer only after dictation opens the microphone. */
+const START_RETRY_MS = 1_000;
+const START_RETRIES = 4;
 
 /**
  * Live words from the recognizer that is already installed on this computer, while a cloud
@@ -14,6 +17,7 @@ const KEEP_ALIVE_MS = 30_000;
 export class LocalPreview {
   private lease?: string;
   private heartbeat?: ReturnType<typeof setInterval>;
+  private retry?: ReturnType<typeof setTimeout>;
   private closed = false;
   private busy = false;
   /** Length of the current speech (samples) when it was last recognized. */
@@ -22,10 +26,14 @@ export class LocalPreview {
   private turn = 0;
 
   constructor(
-    config: VoiceRuntimeConfig,
+    private config: VoiceRuntimeConfig,
     private language: string | undefined,
   ) {
-    localVoiceBackend.start(config, true).then(
+    this.start(START_RETRIES);
+  }
+
+  private start(retries: number) {
+    localVoiceBackend.start(this.config, true).then(
       ({ lease }) => {
         if (this.closed) return this.release(lease);
         this.lease = lease;
@@ -33,7 +41,11 @@ export class LocalPreview {
           localVoiceBackend.keepAlive(lease).catch(() => this.close());
         }, KEEP_ALIVE_MS);
       },
-      () => this.close(),
+      () => {
+        if (this.closed) return;
+        if (!retries) return this.close();
+        this.retry = setTimeout(() => this.start(retries - 1), START_RETRY_MS);
+      },
     );
   }
 
@@ -79,6 +91,7 @@ export class LocalPreview {
   close() {
     if (this.closed) return;
     this.closed = true;
+    clearTimeout(this.retry);
     clearInterval(this.heartbeat);
     if (this.lease) this.release(this.lease);
     this.lease = undefined;

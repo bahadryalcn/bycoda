@@ -5,6 +5,7 @@ import { attachmentsFromFiles, type SkippedAttachment } from "../model/attachmen
 import {
   missingImagesNotice,
   readLongPaste,
+  releasePastedImages,
   settlePastedImages,
   type PastedImage,
   type PastedImageText,
@@ -24,6 +25,8 @@ export type QuestionImagePaste = {
   place: (draft: QuestionDraft, attached: readonly Attachment[]) => QuestionDraft;
   /** Names the images that are not among the attached files, and why. */
   notice: (attached: readonly Attachment[]) => string | null;
+  /** Call it last, however the paste ended. Another paste can use its markers then. */
+  release: () => void;
 };
 
 /**
@@ -42,12 +45,15 @@ export function pasteQuestionImages(
   const part = (["custom", "notes"] as const).find(
     (key) => after[key]?.[questionId] !== before[key]?.[questionId],
   );
-  if (!part) return null;
+  if (!part) {
+    releasePastedImages(paste);
+    return null;
+  }
 
   const files = new Map<PastedImage, Attachment>();
   const reasons = new Set<string>();
-  const isMarked = (image: PastedImage) =>
-    (draft()[part]?.[questionId] ?? "").includes(image.marker);
+  const currentText = () => draft()[part]?.[questionId] ?? "";
+  const isMarked = (image: PastedImage) => currentText().includes(image.marker);
   const attachedFile = (image: PastedImage, attached: readonly Attachment[]) => {
     const id = files.get(image)?.id;
     return attached.find((file) => file.id === id && !file.missing);
@@ -56,7 +62,7 @@ export function pasteQuestionImages(
     ...(paste.longText
       ? {
           async prepare() {
-            await readLongPaste(paste);
+            await readLongPaste(paste, currentText);
             return (current: QuestionDraft) => {
               const value = current[part]?.[questionId] ?? "";
               const { text } = settlePastedImages(paste, value, 0);
@@ -113,5 +119,6 @@ export function pasteQuestionImages(
       ]
         .filter(Boolean)
         .join(" ") || null,
+    release: () => releasePastedImages(paste),
   };
 }

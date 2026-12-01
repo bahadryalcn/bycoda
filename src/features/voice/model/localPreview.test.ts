@@ -85,3 +85,26 @@ it("stops when the recognizer is gone", async () => {
   preview.update(RATE, speech(2), vi.fn());
   expect(backend.transcribe).not.toHaveBeenCalled();
 });
+
+it("tries a refused start again, with a limit", async () => {
+  backend.start.mockRejectedValueOnce(new Error("in use"));
+  const later = new LocalPreview({}, "en");
+  await vi.advanceTimersByTimeAsync(1_000);
+  later.update(RATE, speech(2), vi.fn());
+  expect(backend.transcribe).toHaveBeenCalledOnce();
+  later.close();
+  backend.start.mockReset().mockRejectedValue(new Error("in use"));
+  const refused = new LocalPreview({}, "en");
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(backend.start).toHaveBeenCalledTimes(5);
+  refused.close();
+});
+
+it("does not try again after it closes", async () => {
+  backend.start.mockRejectedValue(new Error("in use"));
+  const preview = new LocalPreview({}, "en");
+  await settle();
+  preview.close();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(backend.start).toHaveBeenCalledOnce();
+});
