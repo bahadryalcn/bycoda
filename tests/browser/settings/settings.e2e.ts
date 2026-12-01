@@ -217,6 +217,11 @@ for (const theme of ["light", "dark"])
       // The saved design is still there and can be applied again.
       await expect(studio.getByText("My dusk lake", { exact: true })).toBeVisible();
       await page.screenshot({ path: `${output}/studio-removed-${theme}-${width}.png` });
+      await studio.getByRole("button", { name: "Apply", exact: true }).first().click();
+      await expect(studio.getByText("Current", { exact: true })).toBeVisible();
+      expect(await page.evaluate(() => localStorage.getItem("bycoda.chatBackgroundPath"))).toBe(
+        active,
+      );
       await page.keyboard.press("Escape");
       await page.goto(
         `/tests/browser/settings/settings.html?backgroundProbe&backgroundProject&theme=${theme}&lang=en`,

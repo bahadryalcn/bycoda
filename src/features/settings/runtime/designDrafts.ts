@@ -10,7 +10,7 @@ import type { AppearanceJobView } from "./appearanceJobs";
 /** The open draft of one kind. Each kind has its own, so switching kinds never replaces one. */
 export type DraftSlot = {
   draft: DesignDraft;
-  /** Not saved to the library in this form. */
+  /** Not saved to the library in this form. A pending source edit counts on its own. */
   dirty: boolean;
   /** The generation this draft still equals; an edit clears it. */
   jobId?: string;
@@ -49,6 +49,7 @@ export function sourcePending(slot: DraftSlot | undefined): boolean {
 export function draftReplaceable(kind: DesignKind, jobs: readonly AppearanceJobView[]): boolean {
   const slot = readDraftSlot(kind);
   if (!slot) return true;
+  if (sourcePending(slot)) return false;
   // Deleting its saved entry makes the open draft the only copy.
   if (!slot.dirty && followSavedLibrary(slot.draft, loadSavedThemes())?.saved) return true;
   return !!slot.jobId && jobs.some((job) => job.jobId === slot.jobId && job.draft);

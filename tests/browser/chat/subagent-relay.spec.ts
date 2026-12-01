@@ -492,7 +492,11 @@ for (const theme of ["light", "dark"])
       await page.setViewportSize({ width, height: 600 });
       await page.goto(`/tests/browser/chat/subagent-relay.html?queue-review&theme=${theme}`);
       await expect(page.getByText("This message may have been delivered.")).toBeVisible();
-      await expect(page.getByText("Check the shop", { exact: true })).toBeVisible();
+      // The row reads "Message for Reviewer · Check the shop": the owner's own text, nothing else.
+      const row = page.locator('[data-queue-notice="row"]');
+      await expect(
+        row.getByText("Message for Reviewer · Check the shop", { exact: true }),
+      ).toBeVisible();
       await expect(page.getByRole("button", { name: "Mark as delivered" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Discard", exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Send again" })).toHaveCount(0);

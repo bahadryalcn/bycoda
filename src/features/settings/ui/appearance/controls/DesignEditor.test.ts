@@ -264,3 +264,32 @@ it("offers to turn motion on when the owner turned it off", async () => {
   expect(motion.savedMotionChoice()).toBe(true);
   expect(host.textContent).not.toContain("Motion is off");
 });
+
+it("leaves a saved design unchanged once its source edit is discarded", async () => {
+  const { saveSavedThemes, loadSavedThemes } = await import("../../../model/savedThemes");
+  const { draftReplaceable } = await import("../../../runtime/designDrafts");
+  saveSavedThemes([{ id: "one", name: "Lake", look: {}, createdAt: 1, updatedAt: 1 }]);
+  const [entry] = loadSavedThemes();
+  writeDraftSlot("scene", {
+    draft: { ...draft("/owned/lake.html"), kind: "scene", source: "<b>Lake</b>", saved: entry },
+    dirty: false,
+  });
+  await render({ kind: "scene" });
+  expect(host.textContent).not.toContain("Unsaved draft");
+  await click("Edit source");
+  const area = host.querySelector("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+      area,
+      "<b>Changed</b>",
+    );
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  // While the edit is pending nothing may replace the draft without a question.
+  expect(host.textContent).toContain("Unsaved draft");
+  expect(draftReplaceable("scene", [])).toBe(false);
+  await click("Discard source changes");
+  expect(host.textContent).not.toContain("Unsaved draft");
+  expect(button("Discard draft")).toBeUndefined();
+  expect(draftReplaceable("scene", [])).toBe(true);
+});
