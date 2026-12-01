@@ -10,6 +10,9 @@ import {
   getComposerAttachments,
   setComposerDraft,
 } from "../model/draftCache";
+import { findTokens } from "../model/attachmentTokens";
+import { extractChatCitations, withChatCitations } from "../model/chatCitation";
+import { terminalResultFixture } from "../model/terminalResult.fixture";
 import type { Attachment } from "../model/session";
 import { returnToComposer } from "../model/composerIntake";
 
@@ -215,7 +218,62 @@ it("does not convert a restored Save draft intent into Send when saving is unava
   expect(container.querySelector('[role="alert"]')?.textContent).toContain("unavailable");
 });
 
-it("recalls an edited message with its attachments as an unsent persisted draft and puts the cursor at the end", async () => {
+it("keeps the draft's own file and result behind a returned message", async () => {
+  const own: Attachment = { ...file, id: "own", name: "own.txt", path: "/fake/own.txt" };
+  picker.read.mockResolvedValue([own]);
+  await draw({
+    initialDraft: withChatCitations("Mine [quote1]", [{ ...terminalResultFixture, id: "mine" }]),
+  });
+  await choose("Upload file");
+  const value = {
+    text: withChatCitations("Old [quote1] [file1]", [terminalResultFixture]),
+    attachments: [file],
+  };
+  await draw({ recalledMessage: { id: "back", value } });
+  const { text, citations } = extractChatCitations(getComposerDraft(id)!);
+  expect(text.startsWith("Old [quote1] [file1]\n\n")).toBe(true);
+  expect(text).toContain("Mine [quote2]");
+  expect(citations.map((citation) => citation.id)).toEqual(["run", "mine"]);
+  const files = getComposerAttachments(id);
+  expect(files.map((entry) => entry.id)).toEqual(["picked", "own"]);
+  expect(findTokens(text, files).map((match) => match.index)).toEqual([0, 1]);
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it.each(["!check the totals", "/epic Plan the shop", "$review the totals"])(
+  "never runs a returned %j with the draft, and says so",
+  async (text) => {
+    await draw({ initialDraft: "rm -r out" });
+    await draw({ recalledMessage: { id: "back", value: { text, attachments: [] } } });
+    const field = container.querySelector("textarea")!;
+    const inert = `\`${text[0]}\`${text.slice(1)}`;
+    expect(field.value).toBe(`${inert}\n\nrm -r out`);
+    expect(field.selectionStart).toBe(inert.length);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("now plain text");
+    await click("Send");
+    expect(submit).toHaveBeenCalledOnce();
+    expect(submit.mock.calls[0][0]).toBe(`${inert}\n\nrm -r out`);
+    expect(submit.mock.calls[0][2]).not.toHaveProperty("shell");
+  },
+);
+
+it("returns a command unchanged to an empty composer, without a notice", async () => {
+  await draw({ initialDraft: "" });
+  await draw({ recalledMessage: { id: "back", value: { text: "!ls", attachments: [] } } });
+  expect(container.querySelector("textarea")!.value).toBe("!ls");
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+});
+
+it("puts the caret between a returned CRLF message and the draft", async () => {
+  await draw({ initialDraft: "Mine" });
+  const text = "Line ✨\r\n".repeat(40) + "End";
+  await draw({ recalledMessage: { id: "back", value: { text, attachments: [] } } });
+  const field = container.querySelector("textarea")!;
+  expect(field.value.slice(0, field.selectionStart).endsWith("\nEnd")).toBe(true);
+  expect(field.value.slice(field.selectionStart)).toBe("\n\nMine");
+});
+
+it("recalls an edited message with its attachments before the existing draft and puts the cursor between them", async () => {
   const applied = vi.fn();
   const recall = {
     id: "edit-user-message",
@@ -225,12 +283,13 @@ it("recalls an edited message with its attachments as an unsent persisted draft 
   const textarea = container.querySelector("textarea")!;
   textarea.setSelectionRange(0, 3);
   await draw({ recalledMessage: recall, onRecalledMessageApplied: applied });
-  expect(textarea.value).toBe(recall.value.text);
+  const joined = `${recall.value.text}\n\nKeep the selected file`;
+  expect(textarea.value).toBe(joined);
   expect(textarea.selectionStart).toBe(recall.value.text.length);
   expect(textarea.selectionEnd).toBe(recall.value.text.length);
   expect(document.activeElement).toBe(textarea);
   expect(container.querySelector('[data-attachment-name="selected.txt"]')).not.toBeNull();
-  expect(getComposerDraft(id)).toBe(recall.value.text);
+  expect(getComposerDraft(id)).toBe(joined);
   expect(getComposerAttachments(id)).toEqual([file]);
   expect(applied).toHaveBeenCalledExactlyOnceWith(recall.id);
   expect(submit).not.toHaveBeenCalled();

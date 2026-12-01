@@ -59,6 +59,7 @@ it("reads the command, its alias and a request without text", async () => {
   expect((await read("/operator sort the chats"))?.text).toBe("sort the chats");
   expect((await read("/bycoda list notes", "default"))?.text).toBe("list notes");
   expect((await read("/operator"))?.text).toMatch(/Explain what you can do/);
+  expect((await read("/operator     @crews:docs Go \n"))?.text).toBe("    @crews:docs Go");
   expect(await read("please use /operator")).toBeUndefined();
   expect(await read("/operators")).toBeUndefined();
   // The skill reader must not find a command in the added context.

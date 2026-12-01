@@ -241,6 +241,62 @@ describe("local asynchronous submission recovery", () => {
     expect(restored).toBe(false);
     expect(textarea.value).toBe("newer prompt");
   });
+
+  async function sendOnce(pick?: string) {
+    let reject: ComposerTurnOptions["onSendRejected"];
+    const textarea = await renderComposer({ sessionId: crypto.randomUUID() }, ((
+      _text: string,
+      _files: unknown[],
+      options?: ComposerTurnOptions,
+    ) => {
+      reject = options?.onSendRejected;
+      return true;
+    }) as never);
+    if (pick) await pickMode(pick);
+    await type(textarea, "Sort the shop");
+    press(textarea, { key: "Enter", code: "Enter" });
+    await act(async () => {});
+    expect(textarea.value).toBe("");
+    return {
+      textarea,
+      reject: async () => {
+        let restored: boolean | undefined;
+        await act(async () => {
+          restored = reject?.();
+        });
+        return restored;
+      },
+    };
+  }
+
+  async function pickMode(label: string) {
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>("button[data-composer-mode-trigger]")!.click(),
+    );
+    const option = [
+      ...document.querySelectorAll<HTMLButtonElement>("[data-composer-mode-menu] button"),
+    ].find((button) => button.textContent?.includes(label))!;
+    await act(async () => option.click());
+  }
+
+  it.each([
+    ["Plan mode", "Turn off Plan mode"],
+    ["Operator", "Turn off Operator"],
+    ["Orchestrator", "Turn off Orchestrator mode"],
+  ])("keeps %s, picked after a send, when that send comes back", async (mode, pill) => {
+    const sent = await sendOnce();
+    await pickMode(mode);
+    expect(await sent.reject()).toBe(false);
+    expect(sent.textarea.value).toBe("");
+    expect(container.querySelector(`[aria-label="${pill}"]`)).not.toBeNull();
+  });
+
+  it("returns a refused Operator message, because Operator stays on after a send", async () => {
+    const sent = await sendOnce("Operator");
+    expect(await sent.reject()).toBe(true);
+    expect(sent.textarea.value).toBe("Sort the shop");
+    expect(container.querySelector('[aria-label="Turn off Operator"]')).not.toBeNull();
+  });
 });
 
 async function type(textarea: HTMLTextAreaElement, text: string) {
@@ -287,6 +343,36 @@ describe("an attached card while its send is still starting", () => {
     await pressEnter(textarea);
     await pressEnter(textarea);
     expect(onSubmit).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["!ls", {}, true],
+    [
+      "!see the note",
+      { noteCard: { id: "n", slug: "n", title: "Shop", body: "Totals" } },
+      undefined,
+    ],
+    ["!check the item", { inboxCard: { ...inboxCard } }, undefined],
+    ["![shop](shop.png)", {}, undefined],
+    ["/plan !ls", {}, undefined],
+    ["Run !ls", {}, undefined],
+    [String.raw`\!ls`, {}, undefined],
+  ])("marks %j as a shell line only when it is one", async (text, props, shell) => {
+    const onSubmit = vi.fn(
+      (_text: string, _files: unknown[], _options?: ComposerTurnOptions) => true,
+    );
+    const textarea = await renderComposer(
+      { sessionId: crypto.randomUUID(), ...props },
+      onSubmit as never,
+    );
+    await type(textarea, text);
+    await pressEnter(textarea);
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(onSubmit.mock.calls[0][2]?.shell).toBe(shell);
+    // The mark belongs to that one send.
+    await type(textarea, "Next message");
+    await pressEnter(textarea);
+    expect(onSubmit.mock.calls[1][2]).not.toHaveProperty("shell");
   });
 
   it("hands the cards over with the message and detaches them", async () => {

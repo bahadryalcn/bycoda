@@ -535,6 +535,24 @@ describe("Composer question focus", () => {
     },
   );
 
+  it.each([
+    ["\n    /crew:docs Go \n", "    /crew:docs Go"],
+    ["\t@crews:docs Go", "\t@crews:docs Go"],
+    ["  Fix it \n", "Fix it"],
+  ])("submits %j as %j, so indented code stays code", async (draft, text) => {
+    const onSubmit = vi.fn();
+    await renderComposer(undefined, vi.fn(), false, 0, draft, undefined, onSubmit);
+    await act(async () =>
+      document
+        .querySelector("textarea")!
+        .dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+        ),
+    );
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(onSubmit.mock.calls[0]![0]).toBe(text);
+  });
+
   it("keeps /clear when the session rejects clearing", async () => {
     const onSubmit = vi.fn(() => false);
     await renderComposer(undefined, vi.fn(), false, 0, "/clear", undefined, onSubmit);
@@ -1799,6 +1817,14 @@ describe("Composer question focus", () => {
     });
 
     it("covers one message with a typed command", async () => {
+      // With the pill on, the added command must leave indented code as code.
+      const picked = await render({});
+      await picked.pick("Operator");
+      expect(await picked.send("    @crews:docs Go")).toMatchObject([
+        "/operator     @crews:docs Go",
+      ]);
+      await act(async () => picked.pill("Operator")!.click());
+
       const t = await render({});
       await t.type("/operator sort");
       expect(t.pill("Operator")).not.toBeNull();

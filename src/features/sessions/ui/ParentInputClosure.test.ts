@@ -603,7 +603,9 @@ it("preserves an externally accepted recall during close while refusing a new im
     },
     onRecalledMessageApplied: applied,
   });
-  expect(container.querySelector("textarea")!.value).toBe("  accepted external recall  ");
+  expect(container.querySelector("textarea")!.value).toBe(
+    "  accepted external recall  \n\n  retained draft  ",
+  );
   expect(applied).toHaveBeenCalledExactlyOnceWith("accepted-recall");
   expect(close.current()).toBe(false);
 });

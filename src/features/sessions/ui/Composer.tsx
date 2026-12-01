@@ -92,6 +92,7 @@ import { SessionWorkspaceActions } from "../../workspaces/ui/SessionWorkspaceAct
 import { WorkspaceRewindPreviewHost } from "../../workspaces/ui/WorkspaceRewindPreview";
 import "./chat-controls.css";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
+import { trimMessage } from "../../../shared/lib/text/trimMessage";
 import {
   AiIdea,
   CircleDashed,
@@ -147,6 +148,7 @@ import {
 } from "../../../platform/tauri/clipboard";
 import { editDraftText } from "../model/queuedMessageEdit";
 import { pastedImageText } from "../model/pastedImages";
+import { pastedTextFiles, pasteLimitNotice } from "../model/pasteLimit";
 import {
   pasteComposerImages,
   pasteComposerText,
@@ -203,6 +205,7 @@ import {
 import { resolveFollowUpRoute } from "../model/messageQueue";
 import type { UserQuestionPrompt, UserQuestionReply } from "../model/userQuestion";
 import { historyKey, type HistoryBrowse } from "../model/composerHistory";
+import { joinReturnedMessage } from "../model/composerReturn";
 import { isImeComposition } from "../../../shared/lib/keyboard";
 import { captureDraft, dropPastedText, insertRestoredText } from "../../../shared/lib/draftRestore";
 import { capturePastedTextAttachment } from "../model/pastedTextAttachment";
@@ -347,7 +350,8 @@ import {
 import { rememberWorkItemMention } from "../../inbox/public/workItemMentions";
 import { WorkItemMentionCwd } from "./WorkItemMentionChip";
 import { keepEqualToken } from "./keepEqualToken";
-import { useComposerWorkMode } from "./useComposerWorkMode";
+import { afterComposition } from "./afterComposition";
+import { pickedModeSinceSend, useComposerWorkMode } from "./useComposerWorkMode";
 import { useComposerSlashInventory } from "./useComposerSlashInventory";
 import {
   applyTextareaEdit,
@@ -862,6 +866,8 @@ export const Composer = memo(function Composer({
   /** Bumped when the draft is cleared, so a late paste cannot land on the next one. */
   const pasteGenerationRef = useRef(0);
   const pasteFailuresRef = useRef(0);
+  /** Raised only when the draft is thrown away, so its pending pastes do not come back. */
+  const draftDiscardsRef = useRef(0);
   const sendIntentRef = useRef(0);
   const dictationRef = useRef<DictationHandle>(null);
   /** Pasted and dropped files still reading when Send is pressed. */
@@ -1737,6 +1743,7 @@ export const Composer = memo(function Composer({
     }
     draftResetTokenRef.current = draftResetToken;
     mountedClosure.changed();
+    draftDiscardsRef.current += 1;
     pasteGenerationRef.current += 1;
     draftRevisionRef.current += 1;
     // This reset was accepted externally. Preserve it and invalidate the closed
@@ -2170,6 +2177,7 @@ export const Composer = memo(function Composer({
   const exitEditMode = useCallback(() => {
     if (!canMutateDraft()) return;
     draftRevisionRef.current += 1;
+    draftDiscardsRef.current += 1;
     pasteGenerationRef.current += 1;
     clearComposer();
     const previous = attachmentsRef.current;
@@ -2217,17 +2225,32 @@ export const Composer = memo(function Composer({
 
   const applyExternalRecall = useCallback(
     (value: LastTurnRecall) => {
+      // A waiting Send was meant for the draft alone. Dictation holds no lock, so always stop it.
+      sendIntentRef.current += 1;
+      const next = joinReturnedMessage(value, {
+        text: serializeCitationDraft(
+          ref.current?.value ?? draftTextRef.current,
+          citationsRef.current,
+        ),
+        attachments: attachmentsRef.current,
+      });
+      draftRevisionRef.current += 1;
       restoreDraft(
-        value.text,
-        value.attachments,
-        new Set(value.attachments.map((file) => file.id)),
+        next.text,
+        next.attachments,
+        new Set([...value.attachments.map((file) => file.id), ...borrowedAttachmentIdsRef.current]),
       );
-      // Recall is an unsent draft. Place the caret explicitly after the prompt
-      // rather than retaining the previous draft's selection.
-      ref.current?.setSelectionRange(value.text.length, value.text.length);
+      // After the returned text, before the draft that follows it.
+      ref.current?.setSelectionRange(next.caret, next.caret);
       setResendEdited(false);
+      if (next.changed)
+        setPasteError(
+          t(
+            "Commands and skills in the returned message are now plain text, so they don't run with your draft.",
+          ),
+        );
     },
-    [restoreDraft, setResendEdited],
+    [restoreDraft, setResendEdited, t],
   );
   const recallMessage = useCallback(
     (value: LastTurnRecall) => {
@@ -2240,9 +2263,17 @@ export const Composer = memo(function Composer({
   const appliedRecallIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (!recalledMessage || appliedRecallIdRef.current === recalledMessage.id) return;
-    appliedRecallIdRef.current = recalledMessage.id;
-    applyExternalRecall(recalledMessage.value);
-    onRecalledMessageApplied?.(recalledMessage.id);
+    // A waiting Send was meant for the draft alone, also one that waits for dictation.
+    sendIntentRef.current += 1;
+    return afterComposition(
+      ref.current,
+      () => composingRef.current,
+      () => {
+        appliedRecallIdRef.current = recalledMessage.id;
+        applyExternalRecall(recalledMessage.value);
+        onRecalledMessageApplied?.(recalledMessage.id);
+      },
+    );
   }, [onRecalledMessageApplied, applyExternalRecall, recalledMessage]);
 
   useEffect(() => {
@@ -2723,7 +2754,8 @@ export const Composer = memo(function Composer({
     const bareCommand = nativePrompt || (!!appCommand && "name" in appCommand);
     // Only what the owner typed: an inbox item goes out as a card, because the Host runs commands,
     // skills and references in this text.
-    const text = bareCommand ? orchestratorCommand.text : orchestratorCommand.text.trim();
+    // Indented code stays code: without its indentation, a name in it would start a crew.
+    const text = bareCommand ? orchestratorCommand.text : trimMessage(orchestratorCommand.text);
     const submittedCitations = [...citationsRef.current];
     const hasSubmittedCitations = liveCitations(submittedCitations).length > 0;
     const submittedText = serializeCitationDraft(
@@ -2828,6 +2860,7 @@ export const Composer = memo(function Composer({
             : orchestrationSelected || orchestratorCommand.matched
               ? "orchestrate"
               : "default",
+        ...(shellLine ? { shell: true as const } : {}),
         // Named either way: without a card, the message must not take the attached one.
         ...(inboxCard ? { inboxCard: sentCards.includes(inboxCard) ? inboxCard : undefined } : {}),
         ...(noteCard ? { noteCard: sentCards.includes(noteCard) ? noteCard : undefined } : {}),
@@ -2848,7 +2881,11 @@ export const Composer = memo(function Composer({
             !ref.current ||
             ref.current.value ||
             attachmentsRef.current.length ||
-            liveCitations(citationsRef.current).length
+            liveCitations(citationsRef.current).length ||
+            selectedMcpRef.current.length ||
+            draftModeRef.current ||
+            // The state in this closure is from the send; the cache has the current pick.
+            pickedModeSinceSend(sessionId, operatorSelected)
           )
             return false;
           restoreDraft(
@@ -3422,6 +3459,7 @@ export const Composer = memo(function Composer({
       read: rememberAttachmentRead,
       pendingReads: () => pasteFlightRef.current,
       identity: () => parentChanged.identity(),
+      discards: () => draftDiscardsRef.current,
       // Only Send stops. Other pastes that are still read belong to the same draft.
       stopWaitingSend: () => {
         if (submitLockRef.current) sendIntentRef.current += 1;
@@ -3436,6 +3474,22 @@ export const Composer = memo(function Composer({
       return;
     }
     setPasteError(null);
+    const target = captureDraft(e.currentTarget);
+    const tooLong =
+      target &&
+      pasteLimitNotice(
+        e.clipboardData,
+        target,
+        pastedTextFiles(
+          attachmentsSupported && !shell,
+          attachmentsRef.current.length >= MAX_ATTACHMENTS,
+        ),
+      );
+    if (tooLong) {
+      e.preventDefault();
+      setPasteError(tooLong);
+      return;
+    }
     const citationPayload = e.clipboardData.getData(CITATION_CLIPBOARD_TYPE);
     const pasted = citationPayload
       ? pastedCitations(citationPayload, citationsRef.current.length)

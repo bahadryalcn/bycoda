@@ -291,7 +291,11 @@ previous immediate-release behavior.
 Every completed user message offers **Edit from here** in its message actions.
 Confirm the dialog to rewind chat to before that exact message and return its
 prompt and attachments to the composer without sending them. Files stay as they
-are.
+are. An unsent draft is kept: it follows the returned prompt after an empty
+line, with its files, quotes and results. Commands and skills in the returned
+prompt then stay visible as text but do not run, so they cannot act on the
+draft. The first character of each is shown as code, for example `` `/`epic ``.
+To run one, remove the backticks.
 
 Turn on **Also revert file changes** to also restore this session's recorded edits from
 the selected message onward. Created files are removed. Files changed by another
