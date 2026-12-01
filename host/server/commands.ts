@@ -63,6 +63,9 @@ export function createCommandsRuntime(
       touchWorkspace: dependencies.touchSessionWorkspace,
     },
     execution: {
+      // The Host's own record of paired devices. A principal is never judged by its text.
+      isOwnerDevice: async (principalId) =>
+        !!(await dependencies.engine.store.deviceAuthorityByHash(principalId)),
       persistenceReady: () => dependencies.engine.store.db.persistenceHealth().state === "ready",
       validateCommand: (command) => {
         parseCommand(command);
@@ -70,17 +73,27 @@ export function createCommandsRuntime(
       validateQuestionAttachments: commandServiceValidation,
       attachmentRefs: parseRemoteAttachments,
       previewContextual: (command, value) => dependencies.engine.previewContextual(command, value),
-      command: (command, context) => {
+      command: (command, context, source) => {
         const original = context && { ...context, principalId: context.principalId };
-        // Only this path is an owner's client: its steer may run next from the queue.
-        return dependencies.engine.command(
-          command,
-          async () => {
-            if (!original) throw new Error("Question attachment identity is unavailable");
-            await commandServiceValidation(command, original);
-          },
-          { ownerClient: true },
-        );
+        // Commands of this service count as an owner's client for Stop and late steers. That never
+        // says who wrote the text: without proof that the owner did (`agentText`), it is not theirs.
+        const run = () =>
+          dependencies.engine.command(
+            command,
+            async () => {
+              if (!original) throw new Error("Question attachment identity is unavailable");
+              await commandServiceValidation(command, original);
+            },
+            {
+              ownerClient: true,
+              ...(source?.agentText === false ? {} : { agentText: true as const }),
+            },
+          );
+        // Like the drain: an agent's row stays its author's in the transcript. A steer takes the
+        // author from its row when the Host writes it.
+        return source?.author && command.type !== "steer"
+          ? dependencies.engine.withMessageAuthor(source.author, run)
+          : run();
       },
       clearConversation: (command) => dependencies.engine.clearConversation(command),
       rewind: (command) => dependencies.engine.rewind(command),
@@ -95,6 +108,9 @@ export function createCommandsRuntime(
       assertSend: (...args) => dependencies.sessionQueues.assertSend(...args),
       consumed: (id, message, claimToken) =>
         dependencies.sessionQueues.consumed(id, message, claimToken),
+      resumeReports: (id) => dependencies.sessionQueues.resumeReports(id, "message"),
+      rowSource: (id, message) => dependencies.sessionQueues.rowSource(id, message),
+      holdReports: (id) => dependencies.sessionQueues.holdReports(id),
       sameModelTarget: sameQueuedModelTarget,
       kick: (id) => dependencies.queueDrainer.kick(id),
       leaseHeld: (holder, detail) => new LeaseHeldError(holder, detail),

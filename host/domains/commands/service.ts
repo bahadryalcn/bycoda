@@ -13,6 +13,8 @@ import {
 import { readNoteContext } from "../../../src/features/notes/noteContext";
 import { readHandoffCard } from "../../../src/features/sessions/model/handoffCard";
 import { isApprovalOccurrenceId } from "../../../src/shared/model/approvalOccurrence";
+import type { SessionMessageAuthor } from "../../../src/features/sessions/model/session";
+import { HOST_STEER_CLIENT } from "../../sessions/session-queue";
 
 /**
  * One comparable form of a card: the same card with its fields in another order is equal. The
@@ -40,6 +42,13 @@ const CREW_OWNED_COMMANDS: ReadonlySet<string> = new Set([
 ]);
 
 type Contextual = Extract<SessionCommand, { type: "contextual" }>;
+/** Who wrote the text of a command, as the Host knows it. Never read from the command. */
+export interface CommandTextSource {
+  /** The owner did not write it: no command or reference in it acts as theirs. */
+  agentText: boolean;
+  /** The author of the queued row it sends. */
+  author?: SessionMessageAuthor;
+}
 export interface CommandAdmissionOptions {
   /** HTTP historically ignores unrelated top-level fields; WS stays strict. */
   legacy?: boolean;
@@ -74,6 +83,8 @@ export interface CommandServicePorts<View> {
     touchWorkspace(sessionId: string): Promise<unknown>;
   };
   execution: {
+    /** Whether the Host knows this authenticated principal as one of the owner's paired devices. */
+    isOwnerDevice(principalId: string): Promise<boolean>;
     persistenceReady(): boolean;
     /** Existing semantic admission (notes, prompts, accounts, workspace etc.). */
     validateCommand(raw: unknown): void;
@@ -83,7 +94,11 @@ export interface CommandServicePorts<View> {
     ): Promise<void>;
     attachmentRefs(raw: unknown): readonly { id: string; size: number }[];
     previewContextual(command: Contextual, view: View): Promise<{ digest: string }>;
-    command(command: SessionCommand, context?: HostDomainContext): Promise<CommandReceipt>;
+    command(
+      command: SessionCommand,
+      context?: HostDomainContext,
+      source?: CommandTextSource,
+    ): Promise<CommandReceipt>;
     clearConversation(command: Extract<SessionCommand, { type: "send" }>): Promise<CommandReceipt>;
     rewind(command: Extract<SessionCommand, { type: "rewind" }>): Promise<CommandReceipt>;
     assertHostMayRun(sessionId: string): Promise<void>;
@@ -102,6 +117,15 @@ export interface CommandServicePorts<View> {
       authority: { epoch?: number; legacy: boolean; claimToken?: string },
     ): Promise<CommandQueueSnapshot>;
     consumed(sessionId: string, id: string, claimToken?: string): Promise<unknown>;
+    /** Who wrote a stored row. */
+    rowSource(
+      sessionId: string,
+      id: string,
+    ): Promise<{ owner: boolean; author?: SessionMessageAuthor }>;
+    /** The owner's message was accepted: a paused queue of only subagent reports runs again. */
+    resumeReports(sessionId: string): Promise<unknown>;
+    /** Holds waiting subagent reports for a rewind; false when anything else is queued. */
+    holdReports(sessionId: string): Promise<boolean>;
     sameModelTarget(a: ModelTarget, b: ModelTarget): boolean;
     kick(sessionId: string): void;
     leaseHeld(holder: string, detail: string): Error;
@@ -203,12 +227,14 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
         command.type,
       );
       const claim = changesQueue ? (await ports.queue.reapStale(sessionId)).claim : undefined;
-      // A new steer only adds its own row behind the others, so a claim on another row never
-      // holds it. The Host itself holds one for as long as it writes the steer before it.
-      const addsSteer = command.type === "steer" && !queued;
+      // A new steer only adds its own row, so no claim holds it. A steer of a queued row only
+      // marks that row, so the Host's write of another steer does not hold it either.
+      const steerWaits =
+        command.type === "steer" &&
+        (!queued || (claim?.clientId === HOST_STEER_CLIENT && claim.id !== queued.id));
       if (
         claim &&
-        !addsSteer &&
+        !steerWaits &&
         !(
           queued?.claimToken &&
           claim.token === queued.claimToken &&
@@ -231,7 +257,9 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
         epoch: queued.epoch,
         legacy: queued.leaseAware !== true,
         ...(queued.claimToken ? { claimToken: queued.claimToken } : {}),
+        ...(command.type === "steer" ? { joinsTurn: true } : {}),
       };
+      let checkedRow: string | undefined;
       if (queued && !(await accepted())) {
         if (command.type !== "send" && command.type !== "steer" && command.type !== "compact")
           throw new HostDomainRefusalError(
@@ -324,9 +352,15 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
             false,
             "Queued message handoff changed.",
           );
+        checkedRow = JSON.stringify(row);
       }
 
-      if (command.type === "rewind" && (await ports.queue.get(sessionId)).messages.length)
+      // A retry of an accepted rewind changes nothing: the owner may have written since.
+      if (
+        command.type === "rewind" &&
+        !(await accepted()) &&
+        !(await ports.queue.holdReports(sessionId))
+      )
         throw new HostDomainRefusalError(
           "COMMAND_BUSY",
           "conflict",
@@ -391,11 +425,12 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
           await assertDomainAuthority(context);
           // Fence the exact row again inside the receipt transaction so concurrent
           // edits cannot change it.
-          const previous = queued
-            ? await ports.repository.receiptStatus(command.commandId, { admit: true })
-            : undefined;
-          if (queued && !previous)
-            await ports.queue.assertSend(
+          const previous =
+            queued || command.type === "send"
+              ? await ports.repository.receiptStatus(command.commandId, { admit: true })
+              : undefined;
+          if (queued && !previous) {
+            const fenced = await ports.queue.assertSend(
               sessionId,
               queued.id,
               queued.clientId,
@@ -403,9 +438,32 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
               command.type === "steer" || queued.selected === true,
               queueAuthority!,
             );
+            // A steer is not fenced by the revision, so its row must be the one checked above.
+            if (
+              command.type === "steer" &&
+              JSON.stringify(fenced.messages.find((entry) => entry.id === queued.id)) !== checkedRow
+            )
+              throw new HostDomainRefusalError(
+                "QUEUE_ROW_CHANGED",
+                "validation",
+                false,
+                "Queued message content changed.",
+              );
+          }
           // A steer parks as a queue row (or marks the row it names) inside the engine's
           // own transaction: the Host promotes it, so no claim or delivery wait is left here.
-          const receipt = await ports.execution.command(command, context);
+          // Crews and management tools use this service too: only a paired device's text can be
+          // the owner's, and a queued row keeps its own author whoever sends it. A retry of an
+          // accepted send finds no row and returns its receipt.
+          const ownerDevice =
+            !!context.principalId && (await ports.execution.isOwnerDevice(context.principalId));
+          const row =
+            queued && !previous ? await ports.queue.rowSource(sessionId, queued.id) : undefined;
+          const agentText = !ownerDevice || (!!queued && !row?.owner);
+          const receipt = await ports.execution.command(command, context, {
+            agentText,
+            ...(row?.author ? { author: row.author } : {}),
+          });
           // These are one admission unit with the receipt; cancellation must not
           // strand a consumed message or skip its accepted owner directive.
           if (
@@ -418,7 +476,11 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
               queued.id,
               ...(queued.claimToken ? [queued.claimToken] : []),
             );
-          await ports.crews.ownerDirective(command);
+          // Only a new message from the owner's device ends their pause, never a retry of an
+          // accepted one and never a message an agent or a Crew sends through this service.
+          if (command.type === "send" && !previous && ownerDevice)
+            await ports.queue.resumeReports(sessionId);
+          if (!agentText) await ports.crews.ownerDirective(command);
           return receipt;
         });
       await assertDomainAuthority(context);

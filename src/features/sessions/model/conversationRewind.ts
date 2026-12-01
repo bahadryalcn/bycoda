@@ -1,5 +1,6 @@
 import { executionUserIndex } from "./executionTurn";
 import type { Block, Session } from "./session";
+import { rowsBesideReports } from "./subagentReports";
 
 const MAX_REPLAY_CHARS = 24_000;
 const MAX_BLOCK_CHARS = 4_000;
@@ -77,7 +78,7 @@ export function canRewindConversation(session: Session, blockId: string): boolea
     session.pendingQuestion ||
     session.pendingSwitch ||
     session.editingQueuedMessageId ||
-    (session.queuedMessages?.length ?? 0) > 0 ||
+    rowsBesideReports(session.queuedMessages ?? []).length > 0 ||
     session.blocks.some((block) => block.approval && !block.approval.decided)
   )
     return false;

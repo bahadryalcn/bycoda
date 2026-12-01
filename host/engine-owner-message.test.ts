@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanups, setup } from "./engine-support/engine.test-support";
+import { createCommandsRuntime } from "./server/commands";
 
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -35,6 +37,36 @@ async function chat(harness: Parameters<typeof setup>[0] = "claude") {
   return { ...context, lookups, send, userBlock };
 }
 
+const callers = ["device", "management:other-chat", "crew:run", "someone"] as const;
+const kinds = ["message", "queued row", "first message"] as const;
+
+/** The real command service for one authenticated caller. `device` is a paired device. */
+async function dispatchAs(
+  t: Awaited<ReturnType<typeof setup>>,
+  caller: (typeof callers)[number],
+  ownerDirective = async () => {},
+) {
+  const principalId =
+    caller === "device"
+      ? createHash("sha256")
+          .update((await t.store.issueDevice("Desktop", "desktop")).token)
+          .digest("hex")
+      : caller;
+  const { commandService } = createCommandsRuntime({
+    engine: t.engine,
+    readSessionView: (id: string) => t.store.session(id),
+    featureMeta: async (id: string) => ({ session: (await t.store.session(id)).session }),
+    touchSessionWorkspace: async () => {},
+    questionBinding: async () => undefined,
+    attachmentOwnership: {},
+    sessionQueues: t.queues,
+    queueDrainer: { kick: () => {} },
+    crews: { ownerDirective },
+  } as never);
+  return (command: unknown) =>
+    commandService.dispatch(command, { authorized: async () => true, principalId });
+}
+
 describe("work commands in a message", () => {
   it.each([
     ["/subagents 2 Check the totals", "using up to 2 at once"],
@@ -51,6 +83,11 @@ describe("work commands in a message", () => {
 
   it("expands a queued row the owner typed", async () => {
     const t = await chat();
+    await t.queues.park(t.id, undefined, {
+      id: "row",
+      text: "/epic Rebuild the import",
+      attachments: [],
+    });
     await t.engine.command(t.send("/epic Rebuild the import"), undefined, { ownerRow: "row" });
     await t.waitForTurnStart();
     expect(t.turns[0].input.text).toContain("epics.create");
@@ -84,6 +121,91 @@ describe("work commands in a message", () => {
     expect(t.turns[0].input.text).toContain('Referenced note "Plan"');
     t.turns[0].finish();
   });
+
+  it.each([
+    ["an authored row sent by an owner's client", "row", author, "client"],
+    ["an agent message sent by an owner's client", "agent_message_1", undefined, "client"],
+    ["an agent message sent by the drain", "agent_message_1", undefined, "drain"],
+    ["a row that is not stored", "missing", undefined, "client"],
+  ] as const)("never expands %s", async (_name, id, rowAuthor, sender) => {
+    const t = await chat();
+    const text = "/epic Rebuild @note/plan with @reviewer";
+    if (id !== "missing")
+      await t.queues.park(t.id, undefined, {
+        id,
+        text,
+        attachments: [],
+        ...(rowAuthor ? { author: rowAuthor } : {}),
+      });
+    await t.engine.command(
+      t.send(
+        text,
+        sender === "client" ? { queued: { id, clientId: "remote:a", revision: 1 } } : {},
+      ),
+      undefined,
+      sender === "client" ? { ownerClient: true } : { ownerRow: id },
+    );
+    await t.waitForTurnStart();
+    expect(t.turns[0].input.text).not.toContain("epics.create");
+    for (const lookup of Object.values(t.lookups)) expect(lookup).not.toHaveBeenCalled();
+    t.turns[0].finish();
+  });
+
+  it("sends an agent's row as its author's when the owner's client picks it", async () => {
+    const t = await chat();
+    const text = "/epic Rebuild @note/plan with @reviewer";
+    await t.queues.park(t.id, undefined, { id: "row", text, attachments: [], author });
+    const ownerDirective = vi.fn(async () => {});
+    const dispatch = await dispatchAs(t, "device", ownerDirective);
+    const { revision } = await t.queues.get(t.id);
+    await dispatch(t.send(text, { queued: { id: "row", clientId: "mobile:a", revision } }));
+    await t.waitForTurnStart();
+    expect(t.turns[0].input.text).not.toContain("epics.create");
+    for (const lookup of Object.values(t.lookups)) expect(lookup).not.toHaveBeenCalled();
+    expect(ownerDirective).not.toHaveBeenCalled();
+    expect(await t.userBlock()).toMatchObject({ text, author });
+    expect((await t.queues.get(t.id)).messages).toEqual([]);
+    t.turns[0].finish();
+  });
+
+  it.each(callers.flatMap((caller) => kinds.map((kind) => [kind, caller] as const)))(
+    "acts on a %s only for a paired device (%s)",
+    async (kind, caller) => {
+      const t = await chat();
+      const text = "/epic Rebuild @note/plan with @reviewer";
+      const dispatch = await dispatchAs(t, caller);
+      if (kind === "queued row")
+        await t.queues.park(t.id, undefined, { id: "row", text, attachments: [] });
+      const { revision } = await t.queues.get(t.id);
+      await dispatch(
+        kind === "first message"
+          ? {
+              type: "create",
+              commandId: "create-with-message",
+              workspaceMode: "current",
+              projectId: t.project.id,
+              harness: "claude",
+              model: "claude:test",
+              runtimeMode: "supervised",
+              firstTurn: { type: "send", commandId: "first", text },
+            }
+          : t.send(
+              text,
+              kind === "queued row"
+                ? { queued: { id: "row", clientId: "mobile:a", revision } }
+                : {},
+            ),
+      );
+      // Every message arrives. Only the owner's acts.
+      await t.waitForTurnStart();
+      const mine = caller === "device";
+      expect(t.turns[0].input.text).toContain("Rebuild @note/plan with @reviewer");
+      expect(t.turns[0].input.text.includes("epics.create")).toBe(mine);
+      for (const lookup of Object.values(t.lookups))
+        expect(lookup).toHaveBeenCalledTimes(mine ? 1 : 0);
+      t.turns[0].finish();
+    },
+  );
 
   it("never expands text no owner typed", async () => {
     const t = await chat();
@@ -253,6 +375,45 @@ describe("a steer", () => {
     );
     expect(await t.delivered()).toBe("/subagents Check @note/plan");
     expect(t.lookups.notes).not.toHaveBeenCalled();
+    t.turns[0].finish();
+  });
+
+  it.each(callers)(
+    "acts only for a paired device through the command service (%s)",
+    async (caller) => {
+      const t = await running();
+      const dispatch = await dispatchAs(t, caller);
+      await dispatch(t.steer("/subagents Check @note/plan with @reviewer"));
+      const sent = await t.delivered();
+      const mine = caller === "device";
+      expect(sent).toContain("Check @note/plan with @reviewer");
+      expect(sent.includes("Delegation requested by the owner")).toBe(mine);
+      expect(t.lookups.notes).toHaveBeenCalledTimes(mine ? 1 : 0);
+      expect(t.lookups.crews).toHaveBeenCalledTimes(mine ? 1 : 0);
+      t.turns[0].finish();
+    },
+  );
+
+  it.each([
+    ["an authored row", "row", author],
+    ["an agent message", "agent_message_1", undefined],
+  ] as const)("stays as written when an owner's client steers %s", async (_name, id, rowAuthor) => {
+    const t = await running();
+    const text = "/subagents Check @note/plan with @reviewer";
+    await t.queues.change(
+      t.id,
+      { messages: [] },
+      {
+        messages: [{ id, text, attachments: [], ...(rowAuthor ? { author: rowAuthor } : {}) }],
+        status: "paused",
+      },
+    );
+    const { revision } = await t.queues.get(t.id);
+    const dispatch = await dispatchAs(t, "device");
+    await dispatch({ ...t.steer(text), queued: { id, clientId: "remote:a", revision } });
+    expect(await t.delivered()).toBe(text);
+    for (const lookup of Object.values(t.lookups)) expect(lookup).not.toHaveBeenCalled();
+    if (rowAuthor) expect(await t.userBlock(id)).toMatchObject({ author: rowAuthor });
     t.turns[0].finish();
   });
 });

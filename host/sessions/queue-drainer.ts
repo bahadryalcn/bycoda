@@ -91,6 +91,7 @@ export class QueueDrainer {
    * A host turn ended. Only a turn that ended well lets the queue go on: after
    * a Stop, a failure or a turn cut short (the host restarted or stopped, its
    * storage failed) the owner decides, so the queue is held with the reason.
+   * A turn that ended well also ends such a hold when only subagent reports wait.
    */
   async settled(id: string, outcome: SettleOutcome = {}): Promise<void> {
     const failure = outcome.interrupted
@@ -99,7 +100,13 @@ export class QueueDrainer {
         ? "Stopped by you."
         : outcome.error;
     if (failure === undefined) {
-      if (!this.closed) this.kick(id);
+      if (this.closed) return;
+      try {
+        await this.queues.resumeReports(id, "turn");
+      } catch (error) {
+        console.warn("Host queue resume failed", error);
+      }
+      this.kick(id);
       return;
     }
     try {
@@ -107,7 +114,11 @@ export class QueueDrainer {
       // A Stop stops the children too: the results they left queued are discarded, and a late
       // result never wakes the conversation.
       const queue = stopped ? await this.queues.dropNotices(id) : await this.queues.get(id);
-      if (queue.messages.length && queue.status === "active")
+      // A Stop also takes over an earlier hold of the Host, so the next turn does not end it.
+      if (
+        queue.messages.length &&
+        (queue.status === "active" || (stopped && queue.status === "paused"))
+      )
         await this.queues.hold(id, stopped ? "stopped" : failure);
     } catch (error) {
       console.warn("Host queue hold failed", error);

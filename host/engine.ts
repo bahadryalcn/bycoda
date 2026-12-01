@@ -2465,14 +2465,20 @@ export class HostEngine {
    * `ownerClient` is set only by the command service, for a command an owner's client sent. Never
    * read from the command itself: a steer that no owner's client sent is run-only, and a Stop
    * for a run that already ended is refused instead of answered.
-   * `ownerRow` is set only by the queue's drain: the id of a row the owner typed. Only the
-   * owner's own text expands commands and acts on references, never another author's.
+   * `ownerRow` is set only by the queue's drain: the id of a row the owner typed. `agentText` is
+   * set only by the command service: somebody else wrote the text an owner's client sends. Only
+   * the owner's own text expands commands and acts on references, never another author's.
    * `early` is set only by this method, for the create inside a create with its first turn.
    */
   async command(
     raw: unknown,
     validateQuestionAttachments?: () => Promise<void>,
-    options: { ownerClient?: true; ownerRow?: string; early?: EarlyCreation } = {},
+    options: {
+      ownerClient?: true;
+      ownerRow?: string;
+      agentText?: true;
+      early?: EarlyCreation;
+    } = {},
   ): Promise<CommandReceipt> {
     raw = clientMessageCommand(raw);
     const admission = this.commandAdmissions.getStore();
@@ -2547,7 +2553,7 @@ export class HostEngine {
             const sent = await this.command(
               { ...first, sessionId: created.sessionId },
               undefined,
-              options.ownerClient ? { ownerClient: true } : {},
+              options.ownerClient ? { ownerClient: true, agentText: options.agentText } : {},
             );
             const receipt = { ...sent, commandId: create.commandId };
             await this.store.recordReceipt(signature, receipt);
@@ -2878,7 +2884,15 @@ export class HostEngine {
               // Legacy storage may contain a mixed provider/model identity.
               // Refuse it before consuming handoff/replay or dispatching a turn.
               assertModelProvider(value.session.harness, value.session.model);
-              if (value.status === "running") throw new Error("This session is already running");
+              // Nothing has run. A plain error would be an unknown outcome, which the app may never
+              // send again. Callers inside the Host match this text.
+              if (value.status === "running")
+                throw new HostDomainRefusalError(
+                  "COMMAND_BUSY",
+                  "conflict",
+                  true,
+                  "This session is already running",
+                );
               if (command.type === "compact" && !provider.compact)
                 throw new Error("Context compaction is unavailable for this provider");
               const draft =
@@ -2947,14 +2961,22 @@ export class HostEngine {
                 command.type === "send" ? pendingShellRuns(value.session.blocks) : [];
               // CI logs are not the owner's words: no command, skill or reference in them runs.
               const ciContext = command.type === "send" ? command.ciContext : undefined;
+              // A queued row is the owner's only if the stored row says so, whoever sends it.
+              const rowId =
+                options.ownerRow ?? (command.type === "send" ? command.queued?.id : undefined);
+              const agentText =
+                options.agentText ||
+                (rowId !== undefined &&
+                  !(await this.steerQueue?.rowSource(command.sessionId, rowId))?.owner);
               const owner: OwnerMessage | undefined =
                 command.type === "send" &&
                 !plan &&
                 !ciContext &&
+                !agentText &&
                 (options.ownerClient || options.ownerRow !== undefined) &&
                 !this.messageAuthors.getStore()
                   ? {
-                      id: options.ownerRow ?? command.queued?.id ?? command.commandId,
+                      id: rowId ?? command.commandId,
                       text: command.text,
                     }
                   : undefined;
@@ -3462,7 +3484,7 @@ export class HostEngine {
                         : { authorityGeneration: command.authorityGeneration }),
                       ...(author ? { author } : {}),
                     },
-                    { runOnly: !options.ownerClient },
+                    { runOnly: !options.ownerClient, agentText: options.agentText },
                   );
                 // Registered only once the transaction is committed: a rollback leaves no trace.
                 if (!late) {

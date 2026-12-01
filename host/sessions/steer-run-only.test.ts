@@ -75,6 +75,51 @@ it.each([
   },
 );
 
+it("never makes an agent's held steer the owner's, after a retry, an edit or a Host restart", async () => {
+  const { db, queues } = setup();
+  await queues.park("chat", "run-1", row("internal", "/epic Rebuild"), runOnly);
+  const first = await queues.nextParked("chat", "run-1");
+  if (first.kind !== "claimed") throw new Error("expected a claim");
+  expect(first.ownerText).toBe(false);
+  await queues.settleParked("chat", first.token, "unknown");
+  // A client neither sees the mark nor can clear it.
+  const seen = queues.view(await queues.get("chat"), true);
+  expect(seen).not.toHaveProperty("agentRows");
+  // The owner chose to send it again, edited or not.
+  await queues.change("chat", seen, {
+    ...seen,
+    agentRows: [],
+    messages: [row("internal", "/epic Rebuild it all")],
+    status: "active",
+  } as never);
+  const restarted = new SessionQueues(db);
+  expect(await restarted.rowSource("chat", "internal")).toEqual({ owner: false });
+  await restarted.markSteer("chat", "internal", "run-2");
+  expect(await restarted.nextParked("chat", "run-2")).toMatchObject({
+    kind: "claimed",
+    ownerText: false,
+  });
+});
+
+it("reads who wrote a row from the stored row", async () => {
+  const { queues } = setup();
+  const author = {
+    kind: "conversation" as const,
+    id: "other",
+    name: "Other chat",
+    reason: "message",
+  };
+  await queues.park("chat", undefined, row("mine"));
+  await queues.park("chat", undefined, row("agent_message_1"));
+  await queues.park("chat", undefined, { ...row("authored"), author });
+  await queues.park("chat", undefined, row("crew"), { agentText: true });
+  expect(await queues.rowSource("chat", "mine")).toEqual({ owner: true });
+  expect(await queues.rowSource("chat", "agent_message_1")).toEqual({ owner: false });
+  expect(await queues.rowSource("chat", "authored")).toEqual({ owner: false, author });
+  expect(await queues.rowSource("chat", "crew")).toEqual({ owner: false });
+  expect(await queues.rowSource("chat", "gone")).toEqual({ owner: false });
+});
+
 it("delivered removes the row and nothing else", async () => {
   const { queues } = setup();
   await queues.park("chat", "run-1", row("internal"), runOnly);

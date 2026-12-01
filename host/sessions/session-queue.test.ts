@@ -897,3 +897,124 @@ it("lists the attachment ids of saved queues without taking a lease", async () =
   expect(await queues.attachmentIds(["b", "never"])).toEqual({ b: ["z"] });
   expect(await queues.get("a")).toEqual(before);
 });
+
+const report = (id: string) => ({
+  id,
+  text: id,
+  attachments: [],
+  author: {
+    kind: "delegation" as const,
+    runId: "r",
+    title: "Child",
+    reason: "completion" as const,
+  },
+});
+it("ends the owner's pause of a queue of only reports with their next message", async () => {
+  const { queues } = setup();
+  await queues.change("chat", { messages: [] }, { messages: [report("n")], status: "paused" });
+  expect((await queues.resumeReports("chat", "turn")).status).toBe("paused");
+  expect((await queues.resumeReports("chat", "message")).status).toBe("active");
+  await queues.hold("chat", "stopped");
+  expect((await queues.resumeReports("chat", "turn")).status).toBe("paused");
+  expect((await queues.resumeReports("chat", "message")).status).toBe("active");
+  // A message of the owner is still waiting: they decide with Resume.
+  await queues.change(
+    "mixed",
+    { messages: [] },
+    { messages: [report("n"), message("mine")], status: "paused" },
+  );
+  expect((await queues.resumeReports("mixed", "message")).status).toBe("paused");
+});
+it("never takes an owner's pause for an earlier hold of the Host", async () => {
+  const { queues } = setup();
+  await queues.change("chat", { messages: [] }, { messages: [message("a")], status: "active" });
+  await queues.hold("chat", "Provider failed");
+  // The held message goes out on its own, which empties the queue.
+  await queues.consumed("chat", "a");
+  const empty = await queues.get("chat");
+  expect(empty).not.toHaveProperty("holdReason");
+  await queues.change("chat", empty, { messages: [report("n")], status: "active" });
+  const active = await queues.get("chat");
+  const paused = await queues.change("chat", active, { ...active, status: "paused" });
+  expect(paused).not.toHaveProperty("holdReason");
+  expect((await queues.resumeReports("chat", "turn")).status).toBe("paused");
+});
+it("does not leave a queue paused that a Stop emptied", async () => {
+  const { queues } = setup();
+  await queues.change("chat", { messages: [] }, { messages: [report("n")], status: "paused" });
+  const emptied = await queues.dropNotices("chat");
+  expect(emptied.messages).toEqual([]);
+  expect(emptied.status).toBeUndefined();
+});
+it("holds waiting reports for a rewind and refuses when anything else is queued", async () => {
+  const { queues } = setup();
+  expect(await queues.holdReports("empty")).toBe(true);
+  await queues.change("chat", { messages: [] }, { messages: [report("n")], status: "active" });
+  expect(await queues.holdReports("chat")).toBe(true);
+  expect(await queues.get("chat")).toMatchObject({
+    messages: [{ id: "n" }],
+    status: "paused",
+    holdReason: "stopped",
+  });
+  for (const other of [message("mine"), { ...report("doubt"), deliveryUnknown: true as const }]) {
+    const id = `with-${other.id}`;
+    await queues.change(id, { messages: [] }, { messages: [report("n"), other], status: "active" });
+    const before = await queues.get(id);
+    expect(await queues.holdReports(id)).toBe(false);
+    expect(await queues.get(id)).toEqual(before);
+  }
+});
+it("marks a row to steer while the Host writes another one, and nothing else gets past", async () => {
+  const { queues } = setup();
+  const joins = { joinsTurn: true };
+  await queues.change(
+    "chat",
+    { messages: [] },
+    { messages: [message("a"), message("b")], status: "active" },
+  );
+  const seen = await queues.get("chat");
+  await queues.markSteer("chat", "a", "run");
+  expect((await queues.nextParked("chat", "run")).kind).toBe("claimed");
+  const steer = (id: string, authority: object) =>
+    queues.assertSend("chat", id, "desktop:a", seen.revision, true, authority);
+  // The write moved the revision. Only a mark of another row may go on.
+  expect((await steer("b", joins)).messages.map((row) => row.id)).toEqual(["a", "b"]);
+  await expect(steer("a", joins)).rejects.toThrow();
+  await expect(steer("b", {})).rejects.toMatchObject({ code: "QUEUE_CHANGED" });
+  await expect(steer("missing", joins)).rejects.toMatchObject({ code: "QUEUE_CHANGED" });
+  // It never becomes a send or a second claim.
+  const { revision } = await queues.get("chat");
+  await expect(
+    queues.assertSend("chat", "b", "desktop:a", revision, false, { ...joins, legacy: true }),
+  ).rejects.toMatchObject({ code: "QUEUE_CHANGED" });
+  await expect(queues.claim("chat", "b", "desktop:a", revision, true)).rejects.toMatchObject({
+    code: "QUEUE_CHANGED",
+  });
+});
+it("still refuses to mark a row during a client's send, an edit, a lease or a doubt", async () => {
+  const refused = async (prepare: (queues: SessionQueues) => Promise<unknown>) => {
+    const { queues } = setup();
+    await queues.change(
+      "chat",
+      { messages: [] },
+      { messages: [message("a"), message("b")], status: "active" },
+    );
+    await prepare(queues);
+    const { revision } = await queues.get("chat");
+    await expect(
+      queues.assertSend("chat", "b", "desktop:b", revision, true, { joinsTurn: true }),
+    ).rejects.toThrow();
+  };
+  const change = async (queues: SessionQueues, next: object) => {
+    const before = await queues.get("chat");
+    await queues.change("chat", before, { ...before, ...next });
+  };
+  await refused(async (queues) =>
+    queues.claim("chat", "a", "desktop:a", (await queues.get("chat")).revision, true),
+  );
+  await refused((queues) => change(queues, { editingId: "a" }));
+  await refused((queues) => queues.acquire("chat", "desktop:a"));
+  await refused((queues) =>
+    change(queues, { messages: [message("a"), { ...message("b"), deliveryUnknown: true }] }),
+  );
+});

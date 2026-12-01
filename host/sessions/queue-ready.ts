@@ -1,14 +1,7 @@
 import type { QueuedMessage, Session } from "../../src/features/sessions/model/session";
 import { wasTurnInterrupted } from "../../src/features/sessions/model/inFlight";
+import { isSubagentReport } from "../../src/features/sessions/model/subagentReports";
 import { isOwnerStoppedTurn } from "../../src/features/sessions/model/turnInterruption";
-
-/**
- * A report from a subagent: a completion notice or an agent message. A `session_control_` row is
- * a deliberate `sessions.message` from another conversation or the assistant, not a report.
- */
-export function isSubagentReport(row: QueuedMessage | undefined): boolean {
-  return !!row && (row.author?.kind === "delegation" || row.id.startsWith("agent_message_"));
-}
 
 /**
  * Whether a queue waits for the owner: the conversation was stopped (or cut short) and every

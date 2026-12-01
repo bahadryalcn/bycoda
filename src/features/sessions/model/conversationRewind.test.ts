@@ -246,3 +246,20 @@ describe("conversation rewind", () => {
     ).toContain("file (id: fallback)");
   });
 });
+
+it("is blocked by a queued message or an unconfirmed result, not by a result that only waits", () => {
+  const author = {
+    kind: "delegation" as const,
+    runId: "r",
+    title: "Child",
+    reason: "completion" as const,
+  };
+  const report = { id: "n", text: "Done", attachments: [], author };
+  const source = chat([{ id: "u", role: "user", text: "go" }]);
+  expect(canRewindConversation({ ...source, queuedMessages: [report] }, "u")).toBe(true);
+  for (const other of [
+    { id: "mine", text: "Next", attachments: [] },
+    { ...report, deliveryUnknown: true as const },
+  ])
+    expect(canRewindConversation({ ...source, queuedMessages: [report, other] }, "u")).toBe(false);
+});
