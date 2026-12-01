@@ -39,6 +39,26 @@ it("retains last activity and interrupted status in cached pages", () => {
   ).toMatchObject({ status: "interrupted", lastActivityAt: 42 });
   expect(sanitizeRemotePageSnapshot({ ...snapshot, lastActivityAt: -1 })).toBeUndefined();
 });
+
+it("keeps who wrote a message, so cached text of an agent never looks like the owner's", () => {
+  const marks = {
+    author: {
+      kind: "delegation" as const,
+      runId: "run",
+      title: "Child",
+      reason: "completion" as const,
+    },
+    agentText: true as const,
+  };
+  const page = sanitizeRemotePageSnapshot({
+    ...snapshot,
+    session: {
+      ...snapshot.session,
+      blocks: [{ id: "u", role: "user", text: "Check the shop", ...marks }],
+    },
+  });
+  expect(page?.session.blocks[0]).toMatchObject(marks);
+});
 const record = (index: number, bytes = 100, savedAt = index): RemotePageCacheRecord => ({
   schema: REMOTE_PAGE_CACHE_SCHEMA,
   key: JSON.stringify(["env", `s${index}`]),

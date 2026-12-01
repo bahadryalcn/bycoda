@@ -93,8 +93,8 @@ export interface CommandServicePorts<View> {
   execution: {
     /** Whether the Host knows this authenticated principal as one of the owner's paired devices. */
     isOwnerDevice(principalId: string): Promise<boolean>;
-    /** Whether the Host stored this draft as text that the owner did not write. */
-    isAgentDraft(sessionId: string, blockId: string): Promise<boolean>;
+    /** Whether `text` is, unchanged, what the Host stored in this draft for another author. */
+    isAgentDraft(sessionId: string, blockId: string, text: string): Promise<boolean>;
     persistenceReady(): boolean;
     /** Existing semantic admission (notes, prompts, accounts, workspace etc.). */
     validateCommand(raw: unknown): void;
@@ -207,6 +207,8 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
           "Approval request identity is missing or invalid. Refresh this request before responding.",
         );
       const sessionId = command.sessionId ?? "";
+      const fromOwnerDevice = async () =>
+        !!context.principalId && (await ports.execution.isOwnerDevice(context.principalId));
       // Crew-owned conversations are steered only from Crews, whose service dispatches as `crew:<run>`.
       const crewRefusal =
         CREW_OWNED_COMMANDS.has(command.type) && !context.principalId?.startsWith("crew:")
@@ -427,7 +429,8 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
         if (
           marksAgentText(command) ||
           (command.draftBlockId !== undefined &&
-            (await ports.execution.isAgentDraft(sessionId, command.draftBlockId)))
+            (!(await fromOwnerDevice()) ||
+              (await ports.execution.isAgentDraft(sessionId, command.draftBlockId, command.text))))
         )
           throw new HostDomainRefusalError(
             "COMMAND_INVALID",
@@ -496,17 +499,22 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
           // Crews and management tools use this service too: only a paired device's text can be
           // the owner's, and a queued row keeps its own author whoever sends it. A retry of an
           // accepted send finds no row and returns its receipt.
-          const ownerDevice =
-            !!context.principalId && (await ports.execution.isOwnerDevice(context.principalId));
+          const ownerDevice = await fromOwnerDevice();
           const row =
             queued && !previous ? await ports.queue.rowSource(sessionId, queued.id) : undefined;
-          // The sender's mark, or the one stored with the draft it sends. Like a queued row, a
-          // draft that was already sent is not judged again: its retry is not the owner's text.
-          const draftBlockId = command.type === "send" ? command.draftBlockId : undefined;
+          // The sender's mark, or an agent's draft sent unchanged: text that the owner changed is
+          // theirs. A retry finds no draft to compare. It gets the stored receipt, and an owner
+          // directive was saved together with that, so it never acts as the owner's again.
           const marked =
             marksAgentText(command) ||
-            (draftBlockId !== undefined &&
-              (!!previous || (await ports.execution.isAgentDraft(sessionId, draftBlockId))));
+            (command.type === "send" &&
+              command.draftBlockId !== undefined &&
+              (!!previous ||
+                (await ports.execution.isAgentDraft(
+                  sessionId,
+                  command.draftBlockId,
+                  command.text,
+                ))));
           const agentText = !ownerDevice || marked || (!!queued && !row?.owner);
           const receipt = await ports.execution.command(command, context, {
             agentText,

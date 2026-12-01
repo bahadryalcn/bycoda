@@ -298,6 +298,12 @@ the composer or paused queue. Retry is hidden for that admission error so it
 cannot resend an earlier conversation message. Recover the retained input after
 the Host connection and ownership transfer are confirmed.
 
+You can also retry a turn that contains text an agent wrote. The retry never
+counts as your words, so commands and references in it do not act as yours, even
+in the parts you wrote. If the Host is too old for this, the failure notice says
+why Retry is not available. **Edit from here** still rewinds to an agent's
+message, but does not return its text to the composer.
+
 The composer shows the short model name beside the provider icon. If there are
 multiple accounts, the account number appears on the icon and the account name
 appears in the tooltip. In a narrow chat pane, the model, access, mode and Add
