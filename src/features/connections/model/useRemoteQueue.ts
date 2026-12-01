@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createQueuedUndoOrder } from "../../sessions/public/messageQueue";
+import { clearUnsentRows } from "../../sessions/public/draftCache";
 import type { Attachment } from "../../sessions";
 import {
   EMPTY_REMOTE_QUEUE,
@@ -37,8 +38,9 @@ export function resetRemoteQueuesForTests(): void {
   live.clear();
 }
 
-/** The conversation is gone: its queue goes from memory. */
+/** The conversation is gone: its queue goes from memory, and its unsent messages with it. */
 export function forgetRemoteQueue(key: string): void {
+  clearUnsentRows(key);
   live.delete(key);
   for (const listener of persistedListeners) listener(key, EMPTY_REMOTE_QUEUE);
 }

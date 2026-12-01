@@ -65,11 +65,11 @@ it("leaves everything alone once a newer submission or a Stop took over", async 
 
 it("keeps a message whose pane closed as the chat's draft, never over a newer one", () => {
   const file = { id: "f" } as never;
-  keepUnsentAsDraft("closed", { text: "hello", attachments: [file] });
+  expect(keepUnsentAsDraft("closed", { text: "hello", attachments: [file] })).toBe(true);
   expect(getComposerDraft("closed")).toBe("hello");
   expect(getComposerAttachments("closed")).toEqual([file]);
   setComposerDraft("newer", "typed since");
-  keepUnsentAsDraft("newer", { text: "hello", attachments: [] });
+  expect(keepUnsentAsDraft("newer", { text: "hello", attachments: [] })).toBe(false);
   expect(getComposerDraft("newer")).toBe("typed since");
   keepUnsentAsDraft("plan", { text: "Build it", attachments: [], planBlockId: "p" });
   expect(getComposerDraft("plan")).toBeUndefined();

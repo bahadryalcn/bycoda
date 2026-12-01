@@ -94,6 +94,7 @@ import type {
 import { preloadModelPicker } from "../../sessions/ui/ModelPicker";
 import { invalidateMachineSnapshot } from "../../automations/model/machineSnapshot";
 import { ensureLocalHost, ensureLocalHostProject } from "../model/localHost";
+import { resetUnsentMessagesForTests } from "../model/unsentMessageStore";
 import {
   prefetchLocalSessionPage,
   localSessionPagePreview,
@@ -135,6 +136,28 @@ const appWork = vi.hoisted(() => ({
   createSessionTask: vi.fn(),
   openAutomationProposal: vi.fn(),
 }));
+/** The Host's draft rows, for tests that need unsent messages to be saved. */
+const hostDrafts = vi.hoisted(() => ({ rows: undefined as Map<string, object> | undefined }));
+vi.mock("../model/localHost", async (original) => {
+  const real = await original<typeof import("../model/localHost")>();
+  return {
+    ...real,
+    localHostRequest: async (method: string, params: { sessionId: string; draft: object }) => {
+      const { rows } = hostDrafts;
+      if (!rows || !method.startsWith("composerDrafts."))
+        return real.localHostRequest(method, params);
+      if (method.endsWith(".set")) rows.set(params.sessionId, structuredClone(params.draft));
+      if (method.endsWith(".clear")) rows.delete(params.sessionId);
+      return {
+        drafts: [...rows].map(([sessionId, draft]) => ({
+          sessionId,
+          draft: structuredClone(draft),
+        })),
+        revision: 1,
+      };
+    },
+  };
+});
 vi.mock("../../tasks/public/taskCreation", async (original) => ({
   ...(await original<typeof import("../../tasks/public/taskCreation")>()),
   createSessionTask: appWork.createSessionTask,
@@ -356,6 +379,8 @@ let machineDown: string | undefined;
 const unreachable = "Machine is unreachable. Check the host and SSH tunnel, then reconnect.";
 
 beforeEach(() => {
+  hostDrafts.rows = undefined;
+  resetUnsentMessagesForTests();
   outboxFixture.entries.clear();
   outboxFixture.settlements.clear();
   outboxFixture.modern.clear();
@@ -5226,6 +5251,7 @@ describe("a note attached to a message", () => {
   });
 
   slow("stays with a refused message and goes out again with Try again", async () => {
+    hostDrafts.rows = new Map();
     openExistingChat();
     await renderRemoteProbe();
     sendFailure = "Host rejected request: try later";
@@ -5534,6 +5560,164 @@ it("keeps the draft when the Host refuses the steer, with no queued copy", async
   expect(commands.filter((command) => command.type === "steer")).toHaveLength(0);
 });
 
+const shownTexts = () => transcriptTexts().map((block) => block.text);
+/** The notice's button for one unsent message. */
+const unsentButton = (label: string, text: string) =>
+  [...document.body.querySelectorAll("button")].find(
+    (button) => button.textContent === label && button.getAttribute("aria-description") === text,
+  );
+const reopenPane = async () => {
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await renderRemoteProbe();
+};
+/** Steers while the composer already holds newer text, so it cannot take the message back. */
+const steerOverNewerText = async (text: string) => {
+  const rejected = vi.fn(() => false);
+  await vi.waitFor(async () => {
+    let taken = false;
+    await act(async () => {
+      taken = remoteOverrides.onSubmit!("shell", text, [], {
+        followUpBehavior: "steer",
+        onSendRejected: rejected,
+      }) as boolean;
+    });
+    expect(taken).toBe(true);
+  });
+  return rejected;
+};
+
+it("keeps every steer of a burst the Host refuses, each with its reason, and sends each once", async () => {
+  hostDrafts.rows = new Map();
+  sharedQueueSupported = true;
+  steerSupported = true;
+  openRunningChat();
+  await renderRemoteProbe();
+  const texts = ["Refused one", "Refused two", "Refused three"];
+  const shown = () => shownTexts().filter((text) => texts.includes(text));
+  for (const [index, text] of texts.entries()) {
+    steerFailure = `Host rejected request: Reason ${index + 1}`;
+    const rejected = await steerOverNewerText(text);
+    await vi.waitFor(() => expect(rejected).toHaveBeenCalledTimes(1));
+    await settle();
+  }
+  expect(shown()).toEqual(texts);
+  for (const index of texts.keys())
+    expect(document.body.textContent).toContain(`Reason ${index + 1}`);
+  // They are saved: a closed pane and a restarted app both bring them back.
+  resetUnsentMessagesForTests();
+  await reopenPane();
+  await vi.waitFor(() => expect(shown()).toEqual(texts));
+  steerFailure = undefined;
+  for (const text of texts) {
+    await vi.waitFor(() => expect(unsentButton("Try again", text)?.disabled).toBe(false));
+    await act(async () => unsentButton("Try again", text)!.click());
+    await vi.waitFor(() => expect(unsentButton("Try again", text)).toBeUndefined());
+    await settle();
+  }
+  expect(commands.flatMap((command) => (command.type === "steer" ? [command.text] : []))).toEqual(
+    texts,
+  );
+  expect(sends()).toHaveLength(0);
+  expect(hostDrafts.rows.size).toBe(0);
+}, 30_000);
+
+it("holds a steer whose outcome is unknown when the outbox cannot be read afterwards", async () => {
+  hostDrafts.rows = new Map();
+  sharedQueueSupported = true;
+  steerSupported = true;
+  openRunningChat();
+  await renderRemoteProbe();
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, input) => {
+    const request = input as { method?: string; params?: HostCommand } | undefined;
+    if (request?.method === "commands.dispatch" && request.params?.type === "steer") {
+      outboxFixture.unavailable = true;
+      throw new Error("The host did not confirm the request");
+    }
+    return original(command, input);
+  });
+  const rejected = await steerOverNewerText("Maybe delivered");
+  await vi.waitFor(() => expect(outboxFixture.unavailable).toBe(true));
+  await settle();
+  expect(rejected).not.toHaveBeenCalled();
+  expect(unsentButton("Try again", "Maybe delivered")).toBeUndefined();
+  expect(hostDrafts.rows.size).toBe(0);
+  expect(outboxFixture.entries.size).toBe(1);
+});
+
+it("brings back a saved message with its reason when the Host refuses it after a restart", async () => {
+  hostDrafts.rows = new Map();
+  commandStatusSupported = true;
+  openExistingChat();
+  localStorage.removeItem("bycoda.remote-tabs.v2");
+  const create: HostCommand = {
+    type: "create",
+    commandId: "saved-create",
+    projectId: "project",
+    harness: "codex",
+    model: gpt.id,
+    runtimeMode: "supervised",
+  };
+  await admitDurableRemoteCommand(projectKey, "env", create, "shell", {
+    type: "send",
+    commandId: "saved-send",
+    sessionId: "",
+    text: "Check the shop totals",
+  });
+  sendFailure = "Host rejected request: The account was removed";
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, input) => {
+    const request = input as { method?: string; params?: { commandId?: string } } | undefined;
+    if (request?.method === "commands.status" && request.params?.commandId === "saved-create")
+      return { commandId: "saved-create", sessionId: "host-session", revision: 1 };
+    return original(command, input);
+  });
+  await renderRemoteProbe();
+  await vi.waitFor(() => expect(shownTexts()).toContain("Check the shop totals"), {
+    timeout: 8_000,
+  });
+  expect(document.body.textContent).toContain("The account was removed");
+  expect(JSON.stringify([...hostDrafts.rows])).toContain("Check the shop totals");
+  expect(outboxFixture.entries.size).toBe(0);
+  expect(sends()).toHaveLength(0);
+}, 15_000);
+
+it("keeps a message stopped during its budget check, and a later send does not replace it", async () => {
+  hostDrafts.rows = new Map();
+  openExistingChat();
+  await renderRemoteProbe();
+  let release!: (value: unknown) => void;
+  budgetGate.rules = [{ label: "App" }];
+  budgetGate.check = () => new Promise((resolve) => (release = resolve));
+  try {
+    await act(async () => {
+      expect(remoteOverrides.onSubmit!("shell", "Stopped in the check", [])).toBe(true);
+    });
+    await act(async () => remoteOverrides.onStop!("shell"));
+    budgetGate.rules = [];
+    await act(async () => release({}));
+    await settle();
+    expect(shownTexts().filter((text) => text === "Stopped in the check")).toHaveLength(1);
+    expect(document.body.textContent).toContain(
+      "The turn was stopped before this message was sent.",
+    );
+    await act(async () => {
+      expect(remoteOverrides.onSubmit!("shell", "Newer message", [])).toBe(true);
+    });
+    await settle();
+    expect(sentTexts()).toEqual(["Newer message"]);
+    expect(shownTexts()).toContain("Stopped in the check");
+    await act(async () => unsentButton("Delete message", "Stopped in the check")!.click());
+    await settle();
+    expect(shownTexts()).not.toContain("Stopped in the check");
+    expect(hostDrafts.rows.size).toBe(0);
+  } finally {
+    budgetGate.rules = undefined;
+    budgetGate.check = undefined;
+  }
+});
+
 it("retries a steer whose reply was lost under the same id and finds one row, not two", async () => {
   sharedQueueSupported = true;
   steerSupported = true;
@@ -5735,6 +5919,7 @@ it("queues a send the host refuses with LEASE_HELD while the desktop runs a turn
 }, 30_000);
 
 slow("starts a new conversation with Try again after the Host refused to create it", async () => {
+  hostDrafts.rows = new Map();
   const creates = () =>
     vi
       .mocked(invoke)

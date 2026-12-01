@@ -19,6 +19,7 @@ export default defineConfig({
         "tests/browser/settings/settings.html",
         "tests/browser/settings/live-backgrounds.html",
         "tests/browser/connections/connection-dialogs.html",
+        "tests/browser/connections/unsent-messages.html",
       ],
     },
   },

@@ -202,6 +202,15 @@ Steer does not lose it. Only a Steer you send from the app can run next from the
 a steer from an agent or the assistant goes into its turn or is dropped, never queued
 as a turn. Explicitly choosing **Queue message** always waits for dispatch.
 
+If the Host refuses a message, or it is stopped before it is sent, and the composer cannot
+take it back, the message stays in the chat as unsent. A notice lists each unsent message,
+with its reason when bycoda knows it, plus **Try again** and **Delete message**. A later
+message never replaces it. Once saved, unsent messages are still there after you close the
+pane or restart the app. If bycoda can't save one, it stays in that window and is saved
+when the pane opens again or the machine reconnects, unless you quit first. A message that
+may have reached the Host is never listed as unsent: bycoda checks it under its original
+request and does not send it as a new message.
+
 A Steer never stops or restarts what is running: the earlier turn, its commands and its
 background work carry on. On a queued row saved for another model, provider or settings,
 **Steer** leaves the turn alone and the row waits for it to end, then runs with its own

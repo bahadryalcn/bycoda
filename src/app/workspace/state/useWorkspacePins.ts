@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import { composerDraftOf } from "../../../features/sessions/model/draftCache";
+import { hasUnsentComposerDraft } from "../../../features/sessions/model/draftCache";
 import { sessionsRef } from "../../../features/sessions/model/sessionsStore";
 import type { Session } from "../../../features/sessions/model/session";
 import { leafIds, type WorkspaceTab } from "../../../features/workspace/model/layout";
@@ -51,10 +51,8 @@ export function useWorkspacePins({ windowTransfer, tabs, sessions }: WorkspacePi
         sessionsRef.current,
         tabWorkspace(tab, sessionsRef.current),
         (sessionId) => {
-          const draft = composerDraftOf(sessionId);
           return (
-            !!draft.text.trim() ||
-            draft.attachments.length > 0 ||
+            hasUnsentComposerDraft(sessionId) ||
             !!sessionsRef.current.find((entry) => entry.id === sessionId)?.queuedMessages?.length
           );
         },
