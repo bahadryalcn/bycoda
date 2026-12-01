@@ -1,15 +1,28 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WORK_REQUEST_USED } from "../../../shared/model/host-contracts/work-draft";
-import { createSessionTask, sessionTaskDraft, taskTitleFromRequest } from "./sessionTask";
-import { forgetDeletedSessionTasks, RECEIPT_LIFETIME_MS } from "./sessionTaskReceipts";
+import {
+  createSessionTask,
+  sessionTaskDraft,
+  type SessionTaskResult,
+  taskTitleFromRequest,
+} from "./sessionTask";
+import { ATTEMPT_LIMIT_MS } from "./sessionTaskLock";
+import {
+  copySessionTaskRecords,
+  forgetDeletedSessionTasks,
+  RECEIPT_LIFETIME_MS,
+} from "./sessionTaskReceipts";
+import { WorkTargetChangedError } from "./workComposeClient";
 
 const composeWork = vi.hoisted(() => vi.fn());
 vi.mock("./taskClient", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./taskClient")>()),
   taskMachines: async () => [{ id: "local" }],
 }));
-vi.mock("./workComposeClient", () => ({ composeWork }));
+// One class for all copies of the module, so a restarted copy recognizes it too.
+const TargetChanged = vi.hoisted(() => class extends Error {});
+vi.mock("./workComposeClient", () => ({ composeWork, WorkTargetChangedError: TargetChanged }));
 
 const session = {
   id: "session-a",
@@ -29,6 +42,28 @@ const sends =
     return { kind: "task", ...reply };
   };
 const creation = (call: number) => composeWork.mock.calls[call][1].creation;
+/** The unfinished attempts. Finished ones leave a marker with no message text. */
+const records = () =>
+  Object.keys(window.localStorage).filter((key) => key.includes(".creation.")).length;
+const answerOf = (result: SessionTaskResult) => {
+  if (!("answer" in result)) throw new Error("This result asks nothing.");
+  return result.answer;
+};
+/** A second window: its own copy of the module, with the same storage and locks. */
+const otherWindow = async () => {
+  vi.resetModules();
+  return (await import("./sessionTask")).createSessionTask;
+};
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+let lockRequests = 0;
 const lost = new Error("lost reply");
 const created = (title: string) => ({
   kind: "created",
@@ -38,6 +73,22 @@ const created = (title: string) => ({
 });
 
 beforeEach(() => {
+  lockRequests = 0;
+  const tails = new Map<string, Promise<unknown>>();
+  Object.defineProperty(navigator, "locks", {
+    configurable: true,
+    value: {
+      request: (name: string, _: unknown, run: () => Promise<unknown>) => {
+        lockRequests += 1;
+        const result = (tails.get(name) ?? Promise.resolve()).then(run);
+        tails.set(
+          name,
+          result.catch(() => undefined),
+        );
+        return result;
+      },
+    },
+  });
   window.localStorage.clear();
   composeWork.mockReset();
 });
@@ -85,7 +136,8 @@ describe("createSessionTask", () => {
   it("creates a new task for the same words once the first result is known", async () => {
     composeWork.mockImplementation(sends({ id: "work-a" }));
     await createSessionTask(session, "Again");
-    expect(window.localStorage.length).toBe(0);
+    expect(records()).toBe(0);
+    expect(JSON.stringify({ ...window.localStorage })).not.toContain("Again");
     expect(await createSessionTask(session, "Again")).toEqual(created("Again"));
     expect(creation(1).id).not.toBe(creation(0).id);
     expect(creation(1).attempted).toBeUndefined();
@@ -103,7 +155,7 @@ describe("createSessionTask", () => {
     composeWork.mockResolvedValueOnce({ kind: "task", id: "work-a", recovered: true });
     expect(
       await restarted.createSessionTask({ ...session, model: "claude:other" }, "Restart"),
-    ).toEqual({ ...created("Restart"), kind: "existing" });
+    ).toMatchObject({ ...created("Restart"), kind: "existing" });
     // `composeWork` looks for an attempted id first, and refuses any other target.
     expect(composeWork.mock.calls[1][1]).toMatchObject({
       model: "claude:other",
@@ -116,12 +168,24 @@ describe("createSessionTask", () => {
     expect(creation(2).id).not.toBe(id);
   });
 
-  it("keeps the id while a moved project is refused", async () => {
-    composeWork.mockImplementationOnce(sends(lost)).mockRejectedValue(new Error("moved"));
+  it("asks after a move, keeps the id until the answer, and then uses the new place", async () => {
+    composeWork
+      .mockImplementationOnce(sends(lost))
+      .mockRejectedValueOnce(new WorkTargetChangedError("moved"))
+      .mockRejectedValueOnce(new WorkTargetChangedError("moved"))
+      .mockImplementation(sends({ id: "work-b" }));
     await expect(createSessionTask(session, "Move")).rejects.toThrow("lost reply");
-    await expect(createSessionTask(session, "Move")).rejects.toThrow("moved");
-    await expect(createSessionTask(session, "Move")).rejects.toThrow("moved");
+    await createSessionTask(session, "Move");
+    const asked = await createSessionTask(session, "Move");
+    expect(asked).toMatchObject({ kind: "ask", reason: "unknown" });
     expect(creation(2)).toMatchObject({ id: creation(0).id, target: TARGET });
+
+    const moved = { ...session, cwd: "/blog" };
+    await createSessionTask(moved, "Move", { createNew: answerOf(asked) });
+    expect(composeWork.mock.calls[3][1].cwd).toBe("/blog");
+    expect(creation(3).target).toBeUndefined();
+    expect(creation(3).id).not.toBe(creation(0).id);
+    expect(records()).toBe(0);
   });
 
   it("asks after 24 hours, counted from the first send, and creates only on request", async () => {
@@ -133,14 +197,16 @@ describe("createSessionTask", () => {
     expect(creation(1).id).toBe(creation(0).id);
 
     vi.setSystemTime(Date.now() + 1);
-    for (let attempt = 0; attempt < 2; attempt++)
-      expect(await createSessionTask(session, "Old")).toEqual({ kind: "ask", reason: "unknown" });
+    await createSessionTask(session, "Old");
+    const asked = await createSessionTask(session, "Old");
+    expect(asked).toMatchObject({ kind: "ask", reason: "unknown" });
     expect(composeWork).toHaveBeenCalledTimes(2);
 
     composeWork.mockImplementation(sends({ id: "work-a" }));
-    expect(await createSessionTask(session, "Old", { createNew: true })).toEqual(created("Old"));
+    const createNew = answerOf(asked);
+    expect(await createSessionTask(session, "Old", { createNew })).toEqual(created("Old"));
     expect(creation(2).id).not.toBe(creation(0).id);
-    expect(window.localStorage.length).toBe(0);
+    expect(records()).toBe(0);
   });
 
   it.each([
@@ -151,18 +217,181 @@ describe("createSessionTask", () => {
       .mockImplementationOnce(sends(lost))
       .mockRejectedValue(new Error(`Host rejected request: ${WORK_REQUEST_USED[refusal]}`));
     await expect(createSessionTask(session, "Gone")).rejects.toThrow("lost reply");
-    expect(await createSessionTask(session, "Gone")).toEqual({ kind: "ask", reason });
-    expect(await createSessionTask(session, "Gone")).toEqual({ kind: "ask", reason });
+    expect(await createSessionTask(session, "Gone")).toMatchObject({ kind: "ask", reason });
+    expect(await createSessionTask(session, "Gone")).toMatchObject({ kind: "ask", reason });
     expect(creation(2).id).toBe(creation(0).id);
   });
 
-  it("keeps the owner's new id when its reply is lost too", async () => {
+  /** A send whose reply is lost, and then the question about it. */
+  const askAbout = async (request: string) => {
+    composeWork
+      .mockImplementationOnce(sends(lost))
+      .mockRejectedValueOnce(new Error(WORK_REQUEST_USED.gone));
+    await expect(createSessionTask(session, request)).rejects.toThrow("lost reply");
+    return answerOf(await createSessionTask(session, request));
+  };
+
+  it("keeps the owner's new id when its reply is lost too, also for the old answer", async () => {
+    const createNew = await askAbout("Twice");
     composeWork.mockImplementation(sends(lost));
-    await expect(createSessionTask(session, "Twice")).rejects.toThrow("lost reply");
-    await expect(createSessionTask(session, "Twice", { createNew: true })).rejects.toThrow();
+    await expect(createSessionTask(session, "Twice", { createNew })).rejects.toThrow();
     await expect(createSessionTask(session, "Twice")).rejects.toThrow();
-    expect(creation(1).id).not.toBe(creation(0).id);
+    // Another window still shows the first question.
+    await expect((await otherWindow())(session, "Twice", { createNew })).rejects.toThrow();
+    expect(creation(2).id).not.toBe(creation(0).id);
+    expect(creation(3).id).toBe(creation(2).id);
+    expect(creation(4).id).toBe(creation(2).id);
+  });
+
+  it("makes one task when two windows send the same request", async () => {
+    const project = deferred<void>();
+    composeWork.mockImplementation(async (_: unknown, __: unknown, save?: BeforeSend) => {
+      await project.promise;
+      save?.(TARGET, "env");
+      return { kind: "task", id: "work-a" };
+    });
+    const first = createSessionTask(session, "Both");
+    const second = (await otherWindow())(session, "Both");
+    await vi.waitFor(() => expect(lockRequests).toBe(2));
+    project.resolve();
+    expect(await first).toEqual(created("Both"));
+    expect(await second).toMatchObject({ ...created("Both"), kind: "existing" });
+    expect(composeWork).toHaveBeenCalledOnce();
+  });
+
+  it("makes one new task when two windows answer the same question", async () => {
+    const createNew = await askAbout("Answer");
+    composeWork.mockImplementation(sends({ id: "work-new" }));
+    const results = await Promise.all([
+      createSessionTask(session, "Answer", { createNew }),
+      (await otherWindow())(session, "Answer", { createNew }),
+    ]);
+    expect(results.map((result) => result.kind).sort()).toEqual(["created", "existing"]);
+    expect(results).toContainEqual(expect.objectContaining({ taskId: "work-new" }));
+    expect(composeWork).toHaveBeenCalledTimes(3);
+  });
+
+  it("sends nothing when there are no locks", async () => {
+    Object.defineProperty(navigator, "locks", { configurable: true, value: undefined });
+    await expect(createSessionTask(session, "No locks")).rejects.toThrow("Nothing was sent.");
+    expect(composeWork).not.toHaveBeenCalled();
+  });
+
+  it("never sends from an attempt that ran out of time before its send", async () => {
+    vi.useFakeTimers();
+    const project = deferred<void>();
+    const sent = vi.fn();
+    composeWork.mockImplementationOnce(async (_: unknown, __: unknown, save?: BeforeSend) => {
+      await project.promise;
+      save?.(TARGET, "env");
+      sent();
+      return { kind: "task", id: "work-late" };
+    });
+    const hung = expect(createSessionTask(session, "Hung")).rejects.toThrow("This took too long.");
+    await vi.waitFor(() => expect(composeWork).toHaveBeenCalledOnce());
+    await vi.advanceTimersByTimeAsync(ATTEMPT_LIMIT_MS);
+    await hung;
+    expect(records()).toBe(0);
+
+    composeWork.mockImplementation(sends(lost));
+    await expect(createSessionTask(session, "Hung")).rejects.toThrow("lost reply");
+    project.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).not.toHaveBeenCalled();
+    expect(records()).toBe(1);
+  });
+
+  it("uses the saved id again after a hung send, and its late success changes nothing", async () => {
+    vi.useFakeTimers();
+    const reply = deferred<{ kind: "task"; id: string }>();
+    composeWork.mockImplementationOnce(async (_: unknown, __: unknown, save?: BeforeSend) => {
+      save?.(TARGET, "env");
+      return reply.promise;
+    });
+    const clearUnsent = vi.fn();
+    const hung = expect(createSessionTask(session, "Late", { clearUnsent })).rejects.toThrow(
+      "This took too long.",
+    );
+    await vi.waitFor(() => expect(records()).toBe(1));
+    await vi.advanceTimersByTimeAsync(ATTEMPT_LIMIT_MS);
+    await hung;
+
+    composeWork.mockImplementation(sends(lost));
+    await expect(createSessionTask(session, "Late")).rejects.toThrow("lost reply");
+    expect(creation(1).id).toBe(creation(0).id);
+    reply.resolve({ kind: "task", id: "work-a" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(clearUnsent).not.toHaveBeenCalled();
+    expect(records()).toBe(1);
+  });
+
+  it("keeps the record until the unsent message is removed, also when that fails", async () => {
+    composeWork.mockImplementation(sends({ id: "work-a" }));
+    const removal = deferred<void>();
+    const clearUnsent = vi.fn(() => {
+      expect(records()).toBe(1);
+      return removal.promise;
+    });
+    const first = createSessionTask(session, "Kept", { clearUnsent });
+    await vi.waitFor(() => expect(clearUnsent).toHaveBeenCalledOnce());
+    removal.reject(new Error("The Host is unavailable."));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await first).toEqual(created("Kept"));
+    expect(records()).toBe(1);
+
+    composeWork.mockResolvedValue({ kind: "task", id: "work-a", recovered: true });
+    expect(await createSessionTask(session, "Kept")).toMatchObject({ kind: "existing" });
+    expect(creation(1).id).toBe(creation(0).id);
+    expect(records()).toBe(0);
+  });
+
+  it("creates nothing when the unsent message is already gone", async () => {
+    const stillUnsent = async () => false;
+    expect(await createSessionTask(session, "Deleted", { stillUnsent })).toEqual({ kind: "gone" });
+    expect(composeWork).not.toHaveBeenCalled();
+  });
+
+  it("finds an attempt from a tab in the chat its message moved to", async () => {
+    composeWork.mockImplementationOnce(sends(lost));
+    await expect(createSessionTask({ ...session, id: "tab" }, "Moved")).rejects.toThrow("lost");
+    copySessionTaskRecords("tab", session.id);
+    // Opened in another tab, so the first tab's id is no longer known.
+    composeWork.mockResolvedValue({ kind: "task", id: "work-a", recovered: true });
+    expect(await createSessionTask(session, "Moved", { earlierId: "other-tab" })).toMatchObject({
+      kind: "existing",
+    });
+    expect(creation(1).id).toBe(creation(0).id);
+    expect(records()).toBe(0);
+  });
+
+  it("forgets a first send that certainly never left, but not any other failure", async () => {
+    const unsent = Object.assign(new Error("RPC_WS_UNAVAILABLE: no connection"), {
+      code: "RPC_WS_UNAVAILABLE",
+      uncertain: false,
+    });
+    composeWork.mockImplementationOnce(sends(unsent));
+    await expect(createSessionTask(session, "First")).rejects.toThrow("no connection");
+    expect(records()).toBe(0);
+
+    // Over HTTP this can also follow a write.
+    const refused = new Error("Host rejected request: Machine is unreachable");
+    composeWork.mockImplementationOnce(sends(refused)).mockImplementation(sends(unsent));
+    await expect(createSessionTask(session, "First")).rejects.toThrow("Host rejected request");
+    expect(records()).toBe(1);
+    await expect(createSessionTask(session, "First")).rejects.toThrow("no connection");
     expect(creation(2).id).toBe(creation(1).id);
+    expect(records()).toBe(1);
+  });
+
+  it("brings back the record that an unsent new task had replaced", async () => {
+    const createNew = await askAbout("Back");
+    composeWork.mockImplementation(
+      sends(Object.assign(new Error("Machine is unreachable"), { delivery: "not-sent" })),
+    );
+    await expect(createSessionTask(session, "Back", { createNew })).rejects.toThrow();
+    await expect(createSessionTask(session, "Back")).rejects.toThrow();
+    expect(creation(2).id).not.toBe(creation(0).id);
+    expect(creation(3).id).toBe(creation(0).id);
   });
 
   it("finds an attempt from before the chat got its Host id", async () => {

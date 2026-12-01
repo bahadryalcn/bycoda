@@ -1,12 +1,20 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
+  chatDeletedSince,
+  chatDeletionMark,
   cleanReceipts,
+  copySessionTaskRecords,
+  forgetAttempt,
   forgetDeletedSessionTasks,
+  readFinished,
   readReceipt,
+  readRequestState,
   RECEIPT_LIFETIME_MS,
   receiptKey,
+  saveFinished,
   saveReceipt,
+  undoAttempt,
   watchChatDeletion,
 } from "./sessionTaskReceipts";
 
@@ -99,4 +107,56 @@ it("removes what a running attempt saved after its chat was deleted", async () =
   saveReceipt(key, sent);
   later();
   expect(readReceipt(key)?.kind).toBe("sent");
+});
+
+it("removes every copy of a finished attempt, but not a later attempt's record", async () => {
+  const tab = await receiptKey("tab", "Fix it");
+  const chat = await receiptKey("chat", "Fix it");
+  const other = await receiptKey("chat", "Other");
+  saveReceipt(tab, sent, NOW);
+  saveReceipt(other, sent, NOW);
+  copySessionTaskRecords("tab", "chat");
+  expect(readReceipt(chat, NOW)).toEqual(readReceipt(tab, NOW));
+
+  // Another window created a new task meanwhile.
+  saveReceipt(tab, { ...sent, id: "request-b" }, NOW);
+  forgetAttempt(tab, "request-a", new Map());
+  expect(readReceipt(chat, NOW)).toBeUndefined();
+  expect(readReceipt(other, NOW)?.kind).toBe("sent");
+  expect(readReceipt(tab, NOW)).toMatchObject({ receipt: { id: "request-b" } });
+
+  copySessionTaskRecords("chat", "tab");
+  expect(readReceipt(tab, NOW)).toMatchObject({ receipt: { id: "request-b" } });
+  undoAttempt(tab, "request-a", undefined);
+  expect(readReceipt(tab, NOW)).toMatchObject({ receipt: { id: "request-b" } });
+});
+
+it("tells finished attempts apart, and drops them with their chat and after 24 hours", async () => {
+  const keys = [await receiptKey("chat", "Fix it"), await receiptKey("tab", "Fix it")];
+  const task = { machineId: "machine", taskId: "work-a", environmentId: "env" };
+  const before = readRequestState(keys);
+  saveFinished(keys, "request-a", task, NOW);
+  const first = readRequestState(keys);
+  expect(first.finished).not.toBe(before.finished);
+  // The tab had it before it got its chat.
+  expect(readRequestState([keys[1]])).toEqual(first);
+  saveFinished(keys, "request-b", task, NOW);
+  expect(readRequestState(keys).finished).not.toBe(first.finished);
+  expect(readFinished(keys)).toMatchObject(task);
+
+  forgetDeletedSessionTasks("env", "sessions.delete", { sessionId: "chat" });
+  expect(readFinished([keys[0]])).toBeUndefined();
+  cleanReceipts(NOW + RECEIPT_LIFETIME_MS - 1);
+  expect(readFinished(keys)).toMatchObject(task);
+  cleanReceipts(NOW + RECEIPT_LIFETIME_MS);
+  expect(readFinished(keys)).toBeUndefined();
+});
+
+it("counts only deletions after the mark", () => {
+  forgetDeletedSessionTasks("env", "sessions.delete", { sessionId: "marked" });
+  const mark = chatDeletionMark();
+  expect(chatDeletedSince("marked", mark)).toBe(false);
+  forgetDeletedSessionTasks("env", "sessions.delete", { sessionId: "marked" });
+  expect(chatDeletedSince("marked", mark)).toBe(true);
+  expect(chatDeletedSince("other", mark)).toBe(false);
 });
