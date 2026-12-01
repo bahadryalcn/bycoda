@@ -24,7 +24,8 @@ import {
 } from "../../src/shared/model/host-contracts/delegation";
 import type { BranchCommand } from "../../src/shared/model/host-contracts/session-branch";
 import { HostDomainRefusalError } from "../domains/context";
-import { originText } from "./origin-row";
+import { isOpenStatus, isWorkOpen } from "./open-work";
+import { originText, withoutPlace } from "./origin-row";
 
 /** A conversation another one owns. Its settings also limit it, so a copy must not drop them. */
 const OWNED_KEYS = [
@@ -46,17 +47,8 @@ export const branchChanged = (message: string, cause?: unknown) =>
 /** A user message that never reached the model, or may not have. */
 const unsent = (block: Block) =>
   block.draft || block.followUpDelivery || block.workspacePreparationPending;
-const openStatus = (status?: string) =>
-  ["running", "in_progress", "pending"].includes(status?.toLowerCase() ?? "");
 const unfinished = (block: Block) =>
-  block.streaming ||
-  openStatus(block.tool?.status) ||
-  // A copy marks a run it cut off, which never gets an end time.
-  (!!block.agentRun &&
-    !block.agentRun.unstarted &&
-    block.agentRun.endedAt === undefined &&
-    block.tool?.status !== "interrupted") ||
-  block.imageGeneration?.status === "running";
+  block.streaming || isWorkOpen(block) || block.imageGeneration?.status === "running";
 
 /** The history a branch keeps. Throws, before anything is written, when it may not be copied. */
 export function branchHistory(source: HostSession, command: BranchCommand): Block[] {
@@ -111,7 +103,7 @@ function copiedAgentRun(run: NonNullable<Block["agentRun"]>): NonNullable<Block[
     ...copy,
     steps: copy.steps.map((step) => ({
       ...step,
-      ...(openStatus(step.status) ? { status: "interrupted" } : {}),
+      ...(isOpenStatus(step.status) ? { status: "interrupted" } : {}),
       ...(step.agentRun ? { agentRun: copiedAgentRun(step.agentRun) } : {}),
     })),
   };
@@ -120,7 +112,7 @@ function copiedAgentRun(run: NonNullable<Block["agentRun"]>): NonNullable<Block[
 /** Work that still ran in the source does not run in the copy, also while the copy has a turn. */
 function copiedTool(block: Block): Pick<Block, "tool"> {
   const { tool } = block;
-  if (!tool || !(openStatus(tool.status) || (block.streaming && !tool.status))) return {};
+  if (!tool || !(isOpenStatus(tool.status) || (block.streaming && !tool.status))) return {};
   // On an advisor call, "interrupted" would mean that the model went on without an answer.
   const status = tool.kind?.toLowerCase() === "advisor" ? "cancelled" : "interrupted";
   return { tool: { ...tool, status } };
@@ -140,7 +132,7 @@ function branchBlock(original: Block, sessionId: string): Block {
     orchestration: _orchestration,
     streaming: _streaming,
     ...block
-  } = original;
+  } = withoutPlace(original);
   return {
     ...block,
     ...(block.attachments
@@ -153,6 +145,8 @@ function branchBlock(original: Block, sessionId: string): Block {
     ...(block.handoff
       ? { handoff: { ...block.handoff, source: undefined, pending: undefined } }
       : {}),
+    // The process that may still run belongs to the source. The output still says so.
+    ...(block.shell ? { shell: { ...block.shell, terminationFailed: undefined } } : {}),
     ...copiedTool(original),
     ...(block.agentRun ? { agentRun: copiedAgentRun(block.agentRun) } : {}),
     ...(block.taskList ? { taskList: { ...block.taskList, providerSessionId: undefined } } : {}),

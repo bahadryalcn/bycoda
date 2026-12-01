@@ -977,6 +977,25 @@ it("removes a released workspace after a restart and keeps its branch", async ()
   expect(await f.store.sessions()).toEqual([]);
 });
 
+it("never releases a workspace that a retry used while the release was still checking", async () => {
+  const f = await preparedWorkspace();
+  let finish!: () => void;
+  const git = new Promise<void>((resolve) => (finish = resolve));
+  const resolvePolicy = f.runtime.policy.resolve.bind(f.runtime.policy);
+  const checking = vi.spyOn(f.runtime.policy, "resolve").mockImplementationOnce(async (request) => {
+    await git;
+    return resolvePolicy(request);
+  });
+  const released = f.release();
+  await vi.waitFor(() => expect(checking).toHaveBeenCalled());
+  expect((await f.create()).sessionId).toBe("owned-session");
+  finish();
+  await released;
+  expect(f.started).not.toHaveBeenCalled();
+  expect((await f.sweep()).removed).toEqual([]);
+  expect(existsSync(f.workspace.path)).toBe(true);
+});
+
 it("keeps a workspace that a crash left before its request was refused", async () => {
   const f = await preparedWorkspace();
   expect(await f.sweep()).toEqual({ removed: [], blocked: [] });

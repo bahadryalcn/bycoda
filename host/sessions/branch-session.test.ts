@@ -20,6 +20,8 @@ import { PROJECTLESS_PROJECT_ID } from "../../src/shared/model/host-contracts/pr
 import { HostDomainAuthorizationError } from "../domains/context";
 import { cleanups, managedHistory, setup } from "../engine-support/engine.test-support";
 import * as accounts from "../providers/provider-accounts";
+import { createSessionIdleGate } from "../providers/provider-children-idle";
+import { HostDbClosingError } from "../storage/store-read-pool";
 import { branchSession, type BranchPorts } from "./branch-session";
 import { branchedSession } from "./branch-transcript";
 
@@ -301,6 +303,18 @@ describe("branching a conversation", () => {
           role: "tool",
           text: "Advisor",
           tool: { kind: "advisor", status: "pending" },
+          agentRun: { name: "Advisor", steps: [] },
+        },
+        {
+          id: "shell",
+          role: "system",
+          text: "",
+          shell: {
+            command: "shop test",
+            output: "The command could not be stopped.",
+            exitCode: null,
+            terminationFailed: "The command could not be stopped.",
+          },
         },
         { id: "done", role: "tool", text: "Read", tool: { kind: "read", status: "completed" } },
         {
@@ -334,13 +348,30 @@ describe("branching a conversation", () => {
       ],
     });
     expect(block("advisor").tool?.status).toBe("cancelled");
+    expect(block("advisor").agentRun?.endedAt).toBeUndefined();
+    expect(block("shell").shell?.terminationFailed).toBeUndefined();
+    expect(block("shell").shell?.output).toBe("The command could not be stopped.");
     expect(block("done").tool?.status).toBe("completed");
     expect(block("image").imageGeneration?.status).toBe("stopped");
     expect(JSON.stringify(session.blocks)).not.toContain("provider-chat");
     expect(await store.session(id)).toEqual(before);
 
-    // The stopped run is not unfinished work in the branch, also while a later turn runs there.
+    // After its first turn, nothing copied keeps the branch's provider process alive.
     const branch = await store.session(sessionId);
+    const gate = (value: HostSession) =>
+      createSessionIdleGate(
+        { hasActiveRun: () => false },
+        {
+          session: async () => ({
+            ...value,
+            session: { ...value.session, providerSessionId: "branch-chat" },
+          }),
+        },
+      );
+    expect(await gate(branch).canRetire(sessionId)).toBe(true);
+    expect(await gate(before).canRetire(id)).toBe(false);
+
+    // The stopped run is not unfinished work in the branch, also while a later turn runs there.
     const running = await store.save(
       {
         ...branch,
@@ -522,20 +553,59 @@ describe("a managed workspace prepared for a refused branch", () => {
     );
   };
 
-  it("is released, outside the writer, and a failed release keeps the reason", async () => {
-    const { ports, command, owners, releasePrepared, store } = await setupPrepared(clearHistory);
+  const refusal = { code: "CONTEXT_CHANGED", delivery: "not-sent" };
+  /** A release that stops at its slow Git check until `finish` is called. */
+  function slowRelease(
+    releasePrepared: Awaited<ReturnType<typeof setupPrepared>>["releasePrepared"],
+    rest: () => Promise<void>,
+  ) {
+    let finish!: () => void;
+    const git = new Promise<void>((resolve) => (finish = resolve));
     releasePrepared.mockImplementation(async () => {
-      // The refused transaction has ended, so this one is its own.
-      await store.transaction(async () => {}, "critical");
-      throw new Error("Git failed");
+      await git;
+      await rest();
     });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    await expect(branchSession(command(), ports)).rejects.toMatchObject({
-      code: "CONTEXT_CHANGED",
-      delivery: "not-sent",
+    return finish;
+  }
+
+  it("is released after the refusal, without the caller's access or database scope", async () => {
+    const { ports, command, owners, releasePrepared, store } = await setupPrepared(clearHistory);
+    const saved = vi.fn();
+    const finish = slowRelease(releasePrepared, async () => {
+      expect(store.db.ownsScope).toBe(false);
+      await store.transaction(() => store.db.checkAuthorization(), "critical");
+      saved();
     });
+    let allowed = true;
+    await expect(
+      store.db.withAuthorization(
+        async () => allowed,
+        () => store.db.scope(() => branchSession(command(), ports)),
+      ),
+    ).rejects.toMatchObject(refusal);
     expect(releasePrepared.mock.calls).toEqual([[owners[0]]]);
-    expect(warn).toHaveBeenCalledOnce();
+    expect(saved).not.toHaveBeenCalled();
+    allowed = false;
+    finish();
+    await vi.waitFor(() => expect(saved).toHaveBeenCalledOnce());
+  });
+
+  it("only logs a release that fails, also when the Host closes before it is saved", async () => {
+    const { ports, command, releasePrepared, store, engine } = await setupPrepared(clearHistory);
+    const finish = slowRelease(releasePrepared, () =>
+      store.transaction(async () => {}, "critical"),
+    );
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await expect(branchSession(command(), ports)).rejects.toMatchObject(refusal);
+    await engine.close();
+    await store.close();
+    finish();
+    await vi.waitFor(() =>
+      expect(warn).toHaveBeenCalledWith(
+        "An unused branch workspace could not be released",
+        expect.any(HostDbClosingError),
+      ),
+    );
   });
 
   it("is released when the caller loses access", async () => {
@@ -566,6 +636,8 @@ describe("a managed workspace prepared for a refused branch", () => {
   it("is not used again after the title changed, and the next request works", async () => {
     const { ports, command, owners, adapter, engine, directory, store, releasePrepared } =
       await setupPrepared();
+    // The next request does not wait for this release either.
+    releasePrepared.mockReturnValue(new Promise(() => {}));
     adapter.prepareContextualWorkspace = vi.fn(async ({ sessionId, idempotencyKey }) => {
       owners.push(sessionId);
       if (idempotencyKey === "branch:branch-1:workspace")
@@ -611,6 +683,35 @@ describe("a managed workspace prepared for a refused branch", () => {
     );
     expect(releasePrepared).not.toHaveBeenCalled();
   });
+});
+
+it("keeps the link of a copied origin row, but not its place", async () => {
+  const origin = { sessionId: "first-chat", blockId: "first-reply", title: "Shop" };
+  const row = (id: string, text: string, changes: object = {}): Block => ({
+    id,
+    role: "system",
+    text,
+    branchOrigin: { ...origin, ...changes },
+  });
+  const { store, id, ports, command } = await setupBranch({
+    blocks: [
+      row("placed", `Branched from Shop. ${ORIGIN_PLACE_NOTES.newWorktree}`, {
+        place: "newWorktree",
+      }),
+      row("plain", "Handed off from Shop", { kind: "handoff" }),
+      ...history(),
+    ],
+  });
+  const before = await store.session(id);
+  const { sessionId } = await branchSession(command(), ports);
+  const { session } = await store.session(sessionId);
+  expect(session.blocks[0].branchOrigin).toMatchObject({ sessionId: id });
+  expect(session.blocks.slice(1, 3)).toEqual([
+    row("placed", "Branched from Shop"),
+    row("plain", "Handed off from Shop", { kind: "handoff" }),
+  ]);
+  expect(JSON.stringify(session)).not.toContain(ORIGIN_PLACE_NOTES.newWorktree);
+  expect(await store.session(id)).toEqual(before);
 });
 
 describe("where a branch works", () => {

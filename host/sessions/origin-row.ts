@@ -14,6 +14,18 @@ type Origin = NonNullable<Block["branchOrigin"]>;
 export const originText = (text: string, place: OriginPlace | undefined) =>
   place ? `${text}. ${ORIGIN_PLACE_NOTES[place]}` : text;
 
+/** A copied origin row keeps its link. Its place was about the chat it was copied from. */
+export function withoutPlace(block: Block): Block {
+  if (!block.branchOrigin?.place) return block;
+  const { place, ...branchOrigin } = block.branchOrigin;
+  const note = originText("", place);
+  return {
+    ...block,
+    branchOrigin,
+    text: block.text.endsWith(note) ? block.text.slice(0, -note.length) : block.text,
+  };
+}
+
 /**
  * Where a handoff or second opinion works, when that is not its source's folder. Its place comes
  * from the project's setting, so the first message says so. Nothing is said about an unknown

@@ -151,14 +151,17 @@ export async function branchSession(raw: unknown, ports: BranchPorts): Promise<C
     return await writeBranch(planned);
   } catch (error) {
     if (refusedBranch(error))
-      // The caller's access may have ended, and a failed cleanup must not hide the refusal. It
-      // checks itself that there is no chat. A workspace it misses is removed once it is idle
-      // long enough, like one left by a crash.
-      await store.db
-        .runRecoveryBookkeeping(() => ports.workspaces.releasePrepared(branchSessionId(command)))
-        .catch((cause: unknown) =>
-          console.warn("An unused branch workspace could not be released", cause),
-        );
+      // Its Git checks can be slow, so the refusal does not wait. It outlives the request, so it
+      // keeps neither the caller's access nor a database scope. It saves one marker in its own
+      // transaction, after checking that there is no chat, so a retry or a shutdown is safe at any
+      // point. A workspace it misses is removed once it is idle long enough, as after a crash.
+      store.db.outsideScope(() => {
+        void ports.workspaces
+          .releasePrepared(branchSessionId(command))
+          .catch((cause: unknown) =>
+            console.warn("An unused branch workspace could not be released", cause),
+          );
+      });
     throw error;
   }
 
