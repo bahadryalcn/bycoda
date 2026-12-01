@@ -17,6 +17,7 @@ const STATUS_TONE: Record<DockAgentStatus, TextTone> = {
   failed: "danger",
   stopped: "warning",
   interrupted: "warning",
+  unanswered: "muted",
 };
 
 /** What a screen reader hears for the row, since the strip and its marks are visual. */
@@ -36,12 +37,16 @@ export function subagentRunDescription(
     .join(", ");
 }
 
-const PROGRESS_TONE: Record<DockAgentStatus, "accent" | "success" | "danger" | "warning"> = {
+const PROGRESS_TONE: Record<
+  DockAgentStatus,
+  "accent" | "success" | "danger" | "warning" | "neutral"
+> = {
   running: "accent",
   done: "success",
   failed: "danger",
   stopped: "warning",
   interrupted: "warning",
+  unanswered: "neutral",
 };
 
 /**

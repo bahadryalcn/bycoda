@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   type DockAgent,
+  advisorPhase,
   blockLifecycle,
   deriveActivityDock,
   dockCountLabel,
@@ -165,6 +166,23 @@ describe("built-in advisor rows", () => {
     const dock = derive({ busy: false, blocks: [user, advisorCall("adv", "in_progress")] });
     expect(dock.agents[0]).toMatchObject({ kind: "advisor", status: "interrupted" });
     expect(dock.interrupted).toBe(0);
+  });
+
+  it("reads a stored call Claude went on without as unanswered, busy or idle", () => {
+    for (const busy of [true, false]) {
+      const dock = derive({ busy, blocks: [user, advisorCall("adv", "interrupted")] });
+      expect(dock.agents[0]).toMatchObject({ kind: "advisor", status: "unanswered", detail: "" });
+      expect(dock.finished).toBe(0);
+    }
+  });
+
+  it("keeps a stopped call interrupted while a later turn runs", () => {
+    const stopped = { ...advisorCall("adv", "pending"), streaming: false };
+    expect(advisorPhase(stopped, true)).toBe("interrupted");
+    expect(advisorPhase({ ...stopped, streaming: true }, true)).toBe("running");
+    // A turn sealed after a quit cancels its open calls; the advisor itself did not fail.
+    expect(advisorPhase(advisorCall("adv", "cancelled"), true)).toBe("interrupted");
+    expect(advisorPhase(advisorCall("adv", "failed"), true)).toBe("failed");
   });
 });
 

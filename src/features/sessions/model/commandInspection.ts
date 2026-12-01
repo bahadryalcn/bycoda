@@ -1,6 +1,6 @@
 import { stripAnsi } from "../../../shared/lib/ansi";
 import type { Block } from "./session";
-import { blockLifecycle, type DockAgentStatus } from "./activityDock";
+import { blockLifecycle, type BlockLifecycle } from "./activityDock";
 import { executionUserIndex } from "./executionTurn";
 import { boundedToolPreview } from "./toolInspection";
 import { isHiddenTool, toolCallLabel, toolCallState } from "./transcriptActivity";
@@ -35,7 +35,7 @@ export type CommandInspection = {
   output: string;
   /** Part of the output was cut or dropped upstream. The full text may not exist. */
   outputTruncated: boolean;
-  lifecycle: DockAgentStatus;
+  lifecycle: BlockLifecycle;
   /** Present while only a bounded remote summary is held locally. */
   remote?: { revision: number; bytes: number };
 };

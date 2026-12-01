@@ -564,8 +564,10 @@ consultation shows in the transcript as one step lined up with the activity rows
 the provider icon, "Consulting Fable 5.2…" with the shared working shimmer while it works,
 then "Consulted Fable 5.2" with an Advisor badge and a check. When the advice text arrived,
 the row shows a chevron and opens the advice in the side panel; when the provider kept the
-advice back (an encrypted result), the row says so and has nothing to open. A failed or
-unanswered call says Failed or Interrupted. The activity dock lists the advisor beside the
+advice back (an encrypted result), the row says so and has nothing to open. A failed
+call says Failed, and one cut off by a stop or restart says Interrupted. When Claude calls the
+advisor together with other tools, it can continue without the advisor's answer; that call
+says No answer. The activity dock lists the advisor beside the
 subagents, without counting it as a run and without a Stop. An advisor consulted on another
 provider shows as the same one-line step under the subagent cards and opens its own run in
 the side panel; its Stop and Retry stay on the row. Codex and the other providers have no built-in advisor, so their advisor is a

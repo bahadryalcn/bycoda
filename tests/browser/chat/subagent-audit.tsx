@@ -189,7 +189,10 @@ export function seedSubagentAudit() {
             : // `?advisor-hidden`: the provider returned an encrypted advice block.
               params.has("advisor-hidden")
               ? { ...block, tool: { ...block.tool, detail: undefined } }
-              : block,
+              : // `?advisor-unanswered`: Claude went on without an answer.
+                params.has("advisor-unanswered")
+                ? { ...block, tool: { ...block.tool, status: "interrupted", detail: undefined } }
+                : block,
       ),
       modelSettings: { crossAdvisor: '{"harness":"claude","model":"claude:fable-5-2"}' },
     },

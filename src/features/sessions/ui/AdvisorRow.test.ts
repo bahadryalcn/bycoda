@@ -148,6 +148,15 @@ it("shows a failure, and an unanswered call once the session is idle", () => {
   expect(container.querySelector('[data-working-variant], [class*="sweep"]')).toBeNull();
 });
 
+it("says a call Claude went on without got no answer, not that it was interrupted", () => {
+  act(() => root.render(row({ block: advisor("interrupted"), modelSettings: fable })));
+  expect(container.textContent).toContain("Advisor: Fable 5.2");
+  expect(container.textContent).toContain("No answer");
+  expect(container.textContent).not.toContain("Interrupted");
+  expect(container.textContent).not.toContain("Consulted");
+  expect(container.querySelector("button")).toBeNull();
+});
+
 it("lets the session's sheet open an advisor call, and the panel shows its advice", () => {
   const blocks = [advisor("completed", "Reuse **dockAgent**.")];
   let opened: Block | undefined;

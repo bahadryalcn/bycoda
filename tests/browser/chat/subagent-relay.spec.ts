@@ -634,6 +634,22 @@ for (const theme of ["light", "dark"])
 
 for (const theme of ["light", "dark"])
   for (const width of [800, 1280])
+    test(`advisor that got no answer ${theme} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(
+        `/tests/browser/chat/subagent-relay.html?audit&advisor-unanswered&theme=${theme}`,
+      );
+      const advisor = page.locator("[data-advisor-row]").filter({ hasText: "Fable 5.2" });
+      await expect(advisor).toContainText("No answer");
+      await expect(advisor).not.toContainText("Interrupted");
+      await expect(advisor.locator("button")).toHaveCount(0);
+      await advisor.screenshot({
+        path: `temp/verification/advisor/unanswered-row-${theme}-${width}.png`,
+      });
+    });
+
+for (const theme of ["light", "dark"])
+  for (const width of [800, 1280])
     test(`a subagent's own subagents ${theme} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ reducedMotion: "reduce" });

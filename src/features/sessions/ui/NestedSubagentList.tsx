@@ -33,6 +33,7 @@ export function NestedSubagentList({
     failed: t("Failed"),
     stopped: t("Stopped by you"),
     interrupted: t("Interrupted"),
+    unanswered: t("No answer"),
   };
   return (
     <section className="shrink-0 px-4 pt-2" data-nested-subagents>

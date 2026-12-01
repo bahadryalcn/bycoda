@@ -680,40 +680,99 @@ describe("claude streamed tool inputs", () => {
     expect(tool?.streaming).toBeFalsy();
   });
 
-  it("closes an advisor call whose message ended without a result", async () => {
-    const { events, turn } = await startTurn("s1");
-    emit({
-      type: "stream_event",
-      session_id: "sess_1",
-      event: {
-        type: "content_block_start",
-        index: 0,
-        content_block: { type: "server_tool_use", id: "srvtoolu_lost", name: "advisor", input: {} },
-      },
+  const streamEvent = (event: Record<string, unknown>) =>
+    emit({ type: "stream_event", session_id: "sess_1", event });
+  const advisorBlock = (events: HarnessEvent[], id: string) =>
+    applyHarnessEvents(newSession("claude", "/repo"), events).blocks.find(
+      (block) => block.tool?.callId === id,
+    );
+  /** One message calls the advisor and a client tool, so the API defers the advisor. */
+  function deferAdvisor(id: string) {
+    streamEvent({ type: "message_start", message: { id: "msg_1" } });
+    streamEvent({
+      type: "content_block_start",
+      index: 0,
+      content_block: { type: "server_tool_use", id, name: "advisor", input: {} },
     });
     emit({
       type: "assistant",
       session_id: "sess_1",
       message: {
         content: [
-          { type: "server_tool_use", id: "srvtoolu_lost", name: "advisor", input: {} },
+          { type: "server_tool_use", id, name: "advisor", input: {} },
           { type: "tool_use", id: "toolu_ls", name: "Bash", input: { command: "ls" } },
         ],
         stop_reason: "tool_use",
       },
     });
-    // The client tool's result starts the next request: the advisor's answer can no longer come.
     emit({
       type: "user",
       session_id: "sess_1",
       message: { content: [{ type: "tool_result", tool_use_id: "toolu_ls", content: "a" }] },
     });
-    const between = applyHarnessEvents(newSession("claude", "/repo"), events);
-    const closed = between.blocks.find((block) => block.tool?.callId === "srvtoolu_lost");
+    streamEvent({ type: "message_start", message: { id: "msg_2" } });
+  }
+
+  it("keeps a deferred advisor call open for the answer that starts the next message", async () => {
+    const { events, turn } = await startTurn("s1");
+    deferAdvisor("srvtoolu_late");
+    expect(advisorBlock(events, "srvtoolu_late")).toMatchObject({
+      streaming: true,
+      tool: { status: "pending" },
+    });
+    streamEvent({
+      type: "content_block_start",
+      index: 0,
+      content_block: {
+        type: "advisor_tool_result",
+        tool_use_id: "srvtoolu_late",
+        content: { type: "advisor_result", text: "Check the order" },
+      },
+    });
+    streamEvent({
+      type: "content_block_start",
+      index: 1,
+      content_block: { type: "text", text: "" },
+    });
+    emit({ type: "result", subtype: "success", session_id: "sess_1" });
+    await turn;
+    expect(advisorBlock(events, "srvtoolu_late")?.tool).toMatchObject({
+      status: "completed",
+      detail: "Check the order",
+    });
+    expect(events).not.toContainEqual(expect.objectContaining({ status: "interrupted" }));
+  });
+
+  it("closes a deferred advisor call once the next message starts without its answer", async () => {
+    const { events, turn } = await startTurn("s1");
+    deferAdvisor("srvtoolu_lost");
+    streamEvent({
+      type: "content_block_start",
+      index: 0,
+      content_block: { type: "text", text: "" },
+    });
+    const closed = advisorBlock(events, "srvtoolu_lost");
     expect(closed?.tool?.status).toBe("interrupted");
     expect(closed?.streaming).toBeFalsy();
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
     await turn;
+  });
+
+  it.each([
+    ["interrupted", { subtype: "error_during_execution", terminal_reason: "aborted_streaming" }],
+    ["failed", { subtype: "error_during_execution", is_error: true, errors: ["Overloaded"] }],
+  ])("never marks an advisor call unanswered when its turn was %s", async (_name, result) => {
+    const { events, turn } = await startTurn("s1");
+    streamEvent({
+      type: "content_block_start",
+      index: 0,
+      content_block: { type: "server_tool_use", id: "srvtoolu_cut", name: "advisor", input: {} },
+    });
+    emit({ type: "result", session_id: "sess_1", ...result });
+    await turn.catch(() => undefined);
+    expect(events).not.toContainEqual(
+      expect.objectContaining({ callId: "srvtoolu_cut", status: "interrupted" }),
+    );
   });
 
   it("closes an advisor call still open when the turn ends", async () => {
