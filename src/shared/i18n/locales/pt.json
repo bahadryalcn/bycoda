@@ -15072,7 +15072,6 @@
   "Go": "Ir",
   "Send personal data only to models on this computer": "Enviar dados pessoais apenas para modelos neste computador",
   "Send personal data only to models on Host {p1}": "Enviar dados pessoais apenas para modelos no Host {p1}",
-  "Applies to contact interest scores, message sentiment and choosing who runs a board task. When on and no local model is connected, these decisions are skipped.": "Aplica-se à pontuação de interesse de contatos, ao sentimento das mensagens e à escolha de quem executa uma tarefa do quadro. Se estiver ativado e nenhum modelo local estiver conectado, essas decisões são ignoradas.",
   "Local services and model folders. Nothing connects until you add it.": "Serviços locais e pastas de modelos. Nada é conectado até você adicionar.",
   "The scan always checks the usual ports and model folders. Add others here.": "A verificação sempre checa as portas e pastas de modelos habituais. Adicione outras aqui.",
   "Your scan settings have not been saved.": "Suas configurações de verificação não foram salvas.",
@@ -15406,5 +15405,7 @@
   "Your answer is too long. Remove {p0} characters to send it. Your text is kept.": "Sua resposta é longa demais. Remova {p0} caracteres para enviá-la. Seu texto foi mantido.",
   "Could not create the account folder on the host computer.": "Não foi possível criar a pasta da conta no computador host.",
   "A server starts the first time a session uses one of its tools.": "Um servidor inicia na primeira vez que uma sessão usa uma das suas ferramentas.",
-  "All servers start when a session opens.": "Todos os servidores iniciam quando uma sessão é aberta."
+  "All servers start when a session opens.": "Todos os servidores iniciam quando uma sessão é aberta.",
+  "When on, these decisions are skipped if no local model is connected.": "Quando ativado, essas decisões são ignoradas se não houver um modelo local conectado.",
+  "Applies to contact interest scores, message sentiment and choosing who runs a board task.": "Aplica-se às pontuações de interesse dos contatos, ao sentimento das mensagens e à escolha de quem executa uma tarefa do quadro."
 }

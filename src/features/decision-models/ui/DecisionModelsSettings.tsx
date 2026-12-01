@@ -8,7 +8,8 @@ import { Button } from "../../../shared/ui/Button";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { forEachConcurrent } from "../../../shared/lib/concurrent";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
-import { RefreshCw, Lock } from "../../../shared/ui/icons";
+import { EmptyState } from "../../../shared/ui/EmptyState";
+import { RefreshCw } from "../../../shared/ui/icons";
 import { Switch } from "../../../shared/ui/Switch";
 import { Group, Row, SettingsFeedback } from "../../../shared/ui/settings";
 import { useDecisionModels } from "../hooks/useDecisionModels";
@@ -288,17 +289,13 @@ export function DecisionModelsSettings({
         </Group>
         <Group title={t("Task routing")}>
           <Row
-            label={
-              <span className="flex min-w-0 items-center gap-2">
-                <Lock className="icon-sm shrink-0" aria-hidden="true" />
-                {privacyLabel}
-              </span>
-            }
+            label={privacyLabel}
             controlId={model.routingLoaded ? privacyControlId : undefined}
-            description={t(
-              "Applies to contact interest scores, message sentiment and choosing who runs a board task. When on and no local model is connected, these decisions are skipped.",
-            )}
+            description={t("When on, these decisions are skipped if no local model is connected.")}
             descriptionVisible
+            info={t(
+              "Applies to contact interest scores, message sentiment and choosing who runs a board task.",
+            )}
           >
             {model.routingLoaded ? (
               <Switch
@@ -318,9 +315,6 @@ export function DecisionModelsSettings({
               <SettingsFeedback state="loading">{t("Loading…")}</SettingsFeedback>
             )}
           </Row>
-          {!model.routingLoaded && model.routingError === null ? (
-            <SettingsFeedback state="loading">{t("Loading…")}</SettingsFeedback>
-          ) : null}
           {model.routingLoaded && sources?.length ? (
             <RoutingTable
               hostId={hostId}
@@ -334,9 +328,11 @@ export function DecisionModelsSettings({
               onSave={(next) => actions.saveRouting(next)}
             />
           ) : sources !== null ? (
-            <Text as="p" size="body" tone="secondary" className="px-4 py-2.5">
-              {t("Connect a model before customizing task routing.")}
-            </Text>
+            <EmptyState
+              size="inline"
+              kind="empty"
+              description={t("Connect a model before customizing task routing.")}
+            />
           ) : null}
           {model.routingError !== null ? (
             <div className="px-4 py-2.5">

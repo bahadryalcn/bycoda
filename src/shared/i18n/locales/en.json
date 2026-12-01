@@ -15072,7 +15072,6 @@
   "Go": "Go",
   "Send personal data only to models on this computer": "Send personal data only to models on this computer",
   "Send personal data only to models on Host {p1}": "Send personal data only to models on Host {p1}",
-  "Applies to contact interest scores, message sentiment and choosing who runs a board task. When on and no local model is connected, these decisions are skipped.": "Applies to contact interest scores, message sentiment and choosing who runs a board task. When on and no local model is connected, these decisions are skipped.",
   "Local services and model folders. Nothing connects until you add it.": "Local services and model folders. Nothing connects until you add it.",
   "The scan always checks the usual ports and model folders. Add others here.": "The scan always checks the usual ports and model folders. Add others here.",
   "Your scan settings have not been saved.": "Your scan settings have not been saved.",
@@ -15406,5 +15405,7 @@
   "Your answer is too long. Remove {p0} characters to send it. Your text is kept.": "Your answer is too long. Remove {p0} characters to send it. Your text is kept.",
   "Could not create the account folder on the host computer.": "Could not create the account folder on the host computer.",
   "A server starts the first time a session uses one of its tools.": "A server starts the first time a session uses one of its tools.",
-  "All servers start when a session opens.": "All servers start when a session opens."
+  "All servers start when a session opens.": "All servers start when a session opens.",
+  "When on, these decisions are skipped if no local model is connected.": "When on, these decisions are skipped if no local model is connected.",
+  "Applies to contact interest scores, message sentiment and choosing who runs a board task.": "Applies to contact interest scores, message sentiment and choosing who runs a board task."
 }

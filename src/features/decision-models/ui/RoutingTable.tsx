@@ -5,7 +5,7 @@ import {
 } from "../../model-routing/public/settings";
 import { useId } from "react";
 import { routingChangedTasks, routingChanges } from "../model/presentation";
-import { SettingsSaveBar, type PendingChange } from "../../../shared/ui/settings";
+import { Row, SettingsSaveBar, type PendingChange } from "../../../shared/ui/settings";
 import { Badge } from "../../../shared/ui/Badge";
 import { TextField } from "../../../shared/ui/TextField";
 import { InlineAction } from "../../../shared/ui/ActionHost";
@@ -183,10 +183,7 @@ export function RoutingTable({
   };
   return (
     <>
-      <div className="flex min-w-0 items-center justify-between gap-2 px-4 py-2">
-        <Text size="caption" tone="secondary">
-          {t("Automatic: local models first")}
-        </Text>
+      <Row label={t("Automatic: local models first")} density="compact">
         <Button
           variant="ghost"
           size="sm"
@@ -195,7 +192,7 @@ export function RoutingTable({
         >
           {expanded ? t("Done") : t("Customize")}
         </Button>
-      </div>
+      </Row>
       <div>
         {expanded &&
         (editingTask !== null || Object.values(draft).some((route) => route?.sourceIds.length)) ? (

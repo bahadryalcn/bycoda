@@ -15072,7 +15072,6 @@
   "Go": "前往",
   "Send personal data only to models on this computer": "仅将个人数据发送给此电脑上的模型",
   "Send personal data only to models on Host {p1}": "仅将个人数据发送给 Host {p1} 上的模型",
-  "Applies to contact interest scores, message sentiment and choosing who runs a board task. When on and no local model is connected, these decisions are skipped.": "适用于联系人兴趣评分、消息情绪判断以及选择由谁执行看板任务。开启后若未连接本地模型，这些决策将被跳过。",
   "Local services and model folders. Nothing connects until you add it.": "本地服务和模型文件夹。添加之前不会连接任何内容。",
   "The scan always checks the usual ports and model folders. Add others here.": "扫描始终检查常用端口和模型文件夹。可在此添加其他项。",
   "Your scan settings have not been saved.": "你的扫描设置尚未保存。",
@@ -15406,5 +15405,7 @@
   "Your answer is too long. Remove {p0} characters to send it. Your text is kept.": "回答太长。请删除 {p0} 个字符后再发送。你输入的内容已保留。",
   "Could not create the account folder on the host computer.": "无法在主机上创建账户文件夹。",
   "A server starts the first time a session uses one of its tools.": "服务器会在会话首次使用其工具时启动。",
-  "All servers start when a session opens.": "打开会话时，所有服务器都会启动。"
+  "All servers start when a session opens.": "打开会话时，所有服务器都会启动。",
+  "When on, these decisions are skipped if no local model is connected.": "开启后，如果没有连接本地模型，将跳过这些决策。",
+  "Applies to contact interest scores, message sentiment and choosing who runs a board task.": "适用于联系人兴趣评分、消息情感，以及选择由谁执行看板任务。"
 }

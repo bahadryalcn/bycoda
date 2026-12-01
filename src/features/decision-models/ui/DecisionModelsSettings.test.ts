@@ -596,6 +596,17 @@ describe("DecisionModelsSettings privacy and routing", () => {
     expect(control?.closest('[data-settings-part="row"]')).not.toBeNull();
   });
 
+  it("shows only the consequence beside the personal-data switch and keeps scope in a tooltip", async () => {
+    await renderSettings({ sources: [source()] });
+    const text = bodyText();
+    expect(text).toContain("When on, these decisions are skipped if no local model is connected.");
+    expect(text).not.toContain("Applies to contact interest scores");
+    const bar = [...document.querySelectorAll('[data-settings-part="row"]')].find((row) =>
+      row.textContent?.includes("Automatic: local models first"),
+    );
+    expect(bar).toBeDefined();
+  });
+
   it("saves the personal-data switch through the routing RPC", async () => {
     const { mocks } = await renderSettings({});
 

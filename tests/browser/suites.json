@@ -594,7 +594,7 @@
     {
       "id": "external-mcp",
       "config": "tests/browser/settings/playwright.external-mcp.config.ts",
-      "files": ["external-mcp.spec.ts", "mcp-servers.spec.ts"],
+      "files": ["external-mcp.spec.ts", "mcp-servers.spec.ts", "decision-models.spec.ts"],
       "fixture": {
         "config": "tests/browser/settings/vite.external-mcp.config.ts",
         "mode": "preview",
@@ -604,12 +604,12 @@
         {
           "name": "chromium",
           "browser": "chromium",
-          "files": ["external-mcp.spec.ts", "mcp-servers.spec.ts"]
+          "files": ["external-mcp.spec.ts", "mcp-servers.spec.ts", "decision-models.spec.ts"]
         },
         {
           "name": "webkit",
           "browser": "webkit",
-          "files": ["external-mcp.spec.ts", "mcp-servers.spec.ts"]
+          "files": ["external-mcp.spec.ts", "mcp-servers.spec.ts", "decision-models.spec.ts"]
         }
       ]
     },
