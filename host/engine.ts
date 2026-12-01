@@ -223,7 +223,11 @@ import {
 } from "../src/features/sessions/model/shellRun";
 import { newRequestId } from "../src/shared/lib/id/requestId";
 import { sentHandoffMeta, withHandoffCard } from "./sessions/handoff-card";
-import { secondOpinionMeta, shownSecondOpinion } from "./sessions/second-opinion-meta";
+import {
+  secondOpinionFits,
+  secondOpinionMeta,
+  shownSecondOpinion,
+} from "./sessions/second-opinion-meta";
 import { shownMessageText } from "../src/features/sessions/model/messageText";
 import { ORIGIN_PLACE_NOTES } from "../src/features/sessions/model/originPlace";
 import { previousContextBlock } from "../src/features/sessions/model/quotedData";
@@ -1849,18 +1853,21 @@ export class HostEngine {
     if (preview.digest !== command.previewDigest)
       throw new Error("The reviewed context changed. Review it again before continuing.");
     await this.managedWorkspace(source);
-    const contextualWorkspace = this.managedTurns
-      ? await this.managedTurns?.prepareContextualWorkspace?.({
-          source,
-          // Stable across a crash between workspace creation and transcript acceptance.
-          sessionId: createHash("sha256")
-            .update(`contextual-session:${command.commandId}`)
-            .digest("hex")
-            .slice(0, 32),
-          idempotencyKey: `contextual:${command.commandId}:workspace`,
-        })
-      : undefined;
-    if (this.managedTurns && !contextualWorkspace)
+    // Without a project there is no policy or checkout: the new chat gets its own Host folder.
+    const projectless = isProjectlessScope(source.projectId);
+    const contextualWorkspace =
+      this.managedTurns && !projectless
+        ? await this.managedTurns.prepareContextualWorkspace?.({
+            source,
+            // Stable across a crash between workspace creation and transcript acceptance.
+            sessionId: createHash("sha256")
+              .update(`contextual-session:${command.commandId}`)
+              .digest("hex")
+              .slice(0, 32),
+            idempotencyKey: `contextual:${command.commandId}:workspace`,
+          })
+        : undefined;
+    if (this.managedTurns && !projectless && !contextualWorkspace)
       throw new Error(
         "Prepare a separate managed workspace before starting this contextual session",
       );
@@ -1869,8 +1876,9 @@ export class HostEngine {
         ? contextualWorkspace
         : undefined;
     const preserveSourceWorkspace =
-      !contextualWorkspace ||
-      (currentWorkspace?.path === preview.cwd && !source.session.workspaceId);
+      !projectless &&
+      (!contextualWorkspace ||
+        (currentWorkspace?.path === preview.cwd && !source.session.workspaceId));
     await this.store.assertAuthority(command.sessionId, command.authorityGeneration);
     return await this.store.transaction(async () => {
       const created = await this.command({
@@ -1879,10 +1887,12 @@ export class HostEngine {
         projectId: source.projectId,
         ...(contextualWorkspace && "workspaceId" in contextualWorkspace
           ? { workspaceId: contextualWorkspace.workspaceId }
-          : {
-              worktreeCwd: currentWorkspace?.path ?? preview.cwd,
-              ...(currentWorkspace ? { workspaceMode: "current" as const } : {}),
-            }),
+          : projectless
+            ? {}
+            : {
+                worktreeCwd: currentWorkspace?.path ?? preview.cwd,
+                ...(currentWorkspace ? { workspaceMode: "current" as const } : {}),
+              }),
         harness: command.harness,
         model: command.model,
         modelSettings: command.modelSettings,
@@ -1931,7 +1941,10 @@ export class HostEngine {
               commandId: `${command.commandId}:send`,
               sessionId: created.sessionId,
               text: preview.contextText,
-              secondOpinion: preview.secondOpinion,
+              secondOpinion: preview.secondOpinion && {
+                ...preview.secondOpinion,
+                model: command.model,
+              },
             })
           : {
               commandId: command.commandId,
@@ -3088,7 +3101,7 @@ export class HostEngine {
               if (
                 command.type === "send" &&
                 command.secondOpinion &&
-                command.secondOpinion.to !== value.session.harness
+                !secondOpinionFits(command.secondOpinion, value.session)
               )
                 throw new Error("The second opinion target does not match this conversation");
               const shellRuns =

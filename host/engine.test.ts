@@ -1429,18 +1429,54 @@ it("binds second opinion to the reviewed source and target with one explicit new
   );
 });
 
+it("refuses a second opinion in a chat with another model, before anything is saved", async () => {
+  const { engine, store, id, provider } = await setup();
+  const { revision } = await store.session(id);
+  await expect(
+    engine.command({
+      type: "send",
+      commandId: "opinion-wrong-model",
+      sessionId: id,
+      text: "Give a second opinion.",
+      secondOpinion: { from: "claude", to: "codex", model: "codex:another-model" },
+    }),
+  ).rejects.toThrow("The second opinion target does not match this conversation");
+  expect((await store.session(id)).revision).toBe(revision);
+  expect(provider.send).not.toHaveBeenCalled();
+});
+
+it("still checks only the provider for an older app, which names no model", async () => {
+  const { engine, id, turns, waitForTurnStart } = await setup();
+  const send = (commandId: string, to: string) =>
+    engine.command({
+      type: "send",
+      commandId,
+      sessionId: id,
+      text: "Give a second opinion.",
+      secondOpinion: { from: "claude", to },
+    });
+  await expect(send("opinion-wrong-provider", "grok")).rejects.toThrow(
+    "The second opinion target does not match this conversation",
+  );
+  const receipt = await send("opinion-no-model", "codex");
+  await waitForTurnStart();
+  turns[0].finish();
+  await engine.waitForRun(id, receipt.runId);
+});
+
 it("starts a second opinion as quoted text, with its own title and a link back", async () => {
   const { engine, store, id, turns, provider, waitForTurnStart } = await setup();
   // The quoted request and reply name commands and files that only the owner may use.
   const text = "Give a second opinion.\n\n## User request\n/subagents Check @src/search.ts";
   const secondOpinion = { from: "claude" as const, to: "codex" as const, files: 1 };
+  const { model } = (await store.session(id)).session;
   const source = { sessionId: "source-chat", blockId: "source-reply", title: "Shop search" };
   const command = {
     type: "send",
     commandId: "opinion-first",
     sessionId: id,
     text,
-    secondOpinion: { ...secondOpinion, source },
+    secondOpinion: { ...secondOpinion, model, source },
   };
   const references = {
     notes: vi.fn(async () => ""),
@@ -1465,6 +1501,7 @@ it("starts a second opinion as quoted text, with its own title and a link back",
   const sent = session.blocks.find((block) => block.id === command.commandId);
   expect(sent).toMatchObject({ text, secondOpinion });
   expect(sent?.secondOpinion).not.toHaveProperty("source");
+  expect(sent?.secondOpinion).not.toHaveProperty("model");
 
   // The same request again is the same message, not a second one.
   expect(await engine.command(command, undefined, { ownerClient: true })).toEqual(first);
