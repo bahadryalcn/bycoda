@@ -1,3 +1,5 @@
+import { copyTextareaTextStyle } from "./textareaTextStyle";
+
 /** Textareas do not expose their selection as a DOM Range. Measure a hidden
  * mirror using the same typography, wrapping, padding and scroll offsets. */
 export function textareaSelectionRect(
@@ -10,35 +12,7 @@ export function textareaSelectionRect(
   const styles = getComputedStyle(element);
   const mirror = document.createElement("div");
   mirror.setAttribute("aria-hidden", "true");
-  for (const property of [
-    "box-sizing",
-    "font-family",
-    "font-size",
-    "font-weight",
-    "font-style",
-    "font-variant",
-    "line-height",
-    "letter-spacing",
-    "word-spacing",
-    "text-indent",
-    "text-align",
-    "text-transform",
-    "direction",
-    "writing-mode",
-    "tab-size",
-    "white-space",
-    "overflow-wrap",
-    "word-break",
-    "padding-top",
-    "padding-right",
-    "padding-bottom",
-    "padding-left",
-    "border-top-width",
-    "border-right-width",
-    "border-bottom-width",
-    "border-left-width",
-  ])
-    mirror.style.setProperty(property, styles.getPropertyValue(property));
+  copyTextareaTextStyle(styles, mirror);
   Object.assign(mirror.style, {
     position: "fixed",
     visibility: "hidden",

@@ -8,4 +8,10 @@ export type VoiceCompanionStatus =
   | "ready";
 
 /** One chat bubble: what the owner said, or what the assistant answered. */
-export type VoiceChatTurn = { id: number; role: "owner" | "assistant"; text: string };
+export type VoiceChatTurn = {
+  id: number;
+  role: "owner" | "assistant";
+  text: string;
+  /** Id of the owner's utterance while its words are still partial. */
+  utterance?: string;
+};

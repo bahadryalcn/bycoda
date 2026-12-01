@@ -352,6 +352,52 @@ it.each(["older-first", "newer-first", "cancelled"])(
   },
 );
 
+it("shows the words so far without admitting them, and settles them once", async () => {
+  setup();
+  const events = { ...callbacks(), partial: vi.fn() };
+  const voice = new LocalVoice(events, "tr");
+  await voice.connect();
+  const say = () => nodes[0].port.onmessage({ data: voicedFrame().buffer });
+  backend.transcribe.mockResolvedValueOnce({ text: "Ne", language: "tr", inferenceMs: 1 });
+  for (let i = 0; i < 20; i++) say();
+  await vi.waitFor(() =>
+    expect(events.partial).toHaveBeenLastCalledWith({
+      id: expect.any(String),
+      source: "microphone",
+      text: "Ne",
+      final: false,
+    }),
+  );
+  expect(events.transcript).not.toHaveBeenCalled();
+  expect(backend.transcribe).toHaveBeenCalledOnce();
+  for (let i = 0; i < 20; i++) nodes[0].port.onmessage({ data: new Int16Array(1024).buffer });
+  await vi.waitFor(() => expect(events.transcript).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(events.partial).toHaveBeenLastCalledWith(undefined));
+  voice.close();
+});
+
+it("drops a preview that arrives after mute", async () => {
+  setup();
+  let finish!: (result: any) => void;
+  backend.transcribe.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const events = { ...callbacks(), partial: vi.fn() };
+  const voice = new LocalVoice(events, "tr");
+  await voice.connect();
+  for (let i = 0; i < 20; i++) nodes[0].port.onmessage({ data: voicedFrame().buffer });
+  expect(backend.transcribe).toHaveBeenCalledOnce();
+  voice.mute(true);
+  finish({ text: "Ne durumdasın?", language: "tr", inferenceMs: 1 });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(events.partial.mock.calls.every(([utterance]) => utterance === undefined)).toBe(true);
+  expect(events.transcript).not.toHaveBeenCalled();
+  voice.close();
+});
+
 it("invalidates pending recognition across mute and resume", async () => {
   setup();
   let finish!: (result: any) => void;

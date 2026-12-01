@@ -18,7 +18,12 @@ export type VoiceOverlayState = {
   title: string;
   name?: string;
   avatar?: string;
-  chatTurns?: readonly { id: number; role: "owner" | "assistant"; text: string }[];
+  chatTurns?: readonly {
+    id: number;
+    role: "owner" | "assistant";
+    text: string;
+    utterance?: string;
+  }[];
   muted: boolean;
   speakerMuted?: boolean;
   working: boolean;

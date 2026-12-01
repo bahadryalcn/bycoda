@@ -33,11 +33,38 @@ audio playback, bycoda starts it again and plays the waiting reply; if that fail
 companion shows an error. On Windows the desktop app renders **System voice** replies
 itself so they follow the same rules; elsewhere they play on the system default.
 
-With the message composer focused, use **Voice: Dictate**, initially Ctrl+Shift+M
-on Windows/Linux or Command+Shift+M on macOS. Rebind or disable it in Keybindings.
-**Dictation shortcut mode** (under **More options**): **Automatic** toggles on a quick
-press and records while held on a longer press. **Hold to talk** ends capture when
-released; **Press to toggle** ends on the next press. These shortcuts do not send the message or control the voice companion.
+With the cursor in a message box, **hold** the dictation key to start dictation. It is
+Ctrl+Shift+M on Windows and Linux, or Command+Shift+M on macOS, at first. Dictation stays
+on when you let go. Press the key again, anywhere in the same bycoda window, to stop.
+A short press never starts dictation, so using the same keys for something else cannot
+open the microphone. **Hold time** sets how long to hold the key (0.4 seconds at first).
+The key does not send the message or control the voice companion. It works only in
+bycoda: dictation is not system-wide and never types into another app.
+
+**Dictation key** shows the key. Select it to open **Keybindings**, where you can record
+a new key for **Voice: Dictate**, reset it or turn it off. Besides ordinary shortcuts you
+can record two or more modifier keys alone, such as Ctrl+Alt or ⌃⌥. Shortcuts that start
+with the same keys are listed there and still work: pressing their last key cancels the
+hold. Some keys depend on the system:
+
+- **Windows app:** Caps Lock and combinations with the Win key, such as Ctrl+Win, also
+  work. While bycoda waits for such a key, Caps Lock does not change its light or your
+  typing, and Ctrl+Win does not open the Start menu. bycoda listens only while its window
+  is in front and a message box has the cursor or dictation is on. It never stores or
+  sends other keys, and needs no extra permission. Keys sent by other programs are
+  ignored. If your screen reader uses Caps Lock as its own key, choose another key.
+- **macOS:** combinations of ⌘, ⌃, ⌥ and ⇧ work without an extra permission. Caps Lock
+  cannot be used, because macOS does not report when it is released.
+- **Linux and the browser:** Caps Lock and Win combinations cannot be used.
+
+The state is shown beside the microphone button: **Getting ready…**, **Listening**,
+**Finishing…** or **Dictation stopped**, with the reason above the message box. In a narrow
+message box the words are left out and the button's icon shows the state. Escape in the
+message box or the microphone button stops dictation, and what you already said still
+becomes text. Dictation also stops when the computer is locked or sleeps, when the
+microphone is disconnected, and after two minutes without recognized words. When you
+quit, bycoda closes the microphone and waits up to three seconds for the last words.
+Words already on screen are kept; a cloud phrase that takes longer may be lost.
 
 The **Dictionary** stores preferred spellings and spoken aliases on this device.
 Shared entries apply across projects; a project entry applies only to that project
@@ -123,6 +150,12 @@ no default name. The microphone opens only when you choose to talk: **Start voic
 or **Talk**. Closing voice never stops coding work.
 
 The call screen shows the orb, the spoken words and the call controls. The
+words you are saying are faded until they are final; only final words reach the
+assistant, tools and history. **Local** updates them about once a second while
+you speak, less often in long turns. **OpenAI Realtime** normally transcribes only after
+your turn's audio is complete, so its words appear then, piece by piece. With the
+experimental turn detection they may appear sooner. **Grok** has no known live
+transcription, so bycoda shows the status and then the final text. The
 **Conversation** button opens a side panel with two tabs: **Conversation** holds the
 words of this call, and **Actions** holds the work voice started and the actions it ran.
 The actions button in the header opens **Actions** directly. The panel opens beside the
@@ -668,12 +701,16 @@ for transcription and is not written to recordings or logs.
 Enable **Settings → Voice assistant → Dictation** to show a microphone button next to
 Send. It works even when voice companion is disabled. Both features default to off
 on a new device. Existing voice users retain dictation after upgrading; after that,
-each switch is independent. Disabling dictation cancels capture and pending
-transcription without changing the message draft.
-Select it and speak: the phrase you are saying appears where the caret is about
-once a second, and each time you pause it is replaced by the final recognized
-text, with a space between words. Editing a live phrase keeps your edit; the
-update is then inserted at the caret instead. Select the button again to stop;
+each switch is independent. Turning dictation off closes the microphone, and what you
+already said still becomes text.
+Select the button and speak. With **This computer**, the phrase you are saying appears
+where the caret is, about once a second. It is faded while it can still change. When you
+pause, the final text replaces it in the same place. Your caret stays where you put it.
+If you edit, delete or send the faded text, it is not inserted again; only final words
+that were not on screen yet are added at the caret. Screen readers announce only final
+text. Local models, including Nemotron Streaming, recognize the phrase again for each
+update; they do not stream. With a cloud provider, text appears after each pause,
+because each update would send and bill the whole phrase again. Select the button again to stop;
 anything you were still saying is transcribed before the microphone closes.
 Nothing is sent until you press Send, so you can edit the text first.
 
@@ -687,12 +724,11 @@ Nothing is sent until you press Send, so you can edit the text first.
   preparing; phrases spoken meanwhile are inserted, in order, as soon as the
   recognizer is ready. Dictating again within five minutes skips the wait.
 - **OpenAI**, **Grok** or **OpenRouter** recognize speech in the cloud without
-  installing a transcription model. Each phrase and its live previews are sent
+  installing a transcription model. Each phrase is sent once, after you pause,
   through bycoda Host on this computer to the chosen provider only. OpenAI and Grok
   use the same sign-in as cloud voice (Codex or `OPENAI_API_KEY`, Grok Build or
   `XAI_API_KEY`); OpenRouter needs an API key, stored encrypted on this computer
-  (or `OPENROUTER_API_KEY`). Keys never reach the app window. Previews are billed
-  like any other recognized audio. **Dictation model** chooses the provider's
+  (or `OPENROUTER_API_KEY`). Keys never reach the app window. **Dictation model** chooses the provider's
   transcription model; the first entry is the default.
 
 On Windows, bycoda Host uses the Windows certificate store for its outbound
@@ -701,7 +737,8 @@ the Host could not verify the connection. If OpenAI reports exhausted speech
 recognition quota, check API billing or configure `OPENAI_API_KEY` with available
 quota on the Host. A temporary rate limit can be retried after a pause.
 
-Select the button while it is preparing to cancel. Dictation keeps listening when
+Select the button while it is preparing to stop, or while it is finishing to cancel
+the text that is still pending. Dictation keeps listening when
 you switch to another tab or view; while its message box is off screen, the
 footer shows **Dictating in** with the session name. Select it to return, or
 select stop to finish what was said and close the microphone. Errors, such as a missing installation or a

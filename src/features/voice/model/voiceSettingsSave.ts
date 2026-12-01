@@ -71,7 +71,7 @@ const rowIds: Partial<Record<keyof VoiceSettings, string>> = {
   dictationEngine: "dictation-engine",
   dictationModels: "dictation-model",
   dictationLocalModelPath: "dictation-local-models",
-  dictationShortcutMode: "dictation-shortcut-mode",
+  dictationHoldMs: "dictation-hold-time",
   dictationSilenceFilter: "dictation-silence-filter",
   dictationRemoveFillers: "dictation-remove-fillers",
   python: "voice-python",

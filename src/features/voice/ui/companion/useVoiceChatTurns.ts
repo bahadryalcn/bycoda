@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import type { TranscriptUtterance } from "../../model/liveTranscript";
 import type { VoiceChatTurn } from "./voiceCompanionTypes";
 
 /** Enough recent lines for a glance back; older turns stay in the transcript history. */
@@ -27,7 +28,14 @@ export function appendVoiceChatTurn(
   return [...turns, { id: ++sequence, role, text: clean }].slice(-VOICE_CHAT_LIMIT);
 }
 
-type ChatInput = { transcript: string; message: string; visible: boolean; ownerTurn: number };
+type ChatInput = {
+  transcript: string;
+  message: string;
+  visible: boolean;
+  ownerTurn: number;
+  /** The owner's words so far. They stay out of `transcript`, which is accepted speech. */
+  partial?: TranscriptUtterance;
+};
 
 /** The chat lines after one change of the live inputs. `ownerTurn` advances with every
  * accepted owner utterance, so the same words spoken again are a new line. */
@@ -40,14 +48,33 @@ export function nextVoiceChatTurns(
   const shown = seen.visible !== now.visible;
   const spoke = seen.ownerTurn !== now.ownerTurn;
   let next = [...turns];
-  if (shown || spoke || seen.transcript !== now.transcript)
+  const draft = next.findIndex((turn) => turn.utterance);
+  if (!shown && spoke && draft >= 0 && !now.partial && now.transcript.trim())
+    // The same line becomes final, so it does not jump.
+    next[draft] = { id: next[draft].id, role: "owner", text: now.transcript.trim() };
+  else if (shown || spoke || seen.transcript !== now.transcript)
     next = appendVoiceChatTurn(next, "owner", now.transcript, spoke && !shown);
   if (shown || seen.message !== now.message)
     next =
       !shown && seen.message?.trim() && now.message.startsWith(seen.message)
         ? growReply(next, now.message)
         : appendVoiceChatTurn(next, "assistant", now.message);
-  return next;
+  return showPartial(next, now.partial);
+}
+
+/** Keeps at most one faded line, for the utterance that is still changing. */
+function showPartial(
+  turns: readonly VoiceChatTurn[],
+  partial: TranscriptUtterance | undefined,
+): VoiceChatTurn[] {
+  const text = partial?.text.trim();
+  const kept = turns.filter((turn) => !turn.utterance || (text && turn.utterance === partial?.id));
+  if (!partial || !text) return kept;
+  if (kept.some((turn) => turn.utterance))
+    return kept.map((turn) => (turn.utterance ? { ...turn, text } : turn));
+  return [...kept, { id: ++sequence, role: "owner" as const, text, utterance: partial.id }].slice(
+    -VOICE_CHAT_LIMIT,
+  );
 }
 
 /**
@@ -80,6 +107,7 @@ export function useVoiceChatTurns(
   message: string,
   visible: boolean,
   ownerTurn: number,
+  partial?: TranscriptUtterance,
 ): VoiceChatTurn[] {
   const [turns, setTurns] = useState<VoiceChatTurn[]>([]);
   // Adjusted during render: each input change maps to one update of the lines.
@@ -88,9 +116,10 @@ export function useVoiceChatTurns(
     seen.transcript !== transcript ||
     seen.message !== message ||
     seen.visible !== visible ||
-    seen.ownerTurn !== ownerTurn
+    seen.ownerTurn !== ownerTurn ||
+    seen.partial !== partial
   ) {
-    const now = { transcript, message, visible, ownerTurn };
+    const now = { transcript, message, visible, ownerTurn, partial };
     setSeen(now);
     setTurns(nextVoiceChatTurns(turns, seen, now));
   }

@@ -33,14 +33,11 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
-it("binds the default dictation shortcut only to its focused composer without taking Split Down", async () => {
-  saveVoiceSettings({
-    ...loadVoiceSettings(),
-    dictationEnabled: true,
-    dictationShortcutMode: "toggle",
-  });
+it("holds the default dictation key only in its focused composer without taking Split Down", async () => {
+  saveVoiceSettings({ ...loadVoiceSettings(), dictationEnabled: true, dictationHoldMs: 200 });
   const editor = document.createElement("textarea");
   document.body.append(editor);
+  const held = () => act(async () => new Promise((resolve) => setTimeout(resolve, 260)));
   try {
     await render({ editorRef: { current: editor }, projectId: "project-a" });
     const press = (key: string) =>
@@ -54,18 +51,29 @@ it("binds the default dictation shortcut only to its focused composer without ta
           cancelable: true,
         }),
       );
+    const release = () => {
+      editor.dispatchEvent(new KeyboardEvent("keyup", { key: "m", code: "KeyM", bubbles: true }));
+      editor.dispatchEvent(
+        new KeyboardEvent("keyup", { key: "Shift", code: "ShiftLeft", bubbles: true }),
+      );
+    };
     await act(async () => {
       press("m");
     });
+    await held();
     expect(mock.start).not.toHaveBeenCalled();
+    release();
     editor.focus();
     await act(async () => {
       press("d");
     });
+    await held();
     expect(mock.start).not.toHaveBeenCalled();
     await act(async () => {
       press("m");
     });
+    expect(mock.start).not.toHaveBeenCalled();
+    await held();
     expect(mock.start).toHaveBeenCalledOnce();
     expect(mock.args[5]).toMatchObject({ projectId: "project-a" });
   } finally {
@@ -96,16 +104,17 @@ it("uses its own setting independently of the voice companion", async () => {
   expect(button()?.getAttribute("aria-label")).toBe("Dictate");
 });
 
-it("cancels active dictation only when its own setting is disabled", async () => {
+it("finishes active dictation only when its own setting is disabled", async () => {
   saveVoiceSettings({ ...loadVoiceSettings(), enabled: true, dictationEnabled: true });
   const { button } = await render();
   await act(async () => button()!.click());
   await act(async () => saveVoiceSettings({ ...loadVoiceSettings(), enabled: false }));
   expect(button()).not.toBeNull();
-  expect(mock.cancel).not.toHaveBeenCalled();
+  expect(mock.stop).not.toHaveBeenCalled();
   await act(async () => saveVoiceSettings({ ...loadVoiceSettings(), dictationEnabled: false }));
   expect(button()).toBeNull();
-  expect(mock.cancel).toHaveBeenCalledOnce();
+  expect(mock.stop).toHaveBeenCalledOnce();
+  expect(mock.cancel).not.toHaveBeenCalled();
 });
 
 it("shows dictation for an existing enabled voice preference", async () => {
@@ -130,13 +139,22 @@ it("toggles local dictation and hands recognized phrases to the composer", async
   await act(async () => mock.callbacks.state("listening"));
   expect(button()?.getAttribute("aria-pressed")).toBe("true");
   expect(button()?.getAttribute("aria-label")).toBe("Stop dictation");
-  mock.callbacks.text("Merhaba", false);
-  mock.callbacks.text("Merhaba dünya", true);
-  // Both calls carry the same dictation run, so the preview is replaced in place.
-  const [[, preview, run], [, final, sameRun]] = onText.mock.calls;
-  expect([preview, final]).toEqual([false, true]);
-  expect(sameRun).toBe(run);
-  mock.callbacks.error("Speech recognition failed. Please try again.");
+  const say = (text: string, final: boolean) =>
+    act(async () => mock.callbacks.utterance({ id: "one", source: "microphone", text, final }));
+  const announced = () =>
+    [...element.querySelectorAll('[role="status"]')].map((node) => node.textContent);
+  expect(announced()).toEqual(["Listening", ""]);
+  await say("Merhaba", false);
+  // Screen readers never hear partial text.
+  expect(announced()).toEqual(["Listening", ""]);
+  await say("Merhaba dünya", true);
+  expect(announced()).toEqual(["Listening", "Merhaba dünya"]);
+  // Both calls carry the same utterance, so the partial text is replaced in place.
+  expect(onText.mock.calls).toEqual([
+    ["Merhaba", false, "one"],
+    ["Merhaba dünya", true, "one"],
+  ]);
+  await act(async () => mock.callbacks.error("Speech recognition failed. Please try again."));
   expect(onError).toHaveBeenCalledWith("Speech recognition failed. Please try again.");
   await act(async () => button()!.click());
   expect(mock.stop).toHaveBeenCalledOnce();
@@ -155,7 +173,61 @@ it("uses an explicitly selected local model only for dictation", async () => {
   expect(mock.args[1]).toMatchObject({ whisperPath: "owned/small", whisperExact: true });
 });
 
-it("cancels dictation when the composer becomes unavailable", async () => {
+it("shows each state, and that dictation stopped because of a problem", async () => {
+  saveVoiceSettings({ ...loadVoiceSettings(), dictationEnabled: true });
+  const { button } = await render();
+  const status = () => element.querySelector('[role="status"]')!.textContent;
+  expect(status()).toBe("");
+  await act(async () => button()!.click());
+  for (const [state, text] of [
+    ["starting", "Getting ready…"],
+    ["listening", "Listening"],
+    ["finishing", "Finishing…"],
+  ]) {
+    await act(async () => mock.callbacks.state(state));
+    expect(status()).toBe(text);
+  }
+  await act(async () => {
+    mock.callbacks.error("The microphone was disconnected. Dictation stopped.");
+    mock.callbacks.state("idle");
+  });
+  expect(status()).toBe("Dictation stopped");
+});
+
+it("finishes with Escape before the message box sees it, and only there", async () => {
+  saveVoiceSettings({ ...loadVoiceSettings(), dictationEnabled: true });
+  const editor = document.createElement("textarea");
+  document.body.append(editor);
+  const composer = vi.fn();
+  editor.addEventListener("keydown", composer);
+  const escape = () =>
+    act(async () => {
+      editor.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+    });
+  try {
+    const { button } = await render({ editorRef: { current: editor } });
+    await act(async () => button()!.click());
+    await act(async () => mock.callbacks.state("listening"));
+    await escape();
+    expect(mock.stop).not.toHaveBeenCalled();
+    expect(composer).toHaveBeenCalledOnce();
+    editor.focus();
+    await escape();
+    expect(mock.stop).toHaveBeenCalledOnce();
+    expect(mock.cancel).not.toHaveBeenCalled();
+    expect(composer).toHaveBeenCalledOnce();
+    // While it finishes, Escape belongs to the message box again.
+    await act(async () => mock.callbacks.state("finishing"));
+    await escape();
+    expect(composer).toHaveBeenCalledTimes(2);
+  } finally {
+    editor.remove();
+  }
+});
+
+it("finishes dictation when the composer becomes unavailable", async () => {
   saveVoiceSettings({ ...loadVoiceSettings(), dictationEnabled: true });
   await render();
   await act(async () => element.querySelector("button")!.click());
@@ -164,7 +236,8 @@ it("cancels dictation when the composer becomes unavailable", async () => {
       createElement(DictationButton, { onText: vi.fn(), onError: vi.fn(), disabled: true }),
     ),
   );
-  expect(mock.cancel).toHaveBeenCalled();
+  expect(mock.stop).toHaveBeenCalled();
+  expect(mock.cancel).not.toHaveBeenCalled();
 });
 
 it("keeps preparation cancellable and lets a click cancel a stuck transcription", async () => {

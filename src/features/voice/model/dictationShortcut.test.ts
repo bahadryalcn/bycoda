@@ -1,83 +1,309 @@
 // @vitest-environment happy-dom
-import { afterEach, expect, it, vi } from "vitest";
-import { bindDictationShortcut, type DictationShortcutMode } from "./dictationShortcut";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-let dispose: (() => void) | undefined;
+type Signal = "press" | "hold" | "suspended";
+const native = vi.hoisted(() => ({
+  watches: [] as {
+    trigger: string;
+    holdMs: number;
+    signal: (signal: Signal) => void;
+    fail: (error: unknown) => void;
+    stop: () => void;
+  }[],
+  presence: undefined as ((presence: string) => void) | undefined,
+}));
+vi.mock("@tauri-apps/api/core", async (original) => ({
+  ...(await original<typeof import("@tauri-apps/api/core")>()),
+  isTauri: () => true,
+}));
+vi.mock("../../../platform/tauri/platform", async (original) => ({
+  ...(await original<typeof import("../../../platform/tauri/platform")>()),
+  IS_MAC: false,
+  IS_WIN: true,
+}));
+vi.mock("../../../platform/tauri/dictationKey", () => ({
+  watchDictationKey: (
+    trigger: string,
+    holdMs: number,
+    signal: (signal: Signal) => void,
+    fail: (error: unknown) => void,
+  ) => {
+    const stop = vi.fn();
+    native.watches.push({ trigger, holdMs, signal, fail, stop });
+    return stop;
+  },
+}));
+vi.mock("./voicePresence", () => ({
+  subscribeVoicePresence: (_minutes: number, listener: (presence: string) => void) => {
+    native.presence = listener;
+    return () => {
+      native.presence = undefined;
+    };
+  },
+}));
+
+import { saveKeybindingOverride } from "../../settings/model/settings";
+import { reportDictation } from "./dictationActivity";
+import {
+  DICTATION_COMMAND,
+  dictationFieldFocused,
+  registerDictationKey,
+  type DictationKeyTarget,
+} from "./dictationShortcut";
+import { loadVoiceSettings, saveVoiceSettings } from "./voiceSettings";
+
+const disposers: (() => void)[] = [];
+const owner = Symbol("run");
+const stop = vi.fn();
+
+/** A message box whose start reports a running dictation, as its button does. */
+function box(ready = true) {
+  const state = { ready };
+  const start = vi.fn(() => reportDictation(owner, { state: "listening", visible: true, stop }));
+  const error = vi.fn();
+  const target: DictationKeyTarget = { ready: () => state.ready, start, error };
+  disposers.push(registerDictationKey(target));
+  return { state, start, error };
+}
+
+const event = (type: "keydown" | "keyup", init: KeyboardEventInit) => {
+  const sent = new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init });
+  window.dispatchEvent(sent);
+  return sent;
+};
+const down = (init: KeyboardEventInit = {}) =>
+  event("keydown", { key: "M", code: "KeyM", ctrlKey: true, shiftKey: true, ...init });
+const up = () => event("keyup", { key: "M", code: "KeyM", ctrlKey: true, shiftKey: true });
+const focusChanged = () => {
+  document.dispatchEvent(new Event("focusin"));
+  vi.advanceTimersByTime(1);
+};
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  native.watches.length = 0;
+  stop.mockReset();
+});
 afterEach(() => {
-  dispose?.();
+  for (const dispose of disposers.splice(0)) dispose();
+  reportDictation(owner, undefined);
+  localStorage.clear();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
-function setup(mode: DictationShortcutMode = "auto") {
-  const callbacks = {
-    start: vi.fn(),
-    stop: vi.fn(),
-    cancel: vi.fn(),
-    focused: vi.fn(() => true),
-    active: vi.fn(() => false),
-  };
-  dispose = bindDictationShortcut(window, {
-    ...callbacks,
-    mode: () => mode,
-    matches: (event) => event.key === "d" && event.ctrlKey,
-  });
-  return callbacks;
-}
-const press = (extra = {}) =>
-  window.dispatchEvent(
-    new KeyboardEvent("keydown", {
-      key: "d",
-      code: "KeyD",
-      ctrlKey: true,
-      cancelable: true,
-      ...extra,
-    }),
-  );
-const release = () =>
-  window.dispatchEvent(new KeyboardEvent("keyup", { key: "d", code: "KeyD", cancelable: true }));
 
-it("auto keeps a tap listening and finishes a hold even after modifiers release", () => {
-  const clock = vi.spyOn(performance, "now").mockReturnValue(0);
-  const callbacks = setup();
-  press();
-  clock.mockReturnValue(100);
-  release();
-  expect(callbacks.start).toHaveBeenCalledOnce();
-  expect(callbacks.stop).not.toHaveBeenCalled();
-  press();
-  clock.mockReturnValue(500);
-  release();
-  expect(callbacks.stop).toHaveBeenCalledOnce();
+it("starts after the hold, stays on after release and stops on the next press", () => {
+  const { start } = box();
+  down();
+  vi.advanceTimersByTime(399);
+  expect(start).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1);
+  expect(start).toHaveBeenCalledOnce();
+  up();
+  vi.advanceTimersByTime(5_000);
+  expect(stop).not.toHaveBeenCalled();
+  event("keyup", { key: "Shift", code: "ShiftLeft" });
+  down();
+  expect(stop).toHaveBeenCalledOnce();
+  // Holding the key that stopped dictation must not start it again.
+  reportDictation(owner, undefined);
+  vi.advanceTimersByTime(5_000);
+  expect(start).toHaveBeenCalledOnce();
 });
-it("hold stops on release while toggle waits for the next press", () => {
-  let callbacks = setup("hold");
-  press();
-  release();
-  expect(callbacks.stop).toHaveBeenCalledOnce();
-  dispose?.();
-  callbacks = setup("toggle");
-  press();
-  release();
-  expect(callbacks.stop).not.toHaveBeenCalled();
-  callbacks.active.mockReturnValue(true);
-  press();
-  expect(callbacks.stop).toHaveBeenCalledOnce();
+
+it("does nothing on a short press and uses the saved hold time", () => {
+  saveVoiceSettings({ ...loadVoiceSettings(), dictationHoldMs: 800 });
+  const { start } = box();
+  down();
+  vi.advanceTimersByTime(700);
+  up();
+  vi.advanceTimersByTime(5_000);
+  expect(start).not.toHaveBeenCalled();
 });
-it("ignores IME, repeats, handled events and other composers", () => {
-  const callbacks = setup();
-  press({ isComposing: true });
-  press({ repeat: true });
-  const handled = new KeyboardEvent("keydown", { key: "d", ctrlKey: true, cancelable: true });
+
+it.each([
+  ["another key", () => event("keydown", { key: "k", code: "KeyK", ctrlKey: true })],
+  ["a click", () => window.dispatchEvent(new Event("pointerdown"))],
+  ["the wheel", () => window.dispatchEvent(new Event("wheel"))],
+  ["a lost window focus", () => window.dispatchEvent(new Event("blur"))],
+])("is cancelled by %s", (_name, interrupt) => {
+  const { start } = box();
+  down();
+  vi.advanceTimersByTime(100);
+  interrupt();
+  vi.advanceTimersByTime(5_000);
+  expect(start).not.toHaveBeenCalled();
+});
+
+it("ignores repeats, IME input, handled events and windows without a ready box", () => {
+  const { start, state } = box();
+  down({ repeat: true });
+  down({ isComposing: true });
+  const handled = new KeyboardEvent("keydown", {
+    key: "M",
+    code: "KeyM",
+    ctrlKey: true,
+    shiftKey: true,
+    cancelable: true,
+  });
   handled.preventDefault();
   window.dispatchEvent(handled);
-  callbacks.focused.mockReturnValue(false);
-  press();
-  expect(callbacks.start).not.toHaveBeenCalled();
+  state.ready = false;
+  expect(down().defaultPrevented).toBe(false);
+  vi.advanceTimersByTime(5_000);
+  expect(start).not.toHaveBeenCalled();
 });
-it("cancels held capture on window blur without committing text", () => {
-  const callbacks = setup("hold");
-  press();
-  window.dispatchEvent(new Event("blur"));
+
+it("starts nothing when the box loses focus during the hold or the hold arrives late", () => {
+  const { start, state } = box();
+  down();
+  state.ready = false;
+  vi.advanceTimersByTime(1_000);
+  expect(start).not.toHaveBeenCalled();
+  up();
+  event("keyup", { key: "Shift", code: "ShiftLeft" });
+  state.ready = true;
+  const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+  down();
+  clock.mockReturnValue(60_000);
+  vi.advanceTimersByTime(1_000);
+  expect(start).not.toHaveBeenCalled();
+});
+
+it("starts only the focused box and stops from any box", () => {
+  const first = box(false);
+  const second = box();
+  down();
+  vi.advanceTimersByTime(400);
+  expect(first.start).not.toHaveBeenCalled();
+  expect(second.start).toHaveBeenCalledOnce();
+  up();
+  event("keyup", { key: "Shift", code: "ShiftLeft" });
+  second.state.ready = false;
+  down();
+  expect(stop).toHaveBeenCalledOnce();
+});
+
+it("holds modifiers without another key, and lets other shortcuts and AltGr through", () => {
+  saveKeybindingOverride(DICTATION_COMMAND, { shortcut: "Control+Option" });
+  const { start } = box();
+  const control = { key: "Control", code: "ControlLeft", ctrlKey: true };
+  const alt = { key: "Alt", code: "AltLeft", ctrlKey: true, altKey: true };
+  const release = () => event("keyup", { key: "Control", code: "ControlLeft" });
+
+  event("keydown", control);
+  event("keydown", alt);
+  expect(event("keydown", { ...alt, key: "k", code: "KeyK" }).defaultPrevented).toBe(false);
+  vi.advanceTimersByTime(5_000);
   release();
-  expect(callbacks.cancel).toHaveBeenCalledOnce();
-  expect(callbacks.stop).not.toHaveBeenCalled();
+  // Adding a third modifier is a different combination.
+  event("keydown", control);
+  event("keydown", alt);
+  event("keydown", { ...alt, key: "Shift", code: "ShiftLeft", shiftKey: true });
+  vi.advanceTimersByTime(5_000);
+  release();
+  const altGr = new KeyboardEvent("keydown", alt);
+  altGr.getModifierState = (key) => key === "AltGraph";
+  window.dispatchEvent(altGr);
+  vi.advanceTimersByTime(5_000);
+  release();
+  expect(start).not.toHaveBeenCalled();
+
+  event("keydown", control);
+  event("keydown", alt);
+  vi.advanceTimersByTime(400);
+  expect(start).toHaveBeenCalledOnce();
+});
+
+it("asks Windows for Caps Lock only while it can be used", () => {
+  saveKeybindingOverride(DICTATION_COMMAND, { shortcut: "CapsLock" });
+  const { start, state } = box(false);
+  focusChanged();
+  expect(native.watches).toHaveLength(0);
+  state.ready = true;
+  focusChanged();
+  expect(native.watches).toMatchObject([{ trigger: "CapsLock", holdMs: 400 }]);
+  const [watch] = native.watches;
+  watch.signal("press");
+  watch.signal("hold");
+  expect(start).toHaveBeenCalledOnce();
+  // Still needed for the second press, wherever the focus is in this window.
+  state.ready = false;
+  focusChanged();
+  expect(watch.stop).not.toHaveBeenCalled();
+  watch.signal("press");
+  expect(stop).toHaveBeenCalledOnce();
+  reportDictation(owner, undefined);
+  focusChanged();
+  expect(watch.stop).toHaveBeenCalledOnce();
+});
+
+it("releases the listener when the window loses focus or the key is turned off", () => {
+  saveKeybindingOverride(DICTATION_COMMAND, { shortcut: "Command+Control" });
+  box();
+  focusChanged();
+  expect(native.watches).toHaveLength(1);
+  vi.mocked(document.hasFocus).mockReturnValue(false);
+  window.dispatchEvent(new Event("blur"));
+  vi.advanceTimersByTime(1);
+  expect(native.watches[0].stop).toHaveBeenCalledOnce();
+  vi.mocked(document.hasFocus).mockReturnValue(true);
+  focusChanged();
+  expect(native.watches).toHaveLength(2);
+  saveKeybindingOverride(DICTATION_COMMAND, { disabled: true });
+  focusChanged();
+  expect(native.watches[1].stop).toHaveBeenCalledOnce();
+});
+
+it("shows why the listener failed and tries again at the next focus change", () => {
+  saveKeybindingOverride(DICTATION_COMMAND, { shortcut: "CapsLock" });
+  const { error } = box();
+  focusChanged();
+  native.watches[0].fail("Windows did not allow the dictation key");
+  expect(error).toHaveBeenCalledExactlyOnceWith("Windows did not allow the dictation key");
+  focusChanged();
+  expect(native.watches).toHaveLength(2);
+});
+
+it("closes the microphone on sleep, on a locked computer and after a long gap", () => {
+  saveKeybindingOverride(DICTATION_COMMAND, { shortcut: "CapsLock" });
+  box();
+  focusChanged();
+  const run = () => {
+    reportDictation(owner, { state: "listening", visible: true, stop });
+    vi.advanceTimersByTime(1);
+  };
+  run();
+  native.watches[0].signal("suspended");
+  expect(stop).toHaveBeenCalledTimes(1);
+  native.presence?.("idle");
+  expect(stop).toHaveBeenCalledTimes(1);
+  native.presence?.("away");
+  expect(stop).toHaveBeenCalledTimes(2);
+  vi.setSystemTime(Date.now() + 10 * 60_000);
+  vi.advanceTimersByTime(5_000);
+  expect(stop).toHaveBeenCalledTimes(3);
+  reportDictation(owner, undefined);
+  vi.advanceTimersByTime(1);
+  expect(native.presence).toBeUndefined();
+});
+
+it("counts the rich editor beside the textarea as the focused message box", () => {
+  const parent = document.createElement("div");
+  parent.innerHTML = '<div data-composer-inline-input tabindex="0"></div><textarea></textarea>';
+  const other = document.createElement("div");
+  other.innerHTML = '<div data-composer-inline-input tabindex="0"></div>';
+  document.body.append(parent, other);
+  const field = parent.querySelector("textarea")!;
+  expect(dictationFieldFocused(field)).toBe(false);
+  parent.querySelector<HTMLElement>("div")!.focus();
+  expect(dictationFieldFocused(field)).toBe(true);
+  other.querySelector<HTMLElement>("div")!.focus();
+  expect(dictationFieldFocused(field)).toBe(false);
+  field.focus();
+  expect(dictationFieldFocused(field)).toBe(true);
+  expect(dictationFieldFocused(null)).toBe(false);
+  parent.remove();
+  other.remove();
 });

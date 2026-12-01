@@ -345,6 +345,76 @@ it("does not admit provider-only semantic speech without a local onset snapshot"
   voice.close();
 });
 
+it.each(["openai", "xai"] as const)(
+  "shows partial words of the pending %s turn only where they stream",
+  async (provider) => {
+    setup();
+    const events = { ...callbacks(), partial: vi.fn() };
+    const voice = new RealtimeVoice(provider, events, "tr");
+    await voice.connect(secret(provider));
+    const socket = sockets[0];
+    const delta = (item_id: string, text: string) =>
+      socket.emit({
+        type: "conversation.item.input_audio_transcription.delta",
+        item_id,
+        delta: text,
+      });
+    delta("input1", "early");
+    candidateInput(socket, "input1");
+    delta("other", "foreign");
+    expect(events.partial).not.toHaveBeenCalled();
+    delta("input1", "Mer");
+    delta("input1", "haba");
+    if (provider === "openai")
+      expect(events.partial).toHaveBeenLastCalledWith({
+        id: "input1",
+        source: "microphone",
+        text: "Merhaba",
+        final: false,
+      });
+    else expect(events.partial).not.toHaveBeenCalled();
+    // Partial words start no turn and no reply.
+    expect(events.transcript).not.toHaveBeenCalled();
+    expect(events.turnStart).not.toHaveBeenCalled();
+    expect(socket.sent().some((event) => event.type === "response.create")).toBe(false);
+    socket.emit({
+      type: "conversation.item.input_audio_transcription.completed",
+      item_id: "input1",
+      transcript: "Merhaba dünya",
+    });
+    expect(events.transcript).toHaveBeenCalledExactlyOnceWith("Merhaba dünya");
+    if (provider === "openai") expect(events.partial).toHaveBeenLastCalledWith(undefined);
+    const settled = events.partial.mock.calls.length;
+    delta("input1", "late");
+    expect(events.partial).toHaveBeenCalledTimes(settled);
+    voice.close();
+  },
+);
+
+it.each(["mute", "failure", "close"] as const)("removes partial words on %s", async (reason) => {
+  setup();
+  const events = { ...callbacks(), partial: vi.fn() };
+  const voice = new RealtimeVoice("openai", events, "tr");
+  await voice.connect(secret("openai"));
+  candidateInput(sockets[0], "input1");
+  sockets[0].emit({
+    type: "conversation.item.input_audio_transcription.delta",
+    item_id: "input1",
+    delta: "Mer",
+  });
+  expect(events.partial).toHaveBeenLastCalledWith(expect.objectContaining({ text: "Mer" }));
+  if (reason === "mute") voice.mute(true);
+  else if (reason === "close") voice.close();
+  else
+    sockets[0].emit({
+      type: "conversation.item.input_audio_transcription.failed",
+      item_id: "input1",
+    });
+  expect(events.partial).toHaveBeenLastCalledWith(undefined);
+  expect(events.transcript).not.toHaveBeenCalled();
+  voice.close();
+});
+
 it("measures accepted transcription without reporting speech contents", async () => {
   setup();
   const events = { ...callbacks(), timing: vi.fn() };

@@ -4,15 +4,46 @@ import {
   Compartment,
   EditorSelection,
   EditorState,
+  StateEffect,
+  StateField,
   Transaction,
   type Extension,
 } from "@codemirror/state";
-import { EditorView, keymap, placeholder } from "@codemirror/view";
+import { Decoration, EditorView, keymap, placeholder, type DecorationSet } from "@codemirror/view";
 import { changesBetween, transferHistory } from "./composerInlineHistory";
 
 const externalChange = Annotation.define<boolean>();
 const managedDeletion = Annotation.define<boolean>();
 const editors = new WeakMap<HTMLTextAreaElement, EditorView>();
+
+type PreviewRange = { start: number; end: number };
+const setPreviewRange = StateEffect.define<PreviewRange | undefined>();
+const fadedText = Decoration.mark({ class: "text-(--ui-text-muted)" });
+const previewMark = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(marks, transaction) {
+    let next = marks.map(transaction.changes);
+    for (const effect of transaction.effects)
+      if (effect.is(setPreviewRange))
+        next = effect.value
+          ? Decoration.set(fadedText.range(effect.value.start, effect.value.end))
+          : Decoration.none;
+    return next;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+/** Fades the partial dictation text while the rich editor stands in for the textarea. */
+export function markComposerInlinePreview(
+  field: HTMLTextAreaElement,
+  range: PreviewRange | undefined,
+) {
+  const view = editors.get(field);
+  if (!view) return;
+  if (!range && !view.state.field(previewMark).size) return;
+  const visible = range && range.start < range.end && range.end <= view.state.doc.length;
+  view.dispatch({ effects: setPreviewRange.of(visible ? range : undefined) });
+}
 
 export function composerInputFocused(field: HTMLTextAreaElement) {
   return field.ownerDocument.activeElement === field || editors.get(field)?.hasFocus === true;
@@ -84,6 +115,7 @@ export function attachComposerInlineInput(
     selection: EditorSelection.single(field.selectionStart, field.selectionEnd),
     extensions: [
       extensions,
+      previewMark,
       history(),
       EditorView.lineWrapping,
       settings.of(fieldExtensions(initial)),

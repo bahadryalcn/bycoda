@@ -22,6 +22,7 @@ export function VoiceCompanionStatus({
   privacy,
   yielding,
   caption,
+  captionPartial = false,
   onStopWork,
 }: {
   artwork: VoiceCallArtworkState;
@@ -40,6 +41,8 @@ export function VoiceCompanionStatus({
   yielding?: boolean;
   /** The latest spoken line, shown under the status. */
   caption: string;
+  /** The line is still changing, so it is faded. */
+  captionPartial?: boolean;
   onStopWork: () => void;
 }) {
   const work = working ? sessionStatusText : "";
@@ -100,7 +103,7 @@ export function VoiceCompanionStatus({
             <Text
               as="p"
               size={fullScreen ? "body" : "secondary"}
-              tone="secondary"
+              tone={captionPartial ? "muted" : "secondary"}
               leading="normal"
               lines={fullScreen ? 2 : 4}
               className={styles.spoken}

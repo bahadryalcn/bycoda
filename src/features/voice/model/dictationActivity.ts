@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { withTimeout } from "../../../shared/lib/withTimeout";
 import type { DictationState } from "./dictation";
 
 /** A dictation run that holds the microphone, as its composer button reports it. */
@@ -9,8 +10,11 @@ export type ActiveDictation = {
   /** Whether its composer button is on screen. A hidden one still listens. */
   visible: boolean;
   /** Stops the microphone and finishes what was already said. */
-  stop: () => void;
+  stop: () => void | Promise<void>;
 };
+
+/** Longest wait for the last words when the app quits. */
+const FINISH_MS = 3_000;
 
 const runs = new Map<symbol, ActiveDictation>();
 const listeners = new Set<() => void>();
@@ -27,7 +31,7 @@ export function reportDictationLanguage(language: string) {
 
 export function useDetectedDictationLanguage() {
   return useSyncExternalStore(
-    subscribe,
+    subscribeDictations,
     () => detectedLanguage,
     () => "",
   );
@@ -41,7 +45,24 @@ export function reportDictation(owner: symbol, run: ActiveDictation | undefined)
   for (const listener of listeners) listener();
 }
 
-function subscribe(listener: () => void) {
+/** Dictation runs that hold the microphone in this window. */
+export const activeDictations = (): readonly ActiveDictation[] => snapshot;
+
+/**
+ * Before the app quits: closes the microphone and waits a moment for the last words to
+ * reach their message box. Returns undefined when nothing is being dictated.
+ */
+export function finishDictations(): Promise<void> | undefined {
+  if (!snapshot.length) return undefined;
+  const stopped = Promise.allSettled(snapshot.map((run) => Promise.resolve(run.stop())));
+  return withTimeout(stopped, FINISH_MS, "Finishing dictation").then(
+    () => {},
+    // The words on screen are already in the draft.
+    (error: unknown) => console.warn("Dictation did not finish before quitting", error),
+  );
+}
+
+export function subscribeDictations(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
@@ -50,9 +71,5 @@ function subscribe(listener: () => void) {
 
 /** Dictation runs that hold the microphone in this window. */
 export function useActiveDictations(): readonly ActiveDictation[] {
-  return useSyncExternalStore(
-    subscribe,
-    () => snapshot,
-    () => snapshot,
-  );
+  return useSyncExternalStore(subscribeDictations, activeDictations, activeDictations);
 }

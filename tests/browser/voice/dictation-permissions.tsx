@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { VoiceWorkList } from "../../../src/features/voice/ui/companion/VoiceWorkList";
 import { VoiceSessionPicker } from "../../../src/features/voice/ui/VoicePanelChoices";
 import type { VoiceWorkEntry } from "../../../src/features/voice/model/voiceWorkLedger";
@@ -10,6 +10,8 @@ import { VoiceCompanionView } from "../../../src/features/voice/ui/companion/Voi
 import voiceStyles from "../../../src/features/voice/ui/VoiceCompanion.module.css";
 import { VoiceSettings } from "../../../src/features/voice/ui/VoiceSettings";
 import { DictationButton } from "../../../src/features/voice/ui/DictationButton";
+import { ComposerDictationPreview } from "../../../src/features/sessions/ui/ComposerDictationPreview";
+import { insertDictatedText } from "../../../src/features/sessions/ui/composerTextareaEdit";
 import { reportDictationLanguage } from "../../../src/features/voice/model/dictationActivity";
 import { VoiceRecoveryAction } from "../../../src/features/voice/ui/MicrophoneRecoveryAction";
 import { VoiceCompanion } from "../../../src/features/voice/ui/VoiceCompanion";
@@ -294,6 +296,17 @@ function ViewFixture() {
                   role: "assistant",
                   text: "Three fixes shipped: voice setup, the model picker and Git filters.",
                 },
+                // `?chat&partial`: the owner's words while they can still change.
+                ...(params.has("partial")
+                  ? [
+                      {
+                        id: 3,
+                        role: "owner" as const,
+                        text: "Open the shop and",
+                        utterance: "fixture",
+                      },
+                    ]
+                  : []),
               ]
             : []
         }
@@ -339,6 +352,45 @@ function ViewFixture() {
   );
 }
 
+/**
+ * `?surface=live-text`: a message box that shows dictated text as the composer does. `long`
+ * makes the draft scroll. `window.dictate(text, final)` sends the next text of one utterance.
+ */
+function LiveTextFixture() {
+  const field = useRef<HTMLTextAreaElement>(null);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- fixture only: lets the spec send dictated text
+  useEffect(() => {
+    const el = field.current!;
+    el.setSelectionRange(el.value.length, el.value.length);
+    Object.assign(window, {
+      dictate: (text: string, final: boolean) => insertDictatedText(el, text, final, "fixture"),
+    });
+    insertDictatedText(el, "open the shop and check the orders", false, "fixture");
+  }, []);
+  return (
+    <section
+      aria-label="Live text fixture"
+      {...surfaceAttributes({ variant: "card" }, "relative")}
+      style={
+        {
+          "--composer-draft-max-height": "160px",
+          background: "var(--ui-composer-surface)",
+        } as CSSProperties
+      }
+    >
+      <textarea
+        ref={field}
+        aria-label="Message"
+        rows={6}
+        data-composer-plain="true"
+        defaultValue={`${params.has("long") ? "One more line of the draft.\n".repeat(12) : ""}Please`}
+        className="composer-field relative max-h-(--composer-draft-max-height) w-full resize-none overflow-x-hidden whitespace-pre-wrap wrap-break-word bg-transparent px-3 py-3 text-ui-body leading-5.5 font-sans"
+      />
+      <ComposerDictationPreview field={field} />
+    </section>
+  );
+}
+
 function Fixture() {
   const [data, setData] = useState(params.get("data") ?? "demo");
   const [draft, setDraft] = useState("Unsent draft remains here.");
@@ -368,6 +420,8 @@ function Fixture() {
       ) : null}
       {params.get("surface") === "recovery" ? (
         <RecoveryFixture />
+      ) : params.get("surface") === "live-text" ? (
+        <LiveTextFixture />
       ) : params.get("surface") === "view" ? (
         <ViewFixture />
       ) : params.get("surface") === "setup" ? (

@@ -2909,6 +2909,21 @@ html.is-reordering {
   -webkit-text-fill-color: var(--ui-text-muted);
 }
 
+/* Partial dictation text. The layer repeats the draft invisibly over the field, and a veil of
+   the composer's own ground fades the words that can still change. It has no transition. */
+.composer-dictation-preview {
+  color: transparent;
+}
+.composer-dictation-preview > span {
+  background: color-mix(in srgb, var(--ui-composer-surface) 40%, transparent);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+/* The rich editor replaces the textarea and fades its own text. */
+[hidden] + .composer-dictation-preview {
+  display: none;
+}
+
 .markdown-source-heading {
   color: var(--color-markdown-heading);
 }

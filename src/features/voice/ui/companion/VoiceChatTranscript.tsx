@@ -37,7 +37,7 @@ export function VoiceChatTranscript({ turns }: { turns: readonly VoiceChatTurn[]
           <Text
             as="div"
             size="body"
-            tone="inherit"
+            tone={turn.utterance ? "muted" : "inherit"}
             leading="normal"
             {...surfaceAttributes(
               {

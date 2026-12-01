@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { IS_MAC } from "../../../platform/tauri/platform";
-import { keybindingPressed } from "../../settings/public/settings";
 import { useKeybindingShortcut } from "../../settings/public/useKeybindingShortcut";
-import { bindDictationShortcut, DICTATION_COMMAND } from "../model/dictationShortcut";
+import {
+  DICTATION_COMMAND,
+  dictationFieldFocused,
+  registerDictationKey,
+} from "../model/dictationShortcut";
 import { Button } from "../../../shared/ui/Button";
 import { ButtonGroup } from "../../../shared/ui/ButtonGroup";
+import { LiveText } from "../../../shared/ui/LiveText";
 import { motionAttributes } from "../../../shared/ui/Motion";
+import { shouldHandleGlobalEscape } from "../../../shared/ui/overlay";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { Mic } from "../../../shared/ui/icons";
 import { useLocale, useT } from "../../../shared/i18n";
@@ -20,9 +24,10 @@ const IDLE_UNLOAD_MINUTES = 5;
 
 /**
  * Composer microphone: speech is recognized on this computer (the voice
- * companion's local installation) or by the chosen cloud provider. The phrase in
- * progress appears live where the caret is and is corrected when it ends.
- * `onText` receives the dictation run so a preview is replaced only by its own run.
+ * companion's local installation) or by the chosen cloud provider. With local
+ * recognition the phrase in progress appears where the caret is and is corrected when
+ * it ends; cloud phrases appear after each pause. `onText` receives the utterance id, so
+ * partial text is replaced only by the text of the same utterance.
  * While it listens off screen (another tab or view), the workspace footer shows it.
  */
 export function DictationButton({
@@ -38,7 +43,7 @@ export function DictationButton({
   projectId?: string;
   editorRef?: RefObject<HTMLTextAreaElement | null>;
   disabled?: boolean;
-  onText: (text: string, final: boolean, run: object) => void;
+  onText: (text: string, final: boolean, utterance: string) => void;
   onError: (message: string) => void;
 }) {
   const t = useT();
@@ -46,6 +51,10 @@ export function DictationButton({
   const settings = useVoiceSettings();
   const shortcut = useKeybindingShortcut(DICTATION_COMMAND);
   const [state, setState] = useState<DictationState>("idle");
+  // Dictation ended because of a problem; the message box shows the reason.
+  const [failed, setFailed] = useState(false);
+  // The latest finished words, for screen readers only. Partial text is never announced.
+  const [heard, setHeard] = useState("");
   const dictation = useRef<Dictation | null>(null);
   const visual = useRef<HTMLSpanElement>(null);
   const latest = useRef({ onText, onError });
@@ -75,25 +84,20 @@ export function DictationButton({
       sessionId,
       state,
       visible,
-      stop: () => void dictation.current?.stop().catch(() => {}),
+      stop: () => dictation.current?.stop(),
     });
   }, [owner, sessionId, state, visible]);
   useEffect(() => () => reportDictation(owner, undefined), [owner]);
   useEffect(() => {
-    if (disabled || !settings.dictationEnabled) dictation.current?.cancel();
+    // The microphone closes at once, and what was already said still becomes text.
+    if (disabled || !settings.dictationEnabled) void dictation.current?.stop().catch(() => {});
   }, [disabled, settings.dictationEnabled]);
 
-  const toggle = () => {
+  const start = () => {
     if (disabled || !settings.dictationEnabled) return;
-    const current = dictation.current;
-    if (state === "finishing") {
-      current?.cancel();
-      return;
-    }
-    if (current) {
-      void current.stop().catch(() => {});
-      return;
-    }
+    if (dictation.current) return;
+    setFailed(false);
+    setHeard("");
     // The default local path can share the companion's existing recognizer.
     const sharesCompanion =
       settings.enabled &&
@@ -103,14 +107,22 @@ export function DictationButton({
       settings.dictationSilenceFilter;
     const next = new Dictation(
       {
-        text: (text, final) => latest.current.onText(text, final, next),
+        utterance: ({ id, text, final }) => {
+          latest.current.onText(text, final, id);
+          if (!final || !text) return;
+          setHeard(text);
+          setFailed(false);
+        },
         state: (value) => {
           if (dictation.current !== next) return;
           setState(value);
           visual.current?.style.setProperty("--dictation-level", "0");
           if (value === "idle") dictation.current = null;
         },
-        error: (message) => latest.current.onError(message),
+        error: (message) => {
+          setFailed(true);
+          latest.current.onError(message);
+        },
         level: (value) => {
           if (dictation.current !== next) return;
           // Only the tiny visual updates at capture cadence, never the composer.
@@ -151,43 +163,52 @@ export function DictationButton({
     void next.start();
   };
 
-  const shortcutState = useRef({ toggle, settings, disabled, editorRef });
-  shortcutState.current = { toggle, settings, disabled, editorRef };
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Attach focused-composer shortcut listeners for this mounted composer and release held capture with those listeners.
+  const toggle = () => {
+    const current = dictation.current;
+    if (!current) start();
+    else if (state === "finishing") current.cancel();
+    else void current.stop().catch(() => {});
+  };
+
+  const keyTarget = useRef({ start, ready: (): boolean => false });
+  keyTarget.current = {
+    start,
+    ready: () =>
+      !disabled && settings.dictationEnabled && dictationFieldFocused(editorRef?.current),
+  };
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Connect this message box to the dictation key while it is mounted.
   useEffect(
     () =>
-      bindDictationShortcut(window, {
-        mode: () => shortcutState.current.settings.dictationShortcutMode,
-        focused: () => {
-          const current = shortcutState.current;
-          return (
-            !current.disabled &&
-            current.settings.dictationEnabled &&
-            !!current.editorRef?.current &&
-            document.activeElement === current.editorRef.current
-          );
-        },
-        matches: (event) =>
-          keybindingPressed(
-            DICTATION_COMMAND,
-            event,
-            (IS_MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&
-              event.shiftKey &&
-              !event.altKey &&
-              event.key.toLowerCase() === "m",
-          ),
-        active: () => !!dictation.current,
-        start: () => shortcutState.current.toggle(),
-        stop: () => {
-          void dictation.current?.stop().catch(() => {});
-        },
-        cancel: () => dictation.current?.cancel(),
+      registerDictationKey({
+        ready: () => keyTarget.current.ready(),
+        start: () => keyTarget.current.start(),
+        error: (message) => latest.current.onError(message),
       }),
     [],
   );
 
+  const capturing = state === "starting" || state === "listening";
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- While the microphone is on, Escape in the message box ends dictation before the box can stop the running turn. Open menus keep their own Escape.
+  useEffect(() => {
+    if (!capturing) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!shouldHandleGlobalEscape(event) || !dictationFieldFocused(editorRef?.current)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      void dictation.current?.stop().catch(() => {});
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [capturing, editorRef]);
+
   if (!settings.dictationEnabled) return null;
 
+  const status = {
+    starting: t("Getting ready…"),
+    listening: t("Listening"),
+    finishing: t("Finishing…"),
+    idle: failed ? t("Dictation stopped") : "",
+  }[state];
   const listening = state === "listening";
   const label =
     state === "starting"
@@ -198,42 +219,53 @@ export function DictationButton({
           ? t("Stop dictation")
           : t("Dictate");
   return (
-    <ButtonGroup aria-label={t("Dictation")} surface="transparent">
-      <Button
-        variant="ghost"
-        motion="none"
-        iconOnly
-        stretch
-        touchTarget="control"
-        label={label}
-        shortcut={shortcut ?? undefined}
-        data-dictation-state={state}
-        aria-busy={state === "starting" || state === "finishing" || undefined}
-        pressed={listening || state === "starting"}
-        tone={listening ? "danger" : undefined}
-        // Preparing can take a while; the button stays clickable so it can be cancelled.
-        disabled={disabled}
-        disabledReason={t("Dictation is unavailable right now.")}
-        // Keep the caret in the message box while the microphone toggles.
-        onMouseDown={(event) => event.preventDefault()}
-        onClick={toggle}
-      >
-        <span ref={visual} className={styles.visual} data-state={state} aria-hidden="true">
-          {state === "idle" ? (
-            <Mic className="icon-sm" />
-          ) : state === "listening" ? (
-            <span className={styles.wave}>
-              {[0, 1, 2, 3, 4].map((index) => (
-                <i key={index} {...motionAttributes({ duration: "instant" })} />
-              ))}
-            </span>
-          ) : (
-            <Spinner size="sm" />
-          )}
-        </span>
-      </Button>
-      {/* Options apply to the next run, so they wait until this one ends. */}
-      <DictationOptions settings={settings} disabled={disabled || state !== "idle"} />
-    </ButtonGroup>
+    <>
+      {/* In a narrow message box only screen readers get the words; the icon stays. */}
+      <LiveText
+        text={status}
+        size="caption"
+        tone="secondary"
+        truncate
+        className="@max-[560px]/composer-controls:sr-only"
+      />
+      <LiveText text={heard} className="sr-only" />
+      <ButtonGroup aria-label={t("Dictation")} surface="transparent">
+        <Button
+          variant="ghost"
+          motion="none"
+          iconOnly
+          stretch
+          touchTarget="control"
+          label={label}
+          shortcut={shortcut ?? undefined}
+          data-dictation-state={state}
+          aria-busy={state === "starting" || state === "finishing" || undefined}
+          pressed={listening || state === "starting"}
+          tone={listening ? "danger" : undefined}
+          // Preparing can take a while; the button stays clickable so it can be cancelled.
+          disabled={disabled}
+          disabledReason={t("Dictation is unavailable right now.")}
+          // Keep the caret in the message box while the microphone toggles.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={toggle}
+        >
+          <span ref={visual} className={styles.visual} data-state={state} aria-hidden="true">
+            {state === "idle" ? (
+              <Mic className="icon-sm" />
+            ) : state === "listening" ? (
+              <span className={styles.wave}>
+                {[0, 1, 2, 3, 4].map((index) => (
+                  <i key={index} {...motionAttributes({ duration: "instant" })} />
+                ))}
+              </span>
+            ) : (
+              <Spinner size="sm" />
+            )}
+          </span>
+        </Button>
+        {/* Options apply to the next run, so they wait until this one ends. */}
+        <DictationOptions settings={settings} disabled={disabled || state !== "idle"} />
+      </ButtonGroup>
+    </>
   );
 }

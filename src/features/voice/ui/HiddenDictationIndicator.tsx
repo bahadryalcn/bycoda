@@ -57,7 +57,7 @@ function HiddenDictation({
         iconOnly
         label={t("Stop dictation")}
         loading={finishing}
-        onClick={run.stop}
+        onClick={() => void run.stop()}
       >
         <Square className="icon-sm" strokeWidth={2} />
       </Button>

@@ -64,7 +64,8 @@ export type VoiceSettings = {
   compact: boolean;
   enabled: boolean;
   dictationEnabled: boolean;
-  dictationShortcutMode: "auto" | "hold" | "toggle";
+  /** How long the dictation key must be held before dictation turns on. */
+  dictationHoldMs: number;
   dictationLocalModelPath: string;
   dictationDictionary: DictationDictionaryEntry[];
   dictationRemoveFillers: boolean;
@@ -97,7 +98,7 @@ const defaults: VoiceSettings = {
   compact: false,
   enabled: false,
   dictationEnabled: false,
-  dictationShortcutMode: "auto",
+  dictationHoldMs: 400,
   dictationLocalModelPath: "",
   dictationDictionary: [],
   dictationRemoveFillers: false,
@@ -125,6 +126,8 @@ const defaults: VoiceSettings = {
 };
 /** Values a voice setting returns to with its Restore default action. */
 export const VOICE_SETTINGS_DEFAULTS: Readonly<VoiceSettings> = defaults;
+/** Short enough to feel quick, long enough to tell a hold from an ordinary key press. */
+export const DICTATION_HOLD_TIMES: readonly number[] = [200, 300, 400, 600, 800, 1000];
 function wakePhraseField(key: "wakePhrase" | "sleepPhrase", raw: unknown) {
   const text = typeof raw === "string" ? raw.trim() : "";
   return text.length >= WAKE_PHRASE_LIMITS.min && text.length <= WAKE_PHRASE_LIMITS.max
@@ -167,10 +170,9 @@ export function normalizeVoiceSettings(value: VoiceSettings): VoiceSettings {
       typeof value?.dictationEnabled === "boolean"
         ? value.dictationEnabled
         : value?.enabled === true,
-    dictationShortcutMode:
-      value?.dictationShortcutMode === "hold" || value?.dictationShortcutMode === "toggle"
-        ? value.dictationShortcutMode
-        : "auto",
+    dictationHoldMs: DICTATION_HOLD_TIMES.includes(value?.dictationHoldMs)
+      ? value.dictationHoldMs
+      : defaults.dictationHoldMs,
     dictationLocalModelPath:
       typeof value?.dictationLocalModelPath === "string" ? value.dictationLocalModelPath : "",
     dictationDictionary: parseDictationDictionary(value?.dictationDictionary),

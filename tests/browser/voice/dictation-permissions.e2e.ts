@@ -17,6 +17,96 @@ async function setPermission(page: Page, state: "granted" | "denied" | "prompt")
   }, state);
 }
 
+for (const theme of ["light", "dark"])
+  for (const width of [1280, 800, 480]) {
+    test(`live text is faded until it is final ${theme} ${width}`, async ({ page }) => {
+      const output = join(process.cwd(), "temp/verification/dictation-live-text");
+      await mkdir(output, { recursive: true });
+      await page.setViewportSize({ width, height: 800 });
+      for (const long of ["", "&long"]) {
+        await page.goto(
+          `/tests/browser/voice/dictation-permissions.html?theme=${theme}&surface=live-text${long}`,
+        );
+        const field = page.getByRole("textbox", { name: "Message", exact: true });
+        const layer = page.locator("[data-composer-dictation-preview]");
+        const partial = layer.locator("span");
+        await expect(partial).toHaveText(" open the shop and check the orders");
+        await expect(layer).toHaveAttribute("aria-hidden", "true");
+        // The veil wraps and scrolls exactly like the text below it.
+        await expect
+          .poll(() =>
+            page.evaluate(() => {
+              const input = document.querySelector("textarea")!;
+              const veil = document.querySelector("[data-composer-dictation-preview]")!;
+              return [veil.scrollTop - input.scrollTop, veil.clientWidth - input.clientWidth].every(
+                (difference) => Math.abs(difference) <= 1,
+              );
+            }),
+          )
+          .toBe(true);
+        await page.screenshot({
+          path: join(output, `${theme}-${width}${long ? "-long" : ""}-partial.png`),
+          animations: "disabled",
+        });
+        await page.evaluate(() =>
+          (window as any).dictate("open the shop and check the new orders.", true),
+        );
+        await expect(layer).toHaveCount(0);
+        await expect(field).toHaveValue(/Please open the shop and check the new orders\.$/);
+        await page.screenshot({
+          path: join(output, `${theme}-${width}${long ? "-long" : ""}-final.png`),
+          animations: "disabled",
+        });
+      }
+    });
+
+    test(`voice chat fades the words that can still change ${theme} ${width}`, async ({ page }) => {
+      const output = join(process.cwd(), "temp/verification/dictation-live-text");
+      await mkdir(output, { recursive: true });
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(
+        `/tests/browser/voice/dictation-permissions.html?theme=${theme}&surface=view&chat&partial`,
+      );
+      const line = page.getByText("Open the shop and", { exact: true }).first();
+      await expect(line).toBeVisible();
+      await expect(
+        page.locator('[role="status"], [role="alert"]').filter({ hasText: "Open the shop and" }),
+      ).toHaveCount(0);
+      await page.screenshot({
+        path: join(output, `${theme}-${width}-voice.png`),
+        animations: "disabled",
+      });
+    });
+
+    test(`dictation key and hold time settings ${theme} ${width}`, async ({ page }) => {
+      const output = join(process.cwd(), "temp/verification/dictation-live-text");
+      await mkdir(output, { recursive: true });
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(
+        `/tests/browser/voice/dictation-permissions.html?theme=${theme}&surface=settings&engine=local`,
+      );
+      const key = page.locator('[data-setting-id="dictation-key"]');
+      await expect(
+        key.getByRole("button", { name: "Change Dictation key shortcut", exact: true }),
+      ).toBeVisible();
+      const hold = page.locator('[data-setting-id="dictation-hold-time"]');
+      await hold.scrollIntoViewIfNeeded();
+      await expect(hold).toContainText("0.4 seconds");
+      await expect(page.locator('[data-setting-id="dictation-engine"]')).toContainText(
+        "Text appears while you speak, about once a second.",
+      );
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      ).toBe(true);
+      await page.screenshot({
+        path: join(output, `${theme}-${width}-settings.png`),
+        animations: "disabled",
+      });
+    });
+  }
+
 for (const theme of ["light", "dark"]) {
   test(`dictation zoom 200 percent ${theme}`, async ({ page }) => {
     const output = join(process.cwd(), "temp/verification/voice-dictation-parity");

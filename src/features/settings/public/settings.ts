@@ -22,12 +22,14 @@ export {
   saveDiffLayout,
   saveInlineBlame,
   shortcutMatches,
+  storedKeybinding,
   subscribeAutosave,
   subscribeCrewGrowthEnabled,
   subscribeCrewSceneEnabled,
   subscribeCrewTheme,
   subscribeDiffViewer,
   subscribeInlineBlame,
+  subscribeKeybindings,
   subscribeModelControls,
   subscribeNotesEnabled,
   subscribeRemoteAutoReconnect,
@@ -35,3 +37,8 @@ export {
   validateKeybindingShortcut,
 } from "../model/settings";
 export type { DiffLayout } from "../model/settings";
+export {
+  canonicalHoldKey,
+  holdKeyFromModifiers,
+  holdKeyNeedsListener,
+} from "../model/holdKeybinding";

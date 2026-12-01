@@ -656,7 +656,8 @@ it("shows core voice choices and every dictation detail without disclosures", as
     "dictation-engine",
     "dictation-model",
     "dictation-language",
-    "dictation-shortcut-mode",
+    "dictation-key",
+    "dictation-hold-time",
     "dictation-dictionary",
   ])
     expect(row(id).closest("[hidden]"), id).toBeNull();
@@ -685,7 +686,8 @@ it.each([
   "dictation-dictionary",
   "dictation-local-models",
   "dictation-cleanup",
-  "dictation-shortcut-mode",
+  "dictation-key",
+  "dictation-hold-time",
 ])("reveals %s directly while dictation is off, without enabling or capture", async (target) => {
   await setup(false);
   const before = loadVoiceSettings();
