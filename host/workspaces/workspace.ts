@@ -251,7 +251,7 @@ export async function listHostFiles(root: string, input: unknown): Promise<HostF
 }
 
 /** Upper bound on paths sent for Go to File, as for a local project. */
-const MAX_INDEXED_FILES = 20_000;
+export const MAX_INDEXED_FILES = 20_000;
 
 const FILE_PATHS_TTL_MS = 3_000;
 const FILE_PATHS_CACHE_LIMIT = 16;

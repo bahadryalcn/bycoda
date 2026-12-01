@@ -11,7 +11,7 @@ import { createMessageReferences } from "../sessions/owner-message";
 import { isProjectlessScope } from "../sessions/projectless-scope";
 import { readGithubWorkItems } from "../work-items/github";
 import { readMentionDetails } from "../work-items/mention-details";
-import { indexHostFiles } from "../workspaces/workspace";
+import { indexHostFiles, MAX_INDEXED_FILES } from "../workspaces/workspace";
 import type { ServerBindings } from "./bindings";
 import { sessionFullAccessCoversInbox } from "./management";
 import { isRemoteJiraOperation } from "../../src/features/inbox/model/jiraBoardProtocol";
@@ -44,6 +44,12 @@ export function createConversationRuntime(
       return { agents, definitions };
     },
     blocks: async (id) => (await dependencies.engine.store.session(id)).session.blocks,
+    files: async (cwd) => {
+      const paths = await indexHostFiles(cwd);
+      // A cut list cannot prove that a name is not a file.
+      if (paths.length >= MAX_INDEXED_FILES) throw new Error("The file list is not complete");
+      return paths;
+    },
     delegate: async (target, { projectId, sessionId, prompt, requestId }) => {
       if (target.kind === "member") {
         const input = { requestId, memberId: target.id, prompt, parentSessionId: sessionId };

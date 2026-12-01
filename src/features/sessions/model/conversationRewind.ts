@@ -1,5 +1,7 @@
 import { citationPlainText } from "./citationTokens";
 import { executionUserIndex } from "./executionTurn";
+import { withPlaceNote } from "./originPlace";
+import { closeCutFence } from "./quotedData";
 import { quotedMessageText } from "./sentInboxCard";
 import type { Block, Session } from "./session";
 import { rowsBesideReports } from "./subagentReports";
@@ -7,6 +9,8 @@ import { rowsBesideReports } from "./subagentReports";
 const MAX_REPLAY_CHARS = 24_000;
 const MAX_BLOCK_CHARS = 4_000;
 const MAX_REPLAY_BLOCKS = 100;
+/** Room in each row for the line that closes a cut code fence. */
+const FENCE_ROOM = 10;
 
 function truncateReplayText(text: string, limit: number): string {
   const result = text.slice(0, limit);
@@ -49,9 +53,11 @@ export function buildConversationReplay(blocks: Block[]): string {
     }
     if (!content.length) continue;
     const fullRow = `${block.role.toUpperCase()}: ${content.join("\n")}`;
-    if (fullRow.length > MAX_BLOCK_CHARS || fullRow.length > remaining) omittedText = true;
-    if (remaining <= 0) break;
-    const row = truncateReplayText(fullRow, Math.min(MAX_BLOCK_CHARS, remaining));
+    const limit = Math.max(0, Math.min(MAX_BLOCK_CHARS, remaining) - FENCE_ROOM);
+    if (fullRow.length > limit) omittedText = true;
+    if (!limit) break;
+    // An open fence would make the rows after it look like quoted data.
+    const row = closeCutFence(truncateReplayText(fullRow, limit));
     rows.push(row);
     remaining -= row.length + 1;
   }
@@ -142,7 +148,11 @@ export function rewindConversationBeforeMessage(
     !(session as Session & { managedWorkspaceId?: string; workspaceId?: string })
       .managedWorkspaceId &&
     !(session as Session & { workspaceId?: string }).workspaceId;
-  const replay = preserveProviderBinding ? "" : buildConversationReplay(retained);
+  // The replay leaves out system rows, so the place in the origin row is added again.
+  const place = retained.find((block) => block.branchOrigin)?.branchOrigin?.place;
+  const replay = preserveProviderBinding
+    ? ""
+    : withPlaceNote(buildConversationReplay(retained), place);
   return {
     ...session,
     blocks: retained,

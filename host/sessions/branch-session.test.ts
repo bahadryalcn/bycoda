@@ -21,6 +21,7 @@ import { HostDomainAuthorizationError } from "../domains/context";
 import { cleanups, managedHistory, setup } from "../engine-support/engine.test-support";
 import * as accounts from "../providers/provider-accounts";
 import { branchSession, type BranchPorts } from "./branch-session";
+import { branchedSession } from "./branch-transcript";
 
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
@@ -751,4 +752,20 @@ describe("where a branch works", () => {
       session: { cwd: source.session.cwd },
     });
   });
+});
+
+it("does not take over the id of the owner's queued message", () => {
+  const source = {
+    id: "source",
+    title: "Shop",
+    harness: "codex",
+    blocks: [],
+  } as unknown as Session;
+  const kept: Block[] = [
+    { id: "sent", role: "user", text: "Ask @reviewer", ownerMessageId: "row" },
+    { id: "reply", role: "assistant", text: "Done" },
+  ];
+  const { blocks } = branchedSession({ ...source, id: "branch" }, source, kept, "reply");
+  expect(blocks.find(({ id }) => id === "sent")).toBeDefined();
+  for (const block of blocks) expect(block).not.toHaveProperty("ownerMessageId");
 });

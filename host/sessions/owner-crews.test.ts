@@ -3,12 +3,13 @@ import type { CrewDefinition, SavedCrewAgent } from "../../src/features/crews/pu
 import { withChatCitations } from "../../src/features/sessions/model/chatCitation";
 import type { Block } from "../../src/features/sessions/model/session";
 import { PROJECTLESS_PROJECT_ID } from "../../src/shared/model/host-contracts/projectless-sessions";
+import { CrewRequestConflictError } from "../crews/crew-request-conflict";
 import { createOwnerCrews, type CrewStart } from "./owner-crews";
 
 const agent = { id: "agent-1", name: "Reviewer", handle: "reviewer" } as SavedCrewAgent;
 const crew = (id: string, name: string) =>
   ({ id, name, agents: [agent] }) as unknown as CrewDefinition;
-const session = { id: "chat", projectId: "project" };
+const session = { id: "chat", projectId: "project", cwd: "/shop", isCurrent: () => true };
 const user = (id: string, text: string, extra: Partial<Block> = {}): Block => ({
   id,
   role: "user",
@@ -33,8 +34,9 @@ function setup(
   );
   const library = vi.fn(async () => ({ agents: [agent], definitions }));
   const notify = vi.fn();
-  const crews = createOwnerCrews({ library, blocks: async () => blocks, delegate, notify });
-  return { crews, started, delegate, library, notify };
+  const files = vi.fn(async (_cwd: string): Promise<string[]> => ["src/App.tsx"]);
+  const crews = createOwnerCrews({ library, blocks: async () => blocks, files, delegate, notify });
+  return { crews, started, delegate, library, files, notify };
 }
 
 describe("/crew", () => {
@@ -127,13 +129,92 @@ describe("mentions", () => {
 
   it("says that a chat without a project has no crews", async () => {
     const t = setup();
-    const projectless = { id: "chat", projectId: PROJECTLESS_PROJECT_ID };
+    const projectless = { ...session, projectId: PROJECTLESS_PROJECT_ID };
     expect(await t.crews({ id: "m", text: "/crew:docs Go" }, projectless)).toContain("has none");
     expect(await t.crews({ id: "m", text: "Ask @someone" }, projectless)).toBe("");
   });
 });
 
+describe("names that are also files", () => {
+  it("starts nothing for a bare name of a listed folder, and tells the owner and the agent", async () => {
+    const text = "Update @docs";
+    const t = setup([user("m", text)]);
+    t.files.mockResolvedValue(["docs/intro.md"]);
+    expect(await t.crews({ id: "m", text }, session)).toContain("also a file or folder");
+    expect(t.files).toHaveBeenCalledExactlyOnceWith("/shop");
+    expect(t.notify).toHaveBeenCalledExactlyOnceWith(
+      "chat",
+      expect.stringContaining("@crews:docs"),
+    );
+    expect(t.delegate).not.toHaveBeenCalled();
+  });
+
+  it("starts only the clear form when the files cannot be listed", async () => {
+    vi.spyOn(console, "warn").mockImplementationOnce(() => {});
+    const text = "Ask @reviewer and @crews:docs";
+    const t = setup([user("m", text)]);
+    t.files.mockRejectedValue(new Error("The file list is not complete"));
+    expect(await t.crews({ id: "m", text }, session)).toContain("could not be compared");
+    expect(t.started.map(({ target }) => target)).toEqual(["crew-2"]);
+  });
+
+  it("does not list the files when only clear forms are used", async () => {
+    const text = "/crew:docs Go with @crews:release-team and @App.tsx";
+    const t = setup([user("m", text)]);
+    await t.crews({ id: "m", text }, session);
+    expect(t.files).not.toHaveBeenCalled();
+    expect(t.started.map(({ prompt }) => prompt)).toEqual(
+      Array(2).fill("Go with @crews:release-team and @App.tsx"),
+    );
+  });
+});
+
+describe("Stop", () => {
+  const text = "Ask @reviewer and @release-team";
+
+  it("starts nothing when it comes while the files are listed", async () => {
+    const t = setup([user("m", text)]);
+    let current = true;
+    t.files.mockImplementation(async () => {
+      current = false;
+      return [];
+    });
+    await t.crews({ id: "m", text }, { ...session, isCurrent: () => current });
+    expect(t.files).toHaveBeenCalledOnce();
+    expect(t.delegate).not.toHaveBeenCalled();
+  });
+
+  it("starts no further target when it comes between two", async () => {
+    const t = setup([user("m", text)]);
+    let current = true;
+    t.delegate.mockImplementationOnce(async () => {
+      current = false;
+      return { id: "r1" };
+    });
+    const note = await t.crews({ id: "m", text }, { ...session, isCurrent: () => current });
+    expect(t.delegate).toHaveBeenCalledOnce();
+    expect(note).toContain("@reviewer (task r1)");
+  });
+});
+
 describe("the outcome", () => {
+  it("says that an edited row's new text did not reach a crew its first text started", async () => {
+    const t = setup();
+    const inputs = new Map<string, string>();
+    t.delegate.mockImplementation(async (_target, { prompt, requestId }) => {
+      if ((inputs.get(requestId) ?? prompt) !== prompt)
+        throw new CrewRequestConflictError("Run request ID was reused with different input");
+      inputs.set(requestId, prompt);
+      return { id: "r1" };
+    });
+    // The steer was not delivered. The row keeps its id when the owner edits it, and is drained.
+    await t.crews({ id: "row", text: "/crew:docs Old" }, session);
+    const note = await t.crews({ id: "row", text: "/crew:docs New" }, session);
+    expect([...inputs.values()]).toEqual(["Old"]);
+    expect(note).toContain("Docs did not get the new text");
+    expect(t.notify).toHaveBeenLastCalledWith("chat", expect.stringContaining("new message"));
+  });
+
   it("tells a waiting start from a failed one, and still starts the rest", async () => {
     const text = "Ask @release-team, @docs and @reviewer";
     const t = setup([user("m", text)]);
@@ -182,9 +263,10 @@ describe("a message sent again after its turn failed", () => {
   it("follows a chain of retries and the id of a queued row", async () => {
     const chain = [user("m1", text), failure, user("m2", text), failure];
     expect(await again(chain)).toEqual([await first()]);
-    expect(await again([user("queue-drain:chat:row", text), failure])).toEqual([
-      await first("row"),
-    ]);
+    const sent = user("sent-by-hand", text, { ownerMessageId: "row" });
+    expect(await again([sent, failure])).toEqual([await first("row")]);
+    // Also through a second retry.
+    expect(await again([sent, failure, user("m2", text), failure])).toEqual([await first("row")]);
   });
 
   it("reuses the starts of a run and its steers, which a retry joins", async () => {

@@ -118,7 +118,7 @@ describe("work commands in a message", () => {
     // The row keeps its identity, so sending it again starts no second crew.
     expect(t.lookups.crews).toHaveBeenCalledExactlyOnceWith(
       { id: "row", text: "/epic Rebuild the import" },
-      { id: t.id, projectId: t.project.id },
+      expect.objectContaining({ id: t.id, projectId: t.project.id, cwd: expect.any(String) }),
     );
     t.turns[0].finish();
   });
@@ -559,7 +559,7 @@ describe("references in a message", () => {
     expect(t.turns[0].input.text).toContain("---\nDelegated to @reviewer (task r1).");
     expect(t.lookups.crews).toHaveBeenCalledExactlyOnceWith(
       { id: "message", text: "Ask @reviewer about @jira:SHOP-1" },
-      { id: t.id, projectId: t.project.id },
+      expect.objectContaining({ id: t.id, projectId: t.project.id, cwd: expect.any(String) }),
     );
     t.turns[0].finish();
   });
@@ -596,7 +596,7 @@ describe("a steer", () => {
     expect(text).toContain('Referenced note "Plan"');
     expect(t.lookups.crews).toHaveBeenCalledExactlyOnceWith(
       { id: "steer", text: "/subagents Check @note/plan" },
-      { id: t.id, projectId: t.project.id },
+      expect.objectContaining({ id: t.id, projectId: t.project.id, cwd: expect.any(String) }),
     );
     expect(await t.userBlock("steer")).toMatchObject({ text: "/subagents Check @note/plan" });
     t.turns[0].finish();
