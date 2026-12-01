@@ -1195,7 +1195,7 @@ it("discovers Social MCP for a resolved desktop session and numeric child suffix
     expect(new URL(bridge.mcpUrl).hostname).toBe("127.0.0.1");
     expect(new URL(bridge.mcpUrl).pathname).toBe("/mcp/social");
     expect(new URL(bridge.mcpUrl).port).not.toBe("1234");
-    expect(issueSessionGrant).toHaveBeenCalledWith("desktop-session");
+    expect(issueSessionGrant).toHaveBeenCalledWith("desktop-session", undefined, undefined);
     expect(await backend.invoke("harness_social_bridge", { sessionId: "unknown" })).toBeNull();
   } finally {
     await backend.close();
