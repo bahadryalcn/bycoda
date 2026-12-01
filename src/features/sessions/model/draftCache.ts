@@ -271,7 +271,8 @@ export function hasUnsentComposerDraft(sessionId: string): boolean {
 /**
  * Messages that could not be sent are saved beside the drafts, in rows with this prefix and the
  * chat's id (or its tab's, before the chat exists) as the last part. Their owner is
- * connections/model/unsentMessageStore.ts. Here they only count as an unsent draft.
+ * connections/model/unsentMessageStore.ts. Messages for subagents that may have arrived use the
+ * prefix too (subagentRelayStore.ts). Here both only count as an unsent draft.
  */
 export const UNSENT_ROW_PREFIX = "unsent:";
 const unsentRows = new Map<string, Set<string>>();

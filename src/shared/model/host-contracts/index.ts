@@ -7,6 +7,7 @@ export * from "./session-commands";
 export * from "./session-reads";
 export * from "./session-execution";
 export * from "./session-queue";
+export * from "./message-author";
 export * from "./mobile-tls";
 export * from "./authority";
 export * from "./files";

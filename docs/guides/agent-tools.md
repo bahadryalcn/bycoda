@@ -695,7 +695,10 @@ it. The main agent is told to pass your exact text on to that subagent, and the 
 never counts as your message to the main agent. Delivery is not confirmed. The message
 box says why when a subagent cannot take messages. A refused message keeps your text.
 If the connection drops, the text stays locked: **Check again** repeats the same request,
-which is added at most once, and **Discard text** gives up on it.
+which is added at most once, and **Discard text** gives up on it. This also works after a
+reload, because the request is saved on this computer before it is sent. If it cannot be
+saved, nothing is sent. If the provider session changes before the request is written, it
+is not sent. The queue pauses with the reason, unless it was already paused.
 Parent messages can use the existing shared queue, including for desktop Native
 conversations. Existing owner pauses, approvals, drafts and queue leases remain in
 force. Queued or steered means accepted, not that the model has read the message.

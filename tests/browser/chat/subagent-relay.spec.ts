@@ -450,6 +450,19 @@ for (const theme of ["light", "dark"])
       await expect(panel.getByRole("alert")).toContainText("may have been added");
       await expect(input).not.toBeEditable();
       await page.screenshot({ path: testInfo.outputPath("unknown.png") });
+      const first = await page.getByTestId("last-submission").textContent();
+      expect(first).toContain("messageId");
+      // After a reload the same text is locked, and nothing is sent by itself.
+      panel = await open("unknown");
+      await expect(panel.getByRole("alert")).toContainText("may have been added");
+      await expect(panel.getByRole("textbox")).toHaveValue("Check the shop");
+      await expect(panel.getByRole("textbox")).not.toBeEditable();
+      await expect(page.getByTestId("submission-count")).toHaveText("0");
+      await page.screenshot({ path: testInfo.outputPath("unknown-after-reload.png") });
+      // This page's first answer is lost too, so the check stays unknown.
+      await panel.getByRole("button", { name: "Check again" }).click();
+      await expect(page.getByTestId("submission-count")).toHaveText("1");
+      await expect(page.getByTestId("last-submission")).toHaveText(first!);
       await panel.getByRole("button", { name: "Check again" }).click();
       await expect(panel.getByRole("status")).toContainText("Delivery is not yet confirmed");
       await expect(page.getByTestId("submission-count")).toHaveText("2");

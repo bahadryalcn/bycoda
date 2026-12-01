@@ -8,6 +8,7 @@ import {
 import { SubagentAuditFixture, seedSubagentAudit } from "./subagent-audit";
 import { SubagentSheet, useSubagentSheet } from "../../../src/features/sessions/ui/SubagentSheet";
 import { useSubagentRelay } from "../../../src/features/sessions/ui/useSubagentRelay";
+import type { RelayStorage } from "../../../src/features/sessions/model/subagentRelayStore";
 import {
   subagentRelayBlock,
   subagentRelayBlockText,
@@ -24,6 +25,15 @@ import { installInputModality } from "../../../src/shared/ui/inputModality";
 import "../../../src/styles/index.css";
 
 installInputModality();
+
+const SAVED_REQUEST = "fixture-relay";
+/** Stands in for the Host's saved rows, so a page reload keeps the request. */
+const relayStorage: RelayStorage = {
+  find: async () => JSON.parse(sessionStorage.getItem(SAVED_REQUEST) ?? "null") ?? undefined,
+  save: async (_sessionId, request) =>
+    sessionStorage.setItem(SAVED_REQUEST, JSON.stringify(request)),
+  remove: () => sessionStorage.removeItem(SAVED_REQUEST),
+};
 
 const agent: Block = {
   id: "agent-1",
@@ -263,6 +273,7 @@ function Fixture() {
     sessionId: "fixture",
     block: sheet.block,
     blocked: !!blockedReason,
+    storage: relayStorage,
     deliver: async (message) => {
       if (params.has("reject")) return { state: "refused", reason: "This subagent changed." };
       setSubmitted((current) => [...current, message]);

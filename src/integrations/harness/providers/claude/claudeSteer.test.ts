@@ -126,6 +126,24 @@ describe("claude steering", () => {
     expect(users()).toHaveLength(before);
   });
 
+  it("writes nothing when the required provider session changed", async () => {
+    const { turn } = await startTurn();
+    lifecycle(primary(), "started");
+    const before = users().length;
+    const refused = steerClaudeTurn({
+      sessionId: "s1",
+      cwd: "/repo",
+      model: "claude:claude-sonnet-5",
+      text: "for the subagent",
+      requiredProviderSessionId: "earlier",
+    });
+    await expect(refused).rejects.toMatchObject({ name: "ProviderSessionChangedError" });
+    await expect(refused).rejects.toBeInstanceOf(TurnNotReadyError);
+    expect(users()).toHaveLength(before);
+    result();
+    await turn;
+  });
+
   it("writes an identified message that Claude folds into the running query", async () => {
     const { turn } = await startTurn();
     lifecycle(primary(), "queued");

@@ -148,6 +148,8 @@ export function restoreQueuedMessages(raw: unknown): QueuedMessage[] {
     )
       continue;
     const author = sessionMessageAuthor(value.author);
+    // Without its author the row would count as the owner's own message.
+    if (value.author !== undefined && !author) continue;
     const attachments = (Array.isArray(value.attachments) ? value.attachments : [])
       .map(restoreAttachment)
       .filter((file): file is Attachment => file != null);

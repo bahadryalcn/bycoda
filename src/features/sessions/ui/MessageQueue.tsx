@@ -71,6 +71,7 @@ import { QueuedMessageEditDialog } from "./QueuedMessageEditDialog";
 import { Button } from "../../../shared/ui/Button";
 import { QueueRemovalNotice } from "./QueueRemovalNotice";
 import { QueuedDelegationRow } from "./QueuedDelegationRow";
+import { SessionMessageAuthor } from "./SessionMessageAuthor";
 import { QueuedSubagentMessageRow } from "./SubagentMessageRow";
 import { queueProblemRows } from "../model/queueProblemRows";
 type QueueActionContext = {
@@ -787,6 +788,7 @@ export function MessageQueue({
                   <GripVertical className="icon-sm" />
                 </Button>
                 <div className="min-w-0 py-1">
+                  <SessionMessageAuthor author={message.author} />
                   <OverflowTooltip label={label}>
                     <Text as="div" size="inherit" tone="secondary" truncate>
                       {label}
@@ -903,18 +905,21 @@ export function MessageQueue({
                       {t("Steer")}
                     </Button>
                   )}
-                  <Button
-                    iconOnly
-                    label={t("Edit queued message")}
-                    disabled={queueClosed || !!pendingAction || pendingDelivery}
-                    disabledReason={busyReason}
-                    variant="ghost"
-                    type="button"
-                    onClick={() => startEdit(message)}
-                    className="shrink-0"
-                  >
-                    <Pencil className="icon-sm" />
-                  </Button>
+                  {/* The Host refuses an edit of a row that the owner did not write. */}
+                  {message.author ? null : (
+                    <Button
+                      iconOnly
+                      label={t("Edit queued message")}
+                      disabled={queueClosed || !!pendingAction || pendingDelivery}
+                      disabledReason={busyReason}
+                      variant="ghost"
+                      type="button"
+                      onClick={() => startEdit(message)}
+                      className="shrink-0"
+                    >
+                      <Pencil className="icon-sm" />
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     iconOnly

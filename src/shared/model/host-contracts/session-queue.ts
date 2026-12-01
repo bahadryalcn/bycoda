@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { InboxComposerCardSchema } from "./inbox-cards";
+import { SessionMessageAuthorSchema } from "./message-author";
 import { IdentifierSchema, SafeCounterSchema, WIRE_CLIENT_MESSAGE_ID_PATTERN } from "./schemas";
 import {
   BrowserAnnotationAttachmentSchema,
@@ -43,29 +44,9 @@ export const QueuedMessageSchema = z.strictObject({
   handoffCard: HandoffCardSchema.optional(),
   inboxCard: InboxComposerCardSchema.optional(),
   intent: z.enum(["default", "plan", "build", "orchestrate"]).optional(),
-  /** Stamped by the Host on a subagent notice, or on the owner's message for a provider
-   * subagent; an owner client can never author a row (the Host refuses it on change). */
-  author: z
-    .union([
-      z.strictObject({
-        kind: z.literal("delegation"),
-        runId: text,
-        title: text,
-        reason: z.enum(["completion", "message"]),
-      }),
-      z.strictObject({
-        kind: z.literal("subagent"),
-        name: text,
-        blockId: text,
-        address: z.strictObject({
-          harness: SessionProviderSchema,
-          providerSessionId: text,
-          id: text,
-        }),
-        reason: z.literal("message"),
-      }),
-    ])
-    .optional(),
+  /** Stamped by the Host on a row that the owner did not write, or that asks to pass their
+   * message on; an owner client can never author a row (the Host refuses it on change). */
+  author: SessionMessageAuthorSchema.optional(),
 });
 const queue = {
   // Existing saved queues may exceed the new-enqueue budget; keep them editable.

@@ -171,6 +171,7 @@ import type {
   SteerTurnInput,
 } from "../../core/types";
 import { TurnNotReadyError } from "../../core/types";
+import { requireProviderSession } from "../../core/providerSession";
 
 /**
  * A PermissionRequest hook can decide before the user touches the prompt; Claude
@@ -407,6 +408,7 @@ export async function sendClaudeTurn(input: SendTurnInput): Promise<void> {
             input.onEvent({ type: "status", text: messageStoppedBeforeSentText() });
             return;
           }
+          requireProviderSession(input.requiredProviderSessionId, live.claudeSessionId);
           live.queryFence.assertReady();
           live.onEvent = input.onEvent;
           live.runtimeMode = input.runtimeMode;
@@ -536,6 +538,7 @@ export async function steerClaudeTurn(input: SteerTurnInput): Promise<void> {
     throw new TurnNotReadyError(notReady);
   if (!ownsOperation(input.operationContext, live.handle, live.operation))
     throw new TurnNotReadyError("Provider operation replaced before steer");
+  requireProviderSession(input.requiredProviderSessionId, live.claudeSessionId);
   const { text, attachments } = input;
   const message = buildClaudeUserMessage({
     text,
@@ -977,6 +980,16 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
   // untouched and failed retirement remains a failed admission.
   await retirements.drain(input.sessionId);
   assertProviderOperation(input.operationContext);
+  if (input.requiredProviderSessionId !== undefined) {
+    // Checked before the running process stops or its resume entry is dropped.
+    const resume = resumeByThread.get(input.sessionId);
+    const usable =
+      !input.privateDelegateHistory &&
+      (!existing || existing.cwd === input.cwd) &&
+      resume?.cwd === input.cwd &&
+      sameProviderAccountId(resume.providerAccountId, input.providerAccountId);
+    requireProviderSession(input.requiredProviderSessionId, usable ? resume.sessionId : undefined);
+  }
   const handle = retirements.admit(
     createChildProcessHandle(input.sessionId, input.nativeControlTurn),
   );
@@ -1149,6 +1162,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       resumeByThread.has(input.sessionId)
     ) {
       await stopClaudeSession(input.sessionId, handle);
+      requireProviderSession(input.requiredProviderSessionId, undefined);
       resumeByThread.delete(input.sessionId);
       input.onEvent({
         type: "status",
