@@ -4,6 +4,7 @@ import {
   type CrewDefinition,
   type SavedCrewAgent,
 } from "../../crews/public/handles";
+import { ignoredMentionMarkdown } from "../../../shared/lib/text/ignoredMentionMarkdown";
 import { isMarkdownBlockquotePosition } from "./quoteDraft";
 
 /** Host capability for `crews.member.ask`; the constant lives here until crews exports one. */
@@ -16,7 +17,7 @@ export const CREWS_MENTION_SCOPE = "crews:";
 
 const MAX_MEMBER_ROWS = 6;
 const MAX_CREW_ROWS = 4;
-/** One message delegates to at most this many targets. */
+/** One message delegates to at most this many targets, the one of `/crew` included. */
 export const MAX_DELEGATIONS = 5;
 
 /** Library members and saved crews of one project, as the Host listed them. */
@@ -151,16 +152,15 @@ export function rankCrewMentions(source: CrewMentionSource, query: string): Crew
   return [...pick("member", MAX_MEMBER_ROWS), ...pick("crew", MAX_CREW_ROWS)];
 }
 
-const FENCED_CODE = /```[\s\S]*?(?:```|$)/g;
-const INLINE_CODE = /`[^`\n]*`/g;
 /** `@token` at a word start, ended by whitespace or end of text (after trailing punctuation). */
 const MENTION =
   /(^|\s)@(crews:|(?!crews:|notes:))([A-Za-z0-9][A-Za-z0-9-]*)(?=[.,;:!?)\]}"']*(?:\s|$))/gi;
 
 export type CrewMentionRefusal = {
   token: string;
-  reason: "ambiguous" | "unknown" | "limit";
-  /** For an ambiguous token: the tokens that name one target each. */
+  /** `file`: the bare name also means a file or folder. */
+  reason: "ambiguous" | "unknown" | "limit" | "file";
+  /** For an ambiguous or `file` token: the tokens that name one target each. */
   choices: string[];
 };
 
@@ -172,21 +172,34 @@ export type CrewMentionRefusal = {
 export function resolveCrewMentions(
   text: string,
   targets: readonly CrewMentionTarget[],
+  {
+    ignored = ignoredMentionMarkdown(text),
+    first,
+    isFile = () => false,
+  }: {
+    /** Marks each character that names nothing, such as code. */
+    ignored?: Uint8Array;
+    /** The target of `/crew`. It comes first in `found` and counts toward the limit. */
+    first?: CrewMentionTarget;
+    /** Whether a bare lowercase name also means a file or folder. `@crews:name` never does. */
+    isFile?: (token: string) => boolean;
+  } = {},
 ): { found: CrewMentionTarget[]; refused: CrewMentionRefusal[] } {
-  const blank = (match: string) => " ".repeat(match.length);
-  const scanned = text.replace(FENCED_CODE, blank).replace(INLINE_CODE, blank);
   const found = new Map<string, CrewMentionTarget>();
+  if (first) found.set(`${first.kind}:${first.id}`, first);
   const refused = new Map<string, CrewMentionRefusal>();
-  for (const match of scanned.matchAll(MENTION)) {
+  for (const match of text.matchAll(MENTION)) {
     const start = match.index + (match[1] ?? "").length;
-    if (isMarkdownBlockquotePosition(text, start)) continue;
+    if (ignored[start] || isMarkdownBlockquotePosition(text, start)) continue;
     const token = match[3]!.toLowerCase();
     const named = targets.filter((target) => target.tokens.includes(token));
+    const choices = named.map((entry) => entry.token);
     const [target] = named;
     if (!target) {
       if (match[2]) refused.set(token, { token, reason: "unknown", choices: [] });
+    } else if (!match[2] && isFile(token)) {
+      refused.set(token, { token, reason: "file", choices });
     } else if (named.length > 1) {
-      const choices = named.map((entry) => entry.token);
       refused.set(token, { token, reason: "ambiguous", choices });
     } else {
       const key = `${target.kind}:${target.id}`;
@@ -194,7 +207,15 @@ export function resolveCrewMentions(
       else refused.set(token, { token, reason: "limit", choices: [] });
     }
   }
-  return { found: [...found.values()], refused: [...refused.values()] };
+  const starts = [...found.values()];
+  return {
+    found: starts,
+    // A target that another mention or `/crew` names clearly starts, so its bare name is settled.
+    refused: [...refused.values()].filter(
+      ({ reason, choices }) =>
+        reason !== "file" || !starts.some((target) => choices.includes(target.token)),
+    ),
+  };
 }
 
 /** The line appended for the conversation's agent after a delegation. */

@@ -3,6 +3,7 @@ import { bindSessionWork } from "../work/session-adapter";
 import { forEachAsync } from "../async-collections";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HostStore } from "../store";
+import { CrewRequestConflictError } from "./crew-request-conflict";
 import { HostCrews } from "./crews";
 import { readCrewRun } from "./crew-scheduler-projection";
 import type { HostTasks } from "../tasks/tasks";
@@ -1039,7 +1040,7 @@ describe("crew deletion", () => {
       const again = await f.ask({});
       expect(again).toMatchObject({ taskId: first.taskId, reused: true });
       expect(f.rows).toHaveLength(1);
-      await expect(f.ask({ prompt: "Other" })).rejects.toThrow("reused with different input");
+      await expect(f.ask({ prompt: "Other" })).rejects.toThrow(CrewRequestConflictError);
     });
     it("stops at revoked authority", async () => {
       const f = await askFixture();

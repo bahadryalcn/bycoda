@@ -266,14 +266,22 @@ created task rather than creating another.
 You can also start work from a chat in a project. Type `@` to pick a crew or a
 member, or start the message with `/crew:name` and your request. The `/` menu lists
 the saved crews after you type `/crew`. For a name with spaces, use its name from the
-menu or quotes, as in `/crew:"Release team" Prepare the release`. With `/crew`, only
-the request goes to the crew; a mention sends the whole message. Names that look the
+menu or quotes, as in `/crew:"Release team" Prepare the release`. Each crew and member
+gets your message without the `/crew:name` part. One message starts at most five crews
+and members, the one after `/crew` included. Names in code or quotes start nothing.
+If a name like `@docs` is also a file or folder of the project, or the files cannot
+all be listed, it starts nothing, and a note tells you. Write `@crews:docs` to start
+the crew or member, or use `/crew:docs` for a crew. Names that look the
 same get a short ending in the menu. A name that could mean two crews or members,
 that the project does not have, or whose provider is off starts nothing, and the
 agent tells you why. Plan mode starts nothing either. A crew's work is on the Work
 board, where you can follow, open and stop it. A member's work also shows as a card
 in the chat. If the turn failed or was stopped and you send the same message again,
 it does not start that work a second time. To start it again, change the text.
+After you stop a turn, it starts no further crews or members. Work that has already
+started continues until you stop it on the Work board. If you edit a queued message
+whose crew or member already started, the new text does not reach that work, and a
+note tells you. Send the new text as a new message to start work with it.
 
 ## Member library and copies
 

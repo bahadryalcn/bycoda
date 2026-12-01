@@ -188,9 +188,19 @@ export function fileReferences(text: string, paths: readonly string[], limit = I
   ].join("\n");
 }
 
+/** What a name without a folder must end in to look like a file, unlike `@jane.doe`. */
+const FILE_NAME =
+  /[^/]\.(?:astro|bat|c|cc|cfg|conf|cpp|cs|css|csv|dart|docx?|env|gif|go|gradle|h|hpp|html?|ini|ipynb|java|jpe?g|jsx?|json[5c]?|kts?|less|lock|log|lua|mdx?|[cm]js|[cm]ts|pdf|php|plist|png|pptx?|properties|proto|ps1|py|rb|rs|sass|scala|scss|sh|sql|svelte|svg|swift|toml|tsx?|txt|vue|webp|xlsx?|xml|ya?ml|zip)$/i;
+
+/** Every name that means a listed file or folder after `@`, in lower case. */
+export function fileMentionNames(paths: readonly string[]): Set<string> {
+  return new Set([...pathLabels(paths).keys()].map((label) => label.toLowerCase()));
+}
+
 /**
- * The `@` names that look like a file (`@src/App.tsx`) or a folder (`@docs/`) but are not in
- * `paths`, each once. Other names, such as `@types/node` or a person, are left alone.
+ * The `@` names that look like a file (`@src/App.tsx`, `@App.tsx`) or a folder (`@docs/`) but are
+ * not in `paths`, each once. Other names, such as `@types/node`, a person (`@jane.doe`) or a
+ * website (`@example.com`), are left alone.
  */
 export function unresolvedFileMentions(text: string, paths: readonly string[]): string[] {
   const labels = pathLabels(paths);
@@ -201,7 +211,12 @@ export function unresolvedFileMentions(text: string, paths: readonly string[]): 
     if (ignored[match.index + match[1]!.length] || resolveLabel(raw, labels)) continue;
     const name = raw.replace(/[.,;:!?)\]}"']+$/, "");
     if (!isTokenSafe(name) || name.includes(":")) continue;
-    if (/\/$/.test(name) || /[^/]\.[A-Za-z][A-Za-z0-9]{0,7}$/.test(name)) found.add(name);
+    if (
+      /\/$/.test(name) ||
+      /\/.*[^/]\.[A-Za-z][A-Za-z0-9]{0,7}$/.test(name) ||
+      FILE_NAME.test(name)
+    )
+      found.add(name);
   }
   return [...found];
 }

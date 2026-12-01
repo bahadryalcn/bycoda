@@ -105,3 +105,11 @@ Owner decision, 2026-12-01, crews in chat, source: owner chat:
 > Ekip ve ekip üyesi anmaları ile `/crew` komutu çalışmalı, ilgili işi başlatmalı. `/crew` menüde görünmeli.
 
 Recorded decision: `host/sessions/owner-crews.ts` starts the work for `/crew:name` and for mentions, under one request id for each message and target. `/crew` no longer asks the model to find or message a crew, because a model cannot start work exactly once; it always starts new work, also when that crew already has a lead. The menus and the Host use the same tokens (`crewMentionTargets`). Targets whose names give the same token get a suffix from their id, a handle always means its member, and a shared or unknown `@crews:` token starts nothing. Plan turns start nothing. A run that waits for a model counts as started. A message with the same text as the failed, stopped or interrupted run before it reuses that run's request ids, so a retry does not double real work; changed text starts new work. A provider that is off has no models for crews.
+
+## A name that is also a file starts no crew
+
+Coordinator decision for the release, 2026-12-01, crews in chat, source: task brief:
+
+> Typed handles still work, but a name that is also a listed file or folder starts nothing by itself. The owner then needs the clear form (`@crews:…` or `/crew:…`). The agent and the owner get a short note that says this. If the file list can't be read, the same applies.
+
+Recorded decision: `host/sessions/crew-plan.ts` compares each bare name that matches a crew or member with the names that `fileMentionNames` gives for the chat's folder, ignoring case. A list that reached its limit counts as unreadable. The agent goes on with the message, because the owner may mean the file. Nothing in code starts a crew: the Markdown parser finds indented code and code inside lists, and the rule notes and files share also applies. Every target gets the message without the `/crew` command, and the limit of five counts the command's crew. A user block whose id differs from the owner's message id, such as a queued row's, keeps that id as `ownerMessageId`, so a retry finds the work. A branch drops it. The text is never part of a request id, so edited text cannot start the work twice; the owner is told that it did not reach the crew or member. Nothing more starts after a Stop.

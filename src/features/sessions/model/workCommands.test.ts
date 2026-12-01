@@ -23,6 +23,9 @@ describe("Work commands", () => {
       expect(readCrewCommand(text)).toEqual({ request: "" });
     expect(readCrewCommand("/crews list")).toBeNull();
     expect(readCrewCommand("Use /crew:review")).toBeNull();
+    expect(readCrewCommand("\n  /crew:review audit")).toEqual({ crew: "review", request: "audit" });
+    for (const code of ["    /crew:review audit", "\n\t/crew:review audit", "~~~\n/crew:review a"])
+      expect(readCrewCommand(code)).toBeNull();
   });
   it("never asks the model to start the crew, which the Host does", () => {
     const prompt = consumeWorkCommand("/crew:Review audit")?.prompt;
