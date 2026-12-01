@@ -8,7 +8,6 @@ import { withTaskLock, type TaskAttempt } from "./sessionTaskLock";
 import {
   cleanReceipts,
   forgetAttempt,
-  holdRecords,
   readFinished,
   readReceipt,
   readRequestState,
@@ -233,8 +232,6 @@ export function createSessionTask(
   if (current) return current;
   const chats = [session.id, ...(options.earlierId ? [options.earlierId] : [])];
   const ended = chats.map(watchChatDeletion);
-  // A local chat has its tab's id. If it is discarded, the tab starts over with that id.
-  if (options.earlierId === session.id) ended.push(holdRecords(session.id));
   const attempt = create(session, request, options).finally(() => {
     running.delete(key);
     for (const end of ended) end();
