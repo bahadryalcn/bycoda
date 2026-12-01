@@ -5,13 +5,14 @@ import {
   readdir,
   readFile,
   realpath,
+  rename,
   rm,
   symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { hostGitExec } from "../git/git-exec-pool";
 import { DesktopLive } from "../desktop/desktopLive";
 import { handleGitRpc } from "./rpc-git";
@@ -80,8 +81,11 @@ async function fixture(headless?: (path: string, project: string) => Promise<voi
       }),
     },
   };
+  /** Whether the request comes from this computer's own desktop. */
+  const caller = { thisComputer: false };
   const rpc = async (method: string, params: Record<string, unknown> = {}) => {
     const request = {
+      thisComputer: caller.thisComputer,
       input: { method },
       params: { projectId: "project", path, ...params },
       tokenHash: "owner",
@@ -107,6 +111,7 @@ async function fixture(headless?: (path: string, project: string) => Promise<voi
     startupStates,
     runningInWorkspace,
     drafts,
+    caller,
     live,
     review: (params?: Record<string, unknown>) => rpc("git.worktreeRemovalReview", params),
     remove,
@@ -562,6 +567,188 @@ it("removes nothing when the temp folder cannot be archived", async () => {
     await f.close();
   }
 }, 60_000);
+
+describe("the owner's own removal on this computer", () => {
+  const local = async () => {
+    const f = await fixture();
+    f.caller.thisComputer = true;
+    return f;
+  };
+  const commit = (f: Awaited<ReturnType<typeof fixture>>) =>
+    f.git(
+      "-C",
+      f.path,
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=fixture@example.com",
+      "commit",
+      "--allow-empty",
+      "-qm",
+      "unpublished",
+    );
+  const branches = async (f: Awaited<ReturnType<typeof fixture>>) =>
+    (await f.git("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads")).stdout;
+
+  it.each(["with a remote", "without a remote"])(
+    "keeps unpushed commits on their branch %s",
+    async (remote) => {
+      const f = await local();
+      try {
+        await commit(f);
+        if (remote === "without a remote")
+          await f.git("update-ref", "-d", "refs/remotes/origin/main");
+        const head = (await f.git("-C", f.path, "rev-parse", "HEAD")).stdout.trim();
+        const { token, unpushed } = await f.review();
+        expect(unpushed).toBeGreaterThan(0);
+        await expect(f.removeWithLease(token, { force: true })).resolves.toMatchObject({
+          sessionIds: [],
+        });
+        expect(await worktreeListed(f)).toBe(false);
+        await expect(access(f.path)).rejects.toThrow();
+        expect(await branches(f)).toContain(`refs/heads/linked ${head}`);
+      } finally {
+        await f.close();
+      }
+    },
+    60_000,
+  );
+
+  it("refuses unpushed commits when their branch is deleted too, or on a detached HEAD", async () => {
+    const f = await local();
+    try {
+      await commit(f);
+      const attached = await f.review();
+      await expect(f.remove(attached.token, { force: true, deleteBranch: true })).rejects.toThrow(
+        "unpublished commits",
+      );
+      await f.git("-C", f.path, "checkout", "-q", "--detach");
+      await commit(f);
+      const detached = await f.review();
+      await expect(f.remove(detached.token, { force: true })).rejects.toThrow(
+        "unpublished commits",
+      );
+      await access(f.path);
+    } finally {
+      await f.close();
+    }
+  }, 60_000);
+
+  it("refuses a commit made after the review", async () => {
+    const f = await local();
+    try {
+      await commit(f);
+      const { token } = await f.review();
+      await commit(f);
+      await expect(f.remove(token, { force: true })).rejects.toThrow("Worktree changed");
+      expect(await worktreeListed(f)).toBe(true);
+    } finally {
+      await f.close();
+    }
+  }, 60_000);
+
+  it("prunes only the missing worktree it was asked for and keeps its branch", async () => {
+    const f = await local();
+    try {
+      const other = join(f.cwd, "..", "other");
+      await f.git("worktree", "add", "-qb", "other", other);
+      await commit(f);
+      const before = await branches(f);
+      await rm(f.path, { recursive: true });
+      await rm(other, { recursive: true });
+      const { token } = await f.review();
+      await expect(f.removeWithLease(token, { force: true })).resolves.toMatchObject({
+        sessionIds: [],
+      });
+      const { stdout } = await f.git("worktree", "list", "--porcelain");
+      expect(stdout).not.toContain("refs/heads/linked");
+      expect(stdout).toContain("refs/heads/other");
+      expect(await branches(f)).toBe(before);
+    } finally {
+      await f.close();
+    }
+  }, 60_000);
+
+  it("removes nothing when the missing folder came back after the review", async () => {
+    const f = await local();
+    const aside = join(f.cwd, "..", "aside");
+    try {
+      await rename(f.path, aside);
+      const { token } = await f.review();
+      await rename(aside, f.path);
+      await expect(f.remove(token, { force: true })).rejects.toThrow("Worktree changed");
+      expect(await worktreeListed(f)).toBe(true);
+      expect(await readFile(join(f.path, "file"), "utf8")).toBe("original");
+    } finally {
+      await f.close();
+    }
+  }, 60_000);
+
+  it("does not prune a missing worktree that is detached, locked, edited or losing its branch", async () => {
+    const f = await local();
+    try {
+      await commit(f);
+      await rm(f.path, { recursive: true });
+      const unpushed = await f.review();
+      await expect(f.remove(unpushed.token, { force: true, deleteBranch: true })).rejects.toThrow(
+        "unpublished commits",
+      );
+      f.drafts.push(join(f.path, "file"));
+      const edited = await f.review();
+      await expect(f.remove(edited.token, { force: true })).rejects.toThrow("unsaved");
+      f.drafts.length = 0;
+      await f.git("worktree", "lock", f.path);
+      await expect(f.review()).rejects.toThrow("locked");
+      await f.git("worktree", "unlock", f.path);
+      expect(await worktreeListed(f)).toBe(true);
+
+      const other = join(f.cwd, "..", "other");
+      await f.git("worktree", "add", "-q", "--detach", other);
+      await rm(other, { recursive: true });
+      await expect(f.review({ path: other })).rejects.toThrow("missing");
+      const { stdout } = await f.git("worktree", "list", "--porcelain");
+      expect(stdout).toContain("detached");
+    } finally {
+      await f.close();
+    }
+  }, 60_000);
+
+  it("does not prune when the parent folder is gone too, as on an unmounted disk", async () => {
+    const f = await local();
+    try {
+      const other = join(f.cwd, "..", "disk", "other");
+      await f.git("worktree", "add", "-qb", "other", other);
+      await rm(join(f.cwd, "..", "disk"), { recursive: true });
+      await expect(f.review({ path: other })).rejects.toThrow("missing");
+      expect((await f.git("worktree", "list", "--porcelain")).stdout).toContain("refs/heads/other");
+    } finally {
+      await f.close();
+    }
+  }, 60_000);
+
+  it("still refuses ignored files in a removal that was not forced", async () => {
+    const f = await local();
+    try {
+      await writeFile(join(f.cwd, ".git", "info", "exclude"), ".env\n");
+      await writeFile(join(f.path, ".env"), "fixture");
+      const { token } = await f.review();
+      await expect(f.remove(token)).rejects.toThrow("ignored local files");
+    } finally {
+      await f.close();
+    }
+  }, 60_000);
+
+  it("refuses a missing worktree for every other caller", async () => {
+    const f = await fixture();
+    try {
+      await rm(f.path, { recursive: true });
+      await expect(f.review()).rejects.toThrow("The worktree directory is missing.");
+      expect(await worktreeListed(f)).toBe(true);
+    } finally {
+      await f.close();
+    }
+  }, 60_000);
+});
 
 const windows = process.platform === "win32";
 

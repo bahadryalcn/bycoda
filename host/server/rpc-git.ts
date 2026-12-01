@@ -16,7 +16,7 @@ import {
 } from "../editor-drafts/worktree-drafts";
 import { sessionsInWorktree } from "../git/worktree-sessions";
 import { detachWorkspaceLinks, fingerprintSource } from "../workspace-cleanup";
-import type { Link } from "../workspaces/workspace-cleanup-paths";
+import { entryMissing, type Link } from "../workspaces/workspace-cleanup-paths";
 import { canonicalWorkspaceEntry, workspacePathKey } from "../workspaces/workspace-paths";
 import { handleSessionsRpc } from "./rpc-sessions";
 
@@ -39,6 +39,8 @@ const reviews = new Map<
     managedStatusHidden: boolean;
     managedPreservationRequired: boolean;
     managed?: { workspaceId: string; expectedRevision: number; planToken: string };
+    /** The folder was already missing: the removal only drops its Git registration. */
+    missing?: boolean;
   }
 >();
 
@@ -75,11 +77,13 @@ async function worktreeRemoval(deps: GitRemovalBindings, request: OwnerRpcReques
   if (request.input.method === "git.worktreeRemovalReview") {
     return withHostGitMutation(cwd, async () => {
       await authorize();
-      const current = await inspect(false);
-      if (current.gone) throw new Error("The worktree directory is missing.");
+      const inspected = await inspect(request.thisComputer);
+      const current = inspected.gone ? inspected.missing : inspected;
+      if (!current || (current.gone && (await managedAt(current.path))))
+        throw new Error("The worktree directory is missing.");
       const {
         state,
-        gone: _gone,
+        gone,
         hasReparsePoints: _reparse,
         reparseBlocked,
         junctions: _junctions,
@@ -106,6 +110,7 @@ async function worktreeRemoval(deps: GitRemovalBindings, request: OwnerRpcReques
         expiresAt,
         managedStatusHidden,
         managedPreservationRequired: managed?.preservationRequired ?? false,
+        missing: gone,
         managed:
           workspace && managed
             ? {
@@ -146,19 +151,23 @@ async function worktreeRemoval(deps: GitRemovalBindings, request: OwnerRpcReques
         throw new Error("Worktree review expired or does not match. Review it again.");
       const target = await canonicalWorkspaceEntry(path);
       return deps.terminals.withWorktreeRemoval(target, async () => {
-        const current = await inspect(true);
+        const inspected = await inspect(true);
+        const changed = "Worktree changed. Review it again before removing it.";
+        const current = inspected.gone && expected.missing ? inspected.missing : inspected;
         if (
+          !current ||
           current.commonDir !== expected.commonDir ||
-          (!current.gone && current.state !== expected.state)
+          (expected.missing && !current.gone) ||
+          ("state" in current && current.state !== expected.state)
         )
-          throw new Error("Worktree changed. Review it again before removing it.");
+          throw new Error(changed);
         const workspace = await managedAt(current.path);
         if (
           workspace?.id !== expected.managed?.workspaceId &&
           !(current.gone && !workspace && expected.managed)
         )
           throw new Error("Worktree ownership changed. Review it again.");
-        if (current.gone) {
+        if (!("state" in current)) {
           // An absent directory needs no removal. Leave Git and managed registrations intact.
           invalidateHostWorktrees();
           reviews.delete(String(token));
@@ -170,7 +179,12 @@ async function worktreeRemoval(deps: GitRemovalBindings, request: OwnerRpcReques
         if (current.hasTerminals || current.hasAgents)
           throw new Error("Stop active terminals and agents before removing the worktree.");
         await assertNoUnsavedDrafts(deps.editorDrafts, current.path);
-        if (current.unpushed) throw new Error("Worktree has unpublished commits.");
+        // The owner's own removal on this computer may leave unpushed commits on their branch.
+        // A detached HEAD, a deleted branch and a managed workspace have nothing that keeps them.
+        const branchKeepsCommits =
+          request.thisComputer && !!current.branch && !deleteBranch && !workspace;
+        if (current.unpushed && !branchKeepsCommits)
+          throw new Error("Worktree has unpublished commits.");
         if (current.ignoredEntryCount > 0 && force !== true)
           throw new Error("Confirm removal of ignored local files.");
         if ((current.status || expected.managedPreservationRequired) && !force)
@@ -187,6 +201,7 @@ async function worktreeRemoval(deps: GitRemovalBindings, request: OwnerRpcReques
               throw new Error("Managed cleanup did not remove the worktree.");
             invalidateHostWorktrees();
           } else {
+            if (expected.missing && !(await entryMissing(current.path))) throw new Error(changed);
             // Last step before Git removes the folder, after every check above: detach each
             // dependency junction itself so Git never walks into (and deletes) its target.
             detachWorkspaceLinks(current.path, junctions);
@@ -201,14 +216,18 @@ async function worktreeRemoval(deps: GitRemovalBindings, request: OwnerRpcReques
           randomUUID(),
           current.path,
           async (assertLease) => {
-            const leased = await inspect(true);
+            const inspectedAgain = await inspect(true);
+            const leased =
+              inspectedAgain.gone && expected.missing ? inspectedAgain.missing : inspectedAgain;
             if (
-              leased.gone ||
+              !leased ||
+              !("state" in leased) ||
+              leased.gone !== current.gone ||
               leased.commonDir !== current.commonDir ||
               workspacePathKey(leased.path) !== workspacePathKey(current.path) ||
               leased.state !== current.state
             )
-              throw new Error("Worktree changed. Review it again before removing it.");
+              throw new Error(changed);
             if (leased.hasTerminals || leased.hasAgents)
               throw new Error("Stop active terminals and agents before removing the worktree.");
             if (!workspace && leased.reparseBlocked) throw new Error(reparseBlocker);
