@@ -10,6 +10,10 @@ import {
 } from "../../src/features/connections/model/sharedQueue";
 import { restoreQueuedMessages } from "../../src/features/sessions/model/queuePersistence";
 import type { QueuedMessage } from "../../src/features/sessions/model/session";
+import {
+  isSubagentReport,
+  rowsBesideReports,
+} from "../../src/features/sessions/model/subagentReports";
 import { HostDomainRefusalError } from "../domains/context";
 /** The drain lease belongs to someone else, ended, or the epoch moved on. Nothing was sent. */
 export class QueueLeaseError extends HostDomainRefusalError {
@@ -26,6 +30,8 @@ export type SendAuthority = {
   epoch?: number;
   legacy?: boolean;
   claimToken?: string;
+  /** A Steer of a queued row: the Host only marks the row. The caller compares the row itself. */
+  joinsTurn?: boolean;
 };
 /**
  * A send in flight is never given up on at once: its sender may simply have no
@@ -64,12 +70,44 @@ type StoredQueue = SharedQueue & {
    * to the provider such a row is removed for good; one that may have been written is held.
    */
   steerRunOnly?: string[];
+  /**
+   * Rows without an author that the owner did not write: an agent's steer that no longer only
+   * steers. Host-only and durable, so a retry or an edit never makes such a row the owner's.
+   */
+  agentRows?: string[];
 };
 const runOnlyRows = (queue: SharedQueue): string[] => (queue as StoredQueue).steerRunOnly ?? [];
+const agentRows = (queue: SharedQueue): string[] => (queue as StoredQueue).agentRows ?? [];
+/** Whether the owner wrote this stored row. Only then may commands and references in it act. */
+const ownerWrote = (queue: SharedQueue, row: QueuedMessage): boolean =>
+  !row.author &&
+  !isSubagentReport(row) &&
+  !runOnlyRows(queue).includes(row.id) &&
+  !agentRows(queue).includes(row.id);
+/**
+ * A hold the Host set itself (a refused send, a turn that failed or was cut short). The owner's
+ * pause has no reason: their app writes it, also for a Stop. The Host's record of a Stop is
+ * `stopped`.
+ */
+const hostHeld = ({ status, holdReason }: StoredQueue): boolean =>
+  status === "paused" && !!holdReason && holdReason !== "stopped";
+/** Only subagent reports wait, and none is being sent, edited or unconfirmed. */
+const onlyReports = (queue: SharedQueue): boolean =>
+  queue.messages.length > 0 &&
+  !rowsBesideReports(queue.messages).length &&
+  !queue.claim &&
+  !queue.editingId;
 /** What the engine needs from the queue to hold, promote and release steers. */
 export type SteerQueue = Pick<
   SessionQueues,
-  "park" | "markSteer" | "nextParked" | "settleParked" | "clearRun" | "withdrawRunOnly" | "get"
+  | "park"
+  | "markSteer"
+  | "nextParked"
+  | "settleParked"
+  | "clearRun"
+  | "withdrawRunOnly"
+  | "get"
+  | "rowSource"
 >;
 
 /** Separate durable state: provider snapshots cannot erase it. */
@@ -216,7 +254,7 @@ export class SessionQueues {
    * an older one sees the live holder as its `consumer`, as it always did. */
   view(queue: SharedQueue, aware: boolean): SharedQueue {
     // Host-only, and not in the contract: a client would refuse the queue, or the Host its echo.
-    const { steerRunOnly: _hostOnly, ...shared } = queue as StoredQueue;
+    const { steerRunOnly: _runOnly, agentRows: _agentRows, ...shared } = queue as StoredQueue;
     if (aware) return { ...shared, leased: true, hostTime: this.now() };
     return this.live(queue) ? { ...shared, consumer: queue.drain!.holder } : shared;
   }
@@ -371,6 +409,9 @@ export class SessionQueues {
   }
   private async save(id: string, queue: SharedQueue): Promise<SharedQueue> {
     const next = { ...queue, revision: queue.revision + 1 };
+    // A reason belongs to one hold. Left behind, it would pass off the owner's next pause as the
+    // Host's.
+    if (next.status !== "paused") delete (next as StoredQueue).holdReason;
     // A mark lives and dies with its row: a removed or sent row is never promoted.
     if (next.steerWhenReady) {
       const kept = Object.entries(next.steerWhenReady).filter(([rowId]) =>
@@ -382,6 +423,10 @@ export class SessionQueues {
       next.messages.some((row) => row.id === rowId),
     );
     (next as StoredQueue).steerRunOnly = runOnly.length ? runOnly : undefined;
+    const fromAgents = agentRows(next).filter((rowId) =>
+      next.messages.some((row) => row.id === rowId),
+    );
+    (next as StoredQueue).agentRows = fromAgents.length ? fromAgents : undefined;
     // Nothing left to send: nobody needs to hold the queue.
     if (!next.messages.length && next.drain && next.drain.expiresAt > 0)
       next.drain = { ...next.drain, expiresAt: 0 };
@@ -509,17 +554,51 @@ export class SessionQueues {
       return renewed;
     });
   }
-  /** The host's own hold: a send it started was refused or its turn failed, so the owner decides. */
+  /**
+   * The host's own hold: a send it started was refused or its turn failed, so the owner decides.
+   * A pause keeps its reason, except that a Stop replaces the Host's own: it is the owner's now.
+   */
   async hold(id: string, reason?: string): Promise<SharedQueue> {
     return this.db.scope(async () => {
       await this.ready;
       const queue = await this.get(id);
-      if (queue.status === "paused") return queue;
+      if (queue.status === "paused" && !(reason === "stopped" && hostHeld(queue))) return queue;
       return await this.save(id, {
         ...queue,
         status: "paused",
         ...(reason ? { holdReason: reason.slice(0, 500) } : {}),
       } as StoredQueue);
+    });
+  }
+  /**
+   * Lets a paused queue run again when only subagent reports wait in it. Its panel lists none of
+   * them, so nobody could press Resume. After a `turn` that ended well only the Host's own hold
+   * ends. The owner's pause or Stop ends with their next `message`: call it in the transaction
+   * that accepts the message, so a pause made later is never undone. It sends nothing itself:
+   * the drainer waits for the turn, and a failed turn holds the queue again.
+   */
+  async resumeReports(id: string, after: "turn" | "message"): Promise<SharedQueue> {
+    return this.db.scope(async () => {
+      await this.ready;
+      const queue = await this.get(id);
+      if (queue.status !== "paused" || !onlyReports(queue) || this.live(queue)) return queue;
+      if (after === "turn" && !hostHeld(queue)) return queue;
+      return await this.save(id, { ...queue, status: "active" });
+    });
+  }
+  /**
+   * Makes room for a rewind: waiting subagent reports stay queued, held until the owner's next
+   * message, so none starts a turn in the conversation being rewound. False, with nothing
+   * changed, when the queue holds anything else.
+   */
+  async holdReports(id: string): Promise<boolean> {
+    return this.db.scope(async () => {
+      await this.ready;
+      const queue = await this.get(id);
+      if (!queue.messages.length) return true;
+      if (!onlyReports(queue)) return false;
+      await this.hold(id, "stopped");
+      return true;
     });
   }
   /**
@@ -535,9 +614,12 @@ export class SessionQueues {
       );
       if (!dropped.length) return queue;
       for (const row of dropped) await this.removed(id, row.id);
+      const messages = queue.messages.filter((row) => !dropped.includes(row));
       return await this.save(id, {
         ...queue,
-        messages: queue.messages.filter((row) => !dropped.includes(row)),
+        messages,
+        // An emptied queue is not paused: a later message would start out paused.
+        status: messages.length ? queue.status : undefined,
         editingId: dropped.some((row) => row.id === queue.editingId) ? undefined : queue.editingId,
       });
     });
@@ -596,9 +678,9 @@ export class SessionQueues {
       const held = this.live(current) ? (current.drain as StoredLease) : undefined;
       if (owner && next.messages.length && (!held || held.holder === owner || held.legacy))
         next.drain = this.grant(current, owner, true);
-      // The owner decided about the queue's state: a hold's reason and a late
-      // acknowledgement's restore no longer apply.
-      if (next.status !== "paused") delete next.holdReason;
+      // The owner decided about the queue's state: a late acknowledgement's restore no longer
+      // applies, and neither does a hold's reason (`save` drops it, a new pause never takes one).
+      if (next.status !== "paused" || current.status !== "paused") delete next.holdReason;
       if ((current.settled as StoredSettled | undefined)?.prior && old.status !== incoming.status)
         next.settled = { ...next.settled!, prior: undefined } as StoredSettled;
       this.assertFits(next);
@@ -615,13 +697,13 @@ export class SessionQueues {
    * Accepts a steer as a queued row at the tail, waiting to steer `runId`. Without a run (its
    * turn is over) it is an ordinary row. A retry of an accepted steer (the row is queued, or was
    * sent or removed) changes nothing. `runOnly`: the row never runs from the queue (a steer no
-   * owner's client sent).
+   * owner's client sent). `agentText`: the owner did not write it, whoever sent it.
    */
   async park(
     id: string,
     runId: string | undefined,
     row: QueuedMessage,
-    options: { runOnly?: boolean } = {},
+    options: { runOnly?: boolean; agentText?: boolean } = {},
   ): Promise<void> {
     return this.db.scope(async () => {
       await this.ready;
@@ -639,6 +721,7 @@ export class SessionQueues {
           ? {}
           : { steerWhenReady: { ...queue.steerWhenReady, [row.id]: runId } }),
         ...(options.runOnly ? { steerRunOnly: [...runOnlyRows(queue), row.id] } : {}),
+        ...(options.agentText ? { agentRows: [...agentRows(queue), row.id] } : {}),
       } as StoredQueue;
       this.assertFits(next);
       await this.save(id, next);
@@ -687,10 +770,21 @@ export class SessionQueues {
         ...queue,
         claim: { id: row.id, clientId: HOST_STEER_CLIENT, token, at: this.now() } as StoredClaim,
       });
-      // A run-only steer comes from no owner's client, also when its row has no author.
-      const ownerText = !row.author && !runOnlyRows(queue).includes(row.id);
-      return { kind: "claimed", row, token, ownerText } as const;
+      return { kind: "claimed", row, token, ownerText: ownerWrote(queue, row) } as const;
     });
+  }
+  /**
+   * Who wrote a queued row, read from what the Host stored and never from the sender. A row that
+   * is not there is nobody's, so nothing in it acts as the owner's.
+   */
+  async rowSource(
+    id: string,
+    rowId: string,
+  ): Promise<{ owner: boolean; author?: QueuedMessage["author"] }> {
+    const queue = await this.get(id);
+    const row = queue.messages.find((entry) => entry.id === rowId);
+    if (!row) return { owner: false };
+    return { owner: ownerWrote(queue, row), ...(row.author ? { author: row.author } : {}) };
   }
   /**
    * What happened to the claimed steer. Delivered removes the row. Otherwise the whole batch of
@@ -785,12 +879,16 @@ export class SessionQueues {
       editingId: rowIds.includes(queue.editingId ?? "") ? undefined : queue.editingId,
     });
   }
-  /** A held row stays for its owner to decide; it is never a run-only row again. */
+  /** A held row stays for the owner to decide; it may run from the queue, but as an agent's text. */
   private async clearRunOnly(id: string, rowId: string): Promise<void> {
     const queue = await this.get(id);
     const next = runOnlyRows(queue).filter((entry) => entry !== rowId);
     if (next.length === runOnlyRows(queue).length) return;
-    await this.save(id, { ...queue, steerRunOnly: next } as StoredQueue);
+    await this.save(id, {
+      ...queue,
+      steerRunOnly: next,
+      agentRows: [...agentRows(queue), rowId],
+    } as StoredQueue);
   }
   private async wasRemoved(id: string, messageId: string): Promise<boolean> {
     return !!(await this.db
@@ -852,15 +950,20 @@ export class SessionQueues {
         )
           throw new QueueLeaseError();
       } else if (!steer && !authority.legacy) throw new QueueLeaseError();
+      // Marking a row never sends it, so the Host's write of another steer does not hold it. That
+      // write also moves the revision, so a mark is fenced by the row's content instead.
+      const joins = steer && authority.joinsTurn === true && !authority.claimToken;
+      const hostWritesOther =
+        joins && queue.claim?.clientId === HOST_STEER_CLIENT && queue.claim.id !== rowId;
       if (
-        queue.revision !== revision ||
+        (!joins && queue.revision !== revision) ||
         (authority.claimToken
           ? !queue.claim ||
             queue.claim.token !== authority.claimToken ||
             queue.claim.id !== rowId ||
             queue.claim.clientId !== clientId ||
             (authority.epoch !== undefined && queue.claim.epoch !== authority.epoch)
-          : !!queue.claim) ||
+          : !!queue.claim && !hostWritesOther) ||
         queue.editingId ||
         (!steer && queue.status !== "active") ||
         !queue.messages.some((row) => row.id === rowId && !row.deliveryUnknown) ||

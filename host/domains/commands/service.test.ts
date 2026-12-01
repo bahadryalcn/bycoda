@@ -43,6 +43,7 @@ function setup() {
       }),
     },
     execution: {
+      isOwnerDevice: vi.fn(async (id) => id === "principal"),
       persistenceReady: vi.fn(() => true),
       validateCommand: vi.fn(() => {
         events.push("validate");
@@ -90,6 +91,9 @@ function setup() {
         events.push("consumed");
       }),
       sameModelTarget: vi.fn(() => true),
+      resumeReports: vi.fn(async () => {}),
+      holdReports: vi.fn(async () => queue.messages.length === 0),
+      rowSource: vi.fn(async () => ({ owner: true })),
       kick: vi.fn(),
       leaseHeld: vi.fn((holder, detail) =>
         Object.assign(new Error(detail), { code: "LEASE_HELD", holder }),
@@ -265,7 +269,7 @@ describe("command domain admission", () => {
     await service.dispatch({ ...send, projectId: "p", title: "unrelated rename" }, auth, {
       legacy: true,
     });
-    expect(ports.execution.command).toHaveBeenCalledWith(send, auth);
+    expect(ports.execution.command).toHaveBeenCalledWith(send, auth, { agentText: false });
     await expect(
       service.dispatch({ ...send, text: 42, title: "unrelated" }, auth, { legacy: true }),
     ).rejects.toThrow();
@@ -490,7 +494,103 @@ describe("command domain admission", () => {
     expect(ports.queue.assertSend).toHaveBeenCalledWith("s", "q", "desktop", 4, true, {
       epoch: undefined,
       legacy: true,
+      joinsTurn: true,
     });
+  });
+  it("lets a queued row's steer pass only the Host's write of another row", async () => {
+    for (const [claim, passes] of [
+      [{ id: "other", clientId: "host:steer", token: "t" }, true],
+      [{ id: "q", clientId: "host:steer", token: "t" }, false],
+      [{ id: "other", clientId: "desktop:b", token: "t" }, false],
+    ] as const) {
+      const { service, ports, queue, command, auth } = queuedSetup();
+      queue.claim = claim;
+      const sent = service.dispatch({ ...command, type: "steer", runId: "r" }, auth);
+      if (passes) await expect(sent).resolves.toBeDefined();
+      else await expect(sent).rejects.toMatchObject({ code: "LEASE_HELD" });
+      expect(ports.execution.command).toHaveBeenCalledTimes(passes ? 1 : 0);
+    }
+  });
+  it("refuses a steer whose row changed after it was checked", async () => {
+    const { service, ports, queue, command, auth } = queuedSetup();
+    vi.mocked(ports.queue.assertSend)
+      .mockResolvedValueOnce(queue)
+      .mockResolvedValueOnce({ messages: [{ ...queue.messages[0], text: "edited" }] });
+    await expect(
+      service.dispatch({ ...command, type: "steer", runId: "r" }, auth),
+    ).rejects.toMatchObject({ code: "QUEUE_ROW_CHANGED", delivery: "not-sent" });
+    expect(ports.execution.command).not.toHaveBeenCalled();
+  });
+  it("holds waiting reports before a rewind, but not again for its retry", async () => {
+    const { service, ports, receipt, auth } = queuedSetup();
+    const rewind = { type: "rewind", sessionId: "s", commandId: "r", blockId: "a" };
+    vi.mocked(ports.queue.holdReports).mockResolvedValue(true);
+    await service.dispatch(rewind, auth);
+    vi.mocked(ports.repository.receiptStatus).mockResolvedValue(receipt);
+    await service.dispatch(rewind, auth);
+    expect(ports.queue.holdReports).toHaveBeenCalledExactlyOnceWith("s");
+    expect(ports.execution.rewind).toHaveBeenCalledTimes(2);
+  });
+  it("lets held reports go on only with a newly accepted message of the owner", async () => {
+    const { service, ports, receipt, auth } = setup();
+    const resume = vi.mocked(ports.queue.resumeReports);
+    let open = false;
+    ports.repository.transaction = async (work) => {
+      open = true;
+      try {
+        return await work();
+      } finally {
+        open = false;
+      }
+    };
+    resume.mockImplementation(async () => {
+      expect(open).toBe(true);
+      expect(ports.execution.command).toHaveBeenCalledOnce();
+    });
+    await service.dispatch(send, auth);
+    expect(resume).toHaveBeenCalledExactlyOnceWith("s");
+    resume.mockClear();
+    for (const principalId of ["crew:run", "management:other", "unknown", undefined])
+      await service.dispatch(send, { ...auth, principalId });
+    vi.mocked(ports.execution.command).mockRejectedValueOnce(new Error("refused"));
+    await expect(service.dispatch(send, auth)).rejects.toThrow("refused");
+    vi.mocked(ports.repository.receiptStatus).mockResolvedValue(receipt);
+    await service.dispatch(send, auth);
+    expect(resume).not.toHaveBeenCalled();
+  });
+  it.each(["send", "steer"])(
+    "keeps an agent's row its author's in a queued %s and records no owner directive",
+    async (type) => {
+      const { service, ports, command, receipt, auth } = queuedSetup();
+      const author = {
+        kind: "delegation" as const,
+        runId: "r",
+        title: "Child",
+        reason: "message" as const,
+      };
+      vi.mocked(ports.queue.rowSource).mockResolvedValue({ owner: false, author });
+      const queuedCommand = { ...command, type, ...(type === "steer" ? { runId: "run" } : {}) };
+      await service.dispatch(queuedCommand, auth);
+      expect(ports.queue.rowSource).toHaveBeenCalledExactlyOnceWith("s", "q");
+      expect(vi.mocked(ports.execution.command).mock.calls[0][2]).toEqual({
+        agentText: true,
+        author,
+      });
+      // The retry finds no row any more. It must not turn the text into the owner's either.
+      vi.mocked(ports.repository.receiptStatus).mockResolvedValue(receipt);
+      await service.dispatch(queuedCommand, auth);
+      expect(vi.mocked(ports.execution.command).mock.calls[1][2]).toEqual({ agentText: true });
+      expect(ports.crews.ownerDirective).not.toHaveBeenCalled();
+    },
+  );
+  it("takes text for the owner's only from a paired device", async () => {
+    const { service, ports, auth } = setup();
+    for (const principalId of ["crew:run", "management:chat", "unknown", "", undefined])
+      await service.dispatch(send, { ...auth, principalId });
+    expect(ports.execution.command).toHaveBeenCalledTimes(5);
+    for (const call of vi.mocked(ports.execution.command).mock.calls)
+      expect(call[2]).toEqual({ agentText: true });
+    expect(ports.crews.ownerDirective).not.toHaveBeenCalled();
   });
   it.each(["content", "attachments", "intent", "model"])(
     "blocks queued %s changes before adoption",

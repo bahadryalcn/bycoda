@@ -562,3 +562,138 @@ it("classifies refusals that only mean the conversation is busy", () => {
   for (const text of ["Draft not found", "The host cannot send this queued message."])
     expect(isTransientDrainError(new Error(text))).toBe(false);
 });
+
+const report = (id: string, extra: object = {}) =>
+  row(id, {
+    author: { kind: "delegation", runId: "r1", title: "Child", reason: "completion" },
+    ...extra,
+  });
+
+// Nobody sees a queue of only subagent results, so nobody can resume it.
+it("sends held subagent results after the next turn that ends well, each one once", async () => {
+  const { world, queues, drainer } = setup(false);
+  await queues.change(
+    "chat",
+    { messages: [] },
+    { messages: [report("n1"), report("n2")], status: "active" },
+  );
+  await drainer.settled("chat", { interrupted: true, reason: "Host restarted." });
+  world.ready = true;
+  // Another failed or cut short turn changes nothing, so a failure never starts a retry.
+  await drainer.settled("chat", { error: "Provider crashed" });
+  await drainer.settled("chat", { interrupted: true });
+  await drainer.kickAll();
+  await settle();
+  expect(world.sent).toEqual([]);
+  expect(await queues.get("chat")).toMatchObject({
+    status: "paused",
+    holdReason: "Host restarted.",
+  });
+
+  await drainer.settled("chat", {});
+  await settle();
+  expect(world.sent).toEqual(["n1"]);
+  expect((await queues.get("chat")) as object).not.toHaveProperty("holdReason");
+  // The turn of the first result fails: the second one waits again instead of being tried.
+  world.ready = true;
+  await drainer.settled("chat", { error: "Provider crashed" });
+  await settle();
+  expect(world.sent).toEqual(["n1"]);
+  expect(await queues.get("chat")).toMatchObject({
+    status: "paused",
+    holdReason: "Provider crashed",
+  });
+  await drainer.settled("chat", {});
+  await settle();
+  expect(world.sent).toEqual(["n1", "n2"]);
+  world.ready = true;
+  await drainer.settled("chat", {});
+  await settle();
+  expect(world.sent).toEqual(["n1", "n2"]);
+  expect((await queues.get("chat")).messages).toEqual([]);
+});
+
+it("tries a refused subagent result once per turn that ends well", async () => {
+  const { world, queues, drainer } = setup();
+  world.refuse = "Draft not found";
+  await queues.change("chat", { messages: [] }, { messages: [report("n1")], status: "active" });
+  await settle();
+  const refused = vi.spyOn(queues, "hold");
+  await drainer.kickAll();
+  await settle();
+  expect(refused).not.toHaveBeenCalled();
+  await drainer.settled("chat", {});
+  await settle();
+  expect(refused).toHaveBeenCalledTimes(1);
+  expect(await queues.get("chat")).toMatchObject({
+    status: "paused",
+    holdReason: "Draft not found",
+  });
+  expect((await queues.get("chat")).messages.map((message) => message.id)).toEqual(["n1"]);
+});
+
+it("keeps a held queue with any other message, a claim, an edit, a doubt or a live lease", async () => {
+  const held = async (
+    messages: object[],
+    prepare?: (queues: SessionQueues) => Promise<unknown>,
+  ) => {
+    const { world, queues, drainer } = setup(false);
+    await queues.change("chat", { messages: [] }, { messages, status: "active" } as never);
+    await prepare?.(queues);
+    await queues.hold("chat", "Provider crashed");
+    world.ready = true;
+    await drainer.settled("chat", {});
+    await settle();
+    expect(world.sent).toEqual([]);
+    expect(await queues.get("chat")).toMatchObject({
+      status: "paused",
+      holdReason: "Provider crashed",
+    });
+  };
+  await held([report("n1"), row("mine")]);
+  await held([report("n1"), row("session_control_1")]);
+  await held([report("n1"), report("n2", { deliveryUnknown: true })]);
+  await held([report("n1")], async (queues) => {
+    const { revision } = await queues.get("chat");
+    await queues.claim("chat", "n1", "desktop:a", revision, true);
+  });
+  await held([report("n1")], async (queues) => {
+    const before = await queues.get("chat");
+    await queues.change("chat", before, { ...before, editingId: "n1" });
+  });
+  await held([report("n1")], (queues) => queues.acquire("chat", "desktop:a"));
+});
+
+it("leaves the owner's pause and Stop alone after a turn that ended well", async () => {
+  // The app's own Stop pauses without a reason, also when the turn ended well before the Stop
+  // reached it.
+  const paused = setup();
+  await paused.queues.change(
+    "chat",
+    { messages: [] },
+    { messages: [report("n1")], status: "paused" },
+  );
+  await paused.drainer.settled("chat", {});
+  await settle();
+  expect(paused.world.sent).toEqual([]);
+  expect((await paused.queues.get("chat")).status).toBe("paused");
+
+  // A Stop during a turn that ran behind a hold of the Host makes the pause the owner's.
+  const stopped = setup(false);
+  await stopped.queues.change(
+    "chat",
+    { messages: [] },
+    { messages: [row("agent_message_1")], status: "active" },
+  );
+  await stopped.queues.hold("chat", "Provider crashed");
+  await stopped.drainer.settled("chat", { cancelled: true });
+  expect(await stopped.queues.get("chat")).toMatchObject({
+    status: "paused",
+    holdReason: "stopped",
+  });
+  stopped.world.ready = true;
+  await stopped.drainer.settled("chat", {});
+  await settle();
+  expect(stopped.world.sent).toEqual([]);
+  expect((await stopped.queues.get("chat")).status).toBe("paused");
+});

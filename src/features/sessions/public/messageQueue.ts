@@ -11,3 +11,4 @@ export {
 } from "../model/messageQueue";
 
 export { createQueuedUndoOrder } from "../model/queuedUndoOrder";
+export { rowsBesideReports } from "../model/subagentReports";
