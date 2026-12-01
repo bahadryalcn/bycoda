@@ -10,6 +10,8 @@ import {
 } from "../../connections/public/connections";
 import { pickFolderOnMachine } from "../../connections/public/machineFolderPick";
 import { parseRemotePath, useRemoteProjectsOn } from "../../connections/public/remoteProjects";
+import { isProjectLockedIn } from "../../group-lock/public/lockState";
+import { useLockSnapshot } from "../../group-lock/public/useGroupLock";
 import { SearchableProjectPicker } from "../../projects/public/SearchableProjectPicker";
 import { isLocalProject, useRecents, type RecentProject } from "../../projects/public/recents";
 
@@ -67,8 +69,12 @@ export function DraftProjectPicker({
   onProjectChange: (path: string) => void;
 }) {
   const t = useT();
-  const recents = useRecents();
-  const remembered = useRemoteProjectsOn(environmentId);
+  // Locked and hidden groups keep their projects out of every list.
+  const lock = useLockSnapshot();
+  const recents = useRecents().filter((project) => !isProjectLockedIn(lock, project.path));
+  const remembered = useRemoteProjectsOn(environmentId).filter(
+    (project) => !isProjectLockedIn(lock, project.key),
+  );
   const [problem, setProblem] = useState<string>();
   const { machines } = useRemoteMachines(!!environmentId);
   const machineId = environmentId

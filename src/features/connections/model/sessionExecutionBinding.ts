@@ -153,6 +153,17 @@ export function saveHostSessionBinding(shell: Session, binding: HostSessionBindi
 }
 
 /**
+ * Drops the owner recorded for an unsent session before it moves to another folder, so its owner
+ * comes from the new folder. An owner the Host acknowledged stays.
+ */
+export function forgetUnsentHostSessionBinding(sessionId: string): void {
+  const recorded = known.get(sessionId);
+  if (!recorded || recorded.created) return;
+  known.delete(sessionId);
+  publish();
+}
+
+/**
  * The binding a Host receipt or snapshot acknowledges. Pure validation: it throws when the Host
  * returned another session or moved its authority generation backwards.
  */

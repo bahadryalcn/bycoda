@@ -9,13 +9,11 @@ import type { setSessions } from "../../../features/sessions/model/sessionsStore
 import {
   newSession,
   newSessionForProject,
-  retargetSessionToProject,
   type Session,
   type WorkspaceMode,
 } from "../../../features/sessions/model/session";
 import { isBlankSession } from "../../../features/projects/model/projectReturn";
 import {
-  looksLikeProject,
   normalizeProjectPath,
   rememberProject,
   sameProjectPath,
@@ -48,6 +46,8 @@ import { projectName } from "../../../shared/lib/paths";
 import type { WorktreeFocus } from "../../../features/source-control/model/worktreeFocus";
 import { hostSessionBinding } from "../../../features/connections/model/sessionExecutionBinding";
 import { remoteExecutionEnvironment } from "../../../features/connections/model/sessionMachineTarget";
+import { isProjectLocked } from "../../../features/group-lock/model/groupLock";
+import { leaveDraftPlace, moveDraft, sessionStarted } from "./draftMove";
 
 export interface WorkspaceDirectoryActionsDeps {
   activeTab: WorkspaceTab | undefined;
@@ -131,20 +131,17 @@ export function useWorkspaceDirectoryActions({
       const normalized = normalizeProjectPath(cwd);
       const current = sessionsRef.current.find((s) => s.id === sessionId);
       const previous = current?.cwd;
-      const owner = current && hostSessionBinding(current);
-      if (owner && previous && sameProjectPath(previous, normalized)) return;
+      // The pickers leave out locked projects; one can lock while its picker is open.
+      if (isProjectLocked(normalized)) return;
+      if (current && previous && sameProjectPath(previous, normalized)) return;
+      const started = !!current && sessionStarted(current);
       // Threads stay bound to their project, and projectless ("~") threads stay in
       // No project. Switching from the composer opens a new tab instead of
-      // retargeting the conversation.
-      if (
-        current &&
-        previous &&
-        !sameProjectPath(previous, normalized) &&
-        (owner || ((looksLikeProject(previous) || previous === "~") && !isBlankSession(current)))
-      ) {
+      // retargeting the conversation. A draft moves until its first send starts.
+      if (current && previous && (started || !isBlankSession(current))) {
         setProjectCwd(normalized);
         remember(normalized);
-        const session = owner
+        const session = started
           ? newSessionForProject(current, normalized)
           : newSession(
               current.harness,
@@ -160,40 +157,21 @@ export function useWorkspaceDirectoryActions({
         setComposerFocused(true);
         return;
       }
-      if (owner) return;
-      if (previous && !sameProjectPath(previous, normalized) && previous !== "~") {
+      if (started) return;
+      if (previous && previous !== "~") {
         void keepSessionChanges(sessionId, previous).catch((error) => {
           console.warn("App operation failed", error);
         });
       }
       setProjectCwd(normalized);
       remember(normalized);
-      setSessions((prev) =>
-        prev.map((s) => {
-          if (s.id !== sessionId) return s;
-          // A blank session moving into a project adopts its provider defaults;
-          // a conversation keeps its own provider.
-          const base = isBlankSession(s) ? retargetSessionToProject(s, normalized) : s;
-          // "No project" on a draft that lives on another machine stays a scratch workspace there.
-          const machine = remoteExecutionEnvironment(s);
-          const remoteScratch = normalized === "~" && machine;
-          return {
-            ...base,
-            ...(remoteScratch
-              ? { remoteExecutionEnvironmentId: machine, providerAccountId: undefined }
-              : {}),
-            cwd: normalized,
-            branch: undefined,
-            worktreeCwd: undefined,
-            worktreeRemoved: undefined,
-            workspaceMode: undefined,
-            worktreeBase: undefined,
-            worktreeBaseRemote: undefined,
-            worktreeRepositories: undefined,
-            worktreeSlug: undefined,
-          };
-        }),
-      );
+      if (current) {
+        // "No project" on a draft that lives on another machine stays a scratch workspace there.
+        const machine = normalized === "~" ? remoteExecutionEnvironment(current) : undefined;
+        const moved = moveDraft(current, normalized, machine);
+        leaveDraftPlace(current, moved);
+        setSessions((prev) => prev.map((s) => (s.id === sessionId ? moved : s)));
+      }
       // The session's project just moved in place; a group only holds tabs that
       // share one project, so drop this tab out if it no longer matches.
       setTabs((prev) => {

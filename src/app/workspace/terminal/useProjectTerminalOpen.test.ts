@@ -5,7 +5,13 @@ import { expect, it, vi } from "vitest";
 import type { ProjectTerminalDock } from "../../../features/projects/model/projectTerminal";
 import { useProjectTerminalOpen, type ProjectTerminalOpenDeps } from "./useProjectTerminalOpen";
 
-vi.mock("../../../features/connections/public/connections", () => ({
+const toasts = vi.hoisted(() => ({ show: vi.fn() }));
+vi.mock("../../../shared/ui/ToastRegion", async (original) => ({
+  ...(await original<typeof import("../../../shared/ui/ToastRegion")>()),
+  toast: toasts,
+}));
+vi.mock("../../../features/connections/public/connections", async (original) => ({
+  ...(await original<typeof import("../../../features/connections/public/connections")>()),
   useRemoteMachines: () => ({
     machines: [
       { id: "other-ssh", environmentId: "other", ssh: {} },
@@ -116,6 +122,66 @@ it("opens remote shells over saved SSH, or on the project's Host without SSH", a
     actions.onSplitProjectTerminal(hosted);
     const hostedSplit = docks[1].pane.activeFileId;
     expect(docks[1].hostShells?.[hostedSplit]).toEqual(docks[1].hostShells?.[hosted]);
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("opens a chat's terminal only in the dock, and never replaces the chat", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  toasts.show.mockClear();
+  const root = createRoot(document.createElement("div"));
+  let docks: ProjectTerminalDock[] = [];
+  let actions!: ReturnType<typeof useProjectTerminalOpen>;
+  const setSessions = vi.fn();
+  const setTabs = vi.fn();
+  const projectCwd = "C:/work/shop";
+  function Consumer() {
+    actions = useProjectTerminalOpen({
+      activeTab: { id: "tab", focusedId: "scratch" },
+      projectCwd,
+      projectCwdRef: { current: projectCwd },
+      terminalCwd: projectCwd,
+      setComposerFocused: () => {},
+      setSessions,
+      setTabs,
+      sessionsRef: {
+        current: [
+          { id: "here", cwd: projectCwd, worktreeCwd: "C:/trees/shop-1", blocks: [] },
+          {
+            id: "scratch",
+            cwd: "~",
+            scratchWorkspace: true,
+            remoteExecutionEnvironmentId: "other",
+            blocks: [],
+          },
+          { id: "remote", cwd: "remote://other/work/shop", blocks: [] },
+        ],
+      },
+      dock: {
+        setProjectTerminals: (
+          update: (previous: ProjectTerminalDock[]) => ProjectTerminalDock[],
+        ) => {
+          docks = update(docks);
+        },
+        setProjectTerminalFocused: () => {},
+        lastDockSideRef: { current: "bottom" },
+        projectTerminalsRef: { current: docks },
+      },
+    } as unknown as ProjectTerminalOpenDeps);
+    return null;
+  }
+  try {
+    await act(async () => root.render(createElement(Consumer)));
+    act(() => actions.onNewTerminalInSession("scratch"));
+    act(() => actions.onNewTerminalInSession("remote"));
+    expect(docks).toEqual([]);
+    expect(toasts.show).toHaveBeenCalledTimes(2);
+    act(() => actions.onNewTerminalInSession("here"));
+    expect(docks[0].pane.files).toEqual([expect.objectContaining({ cwd: "C:/trees/shop-1" })]);
+    expect(setSessions).not.toHaveBeenCalled();
+    expect(setTabs).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();

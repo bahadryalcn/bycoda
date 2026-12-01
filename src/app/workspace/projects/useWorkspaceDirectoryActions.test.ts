@@ -22,7 +22,13 @@ import {
 import { useProjectOpen, type ProjectOpenDeps } from "./useProjectOpen";
 import { loadRecents } from "../../../features/projects/model/recents";
 import { remotePath } from "../../../features/connections/public/remoteProjects";
-import { loadProjectBaseRemote } from "../../../features/projects/model/additionalDirs";
+import {
+  loadProjectBaseRemote,
+  loadSessionAdditionalDirs,
+  saveSessionAdditionalDirs,
+} from "../../../features/projects/model/additionalDirs";
+import { beginActiveSubmit, endActiveSubmit } from "../../../features/sessions/model/activeSubmits";
+import * as groupLock from "../../../features/group-lock/model/groupLock";
 
 const effects = vi.hoisted(() => ({
   forget: vi.fn(),
@@ -68,7 +74,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-function hostSession(created = false) {
+function hostSession(created = true) {
   const source = {
     ...newSession("codex", "G:/alpha"),
     worktreeCwd: "G:/alpha-worktree",
@@ -345,4 +351,55 @@ it("starts a worktree draft from the project's remembered Start from remote choi
   await act(async () => directory.onWorktreeBaseRemoteChange(next.id, false));
   expect(loadProjectBaseRemote("G:/alpha")).toBe(false);
   expect(loadProjectBaseRemote("G:/beta")).toBe(false);
+});
+
+it("moves an unsent Host draft in place and leaves the old project's workspace behind", async () => {
+  configureDestination();
+  const source = { ...hostSession(false), composerSeed: "Keep this draft" };
+  saveSessionAdditionalDirs(source.id, source.cwd, ["G:/shared"]);
+  await mount(source);
+  await act(async () => directory.onCwdChange(source.id, "G:/beta"));
+  expect(deps.sessionsRef.current).toHaveLength(1);
+  const moved = deps.sessionsRef.current[0];
+  expect(moved).toMatchObject({
+    id: source.id,
+    cwd: "G:/beta",
+    composerSeed: "Keep this draft",
+    hostBinding: undefined,
+    worktreeCwd: undefined,
+    branch: undefined,
+    workspaceMode: undefined,
+    worktreeBase: undefined,
+  });
+  expect(moved.providerAccountId).not.toBe("host-profile");
+  expect(hostSessionBinding(moved)).toBeUndefined();
+  expect(loadSessionAdditionalDirs(source.id)).toBeUndefined();
+  expect(deps.appendTab).not.toHaveBeenCalled();
+});
+
+it("opens a new tab instead of moving a draft whose first send is being prepared", async () => {
+  const source = hostSession(false);
+  await mount(source);
+  beginActiveSubmit(source.id, 1);
+  try {
+    await act(async () => directory.onCwdChange(source.id, "G:/beta"));
+  } finally {
+    endActiveSubmit(source.id, 1);
+  }
+  expectHostUntouched(source);
+  expect(deps.appendTab).toHaveBeenCalledOnce();
+});
+
+it("ignores a project that locked while its picker was open", async () => {
+  const locked = vi.spyOn(groupLock, "isProjectLocked").mockReturnValue(true);
+  const source = hostSession(false);
+  try {
+    await mount(source);
+    await act(async () => directory.onCwdChange(source.id, "G:/beta"));
+  } finally {
+    locked.mockRestore();
+  }
+  expectHostUntouched(source);
+  expect(deps.sessionsRef.current).toHaveLength(1);
+  expect(deps.setProjectCwd).not.toHaveBeenCalled();
 });

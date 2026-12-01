@@ -371,6 +371,7 @@ function Fixture() {
   );
   const [quotaResumes, setQuotaResumes] = useState(0);
   const [terminalOpened, setTerminalOpened] = useState(false);
+  const [pickedProject, setPickedProject] = useState("");
   const [sentPastedText, setSentPastedText] = useState<Block[]>([]);
   const [compacted, setCompacted] = useState(0);
   const compactReading = new URLSearchParams(location.search).get("compact-context");
@@ -591,7 +592,16 @@ function Fixture() {
             : undefined
         }
         onFocus={() => {}}
-        onCwdChange={() => {}}
+        recents={
+          showProjectPicker
+            ? [
+                { path: fixtureCwd, openedAt: 2 },
+                { path: "/work/shop", openedAt: 1 },
+              ]
+            : undefined
+        }
+        onCwdChange={setPickedProject}
+        onNewTerminal={showProjectPicker ? () => setTerminalOpened(true) : undefined}
         onSubmit={(text, attachments) => {
           if (pastedTextFixture)
             setSentPastedText([{ id: "pasted-fixture", role: "user", text, attachments }]);
@@ -766,6 +776,9 @@ function Fixture() {
                 onNewTerminal={() => setTerminalOpened(true)}
               />
             )}
+            <output data-testid="picked-project" className="sr-only">
+              {pickedProject}
+            </output>
             <output data-testid="terminal-opened" className="sr-only">
               {String(terminalOpened)}
             </output>
