@@ -15404,5 +15404,6 @@
   "/task does not take attachments. Your draft and attachments were kept.": "/task akzeptiert keine Anhänge. Dein Entwurf und deine Anhänge wurden beibehalten.",
   "Couldn’t create the task.": "Die Aufgabe konnte nicht erstellt werden.",
   "Finish or cancel the open automation proposal first.": "Schließe zuerst den offenen Automatisierungsvorschlag ab oder brich ihn ab.",
-  "Task created: {p0}": "Aufgabe erstellt: {p0}"
+  "Task created: {p0}": "Aufgabe erstellt: {p0}",
+  "Your answer is too long. Remove {p0} characters to send it. Your text is kept.": "Deine Antwort ist zu lang. Entferne {p0} Zeichen, um sie zu senden. Dein Text bleibt erhalten."
 }

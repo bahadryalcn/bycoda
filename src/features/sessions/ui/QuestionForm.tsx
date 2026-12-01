@@ -22,7 +22,8 @@ import {
   MAX_ATTACHMENTS,
 } from "../model/attachments";
 import { questionTransportHeld, runQuestionAttachmentEffect } from "../model/questionAttachments";
-import { useT } from "../../../shared/i18n";
+import { formatNumber, useT } from "../../../shared/i18n";
+import { MAX_QUESTION_REPLY_CHARS, questionReplyChars } from "../../../shared/model/userQuestion";
 import { usePresentationNow } from "./AgentClock";
 import { useLayoutEffect, useId, useRef, useState } from "react";
 import { ChevronLeft, FilePlus } from "../../../shared/ui/icons";
@@ -143,6 +144,7 @@ function QuestionFormContent({
     attachmentsSupported && !!question?.allowCustom && !question.preserveCustomWhitespace;
   const files = draft.attachments?.[question?.id ?? ""] ?? NO_FILES;
   const filesRef = useRef(files);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- async attachment reads check the files of the last committed render.
   useLayoutEffect(() => {
     filesRef.current = files;
   }, [files]);
@@ -181,8 +183,14 @@ function QuestionFormContent({
     setPasteError: setAttachmentError,
   });
   const last = index >= total - 1;
+  // The Host refuses a longer reply, so say so here, keep every typed character and hold Send.
+  const overBy =
+    questionReplyChars(
+      buildQuestionReply(questions, answers, custom, draft.attachments, draft.notes),
+    ) - MAX_QUESTION_REPLY_CHARS;
   const ready = question
-    ? !Object.values(draft.attachments ?? {})
+    ? overBy <= 0 &&
+      !Object.values(draft.attachments ?? {})
         .flat()
         .some((file) => file.missing) &&
       (questionIsComplete(question, answers, custom) || (canAttach && files.length > 0))
@@ -237,6 +245,7 @@ function QuestionFormContent({
   const send = (reply: UserQuestionReply, action: QuestionDraft["pendingAction"] = "answer") => {
     const all = Object.values(draftRef.current.attachments ?? {}).flat();
     if (held || (reply.kind === "answered" && all.some((file) => file.missing))) return;
+    if (questionReplyChars(reply) > MAX_QUESTION_REPLY_CHARS) return;
     runQuestionAttachmentEffect(
       all,
       reply.kind === "answered" ? "retain" : "release",
@@ -491,6 +500,13 @@ function QuestionFormContent({
             <LiveText text={t("Preparing session checkpoint. Your draft is kept.")} />
           ) : null}
           {capacityMessage ? <InlineError>{capacityMessage}</InlineError> : null}
+          {overBy > 0 ? (
+            <InlineError>
+              {t("Your answer is too long. Remove {p0} characters to send it. Your text is kept.", {
+                p0: formatNumber(overBy),
+              })}
+            </InlineError>
+          ) : null}
           {status ? (
             <Text
               as="div"

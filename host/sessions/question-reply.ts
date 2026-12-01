@@ -1,4 +1,10 @@
-import type { UserQuestion, UserQuestionReply } from "../../src/shared/model/userQuestion";
+import {
+  MAX_QUESTION_REPLY_CHARS,
+  questionReplyChars,
+  type UserQuestion,
+  type UserQuestionReply,
+} from "../../src/shared/model/userQuestion";
+import { formatNumber } from "../../src/shared/i18n/core";
 import type { HostStore } from "../store";
 import { parseRemoteAttachments, resolveQuestionAttachments } from "../attachments/attachments";
 
@@ -29,8 +35,11 @@ export async function resolveAuthorizedQuestionAttachments(
   return resolved;
 }
 
-/** Claude uses the full question text as its id, so an id may be as long as an answer. */
+/** Claude uses the full question text as its id, so an id or key may be this long. */
 const MAX_QUESTION_TEXT = 10_000;
+
+/** What the card tells the owner before sending; the Host refuses the same reply with it. */
+export const QUESTION_REPLY_TOO_LONG = `The answer is too long. Keep it under ${formatNumber(MAX_QUESTION_REPLY_CHARS)} characters.`;
 
 /** Validate untrusted question answer payload before dispatch to a provider. */
 export function parseQuestionReply(value: unknown): UserQuestionReply {
@@ -57,6 +66,7 @@ export function parseQuestionReply(value: unknown): UserQuestionReply {
     )
   )
     throw new Error("Invalid question answers");
+  // The length of a typed answer is bounded by the reply's total (`MAX_QUESTION_REPLY_CHARS`).
   const parseTextRecord = (record: unknown, error: string, boundedKeys = false) => {
     if (record == null) return undefined;
     if (
@@ -65,9 +75,7 @@ export function parseQuestionReply(value: unknown): UserQuestionReply {
       (boundedKeys && Object.entries(record).length > 50) ||
       Object.entries(record).some(
         ([key, item]) =>
-          (boundedKeys && key.length > MAX_QUESTION_TEXT) ||
-          typeof item !== "string" ||
-          item.length > MAX_QUESTION_TEXT,
+          (boundedKeys && key.length > MAX_QUESTION_TEXT) || typeof item !== "string",
       )
     )
       throw new Error(error);
@@ -96,11 +104,14 @@ export function parseQuestionReply(value: unknown): UserQuestionReply {
       files.map(([key, value]) => [key, parseRemoteAttachments(value)]),
     );
   }
-  return {
+  const parsed: UserQuestionReply = {
     kind: "answered",
     answers: Object.fromEntries(entries) as Record<string, string[]>,
     ...(custom ? { custom } : {}),
     ...(notes ? { notes } : {}),
     ...(attachments ? { attachments } : {}),
   };
+  if (questionReplyChars(parsed) > MAX_QUESTION_REPLY_CHARS)
+    throw new Error(QUESTION_REPLY_TOO_LONG);
+  return parsed;
 }

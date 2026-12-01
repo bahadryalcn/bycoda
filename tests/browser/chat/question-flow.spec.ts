@@ -778,6 +778,27 @@ for (const theme of ["light", "dark"] as const) {
   }
 }
 
+test("a long typed answer sends, and one over the limit is flagged while its text stays", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 950 });
+  await page.goto("/tests/browser/chat/question-flow.html?theme=light");
+  const form = page.locator("[data-question-form]");
+  const answer = form.getByRole("textbox", { name: "Type your answer" });
+  const send = form.getByRole("button", { name: "Send answer", exact: true });
+  await answer.fill("line of a pasted log\n".repeat(3_000));
+  await expect(send).toBeEnabled();
+  const over = "x".repeat(100_000);
+  await answer.fill(over);
+  await expect(form.getByRole("alert")).toContainText("Your answer is too long");
+  await expect(send).toBeDisabled();
+  await expect(answer).toHaveValue(over);
+  await page.screenshot({
+    path: `${captureRoot}/${test.info().project.name}-question-answer-too-long-light-800.png`,
+    fullPage: true,
+  });
+});
+
 test("question note actual field geometry", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 950 });
   await page.goto("/tests/browser/chat/question-flow.html?theme=light&variant=choices");
