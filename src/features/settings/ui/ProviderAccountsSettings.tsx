@@ -266,7 +266,7 @@ export function ProviderAccountsSettings({
     try {
       await (account.id === DEFAULT_PROVIDER_ACCOUNT_ID
         ? loginHarness(account.provider)
-        : loginHarness(account.provider, account.id));
+        : loginHarness(account.provider, account.id, undefined, { createProfile: true }));
       try {
         if (!isTerminalProviderAccount(account.id)) await assertUniqueProviderAccount(account);
       } catch (caught) {

@@ -15405,5 +15405,6 @@
   "Couldn’t create the task.": "タスクを作成できませんでした。",
   "Finish or cancel the open automation proposal first.": "先に、開いている自動化の提案を完了するかキャンセルしてください。",
   "Task created: {p0}": "タスクを作成しました: {p0}",
-  "Your answer is too long. Remove {p0} characters to send it. Your text is kept.": "回答が長すぎます。送信するには {p0} 文字減らしてください。入力した内容は保持されています。"
+  "Your answer is too long. Remove {p0} characters to send it. Your text is kept.": "回答が長すぎます。送信するには {p0} 文字減らしてください。入力した内容は保持されています。",
+  "Could not create the account folder on the host computer.": "ホストコンピューターにアカウントのフォルダーを作成できませんでした。"
 }

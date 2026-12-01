@@ -192,9 +192,7 @@ export function ProviderAccountEditor({
           </div>
         </>
       ) : null}
-      {submitError ? (
-        <InlineError details={submitError}>{t("Could not save this account.")}</InlineError>
-      ) : null}
+      {submitError ? <InlineError details={submitError} /> : null}
       <ModalFooter>{actions}</ModalFooter>
     </form>
   );

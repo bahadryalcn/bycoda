@@ -15405,5 +15405,6 @@
   "Couldn’t create the task.": "Görev oluşturulamadı.",
   "Finish or cancel the open automation proposal first.": "Önce açık otomasyon önerisini tamamlayın veya iptal edin.",
   "Task created: {p0}": "Görev oluşturuldu: {p0}",
-  "Your answer is too long. Remove {p0} characters to send it. Your text is kept.": "Yanıtın çok uzun. Göndermek için {p0} karakter sil. Metnin korunuyor."
+  "Your answer is too long. Remove {p0} characters to send it. Your text is kept.": "Yanıtın çok uzun. Göndermek için {p0} karakter sil. Metnin korunuyor.",
+  "Could not create the account folder on the host computer.": "Hesap klasörü Host bilgisayarında oluşturulamadı."
 }

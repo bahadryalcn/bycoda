@@ -61,6 +61,11 @@ export const ProviderOperationSchema = z.discriminatedUnion("name", [
     name: z.literal("auth.login"),
     harness: z.enum(PROVIDER_LOGIN_HARNESSES),
     accountId: AccountIdSchema.optional(),
+    /**
+     * Set only when the owner adds or signs in to an account in the accounts UI: the Host may
+     * create this account's profile folder. A conversation's sign-in never sets it.
+     */
+    createProfile: z.literal(true).optional(),
   }),
   /** One provider's model probe; the result is what the probe published. */
   z.strictObject({

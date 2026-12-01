@@ -1,8 +1,18 @@
-import { lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  createProviderAccountProfile,
   providerAccountDir,
   providerAccountEnvironment,
   hostProviderAccounts,
@@ -94,6 +104,71 @@ describe("providerAccountEnvironment", () => {
     await expect(
       providerAccountEnvironment({ provider: "claude", id: "../escape" }, {}, []),
     ).rejects.toThrow("Invalid provider account id");
+  });
+});
+
+describe("createProviderAccountProfile", () => {
+  it.each(["claude", "codex", "grok"])(
+    "creates a new %s profile for sign-in and undoes only what it created",
+    async (provider) => {
+      const root = temp();
+      const account = { provider, id: "account-new" };
+      await expect(providerAccountEnvironment(account, {}, [root])).rejects.toThrow(
+        "account is not available on the host computer",
+      );
+      // The refusal itself must not create the folder.
+      expect(readdirSync(root)).toEqual([]);
+
+      const undo = await createProviderAccountProfile(provider, account.id, [root]);
+      const dir = join(root, "provider-accounts", provider, account.id);
+      expect(await providerAccountDir(provider, account.id, [root])).toContain(account.id);
+      expect(await createProviderAccountProfile(provider, account.id, [root])).toBeNull();
+      await undo!();
+      expect(existsSync(dir)).toBe(false);
+      expect(await createProviderAccountProfile(provider, account.id, [root])).not.toBeNull();
+    },
+  );
+
+  it("creates nothing for default, linked, invalid or unsupported accounts", async () => {
+    const root = temp();
+    expect(await createProviderAccountProfile("claude", "default", [root])).toBeNull();
+    expect(await createProviderAccountProfile("claude", "terminal-shop", [root])).toBeNull();
+    for (const id of ["../escape", "a/b", "a\\b", "..", "", "x".repeat(81)])
+      await expect(createProviderAccountProfile("claude", id, [root]), id).rejects.toThrow(
+        "Invalid provider account ID",
+      );
+    await expect(createProviderAccountProfile("cursor", "account-1", [root])).rejects.toThrow(
+      "Invalid provider account ID",
+    );
+    await expect(createProviderAccountProfile("claude", "account-1", [])).rejects.toThrow(
+      "data folder was not found",
+    );
+    expect(readdirSync(root)).toEqual([]);
+  });
+
+  it("refuses a linked accounts folder and never names a path in its error", async () => {
+    const link = process.platform === "win32" ? "junction" : "dir";
+    for (const level of ["accounts", "provider"]) {
+      const root = temp();
+      const outside = temp();
+      const accounts = join(root, "provider-accounts");
+      if (level === "accounts") symlinkSync(outside, accounts, link);
+      else {
+        mkdirSync(accounts);
+        symlinkSync(outside, join(accounts, "claude"), link);
+      }
+      await expect(createProviderAccountProfile("claude", "account-1", [root])).rejects.toThrow(
+        "not a regular folder",
+      );
+      expect(readdirSync(outside)).toEqual([]);
+    }
+    const root = temp();
+    const provider = join(root, "provider-accounts", "claude");
+    mkdirSync(provider, { recursive: true });
+    writeFileSync(join(provider, "account-1"), "not a folder");
+    await expect(createProviderAccountProfile("claude", "account-1", [root])).rejects.toThrow(
+      /^EEXIST$/,
+    );
   });
 });
 

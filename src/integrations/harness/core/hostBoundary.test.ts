@@ -133,6 +133,27 @@ describe("provider work from the window", () => {
     host.script = () => ({
       error: {
         name: "HarnessLoginError",
+        message: "Could not create the account folder on the host computer.",
+        code: "profileFailed",
+        harness: "claude",
+      },
+    });
+    const profile = await loginHarness("claude", "account-new", undefined, {
+      createProfile: true,
+    }).catch((reason: unknown) => reason);
+    expect(host.started).toEqual([
+      {
+        name: "auth.login",
+        harness: "claude",
+        accountId: "account-new",
+        createProfile: true,
+      },
+    ]);
+    expect((profile as HarnessLoginError).code).toBe("profileFailed");
+
+    host.script = () => ({
+      error: {
+        name: "HarnessLoginError",
         message: "Codex sign-in exited with code 2.",
         code: "exited",
         harness: "codex",

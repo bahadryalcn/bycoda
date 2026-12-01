@@ -64,6 +64,14 @@ const LOGIN_RESOLVERS: Partial<Record<HarnessId, () => Promise<{ path: string }>
 
 const inflight = new Map<string, Promise<void>>();
 
+export type HarnessLoginOptions = {
+  /**
+   * Lets the Host create the account's profile folder before its sign-in run. Only for the
+   * accounts UI: a conversation whose account is missing must stay refused.
+   */
+  createProfile?: boolean;
+};
+
 /**
  * Launch the provider's own login flow. The child owns browser opening and
  * credential storage; Bycoda supervises its exit status and surfaces only the sign-in link and
@@ -74,13 +82,14 @@ export function loginHarness(
   harness: HarnessId,
   accountId?: string,
   signal?: AbortSignal,
+  options: HarnessLoginOptions = {},
 ): Promise<void> {
   signal?.throwIfAborted();
   const key = `${harness}:${accountId ?? "default"}`;
   const current = inflight.get(key);
   if (current) return current;
 
-  const run = runHarnessLogin(harness, accountId, signal).finally(() => {
+  const run = runHarnessLogin(harness, accountId, signal, options).finally(() => {
     if (inflight.get(key) === run) inflight.delete(key);
   });
   inflight.set(key, run);
@@ -91,6 +100,7 @@ async function runHarnessLogin(
   harness: HarnessId,
   accountId?: string,
   signal?: AbortSignal,
+  options: HarnessLoginOptions = {},
 ): Promise<void> {
   const args = harnessLoginArgs(harness);
   const resolve = LOGIN_RESOLVERS[harness];
@@ -102,7 +112,7 @@ async function runHarnessLogin(
     );
   }
 
-  if (providersRunOnHost()) return loginOnHost(harness, accountId, signal);
+  if (providersRunOnHost()) return loginOnHost(harness, accountId, signal, options);
 
   const childId = loginChildId(harness, accountId);
   const previous = child.captureChildProcess(childId);
@@ -233,6 +243,7 @@ async function loginOnHost(
   harness: HarnessId,
   accountId?: string,
   signal?: AbortSignal,
+  options: HarnessLoginOptions = {},
 ): Promise<void> {
   const instructionsKey = signInInstructionsKey(harness, accountId);
   clearSignInInstructions(instructionsKey);
@@ -242,6 +253,7 @@ async function loginOnHost(
         name: "auth.login",
         harness: harness as (typeof PROVIDER_LOGIN_HARNESSES)[number],
         ...(accountId ? { accountId } : {}),
+        ...(accountId && options.createProfile ? { createProfile: true as const } : {}),
       },
       {
         signal,

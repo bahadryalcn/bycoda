@@ -72,8 +72,7 @@ export async function registerProviderAccount(
 
 async function register(account: ProviderAccount, signal?: AbortSignal): Promise<void> {
   try {
-    if (signal) await loginHarness(account.provider, account.id, signal);
-    else await loginHarness(account.provider, account.id);
+    await loginHarness(account.provider, account.id, signal, { createProfile: true });
     signal?.throwIfAborted();
     await assertUniqueProviderAccount(account);
     signal?.throwIfAborted();

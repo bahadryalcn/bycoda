@@ -15405,5 +15405,6 @@
   "Couldn’t create the task.": "Impossible de créer la tâche.",
   "Finish or cancel the open automation proposal first.": "Terminez ou annulez d’abord la proposition d’automatisation ouverte.",
   "Task created: {p0}": "Tâche créée : {p0}",
-  "Your answer is too long. Remove {p0} characters to send it. Your text is kept.": "Votre réponse est trop longue. Retirez {p0} caractères pour l’envoyer. Votre texte est conservé."
+  "Your answer is too long. Remove {p0} characters to send it. Your text is kept.": "Votre réponse est trop longue. Retirez {p0} caractères pour l’envoyer. Votre texte est conservé.",
+  "Could not create the account folder on the host computer.": "Impossible de créer le dossier du compte sur l’ordinateur hôte."
 }

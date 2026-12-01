@@ -94,6 +94,8 @@ function loginSummary(
       return t("{p0} sign-in timed out. Please try again.", { p0: provider });
     case "spawnFailed":
       return t("Could not start {p0} sign-in.", { p0: provider });
+    case "profileFailed":
+      return t("Could not create the account folder on the host computer.");
     case "exited":
       return t("{p0} sign-in did not finish.", { p0: provider });
   }
