@@ -8,6 +8,7 @@ import { parseHostEpic } from "./routing-input";
 import { lastTurnReply } from "../sessions/turn-reply";
 import { flatMapAsync, mapAsync, someAsync } from "../async-collections";
 import { deferredAssistantTurn } from "../assistant/core/assistant-turn-policy";
+import { AsyncResource } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { epicStateFromTasks } from "../../src/shared/model/workProjection";
@@ -67,6 +68,13 @@ export class HostEpics {
   private readonly waitForRun?: HostEngine["waitForRun"];
   private readonly assistantPlanning = new Set<string>();
   private readonly retiredAssistantEpics = new Set<string>();
+  /** Runs the scheduler outside the request that asked for it: work that starts later must not
+   * take that request's admission or author. */
+  private readonly wake = AsyncResource.bind(() => {
+    this.store.db.outsideScope(() => {
+      void this.tasks.tick().catch((error) => console.error("Epic scheduling failed:", error));
+    });
+  });
   constructor(
     private readonly store: HostStore,
     engine: SessionRunEngine & Partial<Pick<HostEngine, "waitForRun">>,
@@ -211,24 +219,33 @@ export class HostEpics {
   /** Adds an epic and starts its planner. */
   async create(raw: unknown): Promise<HostEpic> {
     await this.ready;
+    const epic = await this.newEpic(raw);
+    const writeFirst = (raw as { expectedAbsent?: unknown }).expectedAbsent === true;
+    if (!writeFirst && !epic.id.startsWith("assistant-")) return this.plan(epic);
+    const admitted = await this.store.transaction(async () => {
+      if (await this.find(epic.id)) throw new Error("This epic already exists.");
+      return this.write(epic);
+    });
+    return this.plan(admitted, admitted);
+  }
+  /**
+   * Adds an epic and starts nothing. It may join the caller's transaction. After the commit the
+   * scheduler starts the planner, and it does the same for an epic a stopped Host left here.
+   */
+  async admit(raw: unknown): Promise<HostEpic> {
+    await this.ready;
+    return this.store.transaction(async () => {
+      const epic = await this.write(await this.newEpic(raw));
+      this.store.afterCommit(this.wake);
+      return epic;
+    });
+  }
+  private async newEpic(raw: unknown): Promise<HostEpic> {
     const input = parseHostEpic(raw);
     if (await this.find(input.id)) throw new Error("This epic already exists.");
     for (const projectId of input.projectIds) await this.store.project(projectId);
     const now = this.now();
-    const epic: HostEpic = {
-      ...input,
-      status: "planning",
-      taskIds: [],
-      createdAt: now,
-      updatedAt: now,
-    };
-    const writeFirst = (raw as { expectedAbsent?: unknown }).expectedAbsent === true;
-    if (!writeFirst && !input.id.startsWith("assistant-")) return this.plan(epic);
-    const admitted = await this.store.transaction(async () => {
-      if (await this.find(input.id)) throw new Error("This epic already exists.");
-      return this.write(epic);
-    });
-    return this.plan(admitted, admitted);
+    return { ...input, status: "planning", taskIds: [], createdAt: now, updatedAt: now };
   }
   /** Updates operational settings and existing tasks atomically. */
   async update(id: string, raw: unknown, expectedUpdatedAt: unknown): Promise<HostEpic> {
@@ -649,13 +666,12 @@ export class HostEpics {
       // Nested scope reuse does not repeat FIFO admission. Recheck after any
       // awaited reconciliation/preparation before this concrete write as well.
       await this.store.db.checkAuthorization();
-      if (
-        reviewed &&
-        !isDeepStrictEqual(await this.find(epic.id), JSON.parse(JSON.stringify(reviewed)))
-      )
+      const current = await this.find(epic.id);
+      if (reviewed && !isDeepStrictEqual(current, JSON.parse(JSON.stringify(reviewed))))
         throw new Error("Epic changed after planning admission. Read it again.");
+      // A cancel can land while the scheduler works from an older copy. The cancel always wins.
+      if (current?.status === "cancelled" && epic.status !== "cancelled") return current;
       if (epic.id.startsWith("assistant-")) {
-        const current = await this.find(epic.id);
         if (
           (!current && this.retiredAssistantEpics.has(epic.id)) ||
           (current?.awaitingOwnerRestart && !epic.awaitingOwnerRestart)
@@ -671,6 +687,21 @@ export class HostEpics {
         .run(epic.id, JSON.stringify(epic));
       return epic;
     });
+  }
+  /** Checked before each automatic launch: no run starts for a cancelled epic. */
+  private async mayLaunch(id: string): Promise<boolean> {
+    return (
+      (await this.find(id))?.status !== "cancelled" && (await this.tasks.epicExecutionAllowed(id))
+    );
+  }
+  /** A cancel that landed during a launch did not know this run. Returns whether it stopped it. */
+  private async stopIfCancelled(
+    saved: HostEpic,
+    run: { sessionId?: string; runId?: string },
+  ): Promise<boolean> {
+    if (saved.status !== "cancelled") return false;
+    if (run.sessionId && run.runId) await cancelSessionRun(this.engine, run);
+    return true;
   }
   /** A zero-provider proof does not authorize replacing a later owner decision. */
   private async resetDeferredTurn(epic: HostEpic, next: HostEpic): Promise<void> {
@@ -732,6 +763,7 @@ export class HostEpics {
         }, "critical");
       }
       admitted ??= await this.find(epic.id);
+      if (admitted?.status === "cancelled") return admitted;
       const now = this.now();
       const budget = await this.tasks.budgets.evaluate({ epicId: epic.id }, epic.budget, {
         starting: true,
@@ -983,19 +1015,21 @@ export class HostEpics {
             "Return a corrected, self-contained plan in the required fenced json shape, using only the project's allowed paths and valid acyclic dependencies. Preserve the original objective and constraints. If the host interrupted the turn, continue the unfinished plan from the existing evidence.",
           ].join("\n\n"),
         },
-        () => this.tasks.epicExecutionAllowed(epic.id),
+        () => this.mayLaunch(epic.id),
       );
       if (resumedLaunch.deferred) return;
       if (resumedLaunch.error) throw new Error(resumedLaunch.error);
-      await this.write({
+      const { runId } = await this.store.session(sessionId);
+      const saved = await this.write({
         ...epic,
         status: "planning",
         planError: undefined,
-        plannerRunId: (await this.store.session(sessionId)).runId,
+        plannerRunId: runId,
         plannerStartedAt: now,
         plannerRecoveryPending: undefined,
         updatedAt: now,
       });
+      if (await this.stopIfCancelled(saved, { sessionId, runId })) return;
       const resumed = await this.store.session(sessionId);
       if (resumed.runId)
         await this.tasks.budgets.register({
@@ -1524,7 +1558,7 @@ export class HostEpics {
           author: { kind: "task", id: epic.id, name: epic.title, reason: "final review" },
           prompt: finalReviewPrompt(epic, tasks, projects),
         },
-        () => this.tasks.epicExecutionAllowed(epic.id),
+        () => this.mayLaunch(epic.id),
       );
       if (started.deferred) return;
       const executionWorkspace = started.sessionId
@@ -1563,7 +1597,7 @@ export class HostEpics {
           `Could not start final review: ${started.error}`,
           now,
         );
-      else await this.write(reviewing);
+      else await this.stopIfCancelled(await this.write(reviewing), started);
     } catch (error) {
       await this.blockFinalReview(epic, errorMessage(error), now);
     }
@@ -1732,20 +1766,22 @@ export class HostEpics {
             "End with VERDICT: PASS only if both conditions are verified, otherwise VERDICT: FAIL - <concrete missing proof and next action>.",
           ].join("\n\n"),
         },
-        () => this.tasks.epicExecutionAllowed(epic.id),
+        () => this.mayLaunch(epic.id),
       );
       if (resumedLaunch.deferred) return;
       if (resumedLaunch.error) throw new Error(resumedLaunch.error);
-      await this.write({
+      const { runId } = await this.store.session(final.sessionId!);
+      const saved = await this.write({
         ...epic,
         finalAcceptance: {
           ...final,
-          runId: (await this.store.session(final.sessionId!)).runId,
+          runId,
           startedAt: now,
           recoveryPending: undefined,
         },
         updatedAt: now,
       });
+      if (await this.stopIfCancelled(saved, { sessionId: final.sessionId, runId })) return;
       const resumed = await this.store.session(final.sessionId!);
       if (resumed.runId)
         await this.tasks.budgets.register({

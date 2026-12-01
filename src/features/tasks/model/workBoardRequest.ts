@@ -10,6 +10,8 @@ export type WorkBoardTarget = {
   source?: WorkSourceFilter;
   /** A crew definition id: the work that crew runs. */
   crewId?: string;
+  /** One epic. The board clears its other filters, so the epic is in view. */
+  epic?: { machineId: string; epicId: string };
 };
 export type WorkBoardRequest = WorkBoardTarget & { nonce: number };
 

@@ -32,22 +32,19 @@ boundary; other app CLI operations retain their `/operator` requirement.
 
 ## Operator
 
-Operator is the owner's standing approval in one conversation. It is on when a message that
-the owner sent with `/operator` is in the conversation. The Host records this on the message
-itself. Text from an agent, an automation or a notice never turns it on, even with the same
-words. A rewind or clear that removes the message turns it off.
+Operator is not available yet: no message turns it on, so every action asks as before. The
+approval rules it will use are in `host/operator/operator-access.ts`:
 
-While it is on, the Host answers the approval (`approvedBy: "sessionOperator"`) only for:
+- The owner's approval belongs to one run and is kept only in the Host's memory. Saved messages,
+  branches, imports, handoffs, copies and restarts never carry it.
+- It covers only session folder changes in `projects.organization.patch`, and `sessions.message`
+  to a conversation in the same project, at the exact `expectedRevision`, whose access is not
+  higher than the caller's. The result then has `approvedBy: "sessionOperator"`.
+- The Host saves the target's access as a limit before it queues such a message.
+- It covers nothing in, and no message to, a conversation that other work owns
+  (`host/sessions/session-owner.ts`).
 
-- `sessions.message` to a conversation in the same project, at the exact `expectedRevision`,
-  whose access mode is not higher than the caller's
-- `sessions.draft`
-- `workspaces.prepare`
-- session folder changes in `projects.organization.patch`
-
-Every other action asks as before, including computer use, publishing, merging and account
-changes. Nothing is covered in a plan turn, or in a managed, worker or Inbox conversation. Each
-operation still runs its own checks.
+Each operation still runs its own checks.
 
 ## Conversation Tools presentation
 

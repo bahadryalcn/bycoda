@@ -170,30 +170,35 @@ export function createGitRuntime(
   });
   const epicsService = createHostEpicsService({ epics: dependencies.epics });
   // One creation call routed to the existing owners; each keeps its own checks and receipts.
-  const compose: ComposeWork = (draft) =>
-    composeWork(
-      {
-        store: dependencies.engine.store,
-        tasks: dependencies.tasks,
-        epics: {
-          create: (raw) => dependencies.epics.create(raw),
-          exists: async (id) => Boolean(await dependencies.epics.read(id)),
+  const composeWith =
+    (createEpic: (raw: unknown) => Promise<{ id: string }>): ComposeWork =>
+    (draft) =>
+      composeWork(
+        {
+          store: dependencies.engine.store,
+          tasks: dependencies.tasks,
+          epics: {
+            create: createEpic,
+            exists: async (id) => Boolean(await dependencies.epics.read(id)),
+          },
+          automations: {
+            save: (raw) => dependencies.automations.save(raw),
+            exists: async (id) =>
+              (await dependencies.automations.list()).some((automation) => automation.id === id),
+          },
         },
-        automations: {
-          save: (raw) => dependencies.automations.save(raw),
-          exists: async (id) =>
-            (await dependencies.automations.list()).some((automation) => automation.id === id),
-        },
-      },
-      draft,
-    );
+        draft,
+      );
+  const compose = composeWith((raw) => dependencies.epics.create(raw));
   const workService = createHostWorkService({
     withAuthorization: (authorized, work) =>
       dependencies.engine.store.db.withAuthorization(authorized, work),
     compose,
   });
-  // `createTasksRuntime` has waited for the tasks, so the owner's `/task` never waits for them.
-  dependencies.engine.composeWork = compose;
+  // `createTasksRuntime` has waited for the tasks and epics, so the owner's message never waits
+  // for them. The engine holds the writer here, so an epic is only written: its planner starts
+  // after the commit.
+  dependencies.engine.composeWork = composeWith((raw) => dependencies.epics.admit(raw));
   const devServersService = createDevServersService({
     project: (id) => dependencies.engine.store.project(id),
     projects: () => dependencies.engine.store.projects(),

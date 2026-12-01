@@ -85,6 +85,61 @@ it("refuses to delete or archive a crew-managed session with the crew message", 
   ).rejects.toMatchObject({ code: "crew_managed_session" });
 });
 
+it("refuses to delete a chat with an open Orchestrator epic before anything stops", async () => {
+  const store = {
+    db: {
+      prepare: (sql: string) => ({
+        get: async () => (sql.includes("FROM goals") ? { found: 1 } : undefined),
+      }),
+    },
+  };
+  const withRetiredProviderWriterForDeletion = vi.fn();
+  await expect(
+    handleSessionsRpc(
+      { engine: { store, withRetiredProviderWriterForDeletion } } as never,
+      {
+        input: { method: "sessions.delete" },
+        params: { sessionId: "chat", projectId: "p1" },
+      } as never,
+    ),
+  ).rejects.toThrow("This chat has an open epic.");
+  expect(withRetiredProviderWriterForDeletion).not.toHaveBeenCalled();
+});
+
+it("refuses a new Git rewind with an open Orchestrator epic, but lets a started one finish", async () => {
+  const apply = vi.fn(async () => "finished");
+  const plan = vi.fn();
+  const run = (method: string, existing: unknown) => {
+    const request = {
+      input: { method },
+      params: { workspaceId: "w", sessionId: "chat", idempotencyKey: "key" },
+      result: undefined as unknown,
+    };
+    const dependencies = {
+      workspaceForOwnerRpc: async () => ({ id: "w", owner: { kind: "session", id: "chat" } }),
+      inHost: async () => true,
+      managed: {
+        exactGitRewind: { enabled: async () => true },
+        rewind: { plan, apply, undo: vi.fn() },
+      },
+      managedWorkspaces: { findOperation: async () => existing },
+      engine: {
+        store: {
+          assertAuthority: async () => undefined,
+          db: { prepare: () => ({ get: async () => ({ found: 1 }) }) },
+        },
+      },
+    };
+    return handleSessionsRpc(dependencies as never, request as never).then(() => request.result);
+  };
+  await expect(run("sessions.rewind.plan", null)).rejects.toThrow("open epic");
+  await expect(run("sessions.rewind.apply", null)).rejects.toThrow("open epic");
+  expect(plan).not.toHaveBeenCalled();
+  expect(apply).not.toHaveBeenCalled();
+  const started = { kind: "rewind", phase: "prepared" };
+  await expect(run("sessions.rewind.apply", started)).resolves.toBe("finished");
+});
+
 it("bounds optional push ownership lookup while answering the desktop heartbeat", async () => {
   const hostPush = gate();
   const bounded = vi.fn((work: () => Promise<unknown>, fallback: unknown) => {

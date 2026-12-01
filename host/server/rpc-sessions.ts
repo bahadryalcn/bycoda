@@ -21,6 +21,7 @@ import type { WorkspaceRpcRequest } from "../workspaces/workspace-rpc-contracts"
 import type { ServerBindings } from "./bindings";
 import type { OwnerRpcRequest } from "./owner-rpc-context";
 import { assertNotCrewManaged } from "../crews/crew-managed-session";
+import { assertNoOpenOwnerEpic } from "../orchestration/owner-epic";
 import { recordRemoteActivity } from "./remote-activity-record";
 import { clientMessageCommand } from "../sessions/client-message-id";
 import { clientMessageQueue } from "../sessions/client-message-queue";
@@ -224,6 +225,9 @@ export async function handleSessionsRpc(
         throw new Error(
           "Git rewind requires a host-executed session; native protocol is unavailable",
         );
+      // A new epic adds a row, and the rewind refuses a conversation that changed after its plan.
+      // A rewind that already started must be able to finish.
+      if (!existing) await assertNoOpenOwnerEpic(dependencies.engine.store, value.owner.id);
       request.result =
         action === "plan"
           ? await dependencies.managed.rewind.plan(
@@ -354,6 +358,8 @@ export async function handleSessionsRpc(
     case "sessions.delete": {
       const sessionId = String(request.params.sessionId ?? "");
       await assertNotCrewManaged(dependencies.engine.store, sessionId);
+      // Before anything stops. `admittedDelete` checks again.
+      await assertNoOpenOwnerEpic(dependencies.engine.store, sessionId);
       const requestedGeneration =
         request.params.authorityGeneration === undefined
           ? undefined
@@ -418,6 +424,7 @@ export async function handleSessionsRpc(
         admittedWorkspaceId = current.session.workspaceId;
         deletionIdentityCaptured = true;
         if (managedSession) await dependencies.managed.assertWritable(managedSession.id);
+        await assertNoOpenOwnerEpic(dependencies.engine.store, sessionId);
       };
       try {
         request.result = await dependencies.engine.withRetiredProviderWriterForDeletion(

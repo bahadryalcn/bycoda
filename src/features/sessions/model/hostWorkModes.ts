@@ -6,6 +6,10 @@ export const HOST_ORCHESTRATE_CAPABILITY = "sessions.orchestrate.v1";
 /** The Host reads the owner's `/operator` command. */
 export const HOST_OPERATOR_CAPABILITY = "sessions.operator.v1";
 
+/** A leading `/command` or `$skill`. A path such as `/usr/bin` is not one. */
+export const startsWithCommand = (text: string): boolean =>
+  /^\s*[/$][A-Za-z][\w.:-]*(?=\s|$)/.test(text);
+
 /** Why a mode is off. A mode without a reason works. */
 export type HostWorkModeReasons = { operator?: string; orchestrator?: string };
 
@@ -30,13 +34,20 @@ export function hostWorkModeRefusal(
   capabilities: readonly string[],
 ): string | undefined {
   const off = hostWorkModeReasons(capabilities);
-  const operator = consumeOperatorCommand(message.text).matched;
-  if (operator && off.operator) return off.operator;
-  if (operator && message.intent && message.intent !== "default")
-    return t("Use Operator in a regular message, without Plan or Orchestrator.");
+  const operator = consumeOperatorCommand(message.text);
+  if (operator.matched) {
+    if (off.operator) return off.operator;
+    if (message.intent && message.intent !== "default")
+      return t("Use Operator in a regular message, without Plan or Orchestrator.");
+    if (startsWithCommand(operator.text))
+      return t("Operator does not take another command. Remove it and send again.");
+  }
   if (message.intent !== "orchestrate") return undefined;
   if (off.orchestrator) return off.orchestrator;
   if (message.attachments || message.cards)
     return t("Orchestrator takes only text. Remove the attached files and cards.");
+  if (!message.text.trim()) return t("Add a request for Orchestrator.");
+  if (startsWithCommand(message.text))
+    return t("Orchestrator does not take another command. Remove it and send again.");
   return undefined;
 }

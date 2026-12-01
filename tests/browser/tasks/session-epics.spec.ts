@@ -6,7 +6,7 @@ for (const width of [1280, 800, 420])
   test(`shows every open epic without overflow at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 600 });
     await page.goto(fixture);
-    await expect(page.getByRole("button", { name: "Open Work board", exact: true })).toHaveCount(2);
+    await expect(page.getByRole("button", { name: "Open epic", exact: true })).toHaveCount(2);
     await expect(page.getByRole("button", { name: "Cancel epic", exact: true })).toHaveCount(2);
     expect(
       await page.evaluate(
@@ -22,9 +22,29 @@ test("keeps the last result, which can only be opened", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Cancel epic", exact: true })).toHaveCount(0);
 });
 
-test("shows nothing without epics", async ({ page }) => {
-  await page.goto(`${fixture}?statuses=`);
-  await expect(page.getByTestId("strip")).toBeEmpty();
+test("shows nothing without epics, also when they cannot be read", async ({ page }) => {
+  for (const extra of ["", "&offline"]) {
+    await page.goto(`${fixture}?statuses=${extra}`);
+    await expect(page.getByTestId("strip")).toBeEmpty();
+  }
+});
+
+test("opens exactly this epic", async ({ page }) => {
+  await page.goto(fixture);
+  await page.getByRole("button", { name: "Open epic", exact: true }).nth(1).click();
+  await expect(page.locator("body")).toHaveAttribute("data-opened", "epic-1");
+});
+
+test("shows why an epic stopped and when its state may be old", async ({ page }) => {
+  await page.goto(`${fixture}?statuses=blocked&offline`);
+  await expect(page.getByText("The planner account needs a sign-in.")).toBeVisible();
+  await expect(page.getByText("This computer's Host did not answer.")).toBeVisible();
+});
+
+test("keeps Cancel while tasks of a cancelled epic still run", async ({ page }) => {
+  await page.goto(`${fixture}?statuses=cancelled&unstopped`);
+  await expect(page.getByText("Some tasks did not stop. Cancel the epic again.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cancel epic", exact: true })).toBeVisible();
 });
 
 test("asks before it cancels an epic", async ({ page }) => {
