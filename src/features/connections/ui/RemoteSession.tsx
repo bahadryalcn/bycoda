@@ -5451,7 +5451,12 @@ function ConnectedRemoteSession({
     )
       return false;
     setRemovingDraft(draftBlockId);
-    if (hostSession.blocks.every((block) => block.id === draftBlockId))
+    // After a rewind the draft can be the only block while every turn is in the rewound history.
+    if (
+      hostSession.blocks.every((block) => block.id === draftBlockId) &&
+      !hostSession.rewindHistory?.length &&
+      !hostSession.rewindHistoryTruncated
+    )
       void discardSession(hostSession.id);
     else
       void run({
