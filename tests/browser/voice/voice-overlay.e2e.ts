@@ -315,7 +315,10 @@ for (const theme of ["light", "dark"])
         const fixture = (window as any).fixtureVoice;
         (window as any).heldVoiceOnset = fixture.callbacks.start();
       });
-      await page.getByRole("button", { name: "Switch fixture project", exact: true }).click();
+      // The open details cover this fixture button at 800 px, so it is pressed by keyboard.
+      await page
+        .getByRole("button", { name: "Switch fixture project", exact: true })
+        .press("Enter");
       await page.evaluate(() => {
         const fixture = (window as any).fixtureVoice;
         const binding = fixture.callbacks.accept((window as any).heldVoiceOnset);

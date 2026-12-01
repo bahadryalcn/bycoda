@@ -2,11 +2,13 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath } from "node:url";
+import { paneHostFixture } from "../support/paneHost";
 const mock = fileURLToPath(new URL("./voice-visual-styles-mocks.ts", import.meta.url));
 export default defineConfig({
   // This isolated fixture must not crawl every application HTML entrypoint.
   optimizeDeps: { noDiscovery: true, include: ["react", "react-dom/client", "react/jsx-runtime"] },
   plugins: [
+    paneHostFixture(),
     react(),
     {
       name: "bounded-voice-fixture-css",

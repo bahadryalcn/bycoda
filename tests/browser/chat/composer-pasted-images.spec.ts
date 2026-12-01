@@ -36,9 +36,10 @@ async function openComposer(page: Page, theme: string, width: number) {
     theme === "light",
   );
   const field = page.getByRole("textbox", { name: "Message", exact: true });
-  // The fixture's draft opens the inline editor, whose input events arrive in a microtask.
+  // A reference opens the inline editor, whose input events arrive in a microtask.
+  await field.fill("See https://example.com/shop");
   await expect(page.locator(".cm-editor")).toBeVisible();
-  await field.click();
+  await field.focus();
   await page.keyboard.press("ControlOrMeta+A");
   return field;
 }

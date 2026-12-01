@@ -793,14 +793,14 @@ function Fixture() {
                 onNewTerminal={() => setTerminalOpened(true)}
               />
             )}
-            <output data-testid="picked-project" className="sr-only">
-              {pickedProject}
-            </output>
-            <output data-testid="terminal-opened" className="sr-only">
-              {String(terminalOpened)}
-            </output>
           </>
         ) : null}
+        <output data-testid="picked-project" className="sr-only">
+          {pickedProject}
+        </output>
+        <output data-testid="terminal-opened" className="sr-only">
+          {String(terminalOpened)}
+        </output>
         <output data-testid="choice" className="hidden">
           {JSON.stringify({ harness, model, settings })}
         </output>

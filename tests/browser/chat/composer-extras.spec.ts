@@ -2635,7 +2635,17 @@ test("model picker shows account identity and applies subagent picks as a batch"
       });
       await addAdvisor.click();
       const advisorPicker = panel.locator('[data-model-setting-picker="crossAdvisor"]');
-      const advisorChoice = advisorPicker.getByRole("option", { name: /^Claude Opus 5\.5/ });
+      // The chat uses "work". Another account is used only when the owner picks its row.
+      const opusRows = advisorPicker.getByRole("option", { name: /^Claude Opus 5\.5/ });
+      await expect(opusRows).toHaveCount(3);
+      const advisorRow = (account: string) =>
+        advisorPicker.getByRole("option", {
+          name: `Claude Opus 5.5, Claude Code, ${account}`,
+          exact: true,
+        });
+      await expect(advisorRow("personal")).toHaveCount(1);
+      await expect(advisorRow("Agency")).toHaveCount(1);
+      const advisorChoice = advisorRow("Chat's account");
       await expect(advisorChoice.locator("img, svg").first()).toBeVisible();
       await panel.screenshot({
         path: `temp/verification/model-picker-rollout/advisor-${width}-${theme}.png`,
@@ -3454,7 +3464,9 @@ async function pastePlainText(field: Locator, text: string, realClipboard = fals
   }, text);
 }
 
-test("a long plain paste keeps the existing draft when saving fails", async ({ page }) => {
+test("a long plain paste keeps the existing draft and its text when saving fails", async ({
+  page,
+}) => {
   await initializeChatLayout(page);
   await page.goto("/tests/browser/chat/composer-extras.html?chat-layout");
   await page.evaluate(() => {
@@ -3479,6 +3491,6 @@ test("a long plain paste keeps the existing draft when saving fails", async ({ p
     await field.evaluate(
       (element) => (element as HTMLTextAreaElement).value ?? element.textContent,
     ),
-  ).toBe("Existing draft");
+  ).toBe(`Existing draft${text}`);
   await expect(page.locator("[data-pasted-text-attachment]")).toHaveCount(0);
 });

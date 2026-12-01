@@ -24,6 +24,7 @@ export function VoiceTargetMenu({
         variant="ghost"
         size="xs"
         expanded={Boolean(anchor)}
+        touchTarget="control"
         aria-haspopup="dialog"
         className={parts.targetTrigger}
         onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}
