@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.7.41]
+## [0.7.42]
 
 ### Added
 
@@ -70,6 +70,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The best match leads when you search skills.
 - Project pickers list every computer's projects in groups with readable paths, and keep 200 projects per computer.
 - Accounts and defaults shows the default provider, account and model first, offers only enabled providers, and asks for an account when a helper's account is unclear instead of using another sign-in.
+- Dictation finishes on this computer when the provider's quota is used up, starts after holding the key for 0.6 seconds by default, and old connections no longer close a new voice session.
+- The browser has back and forward buttons and mouse keys, can show Full HD, imports Chrome, Firefox, Zen and Helium profiles without reporting partial imports as done, and can create a profile by signing in.
+- Phones no longer see work, sprints, notes and automations of locked or hidden projects, and changing one project no longer stops work in another.
+- Settings and session queues are read without waiting for writes, and one unreadable project no longer stops the other chat lists.
+- Saved theme results from older versions open again instead of counting as damaged.
 - Notification channels and other labelled checkboxes line up.
 - Event automations run on the Host for tasks, messages, pull requests and issues, never start themselves, and run at most 20 times a day unless you choose a limit. New project automations can choose their workspace.
 - Recover draft is back in the Assistant Room, and drafts of two windows no longer replace each other.
