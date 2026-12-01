@@ -58,7 +58,9 @@ import {
   subscribeProviderAccounts,
   supportsProviderAccounts,
 } from "../../providers/public/providerAccounts";
+import { inboxCardTitle } from "../../inbox/public/inboxCard";
 import { hasMissingAttachment } from "../model/queuePersistence";
+import { inboxCardOf } from "../model/sentInboxCard";
 import { useQueuedSteerRoute, useQueuedTargetSummary } from "../model/reactiveReads";
 import { moveQueuedMessage, runningTargetOf } from "../model/messageQueue";
 import { HarnessIcon } from "./HarnessIcon";
@@ -710,6 +712,7 @@ export function MessageQueue({
                   )
                 : undefined;
             const files = message.attachments.length;
+            const inboxItem = inboxCardOf(message);
             const { text, citations } = extractChatCitations(message.text);
             const label =
               rewriteTokenMatches(
@@ -718,6 +721,7 @@ export function MessageQueue({
                 () => "",
               ).trim() ||
               citations.map(chatCitationPreview).filter(Boolean).join(" · ") ||
+              (!files && inboxItem && inboxCardTitle(inboxItem)) ||
               (!files && message.noteCard?.title.trim()) ||
               (files === 1 ? t("1 attachment") : t("{p0} attachments", { p0: files }));
             return (

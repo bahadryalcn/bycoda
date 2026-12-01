@@ -89,7 +89,7 @@ describe("linked work item update notice", () => {
           onAcknowledge: () => {},
           onDismiss: () => {},
           onOpenDiscussion: () => {},
-          onAddToChat: () => {},
+          onAddToChat: () => true,
         }),
       );
     });
@@ -103,7 +103,7 @@ describe("linked work item update notice", () => {
           onAcknowledge: () => {},
           onDismiss: () => {},
           onOpenDiscussion: () => {},
-          onAddToChat: () => {},
+          onAddToChat: () => true,
         }),
       );
     });
@@ -119,7 +119,7 @@ describe("linked work item update notice", () => {
           onAcknowledge: () => {},
           onDismiss: () => {},
           onOpenDiscussion: () => {},
-          onAddToChat: () => {},
+          onAddToChat: () => true,
         }),
       );
     });
@@ -131,7 +131,7 @@ describe("linked work item update notice", () => {
           onAcknowledge: () => {},
           onDismiss: () => {},
           onOpenDiscussion: () => {},
-          onAddToChat: () => {},
+          onAddToChat: () => true,
         }),
       );
     });
@@ -148,7 +148,7 @@ describe("linked work item update notice", () => {
             onAcknowledge: () => {},
             onDismiss: () => {},
             onOpenDiscussion: () => {},
-            onAddToChat: () => {},
+            onAddToChat: () => true,
           }),
         );
       });
@@ -182,7 +182,7 @@ describe("linked work item update notice", () => {
   it("offers discussion and agent actions for a new comment", () => {
     const onAcknowledge = vi.fn();
     const onOpenDiscussion = vi.fn();
-    const onAddToChat = vi.fn();
+    const onAddToChat = vi.fn(() => false);
     act(() => {
       root.render(
         createElement(LinkedWorkItemUpdateNotice, {
@@ -210,10 +210,17 @@ describe("linked work item update notice", () => {
     expect(onAcknowledge).toHaveBeenCalledTimes(1);
     expect(onOpenDiscussion).toHaveBeenCalledTimes(1);
     act(() => button("Address with agent").click());
+    // Another card is attached, so the update stays unread.
+    expect(onAcknowledge).toHaveBeenCalledTimes(1);
+    onAddToChat.mockReturnValue(true);
+    act(() => button("Address with agent").click());
     expect(onAcknowledge).toHaveBeenCalledTimes(2);
-    expect(onAddToChat).toHaveBeenCalledWith(
-      expect.stringContaining("Please cover the empty state"),
-    );
+    expect(onAddToChat).toHaveBeenLastCalledWith({
+      instruction: expect.not.stringContaining("Please cover the empty state"),
+      card: expect.objectContaining({
+        prompt: expect.stringContaining("Please cover the empty state"),
+      }),
+    });
   });
 
   it("opens the exact commit for commit activity", () => {
@@ -240,7 +247,7 @@ describe("linked work item update notice", () => {
           onAcknowledge,
           onDismiss: () => {},
           onOpenDiscussion: () => {},
-          onAddToChat: () => {},
+          onAddToChat: () => true,
         }),
       );
     });
@@ -262,7 +269,7 @@ describe("linked work item update notice", () => {
           onAcknowledge,
           onDismiss: () => {},
           onOpenDiscussion: () => {},
-          onAddToChat: () => {},
+          onAddToChat: () => true,
           onArchiveSession,
           onDeleteSession,
         }),
@@ -289,7 +296,7 @@ describe("linked work item update notice", () => {
           onAcknowledge: () => {},
           onDismiss: () => {},
           onOpenDiscussion: () => {},
-          onAddToChat: () => {},
+          onAddToChat: () => true,
           onArchiveSession: async () => true,
           onDeleteSession: async () => true,
         }),
@@ -316,7 +323,7 @@ it("renders translated labels for linked activity", async () => {
           onAcknowledge: () => {},
           onDismiss: () => {},
           onOpenDiscussion: () => {},
-          onAddToChat: () => {},
+          onAddToChat: () => true,
         }),
       ),
     );

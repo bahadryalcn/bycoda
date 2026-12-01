@@ -3,6 +3,7 @@ import { compactCiRepairContext } from "../../inbox/model/ciRepair";
 import { limitSection } from "../../../shared/lib/jsonText";
 import { displayPath } from "../../../shared/lib/paths";
 import { citationPlainText } from "./citationTokens";
+import { quotedMessageText } from "./sentInboxCard";
 import {
   HARNESSES,
   HARNESS_TITLE,
@@ -87,7 +88,7 @@ export function harnessesForTurns(
 
 export function turnUserRequest(blocks: Block[]): string {
   const user = blocks.find((block) => block.role === "user");
-  return user?.text.replace(/\r\n?/g, "\n").trim() ?? "";
+  return user ? quotedMessageText(user).replace(/\r\n?/g, "\n").trim() : "";
 }
 
 export function turnReport(blocks: Block[]): string {

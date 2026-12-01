@@ -41,6 +41,8 @@ import {
   type ProjectReturnMemory,
 } from "../../projects/model/projectReturn";
 import type { InboxAskContext } from "../../inbox/model/inboxAsk";
+import { readInboxCard } from "../../inbox/public/inboxCard";
+import { readNoteContext } from "../../notes/public/noteContext";
 import { savedHandoffCard } from "../../sessions/public/handoffCard";
 import {
   HARNESSES,
@@ -70,7 +72,9 @@ export type WorkspaceSessionStub = {
   branch?: string;
   worktreeCwd?: string;
   worktreeRemoved?: boolean;
-  /** Not sent yet, and only this window has it. */
+  /** Not sent yet, and only this window has them. */
+  noteCard?: Session["noteCard"];
+  inboxCard?: Session["inboxCard"];
   handoffCard?: Session["handoffCard"];
 };
 
@@ -295,8 +299,7 @@ export function hydrateWorkspaceSnapshot(
     const record = loaded.get(id);
     const stub = stubs.get(id);
     const restored = record ?? (stub ? sessionFromStub(stub) : null);
-    const base =
-      restored && stub?.handoffCard ? { ...restored, handoffCard: stub.handoffCard } : restored;
+    const base = restored && stub ? { ...restored, ...unsentCards(stub) } : restored;
     if (!base || base.inboxAsk) return null;
     if (!isListedConversation(base)) {
       excludedIds.add(id);
@@ -418,8 +421,27 @@ function sessionStub(session: Session): WorkspaceSessionStub | null {
     ...(session.branch ? { branch: session.branch } : {}),
     ...(session.worktreeCwd ? { worktreeCwd: session.worktreeCwd } : {}),
     ...(session.worktreeRemoved ? { worktreeRemoved: true } : {}),
-    ...(session.handoffCard ? { handoffCard: session.handoffCard } : {}),
+    ...unsentCards(session),
   };
+}
+
+type UnsentCards = Pick<WorkspaceSessionStub, "noteCard" | "inboxCard" | "handoffCard">;
+
+function unsentCards({ noteCard, inboxCard, handoffCard }: UnsentCards): UnsentCards {
+  return {
+    ...(noteCard ? { noteCard } : {}),
+    ...(inboxCard ? { inboxCard } : {}),
+    ...(handoffCard ? { handoffCard } : {}),
+  };
+}
+
+/** A damaged saved card is dropped, never sent. */
+function savedCard<T>(value: unknown, read: (value: unknown) => T): T | undefined {
+  try {
+    return value === undefined ? undefined : read(value);
+  } catch {
+    return undefined;
+  }
 }
 
 function sessionFromStub(stub: WorkspaceSessionStub): Session {
@@ -472,7 +494,11 @@ function sanitizeStub(raw: unknown): WorkspaceSessionStub | null {
           ),
         )
       : {};
-  const handoffCard = savedHandoffCard(value.handoffCard);
+  const cards = unsentCards({
+    noteCard: savedCard(value.noteCard, readNoteContext),
+    inboxCard: savedCard(value.inboxCard, readInboxCard),
+    handoffCard: savedHandoffCard(value.handoffCard),
+  });
   return {
     id: value.id,
     cwd: typeof value.cwd === "string" && value.cwd.trim() ? value.cwd.trim() : "~",
@@ -506,7 +532,7 @@ function sanitizeStub(raw: unknown): WorkspaceSessionStub | null {
       ? { worktreeCwd: value.worktreeCwd.trim() }
       : {}),
     ...(value.worktreeRemoved === true ? { worktreeRemoved: true } : {}),
-    ...(handoffCard ? { handoffCard } : {}),
+    ...cards,
   };
 }
 

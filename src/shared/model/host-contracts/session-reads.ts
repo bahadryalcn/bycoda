@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { HostRpcMethodDefinition } from "./methods";
 import { BackgroundOwnerSchema, DelegationParentSchema } from "./delegation";
+import { LinkedWorkItemSchema } from "./inbox-cards";
 import { IdentifierSchema, JsonObjectSchema, SafeCounterSchema } from "./schemas";
 import { SessionProviderSchema, SessionRuntimeModeSchema } from "./session-commands";
 
@@ -169,14 +170,7 @@ export const SessionSummarySchema = z.strictObject({
   model: z.string().optional(),
   runtimeMode: SessionRuntimeModeSchema.optional(),
   providerSessionId: z.string().nullable().optional(),
-  linkedWorkItem: z
-    .strictObject({
-      kind: z.enum(["issue", "pr"]),
-      repo: z.string(),
-      number: SafeCounterSchema,
-      url: z.string(),
-    })
-    .optional(),
+  linkedWorkItem: LinkedWorkItemSchema.optional(),
   needsInput: z.boolean().optional(),
   /** What the session waits for; present only while `needsInput` is true. */
   inputKind: z.enum(["approval", "question"]).optional(),
@@ -196,6 +190,9 @@ export const SessionSummarySchema = z.strictObject({
   orchestrationLeadId: z.string().min(1).max(256).optional(),
   /** Crew run that owns this conversation (coordinator, task worker or reviewer). */
   crewRunId: z.string().min(1).max(256).optional(),
+  /** Discussion of an inbox item. Lists hide it, but the row stays: clients need its owner to
+   * delete it and to see that its folder is in use. */
+  inboxAsk: z.literal(true).optional(),
 });
 export const SessionsListResultSchema = z.union([
   z.array(SessionSummarySchema),

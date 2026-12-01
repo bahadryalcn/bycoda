@@ -5,6 +5,7 @@ import {
   createRecoveredNote,
   insertNoteImagesMarkdown,
   isNoteImagePath,
+  noteImageAttachments,
   noteImageMarkdown,
   type NoteImageAsset,
   saveNoteImagesFromPaths,
@@ -44,6 +45,27 @@ it("localizes the supported-image error for an empty image selection", async () 
   } finally {
     await setLanguagePreference("en");
   }
+});
+
+it("attaches each image of a note once and names the ones it could not read", async () => {
+  request.mockReset();
+  request.mockImplementation(async (_method: string, params: HostParams) => {
+    if (params.asset!.endsWith("lost.png")) throw new Error("Note image was not found");
+    return hostImage(params.asset!);
+  });
+  invoke.mockReset();
+  invoke.mockImplementation(
+    async (_command: string, args: { name: string }) => `/saved/${args.name}`,
+  );
+  const { files, missing } = await noteImageAttachments(
+    "![a](/note-assets/note-a/cart.png) ![a](/note-assets/note-a/cart.png) ![b](/note-assets/note-a/lost.png) ![web](https://example.com/note-assets/note-a/web.png)",
+  );
+  expect(files).toMatchObject([
+    { name: "cart.png", mimeType: "image/png", kind: "image", path: "/saved/cart.png" },
+  ]);
+  expect(missing).toEqual(["lost.png"]);
+  expect(await noteImageAttachments("No images")).toEqual({ files: [], missing: [] });
+  expect(calls("notes.images.read")).toHaveLength(2);
 });
 
 it("copies recovery note assets once, rewrites references and leaves generated and remote links intact", async () => {

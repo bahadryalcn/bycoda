@@ -84,6 +84,7 @@ export type ComposerTurnOptions = {
   followUpBehavior?: "queue" | "steer";
   /** Overrides the session's card; undefined when an earlier send already carries it. */
   noteCard?: NoteComposerCard;
+  inboxCard?: InboxComposerCard;
   handoffCard?: HandoffComposerCard;
   /** Marks the text as a second-opinion request, which the Host wrote from another reply. */
   secondOpinion?: SentSecondOpinion;
@@ -345,6 +346,7 @@ export type QueuedMessage = {
   text: string;
   attachments: Attachment[];
   noteCard?: NoteComposerCard;
+  inboxCard?: InboxComposerCard;
   handoffCard?: HandoffComposerCard;
   intent?: TurnIntent;
   /** Set by the Host for system-authored rows (delegation notices); the owner cannot edit them. */
@@ -526,6 +528,8 @@ export type Block = {
   /** Independent read-only side conversations anchored to this user turn. */
   btwThreads?: BtwThread[];
   noteCard?: NoteCardMeta;
+  /** Whole, because a handoff, a replay and Retry need its text. The owner did not type it. */
+  inboxCard?: InboxComposerCard;
   /** Provider, account and model switches folded into one row; system blocks only. */
   modelSwitch?: import("./modelSwitchHistory").ModelSwitchMeta;
   /** First row of a session made from another one's reply: that session and reply; system blocks

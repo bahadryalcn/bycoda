@@ -1,5 +1,10 @@
 import { z } from "zod";
 import {
+  InboxAskContextSchema,
+  InboxComposerCardSchema,
+  LinkedWorkItemSchema,
+} from "./inbox-cards";
+import {
   IdentifierSchema,
   SafeCounterSchema,
   WIRE_UUID_V4_PATTERN,
@@ -139,6 +144,8 @@ export const SendCommandSchema = z.strictObject({
   secondOpinion: SecondOpinionSchema.optional(),
   noteCard: NoteComposerCardSchema.optional(),
   handoffCard: HandoffCardSchema.optional(),
+  /** Inbox item the model reads after the message; nothing named in it runs. */
+  inboxCard: InboxComposerCardSchema.optional(),
   /** CI repair instructions and evidence: the model reads them instead of the visible text. */
   ciContext: text.optional(),
   expectedPlanText: text.optional(),
@@ -203,6 +210,9 @@ export const CommandDispatchParamsSchema = z.discriminatedUnion("type", [
     model: text,
     modelSettings: ModelSettingsSchema.optional(),
     runtimeMode: SessionRuntimeModeSchema,
+    /** The item this discussion is about; it belongs to the whole conversation. */
+    inboxAsk: InboxAskContextSchema.optional(),
+    linkedWorkItem: LinkedWorkItemSchema.optional(),
     firstTurn: CreateFirstTurnSchema.optional(),
   }),
   z.strictObject({

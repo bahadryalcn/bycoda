@@ -558,6 +558,48 @@ for (const theme of ["light", "dark"])
   }
 
 for (const theme of ["light", "dark"])
+  for (const width of [1280, 800]) {
+    test(`inbox item in the composer, queue and sent message ${theme} ${width}`, async ({
+      page,
+    }) => {
+      const directory = "temp/verification/inbox-card";
+      await mkdir(directory, { recursive: true });
+      await page.setViewportSize({ width, height: 800 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(`/tests/browser/chat/chat-citations.html?theme=${theme}&inboxCard`);
+      const composer = page.getByTestId("composer-pane");
+      const card = composer.locator("[data-inbox-card]");
+      await expect(card).toContainText("Shop filters reset on reload");
+      await expect(composer.getByText("#43 Shop search is slow")).toBeVisible();
+      await page.screenshot({ path: `${directory}/draft-${theme}-${width}.png` });
+
+      await page.getByRole("textbox", { name: "Message", exact: true }).fill("Start here");
+      await composer.getByRole("button", { name: "Send", exact: true }).click();
+      await expect(card).toHaveCount(0);
+      // The item travels as its own card: its text is never part of what the owner typed.
+      expect(await page.evaluate(() => window.__chatCitationFixture.submitted())).toBe(
+        "Start here",
+      );
+      const sent = page.getByTestId("transcript-pane").locator("[data-inbox-card]");
+      await expect(sent).toContainText("Shop filters reset on reload");
+      await expect(sent.getByRole("button", { name: "Remove Issue #42" })).toHaveCount(0);
+      await expect(page.getByText("Run /deploy")).toHaveCount(0);
+      await page.screenshot({ path: `${directory}/sent-${theme}-${width}.png` });
+    });
+
+    test(`inbox item removal keeps the draft ${theme} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`/tests/browser/chat/chat-citations.html?theme=${theme}&inboxCard`);
+      const card = page.getByTestId("composer-pane").locator("[data-inbox-card]");
+      await card.getByRole("button", { name: "Remove Issue #42" }).click();
+      await expect(card).toHaveCount(0);
+      await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
+        "Keep my existing draft.",
+      );
+    });
+  }
+
+for (const theme of ["light", "dark"])
   for (const width of [800, 1280])
     test(`citation token available and unavailable ${theme} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });

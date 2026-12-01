@@ -1,3 +1,4 @@
+import type { InboxComposerCard } from "../../inbox/public/inboxCard";
 import type {
   Attachment,
   Block,
@@ -31,6 +32,8 @@ export type OptimisticTurn = {
   noteCard?: QueuedMessage["noteCard"];
   /** The handoff summary this message takes along, on the same terms. */
   handoffCard?: QueuedMessage["handoffCard"];
+  /** The inbox item this message takes along, on the same terms. */
+  inboxCard?: InboxComposerCard;
   /** Marks the text as a second-opinion request. It stays with the message, also when refused. */
   secondOpinion?: ComposerTurnOptions["secondOpinion"];
   /** CI evidence the model reads instead of the text. */

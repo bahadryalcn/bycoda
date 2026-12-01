@@ -111,6 +111,7 @@ function safeBlock(value: unknown): Block | undefined {
     "secondOpinion",
     "btwThreads",
     "noteCard",
+    "inboxCard",
     "ciContext",
     "interjection",
     "shell",

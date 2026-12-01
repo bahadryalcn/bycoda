@@ -63,6 +63,7 @@ import {
 } from "../../orchestration/model/orchestration";
 import { DiscussionEmpty } from "./DiscussionEmpty";
 import { LinkedWorkItemUpdateNotice } from "../../inbox/ui/LinkedWorkItemUpdateNotice";
+import { addLinkedActivity } from "./addLinkedActivity";
 import { orchestrationLocksUndo, useSessionReviewEligibility } from "./SessionReview";
 import { LatestTurnAccessory } from "./LatestTurnAccessory";
 import { TranscriptQuestionCard } from "./TranscriptQuestionCard";
@@ -1983,7 +1984,9 @@ const LocalSessionPane = memo(function LocalSessionPane({
                   onOpenLinkedWorkItem?.(session.linkedWorkItem, session.id);
                 }
               }}
-              onAddToChat={(text) => addSelectionToChat(text, "plain")}
+              onAddToChat={(activity) =>
+                addLinkedActivity(session.id, activity, (text) => addSelectionToChat(text, "plain"))
+              }
               onArchiveSession={
                 onArchiveSession && !crewManaged
                   ? () => onArchiveSession(session.id, true)
@@ -2114,6 +2117,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
                                 sessionId: session.id,
                                 projectCwd: session.cwd,
                                 native: runsHere,
+                                cwd: runsHere ? session.scratchCwd : undefined,
                                 openTerminal: onRunCode,
                                 openRemoteTerminal: onRunRemoteCode,
                               }

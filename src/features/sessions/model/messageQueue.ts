@@ -5,6 +5,7 @@ import { moveItem, orderByIds } from "../../../shared/lib/reorder";
 import { mergeModelSettings, modelEffortLabel, resolveModel } from "./models";
 import { hasMissingAttachment } from "./queuePersistence";
 import { isBackgroundOnly } from "./activityDock";
+import { inboxCardOf } from "./sentInboxCard";
 import type { ModelTarget, QueuedMessage, Session, TurnIntent } from "./session";
 
 export function queuedModelTarget(
@@ -284,6 +285,7 @@ export function canSteerQueuedHeadIntoBackground(session: Session): boolean {
     head.intent !== "orchestrate" &&
     !head.noteCard &&
     !head.handoffCard &&
+    !inboxCardOf(head) &&
     !head.text.trimStart().startsWith("/")
   );
 }

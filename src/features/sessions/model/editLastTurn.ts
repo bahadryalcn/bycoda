@@ -1,5 +1,6 @@
 import type { Attachment, Block, EditedResendRejection, HarnessId, Session } from "./session";
 import { isOperatorUserTurn, operatorUserPrompt } from "./operatorCommand";
+import { inboxCardOf } from "./sentInboxCard";
 
 /** Harnesses that can rewind provider state before resending an edited prompt. */
 export function harnessSupportsEditLastTurn(harness: HarnessId): boolean {
@@ -166,7 +167,7 @@ export function canEditLastTurn(session: Session): boolean {
   const block = lastUserTurnBlock(session.blocks);
   if (!block || block.draft) return false;
   if (session.harness === "codex" && !block.providerTurnId) return false;
-  if (block.secondOpinion || block.noteCard || block.ciContext) return false;
+  if (block.secondOpinion || block.noteCard || block.ciContext || inboxCardOf(block)) return false;
   if (session.blocks.some((entry) => entry.role === "handoff")) return false;
   return true;
 }

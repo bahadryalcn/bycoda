@@ -1,6 +1,7 @@
 import { removeAttachmentFromText } from "./attachmentTokens";
 import { REMOTE_PROVIDERS as HARNESSES } from "../../connections/public/protocol";
 import type { Attachment, AttachmentKind, ModelTarget, QueuedMessage, TurnIntent } from "./session";
+import { inboxCardOf } from "./sentInboxCard";
 import { sessionMessageAuthor } from "./sessionProvenance";
 import { parseBrowserAnnotation } from "../../../shared/lib/browserAnnotation";
 
@@ -64,6 +65,7 @@ export function persistableQueue(queue: QueuedMessage[] | undefined): QueuedMess
     attachments: message.attachments.map(persistableAttachment),
     ...(message.noteCard ? { noteCard: message.noteCard } : {}),
     ...(message.handoffCard ? { handoffCard: message.handoffCard } : {}),
+    ...(inboxCardOf(message) ? { inboxCard: inboxCardOf(message) } : {}),
     ...(message.intent ? { intent: message.intent } : {}),
     ...(message.author ? { author: message.author } : {}),
     ...(message.modelTarget
@@ -149,7 +151,14 @@ export function restoreQueuedMessages(raw: unknown): QueuedMessage[] {
     const attachments = (Array.isArray(value.attachments) ? value.attachments : [])
       .map(restoreAttachment)
       .filter((file): file is Attachment => file != null);
-    if (!value.text.trim() && attachments.length === 0 && !value.noteCard && !value.handoffCard) {
+    const inboxCard = inboxCardOf({ ...value, text: value.text });
+    if (
+      !value.text.trim() &&
+      attachments.length === 0 &&
+      !value.noteCard &&
+      !value.handoffCard &&
+      !inboxCard
+    ) {
       continue;
     }
     restored.push({
@@ -176,6 +185,7 @@ export function restoreQueuedMessages(raw: unknown): QueuedMessage[] {
       ...(value.handoffCard && typeof value.handoffCard === "object"
         ? { handoffCard: value.handoffCard }
         : {}),
+      ...(inboxCard && typeof inboxCard === "object" ? { inboxCard } : {}),
       ...(value.intent && INTENTS.includes(value.intent) ? { intent: value.intent } : {}),
       ...(author ? { author } : {}),
     });

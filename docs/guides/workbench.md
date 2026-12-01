@@ -929,7 +929,15 @@ Add to chat prepares context in the note's project. Its adjacent menu selects an
 project without moving or relinking the note. The message remains unsent. The note goes out
 with the next message, also in Plan mode and also without any text. While the agent works, that
 message waits in the queue; Steer does not put a note into running work. If the message comes
-back to the composer, the note is attached again.
+back to the composer, the note is attached again. The note's images become attachments. A
+notice names any image that could not be attached.
+
+An inbox item you send to an agent works the same way: it stays a card in the composer, the
+queue and the sent message. Only the text you type can run commands, skills or references;
+names inside the item or a note run nothing. To add a linked pull request's or issue's new
+activity, choose **Add to chat** on its update. If another inbox item is already attached,
+send or remove it first. Asking about an item in the inbox does not add a conversation to
+your chat lists.
 
 In the library, Ctrl/Cmd+click adds or removes a note from the selection and Shift+click
 selects every visible note from the last clicked one. While the list has focus, Ctrl/Cmd+A

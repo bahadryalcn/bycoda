@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { GithubWorkItemThread } from "./githubTasks";
+import { readInboxCard } from "./inboxCard";
 import {
   completeLinkedWorkItemUpdateCard,
-  linkedWorkItemActivityPrompt,
+  linkedWorkItemActivity,
   linkedWorkItemTerminalState,
   linkedWorkItemUpdateSummary,
   pendingLinkedWorkItemUpdateCard,
@@ -84,12 +85,15 @@ describe("linked work item activity card", () => {
 
   it("builds an explicit agent action from the update details", () => {
     const card = completeLinkedWorkItemUpdateCard(pendingLinkedWorkItemUpdateCard(update), thread);
-    const message = linkedWorkItemActivityPrompt(card);
+    const { instruction, card: item } = linkedWorkItemActivity(card);
 
-    expect(message).toContain("Address the new feedback");
-    expect(message).toContain("The linked GitHub pull request has new activity");
-    expect(message).toContain("review by @maya: Requested changes");
-    expect(message).toContain("commit by @nik: Handle linked activity");
+    expect(instruction).toBe("Address the new feedback and continue the work where needed.");
+    expect(item).toMatchObject({ provider: "github", kind: "pr", identifier: "#42" });
+    expect(readInboxCard(item)).toEqual(item);
+    expect(item.prompt).not.toContain(instruction);
+    expect(item.prompt).toContain("The linked GitHub pull request has new activity");
+    expect(item.prompt).toContain("review by @maya: Requested changes");
+    expect(item.prompt).toContain("commit by @nik: Handle linked activity");
   });
 
   it("recognizes terminal issue and pull request states", () => {

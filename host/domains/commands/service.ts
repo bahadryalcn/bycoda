@@ -10,6 +10,7 @@ import {
   refuseHost,
   type HostDomainContext,
 } from "../context";
+import { readInboxCard } from "../../../src/features/inbox/public/inboxCard";
 import { readNoteContext } from "../../../src/features/notes/noteContext";
 import { readHandoffCard } from "../../../src/features/sessions/model/handoffCard";
 import { isApprovalOccurrenceId } from "../../../src/shared/model/approvalOccurrence";
@@ -67,6 +68,7 @@ export interface CommandQueueSnapshot {
     intent?: string;
     noteCard?: unknown;
     handoffCard?: unknown;
+    inboxCard?: unknown;
     attachments: { id: string; size: number }[];
     modelTarget?: ModelTarget;
   }[];
@@ -351,6 +353,14 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
             "validation",
             false,
             "Queued message handoff changed.",
+          );
+        const sentInboxCard = command.type === "send" ? command.inboxCard : undefined;
+        if (cardKey(sentInboxCard, readInboxCard) !== cardKey(row.inboxCard, readInboxCard))
+          throw new HostDomainRefusalError(
+            "QUEUE_ROW_CHANGED",
+            "validation",
+            false,
+            "Queued message inbox item changed.",
           );
         checkedRow = JSON.stringify(row);
       }

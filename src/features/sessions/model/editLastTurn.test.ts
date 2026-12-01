@@ -247,6 +247,13 @@ describe("editLastTurn", () => {
     expect(canEditLastTurn(session)).toBe(true);
   });
 
+  it("blocks edit of a message with an inbox item, which the edit would lose", () => {
+    const user = { id: "u1", role: "user" as const, text: "hello" };
+    const session = (block: Block) => ({ ...chat([block]), harness: "opencode" as const });
+    expect(canEditLastTurn(session(user))).toBe(true);
+    expect(canEditLastTurn(session(Object.assign({ ...user }, { inboxCard: {} })))).toBe(false);
+  });
+
   it("blocks edit while busy, queued, or on unsupported harnesses", () => {
     const base = chat([
       { id: "u1", role: "user", text: "hello" },

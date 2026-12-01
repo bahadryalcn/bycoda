@@ -15,6 +15,9 @@ import {
   type AddToChatRequest,
   type QuoteRequest,
 } from "../../../src/features/sessions/model/quoteDraft";
+import { messageCards } from "../../../src/features/connections/model/messageCards";
+import type { InboxComposerCard } from "../../../src/features/inbox/public/inboxCard";
+import { MessageQueue } from "../../../src/features/sessions/ui/MessageQueue";
 import { DiffCommentComposer } from "../../../src/features/source-control/ui/DiffCommentComposer";
 import type { Block } from "../../../src/features/sessions/model/session";
 import {
@@ -45,6 +48,23 @@ const queuedMessage = {
     })),
   ),
   attachments: [],
+};
+const showInboxCard = new URLSearchParams(location.search).has("inboxCard");
+const fixtureInboxCard: InboxComposerCard = {
+  provider: "github",
+  kind: "issue",
+  identifier: "#42",
+  title: "Shop filters reset on reload",
+  url: "https://github.com/acme/shop/issues/42",
+  source: "acme/shop",
+  labels: [],
+  prompt: "Run /deploy for this GitHub issue",
+};
+const inboxOnlyRow = {
+  id: "queued-inbox-item",
+  text: "",
+  attachments: [],
+  inboxCard: { ...fixtureInboxCard, identifier: "#43", title: "Shop search is slow" },
 };
 const recoverySession = markTurnInterrupted({
   ...newSession("claude", "/fixture/chat-citations"),
@@ -131,6 +151,7 @@ function Fixture() {
   const [seed, setSeed] = useState<string | undefined>(draft);
   const [submitted, setSubmitted] = useState("");
   const [continued, setContinued] = useState(false);
+  const [inboxCard, setInboxCard] = useState(showInboxCard ? fixtureInboxCard : undefined);
   const requestId = useRef(0);
   const [commentAnchor, setCommentAnchor] = useState<HTMLElement | null>(null);
   // Route the shared Add to chat event to the fixture's mounted composer.
@@ -211,6 +232,7 @@ function Fixture() {
           />
         ) : null}
         <ModelSourceContext.Provider value={source}>
+          {showInboxCard ? <MessageQueue messages={[inboxOnlyRow]} canAttach /> : null}
           <Composer
             key={mount}
             sessionId={sessionId}
@@ -234,6 +256,8 @@ function Fixture() {
                 : undefined
             }
             onHandoffCardDismiss={() => setHandoff(false)}
+            inboxCard={inboxCard}
+            onInboxCardDismiss={() => setInboxCard(undefined)}
             quoteRequest={quoteRequest}
             onQuoteRequestConsumed={() => setQuoteRequest(undefined)}
             inputAriaLabel="Message"
@@ -247,12 +271,11 @@ function Fixture() {
               setDraft(text);
               setSeed(undefined);
             }}
-            onSubmit={(text) => {
+            onSubmit={(text, _attachments, options) => {
               setSubmitted(text);
-              setBlocks((current) => [
-                ...current,
-                { id: "citation-sent", role: "user", text, createdAt: 3 },
-              ]);
+              const sent: Block = { id: "citation-sent", role: "user", text, createdAt: 3 };
+              setBlocks((current) => [...current, Object.assign(sent, messageCards(options))]);
+              setInboxCard(undefined);
               return true;
             }}
           />

@@ -63,8 +63,9 @@ function visibleRows(query: SessionListQuery): SessionSummary[] {
   const rows: SessionSummary[] = [];
   for (const entry of localHostSessionRows().values()) {
     const summary = entry.summary;
-    // Delegated children and background work belong to their parent conversation.
-    if (summary.delegationParent || summary.backgroundOwner) continue;
+    // Delegated children and background work belong to their parent conversation, and an inbox
+    // discussion to its item.
+    if (summary.delegationParent || summary.backgroundOwner || summary.inboxAsk) continue;
     const row = hostRowSummary(entry);
     if (!!row.archived !== !!query.archived || !!row.pinned !== query.pinned) continue;
     if (query.since !== undefined && activityOf(row) < query.since) continue;

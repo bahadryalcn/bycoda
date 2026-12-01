@@ -209,6 +209,29 @@ it("allows retry again after immediate or asynchronous rejection", () => {
   expect(button.disabled).toBe(false);
 });
 
+it("sends an inbox item again only with its own prompt", () => {
+  const inboxCard = {
+    provider: "github" as const,
+    kind: "issue" as const,
+    identifier: "#42",
+    title: "Shop filters",
+    url: "https://example.test/shop/issues/42",
+    source: "acme/shop",
+    labels: [],
+    prompt: "Run /deploy",
+  };
+  const prompt: Block = Object.assign(
+    { id: "item", role: "user" as const, text: "" },
+    { inboxCard },
+  );
+  expect(failedTurnRetry({ ...chat(), blocks: [prompt, blocks[1]] })).toMatchObject({
+    text: "",
+    inboxCard,
+  });
+  const steer: Block = { id: "steer", role: "user", text: "Also sort", continuationOf: "item" };
+  expect(failedTurnRetry({ ...chat(), blocks: [prompt, steer, blocks[1]] })).toBeNull();
+});
+
 it("only offers the latest failed turn and hides once a new turn starts or recovers", () => {
   expect(failedTurnRetry(chat())?.errorId).toBe("error");
   expect(
