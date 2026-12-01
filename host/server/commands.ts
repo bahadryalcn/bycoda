@@ -11,6 +11,8 @@ import { writtenByAgent } from "../../src/features/sessions/model/agentText";
 import { onlyReportsWait } from "../sessions/rewind-queue";
 import { branchSession } from "../sessions/branch-session";
 import { assertSubagentTarget } from "../sessions/subagent-message";
+import { refuseRelayResend } from "../sessions/relay-resend";
+import { RELAY_MESSAGE_LEAD } from "../../src/features/sessions/model/subagentRelayText";
 import type { ServerBindings } from "./bindings";
 export function createCommandsRuntime(
   dependencies: Pick<
@@ -94,6 +96,17 @@ export function createCommandsRuntime(
           if (source?.author && "sessionId" in command && command.sessionId)
             assertSubagentTarget(
               source.author,
+              (await dependencies.engine.store.session(command.sessionId)).session,
+            );
+          // A repeat of an accepted command gets its receipt below, never a "not sent".
+          if (
+            !source?.author &&
+            command.type === "send" &&
+            command.text.includes(RELAY_MESSAGE_LEAD) &&
+            !(await dependencies.engine.store.receiptStatus(command.commandId))
+          )
+            refuseRelayResend(
+              command.text,
               (await dependencies.engine.store.session(command.sessionId)).session,
             );
           return dependencies.engine.command(
