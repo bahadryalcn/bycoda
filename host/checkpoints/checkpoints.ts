@@ -72,6 +72,13 @@ class CheckpointTooLarge extends Error {
     super(TOO_LARGE);
   }
 }
+/** Git refuses the checkout because another user owns it; the owner can trust it. */
+export class CheckpointUntrusted extends Error {
+  constructor() {
+    super("Git does not trust this folder because another user owns it");
+  }
+}
+const refusedByOwnership = (error: unknown) => errorText(error).includes("dubious ownership");
 const mib = (bytes: number) => `${bytes / (1024 * 1024)} MB`;
 const UNCAPTURED_LARGE = `its contents exceed the ${mib(MAX_BYTES)} checkpoint limit`;
 type FileImage = { raw: string; mode: number } | null;
@@ -420,6 +427,16 @@ export class HostCheckpoints {
           delete record.active;
           await this.save(session, record);
         }
+      } catch (error) {
+        // Without a settled record the turn would read as still recording.
+        const record = refusedByOwnership(error) ? await this.load(session) : undefined;
+        if (record?.active?.id === turn) {
+          record.error = errorText(error);
+          record.settledTurnId = turn;
+          delete record.active;
+          await this.save(session, record);
+        }
+        throw error;
       } finally {
         await this.leases.release(session, turn);
       }
@@ -1000,8 +1017,14 @@ export class HostCheckpoints {
     const record = await this.load(session);
     if (!record || record.cwd !== (await realpath(cwd))) return;
     // The bracketed codes are typed markers the review card reads; keep the legacy text before them.
-    if (record.error)
+    if (record.error) {
+      // Trusted since: the turn stays unrecorded, but there is nothing left to trust.
+      if (refusedByOwnership(record.error))
+        await git(record.cwd, ["rev-parse", "--git-dir"]).catch((error: unknown) => {
+          if (refusedByOwnership(error)) throw new CheckpointUntrusted();
+        });
       throw new Error(`Workspace checkpoint failed: ${record.error} [CHECKPOINT_FAILED]`);
+    }
     if (record.active)
       throw new Error("Workspace checkpoint is still recording this turn [CHECKPOINT_RECORDING]");
     await this.retireResolved(session, record);

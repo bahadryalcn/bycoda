@@ -7,12 +7,16 @@
  */
 export const CHECKPOINT_RECORDING_CODE = "CHECKPOINT_RECORDING";
 export const CHECKPOINT_FAILED_CODE = "CHECKPOINT_FAILED";
+export const CHECKPOINT_UNTRUSTED_CODE = "CHECKPOINT_UNTRUSTED";
 
 const LEGACY_RECORDING = "Workspace checkpoint is still recording this turn";
 const LEGACY_FAILED = "Workspace checkpoint failed:";
 
-/** "recording": the turn is still being captured; "failed": its saved checkpoint is unusable. */
-export type CheckpointFailureKind = "recording" | "failed" | "other";
+/**
+ * "recording": the turn is still being captured; "failed": its saved checkpoint is unusable;
+ * "untrusted": Git refuses the folder because another user owns it.
+ */
+export type CheckpointFailureKind = "recording" | "failed" | "untrusted" | "other";
 
 /** idle: not waiting; waiting: polling with backoff; stalled: attempts spent, needs an explicit refresh. */
 export type RecordingPhase = "idle" | "waiting" | "stalled";
@@ -36,6 +40,7 @@ function failureText(cause: unknown): string {
 export function classifyCheckpointFailure(cause: unknown): CheckpointFailureKind {
   const code = cause && typeof cause === "object" && "code" in cause ? cause.code : undefined;
   const text = failureText(cause);
+  if (code === CHECKPOINT_UNTRUSTED_CODE) return "untrusted";
   if (
     code === CHECKPOINT_RECORDING_CODE ||
     text.includes(`[${CHECKPOINT_RECORDING_CODE}]`) ||

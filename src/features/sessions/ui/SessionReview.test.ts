@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   openDefault: vi.fn(async () => {}),
   copy: vi.fn(async () => {}),
   message: vi.fn(async () => {}),
+  confirm: vi.fn(async (_request: { title: string; confirmLabel: string }) => true),
+  trust: vi.fn(async (_cwd: string) => {}),
 }));
 vi.mock("../model/checkpoint", () => ({
   sessionCheckpointStatus: mocks.status,
@@ -31,10 +33,12 @@ vi.mock("../../../platform/tauri/fs", () => ({
   basename: (path: string) => path.split("/").pop(),
   subscribeGitChanged: () => () => {},
   notifyGitChanged: vi.fn(),
+  gitTrustRepository: mocks.trust,
   revealPath: mocks.reveal,
   openPathWithDefaultApp: mocks.openDefault,
 }));
 vi.mock("../../../platform/tauri/clipboard", () => ({ copyText: mocks.copy }));
+vi.mock("../../../shared/model/appConfirm", () => ({ confirmInApp: mocks.confirm }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ message: mocks.message }));
 vi.mock("../../files/model/fileIndex", () => ({
   invalidateProjectFiles: vi.fn(),
@@ -437,6 +441,46 @@ it("explains a failed checkpoint from its typed code without showing the code", 
   expect(alert?.textContent).not.toContain("Disk full");
   expect(alert?.textContent).not.toContain("CHECKPOINT_FAILED");
   expect(refreshButton()).toBeUndefined();
+});
+
+const untrusted = () => Object.assign(new Error("x"), { code: "CHECKPOINT_UNTRUSTED" });
+const trustButton = () =>
+  [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Trust this repository",
+  );
+
+it("explains an untrusted folder and reloads after the owner confirms trust", async () => {
+  mocks.status.mockRejectedValueOnce(untrusted());
+  await renderRecording("untrusted");
+  expect(container.textContent).toContain("Git doesn't trust this folder");
+  expect(container.textContent).not.toContain("Could not record");
+
+  mocks.confirm.mockResolvedValueOnce(false);
+  await act(async () => trustButton()!.click());
+  expect(mocks.trust).not.toHaveBeenCalled();
+
+  const reads = mocks.status.mock.calls.length;
+  await act(async () => trustButton()!.click());
+  expect(mocks.confirm).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      title: expect.stringContaining("/repo"),
+      confirmLabel: "Trust this repository",
+    }),
+  );
+  expect(mocks.trust).toHaveBeenCalledExactlyOnceWith("/repo");
+  expect(mocks.status.mock.calls.length).toBe(reads + 1);
+  expect(trustButton()).toBeUndefined();
+});
+
+it("keeps the trust action when trusting fails and says so", async () => {
+  mocks.status.mockRejectedValueOnce(untrusted());
+  await renderRecording("untrusted-failure");
+  mocks.trust.mockRejectedValueOnce(new Error("Trust must target the repository root"));
+  await act(async () => trustButton()!.click());
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "Could not trust repository",
+  );
+  expect(trustButton()).toBeDefined();
 });
 
 it("discards a status response from a previously displayed session", async () => {

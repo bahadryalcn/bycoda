@@ -31,6 +31,7 @@ import {
 } from "../../connections/public/remoteFailure";
 import { useRemoteSupports } from "../../connections/public/remoteCapabilities";
 import { looksLikeProject } from "../../projects/public/recents";
+import { confirmTrustRepository } from "../../source-control/public/trustRepository";
 import { isProjectlessCwd } from "../model/recentSessions";
 import { invalidateProjectFiles } from "../../files/public/fileIndex";
 import { invalidateWatchedFiles } from "../../files/public/fileWatch";
@@ -71,7 +72,14 @@ export function orchestrationLocksUndo(runs: readonly UndoLockingRun[], sessionI
   );
 }
 
-type ReviewError = "recordingFailed" | "loadFailed" | "retryableLoad" | "keep" | "undo";
+type ReviewError =
+  | "recordingFailed"
+  | "untrusted"
+  | "trust"
+  | "loadFailed"
+  | "retryableLoad"
+  | "keep"
+  | "undo";
 type LoadOutcome = "loaded" | "recording" | "failed" | "retry" | "skipped";
 
 export function SessionReview(props: Props) {
@@ -94,6 +102,8 @@ function SessionReviewContent({
   const [error, setError] = useState<ReviewError | null>(null);
   const [recording, setRecording] = useState<RecordingPhase>("idle");
   const [refreshing, setRefreshing] = useState(false);
+  const [trusting, setTrusting] = useState(false);
+  const [trustFailure, setTrustFailure] = useState<string>();
   const [statusStale, setStatusStale] = useState(false);
   // What the owner chose once nothing is left to review; the card stays as a one-line receipt.
   const [receipt, setReceipt] = useState<"kept" | "undone" | null>(null);
@@ -148,6 +158,10 @@ function SessionReviewContent({
             return "recording";
           }
           setPhase("idle");
+          if (checkpointFailure === "untrusted") {
+            setError("untrusted");
+            return "failed";
+          }
           console.warn("Session change review status failed", cause);
           const failure = classifyRemoteError(cause);
           if (checkpointFailure === "failed") {
@@ -289,24 +303,57 @@ function SessionReviewContent({
     );
   }
 
-  const errorNotice = error ? (
-    <InlineError
-      inset="row"
-      retry={
-        error === "retryableLoad"
-          ? { label: t("Retry"), onRetry: () => void load({ restart: true }), pending: refreshing }
-          : undefined
-      }
-    >
-      {error === "recordingFailed"
-        ? t("Could not record this turn's changes.")
-        : error === "keep"
-          ? t("Could not keep session changes.")
-          : error === "undo"
-            ? t("Could not undo session changes.")
-            : t("Could not load the changes.")}
-    </InlineError>
-  ) : null;
+  const trust = () =>
+    confirmTrustRepository(cwd, () => setTrusting(true))
+      .then((trusted) => {
+        if (!trusted) return undefined;
+        notifyGitChanged(cwd);
+        return load({ restart: true });
+      })
+      .catch((cause: unknown) => {
+        console.warn("Session repository trust failed", cause);
+        setTrustFailure(classifyRemoteError(cause).message);
+        setError("trust");
+      })
+      .finally(() => setTrusting(false));
+  const trustAction = {
+    label: t("Trust this repository"),
+    onClick: () => void trust(),
+    pending: trusting,
+  };
+  const errorNotice =
+    error === "untrusted" ? (
+      <InlineMessage tone="warning" inset="row" action={trustAction}>
+        {t(
+          "Git doesn't trust this folder because another user owns it, so changes in this chat can't be recorded.",
+        )}
+      </InlineMessage>
+    ) : error ? (
+      <InlineError
+        inset="row"
+        action={error === "trust" ? trustAction : undefined}
+        details={error === "trust" ? trustFailure : undefined}
+        retry={
+          error === "retryableLoad"
+            ? {
+                label: t("Retry"),
+                onRetry: () => void load({ restart: true }),
+                pending: refreshing,
+              }
+            : undefined
+        }
+      >
+        {error === "recordingFailed"
+          ? t("Could not record this turn's changes.")
+          : error === "trust"
+            ? t("Could not trust repository")
+            : error === "keep"
+              ? t("Could not keep session changes.")
+              : error === "undo"
+                ? t("Could not undo session changes.")
+                : t("Could not load the changes.")}
+      </InlineError>
+    ) : null;
   if (files.length === 0 && receipt)
     return (
       <div className="pt-1 pb-2 font-sans" data-session-review-shell>

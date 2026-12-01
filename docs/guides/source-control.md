@@ -27,6 +27,11 @@ the only worktree selector. Its folder name, branch and full-path tooltip identi
 that target. When checkout discovery fails, the current panel remains available with local
 **Retry** and diagnostic details; a failed read does not establish an empty list.
 
+When Git refuses a repository because another user of the computer owns it, the Git
+panel and the chat's change notice offer **Trust this repository**. After you confirm,
+only that path is added to Git's trusted folders on the computer that holds it, and
+the chat's later turns record their changes.
+
 A folder without Git metadata shows **Initialize Repository** in place of Git
 actions, Stashes and Graph. The button runs `git init` there and is refused inside
 an existing repository. In an overview, use a child repository row to see that

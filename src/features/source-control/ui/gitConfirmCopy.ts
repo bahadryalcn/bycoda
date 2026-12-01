@@ -44,15 +44,6 @@ export function amendPushedCopy(): GitConfirmation {
   };
 }
 
-export function trustRepositoryCopy(cwd: string): GitConfirmation {
-  return {
-    title: t("Trust Git repository at {p0}?", { p0: cwd }),
-    message: t("This adds only this path to Git safe.directory."),
-    confirmLabel: t("Trust this repository"),
-    tone: "normal",
-  };
-}
-
 export function defaultBranchCopy(kind: "push" | "pr", branch: string): GitConfirmation {
   return {
     title:

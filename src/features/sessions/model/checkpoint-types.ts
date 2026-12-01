@@ -10,7 +10,12 @@ export type CheckpointFile = {
   /** False when restoring could overwrite another writer's change. */
   undoable: boolean;
 };
-export type CheckpointStatus = { files: CheckpointFile[]; expectedCheckpoint?: string };
+export type CheckpointStatus = {
+  files: CheckpointFile[];
+  expectedCheckpoint?: string;
+  /** Git refuses the checkout because another user owns it; `files` is empty then. */
+  failure?: "untrusted";
+};
 export type CheckpointFileDiff = {
   path: string;
   relative: string;

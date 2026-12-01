@@ -916,6 +916,22 @@ describe("host dev server management", () => {
     expect(discovery.live.get(root.pid)?.startedAt).toBe("unrelated-new-owner");
   });
 
+  it("reads a started server as running in its details once it listens, without a list scan", async () => {
+    const { service, discovery } = fixture();
+    discovery.ports.clear();
+    const started = (await service.handle(
+      "devServers.start",
+      { command: "npm run dev", projectId: "project" },
+      projects,
+    )) as DevServerStartResult;
+    expect(started.server).toMatchObject({ state: "starting", endpoints: [] });
+    discovery.live.set(102, { pid: 102, startedAt: "child", parentPid: root.pid, name: "node" });
+    discovery.ports.set(102, [endpoint(3201)]);
+    expect(
+      await service.handle("devServers.details", { id: started.server!.id }, projects),
+    ).toMatchObject({ server: { state: "running", endpoints: [endpoint(3201)] } });
+  });
+
   it("keeps managed descendants and their ports when the dedicated shell exits", async () => {
     const release = vi.fn(async () => {});
     const { service, discovery, children } = fixture({ startActivity: async () => release });

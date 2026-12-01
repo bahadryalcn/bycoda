@@ -899,7 +899,11 @@ export class DevServersService {
     );
     return {
       expectedImpact: this.impact(selected),
-      server: selected.server,
+      // Only a list scan stores the state; its own listener already proves a start finished.
+      server:
+        selected.server.state === "starting" && selected.server.endpoints.length
+          ? { ...selected.server, state: "running" }
+          : selected.server,
       descendants: selected.descendants,
       affectedPorts: selected.affectedPorts,
     };

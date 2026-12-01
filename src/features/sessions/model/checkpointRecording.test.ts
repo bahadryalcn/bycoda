@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import {
   CHECKPOINT_FAILED_CODE,
   CHECKPOINT_RECORDING_CODE,
+  CHECKPOINT_UNTRUSTED_CODE,
   classifyCheckpointFailure,
   RECORDING_POLL,
   recordingPollDelay,
@@ -16,6 +17,9 @@ it("recognizes the typed recording and failed codes", () => {
     "recording",
   );
   expect(classifyCheckpointFailure({ code: CHECKPOINT_FAILED_CODE, message: "x" })).toBe("failed");
+  expect(classifyCheckpointFailure({ code: CHECKPOINT_UNTRUSTED_CODE, message: "x" })).toBe(
+    "untrusted",
+  );
 });
 
 it("keeps recognizing the legacy English messages of an older Host", () => {

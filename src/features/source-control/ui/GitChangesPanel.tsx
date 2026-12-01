@@ -15,7 +15,6 @@ import {
   defaultBranchCopy,
   discardSelectedCopy,
   discardUnstagedCopy,
-  trustRepositoryCopy,
 } from "./gitConfirmCopy";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { openUrlSafely } from "../../../shared/lib/openUrlSafely";
@@ -74,7 +73,6 @@ import {
   gitDiscardFile,
   gitFetch,
   gitInit,
-  gitTrustRepository,
   gitHeadMessage,
   gitPrCreate,
   gitPrStatus,
@@ -131,6 +129,7 @@ import {
 } from "../model/gitPanelState";
 import { useLegacyConflictStatus } from "../hooks/useLegacyConflictStatus";
 import { confirmGitAction, confirmDiscardFile } from "../model/gitConfirmation";
+import { confirmTrustRepository } from "../model/trustRepository";
 import { invalidateGitIndex } from "../model/gitIndexStore";
 
 import { GitCommitGenerationNotice, GitFeedback } from "./GitFeedback";
@@ -636,11 +635,8 @@ export function GitChangesPanel({
           disabled={!enabled || !!busy}
           disabledReason={busyReason}
           onClick={async () => {
-            if (!(await confirmGitAction(trustRepositoryCopy(cwd)))) return;
-            setBusy("trust");
             try {
-              await gitTrustRepository(cwd);
-              onMutated();
+              if (await confirmTrustRepository(cwd, () => setBusy("trust"))) onMutated();
             } catch (error) {
               setGitFeedback(cwd, {
                 kind: "error",

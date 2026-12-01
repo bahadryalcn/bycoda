@@ -22,6 +22,7 @@ export type * as modelGitGenerationPreferencesApi from "./public/gitGenerationPr
 export type * as modelGitGraphDisplayApi from "./public/gitGraphDisplay";
 export type * as modelMergeResolutionApi from "./public/mergeResolution";
 export type * as modelSelectiveStageApi from "./public/selectiveStage";
+export type * as modelTrustRepositoryApi from "./public/trustRepository";
 export type * as modelWorktreeFocusApi from "./public/worktreeFocus";
 export type * as modelWorktreesApi from "./public/worktrees";
 export type * as uiBranchPickerApi from "./public/BranchPicker";

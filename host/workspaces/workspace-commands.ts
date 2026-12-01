@@ -46,7 +46,8 @@ import {
   type GitActionCommand,
 } from "../git/git-actions";
 import type { HostStore } from "../store";
-import { HostCheckpoints } from "../checkpoints/checkpoints";
+import { CheckpointUntrusted, HostCheckpoints } from "../checkpoints/checkpoints";
+import type { CheckpointStatus } from "../../src/features/sessions/model/checkpoint-types";
 import { fileRevertGeneration } from "../sessions/session-file-revert";
 import { browseHostFolder } from "../browser/browse";
 import { formatWorkspaceText } from "../files/editor-format";
@@ -1398,7 +1399,13 @@ export class WorkspaceCommands {
     if (typeof input.sessionId !== "string") throw new Error("Invalid checkpoint session");
     const path = input.relative == null ? undefined : String(input.relative);
     if (command === "session_checkpoint_status")
-      return await this.checkpoints.status(input.sessionId, cwd, generation);
+      return await this.checkpoints
+        .status(input.sessionId, cwd, generation)
+        .catch((error: unknown): CheckpointStatus => {
+          // An answer, not a rejection: only the owner can trust the folder, and chats read this often.
+          if (error instanceof CheckpointUntrusted) return { files: [], failure: "untrusted" };
+          throw error;
+        });
     if (command === "session_checkpoint_cleanup_safe")
       return await this.checkpoints.cleanupSafe(input.sessionId, cwd);
     if (command === "session_checkpoint_file_diff") {
