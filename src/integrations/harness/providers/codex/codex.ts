@@ -1652,6 +1652,7 @@ function handleNotification(
     live.onEvent(event);
   }
   if (method === "item/completed") showCodexAsyncQuestion(live, rec);
+  noteSubagentAddress(live, asRecord(rec?.item));
   // Metadata and steps can arrive before the spawn. Create its row first.
   let replay: Promise<void> | undefined;
   for (const childId of codexSubagentThreadIds(asRecord(rec?.item) ?? {})) {
@@ -1953,6 +1954,20 @@ function bindSubagentThreads(
     live.subagentThreads.set(childId, callId);
   }
   return children.length > 0 && claimed === children.length;
+}
+
+/**
+ * Reports the thread id the main agent uses for the child this item's row shows. A row that
+ * stands for several children, or names one it does not own, gets no address.
+ */
+function noteSubagentAddress(live: Live, item: Record<string, unknown> | null): void {
+  const callId = stringField(item, "id");
+  if (!item || !callId) return;
+  const owned = [...live.subagentThreads].filter(([, owner]) => owner === callId);
+  if (!owned.length) return;
+  const named = codexSubagentThreadIds(item).filter((id) => id !== live.threadId);
+  const only = owned.length === 1 && named.every((id) => id === owned[0][0]);
+  live.onEvent({ type: "agent.address", callId, agentId: only ? owned[0][0] : null });
 }
 
 /**

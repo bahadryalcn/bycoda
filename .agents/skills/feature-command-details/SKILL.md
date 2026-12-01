@@ -39,5 +39,6 @@ Own inspection of an existing tool call, not a new execution surface. Provider a
 ## References
 
 - Read the [surface map](references/surfaces.md) for the affected UI, state, transport and test owners.
+- Read the [decisions](references/decisions.md) before changing how messages reach a subagent.
 - [Output behavior](../../../docs/guides/chat-artifacts-and-connected-files.md)
 - [Execution authority](../../../docs/reference/host-runtime.md)

@@ -18,11 +18,13 @@ export function SessionMessageAuthor({ author, onOpen }: { author?: Author; onOp
       ? t("{p0} wrote", { p0: author.name })
       : author.kind === "delegation"
         ? t("{p0} wrote", { p0: author.title })
-        : author.kind === "task"
-          ? t("Task wrote")
-          : author.kind === "automation"
-            ? t("Automation wrote")
-            : t("Steward wrote");
+        : author.kind === "subagent"
+          ? t("Message for {p0}", { p0: author.name })
+          : author.kind === "task"
+            ? t("Task wrote")
+            : author.kind === "automation"
+              ? t("Automation wrote")
+              : t("Steward wrote");
   const reason =
     author.kind === "assistant" ||
     author.kind === "assistant-manual" ||

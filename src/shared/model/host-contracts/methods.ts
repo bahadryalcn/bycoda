@@ -6,6 +6,7 @@ import {
   workItemSearchParams,
 } from "./work-items";
 import { SIDE_CHAT_RPC } from "./side-chat";
+import { SUBAGENT_MESSAGE_CAPABILITY, SUBAGENT_MESSAGE_RPC } from "./subagent-message";
 import { SESSION_APPROVAL_GRANTS_CAPABILITY } from "../sessionApprovalGrant";
 import {
   RevokeSessionApprovalGrantParamsSchema,
@@ -998,6 +999,13 @@ export const HOST_RPC_METHODS = Object.freeze({
     ),
     cost: "read",
     responseTimeoutMs: 150_000,
+  } satisfies HostRpcMethodDefinition,
+  "sessions.subagentMessage": {
+    ...control(
+      SUBAGENT_MESSAGE_RPC["sessions.subagentMessage"].params,
+      SUBAGENT_MESSAGE_RPC["sessions.subagentMessage"].result,
+    ),
+    requiredCapability: SUBAGENT_MESSAGE_CAPABILITY,
   } satisfies HostRpcMethodDefinition,
   "secrets.input.list": {
     ...read(SecretInputListParamsSchema, SecretInputListResultSchema),

@@ -8,6 +8,11 @@ import {
 import { SubagentAuditFixture, seedSubagentAudit } from "./subagent-audit";
 import { SubagentSheet, useSubagentSheet } from "../../../src/features/sessions/ui/SubagentSheet";
 import { useSubagentRelay } from "../../../src/features/sessions/ui/useSubagentRelay";
+import {
+  subagentRelayBlock,
+  subagentRelayBlockText,
+  type SubagentMessageRequest,
+} from "../../../src/features/sessions/model/subagentRelay";
 import { ActivityDock } from "../../../src/features/sessions/ui/ActivityDock";
 import { SessionSubagentsMenu } from "../../../src/features/sessions/ui/SessionSubagentsMenu";
 import { sessionSubagents } from "../../../src/features/sessions/model/sessionSubagents";
@@ -29,11 +34,13 @@ const agent: Block = {
     name: "Reviewer",
     prompt: "Review the requested changes",
     steps: [],
+    address: { harness: "claude", providerSessionId: "fixture-session", id: "agent-7" },
   },
 };
 const layoutAgent: Block = {
   ...agent,
   agentRun: {
+    ...agent.agentRun,
     name: "Ssh Security subagent with a very long descriptive name",
     prompt: "Review " + "G:/Projects/very-long-directory/".repeat(12),
     steps: [
@@ -228,18 +235,40 @@ function Fixture() {
         ],
     true,
   );
-  const [submitted, setSubmitted] = useState<string[]>([]);
+  const [submitted, setSubmitted] = useState<SubagentMessageRequest[]>([]);
+  // `?off=unsupported|workflow|noAddress|otherSession` shows why the box is off.
+  const off = params.get("off");
+  const targetBlock = sheet.block && {
+    ...sheet.block,
+    agentRun: sheet.block.agentRun && {
+      ...sheet.block.agentRun,
+      ...(off === "noAddress" || off === "unsupported" ? { address: undefined } : {}),
+      ...(off === "workflow" ? { workflow: { callId: "workflow", phase: "Review" } } : {}),
+    },
+  };
+  const block =
+    off && targetBlock
+      ? subagentRelayBlock(
+          {
+            harness: off === "unsupported" ? "cursor" : "claude",
+            providerSessionId: off === "otherSession" ? "another-session" : "fixture-session",
+          },
+          targetBlock,
+        )
+      : undefined;
   const blockedReason = params.has("blocked")
     ? "Messaging is unavailable in this conversation."
-    : undefined;
+    : block && subagentRelayBlockText(block);
   const relay = useSubagentRelay({
     sessionId: "fixture",
     block: sheet.block,
     blocked: !!blockedReason,
-    onSubmit: (text) => {
-      if (params.has("reject")) return false;
-      setSubmitted((current) => [...current, text]);
-      return true;
+    deliver: async (message) => {
+      if (params.has("reject")) return { state: "refused", reason: "This subagent changed." };
+      setSubmitted((current) => [...current, message]);
+      if (params.has("unknown") && !submitted.length)
+        return { state: "unknown", reason: "The connection was interrupted." };
+      return { state: params.has("held") ? "held" : "queued" };
     },
   });
   return (
@@ -318,7 +347,10 @@ function Fixture() {
           </Button>
           <Button onClick={() => sheet.open("command-fixture")}>Open command</Button>
           <output data-testid="submission-count">{submitted.length}</output>
-          <pre data-testid="last-submission">{submitted.at(-1)}</pre>
+          <pre data-testid="last-submission">{JSON.stringify(submitted.at(-1))}</pre>
+          <output data-testid="message-ids">
+            {new Set(submitted.map((message) => message.messageId)).size}
+          </output>
         </div>
       )}
       {sheet.block ? (
@@ -328,7 +360,7 @@ function Fixture() {
           visible
           onClose={sheet.close}
           onShowInTranscript={sheet.close}
-          relay={{ ...relay, blockedReason, onOpenConversation: sheet.close }}
+          relay={{ ...relay, blockedReason }}
         />
       ) : null}
     </main>

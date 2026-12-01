@@ -2396,6 +2396,37 @@ describe("claude subagents", () => {
     ).toBe("interrupted");
   });
 
+  it("addresses only a local agent the main agent started itself", async () => {
+    const { events, turn } = await startTurn("s1");
+    emitInlineSubagent("agent-7");
+    for (const [taskId, extra] of [
+      ["nested", { tool_use_id: "toolu_nested", task_type: "local_agent", spawn_depth: 2 }],
+      ["owned", { tool_use_id: "toolu_owned", task_type: "local_agent", owned_by_subagent: true }],
+      ["no-call", { task_type: "local_agent" }],
+      ["remote", { tool_use_id: "toolu_remote", task_type: "remote_agent" }],
+    ] as const)
+      emit({
+        type: "system",
+        subtype: "task_started",
+        task_id: taskId,
+        description: taskId,
+        ...extra,
+      });
+    for (const taskId of ["agent-7", "nested", "owned", "no-call", "remote"])
+      emit({
+        type: "system",
+        subtype: "task_notification",
+        task_id: taskId,
+        status: "completed",
+        summary: "Done",
+      });
+    emit({ type: "result", subtype: "success", session_id: "sess_1" });
+    await turn;
+    expect(events.filter((event) => event.type === "agent.address")).toEqual([
+      { type: "agent.address", callId: "toolu_agent", agentId: "agent-7" },
+    ]);
+  });
+
   it("stays busy after a parent result while a background subagent is running", async () => {
     const { events, turn } = await startTurn("s1");
     let settled = false;

@@ -116,10 +116,11 @@ function delegatedState(childId?: string, overrides: Partial<DelegatedSheetState
 
 function nativeRelay(overrides: Partial<SubagentRelay> = {}): SubagentRelay {
   return {
-    mode: "relay",
     draft: "",
     setDraft: vi.fn(),
     send: vi.fn(),
+    check: vi.fn(),
+    discard: vi.fn(),
     ...overrides,
   };
 }
@@ -160,7 +161,7 @@ function render(value: Parameters<typeof SessionSubagentSheet>[0]) {
 
 function lastSheet() {
   return fake.sheetProps[fake.sheetProps.length - 1] as {
-    relay: SubagentRelay & { onOpenConversation?: () => void };
+    relay: SubagentRelay;
     composer?: ReactElement<ComponentProps<typeof SubagentChatComposer>>;
     requests?: ReactElement<{ child: Session; composer?: { parentSessionId?: string } }>;
     onStop?: () => Promise<void>;
@@ -267,7 +268,6 @@ it("routes a native subagent's message through the main agent relay", () => {
       },
     }),
   );
-  expect(lastSheet().relay.mode).toBe("relay");
   expect(lastSheet().relay.draft).toBe("Progress?");
   act(() => lastSheet().relay.send());
   expect(relay.send).toHaveBeenCalledOnce();

@@ -1,54 +1,26 @@
 import { useRef, useState } from "react";
-import { subagentRelayPrompt } from "../model/subagentRelay";
-import type { Block, ComposerTurnOptions } from "../model/session";
+import type { Block } from "../model/session";
+import type { SubagentMessageOutcome, SubagentMessageRequest } from "../model/subagentRelay";
 
-type Entry = { draft: string; status?: "accepted" | "rejected" };
+type Deliver = (message: SubagentMessageRequest) => Promise<SubagentMessageOutcome>;
+type Entry = {
+  draft: string;
+  status?: "sending" | SubagentMessageOutcome["state"];
+  /** Why the request was refused or could not be checked. */
+  reason?: string;
+  /** The request that may have arrived. Its text is only ever sent again with its own id. */
+  pending?: SubagentMessageRequest;
+};
 const EMPTY: Entry = { draft: "" };
 
-// Module-level so the try/finally stays out of the hook the React Compiler compiles.
-function submitRelay({
-  draft,
-  prompt,
-  submitting,
-  onSubmit,
-  read,
-  write,
-}: {
-  draft: string;
-  prompt: string;
-  submitting: { current: boolean };
-  onSubmit: (text: string, options: ComposerTurnOptions) => boolean | void;
-  read: () => Entry;
-  write: (value: Entry) => void;
-}) {
-  let rejected = false;
-  const recover = () => {
-    if (rejected) return true;
-    rejected = true;
-    const current = read();
-    // A late rejection must not overwrite a newer draft.
-    write({
-      draft:
-        current.draft && current.draft !== draft
-          ? `${current.draft}
-
-${draft}`
-          : draft,
-      status: "rejected",
-    });
-    return true;
-  };
+async function requestOutcome(
+  deliver: Deliver,
+  message: SubagentMessageRequest,
+): Promise<SubagentMessageOutcome> {
   try {
-    const accepted = onSubmit(prompt, { onSendRejected: recover });
-    if (accepted === false) {
-      if (!rejected) recover();
-    } else if (!rejected) {
-      write({ draft: "", status: "accepted" });
-    }
-  } catch {
-    if (!rejected) recover();
-  } finally {
-    submitting.current = false;
+    return await deliver(message);
+  } catch (error) {
+    return { state: "unknown", reason: error instanceof Error ? error.message : String(error) };
   }
 }
 
@@ -57,40 +29,60 @@ export function useSubagentRelay({
   sessionId,
   block,
   blocked,
-  onSubmit,
+  deliver,
 }: {
   sessionId: string;
   block?: Block;
   blocked: boolean;
-  onSubmit: (text: string, options: ComposerTurnOptions) => boolean | void;
+  deliver: Deliver;
 }) {
   const [entries, setEntries] = useState<Record<string, Entry>>({});
   const entriesRef = useRef(entries);
-  const submitting = useRef(false);
   const key = JSON.stringify([sessionId, block?.id]);
   const entry = entries[key] ?? EMPTY;
-  const update = (target: string, value: Entry) => {
-    entriesRef.current = { ...entriesRef.current, [target]: value };
+  const read = () => entriesRef.current[key] ?? EMPTY;
+  const update = (value: Entry) => {
+    entriesRef.current = { ...entriesRef.current, [key]: value };
     setEntries(entriesRef.current);
   };
+  const request = async (message: SubagentMessageRequest, repeated: boolean) => {
+    update({ draft: message.text, status: "sending", pending: message });
+    const outcome = await requestOutcome(deliver, message);
+    if (!("reason" in outcome)) update({ draft: "", status: outcome.state });
+    else if (outcome.state === "refused" && !repeated)
+      update({ draft: message.text, status: "refused", reason: outcome.reason });
+    // A refused repeat says nothing about the first request, which may still have arrived.
+    else
+      update({
+        draft: message.text,
+        status: "unknown",
+        reason: outcome.reason,
+        pending: message,
+      });
+  };
   const send = () => {
-    if (blocked || !block || submitting.current) return;
-    const draft = (entriesRef.current[key] ?? EMPTY).draft;
-    const prompt = subagentRelayPrompt(block, draft);
-    if (!prompt) return;
-    submitting.current = true;
-    submitRelay({
-      draft,
-      prompt,
-      submitting,
-      onSubmit,
-      read: () => entriesRef.current[key] ?? EMPTY,
-      write: (value) => update(key, value),
-    });
+    const agentId = block?.agentRun?.address?.id;
+    const { draft, pending } = read();
+    if (blocked || !block || !agentId || pending || !draft.trim()) return;
+    void request(
+      { blockId: block.id, agentId, messageId: crypto.randomUUID(), text: draft },
+      false,
+    );
   };
   return {
     ...entry,
-    setDraft: (draft: string) => update(key, { draft }),
+    setDraft: (draft: string) => {
+      if (!read().pending) update({ draft });
+    },
     send,
+    /** Repeats the request under its own id, so the Host adds the message at most once. */
+    check: () => {
+      const { pending, status } = read();
+      if (pending && status === "unknown") void request(pending, true);
+    },
+    /** Gives up on a request that may have arrived, so a new message can be written. */
+    discard: () => {
+      if (read().status === "unknown") update(EMPTY);
+    },
   };
 }

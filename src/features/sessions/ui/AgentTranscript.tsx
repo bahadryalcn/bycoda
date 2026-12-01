@@ -27,6 +27,7 @@ import {
 import { OverflowTooltip, Tooltip } from "../../../shared/ui/Tooltip";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { DelegationNoticeRow, SessionMessageAuthor } from "./SessionMessageAuthor";
+import { SubagentMessageRow } from "./SubagentMessageRow";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { ApprovalDecisionProvider, type ApprovalDispatch } from "./ApprovalDecisionContext";
 import { InlineVisual } from "./InlineVisual";
@@ -2230,6 +2231,7 @@ const TranscriptBlock = memo(function TranscriptBlock({
   const t = useT();
   if (block.role === "user") {
     if (block.author?.kind === "delegation") return <DelegationNoticeRow block={block} />;
+    if (block.author?.kind === "subagent") return <SubagentMessageRow block={block} />;
     const resumeKind = resumePromptKind(block.text);
     if (resumeKind && !block.attachments?.length)
       return <ResumeTurnRow block={block} kind={resumeKind} embedded={embedded} />;

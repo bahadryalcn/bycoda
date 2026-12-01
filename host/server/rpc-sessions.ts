@@ -26,6 +26,8 @@ import { recordRemoteActivity } from "./remote-activity-record";
 import { clientMessageCommand } from "../sessions/client-message-id";
 import { clientMessageQueue } from "../sessions/client-message-queue";
 import { SIDE_CHAT_RPC } from "../../src/shared/model/host-contracts/side-chat";
+import { SubagentMessageParamsSchema } from "../../src/shared/model/host-contracts/subagent-message";
+import { sendSubagentMessage } from "../sessions/subagent-message";
 import {
   inlineVisualIds,
   retireDeletedSessionVisuals,
@@ -73,6 +75,16 @@ export async function handleSessionsRpc(
           authorize: () => assertDomainAuthority(request.domainContext),
         },
         request.domainContext.signal,
+      );
+      break;
+    case "sessions.subagentMessage":
+      request.result = await sendSubagentMessage(
+        SubagentMessageParamsSchema.parse(request.params),
+        {
+          engine: dependencies.engine,
+          queues: dependencies.sessionQueues,
+          authorize: () => assertDomainAuthority(request.domainContext),
+        },
       );
       break;
     case "sessions.managedTurn.begin":

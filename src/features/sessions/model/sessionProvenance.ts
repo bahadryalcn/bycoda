@@ -1,4 +1,5 @@
 import type { AssistantSessionManagement, SessionMessageAuthor } from "./session";
+import type { SubagentAddress } from "./subagentRelay";
 
 const bounded = (value: unknown, max: number): value is string =>
   typeof value === "string" && value.length > 0 && value.length <= max;
@@ -35,6 +36,30 @@ export function sessionMessageAuthor(value: unknown): SessionMessageAuthor | und
     return { kind: "delegation", runId: row.runId, title: row.title, reason: row.reason };
   }
   if (!bounded(row.name, 200) || !bounded(row.reason, 200)) return;
+  if (row.kind === "subagent") {
+    const address = row.address as Record<string, unknown> | null | undefined;
+    if (
+      !bounded(row.blockId, 200) ||
+      row.reason !== "message" ||
+      !address ||
+      typeof address !== "object" ||
+      !bounded(address.harness, 40) ||
+      !bounded(address.providerSessionId, 200) ||
+      !bounded(address.id, 200)
+    )
+      return;
+    return {
+      kind: "subagent",
+      name: row.name,
+      blockId: row.blockId,
+      address: {
+        harness: address.harness as SubagentAddress["harness"],
+        providerSessionId: address.providerSessionId,
+        id: address.id,
+      },
+      reason: "message",
+    };
+  }
   if (row.kind === "assistant-room") {
     if (
       !bounded(row.threadId, 200) ||

@@ -2,6 +2,10 @@ import type { Attachment, ComposerTurnOptions, PlanBuildTarget, Session } from "
 import type { HostSession } from "./protocol";
 import type { SessionContext, SessionContextRequest } from "./contextPreview";
 import type { ApprovalDecision, UserQuestionReply } from "../../../integrations/harness";
+import type {
+  SubagentMessageOutcome,
+  SubagentMessageRequest,
+} from "../../sessions/public/subagentRelay";
 import type { ProviderAccountProvider } from "../../providers/model/providerAccounts";
 
 type RemoteActions = {
@@ -19,6 +23,8 @@ type RemoteActions = {
   compact: () => boolean;
   /** Context of one reply for a new conversation, made by the Host that owns this one. */
   sessionContext?: (request: SessionContextRequest) => Promise<SessionContext>;
+  /** Sends the owner's message for a subagent through the Host that owns this conversation. */
+  subagentMessage?: (message: SubagentMessageRequest) => Promise<SubagentMessageOutcome>;
   approve: (
     requestId: number,
     decision: ApprovalDecision,

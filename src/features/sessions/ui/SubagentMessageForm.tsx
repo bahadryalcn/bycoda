@@ -8,6 +8,7 @@ import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { TextareaField } from "../../../shared/ui/TextareaField";
+import { SUBAGENT_MESSAGE_LIMIT } from "../../../shared/model/host-contracts/subagent-message";
 import { sessionWorkCwd, type Session } from "../model/session";
 import { setComposerDraft } from "../model/draftCache";
 import { Composer } from "./Composer";
@@ -87,23 +88,26 @@ export function SubagentChatComposer({
 }
 
 export type SubagentRelay = {
-  /** `relay` routes the message through the main agent; `direct` sends it to the child session. */
-  mode?: "relay" | "direct";
   draft: string;
-  status?: "accepted" | "rejected";
+  /** Never a claim that the subagent got the message. `unknown`: the Host may have added it. */
+  status?: "sending" | "queued" | "held" | "refused" | "unknown";
+  /** Why the request was refused or could not be checked. */
+  reason?: string;
   blockedReason?: string;
   setDraft: (draft: string) => void;
   send: () => void;
-  onOpenConversation?: () => void;
-  /** Why opening the conversation failed; the sheet stays open. */
-  openError?: string;
+  /** Repeats an unknown request under its own id, which never adds a second message. */
+  check: () => void;
+  /** Drops an unknown request's text, so a new message can be written. */
+  discard: () => void;
 };
 
-/** The message box under a subagent's trail. Its copy follows `relay.mode`. */
+/** The message box under a provider subagent's trail. The main agent passes the message on. */
 export function SubagentMessageForm({ name, relay }: { name: string; relay: SubagentRelay }) {
   const t = useT();
-  const direct = relay.mode === "direct";
-  const canSend = !relay.blockedReason && !!relay.draft.trim();
+  // The text of a request that is on its way, or may have arrived, stays as it was sent.
+  const locked = relay.status === "sending" || relay.status === "unknown";
+  const canSend = !relay.blockedReason && !locked && !!relay.draft.trim();
   return (
     <div className={styles.composer}>
       <ScrollArea
@@ -123,6 +127,8 @@ export function SubagentMessageForm({ name, relay }: { name: string; relay: Suba
           label={t("Message for {p0}", { p0: name })}
           minRows={2}
           maxRows={5}
+          maxLength={SUBAGENT_MESSAGE_LIMIT}
+          readOnly={locked}
           value={relay.draft}
           aria-keyshortcuts="Control+Enter Meta+Enter"
           onChange={(event) => relay.setDraft(event.target.value)}
@@ -137,51 +143,63 @@ export function SubagentMessageForm({ name, relay }: { name: string; relay: Suba
             }
           }}
         />
-        {relay.openError ? (
-          <InlineError details={relay.openError}>{t("Could not open this session.")}</InlineError>
-        ) : null}
         {relay.blockedReason ? (
           <Text as="p" size="caption" tone="secondary">
             {relay.blockedReason}
           </Text>
         ) : null}
+        {relay.status === "refused" ? (
+          <InlineError details={relay.reason}>
+            {t("The message was not added. Your text is kept here.")}
+          </InlineError>
+        ) : relay.status === "unknown" ? (
+          <InlineError
+            details={relay.reason}
+            retry={{ onRetry: relay.check, label: t("Check again") }}
+            secondaryAction={{ label: t("Discard text"), onClick: relay.discard }}
+          >
+            {t(
+              "The message may have been added. Checking again adds it if it did not arrive, and never adds it twice.",
+            )}
+          </InlineError>
+        ) : null}
         <LiveText
           size="caption"
-          tone={relay.status === "rejected" ? "danger" : "secondary"}
+          tone="secondary"
           className="empty:hidden"
           text={
-            relay.status === "accepted"
-              ? direct
-                ? t("Message accepted. It goes to this agent as its next input.")
-                : t("Request added to the main conversation. Delivery is not yet confirmed.")
-              : relay.status === "rejected"
-                ? t("Request was not accepted. Your message is kept here; try again.")
-                : ""
+            relay.status === "sending"
+              ? t("Sending…")
+              : relay.status === "queued"
+                ? t("Request added to the main conversation. Delivery is not yet confirmed.")
+                : relay.status === "held"
+                  ? t(
+                      "Request added to the main conversation's paused queue. Delivery is not yet confirmed.",
+                    )
+                  : ""
           }
         />
         <div className="flex flex-wrap items-center justify-end gap-2">
           <InfoTooltip className="me-auto" label={t("How messaging works")}>
-            {direct
-              ? t(
-                  "Sent straight to this agent. While it runs, the message steers it; once it has finished, the message starts a new turn.",
-                )
-              : t(
-                  "Via the main agent. Delivery depends on provider support; replies appear in the main conversation.",
-                )}
+            {t(
+              "Via the main agent. Delivery depends on provider support; replies appear in the main conversation.",
+            )}
           </InfoTooltip>
-          {direct && relay.onOpenConversation ? (
-            <Button variant="ghost" onClick={relay.onOpenConversation}>
-              {t("Open session")}
-            </Button>
-          ) : null}
           <Button
             type="submit"
             variant="primary"
             disabled={!canSend}
-            disabledReason={relay.blockedReason ?? t("Write a message first")}
+            disabledReason={
+              relay.blockedReason ??
+              (relay.status === "sending"
+                ? t("Sending…")
+                : locked
+                  ? t("Check the last message first")
+                  : t("Write a message first"))
+            }
             shortcut="Mod+Enter"
           >
-            {direct ? t("Send") : t("Relay via main agent")}
+            {t("Relay via main agent")}
           </Button>
         </div>
       </ScrollArea>

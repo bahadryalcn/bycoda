@@ -36,6 +36,8 @@ function relay(overrides: Partial<SubagentRelay> = {}): SubagentRelay {
     draft: "Check the tests",
     setDraft: vi.fn(),
     send: vi.fn(),
+    check: vi.fn(),
+    discard: vi.fn(),
     ...overrides,
   };
 }
@@ -49,7 +51,7 @@ function buttonLabels() {
   return [...container.querySelectorAll("button")].map((button) => button.textContent?.trim());
 }
 
-it("names the message box after the agent and sends through the relay by default", () => {
+it("names the message box after the agent and sends through the main agent", () => {
   const send = vi.fn();
   render(relay({ send }));
   expect(container.textContent).toContain("Message for Reviewer");
@@ -63,82 +65,66 @@ it("names the message box after the agent and sends through the relay by default
   expect(send).toHaveBeenCalledOnce();
 });
 
-it("uses direct copy for a delegated child: Send, Open session, and the direct hint", () => {
-  render(relay({ mode: "direct", onOpenConversation: vi.fn() }));
-  expect(buttonLabels()).toContain("Send");
-  expect(buttonLabels()).toContain("Open session");
-  expect(buttonLabels()).not.toContain("Relay via main agent");
-  expect(buttonLabels()).not.toContain("Open main conversation");
-  expect(container.textContent).not.toContain("Via the main agent");
-});
+const relayButton = () =>
+  [...container.querySelectorAll("button")].find((b) => b.textContent === "Relay via main agent")!;
 
-it("keeps native relay controls without a redundant link to the already open main conversation", () => {
-  render(relay({ onOpenConversation: vi.fn() }));
-  expect(buttonLabels()).not.toContain("Open main conversation");
-  expect(buttonLabels()).not.toContain("Open session");
-  expect(buttonLabels()).toContain("Relay via main agent");
-});
-
-it("reports acceptance honestly for each route", () => {
-  render(relay({ mode: "direct", status: "accepted" }));
-  expect(container.textContent).toContain(
-    "Message accepted. It goes to this agent as its next input.",
-  );
-  render(relay({ status: "accepted" }));
+it("reports that the request was added, never that it was delivered", () => {
+  render(relay({ draft: "", status: "queued" }));
   expect(container.textContent).toContain(
     "Request added to the main conversation. Delivery is not yet confirmed.",
   );
-  expect(container.textContent).not.toContain("Message accepted.");
+  render(relay({ draft: "", status: "held" }));
+  expect(container.textContent).toContain("paused queue. Delivery is not yet confirmed.");
 });
 
-it("keeps the draft and says so when a send was rejected", () => {
-  render(relay({ mode: "direct", status: "rejected" }));
-  expect(container.textContent).toContain(
-    "Request was not accepted. Your message is kept here; try again.",
-  );
+it("keeps the text after a refusal and says why", () => {
+  render(relay({ status: "refused", reason: "This subagent changed." }));
+  expect(container.textContent).toContain("The message was not added.");
+  expect(openErrorDetails(container)).toContain("This subagent changed.");
+  expect(container.querySelector("textarea")!.readOnly).toBe(false);
+  expect(relayButton().getAttribute("aria-disabled")).not.toBe("true");
 });
 
-it("shows the open error and keeps the form usable", () => {
-  render(relay({ mode: "direct", onOpenConversation: vi.fn(), openError: "Session is gone" }));
-  expect(container.textContent).toContain("Could not open this session.");
-  expect(openErrorDetails(container)).toContain("Session is gone");
-  expect(buttonLabels()).toContain("Send");
+it("offers only a check or a discard for a message that may have been added", () => {
+  const props = relay({ status: "unknown", reason: "Connection lost" });
+  render(props);
+  const button = (label: string) =>
+    [...container.querySelectorAll("button")].find((b) => b.textContent === label)!;
+  expect(container.querySelector("textarea")!.readOnly).toBe(true);
+  expect(relayButton().getAttribute("aria-disabled")).toBe("true");
+  act(() => button("Check again").click());
+  act(() => button("Discard text").click());
+  expect(props.check).toHaveBeenCalledOnce();
+  expect(props.discard).toHaveBeenCalledOnce();
+  expect(props.send).not.toHaveBeenCalled();
 });
 
-it("disables Send for an empty draft or a blocked child", () => {
-  render(relay({ mode: "direct", draft: "   " }));
-  expect(buttonLabels()).toContain("Send");
-  const send = [...container.querySelectorAll("button")].find((b) => b.textContent === "Send");
-  expect(send?.getAttribute("aria-disabled")).toBe("true");
-
-  render(relay({ mode: "direct", blockedReason: "The child session is not ready." }));
-  expect(container.textContent).toContain("The child session is not ready.");
-  const blocked = [...container.querySelectorAll("button")].find((b) => b.textContent === "Send");
-  expect(blocked?.getAttribute("aria-disabled")).toBe("true");
+it("cannot send while sending, without text or while messaging is off", () => {
+  render(relay({ status: "sending" }));
+  expect(container.textContent).toContain("Sending…");
+  expect(relayButton().getAttribute("aria-disabled")).toBe("true");
+  render(relay({ draft: "   " }));
+  expect(relayButton().getAttribute("aria-disabled")).toBe("true");
+  render(relay({ blockedReason: "This provider cannot pass messages on to its subagents." }));
+  expect(container.textContent).toContain("This provider cannot pass messages on");
+  expect(relayButton().getAttribute("aria-disabled")).toBe("true");
 });
 
 it("announces the Ctrl/Cmd+Enter send shortcut on the message box", () => {
-  render(relay({ mode: "direct" }));
+  render(relay());
   const message = container.querySelector("textarea")!;
   expect(message.getAttribute("aria-keyshortcuts")).toBe("Control+Enter Meta+Enter");
 });
 
-it("shows the shared Mod+Enter hint on the send button in both routes", () => {
-  render(relay({ mode: "direct" }));
-  const send = [...container.querySelectorAll("button")].find((b) => b.textContent === "Send")!;
-  expect(send.hasAttribute("data-tooltip-owner")).toBe(true);
-
+it("shows the shared Mod+Enter hint on the send button", () => {
   render(relay());
-  const relayButton = [...container.querySelectorAll("button")].find(
-    (b) => b.textContent === "Relay via main agent",
-  )!;
-  expect(relayButton.hasAttribute("data-tooltip-owner")).toBe(true);
+  expect(relayButton().hasAttribute("data-tooltip-owner")).toBe(true);
 });
 
 it("leaves Enter to insert a newline; Ctrl/Cmd+Enter sends only outside IME composition", () => {
   const send = vi.fn();
   const setDraft = vi.fn();
-  render(relay({ mode: "direct", send, setDraft }));
+  render(relay({ send, setDraft }));
   const message = container.querySelector("textarea")!;
 
   act(() => {

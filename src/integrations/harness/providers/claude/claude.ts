@@ -2145,6 +2145,19 @@ function handleAgentLifecycle(live: Live, rec: Record<string, unknown>): boolean
       nested: started.nested,
     });
     upsertAgentTool(live, started.toolUseId, started.description, "in_progress");
+    // SendMessage takes a local agent's task id. Only this event names both the id and the call
+    // that started it, and the main agent can only reach the agents it started itself.
+    if (
+      started.taskType === "local_agent" &&
+      started.toolUseId &&
+      !started.nested &&
+      rec.owned_by_subagent !== true
+    )
+      live.onEvent({
+        type: "agent.address",
+        callId: started.toolUseId,
+        agentId: started.taskId,
+      });
     return true;
   }
 
