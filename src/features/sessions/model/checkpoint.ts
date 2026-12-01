@@ -1,6 +1,8 @@
 import { invokeWorkspace } from "../../../platform/tauri/fs";
 import { remoteSessionFor } from "../../connections/public/connections";
 import { localHostRequest } from "../../connections/public/localHost";
+import { t } from "../../../shared/i18n/core";
+import { CHECKPOINT_UNTRUSTED_CODE } from "./checkpointRecording";
 
 /** Review commands run on the Host that owns the project: a connected machine, or this computer's. */
 function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -67,6 +69,18 @@ export function sessionCheckpointStatus(sessionId: string, cwd: string): Promise
     invoke<CheckpointStatus>("session_checkpoint_status", {
       sessionId,
       cwd,
+    }).then((status) => {
+      // The Host answers this one without an error, so reading it again logs no failure there.
+      if (status.failure === "untrusted")
+        throw Object.assign(
+          new Error(
+            t(
+              "Git doesn't trust this folder because another user owns it, so changes in this chat can't be recorded.",
+            ),
+          ),
+          { code: CHECKPOINT_UNTRUSTED_CODE },
+        );
+      return status;
     }),
   );
 }
