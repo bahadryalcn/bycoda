@@ -44,6 +44,10 @@ fn forgotten_previews_do_not_come_back_from_a_late_load() {
     assert_eq!(cache.get(&folder("b", 1, 1)), previews("Shop B"));
     cache.put(folder("a", 1, 1), previews("Shop A"), started);
     assert!(cache.get(&folder("a", 1, 1)).is_empty());
+    // A lock forgets every account, also for loads of accounts without previews yet.
+    let started = cache.version();
     cache.forget(None);
+    assert!(cache.folders.is_empty());
+    cache.put(folder("c", 1, 1), previews("Shop C"), started);
     assert!(cache.folders.is_empty());
 }

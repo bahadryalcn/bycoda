@@ -6,7 +6,10 @@ import type { MessageThread, MessagingAccount } from "../model/messagingTypes";
 import { MESSAGES_REFRESH_INTERVAL_MS, useMessageThreads } from "./useMessageThreads";
 
 const list = vi.hoisted(() => vi.fn());
-vi.mock("../model/messagingApi", () => ({ listMessageThreads: list }));
+vi.mock("../model/messagingApi", () => ({
+  listMessageThreads: list,
+  forgetMessagePreviews: vi.fn(),
+}));
 
 it("shares unchanged threads across polls, including unchanged timestamps with changed content", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

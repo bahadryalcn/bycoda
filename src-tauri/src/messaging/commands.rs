@@ -184,11 +184,12 @@ pub async fn messaging_save_account(
         if existing.is_some() && !accounts.iter().any(|stored| stored.id == account.id) {
             return Err("This account was removed while saving.".into());
         }
+        // Before the first write, so previews are gone even if a later write fails.
+        email::forget_previews(Some(&account.id));
         store.write_secret(&account.id, &secret)?;
         accounts.retain(|stored| stored.id != account.id);
         accounts.push(account.clone());
         store.write_accounts(&accounts)?;
-        email::forget_previews(Some(&account.id));
         if let Some(handle) = &input.auth_handle {
             oauth::forget(handle);
             microsoft::forget_device_flow(handle);
@@ -226,11 +227,17 @@ pub async fn messaging_remove_account(app: AppHandle, account_id: String) -> Res
         let _guard = STORE_LOCK.lock().map_err(|_| "Messaging store is busy.")?;
         let mut accounts = store.accounts()?;
         accounts.retain(|account| account.id != account_id);
-        store.write_accounts(&accounts)?;
         email::forget_previews(Some(&account_id));
+        store.write_accounts(&accounts)?;
         store.delete_secret(&account_id)
     })
     .await
+}
+
+/// Forgets the list previews of one account, or of all accounts (for example after a lock).
+#[tauri::command]
+pub fn messaging_forget_previews(account_id: Option<String>) {
+    email::forget_previews(account_id.as_deref());
 }
 
 #[tauri::command]
@@ -242,10 +249,12 @@ pub async fn messaging_list_threads(
     let limit = limit
         .unwrap_or(DEFAULT_THREAD_LIMIT)
         .clamp(1, MAX_THREAD_LIMIT);
+    // Before any waiting: a clear from now on must keep this load from saving its previews.
+    let previews_version = email::previews_version();
     blocking(move || {
         with_account(&app, &account_id, |account, secret| {
             match account.provider {
-                Provider::Email => email::list_threads(account, secret, limit),
+                Provider::Email => email::list_threads(account, secret, limit, previews_version),
                 Provider::Slack => slack::list_threads(account, secret, limit),
                 Provider::Discord => discord::list_threads(account, secret, limit),
                 Provider::Teams => teams::list_threads(account, secret, limit),

@@ -37,7 +37,7 @@ fn nested_quoted_printable_is_readable_at_every_cut() {
         "--outer-in--\r\n",
         "--outer--\r\n",
     );
-    assert_every_cut_is_readable(raw, "Günaydın, siparişiniz hazır 🎉 a=b");
+    assert_every_cut_is_readable(raw, "Günaydın, siparişiniz hazır 🎉 a=b\n\nHTML ı");
 }
 
 #[test]

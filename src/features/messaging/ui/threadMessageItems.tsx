@@ -5,13 +5,28 @@ import { t } from "../../../shared/i18n";
 import { formatAttachmentSize } from "../../../shared/i18n/format";
 import { Button } from "../../../shared/ui/Button";
 import type { MessageTimelineItem } from "../../../shared/ui/MessageTimeline";
-import { splitMessageText } from "../model/messageText";
+import { splitMessageText, type MessageTextPart } from "../model/messageText";
 import type { ThreadMessage } from "../model/messagingTypes";
 
-function MessageBody({ body, onOpenLink }: { body: string; onOpenLink: (url: string) => void }) {
+/**
+ * Most links and attachments that become their own controls: in one message, and in the whole
+ * conversation, newest message first. A short conversation is not windowed, so without the
+ * second limit many crafted messages could still freeze the window. The rest stays as text;
+ * line breaks, code and emoji are always part of that text and never their own elements.
+ */
+export const MAX_MESSAGE_CONTROLS = 500;
+export const MAX_CONVERSATION_CONTROLS = 5_000;
+
+function MessageBody({
+  parts,
+  onOpenLink,
+}: {
+  parts: readonly MessageTextPart[];
+  onOpenLink: (url: string) => void;
+}) {
   return (
     <span className="whitespace-pre-wrap">
-      {splitMessageText(body).map((part, index) =>
+      {parts.map((part, index) =>
         part.kind === "link" ? (
           <Button
             // Parts are positional and never reordered within one body.
@@ -32,20 +47,29 @@ function MessageBody({ body, onOpenLink }: { body: string; onOpenLink: (url: str
   );
 }
 
+function attachmentLabel({ name, size }: ThreadMessage["attachments"][number]): string {
+  return size ? t("{p0} ({p1})", { p0: name, p1: formatAttachmentSize(size) }) : name;
+}
+
+/** The item, and how many of the `limit` controls it uses. */
 function messageItem(
   message: ThreadMessage,
   onOpenLink: (url: string) => void,
-): MessageTimelineItem {
-  return {
+  limit: number,
+): { item: MessageTimelineItem; used: number } {
+  const parts = splitMessageText(message.body, limit);
+  const links = parts.filter((part) => part.kind === "link").length;
+  const chips = message.attachments.slice(0, limit - links);
+  const others = message.attachments.slice(chips.length);
+  const item: MessageTimelineItem = {
     id: message.id,
     own: message.outbound,
     author: message.author || message.authorAddress || t("Unknown"),
     // A message without a usable time sorts with the epoch and still renders.
     time: Number.isFinite(message.at) ? message.at : 0,
-    body: message.body ? <MessageBody body={message.body} onOpenLink={onOpenLink} /> : null,
-    attachments: message.attachments.map((attachment, index) => {
-      const size = attachment.size ? formatAttachmentSize(attachment.size) : null;
-      return (
+    body: message.body ? <MessageBody parts={parts} onOpenLink={onOpenLink} /> : null,
+    attachments: [
+      ...chips.map((attachment, index) => (
         <Tooltip
           key={`${attachment.name}:${index}`}
           label={attachment.name}
@@ -62,12 +86,24 @@ function messageItem(
               "max-w-full rounded-(--ui-radius-control) px-1.5",
             )}
           >
-            {size ? t("{p0} ({p1})", { p0: attachment.name, p1: size }) : attachment.name}
+            {attachmentLabel(attachment)}
           </Text>
         </Tooltip>
-      );
-    }),
+      )),
+      others.length > 0 ? (
+        <Text
+          key="others"
+          as="span"
+          size="micro"
+          tone="secondary"
+          className="max-w-full wrap-anywhere"
+        >
+          {others.map(attachmentLabel).join(", ")}
+        </Text>
+      ) : null,
+    ],
   };
+  return { item, used: links + chips.length };
 }
 
 /**
@@ -79,7 +115,13 @@ function messageItem(
  */
 export function createThreadMessageProjection() {
   let context: { onOpenLink: (url: string) => void; locale: string } | undefined;
-  let cache = new Map<string, { message: ThreadMessage; item: MessageTimelineItem }>();
+  type Entry = {
+    message: ThreadMessage;
+    item: MessageTimelineItem;
+    used: number;
+    limit: number;
+  };
+  let cache = new Map<string, Entry>();
   return (
     messages: readonly ThreadMessage[],
     onOpenLink: (url: string) => void,
@@ -91,15 +133,20 @@ export function createThreadMessageProjection() {
     context = { onOpenLink, locale };
     const previous = cache;
     cache = new Map();
-    return messages.map((message) => {
+    let left = MAX_CONVERSATION_CONTROLS;
+    const newestFirst = [...messages].reverse().map((message) => {
+      const limit = Math.min(MAX_MESSAGE_CONTROLS, left);
       const hit = previous.get(message.id);
-      if (hit && hit.message === message) {
-        cache.set(message.id, hit);
-        return hit.item;
-      }
-      const item = messageItem(message, onOpenLink);
-      cache.set(message.id, { message, item });
-      return item;
+      // Another limit changes nothing if the item stayed below its old one and fits the new one.
+      const fits = hit && (hit.limit === limit || (hit.used < hit.limit && hit.used <= limit));
+      const entry: Entry =
+        hit && fits && hit.message === message
+          ? hit
+          : { message, limit, ...messageItem(message, onOpenLink, limit) };
+      cache.set(message.id, entry);
+      left -= entry.used;
+      return entry.item;
     });
+    return newestFirst.reverse();
   };
 }

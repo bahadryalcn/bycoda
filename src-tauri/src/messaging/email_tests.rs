@@ -175,7 +175,41 @@ fn full_message_parses_body_and_direction() {
     };
     assert!(content(&summary, &large)
         .0
-        .ends_with("only the beginning is shown.]"));
+        .ends_with("\n\n[Only part of this message is shown.]"));
+}
+
+#[test]
+fn a_note_tells_when_something_is_left_out() {
+    let read = |raw: String| {
+        let fetched = Fetched {
+            size: Some(raw.len() as u64),
+            sections: vec![("BODY[]<0>".into(), raw.into_bytes())],
+            ..Fetched::default()
+        };
+        content(&Summary::default(), &fetched)
+    };
+    let with_files = |count: usize| {
+        let file = "--b\r\nContent-Type: application/pdf; name=a.pdf\r\n\r\nx\r\n";
+        format!(
+            "Content-Type: multipart/mixed; boundary=b\r\n\r\n\
+             --b\r\n\r\nMerhaba\r\n{}--b--\r\n",
+            file.repeat(count)
+        )
+    };
+    let note = "Merhaba\n\n[Only part of this message is shown.]";
+    let (body, attachments) = read(with_files(MAX_ATTACHMENTS));
+    assert_eq!((body.as_str(), attachments.len()), ("Merhaba", 200));
+    let (body, attachments) = read(with_files(MAX_ATTACHMENTS + 1));
+    assert_eq!((body.as_str(), attachments.len()), (note, 200));
+
+    // This long boundary is not used, so the source is shown.
+    let long = "z".repeat(200);
+    let (body, _) = read(format!(
+        "Content-Type: multipart/mixed; boundary={long}\r\n\r\n\
+         --{long}\r\n\r\nMerhaba"
+    ));
+    assert!(body.starts_with(&format!("--{long}")), "{body}");
+    assert!(body.ends_with(note), "{body}");
 }
 
 #[test]

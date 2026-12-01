@@ -23,7 +23,9 @@ pub(super) fn repair(raw: &[u8], cut: bool) -> Flat<'_> {
         }
         if !edits.is_empty() {
             let edited = apply(message.raw(), edits);
+            let ignored = message.ignored;
             message = Flat::new(Cow::Owned(edited), message.cut);
+            message.ignored |= ignored;
         }
     }
     message

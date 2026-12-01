@@ -159,9 +159,40 @@ fn a_mail_with_too_many_encoded_parts_is_cut() {
         raw.push_str("--b\nContent-Transfer-Encoding:base64\n\n");
     }
     assert!(limited_work(&raw).headers > MAX_HEADERS);
-    let (_, attachments, cut) = read(raw.as_bytes());
-    assert!(attachments <= 200);
-    assert!(cut);
+    assert!(read(raw.as_bytes()).2);
+}
+
+/// Without the limit, 2 MiB can hold more than 400,000 parts.
+#[test]
+fn a_mail_with_too_many_empty_parts_is_cut() {
+    for delimiter in ["--b\n\n", "x--b\n\n"] {
+        let mut raw = String::from("Content-Type: multipart/mixed; boundary=b\n\n--b\n\nMerhaba\n");
+        while raw.len() < FULL {
+            raw.push_str(delimiter);
+        }
+        let flat = repair(raw.as_bytes(), false);
+        let parsed = flat.parse().unwrap();
+        assert!(parsed.parts.len() > MAX_PARTS / 2);
+        assert!(parsed.parts.len() <= MAX_PARTS + SPARE_PARTS + 1);
+        assert!(flat.cut);
+        assert!(body_text(&parsed, true).starts_with("Merhaba"));
+    }
+}
+
+#[test]
+fn dashes_in_ordinary_text_are_not_parts() {
+    let lines = "-- a comment, <!-- another -->\n".repeat(50_000);
+    for raw in [
+        format!("Content-Type: text/plain\n\n{lines}"),
+        format!(
+            "Content-Type: multipart/mixed; boundary=\"----=_Next\"\n\n\
+             ------=_Next\n\n{lines}\n------=_Next--\n"
+        ),
+    ] {
+        let (text, _, cut) = read(raw.as_bytes());
+        assert!(text.starts_with("-- a comment"));
+        assert!(!cut);
+    }
 }
 
 #[test]
