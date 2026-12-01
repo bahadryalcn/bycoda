@@ -335,6 +335,8 @@ export function createEnvironmentRuntime(
         SESSION_BRANCH_CAPABILITY,
         "sessions.secondOpinion.v1",
         "sessions.ciContext.v1",
+        "sessions.agentText.v1",
+        "sessions.automaticSend.v1",
         "history.import.desktop.v1",
         "projects.organization.desktop.v1",
         "preferences.desktop.v1",

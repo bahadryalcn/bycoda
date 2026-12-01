@@ -145,7 +145,12 @@ import { applySessionSync, REMOTE_PROVIDERS } from "../src/features/connections/
 import { sessionIssue } from "../src/features/sessions/model/sessionIssue";
 import { deriveActivityDock } from "../src/features/sessions/model/activityDock";
 import { isActivityBlock, isNoticeBlock } from "../src/features/sessions/model/transcriptActivity";
-import { appendReadyHandoff } from "../src/features/sessions/model/handoff";
+import {
+  appendReadyHandoff,
+  holdHandoff,
+  pendingHandoff,
+  startHandoffDelivery,
+} from "../src/features/sessions/model/handoff";
 import { setHarnessModels, resetHarnessModelOverlays } from "../src/features/sessions/model/models";
 import * as runtimeGuidance from "../src/integrations/harness/core/runtimeGuidance";
 import * as bykit from "./bykit/bykit-hint";
@@ -3695,6 +3700,220 @@ describe("handoff context capacity", () => {
     return result;
   }
 
+  describe("when the turn ends before the provider accepts", () => {
+    const context = "Preserve the original decisions.";
+    const maybeSent = "may not have reached the agent";
+    const send = (sessionId: string, commandId: string, text = "Go on") => ({
+      type: "send",
+      commandId,
+      sessionId,
+      text,
+    });
+    const saved = async (store: HostStore, id: string) => {
+      const { session } = await store.session(id);
+      const handoff = session.blocks.find((block) => block.handoff)?.handoff;
+      const notices = session.blocks.filter((block) => block.text.startsWith("Earlier context"));
+      return { session, handoff, notices };
+    };
+    /** Saves the state a crash leaves: the run is still marked as running. */
+    const interrupted = async (store: HostStore, id: string, state: "held" | "sending") => {
+      const current = await store.session(id);
+      const held = holdHandoff(current.session, "lost-run");
+      await store.save(
+        {
+          ...current,
+          revision: current.revision + 1,
+          status: "running",
+          runId: "lost-run",
+          session: {
+            ...(state === "held" ? held : startHandoffDelivery(held, "lost-run")),
+            busy: true,
+          },
+        },
+        { type: "fixture" },
+      );
+    };
+
+    it("sends the earlier context once after a Stop during the work item read", async () => {
+      const { engine, store, provider, turns, id, waitForTurnStart } = await seedHandoff(16_384);
+      let hang = true;
+      const workItems = vi.fn(() => (hang ? new Promise<string>(() => {}) : Promise.resolve("")));
+      engine.messageReferences = {
+        notes: async () => "",
+        noteImages: async () => ({ files: [], note: "" }),
+        files: async () => "",
+        servers: async () => "",
+        crews: async () => "",
+        workItems,
+      };
+      const owner = { ownerClient: true } as const;
+      const first = await engine.command(send(id, "first", "Fix @jira:SHOP-1"), undefined, owner);
+      await vi.waitFor(() => expect(workItems).toHaveBeenCalledOnce());
+      expect((await saved(store, id)).handoff?.delivery?.state).toBe("held");
+      await engine.command({
+        type: "cancel",
+        commandId: "stop",
+        sessionId: id,
+        runId: first.runId,
+      });
+      await engine.waitForRun(id, first.runId);
+      expect(provider.send).not.toHaveBeenCalled();
+      expect((await saved(store, id)).handoff).toMatchObject({ pending: true });
+
+      hang = false;
+      const second = await engine.command(send(id, "second"), undefined, owner);
+      await waitForTurnStart();
+      expect(turns[0].input.text).toContain(context);
+      expect((await saved(store, id)).handoff?.delivery?.state).toBe("sending");
+      turns[0].input.onAccepted?.();
+      await vi.waitFor(async () =>
+        expect((await saved(store, id)).handoff?.delivery).toBeUndefined(),
+      );
+      // A Stop after acceptance does not send it again.
+      await engine.command({
+        type: "cancel",
+        commandId: "stop-again",
+        sessionId: id,
+        runId: second.runId,
+      });
+      await engine.waitForRun(id, second.runId);
+      await engine.command(send(id, "third"), undefined, owner);
+      await waitForTurnStart(2);
+      expect(turns[1].input.text).not.toContain(context);
+      const end = await saved(store, id);
+      expect(end.handoff).toMatchObject({ pending: false });
+      expect(end.notices).toEqual([]);
+      turns[1].finish();
+    });
+
+    it("leaves no mark and no notice after a normal end", async () => {
+      const { engine, store, turns, id, waitForTurnStart } = await seedHandoff(16_384);
+      const { runId } = await engine.command(send(id, "normal"));
+      await waitForTurnStart();
+      turns[0].finish();
+      await engine.waitForRun(id, runId);
+      const { handoff, notices } = await saved(store, id);
+      expect(handoff?.pending).toBe(false);
+      expect(handoff?.delivery).toBeUndefined();
+      expect(notices).toEqual([]);
+    });
+
+    it("waits again when the start fails before the mark", async () => {
+      const { engine, store, provider, id } = await seedHandoff(16_384);
+      provider.prepareOperationPolicy = async () => {
+        throw new Error("Not ready");
+      };
+      const { runId } = await engine.command(send(id, "not-ready"));
+      await engine.waitForRun(id, runId);
+      expect(provider.send).not.toHaveBeenCalled();
+      const { handoff, notices } = await saved(store, id);
+      expect(handoff?.pending).toBe(true);
+      expect(handoff?.delivery).toBeUndefined();
+      expect(notices).toEqual([]);
+    });
+
+    it("waits again when a check fails between the mark and the provider", async () => {
+      const { engine, store, provider, id } = await seedHandoff(16_384);
+      const checks = engine as unknown as { checkProviderSchedule(): Promise<void> };
+      let marked: string | undefined;
+      const schedule = vi.spyOn(checks, "checkProviderSchedule").mockImplementation(async () => {
+        marked = (await saved(store, id)).handoff?.delivery?.state;
+        if (marked === "sending") throw new Error("Not now");
+      });
+      cleanups.push(() => schedule.mockRestore());
+      const { runId } = await engine.command(send(id, "not-now"));
+      await engine.waitForRun(id, runId);
+      expect(marked).toBe("sending");
+      expect(provider.send).not.toHaveBeenCalled();
+      const { handoff, notices } = await saved(store, id);
+      expect(handoff).toMatchObject({ pending: true });
+      expect(handoff?.delivery).toBeUndefined();
+      expect(notices).toEqual([]);
+    });
+
+    it("waits again when the run could not be dispatched", async () => {
+      const { engine, store, id } = await seedHandoff(16_384);
+      await interrupted(store, id, "held");
+      await (
+        engine as unknown as { settleUnstarted(id: string, runId: string): Promise<void> }
+      ).settleUnstarted(id, "lost-run");
+      const { handoff, notices } = await saved(store, id);
+      expect(handoff).toMatchObject({ pending: true });
+      expect(notices).toEqual([]);
+    });
+
+    it("is not sent again, with one notice, when the provider fails before it accepts", async () => {
+      const { engine, store, provider, turns, id, waitForTurnStart } = await seedHandoff(16_384);
+      vi.mocked(provider.send).mockRejectedValueOnce(new Error("Connection lost"));
+      const { runId } = await engine.command(send(id, "lost"));
+      await engine.waitForRun(id, runId);
+      const { handoff, notices } = await saved(store, id);
+      expect(handoff?.pending).toBe(false);
+      expect(handoff?.delivery).toBeUndefined();
+      expect(notices).toMatchObject([{ notice: "info", text: expect.stringContaining(maybeSent) }]);
+      await engine.command(send(id, "next"));
+      await waitForTurnStart();
+      expect(turns[0].input.text).not.toContain(context);
+      turns[0].finish();
+    });
+
+    it.each(["held", "sending"] as const)(
+      "settles a crash in the %s state after a restart",
+      async (state) => {
+        const { store, directory, provider, turns, id, waitForTurnStart } =
+          await seedHandoff(16_384);
+        await interrupted(store, id, state);
+        const reopened = new HostStore(join(directory, "host.db"));
+        const restarted = new HostEngine(reopened, { codex: provider });
+        cleanups.push(async () => {
+          await restarted.close();
+          await reopened.close();
+        });
+        await restarted.ready;
+        const { handoff, notices } = await saved(reopened, id);
+        expect(provider.send).not.toHaveBeenCalled();
+        expect(handoff?.pending).toBe(state === "held");
+        expect(handoff?.delivery).toBeUndefined();
+        expect(notices).toHaveLength(state === "held" ? 0 : 1);
+
+        const next = await restarted.command(send(id, "after-restart"));
+        await waitForTurnStart();
+        expect(turns[0].input.text.includes(context)).toBe(state === "held");
+        turns[0].input.onAccepted?.();
+        turns[0].finish();
+        await restarted.waitForRun(id, next.runId);
+        await restarted.command(send(id, "later"));
+        await waitForTurnStart(2);
+        expect(turns[1].input.text).not.toContain(context);
+        turns[1].finish();
+      },
+    );
+
+    it("keeps only a newer handoff waiting, and says that the older one was not sent", async () => {
+      const { engine, store, id } = await seedHandoff(16_384);
+      await interrupted(store, id, "held");
+      const current = await store.session(id);
+      await store.save(
+        {
+          ...current,
+          revision: current.revision + 1,
+          session: appendReadyHandoff(current.session, "codex", "codex", "Newer summary"),
+        },
+        { type: "fixture.newer" },
+      );
+      await (
+        engine as unknown as { settleUnstarted(id: string, runId: string): Promise<void> }
+      ).settleUnstarted(id, "lost-run");
+      const { session, notices } = await saved(store, id);
+      expect(pendingHandoff(session)?.text).toContain("Newer summary");
+      expect(session.blocks.filter((block) => block.handoff?.pending)).toHaveLength(1);
+      expect(session.blocks.some((block) => block.handoff?.delivery)).toBe(false);
+      expect(notices).toMatchObject([
+        { text: expect.stringContaining("a newer handoff replaced it") },
+      ]);
+    });
+  });
+
   it("keeps a closing tag in the summary from ending the earlier context", async () => {
     const { engine, turns, id, waitForTurnStart } = await seedHandoff(
       undefined,
@@ -4795,12 +5014,16 @@ describe("headless session ownership", () => {
     expect((await store.session(id)).status).toBe("idle");
     const plan = (await store.session(id)).session.blocks.find((block) => block.role === "plan")!;
     expect(plan?.text).toBe(text);
-    const secondRunReceipt = await engine.command({
-      type: "send",
-      commandId: "approve-message",
-      sessionId: id,
-      text: "planı uygula",
-    });
+    const secondRunReceipt = await engine.command(
+      {
+        type: "send",
+        commandId: "approve-message",
+        sessionId: id,
+        text: "planı uygula",
+      },
+      undefined,
+      { ownerClient: true },
+    );
     await waitForTurnStart(2);
     expect(turns).toHaveLength(2);
     expect(turns[1].input.intent).toBe("build");

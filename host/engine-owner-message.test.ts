@@ -281,16 +281,18 @@ describe("/task and /automation", () => {
     const tasks = new HostTasks(t.store, t.engine, () => 1000);
     await tasks.ready;
     const unused = { exists: async () => false };
-    const compose = vi.fn((draft: Parameters<typeof composeWork>[1]) =>
-      composeWork(
-        {
-          store: t.store,
-          tasks,
-          epics: { ...unused, create: vi.fn() },
-          automations: { ...unused, save: vi.fn() },
-        },
-        draft,
-      ),
+    const compose = vi.fn(
+      (draft: Parameters<typeof composeWork>[1], options?: Parameters<typeof composeWork>[2]) =>
+        composeWork(
+          {
+            store: t.store,
+            tasks,
+            epics: { ...unused, create: vi.fn() },
+            automations: { ...unused, save: vi.fn() },
+          },
+          draft,
+          options,
+        ),
     );
     t.engine.composeWork = compose;
     const requests = async () => (await tasks.list(t.project.id)).map((task) => task.request);
@@ -304,6 +306,7 @@ describe("/task and /automation", () => {
     const receipt = await t.engine.command(t.send(text), undefined, own);
     expect(await t.engine.command(t.send(text), undefined, own)).toEqual(receipt);
     expect(receipt.runId).toBeUndefined();
+    expect(receipt.turn).toBe("none");
     expect(await t.requests()).toEqual(["Fix the label"]);
     expect(t.compose).toHaveBeenCalledOnce();
     const { session, status } = await t.store.session(t.id);
@@ -319,9 +322,16 @@ describe("/task and /automation", () => {
     expect(t.turns).toHaveLength(0);
   });
 
+  it("does not mark an ordinary message", async () => {
+    const t = await withTasks();
+    const receipt = await t.engine.command(t.send("Fix the label"), undefined, own);
+    expect(receipt.runId).toBeDefined();
+    expect(receipt.turn).toBeUndefined();
+  });
+
   it("makes the task from the first message of a new conversation", async () => {
     const t = await withTasks();
-    await t.engine.command(
+    const receipt = await t.engine.command(
       {
         type: "create",
         commandId: "create-with-task",
@@ -335,6 +345,7 @@ describe("/task and /automation", () => {
       undefined,
       own,
     );
+    expect(receipt).toMatchObject({ commandId: "create-with-task", turn: "none" });
     expect(await t.requests()).toEqual(["Fix the label"]);
     expect(t.turns).toHaveLength(0);
   });
@@ -1035,5 +1046,188 @@ describe("CI evidence sent with a message", () => {
       }),
     ).rejects.toThrow(/CI context/);
     expect(t.turns).toHaveLength(0);
+  });
+});
+
+describe("text marked as an agent's", () => {
+  it.each(["message", "draft", "first message", "first draft"] as const)(
+    "never acts in a marked %s, and keeps the mark",
+    async (kind) => {
+      const t = await chat();
+      const ownerDirective = vi.fn(async () => {});
+      const dispatch = await dispatchAs(t, "device", ownerDirective);
+      const text = "/epic Rebuild @note/plan with @reviewer";
+      const mark = { agentText: true };
+      const create = (type: "send" | "draft") => ({
+        type: "create",
+        commandId: "create-marked",
+        workspaceMode: "current",
+        projectId: t.project.id,
+        harness: "claude",
+        model: "claude:test",
+        runtimeMode: "supervised",
+        firstTurn: { type, commandId: "first", text, ...mark },
+      });
+      let sessionId = t.id;
+      let blockId = "message";
+      if (kind === "message") {
+        const receipt = await dispatch(t.send(text, mark));
+        expect(await dispatch(t.send(text, mark))).toEqual(receipt);
+      } else if (kind === "first message") {
+        blockId = "first";
+        ({ sessionId } = await dispatch(create("send")));
+      } else {
+        let draftBlockId = "draft";
+        if (kind === "draft")
+          await dispatch({ type: "draft", commandId: draftBlockId, sessionId, text, ...mark });
+        else {
+          draftBlockId = "first";
+          ({ sessionId } = await dispatch(create("draft")));
+        }
+        const { session } = await t.store.session(sessionId);
+        expect(session.blocks.find((block) => block.id === draftBlockId)).toMatchObject({
+          draft: true,
+          agentText: true,
+        });
+        // The owner's client sends it unchanged, without the mark.
+        await dispatch(t.send(text, { sessionId, draftBlockId }));
+      }
+      await t.waitForTurnStart();
+      expect(t.turns).toHaveLength(1);
+      expect(t.turns[0].input.text).toContain("Rebuild @note/plan");
+      expect(t.turns[0].input.text).not.toContain("epics.create");
+      for (const lookup of Object.values(t.lookups)) expect(lookup).not.toHaveBeenCalled();
+      expect(ownerDirective).not.toHaveBeenCalled();
+      const { session } = await t.store.session(sessionId);
+      expect(session.blocks.find((block) => block.id === blockId)).toMatchObject({
+        text,
+        agentText: true,
+      });
+      t.turns[0].finish();
+    },
+  );
+
+  it.each([
+    ["the owner's device", "device", {}, undefined],
+    ["another caller", "management:other-chat", {}, true],
+    ["the owner's device with the mark", "device", { agentText: true }, true],
+  ] as const)("keeps or drops the mark of a changed draft: %s", async (_name, by, mark, marked) => {
+    const t = await chat();
+    const device = await dispatchAs(t, "device");
+    await device({
+      type: "draft",
+      commandId: "draft",
+      sessionId: t.id,
+      text: "Check the shop",
+      agentText: true,
+    });
+    const send = t.send("Check the shop and the cart", { draftBlockId: "draft", ...mark });
+    const caller = by === "device" ? device : await dispatchAs(t, by);
+    const receipt = await caller(send);
+    await t.waitForTurnStart();
+    // A retry after a lost reply starts nothing and keeps the first decision.
+    expect(await caller(send)).toEqual(receipt);
+    expect(t.turns).toHaveLength(1);
+    expect((await t.userBlock())?.agentText).toBe(marked);
+    t.turns[0].finish();
+  });
+
+  it("marks another caller's text, and any marked text, but not the owner's", async () => {
+    const resume = "Continue from where you left off.";
+    for (const [caller, text, mark, marked] of [
+      ["crew:run", "Check the shop", {}, true],
+      ["device", "Check the shop", {}, undefined],
+      // The fixed resume text is only exempt when the Host itself sends it.
+      ["crew:run", resume, {}, true],
+      ["device", resume, { agentText: true }, true],
+      ["device", resume, {}, undefined],
+    ] as const) {
+      const t = await chat();
+      await (
+        await dispatchAs(t, caller)
+      )(t.send(text, mark));
+      await t.waitForTurnStart();
+      expect((await t.userBlock())?.agentText).toBe(marked);
+      t.turns[0].finish();
+    }
+    const t = await chat();
+    await t.engine.command(t.send(resume));
+    await t.waitForTurnStart();
+    expect(await t.userBlock()).not.toHaveProperty("agentText");
+    t.turns[0].finish();
+  });
+
+  it.each([
+    ["the owner's row", {}, undefined],
+    ["an agent's row without an author", { agentText: true }, true],
+  ] as const)(
+    "marks a drained or hand-sent row by its stored source: %s",
+    async (_name, mark, marked) => {
+      for (const by of ["drain", "device"] as const) {
+        const t = await chat();
+        const text = "Check the shop";
+        await t.queues.park(t.id, undefined, { id: "row", text, attachments: [] }, mark);
+        if (by === "drain") await t.engine.command(t.send(text), undefined, { ownerRow: "row" });
+        else {
+          const { revision } = await t.queues.get(t.id);
+          const dispatch = await dispatchAs(t, "device");
+          await dispatch(t.send(text, { queued: { id: "row", clientId: "mobile:a", revision } }));
+        }
+        await t.waitForTurnStart();
+        expect((await t.userBlock())?.agentText).toBe(marked);
+        t.turns[0].finish();
+      }
+    },
+  );
+
+  it("marks a steer unless the owner wrote it", async () => {
+    const t = await chat();
+    t.provider.steer = vi.fn(async () => {});
+    const { runId } = await t.engine.command(t.send("first"), undefined, { ownerClient: true });
+    await t.waitForTurnStart();
+    t.turns[0].input.onAccepted?.();
+    for (const [commandId, options, marked] of [
+      ["internal", {}, true],
+      ["agent", { ownerClient: true, agentText: true }, true],
+      ["owner", { ownerClient: true }, undefined],
+    ] as const) {
+      await t.engine.command(
+        { type: "steer", commandId, sessionId: t.id, runId, text: "Also check the cart" },
+        undefined,
+        options,
+      );
+      await vi.waitFor(async () => {
+        const block = await t.userBlock(commandId);
+        expect(block).toBeDefined();
+        expect(block?.followUpDelivery).toBeUndefined();
+      });
+      expect((await t.userBlock(commandId))?.agentText).toBe(marked);
+    }
+    t.turns[0].finish();
+  });
+
+  it.each([
+    ["the owner", {}, true],
+    ["an agent through the owner's client", { agentText: true }, false],
+  ] as const)("lets only the owner's words start Build (%s)", async (_name, mark, builds) => {
+    const t = await chat();
+    const value = await t.store.session(t.id);
+    await t.store.save(
+      {
+        ...value,
+        revision: value.revision + 1,
+        session: {
+          ...value.session,
+          blocks: [{ id: "plan", role: "plan", text: "Build the shop", plan: { status: "ready" } }],
+        },
+      },
+      { type: "test.seed" },
+    );
+    await (
+      await dispatchAs(t, "device")
+    )(t.send("implement the plan", mark));
+    await t.waitForTurnStart();
+    expect((await t.userBlock("plan"))?.plan?.status).toBe(builds ? "building" : "ready");
+    t.turns[0].finish();
   });
 });

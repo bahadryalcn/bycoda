@@ -70,15 +70,21 @@ describe("steering a command the Host runs itself", () => {
     expect(vi.mocked(t.provider.steer!).mock.calls[0][0].text).toBe("/task Fix the label");
   });
 
-  it("returns a row that was already marked to the queue, unsent", async () => {
+  it("leaves a marked command queued and still delivers the steers behind it", async () => {
     const t = await running();
     await t.queues.park(t.id, t.runId, { id: "row", text: "/task Fix it", attachments: [] });
+    await t.internal("agent");
     await t.steer("s1");
     t.accept();
-    await vi.waitFor(async () => expect((await t.queues.get(t.id)).steerWhenReady).toBeUndefined());
-    expect(await t.rows()).toContain("row");
+    await vi.waitFor(() => expect(t.provider.steer).toHaveBeenCalledTimes(2));
+    await vi.waitFor(async () => expect(await t.rows()).toEqual(["row"]));
+    expect(vi.mocked(t.provider.steer!).mock.calls.map(([input]) => input.text)).toEqual([
+      "agent",
+      "s1",
+    ]);
+    expect((await t.queues.get(t.id)).steerWhenReady).toBeUndefined();
     expect(await t.block("row")).toBeUndefined();
-    expect(t.provider.steer).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(t.internals("parkedRuns")).toBe(0));
   });
 });
 

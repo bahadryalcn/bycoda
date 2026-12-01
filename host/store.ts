@@ -166,6 +166,8 @@ interface SummaryBlocks {
 interface BlockIndex {
   positions: Map<string, number>;
   authors: Map<string, NonNullable<Block["author"]>>;
+  /** Ids of the blocks with `agentText`. */
+  marked: Set<string>;
   root: SummaryBlocks;
 }
 const blockIndexes = new WeakMap<Block[], BlockIndex>();
@@ -200,17 +202,19 @@ function indexBlocks(blocks: Block[]): BlockIndex {
   if (cached) return cached;
   const positions = new Map<string, number>();
   const authors = new Map<string, NonNullable<Block["author"]>>();
+  const marked = new Set<string>();
   const build = (start: number, end: number): SummaryBlocks => {
     if (end - start <= 1) {
       const block = blocks[start];
       if (block) positions.set(block.id, start);
       if (block?.author) authors.set(block.id, block.author);
+      if (block?.agentText) marked.add(block.id);
       return blockSummary(block);
     }
     const middle = (start + end) >>> 1;
     return aggregate(build(start, middle), build(middle, end));
   };
-  const result = { positions, authors, root: build(0, blocks.length) };
+  const result = { positions, authors, marked, root: build(0, blocks.length) };
   blockIndexes.set(blocks, result);
   return result;
 }
@@ -244,15 +248,22 @@ function patchBlockIndex(previous: Block[], blocks: Block[], changes?: BlockChan
   };
   let root = before.root;
   let authors = before.authors;
-  for (const [id, block] of changes)
+  let marked = before.marked;
+  for (const [id, block] of changes) {
     if (block?.author !== before.authors.get(id)) {
       if (authors === before.authors) authors = new Map(before.authors);
       if (block?.author) authors.set(id, block.author);
       else authors.delete(id);
     }
+    if (!!block?.agentText !== before.marked.has(id)) {
+      if (marked === before.marked) marked = new Set(before.marked);
+      if (block?.agentText) marked.add(id);
+      else marked.delete(id);
+    }
+  }
   for (const id of changes.keys()) root = patch(root, 0, blocks.length, before.positions.get(id)!);
   carryProviderHistory(previous, blocks, changes, before.positions);
-  blockIndexes.set(blocks, { positions: before.positions, authors, root });
+  blockIndexes.set(blocks, { positions: before.positions, authors, marked, root });
   return false;
 }
 /** Cache invalidation only; the permanent authority journal remains the proof. */
@@ -2563,24 +2574,34 @@ export class HostStore {
               let blocks = input.session.blocks;
               const repaired = new Map<string, Block>();
               let positions: Map<string, number> | undefined;
-              for (const [id, author] of previousIndex?.authors ?? []) {
+              const positionOf = (id: string) => {
                 const oldPosition = previousIndex!.positions.get(id)!;
-                const position =
-                  blocks[oldPosition]?.id === id
-                    ? oldPosition
-                    : (positions ??= new Map(blocks.map((block, index) => [block.id, index]))).get(
-                        id,
-                      );
+                return blocks[oldPosition]?.id === id
+                  ? oldPosition
+                  : (positions ??= new Map(blocks.map((block, index) => [block.id, index]))).get(
+                      id,
+                    );
+              };
+              const repair = (position: number, kept: Partial<Block>) => {
+                if (!provenanceChanged) blocks = blocks.slice();
+                provenanceChanged = true;
+                blocks[position] = { ...blocks[position], ...kept };
+                repaired.set(blocks[position].id, blocks[position]);
+              };
+              for (const [id, author] of previousIndex?.authors ?? []) {
+                const position = positionOf(id);
                 if (position === undefined) continue;
                 const block = blocks[position];
                 // By value, not by key order: native storage writes the same author sorted.
                 if (block.author && !isDeepStrictEqual(block.author, author))
                   throw new Error("Host message authorship cannot be replaced.");
-                if (block.author) continue;
-                if (!provenanceChanged) blocks = blocks.slice();
-                provenanceChanged = true;
-                blocks[position] = { ...block, author };
-                repaired.set(id, blocks[position]);
+                if (!block.author) repair(position, { author });
+              }
+              // The same for the mark of text whose author is unknown.
+              for (const id of previousIndex?.marked ?? []) {
+                const position = positionOf(id);
+                if (position !== undefined && !blocks[position].agentText)
+                  repair(position, { agentText: true });
               }
               let managedBy =
                 input.session.managedBy ??
