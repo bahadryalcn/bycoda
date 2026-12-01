@@ -5,24 +5,38 @@ import {
   queuedHandoffWaitsForTurn,
   queuedNoteWaitsForTurn,
 } from "../../sessions/public/messageQueue";
-import type { HostDescriptor } from "./protocol";
+import type { ContextualSessionInput, HostDescriptor } from "./protocol";
 
 /**
  * The cards a message takes from its conversation. The composer names them, the message owns them
- * while it is being sent, and they go back to the conversation when the message does.
+ * while it is being sent, and they go back to the conversation when the message does. A second
+ * opinion is not attached to a conversation: whoever sends it keeps it until it is accepted.
  */
-export type MessageCards = Pick<QueuedMessage, "noteCard" | "handoffCard">;
+export type MessageCards = Pick<QueuedMessage, "noteCard" | "handoffCard"> &
+  Pick<ComposerTurnOptions, "secondOpinion">;
 
 const CAPABILITY = {
   noteCard: "sessions.noteContext.v1",
   handoffCard: "sessions.handoffCard.v1",
+  secondOpinion: "sessions.secondOpinion.v1",
 } as const satisfies Record<keyof MessageCards, string>;
+
+/** What a Host needs to take the message that this context is made for. */
+export function contextCapability(mode: ContextualSessionInput["mode"]): string {
+  return CAPABILITY[mode === "handoff" ? "handoffCard" : "secondOpinion"];
+}
+
+/** A queue row cannot mark its text as a second opinion, so that message only starts a turn. */
+export function cardsCanQueue(cards: MessageCards | undefined): boolean {
+  return !cards?.secondOpinion;
+}
 
 /** Only the cards that are set, so they can be spread into a command or a queue row. */
 export function messageCards(from: MessageCards | undefined): MessageCards {
   return {
     ...(from?.noteCard ? { noteCard: from.noteCard } : {}),
     ...(from?.handoffCard ? { handoffCard: from.handoffCard } : {}),
+    ...(from?.secondOpinion ? { secondOpinion: from.secondOpinion } : {}),
   };
 }
 
@@ -48,10 +62,14 @@ export function hostTakesCards(
   );
 }
 
-/** What an unconfirmed message shows of its cards; the content stays out of the block. */
+/** What an unconfirmed message shows of its cards; content and links stay out of the block. */
 export function messageCardBlock(
   cards: MessageCards | undefined,
 ): Pick<Block, "noteCard" | "secondOpinion"> {
+  if (cards?.secondOpinion) {
+    const { source: _source, ...secondOpinion } = cards.secondOpinion;
+    return { secondOpinion };
+  }
   return {
     ...(cards?.noteCard ? { noteCard: noteCardMeta(cards.noteCard) } : {}),
     ...(cards?.handoffCard ? { secondOpinion: handoffTurnCard(cards.handoffCard) } : {}),

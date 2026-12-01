@@ -1,12 +1,12 @@
 import { useContext } from "react";
 import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
-import { GitBranch, Replace } from "../../../shared/ui/icons";
+import { Eye, GitBranch, Replace } from "../../../shared/ui/icons";
 import { Text } from "../../../shared/ui/Text";
 import type { Block } from "../model/session";
 import { TranscriptBranchContext } from "./transcriptBranchContext";
 
-/** First row of a branched or handed-off session: its source, with a way back to that reply. */
+/** First row of a session made from another one's reply: its source, with a way back to it. */
 export function BranchOriginRow({
   origin,
   embedded = false,
@@ -16,11 +16,14 @@ export function BranchOriginRow({
 }) {
   const t = useT();
   const branch = useContext(TranscriptBranchContext);
-  const handoff = origin.kind === "handoff";
-  const label = handoff
-    ? t("Handed off from {p0}", { p0: origin.title })
-    : t("Branched from {p0}", { p0: origin.title });
-  const Icon = handoff ? Replace : GitBranch;
+  const { kind } = origin;
+  const label =
+    kind === "handoff"
+      ? t("Handed off from {p0}", { p0: origin.title })
+      : kind === "secondOpinion"
+        ? t("Second opinion on {p0}", { p0: origin.title })
+        : t("Branched from {p0}", { p0: origin.title });
+  const Icon = kind === "handoff" ? Replace : kind === "secondOpinion" ? Eye : GitBranch;
   return (
     <div className={`min-w-0 pbs-1 pbe-2 font-sans ${embedded ? "" : "px-4"}`} data-branch-origin>
       <Text

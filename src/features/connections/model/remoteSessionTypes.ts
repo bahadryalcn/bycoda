@@ -1,4 +1,11 @@
-import type { Attachment, Block, QueuedMessage, RuntimeMode, TurnOutcome } from "../../sessions";
+import type {
+  Attachment,
+  Block,
+  ComposerTurnOptions,
+  QueuedMessage,
+  RuntimeMode,
+  TurnOutcome,
+} from "../../sessions";
 import type { HostCommand, RemoteProvider } from "./protocol";
 
 export type Configuration = {
@@ -24,6 +31,8 @@ export type OptimisticTurn = {
   noteCard?: QueuedMessage["noteCard"];
   /** The handoff summary this message takes along, on the same terms. */
   handoffCard?: QueuedMessage["handoffCard"];
+  /** Marks the text as a second-opinion request. It stays with the message, also when refused. */
+  secondOpinion?: ComposerTurnOptions["secondOpinion"];
   /** CI evidence the model reads instead of the text. */
   ciContext?: string;
   onTurnEnded?: (outcome: TurnOutcome) => void;

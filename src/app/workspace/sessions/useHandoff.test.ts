@@ -68,7 +68,8 @@ async function setup(sessionContext: () => Promise<SessionContext>) {
   return {
     sessionsRef,
     openSessionBeside,
-    start: () => act(async () => api.onHandoff(source.id, target, turn)),
+    // Not awaited: some tests answer for the Host only after the start.
+    start: () => act(async () => void api.onHandoff(source.id, target, turn)),
     source,
   };
 }

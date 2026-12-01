@@ -2131,7 +2131,7 @@ function Workspace({
     setProjectTerminalFocused,
     setComposerFocused,
     appendTab,
-    onSubmit,
+    submitWhenOpen,
   });
   const { updateBtwThread, removeBtwThread, runBtwRequest } = useBtwThreads({
     btwRequestsRef,
@@ -3268,7 +3268,6 @@ function Workspace({
                 {...voiceApp}
                 onWorkspaceOutlet={setVoiceWorkspaceOutlet}
                 activeId={activeSessionId}
-                onSubmit={submitSession}
                 onStop={onStop}
               />
               {detachedSessionWindow && (!IS_MAC || liveAgents.length > 0) ? (

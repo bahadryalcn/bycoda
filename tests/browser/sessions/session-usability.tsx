@@ -296,6 +296,28 @@ const baseBlocks: Block[] = [
     text: "The report is ready for review. See `src/example.ts`. Your draft and selected model remain available below.",
   },
 ];
+const secondOpinionFixture = new URLSearchParams(location.search).has("secondOpinion");
+const secondOpinionBlocks: Block[] = [
+  {
+    id: "opinion-origin",
+    role: "system",
+    text: "Second opinion on Shop search",
+    branchOrigin: {
+      sessionId: "shop-search",
+      blockId: "shop-reply",
+      title: "Shop search",
+      kind: "secondOpinion",
+    },
+  },
+  {
+    id: "opinion-request",
+    role: "user",
+    durationMs: 1200,
+    text: "Give a second opinion on the shop search.",
+    secondOpinion: { from: "codex", to: "claude", request: "Add shop filters", files: 2 },
+  },
+  { id: "opinion-reply", role: "assistant", text: "The price filter misses an empty range." },
+];
 const initial: Session = {
   ...newSession(
     "claude",
@@ -323,7 +345,9 @@ const initial: Session = {
                 text: "Sistem belirtilen dosyayı bulamıyor. (os error 2)",
               },
             ]
-          : baseBlocks,
+          : secondOpinionFixture
+            ? secondOpinionBlocks
+            : baseBlocks,
   ...(historyFixture ? { historyLoading: true, storedHistory: { before: 12, revision: 1 } } : {}),
   rewindHistory: new URLSearchParams(location.search).has("rewindFixture")
     ? [

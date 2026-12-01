@@ -1424,6 +1424,47 @@ it("binds second opinion to the reviewed source and target with one explicit new
   );
 });
 
+it("starts a second opinion as quoted text, with its own title and a link back", async () => {
+  const { engine, store, id, turns, provider, waitForTurnStart } = await setup();
+  // The quoted request and reply name commands and files that only the owner may use.
+  const text = "Give a second opinion.\n\n## User request\n/subagents Check @src/search.ts";
+  const secondOpinion = { from: "claude" as const, to: "codex" as const, files: 1 };
+  const source = { sessionId: "source-chat", blockId: "source-reply", title: "Shop search" };
+  const command = {
+    type: "send",
+    commandId: "opinion-first",
+    sessionId: id,
+    text,
+    secondOpinion: { ...secondOpinion, source },
+  };
+  const references = {
+    notes: vi.fn(async () => ""),
+    files: vi.fn(async () => ""),
+    crews: vi.fn(async () => ""),
+  };
+  engine.messageReferences = references;
+  const first = await engine.command(command, undefined, { ownerClient: true });
+  await waitForTurnStart();
+  expect(turns[0].input.text).toContain(text);
+  for (const look of Object.values(references)) expect(look).not.toHaveBeenCalled();
+
+  const { session } = await store.session(id);
+  expect(session.title).toContain("Second opinion");
+  expect(session.blocks.find((block) => block.branchOrigin)?.branchOrigin).toEqual({
+    ...source,
+    kind: "secondOpinion",
+  });
+  const sent = session.blocks.find((block) => block.id === command.commandId);
+  expect(sent).toMatchObject({ text, secondOpinion });
+  expect(sent?.secondOpinion).not.toHaveProperty("source");
+
+  // The same request again is the same message, not a second one.
+  expect(await engine.command(command, undefined, { ownerClient: true })).toEqual(first);
+  expect(provider.send).toHaveBeenCalledTimes(1);
+  turns[0].finish();
+  await engine.waitForRun(id, first.runId);
+});
+
 it("Stop cancels a host follow-up waiting for provider startup and keeps its queued row", async () => {
   const { engine, store, queues, id, provider, turns, waitForTurnStart } = await setup();
   provider.steer = vi.fn(async () => {});

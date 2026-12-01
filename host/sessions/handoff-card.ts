@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { HandoffComposerCard } from "../../src/features/sessions/model/handoff";
 import {
   appendReadyHandoff,
@@ -7,6 +6,7 @@ import {
   pendingHandoff,
 } from "../../src/features/sessions/model/handoff";
 import type { SecondOpinionMeta, Session } from "../../src/features/sessions/model/session";
+import { withOriginRow } from "./origin-row";
 
 /**
  * Hands the summary of a sent card to the session's ordinary handoff: the same turn then puts it
@@ -26,22 +26,7 @@ export function withHandoffCard(session: Session, card: HandoffComposerCard): Se
       "This conversation already received this handoff summary. Remove the card and send again.",
     );
   const waiting = pendingHandoff(session);
-  const linked =
-    card.source && !session.blocks.some((block) => !block.draft)
-      ? {
-          ...session,
-          blocks: [
-            ...session.blocks,
-            {
-              id: randomUUID(),
-              role: "system" as const,
-              // Plain-text fallback for surfaces that do not draw the origin row.
-              text: `Handed off from ${card.source.title}`,
-              branchOrigin: { ...card.source, kind: "handoff" as const },
-            },
-          ],
-        }
-      : session;
+  const linked = withOriginRow(session, card.source, "handoff");
   return appendReadyHandoff(
     waiting ? consumeHandoff(linked) : linked,
     card.from,

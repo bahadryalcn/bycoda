@@ -39,7 +39,11 @@ on the desktop is a view of the same host authority, not an independently writab
 An explicitly created independent copy receives a new identity. A handoff also
 starts a new conversation: the source's host makes the summary
 (`sessions.contextual.preview`), and the new conversation's first `send` carries it
-as `handoffCard` (`sessions.handoffCard.v1`). The source does not change.
+as `handoffCard` (`sessions.handoffCard.v1`). The source does not change. A second
+opinion works the same way, but its text is the whole request, sent at once with
+`secondOpinion` (`sessions.secondOpinion.v1`). That field marks the text as quoted:
+no command, skill or reference in it runs. It always starts its own turn. Its
+`source` adds the row that links back.
 
 Writes are serialized through the owning host's `commands.dispatch` and existing
 provider rules. A second client does not gain permission to start another agent.
