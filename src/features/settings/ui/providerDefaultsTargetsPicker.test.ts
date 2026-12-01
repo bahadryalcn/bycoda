@@ -61,6 +61,33 @@ it("lists groups and projects in their own sections and names a remote project's
   expect(String(options[2]!.meta)).not.toContain("remote://");
 });
 
+it("shows a workspace under its group and a project under its workspace", () => {
+  const options = defaultsTargetOptions(
+    undefined,
+    [],
+    [
+      {
+        id: "shop",
+        name: "Shop",
+        collapsed: false,
+        workspaceFile: "G:/shop/shop.code-workspace",
+      },
+      { id: "other", name: "Other", collapsed: false },
+      { id: "team", name: "Team", collapsed: false },
+    ],
+    { "g:/shop": "team", "g:/shop/api": "shop", "g:/tools": "team" },
+    () => undefined,
+  );
+  expect(options.filter((entry) => entry.value.startsWith("group:")).map((o) => o.title)).toEqual([
+    "Other",
+    "Team",
+    "Team / Shop",
+  ]);
+  expect(options[0]!.group).toBe("Groups and workspaces");
+  expect(options.find((entry) => entry.value === "project:g:/shop/api")!.meta).toBe("Team / Shop");
+  expect(options.find((entry) => entry.value === "project:g:/tools")!.meta).toBe("Team");
+});
+
 it("adds a group and a project to the selection without closing the list", async () => {
   const onTargetsChange = await render([{ kind: "global" }]);
   await act(async () => segment("Groups and projects").click());

@@ -719,7 +719,10 @@ and tabs. Tab close shortcuts and middle-click behavior remain available.
 A linked workspace lists the folders declared in its `.code-workspace` file; it
 does not discover subfolders automatically. The workspace name opens the containing
 folder. A declared containing folder (`.`) also stays visible as a child project,
-including after the workspace is moved into another group.
+including after the workspace is moved into another group. Inside a group, workspaces
+and projects line up as siblings. Lists such as defaults, **Move to group**, the Inbox
+project picker, usage, search results and group protection show a workspace as
+"Group / workspace", right after its group. Searching a group includes its workspaces.
 
 A workspace group is identified by its Workspace icon and tooltip. Its linked
 file, Git and lock controls appear with row interaction; Git change counts and

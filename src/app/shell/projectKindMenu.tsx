@@ -3,6 +3,7 @@ import { t } from "../../shared/i18n";
 import { Briefcase } from "../../shared/ui/icons";
 import type { ModelRoutingScope } from "../../shared/model/host-contracts/model-routing";
 import {
+  inheritedGroupKind,
   inheritedProjectKind,
   projectKind,
   setProjectKind,
@@ -18,36 +19,38 @@ const kindLabel = (kind: ModelRoutingScope) => (kind === "work" ? t("Work") : t(
 function tagSubmenu(
   prefix: string,
   current: ModelRoutingScope | undefined,
-  noTagDescription?: string,
+  inherited: ModelRoutingScope | undefined,
 ): TabGroupMenuExtraItem {
+  const effective = current ?? inherited;
   const item = (kind: ModelRoutingScope | "none") => ({
     kind: "item" as const,
     id: `${prefix}${kind}`,
-    label: kind === "none" ? t("No tag") : kindLabel(kind),
-    description: kind === "none" ? noTagDescription : undefined,
+    // An inheriting item is not untagged, so this choice names the tag that applies.
+    label:
+      kind !== "none"
+        ? kindLabel(kind)
+        : inherited
+          ? t("Inherited: {p0}", { p0: kindLabel(inherited) })
+          : t("No tag"),
     checked: (current ?? "none") === kind,
   });
   return {
     id: `${prefix}tag`,
     label: t("Tag"),
+    description: effective && kindLabel(effective),
     icon: Briefcase,
     submenu: [item("personal"), item("work"), item("none")],
   };
 }
 
-/** The group menu's Personal / Work tag, which its projects inherit. */
+/** The Personal / Work tag of a group or workspace, which everything in it inherits. */
 export function groupKindItem(group: ProjectGroup): TabGroupMenuExtraItem {
-  return tagSubmenu(GROUP_PREFIX, group.kind);
+  return tagSubmenu(GROUP_PREFIX, group.kind, inheritedGroupKind(group.id));
 }
 
-/** The project menu's tag; "No tag" says which group tag the project falls back to. */
+/** The project menu's tag; without its own, it shows the workspace or group tag that applies. */
 export function projectKindItem(path: string): TabGroupMenuExtraItem {
-  const inherited = inheritedProjectKind(path);
-  return tagSubmenu(
-    PROJECT_PREFIX,
-    projectKind(path),
-    inherited ? t("From group: {p0}", { p0: kindLabel(inherited) }) : undefined,
-  );
+  return tagSubmenu(PROJECT_PREFIX, projectKind(path), inheritedProjectKind(path));
 }
 
 function parseKind(rest: string): ModelRoutingScope | undefined | null {

@@ -1621,13 +1621,19 @@ function RemoteProjectSuggestion({
           const rect = event.currentTarget.getBoundingClientRect();
           onMenu(rect.left, rect.bottom);
         }}
-        className="flex min-w-0 select-none items-center gap-2 text-left @max-[140px]/rail:justify-center"
-      >
-        {selected ? (
-          <Check className="icon-md shrink-0" strokeWidth={1.75} />
-        ) : (
-          <LinkIcon className="icon-md shrink-0" strokeWidth={1.75} />
+        padding={{ start: "xl" }}
+        {...surfaceAttributes(
+          { frame: "none" },
+          "flex min-w-0 select-none items-center gap-2 text-left @max-[140px]/rail:justify-center",
         )}
+      >
+        <span className="project-rail-leading shrink-0">
+          {selected ? (
+            <Check className="icon-md" strokeWidth={1.75} />
+          ) : (
+            <LinkIcon className="icon-md" strokeWidth={1.75} />
+          )}
+        </span>
         <Text
           as="span"
           truncate
@@ -1943,7 +1949,6 @@ function ProjectGroupSection({
               // The name is part of the drag handle; the click that ends a drag is swallowed above.
               onClick={() => onSelect(workspaceRoot)}
               size="sm"
-              // With its 1px border, this starts the name where a plain group's `ps-1` label does.
               padding={{ start: "xs" }}
               className="min-w-8 flex-1 justify-start text-left"
             >
@@ -2515,42 +2520,44 @@ function ProjectCard({
           "project-card-primary flex min-w-0 flex-1 cursor-default items-center gap-2 text-left @max-[140px]/rail:justify-center",
         )}
       >
-        <div className="relative shrink-0">
-          <div
-            data-project-pinnable={!multi?.active && !!onTogglePin ? "" : undefined}
-            {...actionContentAttributes(
-              { phase: !multi?.active && !!onTogglePin ? "rest" : "always", hide: "opacity" },
-              "project-card-logo grid size-4 shrink-0 place-items-center @max-[140px]/rail:opacity-100!",
-            )}
-          >
-            {logoPath && !busy ? (
-              <ProjectLogoIcon
-                path={logoPath}
-                className="size-4 rounded-sm"
-                imageClassName="size-4"
-              />
-            ) : (
-              <ProjectMascot
-                project={seed}
-                color={color}
-                name={resolveTabGroupMascot(key, groupMascots)}
-                className="size-3.5"
-                active={busy}
-              />
-            )}
-          </div>
-          {/* The connection dot is anchored to the icon, so it keeps one place in every row and in the narrow rail. */}
-          {/* It fades with the logo so the hover Pin action covers a clean icon slot. */}
-          {remote ? (
-            <span
+        <div className="project-rail-leading shrink-0">
+          <div className="relative">
+            <div
+              data-project-pinnable={!multi?.active && !!onTogglePin ? "" : undefined}
               {...actionContentAttributes(
                 { phase: !multi?.active && !!onTogglePin ? "rest" : "always", hide: "opacity" },
-                "absolute -end-0.5 -bottom-0.5 flex @max-[140px]/rail:opacity-100!",
+                "project-card-logo grid size-4 shrink-0 place-items-center @max-[140px]/rail:opacity-100!",
               )}
             >
-              <StatusDot label={connectionStatus} tone={connectionTone} />
-            </span>
-          ) : null}
+              {logoPath && !busy ? (
+                <ProjectLogoIcon
+                  path={logoPath}
+                  className="size-4 rounded-sm"
+                  imageClassName="size-4"
+                />
+              ) : (
+                <ProjectMascot
+                  project={seed}
+                  color={color}
+                  name={resolveTabGroupMascot(key, groupMascots)}
+                  className="size-3.5"
+                  active={busy}
+                />
+              )}
+            </div>
+            {/* The connection dot is anchored to the icon, so it keeps one place in every row and in the narrow rail. */}
+            {/* It fades with the logo so the hover Pin action covers a clean icon slot. */}
+            {remote ? (
+              <span
+                {...actionContentAttributes(
+                  { phase: !multi?.active && !!onTogglePin ? "rest" : "always", hide: "opacity" },
+                  "absolute -end-0.5 -bottom-0.5 flex @max-[140px]/rail:opacity-100!",
+                )}
+              >
+                <StatusDot label={connectionStatus} tone={connectionTone} />
+              </span>
+            ) : null}
+          </div>
         </div>
         {busy ? (
           <span

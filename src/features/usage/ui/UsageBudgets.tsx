@@ -24,7 +24,12 @@ import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { UsageMeter } from "../../../shared/ui/UsageMeter";
 import { useLockSnapshot } from "../../group-lock/hooks/useGroupLock";
 import { isProjectLockedIn } from "../../group-lock/model/lockState";
-import { loadProjectGroups } from "../../projects/model/projectGroups";
+import {
+  loadProjectGroupAssignments,
+  loadProjectGroups,
+  projectGroupTree,
+  type ProjectGroupNode,
+} from "../../projects/model/projectGroups";
 import { loadRecents } from "../../projects/model/recents";
 import { accountDisplayLabel, providerAccounts } from "../../providers/model/providerAccounts";
 import { usageProviderLabel } from "./UsageProviderIdentity";
@@ -71,13 +76,14 @@ function periodLabel(period: UsageBudget["period"]): string {
   }
 }
 type ProjectCatalog = {
-  groups: ReturnType<typeof loadProjectGroups>;
+  groups: ProjectGroupNode[];
   recents: string[];
 };
 
 function readProjectCatalog(): ProjectCatalog {
+  const groups = loadProjectGroups();
   return {
-    groups: loadProjectGroups(),
+    groups: projectGroupTree(groups, loadProjectGroupAssignments(groups)),
     recents: loadRecents().map((p) => p.path),
   };
 }
@@ -272,7 +278,7 @@ function UsageBudgetsContent({ refresh }: { refresh: number }) {
           projectPaths={[...new Set([...catalog.recents, ...sessions.map((s) => s.cwd)])].filter(
             (p) => !isProjectLockedIn(lock, p),
           )}
-          groups={catalog.groups.filter((g) => !lock.lockedGroupIds.has(g.id))}
+          groups={catalog.groups.filter(({ group }) => !lock.lockedGroupIds.has(group.id))}
           onCancel={() => {
             setEditor(null);
             addButton.current?.focus();
@@ -316,7 +322,7 @@ function UsageBudgetsContent({ refresh }: { refresh: number }) {
                   {budget.scope === "machine"
                     ? t("Supported local Codex and Claude usage")
                     : budget.scope === "workspace"
-                      ? (catalog.groups.find((group) => group.id === budget.target)?.name ??
+                      ? (catalog.groups.find(({ group }) => group.id === budget.target)?.label ??
                         t("Workspace unavailable"))
                       : budget.scope === "session"
                         ? (sessions.find((session) => session.id === budget.target)?.title ??
@@ -403,7 +409,7 @@ function BudgetEditor({
   budget?: UsageBudget;
   sessions: ReturnType<typeof getSessions>;
   projectPaths: string[];
-  groups: ReturnType<typeof loadProjectGroups>;
+  groups: ProjectGroupNode[];
   onSave: () => void;
   onCancel: () => void;
 }) {
@@ -445,7 +451,7 @@ function BudgetEditor({
       : scope === "project"
         ? projectPaths.map((p) => ({ value: pathKey(p), label: p }))
         : scope === "workspace"
-          ? groups.map((g) => ({ value: g.id, label: g.name }))
+          ? groups.map(({ group, label }) => ({ value: group.id, label }))
           : sessions.map((s) => ({ value: s.id, label: `${s.title} · ${s.cwd}` }));
   if (budget?.scope === scope && !targets.some((o) => o.value === budget.target)) {
     targets.push({ value: budget.target, label: budget.label });

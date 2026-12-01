@@ -7,7 +7,9 @@ import { modelRoutingProjectKey } from "../../../shared/model/modelRoutingPools"
 import {
   loadProjectGroupAssignments,
   loadProjectGroups,
-  projectGroupIdsToExpand,
+  projectGroupAncestorIds,
+  projectGroupChain,
+  projectGroupWorkspaceRoot,
   type ProjectGroup,
 } from "./projectGroups";
 import { knownProjectPaths, notifyProjectPathsChanged } from "./recents";
@@ -49,28 +51,50 @@ export function setProjectKind(path: string, kind: ModelRoutingScope | undefined
   return true;
 }
 
-/** The tag a project inherits from its group (nearest tagged group first). */
+/** The first tag among these groups, given nearest first. */
+function nearestKind(
+  ids: readonly string[],
+  groups: readonly ProjectGroup[],
+): ModelRoutingScope | undefined {
+  const byId = new Map(groups.map((group) => [group.id, group]));
+  return ids.map((id) => byId.get(id)?.kind).find((kind) => kind !== undefined);
+}
+
+/** The tag a workspace inherits from the group it sits in. */
+export function inheritedGroupKind(
+  groupId: string,
+  groups: readonly ProjectGroup[] = loadProjectGroups(),
+  assignments: Record<string, string> = loadProjectGroupAssignments(),
+): ModelRoutingScope | undefined {
+  return nearestKind(projectGroupAncestorIds(groupId, groups, assignments), groups);
+}
+
+/** The tag a project inherits: its workspace's, else the tag of the group above. */
 export function inheritedProjectKind(
   path: string,
   groups: readonly ProjectGroup[] = loadProjectGroups(),
   assignments: Record<string, string> = loadProjectGroupAssignments(),
 ): ModelRoutingScope | undefined {
-  const byId = new Map(groups.map((group) => [group.id, group]));
-  return projectGroupIdsToExpand(path, groups, assignments)
-    .map((id) => byId.get(id)?.kind)
-    .find((kind) => kind !== undefined);
+  return nearestKind(projectGroupChain(path, groups, assignments), groups);
 }
 
 /**
- * Every tagged project's scope: its own tag, else its group's, keyed the way the Host reads it
- * (`modelRoutingProjectKey`). Untagged projects are absent.
+ * Every tagged project's scope: its own tag, else its workspace's, else its group's, keyed the way
+ * the Host reads it (`modelRoutingProjectKey`). Projects without any of them are absent.
  */
 export function effectiveProjectKinds(): Record<string, ModelRoutingScope> {
   const own = loadKinds();
   const assignments = loadProjectGroupAssignments();
   const groups = loadProjectGroups();
   const paths = new Map<string, string>();
-  for (const path of [...knownProjectPaths(), ...Object.keys(assignments), ...Object.keys(own)])
+  // A workspace root opens from its header, so it may be missing from every other list.
+  const roots = groups.flatMap((group) => projectGroupWorkspaceRoot(group) ?? []);
+  for (const path of [
+    ...knownProjectPaths(),
+    ...roots,
+    ...Object.keys(assignments),
+    ...Object.keys(own),
+  ])
     paths.set(pathKey(path), path);
   const out: Record<string, ModelRoutingScope> = {};
   for (const [key, path] of paths) {

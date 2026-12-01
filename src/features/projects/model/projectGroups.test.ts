@@ -11,7 +11,9 @@ import {
   moveProjectGroup,
   projectGroupWorkspaceRoot,
   projectGroupParentId,
+  projectGroupChain,
   projectGroupIdsToExpand,
+  projectGroupTree,
   nextProjectGroupName,
   orderProjectGroupMembers,
   saveProjectGroupMemberOrder,
@@ -213,6 +215,50 @@ describe("projectGroupIdsToExpand", () => {
       },
     ];
     expect(projectGroupIdsToExpand("G:/wallet", groups, { "g:/wallet": "team" })).toEqual(["team"]);
+  });
+});
+
+describe("projectGroupTree", () => {
+  const shop = {
+    id: "shop",
+    name: "Shop",
+    collapsed: false,
+    workspaceFile: "G:/shop/shop.code-workspace",
+  };
+  const synced = {
+    id: "docs",
+    name: "Docs",
+    collapsed: false,
+    syncedWorkspace: { rootProjectId: "root", includesRoot: false, parentId: "team" },
+  };
+  const other = { id: "other", name: "Other", collapsed: false };
+  const team = { id: "team", name: "Team", collapsed: false };
+  const groups = [shop, other, team, synced];
+  const assignments = { "g:/shop": "team", "g:/shop/api": "shop" };
+
+  it("lists linked and synced workspaces under their group, not as groups", () => {
+    expect(
+      projectGroupTree(groups, assignments).map(({ label, workspace }) => [label, workspace]),
+    ).toEqual([
+      ["Other", false],
+      ["Team", false],
+      ["Team / Shop", true],
+      ["Team / Docs", true],
+    ]);
+  });
+
+  it("never names a parent the caller left out", () => {
+    expect(
+      projectGroupTree(
+        groups.filter(({ id }) => id !== "team"),
+        assignments,
+      ).map(({ label }) => label),
+    ).toEqual(["Shop", "Other", "Docs"]);
+  });
+
+  it("puts a workspace root in its workspace, then in the group above", () => {
+    expect(projectGroupChain("G:/shop", groups, assignments)).toEqual(["shop", "team"]);
+    expect(projectGroupChain("G:/shop/api", groups, assignments)).toEqual(["shop", "team"]);
   });
 });
 

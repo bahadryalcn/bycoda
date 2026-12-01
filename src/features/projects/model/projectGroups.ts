@@ -195,6 +195,65 @@ export function projectGroupAncestorIds(
   return groupChainFrom(parentId, groups, assignments).filter((id) => id !== groupId);
 }
 
+/** The group a project belongs to: the workspace it is the root of, else the one it is filed in. */
+export function projectOwnerGroupId(
+  path: string,
+  groups: readonly ProjectGroup[],
+  assignments: Record<string, string>,
+): string | undefined {
+  const key = pathKey(path);
+  const workspace = groups.find((group) => {
+    const root = projectGroupWorkspaceRoot(group);
+    return root != null && pathKey(root) === key;
+  });
+  return workspace?.id ?? projectGroupIdForPath(path, assignments);
+}
+
+/**
+ * Every group a project belongs to, nearest first. Unlike `projectGroupIdsToExpand`, which opens
+ * rail sections, a workspace here also owns its root.
+ */
+export function projectGroupChain(
+  path: string,
+  groups: readonly ProjectGroup[],
+  assignments: Record<string, string>,
+): string[] {
+  return groupChainFrom(projectOwnerGroupId(path, groups, assignments), groups, assignments);
+}
+
+export type ProjectGroupNode = {
+  group: ProjectGroup;
+  workspace: boolean;
+  /** The name to show in a flat list: a workspace in a group reads "Group / workspace". */
+  label: string;
+};
+
+/**
+ * The one flat order for every list of groups: each group, then the workspaces in it. A parent
+ * the caller left out (hidden or locked) is never named.
+ */
+export function projectGroupTree(
+  groups: readonly ProjectGroup[],
+  assignments: Record<string, string>,
+): ProjectGroupNode[] {
+  const parents = new Map(
+    groups.map((group) => [group.id, projectGroupParentId(group, groups, assignments)]),
+  );
+  const node = (group: ProjectGroup, parent?: ProjectGroup): ProjectGroupNode => ({
+    group,
+    workspace: isWorkspaceProjectGroup(group),
+    label: parent ? t("{p0} / {p1}", { p0: parent.name, p1: group.name }) : group.name,
+  });
+  return groups
+    .filter((group) => !parents.get(group.id))
+    .flatMap((parent) => [
+      node(parent),
+      ...groups
+        .filter((group) => parents.get(group.id) === parent.id)
+        .map((group) => node(group, parent)),
+    ]);
+}
+
 function groupChainFrom(
   start: string | undefined,
   groups: readonly ProjectGroup[],

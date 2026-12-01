@@ -1,12 +1,15 @@
 /** Public projects contract; exports stay explicit to preserve load isolation. */
 export {
   assignProjectsToNamedGroup,
+  isWorkspaceProjectGroup,
   loadProjectGroupAssignments,
   loadProjectGroups,
   projectGroupAncestorIds,
   projectGroupIdsToExpand,
   projectGroupIncludesWorkspaceRoot,
+  projectGroupTree,
   projectGroupWorkspaceRoot,
+  projectOwnerGroupId,
   reorderProjectGroups,
   saveProjectGroupAssignments,
   saveProjectGroups,

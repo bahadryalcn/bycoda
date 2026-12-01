@@ -18,8 +18,11 @@ import { Group, Row } from "../../../shared/ui/settings";
 import { useRemoteMachines } from "../../connections/public/connections";
 import { parseRemotePath } from "../../connections/public/remoteProjects";
 import {
+  isWorkspaceProjectGroup,
   loadProjectGroupAssignments,
   loadProjectGroups,
+  projectGroupTree,
+  projectOwnerGroupId,
   type ProjectGroup,
 } from "../../projects/public/projectGroups";
 import { projectDisplayName } from "../../projects/public/projectNames";
@@ -47,8 +50,9 @@ const subscribeGroups = (listener: () => void) =>
 const iconClass = "icon-sm shrink-0";
 
 /**
- * Groups first, then projects: the open one, recent ones and every grouped one. A project row
- * names its group, and a project on another machine names that machine instead of its address.
+ * Groups first, each followed by its workspaces, then projects: the open one, recent ones and
+ * every grouped one. A project row names its group or workspace, and a project on another machine
+ * names that machine instead of its address.
  */
 export function defaultsTargetOptions(
   cwd: string | undefined,
@@ -59,27 +63,29 @@ export function defaultsTargetOptions(
 ): PickerOption[] {
   const members = new Map<string, number>();
   for (const owner of Object.values(assignments)) members.set(owner, (members.get(owner) ?? 0) + 1);
-  const options: PickerOption[] = groups.map((group) => {
+  const tree = projectGroupTree(groups, assignments);
+  const hasWorkspaces = tree.some(({ workspace }) => workspace);
+  const options: PickerOption[] = tree.map(({ group, workspace, label }) => {
     const count = members.get(group.id) ?? 0;
     return {
       value: targetValue({ kind: "group", id: group.id }),
-      title: group.name,
-      icon: group.workspaceFile ? (
+      title: label,
+      icon: workspace ? (
         <FolderTree className={iconClass} aria-hidden />
       ) : (
         <Folder className={iconClass} aria-hidden />
       ),
       meta: count === 1 ? t("1 project") : t("{p0} projects", { p0: count }),
-      group: t("Groups"),
+      group: hasWorkspaces ? t("Groups and workspaces") : t("Groups"),
     };
   });
-  const names = new Map(groups.map((group) => [group.id, group.name]));
+  const names = new Map(tree.map(({ group, label }) => [group.id, label]));
   const seen = new Set<string>();
   for (const path of [cwd, ...recents.map((entry) => entry.path), ...Object.keys(assignments)]) {
     if (!path || !looksLikeProject(path) || seen.has(pathKey(path))) continue;
     seen.add(pathKey(path));
     const remote = parseRemotePath(path);
-    const owner = names.get(assignments[pathKey(path)] ?? "");
+    const owner = names.get(projectOwnerGroupId(path, groups, assignments) ?? "");
     const machine = remote
       ? (machineName(remote.environmentId) ?? t("Another computer"))
       : undefined;
@@ -99,7 +105,11 @@ export function defaultsTargetsSummary(targets: readonly DefaultsTarget[]): stri
   const chosen = targets.filter((target) => target.kind !== "global");
   if (!chosen.length) return t("All projects");
   if (chosen.length === 1) return defaultsTargetLabel(chosen[0]!);
-  const groups = chosen.filter((target) => target.kind === "group").length;
+  // Workspaces are not counted as groups; the open list says which is which.
+  const groupIds = new Set(chosen.flatMap((target) => (target.kind === "group" ? target.id : [])));
+  if (loadProjectGroups().some((g) => groupIds.has(g.id) && isWorkspaceProjectGroup(g)))
+    return t("{p0} selected", { p0: chosen.length });
+  const groups = groupIds.size;
   const projects = chosen.length - groups;
   const parts = [
     groups === 1 ? t("1 group") : groups ? t("{p0} groups", { p0: groups }) : "",

@@ -165,6 +165,34 @@
   text-align: end;
 }
 
+/* A group's members line up whether they are a project or a workspace. The workspace header starts
+   with a toggle that grows with the control density, so a project's icon takes the same slot. The
+   slot gives back the 2px that the project row's gap has over the header's gap and name inset. */
+[data-project-group-items] [data-project-row] {
+  --control-padding-start: 0px;
+}
+/* A synced project that is not open here has no row padding around its button. */
+[data-project-group-items] [data-remote-project-id] {
+  --control-padding-start: calc(var(--space-1) * 2);
+}
+[data-project-group-items] .project-rail-leading {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: var(--ui-control-height-xs);
+  margin-inline-end: -2px;
+}
+/* The icon-only rail centers every icon instead. */
+@container rail (width < 140px) {
+  [data-project-group-items] [data-remote-project-id] {
+    --control-padding-start: 0px;
+  }
+  [data-project-group-items] .project-rail-leading {
+    inline-size: auto;
+    margin-inline-end: 0;
+  }
+}
+
 /* Nested workspace rows share their own width, independent of the window.
    Secondary shortcuts remain in the row menu when their buttons cannot fit. */
 [data-project-group] {

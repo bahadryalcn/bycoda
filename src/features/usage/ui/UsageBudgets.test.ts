@@ -19,6 +19,8 @@ vi.mock("../../projects/model/projectGroups", () => ({
     readings.groupReads++;
     return [];
   },
+  loadProjectGroupAssignments: () => ({}),
+  projectGroupTree: () => [],
 }));
 vi.mock("../../providers/model/providerAccounts", () => ({ providerAccounts: () => [] }));
 vi.mock("../../sessions/model/sessionsStore", () => ({

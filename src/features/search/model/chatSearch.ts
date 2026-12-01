@@ -2,7 +2,11 @@ export { formatChatDate } from "../../../shared/i18n/format";
 import { projectDisplayNameFrom } from "../../projects/model/projectNames";
 import { loadTabGroupLabels } from "../../workspace/public/tabGroups";
 import { pathKey } from "../../../shared/lib/paths";
-import { projectGroupIdForPath, type ProjectGroup } from "../../projects/model/projectGroups";
+import {
+  projectGroupChain,
+  projectGroupTree,
+  type ProjectGroup,
+} from "../../projects/model/projectGroups";
 import type { RecentProject } from "../../projects/model/recents";
 import { sessionDisplayTitle, type HarnessId } from "../../sessions/model/session";
 import type { SessionContentSession } from "../../sessions/data/sessionStore";
@@ -39,8 +43,9 @@ const RANGE_DAYS: Record<Exclude<ChatDateRange, "any">, number> = {
 /** Hits listed under a session; the rest are counted, not listed. */
 export const MAX_VISIBLE_HITS = 3;
 
+/** The outermost group a project is in: searching a group covers the workspaces in it. */
 export function chatGroupFor(cwd: string, grouping: ProjectGrouping): ProjectGroup | undefined {
-  const id = projectGroupIdForPath(cwd, grouping.assignments);
+  const id = projectGroupChain(cwd, grouping.groups, grouping.assignments).slice(-1)[0];
   return id ? grouping.groups.find((group) => group.id === id) : undefined;
 }
 
@@ -100,6 +105,12 @@ export function groupChatSessions(
   grouping: ProjectGrouping,
   labels: Record<string, string> = loadTabGroupLabels(),
 ): ChatProjectGroup[] {
+  const groupLabels = new Map(
+    projectGroupTree(grouping.groups, grouping.assignments).map(({ group, label }) => [
+      group.id,
+      label,
+    ]),
+  );
   const byProject = new Map<string, ChatProjectGroup>();
   for (const session of sessions) {
     const key = pathKey(session.cwd);
@@ -109,7 +120,9 @@ export function groupChatSessions(
         key,
         cwd: session.cwd,
         name: projectDisplayNameFrom(session.cwd, labels),
-        groupName: chatGroupFor(session.cwd, grouping)?.name,
+        groupName: groupLabels.get(
+          projectGroupChain(session.cwd, grouping.groups, grouping.assignments)[0] ?? "",
+        ),
         sessions: [],
       };
       byProject.set(key, group);

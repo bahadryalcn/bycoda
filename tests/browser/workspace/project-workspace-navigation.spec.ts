@@ -28,6 +28,59 @@ test("opens a synced Windows workspace from its parent group", async ({ page }, 
   }
 });
 
+test("workspaces and direct projects line up inside a group", async ({ page }, testInfo) => {
+  await page.goto("/tests/browser/workspace/project-workspace-navigation.html?nested-workspaces");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const rail = page.locator('[data-side-pane="rail"]');
+  const team = rail.locator('[data-project-group="team"]');
+  const project = team.locator('[data-project-path="G:/tools"]');
+  const rows = [
+    team.locator('[data-project-group="shop"] > [data-group-row]'),
+    team.locator('[data-project-group="docs"] > [data-group-row]'),
+  ];
+  await expect(project).toBeVisible();
+  // The text itself is measured: a label's box can start before its first letter.
+  const textStart = (row: Locator, name: string) =>
+    row.getByText(name, { exact: true }).evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return range.getBoundingClientRect().x;
+    });
+  const center = async (icon: Locator) => {
+    const box = (await icon.boundingBox())!;
+    return box.x + box.width / 2;
+  };
+  for (const theme of ["dark", "light"]) {
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    for (const density of ["compact", "comfortable", "touch"]) {
+      await page.evaluate((value) => {
+        document.documentElement.dataset.controlDensity = value;
+      }, density);
+      for (const width of [56, 176, 260]) {
+        await rail.evaluate((element, size) => {
+          element.style.width = `${size}px`;
+        }, width);
+        const projectCenter = await center(project.locator(".project-card-logo"));
+        for (const [index, row] of rows.entries()) {
+          const icon = row.locator("button").first();
+          expect(Math.abs((await center(icon)) - projectCenter)).toBeLessThan(1);
+          if (width > 140)
+            expect(
+              Math.abs(
+                (await textStart(row, ["shop", "docs"][index])) -
+                  (await textStart(project, "tools")),
+              ),
+            ).toBeLessThan(1);
+        }
+      }
+      await team.screenshot({ path: testInfo.outputPath(`nested-${theme}-${density}.png`) });
+    }
+  }
+});
+
 test("No project stays beside Last sessions when Projects collapses", async ({
   page,
 }, testInfo) => {

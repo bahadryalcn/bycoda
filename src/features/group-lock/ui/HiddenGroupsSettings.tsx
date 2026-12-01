@@ -9,6 +9,7 @@ import { Alert } from "../../../shared/ui/Alert";
 import { formatNumber, t, useLocale } from "../../../shared/i18n";
 import { useEffect, useRef, useState } from "react";
 import { PrivacyStorageError } from "./PrivacyStorageError";
+import { loadProjectGroupAssignments, projectGroupTree } from "../../projects/public/projectGroups";
 import { useGroupLock } from "../hooks/useGroupLock";
 import {
   authorizeHiddenGroups,
@@ -39,12 +40,16 @@ export function HiddenGroupsSettings({
   useEffect(() => closeHiddenGroups, []);
   const authorized =
     privacy.storageAvailable !== false && (!privacy.hasPassword || privacy.hiddenGroupsAuthorized);
+  // Built from the authorized hidden groups only, so no other group is named here.
   const groups = authorized
-    ? privacy.groups.filter((group) => privacy.savedHiddenGroupIds.has(group.id))
+    ? projectGroupTree(
+        privacy.groups.filter((group) => privacy.savedHiddenGroupIds.has(group.id)),
+        loadProjectGroupAssignments(privacy.groups),
+      )
     : [];
   const search = query.trim().toLocaleLowerCase();
   const visibleGroups = search
-    ? groups.filter((group) => group.name.toLocaleLowerCase().includes(search))
+    ? groups.filter(({ label }) => label.toLocaleLowerCase().includes(search))
     : groups;
   const searchable = groups.length >= 6;
   const busy = pendingGroup !== null || checking;
@@ -146,7 +151,7 @@ export function HiddenGroupsSettings({
                 onReset={() => setQuery("")}
               />
             ) : null}
-            {visibleGroups.map((group) => (
+            {visibleGroups.map(({ group, label }) => (
               <ActionHost
                 key={group.id}
                 role="listitem"
@@ -165,7 +170,7 @@ export function HiddenGroupsSettings({
                     wrap="anywhere"
                     className="settings-collection-title"
                   >
-                    {group.name}
+                    {label}
                   </Text>
                   <Text as="p" leading="normal" className="settings-collection-meta">
                     {privacy.hiddenGroupIds.has(group.id)

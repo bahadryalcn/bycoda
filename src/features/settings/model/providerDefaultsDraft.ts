@@ -1,7 +1,11 @@
 import type { HarnessId } from "../../../shared/model/harnessIdentity";
 import { t } from "../../../shared/i18n";
 import { projectDisplayName } from "../../projects/public/projectNames";
-import { loadProjectGroups } from "../../projects/public/projectGroups";
+import {
+  loadProjectGroupAssignments,
+  loadProjectGroups,
+  projectGroupTree,
+} from "../../projects/public/projectGroups";
 import {
   groupProviderKey,
   type ProviderSessionDefaults,
@@ -128,8 +132,14 @@ type RuntimeModeValue = NonNullable<ProviderSessionDefaults["runtimeMode"]>;
 /** What the page and save bar call a target. */
 export function defaultsTargetLabel(target: DefaultsTarget): string {
   if (target.kind === "project") return projectDisplayName(target.path);
-  if (target.kind === "group")
-    return loadProjectGroups().find((group) => group.id === target.id)?.name ?? t("Group");
+  if (target.kind === "group") {
+    const groups = loadProjectGroups();
+    return (
+      projectGroupTree(groups, loadProjectGroupAssignments(groups)).find(
+        ({ group }) => group.id === target.id,
+      )?.label ?? t("Group")
+    );
+  }
   return t("All projects");
 }
 
