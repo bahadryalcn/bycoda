@@ -620,6 +620,9 @@ type HostCommandBody =
       /** An AI wrote the text, so it has none of the owner's rights (capability
        * `sessions.agentText.v1`). */
       agentText?: true;
+      /** The app sent it without the owner, so it never ends their pause or Stop (capability
+       * `sessions.automaticSend.v1`). It says nothing about who wrote the text. */
+      automatic?: true;
       /** Exact reviewed base; when present, text is the explicitly approved edited plan. */
       expectedPlanText?: string;
       /** Context delivered to the provider separately from the visible user prompt. */

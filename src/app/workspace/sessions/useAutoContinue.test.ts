@@ -78,7 +78,9 @@ it("sends Continue for a due chat that this launch also listed in recovery", asy
 
   await render();
 
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(session.id, CONTINUE_PROMPT);
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(session.id, CONTINUE_PROMPT, [], {
+    automatic: true,
+  });
 });
 
 it("sends Continue when the decision lands after the first render", async () => {
@@ -90,5 +92,7 @@ it("sends Continue when the decision lands after the first render", async () => 
     await vi.advanceTimersByTimeAsync(0);
   });
 
-  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(session.id, CONTINUE_PROMPT);
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(session.id, CONTINUE_PROMPT, [], {
+    automatic: true,
+  });
 });

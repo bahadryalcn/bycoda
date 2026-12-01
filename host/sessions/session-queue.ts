@@ -1,4 +1,4 @@
-import { randomInt, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 import type { StoreDatabase } from "../store-db";
 import type { RemoteQueue } from "../../src/features/connections/model/remoteQueue";
 import {
@@ -10,6 +10,7 @@ import {
 } from "../../src/features/connections/model/sharedQueue";
 import { restoreQueuedMessages } from "../../src/features/sessions/model/queuePersistence";
 import type { QueuedMessage } from "../../src/features/sessions/model/session";
+import { canonicalJson } from "../../src/features/sync/model/canonicalJson";
 import {
   isSubagentReport,
   rowsBesideReports,
@@ -85,6 +86,22 @@ const ownerWrote = (queue: SharedQueue, row: QueuedMessage): boolean =>
   !runOnlyRows(queue).includes(row.id) &&
   !agentRows(queue).includes(row.id);
 /**
+ * Recognizes a removed agent's row that a client adds back (Undo) under a new id. With an author,
+ * every field but the id must be the same. Without one, the same text is enough, so nothing else
+ * that changed can make it the owner's. Only a hash is kept. A removed delegation notice never
+ * comes back.
+ */
+const restoreKey = (row: QueuedMessage): string | undefined => {
+  if (row.author?.kind === "delegation") return undefined;
+  const [same] = restoreQueuedMessages([row]);
+  if (!same) return undefined;
+  const text = same.text.trim();
+  const content = same.author
+    ? { ...same, id: "" }
+    : text || same.attachments.map((file) => file.id);
+  return createHash("sha256").update(canonicalJson(content)).digest("hex");
+};
+/**
  * A hold the Host set itself (a refused send, a turn that failed or was cut short). The owner's
  * pause has no reason: their app writes it, also for a Stop. The Host's record of a Stop is
  * `stopped`.
@@ -141,6 +158,9 @@ export class SessionQueues {
     );
     await db.exec(
       "CREATE TABLE IF NOT EXISTS session_queue_removed (session_id TEXT NOT NULL, message_id TEXT NOT NULL, PRIMARY KEY(session_id, message_id))",
+    );
+    await db.exec(
+      "CREATE TABLE IF NOT EXISTS session_queue_agent_removed (session_id TEXT NOT NULL, content TEXT NOT NULL, PRIMARY KEY(session_id, content))",
     );
     await this.migrate();
     for (const row of await this.db.prepare("SELECT session_id, payload FROM session_queues").all())
@@ -634,7 +654,8 @@ export class SessionQueues {
   }
   /**
    * Host-authored rows (delegation notices) are never editable by an owner client and an
-   * owner cannot author one; only removing such a row is allowed.
+   * owner cannot author one; only removing such a row is allowed, and undoing that once for a
+   * row that is not a delegation notice.
    */
   private async assertNoticesUntouched(id: string, before: unknown, after: unknown): Promise<void> {
     const current = await this.get(id);
@@ -647,6 +668,11 @@ export class SessionQueues {
         false,
         "A system notice in the queue cannot be edited. Remove it or let it send.",
       );
+    // Undo can arrive together with its removal, when the app was offline.
+    const removing = new Set(
+      current.messages.filter((row) => !incoming.has(row.id)).map(restoreKey),
+    );
+    const restored = new Set<string>();
     for (const row of incoming.values()) {
       if (!row.author) continue;
       const existing = current.messages.find((entry) => entry.id === row.id);
@@ -657,6 +683,15 @@ export class SessionQueues {
       // Sent or removed here while the client still listed it (it missed that change): the
       // merge drops a removed or unchanged row and never adds it back.
       if (sameQueueValue(old.get(row.id), row) || (await this.wasRemoved(id, row.id))) continue;
+      const key = restoreKey(row);
+      if (
+        key &&
+        !restored.has(key) &&
+        (removing.has(key) || (await this.removedFromAgent(id, key)))
+      ) {
+        restored.add(key);
+        continue;
+      }
       throw refuse();
     }
     for (const row of current.messages) {
@@ -692,8 +727,27 @@ export class SessionQueues {
       if ((current.settled as StoredSettled | undefined)?.prior && old.status !== incoming.status)
         next.settled = { ...next.settled!, prior: undefined } as StoredSettled;
       this.assertFits(next);
-      for (const row of current.messages)
-        if (!next.messages.some((entry) => entry.id === row.id)) await this.removed(id, row.id);
+      for (const row of current.messages) {
+        if (next.messages.some((entry) => entry.id === row.id)) continue;
+        await this.removed(id, row.id);
+        const key = ownerWrote(current, row) ? undefined : restoreKey(row);
+        if (key)
+          await this.db
+            .prepare("INSERT OR IGNORE INTO session_queue_agent_removed VALUES (?, ?)")
+            .run(id, key);
+      }
+      for (const row of next.messages) {
+        if (current.messages.some((entry) => entry.id === row.id)) continue;
+        const key = restoreKey(row);
+        if (!key || !(await this.removedFromAgent(id, key))) continue;
+        // A row with an author comes back only once, so nothing is delivered twice. Text without
+        // one stays an agent's however often it is added back, also by a second client.
+        if (row.author)
+          await this.db
+            .prepare("DELETE FROM session_queue_agent_removed WHERE session_id=? AND content=?")
+            .run(id, key);
+        else next.agentRows = [...agentRows(next), row.id];
+      }
       return sameQueueValue(current, next) ? current : await this.save(id, next);
     });
   }
@@ -920,6 +974,11 @@ export class SessionQueues {
       .prepare("SELECT 1 FROM session_queue_removed WHERE session_id=? AND message_id=?")
       .get(id, messageId));
   }
+  private async removedFromAgent(id: string, key: string): Promise<boolean> {
+    return !!(await this.db
+      .prepare("SELECT 1 FROM session_queue_agent_removed WHERE session_id=? AND content=?")
+      .get(id, key));
+  }
   private parse(raw: unknown): RemoteQueue {
     if (!raw || typeof raw !== "object") throw new Error("Invalid queue");
     const value = raw as RemoteQueue;
@@ -1135,6 +1194,7 @@ export class SessionQueues {
       await this.ready;
       await this.db.prepare("DELETE FROM session_queues WHERE session_id=?").run(id);
       await this.db.prepare("DELETE FROM session_queue_removed WHERE session_id=?").run(id);
+      await this.db.prepare("DELETE FROM session_queue_agent_removed WHERE session_id=?").run(id);
       this.db.afterCommit(() => {
         this.leases.delete(id);
         this.noteChange(id);

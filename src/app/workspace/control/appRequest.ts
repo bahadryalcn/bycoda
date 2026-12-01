@@ -131,6 +131,8 @@ export type AppRequestInput = {
   agentText?: true;
   /** CI repair instructions that the model reads instead of the text. */
   ciContext?: string;
+  /** The app sends it without the owner. A Host that does not know this gets it without the mark. */
+  automatic?: true;
   /**
    * Also reaches a chat on a connected computer. Only for the owner's own messages. Their project
    * is checked by its Host id, because a folder has another path on another computer.
@@ -377,6 +379,9 @@ export async function sendAppRequest(input: AppRequestInput): Promise<AppRequest
               : {}),
             ...(contextReplay ? { contextReplay } : {}),
             ...(ciContext ? { ciContext } : {}),
+            ...(input.automatic && supports("sessions.automaticSend.v1")
+              ? { automatic: true as const }
+              : {}),
           },
     );
     if (receipt?.commandId !== commandId || receipt.sessionId !== binding.sessionId)

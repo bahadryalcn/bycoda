@@ -99,6 +99,7 @@ function setup() {
       sameModelTarget: vi.fn(() => true),
       resumeReports: vi.fn(async () => {}),
       holdReports: vi.fn(async () => queue.messages.length === 0),
+      onlyReportsWait: vi.fn(async () => queue.messages.length === 0),
       rowSource: vi.fn(async () => ({ owner: true })),
       kick: vi.fn(),
       leaseHeld: vi.fn((holder, detail) =>
@@ -550,14 +551,15 @@ describe("command domain admission", () => {
     ).rejects.toMatchObject({ code: "QUEUE_ROW_CHANGED", delivery: "not-sent" });
     expect(ports.execution.command).not.toHaveBeenCalled();
   });
-  it("holds waiting reports before a rewind, but not again for its retry", async () => {
+  it("checks the queue before a rewind, but not for its retry", async () => {
     const { service, ports, receipt, auth } = queuedSetup();
     const rewind = { type: "rewind", sessionId: "s", commandId: "r", blockId: "a" };
-    vi.mocked(ports.queue.holdReports).mockResolvedValue(true);
+    vi.mocked(ports.queue.onlyReportsWait).mockResolvedValue(true);
     await service.dispatch(rewind, auth);
     vi.mocked(ports.repository.receiptStatus).mockResolvedValue(receipt);
     await service.dispatch(rewind, auth);
-    expect(ports.queue.holdReports).toHaveBeenCalledExactlyOnceWith("s");
+    expect(ports.queue.onlyReportsWait).toHaveBeenCalledExactlyOnceWith("s");
+    expect(ports.queue.holdReports).not.toHaveBeenCalled();
     expect(ports.execution.rewind).toHaveBeenCalledTimes(2);
   });
   it("holds waiting reports for the owner's new Stop only", async () => {
@@ -648,6 +650,27 @@ describe("command domain admission", () => {
       expect(call[2]).toEqual({ agentText: true });
     expect(ports.crews.ownerDirective).not.toHaveBeenCalled();
     expect(ports.queue.resumeReports).not.toHaveBeenCalled();
+  });
+  it("counts an answer as the owner's only from their device", async () => {
+    for (const [principalId, agentText] of [
+      ["principal", false],
+      ["crew:run", true],
+      ["management:other", true],
+      ["unknown", true],
+      [undefined, true],
+    ] as const) {
+      const { service, ports, auth } = setup();
+      const answer = {
+        type: "answer",
+        commandId: "c",
+        sessionId: "s",
+        runId: "run",
+        requestId: 1,
+        reply: { kind: "answered", answers: { q: ["yes"] } },
+      };
+      await service.dispatch(answer, { ...auth, principalId });
+      expect(vi.mocked(ports.execution.command).mock.calls[0][2]).toEqual({ agentText });
+    }
   });
   it("never lets an agent clear the conversation", async () => {
     const { service, ports, auth } = setup();

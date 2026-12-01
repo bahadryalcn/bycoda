@@ -75,9 +75,15 @@ it("clears a usage limit only after its chat accepts the resume", async () => {
     const onRefused = vi.fn();
     expect(actions.onUsageLimitResume(session.id, onRefused)).toBe(false);
     expect(onSubmit).toHaveBeenCalledWith(session.id, RESUME_PROMPT, [], { onRefused });
+    expect(actions.onUsageLimitResume(session.id, onRefused, true)).toBe(false);
+    expect(onSubmit).toHaveBeenLastCalledWith(session.id, RESUME_PROMPT, [], {
+      onRefused,
+      automatic: true,
+    });
     expect(sessionsRef.current[0].usageLimit).toBe(session.usageLimit);
     onSubmit.mockReturnValue(true);
     expect(actions.onUsageLimitResume(session.id)).toBe(true);
+    expect(onSubmit).toHaveBeenLastCalledWith(session.id, RESUME_PROMPT);
     expect(sessionsRef.current[0].usageLimit).toBeUndefined();
   } finally {
     await act(async () => root.unmount());

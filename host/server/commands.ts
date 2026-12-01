@@ -8,6 +8,7 @@ import { createCommandService } from "../domains/commands/service";
 import { HostDomainAuthorizationError } from "../domains/context";
 import { parseCommand } from "../engine";
 import { writtenByAgent } from "../../src/features/sessions/model/agentText";
+import { onlyReportsWait } from "../sessions/rewind-queue";
 import { branchSession } from "../sessions/branch-session";
 import { assertSubagentTarget } from "../sessions/subagent-message";
 import type { ServerBindings } from "./bindings";
@@ -136,6 +137,7 @@ export function createCommandsRuntime(
       resumeReports: (id) => dependencies.sessionQueues.resumeReports(id, "message"),
       rowSource: (id, message) => dependencies.sessionQueues.rowSource(id, message),
       holdReports: (id) => dependencies.sessionQueues.holdReports(id),
+      onlyReportsWait: (id) => onlyReportsWait(dependencies.sessionQueues, id),
       sameModelTarget: sameQueuedModelTarget,
       kick: (id) => dependencies.queueDrainer.kick(id),
       leaseHeld: (holder, detail) => new LeaseHeldError(holder, detail),

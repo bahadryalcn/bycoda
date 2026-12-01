@@ -140,8 +140,10 @@ export interface CommandServicePorts<View> {
     ): Promise<{ owner: boolean; author?: SessionMessageAuthor }>;
     /** The owner's message was accepted: a paused queue of only subagent reports runs again. */
     resumeReports(sessionId: string): Promise<unknown>;
-    /** Holds waiting subagent reports for a rewind; false when anything else is queued. */
+    /** Holds waiting subagent reports after a Stop. */
     holdReports(sessionId: string): Promise<boolean>;
+    /** Whether a rewind may start: nothing waits, or only subagent reports. Changes nothing. */
+    onlyReportsWait(sessionId: string): Promise<boolean>;
     sameModelTarget(a: ModelTarget, b: ModelTarget): boolean;
     kick(sessionId: string): void;
     leaseHeld(holder: string, detail: string): Error;
@@ -391,11 +393,11 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
         checkedRow = JSON.stringify(row);
       }
 
-      // A retry of an accepted rewind changes nothing: the owner may have written since.
+      // Read-only: the engine holds waiting reports when it commits the rewind. A retry skips this.
       if (
         command.type === "rewind" &&
         !(await accepted()) &&
-        !(await ports.queue.holdReports(sessionId))
+        !(await ports.queue.onlyReportsWait(sessionId))
       )
         throw new HostDomainRefusalError(
           "COMMAND_BUSY",
