@@ -15640,5 +15640,6 @@
   "Use the inherited value": "Utiliser la valeur héritée",
   "Default effort": "Effort par défaut",
   "The saved account no longer exists, so {p0} is used. Choose an account.": "Le compte enregistré n'existe plus, {p0} est donc utilisé. Choisissez un compte.",
-  "Git doesn't trust this folder because another user owns it, so changes in this chat can't be recorded.": "Git ne fait pas confiance à ce dossier, car il appartient à un autre utilisateur. Les modifications de cette conversation ne peuvent donc pas être enregistrées."
+  "Git doesn't trust this folder because another user owns it, so changes in this chat can't be recorded.": "Git ne fait pas confiance à ce dossier, car il appartient à un autre utilisateur. Les modifications de cette conversation ne peuvent donc pas être enregistrées.",
+  "Up to {p0} a day": "Jusqu’à {p0} par jour"
 }

@@ -15640,5 +15640,6 @@
   "Use the inherited value": "継承した値を使用",
   "Default effort": "デフォルトの推論の強さ",
   "The saved account no longer exists, so {p0} is used. Choose an account.": "保存されたアカウントは存在しないため、{p0} を使用しています。アカウントを選択してください。",
-  "Git doesn't trust this folder because another user owns it, so changes in this chat can't be recorded.": "このフォルダーは別のユーザーが所有しているため、Git に信頼されていません。このチャットの変更は記録できません。"
+  "Git doesn't trust this folder because another user owns it, so changes in this chat can't be recorded.": "このフォルダーは別のユーザーが所有しているため、Git に信頼されていません。このチャットの変更は記録できません。",
+  "Up to {p0} a day": "1日最大{p0}回"
 }

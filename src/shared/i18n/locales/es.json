@@ -15640,5 +15640,6 @@
   "Use the inherited value": "Usar el valor heredado",
   "Default effort": "Esfuerzo predeterminado",
   "The saved account no longer exists, so {p0} is used. Choose an account.": "La cuenta guardada ya no existe, por lo que se usa {p0}. Elija una cuenta.",
-  "Git doesn't trust this folder because another user owns it, so changes in this chat can't be recorded.": "Git no confía en esta carpeta porque pertenece a otro usuario, por lo que no se pueden registrar los cambios de este chat."
+  "Git doesn't trust this folder because another user owns it, so changes in this chat can't be recorded.": "Git no confía en esta carpeta porque pertenece a otro usuario, por lo que no se pueden registrar los cambios de este chat.",
+  "Up to {p0} a day": "Hasta {p0} al día"
 }
