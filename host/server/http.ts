@@ -185,6 +185,7 @@ export function createHttpRuntime(
     | "providerInbox"
     | "hostNotes"
     | "composerDrafts"
+    | "assistantDraftBackups"
     | "editorDrafts"
     | "sessionSearch"
     | "sessionFeed"

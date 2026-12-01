@@ -17,8 +17,13 @@ const mock = vi.hoisted(() => ({
   close: vi.fn(),
   roomPrivacy: { pending: false, error: null as string | null },
   board: vi.fn(),
+  localHost: vi.fn(),
 }));
 vi.mock("../../tasks/public/workBoard", () => ({ openWorkBoardAt: mock.board }));
+vi.mock("../../connections/public/localHost", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  localHostRequest: mock.localHost,
+}));
 vi.mock("../../group-lock/model/roomPrivacyProjection", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getRoomPrivacyStatus: () => mock.roomPrivacy,
@@ -83,7 +88,14 @@ vi.mock("../../../shared/i18n", () => ({
 import { AssistantView } from "./AssistantView";
 import * as privacyModel from "../model/assistantPrivacy";
 import { AssistantSetup } from "./AssistantSetup";
-import { click, job, snapshot, stubNavigatorLocks } from "./AssistantView.testSupport";
+import { flushAssistantDrafts } from "../model/assistantDraftFlush";
+import {
+  click,
+  job,
+  setTextareaValue,
+  snapshot,
+  stubNavigatorLocks,
+} from "./AssistantView.testSupport";
 /** A History entry linking to a job: finished jobs are reached from History, not from Today. */
 const finishedActivity = (jobId: string) => ({
   id: `activity-${jobId}`,
@@ -959,6 +971,131 @@ async function renderConversationDraft() {
   await render({ initialTab: "conversations" });
   return container.querySelector<HTMLTextAreaElement>("textarea")!;
 }
+
+const draftsKey = "bycoda.assistant.thread-drafts";
+const storedDraft = () => JSON.parse(localStorage.getItem(draftsKey)!)["keyboard-thread"];
+
+it("keeps another window's draft as a backup before replacing it", async () => {
+  mock.localHost.mockResolvedValue({});
+  const textarea = await renderConversationDraft();
+  await act(async () => setTextareaValue(textarea, "typed here"));
+  localStorage.setItem(draftsKey, JSON.stringify({ "keyboard-thread": "typed there", other: "x" }));
+  await act(async () => flushDrafts());
+  expect(storedDraft()).toBe("typed here");
+  // A conversation this window did not edit stays as the other window saved it.
+  expect(JSON.parse(localStorage.getItem(draftsKey)!).other).toBe("x");
+  expect(mock.localHost).toHaveBeenCalledWith(
+    "assistantDrafts.backups.save",
+    expect.objectContaining({
+      environmentId: "room-fixture",
+      threadId: "keyboard-thread",
+      text: "typed there",
+    }),
+  );
+});
+
+it("never clears another window's newer draft by emptying this one", async () => {
+  const textarea = await renderConversationDraft();
+  await act(async () => setTextareaValue(textarea, ""));
+  localStorage.setItem(draftsKey, JSON.stringify({ "keyboard-thread": "typed there" }));
+  await act(async () => flushDrafts());
+  expect(storedDraft()).toBe("typed there");
+});
+
+it("follows a draft another window saved, unless this window has its own edit", async () => {
+  const textarea = await renderConversationDraft();
+  const saveThere = (text: string) =>
+    act(async () => {
+      localStorage.setItem(draftsKey, JSON.stringify({ "keyboard-thread": text }));
+      window.dispatchEvent(new StorageEvent("storage", { key: draftsKey }));
+    });
+  await saveThere("from there");
+  expect(textarea.value).toBe("from there");
+  await act(async () => setTextareaValue(textarea, "typed here"));
+  await saveThere("again from there");
+  expect(textarea.value).toBe("typed here");
+});
+
+it("holds window close until the Room draft is saved", async () => {
+  const textarea = await renderConversationDraft();
+  await act(async () => setTextareaValue(textarea, "last words"));
+  await act(async () => flushAssistantDrafts());
+  expect(storedDraft()).toBe("last words");
+  const denied = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+    throw new Error("quota");
+  });
+  await act(async () => setTextareaValue(textarea, "unsaved words"));
+  let refused: unknown;
+  await act(async () => {
+    await flushAssistantDrafts().catch((error: unknown) => {
+      refused = error;
+    });
+  });
+  expect(String(refused)).toContain("could not be saved");
+  denied.mockRestore();
+  await act(async () => flushAssistantDrafts());
+  expect(storedDraft()).toBe("unsaved words");
+});
+
+it("opens draft recovery from the conversation menu of the desktop app", async () => {
+  vi.stubGlobal("isTauri", true);
+  mock.localHost.mockResolvedValue({ backups: [] });
+  try {
+    await renderConversationDraft();
+    await click("Conversation actions");
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (element) => element.textContent?.trim() === "Recover draft",
+    );
+    await act(async () => item!.click());
+    expect(mock.localHost).toHaveBeenCalledWith("assistantDrafts.backups.list", {
+      environmentId: "room-fixture",
+      threadId: "keyboard-thread",
+    });
+    expect(document.body.textContent).toContain("No saved drafts found.");
+  } finally {
+    vi.stubGlobal("isTauri", false);
+  }
+});
+
+it.each(["settled", "refused", "unknown"] as const)(
+  "ends a kept send only with the Host's receipt: %s",
+  async (status) => {
+    localStorage.setItem(
+      "bycoda.assistant.send-intents",
+      JSON.stringify({
+        "keyboard-thread": {
+          text: "Keep this exact draft",
+          key: "kept-key",
+          environmentId: "room-fixture",
+        },
+      }),
+    );
+    const base = mock.request.getMockImplementation()!;
+    mock.request.mockImplementation(async (input, environment) => {
+      if (input.op === "threads.sendIdentity") return { sendIdentity: { instanceId: "host-one" } };
+      if (input.op === "threads.sendStatus") return { sendReceipt: { status } };
+      return base(input, environment);
+    });
+    const textarea = await renderConversationDraft();
+    await click("Send");
+    expect(container.textContent).toContain("The reply has not been confirmed");
+    await click("Try again");
+    expect(mock.request).toHaveBeenCalledWith(
+      {
+        op: "threads.sendStatus",
+        threadId: "keyboard-thread",
+        text: "Keep this exact draft",
+        idempotencyKey: "kept-key",
+        expectedHostInstance: "host-one",
+      },
+      "room-fixture",
+    );
+    const kept = JSON.parse(localStorage.getItem("bycoda.assistant.send-intents")!);
+    expect(Boolean(kept["keyboard-thread"])).toBe(status === "unknown");
+    expect(textarea.value).toBe(status === "settled" ? "" : "Keep this exact draft");
+    expect(mock.request.mock.calls.some(([input]) => input.op === "threads.send")).toBe(false);
+  },
+);
 
 it("coalesces conversation draft writes while keeping current input", async () => {
   const base = mock.request.getMockImplementation()!;

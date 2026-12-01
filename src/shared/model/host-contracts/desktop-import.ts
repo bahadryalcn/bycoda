@@ -23,6 +23,8 @@ export type DesktopImportCounts = {
   notes: number;
   noteImages: number;
   composerDrafts: number;
+  /** Assistant Room drafts, kept as backups. Absent in a receipt older than this import. */
+  assistantDrafts?: number;
   /** Unsaved editor text the old desktop store retained; text already saved is skipped. */
   editorDrafts: number;
   reminders: number;

@@ -1,6 +1,7 @@
 import { errorText } from "../../../../shared/lib/errors";
 import { presentRemoteError } from "../../../connections/public/remoteFailure";
 import { useEffect, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import { t } from "../../../../shared/i18n";
 import type { AssistantThread } from "../../../../shared/model/host-contracts/assistant";
 import { Button } from "../../../../shared/ui/Button";
@@ -10,6 +11,7 @@ import { LoadingText } from "../../../../shared/ui/LoadingText";
 import { CheckList, RefreshCw } from "../../../../shared/ui/icons";
 import { MessageTimeline } from "../../../../shared/ui/MessageTimeline";
 import { AssistantChatComposer, assistantChatItem } from "./AssistantChat";
+import { ConversationDraftRecovery } from "./ConversationDraftRecovery";
 import { useAssistantRoom } from "./assistantRoomContext";
 import {
   useConversationPanelState,
@@ -18,6 +20,7 @@ import {
 import { useConversationPanelMessages } from "./useConversationPanelMessages";
 import { useConversationPanelSend } from "./useConversationPanelSend";
 import { useConversationPanelView } from "./useConversationPanelView";
+import { useConversationDraftRecovery } from "./useConversationDraftRecovery";
 import styles from "./Jobs.module.css";
 
 /** A dedicated, durable planning thread; no worker starts from a discussion send. */
@@ -96,6 +99,7 @@ function JobDiscussionConversation({ thread }: { thread: AssistantThread }) {
   const messages = useConversationPanelMessages({ ...props, ...state });
   const send = useConversationPanelSend({ ...props, ...state, ...messages });
   const view = useConversationPanelView({ ...props, ...state, ...messages, ...send });
+  const recovery = useConversationDraftRecovery({ ...props, ...state });
   const c = { ...props, ...state, ...messages, ...send, ...view };
   const latest = c.visible[c.visible.length - 1];
   const draft = c.drafts[c.threadId] ?? "";
@@ -145,7 +149,14 @@ function JobDiscussionConversation({ thread }: { thread: AssistantThread }) {
         </InlineError>
       ) : (
         c.draftSaveError && (
-          <InlineError retry={{ label: t("Retry saving"), onRetry: () => c.flushDrafts() }}>
+          <InlineError
+            retry={{ label: t("Retry saving"), onRetry: () => c.flushDrafts() }}
+            secondaryAction={
+              isTauri()
+                ? { label: t("Recover draft"), onClick: recovery.openDraftRecovery }
+                : undefined
+            }
+          >
             {t("The draft could not be saved.")}
           </InlineError>
         )
@@ -158,10 +169,7 @@ function JobDiscussionConversation({ thread }: { thread: AssistantThread }) {
           pending={c.pending}
           disabled={!c.threadVisible(c.threadId)}
           sendDisabled={c.clearing || !!c.requestKey.current[c.threadId]}
-          onValueChange={(value) => {
-            c.draftsRef.current = { ...c.draftsRef.current, [c.threadId]: value };
-            c.setDrafts((current) => ({ ...current, [c.threadId]: value }));
-          }}
+          onValueChange={c.editDraft}
           onSend={() => void c.send().catch(fail)}
         />
       ) : (
@@ -206,6 +214,7 @@ function JobDiscussionConversation({ thread }: { thread: AssistantThread }) {
           )}
         </div>
       )}
+      <ConversationDraftRecovery c={recovery} />
     </section>
   );
 }

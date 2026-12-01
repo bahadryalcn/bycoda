@@ -13,6 +13,7 @@ Source: `host/storage/desktop-import/` (`service.ts`, `sessions.ts`, `records.ts
 - A desktop session the Host lacks is created with its id. A Host copy is replaced only by a newer desktop copy that continues it and is not running. An older desktop copy never overwrites the Host copy, even with more blocks (the Host may have rewound the conversation); when the desktop holds blocks the Host copy lacks, the session is counted as diverged and logged, never merged.
 - Retained editor text (`native_editor_drafts`) is stored through `EditorDrafts.adopt` with the Host size limits: text the old store had reported saved is skipped, the newest copy per document wins, it stays hidden only when the dismissed revision and digest match, and an existing Host draft is never replaced.
 - The old store and profile ids (`native_authority_identity`) are kept in `desktop_native_identities`, also for an import made before; this Host answers an old `native/<store>/<profile>/<session>` link only when both ids match and the session exists (`host/sessions/session-reference.ts`).
+- Assistant Room drafts (`canonical_legacy_raw` backups and the last text in `canonical_values`) become Host draft backups (`assistant-drafts.ts`), never composer text; a receipt without that count learns them once.
 - Notes keep their ids and times, and an existing Host note is never overwritten. Desktop automations are counted (`automationsPending`) and reported, not converted.
 
 ## Preserve

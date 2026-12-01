@@ -21,6 +21,7 @@ export * from "./git";
 export * from "./notes";
 export * from "./notes-assets";
 export * from "./composer-drafts";
+export * from "./assistant-draft-backups";
 export * from "./session-reminders";
 export * from "./desktop-import";
 export * from "./editor-drafts";

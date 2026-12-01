@@ -289,6 +289,7 @@ type Dependencies = Pick<
   | "providerInbox"
   | "hostNotes"
   | "composerDrafts"
+  | "assistantDraftBackups"
   | "editorDrafts"
   | "sessionSearch"
   | "sessionFeed"

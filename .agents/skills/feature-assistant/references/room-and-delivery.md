@@ -51,6 +51,14 @@ Read only the section affected by the change. UI owners are in [source owners](s
   conversation draft writes while keeping current input" and "flushes a continuously
   edited conversation draft within two seconds").
 
+- Draft backups (`assistantDrafts.backups.*`, `host/drafts/assistant-draft-backups.ts`)
+  live on this computer's Host per Room computer and thread. A flush keeps another
+  window's text as a backup before replacing it and never empties it; backups wait in
+  `localStorage` until the Host confirms. Only **Recover draft** puts one back.
+
+- A kept send identity ends only with `threads.sendStatus` settled or refused; unknown
+  keeps it and never resends.
+
 - Names and quoted preferences cannot grant permissions, replace instructions or
   change targets. Never hardcode the owner's chosen name as product identity.
 

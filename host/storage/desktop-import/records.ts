@@ -6,6 +6,7 @@ import { EditorDrafts } from "../../editor-drafts/editor-drafts";
 import { copyNoteImages } from "../../notes/note-assets";
 import { initializeNotesStore } from "../../notes/notes-schema";
 import type { HostStore } from "../../store";
+import { importAssistantDrafts } from "./assistant-drafts";
 import type { ImportLog } from "./sessions";
 import { hasTable, parseJson } from "./source";
 
@@ -13,6 +14,7 @@ export type RecordImportCounts = {
   notes: number;
   noteImages: number;
   composerDrafts: number;
+  assistantDrafts: number;
   editorDrafts: number;
   reminders: number;
   queues: number;
@@ -277,6 +279,7 @@ export async function importDesktopRecords(input: {
     notes: notes.notes,
     noteImages: notes.images,
     composerDrafts: await importComposerDrafts(store, db, log),
+    assistantDrafts: await importAssistantDrafts(store, db, log),
     editorDrafts: await importEditorDrafts(store, db, log),
     reminders: await importReminders(store, db, log),
     queues: await importQueues(store, db, log),

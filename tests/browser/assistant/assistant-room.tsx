@@ -71,7 +71,7 @@ function JobRowFixture() {
 import { RecordsDatasetToggle } from "./records-redesign-data";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { AssistantView } from "../../../src/features/assistant/ui/AssistantView";
 import { AssistantSetup } from "../../../src/features/assistant/ui/AssistantSetup";
 import {
@@ -109,6 +109,9 @@ import { AccountPermissions } from "../../../src/features/social/ui/accounts/Acc
 import { AssistantNotificationRecovery } from "../../../src/features/assistant/ui/AssistantNotificationRecovery";
 import { JobDetailActivity } from "../../../src/features/assistant/ui/room/JobDetailActivity";
 import { JobDetailNotes } from "../../../src/features/assistant/ui/room/JobDetailNotes";
+import { ConversationDraftRecovery } from "../../../src/features/assistant/ui/room/ConversationDraftRecovery";
+import { useConversationDraftRecovery } from "../../../src/features/assistant/ui/room/useConversationDraftRecovery";
+import { answerLocalHost } from "../support/localHost";
 import { TrashPanel } from "../../../src/features/assistant/ui/room/TrashPanel";
 import { AssistantFoldersSettings } from "../../../src/features/assistant/ui/settings/folders/AssistantFoldersSettings";
 import { AssistantOwnerQuestions } from "../../../src/features/assistant/ui/AssistantOwnerQuestions";
@@ -128,6 +131,55 @@ if (params.has("real-controls")) {
   });
 }
 const indicatorListeners = new Set<(value: DesktopIndicatorView) => void>();
+const draftHost = params.get("draft-state-fixture");
+/** The real recovery hook and dialog over a composer, with this computer's Host answered here. */
+function DraftRecoveryFixture() {
+  const [draft, setDraft] = useState("Words typed just now");
+  const draftsRef = useRef<Record<string, string>>({});
+  draftsRef.current = { thread: draft };
+  const recovery = useConversationDraftRecovery({
+    threadId: "thread",
+    environmentId: "room",
+    threadVisible: () => true,
+    draftsRef,
+    editDraft: setDraft,
+    flushDrafts: () => {},
+  } as never);
+  return (
+    <main style={{ padding: 24 }}>
+      <textarea aria-label="Draft" value={draft} readOnly />
+      <Button onClick={recovery.openDraftRecovery}>Recover</Button>
+      <ConversationDraftRecovery c={recovery} />
+    </main>
+  );
+}
+if (draftHost !== null) {
+  const kept = [
+    { hash: "a".repeat(64), text: "The plan for Friday", savedAt: 1764576000000 as number | null },
+    { hash: "b".repeat(64), text: "An older note", savedAt: null },
+  ];
+  (window as any).isTauri = true;
+  (window as any).__TAURI_INTERNALS__ = {
+    invoke: async (command: string, args: any) => {
+      if (command !== "remote_request") return answerLocalHost(command, args);
+      const params = args.params ?? {};
+      if (args.method === "assistantDrafts.backups.save") {
+        kept.unshift({ hash: "c".repeat(64), text: params.text, savedAt: params.savedAt });
+        return { hash: "c".repeat(64) };
+      }
+      if (draftHost === "failed") throw new Error("Fixture draft unavailable");
+      if (args.method === "assistantDrafts.backups.list")
+        return {
+          backups: kept.map(({ hash, text, savedAt }) => ({ hash, bytes: text.length, savedAt })),
+        };
+      if (args.method === "assistantDrafts.backups.read") {
+        const { text, savedAt } = kept.find((row) => row.hash === params.hash)!;
+        return { text, savedAt };
+      }
+      throw new Error(`Unsupported draft fixture request: ${args.method}`);
+    },
+  };
+}
 let indicator: DesktopIndicatorView = {
   revision: 1,
   status: {
@@ -238,6 +290,8 @@ createRoot(document.getElementById("root")!).render(
             usage={{ chiefTokens: 123, workerTokens: 456 } as never}
           />
         </main>
+      ) : draftHost !== null ? (
+        <DraftRecoveryFixture />
       ) : params.has("trash-state-fixture") ? (
         <TrashPanel
           entries={[]}

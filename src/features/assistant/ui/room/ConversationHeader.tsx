@@ -2,6 +2,7 @@ import { Tooltip } from "../../../../shared/ui/Tooltip";
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import { Text } from "../../../../shared/ui/Text";
 import { useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import { t } from "../../../../shared/i18n";
 import { Badge } from "../../../../shared/ui/Badge";
 import { Button } from "../../../../shared/ui/Button";
@@ -37,6 +38,7 @@ export function ConversationHeader({
     threadMenu,
     setThreadMenu,
     refreshSummary,
+    openDraftRecovery,
     clearConversation,
   } = c;
   const [remoteOpen, setRemoteOpen] = useState(false);
@@ -118,10 +120,21 @@ export function ConversationHeader({
           onPick={(id) => {
             setThreadMenu(null);
             if (id === "summary") void refreshSummary().catch(onFailure);
+            else if (id === "recover-draft") openDraftRecovery();
             else if (id === "remote") setRemoteOpen(true);
             else if (id === "clear") clearConversation();
           }}
           items={[
+            ...(isTauri()
+              ? [
+                  {
+                    kind: "item" as const,
+                    id: "recover-draft",
+                    label: t("Recover draft"),
+                    disabled: !environmentId || pending || clearing,
+                  },
+                ]
+              : []),
             {
               kind: "item",
               id: "summary",

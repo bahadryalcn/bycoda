@@ -1,5 +1,13 @@
 import { dirname } from "node:path";
 import {
+  ASSISTANT_DRAFT_BACKUPS_LIST_METHOD,
+  ASSISTANT_DRAFT_BACKUPS_READ_METHOD,
+  ASSISTANT_DRAFT_BACKUPS_SAVE_METHOD,
+  AssistantDraftBackupsListParamsSchema,
+  AssistantDraftBackupsReadParamsSchema,
+  AssistantDraftBackupsSaveParamsSchema,
+} from "../../src/shared/model/host-contracts/assistant-draft-backups";
+import {
   COMPOSER_DRAFTS_CLEAR_METHOD,
   COMPOSER_DRAFTS_LIST_METHOD,
   COMPOSER_DRAFTS_SET_METHOD,
@@ -69,6 +77,9 @@ export const DESKTOP_RECORD_METHODS = [
   COMPOSER_DRAFTS_SET_METHOD,
   COMPOSER_DRAFTS_CLEAR_METHOD,
   SESSION_REMINDERS_LIST_METHOD,
+  ASSISTANT_DRAFT_BACKUPS_LIST_METHOD,
+  ASSISTANT_DRAFT_BACKUPS_READ_METHOD,
+  ASSISTANT_DRAFT_BACKUPS_SAVE_METHOD,
   SESSION_REMINDERS_SET_METHOD,
   SESSION_REMINDERS_CLEAR_METHOD,
   SESSION_REMINDERS_TAKE_DUE_METHOD,
@@ -98,6 +109,7 @@ export async function handleDesktopRecordsRpc(
   dependencies: Pick<
     ServerBindings,
     | "composerDrafts"
+    | "assistantDraftBackups"
     | "editorDrafts"
     | "sessionReminders"
     | "sessionQueues"
@@ -125,6 +137,21 @@ export async function handleDesktopRecordsRpc(
     case COMPOSER_DRAFTS_CLEAR_METHOD:
       request.result = await dependencies.composerDrafts.clear(
         ComposerDraftsClearParamsSchema.parse(params).sessionId,
+      );
+      break;
+    case ASSISTANT_DRAFT_BACKUPS_LIST_METHOD:
+      request.result = await dependencies.assistantDraftBackups.list(
+        AssistantDraftBackupsListParamsSchema.parse(params),
+      );
+      break;
+    case ASSISTANT_DRAFT_BACKUPS_READ_METHOD:
+      request.result = await dependencies.assistantDraftBackups.read(
+        AssistantDraftBackupsReadParamsSchema.parse(params),
+      );
+      break;
+    case ASSISTANT_DRAFT_BACKUPS_SAVE_METHOD:
+      request.result = await dependencies.assistantDraftBackups.save(
+        AssistantDraftBackupsSaveParamsSchema.parse(params),
       );
       break;
     case SESSION_REMINDERS_LIST_METHOD:

@@ -5,6 +5,7 @@ import type {
 import { elapsedSince, monotonicNow } from "../../../src/shared/lib/time/timestamps";
 import type { HostStore } from "../../store";
 import type { SessionQueues } from "../../sessions/session-queue";
+import { importAssistantDrafts } from "./assistant-drafts";
 import { hasNativeIdentityFor, readNativeIdentity, saveNativeIdentity } from "./identity";
 import { importDesktopRecords } from "./records";
 import { importDesktopSessions, type ImportLog } from "./sessions";
@@ -45,6 +46,7 @@ const emptyCounts = (): DesktopImportCounts => ({
   notes: 0,
   noteImages: 0,
   composerDrafts: 0,
+  assistantDrafts: 0,
   editorDrafts: 0,
   reminders: 0,
   queues: 0,
@@ -161,6 +163,46 @@ export class DesktopImport {
     }
   }
 
+  /**
+   * An import from before assistant drafts were copied learns them now. They only become
+   * backups, so this cannot bring back anything the owner sent or removed.
+   */
+  private async keepAssistantDrafts(
+    source: string,
+    importedAt: number,
+    counts: DesktopImportCounts,
+  ): Promise<DesktopImportCounts> {
+    if (counts.assistantDrafts !== undefined) return counts;
+    try {
+      const db = openDesktopDatabase(source);
+      try {
+        const assistantDrafts = await importAssistantDrafts(this.store, db, this.log);
+        const next = { ...counts, assistantDrafts };
+        await this.saveReceipt(source, importedAt, next);
+        return next;
+      } finally {
+        db.close();
+      }
+    } catch (error) {
+      this.log(`could not read the assistant drafts of ${source}`, error);
+      return counts;
+    }
+  }
+
+  private async saveReceipt(
+    source: string,
+    importedAt: number,
+    counts: DesktopImportCounts,
+  ): Promise<void> {
+    await this.store.transaction(async () => {
+      await this.store.db
+        .prepare(
+          "INSERT OR REPLACE INTO desktop_import_receipts(source,imported_at,counts) VALUES(?,?,?)",
+        )
+        .run(source, importedAt, JSON.stringify(counts));
+    }, "critical");
+  }
+
   private async importSource(source: string): Promise<DesktopImportState> {
     const receipt = await this.store.db
       .prepare("SELECT imported_at, counts FROM desktop_import_receipts WHERE source=?")
@@ -169,11 +211,12 @@ export class DesktopImport {
     if (receipt && previous && !previous.failedSessionIds.length) {
       // An import from before the identity was kept learns it now, without repeating any record.
       await this.keepNativeIdentity(source);
+      const importedAt = Number(receipt.imported_at);
       return {
         state: "imported",
         source,
-        importedAt: Number(receipt.imported_at),
-        counts: previous,
+        importedAt,
+        counts: await this.keepAssistantDrafts(source, importedAt, previous),
       };
     }
     const startedAt = monotonicNow();
@@ -225,14 +268,10 @@ export class DesktopImport {
             log: this.log,
           }),
         );
+      else if (counts.assistantDrafts === undefined)
+        counts.assistantDrafts = await importAssistantDrafts(this.store, db, this.log);
       const importedAt = this.now();
-      await this.store.transaction(async () => {
-        await this.store.db
-          .prepare(
-            "INSERT OR REPLACE INTO desktop_import_receipts(source,imported_at,counts) VALUES(?,?,?)",
-          )
-          .run(source, importedAt, JSON.stringify(counts));
-      }, "critical");
+      await this.saveReceipt(source, importedAt, counts);
       this.log(
         `imported ${source} in ${Math.round(elapsedSince(startedAt))} ms: ${JSON.stringify(counts)}`,
       );

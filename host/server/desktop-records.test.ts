@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EDITOR_DRAFT_CONFLICT } from "../../src/shared/model/host-contracts/editor-drafts";
+import { AssistantDraftBackups } from "../drafts/assistant-draft-backups";
 import { ComposerDrafts } from "../drafts/composer-drafts";
 import { EditorDrafts } from "../editor-drafts/editor-drafts";
 import { OrchestrationRuns } from "../orchestration/run-state";
@@ -16,6 +17,28 @@ function memoryStore() {
   stores.push(store);
   return store;
 }
+
+describe("assistant draft backups", () => {
+  it("pages newest first, keeps each text once and never mixes conversations", async () => {
+    const backups = new AssistantDraftBackups(memoryStore());
+    const room = { environmentId: "room", threadId: "t1" };
+    for (let index = 0; index < 34; index++)
+      await backups.save({ ...room, text: `draft ${index}`, savedAt: index });
+    await backups.save({ ...room, text: "draft 0", savedAt: 99 });
+    const first = await backups.list(room);
+    expect(first.backups).toHaveLength(32);
+    expect(first.backups[0].savedAt).toBe(99);
+    const rest = await backups.list({ ...room, before: first.next });
+    expect(rest.backups.map((row) => row.savedAt)).toEqual([2, 1]);
+    expect(rest.next).toBeUndefined();
+    const other = { ...room, environmentId: "elsewhere" };
+    expect((await backups.list(other)).backups).toEqual([]);
+    await expect(backups.read({ ...other, hash: first.backups[0].hash })).rejects.toThrow();
+    expect((await backups.read({ ...room, hash: first.backups[0].hash })).text).toBe("draft 0");
+    // An import never replaces what the Host holds.
+    expect(await backups.adopt({ ...room, text: "draft 0", savedAt: null })).toBe(false);
+  });
+});
 
 describe("composer drafts", () => {
   it("lists newest first, replaces per conversation, clears and moves the revision", async () => {

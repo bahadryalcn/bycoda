@@ -1,5 +1,6 @@
 import { dirname } from "node:path";
 import { invokeProviderCommand } from "../../src/integrations/harness/core/child";
+import { AssistantDraftBackups } from "../drafts/assistant-draft-backups";
 import { ComposerDrafts } from "../drafts/composer-drafts";
 import { EditorDrafts } from "../editor-drafts/editor-drafts";
 import { HarnessCommandService } from "../harness-command/harness-command-service";
@@ -33,6 +34,7 @@ export function createDesktopRecordsRuntime(
   const sessionReminders = new SessionReminders(store);
   return {
     composerDrafts: new ComposerDrafts(store),
+    assistantDraftBackups: new AssistantDraftBackups(store),
     editorDrafts: new EditorDrafts(store),
     sessionReminders,
     // Due reminders fire here, without a desktop window: the desktop re-reads on its next

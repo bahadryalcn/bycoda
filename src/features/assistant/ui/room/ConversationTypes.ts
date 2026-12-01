@@ -1,5 +1,6 @@
 import type { ConversationPanelProps, ConversationPanelState } from "./useConversationPanelState";
 import type { ConversationPanelMessagesState } from "./useConversationPanelMessages";
+import type { ConversationDraftRecoveryState } from "./useConversationDraftRecovery";
 import type { ConversationPanelSendState } from "./useConversationPanelSend";
 import type { useConversationPanelView } from "./useConversationPanelView";
 
@@ -8,4 +9,5 @@ export type ConversationContext = ConversationPanelProps &
   ConversationPanelState &
   ConversationPanelMessagesState &
   ConversationPanelSendState &
+  ConversationDraftRecoveryState &
   ReturnType<typeof useConversationPanelView>;

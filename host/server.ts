@@ -93,6 +93,7 @@ export async function createHostServer(
       epics: () => tasksRuntime.current.epics,
       hostNotes: () => conversationRuntime.hostNotes,
       composerDrafts: () => desktopRecordsRuntime.composerDrafts,
+      assistantDraftBackups: () => desktopRecordsRuntime.assistantDraftBackups,
       sessionReminders: () => desktopRecordsRuntime.sessionReminders,
       desktopImport: () => desktopRecordsRuntime.desktopImport,
       editorDrafts: () => desktopRecordsRuntime.editorDrafts,

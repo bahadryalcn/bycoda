@@ -2103,6 +2103,43 @@ for (const theme of ["light", "dark"])
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ reducedMotion: "reduce" });
       await mkdir("temp/verification/assistant-recovery-visual", { recursive: true });
+      const draftPage = `/tests/browser/assistant/assistant-room.html?theme=${theme}&draft-state-fixture`;
+      const shot = (name: string) =>
+        page.screenshot({
+          path: `temp/verification/assistant-recovery-visual/${theme}-${width}-${name}.png`,
+          animations: "disabled",
+        });
+      await page.goto(`${draftPage}=failed`);
+      await page.getByRole("button", { name: "Recover", exact: true }).click();
+      await expect(page.getByText("Fixture draft unavailable").first()).toBeVisible();
+      await shot("draft");
+      await page.goto(draftPage);
+      const draft = page.getByRole("textbox", { name: "Draft", exact: true });
+      const pick = async (option: RegExp) => {
+        await page.getByRole("button", { name: "Recover", exact: true }).click();
+        await page.getByRole("button", { name: /Saved draft/ }).click();
+        await page.getByRole("option", { name: option }).click();
+      };
+      const preview = page.getByRole("textbox", { name: "Draft preview", exact: true });
+      const restore = page.getByRole("button", { name: "Restore draft", exact: true });
+      await pick(/Draft 2/);
+      await expect(preview).toHaveValue("An older note");
+      await shot("draft-selected");
+      // Choosing and closing changes nothing; only Restore draft does.
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(draft).toHaveValue("Words typed just now");
+      await pick(/Draft 2/);
+      await expect(preview).toHaveValue("An older note");
+      await restore.click();
+      await expect(draft).toHaveValue("An older note");
+      // The replaced text is now the newest backup and comes back the same way.
+      await page.getByRole("button", { name: "Recover", exact: true }).click();
+      await page.getByRole("button", { name: /Saved draft/ }).click();
+      await expect(page.getByRole("option")).toHaveCount(3);
+      await page.getByRole("option").first().click();
+      await expect(preview).toHaveValue("Words typed just now");
+      await restore.click();
+      await expect(draft).toHaveValue("Words typed just now");
       for (const [name, text] of [
         ["trash", "Recently deleted"],
         ["folders", "The folder list could not be read."],

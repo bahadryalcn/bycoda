@@ -136,6 +136,7 @@ export interface ServerBindings {
   epics: Awaited<ReturnType<typeof createTasksRuntime>>["epics"];
   hostNotes: HostNotes;
   composerDrafts: import("../drafts/composer-drafts").ComposerDrafts;
+  assistantDraftBackups: import("../drafts/assistant-draft-backups").AssistantDraftBackups;
   sessionReminders: import("../reminders/session-reminders").SessionReminders;
   desktopImport: import("../storage/desktop-import/service").DesktopImport;
   editorDrafts: import("../editor-drafts/editor-drafts").EditorDrafts;
