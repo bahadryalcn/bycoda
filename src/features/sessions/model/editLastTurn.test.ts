@@ -8,6 +8,7 @@ import {
   lastUserTurnStartIndex,
   prepareEditedResend,
   replaceEditedResend,
+  sentCardNames,
   truncateBeforeLastEditableTurn,
   truncateBeforeLastUserTurn,
   userBlockRecall,
@@ -92,6 +93,33 @@ describe("editLastTurn", () => {
       text: "hello",
       attachments: [],
     });
+  });
+
+  it.each<[string, Partial<Block>]>([
+    ["Opening hours", { noteCard: { id: "n", slug: "hours", title: "Opening hours" } }],
+    [
+      "#12 Fix the cart",
+      {
+        inboxCard: {
+          provider: "github",
+          kind: "issue",
+          identifier: "#12",
+          title: "Fix the cart",
+          url: "https://example.com/12",
+          source: "acme/shop",
+          labels: [],
+          prompt: "Details",
+        },
+      },
+    ],
+    ["Second opinion", { secondOpinion: { from: "claude", to: "codex" } }],
+    ["Handoff", { secondOpinion: { from: "claude", to: "codex", kind: "handoff" } }],
+    ["CI context", { ciContext: "Run tests: failed" }],
+  ])("does not offer to edit the last message without its card: %s", (name, card) => {
+    const block: Block = { id: "u1", role: "user", text: "hello", ...card };
+    expect(sentCardNames(block)).toEqual([name]);
+    expect(lastTurnRecall(chat([block]))).toBeNull();
+    expect(canEditLastTurn(chat([block]))).toBe(false);
   });
 
   it("recalls the text with its tokens and the attachments in their original order", () => {

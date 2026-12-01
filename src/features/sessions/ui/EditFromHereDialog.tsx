@@ -8,10 +8,14 @@ import { Button } from "../../../shared/ui/Button";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { Switch } from "../../../shared/ui/Switch";
 import type { SessionFilesRevertPlan } from "../model/editFromHere";
+import { sentCardNames } from "../model/editLastTurn";
+import type { Block } from "../model/session";
 
 export type EditFromHereMode = "keep" | "files";
 
 export type EditFromHereDialogProps = {
+  /** The message. Its cards cannot return to the composer, so they are named before the rewind. */
+  block?: Block;
   plan: SessionFilesRevertPlan | null;
   planLoading: boolean;
   pending: EditFromHereMode | null;
@@ -23,6 +27,7 @@ export type EditFromHereDialogProps = {
 };
 
 export function EditFromHereDialog({
+  block,
   plan,
   planLoading,
   pending,
@@ -36,6 +41,8 @@ export function EditFromHereDialog({
   const unavailable = planLoading
     ? t("Checking session file history…")
     : (plan?.unavailable ?? (!plan ? t("Session file history is unavailable.") : undefined));
+  const cards = block ? sentCardNames(block) : [];
+  const onlyCards = cards.length > 0 && !block?.text.trim() && !block?.attachments?.length;
   const conflicts = plan?.files.filter((file) => file.conflict) ?? [];
   const mode: EditFromHereMode = revertFiles && !unavailable ? "files" : "keep";
   const reverting = revertFiles && !unavailable ? plan!.files.length - conflicts.length : 0;
@@ -44,9 +51,11 @@ export function EditFromHereDialog({
     <Modal
       title={t("Edit from here?")}
       description={t(
-        returnsPrompt
-          ? "The chat returns to before this message. Your prompt returns to the composer."
-          : "The chat returns to before this message. You did not write it, so it does not return to the composer.",
+        !returnsPrompt
+          ? "The chat returns to before this message. You did not write it, so it does not return to the composer."
+          : onlyCards
+            ? "The chat returns to before this message."
+            : "The chat returns to before this message. Your prompt returns to the composer.",
       )}
       size="md"
       onClose={() => {
@@ -69,6 +78,22 @@ export function EditFromHereDialog({
       }
     >
       <div className="flex min-w-0 flex-col gap-4">
+        {cards.length ? (
+          <div className="flex min-w-0 flex-col gap-1">
+            <InlineMessage tone="warning" live="off">
+              {t("These do not return to the composer:")}
+            </InlineMessage>
+            <ul className="flex min-w-0 flex-col gap-1">
+              {cards.map((name, index) => (
+                <li key={index} className="break-words [overflow-wrap:anywhere]">
+                  <Text as="span" size="body" tone="inherit">
+                    {name}
+                  </Text>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         <Switch
           label={t("Also revert file changes")}
           checked={revertFiles && !unavailable}

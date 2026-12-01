@@ -31,4 +31,5 @@ export type { SkillGroupPickerItem } from "./model/skillGroupPicker";
 export type * as skillGroupsApi from "./public/skillGroups";
 export type * as skillPromptFieldApi from "./public/SkillPromptField";
 export type * as skillPickerApi from "./public/skillPicker";
+export type * as commandTextApi from "./public/commandText";
 export type { BuiltinSkill } from "./model/skills";
