@@ -7,7 +7,10 @@ import {
 } from "./service";
 import { refuseHost } from "../context";
 import { StoreDatabase } from "../../store-db";
-import { SessionQueues } from "../../sessions/session-queue";
+import { HOST_STEER_CLIENT, SessionQueues } from "../../sessions/session-queue";
+import { readInboxCard } from "../../../src/features/inbox/public/inboxCard";
+import { readNoteContext } from "../../../src/features/notes/noteContext";
+import { readHandoffCard } from "../../../src/features/sessions/model/handoffCard";
 
 const send: SessionCommand = { type: "send", commandId: "c", sessionId: "s", text: "hello" };
 const contextual: SessionCommand = {
@@ -28,6 +31,7 @@ function setup() {
   let allowed = true;
   const queue: CommandQueueSnapshot = { messages: [] };
   const ports: CommandServicePorts<{ revision: number }> = {
+    cards: { note: readNoteContext, handoff: readHandoffCard, inbox: readInboxCard },
     repository: {
       receiptStatus: vi.fn(async () => undefined),
       transaction: vi.fn(async (operation) => {
@@ -88,8 +92,11 @@ function setup() {
         events.push("lease");
       }),
       isClearCommand: vi.fn((text) => /^\s*\/clear\s*$/i.test(text)),
+      orchestratedClearRefusal: () =>
+        "Orchestrator does not take another command. Remove it and send again.",
     },
     queue: {
+      steerClient: HOST_STEER_CLIENT,
       reapStale: vi.fn(async () => queue),
       get: vi.fn(async () => queue),
       renew: vi.fn(async () => {}),

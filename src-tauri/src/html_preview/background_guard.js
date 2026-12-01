@@ -106,10 +106,14 @@
       // Up to three of four gaps may hold missed refreshes. Once known, the time of one refresh
       // only gets longer through small corrections here, or when it is measured again.
       const shortest = Math.min(sorted[size >> 2], period || Infinity);
-      let sum = 0;
-      let singles = 0;
-      for (; sorted[singles] < shortest * 1.5; singles++) sum += sorted[singles];
-      period = singles ? sum / singles : shortest;
+      period = shortest;
+      // Jitter makes the shortest quarter too short a start, so the limit follows the average.
+      for (let pass = 0; pass < 3; pass++) {
+        let sum = 0;
+        let singles = 0;
+        for (; sorted[singles] < period * 1.5; singles++) sum += sorted[singles];
+        if (singles) period = sum / singles;
+      }
       // Each pass counts with a better value, so jitter is not taken for a missed refresh.
       for (let pass = 0; pass < 3; pass++) {
         let total = 0;

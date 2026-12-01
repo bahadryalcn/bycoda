@@ -6,12 +6,13 @@ import type {
   WorkComposeResult,
   WorkDraft,
 } from "../../../src/shared/model/host-contracts/work-draft";
-import { WorkRequestUsedError } from "../../tasks/work-request";
 import { assertDomainAuthority, HostDomainOutcomeError, type HostDomainContext } from "../context";
 
 export interface HostWorkServicePorts {
   withAuthorization<T>(authorized: () => Promise<boolean>, work: () => Promise<T>): Promise<T>;
   compose(draft: WorkDraft): Promise<WorkComposeResult>;
+  /** Whether the failure proves that this request created nothing. */
+  createdNothing(error: unknown): error is Error;
 }
 
 /** Thin wire layer: the draft is parsed here, never trusted from the client, and routed by
@@ -43,7 +44,7 @@ export function createHostWorkService(ports: HostWorkServicePorts) {
         )
         .catch((error: unknown) => {
           // Nothing was created. A plain error would reach the client as an unknown outcome.
-          if (error instanceof WorkRequestUsedError)
+          if (ports.createdNothing(error))
             throw new HostDomainOutcomeError(error.message, "not-sent", { cause: error });
           throw error;
         });

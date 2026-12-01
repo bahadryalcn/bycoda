@@ -11,6 +11,7 @@ import {
   QUEUE_RENEW_AFTER_MS,
 } from "../../sessions/session-queue";
 import { HostDomainRefusalError } from "../context";
+import { queueMergeFailure } from "../../../src/features/connections/model/sharedQueue";
 import { SharedSessionQueueSchema } from "../../../src/shared/model/host-contracts/session-queue";
 import {
   createSessionQueueService,
@@ -40,7 +41,11 @@ function mockFixture() {
     environmentId: "environment",
     transaction: vi.fn(async <T>(work: () => Promise<T>): Promise<T> => work()),
     sessionStatus: vi.fn(async () => "idle"),
-    queues: { get: vi.fn(async () => result), serve: vi.fn(async (..._args: unknown[]) => result) },
+    queues: {
+      get: vi.fn(async () => result),
+      serve: vi.fn(async (..._args: unknown[]) => result),
+      mergeFailure: queueMergeFailure,
+    },
     attachments: {
       validateExposure: vi.fn(async (_params: Record<string, unknown>) => {}),
       normalize: vi.fn(
@@ -285,7 +290,11 @@ async function realFixture() {
     environmentId: store.environmentId,
     transaction: (work) => store.transaction(work),
     sessionStatus: async () => "idle",
-    queues,
+    queues: {
+      get: (id) => queues.get(id),
+      serve: (...args) => queues.serve(...args),
+      mergeFailure: queueMergeFailure,
+    },
     attachments: {
       validateExposure: async () => {},
       normalize: async (raw: unknown) => (raw as { id: string }[] | undefined) ?? [],
@@ -500,7 +509,11 @@ it("never refuses a missing or incomplete file, because it can be uploaded again
     environmentId: f.store.environmentId,
     transaction: (work) => f.store.transaction(work),
     sessionStatus: async () => "idle",
-    queues: f.queues,
+    queues: {
+      get: (id) => f.queues.get(id),
+      serve: (...args) => f.queues.serve(...args),
+      mergeFailure: queueMergeFailure,
+    },
     attachments: {
       validateExposure: async () => {},
       normalize: (raw) => resolveAttachments(f.store, parseQueueAttachments(raw)),

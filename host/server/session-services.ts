@@ -5,6 +5,7 @@ import {
   type SessionSyncResponse,
 } from "../../src/features/connections/model/protocol";
 import { resolveAttachments } from "../attachments/attachments";
+import { queueMergeFailure } from "../../src/features/connections/model/sharedQueue";
 import { browseHostDirectories, createHostDirectory } from "../browser/browse";
 import { initializeEmptyProjectRepository } from "../git/git-init";
 import { hostGitExec } from "../git/git-exec-pool";
@@ -135,6 +136,7 @@ export function createSessionServicesRuntime(
     queues: {
       get: (id) => dependencies.sessionQueues.get(id),
       serve: (...args) => dependencies.sessionQueues.serve(...args),
+      mergeFailure: queueMergeFailure,
     },
     attachments: {
       validateExposure: (params) => dependencies.attachmentOwnership.validateExposure(params),

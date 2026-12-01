@@ -23,6 +23,7 @@ function service(authorized = true) {
       return run();
     },
     compose,
+    createdNothing: (error) => error instanceof WorkRequestUsedError,
   });
   return { work, compose, context: { ...context, authorized: async () => authorized } };
 }

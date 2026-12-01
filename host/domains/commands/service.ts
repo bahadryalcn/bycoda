@@ -10,13 +10,7 @@ import {
   refuseHost,
   type HostDomainContext,
 } from "../context";
-import { readInboxCard } from "../../../src/features/inbox/public/inboxCard";
-import { readNoteContext } from "../../../src/features/notes/noteContext";
-import { readHandoffCard } from "../../../src/features/sessions/model/handoffCard";
-import { t } from "../../../src/shared/i18n/core";
 import { isApprovalOccurrenceId } from "../../../src/shared/model/approvalOccurrence";
-import type { SessionMessageAuthor } from "../../../src/features/sessions/model/session";
-import { HOST_STEER_CLIENT } from "../../sessions/session-queue";
 
 /**
  * One comparable form of a card: the same card with its fields in another order is equal. The
@@ -57,11 +51,11 @@ function marksAppRequest(command: SessionCommand): boolean {
   return (command.type === "send" || command.type === "draft") && command.appRequest === true;
 }
 /** Who wrote the text of a command, as the Host knows it. Never read from the command. */
-export interface CommandTextSource {
+export interface CommandTextSource<Author = unknown> {
   /** The owner did not write it: no command or reference in it acts as theirs. */
   agentText: boolean;
   /** The author of the queued row it sends. */
-  author?: SessionMessageAuthor;
+  author?: Author;
 }
 export interface CommandAdmissionOptions {
   /** HTTP historically ignores unrelated top-level fields; WS stays strict. */
@@ -86,7 +80,13 @@ export interface CommandQueueSnapshot {
     modelTarget?: ModelTarget;
   }[];
 }
-export interface CommandServicePorts<View> {
+export interface CommandServicePorts<View, Author = unknown> {
+  /** Reads one kind of card, and throws when the value is not such a card. */
+  cards: {
+    note(value: unknown): unknown;
+    handoff(value: unknown): unknown;
+    inbox(value: unknown): unknown;
+  };
   repository: {
     receiptStatus(
       commandId: string,
@@ -116,7 +116,7 @@ export interface CommandServicePorts<View> {
     command(
       command: SessionCommand,
       context?: HostDomainContext,
-      source?: CommandTextSource,
+      source?: CommandTextSource<Author>,
     ): Promise<CommandReceipt>;
     clearConversation(command: Extract<SessionCommand, { type: "send" }>): Promise<CommandReceipt>;
     rewind(command: Extract<SessionCommand, { type: "rewind" }>): Promise<CommandReceipt>;
@@ -127,8 +127,12 @@ export interface CommandServicePorts<View> {
     ): Promise<CommandReceipt>;
     assertHostMayRun(sessionId: string): Promise<void>;
     isClearCommand(text: string): boolean;
+    /** Refusal message for a clear command that is also an Orchestrator message. */
+    orchestratedClearRefusal(): string;
   };
   queue: {
+    /** The client id under which the Host itself writes a steer. */
+    steerClient: string;
     reapStale(sessionId: string): Promise<CommandQueueSnapshot>;
     get(sessionId: string): Promise<CommandQueueSnapshot>;
     renew(sessionId: string, clientId: string): Promise<unknown>;
@@ -142,10 +146,7 @@ export interface CommandServicePorts<View> {
     ): Promise<CommandQueueSnapshot>;
     consumed(sessionId: string, id: string, claimToken?: string): Promise<unknown>;
     /** Who wrote a stored row. */
-    rowSource(
-      sessionId: string,
-      id: string,
-    ): Promise<{ owner: boolean; author?: SessionMessageAuthor }>;
+    rowSource(sessionId: string, id: string): Promise<{ owner: boolean; author?: Author }>;
     /** The owner's message was accepted: a paused queue of only subagent reports runs again. */
     resumeReports(sessionId: string): Promise<unknown>;
     /** Holds waiting subagent reports after a Stop. */
@@ -171,7 +172,9 @@ export interface CommandServicePorts<View> {
  * durable receipts stay behind the execution/repository ports; transport loss
  * after acceptance only loses the reply, never rolls back an accepted effect.
  */
-export function createCommandService<View>(ports: CommandServicePorts<View>) {
+export function createCommandService<View, Author = unknown>(
+  ports: CommandServicePorts<View, Author>,
+) {
   return {
     async status(params: unknown, context: HostDomainContext): Promise<CommandReceipt | null> {
       await assertDomainAuthority(context);
@@ -287,7 +290,7 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
       // marks that row, so the Host's write of another steer does not hold it either.
       const steerWaits =
         command.type === "steer" &&
-        (!queued || (claim?.clientId === HOST_STEER_CLIENT && claim.id !== queued.id));
+        (!queued || (claim?.clientId === ports.queue.steerClient && claim.id !== queued.id));
       if (
         claim &&
         !steerWaits &&
@@ -407,7 +410,7 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
           );
         // Only a send can carry the row's note, so a steer or a command of that row is refused.
         const sentNote = command.type === "send" ? command.noteCard : undefined;
-        if (cardKey(sentNote, readNoteContext) !== cardKey(row.noteCard, readNoteContext))
+        if (cardKey(sentNote, ports.cards.note) !== cardKey(row.noteCard, ports.cards.note))
           throw new HostDomainRefusalError(
             "QUEUE_ROW_CHANGED",
             "validation",
@@ -415,7 +418,10 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
             "Queued message note changed.",
           );
         const sentHandoff = command.type === "send" ? command.handoffCard : undefined;
-        if (cardKey(sentHandoff, readHandoffCard) !== cardKey(row.handoffCard, readHandoffCard))
+        if (
+          cardKey(sentHandoff, ports.cards.handoff) !==
+          cardKey(row.handoffCard, ports.cards.handoff)
+        )
           throw new HostDomainRefusalError(
             "QUEUE_ROW_CHANGED",
             "validation",
@@ -423,7 +429,7 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
             "Queued message handoff changed.",
           );
         const sentInboxCard = command.type === "send" ? command.inboxCard : undefined;
-        if (cardKey(sentInboxCard, readInboxCard) !== cardKey(row.inboxCard, readInboxCard))
+        if (cardKey(sentInboxCard, ports.cards.inbox) !== cardKey(row.inboxCard, ports.cards.inbox))
           throw new HostDomainRefusalError(
             "QUEUE_ROW_CHANGED",
             "validation",
@@ -477,7 +483,7 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
             "COMMAND_INVALID",
             "validation",
             false,
-            t("Orchestrator does not take another command. Remove it and send again."),
+            ports.execution.orchestratedClearRefusal(),
           );
         // A Crew or an agent's tool also uses this service. A queued row never clears: the queue
         // must be empty.
