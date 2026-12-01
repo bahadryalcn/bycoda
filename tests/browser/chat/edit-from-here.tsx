@@ -17,6 +17,8 @@ import {
   setHarnessModels,
 } from "../../../src/features/sessions/model/models";
 import { registerHarness } from "../../../src/integrations/harness/core/registry";
+import { answerLocalHost, fixtureLocalHost } from "../support/localHost";
+import { hydrateComposerDrafts } from "../../../src/features/sessions/data/composerDraftStore";
 import { languageReady } from "../../../src/shared/i18n";
 import { applyThemePreference } from "../../../src/features/settings/model/appearance";
 import "../../../src/styles/index.css";
@@ -37,14 +39,28 @@ Object.assign(window, {
     conversationAttempts,
     releaseRevert: () => releaseRevert?.(),
   },
+  // `localHostRequest` refuses to run outside the native shell.
+  isTauri: true,
   __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
   __TAURI_INTERNALS__: {
     metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
     transformCallback: () => 1,
     unregisterCallback: () => {},
-    invoke: async (command: string, args: Record<string, unknown> = {}) => {
+    invoke: async (native: string, input: Record<string, unknown> = {}) => {
+      // File history is answered by this computer's Host; the fixture records each request.
+      const command = String(native === "remote_request" ? input.method : native);
+      const args = (native === "remote_request" ? input.params : input) as Record<string, unknown>;
+      if (command === "environment.describe")
+        return {
+          environmentId: fixtureLocalHost.environmentId,
+          capabilities: ["sessions.edit-from-here.v1"],
+        };
+      const host = command.startsWith("sessions.files.")
+        ? undefined
+        : answerLocalHost(native, input);
+      if (host !== undefined) return host;
       if (command === "plugin:event|listen") return 1;
-      if (command === "session_files_revert_plan") {
+      if (command === "sessions.files.revertPlan") {
         calls.push({ command, args });
         return query.has("unavailable")
           ? { files: [], unavailable: "File history for this older message is unavailable." }
@@ -65,7 +81,7 @@ Object.assign(window, {
               ],
             };
       }
-      if (command === "session_files_revert") {
+      if (command === "sessions.files.revert") {
         calls.push({ command, args });
         if (query.has("slowRevert"))
           await new Promise<void>((resolve) => {
@@ -266,7 +282,7 @@ function Fixture() {
   );
 }
 applyThemePreference(query.has("light") ? "light" : "dark");
-void languageReady.then(() =>
+void Promise.all([languageReady, hydrateComposerDrafts()]).then(() =>
   createRoot(document.getElementById("root")!).render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}

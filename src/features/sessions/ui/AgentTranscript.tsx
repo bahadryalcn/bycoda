@@ -2817,6 +2817,19 @@ function UserMessageBlock({
             ) : null}
           </div>
         ) : null}
+        {block.draft ? (
+          <UserDraftFooter
+            block={block}
+            delivery={delivery}
+            deliveryLabel={deliveryLabel}
+            deliveryDescription={deliveryDescription}
+            deliveryActive={deliveryActive}
+            heldActionTitle={heldActionTitle}
+            onEditDraft={onEditDraft}
+            onRemoveDraft={onRemoveDraft}
+            onSendDraft={onSendDraft}
+          />
+        ) : null}
         {hasActions ? (
           <div className="user-message-actions flex max-w-full flex-wrap items-center justify-end gap-0.5 opacity-0 transition-opacity duration-150 group-focus-within/usermsg:opacity-100 group-hover/usermsg:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100">
             {renderMessageActions()}
@@ -2832,19 +2845,6 @@ function UserMessageBlock({
               {t("Stopped by you")}
             </InfoTooltip>
           </div>
-        ) : null}
-        {block.draft ? (
-          <UserDraftFooter
-            block={block}
-            delivery={delivery}
-            deliveryLabel={deliveryLabel}
-            deliveryDescription={deliveryDescription}
-            deliveryActive={deliveryActive}
-            heldActionTitle={heldActionTitle}
-            onEditDraft={onEditDraft}
-            onRemoveDraft={onRemoveDraft}
-            onSendDraft={onSendDraft}
-          />
         ) : null}
       </div>
     </div>

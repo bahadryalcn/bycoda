@@ -50,7 +50,7 @@ import {
   adoptRemoteMachineInventory,
   recordRemoteCapabilities,
   rememberRemoteSession,
-  remoteRequest,
+  sessionAccessForMachine,
   remoteSessionFor,
   resetRemoteSessionReadsForTests,
 } from "../model/connections";
@@ -1839,7 +1839,8 @@ async function chooseEffort(label: string) {
 }
 
 it("uses the normal composer with the host branch in its top row", async () => {
-  await render();
+  // As the app renders every pane.
+  await render(shell(), { hideProjectPicker: true });
   expect(container.querySelector("textarea")).not.toBeNull();
   expect(container.querySelector("[data-composer]")?.textContent).not.toContain("Home server");
   expect(byLabel("Branch main")).not.toBeNull();
@@ -3718,6 +3719,8 @@ describe("a built-in advisor on a chat that changes account", () => {
   it("keeps its saved reference when a new chat's draft changes account", async () => {
     claudeChat(advisorOn("acct-a"));
     host = undefined;
+    // A new chat: the tab has no conversation on the Host.
+    rememberRemoteSession("shell");
     const session = {
       ...shell(),
       harness: "claude" as const,
@@ -6378,7 +6381,7 @@ describe("a second opinion", () => {
       await act(async () => root.unmount());
       await act(async () => release!({}));
       const saved = () =>
-        [...rows.values()].flatMap((row) => (row as { messages?: object[] }).messages ?? []);
+        [...rows.values()].flatMap((row) => (row as { message?: object }).message ?? []);
       await vi.waitFor(() => expect(saved()).toHaveLength(1));
       expect(saved()).toMatchObject([{ text: "Review this", secondOpinion }]);
       // Nor is it in a composer draft, where the quoted text would become the owner's.
@@ -6458,6 +6461,91 @@ describe("a second opinion", () => {
       budgetGate.rules = undefined;
       budgetGate.check = undefined;
     }
+  });
+});
+
+describe("the saved draft a message sends", () => {
+  const file = (id: string, over: object = {}) => ({
+    id,
+    name: `${id}.txt`,
+    kind: "file" as const,
+    mimeType: "text/plain",
+    size: 1,
+    ...over,
+  });
+  const openDraft = async (over: Partial<Block> = {}) => {
+    openExistingChat();
+    // The Host's preview names its files, without a path or their bytes.
+    const draft: Block = {
+      id: "saved",
+      role: "user",
+      text: "Look at the shop",
+      draft: true,
+      attachments: [file("11111111-1111-4111-8111-111111111111")],
+      ...over,
+    };
+    host = { ...host!, session: { ...host!.session, blocks: [...host!.session.blocks, draft] } };
+    await renderRemoteProbe();
+    return draft;
+  };
+  const sentFiles = () =>
+    (sends().at(-1) as { attachments?: { id: string }[] }).attachments?.map(({ id }) => id);
+  const uploads = () =>
+    vi
+      .mocked(invoke)
+      .mock.calls.filter(([command]) => command === "read_attachment_chunk")
+      .map(([, input]) => (input as { path: string }).path);
+  const local = file("22222222-2222-4222-8222-222222222222", { path: "C:/fictional/new.txt" });
+
+  it.each(["kept", "added", "removed", "replaced"] as const)(
+    "goes out with the files of the message box: %s",
+    async (how) => {
+      const draft = await openDraft();
+      const kept = draft.attachments!;
+      const files: NonNullable<Block["attachments"]> = {
+        kept,
+        added: [...kept, local],
+        removed: [],
+        replaced: [local],
+      }[how];
+      await act(async () =>
+        expect(
+          remoteOverrides.onSubmit!("shell", "Look now", files, { draftBlockId: "saved" }),
+        ).toBe(true),
+      );
+      await vi.waitFor(() => expect(sends()).toMatchObject([{ draftBlockId: "saved" }]));
+      expect(sentFiles()).toEqual(files.map(({ id }) => id));
+      // Only a new file is read. The Host has the others.
+      expect(uploads().filter((path) => !path)).toEqual([]);
+      expect(uploads()).toEqual(files.includes(local) ? ["C:/fictional/new.txt"] : []);
+    },
+  );
+
+  it("leaves an agent's draft sent from its card as the Host has it", async () => {
+    await openDraft({ agentText: true });
+    await act(async () =>
+      expect(
+        remoteOverrides.onSubmit!("shell", "Look at the shop", [], { draftBlockId: "saved" }),
+      ).toBe(true),
+    );
+    await vi.waitFor(() => expect(sends()).toHaveLength(1));
+    expect(sends()[0]).not.toHaveProperty("attachments");
+  });
+
+  it("is not confirmed while only this pane has it", async () => {
+    openExistingChat();
+    await renderRemoteProbe();
+    expect(remoteOverrides.draftUnconfirmed).toBe(false);
+    let release!: () => void;
+    dispatchDelay = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await act(async () => void remoteOverrides.onSaveDraft!("shell", "Later", []));
+    expect(remoteOverrides.draftUnconfirmed).toBe(true);
+    await act(async () => release());
+    await settle();
+    expect(remoteOverrides.draftUnconfirmed).toBe(false);
+    expect(remoteOverrides.session?.blocks.filter((block) => block.draft)).toHaveLength(1);
   });
 });
 
@@ -6566,10 +6654,30 @@ describe("a note attached to a message", () => {
     const newer = { ...noteCard, id: "note-b" };
     outboxFixture.failWrites = true;
     const onSendRejected = vi.fn(() => true);
+    // The upload is still running when the other note arrives.
+    let release!: () => void;
+    attachmentReadDelay = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     await act(async () => {
-      remoteOverrides.onSubmit!("shell", "Look at this", [], { noteCard, onSendRejected });
+      remoteOverrides.onSubmit!(
+        "shell",
+        "Look at this",
+        [
+          {
+            id: "note-file",
+            name: "note.txt",
+            kind: "file",
+            mimeType: "text/plain",
+            size: 1,
+            path: "C:/fictional/note.txt",
+          },
+        ],
+        { noteCard, onSendRejected },
+      );
     });
     await renderRemoteProbe(true, { ...shell(), noteCard: newer });
+    await act(async () => release());
     await vi.waitFor(() => expect(unsentButton("Try again", "Look at this")).toBeDefined(), {
       timeout: 8_000,
     });
@@ -7225,6 +7333,8 @@ it.each(["active", "paused"] as const)(
 );
 
 it("queues a send the host refuses with LEASE_HELD while the desktop runs a turn: not paused, no error, no failed message", async () => {
+  // Only a queue the Host keeps can confirm that it has the message.
+  sharedQueueSupported = true;
   sendFailure =
     "Host rejected request: LEASE_HELD: This session is running in bycoda on that computer. Wait for it to finish.";
   openExistingChat({ status: "idle" });
@@ -7243,15 +7353,19 @@ it("queues a send the host refuses with LEASE_HELD while the desktop runs a turn
   const attempts = commands.length;
   await settle();
   expect(commands.length).toBe(attempts);
-  // The desktop's turn is visible, then ends: the same message goes out, once.
+  // The desktop's turn is visible, then ends. The Host has the message as one row and sends it
+  // itself (queue-drainer.test.ts): this window never sends it a second time.
   sendFailure = undefined;
   setHost({ status: "running", runId: "run-9", busy: true });
   await settle();
   expect(sends()).toHaveLength(0);
   endTurn();
-  await vi.waitFor(() => expect(sentTexts()).toEqual(["Typed while the desktop was busy"]), {
-    timeout: 8_000,
-  });
+  await settle();
+  expect(hostQueue.messages.map((row) => row.text)).toEqual(["Typed while the desktop was busy"]);
+  expect(hostQueue.status).not.toBe("paused");
+  expect(sends()).toHaveLength(0);
+  expect(hostDrafts.rows!.size).toBe(0);
+  expect(outboxFixture.entries.size).toBe(0);
 }, 30_000);
 
 slow("starts a new conversation with Try again after the Host refused to create it", async () => {
@@ -7454,7 +7568,13 @@ slow(
     await settle();
     expect(sentTexts()).toEqual(["New manual message"]);
     expect(commands.filter((command) => command.type === "create")).toHaveLength(1);
-    expect(document.body.textContent).not.toContain("Couldn’t send the message");
+    // The stopped message was never sent, so it is kept with its reason, also after the newer one.
+    expect(document.body.textContent).toContain("Couldn’t send the message");
+    expect(document.body.textContent).toContain(
+      "The turn was stopped before this message was sent.",
+    );
+    expect(unsentButton("Try again", "Stopped during upload")).toBeDefined();
+    expect(unsentButton("Try again", "New manual message")).toBeUndefined();
   },
 );
 
@@ -8040,6 +8160,7 @@ function localExecutionHost(options: { loseCreateReceipt?: boolean } = {}) {
         if (prior.payload !== payload) throw new Error("same ID with different payload");
         return prior.receipt;
       }
+      if (dispatchDelay && intent.type !== "cancel") await dispatchDelay;
       const receipt = dispatch(intent);
       if (intent.type === "configure" && intent.providerAccountId !== undefined && host)
         host = {
@@ -8054,7 +8175,14 @@ function localExecutionHost(options: { loseCreateReceipt?: boolean } = {}) {
             id: intent.sessionId!,
             providerAccountId: intent.providerAccountId,
             blocks: intent.firstTurn
-              ? [{ id: intent.firstTurn.commandId, role: "user", text: intent.firstTurn.text }]
+              ? [
+                  {
+                    id: intent.firstTurn.commandId,
+                    role: "user",
+                    text: intent.firstTurn.text,
+                    ...(intent.firstTurn.type === "draft" ? { draft: true } : {}),
+                  },
+                ]
               : [],
           },
         };
@@ -8540,11 +8668,14 @@ describe("a new chat whose account is not known yet", () => {
     await submit("!dir", { shell: true });
     expect(commands).toHaveLength(0);
     await act(async () => answer(projectAccount("remote-work")));
+    // Once the command ends, the agent carries on with it. The text itself is never a message.
     await vi.waitFor(() =>
-      expect(commands.map((command) => command.type)).toEqual(["create", "shell"]),
+      expect(commands.map((command) => command.type)).toEqual(["create", "shell", "send"]),
     );
     expect(creates()[0]).toMatchObject({ providerAccountId: "remote-work" });
+    expect(creates()[0]).not.toHaveProperty("firstTurn");
     expect(commands[1]).toMatchObject({ line: "dir" });
+    expect(commands[2]).toMatchObject({ text: SHELL_FOLLOW_UP_PROMPT });
   });
 
   it.each(["shell", "draft"] as const)(
@@ -9176,7 +9307,11 @@ it.each([false, true])(
     if (!fails) return;
     // The record is no longer held after the failed delete.
     const { projectId } = hostSessionBinding(session)!;
-    await remoteRequest(machine.id, "sessions.delete", { sessionId: session.id, projectId });
+    // As every place that deletes a chat does it.
+    await sessionAccessForMachine(machine.id, false, true, machine.environmentId).delete(
+      session.id,
+      projectId,
+    );
     expect(localStorage.getItem(key)).toBeNull();
   },
 );

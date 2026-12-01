@@ -960,7 +960,8 @@ A saved draft's text and attachments are in the normal composer, on every machin
 while the original saved turn is kept until submission is accepted. Opening never
 sends it. Newer composer input is not overwritten: the saved turn stays in the chat
 as **Draft** and moves to the composer once that is empty and no turn runs. Clearing
-the draft in the composer stays cleared after reopening. Only a draft that an agent
+the draft in the composer stays cleared after reopening. Sending takes the text and
+files as they are in the composer, and other messages leave the saved turn alone. Only a draft that an agent
 wrote has **Remove draft** and **Send draft**. A message being sent is a normal
 message with **Sending…**, its progress is on the Send button, and the composer stays
 in place. A message whose delivery is uncertain keeps its recovery actions.

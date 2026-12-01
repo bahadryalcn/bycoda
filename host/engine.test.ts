@@ -4829,7 +4829,7 @@ describe("headless session ownership", () => {
     ).toThrow("Invalid provider");
   });
   it.each(["send", "compact"] as const)(
-    "clears the old draft when a normal %s starts",
+    "keeps a saved draft when a normal %s starts",
     async (type) => {
       const { engine, store, turns, provider, id, waitForTurnStart } = await setup();
       provider.compact = (input) => provider.send({ ...input, text: "/compact" });
@@ -4845,7 +4845,10 @@ describe("headless session ownership", () => {
         sessionId: id,
         text: "New work",
       });
-      expect((await store.session(id)).session.blocks.some((block) => block.draft)).toBe(false);
+      // Nobody sent it. Only a message that names the draft removes it (engine-drafts.test.ts).
+      expect((await store.session(id)).session.blocks.filter((block) => block.draft)).toMatchObject(
+        [{ id: "draft", text: "Later" }],
+      );
       await waitForTurnStart();
       expect(turns).toHaveLength(1);
       turns[0].finish();

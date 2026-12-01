@@ -555,7 +555,11 @@ function parseCommandBody(input: unknown): HostCommand {
       ...(v.type === "send" && v.contextReplay !== undefined
         ? { contextReplay: text(v.contextReplay, "conversation context", 24_000) }
         : {}),
-      ...(attachments.length ? { attachments } : {}),
+      // With a draft, an empty list says that its files were removed. No list keeps them.
+      ...(attachments.length ||
+      (v.type === "send" && v.draftBlockId !== undefined && v.attachments !== undefined)
+        ? { attachments }
+        : {}),
       ...(v.type === "send" && v.intent
         ? { intent: v.intent as Extract<HostCommand, { type: "send" }>["intent"] }
         : {}),
@@ -3110,11 +3114,24 @@ export class HostEngine {
                 plan && command.type === "send" && command.expectedPlanText !== undefined
                   ? command.text
                   : plan?.text;
-              const attachments =
+              // A list replaces the draft's files, also an empty one. Without a list they stay.
+              const savedFile = (id: string) => draft?.attachments?.find((file) => file.id === id);
+              const sentFiles =
                 command.type === "send"
-                  ? (draft?.attachments ??
-                    (await resolveAttachments(this.store, command.attachments ?? [])))
+                  ? await resolveAttachments(
+                      this.store,
+                      (command.attachments ?? []).filter((file) => !savedFile(file.id)),
+                    )
                   : [];
+              const attachments =
+                command.type !== "send"
+                  ? []
+                  : command.attachments || !draft
+                    ? (command.attachments ?? []).map(
+                        (file) =>
+                          savedFile(file.id) ?? sentFiles.find((sent) => sent.id === file.id)!,
+                      )
+                    : (draft.attachments ?? []);
               if (
                 attachments.some(
                   (file) =>
@@ -3549,10 +3566,9 @@ export class HostEngine {
                       : value.session.title,
                   blocks: [
                     ...value.session.blocks
-                      .filter(
-                        (block) =>
-                          !block.draft || (!!block.followUpDelivery && block.id !== draft?.id),
-                      )
+                      // Only the draft this message sends goes. Any other stays until it is sent
+                      // or removed.
+                      .filter((block) => block.id !== draft?.id)
                       .map((block) =>
                         block === plan
                           ? {

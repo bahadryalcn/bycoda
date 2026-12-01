@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { paneHostFixture } from "../support/paneHost";
 
 /**
  * The transcript suite visits ten fixture pages. A dev server optimizes dependencies per visited
@@ -20,7 +21,7 @@ const pages = [
 ];
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [paneHostFixture(), react(), tailwindcss()],
   build: {
     outDir: "temp/build/browser-transcript",
     emptyOutDir: false,

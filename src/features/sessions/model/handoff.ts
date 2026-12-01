@@ -335,7 +335,7 @@ export function userMessagesAfterHandoff(session: Session): string[] {
   if (start < 0) return [];
   return session.blocks
     .slice(start + 1)
-    .filter((block) => block.role === "user")
+    .filter((block) => block.role === "user" && (!block.draft || block.followUpDelivery))
     .map((block) => (block.ciContext || block.text).trim())
     .filter(Boolean);
 }
@@ -498,6 +498,7 @@ function handoffParts(
 
   for (const block of session.blocks) {
     if (block.role === "handoff" || block.role === "reasoning") continue;
+    if (block.draft && !block.followUpDelivery) continue;
     if (block.role === "user") {
       users.push(block);
       continue;

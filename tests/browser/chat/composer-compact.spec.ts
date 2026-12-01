@@ -181,9 +181,11 @@ for (const light of [false, true]) {
     await expect(modeMenu).toBeHidden();
     await expect(mode).toBeFocused();
     await mode.click();
-    await modeMenu.getByText("Operator", { exact: true }).click();
+    // Operator and Orchestrator are off and hidden, so Plan mode is the one to pick.
+    await expect(modeMenu.getByText("Operator", { exact: true })).toHaveCount(0);
+    await modeMenu.getByText("Plan mode", { exact: true }).click();
     await page.keyboard.press("Escape");
-    const activeMode = composer.getByRole("button", { name: "Turn off Operator" });
+    const activeMode = composer.getByRole("button", { name: "Turn off Plan mode" });
     await expect(activeMode).toBeVisible();
     await expect(activeMode).toHaveText("");
     await capture(page, `mode-${theme}-800`);

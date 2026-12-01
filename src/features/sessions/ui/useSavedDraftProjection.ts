@@ -7,22 +7,26 @@ import {
 import { composerDraftsLoaded, subscribeComposerDraftLoadState } from "../data/composerDraftStore";
 import type { Block } from "../model/session";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
-import { blockDigest, canonicalJson, hash128 } from "../../sync/public/conversationDigest";
+import { blockDigest } from "../../sync/public/conversationDigest";
 
-function sourceDigest(block: Block): string {
-  return hash128(
-    canonicalJson({
-      block: blockDigest(block),
-      files:
-        block.attachments?.map(({ id, path, data, hostEnvironmentId, missing }) => ({
-          id,
-          path,
-          data,
-          hostEnvironmentId,
-          missing,
-        })) ?? [],
-    }),
-  );
+/**
+ * The saved turn's content. A file counts by its id, name and size: its path and bytes are only
+ * known to the computer that added it, so the Host's copy of the same turn has neither.
+ */
+const sourceDigest = (block: Block): string => blockDigest(block);
+
+/**
+ * The block with its files marked as the Host's own. The Host sends neither their path nor their
+ * bytes, so the message box must send them back as references instead of reading them.
+ */
+export function hostFiles(block: Block, environmentId: string | undefined): Block {
+  if (!environmentId || !block.attachments?.length) return block;
+  return {
+    ...block,
+    attachments: block.attachments.map((file) =>
+      file.path || file.data ? file : { ...file, hostEnvironmentId: environmentId },
+    ),
+  };
 }
 
 function composerEmpty(sessionId: string): boolean {
@@ -40,6 +44,7 @@ export function useSavedDraftProjection(
   block: Block | undefined,
   hold = false,
   onProject?: (block: Block) => void,
+  environmentId?: string,
 ) {
   const key = block ? `${sessionId}:${block.id}` : undefined;
   const loaded = useSyncExternalStore(
@@ -77,12 +82,12 @@ export function useSavedDraftProjection(
           setComposerDraftSnapshot(sessionId, {
             ...current,
             text: block.text,
-            attachments: block.attachments ?? [],
+            attachments: hostFiles(block, environmentId).attachments ?? [],
             sourceDraftId: block.id,
             sourceDraftDigest: digest,
           });
           projected = true;
-          projectInto?.(block);
+          projectInto?.(hostFiles(block, environmentId));
         }
         setReady({ key, digest, projected, initialDraft: composerDraftOf(sessionId).text });
       })
@@ -92,7 +97,7 @@ export function useSavedDraftProjection(
     return () => {
       cancelled = true;
     };
-  }, [sessionId, key, block, digest, loaded, attempt, empty, hold, projectInto]);
+  }, [sessionId, key, block, digest, loaded, attempt, empty, hold, projectInto, environmentId]);
   return {
     ready: loaded && !!key && ready?.key === key && ready.digest === digest,
     projected: loaded && !!key && ready?.key === key && ready.digest === digest && ready.projected,

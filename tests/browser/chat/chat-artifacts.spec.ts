@@ -224,7 +224,10 @@ for (const theme of ["light", "dark"])
       await page.getByRole("button", { name: "Copy message", exact: true }).last().focus();
       await page.keyboard.press("Enter");
       await expect.poll(copied).toMatch(/^Why does pnpm test.* fail\?$/);
-      await expect(page.getByText(/\[quote\d+\]|bycoda-citation:/)).toHaveCount(0);
+      // The hidden, emptied field keeps its first text as an HTML default; nothing shows or reads it.
+      const marker = page.getByText(/\[quote\d+\]|bycoda-citation:/);
+      await expect(marker.filter({ visible: true })).toHaveCount(0);
+      for (const field of await marker.all()) await expect(field).toHaveValue("");
       await settled(page);
       await shot("sent");
       expect(
