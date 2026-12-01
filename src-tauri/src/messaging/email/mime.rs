@@ -359,10 +359,58 @@ fn has_all(text: &str, part: &str) -> bool {
     words(text).contains(&part_words)
 }
 
-/// Words in lower case without punctuation, between single spaces. Links and emoji stay.
+/// Where the next word with a link starts. Outlook writes `label<link>` without a space.
+fn link_start(word: &str) -> Option<usize> {
+    word.match_indices('<').map(|(at, _)| at).find(|at| {
+        let target = &word[at + 1..];
+        ["http://", "https://", "mailto:"]
+            .iter()
+            .any(|scheme| target.starts_with(scheme))
+    })
+}
+
+/// Splits `label<link>rest` at the link, and after its `>`.
+fn split_links(mut word: &str) -> impl Iterator<Item = &str> {
+    std::iter::from_fn(move || {
+        if word.is_empty() {
+            return None;
+        }
+        let end = match link_start(word) {
+            Some(0) => word.find('>').map_or(word.len(), |end| end + 1),
+            Some(start) => start,
+            None => word.len(),
+        };
+        let (part, rest) = word.split_at(end);
+        word = rest;
+        Some(part)
+    })
+}
+
+/// `<mailto:…>` that only repeats the address before it. One with more, such as a subject, stays.
+fn repeats_address(word: &str, before: &str) -> bool {
+    let edges = |c: char| !c.is_alphanumeric();
+    word.strip_prefix("<mailto:")
+        .and_then(|rest| rest.strip_suffix('>'))
+        .is_some_and(|address| {
+            !address.is_empty() && address.eq_ignore_ascii_case(before.trim_matches(edges))
+        })
+}
+
+/// Words in lower case without punctuation, between single spaces. Links and emoji stay. What
+/// Outlook adds to its plain text, `[cid:…]` and a repeated `<mailto:…>`, does not.
 fn words(text: &str) -> String {
     let mut out = String::from(" ");
-    for word in text.split_whitespace() {
+    let mut before = "";
+    for word in text.split_whitespace().flat_map(split_links) {
+        let added = repeats_address(word, before)
+            || word
+                .strip_prefix("[cid:")
+                .and_then(|rest| rest.strip_suffix(']'))
+                .is_some_and(|id| !id.contains(['[', ']']));
+        before = word;
+        if added {
+            continue;
+        }
         let start = out.len();
         if is_link(word) {
             let opening = ['<', '(', '['];
