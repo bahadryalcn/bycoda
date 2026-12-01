@@ -530,26 +530,22 @@ Object.assign(window, {
   crewFixtureOperations: operationCalls,
   crewFixtureReleaseOperation: () => releaseOperation(),
 });
+const machine = {
+  id: "machine",
+  name: "Fixture",
+  localHost: true,
+  environmentId: "fixture",
+  endpoint: "http://127.0.0.1:1",
+};
+// The shared settings reach this computer's Host, which answers only inside the desktop app.
+if (params.has("shared-settings-fixture")) Object.assign(globalThis, { isTauri: true });
 mockIPC(async (command, args) => {
   if (command === "canonical_store_session_guard_ready") return false;
   if (command === "canonical_store_list") return { entries: [], revision: 0 };
   if (command === "session_list_drafts") return [];
   if (command === "session_checkpoint_status") return { files: [] };
-  if (command === "generic_acp_list")
-    return [
-      { id: "a", name: "Fixture agent A", command: "agent-a", args: [], envKeys: [] },
-      { id: "b", name: "Fixture agent B", command: "agent-b", args: [], envKeys: [] },
-    ];
-  if (command === "remote_machines")
-    return [
-      {
-        id: "machine",
-        name: "Fixture",
-        localHost: true,
-        environmentId: "fixture",
-        endpoint: "http://127.0.0.1:1",
-      },
-    ];
+  if (command === "local_host_connect") return machine;
+  if (command === "remote_machines") return [machine];
   if (command === "remote_request") {
     const p = args?.params as Record<string, unknown>;
     operationCalls.push(String(args?.method));
@@ -557,6 +553,11 @@ mockIPC(async (command, args) => {
     if (args?.method === params.get("failOperation"))
       throw new Error("The Host could not complete this action. Try again in a moment.");
     switch (args?.method) {
+      case "generic_acp_list":
+        return [
+          { id: "a", name: "Fixture agent A", command: "agent-a", args: [], envKeys: [] },
+          { id: "b", name: "Fixture agent B", command: "agent-b", args: [], envKeys: [] },
+        ];
       case "environment.describe":
         return {
           capabilities: [

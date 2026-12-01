@@ -38,7 +38,11 @@ for (const width of [1280, 800, 480])
     ).toBeVisible();
     // The old help paragraphs must not sit in the heading row.
     await expect(group.getByText("Open a server to start just that one")).toHaveCount(0);
-    await group.getByRole("button", { name: "Start MCP servers: When needed" }).focus();
+    const mode = group.getByRole("button", { name: "Start MCP servers: When needed" });
+    // The control is disabled until the Host's policy has loaded, and cannot take focus before.
+    await expect(mode).toBeEnabled();
+    await mode.focus();
+    await expect(mode).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("option", { name: "With every session" })).toBeVisible();
   });

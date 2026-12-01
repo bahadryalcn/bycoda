@@ -57,10 +57,13 @@ it("gives every state its own shape inside the canvas, also at full volume", () 
     orb.settle(state, true);
     const shape = key(orb);
     run(orb, state, 2, 1, true, () => {
+      // One assertion per frame: 768,000 of them outlast the timeout on a busy CI machine.
+      let gap = Infinity;
       for (const [x, y, radius] of dots(orb)) {
-        expect(Math.min(x, y)).toBeGreaterThan(radius);
-        expect(Math.max(x, y) + radius).toBeLessThan(SIZE);
+        gap = Math.min(gap, x - radius, y - radius, SIZE - x - radius, SIZE - y - radius);
       }
+      expect(gap).toBeGreaterThan(0);
+      expect(gap).toBeLessThan(SIZE / 2);
     });
     return shape;
   });
