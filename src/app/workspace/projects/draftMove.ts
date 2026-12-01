@@ -28,7 +28,6 @@ import {
   retargetSessionToProject,
   type Session,
 } from "../../../features/sessions/model/session";
-import { withAdvisorOnAccount } from "../../../shared/model/host-contracts/delegation";
 
 /**
  * Whether a Host has this session, or is creating it. Every local session has an owner, sent or
@@ -75,12 +74,7 @@ export function moveDraft(session: Session, cwd: string, environmentId?: string)
       ? {
           harness: choice.harness,
           model: choice.model,
-          modelSettings: withAdvisorOnAccount(
-            choice.harness,
-            choice.settings,
-            choice.providerAccountId,
-            providerAccountId,
-          ),
+          modelSettings: choice.settings,
           runtimeMode: choice.mode,
           title: HARNESS_LABEL[choice.harness],
         }

@@ -589,15 +589,9 @@ describe("model picker", () => {
     expect(container.querySelector('[role="menu"]')).toBeNull();
     expect(container.querySelector('[role="dialog"][aria-label="Models"]')).not.toBeNull();
 
-    const fastPill = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Fast: Standard"]',
-    )!;
+    const fastPill = container.querySelector<HTMLButtonElement>('button[aria-label="Fast"]')!;
+    expect(fastPill.getAttribute("aria-pressed")).toBe("false");
     await act(async () => fastPill.click());
-    const choices = [...document.querySelectorAll<HTMLElement>('[role="option"]')].filter((node) =>
-      ["Standard", "Fast"].includes(node.textContent!.trim()),
-    );
-    expect(choices.map((node) => node.textContent!.trim())).toEqual(["Standard", "Fast"]);
-    await act(async () => choices[1]!.click());
     expect(onSettingsChange).toHaveBeenCalledWith({ fast: "true" });
   });
 

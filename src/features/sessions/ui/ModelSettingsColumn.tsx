@@ -369,6 +369,7 @@ function SettingRow({
     return (
       <div data-setting-id={setting.id} className="px-1.5 py-2">
         <AutoCompactWindowSlider
+          resettable
           setting={setting}
           label={label}
           value={value}

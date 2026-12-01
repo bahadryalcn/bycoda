@@ -75,6 +75,7 @@ const noRouting = {
 async function limitedChat(
   mode: "off" | "account" | "order",
   overrides: Partial<UsageLimitFailoverPorts> = {},
+  modelSettings: Record<string, string> = {},
 ) {
   const fixture = await setup();
   const { engine, store, id, turns, waitForTurnStart } = fixture;
@@ -83,7 +84,11 @@ async function limitedChat(
     {
       ...stored,
       revision: stored.revision + 1,
-      session: { ...stored.session, providerAccountId: "work" },
+      session: {
+        ...stored.session,
+        providerAccountId: "work",
+        modelSettings: { ...stored.session.modelSettings, ...modelSettings },
+      },
     },
     { type: "test.account" },
   );
@@ -165,6 +170,54 @@ it("follows the model order across providers and skips the limited account", asy
   expect(resolve.mock.calls[0]![0].cwd).toBeTruthy();
   turns[1]!.finish();
 });
+
+it.each(["codex:test", "codex:other"])(
+  "keeps the advisor and subagent limits when it moves to %s on another account",
+  async (model) => {
+    const delegation = {
+      crossAdvisor: '{"harness":"claude","model":"claude:next","providerAccountId":"home"}',
+      crossSubagents: "[]",
+      crossSubagentMaxEffort: "medium",
+      imageModels: "[]",
+    };
+    const target = { harness: "codex" as const, model };
+    const { failover, store, id, turns, waitForTurnStart } = await limitedChat(
+      "order",
+      {
+        models: async () => ({
+          ...catalog,
+          models: {
+            ...catalog.models,
+            codex: ["codex:test", "codex:other"].map((entry) => ({
+              id: entry,
+              harness: "codex" as const,
+              name: entry,
+              settings: [],
+            })),
+          },
+        }),
+        routing: () => ({
+          ...noRouting,
+          resolve: async () => ({
+            ok: true,
+            target: { ...target, modelSettings: {} },
+            source: { kind: "order", entryId: model },
+            skipped: [],
+          }),
+        }),
+      },
+      delegation,
+    );
+
+    await failover.settled(id, {});
+    await waitForTurnStart(2);
+
+    const { session } = await store.session(id);
+    expect(session.model).toBe(model);
+    expect(session.modelSettings).toMatchObject(delegation);
+    turns[1]!.finish();
+  },
+);
 
 it("says why and keeps waiting when no account has quota", async () => {
   const { failover, store, id, provider } = await limitedChat("account", {

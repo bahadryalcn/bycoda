@@ -1263,7 +1263,7 @@ describe("recursion and caller checks", () => {
   });
 
   it("runs a Claude advisor on another account as a Host session on exactly that account", async () => {
-    setup({ advisor: { ...claudeSonnet, providerAccountId: "home" } });
+    setup({ advisor: { ...claudeSonnet, providerAccountId: "home", accountChosen: true } });
     deps.assertAccount = vi.fn(async () => undefined);
     Object.assign(host.entries.get("parent")!.session, {
       harness: "claude",
@@ -1278,8 +1278,18 @@ describe("recursion and caller checks", () => {
     ]);
   });
 
+  it("never starts a run for a saved advisor account the owner did not choose", async () => {
+    setup({ advisor: { ...claudeSonnet, providerAccountId: "home" } });
+    Object.assign(host.entries.get("parent")!.session, {
+      harness: "claude",
+      providerAccountId: "work",
+    });
+    await expect(consult("adv-old")).rejects.toThrow("built-in advisor");
+    expect(host.commandsOf("create")).toHaveLength(0);
+  });
+
   it("refuses an advisor whose account is missing, with no run on any account", async () => {
-    setup({ advisor: { ...claudeSonnet, providerAccountId: "gone" } });
+    setup({ advisor: { ...claudeSonnet, providerAccountId: "gone", accountChosen: true } });
     Object.assign(host.entries.get("parent")!.session, {
       harness: "claude",
       providerAccountId: "work",

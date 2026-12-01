@@ -16,7 +16,7 @@ import {
   isReservedDelegationKey,
   nativeAdvisor,
   sessionBackgroundOwner,
-  withAdvisorOnAccount,
+  withAdvisorOnSwitch,
   withoutBackgroundOwner,
   providerModelSettings,
   type DelegateModelRef,
@@ -119,33 +119,39 @@ describe("advisor encode and decode", () => {
 });
 
 describe("a Claude chat's advisor account", () => {
-  const on = (providerAccountId?: string) => ({
+  const on = (providerAccountId?: string, accountChosen?: true) => ({
     [CROSS_ADVISOR_KEY]: encodeAdvisor({
       ...claude,
       ...(providerAccountId ? { providerAccountId } : {}),
+      ...(accountChosen ? { accountChosen } : {}),
     })!,
   });
 
-  it("is built in only on the chat's own account", () => {
+  it("is the chat's own unless the owner chose another account", () => {
     expect(nativeAdvisor("claude", on(), "work")).toEqual(claude);
-    expect(nativeAdvisor("claude", on("work"), "work")).toMatchObject({
-      providerAccountId: "work",
-    });
-    expect(nativeAdvisor("claude", on("default"), undefined)).toBeDefined();
-    expect(nativeAdvisor("claude", on("home"), "work")).toBeUndefined();
-    expect(nativeAdvisor("claude", on("work"), undefined)).toBeUndefined();
+    // Older menus saved an account that had no effect.
+    expect(nativeAdvisor("claude", on("home"), "work")).toBeDefined();
+    expect(nativeAdvisor("claude", on("work"), undefined)).toBeDefined();
+    expect(nativeAdvisor("claude", on("home", true), "work")).toBeUndefined();
+    expect(nativeAdvisor("claude", on("work", true), undefined)).toBeUndefined();
+    expect(nativeAdvisor("claude", on("work", true), "work")).toBeDefined();
+    expect(nativeAdvisor("claude", on("default", true), undefined)).toBeDefined();
     expect(nativeAdvisor("codex", on("work"), "work")).toBeUndefined();
   });
 
-  it("follows the chat to another account only while it is built in", () => {
-    const moved = withAdvisorOnAccount("claude", { effort: "high", ...on("work") }, "work", null);
-    expect(moved).toEqual({ effort: "high", ...on("default") });
-    expect(withAdvisorOnAccount("claude", on("default"), undefined, "work")).toEqual(on("work"));
-    const explicit = on("home");
-    expect(withAdvisorOnAccount("claude", explicit, "work", "default")).toBe(explicit);
-    const bare = on();
-    expect(withAdvisorOnAccount("claude", bare, "work", "default")).toBe(bare);
-    expect(withAdvisorOnAccount("codex", explicit, "home", "work")).toBe(explicit);
+  it("keeps the account it ran on when its chat leaves Claude", () => {
+    const from = { harness: "claude", providerAccountId: "work" };
+    expect(withAdvisorOnSwitch({ effort: "high", ...on("home") }, from, "codex")).toEqual({
+      effort: "high",
+      ...on("work"),
+    });
+    expect(withAdvisorOnSwitch(on(), { harness: "claude" }, "codex")).toEqual(on("default"));
+    for (const [settings, source, to] of [
+      [on("home", true), from, "codex"],
+      [on("home"), from, "claude"],
+      [on("home"), { harness: "codex" }, "grok"],
+    ] as const)
+      expect(withAdvisorOnSwitch(settings, source, to)).toBe(settings);
   });
 });
 

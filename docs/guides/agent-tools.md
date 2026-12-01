@@ -441,8 +441,9 @@ When Work concurrency is one, an active Work turn cannot start a delegated child
 **Settings > Accounts and defaults > Defaults** holds provider, model, effort,
 permissions, auto-compact and Fast or Service tier choices for new conversations. Service
 tier lists every tier any of the provider's models offers, such as Codex Standard, Fast
-and Ultrafast. Claude auto-compact is **Automatic**, **On** or **Off**, with its window
-beside it while it is not off. **Helpers and delegation** on the same page sets the
+and Ultrafast. Fast is **Standard** or **Fast**. Auto-compact is **On (Default)** or **Off**,
+with a window slider while it is on where the provider supports it. The slider reads
+**Default** while the provider decides the window; the row's reset returns to it. **Helpers and delegation** on the same page sets the
 advisor, image models, subagents and subagent max effort, in that order. Effort and
 Subagent max effort use the same stepped scale with an **Automatic** switch; choosing a
 level turns Automatic off. The advisor is a switch with its model beside it while it is
@@ -559,7 +560,12 @@ selection.
 In a Claude conversation, a Claude advisor (for example Fable with an Opus main agent) is
 Claude Code's own advisor tool: it answers inside the main agent's turn, sees the native
 conversation context and starts no separate session. It runs on the conversation's account
-whichever account label you picked, so the Advisor menu lists each Claude model once. When you move a conversation to another account of the same provider, a built-in advisor moves with it, while an advisor you chose on a different account stays there. Its
+when you pick a **Chat's account** row, also after you move the conversation to another
+account. The Advisor menu then lists your other Claude accounts. An advisor you choose on one
+of them is a Host advisor on exactly that account, or is refused when the account is missing.
+An advisor saved before this choice existed stays on the conversation's account. In **All
+providers**, a **Chat's account** pick uses the Claude account selected on that page for
+conversations with other providers. The built-in advisor's
 consultation shows in the transcript as one step lined up with the activity rows around it:
 the provider icon, "Consulting Fable 5.2…" with the shared working shimmer while it works,
 then "Consulted Fable 5.2" with an Advisor badge and a check. When the advice text arrived,
@@ -569,7 +575,7 @@ call says Failed, and one cut off by a stop or restart says Interrupted. When Cl
 advisor together with other tools, it can continue without the advisor's answer; that call
 says No answer. The activity dock lists the advisor beside the
 subagents, without counting it as a run and without a Stop. An advisor consulted on another
-provider shows as the same one-line step under the subagent cards and opens its own run in
+provider or account shows as the same one-line step under the subagent cards and opens its own run in
 the side panel; its Stop and Retry stay on the row. Codex and the other providers have no built-in advisor, so their advisor is a
 Host advisor: read-only, in plan mode, seeing only the question and context the main model
 sends it, writing only to the main agent. Its answer arrives as an Advisor completion. When

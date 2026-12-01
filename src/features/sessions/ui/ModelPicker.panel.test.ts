@@ -926,8 +926,13 @@ describe("model panel settings column", () => {
       await key(slider, "Home");
       expect(slider.getAttribute("aria-valuetext")).toBe("200K");
       await key(slider, "End");
-      expect(change).toHaveBeenLastCalledWith(harness === "codex" ? "default" : "1000000");
-      if (harness === "codex") expect(slider.getAttribute("aria-valuetext")).toBe("Default: 400K");
+      // The model's own window is a choice like any other; only the reset returns to Default.
+      expect(change).toHaveBeenLastCalledWith(harness === "codex" ? "400000" : "1000000");
+      if (harness === "codex") expect(slider.getAttribute("aria-valuetext")).toBe("400K");
+      await click(container.querySelector<HTMLButtonElement>('button[aria-label="Use default"]')!);
+      expect(change).toHaveBeenLastCalledWith("default");
+      expect(slider.getAttribute("aria-valuetext")).toBe("Default");
+      expect(container.querySelector('button[aria-label="Use default"]')).toBeNull();
     },
   );
 
@@ -968,7 +973,7 @@ describe("model panel settings column", () => {
     expect(change).toHaveBeenLastCalledWith(selected === "Off" ? "default" : "off");
   });
 
-  it("shows Claude's Default on the model's context window", async () => {
+  it("rests on the model's window for Default without naming a number", async () => {
     const model: AgentModel = {
       id: "claude:compact",
       name: "Compact",
@@ -998,7 +1003,7 @@ describe("model panel settings column", () => {
       ),
     );
     const slider = container.querySelector<HTMLElement>('[role="slider"]')!;
-    expect(slider.getAttribute("aria-valuetext")).toBe("Default: 200K");
+    expect(slider.getAttribute("aria-valuetext")).toBe("Default");
     await key(slider, "ArrowRight");
     expect(change).toHaveBeenLastCalledWith("250000");
   });

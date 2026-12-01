@@ -4,6 +4,7 @@ import {
   CROSS_DELEGATION_KEYS,
   CROSS_SUBAGENTS_KEY,
   CROSS_SUBAGENT_MAX_EFFORT_KEY,
+  advisorFollowsChat,
   decodeAdvisor,
   decodeSubagentSelection,
   delegateRefKey,
@@ -80,6 +81,19 @@ export function resolveHelpers(input: {
     const explicit = allowed !== AUTOMATIC_SUBAGENTS && allowed.length > 0 ? allowed : undefined;
     const inList = (ref: DelegateModelRef) =>
       !explicit || explicit.some((entry) => delegateRefKey(entry) === delegateRefKey(ref));
+    // An advisor is also allowed by the account it runs on: the run's own, or its named one.
+    const onAccount = (ref: DelegateModelRef, account = "default") =>
+      delegateRefKey({ ...ref, providerAccountId: account });
+    const advisorInList = (ref: DelegateModelRef) => {
+      if (inList(ref)) return true;
+      if (ref.harness !== "claude") return false;
+      const account = advisorFollowsChat(target.harness, ref)
+        ? target.providerAccountId
+        : ref.providerAccountId;
+      return explicit!.some(
+        (entry) => onAccount(entry, entry.providerAccountId) === onAccount(ref, account),
+      );
+    };
     if (helpers.models?.length) {
       // A task may narrow Settings' list, never add to it.
       const picked = helpers.models.filter(inList);
@@ -99,7 +113,7 @@ export function resolveHelpers(input: {
     }
     if (helpers.advisor === null) advisor = undefined;
     else if (helpers.advisor) {
-      if (inList(helpers.advisor)) advisor = helpers.advisor;
+      if (advisorInList(helpers.advisor)) advisor = helpers.advisor;
       else limited ??= "The chosen advisor is outside the allowed list in Settings.";
     }
   }

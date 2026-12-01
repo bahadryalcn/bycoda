@@ -1220,7 +1220,7 @@ export function ModelControlPills({
   const current = source.resolve(harness, model);
   const offered = source.modelsFor(harness);
   const offeredPills = pillSettings(current).map((setting) =>
-    runSetting(offeredDelegationSetting(setting, offered, settingValue(setting, values), current)),
+    offeredDelegationSetting(setting, offered, settingValue(setting, values), current),
   );
   const isEffortPill = (setting: ModelSetting) =>
     setting.kind === "select" && isEffortSetting(setting);
@@ -1278,47 +1278,49 @@ function SelectPill({
   const t = useT();
   return (
     <>
-      {[setting, ...(additionalSettings ?? [])].map((item) => (
-        <SearchableSelect
-          hideLabel
-          variant="pill"
-          searchable={false}
-          loopNavigation
-          key={item.id}
-          label={catalogText(t, settingLabel(item))}
-          value={runSettingValue(item, settingValue(item, values))}
-          options={item.options.map((option) => ({
-            value: option.value,
+      {[setting, ...(additionalSettings ?? [])]
+        .map((item) => (item.kind === "toggle" ? item : runSetting(item)))
+        .map((item) => (
+          <SearchableSelect
+            hideLabel
+            variant="pill"
+            searchable={false}
+            loopNavigation
+            key={item.id}
+            label={catalogText(t, settingLabel(item))}
+            value={runSettingValue(item, settingValue(item, values))}
+            options={item.options.map((option) => ({
+              value: option.value,
 
-            label: catalogText(t, option.label),
+              label: catalogText(t, option.label),
 
-            icon: isEffortSetting(item) ? (
-              <Gauge className="icon-sm" />
-            ) : item.id === "serviceTier" || item.id === "fast" ? (
-              <Zap className="icon-sm" />
-            ) : undefined,
-          }))}
+              icon: isEffortSetting(item) ? (
+                <Gauge className="icon-sm" />
+              ) : item.id === "serviceTier" || item.id === "fast" ? (
+                <Zap className="icon-sm" />
+              ) : undefined,
+            }))}
 
-          onChange={(value) => onSettingsChange({ ...values, [item.id]: value })}
+            onChange={(value) => onSettingsChange({ ...values, [item.id]: value })}
 
-          onClose={(restoreFocus) => {
-            if (restoreFocus) onClose?.();
-          }}
+            onClose={(restoreFocus) => {
+              if (restoreFocus) onClose?.();
+            }}
 
-          triggerProps={{
-            "aria-label": `${catalogText(t, settingLabel(item))}: ${catalogText(t, settingValueLabel(item, { ...values, [item.id]: runSettingValue(item, settingValue(item, values)) }))}`,
+            triggerProps={{
+              "aria-label": `${catalogText(t, settingLabel(item))}: ${catalogText(t, settingValueLabel(item, { ...values, [item.id]: runSettingValue(item, settingValue(item, values)) }))}`,
 
-            onMouseDown: (event) => event.preventDefault(),
+              onMouseDown: (event) => event.preventDefault(),
 
-            tooltip: item.description
-              ? {
-                  label: catalogText(t, settingLabel(item)),
-                  details: [catalogText(t, item.description)],
-                }
-              : undefined,
-          }}
-        />
-      ))}
+              tooltip: item.description
+                ? {
+                    label: catalogText(t, settingLabel(item)),
+                    details: [catalogText(t, item.description)],
+                  }
+                : undefined,
+            }}
+          />
+        ))}
     </>
   );
 }

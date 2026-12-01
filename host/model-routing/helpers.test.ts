@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { nativeAdvisor } from "../../src/shared/model/host-contracts/delegation";
 import { EMPTY_MODEL_ROUTING } from "../../src/shared/model/host-contracts/model-routing";
 import type { ModelRoutingDelegation } from "../../src/shared/model/host-contracts/model-routing";
 import { resolveHelpers, withoutHelperSettings } from "./helpers";
@@ -45,6 +46,57 @@ describe("resolveHelpers", () => {
     });
     expect(settings).toMatchObject({ crossSubagents: "[]", crossAdvisor: "null" });
     expect(resolved).toMatchObject({ mode: "off", subagents: "off", source: "task" });
+  });
+
+  // Worker, reviewer and crew runs all take their settings from here.
+  const saved = { harness: "claude" as const, model: "claude:fable", providerAccountId: "home" };
+  const chosen = { ...saved, accountChosen: true as const };
+  const builtIn = (input: Omit<Parameters<typeof resolveHelpers>[0], "target">) =>
+    !!nativeAdvisor(
+      "claude",
+      resolveHelpers({ ...input, target: claude }).settings,
+      claude.providerAccountId,
+    );
+
+  it.each([
+    ["global", (value: string) => layers({ global: { crossAdvisor: value } })],
+    ["provider", (value: string) => layers({ providers: { claude: { crossAdvisor: value } } })],
+    [
+      "account",
+      (value: string) => layers({ accounts: { "claude\nwork": { crossAdvisor: value } } }),
+    ],
+  ])("runs a %s advisor on another account only when the owner chose it", (_layer, delegation) => {
+    expect(builtIn({ delegation: delegation(JSON.stringify(saved)) })).toBe(true);
+    expect(builtIn({ delegation: delegation(JSON.stringify(chosen)) })).toBe(false);
+  });
+
+  it("runs a task's advisor on another account only when the owner chose it", () => {
+    const task = (advisor: typeof saved | typeof chosen) =>
+      builtIn({ delegation: layers(), helpers: { mode: "use", advisor } });
+    expect(task(saved)).toBe(true);
+    expect(task(chosen)).toBe(false);
+  });
+
+  it("checks a task's advisor against the allowed list by the account it runs on", () => {
+    const allowed = (providerAccountId: string | undefined, advisor: object, target = claude) =>
+      resolveHelpers({
+        delegation: layers({
+          global: { crossSubagents: JSON.stringify([{ ...saved, providerAccountId }]) },
+        }),
+        target,
+        helpers: { mode: "use", advisor: advisor as typeof saved },
+      }).resolved.advisor !== undefined;
+    const bare = { harness: "claude", model: "claude:fable" };
+    expect(allowed("work", bare)).toBe(true);
+    expect(allowed("work", saved)).toBe(true);
+    // A saved choice that was accepted by its stored account stays accepted.
+    expect(allowed("home", saved)).toBe(true);
+    expect(allowed("home", bare)).toBe(false);
+    expect(allowed("home", chosen)).toBe(true);
+    expect(allowed("work", chosen)).toBe(false);
+    const codex = { harness: "codex", providerAccountId: "work" };
+    expect(allowed("default", bare, codex)).toBe(true);
+    expect(allowed("work", bare, codex)).toBe(false);
   });
 
   it("gives a fixed and an order-following target the same policy for the same task", () => {

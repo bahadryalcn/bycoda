@@ -69,6 +69,22 @@ it("sends a same-provider row on the account the owner switched to after queuein
   expect(model).not.toHaveProperty("providerAccountId");
 });
 
+it("sends a row as it is after its chat moved to another account, saved advisor included", () => {
+  const settings = {
+    crossAdvisor: '{"harness":"claude","model":"claude:fable","providerAccountId":"personal"}',
+  };
+  const row = queued("claude", "opus");
+  row.modelTarget = { ...row.modelTarget!, modelSettings: settings };
+  expect(
+    drain(row, {
+      ...saved,
+      harness: "claude",
+      model: "opus",
+      settings,
+    }),
+  ).toBeUndefined();
+});
+
 it("changes the queued model without an account field on an older Host", () => {
   const model = drain(queued("claude", "opus"), saved, false);
   expect(model).toMatchObject({ harness: "claude", model: "opus" });

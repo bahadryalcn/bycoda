@@ -183,13 +183,17 @@ bridge tells model and owner (`needsHostDelegation`); its notice is headed "Advi
 Update 2026-12-01, owner: "In Claude Code, show the models of the Claude account selected above at
 the top and add a small info note next to it. Using the same account's model may be more
 advantageous, but keep the other options too. Let me also choose my other 2 Claude accounts."
-(translated from Turkish) The Advisor menu lists every account, a Claude chat's own first
-(`advisorChoiceOrder`). Claude Code's advisor tool cannot use another account, so a pick on one
-runs as a read-only Host advisor on exactly that account; a missing account is refused before a
-run is recorded, never replaced. A pick without an account is the conversation's own. When the
-chat changes account, `withAdvisorOnAccount` moves a built-in advisor along and leaves an advisor
-chosen on a different account alone. The note states the context difference only, no cost or
-caching advantage.
+(translated from Turkish) In a Claude chat the Advisor menu offers "Chat's account" first, then
+the other Claude accounts (`advisorRows`). Claude Code's advisor tool cannot use another account,
+so one the owner chose runs as a read-only Host advisor on exactly that account; a missing account
+is refused before a run is recorded, never replaced. Older menus saved an account that had no
+effect, so a saved account alone proves no choice: only a row that names a Claude account writes
+`accountChosen`, and defaults, smart setup and the advisor's switch never do. Without it a Claude
+chat's advisor is built in on whichever account the chat uses (`advisorFollowsChat`), so an
+account switch rewrites nothing. Outside Claude a saved account still counts and none means
+`default`; a "Chat's account" pick keeps the account its menu is for, and a chat that leaves
+Claude keeps the account its advisor really ran on (`withAdvisorOnSwitch`). The note states the
+context difference only, no cost or caching advantage.
 
 ## History for Bycoda-managed delegates
 

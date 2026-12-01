@@ -75,15 +75,18 @@ export type AutoCompactWindowRange = {
   min: number;
   max: number;
   step: number;
-  /** Where the slider sits with nothing saved: the inherited window, else the model's own. */
-  fallback: number;
   value: number;
+  /** The saved or inherited window; unset while the provider decides, so it must not be named. */
+  tokens?: number;
+  /** The inherited window when the slider can sit on it; choosing it needs no saved value. */
+  inherited?: number;
 };
 
 /**
  * Slider bounds and position of the auto-compact window. The bounds are the offered windows, so
- * a provider's limit (Codex: the model's context window) still applies. A saved "default" is the
- * model's own window even where a number is inherited.
+ * a provider's limit (Codex: the model's context window) still applies. With no number saved or
+ * inherited, and with a saved "default", the thumb only rests on the model's window: the
+ * provider's own settings (Claude Code's `/autocompact`) can use another one.
  */
 export function autoCompactWindowRange(
   setting: ModelSetting,
@@ -99,8 +102,15 @@ export function autoCompactWindowRange(
   const max = Math.max(...windows);
   const clamp = (tokens: number) =>
     Math.min(max, Math.max(min, Math.round(tokens / WINDOW_STEP) * WINDOW_STEP));
-  const own = clamp(defaultWindow ?? max);
-  const read = (value: string | undefined) => (Number(value) > 0 ? clamp(Number(value)) : own);
-  const fallback = read(inherited);
-  return { min, max, step: WINDOW_STEP, fallback, value: saved ? read(saved) : fallback };
+  const number = (value: string | undefined) => (Number(value) > 0 ? Number(value) : undefined);
+  const above = number(inherited);
+  const tokens = saved ? number(saved) : above;
+  return {
+    min,
+    max,
+    step: WINDOW_STEP,
+    value: clamp(tokens ?? defaultWindow ?? max),
+    tokens,
+    inherited: above !== undefined && clamp(above) === above ? above : undefined,
+  };
 }
