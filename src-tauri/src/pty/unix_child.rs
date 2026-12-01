@@ -36,6 +36,11 @@ impl UnixChild {
         }
     }
 
+    /// True only after the child was reaped; a failed wait never counts.
+    pub(super) fn has_ended(&self) -> bool {
+        self.exited.load(Ordering::Acquire)
+    }
+
     pub(super) fn signal(&self, signal: libc::c_int) {
         let mut child = self.child.lock().unwrap_or_else(|error| error.into_inner());
         match child.try_wait() {

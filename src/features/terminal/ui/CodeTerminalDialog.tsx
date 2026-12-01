@@ -22,7 +22,7 @@ import {
   codeTerminalPollDelay,
 } from "../model/codeTerminal";
 import { loadCodeRunReport } from "../model/codeRunReport";
-import type { RemoteCodeRun } from "../runtime/codeTerminalController";
+import type { CodeTerminalController, RemoteCodeRun } from "../runtime/codeTerminalController";
 import {
   CodeRunCommand,
   CodeRunOutput,
@@ -43,6 +43,9 @@ export function RemoteCodeTerminalPane(
 export function CodeTerminalDialog(props: RemoteCodeRun & { onClose(): void }) {
   return <CodeTerminalPresentation {...props} />;
 }
+
+/** Runs whose result was added, so a remounted terminal view never adds it again. */
+const reportedRuns = new WeakSet<CodeTerminalController>();
 
 function CodeTerminalPresentation({
   controller,
@@ -65,34 +68,36 @@ function CodeTerminalPresentation({
     scope: state.id,
   });
   const [autoReport, setAutoReport] = useState(loadCodeRunReport);
-  const [reported, setReported] = useState(false);
+  const [reported, setReported] = useState(() => reportedRuns.has(controller));
   const [reportError, setReportError] = useState<string>();
   const [reporting, setReporting] = useState(false);
-  const reportSent = useRef(false);
+  const adding = useRef<Promise<boolean>>(undefined);
   const [stopping, setStopping] = useState(false);
   const working =
     !readFailure.visibleError && (state.phase === "starting" || state.phase === "running");
   const exited = state.phase === "exited";
   const report = useStableCallback(() => {
     const finished = controller.snapshot();
-    if (!onReport || reportSent.current || finished.phase !== "exited") return;
-    reportSent.current = true;
+    if (!onReport || reportedRuns.has(controller) || finished.phase !== "exited") return;
+    reportedRuns.add(controller);
     setReporting(true);
     setReportError(undefined);
-    void Promise.resolve()
+    adding.current = Promise.resolve()
       .then(() => onReport(codeRunResult(options, finished)))
       .then((accepted) => {
         if (accepted === false) throw new Error(t("Could not add result to chat. Try again."));
         setReported(true);
+        return true;
       })
-      .catch((error: unknown) => {
-        reportSent.current = false;
-        return reportFailure(error, {
+      .catch(async (error: unknown) => {
+        reportedRuns.delete(controller);
+        await reportFailure(error, {
           toast: { show: ({ message }) => setReportError(message) },
         });
+        return false;
       })
-      .finally(() => setReporting(false))
-      .catch(() => {});
+      .catch(() => false)
+      .finally(() => setReporting(false));
   });
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Poll the owned Host process while its terminal view is mounted.
   useEffect(() => {
@@ -177,9 +182,7 @@ function CodeTerminalPresentation({
       .stop()
       .then(() => {
         const result = controller.snapshot();
-        return (
-          !result.actionError && (!result.error || (options.native && result.phase === "unknown"))
-        );
+        return result.phase === "exited" && !result.actionError && !result.error;
       })
       .finally(() => setStopping(false));
   };
@@ -190,14 +193,15 @@ function CodeTerminalPresentation({
       return;
     }
     void stopCommand()
-      .then((accepted) => {
-        if (accepted) onClose();
+      .then(async (stopped) => {
+        // A result that could not be added stays here for another try.
+        if (stopped && (await adding.current) !== false) onClose();
       })
       .catch(() => {});
   };
   const stop =
     (working || state.phase === "unknown" || readFailure.visibleError) &&
-    (onClose ? !working : !controller.canDismiss()) ? (
+    (onClose || !controller.canDismiss()) ? (
       <Button
         variant="ghost"
         tone="danger"

@@ -5,6 +5,7 @@ const pty = vi.hoisted(() => ({
   spawnPty: vi.fn(async (..._args: unknown[]) => {}),
   readyPtyBridge: vi.fn(async () => {}),
   killPty: vi.fn(async (_id: string) => {}),
+  stopPtyCommand: vi.fn(async (_id: string) => {}),
   resizePty: vi.fn(async () => {}),
   writePty: vi.fn(async () => {}),
   subscribePty: vi.fn((..._args: unknown[]) => () => {}),
@@ -80,6 +81,7 @@ function runtime(
 beforeEach(() => {
   vi.clearAllMocks();
   pty.killPty.mockReset().mockResolvedValue(undefined);
+  pty.stopPtyCommand.mockReset().mockResolvedValue(undefined);
   pty.subscribePty.mockReset().mockReturnValue(() => {});
 });
 
@@ -197,7 +199,7 @@ it("reports failed spawn once without retaining command replay", async () => {
   expect(run.onError).toHaveBeenCalledOnce();
 });
 
-it("never treats a detached running command as completed", async () => {
+it("finishes a closed running command once, only after its stop is confirmed", async () => {
   const run = {
     command: "sleep 10",
     shellKind: "posix" as const,
@@ -209,14 +211,51 @@ it("never treats a detached running command as completed", async () => {
   const { instance } = runtime("one-shot-detached", false);
   instance.start();
   await flush();
-  const exit = pty.subscribePty.mock.calls.at(-1)![2] as (code: number | null) => void;
+  const [, output, exit] = pty.subscribePty.mock.calls.at(-1)! as [
+    string,
+    (data: Uint8Array) => void,
+    (code: number | null) => void,
+  ];
+  output(new TextEncoder().encode("first "));
+  const stop = deferred();
+  pty.stopPtyCommand.mockReturnValueOnce(stop.promise);
   instance.detach();
+  const retired = instance.retire();
+  await flush();
+  output(new TextEncoder().encode("last"));
   exit(0);
   expect(run.onExit).not.toHaveBeenCalled();
-  expect(run.onError).toHaveBeenCalledExactlyOnceWith(
-    "Terminal detached before command completion was confirmed.",
-  );
+  expect(pty.killPty).not.toHaveBeenCalled();
+  stop.resolve();
+  await retired;
   await instance.retire();
+  expect(pty.stopPtyCommand).toHaveBeenCalledExactlyOnceWith("one-shot-detached");
+  expect(run.onOutput.mock.calls.map(([text]) => text).join("")).toBe("first last");
+  expect(run.onExit).toHaveBeenCalledExactlyOnceWith(null);
+  expect(run.onError).not.toHaveBeenCalled();
+  expect(pty.killPty).toHaveBeenCalledOnce();
+});
+
+it("never finishes a closed command whose stop was not confirmed", async () => {
+  const run = {
+    command: "sleep 10",
+    shellKind: "posix" as const,
+    onOutput: vi.fn(),
+    onExit: vi.fn(),
+    onError: vi.fn(),
+  };
+  queueTerminalRun("one-shot-unconfirmed", run);
+  const { instance } = runtime("one-shot-unconfirmed", false);
+  instance.start();
+  await flush();
+  pty.stopPtyCommand.mockRejectedValueOnce(new Error("not confirmed"));
+  instance.detach();
+  await instance.retire();
+  expect(run.onExit).not.toHaveBeenCalled();
+  expect(run.onError).toHaveBeenCalledExactlyOnceWith(
+    "Terminal closed before command completion was confirmed.",
+  );
+  expect(pty.killPty).toHaveBeenCalledOnce();
 });
 
 it("does not consume a one-shot run in a private terminal", async () => {

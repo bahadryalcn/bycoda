@@ -110,6 +110,43 @@ for (const theme of ["light", "dark"])
 
 for (const theme of ["light", "dark"])
   for (const width of [320, 800, 1280])
+    test(`code terminal stop ${theme} ${width}`, async ({ page }) => {
+      const shot = (name: string) =>
+        page.screenshot({
+          path: `temp/verification/code-terminal-1114/${theme}-${width}-stop-${name}.png`,
+        });
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto("/tests/browser/chat/transcript.html?code-terminal");
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        theme === "light",
+      );
+      await page.getByRole("button", { name: "Run in terminal", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Run in terminal" });
+      await page.waitForFunction(
+        () =>
+          (window as unknown as { codeTerminalLaunches: unknown[] }).codeTerminalLaunches.length ===
+          1,
+      );
+      await dialog.getByRole("checkbox", { name: "Add result to chat when finished" }).uncheck();
+      await settled(page);
+      await shot("running");
+      await dialog.getByRole("button", { name: "Stop", exact: true }).click();
+      const add = dialog.getByRole("button", { name: "Add result to chat", exact: true });
+      await expect(add).toBeVisible();
+      await expect(dialog.getByText("Command status unknown", { exact: true })).toBeVisible();
+      await settled(page);
+      await shot("stopped");
+      await add.click();
+      await expect(add).toHaveCount(0);
+      await dialog.getByRole("button", { name: "Close", exact: true }).last().click();
+      await expect(page.getByRole("textbox", { name: "Chat draft" })).toHaveValue(
+        "Keep my existing draft. [quote1] ",
+      );
+    });
+
+for (const theme of ["light", "dark"])
+  for (const width of [320, 800, 1280])
     test(`terminal result states ${theme} ${width}`, async ({ page }) => {
       const shot = (name: string) =>
         page.screenshot({

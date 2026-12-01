@@ -28,6 +28,10 @@ mockIPC(
       launches.push(args);
     }
     if (command === "pty_status") return { foreground: false, command: null };
+    if (command === "pty_stop_command")
+      return emit("pty-data", { id: terminalId, data: btoa("Stopped fixture output\r\n") })
+        .then(() => emit("pty-exit", { id: terminalId, code: 1, outputComplete: true }))
+        .then(() => null);
     return null;
   },
   { shouldMockEvents: true },

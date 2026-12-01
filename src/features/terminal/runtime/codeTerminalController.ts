@@ -11,7 +11,7 @@ import type {
   HostTerminalList,
   HostTerminalRead,
 } from "../../../shared/model/host-contracts/terminals";
-import { killPty } from "../../../platform/tauri/pty";
+import { stopPtyCommand } from "../../../platform/tauri/pty";
 import { listTerminalProfiles, loadTerminalProfile } from "../model/terminalProfiles";
 import { queueTerminalRun, discardTerminalRun } from "../model/terminalLaunchCommand";
 import {
@@ -21,6 +21,10 @@ import {
   type CodeShellKind,
 } from "../model/codeTerminal";
 import { graphemes } from "../../../shared/lib/text/truncate";
+import { errorText } from "../../../shared/lib/errors";
+
+/** How long a confirmed local Stop waits for the last output and the exit event. */
+const STOP_SETTLE_MS = 1_000;
 
 export type CodeTerminalState = {
   id: string;
@@ -94,10 +98,38 @@ export function createCodeTerminal(options: CodeTerminalOptions) {
   let started = false;
   let dispatched = false;
   let reading: Promise<CodeTerminalReadOutcome> | undefined;
+  // Set before any Stop request and never cleared: even a refused or uncertain Stop may have
+  // reached the process, so its exit code may not be the command's own.
+  let stopRequested = false;
   const update = (patch: Partial<CodeTerminalState>) => {
     state = { ...state, ...patch };
     for (const listener of listeners) listener();
   };
+  const hasExited = () => state.phase === "exited";
+  const finishNative = (exitCode: number | null) => {
+    if (hasExited()) return;
+    update({
+      phase: "exited",
+      exitCode: stopRequested ? null : exitCode,
+      error: undefined,
+      actionError: undefined,
+    });
+  };
+  /** Resolves once the process exited, or after `STOP_SETTLE_MS`. */
+  const exitedSoon = () =>
+    new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        listeners.delete(check);
+        resolve();
+      };
+      const check = () => {
+        if (hasExited()) done();
+      };
+      const timer = setTimeout(done, STOP_SETTLE_MS);
+      listeners.add(check);
+      check();
+    });
   /** Appends in order; undefined when the read carries nothing new for the visible state. */
   const outputPatch = (
     data: string,
@@ -178,8 +210,10 @@ export function createCodeTerminal(options: CodeTerminalOptions) {
             shellKind: options.shellKind,
             canStart: options.isCurrent,
             onOutput: append,
-            onExit: (exitCode) => update({ phase: "exited", exitCode }),
-            onError: (error) => update({ phase: "unknown", error }),
+            onExit: finishNative,
+            onError: (error) => {
+              if (state.phase !== "exited") update({ phase: "unknown", error });
+            },
           });
           update({ phase: "running", shell: profile.name, profile: profile.id });
           return;
@@ -226,7 +260,7 @@ export function createCodeTerminal(options: CodeTerminalOptions) {
             result.terminal.state === "exited" && !result.hasMore
               ? {
                   phase: "exited",
-                  exitCode: result.terminal.exitCode,
+                  exitCode: stopRequested ? null : result.terminal.exitCode,
                   error: undefined,
                   actionError: undefined,
                 }
@@ -259,8 +293,10 @@ export function createCodeTerminal(options: CodeTerminalOptions) {
     },
     refresh,
     async stop() {
+      if (hasExited()) return;
       try {
         if (stopHost) {
+          stopRequested = true;
           await stopHost();
           if (state.actionError) update({ actionError: undefined });
           // A poll started before the stop acknowledgement may still report "running".
@@ -269,8 +305,17 @@ export function createCodeTerminal(options: CodeTerminalOptions) {
             if ((await refresh()) !== "progress") break;
           } while (state.phase !== "exited");
         } else if (options.native && state.profile) {
-          await killPty(state.id);
-          update({ phase: "unknown", error: "Stop requested. Command completion is unknown." });
+          stopRequested = true;
+          try {
+            await stopPtyCommand(state.id);
+          } catch (reason) {
+            // The command may have ended while Stop was on its way.
+            await exitedSoon();
+            if (!hasExited()) update({ phase: "unknown", error: errorText(reason) });
+            return;
+          }
+          await exitedSoon();
+          finishNative(null);
         } else
           throw new Error(
             "Terminal identity is unknown. Inspect the original machine before stopping or starting another command.",

@@ -8,6 +8,8 @@ import { SessionErrorNotice } from "./SessionErrorNotice";
 import { appendPreparingHandoff, failHandoff } from "../model/handoff";
 import { sessionIssue } from "../model/sessionIssue";
 import { isNoticeBlock, isActivityBlock } from "../model/transcriptActivity";
+import { extractChatCitations, withChatCitations } from "../model/chatCitation";
+import { terminalResultFixture } from "../model/terminalResult.fixture";
 
 const blocks: Block[] = [
   {
@@ -393,6 +395,26 @@ it("retries the prompt together with the messages sent while it ran", () => {
     intent: "plan",
   });
   expect(retry?.attachments.map((file) => file.id)).toEqual(["image", "notes"]);
+});
+
+it("keeps every message's own terminal result when it retries a turn", () => {
+  const second = { ...terminalResultFixture, id: "second" };
+  const session = {
+    ...chat(),
+    blocks: [
+      { ...blocks[0], text: withChatCitations("Fix [quote1]", [terminalResultFixture]) },
+      {
+        id: "steer",
+        role: "user" as const,
+        text: withChatCitations("Then [quote1]", [second]),
+        continuationOf: "user",
+      },
+      blocks[1],
+    ],
+  };
+  const { text, citations } = extractChatCitations(failedTurnRetry(session)!.text);
+  expect(text).toBe("Fix [quote1]\n\nThen [quote2]");
+  expect(citations.map((citation) => citation.id)).toEqual(["run", "second"]);
 });
 
 it("shows no Retry and no extra sentence when the turn cannot be resent", () => {

@@ -303,6 +303,11 @@ export async function getPtyStatus(
   return invoke<{ foreground: string | null; supported?: boolean }>("pty_status", { id });
 }
 
+/** Stops a one-shot command. Resolves only after its process ended; rejects when unconfirmed. */
+export async function stopPtyCommand(id: string): Promise<void> {
+  await invoke("pty_stop_command", { id });
+}
+
 export async function killPty(id: string): Promise<void> {
   await invoke("pty_kill", { id });
   dataHandlers.delete(id);
