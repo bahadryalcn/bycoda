@@ -164,6 +164,25 @@ export function serializeCitationDraft(
   return withChatCitations(draft.text, draft.citations);
 }
 
+/**
+ * Several stored messages as one. Every message numbers its tokens from `[quote1]`, so each
+ * one's tokens move past the citations before it and still name their own.
+ */
+export function joinCitationMessages(texts: readonly string[]): string {
+  const prose: string[] = [];
+  const all: ComposerCitation[] = [];
+  for (const value of texts) {
+    const { text, citations } = extractChatCitations(value);
+    const offset = all.length;
+    const moved = rewriteTokenMatches(text, findCitationTokens(text, citations.length), (match) =>
+      chatCitationToken(offset + match.index),
+    );
+    if (moved) prose.push(moved);
+    all.push(...citations);
+  }
+  return withChatCitations(prose.join("\n\n"), all);
+}
+
 /** Clipboard type that carries copied quote tokens together with their snapshots. */
 export const CITATION_CLIPBOARD_TYPE = "application/x-bycoda-citations";
 

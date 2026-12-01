@@ -19,8 +19,71 @@ fn one_shot_argv_preserves_code_without_stdin_or_markers() {
     let code = "Write-Output 'Türkçe'\nexit 9";
     assert_eq!(
         command_args(&profile("pwsh"), code, Some("powershell")).unwrap(),
-        vec!["-NoLogo", "-NoProfile", "-Command", code]
+        vec![
+            "-NoLogo".to_owned(),
+            "-NoProfile".to_owned(),
+            "-Command".to_owned(),
+            format!("{code}{POWERSHELL_EXIT}"),
+        ]
     );
+}
+
+#[cfg(windows)]
+#[test]
+fn powershell_reports_the_real_exit_code() {
+    let exit = |command: &str| {
+        let args = command_args(&profile("powershell"), command, Some("powershell")).unwrap();
+        std::process::Command::new("powershell.exe")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for (command, code) in [
+        ("cmd /c exit 0", 0),
+        ("cmd /c exit 7", 7),
+        ("cmd /c exit 7 # note", 7),
+        ("cmd /c exit 7\n# note", 7),
+        ("cmd /c exit 7\nWrite-Output hi", 0),
+        ("Write-Output \"say 'hi'\"\ncmd /c exit 7", 7),
+        ("exit 3", 3),
+        ("Get-Item ./does-not-exist", 1),
+        (
+            "Set-StrictMode -Version Latest; Get-Item ./does-not-exist",
+            1,
+        ),
+        ("if (1) { Write-Output hi", 1),
+        ("1 +", 1),
+    ] {
+        let output = exit(command);
+        assert_eq!(output.status.code(), Some(code), "{command}");
+        let text = [output.stdout, output.stderr].concat();
+        assert!(
+            !String::from_utf8_lossy(&text).contains("bycodaOk"),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_stop_counts_only_once_the_process_ended() {
+    let short = std::time::Duration::from_millis(30);
+    assert!(!ended_within(short, || false));
+    assert!(ended_within(short, || true));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_windows_process_counts_as_ended_only_after_it_exits() {
+    let mut child = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-Command", "Start-Sleep 30"])
+        .spawn()
+        .unwrap();
+    let process = StoppingProcess::open(child.id()).unwrap();
+    let ended_early = process.has_ended();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(!ended_early);
+    assert!(process.has_ended());
 }
 
 #[test]

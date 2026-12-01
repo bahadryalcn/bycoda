@@ -193,6 +193,62 @@ it("opens a native run in the project dock and reports its settled output once",
   }
 });
 
+it.each([
+  ["exited", 1],
+  ["unknown", 0],
+])("adds a closed dock command once, only when it ended (%s)", async (end, reports) => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  localStorage.clear();
+  const listeners = new Set<() => void>();
+  let phase = "running";
+  mocks.create.mockReturnValue({
+    start: async () => {},
+    snapshot: () => ({
+      id: "run-closed",
+      phase,
+      shell: "bash",
+      profile: "bash",
+      output: "so far",
+      truncated: false,
+      exitCode: null,
+    }),
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  });
+  const report = vi.fn();
+  const container = document.createElement("div");
+  const view = createRoot(container);
+  try {
+    await act(async () =>
+      view.render(
+        createElement(CodeExecutionProvider, {
+          scope: { sessionId: "s", projectCwd: "/project", native: true, openTerminal: () => true },
+          cwd: "/project",
+          onReport: report,
+          children: createElement(CodeRunButton, {
+            code: "sleep 10",
+            language: "bash",
+            incomplete: false,
+          }),
+        }),
+      ),
+    );
+    await act(async () => container.querySelector("button")!.click());
+    phase = end;
+    for (const listener of [...listeners]) listener();
+    for (const listener of [...listeners]) listener();
+    expect(report).toHaveBeenCalledTimes(reports);
+    if (reports)
+      expect(extractChatCitations(report.mock.calls[0][0]).citations).toMatchObject([
+        { text: "so far", terminal: { exitCode: null } },
+      ]);
+  } finally {
+    await act(async () => view.unmount());
+  }
+});
+
 it("opens a remote run in the project dock before dispatching it on the Host", async () => {
   const controller = {
     snapshot: () => ({ id: "remote-run", phase: "starting" }),

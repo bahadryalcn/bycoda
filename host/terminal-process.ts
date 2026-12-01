@@ -21,6 +21,14 @@ export function terminalStartupInput(
   return setup ? `${setup}\r\n` : "";
 }
 
+/**
+ * PowerShell's `-Command` turns a failing program's exit code into 1. Added only to the process
+ * argument, never to the shown or saved command, and the same as in `src-tauri/src/pty/command.rs`,
+ * which explains its parts.
+ */
+export const POWERSHELL_EXIT =
+  "\n; $bycodaOk = $?; if ($bycodaOk) { exit 0 }; $bycodaCode = Get-Variable LASTEXITCODE -ValueOnly -ErrorAction Ignore; if ($bycodaCode) { exit $bycodaCode }; exit 1";
+
 /** One child shell owns the command and its actual exit status; output cannot forge completion. */
 export function terminalCommandArgs(
   kind: string,
@@ -34,7 +42,7 @@ export function terminalCommandArgs(
       "-NoProfile",
       "-NonInteractive",
       "-Command",
-      setup ? `${setup};\n${command}` : command,
+      `${setup ? `${setup};\n` : ""}${command}${POWERSHELL_EXIT}`,
     ];
   if (["sh", "bash", "zsh", "git-bash"].includes(kind)) return ["-c", command];
   throw new Error("Command execution is unsupported for this terminal shell");

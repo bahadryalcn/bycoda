@@ -988,6 +988,7 @@ pub fn run() {
             pty::desktop_worktree_removal_lease,
             pty::desktop_worktree_terminal_check,
             pty::command::pty_spawn_command,
+            pty::command::pty_stop_command,
             pty::pty_write,
             pty::pty_resize,
             pty::pty_set_visible,

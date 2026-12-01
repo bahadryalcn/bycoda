@@ -7,6 +7,7 @@ import {
   resizePty,
   setPtyVisible,
   spawnPty,
+  stopPtyCommand,
   subscribePty,
   writePty,
 } from "../../../platform/tauri/pty";
@@ -91,6 +92,9 @@ export function terminalPtyLaunch(input: TerminalPtyLaunchInput): TerminalPtyLau
 
 type Output = string | Uint8Array;
 
+/** How long a confirmed stop waits for the command's last output. */
+const LAST_OUTPUT_MS = 1_000;
+
 export type TerminalPtyRuntimeOptions = {
   id: string;
   privateTerminal: boolean;
@@ -129,7 +133,7 @@ const stoppingPtys = new Map<string, { pending: Promise<void>; retry: () => Prom
  * - `start()` waits out any retiring runtime with the same id, subscribes to
  *   output, passes the reviewed-source guards and spawns exactly once.
  * - `detach()` stops view-driven work (input, output delivery) without
- *   deciding the fate of the process.
+ *   deciding the fate of the process or of a running one-shot command.
  * - `retire()` is the only place a PTY is killed: it waits for the pending
  *   start, then unsubscribes and kills only if this runtime really spawned.
  */
@@ -146,6 +150,10 @@ export function createTerminalPtyRuntime(options: TerminalPtyRuntimeOptions) {
   let retiring: Promise<void> | undefined;
   let run: TerminalRun | undefined;
   const decoder = new TextDecoder();
+  let endSeen = () => {};
+  const ended = new Promise<void>((resolve) => {
+    endSeen = resolve;
+  });
   const failRun = (message: string) => {
     // A retirement fence can fail before subscription takes the queued run.
     const current =
@@ -161,6 +169,7 @@ export function createTerminalPtyRuntime(options: TerminalPtyRuntimeOptions) {
   );
 
   const handleExit = (code: number | null | undefined, outputComplete?: boolean) => {
+    endSeen();
     if (closed) return;
     if (outputComplete === false)
       failRun("Command exited, but complete terminal output could not be confirmed.");
@@ -292,11 +301,11 @@ export function createTerminalPtyRuntime(options: TerminalPtyRuntimeOptions) {
       unsubscribe = subscribePty(
         id,
         (data, consumed) => {
+          if (run) run.onOutput(decoder.decode(data, { stream: true }));
           if (closed) {
             consumed?.();
             return;
           }
-          if (run) run.onOutput(decoder.decode(data, { stream: true }));
           output.append(data, consumed);
         },
         handleExit,
@@ -315,15 +324,40 @@ export function createTerminalPtyRuntime(options: TerminalPtyRuntimeOptions) {
     return spawnNative();
   };
 
+  /** After the view is gone, only a confirmed stop finishes a command, with an unknown code. */
+  const stopRun = async () => {
+    const stopped = run;
+    if (!stopped) return;
+    try {
+      await stopPtyCommand(id);
+    } catch {
+      failRun("Terminal closed before command completion was confirmed.");
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      ended,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, LAST_OUTPUT_MS);
+      }),
+    ]);
+    clearTimeout(timer);
+    run = undefined;
+    const tail = decoder.decode();
+    if (tail) stopped.onOutput(tail);
+    stopped.onExit(null);
+  };
+
   const retire = (): Promise<void> => {
     if (retiring) return retiring;
     closed = true;
-    failRun("Terminal closed before command completion was confirmed.");
+    if (!run || !didStart) failRun("Terminal closed before command completion was confirmed.");
     input.dispose();
     output.dispose();
     const pending = starting ?? Promise.resolve();
     const stopping: Promise<void> = pending
       .catch(() => undefined)
+      .then(stopRun)
       .then(() => {
         unsubscribe();
         unsubscribe = () => {};
@@ -420,10 +454,11 @@ export function createTerminalPtyRuntime(options: TerminalPtyRuntimeOptions) {
         closed ? undefined : hostShell ? hostShell.resize(cols, rows) : resizePty(id, cols, rows),
       );
     },
-    /** Stop view-driven input and output delivery. The process is not touched. */
+    /** Stop view-driven input and output delivery. The process is not touched, and `retire()`
+     * settles a command that already started. */
     detach() {
       closed = true;
-      failRun("Terminal detached before command completion was confirmed.");
+      if (!run || !didStart) failRun("Terminal detached before command completion was confirmed.");
       input.dispose();
       output.dispose();
     },

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { writtenByAgent } from "../model/agentText";
+import { joinCitationMessages } from "../model/citationTokens";
 import { lastUserTurnStartIndex, userBlockRecall } from "../model/editLastTurn";
 import type { InboxComposerCard } from "../../inbox/public/inboxCard";
 import { executionUserIndex } from "../model/executionTurn";
@@ -100,7 +101,7 @@ function evaluateFailedTurn(session: Session):
   }
   return {
     retry: {
-      text: recalls.map((recall) => recall.text).join("\n\n"),
+      text: joinCitationMessages(recalls.map((recall) => recall.text)),
       attachments,
       errorId: error.id,
       intent: user.intent,

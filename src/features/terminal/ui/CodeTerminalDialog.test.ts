@@ -147,13 +147,18 @@ it("holds a known undelivered command failure for grace without replay", async (
 
 it("stops a running command before it closes, with no silently locked close", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const state: CodeTerminalState = {
+  let state: CodeTerminalState = {
     ...exitedController().snapshot(),
     phase: "running",
     exitCode: null,
     output: "",
   } as CodeTerminalState;
-  const stop = vi.fn(async () => {});
+  // The first Stop is not confirmed, so the dialog must stay open.
+  const stop = vi
+    .fn(async () => {
+      state = { ...state, phase: "exited" };
+    })
+    .mockImplementationOnce(async () => {});
   const onClose = vi.fn();
   const container = document.createElement("div");
   document.body.append(container);
@@ -174,7 +179,101 @@ it("stops a running command before it closes, with no silently locked close", as
     expect(stopAndClose).toBeTruthy();
     await act(async () => stopAndClose!.click());
     expect(stop).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => stopAndClose!.click());
+    expect(stop).toHaveBeenCalledTimes(2);
     expect(onClose).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+function runningController() {
+  let state: CodeTerminalState = {
+    ...exitedController().snapshot(),
+    phase: "running",
+    exitCode: null,
+    output: "so far",
+  };
+  const listeners = new Set<() => void>();
+  const controller: CodeTerminalController = {
+    ...exitedController(),
+    snapshot: () => state,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    stop: async () => {
+      state = { ...state, phase: "exited" };
+      for (const listener of listeners) listener();
+    },
+  };
+  return controller;
+}
+
+const button = (label: string) =>
+  [...document.querySelectorAll("button")].find((item) => item.textContent === label);
+
+it("offers a stopped command's output with an unknown exit code", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  localStorage.setItem("bycoda.codeRunReport", "off");
+  const onReport = vi.fn().mockReturnValue(true);
+  const onClose = vi.fn();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const props = { controller: runningController(), options, onClose, onReport };
+  try {
+    await act(async () => root.render(createElement(CodeTerminalDialog, props)));
+    expect(button("Add result to chat")).toBeUndefined();
+    await act(async () => button("Stop")!.click());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onReport).not.toHaveBeenCalled();
+    await act(async () => button("Add result to chat")!.click());
+    expect(onReport).toHaveBeenCalledOnce();
+    expect(onReport.mock.calls[0][0]).toMatchObject({ output: "so far", exitCode: null });
+    // A remounted view, now with automatic adding on, must not add the same run again.
+    localStorage.clear();
+    await act(async () => root.render(null));
+    await act(async () => root.render(createElement(CodeTerminalDialog, props)));
+    expect(onReport).toHaveBeenCalledOnce();
+    expect(button("Add result to chat")).toBeUndefined();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each([
+  [true, 1],
+  [false, 0],
+])("closes after Stop only when the automatic add did not fail (%s)", async (added, closes) => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const onReport = vi.fn().mockReturnValue(added);
+  const onClose = vi.fn();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        createElement(CodeTerminalDialog, {
+          controller: runningController(),
+          options,
+          onClose,
+          onReport,
+        }),
+      ),
+    );
+    await act(async () => button("Stop and close")!.click());
+    expect(onReport).toHaveBeenCalledOnce();
+    expect(onClose).toHaveBeenCalledTimes(closes);
+    if (!added) expect(button("Add result to chat")).toBeTruthy();
   } finally {
     await act(async () => root.unmount());
     container.remove();

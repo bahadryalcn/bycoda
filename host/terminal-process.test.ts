@@ -1,10 +1,12 @@
 import { EventEmitter } from "node:events";
+import { readFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({ child: undefined as unknown }));
 vi.mock("node:child_process", () => ({ spawn: () => fixture.child }));
 import {
+  POWERSHELL_EXIT,
   startTerminalProcess,
   terminalStartupInput,
   terminalCommandArgs,
@@ -18,8 +20,19 @@ describe("one-shot terminal arguments", () => {
       "-NoProfile",
       "-NonInteractive",
       "-Command",
-      command,
+      command + POWERSHELL_EXIT,
     ]);
+    expect(terminalCommandArgs(kind, command, "win32").at(-1)).toMatch(/^\[Console\]/);
+    expect(terminalCommandArgs(kind, command, "win32").at(-1)).toContain(
+      `;\n${command}${POWERSHELL_EXIT}`,
+    );
+  });
+  it("ends PowerShell commands exactly like the desktop terminal", () => {
+    const desktop = readFileSync(
+      new URL("../src-tauri/src/pty/command.rs", import.meta.url),
+      "utf8",
+    );
+    expect(desktop).toContain(`POWERSHELL_EXIT: &str = ${JSON.stringify(POWERSHELL_EXIT)};`);
   });
   it.each(["sh", "bash", "zsh"])("passes POSIX source unchanged for %s", (kind) => {
     const command = "printf '%s' \"hello\"\nexit 7";

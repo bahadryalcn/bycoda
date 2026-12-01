@@ -25,6 +25,15 @@ and shows the command before the process produces output. Remote runs stream
 output from the conversation's machine and show **Stop** and the exit code in
 the dock. Conversations outside the open project use the terminal dialog.
 If completion cannot be confirmed, the status remains unknown.
+The exit code is the program's own, also in PowerShell. If a PowerShell cmdlet fails
+after an earlier program failed, the block shows that program's code.
+
+After a confirmed **Stop**, the output so far can be added to the chat. Its exit code
+is **Unknown**, because a stopped command has no reliable one. Closing a running
+command's dock terminal does the same when automatic adding is on. If bycoda cannot
+confirm that the command stopped, it does not count as finished; a dialog then stays
+open so you can try again.
+
 Play is hidden in a conversation without a project on a connected computer, because
 commands cannot run there yet.
 The output feed keeps its last lines during a brief connection interruption and

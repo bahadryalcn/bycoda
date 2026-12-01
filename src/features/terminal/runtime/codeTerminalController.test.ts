@@ -7,14 +7,14 @@ const mocks = vi.hoisted(() => ({
   profiles: vi.fn(),
   queue: vi.fn(),
   discard: vi.fn(),
-  kill: vi.fn(),
+  stop: vi.fn(async (_id: string) => {}),
 }));
 vi.mock("../../connections/public/hostFeatureClient", () => ({ featureHost: mocks.host }));
 vi.mock("../../connections/public/connections", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../connections/public/connections")>()),
   remoteRequest: mocks.request,
 }));
-vi.mock("../../../platform/tauri/pty", () => ({ killPty: mocks.kill }));
+vi.mock("../../../platform/tauri/pty", () => ({ stopPtyCommand: mocks.stop }));
 vi.mock("../model/terminalProfiles", () => ({
   listTerminalProfiles: mocks.profiles,
   loadTerminalProfile: () => "bash",
@@ -143,8 +143,103 @@ it("stops the original Host process and drains the retained output before dismis
     "terminals.interrupt",
     "terminals.read",
   ]);
-  expect(controller.snapshot()).toMatchObject({ phase: "exited", output: "final", exitCode: 130 });
+  // The Host's code for a stopped process is not the command's own.
+  expect(controller.snapshot()).toMatchObject({ phase: "exited", output: "final", exitCode: null });
   expect(controller.canDismiss()).toBe(true);
+});
+
+it("keeps a refused Host stop running and never trusts a later exit code", async () => {
+  const running = {
+    output: "",
+    cursor: 0,
+    truncated: false,
+    hasMore: false,
+    terminal: { state: "running", exitCode: null },
+  };
+  mocks.request
+    .mockResolvedValueOnce({ writable: true, profiles: [] })
+    .mockResolvedValueOnce({ id: "terminal", shell: "zsh" })
+    .mockResolvedValueOnce(running)
+    .mockRejectedValueOnce(new Error("Terminal stop was not confirmed"))
+    .mockResolvedValueOnce({ ...running, terminal: { state: "exited", exitCode: 1 } });
+  const controller = createCodeTerminal(options);
+  await controller.start();
+  await controller.stop();
+  expect(controller.snapshot().phase).toBe("running");
+  expect(controller.snapshot().error).toContain("Terminal stop was not confirmed");
+  await controller.refresh();
+  expect(controller.snapshot()).toMatchObject({ phase: "exited", exitCode: null });
+});
+
+async function nativeRun() {
+  mocks.profiles.mockResolvedValue({
+    profiles: [{ id: "pwsh", name: "PowerShell", kind: "pwsh" }],
+  });
+  const controller = createCodeTerminal({ ...options, native: true });
+  await controller.start();
+  return { controller, run: mocks.queue.mock.calls[0][1] };
+}
+
+it("finishes a stopped local command once, with its last output and an unknown code", async () => {
+  const { controller, run } = await nativeRun();
+  run.onOutput("first ");
+  mocks.stop.mockImplementationOnce(async () => {
+    run.onOutput("last");
+    run.onExit(1);
+  });
+  await controller.stop();
+  const finished = controller.snapshot();
+  expect(finished).toMatchObject({ phase: "exited", exitCode: null, output: "first last" });
+  run.onError("late");
+  run.onExit(0);
+  await controller.stop();
+  expect(controller.snapshot()).toBe(finished);
+  expect(mocks.stop).toHaveBeenCalledExactlyOnceWith(finished.id);
+});
+
+it.each(["without an exit event", "when the last output was not confirmed"])(
+  "finishes a confirmed local stop %s",
+  async (kind) => {
+    vi.useFakeTimers();
+    try {
+      const { controller, run } = await nativeRun();
+      run.onOutput("so far");
+      if (kind.startsWith("when"))
+        mocks.stop.mockImplementationOnce(async () => run.onError("Output not confirmed"));
+      const stopped = controller.stop();
+      await vi.advanceTimersByTimeAsync(1_000);
+      await stopped;
+      expect(controller.snapshot()).toMatchObject({
+        phase: "exited",
+        exitCode: null,
+        output: "so far",
+        error: undefined,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it("never finishes a local command whose stop failed, and can stop it again", async () => {
+  vi.useFakeTimers();
+  try {
+    const { controller } = await nativeRun();
+    mocks.stop.mockRejectedValueOnce(new Error("Stopping the command was not confirmed."));
+    const failed = controller.stop();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await failed;
+    expect(controller.snapshot()).toMatchObject({
+      phase: "unknown",
+      error: "Stopping the command was not confirmed.",
+    });
+    const stopped = controller.stop();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await stopped;
+    expect(controller.snapshot()).toMatchObject({ phase: "exited", error: undefined });
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("never falls back to native or repeats an unknown Host creation", async () => {
