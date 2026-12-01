@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 import { HostStore } from "../store";
 import {
   providerDefaultAccounts,
+  providerImplicitAccounts,
   parseProviderAccountStyles,
   saveProviderAccountStyles,
   readProviderAccountStyles,
@@ -75,4 +76,13 @@ it("carries default account identity through safe metadata", () => {
     ModelsListResultSchema.parse({ models: {}, errors: {}, accounts: catalog }).accounts?.codex?.[0]
       ?.isDefault,
   ).toBe(true);
+});
+
+it("names the account a helper without one means, and none when that is unclear", () => {
+  const styles = (claude: Record<string, { isDefault: boolean }>) =>
+    providerImplicitAccounts({ claude }).claude;
+  expect(providerImplicitAccounts({})).toMatchObject({ claude: "default", codex: "default" });
+  expect(styles({ default: { isDefault: false }, work: { isDefault: true } })).toBe("default");
+  expect(styles({ work: { isDefault: true } })).toBe("work");
+  expect(styles({ work: { isDefault: true }, home: { isDefault: false } })).toBeUndefined();
 });

@@ -18,6 +18,7 @@ import {
 function fieldLabels(): Record<Exclude<DraftChangeItem["field"], "extra" | "delegation">, string> {
   return {
     defaultProvider: t("Default provider"),
+    defaultAccount: t("Default account"),
     model: t("Model"),
     effort: t("Effort"),
     runtimeMode: t("Permissions"),
@@ -53,9 +54,15 @@ function scopeLabel(item: DraftChangeItem): string | undefined {
 }
 
 function detail(item: DraftChangeItem): string | undefined {
+  if (item.value === null) return t("Reset to inherited");
   if (item.field === "defaultProvider")
     return typeof item.value === "string" ? HARNESS_TITLE[item.value as HarnessId] : undefined;
-  if (item.value === null) return t("Reset to inherited");
+  if (
+    (item.field === "defaultAccount" || item.field === "account") &&
+    item.harness &&
+    supportsProviderAccounts(item.harness)
+  )
+    return providerAccounts(item.harness).find((account) => account.id === item.value)?.label;
   if (typeof item.value === "boolean") return item.value ? t("On") : t("Off");
   // Long encoded values (subagent lists) say nothing useful in one line.
   return typeof item.value === "string" && item.value.length <= 40 ? item.value : undefined;

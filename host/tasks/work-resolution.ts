@@ -9,6 +9,10 @@ import type {
 } from "../../src/shared/model/host-contracts/work-executor";
 import { applyHelpers, resolveHelpers, withoutHelperSettings } from "../model-routing/helpers";
 import { hostModelRoutingService } from "../model-routing/runtime";
+import {
+  providerImplicitAccounts,
+  readProviderAccountStyles,
+} from "../providers/provider-account-styles";
 import type { HostStore } from "../store";
 import { modelTarget } from "./model-routing";
 
@@ -71,6 +75,7 @@ export async function crewResolution(
     delegation,
     target: { harness: "" },
     helpers: task.helpers,
+    implicitAccounts: providerImplicitAccounts(await readProviderAccountStyles(store)),
   });
   return {
     executor: chosen.executor,

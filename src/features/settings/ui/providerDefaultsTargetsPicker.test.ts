@@ -13,7 +13,7 @@ const locks = vi.hoisted(() => ({
 }));
 vi.mock("../../group-lock/public/useGroupLock", () => ({ useLockSnapshot: () => locks.current }));
 import { visibleDefaultsTargetsLabel } from "../model/providerDefaultsDraft";
-import { defaultsTargetOptions, ProviderDefaultsScopeRow } from "./providerDefaultsTargetsPicker";
+import { defaultsTargetOptions, ProviderDefaultsScope } from "./providerDefaultsTargetsPicker";
 
 const host = document.createElement("div");
 document.body.append(host);
@@ -46,7 +46,7 @@ const option = (text: string) =>
 async function render(targets: DefaultsTarget[], onTargetsChange = vi.fn()) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   await act(async () =>
-    root.render(createElement(ProviderDefaultsScopeRow, { targets, recents, onTargetsChange })),
+    root.render(createElement(ProviderDefaultsScope, { targets, recents, onTargetsChange })),
   );
   return onTargetsChange;
 }

@@ -2,12 +2,11 @@ import "./ProviderDefaults.css";
 import { HarnessIcon } from "../../sessions/public/HarnessIcon";
 import { t, useLocale } from "../../../shared/i18n";
 import { HARNESS_TITLE, type HarnessId } from "../../../shared/model/harnessIdentity";
-import { defaultSessionChoice, loadHiddenPickerProviders } from "../../sessions/public/models";
+import { loadHiddenPickerProviders } from "../../sessions/public/models";
 import {
   inheritedProjectProviderKey,
   loadOwnProjectProviderSettings,
   loadProjectProviderSettings,
-  type ProjectProviderSettings,
   type ProviderSessionDefaults,
 } from "../../sessions/public/projectProviders";
 import {
@@ -29,15 +28,19 @@ import {
   type DefaultsTarget,
   type ProviderDefaultsChange,
 } from "../model/providerDefaultsDraft";
+import {
+  effectiveDefaultProvider,
+  ownTargetAccount,
+  withDefaultProvider,
+} from "../model/defaultChoice";
 import { globalModelFor, storedProjectModel } from "../model/providerDefaultsSave";
 import * as defaultsScope from "./providerDefaultsScope";
 import { ProviderDefaultsForm } from "./ProviderDefaultsForm";
-import { Button } from "../../../shared/ui/Button";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { StatusDot } from "../../../shared/ui/StatusDot";
 import { Text } from "../../../shared/ui/Text";
-import { Check } from "../../../shared/ui/icons";
-import { Group, Row, Select } from "../../../shared/ui/settings";
+import { Button } from "../../../shared/ui/Button";
+import { Row, Select } from "../../../shared/ui/settings";
 import type { ModelRoutingDelegation } from "../../../shared/model/host-contracts/model-routing";
 import { useState } from "react";
 import {
@@ -51,19 +54,6 @@ import {
 const MAX_SEGMENTED_PROVIDERS = 4;
 
 const isKey = (key: string | undefined): key is string => !!key;
-
-/** The account a target itself stores for a provider; a pinned default on it wins. */
-function ownAccount(settings: ProjectProviderSettings, harness: HarnessId): string | undefined {
-  return (
-    (settings.defaultHarness === harness ? settings.defaultAccount : undefined) ??
-    settings.accounts?.[harness]
-  );
-}
-
-/** The provider new conversations start with for a target, before pending changes. */
-export function storedDefaultProvider(target: DefaultsTarget): HarnessId {
-  return defaultSessionChoice(targetStoreKey(target)).harness;
-}
 
 /**
  * Models > Chat defaults / Subagents for the selected provider. Shows the target's stored values with the
@@ -118,7 +108,7 @@ export function ProviderDefaultsPanel({
 
   // Project and group targets save which account the provider starts on; the rows below then
   // inherit through that account. Global keeps its scope switch instead.
-  const storedAccount = project ? ownAccount(own, harness) : undefined;
+  const storedAccount = project ? ownTargetAccount(own, harness) : undefined;
   const projectAccount =
     target.kind === "global"
       ? undefined
@@ -172,7 +162,7 @@ export function ProviderDefaultsPanel({
     ? agreedValue(shared.map((key) => storedProjectModel(key, harness)))
     : storedModel;
   const recordAccount = several
-    ? agreedValue(owns.map((layer) => ownAccount(layer, harness) ?? null))
+    ? agreedValue(owns.map((layer) => ownTargetAccount(layer, harness) ?? null))
     : (storedAccount ?? null);
   const recordHidden = several
     ? agreedValue(owns.map((layer) => (layer.hidden ?? []).includes(harness)))
@@ -209,7 +199,6 @@ export function ProviderDefaultsPanel({
                     ? t("Every provider uses these helpers unless it has its own.")
                     : t("Only {p0} uses these values.", { p0: HARNESS_TITLE[harness] })
                 }
-                descriptionVisible
               >
                 <SegmentedControl
                   label={t("Applies to")}
@@ -267,8 +256,9 @@ export function ProviderDefaultsPanel({
         })()
       : undefined;
 
-  const storedDefault = storedDefaultProvider(target);
-  const defaultProvider = draft.defaultProvider ?? storedDefault;
+  const isDefault = effectiveDefaultProvider(target, draft) === harness;
+  // The card above edits the default provider's account, model and effort; say them once.
+  const choiceAbove = isDefault && !accountId && section !== "delegation";
 
   return (
     <>
@@ -285,79 +275,72 @@ export function ProviderDefaultsPanel({
         section={section}
         providerControl={
           providerControl ? (
-            <Group id="default-provider" layout="full" title={null}>
-              <Row
-                label={t("Provider")}
-                info={
-                  section === "delegation"
-                    ? t(
-                        "Global settings apply to chats and unattended work. Project, group and workspace settings apply to chats only.",
-                      )
-                    : undefined
-                }
-              >
-                {providerControl.options.length > MAX_SEGMENTED_PROVIDERS ? (
-                  <Select
-                    hideLabel
-                    label={t("Provider defaults")}
-                    value={harness}
-                    options={providerControl.options.map((option) => ({
-                      value: option.value,
-                      label: option.label,
-                      icon: (
-                        <span className="provider-icon-marked">
-                          <HarnessIcon harness={option.value as HarnessId} className="icon-sm" />
-                          {option.edited ? <StatusDot tone="accent" label={t("Unsaved")} /> : null}
-                        </span>
-                      ),
-                    }))}
-                    onChange={(value) => providerControl.onChange(value as HarnessId)}
-                  />
-                ) : (
-                  <SegmentedControl
-                    label={t("Provider defaults")}
-                    value={harness}
-                    options={providerControl.options.map((option) => ({
-                      value: option.value,
-                      label: option.label,
-                      icon: <HarnessIcon harness={option.value as HarnessId} className="icon-sm" />,
-                      accessory: option.edited ? (
-                        <StatusDot tone="accent" label={t("Unsaved")} />
-                      ) : undefined,
-                    }))}
-                    onValueChange={(value) => providerControl.onChange(value as HarnessId)}
-                  />
-                )}
-                {section !== "delegation" ? (
-                  defaultProvider === harness ? (
-                    <Text
-                      size="caption"
-                      tone="muted"
-                      className="inline-flex items-center gap-1 whitespace-nowrap"
-                    >
-                      <Check className="icon-sm" />
-                      {t("Default")}
-                    </Text>
-                  ) : (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        const { defaultProvider: _drop, ...rest } = draft;
-                        onDraftChange(
-                          harness === storedDefault ? rest : { ...rest, defaultProvider: harness },
-                        );
-                      }}
-                    >
-                      {t("Make default")}
-                    </Button>
-                  )
-                ) : null}
-              </Row>
-            </Group>
+            <Row
+              label={t("Provider")}
+              controlWidth="wide"
+              info={
+                section === "delegation"
+                  ? t(
+                      "Global settings apply to chats and unattended work. Project, group and workspace settings apply to chats only.",
+                    )
+                  : undefined
+              }
+            >
+              {providerControl.options.length > MAX_SEGMENTED_PROVIDERS ? (
+                <Select
+                  hideLabel
+                  label={t("Provider defaults")}
+                  value={harness}
+                  options={providerControl.options.map((option) => ({
+                    value: option.value,
+                    label: option.label,
+                    icon: (
+                      <span className="provider-icon-marked">
+                        <HarnessIcon harness={option.value as HarnessId} className="icon-sm" />
+                        {option.edited ? <StatusDot tone="accent" label={t("Unsaved")} /> : null}
+                      </span>
+                    ),
+                  }))}
+                  onChange={(value) => providerControl.onChange(value as HarnessId)}
+                />
+              ) : (
+                <SegmentedControl
+                  label={t("Provider defaults")}
+                  value={harness}
+                  options={providerControl.options.map((option) => ({
+                    value: option.value,
+                    label: option.label,
+                    icon: <HarnessIcon harness={option.value as HarnessId} className="icon-sm" />,
+                    accessory: option.edited ? (
+                      <StatusDot tone="accent" label={t("Unsaved")} />
+                    ) : undefined,
+                  }))}
+                  onValueChange={(value) => providerControl.onChange(value as HarnessId)}
+                />
+              )}
+              {target.kind === "global" ? (
+                <defaultsScope.AccountDefaultsScope
+                  harness={harness}
+                  value={accountScope[harness] ?? ""}
+                  onChange={(id) => onAccountScopeChange(harness, id)}
+                />
+              ) : null}
+              {section !== "delegation" && !isDefault ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() =>
+                    onDraftChange(withDefaultProvider(draft, targets ?? [target], harness))
+                  }
+                >
+                  {t("Make default")}
+                </Button>
+              ) : null}
+            </Row>
           ) : null
         }
         helpers={helpers}
+        choiceAbove={choiceAbove}
         selectedModel={selectedModel}
         inheritedDefaults={inherited}
         scopeDefaults={overlaySessionDefaults(base, change)}
@@ -381,13 +364,7 @@ export function ProviderDefaultsPanel({
         accountId={accountId}
         projectAccountId={knownProjectAccount}
         scopeControl={
-          target.kind === "global" ? (
-            <defaultsScope.AccountDefaultsScope
-              harness={harness}
-              value={accountScope[harness] ?? ""}
-              onChange={(id) => onAccountScopeChange(harness, id)}
-            />
-          ) : section !== "delegation" ? (
+          target.kind !== "global" && section !== "delegation" && !choiceAbove ? (
             <defaultsScope.ProjectAccountChoice
               harness={harness}
               value={projectAccount ?? ""}

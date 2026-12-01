@@ -5,6 +5,7 @@ import { machineProjects } from "../../automations/model/machineSnapshot";
 import { pathKey } from "../../../shared/lib/paths";
 import { t } from "../../../shared/i18n";
 import { remoteRequest } from "../model/connections";
+import { hostImplicitAccount } from "../../../shared/model/helperSettings";
 import { parseRemotePath } from "../model/remoteProjects";
 import type {
   HostDescriptor,
@@ -35,6 +36,8 @@ export function hostModelSource(
     // Missing account metadata on older Hosts must not select desktop credentials.
     accounts: catalog?.accounts ?? {},
     accountsKnown: (harness) => !!catalog?.accounts?.[harness as "claude" | "codex" | "grok"],
+    implicitAccount: (harness) =>
+      hostImplicitAccount(catalog?.accounts?.[harness as "claude" | "codex" | "grok"]),
     modelsFor,
     resolve: (harness, model = "") => {
       const controls = remoteModelControls(

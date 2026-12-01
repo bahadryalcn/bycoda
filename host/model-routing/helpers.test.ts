@@ -183,3 +183,17 @@ describe("resolveHelpers", () => {
     expect(resolveHelpers({ delegation, target: claude }).settings.imageModels).toBe("[]");
   });
 });
+
+it("matches a task's exact account with a Settings entry that means the same account", () => {
+  const pick = { ...otherRef, providerAccountId: "home" };
+  const run = (implicitAccounts: Record<string, string>) =>
+    resolveHelpers({
+      delegation: layers({ global: { crossSubagents: JSON.stringify([otherRef]) } }),
+      target: claude,
+      helpers: { mode: "use", models: [pick] },
+      implicitAccounts,
+    }).resolved;
+  expect(run({ claude: "home" })).toMatchObject({ subagents: [pick] });
+  expect(run({ claude: "default" }).subagents).toBe("off");
+  expect(run({}).subagents).toBe("off");
+});

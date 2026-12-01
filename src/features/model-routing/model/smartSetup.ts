@@ -17,6 +17,7 @@ import {
   EFFORT_LEVELS,
   encodeSubagents,
 } from "../../../shared/model/host-contracts/delegation";
+import { implicitHelperAccountId } from "../../../shared/model/helperSettings";
 import { modelRoutingPoolCycle } from "../../../shared/model/modelRoutingPools";
 import { REMOTE_PROVIDERS } from "../../connections/public/protocol";
 import {
@@ -40,6 +41,8 @@ export type SetupAccount = {
   id?: string;
   label: string;
   kind?: ModelRoutingScope;
+  /** The provider's marked default account. */
+  isDefault?: boolean;
 };
 export type SetupCandidate = {
   target: ModelRoutingTarget;
@@ -161,6 +164,7 @@ export function setupCandidates(source: ModelSource, catalog?: SetupCatalog): Se
                   id: account.id,
                   label: account.label,
                   ...(kind ? { kind } : {}),
+                  ...(account.isDefault ? { isDefault: true } : {}),
                 },
               }
             : {}),
@@ -643,6 +647,20 @@ export function withoutSetupAcceleration(settings: Record<string, string>): Reco
     : settings;
 }
 
+/** The provider's one clear account: the marked default, else the original or only account. */
+function setupDefaultAccount(candidates: SetupCandidate[], harness: string): string | undefined {
+  const accounts = new Map(
+    candidates.flatMap(({ target, account }) =>
+      target.harness === harness && target.providerAccountId
+        ? [[target.providerAccountId, account?.isDefault === true] as const]
+        : [],
+    ),
+  );
+  const marked = [...accounts].filter(([, isDefault]) => isDefault);
+  if (marked.length) return marked.length === 1 ? marked[0]![0] : undefined;
+  return implicitHelperAccountId([...accounts.keys()].map((id) => ({ id })));
+}
+
 /**
  * Subagents and advisor for every run: the strongest model advises; each provider's best
  * standard and light model are the subagents, on its default account; subagents are capped at
@@ -653,10 +671,21 @@ export function planDelegation(
   current: ModelRoutingDelegation,
   candidates: SetupCandidate[],
 ): ModelRoutingDelegation {
-  const order = baselineOrder(candidates).map((index) => candidates[index]!);
-  const ref = (candidate: SetupCandidate) => ({
-    harness: candidate.target.harness,
-    model: candidate.target.model,
+  // Only the account the plan is for; a provider without a clear one keeps its helpers out.
+  const defaults = new Map<string, string | undefined>();
+  for (const { target } of candidates)
+    if (!defaults.has(target.harness))
+      defaults.set(target.harness, setupDefaultAccount(candidates, target.harness));
+  const order = baselineOrder(candidates)
+    .map((index) => candidates[index]!)
+    .filter(
+      ({ target }) =>
+        !target.providerAccountId || target.providerAccountId === defaults.get(target.harness),
+    );
+  const ref = ({ target }: SetupCandidate) => ({
+    harness: target.harness,
+    model: target.model,
+    ...(target.providerAccountId ? { providerAccountId: target.providerAccountId } : {}),
   });
   const advisor = order
     .filter((candidate) => candidate.profile.intelligence >= 4)

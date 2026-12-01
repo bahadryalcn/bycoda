@@ -104,8 +104,11 @@ export function ProviderDefaultsForm({
   section,
   providerControl,
   helpers,
+  choiceAbove = false,
 }: {
   section?: "chat" | "delegation";
+  /** Account, model and effort are edited in the default choice above, so they have no rows. */
+  choiceAbove?: boolean;
   providerControl?: ReactNode;
   /**
    * Global target: the helper rows (advisor, image models, subagents, their effort ceiling) edit
@@ -245,7 +248,7 @@ export function ProviderDefaultsForm({
     <Group
       id={section === "delegation" ? "models-delegation" : "agent-clis"}
       layout="full"
-      title={section === "delegation" ? null : t("New conversation defaults")}
+      title={section === "delegation" ? null : t("Provider settings")}
     >
       {providerControl}
       {scopeControl}
@@ -261,7 +264,7 @@ export function ProviderDefaultsForm({
               />
             </Row>
           ) : null}
-          {current ? (
+          {choiceAbove ? null : current ? (
             <Row
               controlWidth="wide"
               label={t("Model")}
@@ -299,7 +302,7 @@ export function ProviderDefaultsForm({
               </Text>
             </Row>
           )}
-          {effort ? (
+          {effort && !choiceAbove ? (
             <Row
               controlWidth="wide"
               label={t("Effort")}

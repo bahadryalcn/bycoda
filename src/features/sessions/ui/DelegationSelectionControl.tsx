@@ -14,9 +14,10 @@ import {
 } from "../../../shared/model/host-contracts/image-models";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { catalogText } from "../model/catalogText";
-import { isImageModelsSetting } from "../model/crossDelegation";
+import { advisorPick, isImageModelsSetting } from "../model/crossDelegation";
 import type { ModelSetting } from "../model/models";
 import { DelegationChecklist, DelegationModelList } from "./DelegationModelList";
+import { HelperAccountFix } from "./HelperAccountFix";
 
 type Mode = "auto" | "custom" | "off";
 
@@ -46,7 +47,8 @@ function wireValue(setting: ModelSetting, next: "auto" | "off" | string[]): stri
   return (
     encodeSubagents(
       next.flatMap((value) => {
-        const ref = decodeAdvisor(value);
+        // Every saved list names the exact account of each model it can.
+        const ref = decodeAdvisor(advisorPick(setting, value));
         return ref ? [ref] : [];
       }),
     ) ?? "[]"
@@ -88,7 +90,9 @@ export function DelegationSelectionControl({
     onChange(wireValue(setting, next));
   };
   return (
-    <div className="flex w-full min-w-0 flex-col items-end gap-1">
+    <div
+      className={`flex ${mode === "custom" ? "w-160 max-w-full" : "w-full"} min-w-0 flex-col items-end gap-1`}
+    >
       <SegmentedControl
         label={name}
         value={mode}
@@ -116,15 +120,24 @@ export function DelegationSelectionControl({
             onChange={commit}
           />
         ) : (
-          <DelegationModelList
-            setting={setting}
-            label={name}
-            selected={picked}
-            limit={DELEGATION_LIMITS.subagentModels}
-            disabled={disabled}
-            disabledReason={disabledReason}
-            onChange={commit}
-          />
+          <>
+            <HelperAccountFix
+              setting={setting}
+              value={value}
+              disabled={disabled}
+              disabledReason={disabledReason}
+              onChange={onChange}
+            />
+            <DelegationModelList
+              setting={setting}
+              label={name}
+              selected={picked}
+              limit={DELEGATION_LIMITS.subagentModels}
+              disabled={disabled}
+              disabledReason={disabledReason}
+              onChange={commit}
+            />
+          </>
         )
       ) : null}
     </div>

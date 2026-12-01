@@ -46,6 +46,29 @@ export function clearDefaultAccountId(
   return marked.length < 2 ? (marked[0]?.id ?? "default") : undefined;
 }
 
+/**
+ * The one account a saved helper without an account can mean: the original profile `default`
+ * while the owner lists it, else the only account. Undefined means the owner must choose.
+ */
+export function implicitHelperAccountId(accounts: readonly { id: string }[]): string | undefined {
+  return accounts.some((account) => account.id === "default")
+    ? "default"
+    : accounts.length === 1
+      ? accounts[0]!.id
+      : undefined;
+}
+
+/**
+ * `implicitHelperAccountId` over a Host's catalog, which also lists profiles the owner does not
+ * keep. Once the Host knows the owner's accounts, exactly those carry `isDefault`.
+ */
+export function hostImplicitAccount(
+  accounts: readonly { id: string; isDefault?: boolean }[] = [],
+): string | undefined {
+  const kept = accounts.filter((account) => account.isDefault !== undefined);
+  return implicitHelperAccountId(kept.length ? kept : accounts);
+}
+
 /** `settings` without the helper settings that are not in `decided`. */
 export function onlyDecidedHelpers(
   settings: Settings,

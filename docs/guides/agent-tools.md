@@ -570,10 +570,12 @@ when you pick a **Chat's account** row, also after you move the conversation to 
 account. The Advisor menu then lists your other Claude accounts. An advisor you choose on one
 of them is a Host advisor on exactly that account, or is refused when the account is missing.
 An advisor saved before this choice existed stays on the conversation's account. A
-**Chat's account** pick never saves an account. When it is a default in **All providers**,
-conversations with other providers run that model on the Host's original sign-in, the
-account with the ID `default`, even if you marked another account as the default. To use
-another account there, choose a row that names it. In conversations with other providers,
+**Chat's account** pick never saves an account. A subagent or advisor saved without an account
+runs on the original sign-in, the account with the ID `default`, while it is one of your
+accounts, or on your only account. Otherwise it does not run. The helper lists in Settings, the
+composer, tasks and crews then show one **Choose an account** row per provider: one click puts
+all its entries on that account, and the remove button removes them together. Entries whose
+account was removed appear there too. In conversations with other providers,
 the Advisor switch starts with the provider's default account and shows it. If that account
 is missing, signed out or unclear, the switch stays off until you choose a model beside it.
 

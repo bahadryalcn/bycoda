@@ -19,6 +19,11 @@ export type ModelSource = {
    * saved account is then kept as-is instead of judged missing. Absent means known.
    */
   accountsKnown?(harness: HarnessId): boolean;
+  /**
+   * The account a saved helper without one means on the computer that runs it. Only Host sources
+   * set it: a Host also lists profiles the owner does not keep.
+   */
+  implicitAccount?(harness: HarnessId): string | undefined;
   /** Present only for non-local sources; local sources use global stores. */
   id?: string;
   modelsFor(harness: HarnessId): AgentModel[];

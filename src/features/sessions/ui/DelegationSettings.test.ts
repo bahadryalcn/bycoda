@@ -417,3 +417,49 @@ it("advisor: a switch that starts on the first model and turns off with an empty
   act(() => toggle().click());
   expect(onChange).toHaveBeenLastCalledWith("");
 });
+
+it("fixes every entry without a clear account with one click, and removes them together", () => {
+  const saved = [
+    { harness: "claude", model: "claude:sonnet" },
+    { harness: "claude", model: "claude:haiku", providerAccountId: "removed" },
+  ] as DelegateModelRef[];
+  const accounts = [
+    { id: "work", label: "Work" },
+    { id: "home", label: "Home" },
+  ];
+  const value = encodeSubagents(saved)!;
+  const setting = crossDelegationSettings({
+    current: { id: "cursor:c", harness: "cursor", name: "C" },
+    harnesses: ["claude"],
+    accountChoices: true,
+    source: {
+      modelsFor: () =>
+        saved.map(({ model }) => ({ id: model, harness: "claude" as const, name: model })),
+      accounts: { claude: accounts },
+    },
+    values: { [CROSS_SUBAGENTS_KEY]: value },
+    unavailable: (name) => `Unavailable: ${name}`,
+  })[0]!;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const mounted = createRoot(host);
+  const onChange = vi.fn();
+  act(() =>
+    mounted.render(createElement(DelegationSelectionControl, { setting, value, onChange })),
+  );
+  expect(host.textContent).not.toContain("Unavailable");
+  expect(host.querySelectorAll("[data-delegation-model]")).toHaveLength(0);
+  expect(host.querySelectorAll("[data-helper-account-fix]")).toHaveLength(1);
+  const button = (label: string) =>
+    [...host.querySelectorAll<HTMLButtonElement>("button")].find((node) =>
+      node.getAttribute("aria-label")?.startsWith(label),
+    )!;
+  act(() => button("Use Home for").click());
+  expect(decodeSubagents(onChange.mock.lastCall![0])).toEqual(
+    saved.map(({ harness, model }) => ({ harness, model, providerAccountId: "home" })),
+  );
+  act(() => button("Remove").click());
+  expect(onChange).toHaveBeenLastCalledWith("[]");
+  act(() => mounted.unmount());
+  host.remove();
+});

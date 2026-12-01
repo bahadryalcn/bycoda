@@ -484,7 +484,40 @@ describe("cross-provider delegation rows", () => {
     expect(container.querySelector(PANEL)).not.toBeNull();
   });
 
-  it("hides a lone advisor account without rewriting the saved choice", async () => {
+  it("asks in the composer for the account of a saved advisor that names none", async () => {
+    seedCatalogs();
+    localStorage.setItem(
+      "bycoda.providerAccounts.v2",
+      JSON.stringify({
+        codex: [
+          { id: "account-work", label: "Work", isDefault: true },
+          { id: "account-home", label: "Home" },
+        ],
+      }),
+    );
+    const saved = { harness: "codex" as const, model: codexModel.id };
+    const onSettingsChange = vi.fn();
+    const column = await openPanel(
+      "cursor",
+      cursorModel.id,
+      { crossAdvisor: encodeAdvisor(saved)! },
+      onSettingsChange,
+    );
+    const options = await choices(column, "Advisor");
+    expect(options.every((option) => !option.textContent?.includes("Choose an account"))).toBe(
+      true,
+    );
+    const fix = container.querySelector("[data-helper-account-fix]")!;
+    const home = [...fix.querySelectorAll("button")].find(
+      (button) => button.getAttribute("aria-label") === "Use Home for GPT 6.1 Sol",
+    )!;
+    await act(async () => home.click());
+    expect(onSettingsChange).toHaveBeenLastCalledWith({
+      crossAdvisor: encodeAdvisor({ ...saved, providerAccountId: "account-home" }),
+    });
+  });
+
+  it("hides a lone advisor account and saves it only with a pick", async () => {
     seedCatalogs();
     const saved = encodeAdvisor({ harness: "codex", model: codexModel.id })!;
     const onSettingsChange = vi.fn();
@@ -503,7 +536,13 @@ describe("cross-provider delegation rows", () => {
     expect(selected[0].querySelector("[data-model-account-number]")).toBeNull();
     expect(onSettingsChange).not.toHaveBeenCalled();
     await act(async () => selected[0].click());
-    expect(onSettingsChange).toHaveBeenLastCalledWith({ crossAdvisor: saved }, "crossAdvisor");
+    expect(onSettingsChange).toHaveBeenLastCalledWith({
+      crossAdvisor: encodeAdvisor({
+        harness: "codex",
+        model: codexModel.id,
+        providerAccountId: "default",
+      }),
+    });
   });
 
   it("shows one unified delegation setting per kind for Claude", async () => {

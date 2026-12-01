@@ -1,5 +1,11 @@
 import { expect, it } from "vitest";
-import { clearDefaultAccountId, decidedHelpers, onlyDecidedHelpers } from "./helperSettings";
+import {
+  clearDefaultAccountId,
+  decidedHelpers,
+  implicitHelperAccountId,
+  hostImplicitAccount,
+  onlyDecidedHelpers,
+} from "./helperSettings";
 
 it("decides the changed and repicked helpers, with Claude's own setting for the same one", () => {
   const before = { effort: "low", crossAdvisor: "null", imageModels: "[]" };
@@ -20,4 +26,23 @@ it("names a default account only when there is exactly one", () => {
       { id: "work", isDefault: true },
     ]),
   ).toBeUndefined();
+});
+
+it("reads a helper without an account as one account, or as none", () => {
+  const work = { id: "work" };
+  // The original profile keeps what it always meant while it is one of the owner's accounts.
+  expect(implicitHelperAccountId([{ id: "default" }, work])).toBe("default");
+  expect(implicitHelperAccountId([work])).toBe("work");
+  expect(implicitHelperAccountId([work, { id: "home" }])).toBeUndefined();
+  expect(implicitHelperAccountId([])).toBeUndefined();
+});
+
+it("ignores Host profiles that are not the owner's accounts", () => {
+  const system = { id: "default" };
+  const work = { id: "work", isDefault: true };
+  expect(hostImplicitAccount([system, work])).toBe("work");
+  expect(hostImplicitAccount([system, work, { id: "home", isDefault: false }])).toBeUndefined();
+  expect(hostImplicitAccount([{ ...system, isDefault: false }, work])).toBe("default");
+  // A Host that has no account list yet keeps its original profile.
+  expect(hostImplicitAccount([system, { id: "work" }])).toBe("default");
 });

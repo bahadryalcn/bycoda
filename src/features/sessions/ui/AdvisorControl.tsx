@@ -4,8 +4,10 @@ import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { Switch } from "../../../shared/ui/Switch";
 import { catalogText } from "../model/catalogText";
 import { advisorPick, advisorStart } from "../model/crossDelegation";
+import { helperAccountProblems } from "../model/helperAccountFix";
 import type { ModelSetting } from "../model/models";
 import { delegationPickerOptions } from "./DelegationSettings";
+import { HelperAccountFix } from "./HelperAccountFix";
 
 /**
  * The advisor as a switch, with its model picker beside it while it is on. The switch keeps its
@@ -36,7 +38,8 @@ export function AdvisorControl({
   const on = !!value && !!decodeAdvisor(value);
   const start = advisorStart(setting, fallback);
   const mustPick = !on && !start && options.length > 0;
-  return (
+  const unclear = on && helperAccountProblems(setting, { [setting.id]: value }).length > 0;
+  const control = (
     <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
       {on || mustPick ? (
         <div className="min-w-0 max-w-64">
@@ -45,7 +48,7 @@ export function AdvisorControl({
             label={t("{p0} model", { p0: name })}
             searchPlaceholder={t("Search models")}
             placeholder={t("Choose a model")}
-            value={on ? value : ""}
+            value={on && !unclear ? value : ""}
             disabled={disabled}
             align="end"
             menuMinWidth={320}
@@ -63,5 +66,13 @@ export function AdvisorControl({
         onCheckedChange={(next) => onChange(next ? (start ?? "") : "")}
       />
     </div>
+  );
+  return unclear ? (
+    <div className="flex w-160 max-w-full min-w-0 flex-col items-end gap-1">
+      {control}
+      <HelperAccountFix setting={setting} value={value} disabled={disabled} onChange={onChange} />
+    </div>
+  ) : (
+    control
   );
 }

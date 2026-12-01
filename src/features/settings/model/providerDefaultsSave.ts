@@ -20,6 +20,7 @@ import {
   savePickerProviderVisible,
 } from "../../sessions/public/models";
 import {
+  clearProjectDefault,
   clearProjectModelChoice,
   loadOwnProjectProviderSettings,
   normalizeProviderDefaults,
@@ -30,6 +31,11 @@ import {
   setProjectProviderHidden,
   setProjectSessionDefaults,
 } from "../../sessions/public/projectProviders";
+import {
+  defaultProviderAccountId,
+  setDefaultProviderAccount,
+  supportsProviderAccounts,
+} from "../../providers/public/providerAccounts";
 import {
   accountSessionDefaults,
   loadGlobalSessionDefaults,
@@ -70,6 +76,12 @@ const sessionChanged = (change: ProviderDefaultsChange) =>
 const json = (value: unknown) => JSON.stringify(value ?? {});
 
 function writeGlobal(draft: DefaultsDraft, checks: (() => boolean)[]) {
+  for (const [harness, accountId] of Object.entries(draft.defaultAccounts ?? {})) {
+    if (!supportsProviderAccounts(harness as HarnessId)) continue;
+    const provider = harness as Parameters<typeof setDefaultProviderAccount>[0];
+    setDefaultProviderAccount(provider, accountId);
+    checks.push(() => defaultProviderAccountId(provider) === accountId);
+  }
   for (const [harness, change] of Object.entries(draft.providers) as [
     HarnessId,
     ProviderDefaultsChange,
@@ -103,6 +115,7 @@ function writeGlobal(draft: DefaultsDraft, checks: (() => boolean)[]) {
 }
 
 function writeProject(project: string, draft: DefaultsDraft) {
+  if (draft.defaultProvider === null) clearProjectDefault(project);
   for (const [harness, change] of Object.entries(draft.providers) as [
     HarnessId,
     ProviderDefaultsChange,

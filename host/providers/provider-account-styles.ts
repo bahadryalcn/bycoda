@@ -2,6 +2,7 @@ import {
   PROVIDER_ACCOUNT_COLORS,
   providerAccountColorValue,
 } from "../../src/features/providers/model/providerAccounts";
+import { hostImplicitAccount } from "../../src/shared/model/helperSettings";
 import type { HostStore } from "../store";
 
 type Provider = "codex" | "claude" | "grok";
@@ -157,5 +158,19 @@ export function providerDefaultAccounts(styles: ProviderAccountStyles) {
         .sort(([a], [b]) => a.localeCompare(b, "en"))
         .find(([, style]) => style.isDefault)?.[0] ?? "default",
     ]),
+  );
+}
+
+/** The account a helper saved without one means here; absent when the owner must choose one. */
+export function providerImplicitAccounts(styles: ProviderAccountStyles) {
+  return Object.fromEntries(
+    (["claude", "codex", "grok"] as const).flatMap((provider) => {
+      const saved = styles[provider] ?? {};
+      const id = hostImplicitAccount([
+        ...("default" in saved ? [] : [{ id: "default" }]),
+        ...Object.entries(saved).map(([id, { isDefault }]) => ({ id, isDefault })),
+      ]);
+      return id ? [[provider, id] as const] : [];
+    }),
   );
 }

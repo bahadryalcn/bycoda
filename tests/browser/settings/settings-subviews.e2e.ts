@@ -712,3 +712,34 @@ for (const theme of ["light", "dark"])
       await page.screenshot({ path: `temp/verification/2026-10-15-mcp/${theme}-${width}.png` });
     });
   }
+
+for (const theme of ["light", "dark"])
+  for (const width of [1280, 800])
+    test(`default choice and helper accounts ${theme} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(
+        `/tests/browser/settings/settings.html?providersFixture&helperAccounts&section=providers&theme=${theme}&lang=en`,
+      );
+      await page.getByRole("tab", { name: "Defaults", exact: true }).click();
+      const card = page.locator('[data-setting-id="default-provider"]');
+      await expect(card.getByRole("button", { name: /^Default provider/ })).toContainText(
+        "Claude Code",
+      );
+      await expect(card.getByRole("button", { name: /^Default account/ })).toContainText("Studio");
+      await expect(card.getByRole("button", { name: /^Default model/ })).toContainText("Opus 5.5");
+      await page.getByRole("button", { name: /^Provider defaults/ }).click();
+      const providers = page.getByRole("option");
+      await expect(providers.first()).toHaveText("Claude Code");
+      // Turned off in the fixture.
+      await expect(providers.filter({ hasText: /OpenCode|^Pi$/ })).toHaveCount(0);
+      await providers.filter({ hasText: "Antigravity" }).click();
+      const unclear = page.locator("[data-helper-account-fix]");
+      await expect(unclear).toHaveCount(2);
+      await expect(page.getByText("Unavailable")).toHaveCount(0);
+      await page.getByRole("button", { name: "Use Shop for Sonnet 5.5, Haiku 5.5" }).click();
+      await expect(unclear).toHaveCount(1);
+      await expect(page.locator("[data-delegation-model]")).toHaveCount(3);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+    });

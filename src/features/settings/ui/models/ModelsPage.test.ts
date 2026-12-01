@@ -11,7 +11,15 @@ import {
 } from "../../../sessions/public/providerSessionDefaults";
 import { expectedProductExtras as productExtras } from "../settingsDefaultsFixture";
 import { ModelsPage, resetRetainedModelsPage, type ModelsView } from "./ModelsPage";
-import { saveProviderAccount } from "../../../providers/model/providerAccounts";
+import {
+  defaultProviderAccountId,
+  saveProviderAccount,
+} from "../../../providers/model/providerAccounts";
+import {
+  loadLastModelChoice,
+  saveLastModelChoice,
+  savePickerProviderVisible,
+} from "../../../sessions/public/models";
 import { saveAccountSessionDefaults } from "../../../sessions/model/accountSessionDefaults";
 import { loadProjectProviderSettings } from "../../../sessions/model/projectProviders";
 import { machineCapabilities } from "../../../automations/model/machineSnapshot";
@@ -385,7 +393,6 @@ describe("model defaults scope inheritance", () => {
       "bycoda.lastModel",
       JSON.stringify({ harness: "claude", model: "claude:opus-5" }),
     );
-    localStorage.setItem("bycoda.hiddenPickerProviders", JSON.stringify(["cursor"]));
     await render();
     await openDefaults("Claude Code");
     await selectScope("repo");
@@ -394,21 +401,65 @@ describe("model defaults scope inheritance", () => {
     const providerRow = container
       .querySelector('[aria-label^="Provider defaults"]')!
       .closest(".settings-row")!;
-    expect(providerRow.textContent).toContain("Default");
     expect(providerRow.textContent).not.toContain("Make default");
+    const card = container.querySelector('[data-setting-id="default-provider"]')!;
+    expect(card.querySelector('[aria-label^="Default provider"]')!.textContent).toBe("Claude Code");
+    expect(card.textContent).toContain("Inherited from All projects");
     const projectToggle = (name: string) =>
       container.querySelector<HTMLButtonElement>(
         `[aria-label="Show ${name} in the project model picker"]`,
       )!;
     // Picker visibility also inherits the global setting.
     expect(projectToggle("Claude Code").getAttribute("aria-checked")).toBe("true");
-    await openDefaults("Cursor");
-    // Global precedence: the project toggle cannot turn a globally hidden provider back on.
-    expect(projectToggle("Cursor").getAttribute("aria-checked")).toBe("false");
-    expect(projectToggle("Cursor").hasAttribute("disabled")).toBe(true);
-    expect(projectToggle("Cursor").closest(".settings-row")?.textContent).toContain(
-      "Hidden globally",
+  });
+  it("puts the default choice first and edits it without choosing a provider below", async () => {
+    saveProviderAccount({ id: "account-work", provider: "claude", label: "Work" });
+    saveLastModelChoice("claude", "claude:opus-5-5");
+    await render();
+    expect(container.querySelector("[data-setting-id='models-chat'] [data-setting-id]")).toBe(
+      container.querySelector('[data-setting-id="default-provider"]'),
     );
+    const select = (label: string) =>
+      container.querySelector(`[data-setting-id="default-provider"] [aria-label^="${label}"]`);
+    expect(select("Default provider")!.textContent).toBe("Claude Code");
+    // The account in use is shown although nobody picked one.
+    expect(select("Default account")!.textContent).toBe("Default account");
+    expect(select("Default model")!.textContent).toContain("Opus 5.5");
+    // Account, model and effort of the default provider are not said again below.
+    expect(container.querySelector('[aria-label^="Claude Code model"]')).toBeNull();
+    await pick("Default account", "Work");
+    expect(defaultProviderAccountId("claude")).toBe("default");
+    expect(container.querySelector("[data-settings-save-bar]")?.textContent).toContain(
+      "1 unsaved change",
+    );
+    await clickButton("Save");
+    expect(defaultProviderAccountId("claude")).toBe("account-work");
+    await pick("Default provider", "Codex");
+    await clickButton("Discard");
+    expect(select("Default provider")!.textContent).toBe("Claude Code");
+    await pick("Default provider", "Codex");
+    await clickButton("Save");
+    expect(loadLastModelChoice()?.harness).toBe("codex");
+  });
+  it("offers only providers that are turned on, and shows the default when one is turned off", async () => {
+    saveLastModelChoice("codex", "codex:gpt-6.1-sol");
+    savePickerProviderVisible("cursor", false);
+    await render();
+    const offered = () =>
+      [
+        ...container.querySelectorAll(
+          '[role="radiogroup"][aria-label="Provider defaults"] [role="radio"]',
+        ),
+      ].map((node) => node.textContent);
+    // The default provider leads; Cursor is off and the rest is not installed.
+    expect(offered()).toEqual(["Codex", "Claude Code"]);
+    await openDefaults("Claude Code");
+    const permissions = (name: string) =>
+      container.querySelector(`[aria-label^="${name} default permissions"]`);
+    expect(permissions("Claude Code")).not.toBeNull();
+    await act(async () => savePickerProviderVisible("claude", false));
+    expect(permissions("Claude Code")).toBeNull();
+    expect(permissions("Codex")).not.toBeNull();
   });
   it("shows chat and subagent rows together in Defaults and saves one draft", async () => {
     await render();

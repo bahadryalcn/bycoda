@@ -1,4 +1,4 @@
-import { useId, useRef, useState, useSyncExternalStore } from "react";
+import { useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { t } from "../../../shared/i18n";
 import { pathKey } from "../../../shared/lib/paths";
 import { Button } from "../../../shared/ui/Button";
@@ -12,9 +12,9 @@ import {
   type PickerOption,
 } from "../../../shared/ui/picker";
 import { Popover } from "../../../shared/ui/Popover";
+import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { Text } from "../../../shared/ui/Text";
-import { Group, Row } from "../../../shared/ui/settings";
 import { useRemoteMachines } from "../../connections/public/connections";
 import { parseRemotePath } from "../../connections/public/remoteProjects";
 import { isProjectLockedIn } from "../../group-lock/public/lockState";
@@ -121,28 +121,49 @@ export function defaultsTargetsSummary(targets: readonly DefaultsTarget[]): stri
   return parts.filter(Boolean).join(", ");
 }
 
+/** What the scope control decides, for the information popover beside its group's title. */
+export function defaultsScopeInfo(scoped: boolean, projectsOnlyChats: boolean): ReactNode {
+  return (
+    <InfoPopover label={t("Where these settings apply")}>
+      <Text as="p" size="caption">
+        {scoped
+          ? t(
+              "These settings apply to the chosen groups and projects. A group's settings also apply to projects added to it later; a project's own value wins. A row with a reset button differs from what it inherits.",
+            )
+          : t(
+              "Every new conversation starts with these settings. A group or project uses them for each setting it does not change.",
+            )}
+      </Text>
+      {scoped && projectsOnlyChats ? (
+        <Text as="p" size="caption">
+          {t(
+            "Global settings apply to chats and unattended work. Project, group and workspace settings apply to chats only.",
+          )}
+        </Text>
+      ) : null}
+    </InfoPopover>
+  );
+}
+
 /**
  * Where the edits below apply: all projects, or any mix of groups and projects at once. It sits
- * above the fields it governs, so the targets are read before a value is changed. A group saves
- * its own layer, so projects added to it later follow it.
+ * in the heading of the first group it governs, so the targets are read before a value is
+ * changed. A group saves its own layer, so projects added to it later follow it.
  *
  * Locked and hidden groups and projects are never listed, named or counted. One that was chosen
  * before it was protected stays chosen until the owner switches to All projects.
  */
-export function ProviderDefaultsScopeRow({
+export function ProviderDefaultsScope({
   targets,
   cwd,
   recents,
   onTargetsChange,
-  projectsOnlyChats = false,
 }: {
   targets: readonly DefaultsTarget[];
   /** The open project; it is offered even before it is in the recents. */
   cwd?: string;
   recents?: RecentProject[];
   onTargetsChange: (targets: DefaultsTarget[]) => void;
-  /** Project and group values do not reach unattended work; the row says so. */
-  projectsOnlyChats?: boolean;
 }) {
   useSyncExternalStore(subscribeGroups, groupsSnapshot, groupsSnapshot);
   const lock = useLockSnapshot();
@@ -195,89 +216,70 @@ export function ProviderDefaultsScopeRow({
     if (!values.length) setChoosing(false);
   };
   return (
-    <Group id="defaults-scope" layout="full" title={null}>
-      <Row
+    <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+      <SegmentedControl
         label={t("Where these settings apply")}
-        description={
-          scoped
-            ? t(
-                "These settings apply to the chosen groups and projects. A group's settings also apply to projects added to it later; a project's own value wins. A row with a reset button differs from what it inherits.",
-              )
-            : t(
-                "Every new conversation starts with these settings. A group or project uses them for each setting it does not change.",
-              )
-        }
-        descriptionVisible
-      >
-        <SegmentedControl
-          label={t("Where these settings apply")}
-          value={scoped ? "scoped" : "global"}
-          options={[
-            { value: "global", label: t("All projects") },
-            { value: "scoped", label: t("Groups and projects") },
-          ]}
-          onValueChange={(next) => {
-            if (next === "scoped") {
-              setChoosing(true);
-              setOpen(true);
-              return;
-            }
-            setChoosing(false);
-            if (chosen.length) onTargetsChange([{ kind: "global" }]);
-          }}
-        />
-        {scoped ? (
-          <Button
-            ref={anchor}
-            size="sm"
-            aria-haspopup="dialog"
-            expanded={open}
-            onClick={() => (open ? close() : setOpen(true))}
-          >
-            {values.length ? defaultsTargetsSummary(shown) : t("Choose groups or projects")}
-          </Button>
-        ) : null}
-        {scoped && projectsOnlyChats ? (
-          <Text size="caption" tone="muted">
-            {t("Chats only")}
-          </Text>
-        ) : null}
-        {open ? (
-          <Popover
-            anchor={anchor}
-            side="bottom"
-            align="start"
-            maxHeight={520}
-            flow="auto"
-            kind="dialog"
-            aria-label={t("Choose groups or projects")}
-            onDismiss={close}
-            variant="panel"
-          >
-            <PopoverSearchHeader
-              {...list.searchProps}
-              label={t("Search groups and projects")}
-              value={query}
-              onValueChange={setQuery}
-            />
-            <PickerList
-              label={t("Choose groups or projects")}
-              controller={list}
-              className="min-h-0 overflow-y-auto"
-            />
-            <PickerFooter align="between">
-              <Text size="caption" tone="secondary" id={countId}>
-                {values.length
-                  ? t("{p0} selected", { p0: values.length })
-                  : t("Choose at least one group or project.")}
-              </Text>
-              <Button onClick={close} aria-describedby={countId}>
-                {t("Done")}
-              </Button>
-            </PickerFooter>
-          </Popover>
-        ) : null}
-      </Row>
-    </Group>
+        value={scoped ? "scoped" : "global"}
+        options={[
+          { value: "global", label: t("All projects") },
+          { value: "scoped", label: t("Groups and projects") },
+        ]}
+        onValueChange={(next) => {
+          if (next === "scoped") {
+            setChoosing(true);
+            setOpen(true);
+            return;
+          }
+          setChoosing(false);
+          if (chosen.length) onTargetsChange([{ kind: "global" }]);
+        }}
+      />
+      {scoped ? (
+        <Button
+          ref={anchor}
+          size="sm"
+          aria-haspopup="dialog"
+          expanded={open}
+          onClick={() => (open ? close() : setOpen(true))}
+        >
+          {values.length ? defaultsTargetsSummary(shown) : t("Choose groups or projects")}
+        </Button>
+      ) : null}
+      {open ? (
+        <Popover
+          anchor={anchor}
+          side="bottom"
+          align="start"
+          maxHeight={520}
+          flow="auto"
+          kind="dialog"
+          aria-label={t("Choose groups or projects")}
+          onDismiss={close}
+          variant="panel"
+        >
+          <PopoverSearchHeader
+            {...list.searchProps}
+            label={t("Search groups and projects")}
+            value={query}
+            onValueChange={setQuery}
+          />
+          <PickerList
+            label={t("Choose groups or projects")}
+            controller={list}
+            className="min-h-0 overflow-y-auto"
+          />
+          <PickerFooter align="between">
+            <Text size="caption" tone="secondary" id={countId}>
+              {values.length
+                ? t("{p0} selected", { p0: values.length })
+                : t("Choose at least one group or project.")}
+            </Text>
+            <Button onClick={close} aria-describedby={countId}>
+              {t("Done")}
+            </Button>
+          </PickerFooter>
+        </Popover>
+      ) : null}
+    </div>
   );
 }

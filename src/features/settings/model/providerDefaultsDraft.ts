@@ -33,7 +33,10 @@ export type ProviderDefaultsChange = {
 
 export type DefaultsDraft = {
   providerScope?: "all";
-  defaultProvider?: HarnessId;
+  /** `null` (project and group targets): follow the inherited default provider again. */
+  defaultProvider?: HarnessId | null;
+  /** All projects: the account each provider's new conversations run on. */
+  defaultAccounts?: Partial<Record<HarnessId, string>>;
   providers: Partial<Record<HarnessId, ProviderDefaultsChange>>;
   /** Account overrides are machine-wide whatever the target. Keyed by `accountDraftKey`. */
   accounts: Record<string, ProviderDefaultsChange>;
@@ -257,7 +260,7 @@ export type DraftChangeItem = {
   harness?: HarnessId;
   accountId?: string;
   /** `defaultProvider`, a top-level field, an extras key (`extra`) or an All providers helper (`delegation`). */
-  field: DraftChangeField | "defaultProvider" | "extra" | "delegation";
+  field: DraftChangeField | "defaultProvider" | "defaultAccount" | "extra" | "delegation";
   extraKey?: string;
   value: DraftValue | boolean | undefined;
 };
@@ -267,6 +270,13 @@ export function draftChangeItems(draft: DefaultsDraft): DraftChangeItem[] {
   const items: DraftChangeItem[] = [];
   if (draft.defaultProvider !== undefined)
     items.push({ id: "defaultProvider", field: "defaultProvider", value: draft.defaultProvider });
+  for (const [harness, value] of Object.entries(draft.defaultAccounts ?? {}))
+    items.push({
+      id: `defaultAccount\n${harness}`,
+      harness: harness as HarnessId,
+      field: "defaultAccount",
+      value,
+    });
   const add = (
     change: ProviderDefaultsChange,
     harness: HarnessId,
@@ -318,6 +328,11 @@ export function withoutDraftItem(draft: DefaultsDraft, item: DraftChangeItem): D
     return Object.keys(delegation).length ? { ...rest, delegation } : rest;
   }
   if (!item.harness) return draft;
+  if (item.field === "defaultAccount") {
+    const { defaultAccounts, ...rest } = draft;
+    const { [item.harness]: _drop, ...others } = defaultAccounts ?? {};
+    return Object.keys(others).length ? { ...rest, defaultAccounts: others } : rest;
+  }
   const slot = { harness: item.harness, accountId: item.accountId };
   const current = item.accountId
     ? draft.accounts[accountDraftKey(item.harness, item.accountId)]
@@ -335,6 +350,7 @@ export function withoutDraftItem(draft: DefaultsDraft, item: DraftChangeItem): D
 export function draftSize(draft: DefaultsDraft): number {
   return (
     Number(draft.defaultProvider !== undefined) +
+    Object.keys(draft.defaultAccounts ?? {}).length +
     Object.keys(draft.delegation ?? {}).length +
     Object.values(draft.providers).reduce((sum, change) => sum + changeSize(change), 0) +
     Object.values(draft.accounts).reduce((sum, change) => sum + changeSize(change), 0)

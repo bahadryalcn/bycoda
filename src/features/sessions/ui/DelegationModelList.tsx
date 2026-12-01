@@ -37,11 +37,14 @@ export function DelegationModelList({
   const t = useT();
   const options: DelegationOption[] = setting.options;
   const full = limit !== undefined && selected.length >= limit;
+  // Entries without a clear account have their own row (HelperAccountFix) and are not pickable.
+  const unclear = new Set(options.flatMap((item) => (item.accountFix ? [item.value] : [])));
+  const shown = selected.filter((value) => !unclear.has(value));
   return (
     <div className="flex w-full min-w-0 flex-col gap-1">
-      {selected.length ? (
+      {shown.length ? (
         <ul aria-label={label} className="flex min-w-0 flex-col">
-          {selected.map((value) => {
+          {shown.map((value) => {
             const option = options.find((item) => item.value === value);
             const row = option ? delegationPickerOption(setting, option, t) : undefined;
             const name = row?.label ?? t("Unavailable model");
@@ -64,7 +67,9 @@ export function DelegationModelList({
                 >
                   {/* The provider names the copy: Claude Code's Sonnet and OpenCode's are different runs. */}
                   {row?.group ? <span className="shrink-0">{row.group}</span> : null}
-                  {option?.accountLabel ? (
+                  {option?.unavailable ? (
+                    t("Unavailable")
+                  ) : option?.accountLabel ? (
                     <ModelAccountLabel account={{ ...option, accountLabel: option.accountLabel }} />
                   ) : (
                     option?.detail
@@ -92,7 +97,7 @@ export function DelegationModelList({
         hideLabel
         label={t("Add model")}
         searchPlaceholder={t("Search models")}
-        value={selected}
+        value={shown}
         disabled={disabled}
         disabledReason={disabledReason}
         align="end"
@@ -102,7 +107,7 @@ export function DelegationModelList({
           ...option,
           disabled: option.disabled || (full && !selected.includes(option.value)),
         }))}
-        onChange={onChange}
+        onChange={(next) => onChange([...selected.filter((value) => unclear.has(value)), ...next])}
         renderTrigger={({ props }) => (
           <Button
             {...props}

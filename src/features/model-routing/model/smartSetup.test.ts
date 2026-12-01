@@ -255,6 +255,29 @@ it("plans the advisor, one standard and one light subagent per provider, and cle
   expect(next.accounts).toEqual({ "claude\nwork": { other: "kept" } });
 });
 
+it("saves each planned helper with its provider's default account", () => {
+  const on = (model: string, intelligence: 2 | 3 | 4, id: string, isDefault?: boolean) => {
+    const item = candidate(model, intelligence, 2, { id, label: id, isDefault });
+    item.target.harness = "claude";
+    return item;
+  };
+  const empty = { global: {}, providers: {}, accounts: {} };
+  const list = (marked: boolean) =>
+    (["claude:opus-5-5", "claude:sonnet-5-5", "claude:haiku-5-5"] as const).flatMap(
+      (model, index) => [
+        on(model, (4 - index) as 2 | 3 | 4, "home"),
+        on(model, (4 - index) as 2 | 3 | 4, "work", marked),
+      ],
+    );
+  const planned = planDelegation(empty, list(true)).global;
+  const refs = [decodeAdvisor(planned.crossAdvisor)!, ...decodeSubagents(planned.crossSubagents)];
+  expect(refs.length).toBeGreaterThan(1);
+  for (const item of refs) expect(item.providerAccountId).toBe("work");
+  expect(refs[0]!.accountChosen).toBeUndefined();
+  // No clear account: the plan leaves that provider's helpers out instead of guessing.
+  expect(planDelegation(empty, list(false)).global.crossSubagents).toBeUndefined();
+});
+
 it("binds every role to a tier pool and replaces earlier fixed bindings", () => {
   const base = draft();
   base.routing.roles = {
