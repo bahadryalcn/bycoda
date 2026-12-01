@@ -1,14 +1,17 @@
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HandoffComposerCard } from "../../src/features/sessions/model/handoff";
 import { ORIGIN_PLACE_NOTES } from "../../src/features/sessions/model/originPlace";
 import type { Session } from "../../src/features/sessions/model/session";
 import { cleanups, setup } from "../engine-support/engine.test-support";
+import { HostAuthorityFenceError } from "../storage/authority-fence";
+import { RequestAuthorizationError } from "../store-db";
 import { withHandoffCard } from "./handoff-card";
 import { originPlace, withOriginRow } from "./origin-row";
 
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
+  vi.restoreAllMocks();
 });
 
 /** A new chat and the chat it was made from, in one project. */
@@ -78,6 +81,29 @@ describe("the place of a handoff or second opinion", () => {
     expect(
       await originPlace(store, { ...target, projectId: "another-project" }, origin),
     ).toBeUndefined();
+  });
+
+  it.each([
+    ["source moved", "session", new HostAuthorityFenceError()],
+    ["source cannot be read", "session", new SyntaxError("Unexpected end of JSON input")],
+    ["source is gone", "session", new Error("Session not found on this machine")],
+    ["project is gone", "project", new Error("Project is not registered on this machine")],
+  ] as const)("says nothing when its %s", async (_name, read, error) => {
+    const { store, target, source } = await chats({ worktreeCwd: join("shop", "new") }, {});
+    vi.spyOn(store, read).mockRejectedValue(error);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await originPlace(store, target, { sessionId: source.session.id })).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(expect.any(String), error);
+  });
+
+  it.each([
+    ["sessionAuthority", Object.assign(new Error("disk I/O error"), { errcode: 10 })],
+    ["session", Object.assign(new Error("The database worker failed"), { errcode: undefined })],
+    ["project", new RequestAuthorizationError()],
+  ] as const)("does not hide a database or access error from %s", async (read, error) => {
+    const { store, target, source } = await chats({ worktreeCwd: join("shop", "new") }, {});
+    vi.spyOn(store, read).mockRejectedValue(error);
+    await expect(originPlace(store, target, { sessionId: source.session.id })).rejects.toBe(error);
   });
 
   it("is in the row, also where only its text is shown", async () => {
