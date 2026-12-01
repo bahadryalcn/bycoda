@@ -86,16 +86,12 @@ export function sessionConversationPage(
   };
 }
 
-/** The exchange an app request submitted, or the newest one without a request ID. */
-export function sessionConversationTurn(
-  session: Session,
-  appRequestId?: string,
-  maxChars?: number,
-) {
+/** The exchange with this message, or the newest one without a message ID. */
+export function sessionConversationTurn(session: Session, turnId?: string, maxChars?: number) {
   const cap = messageCap(maxChars);
   const exchanges = conversationExchanges(session);
-  const exchange = appRequestId
-    ? exchanges.find(({ user }) => user.appRequestId === appRequestId)
+  const exchange = turnId
+    ? exchanges.find(({ user }) => user.id === turnId)
     : exchanges[exchanges.length - 1];
   return exchange ? conversationTurn(exchange, cap) : null;
 }

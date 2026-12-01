@@ -13,6 +13,8 @@ import {
 } from "../../../features/connections/model/remoteSessionActions";
 import { useQuickSessionLaunch, type QuickSessionLaunchDeps } from "./useQuickSessionLaunch";
 
+vi.mock("../control/appRequest", () => ({ readRequestedChat: vi.fn(async () => undefined) }));
+
 const launchDeps = (
   overrides: Pick<QuickSessionLaunchDeps, "submitSession"> & Partial<QuickSessionLaunchDeps>,
 ): QuickSessionLaunchDeps => ({

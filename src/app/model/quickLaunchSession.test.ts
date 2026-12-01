@@ -202,6 +202,35 @@ it("creates a draft-only session without submitting an agent turn", async () => 
   expect(workspace.saveDraft).toHaveBeenCalledOnce();
 });
 
+it("does not send again into a chat its launch already started before a restart", async () => {
+  const { state, request, workspace } = setup();
+  // After a restart the app has the tab, but only the Host has the message.
+  const shell = { ...newSession("codex", request.cwd), id: "quick-session" };
+  state.sessions = [...state.sessions, shell];
+  const startedChat = vi.fn(async (): Promise<Session | undefined> => ({
+    ...shell,
+    blocks: [{ id: "first", role: "user", text: request.prompt }],
+  }));
+  await acceptQuickLaunch(request, "quick-session", { ...workspace, startedChat });
+  // A cleared conversation was started too.
+  startedChat.mockResolvedValue({ ...shell, blocks: [] });
+  await acceptQuickLaunch(request, "quick-session", { ...workspace, startedChat });
+  expect(startedChat).toHaveBeenCalledWith("quick-session");
+  expect(workspace.submit).not.toHaveBeenCalled();
+});
+
+it("keeps a launch waiting while the Host cannot say whether it started", async () => {
+  const { state, request, workspace } = setup();
+  const startedChat = vi.fn(async () => {
+    throw new Error("offline");
+  });
+  await expect(
+    acceptQuickLaunch(request, "quick-session", { ...workspace, startedChat }),
+  ).rejects.toThrow("offline");
+  expect(state.sessions.some((session) => session.id === "quick-session")).toBe(false);
+  expect(workspace.submit).not.toHaveBeenCalled();
+});
+
 it("places successive sessions in right and down splits of the same tab", async () => {
   const { state, oldTab, request, workspace } = setup(true);
   request.cwd = state.sessions[0].cwd;

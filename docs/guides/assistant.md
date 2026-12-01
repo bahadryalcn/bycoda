@@ -78,7 +78,14 @@ submitting. A sent message records its real Room author; it does not invent a jo
 or manual-supervision grant. After an uncertain acknowledgement, use the original
 submission ID to read its receipt. A missing receipt means unknown, never safe to
 send again. Accepted work belongs to its Host run and can continue after voice
-closes. Native desktop sessions retain a separate execution-owner path.
+closes.
+
+From the desktop app, the Room can also send to a started chat on this computer,
+even when the chat is closed. The chat must be idle and have no draft, and your
+Room approvals still apply. The same request is recorded only once, even after a
+reload or a lost reply. `/clear` and `/compact` cannot be sent this way. A new
+chat needs its first message before the Room can send to it, and chats that run
+on connected computers are not included.
 
 Global scope does not grant every account or remote Host. In a social account's
 settings, **Assistant account access** separately permits reading and preparing

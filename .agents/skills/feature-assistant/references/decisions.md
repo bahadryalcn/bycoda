@@ -43,3 +43,7 @@ Owner decisions D1–D3, 2026-11-28 (translated from "hepsini düzeltmeye başla
 ## Full autonomy work preset
 
 Owner decision D6, 2026-11-28 (translated from "hepsini düzeltmeye başla", approving the recommended option): add a "Full autonomy" work preset the owner can pick. It is never the code default. It sets confirmJobs off, planApproval "never" and removes the default spend exclusion; deleting, pushing, publishing, merging, credential changes, installs and sending keep their approvals. Picking it in settings grants "everything" with the remaining exclusions through the normal consent Save; leaving it restores the default exclusions. At permission level "projects" only `notebook.create` is allowed (the notebook is Host-global, so update and delete stay owner decisions).
+
+## Room messages to Host chats
+
+Owner decision, 2026-12-01: "Host'ta başlamış sohbetlere Room üzerinden mesaj gönderilebilmeli." Room and agent requests to started chats share one path in `app/workspace/control/appRequest.ts`. The Host command id comes from the chat and request ids. The Host record is the result; unknown stays unknown. Room authority stays limited to this computer.

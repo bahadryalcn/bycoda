@@ -7,6 +7,7 @@ import type { Note } from "../../notes";
 import type { Worktree } from "../../source-control/model/worktrees";
 import { handleAgentApp, notePreview, type AgentAppHost } from "./agentApp";
 import { parseLocalSessionLink } from "../../sessions/model/localSessionReference";
+import { appRequestCommandId } from "../../../shared/lib/id/appRequestId";
 
 vi.mock("../../../integrations/harness/core/availability", () => ({
   isHarnessAvailable: (id: string) => id === "codex",
@@ -182,7 +183,11 @@ describe("agent app commands", () => {
       );
       expect(vi.mocked(host.draft).mock.calls.at(-1)![2]).toBe(correlation);
       child.blocks = [
-        { id: "user", role: "user", text: "Continue", appRequestId: correlation },
+        {
+          id: await appRequestCommandId(child.id, correlation),
+          role: "user",
+          text: "Continue",
+        },
         { id: "answer", role: "assistant", text: "Done" },
       ];
       await expect(
@@ -248,7 +253,7 @@ describe("agent app commands", () => {
     const legacy = `app-${source.id}-${requestId}`;
     const target = { ...newSession("codex", source.cwd), id: "other" };
     target.blocks = [
-      { id: "u", role: "user", text: "Existing", appRequestId: legacy },
+      { id: await appRequestCommandId("other", legacy), role: "user", text: "Existing" },
       { id: "a", role: "assistant", text: "Persisted answer" },
     ];
     host.session = vi.fn(async () => target);
@@ -418,12 +423,14 @@ describe("agent app commands", () => {
     vi.useFakeTimers();
     try {
       const { source, host } = fixture();
+      const turnId = await appRequestCommandId("other", "app-lead-send-1");
       const other = { ...newSession("codex", source.cwd), id: "other" };
       other.blocks = [
         { id: "u1", role: "user", text: "Earlier question" },
         { id: "a1", role: "assistant", text: "Earlier answer" },
       ];
-      host.session = vi.fn(async (id) => (id === "other" ? other : null));
+      const read = vi.fn(async (id: string) => (id === "other" ? other : null));
+      host.session = read;
       const waiting = handleAgentApp(
         source,
         "wait-1",
@@ -431,15 +438,16 @@ describe("agent app commands", () => {
         { sessionId: "other", sentRequestId: "send-1", timeoutSeconds: 5 },
         host,
       );
+      // The digest resolves outside the fake clock: let the wait reach its first read.
+      while (read.mock.calls.length < 2) await appRequestCommandId("other", "tick");
       await vi.advanceTimersByTimeAsync(600);
       other.busy = true;
       other.blocks = [
         ...other.blocks,
         {
-          id: "u2",
+          id: turnId,
           role: "user",
           text: "What are you doing?",
-          appRequestId: "app-lead-send-1",
         },
       ];
       await vi.advanceTimersByTimeAsync(600);
@@ -454,7 +462,7 @@ describe("agent app commands", () => {
         settled: true,
         busy: false,
         turn: {
-          turnId: "u2",
+          turnId,
           user: { text: "What are you doing?" },
           assistant: { text: "Waiting for a task." },
         },
@@ -466,6 +474,7 @@ describe("agent app commands", () => {
 
   it("settles a sent turn once a later queued turn keeps the session busy", async () => {
     const { source, host } = fixture();
+    const turnId = await appRequestCommandId("other", "app-lead-send-1");
     const other = {
       ...newSession("codex", source.cwd),
       id: "other",
@@ -473,10 +482,9 @@ describe("agent app commands", () => {
     };
     other.blocks = [
       {
-        id: "u1",
+        id: turnId,
         role: "user",
         text: "First question",
-        appRequestId: "app-lead-send-1",
       },
       { id: "a1", role: "assistant", text: "First answer" },
       { id: "u2", role: "user", text: "Queued follow-up" },
@@ -493,7 +501,7 @@ describe("agent app commands", () => {
     ).toMatchObject({
       settled: true,
       busy: true,
-      turn: { turnId: "u1", assistant: { text: "First answer" } },
+      turn: { turnId, assistant: { text: "First answer" } },
     });
   });
 
