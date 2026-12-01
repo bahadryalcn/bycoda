@@ -15640,5 +15640,6 @@
   "Use the inherited value": "使用继承的值",
   "Default effort": "默认推理强度",
   "The saved account no longer exists, so {p0} is used. Choose an account.": "已保存的账户不存在，因此使用 {p0}。请选择一个账户。",
-  "Git doesn't trust this folder because another user owns it, so changes in this chat can't be recorded.": "此文件夹归其他用户所有，Git 不信任它，因此无法记录此聊天中的更改。"
+  "Git doesn't trust this folder because another user owns it, so changes in this chat can't be recorded.": "此文件夹归其他用户所有，Git 不信任它，因此无法记录此聊天中的更改。",
+  "Up to {p0} a day": "每天最多 {p0} 次"
 }

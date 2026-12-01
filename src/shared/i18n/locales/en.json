@@ -15640,5 +15640,6 @@
   "Use the inherited value": "Use the inherited value",
   "Default effort": "Default effort",
   "The saved account no longer exists, so {p0} is used. Choose an account.": "The saved account no longer exists, so {p0} is used. Choose an account.",
-  "Git doesn't trust this folder because another user owns it, so changes in this chat can't be recorded.": "Git doesn't trust this folder because another user owns it, so changes in this chat can't be recorded."
+  "Git doesn't trust this folder because another user owns it, so changes in this chat can't be recorded.": "Git doesn't trust this folder because another user owns it, so changes in this chat can't be recorded.",
+  "Up to {p0} a day": "Up to {p0} a day"
 }
