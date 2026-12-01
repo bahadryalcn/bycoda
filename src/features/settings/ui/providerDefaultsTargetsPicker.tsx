@@ -17,6 +17,8 @@ import { Text } from "../../../shared/ui/Text";
 import { Group, Row } from "../../../shared/ui/settings";
 import { useRemoteMachines } from "../../connections/public/connections";
 import { parseRemotePath } from "../../connections/public/remoteProjects";
+import { isProjectLockedIn } from "../../group-lock/public/lockState";
+import { useLockSnapshot } from "../../group-lock/public/useGroupLock";
 import {
   isWorkspaceProjectGroup,
   loadProjectGroupAssignments,
@@ -33,6 +35,7 @@ import {
 } from "../../projects/public/recents";
 import {
   defaultsTargetLabel,
+  isDefaultsTargetProtected,
   parseTargetValue,
   targetValue,
   type DefaultsTarget,
@@ -122,6 +125,9 @@ export function defaultsTargetsSummary(targets: readonly DefaultsTarget[]): stri
  * Where the edits below apply: all projects, or any mix of groups and projects at once. It sits
  * above the fields it governs, so the targets are read before a value is changed. A group saves
  * its own layer, so projects added to it later follow it.
+ *
+ * Locked and hidden groups and projects are never listed, named or counted. One that was chosen
+ * before it was protected stays chosen until the owner switches to All projects.
  */
 export function ProviderDefaultsScopeRow({
   targets,
@@ -139,6 +145,7 @@ export function ProviderDefaultsScopeRow({
   projectsOnlyChats?: boolean;
 }) {
   useSyncExternalStore(subscribeGroups, groupsSnapshot, groupsSnapshot);
+  const lock = useLockSnapshot();
   const { machines } = useRemoteMachines();
   const anchor = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -146,14 +153,22 @@ export function ProviderDefaultsScopeRow({
   const [open, setOpen] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const [query, setQuery] = useState("");
-  const values = targets.filter((target) => target.kind !== "global").map(targetValue);
-  const scoped = choosing || values.length > 0;
-  const groups = loadProjectGroups();
+  const chosen = targets.filter((target) => target.kind !== "global");
+  const concealed = chosen.filter((target) => isDefaultsTargetProtected(target, lock));
+  const shown = chosen.filter((target) => !concealed.includes(target));
+  const values = shown.map(targetValue);
+  const scoped = choosing || chosen.length > 0;
+  const groups = loadProjectGroups().filter((group) => !lock.lockedGroupIds.has(group.id));
+  const assignments = Object.fromEntries(
+    Object.entries(loadProjectGroupAssignments(groups)).filter(
+      ([path]) => !isProjectLockedIn(lock, path),
+    ),
+  );
   const options = defaultsTargetOptions(
-    cwd,
-    recents ?? [],
+    cwd && !isProjectLockedIn(lock, cwd) ? cwd : undefined,
+    (recents ?? []).filter((entry) => !isProjectLockedIn(lock, entry.path)),
     groups,
-    loadProjectGroupAssignments(groups),
+    assignments,
     (environmentId) => machines.find((machine) => machine.environmentId === environmentId)?.name,
   );
   const needle = query.trim().toLocaleLowerCase();
@@ -162,7 +177,10 @@ export function ProviderDefaultsScopeRow({
     : options;
   const offered = new Set(options.map((option) => option.value));
   const change = (next: string[]) =>
-    onTargetsChange(next.filter((value) => offered.has(value)).map(parseTargetValue));
+    onTargetsChange([
+      ...next.filter((value) => offered.has(value)).map(parseTargetValue),
+      ...concealed,
+    ]);
   const list = usePickerList({
     options: visible,
     multiple: true,
@@ -205,7 +223,7 @@ export function ProviderDefaultsScopeRow({
               return;
             }
             setChoosing(false);
-            if (values.length) onTargetsChange([{ kind: "global" }]);
+            if (chosen.length) onTargetsChange([{ kind: "global" }]);
           }}
         />
         {scoped ? (
@@ -216,7 +234,7 @@ export function ProviderDefaultsScopeRow({
             expanded={open}
             onClick={() => (open ? close() : setOpen(true))}
           >
-            {values.length ? defaultsTargetsSummary(targets) : t("Choose groups or projects")}
+            {values.length ? defaultsTargetsSummary(shown) : t("Choose groups or projects")}
           </Button>
         ) : null}
         {scoped && projectsOnlyChats ? (

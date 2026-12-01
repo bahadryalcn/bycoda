@@ -1,5 +1,6 @@
 /** Stored state the mobile project directory is built from: rail, archive, groups, lock,
- * tab-group appearance and session layout. Matched by prefix so new keys are covered too. */
+ * tab-group appearance, session layout and the Host id that synced project ids (and so the saved
+ * member order) depend on. Matched by prefix so new keys are covered too. */
 export const DIRECTORY_STORAGE_PREFIXES = [
   "bycoda.recentProjects",
   "bycoda.projectRail",
@@ -9,6 +10,7 @@ export const DIRECTORY_STORAGE_PREFIXES = [
   "bycoda.sessionFolders",
   "bycoda.sessionOrder",
   "bycoda:tab-group",
+  "bycoda.sync.localHostEnvironmentId",
 ];
 
 let generation = 0;

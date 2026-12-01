@@ -4,8 +4,7 @@ import { parseCodeWorkspace } from "../model/codeWorkspace";
 import { projectDisplayName } from "../model/projectNames";
 import { loadRecents, rememberImportedProjects } from "../model/recents";
 import {
-  assignProjectsToNamedGroup,
-  linkProjectGroup,
+  importWorkspaceGroup,
   loadProjectGroups,
   projectGroupMembers,
   loadProjectGroupAssignments,
@@ -43,8 +42,10 @@ it("keeps aliases across import, reopen and sync without replacing project/sessi
   const workspace = parseCodeWorkspace(text, file);
   saveWorkspaceProjectNames(workspace.folders, workspace.folderNames);
   rememberImportedProjects(workspace.folders.map((path) => ({ path, lastUsedAt: 456 })));
-  const group = assignProjectsToNamedGroup(workspace.name, workspace.folders)!;
-  linkProjectGroup(group.id, file, workspace.folders);
+  const group = importWorkspaceGroup(workspace.name, file, workspace.folders, {
+    lockedGroupIds: new Set(),
+    lockedProjectKeys: new Set(),
+  })!;
   expect(projectDisplayName(a)).toBe("pf-account-srv");
   expect(projectDisplayName(b)).toBe("srv");
   expect(loadRecents().find((item) => item.path === a)?.openedAt).toBe(123);

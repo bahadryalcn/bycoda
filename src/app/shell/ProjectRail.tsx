@@ -1950,7 +1950,7 @@ function ProjectGroupSection({
               onClick={() => onSelect(workspaceRoot)}
               size="sm"
               padding={{ start: "xs" }}
-              className="min-w-8 flex-1 justify-start text-left"
+              {...surfaceAttributes({ frame: "none" }, "min-w-8 flex-1 justify-start text-left")}
             >
               <Text
                 as="span"

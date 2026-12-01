@@ -7,6 +7,12 @@ import type { DefaultsTarget } from "../model/providerDefaultsDraft";
 vi.mock("../../connections/public/connections", () => ({
   useRemoteMachines: () => ({ machines: [{ environmentId: "env-1", name: "Office PC" }] }),
 }));
+const locks = vi.hoisted(() => ({
+  open: { lockedGroupIds: new Set<string>(), lockedProjectKeys: new Set<string>() },
+  current: { lockedGroupIds: new Set<string>(), lockedProjectKeys: new Set<string>() },
+}));
+vi.mock("../../group-lock/public/useGroupLock", () => ({ useLockSnapshot: () => locks.current }));
+import { visibleDefaultsTargetsLabel } from "../model/providerDefaultsDraft";
 import { defaultsTargetOptions, ProviderDefaultsScopeRow } from "./providerDefaultsTargetsPicker";
 
 const host = document.createElement("div");
@@ -14,6 +20,7 @@ document.body.append(host);
 const root = createRoot(host);
 beforeEach(() => {
   localStorage.clear();
+  locks.current = locks.open;
   localStorage.setItem(
     "bycoda.projectGroups",
     JSON.stringify([{ id: "wallet", name: "Wallet", collapsed: false }]),
@@ -95,6 +102,47 @@ it("adds a group and a project to the selection without closing the list", async
   await act(async () => option("Wallet").click());
   expect(onTargetsChange).toHaveBeenLastCalledWith([{ kind: "group", id: "wallet" }]);
   expect(dialog()).not.toBeNull();
+});
+
+it("never names or counts locked and hidden targets, and keeps the ones already chosen", async () => {
+  localStorage.setItem(
+    "bycoda.projectGroups",
+    JSON.stringify([
+      { id: "wallet", name: "Wallet", collapsed: false },
+      { id: "secret", name: "Secret", collapsed: false },
+    ]),
+  );
+  localStorage.setItem(
+    "bycoda.projectGroupAssignments",
+    JSON.stringify({ "c:/work/vault": "secret", "c:/work/shared": "wallet" }),
+  );
+  locks.current = {
+    lockedGroupIds: new Set(["secret"]),
+    lockedProjectKeys: new Set(["c:/work/vault", "c:/work/shared"]),
+  };
+  const concealed: DefaultsTarget[] = [
+    { kind: "group", id: "secret" },
+    { kind: "project", path: "C:/work/vault" },
+  ];
+  const onTargetsChange = await render(concealed);
+  // The choice still applies, so the row must not claim All projects.
+  expect(segment("Groups and projects").getAttribute("aria-checked")).toBe("true");
+  const trigger = [...host.querySelectorAll("button")].find(
+    (node) => node.textContent === "Choose groups or projects",
+  )!;
+  await act(async () => trigger.click());
+  const text = dialog()!.textContent!;
+  expect(text).toContain("Wallet");
+  expect(text).toContain("0 projects");
+  for (const name of ["Secret", "vault", "shared", "2 selected"]) expect(text).not.toContain(name);
+  await act(async () => option("Wallet").click());
+  expect(onTargetsChange).toHaveBeenLastCalledWith([{ kind: "group", id: "wallet" }, ...concealed]);
+  expect(
+    visibleDefaultsTargetsLabel([{ kind: "group", id: "wallet" }, ...concealed], locks.current),
+  ).toBe("Wallet");
+  expect(visibleDefaultsTargetsLabel(concealed, locks.current)).toBe("Groups and projects");
+  await act(async () => segment("All projects").click());
+  expect(onTargetsChange).toHaveBeenLastCalledWith([{ kind: "global" }]);
 });
 
 it("returns to All projects when the list closes without a pick", async () => {

@@ -479,10 +479,13 @@ function BudgetEditor({
           target,
           project: sessions.find((s) => s.id === target)?.cwd ?? budget?.project,
           // The name follows the target; a budget keeps its saved name while its target is unchanged.
+          // A workspace saves its own name only: its group can change or be hidden later.
           label:
             budget && budget.scope === scope && budget.target === target
               ? budget.label
-              : targets.find((o) => o.value === target)?.label,
+              : ((scope === "workspace"
+                  ? groups.find(({ group }) => group.id === target)?.group.name
+                  : undefined) ?? targets.find((o) => o.value === target)?.label),
           metric,
           period,
           capacity: metric === "tokens" ? Number(capacity) : 100,

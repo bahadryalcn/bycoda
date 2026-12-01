@@ -20,6 +20,10 @@ describe("directory storage signal", () => {
     expect(afterSet).toBeGreaterThan(start);
     localStorage.removeItem("bycoda:tab-group:logos");
     expect(generation()).toBeGreaterThan(afterSet);
+    // Synced project ids, and so the published member order, depend on this Host id.
+    const beforeHostId = generation();
+    localStorage.setItem("bycoda.sync.localHostEnvironmentId", "env-1");
+    expect(generation()).toBeGreaterThan(beforeHostId);
   });
 
   it("moves when storage is cleared", () => {

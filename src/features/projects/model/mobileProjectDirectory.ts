@@ -196,6 +196,19 @@ function concealedGroups(
       .filter((group) => input.lock.lockedGroupIds.has(group.id) && !underHidden(group))
       .map((group) => group.id),
   );
+  // A project can have several protectors: the group it is filed in and each workspace it is the
+  // root of. A grant for one group must not show a project that an unrelated one still protects;
+  // a group's own parent is the exception, because it already hides that group.
+  const onlyProtectedBy = (cwd: string, groupId: string): boolean => {
+    const key = pathKey(cwd);
+    const parentId = parentOf(byId.get(groupId)!);
+    return input.groups.every((group) => {
+      if (group.id === groupId || group.id === parentId) return true;
+      if (!input.lock.lockedGroupIds.has(group.id)) return true;
+      const root = projectGroupWorkspaceRoot(group);
+      return input.assignments[key] !== group.id && !(root && pathKey(root) === key);
+    });
+  };
   // A second build with nothing locked yields the rows the phone gets for an open group.
   const open = projectMobileDirectory({
     ...input,
@@ -207,7 +220,9 @@ function concealedGroups(
       .filter((group) => lockedIds.has(group.id))
       .map((group) => ({
         ...group,
-        projects: open.projects.filter((project) => project.groupId === group.id),
+        projects: open.projects.filter(
+          (project) => project.groupId === group.id && onlyProtectedBy(project.cwd, group.id),
+        ),
       })),
     order: open.groups.filter(({ id }) => !underHidden(byId.get(id)!)).map(({ id }) => id),
     hidden: input.groups

@@ -8,8 +8,7 @@ import {
   loadProjectGroupAssignments,
   loadProjectGroups,
   projectGroupAncestorIds,
-  projectGroupChain,
-  projectGroupWorkspaceRoot,
+  projectGroupIdsToExpand,
   type ProjectGroup,
 } from "./projectGroups";
 import { knownProjectPaths, notifyProjectPathsChanged } from "./recents";
@@ -69,32 +68,29 @@ export function inheritedGroupKind(
   return nearestKind(projectGroupAncestorIds(groupId, groups, assignments), groups);
 }
 
-/** The tag a project inherits: its workspace's, else the tag of the group above. */
+/**
+ * The tag a project inherits from where it is filed, then from the group above. The tag picks
+ * which accounts the project may use, so being a workspace's root never adds or replaces one:
+ * only the owner's own filing and tags do, whatever the order of the groups.
+ */
 export function inheritedProjectKind(
   path: string,
   groups: readonly ProjectGroup[] = loadProjectGroups(),
   assignments: Record<string, string> = loadProjectGroupAssignments(),
 ): ModelRoutingScope | undefined {
-  return nearestKind(projectGroupChain(path, groups, assignments), groups);
+  return nearestKind(projectGroupIdsToExpand(path, groups, assignments), groups);
 }
 
 /**
- * Every tagged project's scope: its own tag, else its workspace's, else its group's, keyed the way
- * the Host reads it (`modelRoutingProjectKey`). Projects without any of them are absent.
+ * Every tagged project's scope: its own tag, else the one it inherits, keyed the way the Host
+ * reads it (`modelRoutingProjectKey`). Projects without either are absent.
  */
 export function effectiveProjectKinds(): Record<string, ModelRoutingScope> {
   const own = loadKinds();
   const assignments = loadProjectGroupAssignments();
   const groups = loadProjectGroups();
   const paths = new Map<string, string>();
-  // A workspace root opens from its header, so it may be missing from every other list.
-  const roots = groups.flatMap((group) => projectGroupWorkspaceRoot(group) ?? []);
-  for (const path of [
-    ...knownProjectPaths(),
-    ...roots,
-    ...Object.keys(assignments),
-    ...Object.keys(own),
-  ])
+  for (const path of [...knownProjectPaths(), ...Object.keys(assignments), ...Object.keys(own)])
     paths.set(pathKey(path), path);
   const out: Record<string, ModelRoutingScope> = {};
   for (const [key, path] of paths) {

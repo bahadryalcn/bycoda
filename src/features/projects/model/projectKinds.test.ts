@@ -61,11 +61,12 @@ describe("project kinds", () => {
     });
   });
 
-  it("lets a workspace's own tag win for its root and projects, and a project's own tag win over both", () => {
+  it("lets a workspace's own tag win for its projects, and a project's own tag win over both", () => {
     saveProjectGroups([team, { ...shop, kind: "personal" }]);
     saveProjectGroupAssignments(assignments);
+    // The root is filed in the group, so the workspace's tag must not replace its accounts.
     expect(effectiveProjectKinds()).toEqual({
-      "g:/shop": "personal",
+      "g:/shop": "work",
       "g:/shop/api": "personal",
       "g:/tools": "work",
     });
@@ -73,8 +74,46 @@ describe("project kinds", () => {
     expect(effectiveProjectKinds()["g:/shop/api"]).toBe("work");
   });
 
-  it("tags the root of a workspace that is in no other list", () => {
+  it("gives an unfiled workspace root no tag it did not have", () => {
     saveProjectGroups([{ ...shop, kind: "work" }]);
-    expect(effectiveProjectKinds()).toEqual({ "g:/shop": "work" });
+    expect(effectiveProjectKinds()).toEqual({});
+  });
+
+  it("keeps the tag of the workspace that lists a project when it is another workspace's root", () => {
+    const docs = {
+      ...shop,
+      id: "docs",
+      name: "Docs",
+      workspaceFile: "G:/docs/docs.code-workspace",
+      kind: "work" as const,
+    };
+    for (const groups of [
+      [docs, shop],
+      [shop, docs],
+    ]) {
+      saveProjectGroups(groups);
+      saveProjectGroupAssignments({ "g:/shop": "docs" });
+      expect(effectiveProjectKinds()).toEqual({ "g:/shop": "work" });
+    }
+  });
+
+  it("does not let the group order choose between workspaces that share a root", () => {
+    const work = { ...shop, kind: "work" as const };
+    const personal = {
+      ...shop,
+      id: "shop-2",
+      workspaceFile: "G:/shop/other.code-workspace",
+      kind: "personal" as const,
+    };
+    for (const groups of [
+      [work, personal],
+      [personal, work],
+    ]) {
+      saveProjectGroups(groups);
+      saveProjectGroupAssignments({});
+      expect(effectiveProjectKinds()).toEqual({});
+      saveProjectGroupAssignments({ "g:/shop": "shop-2" });
+      expect(effectiveProjectKinds()).toEqual({ "g:/shop": "personal" });
+    }
   });
 });

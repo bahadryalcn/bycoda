@@ -1,3 +1,4 @@
+import type { LockSnapshot } from "../../group-lock/public/lockState";
 import { withRoomPrivacyMutation } from "../../group-lock/public/roomPrivacy";
 import { t } from "../../../shared/i18n";
 import { parentPath, pathKey, slash } from "../../../shared/lib/paths";
@@ -195,18 +196,21 @@ export function projectGroupAncestorIds(
   return groupChainFrom(parentId, groups, assignments).filter((id) => id !== groupId);
 }
 
-/** The group a project belongs to: the workspace it is the root of, else the one it is filed in. */
+/**
+ * The group a project belongs to: the workspace it is the root of, else the one it is filed in.
+ * When several workspaces share the root, only where it is filed decides, never the group order.
+ */
 export function projectOwnerGroupId(
   path: string,
   groups: readonly ProjectGroup[],
   assignments: Record<string, string>,
 ): string | undefined {
   const key = pathKey(path);
-  const workspace = groups.find((group) => {
+  const workspaces = groups.filter((group) => {
     const root = projectGroupWorkspaceRoot(group);
     return root != null && pathKey(root) === key;
   });
-  return workspace?.id ?? projectGroupIdForPath(path, assignments);
+  return workspaces.length === 1 ? workspaces[0]!.id : projectGroupIdForPath(path, assignments);
 }
 
 /**
@@ -559,27 +563,108 @@ export function createProjectGroup(groups: ProjectGroup[]): ProjectGroup {
   };
 }
 
+function sameGroupName(left: string, right: string): boolean {
+  return left.trim().toLocaleLowerCase() === right.trim().toLocaleLowerCase();
+}
+
+/** Whether a group may be picked by its name: never a workspace, nor a locked or hidden group. */
+export function isNamedGroupTarget(
+  group: ProjectGroup,
+  lockedGroupIds: LockSnapshot["lockedGroupIds"],
+): boolean {
+  return !isWorkspaceProjectGroup(group) && !lockedGroupIds.has(group.id);
+}
+
+/** Files the projects in `existing`, or in a new group with this name. */
+function fileProjects(
+  existing: ProjectGroup | undefined,
+  name: string,
+  paths: readonly string[],
+): ProjectGroup | null {
+  const groups = loadProjectGroups();
+  const group = existing ?? { ...createProjectGroup(groups), name: name.trim() };
+  if (!existing && !saveProjectGroups([...groups, group])) return null;
+  const assignments = loadProjectGroupAssignments();
+  for (const path of paths) assignments[pathKey(path)] = group.id;
+  return saveProjectGroupAssignments(assignments) ? group : null;
+}
+
 /**
- * Puts the projects in the group with this name, creating it when there is
+ * Puts the projects in the open, ordinary group with this name, creating it when there is
  * none. A project already in another group moves.
  */
 export function assignProjectsToNamedGroup(
   name: string,
   paths: readonly string[],
+  lockedGroupIds: LockSnapshot["lockedGroupIds"],
 ): ProjectGroup | null {
-  const trimmed = name.trim();
-  if (!trimmed || paths.length === 0) return null;
+  if (!name.trim() || paths.length === 0) return null;
+  const existing = loadProjectGroups().find(
+    (group) => sameGroupName(group.name, name) && isNamedGroupTarget(group, lockedGroupIds),
+  );
+  return fileProjects(existing, name, paths);
+}
 
-  const groups = loadProjectGroups();
-  let group = groups.find((item) => item.name.toLocaleLowerCase() === trimmed.toLocaleLowerCase());
-  if (!group) {
-    group = { ...createProjectGroup(groups), name: trimmed };
-    if (!saveProjectGroups([...groups, group])) return null;
-  }
+/**
+ * Groups that already stand for this workspace file: those linked to it, else synced workspaces
+ * without a local file that match both its folder and its name. One folder can hold several
+ * workspace files, so the folder alone does not identify a workspace.
+ */
+function workspaceImportMatches(
+  name: string,
+  file: string,
+  groups: readonly ProjectGroup[],
+): { linked: boolean; matches: ProjectGroup[] } {
+  const fileKey = pathKey(slash(file));
+  const linked = groups.filter(
+    (group) => group.workspaceFile && pathKey(group.workspaceFile) === fileKey,
+  );
+  if (linked.length) return { linked: true, matches: linked };
+  const rootKey = pathKey(parentPath(slash(file)));
+  return {
+    linked: false,
+    matches: groups.filter(
+      (group) =>
+        !group.workspaceFile &&
+        !!group.syncedWorkspace?.path &&
+        pathKey(group.syncedWorkspace.path) === rootKey &&
+        sameGroupName(group.name, name),
+    ),
+  };
+}
 
-  const assignments = loadProjectGroupAssignments();
-  for (const path of paths) assignments[pathKey(path)] = group.id;
-  return saveProjectGroupAssignments(assignments) ? group : null;
+/**
+ * The workspace's folders that an import may open, rename and file. A locked or hidden project is
+ * left where it is, so it keeps its protection. Empty when the workspace itself is protected.
+ */
+export function importableWorkspaceFolders(
+  name: string,
+  file: string,
+  folders: readonly string[],
+  lock: LockSnapshot,
+): string[] {
+  const { matches } = workspaceImportMatches(name, file, loadProjectGroups());
+  if (matches.some((group) => lock.lockedGroupIds.has(group.id))) return [];
+  return folders.filter((path) => !lock.lockedProjectKeys.has(pathKey(path)));
+}
+
+/**
+ * Files a workspace's folders in the group that certainly mirrors it, else in a new one, and links
+ * that group to the file. `folders` is the whole list: a protected folder counts as already
+ * listed, so a later sync does not pull it out of its group.
+ */
+export function importWorkspaceGroup(
+  name: string,
+  file: string,
+  folders: readonly string[],
+  lock: LockSnapshot,
+): ProjectGroup | null {
+  const paths = importableWorkspaceFolders(name, file, folders, lock);
+  if (!name.trim() || paths.length === 0) return null;
+  const { linked, matches } = workspaceImportMatches(name, file, loadProjectGroups());
+  const group = fileProjects(linked || matches.length === 1 ? matches[0] : undefined, name, paths);
+  if (group) linkProjectGroup(group.id, file, folders);
+  return group;
 }
 
 /** Remembers the workspace file a group mirrors and the folders it listed. */

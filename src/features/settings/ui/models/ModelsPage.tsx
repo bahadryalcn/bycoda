@@ -5,6 +5,7 @@ import { ErrorDetails } from "../../../../shared/ui/ErrorDetails";
 import { errorText } from "../../../../shared/lib/errors";
 import { HARNESSES, HARNESS_TITLE } from "../../../sessions";
 import type { HarnessId } from "../../../sessions/public/session";
+import { getGroupLockView } from "../../../group-lock/public/projectLock";
 import type { RecentProject } from "../../../projects/public/recents";
 import {
   isHarnessAvailable,
@@ -36,6 +37,8 @@ import { persistProviderPreference } from "../../../providers/public/providerPre
 import {
   EMPTY_DRAFT,
   defaultsTargetLabel,
+  isDefaultsTargetProtected,
+  visibleDefaultsTargetsLabel,
   draftSize,
   parseAccountDraftKey,
   parseTargetValue,
@@ -225,12 +228,17 @@ export function ModelsPage({
       delegation.supported ? delegation : undefined,
     );
     setSaving(false);
+    const { lock } = getGroupLockView();
     if (outcome.failed.length) {
       setSaveState({
         state: "error",
         failed: outcome.failed.map(({ target }) => targetValue(target)),
         message: outcome.failed
-          .map(({ target, message }) => `${defaultsTargetLabel(target)}: ${message}`)
+          .map(({ target, message }) =>
+            isDefaultsTargetProtected(target, lock)
+              ? message
+              : `${defaultsTargetLabel(target)}: ${message}`,
+          )
           .join("; "),
       });
       return false;
@@ -239,7 +247,7 @@ export function ModelsPage({
     // acknowledge, so "Save and leave" never drops it.
     const unchanged = retainedTransactionValue<typeof draft>(`${transactionKey}:draft`) === draft;
     if (unchanged) setDraft(EMPTY_DRAFT);
-    setSaveState({ state: "saved", target: outcome.saved.map(defaultsTargetLabel).join(", ") });
+    setSaveState({ state: "saved", target: visibleDefaultsTargetsLabel(outcome.saved, lock) });
     return unchanged;
   };
 
@@ -259,7 +267,11 @@ export function ModelsPage({
           }
           // The machine that keeps a remote project forgets its overrides too.
           void publishRemoteProjectDefaults(project).then(
-            () => setSaveState({ state: "saved", target: defaultsTargetLabel(target) }),
+            () =>
+              setSaveState({
+                state: "saved",
+                target: visibleDefaultsTargetsLabel([target], getGroupLockView().lock),
+              }),
             (error: unknown) => setSaveState({ state: "error", message: errorText(error) }),
           );
         }
