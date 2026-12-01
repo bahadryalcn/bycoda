@@ -14,6 +14,12 @@ import { ownedByOtherWork, ownsSessionId } from "../sessions/session-owner";
 import { assertSubagentTarget } from "../sessions/subagent-message";
 import { refuseRelayResend } from "../sessions/relay-resend";
 import { RELAY_MESSAGE_LEAD } from "../../src/features/sessions/model/subagentRelayText";
+import { readInboxCard } from "../../src/features/inbox/public/inboxCard";
+import { readNoteContext } from "../../src/features/notes/noteContext";
+import { readHandoffCard } from "../../src/features/sessions/model/handoffCard";
+import type { SessionMessageAuthor } from "../../src/features/sessions/model/session";
+import { t } from "../../src/shared/i18n/core";
+import { HOST_STEER_CLIENT } from "../sessions/session-queue";
 import type { ServerBindings } from "./bindings";
 export function createCommandsRuntime(
   dependencies: Pick<
@@ -62,7 +68,8 @@ export function createCommandsRuntime(
     );
     if (!(await context.authorized())) throw new HostDomainAuthorizationError();
   };
-  const commandService = createCommandService<HostSession>({
+  const commandService = createCommandService<HostSession, SessionMessageAuthor>({
+    cards: { note: readNoteContext, handoff: readHandoffCard, inbox: readInboxCard },
     repository: {
       receiptStatus: (id, options) => dependencies.engine.store.receiptStatus(id, options),
       transaction: (operation) => dependencies.engine.store.transaction(operation, "critical"),
@@ -144,8 +151,11 @@ export function createCommandsRuntime(
       // The Host is the only runner: nothing outside it can hold a conversation.
       assertHostMayRun: async () => {},
       isClearCommand: isClearSessionCommand,
+      orchestratedClearRefusal: () =>
+        t("Orchestrator does not take another command. Remove it and send again."),
     },
     queue: {
+      steerClient: HOST_STEER_CLIENT,
       reapStale: (id) => dependencies.sessionQueues.reapStale(id),
       get: (id) => dependencies.sessionQueues.get(id),
       renew: (id, client) => dependencies.sessionQueues.renew(id, client),

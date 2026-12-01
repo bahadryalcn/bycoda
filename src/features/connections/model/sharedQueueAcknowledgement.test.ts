@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { SessionsQueueFinishParamsSchema } from "../../../shared/model/host-contracts/session-queue";
 import { finishQueueAcknowledgement, type SendJournal } from "./sharedQueueAcknowledgement";
-import type { SharedQueue } from "./sharedQueue";
+import { queueMergeFailure, type SharedQueue } from "./sharedQueue";
 import { createSessionQueueService } from "../../../../host/domains/sessions/queue-service";
 
 const journal: SendJournal = {
@@ -28,7 +28,7 @@ it("reconciles a lost accepted reply through the domain after another client adv
     environmentId: "environment",
     transaction: async (work) => work(),
     sessionStatus: async () => "idle",
-    queues: { get: async () => advanced, serve },
+    queues: { get: async () => advanced, serve, mergeFailure: queueMergeFailure },
     attachments: { validateExposure: async () => {}, normalize: async () => [] },
   });
   const context = { authorized: async () => true, exposeAttachments: async () => {} };

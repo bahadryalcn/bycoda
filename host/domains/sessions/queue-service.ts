@@ -7,10 +7,6 @@ import {
   SessionsQueueLeaseParamsSchema,
 } from "../../../src/shared/model/host-contracts/session-queue";
 import {
-  QueueMergeError,
-  QueueSendPendingError,
-} from "../../../src/features/connections/model/sharedQueue";
-import {
   assertDomainAuthority,
   HostDomainRefusalError,
   refuseHost,
@@ -45,6 +41,8 @@ export interface SessionQueueServicePorts<
       params: SessionQueueParams,
       change?: { before: unknown; after: unknown },
     ): Promise<Queue>;
+    /** The error when a change failed to merge, so nothing was stored; otherwise undefined. */
+    mergeFailure(error: unknown): { cause: Error; retryable: boolean } | undefined;
   };
   attachments: {
     validateExposure(params: SessionQueueParams): Promise<void>;
@@ -136,8 +134,9 @@ export function createSessionQueueService<
     const result = await ports.transaction(work).catch((error: unknown) => {
       // The merge failed before anything was stored. Without a definite answer, the client
       // could only send the same change again.
-      throw error instanceof QueueMergeError
-        ? refuseHost(error, "QUEUE_CHANGED", "conflict", error instanceof QueueSendPendingError)
+      const failure = ports.queues.mergeFailure(error);
+      throw failure
+        ? refuseHost(failure.cause, "QUEUE_CHANGED", "conflict", failure.retryable)
         : error;
     });
     // Even get can renew a legacy drain lease and grant attachment claims. No read cache/retry shim.

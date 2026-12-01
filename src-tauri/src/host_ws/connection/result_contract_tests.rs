@@ -47,7 +47,12 @@ fn result_contract_drift_fails_only_that_request() {
 fn refused_command_result_stays_uncertain_and_keeps_the_lane_ready() {
     let server = Server::spawn(|listener| async move {
         let mut socket = accept(&listener).await;
-        hello(&mut socket, &["commands.dispatch", "projects.list"], "host.1").await;
+        hello(
+            &mut socket,
+            &["commands.dispatch", "projects.list"],
+            "host.1",
+        )
+        .await;
         let command = next(&mut socket).await;
         result(&mut socket, &command, json!({"unexpected": true})).await;
         let healthy = next(&mut socket).await;

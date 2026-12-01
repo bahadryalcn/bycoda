@@ -10,6 +10,7 @@ import { createHostTasksService } from "../domains/tasks/service";
 import { createTerminalService } from "../domains/terminals/service";
 import { createHostWorkService } from "../domains/work/service";
 import { composeWork } from "../work/compose";
+import { WorkRequestUsedError } from "../tasks/work-request";
 import { ownerSaves, recordMessageTask, withOwnerWords } from "./owner-words";
 import type { ComposeWork } from "../sessions/owner-task";
 import { createHostBranch, hostBranches, switchHostBranch } from "../git/git-branches";
@@ -214,6 +215,7 @@ export function createGitRuntime(
     withAuthorization: (authorized, work) =>
       dependencies.engine.store.db.withAuthorization(authorized, work),
     compose,
+    createdNothing: (error) => error instanceof WorkRequestUsedError,
   });
   const workService = { compose: withOwnerWords(store, work.compose, ownerSaves.work) };
   // `createTasksRuntime` has waited for the tasks and epics, so the owner's message never waits

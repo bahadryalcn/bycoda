@@ -3,6 +3,7 @@ import { execFileSync, fork } from "node:child_process";
 import { readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { build } from "esbuild";
@@ -59,6 +60,15 @@ test("bundled readonly session helper runs with no TypeScript loader or ambient 
   );
   assert.ok(plan);
   const output = join(directory, "session-read-helper.mjs");
+  const path = join(directory, "host.db");
+  const snapshot = { revision: 1, session: { blocks: [] } };
+  const database = new DatabaseSync(path);
+  database.exec(`
+    CREATE TABLE sessions (id TEXT PRIMARY KEY, snapshot TEXT);
+    CREATE TABLE session_journal (session_id TEXT PRIMARY KEY, revision INTEGER);
+  `);
+  database.prepare("INSERT INTO sessions VALUES (?, ?)").run("stored", JSON.stringify(snapshot));
+  database.close();
   await build({
     ...plan,
     absWorkingDir: root,
@@ -96,17 +106,15 @@ test("bundled readonly session helper runs with no TypeScript loader or ambient 
   child.send({
     id: "packaged-original",
     request: {
-      kind: "desktop",
-      paths: [],
-      platform: process.platform,
-      method: "snapshotStamp",
-      sessionId: "missing",
+      kind: "host",
+      path,
+      sessionId: "stored",
     },
   });
   assert.equal(await exit, 0);
   assert.deepEqual(reply, {
     id: "packaged-original",
-    value: { record: undefined, rows: [] },
+    value: snapshot,
     error: undefined,
     errorKind: undefined,
   });

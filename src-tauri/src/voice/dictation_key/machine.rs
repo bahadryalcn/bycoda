@@ -122,13 +122,7 @@ fn groups(held: u8) -> u8 {
 
 impl Machine {
     /// `held` and `caps_down` describe keys that were already down: they start no gesture.
-    pub(super) fn new(
-        trigger: Trigger,
-        hold_ms: u64,
-        held: u8,
-        caps_down: bool,
-        now: u64,
-    ) -> Self {
+    pub(super) fn new(trigger: Trigger, hold_ms: u64, held: u8, caps_down: bool, now: u64) -> Self {
         Self {
             trigger,
             hold_ms,
@@ -466,15 +460,9 @@ mod tests {
         assert!(key.key(Key::CapsLock, true, 500, false).swallow);
         assert!(key.key(Key::CapsLock, false, 600, false).swallow);
         // A whole press in another app belongs to that app.
-        assert_eq!(
-            key.key(Key::CapsLock, true, 700, false),
-            Outcome::default()
-        );
+        assert_eq!(key.key(Key::CapsLock, true, 700, false), Outcome::default());
         // Returning to bycoda while it is still down starts nothing.
-        assert_eq!(
-            key.key(Key::CapsLock, true, 800, true),
-            Outcome::default()
-        );
+        assert_eq!(key.key(Key::CapsLock, true, 800, true), Outcome::default());
         assert_eq!(key.tick(2_000, true), None);
     }
 

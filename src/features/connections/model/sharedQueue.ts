@@ -88,6 +88,11 @@ export const sameQueueValue = (a: unknown, b: unknown): boolean =>
 export class QueueMergeError extends Error {}
 /** It only waits for a send to settle, so the same change can work later. */
 export class QueueSendPendingError extends QueueMergeError {}
+/** What a failed merge means for its sender; undefined for any other error. */
+export const queueMergeFailure = (error: unknown) =>
+  error instanceof QueueMergeError
+    ? { cause: error, retryable: error instanceof QueueSendPendingError }
+    : undefined;
 
 /** Merge changes to distinct rows; reject competing edits to the same row. */
 export function mergeQueueChange(current: SharedQueue, change: QueueChange): SharedQueue {
