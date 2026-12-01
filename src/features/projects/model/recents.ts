@@ -27,8 +27,8 @@ const ARCHIVED_KEY = "bycoda.archivedProjects";
 const ARCHIVED_CHANGED = "bycoda:archived-projects-changed";
 const PROJECT_PATHS_CHANGED = "bycoda:project-paths-changed";
 const RAIL_ORDER_CHANGED = "bycoda:project-rail-order-changed";
-// The rail lists every remembered project, so this also bounds how many a
-// bulk import (history from another tool) can bring in.
+// The rail lists every remembered project, so this also bounds how many a bulk import (history
+// from another tool) can bring in. Per computer, so one computer never pushes out another's.
 const MAX = 200;
 
 export type RecentProject = {
@@ -89,6 +89,19 @@ export function useRecents(): RecentProject[] {
   return useMemo(() => parseRecents(raw), [raw]);
 }
 
+/** The first `MAX` projects of each computer, in list order. */
+function withinLimit(projects: readonly RecentProject[]): RecentProject[] {
+  const counts = new Map<string, number>();
+  return projects.filter(({ path }) => {
+    const computer = isRemoteProjectPath(path)
+      ? slash(path).slice(REMOTE_PATH_PREFIX.length).split("/", 1)[0]
+      : "";
+    const count = (counts.get(computer) ?? 0) + 1;
+    counts.set(computer, count);
+    return count <= MAX;
+  });
+}
+
 function save(next: RecentProject[]) {
   try {
     localStorage.setItem(KEY, JSON.stringify(next));
@@ -115,7 +128,7 @@ function rememberProjectNow(path: string): RecentProject[] {
   if (normalized === "~") return loadRecents();
   const archived = requireArchivedProjects();
   const prev = loadRecents(true).filter((p) => !sameProjectPath(p.path, normalized));
-  const next = [{ path: normalized, openedAt: Date.now() }, ...prev].slice(0, MAX);
+  const next = withinLimit([{ path: normalized, openedAt: Date.now() }, ...prev]);
   save(next);
   if (localStorage.getItem(KEY) !== JSON.stringify(next))
     throw new Error("Could not save recent projects.");
@@ -158,7 +171,7 @@ export function rememberImportedProjects(
     added.push({ path, openedAt: Math.max(0, entry.lastUsedAt) });
   }
   if (added.length === 0) return current;
-  const next = [...current, ...added].slice(0, MAX);
+  const next = withinLimit([...current, ...added]);
   save(next);
   if (localStorage.getItem(KEY) !== JSON.stringify(next))
     throw new Error("Could not save recent projects.");
