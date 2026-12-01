@@ -186,6 +186,7 @@ it("keeps a file list incomplete when Git could not open a folder or lists too m
   let listing = { stdout: "a.txt\0", stderr: "warning: could not open directory 'docs/'" };
   api.exec.mockImplementation(async (_file: string, args: string[]) => {
     if (args.includes("--is-inside-work-tree")) return { stdout: "true", stderr: "" };
+    if (args.includes("check-ignore")) throw Object.assign(new Error("No"), { code: 1 });
     return args.includes("--others") ? listing : { stdout: "", stderr: "" };
   });
   const partial = { paths: ["a.txt"], complete: false };
@@ -205,4 +206,39 @@ it("keeps a file list incomplete when Git could not open a folder or lists too m
     expect(list.paths).toHaveLength(20_000);
     expect(list.complete).toBe(complete);
   }
+});
+
+it.each<[string, object | undefined, boolean]>([
+  ["is not ignored", { code: 1 }, true],
+  ["is ignored", undefined, false],
+  ["could not be checked", { code: 128 }, false],
+  ["was checked for too long", { code: null, killed: true }, false],
+  ["had its check killed", { code: 1, killed: true }, false],
+])("knows whether the list is complete when the folder %s", async (_, failure, complete) => {
+  const root = await repo();
+  api.exec.mockImplementation(
+    async (_file: string, args: string[], options: { timeout: number }) => {
+      if (args.includes("check-ignore")) {
+        expect(options.timeout).toBe(10_000);
+        if (failure) throw Object.assign(new Error("git"), failure);
+      }
+      const stdout = args.includes("--is-inside-work-tree")
+        ? "true"
+        : args.includes("--others")
+          ? "a.txt\0"
+          : "";
+      return { stdout, stderr: "" };
+    },
+  );
+  expect(await listAllHostFiles(root)).toEqual({ paths: ["a.txt"], complete });
+});
+
+it("keeps a file list incomplete when Git could not say where the folder is", async () => {
+  const root = await repo();
+  api.exec.mockImplementation(async (_file: string, args: string[]) => {
+    if (args.includes("--show-prefix") || args.includes("check-ignore"))
+      throw Object.assign(new Error("git"), { code: 1 });
+    return { stdout: args.includes("--is-inside-work-tree") ? "true" : "", stderr: "" };
+  });
+  expect(await listAllHostFiles(root)).toEqual({ paths: [], complete: false });
 });

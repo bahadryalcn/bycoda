@@ -19,8 +19,11 @@ export const crewRefusal = (reason: string): CrewNote => ({
   agent: `${reason} Nothing was started. Tell the owner, and do not do this work yourself.`,
 });
 
-/** With the one space or line break after it. */
-const LEADING_COMMAND = /^\s*\/[^\s"]+(?:"[^"\r\n]*")?(?:\r\n|\s)/;
+/**
+ * A command or skill at the start, with the one space or line break after it. These can stay in
+ * the message. Skills can have any name, but a path with another slash or a dot is no command.
+ */
+const LEADING_COMMAND = /^\s*\/(?:crew:(?:"[^"\r\n]*"|[^\s"]+)|[a-z0-9][\w:-]*)(?:\r\n|\s)/i;
 const markdown = parser.configure(GFM);
 const CODE = new Set([
   "FencedCode",
@@ -30,6 +33,12 @@ const CODE = new Set([
   "CommentBlock",
   "Comment",
   "ProcessingInstructionBlock",
+  "ProcessingInstruction",
+  // Not shown as text: HTML attributes, and the addresses and titles of links.
+  "HTMLTag",
+  "LinkReference",
+  "LinkTitle",
+  "URL",
 ]);
 
 /**
@@ -37,7 +46,9 @@ const CODE = new Set([
  * parser adds what only the document's structure shows: indented code, and code and quotes
  * inside lists.
  */
-function ignoredText(text: string): Uint8Array {
+function ignoredText(message: string): Uint8Array {
+  // Markdown also ends a line at a single CR, but neither reader does. The length stays the same.
+  const text = message.replace(/\r(?!\n)/g, "\n");
   const ignored = ignoredMentionMarkdown(text);
   // Markdown reads a command as a paragraph, so indented code right after it would not be code.
   // The text after the command is therefore also read on its own.

@@ -268,7 +268,8 @@ member, or start the message with `/crew:name` and your request. The `/` menu li
 the saved crews after you type `/crew`. For a name with spaces, use its name from the
 menu or quotes, as in `/crew:"Release team" Prepare the release`. Each crew and member
 gets your message without the `/crew:name` part. One message starts at most five crews
-and members, the one after `/crew` included. Names in code or quotes start nothing.
+and members, the one after `/crew` included. Names in code, quotes, HTML tags, or the
+addresses and titles of links start nothing.
 If a name like `@docs` is also a file or folder of the project, or the files cannot
 all be listed, it starts nothing, and a note tells you. Write `@crews:docs` to start
 the crew or member, or use `/crew:docs` for a crew. Names that look the

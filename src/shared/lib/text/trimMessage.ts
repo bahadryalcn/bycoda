@@ -12,6 +12,6 @@ export function messageAfterCommand(rest: string): string {
 }
 
 function trimMessageStart(text: string): string {
-  const message = text.replace(/^(?:[^\S\n]*\n)+/, "");
+  const message = text.replace(/^(?:[^\S\r\n]*(?:\r\n?|\n))+/, "");
   return /^(?: {4}| {0,3}\t)/.test(message) ? message : message.trimStart();
 }

@@ -206,3 +206,45 @@ describe("whether the list is complete", () => {
     expect(await listAllHostFiles(root)).toEqual({ paths: [], complete: false });
   });
 });
+
+it.each([false, true])(
+  "is not complete in a folder that its outer repository ignores (tracked file: %s)",
+  async (tracked) => {
+    const outer = repository();
+    const root = join(outer, "project");
+    mkdirSync(join(root, "docs"), { recursive: true });
+    writeFileSync(join(outer, ".gitignore"), "project/\n");
+    writeFileSync(join(root, "kept.md"), "");
+    writeFileSync(join(root, "docs/intro.md"), "");
+    if (tracked)
+      execFileSync("git", ["add", "-f", "--", "project/kept.md"], {
+        cwd: outer,
+        windowsHide: true,
+      });
+    try {
+      expect(await listAllHostFiles(root)).toEqual({
+        paths: tracked ? ["kept.md"] : [],
+        complete: false,
+      });
+    } finally {
+      invalidateHostFilePaths(root);
+    }
+  },
+);
+
+it("stays complete in a normal subfolder and where .gitignore allows only some folders", async () => {
+  const root = repository();
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "src/a.ts"), "");
+  try {
+    expect(await listAllHostFiles(join(root, "src"))).toEqual({ paths: ["a.ts"], complete: true });
+    writeFileSync(join(root, ".gitignore"), "*\n!.gitignore\n!src/\n!src/**\n");
+    for (const path of [root, join(root, "src")]) {
+      invalidateHostFilePaths(path);
+      expect(await listAllHostFiles(path)).toMatchObject({ complete: true });
+    }
+  } finally {
+    invalidateHostFilePaths(root);
+    invalidateHostFilePaths(join(root, "src"));
+  }
+});

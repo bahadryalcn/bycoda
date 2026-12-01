@@ -103,6 +103,70 @@ describe("quotes", () => {
   });
 });
 
+describe("line ends", () => {
+  it.each(["\n", "\r\n", "\r"])("finds code and quotes after %j", (end) => {
+    for (const lines of [
+      ["x", "", "    @crews:docs"],
+      ["", "    /crew:docs Go"],
+      ["~~~", "@crews:docs", "~~~"],
+      ["/operator", "    @crews:docs"],
+      ["- > @crews:docs"],
+    ])
+      expect(plan(lines.join(end))).toMatchObject({ started: [], notes: [] });
+    // Only the quoted line is ignored.
+    for (const lines of [
+      ["- > @reviewer said so", "  @crews:docs"],
+      ["> @reviewer said so", "@crews:docs"],
+    ])
+      expect(plan(lines.join(end)).started).toEqual(["docs"]);
+  });
+});
+
+describe("hidden parts of HTML and links", () => {
+  it.each([
+    'See <img alt="ask @reviewer now"> here',
+    'See <img title="one\nask @reviewer now"> here',
+    '[x](url "see @reviewer now")',
+    '![x](url "see @reviewer now")',
+    "[x](< @reviewer >)",
+    '[x]: url "see @reviewer now"\n\nText',
+    "See <? ask @reviewer now ?> here",
+  ])("starts only the crew the owner names next to %j", (text) => {
+    expect(plan(text)).toMatchObject({ started: [], notes: [] });
+    expect(plan(`${text} \n\nAsk @crews:docs`).started).toEqual(["docs"]);
+  });
+
+  it.each([
+    '<img alt="ask @reviewer now"> @crews:docs',
+    '@crews:docs [x](url "see @reviewer now")',
+    "[ @crews:docs ](url)",
+  ])("starts the crew in the shown text of %j", (text) => {
+    expect(plan(text).started).toEqual(["docs"]);
+  });
+});
+
+describe("a path at the start", () => {
+  it.each(["/src/app.ts", "/README.md"])("is no command: %s", (path) => {
+    expect(plan(`${path}\n    @crews:docs fix it`).started).toEqual(["docs"]);
+  });
+
+  it.each([
+    "/operator",
+    "/mono",
+    "/bycoda",
+    "/epic",
+    "/subagents",
+    "/task",
+    "/automation",
+    "/plan",
+    "/release-notes",
+    "/tools:release",
+  ])("is a command or skill: %s", (name) => {
+    expect(plan(`${name}\n    @crews:docs fix it`).started).toEqual([]);
+    expect(plan(`${name} @crews:docs fix it`).started).toEqual(["docs"]);
+  });
+});
+
 describe("names that are also files or folders", () => {
   it.each([
     ["a folder and a crew", "@docs", "docs/intro.md"],

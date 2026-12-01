@@ -271,9 +271,10 @@ describe("a message sent again after its turn failed", () => {
     await t.crews({ id, text }, session);
     return t.started[0]!.requestId;
   };
-  const again = async (blocks: Block[], message = text) => {
+  /** `given` is the crew step's text. With Operator on, the block also has the command. */
+  const again = async (blocks: Block[], message = text, given = message) => {
     const t = setup([...blocks, user("m9", message)]);
-    await t.crews({ id: "m9", text: message }, session);
+    await t.crews({ id: "m9", text: given }, session);
     return t.started.map(({ requestId }) => requestId);
   };
 
@@ -286,6 +287,82 @@ describe("a message sent again after its turn failed", () => {
     ],
   ])("reuses the first start when that turn %s", async (_, end) => {
     expect(await again([user("m1", text), end])).toEqual([await first()]);
+  });
+
+  it("says how to start new work when only a quote changed", async () => {
+    const quoted = withChatCitations(text, [
+      {
+        version: 1,
+        id: "quote",
+        sessionId: "chat",
+        blockId: "block",
+        text: "A new quote",
+        sourceText: "A new quote",
+        occurrence: 0,
+        comment: "",
+      } as never,
+    ]);
+    const t = setup([user("m1", text), failure, user("m2", quoted)]);
+    const note = await t.crews({ id: "m2", text: quoted }, session);
+    expect(t.started.map(({ requestId }) => requestId)).toEqual([await first()]);
+    const advice = "To start new work, send a new message and change the wording.";
+    expect(note).toContain(advice);
+    expect(t.notify).toHaveBeenCalledWith("chat", expect.stringContaining(advice));
+  });
+
+  it("starts nothing for a name that moved into indented code", async () => {
+    const clear = "@crews:docs";
+    expect(await again([user("m1", clear), failure], `    ${clear}`)).toEqual([]);
+  });
+
+  describe("with Operator", () => {
+    const also = "Also @crews:docs";
+
+    it.each(["/operator", "/mono", "/bycoda"])("finds the first start after %s", async (name) => {
+      const typed = `${name} ${text}`;
+      const blocks = [user("m1", typed), failure, user("m2", typed), failure];
+      expect(await again(blocks, `/operator ${text}`, text)).toEqual([await first()]);
+    });
+
+    it("finds them through steers and renumbered files, with the same requests", async () => {
+      const file = (id: string) =>
+        ({ id, name: `${id}.png`, mimeType: "image/png", kind: "image", size: 1 }) as Attachment;
+      const [one, two] = attachmentTokens([file("a"), file("b")]);
+      const request = `${text} with ${one}`;
+      const steer = user("s1", `${also} with ${one}`, {
+        continuationOf: "m2",
+        attachments: [file("b")],
+      });
+      const prompt = (id: string, extra: Partial<Block> = {}) =>
+        user(id, `/operator ${request}`, { attachments: [file("a")], ...extra });
+      const run = [
+        prompt("sent-by-hand", { ownerMessageId: "row" }),
+        failure,
+        prompt("m2"),
+        steer,
+        failure,
+      ];
+      const expected = [
+        { prompt: request, id: "row" },
+        { prompt: steer.text, id: "s1" },
+      ];
+      const ids = await Promise.all(
+        expected.map(async ({ id, prompt: sent }) => {
+          const t = setup([user(id, sent)]);
+          await t.crews({ id, text: sent }, session);
+          return t.started[0]!.requestId;
+        }),
+      );
+      // The desktop renumbers the steer's file; the phone does not.
+      for (const joined of [`${request}\n\n${also} with ${two}`, `${request}\n\n${steer.text}`]) {
+        const t = setup([...run, user("m3", `/operator ${joined}`)]);
+        await t.crews({ id: "m3", text: joined }, session);
+        expect(t.started.map(({ prompt: sent }) => sent)).toEqual(
+          expected.map(({ prompt: sent }) => sent),
+        );
+        expect(t.started.map(({ requestId }) => requestId)).toEqual(ids);
+      }
+    });
   });
 
   it("follows a chain of retries and the id of a queued row", async () => {
