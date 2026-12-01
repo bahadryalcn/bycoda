@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  appendNextHandoff,
   appendPreparingHandoff,
   appendReadyHandoff,
   buildDeterministicHandoff,
@@ -643,6 +644,17 @@ describe("handoff from a usage-limited harness", () => {
 describe("the delivery of a handoff", () => {
   const ready = () => appendReadyHandoff(sessionWith([]), "cursor", "fx", "Shop context");
   const held = () => holdHandoff(ready(), "run");
+
+  it("goes along with a newer handoff when it waits again, but not once it was sent", () => {
+    const waiting = settleHandoffDelivery(held(), "run").session;
+    const next = appendNextHandoff(waiting, "fx", "claude", "Newer recap");
+    expect(pendingHandoff(next)?.text).toBe("Newer recap\n\nShop context");
+    expect(next.blocks.filter((block) => block.handoff?.pending)).toHaveLength(1);
+    const sent = finishHandoffDelivery(held(), "run");
+    expect(pendingHandoff(appendNextHandoff(sent, "fx", "claude", "Newer recap"))?.text).toBe(
+      "Newer recap",
+    );
+  });
 
   it("takes the handoff out of the next message", () => {
     expect(pendingHandoff(held())).toBeNull();

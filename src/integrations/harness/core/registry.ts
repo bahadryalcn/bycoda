@@ -159,7 +159,13 @@ export type HarnessAdapter = {
     approvalOccurrenceId?: string,
   ): void;
   /** False when nothing is waiting for the answer (it was not delivered); void or true otherwise. */
-  respondQuestion?(sessionId: string, requestId: number, reply: UserQuestionReply): boolean | void;
+  /** Only with `fromOwner` may the answer's text start skills. */
+  respondQuestion?(
+    sessionId: string,
+    requestId: number,
+    reply: UserQuestionReply,
+    fromOwner?: boolean,
+  ): boolean | void;
   /** Keep a timed question open once the user starts answering it. */
   keepQuestionOpen?(sessionId: string, requestId: number): void;
   /** Kill the child but keep resume state for later rebind. */
@@ -1195,11 +1201,12 @@ export function respondHarnessQuestion(
   sessionId: string,
   requestId: number,
   reply: UserQuestionReply,
+  fromOwner = false,
 ): boolean {
   const respond = getHarness(harness)?.respondQuestion;
   // No adapter, or an adapter that cannot take answers, did not deliver anything.
   if (!respond) return false;
-  return respond(sessionId, requestId, reply) !== false;
+  return respond(sessionId, requestId, reply, fromOwner) !== false;
 }
 
 export function keepHarnessQuestionOpen(

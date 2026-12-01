@@ -1,7 +1,6 @@
 import type { HandoffComposerCard } from "../../src/features/sessions/model/handoff";
 import {
-  appendReadyHandoff,
-  consumeHandoff,
+  appendNextHandoff,
   handoffTurnCard,
   pendingHandoff,
 } from "../../src/features/sessions/model/handoff";
@@ -38,11 +37,11 @@ export function withHandoffCard(
   // Its message ended before the provider got it, so this summary already waits.
   if (waiting?.text.startsWith(card.brief.trim())) return session;
   const linked = withOriginRow(session, card.source, "handoff", place);
-  return appendReadyHandoff(
-    waiting ? consumeHandoff(linked) : linked,
+  return appendNextHandoff(
+    linked,
     card.from,
     session.harness,
-    [card.brief, place && ORIGIN_PLACE_NOTES[place], waiting?.text].filter(Boolean).join("\n\n"),
+    [card.brief, place && ORIGIN_PLACE_NOTES[place]].filter(Boolean).join("\n\n"),
   );
 }
 

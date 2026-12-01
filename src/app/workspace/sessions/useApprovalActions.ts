@@ -123,7 +123,8 @@ export function useApprovalActions(deps: ApprovalActionDeps) {
         return;
       }
       if (current && !current()) return;
-      if (!respondHarnessQuestion(liveTurnHarness(session), sessionId, requestId, reply))
+      // This is the pane's own answer. Agents answer through the orchestrator or the Host.
+      if (!respondHarnessQuestion(liveTurnHarness(session), sessionId, requestId, reply, true))
         failQuestionDelivery(
           sessionId,
           requestId,

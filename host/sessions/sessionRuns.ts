@@ -17,6 +17,7 @@ import {
 import type { HostEngine } from "../engine";
 import type { HostStore } from "../store";
 import { confirmedRunElapsed } from "../execution/run-duration";
+import { sendSavedPrompt } from "./saved-prompt";
 import { isSessionNotFound } from "./session-authority";
 import { newRequestId } from "../../src/shared/lib/id/requestId";
 
@@ -121,6 +122,15 @@ export function backgroundOwnerForWork(work: WorkSource | undefined): Background
   }
 }
 
+/**
+ * Whether the text is what a task, an epic or an automation saved. Reviews quote it next to an
+ * agent's report, and a continued planner gets only Host text, so those do not count.
+ */
+function hasSavedPrompt({ backgroundOwner: owner, resumeSessionId }: SessionRunSpec): boolean {
+  if (owner?.kind === "goal") return owner.role === "planner" && !resumeSessionId;
+  return (owner?.kind === "task" || owner?.kind === "automation") && owner.role === "worker";
+}
+
 /** Starts the prompt in a new session. A failure is returned, not thrown, with
  * the session when one was already created. */
 export async function launchSessionRun(
@@ -184,15 +194,19 @@ export async function launchSessionRun(
     }
     await engine.updateSession(sessionId, { title: spec.title });
     if (!(await admitted())) return { sessionId, deferred: true };
+    const commandId =
+      spec.commandIds?.send ?? (spec.requestId ? `${spec.requestId}:send` : randomUUID());
+    const command = {
+      type: "send",
+      commandId,
+      sessionId,
+      text: spec.prompt,
+      ...(spec.intent ? { intent: spec.intent } : {}),
+    };
     const send = () =>
-      engine.command({
-        type: "send",
-        commandId:
-          spec.commandIds?.send ?? (spec.requestId ? `${spec.requestId}:send` : randomUUID()),
-        sessionId,
-        text: spec.prompt,
-        ...(spec.intent ? { intent: spec.intent } : {}),
-      });
+      hasSavedPrompt(spec)
+        ? sendSavedPrompt(commandId, () => engine.command(command))
+        : engine.command(command);
     const receipt =
       spec.author && engine.withMessageAuthor
         ? await engine.withMessageAuthor(spec.author, send)

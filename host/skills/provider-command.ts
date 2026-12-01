@@ -20,10 +20,17 @@ export async function hostProviderCommand(
   const known = providerCommand(text, harness, undefined);
   if (known !== "no" || harness !== "claude" || !/^\s*\//.test(text)) return known;
   const folder = worktreeCwd ?? cwd;
-  const [disk, installed] = await Promise.all([
+  const lists = await Promise.all([
     listHostClaudeCommands(folder),
     listHostSkillCandidatesAsync(folder),
-  ]);
+  ]).catch((error) => {
+    console.warn("Could not read the commands a message may start with:", error);
+    return undefined;
+  });
+  // Not known, so it is handled like OMP: with a card or a quote it is refused, and a
+  // discussion keeps its rules.
+  if (!lists) return "maybe";
+  const [disk, installed] = lists;
   const commands = mergeCliCommands({
     harness,
     reported: getReportedCommands(id),

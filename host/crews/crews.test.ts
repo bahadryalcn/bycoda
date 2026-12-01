@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { HostStore } from "../store";
 import { CrewRequestConflictError } from "./crew-request-conflict";
 import { HostCrews } from "./crews";
+import { isSavedPrompt } from "../sessions/saved-prompt";
 import { readCrewRun } from "./crew-scheduler-projection";
 import type { HostTasks } from "../tasks/tasks";
 import type { HostEngine } from "../engine";
@@ -85,6 +86,8 @@ async function setup() {
   let nextRun = 0;
   let acceptanceFailure: string | undefined;
   const hiddenReceipts = new Set<string>();
+  /** For each new send: whether its text counts as the task's saved prompt. */
+  const savedPrompts: boolean[] = [];
   const receiptStatus = store.receiptStatus.bind(store);
   vi.spyOn(store, "receiptStatus").mockImplementation(async (id, options) =>
     hiddenReceipts.has(id) ? undefined : receiptStatus(id, options),
@@ -110,6 +113,7 @@ async function setup() {
         const previous = await store.receiptStatus(commandId);
         if (previous) return previous;
         const sessionId = String(input.sessionId);
+        savedPrompts.push(isSavedPrompt(commandId));
         const runId = `fixture-run-${++nextRun}`;
         const receipt = { commandId, sessionId, runId, revision: nextRun };
         await store.recordReceipt(JSON.stringify(input), receipt);
@@ -224,6 +228,7 @@ async function setup() {
     sourceRows,
     engine,
     effect,
+    savedPrompts,
     interruptAcceptance: (message: string) => {
       acceptanceFailure = message;
     },
@@ -923,6 +928,8 @@ describe("host crews", () => {
       1,
     );
     expect(sends.at(-1)![0].text).toContain("New request");
+    // Only the first message has the task's prompt. Later ones have the members' texts.
+    expect(f.savedPrompts).toEqual([true, false, false]);
   });
   it("holds paused work in the existing scheduler and rejects forged tool evidence", async () => {
     const f = await setup();

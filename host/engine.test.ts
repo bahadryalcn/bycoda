@@ -411,18 +411,22 @@ it("plans with the attached note as part of the request", async () => {
 
 it("keeps a Codex goal command leading while carrying reviewed note content in runtime instructions", async () => {
   const { engine, store, id, turns, waitForTurnStart } = await setup();
-  await engine.command({
-    type: "send",
-    commandId: "goal-note-context",
-    sessionId: id,
-    text: "/goal Review the changes",
-    noteCard: {
-      id: "note-goal",
-      slug: "goal",
-      title: "Review goals",
-      body: "Check keyboard and focus.",
+  await engine.command(
+    {
+      type: "send",
+      commandId: "goal-note-context",
+      sessionId: id,
+      text: "/goal Review the changes",
+      noteCard: {
+        id: "note-goal",
+        slug: "goal",
+        title: "Review goals",
+        body: "Check keyboard and focus.",
+      },
     },
-  });
+    undefined,
+    { ownerClient: true },
+  );
   await waitForTurnStart();
   expect(turns).toHaveLength(1);
   expect(turns[0].input.text).toBe("/goal Review the changes");
@@ -3515,7 +3519,7 @@ describe("managed turn boundaries", () => {
   });
 
   it("settles an owned provider but refuses unconfirmed background writers", async () => {
-    const { engine, store, id, turns, waitForTurnStart } = await setup();
+    const { engine, store, id, provider, turns, waitForTurnStart } = await setup();
     await engine.command({
       type: "send",
       commandId: "settle-provider",
@@ -3525,8 +3529,15 @@ describe("managed turn boundaries", () => {
     await waitForTurnStart();
     expect(turns).toHaveLength(1);
     const adapter = engine.conversationRewindAdapter();
+    await expect(adapter.settle(id)).rejects.toThrow("Stop the current turn");
+    expect((await store.session(id)).status).toBe("running");
+    expect(provider.stop).not.toHaveBeenCalled();
+    const { runId } = await store.session(id);
+    turns[0].finish();
+    await engine.waitForRun(id, runId!);
+    vi.mocked(provider.stop).mockClear();
     await adapter.settle(id);
-    expect((await store.session(id)).status).toBe("idle");
+    expect(provider.stop).toHaveBeenCalledExactlyOnceWith(id);
     const latest = await store.session(id);
     await store.save(
       {
@@ -3951,6 +3962,73 @@ describe("handoff context capacity", () => {
     });
   });
 
+  it("keeps another chat's summary when the account or provider changes before it is sent", async () => {
+    const { engine, store, turns, id, waitForTurnStart } = await seedHandoff(
+      undefined,
+      "Summary of the other shop chat",
+    );
+    const current = await store.session(id);
+    await store.save(
+      {
+        ...current,
+        revision: current.revision + 1,
+        session: { ...current.session, providerSessionId: undefined },
+      },
+      { type: "fixture" },
+    );
+    const configure = (commandId: string, harness: "codex" | "claude", account?: string) =>
+      engine.command({
+        type: "configure",
+        commandId,
+        sessionId: id,
+        harness,
+        model: `${harness}:test`,
+        modelSettings: {},
+        runtimeMode: "supervised",
+        ...(account ? { providerAccountId: account } : {}),
+      });
+    await configure("account", "codex", "second");
+    const changed = (await store.session(id)).session.blocks.filter((block) => block.handoff);
+    expect(changed).toMatchObject([{ handoff: { pending: true } }]);
+    await configure("provider", "claude");
+    await engine.command({ type: "send", commandId: "switched", sessionId: id, text: "Go on" });
+    await waitForTurnStart();
+    expect(turns[0].input.text.split("Summary of the other shop chat")).toHaveLength(2);
+    turns[0].finish();
+  });
+
+  it.each([undefined, "Client context"])(
+    "sends the conversation once when a rewind replay goes with a waiting handoff (%s)",
+    async (contextReplay) => {
+      const { engine, store, turns, id, waitForTurnStart } = await seedHandoff(16_384);
+      const current = await store.session(id);
+      await store.save(
+        {
+          ...current,
+          revision: current.revision + 1,
+          session: {
+            ...current.session,
+            pendingContextReplay: "USER: Preserve the original decisions.",
+          },
+        },
+        { type: "fixture" },
+      );
+      await engine.command({
+        type: "send",
+        commandId: "after-rewind",
+        sessionId: id,
+        text: "Go on",
+        ...(contextReplay ? { contextReplay } : {}),
+      });
+      await waitForTurnStart();
+      const { text } = turns[0].input;
+      expect(text).toContain("Continue the saved conversation.");
+      // A client's own context may be something else, so then the handoff stays complete.
+      expect(text.split("Preserve the original decisions.")).toHaveLength(contextReplay ? 3 : 2);
+      turns[0].finish();
+    },
+  );
+
   it("keeps a closing tag in the summary from ending the earlier context", async () => {
     const { engine, turns, id, waitForTurnStart } = await seedHandoff(
       undefined,
@@ -4023,7 +4101,11 @@ describe("handoff context capacity", () => {
     const skill = vi.spyOn(skillPrompts, "prepareHostSkillPrompt").mockResolvedValue(expanded);
     cleanups.push(() => skill.mockRestore());
     const { engine, store, turns, id, waitForTurnStart } = await seedHandoff(1024);
-    await engine.command({ type: "send", commandId: "skill-accounting", sessionId: id, text });
+    await engine.command(
+      { type: "send", commandId: "skill-accounting", sessionId: id, text },
+      undefined,
+      { ownerClient: true },
+    );
     await waitForTurnStart();
     expect(turns).toHaveLength(1);
     expect(skill).toHaveBeenCalledTimes(1);
@@ -4043,23 +4125,27 @@ describe("handoff context capacity", () => {
     const { engine, store, turns, id, waitForTurnStart } = await seedHandoff(16_384);
     const note = `Use $deploy. ${"note ".repeat(1200)}end of note`;
     const item = `Run /deploy. ${"item ".repeat(1800)}end of item`;
-    await engine.command({
-      type: "send",
-      commandId: "cards-in-handoff",
-      sessionId: id,
-      text: "/fixture Continue.",
-      noteCard: { id: "note-a", slug: "review", title: "Review", body: note },
-      inboxCard: {
-        provider: "github",
-        kind: "issue",
-        identifier: "#42",
-        title: "Shop filters",
-        url: "https://github.com/acme/shop/issues/42",
-        source: "acme/shop",
-        labels: [],
-        prompt: item,
+    await engine.command(
+      {
+        type: "send",
+        commandId: "cards-in-handoff",
+        sessionId: id,
+        text: "/fixture Continue.",
+        noteCard: { id: "note-a", slug: "review", title: "Review", body: note },
+        inboxCard: {
+          provider: "github",
+          kind: "issue",
+          identifier: "#42",
+          title: "Shop filters",
+          url: "https://github.com/acme/shop/issues/42",
+          source: "acme/shop",
+          labels: [],
+          prompt: item,
+        },
       },
-    });
+      undefined,
+      { ownerClient: true },
+    );
     await waitForTurnStart();
     const { input } = turns[0];
     for (const text of ["end of note", "end of item"])

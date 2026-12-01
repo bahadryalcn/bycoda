@@ -82,10 +82,10 @@ export function createConversationRuntime(
       files: listAllHostFiles,
       // The saved servers live with the desktop app of this Host's computer. Only whether the
       // id exists is kept; the record itself never reaches the message.
-      checkServer: async (id, { id: sessionId, cwd }, stop?: AbortSignal) => {
+      checkServer: async (id, { id: sessionId, cwd }, stop) => {
         // Leaves the relay at the time limit or on Stop, so a late desktop finds it closed.
         const done = new AbortController();
-        const signal = stop ? AbortSignal.any([stop, done.signal]) : done.signal;
+        const signal = AbortSignal.any([stop, done.signal]);
         try {
           const { session, projectId } = await dependencies.engine.store.session(sessionId);
           const server = (await withTimeout(

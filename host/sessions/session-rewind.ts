@@ -30,7 +30,8 @@ export interface ConversationRewindAdapter {
     sessionId: string,
     authorityGeneration?: number,
   ): Promise<{ revision: number; userBlockIds: string[] }>;
-  /** Stop provider/background processes, settle queues, and reject unresolved editor buffers. */
+  /** Stops an idle provider, and refuses while anything runs or a message waits. A refusal stops
+   * no turn and changes no queue. Call it inside `withSessionGate`, so no turn can start after it. */
   settle(sessionId: string, authorityGeneration?: number): Promise<void>;
   withSessionGate<T>(
     sessionId: string,
@@ -335,10 +336,11 @@ export class GitSessionRewindService implements SessionRewindService {
         throw new Error("Rewind preview is stale or does not match the request");
       await this.assertWritable(request.workspaceId);
       await this.assertAuthority(request);
-      await this.options.conversation.settle(request.sessionId, generation);
       return this.options.conversation.withSessionGate(
         request.sessionId,
         async () => {
+          await this.assertAuthority(request);
+          await this.options.conversation.settle(request.sessionId, generation);
           await this.assertAuthority(request);
           const workspace = await this.workspace(
             request.workspaceId,
