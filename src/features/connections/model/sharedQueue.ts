@@ -86,6 +86,8 @@ export const sameQueueValue = (a: unknown, b: unknown): boolean =>
 
 /** A change that competes with another computer's. Nothing was stored. */
 export class QueueMergeError extends Error {}
+/** It only waits for a send to settle, so the same change can work later. */
+export class QueueSendPendingError extends QueueMergeError {}
 
 /** Merge changes to distinct rows; reject competing edits to the same row. */
 export function mergeQueueChange(current: SharedQueue, change: QueueChange): SharedQueue {
@@ -125,7 +127,7 @@ export function mergeQueueChange(current: SharedQueue, change: QueueChange): Sha
   const requestedOrder = after.messages.map((row) => row.id);
   if (!sameQueueValue(appendedOrder, requestedOrder)) {
     if (current.claim)
-      throw new QueueMergeError("Wait for the queued send before changing its order.");
+      throw new QueueSendPendingError("Wait for the queued send before changing its order.");
     const currentOrder = current.messages
       .filter((row) => old.has(row.id) && next.has(row.id))
       .map((row) => row.id);

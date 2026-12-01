@@ -15,6 +15,10 @@ import {
 import type { HostSession } from "../../../src/features/connections/model/protocol";
 import type { AssistantJob } from "../../../src/shared/model/host-contracts/assistant";
 import type { HostNotes } from "../../notes/host-notes";
+import {
+  subagentRelayPrompt,
+  type SubagentMessageAuthor,
+} from "../../../src/features/sessions/model/subagentRelay";
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of cleanups.splice(0).reverse()) await close();
@@ -466,4 +470,36 @@ it("runs one reasoning call per wake, persists scoped reads and supplies them on
   const snapshot = (await core.request({ op: "snapshot" }, "owner")).snapshot!;
   expect(snapshot.usage.chiefTokens).toBe(120);
   expect(JSON.stringify(snapshot.activity)).not.toContain("xxxxxxx");
+});
+
+it("reads a request for a subagent only as a record", async () => {
+  const f = await fixture();
+  const author: SubagentMessageAuthor = {
+    kind: "subagent",
+    name: "Reviewer",
+    blockId: "agent-row",
+    address: { harness: "codex", providerSessionId: "thread-1", id: "child-1" },
+    reason: "message",
+  };
+  f.record.session.blocks = [
+    { id: "u", role: "user", text: subagentRelayPrompt(author, "Check the shop"), author },
+  ];
+  const result = await f.reads.execute(
+    {
+      operationId: "relay",
+      requests: [
+        {
+          op: "sessions.read" as const,
+          jobId: "job",
+          sessionId: "worker",
+          sourceToken: await f.token(),
+          limit: 1,
+        },
+      ],
+    },
+    () => true,
+  );
+  const read = JSON.stringify(result.results[0].data);
+  expect(read).toContain("Check the shop");
+  expect(read).not.toMatch(/Pass the user's message|child-1/);
 });

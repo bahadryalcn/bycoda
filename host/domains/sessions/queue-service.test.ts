@@ -1,10 +1,16 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HostStore } from "../../store";
 import { sessionNotFound } from "../../sessions/session-authority";
-import { SessionQueues, QUEUE_RENEW_AFTER_MS } from "../../sessions/session-queue";
+import { resolveAttachments } from "../../attachments/attachments";
+import {
+  parseQueueAttachments,
+  SessionQueues,
+  QUEUE_RENEW_AFTER_MS,
+} from "../../sessions/session-queue";
+import { HostDomainRefusalError } from "../context";
 import { SharedSessionQueueSchema } from "../../../src/shared/model/host-contracts/session-queue";
 import {
   createSessionQueueService,
@@ -431,4 +437,129 @@ it("real queue owner rejects conflicting row edits and preserves accepted conten
     delivery: "not-sent",
   });
   expect((await f.queues.get("session")).messages).toEqual(edited.messages);
+});
+
+it("refuses a malformed queue before anything is written", async () => {
+  const f = mockFixture();
+  for (const broken of [null, { messages: "none" }])
+    await expect(
+      f.service.change({ ...base, before: { messages: [] }, after: broken }, f.context, {
+        legacy: true,
+      }),
+    ).rejects.toMatchObject({
+      code: "COMMAND_INVALID",
+      retryable: false,
+      delivery: "not-sent",
+      message: "Invalid queue",
+    });
+  expect(f.ports.transaction).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["Invalid attachments", "none"],
+  ["Invalid attachment", [{ id: "../other" }]],
+  [
+    "Invalid browser annotation",
+    [
+      {
+        id: "11111111-1111-4111-8111-111111111111",
+        name: "page.png",
+        mimeType: "image/png",
+        kind: "image",
+        size: 1,
+        browserAnnotation: "broken",
+      },
+    ],
+  ],
+])("refuses malformed file references as not sent: %s", (reason, raw) => {
+  let refused: unknown;
+  try {
+    parseQueueAttachments(raw);
+  } catch (error) {
+    refused = error;
+  }
+  expect(refused).toMatchObject({
+    name: "HostDomainRefusalError",
+    code: "COMMAND_INVALID",
+    retryable: false,
+    delivery: "not-sent",
+    message: expect.stringContaining(reason),
+  });
+});
+
+it("never refuses a missing or incomplete file, because it can be uploaded again", async () => {
+  const f = await realFixture();
+  const file = {
+    id: "11111111-1111-4111-8111-111111111111",
+    name: "note.txt",
+    mimeType: "text/plain",
+    kind: "file",
+    size: 4,
+  };
+  const service = createSessionQueueService({
+    environmentId: f.store.environmentId,
+    transaction: (work) => f.store.transaction(work),
+    sessionStatus: async () => "idle",
+    queues: f.queues,
+    attachments: {
+      validateExposure: async () => {},
+      normalize: (raw) => resolveAttachments(f.store, parseQueueAttachments(raw)),
+    },
+  });
+  const change = () =>
+    service.change(
+      {
+        ...base,
+        before: { messages: [] },
+        after: { messages: [{ ...f.row, attachments: [file] }] },
+      },
+      f.context,
+      { legacy: true },
+    );
+  const failure = () =>
+    change().then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+
+  const missing = await failure();
+  expect(missing).toMatchObject({ code: "ENOENT" });
+  expect(missing).not.toBeInstanceOf(HostDomainRefusalError);
+  await mkdir(f.store.attachmentDir, { recursive: true });
+  await writeFile(join(f.store.attachmentDir, file.id), "no");
+  const incomplete = await failure();
+  expect(incomplete).toMatchObject({ message: "Attachment note.txt is incomplete" });
+  expect(incomplete).not.toBeInstanceOf(HostDomainRefusalError);
+  expect((await f.queues.get("session")).messages).toEqual([]);
+
+  // The same change goes through once the upload is complete.
+  await writeFile(join(f.store.attachmentDir, file.id), "note");
+  expect((await change()).messages).toMatchObject([{ attachments: [{ id: file.id }] }]);
+});
+
+it("lets a reorder wait for a running send instead of refusing it for good", async () => {
+  const f = await realFixture();
+  const second = { ...f.row, id: "second" };
+  const queued = await f.service.change(
+    { ...base, before: { messages: [] }, after: { messages: [f.row, second], status: "active" } },
+    f.context,
+  );
+  const { drain } = await f.service.lease(base, f.context);
+  const current = await f.queues.get("session");
+  await f.service.claim(
+    { ...base, id: "row", revision: current.revision, epoch: drain!.epoch },
+    f.context,
+  );
+  const before = { messages: queued.messages, status: queued.status };
+  await expect(
+    f.service.change(
+      { ...base, before, after: { ...before, messages: [...queued.messages].reverse() } },
+      f.context,
+    ),
+  ).rejects.toMatchObject({
+    code: "QUEUE_CHANGED",
+    retryable: true,
+    delivery: "not-sent",
+    message: "Wait for the queued send before changing its order.",
+  });
 });

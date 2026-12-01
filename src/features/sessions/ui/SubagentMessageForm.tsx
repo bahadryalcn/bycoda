@@ -93,6 +93,8 @@ export type SubagentRelay = {
   status?: "sending" | "queued" | "held" | "refused" | "unknown" | "settledElsewhere";
   /** Why the request was refused or could not be checked. */
   reason?: string;
+  /** Set while an unknown request was not sent, but may be saved. A check only frees its text. */
+  unsent?: string;
   blockedReason?: string;
   setDraft: (draft: string) => void;
   send: () => void;
@@ -158,9 +160,11 @@ export function SubagentMessageForm({ name, relay }: { name: string; relay: Suba
             retry={{ onRetry: relay.check, label: t("Check again") }}
             secondaryAction={{ label: t("Discard text"), onClick: relay.discard }}
           >
-            {t(
-              "The message may have been added. Checking again adds it if it did not arrive, and never adds it twice.",
-            )}
+            {relay.unsent !== undefined
+              ? t("The message was not added. Your text is kept here.")
+              : t(
+                  "The message may have been added. Checking again adds it if it did not arrive, and never adds it twice.",
+                )}
           </InlineError>
         ) : null}
         <LiveText

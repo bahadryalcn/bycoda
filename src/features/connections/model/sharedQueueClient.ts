@@ -26,11 +26,13 @@ import {
 } from "./durableClientStore";
 import { queuePayloads } from "./sharedQueuePayloads";
 import {
+  forgetRefusedRow,
   keepRefusedRow,
   nextQueueStep,
   queueRefusalReason,
   refusesQueueChange,
   showQueueRefusal,
+  undoneNotice,
 } from "./queueRefusal";
 import type { RemoteQueue } from "./remoteQueue";
 import { finishQueueAcknowledgement, type SendJournal } from "./sharedQueueAcknowledgement";
@@ -51,6 +53,8 @@ export const LEASE_HELD = /drain lease/i;
 /** The host's refusal of a conversation it does not store: nothing was read or changed. */
 const SESSION_UNKNOWN = /\bSession not found on this machine\b/;
 const CLAIM_RACE_RETRIES = 3;
+/** How many rows removed here are remembered, to recognize them when Undo adds them back. */
+const MAX_REMOVED = 100;
 /** A pasted payload the payload store refused stays inline in the saved record up to this size. */
 const MAX_INLINE_PAYLOAD_CHARS = 512 * 1024;
 /** The host answered that it has no `sessions.queue.release`. */
@@ -62,6 +66,10 @@ const queueFields = (queue: RemoteQueue): RemoteQueue => ({
   status: queue.status,
   editingId: queue.editingId,
 });
+
+/** Recognizes a removed row's text, or its files when it has none. */
+const textKey = (row: RemoteQueue["messages"][number]): string =>
+  row.text.trim() || JSON.stringify(row.attachments.map((file) => file.id));
 
 /** One durable key of this client: its version, the last value queued for it, its last write. */
 type DurableSlot = {
@@ -102,6 +110,14 @@ export class SharedQueueClient {
     loaded: false,
   };
   private notice?: string;
+  /**
+   * The unsent copy of each row whose change was refused and is not undone yet. Saved with the
+   * change, so a later attempt uses the same copy and removes it if the Host takes the change.
+   */
+  private copies = new Map<string, string>();
+  /** Rows added back by Undo. The Host may know them as an agent's, which clients can't see. */
+  private restored = new Set<string>();
+  private removedTexts = new Set<string>();
   /** The owner id of this queue's pasted payloads in the payload store. */
   private readonly storageKey: string;
   private readonly record: DurableSlot;
@@ -143,7 +159,11 @@ export class SharedQueueClient {
       remoteRequest(machineId, method, params),
     private readonly upload = uploadRemoteAttachments,
     private readonly store: DurableClientStore = durableClientStore("shared-queue.v3"),
-    private readonly refused = { keep: keepRefusedRow, show: showQueueRefusal },
+    private readonly refused = {
+      keep: keepRefusedRow,
+      forget: forgetRefusedRow,
+      show: showQueueRefusal,
+    },
   ) {
     const desktop = clientId.startsWith("desktop:");
     // Every desktop window keeps its own saved queue and send journal: windows share
@@ -292,9 +312,13 @@ export class SharedQueueClient {
   }
   private async readDurable(): Promise<void> {
     const [stored, journal] = await Promise.all([
-      this.store.read<{ base: SharedQueue; desired: RemoteQueue; takeOwnership?: boolean }>(
-        this.record.key,
-      ),
+      this.store.read<{
+        base: SharedQueue;
+        desired: RemoteQueue;
+        takeOwnership?: boolean;
+        copies?: [string, string][];
+        restored?: string[];
+      }>(this.record.key),
       this.store.read<SendJournal>(this.journalSlot.key),
     ]);
     this.record.version = stored?.version;
@@ -310,6 +334,8 @@ export class SharedQueueClient {
       this.hasBaseline = true;
       this.desired = value.desired;
       this.takeOwnership = !!value.takeOwnership;
+      this.copies = new Map(value.copies);
+      this.restored = new Set(value.restored);
       this.state = { queue: { ...this.base, ...this.desired }, loaded: false };
     }
   }
@@ -378,6 +404,8 @@ export class SharedQueueClient {
         messages: persistableQueue(desiredRows) ?? [],
       },
       takeOwnership: this.takeOwnership,
+      ...(this.copies.size ? { copies: [...this.copies] } : {}),
+      ...(this.restored.size ? { restored: [...this.restored] } : {}),
     };
   }
   /** Writes the record now; resolves when it (and every earlier write) is durable. */
@@ -479,6 +507,7 @@ export class SharedQueueClient {
     if (!this.state.loaded || this.conflict || this.base.claim) return false;
     const before = this.desired;
     this.desired = change(before);
+    this.trackRows(before);
     if (takeOwnership) this.takeover = true;
     this.takeOwnership ||=
       takeOwnership || (this.mayHold() && !this.holder() && !!this.desired.messages.length);
@@ -487,6 +516,43 @@ export class SharedQueueClient {
     this.emit();
     void this.sync().catch(() => {});
     return true;
+  }
+  /** Notes which rows the owner removed and which ones Undo added back. */
+  private trackRows(before: RemoteQueue): void {
+    const rows = this.desired.messages;
+    for (const row of before.messages) {
+      if (row.author || rows.some(({ id }) => id === row.id)) continue;
+      const key = textKey(row);
+      this.removedTexts.delete(key);
+      this.removedTexts.add(key);
+      if (this.removedTexts.size > MAX_REMOVED)
+        for (const oldest of [...this.removedTexts].slice(0, -MAX_REMOVED))
+          this.removedTexts.delete(oldest);
+      // Its copy is the only one left, so it stays in the unsent messages.
+      this.copies.delete(row.id);
+      this.restored.delete(row.id);
+    }
+    for (const row of rows)
+      if (
+        !row.author &&
+        !before.messages.some(({ id }) => id === row.id) &&
+        this.removedTexts.has(textKey(row))
+      )
+        this.restored.add(row.id);
+  }
+  /**
+   * Call this when the Host has this window's whole queue. Any copy left is of a change it took
+   * after all. A failed removal is tried again by the next sync.
+   */
+  private async forgetCopies(): Promise<void> {
+    for (const [rowId, commandId] of [...this.copies])
+      try {
+        await this.refused.forget(this.environmentId, commandId);
+        this.copies.delete(rowId);
+        this.persistRecord();
+      } catch (error) {
+        console.warn("The copy of a queued message could not be removed", error);
+      }
   }
   /** A desktop can change while a poll is in flight. Preserve its delta before painting the host result. */
   mergeLocal(before: RemoteQueue, after: RemoteQueue, takeOwnership = false): boolean {
@@ -746,8 +812,10 @@ export class SharedQueueClient {
           // so it, not the host, drains. A live holder is left alone.
           if (this.leased && this.mayHold() && this.wantsLease(value))
             this.base = this.desired = await this.acquire(value, false);
+          this.restored.clear();
           this.persist();
           this.emit(true);
+          await this.forgetCopies();
           break;
         }
       } catch (error) {
@@ -769,7 +837,8 @@ export class SharedQueueClient {
   /**
    * The Host refused this window's changes as a whole. Sending them again would block everything
    * after them, also after a restart, so each goes out on its own and only a refused one is
-   * undone. The owner's text in it is saved first. An unclear answer undoes nothing. Returns
+   * undone. The owner's text in it is saved first. An unclear answer undoes nothing. A queue that
+   * runs is paused before its rows change, and stays paused when such a change is undone. Returns
    * false when no single change is left that could explain the refusal.
    */
   private async dropRefusedChange(): Promise<boolean> {
@@ -795,17 +864,28 @@ export class SharedQueueClient {
           takeOwnership: false,
         });
       } catch (error) {
-        if (!refusesQueueChange(error) || isConflict(error)) throw error;
+        if (!step.undo || !refusesQueueChange(error) || isConflict(error)) throw error;
         const reason = queueRefusalReason(error);
         // The local row still has its files. The uploaded copies belong to the refused change.
         const row = step.ownerRow && sent.messages.find(({ id }) => id === step.ownerRow?.id);
         if (row) {
           const edited = before.messages.some(({ id }) => id === row.id);
-          await this.refused.keep(this.environmentId, this.sessionId, row, edited, reason);
+          const commandId = this.copies.get(row.id) ?? (edited ? crypto.randomUUID() : row.id);
+          this.copies.set(row.id, commandId);
+          // Its id first, so a restart finds the copy again.
+          await this.saveRecord();
+          await this.refused.keep(this.environmentId, this.sessionId, row, {
+            commandId,
+            reason,
+            ...(this.restored.has(row.id) ? { agentText: true as const } : {}),
+          });
         }
         // Changed again meanwhile: the newer change is tried first.
         if (this.desired !== sent) continue;
         this.desired = step.undo(sent);
+        if (step.holds) this.notice = undoneNotice(reason);
+        // The copy is all that is left of the change. It is saved together with the undo.
+        if (row) this.copies.delete(row.id);
         if (row) this.attachmentScope?.finishJob(`queue-upload:${row.id}`);
         this.persist();
         this.emit(true);
@@ -874,7 +954,12 @@ export class SharedQueueClient {
       if (!before && !remote) kept.push(row); // new here, not yet sent
       else if (sameQueueValue(remote, row) || (before && sameQueueValue(before, row))) continue;
       else {
-        kept.push({ ...row, id: crypto.randomUUID() });
+        const id = crypto.randomUUID();
+        const copy = this.copies.get(row.id);
+        if (copy) this.copies.set(id, copy);
+        this.copies.delete(row.id);
+        if (this.restored.has(row.id)) this.restored.add(id);
+        kept.push({ ...row, id });
         duplicated = true;
       }
     }

@@ -356,3 +356,43 @@ it("allows no new id after a refusal while the old request may still be saved", 
   expect(deliver).toHaveBeenCalledOnce();
   warn.mockRestore();
 });
+
+it("keeps an unsaved message locked until its row is certainly gone, and never sends it", async () => {
+  const { deliver, answer } = delivery();
+  // The save reports an error but worked.
+  storage.save.mockImplementationOnce(async (sessionId, request) => {
+    saved.push({ sessionId, request });
+    throw new Error("Connection lost");
+  });
+  storage.remove.mockRejectedValueOnce(new Error("Rows cannot be read"));
+  render(deliver);
+  write("Hello");
+  await act(async () => relay.send());
+  expect(relay).toMatchObject({
+    draft: "Hello",
+    status: "unknown",
+    reason: "Rows cannot be read",
+    unsent: "Connection lost",
+  });
+  write("Changed");
+  await act(async () => relay.send());
+  expect(relay.draft).toBe("Hello");
+
+  storage.remove.mockRejectedValueOnce(new Error("Still not"));
+  await act(async () => relay.check());
+  expect(relay).toMatchObject({ status: "unknown", reason: "Still not" });
+  // A lock that fails must not turn the check into a send.
+  vi.spyOn(storage, "exclusive").mockRejectedValueOnce(new Error("No lock"));
+  await act(async () => relay.check());
+  expect(relay).toMatchObject({ status: "unknown", reason: "No lock", unsent: "Connection lost" });
+  await act(async () => relay.check());
+  expect(relay).toMatchObject({ draft: "Hello", status: "refused", reason: "Connection lost" });
+  expect(relay.unsent).toBeUndefined();
+  expect(saved).toEqual([]);
+  expect(deliver).not.toHaveBeenCalled();
+
+  await act(async () => relay.send());
+  expect(deliver).toHaveBeenCalledOnce();
+  await answer({ state: "queued" });
+  expect(relay).toMatchObject({ draft: "", status: "queued" });
+});

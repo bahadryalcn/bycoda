@@ -4,7 +4,7 @@ import {
   type SessionSync,
   type SessionSyncResponse,
 } from "../../src/features/connections/model/protocol";
-import { parseRemoteAttachments, resolveAttachments } from "../attachments/attachments";
+import { resolveAttachments } from "../attachments/attachments";
 import { browseHostDirectories, createHostDirectory } from "../browser/browse";
 import { initializeEmptyProjectRepository } from "../git/git-init";
 import { hostGitExec } from "../git/git-exec-pool";
@@ -26,6 +26,7 @@ import {
 } from "../sessions/transcriptPage";
 import type { ServerBindings } from "./bindings";
 import { clientMessageQueue } from "../sessions/client-message-queue";
+import { parseQueueAttachments } from "../sessions/session-queue";
 import { assertDomainAuthority } from "../domains/context";
 import { readInlineVisual } from "../conversation/inline-visual-store";
 import { inlineVisualIds } from "../conversation/inline-visual-retention";
@@ -137,8 +138,7 @@ export function createSessionServicesRuntime(
     },
     attachments: {
       validateExposure: (params) => dependencies.attachmentOwnership.validateExposure(params),
-      normalize: (raw) =>
-        resolveAttachments(dependencies.engine.store, parseRemoteAttachments(raw)),
+      normalize: (raw) => resolveAttachments(dependencies.engine.store, parseQueueAttachments(raw)),
     },
   });
   const queueOperation =

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { earlierContextText } from "../../../src/features/sessions/model/subagentRelayText";
 import { taskStopText } from "../../../src/shared/model/taskStopSummary";
 import { projectEpic, projectTask } from "../../../src/shared/model/workProjection";
 import { z } from "zod";
@@ -269,7 +270,9 @@ export class AssistantChiefReads {
                   !block.draft &&
                   block.text.trim(),
               )
-              .slice(-request.limit),
+              .slice(-request.limit)
+              // The reader has no such subagent, so it gets no request to pass a message on.
+              .map((block) => ({ role: block.role, text: earlierContextText(block) })),
             each = Math.floor(CHIEF_READ_LIMITS.excerptChars / Math.max(1, messages.length));
           return {
             sessionId: request.sessionId,

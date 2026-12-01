@@ -59,7 +59,9 @@ import {
   enqueueRemoteMessage,
   removeRemoteMessage,
   reorderRemoteMessages,
+  type RemoteQueue,
 } from "./remoteQueue";
+import type { RefusedCopy } from "./queueRefusal";
 
 const databases: StoreDatabase[] = [];
 function database() {
@@ -1830,11 +1832,22 @@ describe("a change the Host refuses", () => {
       }
     };
     const kept: { text: string; edited: boolean }[] = [];
+    /** The chat's unsent messages. */
+    const copies = new Map<string, string>();
     const keep = vi.fn(
-      async (_host: string, _chat: string, row: { text: string }, edited: boolean) => {
-        kept.push({ text: row.text, edited });
+      async (
+        _host: string,
+        _chat: string,
+        row: { id: string; text: string },
+        { commandId }: RefusedCopy,
+      ) => {
+        kept.push({ text: row.text, edited: commandId !== row.id });
+        copies.set(commandId, row.text);
       },
     );
+    const forget = vi.fn(async (_host: string, commandId: string) => {
+      copies.delete(commandId);
+    });
     const show = vi.fn();
     const make = () =>
       new SharedQueueClient(
@@ -1845,11 +1858,237 @@ describe("a change the Host refuses", () => {
         request,
         async (_machine, files) => files,
         undefined,
-        { keep, show },
+        { keep, forget, show },
       );
     const saved = async () => (await queues.get("chat")).messages.map((row) => row.text);
-    return { queues, calls, keep, kept, show, make, saved, state };
+    return { queues, calls, keep, kept, copies, forget, show, make, saved, state };
   }
+
+  type Refuses = (after: RemoteQueue) => boolean;
+  /**
+   * A running queue whose first row is being edited, which is all that holds it. Records each
+   * accepted change, and the row the Host could send after it.
+   */
+  async function running(refuses: Refuses) {
+    const host = await hosted();
+    const { queues } = host;
+    await queues.park("chat", undefined, message("a", "Deploy"));
+    await queues.park("chat", undefined, message("b", "Report"));
+    await queues.park("chat", undefined, relay);
+    const before = await queues.get("chat");
+    await queues.change("chat", before, { ...before, editingId: "a" });
+    const client = host.make();
+    await client.initialize();
+    const accepted: RemoteQueue[] = [];
+    const sendable: string[] = [];
+    const serve = queues.serve.bind(queues);
+    vi.spyOn(queues, "serve").mockImplementation(async (action, id, owner, params, change) => {
+      if (action === "change" && refuses(change!.after as RemoteQueue))
+        throw new HostDomainRefusalError("QUEUE_FULL", "validation", false, "Queue is full.");
+      const value = await serve(action, id, owner, params, change);
+      if (action === "change") accepted.push(change!.after as RemoteQueue);
+      const now = await queues.get("chat");
+      if (now.status === "active" && !now.editingId && now.messages.length)
+        sendable.push(now.messages[0].text);
+      return value;
+    });
+    return { ...host, client, accepted, sendable };
+  }
+  const find = (queue: RemoteQueue, id: string) => queue.messages.find((row) => row.id === id);
+  const replace = (queue: RemoteQueue, id: string, change: object): RemoteQueue => ({
+    ...queue,
+    editingId: undefined,
+    messages: queue.messages.map((row) => (row.id === id ? { ...row, ...change } : row)),
+  });
+  const other = { harness: "codex" as const, model: "other", modelSettings: {} };
+  const old = ["Deploy", "Report", "Check the shop"];
+
+  it.each<
+    [
+      string,
+      { change(queue: RemoteQueue): RemoteQueue; refuses: Refuses; rows: string[]; kept?: string },
+    ]
+  >([
+    [
+      "an edit",
+      {
+        change: (queue) => replace(queue, "a", { text: "Too long" }),
+        refuses: (after) => find(after, "a")?.text === "Too long",
+        rows: old,
+        kept: "Too long",
+      },
+    ],
+    [
+      "a removal beside an accepted edit",
+      {
+        change: (queue) => {
+          const next = replace(queue, "b", { text: "New report" });
+          return { ...next, messages: next.messages.filter((row) => row.id !== "a") };
+        },
+        refuses: (after) => !find(after, "a"),
+        rows: ["Deploy", "New report", "Check the shop"],
+      },
+    ],
+    [
+      "a new model or account",
+      {
+        change: (queue) => replace(queue, "a", { modelTarget: other }),
+        refuses: (after) => find(after, "a")?.modelTarget?.model === "other",
+        rows: old,
+      },
+    ],
+    [
+      "a new order",
+      {
+        change: (queue) => ({
+          ...queue,
+          editingId: undefined,
+          messages: [find(queue, "b")!, find(queue, "a")!, find(queue, "relay")!],
+        }),
+        refuses: (after) => after.messages[0]?.id === "b",
+        rows: old,
+      },
+    ],
+    [
+      "the start of an edit",
+      {
+        change: (queue) => ({ ...queue, editingId: "b" }),
+        refuses: (after) => after.editingId === "b",
+        rows: old,
+      },
+    ],
+    [
+      "a change to a row with an author",
+      {
+        change: (queue) => replace(queue, "relay", { text: "Other" }),
+        // The real Host refuses it.
+        refuses: () => false,
+        rows: old,
+      },
+    ],
+  ])("pauses the queue before it undoes %s, so nothing old is sent", async (_name, test) => {
+    const host = await running(test.refuses);
+    const { client, accepted, sendable, saved, kept, queues } = host;
+    client.update(test.change);
+    await client.sync();
+    // The pause is the first change the Host takes, while the edited row still holds the queue.
+    expect(accepted[0]).toMatchObject({ status: "paused", editingId: "a" });
+    expect(accepted.every((queue) => queue.status === "paused")).toBe(true);
+    expect(sendable).toEqual([]);
+    expect(await saved()).toEqual(test.rows);
+    expect((await queues.get("chat")).status).toBe("paused");
+    expect(kept.map((copy) => copy.text)).toEqual(test.kept ? [test.kept] : []);
+    expect(client.snapshot().error).toBeUndefined();
+    expect(client.snapshot().queue.status).toBe("paused");
+    expect(client.snapshot().notice).toContain("A queue change was undone");
+    // Nothing resumes it later, also not after a restart.
+    await client.sync();
+    await host.make().initialize();
+    expect((await queues.get("chat")).status).toBe("paused");
+    expect(sendable).toEqual([]);
+  });
+
+  it("releases nothing between single changes and resumes when the Host takes them all", async () => {
+    let whole = true;
+    const { client, accepted, sendable, saved, queues, show } = await running(() => {
+      const refuse = whole;
+      whole = false;
+      return refuse;
+    });
+    client.update((queue) => {
+      const next = replace(queue, "b", { text: "New report" });
+      return { ...next, messages: next.messages.filter((row) => row.id !== "a") };
+    });
+    await client.sync();
+    expect(accepted[0]).toMatchObject({ status: "paused", editingId: "a" });
+    expect(accepted.at(-1)?.status).toBe("active");
+    // Removing the edited row alone would have released the old "Report".
+    expect(new Set(sendable)).toEqual(new Set(["New report"]));
+    expect(await saved()).toEqual(["New report", "Check the shop"]);
+    expect((await queues.get("chat")).status).toBe("active");
+    expect(show).not.toHaveBeenCalled();
+  });
+
+  it("undoes nothing when the queue cannot be paused first", async () => {
+    const { client, accepted, sendable, kept, show } = await running(() => true);
+    client.update((queue) => replace(queue, "a", { text: "Too long" }));
+    await expect(client.sync()).rejects.toThrow("Queue is full.");
+    expect(accepted).toEqual([]);
+    expect(sendable).toEqual([]);
+    expect(kept).toEqual([]);
+    expect(show).not.toHaveBeenCalled();
+    expect(client.snapshot().queue.messages[0].text).toBe("Too long");
+  });
+
+  it.each([
+    ["a message", (queue: RemoteQueue) => enqueueRemoteMessage(queue, message("c", "Big"))],
+    ["an edit", (queue: RemoteQueue) => replace(queue, "a", { text: "Big" })],
+  ])("removes the copy of %s that the Host takes after a restart", async (_name, change) => {
+    const full = { now: true };
+    const host = await running(
+      (after) => full.now && after.messages.some((row) => row.text === "Big"),
+    );
+    const { client, keep, copies, saved, forget } = host;
+    const save = keep.getMockImplementation()!;
+    // The copy is saved, but the app closes before the undo. The second start is refused again.
+    const closes: typeof save = async (...args) => {
+      await save(...args);
+      throw new Error("closed");
+    };
+    keep.mockImplementationOnce(closes).mockImplementationOnce(closes);
+    client.update(change);
+    await expect(client.sync()).rejects.toThrow("closed");
+    await host.make().initialize();
+    expect(keep).toHaveBeenCalledTimes(2);
+    expect([...copies.values()]).toEqual(["Big"]);
+
+    full.now = false;
+    forget.mockRejectedValueOnce(new Error("offline"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await host.make().initialize();
+    warn.mockRestore();
+    expect(await saved()).toContain("Big");
+    expect(copies.size).toBe(1);
+    // A failed removal is tried again, also after another restart.
+    await host.make().initialize();
+    expect(copies.size).toBe(0);
+  });
+
+  it("removes the copy when the owner changes the row again and the Host takes that", async () => {
+    const { client, keep, copies, saved } = await running((after) =>
+      after.messages.some((row) => row.text === "Big"),
+    );
+    const save = keep.getMockImplementation()!;
+    keep.mockImplementationOnce(async (...args) => {
+      await save(...args);
+      client.update((queue) => replace(queue, "a", { text: "Short" }));
+    });
+    client.update((queue) => replace(queue, "a", { text: "Big" }));
+    await client.sync();
+    expect(keep).toHaveBeenCalledOnce();
+    expect(await saved()).toEqual(["Short", "Report", "Check the shop"]);
+    expect(copies.size).toBe(0);
+  });
+
+  it("marks the copy of a removed row that Undo adds back, but not of a new message", async () => {
+    const { client, keep } = await running((after) =>
+      after.messages.some((row) => row.id === "back" || row.id === "new"),
+    );
+    client.update((queue) => ({
+      ...queue,
+      messages: queue.messages.filter((row) => row.id !== "b"),
+    }));
+    await client.sync();
+    // Its text counts, not its id. The Host may know it as an agent's.
+    client.update((queue) => enqueueRemoteMessage(queue, message("back", " Report ")));
+    await client.sync();
+    client.update((queue) => enqueueRemoteMessage(queue, message("new", "Also this")));
+    await client.sync();
+    expect(keep.mock.calls.map(([, , row, copy]) => [row.id, copy.agentText])).toEqual([
+      ["back", true],
+      ["new", undefined],
+    ]);
+  });
 
   it.each([
     ["an added row with an author", { ...relay, id: "again" }],
