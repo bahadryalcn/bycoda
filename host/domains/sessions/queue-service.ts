@@ -6,8 +6,16 @@ import {
   SessionsQueueReleaseParamsSchema,
   SessionsQueueLeaseParamsSchema,
 } from "../../../src/shared/model/host-contracts/session-queue";
-import { QueueMergeError } from "../../../src/features/connections/model/sharedQueue";
-import { assertDomainAuthority, refuseHost, type HostDomainContext } from "../context";
+import {
+  QueueMergeError,
+  QueueSendPendingError,
+} from "../../../src/features/connections/model/sharedQueue";
+import {
+  assertDomainAuthority,
+  HostDomainRefusalError,
+  refuseHost,
+  type HostDomainContext,
+} from "../context";
 
 export type SessionQueueAction = "get" | "change" | "claim" | "finish" | "release" | "lease";
 export type SessionQueueParams = Record<string, unknown>;
@@ -60,7 +68,7 @@ export function createSessionQueueService<
 >(ports: SessionQueueServicePorts<Queue, Attachment>) {
   const normalize = async (raw: unknown) => {
     if (!raw || typeof raw !== "object" || !Array.isArray((raw as { messages?: unknown }).messages))
-      throw new Error("Invalid queue");
+      throw new HostDomainRefusalError("COMMAND_INVALID", "validation", false, "Invalid queue");
     const value = raw as Record<string, unknown> & { messages: Record<string, unknown>[] };
     const messages: Record<string, unknown>[] = [];
     // Sequential, so the first invalid message reports the same error as before.
@@ -129,7 +137,7 @@ export function createSessionQueueService<
       // The merge failed before anything was stored. Without a definite answer, the client
       // could only send the same change again.
       throw error instanceof QueueMergeError
-        ? refuseHost(error, "QUEUE_CHANGED", "conflict", false)
+        ? refuseHost(error, "QUEUE_CHANGED", "conflict", error instanceof QueueSendPendingError)
         : error;
     });
     // Even get can renew a legacy drain lease and grant attachment claims. No read cache/retry shim.

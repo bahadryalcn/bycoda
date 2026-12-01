@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { notifyRemoteRecovered } from "./remoteHealth";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { queueHoldReason } from "../../sessions/model/deliveryReview";
 import { mergeQueueChange, type SharedQueue } from "./sharedQueue";
 import {
   REMOTE_QUEUE_SAFETY_MS,
@@ -83,6 +84,25 @@ it.each(["timer", "online", "recovered"])(
     expect(mocks.request.mock.calls.every((call) => call[1] === "sessions.queue.get")).toBe(true);
   },
 );
+
+it("gives this window's own pause as the reason, until the queue runs again", async () => {
+  const request = mocks.request.getMockImplementation()!;
+  mocks.request.mockImplementation(async (...args) => {
+    if (args[1].endsWith(".change") && args[2].after.editingId)
+      throw new Error("Host rejected request: Queue is full.");
+    return request(...args);
+  });
+  await act(async () => {
+    current.setEditing("a");
+    await current.retryRead();
+  });
+  expect(saved.status).toBe("paused");
+  expect(queueHoldReason("chat")).toContain("Queue is full.");
+  await act(async () => {
+    expect(await current.release()).toBe(true);
+  });
+  expect(queueHoldReason("chat")).toBeUndefined();
+});
 
 it("waits for durable ownership before confirming Resume", async () => {
   await act(async () => {

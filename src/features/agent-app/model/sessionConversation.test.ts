@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { newSession, type Block } from "../../sessions/model/session";
+import {
+  subagentRelayPrompt,
+  type SubagentMessageAuthor,
+} from "../../sessions/model/subagentRelay";
 import { sessionConversationPage } from "./sessionConversation";
 import { parseLocalSessionLink } from "../../sessions/model/localSessionReference";
 
@@ -68,6 +72,22 @@ describe("sessionConversationPage", () => {
     );
     expect(() => sessionConversationPage(session, { limit: 4 })).toThrow("limit");
     expect(() => sessionConversationPage(session, { before: "missing" })).toThrow("before");
+  });
+
+  it("shows a request for a subagent only as a record", () => {
+    const author: SubagentMessageAuthor = {
+      kind: "subagent",
+      name: "Reviewer",
+      blockId: "agent-row",
+      address: { harness: "codex", providerSessionId: "thread-1", id: "child-1" },
+      reason: "message",
+    };
+    const text = subagentRelayPrompt(author, "Check the shop");
+    const page = sessionConversationPage(conversation([{ id: "u", role: "user", text, author }]), {
+      maxChars: 6000,
+    });
+    expect(page.turns[0].user.text).toContain("Check the shop");
+    expect(JSON.stringify(page)).not.toMatch(/Pass the user's message|child-1/);
   });
 
   it("omits drafts and shows the latest assistant response in each exchange", () => {

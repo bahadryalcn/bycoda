@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement, Fragment } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { newSession, type Block, type ComposerTurnOptions } from "../model/session";
 import { failedTurnRetry, RetryFailedTurn } from "./RetryFailedTurn";
 import { SessionErrorNotice } from "./SessionErrorNotice";
@@ -490,4 +490,60 @@ it("shows no Retry and no extra sentence when the turn cannot be resent", () => 
   view(notSent, vi.fn());
   expect(host.querySelector("button")).toBeNull();
   expect(host.textContent).toBe("Message not sent: Host is unreachable.");
+});
+
+describe("a request for a subagent", () => {
+  const request: Block = {
+    id: "request",
+    role: "user",
+    text: "Pass the user's message below on to one existing subagent that you started.",
+    author: {
+      kind: "subagent",
+      name: "Reviewer",
+      blockId: "agent-row",
+      address: { harness: "codex", providerSessionId: "thread-1", id: "child-1" },
+      reason: "message",
+    },
+  };
+
+  it.each([
+    ["starts the turn", [request, blocks[1]]],
+    [
+      "is in a steer",
+      [
+        { id: "user", role: "user", text: "Fix it" },
+        { ...request, continuationOf: "user" },
+        blocks[1],
+      ],
+    ],
+    [
+      "has an owner's steer after it",
+      [
+        request,
+        { id: "steer", role: "user", text: "Also this", continuationOf: "request" },
+        blocks[1],
+      ],
+    ],
+  ] as [string, Block[]][])("is never offered again when it %s", (_name, turn) => {
+    const onSubmit = vi.fn();
+    const session = { ...chat(), blocks: turn };
+    expect(failedTurnRetry(session)).toBeNull();
+    view(session, onSubmit, false, true);
+    expect(host.querySelector("[data-retry-failed-turn]")).toBeNull();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("leaves nothing for Try again after a rewind to before its turn", () => {
+    // Try again only has what a Retry sent and the Host refused. The Host can't recognize the
+    // request any more once its block is gone, so Retry may never send it.
+    const onSubmit = vi.fn();
+    const earlier: Block = { id: "earlier", role: "user", text: "Fix it" };
+    const failed = { ...chat(), blocks: [earlier, request, blocks[1]] };
+    view(failed, onSubmit, false, true);
+    expect(host.querySelector("[data-retry-failed-turn]")).toBeNull();
+    const rewound = { ...chat(), blocks: [earlier, blocks[1]] };
+    expect(failedTurnRetry(rewound)?.text).toBe("Fix it");
+    expect(failedTurnRetry(rewound)).not.toHaveProperty("agentText");
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
 });

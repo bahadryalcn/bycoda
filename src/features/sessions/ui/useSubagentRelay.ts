@@ -12,6 +12,8 @@ type Entry = {
   reason?: string;
   /** The request that may have arrived. Its text is only ever sent again with its own id. */
   pending?: SubagentMessageRequest;
+  /** Why `pending` could not be saved. It was not sent, but its row may still be there. */
+  unsent?: string;
   /** Typed before a saved request was found. It comes back once that request is settled. */
   later?: string;
 };
@@ -33,13 +35,18 @@ async function saveFirst(
   storage: RelayRequests,
   sessionId: string,
   message: SubagentMessageRequest,
-): Promise<{ earlier?: SubagentMessageRequest; failure?: string }> {
+): Promise<{ earlier?: SubagentMessageRequest; failure?: string; unsaved?: string }> {
   try {
     const earlier = await storage.find(sessionId, message.blockId);
-    if (!earlier) await storage.save(sessionId, message);
-    return { earlier };
+    if (earlier) return { earlier };
   } catch (error) {
     return { failure: errorText(error) };
+  }
+  try {
+    await storage.save(sessionId, message);
+    return {};
+  } catch (error) {
+    return { unsaved: errorText(error) };
   }
 }
 
@@ -142,9 +149,18 @@ export function useSubagentRelay({
     // A refused repeat says nothing about the first request, which may still have arrived.
     else unknown(outcome.reason);
   };
+  // Its save failed but may have worked. Until its row is gone, a reload could still offer it.
+  const release = async (message: SubagentMessageRequest, unsent: string) => {
+    const failure = await removeFailure(storage, sessionId, message.messageId);
+    const text = message.text;
+    if (failure === undefined) update({ draft: text, status: "refused", reason: unsent });
+    else update({ draft: text, status: "unknown", reason: failure, pending: message, unsent });
+  };
   const start = async (message: SubagentMessageRequest) => {
-    const { earlier, failure } = await saveFirst(storage, sessionId, message);
-    if (failure !== undefined) update({ draft: message.text, status: "refused", reason: failure });
+    const { earlier, failure, unsaved } = await saveFirst(storage, sessionId, message);
+    if (unsaved !== undefined) await release(message, unsaved);
+    else if (failure !== undefined)
+      update({ draft: message.text, status: "refused", reason: failure });
     else if (earlier)
       update({ draft: earlier.text, status: "unknown", pending: earlier, later: message.text });
     else await request(message, false);
@@ -158,7 +174,7 @@ export function useSubagentRelay({
     else await request(message, true);
   };
   const run = (message: SubagentMessageRequest, step: typeof start) => {
-    const { later } = read();
+    const { later, unsent } = read();
     update({ draft: message.text, status: "sending", pending: message, later });
     storage
       .exclusive(message.messageId, () => step(message))
@@ -169,6 +185,8 @@ export function useSubagentRelay({
           reason: errorText(error),
           pending: message,
           later,
+          // Nothing was sent, so the next check still must not send it.
+          unsent,
         }),
       );
   };
@@ -192,11 +210,13 @@ export function useSubagentRelay({
     send,
     /**
      * Repeats the request under its own id, so the Host adds the message at most once. Sends
-     * nothing when another window settled it or when that cannot be read.
+     * nothing when another window settled it or when that cannot be read. A request that was not
+     * sent because its save failed is not sent here either: it only gets its text back.
      */
     check: () => {
-      const { pending, status } = read();
-      if (pending && status === "unknown") run(pending, repeat);
+      const { pending, status, unsent } = read();
+      if (pending && status === "unknown")
+        run(pending, unsent === undefined ? repeat : (message) => release(message, unsent));
     },
     /** Gives up on a request that may have arrived, so a new message can be written. */
     discard: () => {

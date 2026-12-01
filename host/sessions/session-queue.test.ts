@@ -1093,3 +1093,45 @@ it.each(["after its removal", "together with its removal"])(
     );
   },
 );
+
+it.each([
+  ["Invalid queue", null],
+  ["Invalid queue messages", { messages: "none" }],
+  [
+    "Invalid queue messages",
+    { messages: Array.from({ length: 101 }, (_, index) => message(`row-${index}`)) },
+  ],
+  ["Invalid queued message", { messages: [message("a"), message("a")] }],
+  ["Invalid queued message", { messages: [{ id: "a", attachments: [] }] }],
+  ["Invalid queue status", { messages: [message("a")], status: "later" }],
+  ["Invalid queued edit", { messages: [message("a")], editingId: "gone" }],
+  [
+    "Invalid queued intent authority generation",
+    { messages: [{ ...message("a"), authorityGeneration: 0 }] },
+  ],
+])("refuses a change it cannot read and stores nothing: %s", async (reason, broken) => {
+  const { queues } = setup();
+  await queues.park("chat", undefined, message("stored"));
+  const stored = await queues.get("chat");
+  const good = { messages: stored.messages };
+  for (const [from, to] of [
+    [good, broken],
+    [broken, good],
+  ])
+    await expect(
+      queues.serve(
+        "change",
+        "chat",
+        "desktop:pc1",
+        { leaseAware: true },
+        { before: from, after: to },
+      ),
+    ).rejects.toMatchObject({
+      code: "COMMAND_INVALID",
+      category: "validation",
+      retryable: false,
+      delivery: "not-sent",
+      message: expect.stringContaining(reason),
+    });
+  expect((await queues.get("chat")).messages).toEqual(stored.messages);
+});

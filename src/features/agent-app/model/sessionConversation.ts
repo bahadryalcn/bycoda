@@ -1,5 +1,6 @@
 import type { Block, Session } from "../../sessions/model/session";
 import { operatorUserPrompt } from "../../sessions/model/operatorCommand";
+import { earlierContextText } from "../../sessions/model/subagentRelayText";
 import {
   localSessionLinkFields,
   type LocalSessionLocator,
@@ -48,7 +49,8 @@ function conversationExchanges(session: Session): Exchange[] {
 function conversationTurn({ user, assistants }: Exchange, maxChars: number) {
   return {
     turnId: user.id,
-    user: capped(operatorUserPrompt(user), maxChars),
+    // The reader has no such subagent, so it gets no request to pass a message on.
+    user: capped(operatorUserPrompt({ ...user, text: earlierContextText(user) }), maxChars),
     assistant: assistants.length ? capped(assistants[assistants.length - 1].text, maxChars) : null,
     earlierAssistantMessages: Math.max(0, assistants.length - 1),
   };

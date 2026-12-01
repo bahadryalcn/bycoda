@@ -216,3 +216,11 @@ it("uses the normal composer and keeps direct Steer, Queue and attachments on th
     ["When done", attachments, { followUpBehavior: "queue" }],
   ]);
 });
+
+it("does not say that an unsent message may have been added, but keeps it locked", () => {
+  render(relay({ status: "unknown", reason: "Rows cannot be read", unsent: "Disk is full" }));
+  expect(container.textContent).toContain("The message was not added.");
+  expect(container.textContent).not.toContain("may have been added");
+  expect(container.querySelector("textarea")!.readOnly).toBe(true);
+  expect(relayButton().getAttribute("aria-disabled")).toBe("true");
+});

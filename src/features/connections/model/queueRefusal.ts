@@ -11,7 +11,11 @@ import {
 } from "./remoteFailure";
 import type { RemoteQueue } from "./remoteQueue";
 import { sameQueueValue } from "./sharedQueue";
-import { keepUnsentMessage } from "./unsentMessageStore";
+import {
+  refreshUnsentMessages,
+  removeUnsentMessage,
+  saveRefusedMessage,
+} from "./unsentMessageStore";
 
 /**
  * Whether the Host looked at a queue change and will never take it. Anything that a later attempt
@@ -31,8 +35,13 @@ export function refusesQueueChange(error: unknown): boolean {
 export type QueueStep = {
   /** The queue with only this change. */
   after: RemoteQueue;
-  /** Takes the change out of a queue that has it. */
-  undo(queue: RemoteQueue): RemoteQueue;
+  /**
+   * Takes the change out of a queue that has it. A pause has none: without it, undoing another
+   * change could send what the owner replaced or removed.
+   */
+  undo?(queue: RemoteQueue): RemoteQueue;
+  /** Undoing it pauses the queue, so nothing is sent that the owner changed or removed. */
+  holds?: true;
   /** The added or edited row when its text is the owner's. */
   ownerRow?: QueuedMessage;
 };
@@ -41,10 +50,12 @@ export type QueueStep = {
 const settled = (queue: RemoteQueue): RemoteQueue =>
   queue.messages.length ? queue : { messages: [] };
 
-const sameText = (
-  { deliveryUnknown: _before, ...before }: QueuedMessage,
-  { deliveryUnknown: _after, ...after }: QueuedMessage,
-) => sameQueueValue(before, after);
+/** What the owner wrote in a row, without its settings, account or delivery mark. */
+const content = ({ text, attachments, ...row }: QueuedMessage) => ({
+  text,
+  attachments,
+  ...messageCards(row),
+});
 
 function withoutRow(queue: RemoteQueue, id: string): RemoteQueue {
   return settled({
@@ -62,28 +73,36 @@ function inOrder(rows: readonly QueuedMessage[], ids: readonly string[]): Queued
 
 /**
  * The first single change that leads from `before` to `target`. A pause comes first and a resume
- * last, so nothing in between can run that the owner holds.
+ * last, so nothing in between can run that the owner holds. A queue that runs is also paused
+ * before its rows, their order or the edited row change: one step alone could release a row
+ * whose own change is not there yet. The resume only comes if none of these changes is undone.
  */
 export function nextQueueStep(before: RemoteQueue, target: RemoteQueue): QueueStep | undefined {
   const after = settled(target);
-  const restoreState = (queue: RemoteQueue): RemoteQueue =>
-    settled({ ...queue, status: before.status });
-  if (before.messages.length && after.status === "paused" && before.status !== "paused")
-    return { after: { ...before, status: "paused" }, undo: restoreState };
+  const paused = (queue: RemoteQueue): RemoteQueue => settled({ ...queue, status: "paused" });
+  const changesRows =
+    before.editingId !== after.editingId ||
+    !sameQueueValue(before.messages, after.messages.slice(0, before.messages.length));
+  if (
+    before.messages.length &&
+    before.status !== "paused" &&
+    (after.status === "paused" || changesRows)
+  )
+    return { after: { ...before, status: "paused" } };
 
   for (const [index, old] of before.messages.entries()) {
     const row = after.messages.find((entry) => entry.id === old.id);
     if (!row)
       return {
         after: withoutRow(before, old.id),
+        holds: true,
         undo: (queue) =>
-          queue.messages.some((entry) => entry.id === old.id)
-            ? queue
-            : {
-                ...queue,
-                messages: [...queue.messages.slice(0, index), old, ...queue.messages.slice(index)],
-                status: queue.messages.length ? queue.status : before.status,
-              },
+          paused({
+            ...queue,
+            messages: queue.messages.some((entry) => entry.id === old.id)
+              ? queue.messages
+              : [...queue.messages.slice(0, index), old, ...queue.messages.slice(index)],
+          }),
       };
     if (!sameQueueValue(old, row)) {
       const replace = (queue: RemoteQueue, next: QueuedMessage): RemoteQueue => ({
@@ -92,8 +111,11 @@ export function nextQueueStep(before: RemoteQueue, target: RemoteQueue): QueueSt
       });
       return {
         after: replace(before, row),
-        undo: (queue) => replace(queue, old),
-        ...(old.author || row.author || sameText(old, row) ? {} : { ownerRow: row }),
+        holds: true,
+        undo: (queue) => paused(replace(queue, old)),
+        ...(old.author || row.author || sameQueueValue(content(old), content(row))
+          ? {}
+          : { ownerRow: row }),
       };
     }
   }
@@ -114,38 +136,44 @@ export function nextQueueStep(before: RemoteQueue, target: RemoteQueue): QueueSt
   if (!sameQueueValue(ids, wanted))
     return {
       after: { ...before, messages: inOrder(before.messages, wanted) },
-      undo: (queue) => ({ ...queue, messages: inOrder(queue.messages, ids) }),
+      holds: true,
+      undo: (queue) => paused({ ...queue, messages: inOrder(queue.messages, ids) }),
     };
   if (before.editingId !== after.editingId)
     return {
       after: { ...before, editingId: after.editingId },
-      undo: (queue) => ({ ...queue, editingId: before.editingId }),
+      holds: true,
+      undo: (queue) => paused({ ...queue, editingId: before.editingId }),
     };
   if (before.status !== after.status)
-    return { after: { ...before, status: after.status }, undo: restoreState };
+    return {
+      after: { ...before, status: after.status },
+      holds: true,
+      undo: (queue) => settled({ ...queue, status: before.status }),
+    };
   return undefined;
 }
 
-/** The unsent id of each edited row, so a repeated attempt to keep it adds no second copy. */
-const editIds = new WeakMap<QueuedMessage, string>();
+/** A copy of a refused change's text in the chat's unsent messages. */
+export type RefusedCopy = {
+  /** The same for each attempt. An edit has its own, because the row it changes stays queued. */
+  commandId: string;
+  reason: string;
+  /** The row may hold an agent's text, so the copy must not count as the owner's. */
+  agentText?: true;
+};
 
 /**
- * Keeps the owner's text of a refused change in the chat's unsent messages, with its files. An
- * edit needs its own id, because the row it changes is still queued. Rejects when it isn't saved.
+ * Keeps the owner's text of a refused change in the chat's unsent messages, with its files.
+ * Rejects when it isn't saved.
  */
 export async function keepRefusedRow(
   environmentId: string,
   sessionId: string,
   row: QueuedMessage,
-  edited: boolean,
-  reason: string,
+  { commandId, reason, agentText }: RefusedCopy,
 ): Promise<void> {
-  let commandId = row.id;
-  if (edited) {
-    commandId = editIds.get(row) ?? crypto.randomUUID();
-    editIds.set(row, commandId);
-  }
-  await keepUnsentMessage(
+  await saveRefusedMessage(
     environmentId,
     sessionId,
     {
@@ -155,19 +183,30 @@ export async function keepRefusedRow(
       intent: row.intent === "plan" || row.intent === "build" ? row.intent : "default",
       authorityGeneration: row.authorityGeneration,
       ...messageCards(row),
+      ...(agentText ? { agentText } : {}),
       startedAt: Date.now(),
       turnModel: {
         harness: row.modelTarget?.harness ?? "claude",
         id: row.modelTarget?.model ?? "",
         name: row.modelTarget?.model ?? "",
       },
-      refused: true,
     },
     reason,
   );
 }
 
+/** The Host took the change after all, so its copy must not be sent as well. */
+export async function forgetRefusedRow(environmentId: string, commandId: string): Promise<void> {
+  // After a restart, the copy may not be loaded yet.
+  await refreshUnsentMessages();
+  await removeUnsentMessage(environmentId, commandId);
+}
+
 export const queueRefusalReason = (error: unknown): string => describeRemoteError(error).message;
+
+/** The queue banner's reason after an undo that paused the queue. */
+export const undoneNotice = (reason: string): string =>
+  `${t("A queue change was undone")}: ${reason}`;
 
 /** Says why a change is gone. It stays until closed, because nothing else shows the reason. */
 export function showQueueRefusal(sessionId: string, reason: string, kept: boolean): void {

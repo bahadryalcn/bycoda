@@ -85,6 +85,8 @@ function evaluateFailedTurn(session: Session):
     sent[0] !== user ||
     sent.some(
       (block) =>
+        // Only for the session that started the subagent. Marked text has no such check.
+        block.author?.kind === "subagent" ||
         block.remoteContent ||
         block.secondOpinion ||
         block.noteCard ||

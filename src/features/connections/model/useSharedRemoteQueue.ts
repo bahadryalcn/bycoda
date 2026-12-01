@@ -198,15 +198,17 @@ export function useSharedRemoteQueue(
       if (initializeRef.current === initialize) initializeRef.current = undefined;
     };
   }, [client, key, environmentId]);
-  // Why the host holds the queue (a Stop, a provider error), for the banner of this pane.
+  // Why the host or this window holds the queue, for the banner of this pane.
   useEffect(() => {
     if (!client || !key) return;
     setQueueHoldReason(
       key,
-      state.queue.status === "paused" ? (state.queue as SharedQueue).holdReason : undefined,
+      state.queue.status === "paused"
+        ? ((state.queue as SharedQueue).holdReason ?? state.notice)
+        : undefined,
     );
     return () => setQueueHoldReason(key, undefined);
-  }, [client, key, state.queue]);
+  }, [client, key, state.queue, state.notice]);
   const retryRead = async () => {
     if (!client) return;
     const read = state.loaded ? client.retry() : (initializeRef.current?.() ?? Promise.resolve());

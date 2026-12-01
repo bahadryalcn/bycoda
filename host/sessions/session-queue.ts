@@ -15,7 +15,30 @@ import {
   isSubagentReport,
   rowsBesideReports,
 } from "../../src/features/sessions/model/subagentReports";
-import { HostDomainRefusalError } from "../domains/context";
+import { parseRemoteAttachments } from "../attachments/attachments";
+import { HostDomainRefusalError, refuseHost } from "../domains/context";
+
+const invalidQueue = (message: string) =>
+  new HostDomainRefusalError("COMMAND_INVALID", "validation", false, message);
+
+/** Runs a check that only reads the client's input, so its failure is final. */
+function checkInput<T>(check: () => T): T {
+  try {
+    return check();
+  } catch (error) {
+    throw error instanceof Error
+      ? refuseHost(error, "COMMAND_INVALID", "validation", false)
+      : error;
+  }
+}
+
+/**
+ * The file references of a queued message. Only a malformed one is refused. A missing or
+ * incomplete file is not, because the client uploads it again before its next attempt.
+ */
+export const parseQueueAttachments = (raw: unknown) =>
+  checkInput(() => parseRemoteAttachments(raw));
+
 /** The drain lease belongs to someone else, ended, or the epoch moved on. Nothing was sent. */
 export class QueueLeaseError extends HostDomainRefusalError {
   constructor(
@@ -980,26 +1003,26 @@ export class SessionQueues {
       .get(id, key));
   }
   private parse(raw: unknown): RemoteQueue {
-    if (!raw || typeof raw !== "object") throw new Error("Invalid queue");
+    if (!raw || typeof raw !== "object") throw invalidQueue("Invalid queue");
     const value = raw as RemoteQueue;
     if (!Array.isArray(value.messages) || value.messages.length > 100)
-      throw new Error("Invalid queue messages");
-    const messages = restoreQueuedMessages(value.messages);
+      throw invalidQueue("Invalid queue messages");
+    const messages = checkInput(() => restoreQueuedMessages(value.messages));
     if (
       messages.length !== value.messages.length ||
       new Set(messages.map((row) => row.id)).size !== messages.length
     )
-      throw new Error("Invalid queued message");
+      throw invalidQueue("Invalid queued message");
     if (
       value.status !== undefined &&
       !["active", "paused", "restored", "resuming"].includes(value.status)
     )
-      throw new Error("Invalid queue status");
+      throw invalidQueue("Invalid queue status");
     if (
       value.editingId !== undefined &&
       (typeof value.editingId !== "string" || !messages.some((row) => row.id === value.editingId))
     )
-      throw new Error("Invalid queued edit");
+      throw invalidQueue("Invalid queued edit");
     // A shared queue is never "restored": an owner's wait is a pause.
     return {
       messages,
