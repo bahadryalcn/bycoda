@@ -108,6 +108,8 @@ export const AppearanceJobSchema = z.strictObject({
   status: z.enum(["running", "done", "failed", "cancelled"]),
   /** With `failed`: the Host stopped while it ran. Only the owner may start a new attempt. */
   interrupted: z.boolean().optional(),
+  /** With `failed`: its saved files cannot be used. Only the owner may start a new attempt. */
+  damaged: z.boolean().optional(),
   startedAt: z.number(),
   /** Why it failed. With `done`: why the result is not saved on the Host. */
   error: z.string().max(1000).optional(),

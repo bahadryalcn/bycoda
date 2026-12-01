@@ -80,4 +80,8 @@ The automatic decorative motion off on fast displays no longer stops live scenes
 
 "Sahne kalitesi düşmesin" (2026-12-01): HTML scenes have no 30 fps limit. Every refresh is drawn up to about 118 Hz. Faster displays draw about 60 frames a second or more, in even steps, and only skip the rest. A scene with its own limit draws as often as without the guard.
 
-Paid results are saved on the Host before they show as done. They survive a restart and stay until the owner saves or dismisses them; reading one is not enough. At the limit the Host refuses new work instead of dropping a result. Work that a restart cut short shows as interrupted, and only the owner starts a new paid attempt.
+Missed refreshes, busy scenes and pauses never turn pacing off. Only a slower display makes the guard measure again. A few frames may be lost then, for about 0.1 s.
+
+Paid results are saved on the Host before they show as done. They survive a restart and stay until they are dismissed; reading one is not enough. Saving an image or scene dismisses its result, because its file is then synced to disk in the background library. Themes and motion presets are saved only in webview storage, which can reach the disk later, so their results stay until the owner dismisses them. At the limit the Host refuses new work instead of dropping a result. Work that a restart cut short shows as interrupted, damaged files fail only their own job, and only the owner starts a new paid attempt.
+
+All credentials of this computer's own desktop share their jobs, which never expire, so updating, reinstalling or pairing again with the same Host loses no saved result while the Host's data is kept. On other devices, only a replacement that the Host confirms takes jobs over. A removed device's jobs are deleted 30 days after the Host first notices.

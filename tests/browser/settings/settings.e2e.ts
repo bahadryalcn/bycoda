@@ -621,6 +621,7 @@ for (const theme of ["dark", "light"])
       ["done", "success"],
       ["failed", "danger"],
       ["interrupted", "danger"],
+      ["damaged", "danger"],
       ["unsaved", "success"],
     ]) {
       test(`appearance job after a reload, ${state}: ${theme} ${width}`, async ({ page }, info) => {
@@ -640,9 +641,11 @@ for (const theme of ["dark", "light"])
         await expect(studio.getByRole("radio", { name: "Image", exact: true })).toBeChecked();
         const activity = studio.getByRole("group", { name: "Generation", exact: true });
         await expect(activity.getByText("Pine forest at dawn", { exact: true })).toBeVisible();
-        if (state === "interrupted") {
+        if (state === "interrupted")
           await expect(activity.getByText("Interrupted", { exact: true })).toBeVisible();
+        if (state === "interrupted" || state === "damaged") {
           await expect(activity.getByText(/can cost money again/)).toBeVisible();
+          await expect(activity.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
         }
         if (state === "unsaved")
           await expect(activity.getByText(/could not save this result/)).toBeVisible();

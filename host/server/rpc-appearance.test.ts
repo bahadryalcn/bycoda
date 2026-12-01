@@ -17,11 +17,18 @@ afterAll(() => rm(data, { recursive: true, force: true, maxRetries: 10, retryDel
 
 const listeners = new Set<() => void>();
 const authenticated = vi.fn(async (_token: string) => true);
+type Credential = { hash: string; localDesktop: boolean; earlier: string[] };
+/** Known devices with more than their own hash. Any other caller is a plain device. */
+let devices: Credential[] = [];
+const plain = (hash: string): Credential => ({ hash, localDesktop: false, earlier: [] });
+let caller = "";
 const dependencies = {
   engine: {
     store: {
       attachmentDir: join(data, "attachments"),
       authenticated,
+      deviceCredentials: async () =>
+        devices.some(({ hash }) => hash === caller) ? devices : [...devices, plain(caller)],
       subscribeAuthorizationChanges: (listener: () => void) => {
         listeners.add(listener);
         return () => listeners.delete(listener);
@@ -45,6 +52,7 @@ async function call(
     closing: false,
     ...extra,
   } as unknown as OwnerRpcRequest;
+  caller = owner;
   await handleAppearanceRpc(dependencies, request);
   return { request, result: request.result as Record<string, unknown> };
 }
@@ -70,6 +78,7 @@ function holdUntilAborted() {
 }
 
 beforeEach(() => {
+  devices = [];
   create.mockReset();
   authenticated.mockReset();
   authenticated.mockResolvedValue(true);
@@ -99,6 +108,50 @@ it("starts a job without waiting for it and serves its result later", async () =
   await vi.waitFor(() => expect(listeners.size).toBe(0));
   const dismissed = await call("appearance.jobs.dismiss", { jobId: params.jobId }, "owner-a");
   expect(dismissed.result).toEqual({ dismissed: true });
+});
+
+it("keeps this computer's jobs however often its desktop pairs again, and for nobody else", async () => {
+  create.mockResolvedValue({ kind: "scene", name: "Lake", html: "<canvas></canvas>" });
+  const desktop = (hash: string) => ({ hash, localDesktop: true, earlier: [] });
+  devices = [desktop("desktop-1")];
+  const params = startParams();
+  await call("appearance.jobs.start", params, "desktop-1");
+  const done = { jobs: [{ jobId: params.jobId, status: "done" }] };
+  const jobsOf = async (owner: string) => (await call("appearance.jobs.list", {}, owner)).result;
+  await vi.waitFor(async () => expect(await jobsOf("desktop-1")).toMatchObject(done));
+  for (const hash of ["desktop-2", "desktop-3"]) {
+    devices = [desktop(hash)];
+    expect(await jobsOf(hash)).toMatchObject(done);
+  }
+  expect(await jobsOf("new-laptop")).toEqual({ jobs: [] });
+  const read = await call("appearance.jobs.result", { jobId: params.jobId }, "desktop-3");
+  expect(read.result).toMatchObject({ design: { name: "Lake" } });
+  await call("appearance.jobs.dismiss", { jobId: params.jobId }, "desktop-3");
+});
+
+it("hands running work and its result to a confirmed replacement of the device", async () => {
+  let finish!: (value: unknown) => void;
+  let signal!: AbortSignal;
+  create.mockImplementation((_params: unknown, _run: unknown, aborted: AbortSignal) => {
+    signal = aborted;
+    return new Promise((resolve) => (finish = resolve));
+  });
+  const params = startParams();
+  await call("appearance.jobs.start", params, "laptop-1");
+  // The Host confirmed the replacement and retired the earlier credential.
+  devices = [{ ...plain("laptop-2"), earlier: ["laptop-1"] }];
+  caller = "laptop-2";
+  authenticated.mockResolvedValue(false);
+  for (const listener of listeners) listener();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(signal.aborted).toBe(false);
+  finish({ kind: "scene", name: "Lake", html: "<canvas></canvas>" });
+  await vi.waitFor(async () =>
+    expect((await call("appearance.jobs.list", {}, "laptop-2")).result).toMatchObject({
+      jobs: [{ jobId: params.jobId, status: "done" }],
+    }),
+  );
+  expect((await call("appearance.jobs.list", {}, "laptop-3")).result).toEqual({ jobs: [] });
 });
 
 it("rejects invalid parameters before any provider work", async () => {

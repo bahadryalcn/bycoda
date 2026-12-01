@@ -72,7 +72,8 @@ async function render(extra: Partial<ComponentProps<typeof DesignEditor>> = {}) 
   );
 }
 const click = (label: string) => act(async () => button(label)!.click());
-const answer = () => act(async () => void (await asked.at(-1)!.onConfirm?.()));
+const answer = () =>
+  act(async () => void (await asked.at(-1)!.onConfirm?.({ acknowledged: true })));
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -143,6 +144,22 @@ it("keeps a name typed while the design was being saved as an unsaved change", a
   });
 });
 
+it("keeps a motion result on the Host, because its save may not be on disk yet", async () => {
+  const { openDraft } = await import("../../../runtime/designDrafts");
+  openDraft({ kind: "motion", name: "Calm", prompt: "Calm", look: {} }, "job");
+  await render({ kind: "motion" });
+  saved.save.mockResolvedValueOnce({
+    id: "one",
+    name: "Calm",
+    look: {},
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  await click("Save");
+  expect(readDraftSlot("motion")?.draft.saved?.id).toBe("one");
+  expect(dismissed).not.toHaveBeenCalled();
+});
+
 it("lets the Host drop a result only once it is saved, also under another name", async () => {
   const { openDraft } = await import("../../../runtime/designDrafts");
   openDraft(draft(), "job");
@@ -162,6 +179,7 @@ it("lets the Host drop a result only once it is saved, also under another name",
     id: "one",
     name: "Lake at dusk",
     look: {},
+    imageId: "0123456789abcdef01234567",
     createdAt: 1,
     updatedAt: 1,
   });
@@ -187,9 +205,9 @@ it("never removes another background that was applied while the question was ope
   await render();
   await click("Remove from app");
   await act(async () => saveChatBackgroundPath("/owned/forest.png"));
-  await expect(Promise.resolve().then(() => asked[0].onConfirm?.())).rejects.toThrow(
-    "Another design is in use now",
-  );
+  await expect(
+    Promise.resolve().then(() => asked[0].onConfirm?.({ acknowledged: true })),
+  ).rejects.toThrow("Another design is in use now");
   expect(saved.remove).not.toHaveBeenCalled();
 });
 

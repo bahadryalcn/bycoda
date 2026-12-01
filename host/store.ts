@@ -846,6 +846,9 @@ export class HostStore {
     // The phone installation a credential was issued to; see `issueDevice`.
     if (!deviceColumns.some((column) => column.name === "install_id"))
       await this.db.exec("ALTER TABLE devices ADD COLUMN install_id TEXT");
+    // Hashes of the credentials this one has replaced, separated by spaces.
+    if (!deviceColumns.some((column) => column.name === "earlier_hashes"))
+      await this.db.exec("ALTER TABLE devices ADD COLUMN earlier_hashes TEXT");
     // A revoke and its replacement sweep are separate statements; a crash between them must not
     // leave a hidden credential valid, so every start sweeps again.
     await this.dropOrphanedReplacements();
@@ -3396,24 +3399,49 @@ export class HostStore {
   async completeDeviceReplacement(token: string): Promise<boolean> {
     return this.transaction(async () => {
       const row = await this.db
-        .prepare("SELECT id, kind, replaces_jkt, install_id FROM devices WHERE hash=?")
+        .prepare(
+          "SELECT id, kind, replaces_jkt, install_id, earlier_hashes FROM devices WHERE hash=?",
+        )
         .get(this.hash(token));
       if (typeof row?.replaces_jkt !== "string") return false;
       this.clearAuthCache();
+      const retired =
+        "(proof_jkt=? OR replaces_jkt=? OR (kind='phone' AND install_id=?)) AND kind IS ? AND id<>? AND management<>2";
+      const values = [
+        row.replaces_jkt,
+        row.replaces_jkt,
+        typeof row.install_id === "string" ? row.install_id : null,
+        row.kind ?? null,
+        String(row.id),
+      ];
+      // Work kept for the earlier credentials stays with this client (`deviceCredentials`).
+      const rows = await this.db
+        .prepare(`SELECT hash, earlier_hashes FROM devices WHERE ${retired}`)
+        .all(...values);
+      const earlier = [
+        row.earlier_hashes,
+        ...rows.flatMap((entry) => [entry.hash, entry.earlier_hashes]),
+      ];
+      await this.db.prepare(`DELETE FROM devices WHERE ${retired}`).run(...values);
       await this.db
-        .prepare(
-          "DELETE FROM devices WHERE (proof_jkt=? OR replaces_jkt=? OR (kind='phone' AND install_id=?)) AND kind IS ? AND id<>? AND management<>2",
-        )
-        .run(
-          row.replaces_jkt,
-          row.replaces_jkt,
-          typeof row.install_id === "string" ? row.install_id : null,
-          row.kind ?? null,
-          String(row.id),
-        );
-      await this.db.prepare("UPDATE devices SET replaces_jkt=NULL WHERE id=?").run(String(row.id));
+        .prepare("UPDATE devices SET replaces_jkt=NULL, earlier_hashes=? WHERE id=?")
+        .run(earlier.filter(Boolean).join(" ") || null, String(row.id));
       return true;
     });
+  }
+  /**
+   * Every valid credential, for Host services that keep work per credential. Never send these
+   * to a client. `earlier` holds the ones it has replaced (`completeDeviceReplacement`).
+   */
+  async deviceCredentials(): Promise<{ hash: string; localDesktop: boolean; earlier: string[] }[]> {
+    const rows = await this.db.readScope(() =>
+      this.db.prepare("SELECT hash, management, earlier_hashes FROM devices").all(),
+    );
+    return rows.map((row) => ({
+      hash: String(row.hash),
+      localDesktop: Number(row.management) === 2,
+      earlier: typeof row.earlier_hashes === "string" ? row.earlier_hashes.split(" ") : [],
+    }));
   }
   /**
    * Owner-facing metadata only: device token hashes must never leave the store. A replacement

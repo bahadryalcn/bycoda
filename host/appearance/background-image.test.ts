@@ -1,6 +1,7 @@
 import { readFile, rm, utimes } from "node:fs/promises";
 import { describe, expect, it, vi } from "vitest";
 import { backgroundImagePrompt, generateAppearanceBackgroundImage } from "./background-image";
+import { imagesInUse } from "./images-in-use";
 import type { SocialImageAdapters } from "../social/social-images";
 
 /** A 2×1 PNG header is enough for the dimension check. */
@@ -74,7 +75,7 @@ describe("appearance background image", () => {
     }
   });
 
-  it("keeps an image for a day in case its job could not save it", async () => {
+  it("prunes old images, but never one that a result still needs", async () => {
     const adapters: SocialImageAdapters = {
       codex: {
         capability: async () => available("codex"),
@@ -89,14 +90,22 @@ describe("appearance background image", () => {
     };
     const kept = await draw();
     const expired = await draw();
-    const paths = [kept.path, expired.path];
+    const needed = await draw();
+    const paths = [kept.path, expired.path, needed.path];
+    imagesInUse.add(needed.path);
     try {
       await age(kept.path, 24.5);
+      await age(needed.path, 90 * 24);
       await age(expired.path, 26);
       paths.push((await draw()).path);
       await expect(readFile(kept.path)).resolves.toEqual(Buffer.from(png()));
       await expect(readFile(expired.path)).rejects.toThrow(/ENOENT/);
+      await expect(readFile(needed.path)).resolves.toEqual(Buffer.from(png()));
+      imagesInUse.delete(needed.path);
+      paths.push((await draw()).path);
+      await expect(readFile(needed.path)).rejects.toThrow(/ENOENT/);
     } finally {
+      imagesInUse.delete(needed.path);
       await Promise.all(paths.map((path) => rm(path, { force: true })));
     }
   });
