@@ -7,6 +7,7 @@ import {
   VOICE_OUTPUT_SWITCH_MS,
 } from "./voiceOutputDevice";
 import { MICROPHONE_KEPT_NOTICE } from "./microphoneSwap";
+import { VOICE_MICROPHONE_STEP_MS } from "./voiceConnectionStep";
 import { VOICE_TOOL_TIMEOUT_MS, type VoiceToolWait } from "./voiceRuntimeDeadline";
 import { stopMicrophone } from "./microphoneAccess";
 
@@ -3539,7 +3540,7 @@ it.each([
     granted.resolve(stream);
     await connecting;
     expect(asked(getUserMedia)).toEqual(opened);
-    expect(events.microphoneNotice).toHaveBeenLastCalledWith(says);
+    expect(events.microphoneNotice).toHaveBeenLastCalledWith(says, "usb");
     expect(events.error).not.toHaveBeenCalled();
     voice.close();
   },
@@ -3559,7 +3560,46 @@ it("connects with the newer microphone when the older one cannot open", async ()
   voice.close();
 });
 
-it("cuts off the reply on a stuck output and plays the next one on its replacement", async () => {
+it("opens the newer microphone when the older one hangs, and stops the older one when it is late", async () => {
+  const getUserMedia = setup();
+  const late = Promise.withResolvers<typeof stream>();
+  const lateTrack = { ...track, stop: vi.fn() };
+  getUserMedia.mockImplementationOnce(() => late.promise);
+  vi.useFakeTimers();
+  // Uses the real microphone lock, which the hung attempt must give back.
+  const voice = new RealtimeVoice("openai", callbacks(), "tr");
+  try {
+    const connecting = voice.connect(secret("openai"), [], { deviceId: "desk" });
+    await vi.advanceTimersByTimeAsync(0);
+    void voice.switchMicrophone("usb");
+    await vi.advanceTimersByTimeAsync(VOICE_MICROPHONE_STEP_MS);
+    await connecting;
+    expect(asked(getUserMedia)).toEqual(["desk", "usb"]);
+    late.resolve({ getTracks: () => [lateTrack], getAudioTracks: () => [lateTrack] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(lateTrack.stop).toHaveBeenCalled();
+  } finally {
+    voice.close();
+    vi.useRealTimers();
+  }
+});
+
+it("tries each microphone choice once, and again when it is chosen again", async () => {
+  const getUserMedia = setup();
+  const voice = new RealtimeVoice("openai", callbacks(), "tr");
+  await voice.connect(secret("openai"), [], { deviceId: "desk" });
+  getUserMedia.mockClear();
+  getUserMedia.mockImplementationOnce(async () => {
+    throw new DOMException("gone", "NotFoundError");
+  });
+  await Promise.all(["usb", "headset", "camera"].map((id) => voice.switchMicrophone(id)));
+  expect(asked(getUserMedia)).toEqual(["camera", "desk"]);
+  await voice.switchMicrophone("camera");
+  expect(asked(getUserMedia)).toEqual(["camera", "desk", "camera"]);
+  voice.close();
+});
+
+it("does not say that a reply was cut off when its audio had ended", async () => {
   setup();
   vi.useFakeTimers();
   let hang = false;
@@ -3570,7 +3610,50 @@ it("cuts off the reply on a stuck output and plays the next one on its replaceme
     },
   );
   try {
-    const events = { ...callbacks(), speakerNotice: vi.fn() };
+    const events = { ...callbacks(), replyCutOff: vi.fn() };
+    const voice = new RealtimeVoice("openai", events, "tr");
+    const connecting = voice.connect(secret("openai"));
+    await vi.advanceTimersByTimeAsync(0);
+    await connecting;
+    voice.speak("Agent finished.");
+    sockets[0].emit({ type: "response.created", response: { id: "r1" } });
+    sockets[0].emit({
+      type: "response.output_audio.delta",
+      response_id: "r1",
+      item_id: "r1",
+      content_index: 0,
+      delta: "AAA=",
+    });
+    sockets[0].emit({ type: "response.done", response: { id: "r1", output: [] } });
+    // The output never says that the sound ended, but its clock does.
+    contexts[1].currentTime = 10;
+    hang = true;
+    const { saveVoiceSettings, loadVoiceSettings } = await import("./voiceSettings");
+    saveVoiceSettings({ ...loadVoiceSettings(), speakerOutputId: "desk-speaker" });
+    await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS);
+    expect(contexts).toHaveLength(3);
+    expect(events.replyCutOff).not.toHaveBeenCalled();
+    expect(events.playback).toHaveBeenLastCalledWith(false);
+    expect(voice.quiet).toBe(true);
+    voice.close();
+  } finally {
+    localStorage.removeItem("bycoda.voice");
+    vi.useRealTimers();
+  }
+});
+
+it("says each time that a reply was cut off and plays the next one on the replacement", async () => {
+  setup();
+  vi.useFakeTimers();
+  let hang = false;
+  vi.stubGlobal(
+    "AudioContext",
+    class extends Context {
+      setSinkId = () => (hang ? new Promise<void>(() => {}) : Promise.resolve());
+    },
+  );
+  try {
+    const events = { ...callbacks(), speakerNotice: vi.fn(), replyCutOff: vi.fn() };
     const voice = new RealtimeVoice("openai", events, "tr");
     const connecting = voice.connect(secret("openai"));
     await vi.advanceTimersByTimeAsync(0);
@@ -3601,12 +3684,22 @@ it("cuts off the reply on a stuck output and plays the next one on its replaceme
       content_index: 0,
       audio_end_ms: 0,
     });
-    expect(events.speakerNotice).toHaveBeenCalledWith(VOICE_OUTPUT_NOTICES.selected);
+    expect(events.speakerNotice).toHaveBeenCalledWith(
+      VOICE_OUTPUT_NOTICES.selected,
+      "desk-speaker",
+    );
     expect(events.playback).toHaveBeenLastCalledWith(false);
     sockets[0].emit({ type: "response.done", response: { id: "r1", output: [] } });
     reply("r2");
     expect(contexts[2].createBufferSource).toHaveBeenCalledOnce();
     expect(events.error).not.toHaveBeenCalled();
+    // The same speaker gets stuck again during a reply.
+    saveVoiceSettings({ ...loadVoiceSettings(), speakerOutputId: "" });
+    await vi.advanceTimersByTimeAsync(0);
+    saveVoiceSettings({ ...loadVoiceSettings(), speakerOutputId: "desk-speaker" });
+    await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS);
+    expect(events.replyCutOff).toHaveBeenCalledTimes(2);
+    expect(contexts).toHaveLength(4);
     voice.close();
   } finally {
     localStorage.removeItem("bycoda.voice");

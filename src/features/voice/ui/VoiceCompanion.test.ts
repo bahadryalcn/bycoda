@@ -3040,7 +3040,7 @@ it("reconnects with the microphone chosen while it waited to retry", async () =>
   expect(mock.realtimeConnect.mock.lastCall?.[2]).toMatchObject({ deviceId: "new-microphone" });
 });
 
-it("shows a speaker notice once per call and never as a failure", async () => {
+it("shows a speaker notice once until the speaker plays, and never as a failure", async () => {
   localStorage.setItem(
     "bycoda.voice",
     JSON.stringify({ mode: "openai", speakerOutputId: "desk-speaker" }),
@@ -3049,14 +3049,18 @@ it("shows a speaker notice once per call and never as a failure", async () => {
   await setup();
   const notice = "The selected speaker could not be opened. Replies play on the system default.";
   const dock = () => container.querySelector("[data-call-dock]")!.textContent;
-  await act(async () => mock.realtime.speakerNotice(notice));
+  await act(async () => mock.realtime.speakerNotice(notice, "desk-speaker"));
   expect(dock()).toContain(notice);
   expect(container.querySelector('[role="alert"]')).toBeNull();
   expect(container.querySelector('[data-state="error"]')).toBeNull();
   expect(container.textContent).not.toContain("Reconnect");
 
-  // The speaker plays again, and later fails again in the same call: no second notice.
-  await act(async () => mock.realtime.speakerNotice(""));
+  // It is dismissed, and the same speaker still fails after a reconnect: no second notice.
+  await act(async () =>
+    [...container.querySelectorAll<HTMLButtonElement>("[data-call-dock] button")]
+      .find((button) => button.textContent === "Dismiss")!
+      .click(),
+  );
   expect(dock()).not.toContain(notice);
   vi.useFakeTimers();
   await act(async () =>
@@ -3064,14 +3068,20 @@ it("shows a speaker notice once per call and never as a failure", async () => {
   );
   await act(async () => vi.advanceTimersByTimeAsync(1000));
   expect(mock.realtimeConnect).toHaveBeenCalledTimes(2);
-  await act(async () => mock.realtime.speakerNotice(notice));
+  await act(async () => mock.realtime.speakerNotice(notice, "desk-speaker"));
+  expect(dock()).not.toContain(notice);
+  // It plays and then fails again, which is new.
+  await act(async () => mock.realtime.speakerNotice("", "desk-speaker"));
+  await act(async () => mock.realtime.speakerNotice(notice, "desk-speaker"));
+  expect(dock()).toContain(notice);
+  await act(async () => mock.realtime.speakerNotice("", "desk-speaker"));
   expect(dock()).not.toContain(notice);
 
   // Another speaker gets its own notice, which leaves with the choice.
   await act(async () =>
     saveVoiceSettings({ ...loadVoiceSettings(), speakerOutputId: "other-speaker" }),
   );
-  await act(async () => mock.realtime.speakerNotice(notice));
+  await act(async () => mock.realtime.speakerNotice(notice, "other-speaker"));
   expect(dock()).toContain(notice);
   await act(async () => saveVoiceSettings({ ...loadVoiceSettings(), speakerOutputId: "" }));
   expect(dock()).not.toContain(notice);
@@ -3095,7 +3105,7 @@ it("says when audio restarted on the default or another microphone is used, not 
   );
   const { saveVoiceSettings, loadVoiceSettings } = await import("../model/voiceSettings");
   await setup();
-  const restarted = "The speaker stopped responding. Audio was restarted on the system default.";
+  const restarted = "The speaker had a problem. Audio was restarted on the system default.";
   const kept = "The selected microphone could not be opened. Voice still uses the previous one.";
   const dock = () => container.querySelector("[data-call-dock]")!;
   const dismiss = () =>
@@ -3104,29 +3114,49 @@ it("says when audio restarted on the default or another microphone is used, not 
     );
   // Each restart can cut off a reply, so each one is shown.
   for (let time = 0; time < 2; time++) {
-    await act(async () => mock.realtime.speakerNotice(restarted));
+    await act(async () => mock.realtime.speakerNotice(restarted, ""));
     expect(dock().textContent).toContain(restarted);
     await dismiss();
     expect(dock().textContent).not.toContain(restarted);
   }
-  await act(async () => mock.realtime.microphoneNotice(kept));
+  // A late failure of another choice never appears under the current one.
+  await act(async () => mock.realtime.microphoneNotice(kept, "old-microphone"));
+  expect(dock().textContent).not.toContain(kept);
+  await act(async () => mock.realtime.microphoneNotice(kept, "usb-microphone"));
   expect(dock().textContent).toContain(kept);
   expect(container.querySelector('[role="alert"]')).toBeNull();
   // Both share one line and are dismissed together.
-  await act(async () => mock.realtime.speakerNotice(restarted));
+  await act(async () => mock.realtime.speakerNotice(restarted, ""));
   expect(dock().textContent).toContain(`${restarted} ${kept}`);
   await dismiss();
   expect(dock().textContent).not.toContain(restarted);
   expect(dock().textContent).not.toContain(kept);
-  await act(async () => mock.realtime.microphoneNotice(kept));
-  await act(async () => mock.realtime.microphoneNotice(""));
+  await act(async () => mock.realtime.microphoneNotice(kept, "usb-microphone"));
+  await act(async () => mock.realtime.microphoneNotice("", "usb-microphone"));
   expect(dock().textContent).not.toContain(kept);
-  await act(async () => mock.realtime.microphoneNotice(kept));
+  await act(async () => mock.realtime.microphoneNotice(kept, "usb-microphone"));
   expect(dock().textContent).toContain(kept);
   await act(async () =>
     saveVoiceSettings({ ...loadVoiceSettings(), microphoneId: "desk-microphone" }),
   );
   expect(dock().textContent).not.toContain(kept);
+});
+
+it("says each time that a reply was cut off, until it is dismissed or the owner speaks", async () => {
+  localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai" }));
+  await setup();
+  const cutOff = "The reply was cut off. Ask again.";
+  const dock = () => container.querySelector("[data-call-dock]")!;
+  await act(async () => mock.realtime.replyCutOff());
+  expect(dock().textContent).toContain(cutOff);
+  await act(async () =>
+    [...dock().querySelectorAll("button")].find((b) => b.textContent === "Dismiss")!.click(),
+  );
+  expect(dock().textContent).not.toContain(cutOff);
+  await act(async () => mock.realtime.replyCutOff());
+  expect(dock().textContent).toContain(cutOff);
+  await act(async () => mock.realtime.transcript("Say that again"));
+  expect(dock().textContent).not.toContain(cutOff);
 });
 
 it("tells the model why stop_work failed", async () => {
@@ -3231,8 +3261,36 @@ it("delivers the lost-speech notice with read tools, retries it, then speaks a l
   expect(spoken).toHaveBeenCalledWith(
     "Bağlantı koptu, son söylediğini kaçırdım, tekrar eder misin?",
     "tr",
+    expect.anything(),
     expect.any(Function),
   );
+  spoken.mockRestore();
+});
+it.each([
+  ["the microphone is muted", () => click("Mute microphone")],
+  ["the speaker is muted", () => click("Mute speaker")],
+  ["voice ends", () => click("Disconnect voice")],
+  ["the owner's words arrive", () => act(async () => mock.realtime.transcript("Hello"))],
+  ["a reply plays", () => act(async () => mock.realtime.playback(true))],
+])("stops the local line when %s", async (_name, stop) => {
+  const spoken = vi.spyOn(localLine, "speakLocalLine").mockResolvedValue(true);
+  await setupGlobal("a", "openai", "project");
+  await act(() => mock.realtime.transcript("Open the game tab"));
+  vi.useFakeTimers();
+  await act(() => lostSpeech());
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  await act(async () => vi.advanceTimersByTimeAsync(8000 * 2));
+  await vi.waitFor(() => expect(spoken).toHaveBeenCalledOnce());
+  await act(async () => {});
+  const [, , signal, mayStart] = spoken.mock.calls[0]!;
+  // It already started, so a restart only depends on whether someone talks.
+  expect(mayStart!()).toBe(true);
+  mock.quiet = false;
+  expect(mayStart!()).toBe(false);
+  mock.quiet = true;
+  expect(signal.aborted).toBe(false);
+  await stop();
+  expect(signal.aborted).toBe(true);
   spoken.mockRestore();
 });
 it("tries the local line again when someone starts to talk while it is prepared", async () => {

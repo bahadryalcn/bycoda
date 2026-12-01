@@ -15,8 +15,13 @@ import { LocalVoice } from "./localVoice";
 import { stopMicrophone } from "./microphoneAccess";
 import * as systemSpeech from "./systemSpeechRender";
 import { MICROPHONE_KEPT_NOTICE } from "./microphoneSwap";
+import { VOICE_MICROPHONE_STEP_MS } from "./voiceConnectionStep";
 import { loadVoiceSettings, saveVoiceSettings } from "./voiceSettings";
-import { VOICE_OUTPUT_NOTICES, VOICE_OUTPUT_SWITCH_MS } from "./voiceOutputDevice";
+import {
+  VOICE_OUTPUT_NOTICES,
+  VOICE_OUTPUT_PROBLEMS,
+  VOICE_OUTPUT_SWITCH_MS,
+} from "./voiceOutputDevice";
 /** A voiced (150 Hz) speech-like frame: the VAD requires pitch, not just level. */
 const voicedFrame = () =>
   Int16Array.from({ length: 1024 }, (_, i) =>
@@ -674,7 +679,7 @@ it("uses the microphone chosen while another one is opening", async () => {
     "desk",
     "usb",
   ]);
-  expect(events.microphoneNotice).toHaveBeenLastCalledWith("");
+  expect(events.microphoneNotice).toHaveBeenLastCalledWith("", "usb");
   voice.close();
 });
 
@@ -700,10 +705,50 @@ it("says that it kept the previous microphone when the chosen one cannot open", 
   const events = { ...callbacks(), microphoneNotice: vi.fn() };
   const voice = new LocalVoice(events, "en", undefined, undefined, { deviceId: "desk" });
   await voice.connect();
+  events.microphoneNotice.mockClear();
   getUserMedia.mockRejectedValueOnce(new DOMException("gone", "NotFoundError"));
   await voice.switchMicrophone("usb");
-  expect(events.microphoneNotice.mock.calls).toEqual([[MICROPHONE_KEPT_NOTICE]]);
+  expect(events.microphoneNotice.mock.calls).toEqual([
+    ["", "usb"],
+    [MICROPHONE_KEPT_NOTICE, "usb"],
+  ]);
   expect(events.error).not.toHaveBeenCalled();
+  voice.close();
+});
+
+it("tries each microphone choice once, and again when it is chosen again", async () => {
+  const getUserMedia = setup() as unknown as ReturnType<typeof vi.fn>;
+  const voice = new LocalVoice(callbacks(), "en", undefined, undefined, { deviceId: "desk" });
+  await voice.connect();
+  getUserMedia.mockClear();
+  getUserMedia.mockRejectedValueOnce(new DOMException("gone", "NotFoundError"));
+  await Promise.all(["usb", "headset", "camera"].map((id) => voice.switchMicrophone(id)));
+  const opened = () => getUserMedia.mock.calls.map(([asked]) => asked.audio.deviceId?.exact);
+  expect(opened()).toEqual(["camera", "desk"]);
+  await voice.switchMicrophone("camera");
+  expect(opened()).toEqual(["camera", "desk", "camera"]);
+  voice.close();
+});
+
+it("opens the newer microphone when the older one hangs, and stops the older one when it is late", async () => {
+  const getUserMedia = setup() as unknown as ReturnType<typeof vi.fn>;
+  const late = Promise.withResolvers<unknown>();
+  const lateTrack = { stop: vi.fn() };
+  getUserMedia.mockImplementationOnce(() => late.promise);
+  vi.useFakeTimers();
+  const voice = new LocalVoice(callbacks(), "en", undefined, undefined, { deviceId: "desk" });
+  const connecting = voice.connect();
+  await vi.advanceTimersByTimeAsync(0);
+  void voice.switchMicrophone("usb");
+  await vi.advanceTimersByTimeAsync(VOICE_MICROPHONE_STEP_MS);
+  await connecting;
+  expect(getUserMedia.mock.calls.map(([asked]) => asked.audio.deviceId?.exact)).toEqual([
+    "desk",
+    "usb",
+  ]);
+  late.resolve({ getTracks: () => [lateTrack] });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(lateTrack.stop).toHaveBeenCalled();
   voice.close();
 });
 
@@ -727,7 +772,11 @@ it("speaks through the system synthesizer when its voice cannot be rendered", as
   }
 });
 
-it("cuts off the reply on a stuck output and plays the next one on its replacement", async () => {
+/** Plays two parts of 0.1 s on an output that gets stuck once another speaker is chosen. */
+async function playOnStuckOutput(
+  events: Partial<ConstructorParameters<typeof LocalVoice>[0]> = {},
+  third?: Promise<unknown>,
+) {
   setup();
   vi.useFakeTimers();
   const Base = AudioContext;
@@ -738,26 +787,130 @@ it("cuts off the reply on a stuck output and plays the next one on its replaceme
     },
   );
   const chunk = { audio: btoa("\0\0".repeat(1600)), sampleRate: 16000 };
-  backend.speechNext.mockResolvedValueOnce(chunk);
-  const events = { ...callbacks(), speakerNotice: vi.fn() };
-  const voice = new LocalVoice(events, "en", { natural: true });
+  backend.speechNext.mockResolvedValueOnce(chunk).mockResolvedValueOnce(chunk);
+  if (third) backend.speechNext.mockImplementationOnce(() => third);
+  const voice = new LocalVoice({ ...callbacks(), ...events }, "en", { natural: true });
   voice.setOutputMuted(true);
   await voice.connect();
-  voice.speak("First");
+  const delivered = vi.fn();
+  voice.speak("First", false, delivered);
   await vi.advanceTimersByTimeAsync(10);
-  expect(playback).toHaveLength(1);
+  expect(playback).toHaveLength(2);
+  // 0.04 s of the first part were played; it starts after 0.05 s.
+  contexts[1].currentTime = 0.09;
+  contexts[1].close.mockImplementation(() => new Promise(() => {}));
   saveVoiceSettings({ ...loadVoiceSettings(), speakerOutputId: "desk-speaker" });
-  await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS);
-  expect(playback[0].stop).toHaveBeenCalled();
-  expect(contexts[1].close).toHaveBeenCalled();
-  expect(contexts[2].createGain.mock.results[0].value.gain.value).toBe(0);
-  backend.speechNext.mockResolvedValueOnce(chunk);
-  voice.speak("Second");
-  await vi.advanceTimersByTimeAsync(10);
-  expect(contexts[2].createBufferSource).toHaveBeenCalledOnce();
-  expect(events.error).not.toHaveBeenCalled();
-  voice.close();
-  localStorage.removeItem("bycoda.voice");
+  return { voice, delivered };
+}
+
+it("continues a reply where it stopped when its output is replaced", async () => {
+  const events = { error: vi.fn(), playback: vi.fn(), replyCutOff: vi.fn() };
+  const { voice, delivered } = await playOnStuckOutput(events);
+  try {
+    await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS + 10);
+    // The old output never closes, so its sound must be stopped and disconnected.
+    for (const source of playback.slice(0, 2)) {
+      expect(source.stop).toHaveBeenCalledOnce();
+      expect(source.onended).toBeNull();
+    }
+    expect(contexts[1].createGain.mock.results[0].value.disconnect).toHaveBeenCalled();
+    expect(contexts[2].createGain.mock.results[0].value.gain.value).toBe(0);
+    expect(playback.slice(2).map((source) => source.start.mock.calls[0])).toEqual([
+      [0.05, expect.closeTo(0.04)],
+      [expect.closeTo(0.11), 0],
+    ]);
+    // Both parts count as heard only after they ended on the new output.
+    expect(delivered).not.toHaveBeenCalled();
+    // A second replacement adds to the first position.
+    contexts[2].currentTime = 0.07;
+    saveVoiceSettings({ ...loadVoiceSettings(), speakerOutputId: "" });
+    await vi.advanceTimersByTimeAsync(0);
+    saveVoiceSettings({ ...loadVoiceSettings(), speakerOutputId: "desk-speaker" });
+    await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS + 10);
+    expect(playback.slice(4).map((source) => source.start.mock.calls[0])).toEqual([
+      [0.05, expect.closeTo(0.06)],
+      [expect.closeTo(0.09), 0],
+    ]);
+    expect(delivered).not.toHaveBeenCalled();
+    for (const source of playback.slice(4)) source.onended();
+    await settleSpeech();
+    expect(delivered).toHaveBeenCalledOnce();
+    expect(events.replyCutOff).not.toHaveBeenCalled();
+    expect(events.error).not.toHaveBeenCalled();
+  } finally {
+    voice.close();
+    localStorage.removeItem("bycoda.voice");
+  }
+});
+
+it("keeps speech that arrives during the wait for a replaced output in order", async () => {
+  const third = Promise.withResolvers<unknown>();
+  const { voice, delivered } = await playOnStuckOutput({}, third.promise);
+  const resumed = Promise.withResolvers<void>();
+  const Stuck = AudioContext;
+  vi.stubGlobal(
+    "AudioContext",
+    class extends Stuck {
+      resume = vi.fn(() => resumed.promise);
+    },
+  );
+  try {
+    await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS + 10);
+    third.resolve({ audio: btoa("\0\0".repeat(1600)), sampleRate: 16000 });
+    await settleSpeech();
+    expect(contexts[2].createBufferSource).not.toHaveBeenCalled();
+    resumed.resolve();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(playback.slice(2).map((source) => source.start.mock.calls[0])).toEqual([
+      [0.05, expect.closeTo(0.04)],
+      [expect.closeTo(0.11), 0],
+      [expect.closeTo(0.21), 0],
+    ]);
+    for (const source of playback.slice(2)) source.onended();
+    await settleSpeech();
+    expect(delivered).toHaveBeenCalledOnce();
+  } finally {
+    voice.close();
+    localStorage.removeItem("bycoda.voice");
+  }
+});
+
+it("does not continue a reply that was stopped while its output was replaced", async () => {
+  let silence = () => {};
+  const { voice, delivered } = await playOnStuckOutput({ speakerNotice: () => silence() });
+  silence = () => voice.silence();
+  try {
+    await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS + 10);
+    expect(contexts[2].createBufferSource).not.toHaveBeenCalled();
+    expect(delivered).not.toHaveBeenCalled();
+    // A new reply plays on the new output.
+    backend.speechNext.mockResolvedValueOnce({
+      audio: btoa("\0\0".repeat(1600)),
+      sampleRate: 16000,
+    });
+    voice.speak("Second");
+    await vi.advanceTimersByTimeAsync(10);
+    expect(contexts[2].createBufferSource).toHaveBeenCalledOnce();
+  } finally {
+    voice.close();
+    localStorage.removeItem("bycoda.voice");
+  }
+});
+
+it("says that a reply was cut off when its output cannot be replaced", async () => {
+  const events = { error: vi.fn(), replyCutOff: vi.fn() };
+  const { voice } = await playOnStuckOutput(events);
+  vi.stubGlobal("AudioContext", function () {
+    throw new Error("no more contexts");
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS + 10);
+    expect(events.replyCutOff).toHaveBeenCalledOnce();
+    expect(events.error.mock.calls).toEqual([[VOICE_OUTPUT_PROBLEMS.default]]);
+  } finally {
+    voice.close();
+    localStorage.removeItem("bycoda.voice");
+  }
 });
 
 it("says when system speech fails, but not when it was stopped", () => {
@@ -803,7 +956,7 @@ it("plays a reply that waits for the speaker on the replacement output", async (
   await vi.advanceTimersByTimeAsync(10);
   expect(contexts).toHaveLength(3);
   expect(contexts[2].createBufferSource).toHaveBeenCalledOnce();
-  expect(events.speakerNotice).toHaveBeenCalledWith(VOICE_OUTPUT_NOTICES.selected);
+  expect(events.speakerNotice).toHaveBeenCalledWith(VOICE_OUTPUT_NOTICES.selected, "desk-speaker");
   expect(events.error).not.toHaveBeenCalled();
   voice.close();
   localStorage.removeItem("bycoda.voice");

@@ -1,3 +1,5 @@
+import { withTimeout } from "../../../shared/lib/withTimeout";
+
 type Identity = { environmentId: string; threadId: string };
 type Entry = {
   identity: () => Identity | undefined;
@@ -160,6 +162,9 @@ export function voiceGenerationSource(input: Record<string, unknown>, source: Id
   return { generationKey: input.generationKey, active: true };
 }
 
+/** An audio output can take forever to close. The Host waits longer than this for the answer. */
+export const VOICE_RETIREMENT_MS = 30_000;
+
 /** Only the authenticated native control bridge calls this operation. Unknown
  * generations do not certify that a retained provider connection has closed.
  */
@@ -186,17 +191,11 @@ export async function retireVoiceGeneration(input: Record<string, unknown>, sour
   )
     throw new Error("The original voice generation is unavailable in this Room.");
   if (!entry.closed) {
-    entry.pending ??= entry.retire().then(() => {
-      entry.closed = true;
-    });
     // A failed cleanup stays held. A second request may observe actual runtime
     // closure, but it never creates or reconnects a provider connection.
-    try {
-      await entry.pending;
-    } catch (error) {
-      entry.pending = undefined;
-      throw error;
-    }
+    if (!entry.pending) recordVoiceGenerationClosure(input.generationKey, entry.retire());
+    // Expiry certifies nothing. A late closure still counts for the next request.
+    await withTimeout(entry.pending!, VOICE_RETIREMENT_MS, "Voice generation closure");
   }
   const current = entry.identity();
   if (

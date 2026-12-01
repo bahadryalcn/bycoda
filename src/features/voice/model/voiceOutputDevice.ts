@@ -11,7 +11,7 @@ type SinkContext = AudioContext & {
 export const VOICE_OUTPUT_NOTICES = {
   selected: "The selected speaker could not be opened. Replies play on the system default.",
   unsupported: "This system cannot switch speakers. Replies play on the system default.",
-  restarted: "The speaker stopped responding. Audio was restarted on the system default.",
+  restarted: "The speaker had a problem. Audio was restarted on the system default.",
 } as const;
 
 /** Replies cannot be heard. */
@@ -23,16 +23,20 @@ export const VOICE_OUTPUT_PROBLEMS = {
 export type VoiceOutputReports = {
   /** One of `VOICE_OUTPUT_PROBLEMS`. */
   problem: (message: string) => void;
-  /** One of `VOICE_OUTPUT_NOTICES`, or empty once the chosen speaker plays. */
-  notice: (message: string) => void;
+  /**
+   * One of `VOICE_OUTPUT_NOTICES`, or empty once the last one is no longer true. `choice` is the
+   * speaker it is about; the system default is empty.
+   */
+  notice: (message: string, choice: string) => void;
 };
 
 type VoiceOutputRouteReports = VoiceOutputReports & {
   /**
-   * The context can no longer be trusted to play: a switch to `target` never settled, or it has
-   * no speaker. It is not routed any more and must be replaced.
+   * The context can no longer be trusted to play: a switch never settled, or it has no speaker.
+   * It is not routed any more and must be replaced. `notice` is true once the replacement works;
+   * it is missing when the owner chose another speaker than `choice` meanwhile.
    */
-  stuck: (target: string) => void;
+  stuck: (choice: string, notice?: string) => void;
 };
 
 /** How long one change of the speaker may take in all, with its fallback. */
@@ -64,7 +68,7 @@ async function readOutputs() {
 }
 
 /**
- * Plays an output context on the saved audio output device until the context closes.
+ * Plays an output context on the saved audio output device until it is stopped or closes.
  *
  * - "System default" follows the system: when another device becomes the default, the stream is
  *   opened again, because a running stream can stay on the device it started with.
@@ -74,44 +78,61 @@ async function readOutputs() {
  * - A switch that does not settle in time makes the context `stuck`. Its late result cannot
  *   change anything, because the context is replaced and closed.
  *
- * `reports` hears what none of this could solve, once until it is solved. `avoid` is the target
- * that got the previous context stuck; it is not tried again until the choice or the devices
- * change. The result tells when the switches requested so far are done. Each takes at most
- * `VOICE_OUTPUT_SWITCH_MS`.
+ * `reports` hears what none of this could solve, once until it is solved. `previous` has the
+ * choice that got the previous context stuck, which is not tried again until the choice or the
+ * devices change, and the notice about it. `switched` tells when the switches requested so far are
+ * done. Each takes at most `VOICE_OUTPUT_SWITCH_MS`. After `stop` nothing is switched, resumed or
+ * reported, also when the context never closes.
  */
 export function routeVoiceOutput(
   context: AudioContext,
   reports: VoiceOutputRouteReports,
-  avoid?: string,
-): () => Promise<void> {
+  previous?: { choice: string; notice?: string },
+): { switched: () => Promise<void>; stop: () => void } {
   const sink = context as SinkContext;
   // A new context already plays on the system default.
   let applied: string | undefined = "";
   let systemDefault: string | undefined;
   let reported: string | undefined;
+  /** The notice that the owner can see. */
+  let shown = previous?.notice ? { message: previous.notice, choice: previous.choice } : undefined;
+  /** Whether nothing was shown since the last withdrawal. */
+  let withdrawn = false;
   let resumeTimer: ReturnType<typeof setTimeout> | undefined;
   // A replacement must run at once; nobody else waits for its first start.
-  let started = avoid !== undefined || context.state === "running";
-  let avoided = avoid;
+  let started = previous !== undefined || context.state === "running";
+  let avoided = previous?.choice;
   let avoidedDevices: string | undefined;
   /** The stream was dropped and has no speaker yet. */
   let silent = false;
-  let stuck = false;
-  const closed = () => stuck || context.state === "closed";
-  const report = (kind: keyof VoiceOutputReports, message: string) => {
+  let stopped = false;
+  const closed = () => stopped || context.state === "closed";
+  const problem = (message: string) => {
     if (closed() || reported === message) return;
     reported = message;
-    reports[kind](message);
+    // A notice says where replies play, which is no longer true.
+    if (shown) withdraw(shown.choice);
+    reports.problem(message);
   };
-  const release = () => {
+  const notice = (message: string, choice: string) => {
+    // A newer choice is tried next and gives its own notice.
+    if (closed() || chosenOutput() !== choice) return;
+    if (shown?.message === message && shown.choice === choice) return;
+    shown = { message, choice };
+    withdrawn = false;
+    reports.notice(message, choice);
+  };
+  const withdraw = (choice: string) => {
+    shown = undefined;
+    if (withdrawn) return;
+    withdrawn = true;
+    reports.notice("", choice);
+  };
+  const stop = () => {
+    stopped = true;
     clearTimeout(resumeTimer);
     unsubscribe();
     navigator.mediaDevices?.removeEventListener?.("devicechange", onDevices);
-  };
-  const giveUp = (target: string) => {
-    stuck = true;
-    release();
-    reports.stuck(target);
   };
 
   const apply = async (devicesChanged: boolean) => {
@@ -125,8 +146,9 @@ export function routeVoiceOutput(
     const outputs = await readOutputs();
     if (closed()) return;
     const saved = chosenOutput();
+    if (shown && shown.choice !== saved) withdraw(saved);
     if (typeof sink.setSinkId !== "function") {
-      if (saved) report("notice", VOICE_OUTPUT_NOTICES.unsupported);
+      if (saved) notice(VOICE_OUTPUT_NOTICES.unsupported, saved);
       return;
     }
     const listed = [...(outputs.ids ?? [])].sort().join("\n");
@@ -139,28 +161,29 @@ export function routeVoiceOutput(
       devicesChanged && (!outputs.systemDefault || outputs.systemDefault !== systemDefault);
     systemDefault = outputs.systemDefault;
     if (target === applied && (target || !defaultMoved)) return;
-    // A newer choice is tried next and gives its own notice.
-    const notice = (message: string) => {
-      if (chosenOutput() === saved) report("notice", message);
+    const giveUp = () => {
+      stop();
+      const message = target ? VOICE_OUTPUT_NOTICES.selected : VOICE_OUTPUT_NOTICES.restarted;
+      reports.stuck(saved, chosenOutput() === saved ? message : undefined);
     };
     try {
       // Setting the same id again does nothing, so the stream is dropped first.
       if (applied === target) {
         silent = true;
         await switchTo({ type: "none" });
+        if (closed()) return;
       }
       await switchTo(target);
       if (closed()) return;
       applied = target;
       silent = false;
       reported = undefined;
-      if (target) reports.notice("");
+      if (target || (shown && target === saved)) withdraw(saved);
     } catch (cause) {
       if (closed()) return;
       applied = undefined;
       if (cause instanceof TimeoutError) {
-        notice(target ? VOICE_OUTPUT_NOTICES.selected : VOICE_OUTPUT_NOTICES.restarted);
-        giveUp(target);
+        giveUp();
         return;
       }
       try {
@@ -168,17 +191,14 @@ export function routeVoiceOutput(
         if (closed()) return;
         applied = "";
         silent = false;
-        if (target) notice(VOICE_OUTPUT_NOTICES.selected);
+        reported = undefined;
+        if (target) notice(VOICE_OUTPUT_NOTICES.selected, saved);
       } catch (fallback) {
         if (closed()) return;
-        if (fallback instanceof TimeoutError) {
-          notice(target ? VOICE_OUTPUT_NOTICES.selected : VOICE_OUTPUT_NOTICES.restarted);
-          giveUp(target);
-          return;
-        }
-        report("problem", VOICE_OUTPUT_PROBLEMS.default);
-        // Refused, not stuck: an earlier speaker may still play. Without one, start over.
-        if (silent && !closed()) giveUp(target);
+        // Without a speaker, start over: a new context may still play. Otherwise it is only
+        // refused, not stuck, and an earlier speaker may still play.
+        if (silent || fallback instanceof TimeoutError) giveUp();
+        else problem(VOICE_OUTPUT_PROBLEMS.default);
       }
     }
   };
@@ -187,7 +207,7 @@ export function routeVoiceOutput(
   const schedule = (devicesChanged: boolean) => {
     queue = queue
       .then(() => (closed() ? undefined : apply(devicesChanged)))
-      .catch(() => report("problem", VOICE_OUTPUT_PROBLEMS.default));
+      .catch(() => problem(VOICE_OUTPUT_PROBLEMS.default));
   };
   const onSettings = () => schedule(false);
   const onDevices = () => {
@@ -198,7 +218,7 @@ export function routeVoiceOutput(
 
   const onState = () => {
     if (closed()) {
-      release();
+      stop();
       return;
     }
     if (context.state === "running") {
@@ -213,7 +233,7 @@ export function routeVoiceOutput(
     if (!started || resumeTimer !== undefined) return;
     resumeTimer = setTimeout(() => {
       resumeTimer = undefined;
-      if (context.state !== "running") report("problem", VOICE_OUTPUT_PROBLEMS.suspended);
+      if (context.state !== "running") problem(VOICE_OUTPUT_PROBLEMS.suspended);
     }, VOICE_OUTPUT_RESUME_MS);
     // The timer above reports a resume that never takes effect.
     void context.resume().catch(() => {});
@@ -223,8 +243,8 @@ export function routeVoiceOutput(
   navigator.mediaDevices?.addEventListener?.("devicechange", onDevices);
   context.addEventListener("statechange", onState);
   schedule(false);
-  if (avoid !== undefined) onState();
-  return () => queue;
+  if (previous) onState();
+  return { switched: () => queue, stop };
 }
 
 /**
@@ -237,16 +257,19 @@ export class VoiceOutput {
     context: AudioContext;
     gain: GainNode;
     meter: AnalyserNode;
-    switched: () => Promise<void>;
+    route: ReturnType<typeof routeVoiceOutput>;
   };
-  private readonly contexts: AudioContext[] = [];
-  private readonly closings: Promise<void>[] = [];
+  /** Every context it opened, with its closing. */
+  private readonly contexts = new Map<AudioContext, Promise<void> | undefined>();
   private ended = false;
 
   constructor(
     private muted: boolean,
     private readonly reports: VoiceOutputReports & {
-      /** Called before the replacement: sound scheduled so far and its clock are gone. */
+      /**
+       * Called before the replacement, while `context` is still the old one: stop what is
+       * scheduled on it. Its clock still tells how much was played.
+       */
       replaced: () => void;
     },
   ) {
@@ -263,12 +286,12 @@ export class VoiceOutput {
   }
   /** Whether every context it opened is really closed. */
   get closed() {
-    return this.contexts.every((context) => context.state === "closed");
+    return [...this.contexts.keys()].every((context) => context.state === "closed");
   }
 
-  private open(avoid?: string) {
+  private open(previous?: { choice: string; notice?: string }) {
     const context = new AudioContext();
-    this.contexts.push(context);
+    this.contexts.set(context, undefined);
     const gain = context.createGain();
     gain.gain.value = this.muted ? 0 : 1;
     const meter = context.createAnalyser();
@@ -276,29 +299,40 @@ export class VoiceOutput {
     gain.connect(context.destination);
     // Beside the speaker path, not in it, so the meter can never silence a reply.
     gain.connect(meter);
-    const switched = routeVoiceOutput(
+    const route = routeVoiceOutput(
       context,
       {
         problem: this.reports.problem,
         notice: this.reports.notice,
-        stuck: (target) => {
+        stuck: (choice, notice) => {
           if (this.ended) return;
           this.reports.replaced();
           // The owner can end voice while it handles this.
           if (this.ended) return;
-          const closing = context.close();
-          void closing.catch(() => {}); // `close` reports it.
-          this.closings.push(closing);
+          this.shut();
           try {
-            this.live = this.open(target);
+            this.live = this.open({ choice, notice });
           } catch {
             this.reports.problem(VOICE_OUTPUT_PROBLEMS.default);
+            return;
           }
+          if (notice) this.reports.notice(notice, choice);
         },
       },
-      avoid,
+      previous,
     );
-    return { context, gain, meter, switched };
+    return { context, gain, meter, route };
+  }
+
+  /** Nothing is heard or switched from here on, also when the context never closes. */
+  private shut() {
+    const { context, gain, route } = this.live;
+    if (this.contexts.get(context)) return;
+    route.stop();
+    gain.disconnect();
+    const closing = context.state === "closed" ? Promise.resolve() : context.close();
+    void closing.catch(() => {}); // `close` reports it.
+    this.contexts.set(context, closing);
   }
 
   setMuted(muted: boolean) {
@@ -312,29 +346,32 @@ export class VoiceOutput {
    */
   async start(signal: AbortSignal): Promise<void> {
     for (;;) {
-      const { context, switched } = this.live;
+      const { context, route } = this.live;
+      const current = () => context === this.context && !this.contexts.get(context);
+      // It could not be replaced.
+      if (!current()) throw new Error(VOICE_OUTPUT_PROBLEMS.default);
       try {
         await voiceRuntimeDeadline(
           () =>
-            withTimeout(switched(), VOICE_OUTPUT_SWITCH_MS + 250, "Audio output").catch(() => {}),
+            withTimeout(route.switched(), VOICE_OUTPUT_SWITCH_MS + 250, "Audio output").catch(
+              () => {},
+            ),
           signal,
           START_MS,
         );
-        if (context === this.context)
-          await voiceRuntimeDeadline(() => context.resume(), signal, START_MS);
+        if (current()) await voiceRuntimeDeadline(() => context.resume(), signal, START_MS);
       } catch (cause) {
-        if (signal.aborted || context === this.context) throw cause;
+        if (signal.aborted || current()) throw cause;
       }
-      if (context === this.context) return;
+      if (current()) return;
     }
   }
 
+  /** Settles once every context is closed, which can take forever. It is silent at once. */
   close(): Promise<void> {
-    if (!this.ended) {
-      this.ended = true;
-      if (this.context.state !== "closed") this.closings.push(this.context.close());
-    }
-    return Promise.all(this.closings).then(() => {});
+    this.ended = true;
+    this.shut();
+    return Promise.all(this.contexts.values()).then(() => {});
   }
 }
 

@@ -30,12 +30,8 @@ import {
 import { voiceNoticeToolAllowed } from "./voiceNoticeTools";
 import { refusedVoiceCancel } from "./realtimeVoiceErrors";
 import { voiceSeedItems } from "./voiceOpenWork";
-import {
-  MICROPHONE_KEPT_NOTICE,
-  swapMicrophone,
-  voiceMicrophoneConstraints,
-} from "./microphoneSwap";
-import { openMicrophone, stopMicrophone } from "./microphoneAccess";
+import { MICROPHONE_KEPT_NOTICE, openVoiceMicrophone, swapMicrophone } from "./microphoneSwap";
+import { stopMicrophone } from "./microphoneAccess";
 import {
   VOICE_AUDIO_STEP_MS,
   VOICE_HOST_STEP_MS,
@@ -216,10 +212,12 @@ type Callbacks = {
   tool: (name: string, args: Record<string, unknown>, wait?: VoiceToolWait) => Promise<unknown>;
   /** `fatal`: the connection ended and voice must start again. */
   error: (message: string, fatal: boolean, details?: VoiceFailure) => void;
-  /** Replies play, but not on the chosen speaker; empty once they do. */
-  speakerNotice?: (message: string) => void;
-  /** `MICROPHONE_KEPT_NOTICE`, or empty once the chosen microphone is open. */
-  microphoneNotice?: (message: string) => void;
+  /** See `VoiceOutputReports`. */
+  speakerNotice?: (message: string, choice: string) => void;
+  /** The rest of a reply could not be played. */
+  replyCutOff?: () => void;
+  /** `MICROPHONE_KEPT_NOTICE` about this choice, or empty once it is no longer true. */
+  microphoneNotice?: (message: string, choice: string) => void;
   /** Idle transport rotation; the owner decides whether presence allows reconnect. */
   rotate?: () => boolean | void;
   /** Local scheduling measurements; no transcript or audio is included. */
@@ -398,6 +396,9 @@ export class RealtimeVoice {
   private deviceId?: string;
   /** The owner's latest choice. */
   private wantedDeviceId?: string;
+  /** Counts the owner's choices; each is tried once. */
+  private microphoneChoice = 0;
+  private triedMicrophone = 0;
   private microphoneSwap: Promise<void> = Promise.resolve();
   private swappingMicrophone = false;
   private deviceChanged = () => {
@@ -414,11 +415,26 @@ export class RealtimeVoice {
   /** Moves capture to another microphone without ending the conversation. */
   switchMicrophone(deviceId: string | undefined): Promise<void> {
     this.wantedDeviceId = deviceId;
+    this.microphoneChoice++;
+    return this.applyMicrophone();
+  }
+
+  private applyMicrophone(): Promise<void> {
     this.microphoneSwap = this.microphoneSwap.then(async () => {
       // Before the capture exists, `connect` applies the latest choice itself.
       if (this.closed || !this.input || !this.stream || !this.source || !this.capture) return;
+      const choice = this.microphoneChoice;
       const previous = this.deviceId;
       const wanted = this.wantedDeviceId;
+      const notice = (message: string) => {
+        // A newer choice is tried next and gives its own notice.
+        if (choice === this.microphoneChoice)
+          this.callbacks.microphoneNotice?.(message, wanted ?? "");
+      };
+      // Every queued switch uses the latest choice, so the others have nothing left to do.
+      if (choice !== this.triedMicrophone || previous === wanted) notice("");
+      if (choice === this.triedMicrophone) return;
+      this.triedMicrophone = choice;
       if (previous === wanted) return;
       // Audio held from the old microphone ends its turn here; it never joins the next one.
       if (this.heldTurn && !this.conversation.experimentalSemanticVad) this.queueCandidate();
@@ -450,7 +466,7 @@ export class RealtimeVoice {
         this.stream = next.stream;
         this.source = next.source;
         this.deviceId = next.deviceId;
-        this.callbacks.microphoneNotice?.(next.deviceId === wanted ? "" : MICROPHONE_KEPT_NOTICE);
+        if (next.deviceId !== wanted) notice(MICROPHONE_KEPT_NOTICE);
       } catch {
         if (!this.closed) this.fail("Microphone lost.", "microphone_lost");
       } finally {
@@ -617,27 +633,21 @@ export class RealtimeVoice {
         this.wantedDeviceId = options.deviceId;
         const microphoneStalled = t("Voice could not start: microphone did not respond.");
         const open = async () => {
+          this.triedMicrophone = this.microphoneChoice;
           this.deviceId = this.wantedDeviceId;
-          const opening = openMicrophone(voiceMicrophoneConstraints(this.deviceId), {
-            signal: this.lifetime.signal,
-          });
-          try {
-            return await voiceConnectionStep(
+          return openVoiceMicrophone(this.deviceId, this.lifetime.signal, (opening) =>
+            voiceConnectionStep(
               "microphone",
               this.provider,
               opening,
               VOICE_MICROPHONE_STEP_MS,
               microphoneStalled,
-            );
-          } catch (cause) {
-            // A stream granted after the deadline must not keep the microphone open.
-            void opening.then(stopMicrophone, () => undefined);
-            throw cause;
-          }
+            ),
+          );
         };
         this.stream = await open().catch((cause: unknown) => {
           // The owner may have chosen another one because this one does not work.
-          if (this.deviceId === this.wantedDeviceId) throw cause;
+          if (this.microphoneChoice === this.triedMicrophone) throw cause;
           requireDisclosure();
           return open();
         });
@@ -789,7 +799,7 @@ export class RealtimeVoice {
         await voiceConnectionStep(
           "microphone",
           this.provider,
-          this.switchMicrophone(this.wantedDeviceId),
+          this.applyMicrophone(),
           VOICE_MICROPHONE_STEP_MS,
           microphoneStalled,
         );
@@ -2240,13 +2250,23 @@ export class RealtimeVoice {
       problem: (message) => {
         if (!this.closed) this.callbacks.error(message, false);
       },
-      notice: (message) => {
-        if (!this.closed) this.callbacks.speakerNotice?.(message);
+      notice: (message, choice) => {
+        if (!this.closed) this.callbacks.speakerNotice?.(message, choice);
       },
       replaced: () => {
-        // A reply that plays is cut off; the model hears how much of it was played.
+        const cutOff = this.nextAudio > this.output!.context.currentTime;
         this.settleElapsedPlayback();
-        if (this.players.size) this.silence();
+        if (cutOff) {
+          // Told first, because silence looks like the end of the reply.
+          this.callbacks.replyCutOff?.();
+          // The model hears how much was played. The rest of its reply is dropped.
+          this.silence();
+        }
+        // These were played to the end, but the old output may never say so.
+        for (const player of [...this.players]) {
+          player.onended?.(new Event("ended"));
+          player.stop();
+        }
         // What has ended stays counted, without the times of the old clock.
         for (const entry of this.playout.values()) {
           entry.completed += entry.chunks.reduce((sum, chunk) => sum + chunk.duration, 0);
