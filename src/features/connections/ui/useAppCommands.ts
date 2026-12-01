@@ -3,10 +3,23 @@ import { t } from "../../../shared/i18n";
 import { openAutomationProposal } from "../../automations/public/proposal";
 import type { Attachment, ComposerTurnOptions, Session } from "../../sessions";
 import { readAppCommand } from "../../sessions/public/appCommands";
-import { createSessionTask, type SessionTaskResult } from "../../tasks/public/taskCreation";
+import {
+  createSessionTask,
+  type SessionTaskResult,
+  type TaskAnswer,
+} from "../../tasks/public/taskCreation";
 import { openWorkBoardAt } from "../../tasks/public/workBoard";
+import {
+  beginTaskSend,
+  clearKeptTask,
+  endTaskSend,
+  hasKeptTask,
+  isTaskStillKept,
+  keepTask,
+  keptTaskRequest,
+} from "../model/keptTasks";
 import { presentRemoteError } from "../model/remoteFailure";
-import { keepUnsentAsDraft } from "../model/sendBudgetGate";
+import type { OptimisticTurn } from "../model/remoteSessionTypes";
 
 type TaskNotice = {
   /** New for every notice: closing one never hides a later one with the same text. */
@@ -15,7 +28,7 @@ type TaskNotice = {
   tone: "success" | "info" | "warning";
   detail?: string;
   retry?: () => void;
-  /** Shows the existing task on the Work board. */
+  /** Shows the task on the Work board. */
   open?: () => void;
   /** The owner's choice to create another task. */
   createNew?: () => void;
@@ -43,54 +56,99 @@ export function useAppCommands(input: {
     target: Session,
     text: string,
     request: string,
-    { onSendRejected, createNew }: { onSendRejected?: () => boolean; createNew?: boolean } = {},
-  ) => {
+    {
+      onSendRejected,
+      createNew,
+      fromUnsent,
+    }: {
+      onSendRejected?: () => boolean;
+      createNew?: TaskAnswer;
+      /** "Try again" of an unsent message, which stays in the list until the result is known. */
+      fromUnsent?: boolean;
+    } = {},
+  ): boolean => {
+    const send = beginTaskSend(target, shellId, text, request);
+    if (!send) return refuse(t("The host is not connected."));
     setTaskNotice(undefined);
-    const another = () => createTask(target, text, request, { createNew: true });
-    void createSessionTask(target, request, { earlierId: shellId, createNew }).then(
+    const another = (answer: TaskAnswer) => () =>
+      void createTask(target, text, request, { createNew: answer });
+    /** Nothing was created. Says who has the text now. */
+    const keep = (reason: string): "composer" | "list" | "deleted" | "nobody" => {
+      // Deleted from the list, here or in another window, while this ran.
+      if (fromUnsent && !hasKeptTask(send)) return "deleted";
+      if (alive.current && onSendRejected?.()) return "composer";
+      return keepTask(send, reason, alive.current) ? "list" : "nobody";
+    };
+    const attempt = createSessionTask(target, request, {
+      earlierId: shellId,
+      createNew,
+      stillUnsent: fromUnsent ? () => isTaskStillKept(send) : undefined,
+      clearUnsent: () => clearKeptTask(send),
+    }).then(
       (result) => {
+        if (result.kind === "gone") return;
         if (result.kind === "ask") {
-          if (!alive.current) return keepUnsentAsDraft(shellId, { text, attachments: [] });
-          return notify({
-            tone: "warning",
-            text:
-              result.reason === "deleted"
-                ? t("This message’s earlier task was deleted. No new task was created.")
-                : t(
-                    "This message may already have created a task. Check your tasks before you create a new one.",
-                  ),
-            // Newer text can own the composer. Then the notice keeps the request.
-            detail: onSendRejected?.() ? undefined : text,
-            createNew: another,
-          });
+          const question =
+            result.reason === "deleted"
+              ? t("This message’s earlier task was deleted. No new task was created.")
+              : t(
+                  "This message may already have created a task. Check your tasks before you create a new one.",
+                );
+          const detail = keep(question) === "nobody" ? text : undefined;
+          if (alive.current)
+            notify({
+              tone: "warning",
+              text: question,
+              detail,
+              createNew: another(result.answer),
+            });
+          return;
         }
         if (!alive.current) return;
         if (result.kind === "created")
           return notify({
             tone: "success",
             text: t("Task created: {p0}", { p0: result.title }),
+            open: () => openTask(result),
           });
         notify({
           tone: "info",
           text: t("This task already exists"),
           detail: result.title,
           open: () => openTask(result),
-          createNew: another,
+          createNew: another(result.answer),
         });
       },
       (error: unknown) => {
-        if (!alive.current) return keepUnsentAsDraft(shellId, { text, attachments: [] });
         const reason = presentRemoteError(error, { explicit: true });
-        const returned = !!onSendRejected?.();
+        const owner = keep(reason);
+        // The unsent message shows the same reason, with its own "Try again".
+        if (!alive.current || owner === "list") return;
         notify({
           tone: "warning",
           text: t("Couldn’t create the task."),
-          detail: returned ? reason : `${reason}\n\n${text}`,
+          detail: owner === "nobody" ? `${reason}\n\n${text}` : reason,
           // A retry never asks for a new id, so it cannot create a second task.
-          ...(returned ? {} : { retry: () => createTask(target, text, request) }),
+          ...(owner === "nobody" ? { retry: () => void createTask(target, text, request) } : {}),
         });
       },
     );
+    void attempt
+      .catch((error: unknown) => console.error("The result of a /task could not be shown", error))
+      .finally(() => endTaskSend(send));
+    return true;
+  };
+
+  /**
+   * "Try again" of an unsent message. A `/task` runs here, never as plain text, and finds its
+   * earlier attempt. Returns true when the message is one. It stays in the list until its result
+   * is known, so the caller must not remove it.
+   */
+  const retryKeptTask = (turn: OptimisticTurn): boolean => {
+    const request = keptTaskRequest(turn);
+    if (request === undefined) return false;
+    createTask(session, turn.text, request, { fromUnsent: true });
+    return true;
   };
 
   /** The result for the composer, or `undefined` when the message is not the app's to handle. */
@@ -108,10 +166,10 @@ export function useAppCommands(input: {
     });
     if (!command) return undefined;
     if ("refusal" in command) return refuse(command.refusal);
-    if (command.name === "task") {
-      createTask(session, text, command.request, { onSendRejected: options?.onSendRejected });
-      return true;
-    }
+    if (command.name === "task")
+      return createTask(session, text, command.request, {
+        onSendRejected: options?.onSendRejected,
+      });
     // Opening a proposal sends nothing, so the composer keeps the draft either way.
     return openAutomationProposal(session, command.request)
       ? false
@@ -120,6 +178,7 @@ export function useAppCommands(input: {
 
   return {
     runAppCommand,
+    retryKeptTask,
     taskNotice,
     dismissTaskNotice: () => setTaskNotice(undefined),
   };

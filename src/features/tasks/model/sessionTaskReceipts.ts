@@ -4,6 +4,8 @@
  * `connections` calls it when a chat is deleted.
  */
 const PREFIX = "bycoda.session-task.creation.v1:";
+/** The latest finished attempt of each request. An attempt that waited for it uses its task. */
+const FINISHED_PREFIX = "bycoda.session-task.finished.v1:";
 /** An id only recovers the send it was made for. After this time the owner decides. */
 export const RECEIPT_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
@@ -18,7 +20,15 @@ type SentReceipt = {
 export type SavedReceipt = { kind: "sent"; receipt: SentReceipt } | { kind: "unknown" };
 
 /** The latest deletion of each chat. A new object for each one. */
-const deletions = new Map<string, { environmentId: string }>();
+const deletions = new Map<string, { environmentId: string; order: number }>();
+let deletionCount = 0;
+
+/** Call this when a send starts, and pass the result to `chatDeletedSince`. */
+export const chatDeletionMark = (): number => deletionCount;
+
+/** Whether this window deleted the chat after the mark. */
+export const chatDeletedSince = (sessionId: string, mark: number): boolean =>
+  (deletions.get(sessionId)?.order ?? 0) > mark;
 
 /** Call the result when an attempt ends. It removes what that attempt saved after a deletion. */
 export function watchChatDeletion(sessionId: string): () => void {
@@ -29,7 +39,12 @@ export function watchChatDeletion(sessionId: string): () => void {
   };
 }
 
-const chatPrefix = (sessionId: string) => `${PREFIX}${encodeURIComponent(sessionId)}:`;
+const chatPrefix = (sessionId: string, prefix = PREFIX) =>
+  `${prefix}${encodeURIComponent(sessionId)}:`;
+const finishedKey = (key: string) => `${FINISHED_PREFIX}${key.slice(PREFIX.length)}`;
+
+/** The request's part of a key. It is the same in every chat. */
+export const requestHash = (key: string): string => key.slice(key.lastIndexOf(":") + 1);
 
 export async function receiptKey(sessionId: string, request: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(request));
@@ -56,14 +71,16 @@ function parse(raw: string, now: number): SavedReceipt {
   return { kind: "unknown" };
 }
 
-function environmentOf(raw: string): string | undefined {
+function fieldOf(raw: string, field: "environmentId" | "id"): string | undefined {
   try {
-    const value = JSON.parse(raw) as { environmentId?: unknown } | null;
-    return typeof value?.environmentId === "string" ? value.environmentId : undefined;
+    const value = (JSON.parse(raw) as Record<string, unknown> | null)?.[field];
+    return typeof value === "string" ? value : undefined;
   } catch {
     return undefined;
   }
 }
+const environmentOf = (raw: string) => fieldOf(raw, "environmentId");
+const idOf = (raw: string) => fieldOf(raw, "id");
 
 function savedKeys(prefix: string): string[] {
   return Array.from({ length: window.localStorage.length }, (_, index) =>
@@ -81,7 +98,112 @@ export function saveReceipt(key: string, receipt: Omit<SentReceipt, "at">, now =
   window.localStorage.setItem(key, JSON.stringify({ at: now, ...receipt }));
 }
 
-export function removeReceipt(key: string): void {
+/**
+ * What is saved for a request, to see whether another window changed it. The same record can be
+ * under a tab and its chat, so each one counts once.
+ */
+export type RequestState = { records: string; finished: string };
+
+export function readRequestState(keys: readonly string[]): RequestState {
+  const read = (names: readonly string[]) =>
+    [...new Set(names.flatMap((name) => window.localStorage.getItem(name) ?? []))].sort().join();
+  return { records: read(keys), finished: read(keys.map(finishedKey)) };
+}
+
+type FinishedTask = { machineId: string; taskId: string; environmentId: string };
+
+/** Throws when it cannot be saved. The record must stay then, so the next attempt finds the task. */
+export function saveFinished(
+  keys: readonly string[],
+  id: string,
+  task: FinishedTask,
+  now = Date.now(),
+): void {
+  // The id makes each finished attempt different, also when it found the same task.
+  const raw = JSON.stringify({ at: now, attempt: id, ...task });
+  for (const key of keys) window.localStorage.setItem(finishedKey(key), raw);
+}
+
+/** The task of the latest finished attempt. */
+export function readFinished(keys: readonly string[]): FinishedTask | undefined {
+  let latest: (FinishedTask & { at: number }) | undefined;
+  for (const key of keys) {
+    const value = parseFinished(window.localStorage.getItem(finishedKey(key)));
+    if (value && (!latest || value.at > latest.at)) latest = value;
+  }
+  return latest;
+}
+
+function parseFinished(raw: string | null): (FinishedTask & { at: number }) | undefined {
+  try {
+    const value = JSON.parse(raw ?? "null") as Partial<FinishedTask & { at: number }> | null;
+    return typeof value?.at === "number" &&
+      [value.machineId, value.taskId, value.environmentId].every(
+        (field) => typeof field === "string" && field,
+      )
+      ? (value as FinishedTask & { at: number })
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A first send that certainly never left: its record goes, and one it replaced comes back. */
+export function undoAttempt(key: string, id: string, replaced: string | undefined): void {
+  try {
+    if (idOf(window.localStorage.getItem(key) ?? "") !== id) return;
+    if (replaced === undefined) removeReceipt(key);
+    else window.localStorage.setItem(key, replaced);
+  } catch (error) {
+    // The record stays, so the same request uses its id again.
+    console.warn("The receipt of an unsent task was kept:", error);
+  }
+}
+
+/**
+ * Removes the records of one finished attempt. Its message may have moved, so every chat's copy
+ * with its id goes. `replaced` has the records the owner's "Create new task" took the place of.
+ * The record of a later attempt stays.
+ */
+export function forgetAttempt(
+  key: string,
+  id: string,
+  replaced: ReadonlyMap<string, string>,
+): void {
+  try {
+    const request = `:${requestHash(key)}`;
+    for (const saved of savedKeys(PREFIX)) {
+      const raw = window.localStorage.getItem(saved);
+      if (raw === null || !saved.endsWith(request)) continue;
+      if (idOf(raw) === id || replaced.get(saved) === raw) removeReceipt(saved);
+    }
+  } catch (error) {
+    // The same request then finds its task, or asks.
+    console.warn("A finished task creation receipt was kept:", error);
+  }
+}
+
+/**
+ * Call this when unsent messages move between a tab and its chat, and before a chat that was only
+ * a draft is deleted. The same request then still finds its earlier attempt. It copies, so the old
+ * place still works, and a record that is already there stays.
+ */
+export function copySessionTaskRecords(from: string, to: string): void {
+  if (from === to) return;
+  try {
+    const prefix = chatPrefix(from);
+    for (const key of savedKeys(prefix)) {
+      const target = `${chatPrefix(to)}${key.slice(prefix.length)}`;
+      const raw = window.localStorage.getItem(key);
+      if (raw !== null && window.localStorage.getItem(target) === null)
+        window.localStorage.setItem(target, raw);
+    }
+  } catch (error) {
+    console.warn("Task creation receipts could not be copied:", error);
+  }
+}
+
+function removeReceipt(key: string): void {
   try {
     window.localStorage.removeItem(key);
   } catch (error) {
@@ -103,6 +225,10 @@ export function cleanReceipts(now = Date.now()): void {
         if (raw !== unknown) window.localStorage.setItem(key, unknown);
       }
     }
+    for (const key of savedKeys(FINISHED_PREFIX)) {
+      const at = parseFinished(window.localStorage.getItem(key))?.at;
+      if (at === undefined || Math.abs(now - at) >= RECEIPT_LIFETIME_MS) removeReceipt(key);
+    }
   } catch (error) {
     // Reading a record checks it again, so this only leaves more behind.
     console.warn("Could not clean up task creation receipts:", error);
@@ -112,7 +238,8 @@ export function cleanReceipts(now = Date.now()): void {
 /** Removes a deleted chat's records. One sent to another Host stays: the chat may live there. */
 function forgetChat(sessionId: string, environmentId: string): void {
   try {
-    for (const key of savedKeys(chatPrefix(sessionId))) {
+    const keys = [chatPrefix(sessionId), chatPrefix(sessionId, FINISHED_PREFIX)].flatMap(savedKeys);
+    for (const key of keys) {
       const sentTo = environmentOf(window.localStorage.getItem(key) ?? "");
       if (!sentTo || sentTo === environmentId) removeReceipt(key);
     }
@@ -136,6 +263,7 @@ export function forgetDeletedSessionTasks(
     typeof params.sessionId !== "string"
   )
     return;
-  deletions.set(params.sessionId, { environmentId });
+  deletionCount += 1;
+  deletions.set(params.sessionId, { environmentId, order: deletionCount });
   forgetChat(params.sessionId, environmentId);
 }

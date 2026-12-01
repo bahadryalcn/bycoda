@@ -8,7 +8,12 @@ import {
 } from "../../../shared/model/host-contracts/work-draft";
 import { newTaskDraft } from "./taskClient";
 import { taskClientErrors } from "./taskClientErrors";
-import { composeWork, saveBoardTask, settleComposeAttempt } from "./workComposeClient";
+import {
+  composeWork,
+  saveBoardTask,
+  settleComposeAttempt,
+  WorkTargetChangedError,
+} from "./workComposeClient";
 import { newComposerDraft, withComposerChoice } from "./workComposerDraft";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -104,7 +109,7 @@ it("looks for a restored attempt first, and never on another Host", async () => 
   vi.mocked(remoteRequest).mockClear();
   await expect(
     composeWork([{ ...local, environmentId: "new-env" }], { ...draft, creation: restored }),
-  ).rejects.toThrow(taskClientErrors.resolvePrevious());
+  ).rejects.toBeInstanceOf(WorkTargetChangedError);
   expect(remoteRequest).not.toHaveBeenCalled();
 });
 

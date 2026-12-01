@@ -34,6 +34,9 @@ export type ComposedWork = WorkComposeResult & {
   recovered?: true;
 };
 
+/** The draft now goes to another machine, Host or project than its earlier, uncertain attempt. */
+export class WorkTargetChangedError extends Error {}
+
 /** Finds what the last uncertain attempt of this receipt made. Throws when it cannot tell, so
  * an unknown outcome never authorizes a second write. */
 async function findCreated(
@@ -102,7 +105,7 @@ export async function composeWork(
   const creation = (draft.creation ??= { id: crypto.randomUUID() });
   const target = JSON.stringify([machine.id, machine.environmentId, project.id]);
   if (creation.target && creation.target !== target)
-    throw new Error(taskClientErrors.resolvePrevious());
+    throw new WorkTargetChangedError(taskClientErrors.resolvePrevious());
   const wire = workDraftFromComposer(draft, projectIds, creation.id);
   const sent = JSON.stringify(wire);
   if (creation.attempted && creation.sent !== sent) {
