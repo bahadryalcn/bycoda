@@ -30,3 +30,4 @@ export {
   type PastedImageText,
 } from "../model/pastedImages";
 export { capturePastedTextAttachment, placePastedText } from "../model/pastedTextAttachment";
+export { pastedTextFiles, pasteLimitNotice } from "../model/pasteLimit";

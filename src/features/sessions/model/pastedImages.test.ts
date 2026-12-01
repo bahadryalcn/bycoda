@@ -491,6 +491,17 @@ it("names HTML images that the Markdown does not show and never swaps two images
   expect(names(paste("![one](app://1)", `<img alt="one" src="${PNG}">`))).toEqual(["one.png"]);
 });
 
+it("keeps long text in the draft when its image is next to text that looks like a tag", () => {
+  for (const start of [
+    "Open <Settings and look at ![image.png](app://1)\nthen press > to go on",
+    "if (a <b && ![image.png](app://1)) return c => d",
+  ]) {
+    const result = paste(`${start}\n${"Shop notes. ".repeat(900)}`);
+    expect(result?.text).toContain("[Image not attached: image.png]");
+    expect(result?.longText).toBeUndefined();
+  }
+});
+
 it("adds many images quickly and shortens only the notice", () => {
   const count = 5_000;
   const plain = Array.from({ length: count }, (_, index) => `![](${index})`).join("");

@@ -61,6 +61,11 @@ export type ComposerPasteTarget = {
   /** Changes when the Composer shows another conversation. */
   identity?: () => unknown;
   /**
+   * Changes only when the owner throws the draft away, for example with Cancel edit. A read that
+   * is out of date for another reason must still keep its text.
+   */
+  discards?: () => number;
+  /**
    * A Send that waits for this paste must not leave without a file that just failed. Other
    * pastes that are still read belong to the same draft and must go on.
    */
@@ -228,17 +233,22 @@ function readPaste(
   finish: () => string | null,
 ) {
   const identity = target.identity?.();
+  const discards = target.discards?.();
+  const isSameDraft = () => target.identity?.() === identity && target.discards?.() === discards;
   target.read(run);
   const { pendingReads } = target;
   if (!pendingReads) return;
   const finishAfterReads = async () => {
     for (let pending = pendingReads(); pending; pending = pendingReads()) await pending;
-    if (target.identity?.() !== identity) return;
+    if (!isSameDraft()) return;
     const notice = finish();
-    if (notice) queueMicrotask(() => target.notify((current) => withNotice(current, notice)));
+    if (notice)
+      queueMicrotask(() => {
+        if (isSameDraft()) target.notify((current) => withNotice(current, notice));
+      });
   };
   finishAfterReads().catch((error: unknown) => {
-    if (target.identity?.() === identity) target.notify(errorText(error));
+    if (isSameDraft()) target.notify(errorText(error));
   });
 }
 

@@ -54,6 +54,7 @@ import {
   type AttachedPastedImages,
   type PastedImageText,
 } from "../model/pastedImages";
+import { pastedTextFiles, pasteLimitNotice } from "../model/pasteLimit";
 import { extractChatCitations, type ComposerCitation } from "../model/chatCitation";
 import {
   CITATION_CLIPBOARD_TYPE,
@@ -580,6 +581,14 @@ function QueueEditContent({
     }
     const data = event.clipboardData;
     const payload = data.getData(CITATION_CLIPBOARD_TYPE);
+    const target = captureDraft(event.currentTarget);
+    const full = draftRef.current.attachments.length >= MAX_ATTACHMENTS;
+    const tooLong = target && pasteLimitNotice(data, target, pastedTextFiles(canAttach, full));
+    if (tooLong) {
+      event.preventDefault();
+      setError(tooLong);
+      return;
+    }
     const pastedComments = payload ? pastedCitations(payload, citations.length) : null;
     if (pastedComments) {
       event.preventDefault();

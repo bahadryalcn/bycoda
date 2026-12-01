@@ -152,6 +152,22 @@ Owner decision, 2026-12-01, branching, source: owner chat:
 
 Recorded decision (an engineering choice after a review, not the owner's words): the project's workspace setting chooses where a branch of a managed chat works, also when that is the project folder. This never happens silently: the origin row (`branchOrigin.place`) and the replay name the project folder or a new worktree without uncommitted changes. Handoffs and second opinions compare their folder with the source's and say so in the row and to the model. Work still running in the source is marked as interrupted in the copy. A definite refusal releases the prepared workspace (`host/managed/prepared-workspaces.ts`); an unknown result keeps it for the retry.
 
+## Pasted text keeps its images
+
+Owner decision, 2026-12-01, pasting a message with images, source: owner's 0.7.41 request:
+
+> İçinde görsel olan metin dosyaya dönüşmesin. Metin mesaj kutusunda kalsın, görseller metindeki yerlerinde ve sırasında eklensin. Model de görselleri görebilsin. ... Panoda görselin kendisi yoksa ve görsele güvenli şekilde ulaşılamıyorsa görseller sessizce kaybolmasın. Metin yine kutuda kalsın, hangi görsellerin eklenemediği açıkça gösterilsin.
+
+Recorded decision: see "Pasted text with images" in `attachments.md`. Only bytes already in the clipboard are used. `t3-context:` links, local paths and web addresses are never opened. Text without images still becomes a file when it is long.
+
+## Long answers to questions
+
+Owner decision, 2026-12-01, answering questions, source: owner's 0.7.41 request:
+
+> Uzun cevaplar sorunsuz gönderilmeli
+
+Recorded decision: one answer reply carries at most `MAX_QUESTION_REPLY_CHARS` (100,000) characters across ids, custom answers and notes. The card holds Send and says so; the Host refuses the same reply with `QUESTION_REPLY_TOO_LONG`.
+
 ## Inbox items and notes are context, not typed text
 
 Owner decision, 2026-12-01, notes and cards, source: owner chat:

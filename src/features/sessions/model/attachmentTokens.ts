@@ -197,17 +197,19 @@ function outsideMarkdownCode(
   // Markdown code must start with a backtick, a tilde fence or four columns of indentation.
   // Anything after the final candidate cannot open a code region around an earlier token.
   if (!knownCode && !/[`~\t\r]| {4}/.test(text.slice(0, last.start))) return matches;
-  if (knownCode)
-    return matches.filter(
-      (match) => !knownCode.some(([from, to]) => match.start >= from && match.start < to),
-    );
-  // Both are in text order, so each range is passed once.
-  const code = codeRanges(text);
+  const inCode = codeLookup(knownCode ?? codeRanges(text));
+  return matches.filter(({ start }) => !inCode(start));
+}
+
+/** Tells whether a place is in code. Places must rise, so each range is passed only once. */
+function codeLookup(ranges: readonly (readonly [number, number])[]): (at: number) => boolean {
+  const code = [...ranges].sort((a, b) => a[0] - b[0]);
   let next = 0;
-  return matches.filter(({ start }) => {
-    while (next < code.length && code[next][1] <= start) next++;
-    return next === code.length || start < code[next][0];
-  });
+  let end = 0;
+  return (at) => {
+    for (; next < code.length && code[next][0] <= at; next++) end = Math.max(end, code[next][1]);
+    return at < end;
+  };
 }
 
 /** Named references without an owning attachment can still show their filename in the draft. */
@@ -216,10 +218,10 @@ export function splitNamedAttachmentReferences(
   knownCode?: readonly (readonly [number, number])[],
 ) {
   const parts: ({ text: string } | { token: string; name: string })[] = [];
-  const code = knownCode ?? codeRanges(text);
+  const inCode = codeLookup(knownCode ?? codeRanges(text));
   let start = 0;
   for (const match of text.matchAll(NAMED_REFERENCE)) {
-    if (code.some(([from, to]) => match.index >= from && match.index < to)) continue;
+    if (inCode(match.index)) continue;
     if (start < match.index) parts.push({ text: text.slice(start, match.index) });
     parts.push({ token: match[0], name: match[2] });
     start = match.index + match[0].length;
@@ -231,7 +233,9 @@ export function splitNamedAttachmentReferences(
 function codeRanges(text: string): [number, number][] {
   if (text.length > MAX_PARSED_CHARS) return runNow(scanMarkdown(text)).code;
   const ranges: [number, number][] = [];
-  markdownParser.parse(text).iterate({
+  // This parser ends lines only at "\n". The replacements keep every position.
+  const lines = text.replace(/\r\n/g, " \n").replace(/\r/g, "\n");
+  markdownParser.parse(lines).iterate({
     enter(node) {
       if (["InlineCode", "FencedCode", "CodeBlock"].includes(node.name)) {
         ranges.push([node.from, node.to]);

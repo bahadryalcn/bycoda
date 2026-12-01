@@ -78,6 +78,12 @@ export function useQuestionAttachmentReader({
       try {
         const skips = collectSkippedAttachments();
         incoming = await read(skips.onSkipped);
+        if (paste) {
+          // The owner can delete a marker while its image is read.
+          const unwanted = incoming.filter((file) => !paste.wanted(file));
+          unwanted.forEach(revokeAttachment);
+          incoming = incoming.filter((file) => !unwanted.includes(file));
+        }
         // Named before staging, so a later failure still replaces it with the real error.
         const skipNotice = skips.notice();
         if (skipNotice && mounted.current) setAttachmentError(skipNotice);

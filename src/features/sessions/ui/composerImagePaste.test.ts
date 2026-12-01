@@ -36,6 +36,7 @@ function composer(value = "") {
     field,
     current: true,
     identity: "one",
+    discards: 0,
     sendStops: 0,
     attachments: () => attachments,
     feedback: () => JSON.stringify(feedback),
@@ -75,6 +76,7 @@ function composer(value = "") {
     },
     pendingReads: () => flight,
     identity: () => state.identity,
+    discards: () => state.discards,
     stopWaitingSend: () => state.sendStops++,
     notify: (next) => {
       feedback = typeof next === "function" ? next(feedback) : next;
@@ -203,4 +205,23 @@ it("attaches both kinds of long text in place when saving works", async () => {
   expect(draft.feedback()).toContain("one.png");
   expect(draft.feedback()).not.toContain("stays in the message");
   expect(draft.state.sendStops).toBe(0);
+});
+
+it("never brings back text from a draft the owner threw away", async () => {
+  for (const paste of ["text", "images"] as const) {
+    const write = Promise.withResolvers<string>();
+    vi.mocked(invoke).mockImplementation(() => write.promise);
+    const draft = composer();
+    if (paste === "text") draft.pasteText(LONG);
+    else draft.pasteImages(TOO_LONG);
+    // Cancel edit, and then a new draft in the same conversation.
+    draft.state.discards += 1;
+    draft.state.current = false;
+    draft.field.value = "New draft";
+    write.resolve("/saved/text");
+    await draft.settled();
+    expect(draft.field.value).toBe("New draft");
+    expect(draft.attachments()).toEqual([]);
+    expect(draft.feedback()).toBe("null");
+  }
 });

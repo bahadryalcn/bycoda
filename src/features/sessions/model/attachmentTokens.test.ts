@@ -8,10 +8,12 @@ import {
   attachmentTokens,
   attachmentsDroppedByEdit,
   deleteTokenAtCaret,
+  findTokenMatches,
   findTokens,
   insertAtSelection,
   removeAttachmentFromText,
   splitAttachmentTokens,
+  splitNamedAttachmentReferences,
   stripAttachmentTokens,
   tokenLabel,
   tokensForIncoming,
@@ -376,6 +378,34 @@ describe("deleteTokenAtCaret", () => {
 
 describe("stripAttachmentTokens / splitAttachmentTokens", () => {
   const files = [image("shot.png"), doc("notes.md")];
+
+  it.each([
+    ["\n", 1],
+    ["\n", 500],
+    ["\r\n", 1],
+    ["\r\n", 500],
+    ["\r", 1],
+    ["\r", 500],
+  ])("knows where code ends with %j line ends and %i more lines", (eol, count) => {
+    const more = "Some shop notes.\n".repeat(count);
+    const text = `\`\`\`\n[image1]\n\`\`\`\n${more}[image1]\n\n    [file1]\n\n[file1]`;
+    const changed = text.replace(/\n/g, eol);
+    expect(findTokens(changed, files).map(({ start }) => start)).toEqual([
+      changed.indexOf("[image1]", 20),
+      changed.lastIndexOf("[file1]"),
+    ]);
+  });
+
+  it("checks many tokens and code spans in time that grows with their number", () => {
+    const text = "[image1] `x` [Image: a; ref=b] ".repeat(20_000);
+    const code = Array.from({ length: 20_000 }, (_, index) => [index * 31 + 9, index * 31 + 12]);
+    const started = performance.now();
+    expect(
+      findTokenMatches(text, ["[image1]"], [], undefined, code as [number, number][]),
+    ).toHaveLength(20_000);
+    expect(splitNamedAttachmentReferences(text)).toHaveLength(40_001);
+    expect(performance.now() - started).toBeLessThan(3_000);
+  });
 
   it("strips only tokens that name an attachment", () => {
     expect(stripAttachmentTokens("[image1] [file1] [image9]", files)).toBe("[image9]");

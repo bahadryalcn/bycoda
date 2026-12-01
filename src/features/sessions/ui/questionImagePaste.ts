@@ -18,6 +18,8 @@ export type QuestionImagePaste = {
   prepare?: () => Promise<(draft: QuestionDraft) => QuestionDraft>;
   hasFiles: () => boolean;
   read: (onSkipped: (skipped: SkippedAttachment[]) => void) => Promise<Attachment[]>;
+  /** False once the owner deleted the image's marker. Check it again just before staging. */
+  wanted: (file: Attachment) => boolean;
   /** Put each attached image's file name at its marker. The other markers stay. */
   place: (draft: QuestionDraft, attached: readonly Attachment[]) => QuestionDraft;
   /** Names the images that are not among the attached files, and why. */
@@ -44,6 +46,8 @@ export function pasteQuestionImages(
 
   const files = new Map<PastedImage, Attachment>();
   const reasons = new Set<string>();
+  const isMarked = (image: PastedImage) =>
+    (draft()[part]?.[questionId] ?? "").includes(image.marker);
   const attachedFile = (image: PastedImage, attached: readonly Attachment[]) => {
     const id = files.get(image)?.id;
     return attached.find((file) => file.id === id && !file.missing);
@@ -68,7 +72,8 @@ export function pasteQuestionImages(
         new Set(),
       );
       for (const image of paste.images) {
-        if (!image.file) continue;
+        // A text that was changed while it was read has no markers.
+        if (!image.file || !isMarked(image)) continue;
         try {
           // One at a time, so each marker gets its own file.
           const [file] = await attachmentsFromFiles([image.file], {
@@ -85,6 +90,10 @@ export function pasteQuestionImages(
       if (limit) reasons.add(limit);
       capacity.finish();
       return [...files.values()];
+    },
+    wanted: (file) => {
+      const image = paste.images.find((item) => files.get(item)?.id === file.id);
+      return !!image && isMarked(image);
     },
     place(current, attached) {
       let value = current[part]?.[questionId] ?? "";
