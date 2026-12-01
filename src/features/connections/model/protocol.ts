@@ -316,6 +316,8 @@ export type HostSessionSummary = Omit<HostSession, "session" | "blockRevisions">
   orchestrationLeadId?: string;
   /** Crew run that owns this conversation. Lists hide it; it is managed from Crews. */
   crewRunId?: string;
+  /** Discussion of an inbox item. Lists hide it; its row still names its owner and folder. */
+  inboxAsk?: true;
 };
 
 export type RemoteAttachment = {
@@ -556,6 +558,11 @@ type HostCommandBody =
       model: string;
       modelSettings?: Record<string, string>;
       runtimeMode: RuntimeMode;
+      /** The item this discussion is about (capability `sessions.inboxAsk.v1`). Every message gets
+       * it and the rule to stay read-only. */
+      inboxAsk?: import("../../inbox/public/inboxCard").InboxAskContext;
+      /** The GitHub item this conversation works on (capability `sessions.inboxAsk.v1`). */
+      linkedWorkItem?: LinkedWorkItem;
       /** Atomic first turn targets the created session. Legacy nested IDs are ignored. */
       firstTurn?: (
         | Omit<Extract<HostCommand, { type: "send" }>, "sessionId">
@@ -604,6 +611,9 @@ type HostCommandBody =
       /** Summary of the conversation this one continues (capability `sessions.handoffCard.v1`).
        * The model reads it once, with this message. */
       handoffCard?: import("../../sessions/public/handoffCard").HandoffComposerCard;
+      /** Inbox item the model reads after the message (capability `sessions.inboxCard.v1`).
+       * Nothing named in it runs. */
+      inboxCard?: import("../../inbox/public/inboxCard").InboxComposerCard;
       /** CI repair instructions and evidence (capability `sessions.ciContext.v1`): the model reads
        * them instead of the visible text, and nothing named in them runs. */
       ciContext?: string;

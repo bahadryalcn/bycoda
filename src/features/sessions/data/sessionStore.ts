@@ -194,10 +194,11 @@ export function hostRowSummary(row: LocalHostSessionRow): SessionSummary {
   });
 }
 
-/** Host rows that are user conversations (delegated children and background work are not). */
+/** Host rows that are user conversations. Delegated children and background work are not, and an
+ * inbox discussion belongs to its item. */
 function hostConversationRows(): LocalHostSessionRow[] {
   return [...localHostSessionRows().values()].filter(
-    (row) => !row.summary.delegationParent && !row.summary.backgroundOwner,
+    ({ summary }) => !summary.delegationParent && !summary.backgroundOwner && !summary.inboxAsk,
   );
 }
 

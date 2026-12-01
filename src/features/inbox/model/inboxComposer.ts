@@ -5,6 +5,8 @@ import {
   type InboxKind,
   type InboxProvider,
 } from "./githubTasks";
+import { truncateCodeUnits } from "../../../shared/lib/text/truncate";
+import { INBOX_CARD_FIELD_MAX, INBOX_CARD_PROMPT_MAX, INBOX_CARD_URL_MAX } from "./inboxCard";
 
 export function inboxStartDraft(item: InboxItem, body?: string): string {
   if (item.provider === "linear" || item.provider === "jira") {
@@ -45,22 +47,41 @@ export type InboxComposerCard = {
 
 export function inboxComposerCard(item: InboxItem, body?: string): InboxComposerCard {
   const tracker = item.provider === "linear" || item.provider === "jira";
-  return {
+  return boundedInboxCard({
     provider: item.provider,
     kind: item.kind,
     identifier: inboxItemRef(item),
     title: item.title.trim() || inboxItemRef(item),
-    url: item.url.trim(),
-    source: tracker ? item.teamName || item.repo : item.repo,
-    labels: item.labels.slice(0, 2),
+    url: item.url,
+    source: (tracker ? item.teamName || item.repo : item.repo) ?? "",
+    labels: item.labels,
     prompt: inboxStartDraft(item, body).trimEnd(),
+  });
+}
+
+/** Cuts a card to the limits the Host enforces. */
+export function boundedInboxCard(card: InboxComposerCard): InboxComposerCard {
+  const short = (text: string) => truncateCodeUnits(text, INBOX_CARD_FIELD_MAX);
+  const url = card.url.trim();
+  return {
+    ...card,
+    identifier: short(card.identifier),
+    title: short(card.title),
+    // A cut link opens something else.
+    url: url.length > INBOX_CARD_URL_MAX ? "" : url,
+    source: short(card.source),
+    labels: card.labels
+      .slice(0, 2)
+      .map(({ name, color }) => ({ name: short(name), color: short(color) })),
+    prompt: boundedPrompt(card.prompt),
   };
 }
 
-export function composeInboxMessage(card: InboxComposerCard | undefined, text: string): string {
-  const prompt = card?.prompt.trim() ?? "";
-  const note = text.trim();
-  if (!prompt) return note;
-  if (!note) return prompt;
-  return `${prompt}\n\n${note}`;
+const PROMPT_CUT = "\n\n[The rest of this item was left out. Read it in its source.]";
+
+function boundedPrompt(prompt: string): string {
+  if (prompt.length <= INBOX_CARD_PROMPT_MAX) return prompt;
+  return truncateCodeUnits(prompt, INBOX_CARD_PROMPT_MAX - PROMPT_CUT.length) + PROMPT_CUT;
 }
+
+export { composeInboxMessage } from "./inboxCard";

@@ -7,9 +7,10 @@ import { t, useLocale } from "../../../shared/i18n";
 import { openUrlSafely } from "../../../shared/lib/openUrlSafely";
 import { useEffect, useState } from "react";
 import {
-  linkedWorkItemActivityPrompt,
+  linkedWorkItemActivity,
   linkedWorkItemTerminalState,
   linkedWorkItemUpdateSummary,
+  type LinkedWorkItemActivity,
   type LinkedWorkItemActivityEntry,
   type LinkedWorkItemUpdateCard,
 } from "../model/linkedWorkItemActivity";
@@ -34,7 +35,8 @@ type Props = {
   onAcknowledge: () => void;
   onDismiss: () => void;
   onOpenDiscussion: () => void;
-  onAddToChat: (text: string) => void;
+  /** Returns whether the activity is attached; otherwise the update stays unread. */
+  onAddToChat: (activity: LinkedWorkItemActivity) => boolean;
   onArchiveSession?: () => Promise<boolean>;
   onDeleteSession?: () => Promise<boolean>;
 };
@@ -295,8 +297,7 @@ export function LinkedWorkItemUpdateNotice({
             truncate
             className="min-w-0 flex-1"
             onClick={() => {
-              onAcknowledge();
-              onAddToChat(linkedWorkItemActivityPrompt(card));
+              if (onAddToChat(linkedWorkItemActivity(card))) onAcknowledge();
             }}
           >
             {agentLabel}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { inboxAskKey, inboxAskPrompt } from "./inboxAsk";
+import { inboxAskContext, inboxAskKey, inboxAskPrompt } from "./inboxAsk";
+import { readInboxAsk } from "./inboxCard";
 import type { InboxItem } from "./githubTasks";
 import { newSession } from "../../sessions/model/session";
 import { shouldPersistSession } from "../../sessions/data/sessionStore";
@@ -56,6 +57,15 @@ describe("inbox sessions", () => {
     } as InboxItem;
     expect(inboxAskKey(item)).toBe("azuredevops:platform/web:pr:12");
     expect(() => inboxAskKey({ ...item, url: "not a url" })).not.toThrow();
+  });
+
+  it("keeps a long item within what the Host takes", () => {
+    const ask = inboxAskContext(
+      { id: "shop-9", provider: "jira", title: "T".repeat(5_000), url: context.url } as InboxItem,
+      "d".repeat(100_000),
+    );
+    expect(readInboxAsk(ask)).toEqual(ask);
+    expect(ask).toMatchObject({ key: "jira:shop-9", url: context.url });
   });
 
   it("adds the remote-access instruction on follow-ups and leaves ordinary sessions alone", () => {

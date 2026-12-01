@@ -159,7 +159,7 @@ import {
 } from "../../files/public/fileMentions";
 import type { ProjectFile } from "../../../platform/tauri/fs";
 import { isImportProvider } from "../../../platform/tauri/sessionImport";
-import { composeInboxMessage, type InboxComposerCard } from "../../inbox/model/githubTasks";
+import type { InboxComposerCard } from "../../inbox/model/githubTasks";
 import type { HandoffComposerCard } from "../model/handoff";
 import {
   isLocalProject,
@@ -327,6 +327,7 @@ import { useComposerMcpCatalog } from "./useComposerMcpCatalog";
 import { useComposerMentionSources, usePendingMentionPick } from "./useComposerMentionSources";
 import { workItemMentionOf } from "../model/workItemMentionRows";
 import { CREWS_MENTION_SCOPE, crewMentionOf } from "../model/crewMentions";
+import { CREW_COMMAND } from "../model/workCommands";
 import {
   composerMentionScopeHintOf,
   deleteScopedMentionAtCaret,
@@ -1223,6 +1224,7 @@ export const Composer = memo(function Composer({
   } = useComposerSlashInventory({
     harness,
     executionCwd: localCwd,
+    projectCwd: cwd,
     sessionId,
     pickerOpen,
     remote,
@@ -1320,6 +1322,7 @@ export const Composer = memo(function Composer({
     retryServers,
   } = useComposerMentionSources({
     executionCwd,
+    projectCwd: cwd,
     indexFiles: indexMentionFiles,
     remote,
     notesEnabled,
@@ -1933,6 +1936,17 @@ export const Composer = memo(function Composer({
         const edit = insertTemplateBody(el.value, token.start, token.end, skill.body);
         applyTextareaEdit(el, edit.text, edit.caret);
         setSlash(null);
+        el.focus();
+        return;
+      }
+      if (skill.kind === "builtin" && skill.name === CREW_COMMAND.name) {
+        // The command needs a crew: the input event opens the menu again with the saved ones.
+        const command = `/${CREW_COMMAND.invocation}:`;
+        applyTextareaEdit(
+          el,
+          `${el.value.slice(0, token.start)}${command}${el.value.slice(token.end)}`,
+          token.start + command.length,
+        );
         el.focus();
         return;
       }
@@ -2604,9 +2618,9 @@ export const Composer = memo(function Composer({
     });
     // `/task` and `/automation` start no turn, so like a native command they go out as typed.
     const bareCommand = nativePrompt || (!!appCommand && "name" in appCommand);
-    const text = bareCommand
-      ? orchestratorCommand.text
-      : composeInboxMessage(sendingInboxCard, orchestratorCommand.text);
+    // Only what the owner typed: an inbox item goes out as a card, because the Host runs commands,
+    // skills and references in this text.
+    const text = bareCommand ? orchestratorCommand.text : orchestratorCommand.text.trim();
     const submittedCitations = [...citationsRef.current];
     const hasSubmittedCitations = liveCitations(submittedCitations).length > 0;
     const submittedText = serializeCitationDraft(
@@ -2618,6 +2632,7 @@ export const Composer = memo(function Composer({
       !text &&
       !hasSubmittedCitations &&
       files.length === 0 &&
+      !sendingInboxCard &&
       !sendingNoteCard &&
       !sendingHandoffCard
     )
@@ -2711,6 +2726,7 @@ export const Composer = memo(function Composer({
               ? "orchestrate"
               : "default",
         // Named either way: without a card, the message must not take the attached one.
+        ...(inboxCard ? { inboxCard: sentCards.includes(inboxCard) ? inboxCard : undefined } : {}),
         ...(noteCard ? { noteCard: sentCards.includes(noteCard) ? noteCard : undefined } : {}),
         ...(handoffCard
           ? { handoffCard: sentCards.includes(handoffCard) ? handoffCard : undefined }
@@ -2778,9 +2794,9 @@ export const Composer = memo(function Composer({
       if (sessionId && savedDraftAttachments.length > 0) {
         mountedClosure.publishCache(() => setComposerAttachments(sessionId, savedDraftAttachments));
       }
-      // Restore the typed text without the inbox prompt (its card is still
-      // attached) and bring back the mode the typed /plan or /orchestrate
-      // selected, so Enter cannot send a normal turn that may edit files.
+      // Restore the typed text (its cards are still attached) and bring back
+      // the mode the typed /plan or /orchestrate selected, so Enter cannot
+      // send a normal turn that may edit files.
       restoreDraft(
         serializeCitationDraft(shellLine ? value : orchestratorCommand.text, submittedCitations),
         files,
@@ -2792,8 +2808,7 @@ export const Composer = memo(function Composer({
     }
     if (!sendRejected) {
       sentCards.forEach((card) => dispatchedCards.add(card));
-      // The message has them now: the inbox text is part of it, and the pane that sends it
-      // attaches the note and the handoff again if the message comes back.
+      // The message has them now, and the pane that sends it attaches them again if it comes back.
       if (inboxCard && sentCards.includes(inboxCard)) onInboxCardDismiss?.();
       if (noteCard && sentCards.includes(noteCard)) onNoteCardDismiss?.();
       if (handoffCard && sentCards.includes(handoffCard)) onHandoffCardDismiss?.();

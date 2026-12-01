@@ -307,6 +307,15 @@ it("hides the host session a tab is creating until it is bound", () => {
   ).toEqual(["elsewhere"]);
 });
 
+it("keeps inbox discussions out of rail lists", () => {
+  const list = [
+    listed({ id: "chat", status: "running" }),
+    listed({ id: "ask", status: "running", needsInput: true, inboxAsk: true }),
+  ].map(({ session }) => session);
+  const sessions = railSessions(new Map([[project, { list, fresh: true }]]));
+  expect(sessions.map(({ session }) => session.id)).toEqual(["chat"]);
+});
+
 it("keeps delegated advisors and subagents on their parent's panel, out of rail lists", () => {
   const delegationParent = {
     parentSessionId: "parent",

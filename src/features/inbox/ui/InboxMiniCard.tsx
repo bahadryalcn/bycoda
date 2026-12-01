@@ -10,9 +10,11 @@ import { InboxProviderMark } from "./InboxProviderMark";
 type Props = {
   card: InboxComposerCard;
   onDismiss?: () => void;
+  /** In a sent message, whose bubble already has its own spacing. */
+  embedded?: boolean;
 };
 
-export function InboxMiniCard({ card, onDismiss }: Props) {
+export function InboxMiniCard({ card, onDismiss, embedded = false }: Props) {
   useLocale();
   const kindLabel =
     card.kind === "pr"
@@ -23,7 +25,7 @@ export function InboxMiniCard({ card, onDismiss }: Props) {
   const serviceLabel = providerLabel(card.provider);
 
   return (
-    <div className="px-3 pt-2">
+    <div data-inbox-card className={embedded ? undefined : "px-3 pt-2"}>
       <CollectionRow
         leading={<InboxProviderMark provider={card.provider} className="icon-sm" />}
         title={card.title}

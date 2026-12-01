@@ -3,6 +3,7 @@ import {
   type GithubWorkItemComment,
   type GithubWorkItemThread,
 } from "./githubTasks";
+import { boundedInboxCard, type InboxComposerCard } from "./inboxComposer";
 import type { LinkedSessionUpdate } from "./linkedSessionUpdates";
 
 export type LinkedWorkItemActivityKind = "comment" | "review" | "review_comment" | "commit";
@@ -168,7 +169,10 @@ export function linkedWorkItemUpdateSummary(card: LinkedWorkItemUpdateCard): str
   return "Metadata or status changed";
 }
 
-export function linkedWorkItemActivityPrompt(card: LinkedWorkItemUpdateCard): string {
+/** New activity for the composer: a sentence the app wrote, and the rest as a card. */
+export type LinkedWorkItemActivity = { instruction: string; card: InboxComposerCard };
+
+export function linkedWorkItemActivity(card: LinkedWorkItemUpdateCard): LinkedWorkItemActivity {
   const kind = card.kind === "pr" ? "pull request" : "issue";
   const latest = card.entries[0];
   const instruction =
@@ -185,9 +189,7 @@ export function linkedWorkItemActivityPrompt(card: LinkedWorkItemUpdateCard): st
   if (details.length === 0) {
     details.push(`- ${linkedWorkItemUpdateSummary(card)}; current state: ${card.state}`);
   }
-  const context = [
-    instruction,
-    "",
+  const prompt = [
     `The linked GitHub ${kind} has new activity:`,
     "",
     `#${card.number} ${card.title}`,
@@ -195,5 +197,17 @@ export function linkedWorkItemActivityPrompt(card: LinkedWorkItemUpdateCard): st
     "",
     ...details,
   ].join("\n");
-  return context;
+  return {
+    instruction,
+    card: boundedInboxCard({
+      provider: "github",
+      kind: card.kind,
+      identifier: `#${card.number}`,
+      title: card.title.trim() || `#${card.number}`,
+      url: card.url,
+      source: card.repo,
+      labels: [],
+      prompt,
+    }),
+  };
 }

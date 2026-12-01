@@ -675,6 +675,47 @@ describe("command domain admission", () => {
     ).rejects.toMatchObject({ code: "QUEUE_ROW_CHANGED", delivery: "not-sent" });
     expect(steered.ports.execution.command).not.toHaveBeenCalled();
   });
+  it("sends a queued inbox item only as the row holds it, and never as a steer", async () => {
+    const inboxCard = {
+      provider: "github" as const,
+      kind: "issue" as const,
+      identifier: "#42",
+      title: "Shop filters",
+      url: "https://example.test/shop/issues/42",
+      source: "acme/shop",
+      labels: [],
+      prompt: "Fix the shop filters",
+    };
+    const accepted = queuedSetup();
+    const { prompt, ...rest } = inboxCard;
+    accepted.queue.messages[0].inboxCard = { prompt, ...rest };
+    await accepted.service.dispatch({ ...accepted.command, inboxCard }, accepted.auth);
+    expect(accepted.ports.execution.command).toHaveBeenCalledOnce();
+
+    for (const [held, sent] of [
+      [inboxCard, undefined],
+      [undefined, inboxCard],
+      [inboxCard, { ...inboxCard, prompt: "Something else" }],
+    ]) {
+      const { service, ports, queue, command, auth } = queuedSetup();
+      if (held) queue.messages[0].inboxCard = held;
+      await expect(
+        service.dispatch({ ...command, ...(sent ? { inboxCard: sent } : {}) }, auth),
+      ).rejects.toMatchObject({
+        code: "QUEUE_ROW_CHANGED",
+        delivery: "not-sent",
+        message: "Queued message inbox item changed.",
+      });
+      expect(ports.execution.command).not.toHaveBeenCalled();
+    }
+
+    const steered = queuedSetup();
+    steered.queue.messages[0].inboxCard = inboxCard;
+    await expect(
+      steered.service.dispatch({ ...steered.command, type: "steer", runId: "r" }, steered.auth),
+    ).rejects.toMatchObject({ code: "QUEUE_ROW_CHANGED", delivery: "not-sent" });
+    expect(steered.ports.execution.command).not.toHaveBeenCalled();
+  });
   it("deduplicated receipt retries bypass stale queue admission", async () => {
     const { service, ports, receipt, command, auth } = queuedSetup();
     vi.mocked(ports.repository.receiptStatus).mockResolvedValue(receipt);

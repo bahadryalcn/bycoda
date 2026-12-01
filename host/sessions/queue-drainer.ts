@@ -1,5 +1,6 @@
 import type { QueuedMessage } from "../../src/features/sessions/model/session";
 import { sameQueuedModelTarget } from "../../src/features/sessions/model/messageQueue";
+import { inboxCardOf } from "../../src/features/sessions/model/sentInboxCard";
 import { isClearSessionCommand } from "../../src/features/sessions/model/newSessionCommand";
 import { isLeaseHeld } from "../../src/features/sync/model/runLease";
 import type { SessionQueues } from "./session-queue";
@@ -295,7 +296,8 @@ export function queueRowCommands(
       runtimeMode: session.runtimeMode,
     });
   const text = row.text.trim().toLowerCase();
-  if (text === "/compact" && !row.noteCard && !row.handoffCard)
+  const inboxCard = inboxCardOf(row);
+  if (text === "/compact" && !row.noteCard && !row.handoffCard && !inboxCard)
     commands.push({ type: "compact", commandId, sessionId });
   else {
     if (
@@ -313,6 +315,7 @@ export function queueRowCommands(
       ...(row.intent === "plan" || row.intent === "build" ? { intent: row.intent } : {}),
       ...(row.noteCard ? { noteCard: row.noteCard } : {}),
       ...(row.handoffCard ? { handoffCard: row.handoffCard } : {}),
+      ...(inboxCard ? { inboxCard } : {}),
     });
   }
   return commands.map((command) => ({

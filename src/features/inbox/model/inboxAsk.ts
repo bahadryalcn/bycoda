@@ -1,5 +1,7 @@
 import type { InboxItem } from "./githubTasks";
 import inboxInstructions from "../../../instructions/inbox.md?raw";
+import { truncateCodeUnits } from "../../../shared/lib/text/truncate";
+import { INBOX_ASK_DESCRIPTION_MAX, INBOX_CARD_FIELD_MAX, INBOX_CARD_URL_MAX } from "./inboxCard";
 
 export type InboxAskContext = {
   key: string;
@@ -22,6 +24,20 @@ export function inboxAskKey(item: InboxItem): string {
     const repo = item.repo.trim().toLowerCase() || "unknown";
     return `${item.provider}:${repo}:${item.kind}:${item.number}`;
   }
+}
+
+/** The item of a new discussion, within what the Host takes (`readInboxAsk`). */
+export function inboxAskContext(item: InboxItem, description?: string): InboxAskContext {
+  return {
+    key: inboxAskKey(item),
+    title: truncateCodeUnits(item.title, INBOX_CARD_FIELD_MAX),
+    // A cut link opens something else.
+    url: item.url.length > INBOX_CARD_URL_MAX ? "" : item.url,
+    provider: item.provider,
+    ...(description
+      ? { description: truncateCodeUnits(description, INBOX_ASK_DESCRIPTION_MAX) }
+      : {}),
+  };
 }
 
 export function inboxAskPrompt(context: InboxAskContext | undefined, text: string): string {

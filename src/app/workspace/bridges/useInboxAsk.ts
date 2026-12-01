@@ -10,7 +10,7 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { t } from "../../../shared/i18n";
 import type { InboxSessionPortal } from "../../../features/inbox/ui/InboxDiscussionPanel";
-import { inboxAskKey } from "../../../features/inbox/model/inboxAsk";
+import { inboxAskContext, inboxAskKey } from "../../../features/inbox/model/inboxAsk";
 import { type InboxItem } from "../../../features/inbox/model/githubTasks";
 import { inboxTrackerDescription } from "../../../features/inbox/model/inboxContext";
 import {
@@ -86,13 +86,7 @@ export function useInboxAskOpen(deps: InboxAskOpenDeps) {
             get title() {
               return t("Ask · {p0}", { p0: item.title });
             },
-            inboxAsk: {
-              key,
-              title: item.title,
-              url: item.url,
-              provider: item.provider,
-              description,
-            },
+            inboxAsk: inboxAskContext(item, description),
           };
           sessionsRef.current = [...sessionsRef.current, session];
           setSessions(sessionsRef.current);

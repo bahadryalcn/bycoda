@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { lastUserTurnStartIndex, userBlockRecall } from "../model/editLastTurn";
+import type { InboxComposerCard } from "../../inbox/public/inboxCard";
 import { executionUserIndex } from "../model/executionTurn";
+import { inboxCardOf } from "../model/sentInboxCard";
 import { lastHandoffBlock } from "../model/handoff";
 import { isSessionErrorBlock } from "../model/sessionIssue";
 import { sessionErrorPresentation } from "../model/sessionErrorPresentation";
@@ -75,13 +77,20 @@ function evaluateFailedTurn(session: Session):
   if (
     sent[0] !== user ||
     sent.some(
-      (block) => block.remoteContent || block.secondOpinion || block.noteCard || block.ciContext,
+      (block) =>
+        block.remoteContent ||
+        block.secondOpinion ||
+        block.noteCard ||
+        block.ciContext ||
+        // A steer cannot take the item, so it is sent again only with its own prompt.
+        (sent.length > 1 && inboxCardOf(block)),
     )
   )
     return { blocked: "unsupported", errorId: error.id };
+  const inboxCard = inboxCardOf(user);
   const recalls = sent.flatMap((block) => userBlockRecall(block) ?? []);
   const attachments = recalls.flatMap((recall) => recall.attachments);
-  if (!recalls.length) return { blocked: "unsupported", errorId: error.id };
+  if (!recalls.length && !inboxCard) return { blocked: "unsupported", errorId: error.id };
   if (attachments.some((attachment) => attachment.missing)) {
     return { blocked: "attachments-missing", errorId: error.id };
   }
@@ -91,6 +100,7 @@ function evaluateFailedTurn(session: Session):
       attachments,
       errorId: error.id,
       intent: user.intent,
+      ...(inboxCard ? { inboxCard } : {}),
     },
   };
 }
@@ -110,13 +120,19 @@ type RetrySubmit = (
 /** Sends the retry; a rejection or a throw releases the button before it propagates. */
 function submitRetry(
   onSubmit: RetrySubmit,
-  retry: { text: string; attachments: Attachment[]; intent?: ComposerTurnOptions["intent"] },
+  retry: {
+    text: string;
+    attachments: Attachment[];
+    intent?: ComposerTurnOptions["intent"];
+    inboxCard?: InboxComposerCard;
+  },
   release: () => boolean,
 ) {
   try {
     if (
       onSubmit(retry.text, retry.attachments, {
         ...(retry.intent ? { intent: retry.intent } : {}),
+        ...(retry.inboxCard ? { inboxCard: retry.inboxCard } : {}),
         onSendRejected: release,
       }) === false
     )

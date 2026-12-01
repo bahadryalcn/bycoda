@@ -5,7 +5,13 @@ import {
   remoteSessionOwnershipKey,
 } from "../../model/sessionWindowOwnership";
 import { toast } from "../../../shared/ui/ToastRegion";
-import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import {
+  useCallback,
+  useRef,
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+} from "react";
 import { leafIds, newTab, type WorkspaceTab } from "../../../features/workspace/model/layout";
 import {
   keepSessionTab,
@@ -28,7 +34,11 @@ import {
   worktreeFocus,
   type WorktreeFocus,
 } from "../../../features/source-control/model/worktreeFocus";
-import { inboxComposerCard, type InboxItem } from "../../../features/inbox/model/githubTasks";
+import {
+  inboxComposerCard,
+  inboxItemKey,
+  type InboxItem,
+} from "../../../features/inbox/model/githubTasks";
 import { inboxTrackerDescription } from "../../../features/inbox/model/inboxContext";
 import { linkedWorkItemFromInboxItem } from "../../../features/sessions/model/sessionWorkItem";
 import {
@@ -39,7 +49,12 @@ import {
 import { savedProjectLinks } from "../../../features/projects/model/projectRepositories";
 import { isCopyLocked } from "../../shell/linkedCopySessions";
 import { newSessionProject } from "./newSessionProject";
-import { type NoteChatRequest } from "../../../features/notes";
+import {
+  noteImageAssets,
+  noteImageAttachments,
+  type NoteChatRequest,
+} from "../../../features/notes";
+import { setComposerAttachments } from "../../../features/sessions/public/draftCache";
 import { type SidebarTabId } from "../../../features/settings/model/appearance";
 import { isProjectLockedIn, type LockSnapshot } from "../../../features/group-lock/model/lockState";
 import { pathKey } from "../../../shared/lib/paths";
@@ -320,8 +335,9 @@ export function useNewSessionActions(deps: NewSessionActionDeps): NewSessionActi
     ],
   );
 
+  const startingItems = useRef(new Map<string, Promise<void>>());
   const onStartInboxItem = useCallback(
-    async (item: InboxItem, body?: string) => {
+    (item: InboxItem, body?: string) => {
       const start = (description?: string) => {
         setInboxViewOpen(false);
         setNotesViewOpen(false);
@@ -347,7 +363,15 @@ export function useNewSessionActions(deps: NewSessionActionDeps): NewSessionActi
         setComposerFocused(true);
       };
 
-      start(await inboxTrackerDescription(item, body));
+      // The item can be reopened while its description loads: it still starts one chat.
+      const key = inboxItemKey(item);
+      const pending = startingItems.current.get(key);
+      if (pending) return pending;
+      const starting = inboxTrackerDescription(item, body)
+        .then(start)
+        .finally(() => startingItems.current.delete(key));
+      startingItems.current.set(key, starting);
+      return starting;
     },
     [active?.cwd, appendTab, sessionDefaults?.cwd, sessionDefaults?.runtimeMode, projectCwd],
   );
@@ -373,11 +397,27 @@ export function useNewSessionActions(deps: NewSessionActionDeps): NewSessionActi
         ...(title ? { title } : {}),
         noteCard: card,
       };
-      const tab = newTab(session.id);
-      setSessions((prev) => [...prev, session]);
-      appendTab(tab, cwd);
-      setActiveTabId(tab.id);
-      setComposerFocused(true);
+      const open = () => {
+        const tab = newTab(session.id);
+        setSessions((prev) => [...prev, session]);
+        appendTab(tab, cwd);
+        setActiveTabId(tab.id);
+        setComposerFocused(true);
+      };
+      if (!noteImageAssets(card.body).size) return open();
+      // A composer reads its files when it opens, so they come first.
+      void noteImageAttachments(card.body)
+        .then(({ files, missing }) => {
+          setComposerAttachments(session.id, files);
+          open();
+          if (missing.length)
+            toast.show({
+              tone: "warning",
+              title: t("Some note images were not attached"),
+              message: t("The note still has them: {p0}", { p0: missing.join(", ") }),
+            });
+        })
+        .catch((error) => console.error("The note could not open in a chat", error));
     },
     [active?.cwd, appendTab, sessionDefaults?.cwd, sessionDefaults?.runtimeMode, projectCwd],
   );

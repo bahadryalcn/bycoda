@@ -1,7 +1,6 @@
 import { dirname } from "node:path";
 import { sessionWorkCwd, type LinkedWorkItem } from "../../src/features/sessions/model/session";
 import { SYNC_PUSH_MAX_OPS, type SyncOp } from "../../src/features/sync/model/syncProtocol";
-import { parseGithubWorkItemUrl } from "../../src/shared/lib/githubWorkItem";
 import { SafeCounterSchema } from "../../src/shared/model/host-contracts/schemas";
 import {
   attachmentUploadStatus,
@@ -25,6 +24,7 @@ import { assertNotCrewManaged } from "../crews/crew-managed-session";
 import { recordRemoteActivity } from "./remote-activity-record";
 import { clientMessageCommand } from "../sessions/client-message-id";
 import { clientMessageQueue } from "../sessions/client-message-queue";
+import { readLinkedWorkItem } from "../sessions/linked-work-item";
 import { SIDE_CHAT_RPC } from "../../src/shared/model/host-contracts/side-chat";
 import { SubagentMessageParamsSchema } from "../../src/shared/model/host-contracts/subagent-message";
 import { sendSubagentMessage } from "../sessions/subagent-message";
@@ -321,22 +321,7 @@ export async function handleSessionsRpc(
         patch.expectedRevision = SafeCounterSchema.parse(request.params.expectedRevision);
       if (request.params.linkedWorkItem !== undefined) {
         const item = request.params.linkedWorkItem;
-        const parsed =
-          item && typeof item === "object" && !Array.isArray(item)
-            ? parseGithubWorkItemUrl(String((item as LinkedWorkItem).url ?? ""))
-            : null;
-        if (
-          item !== null &&
-          (typeof item !== "object" ||
-            Array.isArray(item) ||
-            !parsed ||
-            parsed.kind !== (item as LinkedWorkItem).kind ||
-            parsed.repo !== (item as LinkedWorkItem).repo ||
-            parsed.number !== (item as LinkedWorkItem).number ||
-            parsed.url !== (item as LinkedWorkItem).url)
-        )
-          throw new Error("Invalid linked work item");
-        patch.linkedWorkItem = item as LinkedWorkItem | null;
+        patch.linkedWorkItem = item === null ? null : readLinkedWorkItem(item);
       }
       if (Object.keys(patch).length === 0) throw new Error("No session changes supplied");
       request.result = await dependencies.engine.updateSession(

@@ -301,10 +301,32 @@ describe("an attached card while its send is still starting", () => {
       onSubmit as never,
     );
     await pressEnter(textarea);
-    expect(onSubmit.mock.calls[0][0]).toContain(inboxCard.prompt);
-    expect(onSubmit.mock.calls[0][2]?.noteCard).toBe(noteCard);
+    expect(onSubmit.mock.calls[0][0]).toBe("");
+    expect(onSubmit.mock.calls[0][2]).toMatchObject({ inboxCard, noteCard });
     expect(onInboxCardDismiss).toHaveBeenCalledOnce();
     expect(onNoteCardDismiss).toHaveBeenCalledOnce();
+  });
+
+  it("never puts the inbox item in the typed text, also when the message comes back", async () => {
+    const onSubmit = vi.fn(
+      (_text: string, _files: unknown[], _options?: ComposerTurnOptions) => false,
+    );
+    const textarea = await renderComposer({ inboxCard: { ...inboxCard } }, onSubmit as never);
+    await type(textarea, "Check the filters");
+    await pressEnter(textarea);
+    expect(onSubmit.mock.calls[0][0]).toBe("Check the filters");
+    expect(onSubmit.mock.calls[0][2]).toMatchObject({ inboxCard });
+    expect(textarea.value).toBe("Check the filters");
+
+    onSubmit.mockReturnValue(true);
+    await pressEnter(textarea);
+    expect(textarea.value).toBe("");
+    await act(async () => {
+      expect(onSubmit.mock.calls.at(-1)![2]?.onSendRejected?.()).toBe(true);
+    });
+    expect(textarea.value).toBe("Check the filters");
+    await pressEnter(textarea);
+    expect(onSubmit.mock.calls.at(-1)![2]).toMatchObject({ inboxCard });
   });
 
   it("keeps the cards attached when the message is refused or is a command", async () => {
@@ -329,7 +351,10 @@ describe("an attached card while its send is still starting", () => {
     await type(textarea, "/task Fix the filters");
     await pressEnter(textarea);
     expect(onSubmit.mock.calls.at(-1)![0]).toBe("/task Fix the filters");
-    expect(onSubmit.mock.calls.at(-1)![2]).toMatchObject({ noteCard: undefined });
+    expect(onSubmit.mock.calls.at(-1)![2]).toMatchObject({
+      inboxCard: undefined,
+      noteCard: undefined,
+    });
     expect(onInboxCardDismiss).not.toHaveBeenCalled();
     expect(onNoteCardDismiss).not.toHaveBeenCalled();
   });

@@ -4,6 +4,8 @@ import { localHostRequest } from "../connections/public/localHost";
 import {
   attachmentsFromFiles,
   attachmentsFromPaths,
+  MAX_ATTACHMENTS,
+  MAX_TOTAL_EMBED_BYTES,
   revokeAttachment,
 } from "../sessions/model/attachments";
 import type { Attachment } from "../sessions/model/session";
@@ -96,6 +98,47 @@ async function saveResolvedImage(
   }
 }
 
+const ASSET_PATTERN = /(?<![\w:/])\/note-assets\/[A-Za-z0-9_-]{1,200}\/[A-Za-z0-9_.-]+/g;
+
+/** The images a note body shows, each once. */
+export function noteImageAssets(body: string): Set<string> {
+  return new Set(body.match(ASSET_PATTERN) ?? []);
+}
+
+/**
+ * The note's images as message attachments: no agent can open a `/note-assets/` path, and a
+ * connected Host does not have the file. `missing` names the images that could not be attached.
+ */
+export async function noteImageAttachments(
+  body: string,
+): Promise<{ files: Attachment[]; missing: string[] }> {
+  const files: Attachment[] = [];
+  const missing: string[] = [];
+  let embedded = 0;
+  for (const asset of noteImageAssets(body)) {
+    const name = asset.slice(asset.lastIndexOf("/") + 1);
+    if (files.length >= MAX_ATTACHMENTS) {
+      missing.push(name);
+      continue;
+    }
+    try {
+      const { mimeType, dataBase64 } = await readNoteImage(asset);
+      const bytes = Uint8Array.from(atob(dataBase64), (char) => char.charCodeAt(0));
+      const [file] = await attachmentsFromFiles([new File([bytes], name, { type: mimeType })]);
+      if (!file) throw new Error("The image could not be attached");
+      embedded += file.data ? file.size : 0;
+      // Past the budget the saved file goes without its bytes, like any other attachment.
+      files.push(
+        embedded > MAX_TOTAL_EMBED_BYTES && file.path ? { ...file, data: undefined } : file,
+      );
+    } catch (error) {
+      console.warn("Could not attach a note image:", error);
+      missing.push(name);
+    }
+  }
+  return { files, missing };
+}
+
 /** Recovery copies own their note assets so either note can later be deleted. */
 export async function createRecoveredNote(
   input: Omit<NoteUpsert, "id" | "expectedUpdatedAt">,
@@ -105,8 +148,7 @@ export async function createRecoveredNote(
   if (titleError) throw new Error(titleError);
   const work = requireNoteWork("recovered-note", parent);
   const id = crypto.randomUUID();
-  const assetPattern = /(?<![\w:/])\/note-assets\/[A-Za-z0-9_-]{1,200}\/[A-Za-z0-9_.-]+/g;
-  const assets = new Set(input.body.match(assetPattern) ?? []);
+  const assets = noteImageAssets(input.body);
   const replacements = new Map<string, string>();
   let copyingStarted = false;
   try {
@@ -121,7 +163,7 @@ export async function createRecoveredNote(
       work.apply(() => replacements.set(asset, saved.markdownPath));
     }
     // Never create the replacement until every referenced note image is copied.
-    const body = input.body.replace(assetPattern, (asset) => replacements.get(asset)!);
+    const body = input.body.replace(ASSET_PATTERN, (asset) => replacements.get(asset)!);
     return await upsertNote({ ...input, id, body, expectedUpdatedAt: 0 }, work);
   } catch (error) {
     if (copyingStarted) {

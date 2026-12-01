@@ -542,7 +542,7 @@ createRoot(document.getElementById("root")!).render(
         onAcknowledge={() => {}}
         onDismiss={() => {}}
         onOpenDiscussion={() => {}}
-        onAddToChat={() => {}}
+        onAddToChat={() => true}
       />
     </main>
   ) : new URLSearchParams(location.search).has("timeline-fixture") ? (

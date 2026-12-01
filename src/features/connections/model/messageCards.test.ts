@@ -19,8 +19,31 @@ const handoffCard = {
   request: "Shop filters",
 };
 
+const inboxCard = {
+  provider: "github" as const,
+  kind: "issue" as const,
+  identifier: "#42",
+  title: "Shop filters",
+  url: "https://example.test/shop/issues/42",
+  source: "acme/shop",
+  labels: [],
+  prompt: "Work on this GitHub issue:\n\n#42 Shop filters",
+};
+
+it("sends an inbox item as its own card and keeps it whole in the message", () => {
+  expect(submittedCards({ inboxCard }, { asDraft: false })).toEqual({ inboxCard });
+  expect(submittedCards({ inboxCard: undefined }, { asDraft: false })).toEqual({});
+  expect(hasMessageCards({ inboxCard })).toBe(true);
+  expect(messageCardBlock({ inboxCard })).toEqual({ inboxCard });
+  expect(cardsCanQueue({ inboxCard })).toBe(true);
+  expect(cardsWaitForTurn({ inboxCard, noteCard })).toMatch(/inbox item/);
+  // A Host without this would drop the item.
+  expect(hostTakesCards({ capabilities: ["sessions.noteContext.v1"] }, { inboxCard })).toBe(false);
+  expect(hostTakesCards({ capabilities: ["sessions.inboxCard.v1"] }, { inboxCard })).toBe(true);
+});
+
 it("takes cards with a message but not with a draft or a plan", () => {
-  const options = { noteCard, handoffCard };
+  const options = { inboxCard, noteCard, handoffCard };
   expect(submittedCards(options, { asDraft: false })).toEqual(options);
   expect(submittedCards({ handoffCard: undefined }, { asDraft: false })).toEqual({});
   expect(submittedCards(options, { asDraft: true })).toEqual({});
@@ -75,9 +98,12 @@ it("marks a second opinion, keeps its link out of the block and never queues it"
 
 it("returns a copy of each card and keeps a newer one", () => {
   const session = newSession("codex", "/shop");
-  const returned = withReturnedCards(session, { noteCard, handoffCard });
-  expect(returned).toMatchObject({ noteCard, handoffCard });
+  const returned = withReturnedCards(session, { inboxCard, noteCard, handoffCard });
+  expect(returned).toMatchObject({ inboxCard, noteCard, handoffCard });
+  expect(returned.inboxCard).not.toBe(inboxCard);
   expect(returned.handoffCard).not.toBe(handoffCard);
+  const newerItem = { ...session, inboxCard: { ...inboxCard, identifier: "#43" } };
+  expect(withReturnedCards(newerItem, { inboxCard })).toBe(newerItem);
   const newer = { ...handoffCard, brief: "A newer summary" };
   const kept = { ...session, handoffCard: newer };
   expect(withReturnedCards(kept, { handoffCard })).toBe(kept);

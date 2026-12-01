@@ -64,6 +64,34 @@ it("restores an unsent handoff card and drops a damaged one", () => {
   expect(hydrateWorkspaceSnapshot(snapshot, new Map())?.sessions[0].handoffCard).toBeUndefined();
 });
 
+it("restores unsent note and inbox cards and drops damaged ones", () => {
+  const noteCard = { id: "note-a", slug: "review", title: "Review", body: "Check the totals" };
+  const inboxCard = {
+    provider: "github" as const,
+    kind: "issue" as const,
+    identifier: "#12",
+    title: "Add filters",
+    url: "https://github.com/acme/shop/issues/12",
+    source: "acme/shop",
+    labels: [{ name: "ui", color: "336699" }],
+    prompt: "Work on this GitHub issue:\n\n#12 Add filters",
+  };
+  const target = { ...newSession("codex", "/shop"), noteCard, inboxCard };
+  const tab = newTab(target.id);
+  const snapshot = JSON.parse(
+    JSON.stringify(collectWorkspaceSnapshot([tab], [target], tab.id, "/shop", new Map())),
+  );
+  expect(hydrateWorkspaceSnapshot(snapshot, new Map())?.sessions[0]).toMatchObject({
+    noteCard,
+    inboxCard,
+  });
+  snapshot.sessions[0].noteCard.body = "";
+  snapshot.sessions[0].inboxCard.prompt = "";
+  const restored = hydrateWorkspaceSnapshot(snapshot, new Map())?.sessions[0];
+  expect(restored?.noteCard).toBeUndefined();
+  expect(restored?.inboxCard).toBeUndefined();
+});
+
 it("restores the scratch directory without upgrading old projectless tabs", () => {
   const scratch = newSession("codex", "~");
   const legacy = { ...newSession("codex", "~"), scratchWorkspace: undefined };

@@ -115,7 +115,9 @@ import { OrchestrationPreview } from "../../orchestration/ui/OrchestrationPrevie
 import { TaskListPreview } from "./TaskListPreview";
 import { HandoffButton, SecondOpinionButton } from "./SecondOpinionButton";
 import { SecondOpinionCard } from "./SecondOpinionCard";
+import { InboxMiniCard } from "../../inbox/ui/InboxMiniCard";
 import { NoteMiniCard } from "../../notes/ui/NoteMiniCard";
+import { inboxCardOf } from "../model/sentInboxCard";
 import { Popover } from "../../../shared/ui/Popover";
 import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
 import { Button } from "../../../shared/ui/Button";
@@ -2524,6 +2526,7 @@ function UserMessageBlock({
   const textRef = useRef<HTMLElement>(null);
   const card = block.secondOpinion;
   const note = block.noteCard;
+  const inboxItem = inboxCardOf(block);
   const delivery = block.draft ? block.followUpDelivery : undefined;
   const deliveryActive = delivery === "pending" || Boolean(delivery && busy);
   const deliveryDescription =
@@ -2555,6 +2558,7 @@ function UserMessageBlock({
   const pastedTextOnly =
     !card &&
     !note &&
+    !inboxItem &&
     !citations.length &&
     attachmentFiles.length > 0 &&
     attachmentFiles.every(isPastedTextAttachment) &&
@@ -2583,7 +2587,9 @@ function UserMessageBlock({
   });
   const chipAttachments = attachmentFiles.length > mediaAttachments.length;
   // Attachments sit above the bubble; the bubble itself exists only when something is written in it.
-  const hasBubble = Boolean(text || card || note || citations.length || block.ciContext);
+  const hasBubble = Boolean(
+    text || card || note || inboxItem || citations.length || block.ciContext,
+  );
   const hasActions = Boolean(
     plainText || block.attachments?.length || block.startedAt != null || onEdit || onRewind,
   );
@@ -2711,6 +2717,11 @@ function UserMessageBlock({
           >
             <ChatCitationList citations={citations} text={text} />
 
+            {inboxItem ? (
+              <div className={text || card || note ? "mb-2" : undefined}>
+                <InboxMiniCard card={inboxItem} embedded />
+              </div>
+            ) : null}
             {note ? (
               <div className={text || card ? "mb-2" : ""}>
                 <NoteMiniCard card={note} embedded />

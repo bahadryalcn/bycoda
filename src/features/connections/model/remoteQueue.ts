@@ -5,6 +5,7 @@ import {
 } from "../../sessions/public/messageQueue";
 import { applyQueuedEdit } from "../../sessions/public/queuedMessageEdit";
 import { nextQueueStatus } from "./queueState";
+import type { InboxComposerCard } from "../../inbox/public/inboxCard";
 import type {
   DeliveryReviewOutcome,
   Attachment,
@@ -53,7 +54,8 @@ function queueWithinByteLimit(messages: readonly RemoteQueueDraft[]): boolean {
     bytes +=
       (entry.text.length +
         (entry.noteCard?.body.length ?? 0) +
-        (entry.handoffCard?.brief.length ?? 0)) *
+        (entry.handoffCard?.brief.length ?? 0) +
+        (entry.inboxCard?.prompt.length ?? 0)) *
       3;
     for (const attachment of entry.attachments) {
       bytes += (attachment.data?.length ?? 0) * 2;
@@ -72,6 +74,7 @@ export type RemoteQueueDraft = {
   intent?: TurnIntent;
   noteCard?: QueuedMessage["noteCard"];
   handoffCard?: QueuedMessage["handoffCard"];
+  inboxCard?: InboxComposerCard;
 };
 
 /** The queued rows the Host steers into the running turn once it can take them (read-only). */

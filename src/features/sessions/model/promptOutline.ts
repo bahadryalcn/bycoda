@@ -1,4 +1,6 @@
+import { inboxCardTitle } from "../../inbox/public/inboxCard";
 import { citationPlainText } from "./citationTokens";
+import { inboxCardOf } from "./sentInboxCard";
 import type { Block } from "./session";
 
 /** A vertical span in viewport coordinates. */
@@ -61,6 +63,8 @@ export function promptLabel(block: Block): string {
     const request = firstLine(card.request ?? "");
     return request ? `Second opinion: ${request}` : "Second opinion";
   }
+  const item = inboxCardOf(block);
+  if (item) return inboxCardTitle(item);
   if (block.noteCard?.title) return block.noteCard.title;
   const files = block.attachments ?? [];
   if (files.length > 0) {

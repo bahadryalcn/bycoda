@@ -11,6 +11,7 @@ import {
 import { mergeAttachments } from "./attachments";
 import { deleteScopedMentionAtCaret } from "./composerMentionScopes";
 import { withoutMissingAttachments } from "./queuePersistence";
+import { inboxCardOf } from "./sentInboxCard";
 import type { Attachment, QueuedMessage } from "./session";
 
 /**
@@ -157,7 +158,13 @@ export function applyQueuedEdit(message: QueuedMessage, draft: QueuedEditDraft):
 /** Nothing would be left to send after attachment cleanup, including retained cards. */
 export function isQueuedEditEmpty(message: QueuedMessage, draft: QueuedEditDraft): boolean {
   const next = applyQueuedEdit(message, draft);
-  return !next.text.trim() && next.attachments.length === 0 && !next.noteCard && !next.handoffCard;
+  return (
+    !next.text.trim() &&
+    next.attachments.length === 0 &&
+    !next.noteCard &&
+    !next.handoffCard &&
+    !inboxCardOf(next)
+  );
 }
 
 /** True when saving would change the row. */

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { InboxComposerCardSchema } from "./inbox-cards";
 import { IdentifierSchema, SafeCounterSchema, WIRE_CLIENT_MESSAGE_ID_PATTERN } from "./schemas";
 import {
   BrowserAnnotationAttachmentSchema,
@@ -40,6 +41,7 @@ export const QueuedMessageSchema = z.strictObject({
   modelTarget: modelTarget.optional(),
   noteCard: NoteComposerCardSchema.optional(),
   handoffCard: HandoffCardSchema.optional(),
+  inboxCard: InboxComposerCardSchema.optional(),
   intent: z.enum(["default", "plan", "build", "orchestrate"]).optional(),
   /** Stamped by the Host on a subagent notice it queues for the parent; an owner client
    * can never author a row (the Host refuses it on change). */

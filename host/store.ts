@@ -3724,6 +3724,7 @@ export function summary(value: HostSession): HostSessionSummary {
     ...(value.session.orchestrationLeadId
       ? { orchestrationLeadId: value.session.orchestrationLeadId }
       : {}),
+    ...(value.session.inboxAsk ? { inboxAsk: true as const } : {}),
     ...hostTurnWait(value),
     ...summaryInput(value, root.approval > 0),
   };
