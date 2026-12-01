@@ -2,8 +2,6 @@ import { modelSettingText } from "../model/modelSettingText";
 import { EffortScale } from "../../../shared/ui/EffortScale";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { Select } from "../../../shared/ui/Select";
-import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
-import { Zap, WandSparkles } from "../../../shared/ui/icons";
 import { t } from "../../../shared/i18n";
 import {
   CROSS_ADVISOR_KEY,
@@ -18,6 +16,13 @@ import { HARNESS_TITLE, type HarnessId } from "../../../shared/model/harnessIden
 import type { ModelSetting } from "../../sessions/public/models";
 import type { ProviderSessionDefaults } from "../../sessions/public/projectProviders";
 import { mergeProviderExtras } from "../../sessions/public/providerSessionDefaults";
+import {
+  AutoCompactWindowSlider,
+  isSegmentedRunSetting,
+  runSetting,
+  runSettingValue,
+  RunChoiceControl,
+} from "../../sessions/public/RunSettingControls";
 import { Row, SettingsFeedback } from "../../../shared/ui/settings";
 import {
   AdvisorControl,
@@ -31,36 +36,10 @@ export function inheritedChoiceLabel(inherited: string | undefined, valid: boole
     : t("Automatic");
 }
 
-/**
- * The inheriting segment of a segmented default: reads "Default (value)" so it never looks like a
- * duplicate of the segment with that value; the full "Bycoda defaults (…)" text is the tooltip and
- * accessible name, so the control fits the row instead of scrolling.
- */
-function inheritedSegment(inherited: string | undefined, valid: boolean) {
-  const full = inheritedChoiceLabel(inherited, valid);
-  return {
-    value: "",
-    icon: <WandSparkles className="icon-sm" />,
-    label: inherited
-      ? `${t("Default")} (${valid ? inherited : `${inherited} · ${t("Unavailable")}`})`
-      : full,
-    tooltip: inherited ? full : undefined,
-    ariaLabel: inherited ? full : undefined,
-  };
-}
-
-/** Fast and service tier read Fast / Standard whatever the catalog calls them. */
-function speedLabel(value: string, label: string): string {
-  if (value === "true" || value === "fast") return t("Fast");
-  if (value === "false" || value === "default") return t("Standard");
-  return modelSettingText(label);
-}
-
-/** Choices that fit one segmented row; longer tier lists use a select. */
-const SEGMENTED_MAX = 4;
-
 type ExtrasProps = {
   extras: ModelSetting[];
+  /** The auto-compact window the selected model uses by itself. */
+  defaultWindow?: number;
   harness: HarnessId;
   inheritedDefaults?: ProviderSessionDefaults;
   scopeDefaults: ProviderSessionDefaults;
@@ -92,6 +71,7 @@ export function ProviderDefaultExtras(props: ExtrasProps) {
 function ExtraRow({
   setting,
   compactWindow,
+  defaultWindow,
   harness,
   inheritedDefaults,
   scopeDefaults,
@@ -141,58 +121,44 @@ function ExtraRow({
     onSessionDefaultsChange({ ...scopeDefaults, extras: nextExtras });
   };
   const choose = (next: string) => write({ [setting.id]: next || undefined });
+  // With nothing saved here: the scope above when the model offers its value, else the model's own.
+  const baseline = inheritedOption ? inheritedOption.value : setting.value;
+  // Choosing what already applies saves nothing; any other choice, such as Standard over an
+  // inherited Fast, is saved.
+  const chooseRun = (next: string) =>
+    write({ [setting.id]: next === runSettingValue(setting, baseline) ? undefined : next });
   const windowSaved = compactWindow ? scopeDefaults.extras?.[compactWindow.id] : undefined;
+  const windowSlider = (window: ModelSetting) => (
+    <div className="w-64 max-w-full min-w-0">
+      <AutoCompactWindowSlider
+        inline
+        setting={window}
+        label={modelSettingText(window.label)}
+        value={scopeDefaults.extras?.[window.id]}
+        inherited={inheritedDefaults?.extras?.[window.id]}
+        defaultWindow={defaultWindow}
+        onChange={(next) => write({ [window.id]: next })}
+      />
+    </div>
+  );
 
   let control;
   let feedback;
-  if (setting.id === "autoCompact" && !savedIsUnavailable) {
-    const effective = effectiveValues.autoCompact ?? setting.value;
-    control = (
+  if (isSegmentedRunSetting(setting) && !savedIsUnavailable) {
+    const value = saved || baseline;
+    const choice = (
+      <RunChoiceControl setting={setting} label={label} value={value} onChange={chooseRun} />
+    );
+    control = compactWindow ? (
       <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-        {compactWindow && effective !== "off" ? (
-          <CompactWindowSelect
-            setting={compactWindow}
-            harness={harness}
-            saved={windowSaved}
-            inherited={inheritedDefaults?.extras?.[compactWindow.id]}
-            onChange={(next) => write({ [compactWindow.id]: next || undefined })}
-          />
-        ) : null}
-        <SegmentedControl
-          label={label}
-          value={saved ?? ""}
-          options={[
-            inheritedSegment(
-              inheritedLabel ? modelSettingText(inheritedLabel) : undefined,
-              Boolean(inheritedOption),
-            ),
-            // Claude default (Claude Code's own /config choice) is what Automatic already does;
-            // it stays a segment only while it is the saved value, so that value remains visible.
-            ...setting.options
-              .filter(
-                (option) =>
-                  option.value !== "" && (option.value !== "default" || saved === "default"),
-              )
-              .map((option) => ({
-                value: option.value,
-                label:
-                  option.value === "default" ? t("Claude default") : modelSettingText(option.label),
-              })),
-          ]}
-          onValueChange={choose}
-        />
+        {value !== "off" ? windowSlider(compactWindow) : null}
+        {choice}
       </div>
+    ) : (
+      choice
     );
   } else if (setting.id === "autoCompactWindow") {
-    control = (
-      <CompactWindowSelect
-        setting={setting}
-        harness={harness}
-        saved={saved}
-        inherited={inherited}
-        onChange={choose}
-      />
-    );
+    control = windowSlider(setting);
   } else if (setting.id === CROSS_SUBAGENT_MAX_EFFORT_KEY) {
     const ceiling = subagentEffortCeiling(effectiveValues[setting.id]);
     control = (
@@ -258,46 +224,19 @@ function ExtraRow({
       />
     );
   } else if ((setting.id === "fast" || setting.id === "serviceTier") && !savedIsUnavailable) {
-    const inheritedChoice = inheritedSegment(
-      inheritedOption
-        ? speedLabel(inheritedOption.value, inheritedOption.label)
-        : inheritedLabel
-          ? modelSettingText(inheritedLabel)
-          : undefined,
-      Boolean(inheritedOption),
+    // More tiers than fit one segmented row.
+    control = (
+      <Select
+        hideLabel
+        label={fieldLabel}
+        value={saved || baseline}
+        options={runSetting(setting).options.map((option) => ({
+          value: option.value,
+          label: modelSettingText(option.label),
+        }))}
+        onValueChange={chooseRun}
+      />
     );
-    // Standard leads on every provider; Claude's Fast toggle lists On before Off.
-    const standard = (value: string) => value === "false" || value === "default";
-    const tiers = setting.options
-      .filter((option) => option.value !== "")
-      .sort((a, b) => Number(standard(b.value)) - Number(standard(a.value)))
-      .map((option) => ({
-        value: option.value,
-        label: speedLabel(option.value, option.label),
-        icon: ["true", "fast", "priority"].includes(option.value) ? (
-          <Zap className="icon-sm" />
-        ) : undefined,
-      }));
-    control =
-      tiers.length + 1 <= SEGMENTED_MAX ? (
-        <SegmentedControl
-          label={label}
-          value={saved ?? ""}
-          options={[inheritedChoice, ...tiers]}
-          onValueChange={choose}
-        />
-      ) : (
-        <Select
-          hideLabel
-          label={fieldLabel}
-          value={saved ?? ""}
-          options={[
-            { value: "", label: inheritedChoice.ariaLabel ?? inheritedChoice.label },
-            ...tiers,
-          ]}
-          onValueChange={choose}
-        />
-      );
   } else {
     control = (
       <SearchableSelect
@@ -346,6 +285,7 @@ function ExtraRow({
         delegation ||
         setting.id === IMAGE_MODELS_KEY ||
         setting.id === "autoCompact" ||
+        setting.id === "autoCompactWindow" ||
         setting.id === "fast" ||
         setting.id === "serviceTier"
           ? "wide"
@@ -354,57 +294,5 @@ function ExtraRow({
     >
       {control}
     </Row>
-  );
-}
-
-/**
- * The auto-compact window. Automatic leaves the window to the scope above (or Claude Code's own);
- * a saved "default" stays listed as Claude default so the saved value remains visible.
- */
-function CompactWindowSelect({
-  setting,
-  harness,
-  saved,
-  inherited,
-  onChange,
-}: {
-  setting: ModelSetting;
-  harness: HarnessId;
-  saved: string | undefined;
-  inherited: string | undefined;
-  onChange: (next: string) => void;
-}) {
-  const inheritedOption = setting.options.find((option) => option.value === inherited);
-  const windowLabel = (option: { value: string; label: string }) =>
-    option.value === "default"
-      ? t("Claude default")
-      : t("{p0} tokens", { p0: modelSettingText(option.label) });
-  const unavailable =
-    saved != null && saved !== "" && !setting.options.some((option) => option.value === saved);
-  return (
-    <Select
-      hideLabel
-      label={t("{p0} default {p1}", {
-        p0: HARNESS_TITLE[harness],
-        p1: modelSettingText(setting.label),
-      })}
-      value={saved ?? ""}
-      options={[
-        {
-          value: "",
-          label:
-            inheritedOption && inheritedOption.value !== "default"
-              ? inheritedChoiceLabel(windowLabel(inheritedOption), true)
-              : t("Default window"),
-        },
-        ...(unavailable ? [{ value: saved!, label: `${saved} (${t("Unavailable")})` }] : []),
-        ...setting.options
-          .filter(
-            (option) => option.value !== "" && (option.value !== "default" || saved === "default"),
-          )
-          .map((option) => ({ value: option.value, label: windowLabel(option) })),
-      ]}
-      onValueChange={onChange}
-    />
   );
 }

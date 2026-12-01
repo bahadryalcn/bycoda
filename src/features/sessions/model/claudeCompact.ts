@@ -8,7 +8,7 @@ export const CLAUDE_COMPACT_SETTINGS: ModelSetting[] = [
     kind: "select",
     value: "default",
     description:
-      "Compacts the conversation automatically when the context fills up. Claude default keeps your Claude Code /config choice. Manual /compact always works.",
+      "Compacts the conversation automatically when the context fills up. On keeps your Claude Code /config choice. Manual /compact always works.",
     options: [
       { value: "default", label: "Default" },
       { value: "on", label: "On" },

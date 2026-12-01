@@ -589,9 +589,15 @@ describe("model picker", () => {
     expect(container.querySelector('[role="menu"]')).toBeNull();
     expect(container.querySelector('[role="dialog"][aria-label="Models"]')).not.toBeNull();
 
-    const fastPill = container.querySelector<HTMLButtonElement>('button[aria-label="Fast"]')!;
-    expect(fastPill.getAttribute("aria-pressed")).toBe("false");
+    const fastPill = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Fast: Standard"]',
+    )!;
     await act(async () => fastPill.click());
+    const choices = [...document.querySelectorAll<HTMLElement>('[role="option"]')].filter((node) =>
+      ["Standard", "Fast"].includes(node.textContent!.trim()),
+    );
+    expect(choices.map((node) => node.textContent!.trim())).toEqual(["Standard", "Fast"]);
+    await act(async () => choices[1]!.click());
     expect(onSettingsChange).toHaveBeenCalledWith({ fast: "true" });
   });
 
@@ -991,11 +997,8 @@ describe("model picker", () => {
     )!;
     expect(extras).not.toBeNull();
     expect(container.querySelector('[role="listbox"]')).toBeNull();
-    // The advisor row has its own switch, so pick Fast's by name.
-    const toggle = extras.querySelector<HTMLInputElement>(
-      'button[role="switch"][aria-label="Fast"]',
-    )!;
-    await act(async () => toggle.click());
+    const fast = extras.querySelector<HTMLButtonElement>('[role="radio"][aria-label="Fast"]')!;
+    await act(async () => fast.click());
     expect(onSettingsChange).toHaveBeenCalledWith(expect.objectContaining({ fast: "true" }));
     await act(async () =>
       extras.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!.click(),

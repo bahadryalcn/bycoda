@@ -651,7 +651,7 @@ export function sendHarnessTurn(
       assertAdapterOperationReady(input.sessionId);
       // Before this turn claims a writer: the stop below releases the old one.
       if (
-        needsHostDelegation(input.harness, input.modelSettings) &&
+        needsHostDelegation(input.harness, input.modelSettings, input.providerAccountId) &&
         (await delegationNeedsRespawn(input.sessionId))
       )
         // A failed stop leaves the turn on the running process, without Host tools.
@@ -661,7 +661,7 @@ export function sendHarnessTurn(
       cancelIdlePark(input.sessionId);
       await drainRetirementsBestEffort(input.sessionId, input.harness);
       const guidance = Promise.allSettled([
-        needsHostDelegation(input.harness, input.modelSettings)
+        needsHostDelegation(input.harness, input.modelSettings, input.providerAccountId)
           ? conversationDelegationReady(input.sessionId)
           : Promise.resolve(true),
         operationSkillPolicy(input.cwd, input.harness),
@@ -673,7 +673,12 @@ export function sendHarnessTurn(
         if (policy.status === "rejected") throw policy.reason;
         const thread = { harness: input.harness, providerAccountId: input.providerAccountId };
         const delegationReady = readiness.status === "fulfilled" && readiness.value;
-        const fallback = delegationFallback(input.modelSettings, delegationReady, input.harness);
+        const fallback = delegationFallback(
+          input.modelSettings,
+          delegationReady,
+          input.harness,
+          input.providerAccountId,
+        );
         const runtime = await harnessRuntimeHints(
           input.sessionId,
           input.modelSettings,

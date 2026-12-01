@@ -61,7 +61,7 @@ test("commit generation keeps model, effort and speed together beside the wand",
   await expect(panel).toBeVisible();
   const settings = panel.locator("[data-model-settings]");
   const accountMenu = panel.locator("[data-model-account-menu]");
-  await expect(settings.getByRole("switch", { name: "Fast" })).toBeVisible();
+  await expect(settings.getByRole("radio", { name: "Fast", exact: true })).toBeVisible();
   await accountMenu.click();
   await panel.getByRole("radio", { name: /Work/ }).click();
   await expect(accountMenu).toContainText("Work");
@@ -75,7 +75,7 @@ test("commit generation keeps model, effort and speed together beside the wand",
   await expect(panel.getByRole("button", { name: "Provider settings" })).toHaveCount(0);
   await expect(settings.getByText(/Auto.compact|Context window|Advisor|Subagents/i)).toHaveCount(0);
   await settings.getByRole("radio", { name: "High", exact: true }).click();
-  await settings.getByRole("switch", { name: "Fast" }).click();
+  await settings.getByRole("radio", { name: "Fast", exact: true }).click();
   await expect(draft).toHaveValue("Keep this commit draft");
   const evidence = "temp/verification/git-commit-controls";
   mkdirSync(evidence, { recursive: true });
@@ -86,7 +86,7 @@ test("commit generation keeps model, effort and speed together beside the wand",
     );
     for (const width of [1280, 800]) {
       await page.setViewportSize({ width, height: 780 });
-      await expect(settings.getByRole("switch", { name: "Fast" })).toBeInViewport();
+      await expect(settings.getByRole("radio", { name: "Fast", exact: true })).toBeInViewport();
       await page.screenshot({
         path: `${evidence}/model-account-${theme}-${width}.png`,
         animations: "disabled",

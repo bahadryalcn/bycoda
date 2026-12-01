@@ -41,6 +41,7 @@ import {
 } from "../../sessions/public/models";
 import type { ProviderSessionDefaults } from "../../sessions/public/projectProviders";
 import { mergeProviderExtras } from "../../sessions/public/providerSessionDefaults";
+import { defaultAutoCompactWindow } from "../../sessions/public/RunSettingControls";
 import {
   RUNTIME_MODES,
   runtimeModeUnavailableReason,
@@ -393,6 +394,14 @@ export function ProviderDefaultsForm({
       ) : (
         <ProviderDefaultExtras
           extras={extras.filter((setting) => !isDelegationSetting(setting))}
+          defaultWindow={
+            current
+              ? defaultAutoCompactWindow(
+                  current,
+                  mergeProviderExtras(harness, inheritedDefaults?.extras, scopeDefaults.extras),
+                )
+              : undefined
+          }
           harness={harness}
           inheritedDefaults={inheritedDefaults}
           scopeDefaults={scopeDefaults}

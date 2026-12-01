@@ -31,7 +31,7 @@ export function withAutoCompactToggle(model: AgentModel): AgentModel {
         kind: "select",
         value: "default",
         description:
-          "Automatically compact when context fills up. Default follows your provider settings. Manual compaction remains available.",
+          "Automatically compact when context fills up. On follows your provider settings. Manual compaction remains available.",
         options: [
           { value: "default", label: "Default" },
           { value: "on", label: "On" },

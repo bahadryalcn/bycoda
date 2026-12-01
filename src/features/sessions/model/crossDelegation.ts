@@ -133,66 +133,42 @@ export type DelegationOption = ModelSetting["options"][number] & {
   unavailable?: boolean;
 };
 
-type DelegationChoice = Omit<DelegationOption, "value"> & {
-  ref: DelegateModelRef;
-  /** Provider and model, without the account. */
-  name: string;
-};
+/** What the choice of an advisor account changes in a Claude chat; see `nativeAdvisor`. */
+const CLAUDE_ADVISOR_NOTE =
+  "A Claude model on the chat's own account is Claude Code's built-in advisor and sees the conversation. Any other model runs separately and sees only the question and context it is sent.";
+
+type DelegationChoice = Omit<DelegationOption, "value"> & { ref: DelegateModelRef };
 
 function subagentModelLabel(harness: HarnessId, name: string): string {
   return harness === "claude" ? name.replace(/^Claude(?: Code)?\s+/i, "") : name;
 }
 
 /**
- * In a Claude conversation a Claude advisor is Claude Code's built-in advisor
- * tool, which runs on the conversation's own account (`nativeAdvisor`): one row
- * per Claude model, not one per account. It keeps the saved ref, else the
- * conversation's account. Other providers' advisors stay per account.
+ * Advisor rows in a Claude conversation: its own account's Claude models (the built-in advisor,
+ * `nativeAdvisor`) first, then each other Claude account, then the other providers.
  */
-function builtInAdvisorChoices(
+function advisorChoiceOrder(
   choices: readonly DelegationChoice[],
   input: DelegationInput,
-  saved: DelegateModelRef | undefined,
 ): DelegationChoice[] {
   if (input.current.harness !== "claude") return [...choices];
-  const rank = (choice: DelegationChoice) =>
-    saved?.harness === "claude" && saved.model === choice.ref.model
-      ? choiceKey(saved) === choiceKey(choice.ref)
-        ? 0
-        : 1
-      : choice.ref.providerAccountId === input.currentAccountId
-        ? 2
-        : 3;
-  const best = new Map<string, DelegationChoice>();
-  for (const choice of choices) {
-    if (choice.ref.harness !== "claude") continue;
-    const kept = best.get(choice.ref.model);
-    if (!kept || rank(choice) < rank(kept)) best.set(choice.ref.model, choice);
-  }
-  return choices.flatMap((choice) => {
-    if (choice.ref.harness !== "claude") return [choice];
-    const kept = best.get(choice.ref.model);
-    if (kept !== choice) return [];
-    // A saved ref on another account still selects this row.
-    const ref =
-      saved?.harness === "claude" && saved.model === choice.ref.model ? saved : choice.ref;
-    const active = choices.find(
-      (candidate) =>
-        candidate.ref.harness === "claude" &&
-        (candidate.ref.providerAccountId ?? DEFAULT_PROVIDER_ACCOUNT_ID) ===
-          (input.currentAccountId ?? DEFAULT_PROVIDER_ACCOUNT_ID),
-    );
-    return [
-      {
-        ...choice,
-        ref,
-        label: choice.name,
-        accountColor: active?.accountColor,
-        accountLabel: active?.accountLabel,
-        accountNumber: active?.accountNumber,
-      },
-    ];
-  });
+  const own = input.currentAccountId ?? DEFAULT_PROVIDER_ACCOUNT_ID;
+  const account = (choice: DelegationChoice) => choice.ref.providerAccountId ?? own;
+  const claude = choices.filter((choice) => choice.ref.harness === "claude");
+  const order = [...new Set([own, ...claude.map(account)])];
+  return [
+    ...claude.sort((a, b) => order.indexOf(account(a)) - order.indexOf(account(b))),
+    ...choices.filter((choice) => choice.ref.harness !== "claude"),
+  ];
+}
+
+/** Identity of an advisor: a Claude chat's Claude pick without an account is on the chat's own. */
+function advisorKey(ref: DelegateModelRef, input: DelegationInput): string {
+  return choiceKey(
+    input.current.harness === "claude" && ref.harness === "claude" && !ref.providerAccountId
+      ? { ...ref, providerAccountId: input.currentAccountId ?? DEFAULT_PROVIDER_ACCOUNT_ID }
+      : ref,
+  );
 }
 
 /**
@@ -220,7 +196,6 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
         model.accountId && input.signedOutAccounts?.has(`${harness}:${model.accountId}`)
           ? (input.signedOutLabel ?? "Not signed in")
           : undefined,
-      name: `${HARNESS_TITLE[harness]} · ${modelChoiceBaseName(model)}`,
     })),
   );
   const known = new Set(choices.map((choice) => choiceKey(choice.ref)));
@@ -301,9 +276,13 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
     };
   };
   if (legacySubagent) savedSubagents.push(legacySubagent);
-  const option = (choice: DelegationChoice, saved: DelegateModelRef[]): DelegationOption => ({
+  const option = (
+    choice: DelegationChoice,
+    saved: DelegateModelRef[],
+    keyOf: (ref: DelegateModelRef) => string = choiceKey,
+  ): DelegationOption => ({
     // Keep the saved wire value for native selects; normalization is presentation only.
-    value: refValue(saved.find((ref) => choiceKey(ref) === choiceKey(choice.ref)) ?? choice.ref),
+    value: refValue(saved.find((ref) => keyOf(ref) === keyOf(choice.ref)) ?? choice.ref),
     label: choice.label,
     accountColor: choice.accountColor,
     accountNumber: choice.accountNumber,
@@ -330,18 +309,21 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
     ],
   };
   const chosenAdvisor = savedAdvisor ?? legacyAdvisor;
-  const advisorChoices = builtInAdvisorChoices(choices, input, chosenAdvisor);
+  const advisorChoices = advisorChoiceOrder(choices, input);
+  const advisorKeyOf = (ref: DelegateModelRef) => advisorKey(ref, input);
   const advisor: ModelSetting = {
     id: CROSS_ADVISOR_KEY,
     label: "Advisor",
+    ...(input.current.harness === "claude" ? { description: CLAUDE_ADVISOR_NOTE } : {}),
     kind: "select",
     value: encodeAdvisor(legacyAdvisor) ?? "",
     options: [
       OFF,
-      ...advisorChoices.map((choice) => option(choice, chosenAdvisor ? [chosenAdvisor] : [])),
+      ...advisorChoices.map((choice) =>
+        option(choice, chosenAdvisor ? [chosenAdvisor] : [], advisorKeyOf),
+      ),
       ...(chosenAdvisor &&
-      !known.has(choiceKey(chosenAdvisor)) &&
-      !advisorChoices.some((choice) => choice.ref === chosenAdvisor)
+      !advisorChoices.some((choice) => advisorKeyOf(choice.ref) === advisorKeyOf(chosenAdvisor))
         ? [legacyOption(chosenAdvisor)]
         : []),
     ],
@@ -416,7 +398,13 @@ export function delegationOptionSelected(
   }
   const chosen = decodeAdvisor(values[CROSS_ADVISOR_KEY] ?? setting.value);
   const ref = decodeAdvisor(value);
-  return chosen ? !!ref && choiceKey(chosen) === choiceKey(ref) : value === "";
+  if (!chosen) return value === "";
+  // The row of the saved advisor holds its exact value. A copy on the default account must not
+  // also read as selected when that value names no account.
+  const wire = refValue(chosen);
+  return setting.options.some((option) => option.value === wire)
+    ? value === wire
+    : !!ref && choiceKey(chosen) === choiceKey(ref);
 }
 
 /**

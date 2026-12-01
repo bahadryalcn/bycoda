@@ -26,14 +26,11 @@ it("hides the window while inherited auto-compaction is off and keeps its saved 
       ),
     );
   render("off");
-  const threshold = () =>
-    container.querySelector<HTMLButtonElement>(
-      '[aria-label^="Claude Code default Auto-compact window:"]',
-    );
+  const threshold = () => container.querySelector<HTMLElement>('[role="slider"]');
   expect(threshold()).toBeNull();
   expect(change).not.toHaveBeenCalled();
   render("on");
-  expect(threshold()!.textContent).toContain("500K tokens");
+  expect(threshold()!.getAttribute("aria-valuetext")).toBe("500K");
   // One row holds both: the window sits beside the mode, not in a row of its own.
   expect(container.querySelectorAll('[data-settings-part="row"]')).toHaveLength(1);
   const off =
@@ -506,7 +503,7 @@ it("turns Automatic off when a ceiling bar is chosen", () => {
   vi.unstubAllGlobals();
 });
 
-it("reads the inherited auto-compact segment as Default (On), not a second On", () => {
+it("offers auto-compact as On (Default) or Off with no separate inherited choice", () => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -526,7 +523,7 @@ it("reads the inherited auto-compact segment as Default (On), not a second On", 
   const labels = Array.from(container.querySelectorAll('[role="radio"]')).map(
     (button) => button.textContent,
   );
-  expect(labels).toEqual(["Default (On)", "On", "Off"]);
+  expect(labels).toEqual(["On (Default)", "Off"]);
   act(() => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
@@ -621,7 +618,10 @@ it("offers every service tier with its own name, as segments while they fit", ()
   });
   try {
     expect(view.container.textContent).toContain("Service tier");
-    expect(view.radios()).toEqual(["Automatic", "Standard", "Fast", "Ultrafast"]);
+    expect(view.radios()).toEqual(["Standard", "Fast", "Ultrafast"]);
+    expect(view.container.querySelector('[role="radio"][aria-checked="true"]')!.textContent).toBe(
+      "Standard",
+    );
     act(() =>
       [...view.container.querySelectorAll<HTMLButtonElement>('[role="radio"]')]
         .find((node) => node.textContent === "Ultrafast")!
@@ -650,24 +650,111 @@ it("uses a select when the tiers do not fit one segmented row", () => {
     act(() => trigger.click());
     expect(
       [...document.querySelectorAll('[role="option"]')].map((node) => node.textContent?.trim()),
-    ).toEqual(["Automatic", "Standard", "Flex", "Fast", "Ultrafast"]);
+    ).toEqual(["Standard", "Flex", "Fast", "Ultrafast"]);
   } finally {
     view.done();
   }
 });
 
-it("keeps a saved Claude default auto-compact visible and offers the window beside it", () => {
+const chooseSegment = (view: ReturnType<typeof mount>, label: string) =>
+  act(() =>
+    view.container
+      .querySelector<HTMLButtonElement>(`[role="radio"][aria-label="${label}"]`)!
+      .click(),
+  );
+const selectedSegment = (view: ReturnType<typeof mount>) =>
+  view.container.querySelector('[role="radio"][aria-checked="true"]')?.textContent;
+
+it.each(["default", "on"])("reads a saved auto-compact %s as On (Default)", (autoCompact) => {
   const view = mount({
     extras: CLAUDE_COMPACT_SETTINGS,
     harness: "claude",
-    scopeDefaults: { extras: { autoCompact: "default" } },
+    scopeDefaults: { extras: { autoCompact, autoCompactWindow: "300000" } },
   });
   try {
-    expect(view.radios()).toEqual(["Automatic", "Claude default", "On", "Off"]);
-    expect(
-      view.container.querySelector('[aria-label^="Claude Code default Auto-compact window:"]'),
-    ).not.toBeNull();
+    expect(selectedSegment(view)).toBe("On (Default)");
+    expect(view.container.querySelector('[role="slider"]')).not.toBeNull();
+    expect(view.change).not.toHaveBeenCalled();
     act(() => view.container.querySelector<HTMLButtonElement>('[aria-label="Reset"]')!.click());
+    expect(view.change).toHaveBeenLastCalledWith({ extras: {} });
+  } finally {
+    view.done();
+  }
+});
+
+it("saves auto-compact only where it differs from the scope above", () => {
+  const view = mount({ extras: CLAUDE_COMPACT_SETTINGS, harness: "claude" });
+  try {
+    expect(selectedSegment(view)).toBe("On (Default)");
+    chooseSegment(view, "Off");
+    expect(view.change).toHaveBeenLastCalledWith({ extras: { autoCompact: "off" } });
+    view.render({ scopeDefaults: { extras: { autoCompact: "off" } } });
+    chooseSegment(view, "On (Default)");
+    expect(view.change).toHaveBeenLastCalledWith({ extras: {} });
+    view.render({ inheritedDefaults: { extras: { autoCompact: "off" } } });
+    expect(selectedSegment(view)).toBe("Off");
+    chooseSegment(view, "On (Default)");
+    expect(view.change).toHaveBeenLastCalledWith({ extras: { autoCompact: "default" } });
+  } finally {
+    view.done();
+  }
+});
+
+it("starts Fast on Standard and stores Standard only over an inherited Fast", () => {
+  const view = mount({
+    harness: "claude",
+    extras: [
+      {
+        id: "fast",
+        label: "Fast",
+        kind: "toggle",
+        value: "false",
+        options: [
+          { value: "true", label: "On" },
+          { value: "false", label: "Off" },
+        ],
+      },
+    ],
+  });
+  try {
+    expect(view.radios()).toEqual(["Standard", "Fast"]);
+    expect(selectedSegment(view)).toBe("Standard");
+    chooseSegment(view, "Fast");
+    expect(view.change).toHaveBeenLastCalledWith({ extras: { fast: "true" } });
+    view.render({ scopeDefaults: { extras: { fast: "true" } } });
+    chooseSegment(view, "Standard");
+    expect(view.change).toHaveBeenLastCalledWith({ extras: {} });
+    view.render({ inheritedDefaults: { extras: { fast: "true" } } });
+    expect(selectedSegment(view)).toBe("Fast");
+    chooseSegment(view, "Standard");
+    expect(view.change).toHaveBeenLastCalledWith({ extras: { fast: "false" } });
+  } finally {
+    view.done();
+  }
+});
+
+it("moves the window slider by keyboard and clears the value at the default", () => {
+  const view = mount({
+    extras: CLAUDE_COMPACT_SETTINGS,
+    harness: "claude",
+    defaultWindow: 200_000,
+  });
+  const press = (key: string) =>
+    act(() => {
+      view.container
+        .querySelector('[role="slider"]')!
+        .dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    });
+  try {
+    const slider = () => view.container.querySelector('[role="slider"]')!;
+    expect(slider().getAttribute("aria-valuetext")).toBe("Default: 200K");
+    expect(slider().getAttribute("aria-valuemin")).toBe("200000");
+    expect(slider().getAttribute("aria-valuemax")).toBe("1000000");
+    press("ArrowRight");
+    expect(view.change).toHaveBeenLastCalledWith({ extras: { autoCompactWindow: "250000" } });
+    view.render({ scopeDefaults: { extras: { autoCompactWindow: "250000" } } });
+    expect(slider().getAttribute("aria-valuetext")).toBe("250K");
+    press("Home");
     expect(view.change).toHaveBeenLastCalledWith({ extras: {} });
   } finally {
     view.done();

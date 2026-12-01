@@ -115,6 +115,7 @@ export type * as uiDeliveryReviewChoiceApi from "./public/DeliveryReviewChoice";
 export type * as uiHarnessIconApi from "./public/HarnessIcon";
 export type * as uiModelLabelApi from "./public/ModelLabel";
 export type * as uiModelPickerApi from "./public/ModelPicker";
+export type * as uiRunSettingControlsApi from "./public/RunSettingControls";
 export type * as uiRuntimeModeOptionsApi from "./public/runtimeModeOptions";
 export type * as uiMarkdownDocumentPreviewApi from "./public/MarkdownDocumentPreview";
 export type * as uiMarkdownModeToggleApi from "./public/MarkdownModeToggle";

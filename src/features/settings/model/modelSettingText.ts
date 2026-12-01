@@ -19,6 +19,7 @@ function buildModelSettingLabels(): Record<string, string> {
     Flex: t("Flex"),
     "Service tier": t("Service tier"),
     On: t("On"),
+    "On (Default)": t("On (Default)"),
     Off: t("Off"),
     Context: t("Context"),
     Standard: t("Standard"),
@@ -27,9 +28,9 @@ function buildModelSettingLabels(): Record<string, string> {
     Yes: t("Yes"),
     No: t("No"),
     "Auto-compact": t("Auto-compact"),
-    "Automatically compact when context fills up. Default follows your provider settings. Manual compaction remains available.":
+    "Automatically compact when context fills up. On follows your provider settings. Manual compaction remains available.":
       t(
-        "Automatically compact when context fills up. Default follows your provider settings. Manual compaction remains available.",
+        "Automatically compact when context fills up. On follows your provider settings. Manual compaction remains available.",
       ),
     Default: t("Default"),
     "Auto-compact window": t("Auto-compact window"),
@@ -38,14 +39,18 @@ function buildModelSettingLabels(): Record<string, string> {
         "Automatically compact at this token count. Default follows your provider settings. The model's context window remains the limit.",
       ),
     Advisor: t("Advisor"),
+    "A Claude model on the chat's own account is Claude Code's built-in advisor and sees the conversation. Any other model runs separately and sees only the question and context it is sent.":
+      t(
+        "A Claude model on the chat's own account is Claude Code's built-in advisor and sees the conversation. Any other model runs separately and sees only the question and context it is sent.",
+      ),
     "Experimental second opinion. Uses extra tokens; requires a compatible Claude Code version, model and account. Fable may require usage-credit consent in Claude Code.":
       t(
         "Experimental second opinion. Uses extra tokens; requires a compatible Claude Code version, model and account. Fable may require usage-credit consent in Claude Code.",
       ),
     "Claude default": t("Claude default"),
-    "Compacts the conversation automatically when the context fills up. Claude default keeps your Claude Code /config choice. Manual /compact always works.":
+    "Compacts the conversation automatically when the context fills up. On keeps your Claude Code /config choice. Manual /compact always works.":
       t(
-        "Compacts the conversation automatically when the context fills up. Claude default keeps your Claude Code /config choice. Manual /compact always works.",
+        "Compacts the conversation automatically when the context fills up. On keeps your Claude Code /config choice. Manual /compact always works.",
       ),
     "How many tokens the context may hold before auto-compacting. Overrides a window saved with /autocompact. Claude Code caps it at the model's context window.":
       t(

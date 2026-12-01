@@ -100,17 +100,20 @@ it("shows Claude auto-compact controls and disables the window while auto-compac
   render({});
   act(() => container.querySelector<HTMLButtonElement>('[aria-label="Extras"]')!.click());
   expect(container.textContent).toContain("Context");
-  const window = () =>
-    container.querySelector<HTMLSelectElement>('[aria-label="Auto-compact window"]')!;
-  expect(window().disabled).toBe(false);
-  const mode = container.querySelector<HTMLSelectElement>('[aria-label="Auto-compact"]')!;
-  act(() => {
-    mode.value = "off";
-    mode.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  const window = () => container.querySelector<HTMLElement>('[role="slider"]')!;
+  expect(window().getAttribute("aria-valuetext")).toMatch(/^Default: /);
+  expect(window().getAttribute("aria-disabled")).not.toBe("true");
+  const mode = [
+    ...container.querySelectorAll<HTMLButtonElement>(
+      '[role="radiogroup"][aria-label="Auto-compact"] [role="radio"]',
+    ),
+  ];
+  expect(mode.map((node) => node.textContent)).toEqual(["On (Default)", "Off"]);
+  expect(mode[0]!.getAttribute("aria-checked")).toBe("true");
+  act(() => mode[1]!.click());
   expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ autoCompact: "off" }));
   render({ autoCompact: "off", autoCompactWindow: "500000" });
-  expect(window().disabled).toBe(true);
+  expect(window().getAttribute("aria-disabled")).toBe("true");
   expect(container.querySelector('[aria-label="Extras"]')!.textContent).toContain("1");
 });
 it("offers only the provider catalog options and removes unsupported settings from updates", () => {
@@ -350,11 +353,10 @@ it("never writes on render and keeps a saved advisor when another row changes", 
   );
   act(() => container.querySelector<HTMLButtonElement>('[aria-label="Extras"]')!.click());
   expect(onChange).not.toHaveBeenCalled();
-  const mode = container.querySelector<HTMLSelectElement>('[aria-label="Auto-compact"]')!;
-  act(() => {
-    mode.value = "off";
-    mode.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  const off = container.querySelector<HTMLButtonElement>(
+    '[role="radiogroup"][aria-label="Auto-compact"] [role="radio"][aria-label="Off"]',
+  )!;
+  act(() => off.click());
   expect(onChange).toHaveBeenLastCalledWith(
     expect.objectContaining({ autoCompact: "off", crossAdvisor: advisor }),
   );

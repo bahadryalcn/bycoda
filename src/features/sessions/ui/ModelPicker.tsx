@@ -1,5 +1,6 @@
 import { Text } from "../../../shared/ui/Text";
 import { LiveText } from "../../../shared/ui/LiveText";
+import { runSetting, runSettingValue } from "../model/runSettingChoices";
 import { TogglePill } from "./ModelExtras";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { Button } from "../../../shared/ui/Button";
@@ -1219,7 +1220,7 @@ export function ModelControlPills({
   const current = source.resolve(harness, model);
   const offered = source.modelsFor(harness);
   const offeredPills = pillSettings(current).map((setting) =>
-    offeredDelegationSetting(setting, offered, settingValue(setting, values), current),
+    runSetting(offeredDelegationSetting(setting, offered, settingValue(setting, values), current)),
   );
   const isEffortPill = (setting: ModelSetting) =>
     setting.kind === "select" && isEffortSetting(setting);
@@ -1285,7 +1286,7 @@ function SelectPill({
           loopNavigation
           key={item.id}
           label={catalogText(t, settingLabel(item))}
-          value={settingValue(item, values)}
+          value={runSettingValue(item, settingValue(item, values))}
           options={item.options.map((option) => ({
             value: option.value,
 
@@ -1293,7 +1294,7 @@ function SelectPill({
 
             icon: isEffortSetting(item) ? (
               <Gauge className="icon-sm" />
-            ) : item.id === "serviceTier" ? (
+            ) : item.id === "serviceTier" || item.id === "fast" ? (
               <Zap className="icon-sm" />
             ) : undefined,
           }))}
@@ -1305,7 +1306,7 @@ function SelectPill({
           }}
 
           triggerProps={{
-            "aria-label": `${catalogText(t, settingLabel(item))}: ${catalogText(t, settingValueLabel(item, values))}`,
+            "aria-label": `${catalogText(t, settingLabel(item))}: ${catalogText(t, settingValueLabel(item, { ...values, [item.id]: runSettingValue(item, settingValue(item, values)) }))}`,
 
             onMouseDown: (event) => event.preventDefault(),
 
