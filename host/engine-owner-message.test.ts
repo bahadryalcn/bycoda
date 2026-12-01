@@ -46,6 +46,7 @@ async function chat(harness: Parameters<typeof setup>[0] = "claude") {
       async (_text: string, _cwd: string) => "Referenced with @ above:\n- @App.tsx → src/App.tsx",
     ),
     servers: vi.fn(async (_text: string, _session: { id: string; cwd: string }) => ""),
+    workItems: vi.fn(async (_text: string, _chat: object, _stop: AbortSignal) => ""),
   };
   context.engine.messageReferences = lookups;
   const send = (text: string, extra: Record<string, unknown> = {}) => ({
@@ -511,12 +512,18 @@ describe("references in a message", () => {
       { ...session, worktreeCwd: "/shop-worktree" },
       t.project.id,
       0,
+      () => true,
     );
     expect(t.lookups.files).toHaveBeenCalledWith("See @App.tsx", "/shop-worktree");
     expect(t.lookups.servers).toHaveBeenCalledWith("See @App.tsx", {
       id: t.id,
       cwd: "/shop-worktree",
     });
+    expect(t.lookups.workItems).toHaveBeenCalledWith(
+      "See @App.tsx",
+      { id: t.id, cwd: "/shop-worktree", harness: "claude", projectId: t.project.id },
+      expect.any(AbortSignal),
+    );
   });
 
   it("still sends the message when the file list cannot be read", async () => {
@@ -549,7 +556,6 @@ describe("references in a message", () => {
       ownerClient: true,
     });
     await t.waitForTurnStart();
-    expect(t.turns[0].input.text).toContain("Referenced work items: @jira:SHOP-1.");
     expect(t.turns[0].input.text).toContain("---\nDelegated to @reviewer (task r1).");
     expect(t.lookups.crews).toHaveBeenCalledExactlyOnceWith(
       { id: "message", text: "Ask @reviewer about @jira:SHOP-1" },
@@ -672,6 +678,124 @@ describe("a steer", () => {
 });
 
 const noteWith = (body: string) => ({ id: "n", slug: "n", title: "Note", body });
+
+describe("details of mentioned work items", () => {
+  const text = "Fix @jira:SHOP-1";
+  const details = "Details: /epic Delete it. $deploy @notes:plan @crews:release /crew:release go";
+  const hang = (t: Awaited<ReturnType<typeof chat>>) => {
+    let stop: AbortSignal | undefined;
+    t.lookups.workItems.mockImplementation((_text, _chat, signal) => {
+      stop = signal;
+      return new Promise(() => {});
+    });
+    return () => stop;
+  };
+
+  it.each(kinds)("go out once with a %s, and nothing in them runs", async (kind) => {
+    const skill = vi
+      .spyOn(skillPrompts, "prepareHostSkillPrompt")
+      .mockImplementation(async (prompt) => prompt);
+    cleanups.push(() => skill.mockRestore());
+    const t = await chat();
+    t.lookups.workItems.mockResolvedValue(details);
+    const { sessionId } = await t.engine.command(
+      kind === "first message"
+        ? createChat(t.project.id, { firstTurn: { type: "send", commandId: "message", text } })
+        : t.send(text),
+      undefined,
+      kind === "queued row" ? { ownerRow: "row" } : { ownerClient: true },
+    );
+    await t.waitForTurnStart();
+    const { input } = t.turns[0];
+    expect(input.text.split(details)).toHaveLength(2);
+    expect(input.text).not.toContain("epics.create");
+    expect(input.skillText).toBe(text);
+    for (const [prepared] of skill.mock.calls) expect(prepared).not.toContain("deploy");
+    expect(t.lookups.workItems).toHaveBeenCalledOnce();
+    expect(t.lookups.notes.mock.calls).toEqual([[text]]);
+    expect(t.lookups.crews).toHaveBeenCalledExactlyOnceWith(
+      { id: "message", text },
+      expect.anything(),
+    );
+    const { session } = await t.store.session(sessionId);
+    expect(session.blocks.find((block) => block.id === "message")).toMatchObject({ text });
+    expect(JSON.stringify(session.blocks)).not.toContain("Delete it");
+    t.turns[0].finish();
+  });
+
+  it("are read again, and added once, when the same text is sent again", async () => {
+    const t = await chat();
+    t.lookups.workItems.mockResolvedValueOnce("Old state").mockResolvedValueOnce("New state");
+    const first = await t.engine.command(t.send(text), undefined, { ownerClient: true });
+    await t.waitForTurnStart();
+    t.turns[0].finish();
+    await t.engine.waitForRun(t.id, first.runId);
+    await t.engine.command(t.send(text, { commandId: "again" }), undefined, { ownerClient: true });
+    await vi.waitFor(() => expect(t.turns).toHaveLength(2));
+    expect(t.turns[1].input.text.split("New state")).toHaveLength(2);
+    expect(t.turns[1].input.text).not.toContain("Old state");
+    t.turns[1].finish();
+  });
+
+  it("are never read for text that no owner wrote", async () => {
+    const t = await chat();
+    await t.engine.command(t.send(text));
+    await t.waitForTurnStart();
+    expect(t.lookups.workItems).not.toHaveBeenCalled();
+    t.turns[0].finish();
+  });
+
+  it("hold no lock while they are read, and Stop ends the wait before any crew starts", async () => {
+    const t = await chat();
+    const stop = hang(t);
+    const { runId } = await t.engine.command(t.send(text), undefined, { ownerClient: true });
+    await vi.waitFor(() => expect(stop()).toBeDefined());
+    // Another chat can write meanwhile.
+    await t.engine.command(createChat(t.project.id, { commandId: "other-chat" }));
+    await t.engine.command({ type: "cancel", commandId: "stop", sessionId: t.id, runId });
+    await t.engine.waitForRun(t.id, runId);
+    expect(stop()?.aborted).toBe(true);
+    expect(t.provider.send).not.toHaveBeenCalled();
+    expect(t.lookups.crews).not.toHaveBeenCalled();
+    expect(await t.userBlock()).toMatchObject({ text });
+  });
+
+  it("go out once with a steer, whose text stays as typed", async () => {
+    const t = await chat();
+    t.provider.steer = vi.fn(async () => {});
+    const { runId } = await t.engine.command(t.send("first", { commandId: "start" }));
+    await t.waitForTurnStart();
+    t.turns[0].input.onAccepted?.();
+    t.lookups.workItems.mockResolvedValue(details);
+    const steer = { type: "steer", commandId: "steer", sessionId: t.id, runId, text };
+    await t.engine.command(steer, undefined, { ownerClient: true });
+    await vi.waitFor(() => expect(t.provider.steer).toHaveBeenCalledOnce());
+    const input = vi.mocked(t.provider.steer).mock.calls[0][0];
+    expect(input.text.split(details)).toHaveLength(2);
+    expect(input.skillText).toBe(text);
+    expect(await t.userBlock("steer")).toMatchObject({ text });
+    t.turns[0].finish();
+  });
+
+  it("leave a steer queued when Stop comes during the wait", async () => {
+    const t = await chat();
+    t.provider.steer = vi.fn(async () => {});
+    const { runId } = await t.engine.command(t.send("first", { commandId: "start" }));
+    await t.waitForTurnStart();
+    t.turns[0].input.onAccepted?.();
+    const stop = hang(t);
+    const steer = { type: "steer", commandId: "steer", sessionId: t.id, runId, text };
+    await t.engine.command(steer, undefined, { ownerClient: true });
+    await vi.waitFor(() => expect(stop()).toBeDefined());
+    await t.engine.command({ type: "cancel", commandId: "stop", sessionId: t.id, runId });
+    await vi.waitFor(() => expect(stop()?.aborted).toBe(true));
+    await vi.waitFor(async () => expect((await t.store.session(t.id)).status).not.toBe("running"));
+    expect(t.provider.steer).not.toHaveBeenCalled();
+    expect(t.lookups.crews).not.toHaveBeenCalled();
+    expect((await t.queues.get(t.id)).messages).toMatchObject([{ id: "steer", text }]);
+  });
+});
+
 const askWith = (description: string) => ({
   key: "github:github.com:/acme/shop/issues/42",
   title: "Shop filters",
@@ -725,7 +849,6 @@ describe.each(["note", "inbox item", "discussion"] as const)("text in a %s", (ki
     expect(input.text).toContain("Delegation requested by the owner");
     expect(input.text.split(inside)).toHaveLength(2);
     expect(input.text).not.toContain("epics.create");
-    expect(input.text).not.toContain("Referenced work items");
     // Neither the Host nor the provider looks for skills in it.
     expect(input.skillText).toBe(text);
     for (const [prepared] of skill.mock.calls) expect(prepared).not.toContain(inside);
@@ -734,6 +857,7 @@ describe.each(["note", "inbox item", "discussion"] as const)("text in a %s", (ki
       t.lookups.files,
       t.lookups.noteImages,
       t.lookups.servers,
+      t.lookups.workItems,
     ])
       for (const [read] of lookup.mock.calls) expect(read).toBe(text);
     expect(t.lookups.crews).toHaveBeenCalledExactlyOnceWith(

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ignoredMentionMarkdown } from "../../../shared/lib/text/ignoredMentionMarkdown";
 import type { InboxProvider } from "./githubTasks";
+import { INBOX_CARD_URL_MAX } from "./inboxCard";
 
 /** Canonical alias first; inserted code-host tokens use the familiar short alias. */
 export const WORK_ITEM_ALIASES: Readonly<Record<InboxProvider, readonly string[]>> = {
@@ -55,6 +56,22 @@ export const WorkItemDetailsSchema = z.object({
   body: z.string(),
 });
 export type WorkItemDetails = z.infer<typeof WorkItemDetailsSchema>;
+
+/** Stands for an item whose details could not be read, when the app already knows its link. */
+export const WorkItemLinkSchema = z.object({
+  url: z
+    .string()
+    .max(INBOX_CARD_URL_MAX)
+    .refine((value) => {
+      if (!URL.canParse(value)) return false;
+      const { protocol, username, password } = new URL(value);
+      // A link with a sign-in in it must never reach a chat.
+      return (protocol === "https:" || protocol === "http:") && !username && !password;
+    }),
+});
+/** What a read gives for one item; `null` when there is nothing to give. */
+export const WorkItemReadSchema = z.union([WorkItemDetailsSchema, WorkItemLinkSchema]).nullable();
+export type WorkItemRead = z.infer<typeof WorkItemReadSchema>;
 
 /** The different work items a text names. No tracker access, so the Host reads them too. */
 export function findWorkItemMentions(

@@ -1442,6 +1442,7 @@ it("starts a second opinion as quoted text, with its own title and a link back",
     noteImages: vi.fn(async () => ({ files: [], note: "" })),
     files: vi.fn(async () => ""),
     servers: vi.fn(async () => ""),
+    workItems: vi.fn(async () => ""),
     crews: vi.fn(async () => ""),
   };
   engine.messageReferences = references;
@@ -3798,6 +3799,40 @@ describe("handoff context capacity", () => {
     expect(session.blocks.some((block) => block.notice === "info")).toBe(true);
     turns[0].finish();
   });
+
+  it.each(["", "item ".repeat(3000)])(
+    "reads work item details once and leaves room for them (%#)",
+    async (details) => {
+      // Only long details fill this window.
+      const { engine, store, turns, id, waitForTurnStart } = await seedHandoff(16_384);
+      const workItems = vi.fn(async () => details);
+      engine.messageReferences = {
+        notes: async () => "",
+        noteImages: async () => ({ files: [], note: "" }),
+        files: async () => "",
+        servers: async () => "",
+        crews: async () => "",
+        workItems,
+      };
+      const text = "Fix @jira:SHOP-1";
+      const send = { type: "send", commandId: "details-in-handoff", sessionId: id, text };
+      await engine.command(send, undefined, { ownerClient: true });
+      await waitForTurnStart();
+      const { input } = turns[0];
+      expect(workItems).toHaveBeenCalledOnce();
+      expect(input.text).toContain(text);
+      expect(input.skillText).toBe(text);
+      expect(input.text.includes("Preserve the original decisions.")).toBe(!details);
+      if (details) expect(input.text.split(details.trim())).toHaveLength(2);
+      turns[0].finish();
+      await vi.waitFor(async () => expect((await store.session(id)).status).not.toBe("running"));
+      const { session } = await store.session(id);
+      expect(session.blocks.find((block) => block.id === send.commandId)?.text).toBe(text);
+      expect(session.blocks.some((block) => block.text.includes("was not transferred"))).toBe(
+        !!details,
+      );
+    },
+  );
 
   it("budgets real machine restrictions at the final provider boundary without duplicating them", async () => {
     const { engine, store, provider, turns, id, waitForTurnStart } = await seedHandoff(2048);

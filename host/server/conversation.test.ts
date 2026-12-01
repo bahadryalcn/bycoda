@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanups, setup } from "../engine-support/engine.test-support";
 import { createConversationRuntime } from "./conversation";
 import { createSessionQueueRuntime } from "./session-queue";
+import { PROJECTLESS_PROJECT_ID } from "../../src/shared/model/host-contracts/projectless-sessions";
 
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -197,5 +198,73 @@ describe("saved servers in the owner's message", () => {
       },
       expect.any(Function),
     );
+  });
+});
+
+describe("work items in the owner's message", () => {
+  async function read(answer: (...args: unknown[]) => Promise<unknown>, projectId?: string) {
+    const context = await setup("claude");
+    const call = vi.fn(answer);
+    const run = vi.fn();
+    createConversationRuntime({
+      engine: context.engine,
+      crews: {},
+      conversationDesktop: { call },
+      workspace: { gh: { run } },
+    } as never);
+    const chat = {
+      id: context.id,
+      cwd: "/shop/worktree",
+      harness: "claude" as const,
+      projectId: projectId ?? context.project.id,
+    };
+    const text = await context.engine.messageReferences!.workItems(
+      projectId ? "Fix @jira:SHOP-12 and @gh:acme/shop#7" : "Fix @jira:SHOP-12",
+      chat,
+      new AbortController().signal,
+    );
+    return { context, call, run, text };
+  }
+
+  it("asks the app as this chat and keeps other fields out", async () => {
+    const { context, call, text } = await read(async () => [
+      { kind: "issue", body: "Description", token: "private" },
+    ]);
+    expect(text).toContain("Description");
+    expect(text).not.toContain("private");
+    expect(call).toHaveBeenCalledExactlyOnceWith(
+      "workItems.read",
+      { cwd: context.project.cwd, items: [{ provider: "jira", ref: "SHOP-12" }] },
+      "/shop/worktree",
+      {
+        kind: "session",
+        sessionId: context.id,
+        projectId: context.project.id,
+        provider: "claude",
+      },
+      expect.any(Function),
+    );
+  });
+
+  it("reads no code host for a chat without a project", async () => {
+    const { call, run, text } = await read(
+      async () => [{ kind: "issue", body: "Description" }],
+      PROJECTLESS_PROJECT_ID,
+    );
+    expect(text).toContain("Description");
+    expect(text).toContain("are missing");
+    expect(call.mock.calls[0]![1]).toEqual({
+      cwd: null,
+      items: [{ provider: "jira", ref: "SHOP-12" }],
+    });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("still gives the name when no app is connected", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { text } = await read(() => Promise.reject(new Error("Desktop relay is offline.")));
+    expect(text).toContain("are missing");
+    expect(text).toContain("@jira:SHOP-12");
+    vi.restoreAllMocks();
   });
 });

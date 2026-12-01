@@ -3,11 +3,11 @@ import { isProjectLockedIn } from "../../../features/group-lock/model/lockState"
 import {
   DesktopWorkItemReadSchema,
   WORK_ITEM_WINDOW_MS,
-  type WorkItemDetails,
+  type WorkItemRead,
 } from "../../../features/inbox/model/workItemRefs";
 
 /** Answers the Host's read of the work items the owner named in a message. */
-export async function readWorkItemsForHost(input: unknown): Promise<(WorkItemDetails | null)[]> {
+export async function readWorkItemsForHost(input: unknown): Promise<WorkItemRead[]> {
   const { cwd, items } = DesktopWorkItemReadSchema.parse(input);
   const requireOpen = () => {
     if (cwd && isProjectLockedIn(getGroupLockView().lock, cwd))

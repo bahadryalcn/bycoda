@@ -77,8 +77,16 @@ reference a note, or `@crews:` to find a crew or member. Sending a crew or
 member mention delegates work through the existing project permissions.
 The agent receives the text of up to 10 mentioned notes, 64,000 characters in
 all, and the project path of a mentioned file. A longer note is cut, and the
-agent is told. It reads the details of mentioned work items and saved servers
-itself. If a note, file or server no longer exists, the agent is told
+agent is told. It also gets the title, state, link and description of up to 5
+mentioned work items, as far as the service gives them. They are read when the
+message goes out, so a queued message gets their state at that time, and your
+saved message stays as you typed it. A description is cut after 4,000
+characters. GitHub, GitLab and Azure DevOps items must be in the project's own
+repository. bycoda waits at most about 4 seconds for the details. If they are
+missing, the agent gets the name, and the link if bycoda already knows it. For
+GitLab, Azure DevOps, Jira and Linear, the app must be open on the computer
+that runs the chat. Hidden Jira projects stay hidden. The agent reads saved
+servers itself. If a note, file or server no longer exists, the agent is told
 to tell you. The menu lists your notes and saved servers only in chats that run
 on this computer. If a crew or member cannot take the work, the message still goes out
 and the agent tells you why. References work the same in new, queued and
@@ -388,8 +396,9 @@ For ordinary questions that accept custom text, select a suggested answer and ad
 ## Reference tracker work items
 
 Type `@alias:ref` in a chat message to include a connected tracker item as reference
-context. Tokens stay plain text while editing and receive emphasis in the draft and
-sent message. Sent tokens are selectable text; they do not open a tracker item.
+context. See "Composer mentions" for what the agent gets. Tokens stay plain text while
+editing and receive emphasis in the draft and sent message. Sent tokens are selectable
+text; they do not open a tracker item.
 
 Supported aliases and examples:
 

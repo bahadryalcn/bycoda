@@ -1,9 +1,10 @@
 import { z } from "zod";
 import {
   DesktopWorkItemReadSchema,
-  WorkItemDetailsSchema,
+  WorkItemReadSchema,
   type WorkItemDetails,
   type WorkItemMention,
+  type WorkItemRead,
 } from "../../src/features/inbox/model/workItemRefs";
 import {
   workItemNumber,
@@ -40,15 +41,18 @@ async function readGithub(
 /**
  * Reads the items in the order given: GitHub items on this Host, the others through this
  * computer's app, which has their sign-ins. `project` is `null` for a chat without one, where no
- * code host is read. Each source fails on its own, and a late answer is dropped.
+ * code host is read. Each source fails on its own, and a late answer is dropped. `stop` tells the
+ * sources that nobody needs the answer any more.
  */
 export async function readMentionDetails(
   mentions: readonly WorkItemMention[],
   project: { id: string; cwd: string } | null,
   sources: WorkItemSources,
-): Promise<(WorkItemDetails | null)[]> {
-  const found: (WorkItemDetails | null)[] = mentions.map(() => null);
+  stop: AbortSignal,
+): Promise<WorkItemRead[]> {
+  const found: WorkItemRead[] = mentions.map(() => null);
   const controller = new AbortController();
+  const signal = AbortSignal.any([stop, controller.signal]);
   const bounded = <T>(read: Promise<T>) =>
     withTimeout(read, REFERENCE_LIMITS.workItemMs, "Work item details").catch((error: unknown) => {
       console.warn("Could not read the details of a mentioned work item:", error);
@@ -56,7 +60,7 @@ export async function readMentionDetails(
     });
   const github = mentions.map(async ({ provider, ref }, index) => {
     if (provider !== "github" || !project) return;
-    found[index] = await bounded(readGithub(ref, project.id, sources.github, controller.signal));
+    found[index] = await bounded(readGithub(ref, project.id, sources.github, signal));
   });
   const asked = mentions.flatMap(({ provider, ref }, index) => {
     if (!project && provider !== "jira" && provider !== "linear") return [];
@@ -69,9 +73,9 @@ export async function readMentionDetails(
     const input = { cwd: project?.cwd ?? null, items: asked.map(({ item }) => item) };
     const answer = await bounded(
       // `async` also turns an error thrown at once, such as an offline relay, into a rejection.
-      (async () => sources.desktop(input, () => !controller.signal.aborted))(),
+      (async () => sources.desktop(input, () => !signal.aborted))(),
     );
-    const items = z.array(WorkItemDetailsSchema.nullable()).safeParse(answer);
+    const items = z.array(WorkItemReadSchema).safeParse(answer);
     // A list of another length cannot be matched to the mentions.
     if (!items.success || items.data.length !== asked.length) return;
     for (const [position, { index }] of asked.entries()) found[index] = items.data[position]!;

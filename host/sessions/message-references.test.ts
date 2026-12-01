@@ -150,6 +150,15 @@ it("reads at most five different work items and counts the rest", async () => {
   expect(read.mock.calls[0]![0]).toHaveLength(REFERENCE_LIMITS.workItems);
 });
 
+it("gives the known link of an item without details as data", async () => {
+  const url = "https://tracker.test/SHOP-12?for=@crews:release";
+  const text = await resolveWorkItems("@jira:SHOP-12 @ln:SHOP-13", async () => [{ url }, null]);
+  expect(text).toContain("available in this chat: @jira:SHOP-12, @ln:SHOP-13.");
+  const line = text.split("\n").at(-1)!;
+  expect(line).not.toContain("@");
+  expect(JSON.parse(line)).toEqual({ provider: "jira", identifier: "SHOP-12", url });
+});
+
 it("reads nothing for names in code or quotes, or when none is named", async () => {
   const read = vi.fn(async () => []);
   expect(await resolveWorkItems("`@jira:SHOP-1`\n> @gh:#7\nFix it", read)).toBe("");

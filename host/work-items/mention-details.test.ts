@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { findWorkItemMentions } from "../../src/features/inbox/model/workItemRefs";
 import type { WorkItemResult } from "../../src/shared/model/host-contracts/work-items";
 import { REFERENCE_LIMITS } from "../sessions/message-references";
-import { readMentionDetails, type WorkItemSources } from "./mention-details";
+import { readMentionDetails as readDetails, type WorkItemSources } from "./mention-details";
 
 const project = { id: "shop", cwd: "/shop" };
 const row = {
@@ -33,6 +33,12 @@ const github = {
   body: "Description",
 };
 const app = { kind: "issue", body: "From the app" };
+const readMentionDetails = (
+  mentions: Parameters<typeof readDetails>[0],
+  from: Parameters<typeof readDetails>[1],
+  ports: WorkItemSources,
+  stop = new AbortController().signal,
+) => readDetails(mentions, from, ports, stop);
 
 beforeEach(() => void vi.spyOn(console, "warn").mockImplementation(() => {}));
 afterEach(() => {
@@ -96,22 +102,53 @@ it("leaves out a name the app would refuse, and keeps the others", async () => {
 
 it("stops waiting at the time limit and tells the sources that nobody waits", async () => {
   vi.useFakeTimers();
-  const ports = sources();
-  let waiting = () => true;
-  let signal: AbortSignal | undefined;
-  ports.desktop.mockImplementation((_input, stillWaiting) => {
-    waiting = stillWaiting;
-    return new Promise(() => {});
-  });
-  ports.github.mockImplementation((_id, _number, current) => {
-    signal = current;
-    return new Promise(() => {});
-  });
+  const { ports, state } = hanging();
   const read = readMentionDetails(findWorkItemMentions("@gh:#7 @jira:SHOP-1"), project, ports);
   await vi.advanceTimersByTimeAsync(REFERENCE_LIMITS.workItemMs - 1);
-  expect(waiting()).toBe(true);
+  expect(state.waiting()).toBe(true);
   await vi.advanceTimersByTimeAsync(1);
   expect(await read).toEqual([null, null]);
-  expect(waiting()).toBe(false);
-  expect(signal?.aborted).toBe(true);
+  expect(state.waiting()).toBe(false);
+  expect(state.signal?.aborted).toBe(true);
 });
+
+it("tells the sources at once when the message is not sent any more", async () => {
+  vi.useFakeTimers();
+  const { ports, state } = hanging();
+  const stop = new AbortController();
+  const read = readMentionDetails(
+    findWorkItemMentions("@gh:#7 @jira:SHOP-1"),
+    project,
+    ports,
+    stop.signal,
+  );
+  expect(state.waiting()).toBe(true);
+  stop.abort();
+  expect(state.waiting()).toBe(false);
+  expect(state.signal?.aborted).toBe(true);
+  await vi.advanceTimersByTimeAsync(REFERENCE_LIMITS.workItemMs);
+  await read;
+});
+
+it("keeps a known link, and only the link, of an item the app could not read", async () => {
+  const ports = sources();
+  const url = "https://tracker.test/SHOP-1";
+  ports.desktop.mockResolvedValue([{ url, email: "private" }, app]);
+  const mentions = findWorkItemMentions("@jira:SHOP-1 @jira:SHOP-2");
+  expect(await readMentionDetails(mentions, project, ports)).toEqual([{ url }, app]);
+});
+
+/** Sources that never answer, and what they were told. */
+function hanging() {
+  const ports = sources();
+  const state: { waiting: () => boolean; signal?: AbortSignal } = { waiting: () => true };
+  ports.desktop.mockImplementation((_input, waiting) => {
+    state.waiting = waiting;
+    return new Promise(() => {});
+  });
+  ports.github.mockImplementation((_id, _number, signal) => {
+    state.signal = signal;
+    return new Promise(() => {});
+  });
+  return { ports, state };
+}

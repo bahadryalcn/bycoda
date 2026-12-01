@@ -8,6 +8,9 @@ import { ProviderInboxBridge } from "../providers/provider-inbox";
 import { createOwnerCrews } from "../sessions/owner-crews";
 import { REFERENCE_LIMITS } from "../sessions/message-references";
 import { createMessageReferences } from "../sessions/owner-message";
+import { isProjectlessScope } from "../sessions/projectless-scope";
+import { readGithubWorkItems } from "../work-items/github";
+import { readMentionDetails } from "../work-items/mention-details";
 import { indexHostFiles } from "../workspaces/workspace";
 import type { ServerBindings } from "./bindings";
 import { sessionFullAccessCoversInbox } from "./management";
@@ -24,6 +27,7 @@ export function createConversationRuntime(
     | "epics"
     | "social"
     | "conversationDesktop"
+    | "workspace"
     | "featureMeta"
     | "assistant"
     | "crews"
@@ -94,6 +98,35 @@ export function createConversationRuntime(
         } finally {
           waiting = false;
         }
+      },
+      // The Host reads GitHub itself. The app reads the rest with its own sign-ins, which never
+      // leave it.
+      readWorkItems: async (mentions, { id: sessionId, cwd, projectId, harness }, stop) => {
+        const { store } = dependencies.engine;
+        const project = isProjectlessScope(projectId) ? null : await store.project(projectId);
+        return readMentionDetails(
+          mentions,
+          project,
+          {
+            github: (id, number, signal) =>
+              readGithubWorkItems(
+                (wanted) => store.project(wanted),
+                dependencies.workspace.gh,
+                "workItems.get",
+                { projectId: id, number },
+                signal,
+              ),
+            desktop: async (input, waiting) =>
+              dependencies.conversationDesktop.call(
+                "workItems.read",
+                input,
+                cwd,
+                { kind: "session", sessionId, projectId, provider: harness },
+                waiting,
+              ),
+          },
+          stop,
+        );
       },
       noteImage: (asset) => noteImageFile(dirname(dependencies.engine.store.attachmentDir), asset),
     }),

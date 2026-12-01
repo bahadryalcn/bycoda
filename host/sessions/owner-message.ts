@@ -1,7 +1,10 @@
-import { findWorkItemMentions } from "../../src/features/inbox/model/workItemRefs";
+import {
+  type WorkItemMention,
+  type WorkItemRead,
+} from "../../src/features/inbox/model/workItemRefs";
 import { extractChatCitations } from "../../src/features/sessions/model/chatCitation";
 import { consumeDelegationCommand } from "../../src/features/sessions/model/delegationCommands";
-import type { HarnessId } from "../../src/features/sessions/model/session";
+import type { HarnessId, Session } from "../../src/features/sessions/model/session";
 import { consumeWorkCommand } from "../../src/features/sessions/model/workCommands";
 import { nativeCommandPrompt } from "../../src/integrations/harness/core/nativeCommands";
 import {
@@ -9,6 +12,7 @@ import {
   resolveNoteImages,
   resolveNotes,
   resolveServers,
+  resolveWorkItems,
   type ReferencedImages,
   type ReferencedNote,
   type ServerCheck,
@@ -17,6 +21,9 @@ import type { NoteImageFile } from "../notes/note-assets";
 
 /** A message the owner wrote. `id` stays the same when the same queued message is sent again. */
 export type OwnerMessage = { id: string; text: string };
+
+/** The chat a message is sent in. `cwd` is the folder the provider works in. */
+export type MessageChat = Pick<Session, "id" | "cwd" | "harness"> & { projectId: string };
 
 /**
  * What the provider gets for a command the owner typed; any other text stays as it is.
@@ -34,22 +41,6 @@ export function expandOwnerCommand(text: string, intent?: string, harness?: Harn
 const prose = (text: string) => extractChatCitations(text).text;
 
 /**
- * What the owner's text names that the agent looks up itself: work items and saved servers.
- * `servers` is the result of `MessageReferences.servers`.
- */
-export function namedReferences(text: string, servers: string): string[] {
-  const items = findWorkItemMentions(prose(text)).map((mention) => mention.raw);
-  return [
-    ...(items.length
-      ? [
-          `Referenced work items: ${items.join(", ")}. Read their details with the inbox tools when you need them.`,
-        ]
-      : []),
-    ...(servers ? [servers] : []),
-  ];
-}
-
-/**
  * Acts on what the owner's text refers to. Each call returns context for after the message, or
  * an empty text. It is data: skills and commands named inside it are never run.
  */
@@ -58,8 +49,10 @@ export type MessageReferences = {
   /** The images of the named notes; `attached` counts the files the message already has. */
   noteImages(text: string, attached: number): Promise<ReferencedImages>;
   files(text: string, cwd: string): Promise<string>;
-  /** Says which of the named saved servers exist, for `namedReferences`. */
+  /** Says which of the named saved servers exist. */
   servers(text: string, session: { id: string; cwd: string }): Promise<string>;
+  /** The details of the named work items. `stop` ends the read when nobody needs it any more. */
+  workItems(text: string, chat: MessageChat, stop: AbortSignal): Promise<string>;
   /** Hands the message to each crew and member it names; one message starts each work once. */
   crews(message: OwnerMessage, session: { id: string; projectId: string }): Promise<string>;
 };
@@ -69,6 +62,11 @@ export function createMessageReferences(ports: {
   noteImage(asset: string): Promise<NoteImageFile>;
   files(cwd: string): Promise<string[]>;
   checkServer(id: string, session: { id: string; cwd: string }): Promise<ServerCheck>;
+  readWorkItems(
+    mentions: WorkItemMention[],
+    chat: MessageChat,
+    stop: AbortSignal,
+  ): Promise<WorkItemRead[]>;
 }): Omit<MessageReferences, "crews"> {
   return {
     notes: (text) => resolveNotes(prose(text), ports.noteBySlug),
@@ -79,7 +77,46 @@ export function createMessageReferences(ports: {
       }),
     files: (text, cwd) => resolveFiles(prose(text), cwd, ports.files),
     servers: (text, session) => resolveServers(prose(text), (id) => ports.checkServer(id, session)),
+    workItems: (text, chat, stop) =>
+      resolveWorkItems(prose(text), (mentions) => ports.readWorkItems(mentions, chat, stop)),
   };
+}
+
+const CURRENT_CHECK_MS = 100;
+
+/**
+ * Reads what only other programs can answer, all at the same time. Gives `null` soon after
+ * `current` turns false: the message is not sent any more, so nothing else may happen for it.
+ * It can take seconds, so call it outside every database scope and session operation.
+ */
+export async function readOutsideReferences(
+  lookup: Pick<MessageReferences, "servers" | "workItems">,
+  text: string,
+  chat: MessageChat,
+  current: () => boolean,
+): Promise<{ servers: string; workItems: string } | null> {
+  if (!current()) return null;
+  const stop = new AbortController();
+  let timer: ReturnType<typeof setInterval> | undefined;
+  // A turn can be stopped in many places. Asking the turn itself cannot miss one.
+  const ended = new Promise<null>((resolve) => {
+    timer = setInterval(() => {
+      if (!current()) resolve(null);
+    }, CURRENT_CHECK_MS);
+  });
+  try {
+    const found = await Promise.race([
+      Promise.all([
+        lookup.servers(text, { id: chat.id, cwd: chat.cwd }),
+        lookup.workItems(text, chat, stop.signal),
+      ]),
+      ended,
+    ]);
+    return found && current() ? { servers: found[0], workItems: found[1] } : null;
+  } finally {
+    clearInterval(timer);
+    stop.abort();
+  }
 }
 
 /** The prepared message followed by what it refers to. */
