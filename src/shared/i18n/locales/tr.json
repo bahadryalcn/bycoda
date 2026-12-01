@@ -11648,10 +11648,6 @@
   "Round {p0}": "Tur {p0}",
   "Result from {p0}": "{p0} sonucu",
   "Message from {p0}": "{p0} mesajı",
-  "1 subagent result waiting": "1 alt ajan sonucu bekliyor",
-  "{p0} subagent results waiting": "{p0} alt ajan sonucu bekliyor",
-  "1 subagent message waiting": "1 alt ajan mesajı bekliyor",
-  "{p0} subagent messages waiting": "{p0} alt ajan mesajı bekliyor",
   "Retry the same task.": "Aynı görevi yeniden deneyin.",
   "Result received by the main agent": "Sonuç ana ajan tarafından alındı",
   "Retrying…": "Yeniden deneniyor…",
@@ -15407,5 +15403,8 @@
   "A server starts the first time a session uses one of its tools.": "Bir sunucu, bir oturum araçlarından birini ilk kez kullandığında başlar.",
   "All servers start when a session opens.": "Bir oturum açıldığında tüm sunucular başlar.",
   "When on, these decisions are skipped if no local model is connected.": "Açıkken, bağlı yerel model yoksa bu kararlar atlanır.",
-  "Applies to contact interest scores, message sentiment and choosing who runs a board task.": "Kişi ilgi puanlarına, mesaj duygusuna ve pano görevini kimin çalıştıracağı seçimine uygulanır."
+  "Applies to contact interest scores, message sentiment and choosing who runs a board task.": "Kişi ilgi puanlarına, mesaj duygusuna ve pano görevini kimin çalıştıracağı seçimine uygulanır.",
+  "Subagent result delivery is not confirmed": "Alt ajan sonucunun teslimi doğrulanmadı",
+  "Subagent result could not be delivered": "Alt ajan sonucu teslim edilemedi",
+  "Subagent result": "Alt ajan sonucu"
 }

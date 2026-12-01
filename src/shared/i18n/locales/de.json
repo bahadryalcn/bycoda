@@ -11645,10 +11645,6 @@
   "Round {p0}": "Runde {p0}",
   "Result from {p0}": "Ergebnis von {p0}",
   "Message from {p0}": "Nachricht von {p0}",
-  "1 subagent result waiting": "1 Subagent-Ergebnis wartet",
-  "{p0} subagent results waiting": "{p0} Subagent-Ergebnisse warten",
-  "1 subagent message waiting": "1 Subagent-Nachricht wartet",
-  "{p0} subagent messages waiting": "{p0} Subagent-Nachrichten warten",
   "Retry the same task.": "Wiederhole dieselbe Aufgabe.",
   "Result received by the main agent": "Ergebnis vom Hauptagenten empfangen",
   "Retrying…": "Wird wiederholt…",
@@ -15407,5 +15403,8 @@
   "A server starts the first time a session uses one of its tools.": "Ein Server startet, wenn eine Sitzung zum ersten Mal eines seiner Tools nutzt.",
   "All servers start when a session opens.": "Alle Server starten, wenn eine Sitzung geöffnet wird.",
   "When on, these decisions are skipped if no local model is connected.": "Wenn aktiviert, werden diese Entscheidungen übersprungen, falls kein lokales Modell verbunden ist.",
-  "Applies to contact interest scores, message sentiment and choosing who runs a board task.": "Gilt für Interessenwerte von Kontakten, die Stimmung von Nachrichten und die Wahl, wer eine Board-Aufgabe ausführt."
+  "Applies to contact interest scores, message sentiment and choosing who runs a board task.": "Gilt für Interessenwerte von Kontakten, die Stimmung von Nachrichten und die Wahl, wer eine Board-Aufgabe ausführt.",
+  "Subagent result delivery is not confirmed": "Zustellung des Subagent-Ergebnisses nicht bestätigt",
+  "Subagent result could not be delivered": "Subagent-Ergebnis konnte nicht zugestellt werden",
+  "Subagent result": "Subagent-Ergebnis"
 }
