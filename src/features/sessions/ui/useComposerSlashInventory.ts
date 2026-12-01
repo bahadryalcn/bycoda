@@ -11,7 +11,7 @@ import {
   templateSkill,
   type PromptTemplate,
 } from "../model/promptTemplates";
-import { BTW_COMMAND, supportsBtwHarness } from "../model/btw";
+import { BTW_COMMAND } from "../model/btw";
 import { COMPACT_COMMAND } from "../model/compact";
 import { DRAFT_COMMAND } from "../model/draftCommand";
 import { SUBAGENTS_COMMAND, TASK_COMMAND } from "../model/delegationCommands";
@@ -50,6 +50,8 @@ export function useComposerSlashInventory(input: {
   pickerOpen: boolean;
   remote: boolean;
   remotePlan: boolean;
+  /** This chat can take side questions right now, so the menu offers `/btw`. */
+  sideQuestions?: boolean;
   hideOrchestrator: boolean;
   canStartNewSession: boolean;
   canSaveDraft: boolean;
@@ -65,6 +67,7 @@ export function useComposerSlashInventory(input: {
     pickerOpen,
     remote,
     remotePlan,
+    sideQuestions = false,
     hideOrchestrator,
     canStartNewSession,
     canSaveDraft,
@@ -128,8 +131,10 @@ export function useComposerSlashInventory(input: {
             ...HOST_WORK_COMMANDS,
             ...crewCommands,
             COMPACT_COMMAND,
+            ...(sideQuestions ? [BTW_COMMAND] : []),
             ...skills.filter(
               (skill) =>
+                !(sideQuestions && skill.name === BTW_COMMAND.name) &&
                 skill.name !== NEW_SESSION_COMMAND.name &&
                 skill.name !== CLEAR_SESSION_COMMAND.name &&
                 (skill.kind === "native" ||
@@ -147,7 +152,7 @@ export function useComposerSlashInventory(input: {
             ...crewCommands,
             ...(canSaveDraft ? [DRAFT_COMMAND] : []),
             COMPACT_COMMAND,
-            ...(supportsBtwHarness(harness) ? [BTW_COMMAND] : []),
+            ...(sideQuestions ? [BTW_COMMAND] : []),
             // Reading and replaying stored conversations is written against
             // Claude Code's own on-disk format, so the command only exists
             // where it works.

@@ -26,7 +26,9 @@ import {
   btwOpenTargetTurnId,
   btwThreadBlocks,
   btwSurfaceHarness,
+  latestFinishedTurn,
   sessionBtwThreads,
+  supportsBtwHarness,
 } from "../model/btw";
 import { groupTurns } from "../model/transcriptActivity";
 import {
@@ -46,6 +48,13 @@ type Options = {
   /** False when this session cannot take side questions right now. */
   available: boolean;
   blocks: Block[];
+  /**
+   * The chat's side questions from its Host, instead of the ones saved in `blocks`. The chat's
+   * current provider answers them. Their turn (`turnId`) may not be loaded here.
+   */
+  threads?: readonly (BtwThread & { turnId?: string })[];
+  /** The sheet is opening, so the threads should be brought up to date. */
+  onOpen?: () => void;
   /** The session's current harness; each tab resolves its own from its turn. */
   harness: HarnessId;
   managed?: boolean;
@@ -104,6 +113,8 @@ export function useBtwConversation({
   parentSessionId,
   available,
   blocks,
+  threads,
+  onOpen,
   harness,
   managed = false,
   model = "",
@@ -155,7 +166,24 @@ export function useBtwConversation({
   });
 
   const turns = groupTurns(blocks, managed);
-  const entries = sessionBtwThreads(blocks, managed);
+  const entries = threads
+    ? threads.map((thread) => ({
+        thread,
+        turn: turns.find((turn) => turn.some((block) => block.id === thread.turnId)) ?? NO_BLOCKS,
+      }))
+    : sessionBtwThreads(blocks, managed);
+  const targetTurnId = () =>
+    threads
+      ? supportsBtwHarness(harness)
+        ? latestFinishedTurn(turns)?.[0]?.id
+        : undefined
+      : btwOpenTargetTurnId(turns, blocks, harness, managed);
+  const harnessFor = (tab: BtwTab) =>
+    threads
+      ? supportsBtwHarness(harness)
+        ? harness
+        : undefined
+      : tabHarnessFor(blocks, tab, harness);
   // Drafts and the optimistic message are placeholders until the persisted thread shows up.
   const persistedThreadIds = new Set(entries.map(({ thread }) => thread.id));
   const pendingDrafts = drafts.filter((draft) => !persistedThreadIds.has(draft.id));
@@ -193,10 +221,13 @@ export function useBtwConversation({
   const active = tabs.find((tab) => tab.id === activeId) ?? tabs[tabs.length - 1];
   const activeTabId = active?.id ?? null;
   const persisted = active?.thread;
-  const tabHarness = active ? tabHarnessFor(blocks, active, harness) : undefined;
+  const tabHarness = active ? harnessFor(active) : undefined;
   const composerHarness = tabHarness ?? harness;
   const baseModelFor = (tab: BtwTab) =>
-    tab.turn.find((block) => block.role === "user")?.turnModel?.id ?? model;
+    (threads ? undefined : tab.turn.find((block) => block.role === "user")?.turnModel?.id) ?? model;
+  // After a handoff, a Host thread's saved model belongs to the earlier provider.
+  const chosen =
+    threads && persisted?.harness && persisted.harness !== harness ? undefined : persisted;
 
   const optimisticForTab =
     pendingOptimistic?.threadId === activeTabId ? pendingOptimistic.message : undefined;
@@ -207,12 +238,12 @@ export function useBtwConversation({
       ? [...persistedMessages, optimisticForTab]
       : persistedMessages;
   const running = persisted?.status === "running" || !!optimisticForTab;
-  const selectedModel = draftModel ?? persisted?.model ?? (active ? baseModelFor(active) : model);
+  const selectedModel = draftModel ?? chosen?.model ?? (active ? baseModelFor(active) : model);
   const selectedModelSettings = useMemo(() => {
     if (draftModelSettings) return draftModelSettings;
-    if (persisted?.modelSettings) return persisted.modelSettings;
+    if (chosen?.modelSettings) return chosen.modelSettings;
     return preferredModelSettings(resolveModel(composerHarness, selectedModel), modelSettings);
-  }, [composerHarness, draftModelSettings, modelSettings, persisted?.modelSettings, selectedModel]);
+  }, [composerHarness, draftModelSettings, modelSettings, chosen?.modelSettings, selectedModel]);
 
   const finishClose = () => {
     parentChanged();
@@ -285,7 +316,7 @@ export function useBtwConversation({
   // A new tab reads from the latest finished turn at the moment it opens.
   const startDraft = (): BtwTab | null => {
     if (!parentChanged.canMutate()) return null;
-    const turnId = btwOpenTargetTurnId(turns, blocks, harness, managed);
+    const turnId = targetTurnId();
     const turn = turnId ? turns.find((entry) => entry[0]?.id === turnId) : undefined;
     if (!turnId || !turn) return null;
     const id = crypto.randomUUID();
@@ -319,8 +350,9 @@ export function useBtwConversation({
       const operation = () => {
         if (!parentChanged.canMutate()) return false;
         if (!available) return false;
+        onOpen?.();
         const question = text.trim();
-        if (!question && !btwOpenTargetTurnId(turns, blocks, harness, managed)) {
+        if (!question && !targetTurnId()) {
           const existing = tabs.find((tab) => tab.id === activeTabId) ?? tabs[tabs.length - 1];
           if (!existing) return false;
           setActiveId(existing.id);
@@ -341,7 +373,7 @@ export function useBtwConversation({
           return true;
         }
         const tabModel = baseModelFor(tab);
-        const tabHarness = tabHarnessFor(blocks, tab, harness);
+        const tabHarness = harnessFor(tab);
         if (question && tabHarness) {
           const accepted = send(
             tab,
@@ -397,7 +429,7 @@ export function useBtwConversation({
     seed,
     model: selectedModel,
     modelSettings: selectedModelSettings,
-    canStartDraft: !inputClosed && btwOpenTargetTurnId(turns, blocks, harness, managed) != null,
+    canStartDraft: !inputClosed && targetTurnId() != null,
     finishClose,
     selectTab,
     openWith,

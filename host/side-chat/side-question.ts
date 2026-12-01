@@ -1,51 +1,17 @@
 import type { z } from "zod";
 import type { SideQuestionParamsSchema } from "../../src/shared/model/host-contracts/side-chat";
-import { buildBtwPrompt, supportsBtwHarness } from "../../src/features/sessions/model/btw";
-import { nativeModelId } from "../../src/features/sessions/model/models";
-import { sessionWorkCwd, type Session } from "../../src/features/sessions/model/session";
+import { buildBtwPrompt } from "../../src/features/sessions/model/btw";
+import type { Session } from "../../src/features/sessions/model/session";
 import { registerBuiltinHarnesses } from "../../src/integrations/harness/core/register";
 import { runHarnessTextPrompt } from "../../src/integrations/harness/core/registry";
+import { sideQuestionRunInput } from "./run-input";
+import { acquireHostSlot, releaseHostSlot } from "./run-slots";
 
 type Params = z.output<typeof SideQuestionParamsSchema>;
 
 export const SIDE_QUESTION_TIMEOUT_MS = 120_000;
-/** Provider runs one Host starts for side questions at once. */
-export const SIDE_QUESTION_HOST_CONCURRENCY = 2;
 export const SIDE_QUESTION_BUSY_MESSAGE = "A side question is already running for this session.";
-const SIDE_QUESTION_HOST_QUEUE_LIMIT = 2;
-
-let hostRunning = 0;
-const hostQueue: Array<() => void> = [];
 const sessionsInFlight = new Set<string>();
-
-function releaseHostSlot(): void {
-  const next = hostQueue.shift();
-  if (next) next();
-  else hostRunning -= 1;
-}
-
-function acquireHostSlot(signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) return Promise.reject(new Error("The side question was cancelled."));
-  if (hostRunning < SIDE_QUESTION_HOST_CONCURRENCY) {
-    hostRunning += 1;
-    return Promise.resolve();
-  }
-  if (hostQueue.length >= SIDE_QUESTION_HOST_QUEUE_LIMIT)
-    return Promise.reject(new Error("The Host side question queue is full. Try again shortly."));
-  return new Promise<void>((resolve, reject) => {
-    const granted = () => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    };
-    const onAbort = () => {
-      const index = hostQueue.indexOf(granted);
-      if (index !== -1) hostQueue.splice(index, 1);
-      reject(new Error("The side question was cancelled."));
-    };
-    hostQueue.push(granted);
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-}
 
 /**
  * Answers one by-the-way question from a snapshot of the session, exactly like the desktop side thread:
@@ -88,12 +54,7 @@ async function answerSideQuestion(
 ): Promise<{ answer: string }> {
   registerBuiltinHarnesses();
   const { session } = await ports.session(params.sessionId);
-  const harness = session.harness;
-  if (!supportsBtwHarness(harness))
-    throw new Error("Side questions are not available for this agent.");
-  const cwd = sessionWorkCwd(session);
-  if (!cwd || cwd === "~" || session.worktreeRemoved)
-    throw new Error("A project working directory is required for this question.");
+  const input = await sideQuestionRunInput(session);
   const lastBlock = session.blocks[session.blocks.length - 1];
   if (!lastBlock) throw new Error("The session has no messages yet.");
   const now = Date.now();
@@ -108,7 +69,7 @@ async function answerSideQuestion(
   ];
   const prompt = buildBtwPrompt({
     blocks: session.blocks,
-    cwd,
+    cwd: input.cwd,
     thread: {
       id: "side",
       sourceEndBlockId: lastBlock.id,
@@ -120,13 +81,7 @@ async function answerSideQuestion(
   });
   await ports.authorize();
   const answer = await (ports.run ?? runHarnessTextPrompt)({
-    harness,
-    cwd,
-    model: nativeModelId(session.model).trim() || undefined,
-    modelSettings: session.modelSettings,
-    providerAccountId: session.providerAccountId,
-    intent: "plan",
-    ephemeral: true,
+    ...input,
     prompt,
     timeoutMs: SIDE_QUESTION_TIMEOUT_MS,
     signal,

@@ -13,13 +13,14 @@ import { resolveModel } from "./models";
 
 /**
  * Harnesses with an isolated text runner suitable for read-only side
- * conversations. fx, Hermes, and Antigravity do not expose one yet.
+ * conversations. fx, Hermes, and Antigravity do not expose one yet. Grok's
+ * `dontAsk` mode still runs every tool the owner's own rules allow, so its
+ * text run cannot be kept read-only.
  */
 export const BTW_HARNESSES: readonly HarnessId[] = [
   "claude",
   "codex",
   "cursor",
-  "grok",
   "opencode",
   "pi",
   "omp",
@@ -152,6 +153,14 @@ export function btwOpenTargetTurnId(
     }
     return turn[0]?.id;
   }
+  return undefined;
+}
+
+/** The turn a new Host side question is about. Its provider does not matter: the chat's answers. */
+export function latestFinishedTurn(turns: Block[][]): Block[] | undefined {
+  for (let index = turns.length - 1; index >= 0; index -= 1)
+    if (turns[index].find((block) => block.role === "user")?.durationMs != null)
+      return turns[index];
   return undefined;
 }
 

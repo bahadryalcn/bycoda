@@ -11,10 +11,14 @@ export const BTW_ERROR_CODES = [
   "accountUnavailable",
   /** The completed turn this question is anchored to was removed. */
   "turnUnavailable",
-  /** The app reloaded while the request was running. */
+  /** The Host stopped or restarted while the request was running. */
   "interrupted",
   /** The provider finished without any answer text. */
   "emptyAnswer",
+  /** This provider has no text run that is sure to change nothing. */
+  "providerUnsupported",
+  /** The answer took longer than the Host allows. */
+  "timedOut",
 ] as const;
 
 export type BtwErrorCode = (typeof BTW_ERROR_CODES)[number];
@@ -72,9 +76,13 @@ export function presentBtwThreadErrorWith(
     case "turnUnavailable":
       return t("The completed turn is no longer available.");
     case "interrupted":
-      return t("This by-the-way request was interrupted before reload.");
+      return t("The Host stopped before it could finish this answer. Try again.");
     case "emptyAnswer":
       return t("{p0} returned an empty side answer.", { p0: providerTitle });
+    case "providerUnsupported":
+      return t("{p0} cannot answer side questions with read-only access.", { p0: providerTitle });
+    case "timedOut":
+      return t("This answer took too long and was stopped. Try again.");
     case undefined:
       break;
   }

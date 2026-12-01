@@ -99,6 +99,7 @@ export async function createHostServer(
       sessionSearch: () => desktopRecordsRuntime.sessionSearch,
       sessionFeed: () => desktopRecordsRuntime.sessionFeed,
       orchestrationRuns: () => desktopRecordsRuntime.orchestrationRuns,
+      sideThreads: () => desktopRecordsRuntime.sideThreads,
       sessionImport: () => desktopRecordsRuntime.sessionImport,
       harnessCommands: () => desktopRecordsRuntime.harnessCommands,
       automations: () => tasksRuntime.current.automations,

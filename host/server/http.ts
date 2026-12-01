@@ -189,6 +189,7 @@ export function createHttpRuntime(
     | "sessionSearch"
     | "sessionFeed"
     | "orchestrationRuns"
+    | "sideThreads"
     | "sessionImport"
     | "harnessCommands"
     | "sessionReminders"

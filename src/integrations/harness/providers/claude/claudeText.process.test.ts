@@ -460,3 +460,17 @@ it("parses brace-heavy utility tool deltas once without changing original utilit
   emit({ type: "result", subtype: "success", is_error: false });
   await expect(pending).resolves.toBe("done");
 });
+
+it("removes every tool that can change something from a read-only run, in its own process", async () => {
+  const input = { cwd: "/repo", prompt: "Why?", model: "sonnet", intent: "plan" as const };
+  await runClaudeTextPrompt(input);
+  await runClaudeTextPrompt({ ...input, modelSettings: { nativeTools: "read-only" } });
+
+  // The warm process of the first prompt still has those tools, so it must not be reused.
+  expect(mocks.spawn).toHaveBeenCalledTimes(2);
+  const [ordinary, readOnly] = mocks.spawn.mock.calls.map((call) => call[2] as string[]);
+  expect(ordinary).not.toContain("--disallowedTools");
+  expect(readOnly).toContain("--disallowedTools");
+  for (const tool of ["Bash", "PowerShell", "Edit", "Write", "Workflow"])
+    expect(readOnly).toContain(tool);
+});

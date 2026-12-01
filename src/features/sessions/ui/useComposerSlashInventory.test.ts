@@ -93,3 +93,36 @@ it.each([true, false])("offers the saved crews as /crew:name (remote: %s)", asyn
   expect(loadSource).toHaveBeenCalledWith("/repo");
   await act(async () => root.unmount());
 });
+
+it.each([true, false])(
+  "offers /btw once, only while the chat takes side questions (%s)",
+  async (sideQuestions) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    catalog.skills = [skill("btw")];
+    let names: string[] = [];
+    function Probe() {
+      const inventory = useComposerSlashInventory({
+        harness: "codex",
+        executionCwd: "/repo",
+        pickerOpen: true,
+        remote: true,
+        remotePlan: true,
+        sideQuestions,
+        hideOrchestrator: true,
+        canStartNewSession: false,
+        canSaveDraft: false,
+        canResumeProviderSession: false,
+        slashTrigger: undefined,
+        slashQuery: "",
+      });
+      names = inventory.rankedSkills.map((entry) => `${entry.kind}:${entry.name}`);
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    await act(async () => root.render(createElement(Probe)));
+    expect(names.filter((name) => name.endsWith(":btw"))).toEqual([
+      sideQuestions ? "builtin:btw" : "file:btw",
+    ]);
+    await act(async () => root.unmount());
+  },
+);

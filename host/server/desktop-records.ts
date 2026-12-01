@@ -9,6 +9,7 @@ import { ReminderDelivery } from "../reminders/reminder-delivery";
 import { SessionReminders } from "../reminders/session-reminders";
 import { SessionImport } from "../session-import/session-import";
 import { SessionSearch } from "../search/session-search";
+import { SideThreads } from "../side-chat/side-threads";
 import { DesktopImport } from "../storage/desktop-import/service";
 import type { ServerBindings } from "./bindings";
 import { SessionFeed } from "./session-feed";
@@ -50,6 +51,7 @@ export function createDesktopRecordsRuntime(
       await dependencies.pushNotifications.remind(rows);
     }),
     orchestrationRuns: new OrchestrationRuns(store),
+    sideThreads: new SideThreads(store),
     sessionImport: new SessionImport(store, (ids) => engine.bindImported(ids)),
     sessionSearch,
     sessionFeed: new SessionFeed(store),

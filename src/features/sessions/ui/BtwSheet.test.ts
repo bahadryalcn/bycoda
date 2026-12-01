@@ -408,6 +408,36 @@ describe("BTW conversation", () => {
     await key("ArrowLeft", 1);
   });
 
+  it("shows the Host's threads instead of the ones in the blocks, also without their turn", async () => {
+    const onOpen = vi.fn();
+    const onSubmit = vi.fn(() => true);
+    const hostThread = { ...thread("h1", "Host question", 1), turnId: "not-loaded" };
+    await render({
+      blocks: session([thread("t1", "Old question", 1)]),
+      threads: [hostThread],
+      onOpen,
+      onSubmit,
+    });
+    await act(async () => void btw.openWith(""));
+    expect(onOpen).toHaveBeenCalledOnce();
+    expect(tabs().map((tab) => tab.textContent)).toEqual(["Host question", "New question"]);
+
+    await act(async () => tabs()[0].click());
+    expect(container.textContent).toContain("Host question answered");
+    await act(async () => void btw.submit("And then?"));
+    expect(onSubmit.mock.calls[0]?.slice(0, 2)).toEqual([[], "h1"]);
+  });
+
+  it("takes no new question when the chat's provider has no read-only run", async () => {
+    await render({ harness: "grok", threads: [thread("h1", "Host question", 1)] });
+    await act(async () => void btw.openWith(""));
+    expect(btw.canStartDraft).toBe(false);
+    await act(async () => tabs()[0].click());
+    expect(container.textContent).toContain("Host question answered");
+    expect(btw.canAskCurrentTarget).toBe(false);
+    expect(btw.submit("And then?")).toBe(false);
+  });
+
   it("deletes a thread from its tab and closes when no tabs remain", async () => {
     const onDelete = vi.fn();
     await render({
