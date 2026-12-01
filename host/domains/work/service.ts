@@ -6,7 +6,8 @@ import type {
   WorkComposeResult,
   WorkDraft,
 } from "../../../src/shared/model/host-contracts/work-draft";
-import { assertDomainAuthority, type HostDomainContext } from "../context";
+import { WorkRequestUsedError } from "../../tasks/work-request";
+import { assertDomainAuthority, HostDomainOutcomeError, type HostDomainContext } from "../context";
 
 export interface HostWorkServicePorts {
   withAuthorization<T>(authorized: () => Promise<boolean>, work: () => Promise<T>): Promise<T>;
@@ -29,16 +30,23 @@ export function createHostWorkService(ports: HostWorkServicePorts) {
         authorized: () => context.authorized(),
         principalId: context.principalId,
       };
-      const result = await ports.withAuthorization(
-        async () => {
-          await assertDomainAuthority(accepted);
-          return true;
-        },
-        async () => {
-          await assertDomainAuthority(accepted);
-          return ports.compose(draft);
-        },
-      );
+      const result = await ports
+        .withAuthorization(
+          async () => {
+            await assertDomainAuthority(accepted);
+            return true;
+          },
+          async () => {
+            await assertDomainAuthority(accepted);
+            return ports.compose(draft);
+          },
+        )
+        .catch((error: unknown) => {
+          // Nothing was created. A plain error would reach the client as an unknown outcome.
+          if (error instanceof WorkRequestUsedError)
+            throw new HostDomainOutcomeError(error.message, "not-sent", { cause: error });
+          throw error;
+        });
       await assertDomainAuthority(accepted);
       return result;
     },

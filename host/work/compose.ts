@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { HostStore } from "../store";
 import type { HostTasks } from "../tasks/tasks";
-import { createWork } from "../tasks/work-request";
+import { createWork, WorkRequestUsedError } from "../tasks/work-request";
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import type {
   WorkComposeResult,
@@ -213,13 +213,28 @@ export const workKind = (draft: Pick<WorkDraft, "shape" | "when">): WorkComposeR
  * service or the automations service. One receipt per `requestId`: the same draft again returns
  * the first result, a different draft under that id is refused. The record id derives from the
  * request, so a restart between the receipt and the creation retries into the same create-only id.
+ * With `sameMessage`, the request id stands for one chat message. The task it made is the result
+ * even when the chat's model settings have changed since. Different words are still refused.
  */
 export async function composeWork(
   ports: WorkComposePorts,
   draft: WorkDraft,
+  options: { sameMessage?: boolean } = {},
 ): Promise<WorkComposeResult> {
   const key = digest(draft.requestId).slice(0, 40);
   const id = workRecordId(draft.requestId);
+  if (options.sameMessage && workKind(draft) === "task") {
+    const made = await ports.tasks.get(id);
+    if (
+      made &&
+      made.projectId === draft.projectIds[0] &&
+      made.request === draft.request &&
+      made.origin?.kind === "session" &&
+      draft.origin.kind === "session" &&
+      made.origin.sessionId === draft.origin.sessionId
+    )
+      return { kind: "task", id };
+  }
   const plan = route(ports, draft, id);
   const result: WorkComposeResult = {
     kind: plan.kind,
@@ -240,7 +255,7 @@ export async function composeWork(
       !saved ||
       (JSON.parse(String(saved.value)) as { fingerprint?: string }).fingerprint !== fingerprint
     )
-      throw new Error("This request ID was already used for different work.");
+      throw new WorkRequestUsedError("different");
   });
   const exists = () =>
     plan.kind === "task"

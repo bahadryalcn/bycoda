@@ -798,11 +798,13 @@ export class SessionQueues {
    * What happened to the claimed steer. Delivered removes the row. Otherwise the whole batch of
    * its run ends: an owner's rows stay queued in place, unmarked, and run next; a run-only row
    * that certainly was not written is removed for good. A doubt holds the row and pauses the queue.
+   * `own_turn`: the row cannot join any turn and was not written. Only its own mark is removed,
+   * so the rest of the batch still steers and this row goes out after the turn.
    */
   async settleParked(
     id: string,
     token: string,
-    outcome: "delivered" | "not_delivered" | "unknown",
+    outcome: "delivered" | "not_delivered" | "unknown" | "own_turn",
   ): Promise<void> {
     return this.db.scope(async () => {
       await this.ready;
@@ -815,14 +817,16 @@ export class SessionQueues {
             : undefined;
       const runId = rowId === undefined ? undefined : queue.steerWhenReady?.[rowId];
       const runOnly = rowId !== undefined && runOnlyRows(queue).includes(rowId);
-      await this.settleSteer(id, token, outcome);
+      await this.settleSteer(id, token, outcome === "own_turn" ? "not_delivered" : outcome);
       if (outcome === "delivered") return;
       if (runOnly) {
         // Certainly not written: gone for good. In doubt: held, and never a run-only row again.
-        if (outcome === "not_delivered") await this.removeRows(id, [rowId!]);
-        else await this.clearRunOnly(id, rowId!);
+        if (outcome === "unknown") await this.clearRunOnly(id, rowId!);
+        else await this.removeRows(id, [rowId!]);
       }
-      if (runId !== undefined) await this.clearRun(id, runId);
+      if (outcome === "own_turn") {
+        if (rowId !== undefined) await this.unmarkSteer(id, rowId);
+      } else if (runId !== undefined) await this.clearRun(id, runId);
     });
   }
   /**
@@ -889,6 +893,15 @@ export class SessionQueues {
       messages,
       status: messages.length ? queue.status : undefined,
       editingId: rowIds.includes(queue.editingId ?? "") ? undefined : queue.editingId,
+    });
+  }
+  private async unmarkSteer(id: string, rowId: string): Promise<void> {
+    const queue = await this.get(id);
+    if (queue.steerWhenReady?.[rowId] === undefined) return;
+    const marks = Object.entries(queue.steerWhenReady).filter(([entry]) => entry !== rowId);
+    await this.save(id, {
+      ...queue,
+      steerWhenReady: marks.length ? Object.fromEntries(marks) : undefined,
     });
   }
   /** A held row stays for the owner to decide; it may run from the queue, but as an agent's text. */

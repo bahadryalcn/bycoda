@@ -100,9 +100,15 @@ and `/automation` opens a proposal for you to review. These two start no turn,
 so you can use them while the agent works, and an attached note or inbox item
 stays in the composer. If a task can't be created, your text returns to the
 composer. If you have typed something new, the notice keeps your request and
-offers **Try again**. A `/task` in a queued message or sent from mobile creates a
-to-do task without starting a turn. Send `/automation` from the desktop composer; a
-queued message with it pauses the queue and shows the reason.
+offers **Try again**. If the connection drops before the result arrives, send the
+same text again within 24 hours. If the first try had created the task, bycoda
+says so and offers **Open** and **Create new task**. If that task was deleted, or
+bycoda can no longer check, it creates nothing until you choose **Create new task**.
+
+A `/task` in a queued message or sent from mobile creates a to-do task without
+starting a turn. If you press **Stop** after the task was created, the task stays.
+Send `/automation` from the desktop composer; a queued message with it pauses the
+queue and shows the reason.
 
 If bycoda's command has the same name as a provider's own command, bycoda's
 command runs. To run the provider's, put its id first, for example

@@ -16,7 +16,10 @@ import { isProjectlessScope } from "./projectless-scope";
  * Creates Work. The Host sets it only after its tasks have started: `/task` runs while the engine
  * holds the writer, which that start also needs, so waiting for it there would never end.
  */
-export type ComposeWork = (draft: WorkDraft) => Promise<WorkComposeResult>;
+export type ComposeWork = (
+  draft: WorkDraft,
+  options?: { sameMessage?: boolean },
+) => Promise<WorkComposeResult>;
 
 const TITLE_LENGTH = 80;
 
@@ -129,7 +132,7 @@ export async function runOwnerTask(
       "Task startup is in progress. Try /task again in a moment.",
     );
   const draft = ownerTaskDraft(input.session, input.projectId, input.messageId, input.request);
-  await compose(draft);
+  await compose(draft, { sameMessage: true });
   return {
     id: input.blockId,
     role: "system",

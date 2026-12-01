@@ -206,6 +206,14 @@ export const WorkComposeResultSchema = z.strictObject({
 });
 export type WorkComposeResult = z.infer<typeof WorkComposeResultSchema>;
 export const WORK_COMPOSE_CAPABILITY = "work.compose.v1";
+/**
+ * Why a `work.compose` request id that was used before makes nothing. A client matches this text,
+ * as these refusals have no code of their own.
+ */
+export const WORK_REQUEST_USED = {
+  gone: "Task ID was reused or its task no longer exists.",
+  different: "This request ID was already used for different work.",
+} as const;
 
 /** The record id the Host gives a request, whatever its kind; a client reconciles an uncertain
  * save by looking it up. Same digest as the Host's synchronous `workRecordId` in
