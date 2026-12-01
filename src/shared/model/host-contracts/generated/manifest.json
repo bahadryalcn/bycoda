@@ -6871,7 +6871,14 @@
                         "task.finished",
                         "task.blocked",
                         "session.waiting",
-                        "automation.failed"
+                        "automation.failed",
+                        "task.created",
+                        "task.review",
+                        "social.message_received",
+                        "social.comment_received",
+                        "github.pull_request_opened",
+                        "github.draft_opened",
+                        "github.issue_opened"
                       ],
                       "type": "string"
                     },
@@ -8521,7 +8528,14 @@
                               "task.finished",
                               "task.blocked",
                               "session.waiting",
-                              "automation.failed"
+                              "automation.failed",
+                              "task.created",
+                              "task.review",
+                              "social.message_received",
+                              "social.comment_received",
+                              "github.pull_request_opened",
+                              "github.draft_opened",
+                              "github.issue_opened"
                             ],
                             "type": "string"
                           },
@@ -8941,7 +8955,14 @@
                           "task.finished",
                           "task.blocked",
                           "session.waiting",
-                          "automation.failed"
+                          "automation.failed",
+                          "task.created",
+                          "task.review",
+                          "social.message_received",
+                          "social.comment_received",
+                          "github.pull_request_opened",
+                          "github.draft_opened",
+                          "github.issue_opened"
                         ],
                         "type": "string"
                       },
@@ -9377,7 +9398,14 @@
                       "task.finished",
                       "task.blocked",
                       "session.waiting",
-                      "automation.failed"
+                      "automation.failed",
+                      "task.created",
+                      "task.review",
+                      "social.message_received",
+                      "social.comment_received",
+                      "github.pull_request_opened",
+                      "github.draft_opened",
+                      "github.issue_opened"
                     ],
                     "type": "string"
                   },
@@ -74437,7 +74465,14 @@
                                   "task.finished",
                                   "task.blocked",
                                   "session.waiting",
-                                  "automation.failed"
+                                  "automation.failed",
+                                  "task.created",
+                                  "task.review",
+                                  "social.message_received",
+                                  "social.comment_received",
+                                  "github.pull_request_opened",
+                                  "github.draft_opened",
+                                  "github.issue_opened"
                                 ],
                                 "type": "string"
                               },
@@ -89073,7 +89108,14 @@
                                     "task.finished",
                                     "task.blocked",
                                     "session.waiting",
-                                    "automation.failed"
+                                    "automation.failed",
+                                    "task.created",
+                                    "task.review",
+                                    "social.message_received",
+                                    "social.comment_received",
+                                    "github.pull_request_opened",
+                                    "github.draft_opened",
+                                    "github.issue_opened"
                                   ],
                                   "type": "string"
                                 },
@@ -89532,7 +89574,14 @@
                                 "task.finished",
                                 "task.blocked",
                                 "session.waiting",
-                                "automation.failed"
+                                "automation.failed",
+                                "task.created",
+                                "task.review",
+                                "social.message_received",
+                                "social.comment_received",
+                                "github.pull_request_opened",
+                                "github.draft_opened",
+                                "github.issue_opened"
                               ],
                               "type": "string"
                             },
@@ -90889,7 +90938,14 @@
                                         "task.finished",
                                         "task.blocked",
                                         "session.waiting",
-                                        "automation.failed"
+                                        "automation.failed",
+                                        "task.created",
+                                        "task.review",
+                                        "social.message_received",
+                                        "social.comment_received",
+                                        "github.pull_request_opened",
+                                        "github.draft_opened",
+                                        "github.issue_opened"
                                       ],
                                       "type": "string"
                                     },
@@ -102427,5 +102483,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "3e576a953697e4563c6e8940454a856698e1c6514f41cff73d2d3520ca8331fc"
+  "schemaHash": "1a207cecd602df2a32aa8cb6c98484b660971e654980393749fd3c42adf91bc5"
 }

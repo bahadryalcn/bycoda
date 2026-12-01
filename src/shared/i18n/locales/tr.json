@@ -15639,5 +15639,6 @@
   "Model and effort": "Model ve akıl yürütme düzeyi",
   "Use the inherited value": "Devralınan değeri kullanın",
   "Default effort": "Varsayılan akıl yürütme düzeyi",
-  "The saved account no longer exists, so {p0} is used. Choose an account.": "Kayıtlı hesap artık yok, bu nedenle {p0} kullanılıyor. Lütfen bir hesap seçin."
+  "The saved account no longer exists, so {p0} is used. Choose an account.": "Kayıtlı hesap artık yok, bu nedenle {p0} kullanılıyor. Lütfen bir hesap seçin.",
+  "Git doesn't trust this folder because another user owns it, so changes in this chat can't be recorded.": "Bu klasörün sahibi başka bir kullanıcı olduğu için Git bu klasöre güvenmiyor. Bu nedenle bu sohbetteki değişiklikler kaydedilemiyor."
 }
