@@ -693,6 +693,11 @@ export type CommandReceipt = {
   authorityGeneration?: number;
   /** The exact run accepted for this command, retained across receipt replay. */
   runId?: string;
+  /**
+   * The Host did everything this command asked, without a turn (`/task`). A missing `runId` alone
+   * never means this.
+   */
+  turn?: "none";
 };
 
 /** Credentials never leave the desktop's native connection store. */

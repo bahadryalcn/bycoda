@@ -1,8 +1,7 @@
 import type { TurnOutcome } from "../../sessions";
 import { errorText } from "../../../shared/lib/errors";
-import type { CommandReceipt } from "../../../shared/model/host-contracts/session-commands";
 import { remoteRequest } from "./connections";
-import type { HostSession } from "./protocol";
+import type { CommandReceipt, HostSession } from "./protocol";
 import { turnOutcome } from "./turnOutcome";
 
 export type TurnToWatch = {
@@ -87,6 +86,8 @@ async function readOutcome(turn: TurnToWatch): Promise<TurnOutcome | undefined> 
   const receipt = await read<CommandReceipt | null>("commands.status", {
     commandId: turn.commandId,
   });
+  if (receipt?.turn === "none") return "completed";
+  // Without the mark, a missing run id says nothing about the turn.
   if (!receipt?.runId) return undefined;
   const host = await read<HostSession>("sessions.get", { sessionId: receipt.sessionId });
   return turnOutcome(host, { runId: receipt.runId, blockId: keyOf(turn) });

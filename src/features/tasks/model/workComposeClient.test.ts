@@ -73,6 +73,41 @@ it("resends an unchanged draft after a lost reply: the Host returns the first re
   expect(calls("epics.list")).toHaveLength(0);
 });
 
+it("gives the target before it sends, and sends nothing when that fails", async () => {
+  vi.mocked(remoteRequest).mockResolvedValue({ kind: "goal", id: "work-1" });
+  const draft = planDraft();
+  const full = vi.fn(() => {
+    throw new Error("storage is full");
+  });
+  await expect(composeWork([local], draft, full)).rejects.toThrow("storage is full");
+  expect(calls("work.compose")).toHaveLength(0);
+  expect(draft.creation?.attempted).toBeUndefined();
+
+  const save = vi.fn(() => expect(calls("work.compose")).toHaveLength(0));
+  await composeWork([local], draft, save);
+  expect(save).toHaveBeenCalledWith(JSON.stringify(["local", "local-env", "p"]), "local-env");
+  expect(calls("work.compose")).toHaveLength(1);
+});
+
+it("looks for a restored attempt first, and never on another Host", async () => {
+  const draft = planDraft();
+  const target = JSON.stringify(["local", "local-env", "p"]);
+  const restored = { id: draft.creation!.id, target, attempted: true, via: "goal" as const };
+  const id = await workRecordId(restored.id);
+  vi.mocked(remoteRequest).mockResolvedValue([{ id }]);
+  await expect(composeWork([local], { ...draft, creation: { ...restored } })).resolves.toEqual({
+    kind: "goal",
+    id,
+    recovered: true,
+  });
+
+  vi.mocked(remoteRequest).mockClear();
+  await expect(
+    composeWork([{ ...local, environmentId: "new-env" }], { ...draft, creation: restored }),
+  ).rejects.toThrow(taskClientErrors.resolvePrevious());
+  expect(remoteRequest).not.toHaveBeenCalled();
+});
+
 it("returns the earlier save instead of sending a changed draft", async () => {
   const draft = planDraft();
   const id = await workRecordId(draft.creation!.id);

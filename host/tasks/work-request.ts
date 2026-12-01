@@ -7,6 +7,15 @@ import type {
   WorkExecutor,
   WorkHelpers,
 } from "../../src/shared/model/host-contracts/work-executor";
+import { WORK_REQUEST_USED } from "../../src/shared/model/host-contracts/work-draft";
+
+/** The request id was used before, and this request created nothing. */
+export class WorkRequestUsedError extends Error {
+  constructor(reason: keyof typeof WORK_REQUEST_USED) {
+    super(WORK_REQUEST_USED[reason]);
+    this.name = "WorkRequestUsedError";
+  }
+}
 
 /**
  * The model fields a surface supplies. `modelChoice` omitted means Use settings (`default`): the
@@ -149,7 +158,7 @@ export async function createWork(
         !existing ||
         existing.projectId !== work.projectId
       )
-        throw new Error("Task ID was reused or its task no longer exists.");
+        throw new WorkRequestUsedError("gone");
       return existing;
     }
     return deps.tasks.save({ ...task, expectedAbsent: true });

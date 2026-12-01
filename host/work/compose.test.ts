@@ -1,10 +1,14 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { HostStore } from "../store";
 import { HostEngine } from "../engine";
 import { HostTasks } from "../tasks/service";
 import { composeWork, workDefaults, type WorkComposePorts } from "./compose";
 import type { WorkDraft } from "../../src/shared/model/host-contracts/work-draft";
-import { parseWorkDraft, workRecordId } from "../../src/shared/model/host-contracts/work-draft";
+import {
+  parseWorkDraft,
+  WORK_REQUEST_USED,
+  workRecordId,
+} from "../../src/shared/model/host-contracts/work-draft";
 import { parseHostAutomation } from "../../src/features/automations/model/hostAutomations";
 
 const stores: HostStore[] = [];
@@ -237,6 +241,39 @@ describe("composeWork idempotency", () => {
     await expect(composeWork(ports, draft({ request: "Something else" }))).rejects.toThrow(
       /request id/i,
     );
+  });
+
+  it("returns a message's task after its settings changed, but not for other words", async () => {
+    const { ports, tasks, draft } = await setup();
+    const message = (patch: Partial<Record<keyof WorkDraft, unknown>> = {}) =>
+      draft({ origin: { kind: "session", sessionId: "chat" }, ...patch });
+    const changed = message({
+      execution: { harness: "codex", model: "codex:test", runtimeMode: "auto" },
+    });
+    const first = await composeWork(ports, message(), { sameMessage: true });
+    expect(await composeWork(ports, changed, { sameMessage: true })).toEqual(first);
+    expect(await tasks.list()).toHaveLength(1);
+
+    // Any other caller is still refused.
+    const refused = WORK_REQUEST_USED.different;
+    await expect(composeWork(ports, changed)).rejects.toThrow(refused);
+    for (const other of [
+      message({ request: "Something else" }),
+      message({ origin: { kind: "session", sessionId: "other" } }),
+      message({ projectIds: ["other"] }),
+    ])
+      await expect(composeWork(ports, other, { sameMessage: true })).rejects.toThrow(refused);
+    expect(await tasks.list()).toHaveLength(1);
+  });
+
+  it("never makes a deleted task again under its id", async () => {
+    const { ports, tasks, draft } = await setup();
+    await composeWork(ports, draft());
+    const save = vi.fn();
+    const gone = { ...ports, tasks: { ready: tasks.ready, get: async () => undefined, save } };
+    for (let attempt = 0; attempt < 2; attempt++)
+      await expect(composeWork(gone, draft())).rejects.toThrow(WORK_REQUEST_USED.gone);
+    expect(save).not.toHaveBeenCalled();
   });
 });
 

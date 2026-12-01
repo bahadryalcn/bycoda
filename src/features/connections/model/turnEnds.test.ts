@@ -51,6 +51,25 @@ it("reports the end once without a pane, also after a lost receipt and a failed 
   expect(request).toHaveBeenCalledTimes(reads);
 });
 
+it("ends at once for a command the Host finished without a turn", async () => {
+  const ended = vi.fn();
+  receipt = { commandId: "message", sessionId: "chat", revision: 1, turn: "none" };
+  watchTurnEnd(turn(ended));
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(ended.mock.calls).toEqual([["completed"]]);
+  await vi.advanceTimersByTimeAsync(300_000);
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("keeps reading a receipt that has neither a run id nor the mark", async () => {
+  const ended = vi.fn();
+  receipt = { commandId: "message", sessionId: "chat", revision: 1 };
+  watchTurnEnd(turn(ended));
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(ended).not.toHaveBeenCalled();
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
 it("reports a deleted chat as cancelled", async () => {
   const ended = vi.fn();
   watchTurnEnd(turn(ended));

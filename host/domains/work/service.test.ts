@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { createHostWorkService } from "./service";
-import type { HostDomainContext } from "../context";
+import { WORK_REQUEST_USED } from "../../../src/shared/model/host-contracts/work-draft";
+import { WorkRequestUsedError } from "../../tasks/work-request";
+import { HostDomainOutcomeError, type HostDomainContext } from "../context";
 
 const context: HostDomainContext = { authorized: async () => true, principalId: "device" };
 const draft = {
@@ -40,6 +42,18 @@ describe("work.compose wire layer", () => {
     ).rejects.toThrow("A task needs exactly one project.");
     await expect(work.compose({ draft, extra: true }, context)).rejects.toThrow();
     expect(compose).not.toHaveBeenCalled();
+  });
+
+  it("tells the client why a used request id made nothing, and hides any other error", async () => {
+    const { work, compose, context } = service();
+    compose.mockRejectedValueOnce(new WorkRequestUsedError("gone"));
+    const refused = await work.compose({ draft }, context).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(HostDomainOutcomeError);
+    expect(refused).toMatchObject({ message: WORK_REQUEST_USED.gone, delivery: "not-sent" });
+
+    compose.mockRejectedValueOnce(new Error("disk failed"));
+    const failed = await work.compose({ draft }, context).catch((error: unknown) => error);
+    expect(failed).not.toBeInstanceOf(HostDomainOutcomeError);
   });
 
   it("refuses without a live device grant", async () => {

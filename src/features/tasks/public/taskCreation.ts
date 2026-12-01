@@ -7,7 +7,7 @@ export {
   type BoardTask,
   type TaskDraft,
 } from "../model/taskClient";
-export { createSessionTask } from "../model/sessionTask";
+export { createSessionTask, type SessionTaskResult } from "../model/sessionTask";
 export {
   automationDraftFromComposer,
   composerDraftFromAutomation,

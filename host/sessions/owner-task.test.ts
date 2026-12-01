@@ -4,7 +4,13 @@ import { HostEngine } from "../engine";
 import { HostStore } from "../store";
 import { HostTasks } from "../tasks/service";
 import { composeWork } from "../work/compose";
-import { isHeldCommand, ownerTaskDraft, readOwnerTask, runOwnerTask } from "./owner-task";
+import {
+  isHeldCommand,
+  ownerTaskDraft,
+  readOwnerTask,
+  runOwnerTask,
+  type ComposeWork,
+} from "./owner-task";
 import { PROJECTLESS_SCOPE } from "./projectless-scope";
 import { isTransientDrainError } from "./queue-drainer";
 
@@ -83,7 +89,7 @@ describe("runOwnerTask", () => {
     const project = await store.addProject(process.cwd(), "Shop");
     const tasks = new HostTasks(store, new HostEngine(store, {}), () => 1000);
     const unused = { exists: async () => false };
-    const compose = (draft: Parameters<typeof composeWork>[1]) =>
+    const compose: ComposeWork = (draft, options) =>
       composeWork(
         {
           store,
@@ -92,10 +98,18 @@ describe("runOwnerTask", () => {
           automations: { ...unused, save: vi.fn() },
         },
         draft,
+        options,
       );
     const first = await runOwnerTask(compose, { ...input, projectId: project.id });
     // A retry may have a new command id; the message's own id decides.
     await runOwnerTask(compose, { ...input, projectId: project.id, blockId: "retry" });
+    // The chat's settings may also have changed since. The row is done either way.
+    await runOwnerTask(compose, {
+      ...input,
+      session: { ...session, modelSettings: { effort: "low" } },
+      projectId: project.id,
+      blockId: "changed",
+    });
 
     expect(await tasks.list(project.id)).toEqual([
       expect.objectContaining({

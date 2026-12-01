@@ -991,6 +991,39 @@ it("marks a row to steer while the Host writes another one, and nothing else get
     code: "QUEUE_CHANGED",
   });
 });
+it("takes only a row that needs its own turn out of the batch", async () => {
+  const { queues } = setup();
+  await queues.park("chat", "run", message("command"));
+  await queues.park("chat", "run", message("agent"), { runOnly: true });
+  await queues.park("chat", "run", message("owner"));
+  const claim = async () => {
+    const next = await queues.nextParked("chat", "run");
+    if (next.kind !== "claimed") throw new Error(next.kind);
+    return next;
+  };
+
+  const command = await claim();
+  expect(command.row.id).toBe("command");
+  await queues.settleParked("chat", command.token, "own_turn");
+  let queue = await queues.get("chat");
+  expect(queue.messages.map((row) => row.id)).toEqual(["command", "agent", "owner"]);
+  expect(queue.steerWhenReady).toEqual({ agent: "run", owner: "run" });
+  expect(queue).toMatchObject({ status: "active" });
+  expect(queue.claim).toBeUndefined();
+  expect(queue.messages[0].deliveryUnknown).toBeUndefined();
+
+  for (const id of ["agent", "owner"]) {
+    const next = await claim();
+    expect(next.row.id).toBe(id);
+    await queues.settleParked("chat", next.token, "delivered");
+  }
+  expect((await queues.nextParked("chat", "run")).kind).toBe("none");
+  queue = await queues.get("chat");
+  expect(queue.messages.map((row) => row.id)).toEqual(["command"]);
+  // It is an ordinary row now, so the run's end leaves it alone.
+  await queues.clearRun("chat", "run");
+  expect((await queues.get("chat")).messages.map((row) => row.id)).toEqual(["command"]);
+});
 it("still refuses to mark a row during a client's send, an edit, a lease or a doubt", async () => {
   const refused = async (prepare: (queues: SessionQueues) => Promise<unknown>) => {
     const { queues } = setup();

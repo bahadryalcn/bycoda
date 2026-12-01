@@ -81,6 +81,7 @@ import { TimeoutError, withTimeout } from "../../../shared/lib/withTimeout";
 import { queueRemoteSummaryCache } from "./remoteSummaryCache";
 import { forgetDeletedRemotePage } from "./remotePageCache";
 import { forgetDeletedSideQuestions } from "./sideQuestions";
+import { forgetDeletedSessionTasks } from "../../tasks/public/sessionTaskReceipts";
 import { isLocalSyncMachine } from "./localSync";
 import {
   localHostIdentity,
@@ -735,6 +736,7 @@ export function sessionAccessForMachine(
     );
     forgetDeletedRemotePage(machine?.environmentId, method, params);
     forgetDeletedSideQuestions(machine?.environmentId, method, params);
+    forgetDeletedSessionTasks(machine?.environmentId, method, params);
     return result;
   };
   return kind === "local" ? localHostSessionAccess(request) : remoteHostSessionAccess(request);

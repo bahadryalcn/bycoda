@@ -75,10 +75,12 @@ export async function settleComposeAttempt(
  * Creates the composer's work through the Host's one creation call. The draft's receipt is the
  * request id: an unchanged retry is answered by the Host's first result; a changed draft after an
  * uncertain attempt is reconciled first and never sent while that attempt may have landed.
+ * `beforeSend` gets the target just before a send. If it throws, nothing is sent.
  */
 export async function composeWork(
   machines: readonly RemoteMachine[],
   draft: WorkComposerDraft,
+  beforeSend?: (target: string, environmentId: string) => void,
 ): Promise<ComposedWork> {
   const machine = taskMachineFor(machines, draft.cwd, draft.machineId);
   if (!(await machineCapabilities(machine)).includes(WORK_COMPOSE_CAPABILITY))
@@ -107,6 +109,7 @@ export async function composeWork(
     const recovered = await findCreated(machine, project.id, creation);
     if (recovered) return recovered;
   }
+  beforeSend?.(target, machine.environmentId);
   creation.target = target;
   creation.attempted = true;
   creation.sent = sent;
