@@ -1,5 +1,6 @@
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import { stripAttachmentTokens } from "./attachmentTokens";
+import { citationPlainText } from "./citationTokens";
 import type { BtwErrorCode } from "./btwError";
 import type { InlineVisual } from "./inlineVisual";
 import type { ToolInspection } from "./toolInspection";
@@ -679,6 +680,8 @@ export type Session = {
   workspaceRevision?: number;
   /** Selected working copy; cwd remains the project identity. */
   worktreeCwd?: string;
+  /** The Host's folder for a conversation without a project. Only shown panes carry it. */
+  scratchCwd?: string;
   /** Workspace choice; current also persists established legacy execution identity across clear. */
   workspaceMode?: WorkspaceMode;
   /** Base ref for a worktree that will be created on first send. */
@@ -965,7 +968,7 @@ export function titleFromPrompt(
   harness: HarnessId,
   attachments: Attachment[] = [],
 ): string {
-  const firstLine = prompt.trim().split(/\r?\n/)[0]?.trim() ?? "";
+  const firstLine = citationPlainText(prompt).trim().split(/\r?\n/)[0]?.trim() ?? "";
   // A message that only points at its attachments is titled by their names.
   const line = stripAttachmentTokens(firstLine, attachments).trim() ? firstLine : "";
   const fromFiles =

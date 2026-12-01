@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { CopyButton } from "../../../shared/ui/CopyButton";
+import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
 import { InlineMessage } from "../../../shared/ui/InlineError";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
@@ -124,7 +125,6 @@ export function CodeRunResultDialog({
   return (
     <Modal
       title={t("Terminal result")}
-      context={cwd}
       size="xl"
       onClose={onClose}
       footer={
@@ -139,18 +139,17 @@ export function CodeRunResultDialog({
       }
     >
       <div className="flex min-w-0 flex-col gap-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <StatusBadge status={codeRunExitStatus(exitCode)}>
-            {exitCode === 0
-              ? t("Command completed")
-              : exitCode === null
-                ? t("Command status unknown")
-                : t("Command exited with code {p0}", { p0: exitCode })}
-          </StatusBadge>
-          <Text size="caption" tone="secondary">
-            {shell}
-          </Text>
-        </div>
+        <DescriptionList size="sm">
+          <DescriptionItem term={t("Exit code")}>
+            <StatusBadge status={codeRunExitStatus(exitCode)}>
+              {exitCode === null ? t("Unknown") : String(exitCode)}
+            </StatusBadge>
+          </DescriptionItem>
+          <DescriptionItem term={t("Folder")} monospace={!!cwd}>
+            {cwd || t("Unknown")}
+          </DescriptionItem>
+          <DescriptionItem term={t("Shell")}>{shell || t("Unknown")}</DescriptionItem>
+        </DescriptionList>
         <CodeRunCommand command={command} />
         <CodeRunOutput output={output} empty={t("No output.")} copyInFooter />
         {truncated ? <CodeRunTruncated /> : null}

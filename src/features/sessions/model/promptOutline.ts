@@ -1,3 +1,4 @@
+import { citationPlainText } from "./citationTokens";
 import type { Block } from "./session";
 
 /** A vertical span in viewport coordinates. */
@@ -53,7 +54,7 @@ export function barWindow(
 export function promptLabel(block: Block): string {
   const card = block.secondOpinion;
   const textShown = !card || card.kind === "handoff";
-  const text = textShown ? firstLine(block.text) : "";
+  const text = textShown ? firstLine(citationPlainText(block.text)) : "";
   if (text) return text;
   if (card) {
     if (card.kind === "handoff") return "Handoff";

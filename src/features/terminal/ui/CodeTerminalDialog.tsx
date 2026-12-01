@@ -15,7 +15,12 @@ import { Text } from "../../../shared/ui/Text";
 import { reportFailure } from "../../../shared/ui/reportFailure";
 import { useGracedFailure } from "../../connections/public/transientFailure";
 import { stripAnsi } from "../../../shared/lib/ansi";
-import { CODE_POLL_BASE_MS, codeRunResult, codeTerminalPollDelay } from "../model/codeTerminal";
+import {
+  CODE_POLL_BASE_MS,
+  codeRunFolder,
+  codeRunResult,
+  codeTerminalPollDelay,
+} from "../model/codeTerminal";
 import { loadCodeRunReport } from "../model/codeRunReport";
 import type { RemoteCodeRun } from "../runtime/codeTerminalController";
 import {
@@ -325,7 +330,7 @@ function CodeTerminalPresentation({
   return (
     <Modal
       title={t("Run in terminal")}
-      context={options.cwd}
+      context={codeRunFolder(options.cwd)}
       size="xl"
       closeDisabled={starting || stopping}
       onClose={closeDialog}

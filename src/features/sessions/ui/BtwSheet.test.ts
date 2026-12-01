@@ -49,6 +49,8 @@ vi.mock("./Composer", () => ({
 import { BtwSheet, useBtwConversation, type BtwConversation } from "./BtwSheet";
 import { setLanguagePreference } from "../../../shared/i18n";
 import type { Block, BtwThread } from "../model/session";
+import { withChatCitations } from "../model/chatCitation";
+import { terminalResultFixture } from "../model/terminalResult.fixture";
 
 function thread(id: string, question: string, createdAt: number): BtwThread {
   return {
@@ -160,6 +162,13 @@ describe("BTW conversation", () => {
     } finally {
       await setLanguagePreference("en");
     }
+  });
+
+  it("names a tab by its command instead of a terminal result's raw marker", async () => {
+    const question = withChatCitations("Why does [quote1] fail?", [terminalResultFixture]);
+    await render({ blocks: session([thread("t1", question, 1)]) });
+    await act(async () => void btw.openWith(""));
+    expect(tabs()[0].textContent).toBe("Why does pnpm test fail?");
   });
 
   it("keeps an unsent question in its own tab while switching", async () => {

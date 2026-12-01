@@ -111,8 +111,13 @@ it("resizes the terminal list by drag and keyboard, resets it, and follows dock 
     expect(sidebar.style.width).toBe("200px");
     bodyWidth = 260;
     await act(async () => window.dispatchEvent(new Event("resize")));
-    expect(sidebar.style.width).toBe("140px");
-    expect(sash.getAttribute("aria-valuemax")).toBe("140");
+    expect(sidebar.style.width).toBe("104px");
+    expect(sash.getAttribute("aria-valuemax")).toBe("104");
+    // At 320px the output keeps at least 60% of the panel.
+    bodyWidth = 320;
+    await act(async () => window.dispatchEvent(new Event("resize")));
+    expect(sash.getAttribute("aria-valuemax")).toBe("128");
+    expect(Number.parseInt(sidebar.style.width, 10)).toBeLessThanOrEqual(128);
     await act(async () =>
       sash.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })),
     );

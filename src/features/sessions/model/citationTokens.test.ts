@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   citationClipboard,
+  citationPlainText,
+  citationProse,
   citationsAfterEdit,
   compactCitations,
   findCitationTokens,
@@ -11,7 +13,37 @@ import {
   splitCitationTokens,
 } from "./citationTokens";
 import { deleteTokenAtCaret, findTokens } from "./attachmentTokens";
-import { chatCitationToken, extractChatCitations, type ComposerCitation } from "./chatCitation";
+import {
+  chatCitationToken,
+  extractChatCitations,
+  withChatCitations,
+  type ComposerCitation,
+} from "./chatCitation";
+import { terminalResultFixture } from "./terminalResult.fixture";
+
+describe("readable message text", () => {
+  const other: ComposerCitation = {
+    ...terminalResultFixture,
+    id: "other",
+    terminal: { ...terminalResultFixture.terminal, command: "pnpm lint" },
+  };
+
+  it("names every result once the text mentions it, and lists the others", () => {
+    const text = withChatCitations("Why does [quote1] fail?", [terminalResultFixture, other]);
+    expect(citationPlainText(text)).toBe("Why does pnpm test fail?\npnpm lint");
+    expect(citationPlainText(withChatCitations("", [other]))).toBe("pnpm lint");
+  });
+
+  it("keeps only the typed words as prose", () => {
+    expect(citationProse(withChatCitations("Fix it", [other]))).toBe("Fix it");
+    expect(citationProse(withChatCitations("[quote1]", [other])).trim()).toBe("");
+  });
+
+  it("leaves a message without citations alone, even when it spells a token", () => {
+    expect(citationPlainText("Use [quote1] here")).toBe("Use [quote1] here");
+    expect(citationProse("Use [quote1] here")).toBe("Use [quote1] here");
+  });
+});
 
 const fileComment = (id: string, line: number, comment: string): ComposerCitation => ({
   version: 1,

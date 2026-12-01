@@ -184,6 +184,14 @@
   --chip-ink: var(--color-feature);
   background: color-mix(in oklch, var(--chip-ink) 13%, transparent);
 }
+/* The same look as the chip in a sent message: link ink and an underlined command. */
+.compact[data-inline-reference="terminal"] {
+  --chip-ink: var(--ui-tone-accent-fg);
+}
+.compact[data-inline-reference="terminal"] > span {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
 .compact[data-inline-icon="json"] {
   --chip-ink: var(--ui-tone-warning-fg);
 }

@@ -49,13 +49,22 @@ const named = (scope: ParentNode, name: string) =>
     (button) => button.getAttribute("aria-label") === name || button.textContent?.trim() === name,
   )!;
 
+/** The labelled facts of the open details, by label. */
+const facts = () =>
+  Object.fromEntries(
+    [...dialog()!.querySelectorAll("dt")].map((term) => [
+      term.textContent!,
+      term.parentElement!.querySelector("dd")!.textContent,
+    ]),
+  );
+
 async function expectDetails() {
   expect(dialog()).toBeNull();
   await act(async () => opener().click());
   const text = dialog()!.textContent!;
   for (const part of ["Terminal result", "/work/shop", "bash", "pnpm test", result.text])
     expect(text).toContain(part);
-  expect(text).toContain("Command exited with code 1");
+  expect(facts()).toEqual({ "Exit code": "1", Folder: "/work/shop", Shell: "bash" });
   expect(text).toContain("Only the latest terminal output is included.");
   await act(async () => named(dialog()!, "Copy output").click());
   expect(clipboard.copyText).toHaveBeenLastCalledWith(result.text);
@@ -86,14 +95,27 @@ it("shows a sent result once: inline where the text names it, otherwise as a blo
   expect(opener().textContent).toContain("pnpm test");
 });
 
-it("says so when a run had no output or no known exit code", async () => {
-  const quiet = { ...result, text: "", terminal: { ...result.terminal, exitCode: null } };
+it("shows exit code 0 as a number", async () => {
+  const passed = { ...result, terminal: { ...result.terminal, exitCode: 0 } };
+  await render(createElement(CitationTokenPill, { token: "[quote1]", citation: passed }));
+  await act(async () => opener().click());
+  expect(facts()["Exit code"]).toBe("0");
+});
+
+it("says so when a run had no output, folder, shell or known exit code", async () => {
+  const quiet = {
+    ...result,
+    text: "",
+    terminal: { ...result.terminal, exitCode: null, cwd: "", shell: "" },
+  };
   expect(() => withChatCitations("", [quiet])).not.toThrow();
   await render(createElement(ComposerCitations, { citations: [quiet], onChange: () => {} }));
   expect(container.textContent).toContain("unknown exit code");
   expect(named(container, "Copy output")).toBeUndefined();
   await act(async () => opener().click());
-  expect(dialog()!.textContent).toContain("Command status unknown");
+  expect(facts()).toEqual({ "Exit code": "Unknown", Folder: "Unknown", Shell: "Unknown" });
   expect(dialog()!.textContent).toContain("No output.");
   expect(named(dialog()!, "Copy output")).toBeUndefined();
+  await act(async () => named(dialog()!, "Copy command").click());
+  expect(clipboard.copyText).toHaveBeenLastCalledWith("pnpm test");
 });

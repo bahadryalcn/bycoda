@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { titleFromPrompt } from "./session";
+import { withChatCitations } from "./chatCitation";
+import { terminalResultFixture } from "./terminalResult.fixture";
 
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
@@ -13,5 +15,12 @@ describe("titleFromPrompt", () => {
 
   it("keeps short titles intact", () => {
     expect(titleFromPrompt("Fix the 🚀 launch", "codex")).toBe("codex · Fix the 🚀 launch");
+  });
+
+  it("names a terminal result by its command instead of its raw marker", () => {
+    const title = (text: string) =>
+      titleFromPrompt(withChatCitations(text, [terminalResultFixture]), "codex");
+    expect(title("Why does [quote1] fail?")).toBe("codex · Why does pnpm test fail?");
+    expect(title("")).toBe("codex · pnpm test");
   });
 });

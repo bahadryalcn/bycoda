@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { useT } from "../../../shared/i18n";
+import { isRemoteProjectPath } from "../../../shared/lib/paths";
 import { Button } from "../../../shared/ui/Button";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { Play } from "../../../shared/ui/icons";
@@ -31,6 +32,8 @@ export type CodeExecutionScope = {
   sessionId: string;
   projectCwd: string;
   native: boolean;
+  /** Where the conversation works, when the transcript's folder does not name it. */
+  cwd?: string;
   /** Opens the queued native run as a project dock terminal; false falls back to the dialog. */
   openTerminal?: (sessionId: string, cwd: string, profile: string, terminalId: string) => boolean;
   openRemoteTerminal?: (sessionId: string, run: RemoteCodeRun) => boolean;
@@ -72,8 +75,8 @@ export function CodeExecutionDisabled({ children }: { children: ReactNode }) {
 
 /** Kept with the pooled transcript, including its original result destination. */
 export function CodeExecutionProvider({
-  scope,
-  cwd,
+  scope: requestedScope,
+  cwd: transcriptCwd,
   onReport: onAddToChat,
   children,
 }: {
@@ -84,6 +87,12 @@ export function CodeExecutionProvider({
   children: ReactNode;
 }) {
   const t = useT();
+  // A folder without its computer's address names no other computer, so nothing may run there.
+  const scope =
+    requestedScope?.native || isRemoteProjectPath(requestedScope?.projectCwd ?? "")
+      ? requestedScope
+      : undefined;
+  const cwd = scope?.cwd ?? transcriptCwd;
   const latest = useRef({ scope, cwd });
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep pending native launch guards synchronized with the committed conversation authority.
   useLayoutEffect(() => {

@@ -5,6 +5,7 @@ import type {
   SessionsSearchResult,
 } from "../../src/shared/model/host-contracts/session-search";
 import type { HostStore } from "../store";
+import { citationPlainText } from "../../src/features/sessions/model/citationTokens";
 
 const BLOCK_TEXT_MAX = 50_000;
 const SNIPPET_BEFORE = 60;
@@ -16,6 +17,11 @@ const MATCH_ROW_LIMIT = 4_000;
 const SCAN_ROW_LIMIT = 5_000;
 /** One search call waits this long for the index to catch up before it answers. */
 const CATCH_UP_WAIT_MS = 1_500;
+/** Raise when the indexed text changes, so every conversation is indexed again. */
+const INDEX_VERSION = 2;
+
+const stampOf = (revision: unknown, updatedAt: unknown) =>
+  `${INDEX_VERSION}:${revision}:${updatedAt}`;
 
 const pathKey = (value: string) => value.replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase();
 
@@ -152,7 +158,7 @@ export class SessionSearch {
     for (const row of state) {
       const id = String(row.id);
       live.add(id);
-      if (docs.get(id) !== `${row.revision}:${row.updated_at}`) ids.push(id);
+      if (docs.get(id) !== stampOf(row.revision, row.updated_at)) ids.push(id);
     }
     return { ids, gone: [...docs.keys()].filter((id) => !live.has(id)) };
   }
@@ -194,9 +200,11 @@ export class SessionSearch {
     const rows: { blockId: string; role: string; text: string }[] = [];
     for (const block of session.blocks ?? []) {
       if ((block.role !== "user" && block.role !== "assistant") || !block.text) continue;
-      rows.push({ blockId: block.id, role: block.role, text: block.text.slice(0, BLOCK_TEXT_MAX) });
+      // Citations are stored as encoded links; search finds and shows their names.
+      const text = block.role === "user" ? citationPlainText(block.text) : block.text;
+      rows.push({ blockId: block.id, role: block.role, text: text.slice(0, BLOCK_TEXT_MAX) });
     }
-    const stamp = `${value.revision}:${value.updatedAt}`;
+    const stamp = stampOf(value.revision, value.updatedAt);
     await this.store.transaction(async () => {
       const db = this.store.db;
       const old = await db

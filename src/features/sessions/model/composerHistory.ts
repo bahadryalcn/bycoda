@@ -1,4 +1,5 @@
 import { stripAttachmentTokens } from "./attachmentTokens";
+import { citationProse } from "./citationTokens";
 import { isOperatorUserTurn, operatorUserPrompt } from "./operatorCommand";
 import { resumePromptKind } from "./resumePrompt";
 import type { Session } from "./session";
@@ -7,12 +8,12 @@ import type { Session } from "./session";
 const MCP_CONTEXT =
   /^MCP context: Use the configured servers? .*? when relevant to this request\.\n\n/s;
 
-/** What the user typed: no MCP context note, no tokens of attachments that are not restored. */
+/** What the user typed: no MCP context note, and nothing of files or citations not restored. */
 function typedText(
   text: string,
   attachments: Parameters<typeof stripAttachmentTokens>[1] = [],
 ): string {
-  return stripAttachmentTokens(text.replace(MCP_CONTEXT, ""), attachments).trim();
+  return stripAttachmentTokens(citationProse(text.replace(MCP_CONTEXT, "")), attachments).trim();
 }
 
 /**

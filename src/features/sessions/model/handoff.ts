@@ -3,6 +3,7 @@ import { compactCiRepairContext } from "../../inbox/model/ciRepair";
 import { limitSection } from "../../../shared/lib/jsonText";
 import { displayPath } from "../../../shared/lib/paths";
 import { dropContextWindow } from "./contextUsage";
+import { citationPlainText } from "./citationTokens";
 import { modelBelongsToHarness } from "./models";
 import {
   HARNESS_LABEL,
@@ -445,7 +446,7 @@ function handoffParts(
     current && users[users.length - 1]?.text.trim() === current ? users.slice(0, -1) : users;
   // The new request is sent separately and must not erase the prior turn's CI data.
   const ciContext = priorAll[priorAll.length - 1]?.ciContext ?? "";
-  const priorTexts = priorAll.map((block) => block.text.trim()).filter(Boolean);
+  const priorTexts = priorAll.map((block) => citationPlainText(block.text).trim()).filter(Boolean);
   const omitted = Math.max(0, priorTexts.length - MAX_PRIOR_USERS);
   const prior = priorTexts.slice(-MAX_PRIOR_USERS);
 

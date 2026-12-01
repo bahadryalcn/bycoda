@@ -2,6 +2,7 @@ import { useState } from "react";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import { AgentTranscript } from "../../../src/features/sessions/ui/AgentTranscript";
+import { Composer } from "../../../src/features/sessions/ui/Composer";
 import { ComposerCitations } from "../../../src/features/sessions/ui/ComposerCitations";
 import {
   extractChatCitations,
@@ -9,6 +10,7 @@ import {
   type TerminalCitation,
 } from "../../../src/features/sessions/model/chatCitation";
 import { consumeQuoteRequest } from "../../../src/features/sessions/model/quoteDraft";
+import type { Block } from "../../../src/features/sessions/model/session";
 import { TextareaField } from "../../../src/shared/ui/TextareaField";
 
 let terminalId = "";
@@ -55,8 +57,78 @@ const sentResult: TerminalCitation = {
   },
 };
 
-/** Deterministic IPC fixture; never launches a real process. */
+const resultWith = (
+  id: string,
+  text: string,
+  terminal: Partial<TerminalCitation["terminal"]>,
+): TerminalCitation => ({
+  ...sentResult,
+  id,
+  text,
+  terminal: { ...sentResult.terminal, ...terminal },
+});
+const stateBlocks: Block[] = [
+  resultWith("passed", "All checks passed.", {
+    command: "pnpm lint",
+    exitCode: 0,
+    truncated: true,
+  }),
+  resultWith("stopped", "Watching for changes", { command: "pnpm watch", exitCode: 130 }),
+  resultWith("unknown", "", { command: "pnpm build", exitCode: null, cwd: "", shell: "" }),
+].map((result) => ({
+  id: result.id,
+  role: "user",
+  text: withChatCitations("Look at [quote1] please.", [result]),
+}));
+
+/** Sent results in every end state, and a failed one in the real composer's draft. */
+function TerminalResultStates() {
+  const [blocks, setBlocks] = useState(stateBlocks);
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="min-h-0 flex-1">
+        <AgentTranscript
+          sessionId="result-states"
+          cwd="C:/fixture/project"
+          harness="codex"
+          blocks={blocks}
+        />
+      </div>
+      <Composer
+        cwd="C:/fixture/project"
+        executionCwd="C:/fixture/project"
+        sessionId="result-states"
+        focused={false}
+        harness="codex"
+        model=""
+        runtimeMode="supervised"
+        hideTopBar
+        hideProjectPicker
+        inputAriaLabel="Message"
+        initialDraft={withChatCitations("Why does [quote1] fail?", [sentResult])}
+        onFocus={() => {}}
+        onCwdChange={() => {}}
+        onModelChange={() => {}}
+        onRuntimeModeChange={() => {}}
+        onSubmit={(text) => {
+          setBlocks((current) => [...current, { id: "from-draft", role: "user", text }]);
+          return true;
+        }}
+      />
+    </div>
+  );
+}
+
+/** Deterministic IPC fixture; never launches a real process. `code-terminal=states` shows results. */
 export function CodeTerminalFixture() {
+  return new URLSearchParams(location.search).get("code-terminal") === "states" ? (
+    <TerminalResultStates />
+  ) : (
+    <CodeRunFixture />
+  );
+}
+
+function CodeRunFixture() {
   const [draft, setDraft] = useState("Keep my existing draft.");
   const { text, citations } = extractChatCitations(draft);
   return (

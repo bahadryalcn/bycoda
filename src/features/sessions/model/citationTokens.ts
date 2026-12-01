@@ -1,4 +1,5 @@
 import {
+  chatCitationPreview,
   chatCitationToken,
   chipCitationLabel,
   extractChatCitations,
@@ -50,6 +51,31 @@ export function splitCitationTokens(
   }
   if (at < text.length) parts.push({ text: text.slice(at) });
   return parts;
+}
+
+/**
+ * A stored message as a person reads it, for copies, search and labels: each token becomes the
+ * name on its chip. File comments and terminal results the text does not mention follow it.
+ */
+export function citationPlainText(value: string): string {
+  const { text, citations } = extractChatCitations(value);
+  if (!citations.length) return value;
+  const name = (citation: ComposerCitation) =>
+    isChipCitation(citation) ? chipCitationLabel(citation) : chatCitationPreview(citation);
+  const matches = findCitationTokens(text, citations.length);
+  const used = new Set(matches.map((match) => match.index));
+  const prose = rewriteTokenMatches(text, matches, (match) => name(citations[match.index]));
+  const rest = citations
+    .filter((citation, index) => !used.has(index) && (isChipCitation(citation) || !prose.trim()))
+    .map(name);
+  return [...(prose.trim() ? [prose] : []), ...rest].join("\n");
+}
+
+/** Only the words the user typed, for places that do not restore the citations. */
+export function citationProse(value: string): string {
+  const { text, citations } = extractChatCitations(value);
+  if (!citations.length) return value;
+  return rewriteTokenMatches(text, findCitationTokens(text, citations.length), () => "");
 }
 
 /**

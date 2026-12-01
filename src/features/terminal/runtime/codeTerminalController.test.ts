@@ -26,7 +26,7 @@ vi.mock("../model/terminalLaunchCommand", () => ({
 
 const options = {
   cwd: "C:/project/tree",
-  projectCwd: "C:/project",
+  projectCwd: "remote://environment/C:/project",
   native: false,
   command: "Write-Output 'hello'",
   shellKind: "powershell" as const,
@@ -39,6 +39,19 @@ beforeEach(() => {
     projectId: "project",
   });
 });
+
+it.each(["~", "C:/project"])(
+  "never runs a conversation of another computer on this one (%s)",
+  async (projectCwd) => {
+    const controller = createCodeTerminal({ ...options, projectCwd });
+    await controller.start();
+    expect(controller.snapshot().error).toContain(
+      "Commands cannot run on this conversation's computer.",
+    );
+    for (const call of [mocks.host, mocks.request, mocks.queue, mocks.profiles])
+      expect(call).not.toHaveBeenCalled();
+  },
+);
 
 it("waits for final output page after exit and pins reads to original machine", async () => {
   mocks.request

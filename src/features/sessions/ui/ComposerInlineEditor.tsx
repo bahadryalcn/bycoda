@@ -84,7 +84,7 @@ export function ComposerInlineEditor({
     setMenu({ reference, anchor }),
   );
   const openLabel = useStableCallback((reference: InlineReference) =>
-    reference.kind === "attachment" || reference.kind === "file"
+    reference.kind === "attachment" || reference.kind === "file" || reference.kind === "terminal"
       ? t("Open {p0}", { p0: reference.label })
       : reference.label,
   );

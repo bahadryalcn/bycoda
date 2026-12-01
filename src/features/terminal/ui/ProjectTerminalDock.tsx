@@ -117,6 +117,11 @@ function hideIcon(side: DockSide) {
   return <PanelBottomClose className="icon-sm" strokeWidth={1.75} />;
 }
 
+/** The output keeps 360px, and in a narrow panel at least 60% of the width. */
+function terminalListMax(panel: number): number {
+  return Math.min(480, Math.max(Math.floor(panel * 0.4), panel - 360));
+}
+
 function ProjectTerminalDockComponent({
   dock,
   visible = true,
@@ -141,8 +146,7 @@ function ProjectTerminalDockComponent({
   const bodyRef = useRef<HTMLDivElement>(null);
   const sidebarResize = useDragResize({
     min: 80,
-    max: () =>
-      Math.min(480, Math.max(0, (bodyRef.current?.clientWidth ?? window.innerWidth) - 120)),
+    max: () => terminalListMax(bodyRef.current?.clientWidth ?? window.innerWidth),
     defaultWidth: 200,
     initial: 200,
   });

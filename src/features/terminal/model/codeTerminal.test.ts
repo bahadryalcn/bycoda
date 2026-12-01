@@ -38,6 +38,13 @@ describe("code terminal", () => {
     const end = { shell: "bash", output: "\u001b[32mhi\u001b[0m", exitCode: null, truncated: true };
     expect(codeRunResult(run, end)).toEqual({ ...run, ...end, output: "hi" });
   });
+  it("names a connected computer's folder the way that computer does", () => {
+    const end = { shell: "zsh", output: "", exitCode: 0, truncated: false };
+    const folder = (cwd: string) => codeRunResult({ command: "ls", cwd }, end).cwd;
+    expect(folder("remote://environment/C:/work/shop")).toBe("C:/work/shop");
+    expect(folder("C:/work/shop")).toBe("C:/work/shop");
+    expect(folder("")).toBe("");
+  });
 });
 
 describe("code terminal poll delay", () => {
