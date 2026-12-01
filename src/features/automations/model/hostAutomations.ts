@@ -14,6 +14,7 @@ import {
   type WorkHelpers,
 } from "../../../shared/model/host-contracts/work-executor";
 import {
+  AUTOMATION_EVENTS,
   AUTOMATION_TIME_PATTERN,
   RecipeSchema,
   type AutomationRunReason,
@@ -68,11 +69,10 @@ export type HostAutomationInput = HostAutomationSchedule & {
   /** Omitted preserves the legacy scheduled trigger. */
   trigger?:
     | { kind: "continuous"; minimumGapMinutes: number }
-    | {
-        kind: "event";
-        event: "task.finished" | "task.blocked" | "session.waiting" | "automation.failed";
-      };
+    | { kind: "event"; event: HostAutomationEvent };
 };
+
+export type HostAutomationEvent = (typeof AUTOMATION_EVENTS)[number];
 
 export type HostAutomation = HostAutomationInput & {
   nativeMigrationState?: {
@@ -243,18 +243,9 @@ export function parseHostAutomation(input: unknown): HostAutomationInput {
     else if (
       value.kind === "event" &&
       Object.keys(value).every((key) => ["kind", "event"].includes(key)) &&
-      ["task.finished", "task.blocked", "session.waiting", "automation.failed"].includes(
-        String(value.event),
-      )
+      AUTOMATION_EVENTS.some((event) => event === value.event)
     )
-      trigger = {
-        kind: "event",
-        event: value.event as
-          | "task.finished"
-          | "task.blocked"
-          | "session.waiting"
-          | "automation.failed",
-      };
+      trigger = { kind: "event", event: value.event as HostAutomationEvent };
     else throw new Error("Invalid automation trigger");
     // Events come from one project's work; a General automation would catch every project's.
     if (trigger.kind === "event" && !v.projectId)

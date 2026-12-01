@@ -15,6 +15,7 @@ import { socialGenerationPrompt } from "../social-generation";
 import type { SocialServiceInternals } from "../core/social-internals";
 import type { SocialIngestOptions } from "../core/social-service-api";
 import { finite, hash, sanitizeSocialError, str, UNASSIGNED_REVIEW } from "../core/social-helpers";
+import { enqueueAutomationEvent } from "../../automations/event-outbox";
 import { linkInboundToPeople } from "../audience/audience-ingest";
 import { onInbound } from "../outreach/outreach-ingest";
 
@@ -127,6 +128,22 @@ export async function ingestEvents(
       contact.history = contact.history.slice(-1000);
       await s.put("contact", contact.id, contact);
       await s.put("thread", thread.id, thread);
+      // Never route an unassigned conversation or a revoked project grant to an agent.
+      if (
+        thread.projectId &&
+        !discussion &&
+        account.connected &&
+        account.accessApproved &&
+        !account.paused &&
+        account.grants[thread.projectId]?.includes("read")
+      )
+        await enqueueAutomationEvent(s.store, {
+          id: `social:${hash(`${accountId}:${eventId}`)}`,
+          kind: event.kind === "message" ? "social.message_received" : "social.comment_received",
+          projectId: thread.projectId,
+          at: event.at,
+          data: { accountId, threadId: thread.id, eventId, kind: thread.kind },
+        });
       if (!discussion && (event.optedOut || OPT_OUT.test(event.text))) await s.optOut(contact);
       return contact;
     });

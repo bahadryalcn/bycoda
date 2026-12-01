@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { HostStore } from "../store";
-import { AutomationEventOutbox, type AutomationTransitionEvent } from "./event-outbox";
+import {
+  AutomationEventOutbox,
+  enqueueAutomationEvent,
+  type AutomationTransitionEvent,
+} from "./event-outbox";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -23,6 +27,8 @@ async function fixture() {
   await store.db
     .prepare("INSERT INTO tasks VALUES (?,?)")
     .run("task", JSON.stringify({ status: "running", projectId: "project" }));
+  // Each test starts after its task exists.
+  await store.db.exec("DELETE FROM automation_event_outbox");
   return { store, outbox };
 }
 it("emits immutable transition once and retains it across failed delivery and restart", async () => {
@@ -44,6 +50,7 @@ it("emits immutable transition once and retains it across failed delivery and re
   expect(attempts).toHaveLength(2);
   expect(attempts[0]).toEqual(attempts[1]);
   expect(attempts[0]).toMatchObject({ kind: "task.finished", projectId: "project" });
+  expect(attempts[0].data).toMatchObject({ taskId: "task", status: "done" });
   await store.db
     .prepare("UPDATE tasks SET value=? WHERE id='task'")
     .run(JSON.stringify({ status: "done", projectId: "project", title: "Changed" }));
@@ -75,7 +82,7 @@ it("replaces an earlier trigger and skips tasks an automation or steward opened"
   await restarted.drain(async (event) => {
     events.push(event);
   });
-  expect(events).toHaveLength(1);
+  expect(events.map((event) => event.kind)).toEqual(["task.created", "task.finished"]);
 });
 it("rolls event back with source transition", async () => {
   const { store, outbox } = await fixture();
@@ -112,4 +119,57 @@ it("emits failed run once and prevents recursive failure events", async () => {
   });
   expect(events).toHaveLength(1);
   expect(events[0]).toMatchObject({ kind: "automation.failed", projectId: "project" });
+});
+it("reports a created task and one ready for review with what the run needs to read it", async () => {
+  const { store, outbox } = await fixture();
+  for (const [id, source] of [
+    ["own", "automation"],
+    ["manual", "manual"],
+  ])
+    await store.db
+      .prepare("INSERT INTO tasks VALUES (?,?)")
+      .run(id, JSON.stringify({ status: "todo", projectId: "project", title: "Shop", source }));
+  // An upsert that only edits the row creates nothing.
+  await store.db
+    .prepare("INSERT INTO tasks VALUES (?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value")
+    .run(
+      "manual",
+      JSON.stringify({ status: "review", projectId: "project", title: "Shop", source: "manual" }),
+    );
+  const events: AutomationTransitionEvent[] = [];
+  await outbox.drain(async (event) => {
+    events.push(event);
+  });
+  expect(events).toMatchObject([
+    { kind: "task.created", data: { taskId: "manual", title: "Shop", status: "todo" } },
+    { kind: "task.review", data: { taskId: "manual", status: "review" } },
+  ]);
+});
+it("adds the event details to an outbox an earlier Host created and keeps its rows", async () => {
+  const { store } = await fixture();
+  await store.db.exec(`DROP TABLE automation_event_outbox;
+    CREATE TABLE automation_event_outbox (sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+      id TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, project_id TEXT);
+    INSERT INTO automation_event_outbox(id,kind,project_id) VALUES ('kept','task.finished','project')`);
+  const upgraded = new AutomationEventOutbox(store);
+  await upgraded.prepare();
+  const added = {
+    id: "social:one",
+    kind: "social.message_received" as const,
+    projectId: "project",
+    at: 5,
+    data: { threadId: "thread" },
+  };
+  await enqueueAutomationEvent(store, added);
+  await enqueueAutomationEvent(store, added);
+  const events: AutomationTransitionEvent[] = [];
+  await upgraded.drain(async (event) => {
+    events.push(event);
+  });
+  expect(events).toEqual([{ id: "kept", kind: "task.finished", projectId: "project" }, added]);
+});
+it("keeps no event when no automation service shares the store", async () => {
+  const { store } = await fixture();
+  await store.db.exec("DROP TABLE automation_event_outbox");
+  await enqueueAutomationEvent(store, { id: "social:one", kind: "social.comment_received" });
 });

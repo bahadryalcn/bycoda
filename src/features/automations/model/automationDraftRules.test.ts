@@ -4,13 +4,21 @@ import {
   backgroundRequired,
   backgroundTriggerReady,
   localWorkUnsupported,
+  projectRequired,
   resolveRunMode,
+  stepsOffered,
   withAddedTrigger,
   withHostTrigger,
   withoutTriggers,
   withTemplate,
 } from "./automationDraftRules";
-import { createAutomationTrigger, newAutomationDraft, type AutomationDraft } from "./automations";
+import {
+  createAutomationTrigger,
+  draftFromAutomation,
+  newAutomationDraft,
+  type AutomationDraft,
+} from "./automations";
+import { automationFromHost, hostAutomationFromDraft } from "./hostAutomationClient";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
@@ -101,6 +109,57 @@ it("applies a template's instructions and trigger and keeps the owner's project 
   });
   expect(next.triggers).toHaveLength(1);
   expect(next.triggers[0]).toMatchObject({ kind: "time", scheduleKind: "weekdays", time: "09:00" });
+});
+
+it("carries a template's event through the draft, its save and its edit", () => {
+  for (const [kind, event, hostEvent] of [
+    ["github", "pull_request_opened", "github.pull_request_opened"],
+    ["social", "message_received", "social.message_received"],
+    ["tasks", "task_completed", "task.finished"],
+  ] as const) {
+    const next = withTemplate(draft({ triggers: [time()] }), {
+      id: "event-template",
+      name: "Event",
+      prompt: "Read the event.",
+      trigger: { kind, event },
+    });
+    expect(next.hostTrigger).toEqual({ kind: "event", event: hostEvent });
+    expect(next.triggers).toEqual([]);
+    expect(backgroundTriggerReady(next)).toBe(true);
+    const saved = hostAutomationFromDraft(
+      { ...next, workspaceMode: "worktree" },
+      "event-automation",
+      "project",
+    );
+    expect(saved).toMatchObject({ trigger: { kind: "event", event: hostEvent }, isolate: true });
+    const machine = { id: "m", name: "PC", environmentId: "e", endpoint: "http://pc" };
+    const edited = draftFromAutomation(
+      automationFromHost(machine, "/work/project", {
+        ...saved,
+        nextRunAt: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    );
+    expect(edited.hostTrigger).toEqual({ kind: "event", event: hostEvent });
+    expect(edited.workspaceMode).toBe("worktree");
+  }
+});
+
+it("needs a project for steps, an event or Project scan, and offers steps only with one", () => {
+  const recipe = { version: 1, steps: [] } as unknown as AutomationDraft["workRecipe"];
+  const event = { kind: "event", event: "task.finished" } as const;
+  expect(projectRequired(draft({ cwd: "" }))).toBe(false);
+  expect(projectRequired(draft({ workRecipe: recipe }))).toBe(true);
+  expect(projectRequired(draft({ hostTrigger: event }))).toBe(true);
+  expect(
+    projectRequired(draft({ hostTemplate: { kind: "project-scan", sourceStewardId: "new" } })),
+  ).toBe(true);
+  expect(stepsOffered(draft())).toBe(true);
+  expect(stepsOffered(draft({ cwd: "" }))).toBe(false);
+  expect(stepsOffered(draft({ hostTrigger: event }))).toBe(false);
+  // Steps already written stay visible, so they are never lost without the owner's choice.
+  expect(stepsOffered(draft({ cwd: "", workRecipe: recipe }))).toBe(true);
 });
 
 it("starts the Host-only Project scan template in the background and drops it for another", () => {

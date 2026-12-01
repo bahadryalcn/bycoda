@@ -29,6 +29,15 @@ import "../../../src/styles/index.css";
 const runsMode = new URLSearchParams(location.search).get("runs");
 // ?host=offline has nothing but one unavailable Host.
 const offlineHostMode = new URLSearchParams(location.search).get("host") === "offline";
+// ?connected adds a connected computer; its project is offered beside this computer's.
+const connectedMode = new URLSearchParams(location.search).has("connected");
+const connectedHost = {
+  id: "fixture-connected",
+  name: "Workshop PC",
+  endpoint: "http://fixture-connected.invalid:3774",
+  environmentId: "fixture-connected-environment",
+};
+const connectedProject = { id: "connected-project", cwd: "/srv/shop", name: "shop" };
 // ?empty is first use: nothing saved and nothing unreachable. ?many fills the list past the
 // filter threshold.
 const emptyMode = new URLSearchParams(location.search).has("empty");
@@ -72,6 +81,7 @@ let hostAutomation: HostAutomation = {
   createdAt: 1,
   updatedAt: 1,
 };
+let saved: HostAutomation | undefined;
 const at = Date.now();
 const sampleRuns: AutomationRun[] = [
   {
@@ -171,15 +181,24 @@ Object.assign(window, {
       calls.push({ command, args: structuredClone(args) });
       if (command === "default_cwd") return "C:/fixture/home";
       if (command === "plugin:event|listen") return 1;
-      if (!offlineHostMode && command === "remote_machines") return [fixtureHost];
+      if (!offlineHostMode && command === "remote_machines")
+        return connectedMode ? [fixtureHost, connectedHost] : [fixtureHost];
       if (!offlineHostMode && command === "local_host_connect") return fixtureHost;
-      if (command === "remote_request" && args.machineId === fixtureHost.id) {
+      if (
+        command === "remote_request" &&
+        (args.machineId === fixtureHost.id ||
+          (connectedMode && args.machineId === connectedHost.id))
+      ) {
+        const connected = args.machineId === connectedHost.id;
         const input = (args.params ?? {}) as Record<string, unknown>;
         switch (args.method) {
           case "environment.describe":
             return {
-              environmentId: fixtureHost.environmentId,
+              environmentId: (connected ? connectedHost : fixtureHost).environmentId,
               capabilities: [
+                // Only this computer's Host has the added events.
+                ...(connected ? [] : ["automations.events.v1"]),
+                "automations.recipes",
                 "automations",
                 "automations.room.v1",
                 "automations.triggers.v1",
@@ -188,7 +207,7 @@ Object.assign(window, {
               ],
             };
           case "projects.list":
-            return [hostProject];
+            return [connected ? connectedProject : hostProject];
           case "modelRouting.get":
             return {
               state: {
@@ -211,7 +230,7 @@ Object.assign(window, {
           case "modelRouting.status":
             return { entries: [{ entryId: "fixture-model", leftPercent: 80 }] };
           case "automations.list":
-            if (emptyMode) return [];
+            if (emptyMode) return saved ? [structuredClone(saved)] : [];
             return [
               structuredClone(hostAutomation),
               ...Array.from({ length: manyMode ? 8 : 0 }, (_, index) => ({
@@ -275,6 +294,7 @@ Object.assign(window, {
               updatedAt: hostAutomation.updatedAt + 1,
               nextRunAt: at + 3600000,
             });
+            if (emptyMode && !connected) saved = hostAutomation;
             return structuredClone(hostAutomation);
           }
           default:
@@ -332,7 +352,14 @@ void languageReady
             ) : (
               <AutomationsView
                 cwd="C:/fixture/project"
-                recents={[]}
+                recents={
+                  connectedMode
+                    ? [
+                        { path: "C:/fixture/project", openedAt: 2 },
+                        { path: "remote://fixture-connected-environment/srv/shop", openedAt: 1 },
+                      ]
+                    : []
+                }
                 onLaunchAssistant={async (launch) => {
                   (window as unknown as { assistantLaunch: unknown }).assistantLaunch = launch;
                 }}

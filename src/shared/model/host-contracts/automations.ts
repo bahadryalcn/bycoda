@@ -11,6 +11,25 @@ import {
 /** Largest distance a one-time (`once`) automation may be scheduled ahead. */
 export const AUTOMATION_ONCE_MAX_AHEAD_MS = 366 * 24 * 60 * 60 * 1000;
 
+/** The events every Host with `automations.triggers.v1` reports. */
+export const LEGACY_AUTOMATION_EVENTS = [
+  "task.finished",
+  "task.blocked",
+  "session.waiting",
+  "automation.failed",
+] as const;
+/** Every event an automation can run on; the added ones need `automations.events.v1`. */
+export const AUTOMATION_EVENTS = [
+  ...LEGACY_AUTOMATION_EVENTS,
+  "task.created",
+  "task.review",
+  "social.message_received",
+  "social.comment_received",
+  "github.pull_request_opened",
+  "github.draft_opened",
+  "github.issue_opened",
+] as const;
+
 // Schedule arithmetic, text limits and local timezone semantics stay with the
 // existing automation parser/scheduler. These are the paired Host's six RPCs.
 export const AutomationScheduleSchema = z.strictObject({
@@ -116,7 +135,7 @@ const editable = {
       }),
       z.strictObject({
         kind: z.literal("event"),
-        event: z.enum(["task.finished", "task.blocked", "session.waiting", "automation.failed"]),
+        event: z.enum(AUTOMATION_EVENTS),
       }),
     ])
     .optional(),

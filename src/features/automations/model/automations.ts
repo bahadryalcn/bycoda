@@ -9,6 +9,7 @@ import { formatDate, getLocale, t } from "../../../shared/i18n/core";
 import type { HarnessId, RuntimeMode } from "../../sessions/model/session";
 import type { SshRunStatus } from "../../connections/model/sshRunbooks";
 import type { HostAutomation } from "./hostAutomations";
+import { hostEventLabel } from "./hostEvents";
 import {
   isScheduleKind,
   latestOverdueOccurrence,
@@ -386,7 +387,7 @@ export function automationScheduleLabel(
     });
   if (automation.hostTrigger?.kind === "continuous")
     return `Continuous · ${automation.hostTrigger.minimumGapMinutes} min`;
-  if (automation.hostTrigger?.kind === "event") return automation.hostTrigger.event;
+  if (automation.hostTrigger?.kind === "event") return hostEventLabel(automation.hostTrigger.event);
   const time = formatClock(automation.time);
   if (automation.scheduleKind === "hourly") {
     return `Hourly at :${String(automation.minute).padStart(2, "0")}`;

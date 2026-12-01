@@ -189,6 +189,8 @@ export function createProjectsRuntime(
   // Session lists carry each watch as a wake source; a started or ended watch re-reads them.
   pullRequestWatch.onChange = () => signal.notify();
   const pullRequestWatchTools = new PullRequestWatchTools(pullRequestWatch);
+  // Pull request and issue automations read through the same gh, never writing.
+  dependencies.automations.bindGithub((cwd, args) => workspace.ghCommand(cwd, args));
   // The Room's Host-level watches read through the same gh, never writing.
   dependencies.assistant.tracked.prWatch.reader = ghPrReader(
     (cwd, args) => workspace.ghCommand(cwd, args),

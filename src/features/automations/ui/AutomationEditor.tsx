@@ -23,7 +23,9 @@ import {
   backgroundRequired,
   backgroundTriggerReady,
   localWorkUnsupported,
+  projectRequired,
   resolveRunMode,
+  stepsOffered,
   withTemplate,
 } from "../model/automationDraftRules";
 import type { AutomationDraft, AutomationRun } from "../model/automations";
@@ -156,10 +158,9 @@ export function AutomationEditor({
   const hasInstructions = draft.workRecipe
     ? recipeStepsValid(draft.workRecipe.steps)
     : draft.prompt.trim().length > 0;
-  // Steps run as Host tasks, so only a background automation without a template or event offers them.
-  const stepsOffered = background && !draft.hostTemplate && !draft.hostTrigger;
   const hasProject =
-    looksLikeProject(draft.cwd) || (background && !draft.cwd && !!draft.hostMachineId);
+    looksLikeProject(draft.cwd) ||
+    (background && !draft.cwd && !!draft.hostMachineId && !projectRequired(draft));
   const hasName = automationName(draft).length > 0;
   const hasTrigger = !background || backgroundTriggerReady(draft);
   const localUnsupported = localWorkUnsupported(draft);
@@ -216,7 +217,7 @@ export function AutomationEditor({
             onChange={(event) => update("name", event.target.value)}
             placeholder={t("Name (optional)")}
           />
-          {stepsOffered ? (
+          {background && stepsOffered(draft) ? (
             <SegmentedControl
               label={t("Instructions")}
               value={draft.workRecipe ? "steps" : "prompt"}
@@ -346,7 +347,7 @@ export function AutomationEditor({
               ) : null
             }
             workingCopy={
-              !background && looksLikeProject(draft.cwd) ? (
+              looksLikeProject(draft.cwd) ? (
                 <WorkspacePicker
                   presentation="chip"
                   // The Access chip can read "Auto" beside this one, so name what is automatic.
@@ -446,6 +447,8 @@ export function AutomationEditor({
               {saved ? null : (
                 <AutomationTemplateMenu
                   disabled={saving}
+                  capabilities={capabilities.data ?? []}
+                  hasProject={looksLikeProject(draft.cwd)}
                   onPick={(template) => onChange(withTemplate(draft, template))}
                 />
               )}

@@ -6,6 +6,7 @@ import { NumberField } from "../../../shared/ui/NumberField";
 import { SearchableSelect, type SearchableSelectOption } from "../../../shared/ui/SearchableSelect";
 import { Text } from "../../../shared/ui/Text";
 import { X } from "../../../shared/ui/icons";
+import { isLocalSyncMachine } from "../../connections/public/localSync";
 import type { RemoteMachine } from "../../connections/public/protocol";
 import { describeRemoteError } from "../../connections/public/remoteFailure";
 import { useProviderConnections } from "../../inbox/public/providerConnections";
@@ -16,7 +17,14 @@ import {
   withoutTriggers,
   type HostTrigger,
 } from "../model/automationDraftRules";
-import { TRIGGER_CATEGORIES, TRIGGER_EVENTS } from "../model/automationTriggerCatalog";
+import { TRIGGER_CATEGORIES, TRIGGER_EVENTS, triggerName } from "../model/automationTriggerCatalog";
+import type { HostAutomationEvent } from "../model/hostAutomations";
+import {
+  HOST_EVENTS,
+  HOST_TRIGGERS_CAPABILITY,
+  hostEvent,
+  hostRunsEvent,
+} from "../model/hostEvents";
 import {
   applyTriggers,
   automationScheduleLabel,
@@ -28,18 +36,8 @@ import {
 import { TriggerMark, TriggerRow } from "./TriggerEditor";
 import { useHostCapabilities } from "./useHostCapabilities";
 
-const HOST_TRIGGERS_CAPABILITY = "automations.triggers.v1";
 const HOST_EVENT_PREFIX = "host:event:";
 const HOST_CONTINUOUS = "host:continuous";
-
-type HostEvent = Extract<HostTrigger, { kind: "event" }>["event"];
-
-const HOST_EVENTS: readonly { value: HostEvent; label: () => string }[] = [
-  { value: "task.finished", label: () => t("Task finished") },
-  { value: "task.blocked", label: () => t("Task blocked") },
-  { value: "session.waiting", label: () => t("Session waiting") },
-  { value: "automation.failed", label: () => t("Automation failed") },
-];
 
 /**
  * The automation's one trigger control: its triggers as sentences, and one searchable list to add
@@ -60,6 +58,9 @@ export function AutomationTriggerField({
   const { connections: providerConnected } = useProviderConnections();
   const capabilities = useHostCapabilities(machine);
   const hostTriggers = capabilities.data?.includes(HOST_TRIGGERS_CAPABILITY) === true;
+  const hostEvents = HOST_EVENTS.filter((event) =>
+    hostRunsEvent(event.value, capabilities.data ?? []),
+  );
   const background = draft.runInBackground;
   const providerReady = (kind: AutomationTriggerKind) => {
     if (kind === "time" || kind === "tasks" || kind === "social") return true;
@@ -88,11 +89,18 @@ export function AutomationTriggerField({
             description: t("Scheduled"),
           },
           // A General automation has no project whose work could trigger it.
-          ...(draft.cwd ? HOST_EVENTS : []).map((event) => ({
-            value: HOST_EVENT_PREFIX + event.value,
-            label: event.label(),
-            description: t("Tasks"),
-          })),
+          ...(draft.cwd ? hostEvents : []).map((event) => {
+            // This computer's GitHub sign-in is known; a connected computer uses its own.
+            const ready = !isLocalSyncMachine(machine) || providerReady(event.kind);
+            return {
+              value: HOST_EVENT_PREFIX + event.value,
+              label: event.label(),
+              description: ready
+                ? triggerName(event.kind)
+                : t("Connect {p0} in Settings", { p0: triggerName(event.kind) }),
+              disabled: !ready,
+            };
+          }),
         ]
       : []),
   ];
@@ -103,7 +111,7 @@ export function AutomationTriggerField({
       onChange(
         withHostTrigger(draft, {
           kind: "event",
-          event: value.slice(HOST_EVENT_PREFIX.length) as HostEvent,
+          event: value.slice(HOST_EVENT_PREFIX.length) as HostAutomationEvent,
         }),
       );
     } else {
@@ -154,6 +162,7 @@ export function AutomationTriggerField({
       ) : draft.hostTrigger ? (
         <HostTriggerRow
           trigger={draft.hostTrigger}
+          events={hostEvents}
           onChange={(hostTrigger) => onChange({ ...draft, hostTrigger })}
           onRemove={() => onChange(withoutTriggers(draft))}
         />
@@ -213,10 +222,13 @@ function OnceRow({ label, onRemove }: { label: string; onRemove: () => void }) {
 
 function HostTriggerRow({
   trigger,
+  events,
   onChange,
   onRemove,
 }: {
   trigger: HostTrigger;
+  /** The events this Host can run; the saved one stays listed. */
+  events: typeof HOST_EVENTS;
   onChange: (trigger: HostTrigger) => void;
   onRemove: () => void;
 }) {
@@ -228,7 +240,7 @@ function HostTriggerRow({
       className="-mx-2 min-w-0 items-start gap-2.5"
     >
       <TriggerMark
-        kind={trigger.kind === "event" ? "tasks" : "time"}
+        kind={trigger.kind === "event" ? hostEvent(trigger.event).kind : "time"}
         className="icon-sm shrink-0"
         tone="muted"
       />
@@ -255,8 +267,10 @@ function HostTriggerRow({
             searchable={false}
             label={t("Event")}
             value={trigger.event}
-            options={HOST_EVENTS.map((event) => ({ value: event.value, label: event.label() }))}
-            onChange={(event) => onChange({ kind: "event", event: event as HostEvent })}
+            options={HOST_EVENTS.filter(
+              (event) => event.value === trigger.event || events.includes(event),
+            ).map((event) => ({ value: event.value, label: event.label() }))}
+            onChange={(event) => onChange({ kind: "event", event: event as HostAutomationEvent })}
           />
         )}
       </Text>

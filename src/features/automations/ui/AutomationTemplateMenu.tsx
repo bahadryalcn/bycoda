@@ -9,17 +9,25 @@ import {
   type AutomationTemplate,
   type AutomationTemplateCategoryId,
 } from "../model/automationTemplates";
+import { templateOffered } from "../model/hostEvents";
 
 /** Searchable list of examples by category. Picking one fills the draft's instructions and trigger. */
 export function AutomationTemplateMenu({
   disabled,
+  capabilities,
+  hasProject,
   onPick,
 }: {
   disabled?: boolean;
+  /** What the Host that will run the draft advertises; it offers only what that Host can run. */
+  capabilities: readonly string[];
+  hasProject: boolean;
   onPick: (template: AutomationTemplate) => void;
 }) {
   useLocale();
-  const templates = automationTemplates();
+  const templates = automationTemplates().filter((template) =>
+    templateOffered(template, capabilities, hasProject),
+  );
   const categoryLabels: Record<AutomationTemplateCategoryId, string> = {
     all: t("All"),
     popular: t("Popular"),

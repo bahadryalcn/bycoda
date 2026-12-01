@@ -304,6 +304,7 @@ export function createEnvironmentRuntime(
         "automations.project-scan",
         "automations.recipes",
         "automations.triggers.v1",
+        "automations.events.v1",
         "tasks",
         "tasks.todo",
         "tasks.history.v1",

@@ -138,6 +138,7 @@ function WorkspaceChip({ label, content, enabled = true, worktree = false }: Wor
           kind="dialog"
           aria-label={t("Workspace")}
           onDismiss={() => setOpen(false)}
+          variant="panel"
           className="grid min-w-0 gap-2"
         >
           {content}

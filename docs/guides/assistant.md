@@ -13,10 +13,15 @@ runs**. The footer has **Template** (new automations), **Delete**, **Cancel** or
 missing. Leave the name empty to use the first line of the instructions. Pause or
 enable an automation with the switch on its card.
 
-Add a trigger from the one searchable **Add trigger** list: schedules, task and
-social events, provider events when connected, and on a Host **Continuous** and
-Host events (**Task finished**, **Task blocked**, **Session waiting**,
-**Automation failed**). Every automation runs on a Host, so it keeps running when
+Add a trigger from the one searchable **Add trigger** list: schedules, **Continuous**
+and, for a project, events: tasks (**Task created**, **Task finished**, **Task blocked**,
+**Task ready for review**), **Session waiting**, **Automation failed**, social media
+(**Message received**, **Comment received**) and GitHub (**Pull request opened**,
+**Draft opened**, **Issue opened**). GitHub events need `gh` signed in on the computer
+that runs the automation. **Template** lists only what that computer's Host can run, and
+a template brings its event along. The **Workspace** chip chooses where each run of a
+project automation works: automatic, the current checkout or a fresh worktree. **Steps**,
+events and Project scan need a project. Every automation runs on a Host, so it keeps running when
 the app is closed: a project on this computer runs on this computer's Host, and a project on
 another machine runs on that machine; with no project (**General**), a Host event or the
 Project scan template it runs on the selected machine. An automation holds exactly one
@@ -726,8 +731,11 @@ reuses that answer rather than invoking the provider again. Room messages and pe
 notifications commit together; phone delivery follows existing Assistant notification
 settings, quiet hours and each phone's preferences.
 
-Event automations use committed task completion/blocking, session input waits and
-automation failures. Restart preserves pending transition identities. An automation
+Event automations use committed task changes, session input waits, automation failures,
+incoming social messages and comments of the project's readable accounts, and new GitHub
+pull requests and issues, read once a minute. The run receives the event as untrusted data.
+An event from before the automation, or older than its missed-run grace, starts nothing.
+Restart preserves pending transition identities. An automation
 started by an event still reports its failure, but that failure does not emit another
 automation event, preventing recursive failure loops.
 

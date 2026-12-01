@@ -1,6 +1,7 @@
 import { seedThreadCopies } from "./social-thread-test-support";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHmac } from "node:crypto";
+import { AutomationEventOutbox } from "../automations/event-outbox";
 import { AssistantRoomSocialSend } from "../assistant/room/assistant-room-social-send";
 import type { ManagementReceipt } from "../conversation/conversation-management-tools";
 import { SocialPlatformError, type SocialAdapter } from "../../src/integrations/social/adapter";
@@ -2662,6 +2663,36 @@ describe("Merkezi sosyal servis", () => {
       expect(s.send).not.toHaveBeenCalled();
     },
   );
+  it("reports a readable project's inbound message and comment to automations once", async () => {
+    const s = await fixture();
+    await new AutomationEventOutbox(s.engine.store).prepare();
+    const account = await s.account();
+    await s.thread(account, "one");
+    await s.thread(account, "one");
+    await s.thread(account, "two", "A comment", "comment");
+    const events = await s.engine.store.db
+      .prepare("SELECT kind,project_id,at,data FROM automation_event_outbox ORDER BY sequence")
+      .all();
+    expect(events).toMatchObject([
+      { kind: "social.message_received", project_id: s.a.id, at: s.clock.value },
+      { kind: "social.comment_received", project_id: s.a.id },
+    ]);
+    // Only identifiers: the message text stays behind the social tools and their policy.
+    expect(JSON.parse(String(events[0].data))).toEqual({
+      accountId: account.id,
+      threadId: expect.any(String),
+      eventId: "one",
+      kind: "message",
+    });
+    await s.call("accounts.pause", { accountId: account.id, paused: true });
+    await s.thread(account, "three");
+    const ungranted = await s.account("x", [], "Ungranted");
+    await s.thread(ungranted, "four");
+    const { total } = (await s.engine.store.db
+      .prepare("SELECT count(*) AS total FROM automation_event_outbox")
+      .get())!;
+    expect(total).toBe(2);
+  });
   it("a manual edit retains conversation review and newer inbound guards", async () => {
     const s = await fixture();
     const account = await s.account();

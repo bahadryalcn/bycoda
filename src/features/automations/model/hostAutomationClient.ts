@@ -29,6 +29,7 @@ import {
   type HostAutomationInput,
   type HostAutomationRun,
 } from "./hostAutomations";
+import { hostRunsEvent } from "./hostEvents";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 
 export const BACKGROUND_TRIGGER_ERROR =
@@ -357,6 +358,8 @@ export async function saveHostAutomation(
     throw new Error("Update this Host to run project automations as Tasks.");
   if (draft.hostTrigger && !capabilities.includes("automations.triggers.v1"))
     throw new Error("Update this Host to use automation triggers.");
+  if (draft.hostTrigger?.kind === "event" && !hostRunsEvent(draft.hostTrigger.event, capabilities))
+    throw new Error("Update this Host to use this event.");
   if (draft.hostTemplate && !capabilities.includes(HOST_AUTOMATION_PROJECT_SCAN))
     throw new Error("Update this Host to use Project scan.");
   if (draft.workRecipe && !capabilities.includes(HOST_AUTOMATION_RECIPES))
