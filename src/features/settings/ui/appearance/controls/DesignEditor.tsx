@@ -35,6 +35,7 @@ import {
 import { authoredSceneSource } from "../../../model/designSource";
 import { useLiveBackground } from "../../../model/liveBackground";
 import { SAVED_THEME_NAME_MAX, useSavedThemes } from "../../../model/savedThemes";
+import { dismissAppearanceJob } from "../../../runtime/appearanceJobs";
 import { loadLandscapeExample, previewEditedSource } from "../../../runtime/createDesign";
 import {
   readDraftSlot,
@@ -186,7 +187,14 @@ export function DesignEditor({
     const now = readDraftSlot(kind);
     if (!now || now.draft.path !== draft.path) return;
     const edited = now.draft.name !== draft.name || sourcePending(now);
-    writeDraftSlot(kind, { ...now, draft: { ...now.draft, saved }, dirty: edited });
+    writeDraftSlot(kind, {
+      ...now,
+      draft: { ...now.draft, saved },
+      dirty: edited,
+      resultOf: undefined,
+    });
+    // Saved designs now has this result, so the Host no longer has to keep it.
+    if (slot?.resultOf) void dismissAppearanceJob(slot.resultOf).catch(console.error);
   };
   const apply = async (next: DesignDraft) => {
     // A preset always belongs to the app, whatever the studio was opened for.
@@ -392,6 +400,7 @@ export function DesignEditor({
                 sourceEdit: event.target.value,
                 dirty: true,
                 jobId: undefined,
+                resultOf: undefined,
               })
             }
           />

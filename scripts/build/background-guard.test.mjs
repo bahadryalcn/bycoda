@@ -90,38 +90,162 @@ function display(extra = {}) {
   };
 }
 
-test("scenes get about 30 frames a second on any display, with real time and no short step", () => {
-  for (const hz of [60, 75, 120, 144, 165, 240]) {
-    const { run, tick } = display();
-    run(
-      "globalThis.times = []; const loop = (now) => { times.push(now); requestAnimationFrame(loop); }; requestAnimationFrame(loop);",
-    );
-    const seconds = 20;
-    const shown = [];
-    for (let frame = 0; frame < hz * seconds; frame++) {
-      const now = (frame * 1000) / hz;
-      const before = run("times.length");
-      tick(now);
-      if (run("times.length") > before) shown.push([now, run("times.at(-1)")]);
+/** Refresh times for `[hz, seconds]` phases. Jitter moves each one by up to `jitter` ms. */
+function refreshes(phases, jitter = 0) {
+  let seed = 7;
+  let time = 0;
+  return phases.flatMap(([hz, seconds]) =>
+    Array.from({ length: Math.round(hz * seconds) }, () => {
+      seed = (seed * 16807) % 2147483647;
+      time += 1000 / hz;
+      return time + ((seed / 2147483647) * 2 - 1) * jitter;
+    }),
+  );
+}
+
+const FREE =
+  "const loop = (now) => { context2d.fillRect(); draws.push(now); requestAnimationFrame(loop); }; requestAnimationFrame(loop);";
+
+/** The times at which a scene draws, with or without the guard. */
+function play(scene, times, guarded = true) {
+  const context = createContext({ frames: [], draws: [] });
+  runInContext(
+    `globalThis.requestAnimationFrame = (callback) => frames.push(callback);
+     globalThis.cancelAnimationFrame = () => {};
+     globalThis.CanvasRenderingContext2D = class { fillRect() {} };
+     globalThis.context2d = new CanvasRenderingContext2D();`,
+    context,
+  );
+  if (guarded) runInContext(guard, context);
+  runInContext(scene, context);
+  for (const now of times) context.frames.splice(0).forEach((callback) => callback(now));
+  return [...context.draws];
+}
+
+test("up to 100 Hz every refresh is drawn, exactly as without the guard", () => {
+  for (const hz of [60, 75, 90, 100])
+    for (const jitter of [0, 0.3, 1]) {
+      const times = refreshes([[hz, 10]], jitter);
+      assert.deepEqual(play(FREE, times), times, `${hz} Hz with ${jitter} ms jitter`);
     }
-    const rate = shown.length / seconds;
-    assert.ok(rate > 24 && rate <= 30.05, `${hz} Hz ran at ${rate}`);
-    // Movement follows the display's clock, so the scene is never slower and never jumps.
-    for (const [now, time] of shown) assert.ok(time >= now && time - now <= 1, `${hz} Hz`);
-    for (let i = 1; i < shown.length; i++)
-      assert.ok(shown[i][1] - shown[i - 1][1] >= 1000 / 30, `${hz} Hz step ${i}`);
-  }
 });
 
-test("a scene with its own 30 fps check still draws every frame it gets", () => {
-  const { run, tick } = display();
-  run(
-    "globalThis.drawn = 0; let last = 0; const loop = (now) => { if (now - last >= 1000 / 30) { drawn++; last = now; } requestAnimationFrame(loop); }; requestAnimationFrame(loop);",
+test("faster displays draw about 60 frames a second or more, in even steps of real time", () => {
+  for (const [hz, keep] of [
+    [119.88, 2],
+    [120, 2],
+    [144, 2],
+    [165, 2],
+    [175, 2],
+    [240, 4],
+  ])
+    for (const jitter of [0, 0.3, 1]) {
+      const times = refreshes([[hz, 10]], jitter);
+      const draws = play(FREE, times);
+      const known = new Set(times);
+      // Measuring takes the first refreshes; from then on every `keep`th one is drawn.
+      const steady = draws.filter((time) => time > 2000);
+      for (let i = 0; i < steady.length; i++) {
+        assert.ok(known.has(steady[i]), "a scene only sees the display's own time");
+        if (i)
+          assert.equal(
+            times.indexOf(steady[i]) - times.indexOf(steady[i - 1]),
+            keep,
+            `${hz} Hz with ${jitter} ms jitter`,
+          );
+      }
+    }
+});
+
+test("a display whose rate changes soon draws at its new rate", () => {
+  for (const jitter of [0, 0.3, 1])
+    for (const [before, after, keep] of [
+      [240, 60, 1],
+      [240, 75, 1],
+      [240, 100, 1],
+      [165, 100, 1],
+      [120, 100, 1],
+      [120, 90, 1],
+      [144, 120, 2],
+      [60, 240, 4],
+    ]) {
+      const times = refreshes(
+        [
+          [before, 5],
+          [after, 5],
+        ],
+        jitter,
+      );
+      const draws = play(FREE, times);
+      const label = `${before} to ${after} Hz with ${jitter} ms jitter`;
+      const target = Math.max(17, 1000 / after) + 0.3 + 2 * jitter;
+      const late = draws.filter((time, i) => time > 5010 && time - draws[i - 1] > target);
+      assert.ok(late.length <= 6 && late.every((time) => time < 5200), `${label}: ${late}`);
+      const steady = draws.filter((time) => time > 7500);
+      for (let i = 1; i < steady.length; i++)
+        assert.equal(times.indexOf(steady[i]) - times.indexOf(steady[i - 1]), keep, label);
+    }
+});
+
+test("a scene with its own frame limit draws exactly the frames it drew without the guard", () => {
+  const limited = (limit) =>
+    `let last = 0; const loop = (now) => { if (now - last >= ${limit}) { context2d.fillRect(); draws.push(now); last = now; } requestAnimationFrame(loop); }; requestAnimationFrame(loop);`;
+  const carrying =
+    "let last = 0; const step = 1000 / 30; const loop = (now) => { const passed = now - last; if (passed >= step) { context2d.fillRect(); draws.push(now); last = now - (passed % step); } requestAnimationFrame(loop); }; requestAnimationFrame(loop);";
+  // The first is the check of the bundled mountain lake.
+  for (const scene of [limited("1000 / 30"), limited(33), limited("1000 / 60"), carrying])
+    for (const hz of [60, 75, 90, 100, 120, 144, 165, 240])
+      for (const jitter of [0, 0.3, 1]) {
+        const times = refreshes([[hz, 10]], jitter);
+        const label = `${hz} Hz with ${jitter} ms jitter: ${scene}`;
+        assert.equal(play(scene, times).length, play(scene, times, false).length, label);
+      }
+});
+
+test("a scene that draws without a canvas is paced too", () => {
+  const times = refreshes([[240, 5]]);
+  const dom =
+    "const loop = (now) => { draws.push(now); requestAnimationFrame(loop); }; requestAnimationFrame(loop);";
+  const steady = play(dom, times).filter((time) => time > 2000);
+  assert.ok(steady.length >= 179 && steady.length <= 181, `${steady.length} frames in 3 s`);
+});
+
+test("drawing calls keep their arguments, receiver, result and errors", () => {
+  const context = createContext({});
+  runInContext(
+    `globalThis.requestAnimationFrame = () => 1;
+     globalThis.WebGL2RenderingContext = class {
+       drawArrays(...args) { if (!args.length) throw new TypeError("no arguments"); return [this, ...args]; }
+     };`,
+    context,
   );
-  // Real refreshes are not perfectly even.
-  for (let frame = 1; frame <= 2400; frame++) tick((frame * 1000) / 240 + (frame % 3 ? 0.2 : -0.2));
-  const drawn = run("drawn");
-  assert.ok(drawn > 280 && drawn <= 301, `drew ${drawn} frames in 10 s`);
+  runInContext(guard, context);
+  assert.ok(
+    runInContext(
+      "const gl = new WebGL2RenderingContext(); const drawn = gl.drawArrays(4, 0, 3); drawn[0] === gl && drawn.slice(1).join() === '4,0,3'",
+      context,
+    ),
+  );
+  assert.throws(() => runInContext("gl.drawArrays()", context), /no arguments/);
+});
+
+test("a strict scene can assign its own fallback for the frame functions", () => {
+  const { run, tick } = display();
+  run(`"use strict";
+    globalThis.kept = requestAnimationFrame;
+    globalThis.requestAnimationFrame = globalThis.requestAnimationFrame || (() => 0);
+    globalThis.cancelAnimationFrame = globalThis.cancelAnimationFrame || (() => {});
+    globalThis.calls = 0;
+    requestAnimationFrame(() => calls++);`);
+  assert.ok(run("requestAnimationFrame === kept"), "the common fallback keeps the pacing");
+  tick(0);
+  assert.equal(run("calls"), 1);
+  assert.doesNotThrow(() =>
+    run(
+      "Object.defineProperty(globalThis, 'requestAnimationFrame', { value: () => 7, configurable: true })",
+    ),
+  );
+  assert.equal(run("requestAnimationFrame()"), 7);
 });
 
 test("a slow display and a pause keep the real time", () => {
@@ -150,15 +274,9 @@ test("frame callbacks keep the browser's rules", () => {
   assert.equal(context.timers.length, 1);
   assert.throws(() => context.timers[0](), /scene/);
   tick(20);
-  assert.equal(run("log.length"), 2);
-  tick(60);
-  assert.equal(run("log.at(-1)"), "next60");
+  assert.equal(run("log.at(-1)"), "next20");
   assert.equal(context.frames.length, 0, "an idle scene asks for no frames");
   assert.throws(() => run("requestAnimationFrame(null)"), /frame callback is required/);
-  assert.throws(
-    () => run("Object.defineProperty(globalThis, 'requestAnimationFrame', { value: null })"),
-    /Cannot redefine property/,
-  );
 });
 
 /** A frame that starts at 0x0, with a canvas sized from the window as scenes do. */

@@ -37,17 +37,92 @@
       Object.freeze(property.value);
     }
   }
-  // Scenes play on fast displays too, so every frame callback shares one cap of about 30 a
-  // second. Callbacks get the display's own time. It moves forward (by 1 ms at most) only when a
-  // step would be shorter than STEP, so a scene's own 30 fps check never skips every other frame.
+  // Scenes play on fast displays too. There, only the refreshes beyond about 60 a second are
+  // skipped: every `keep`th refresh draws, so the steps stay even. Below about 118 Hz `keep` is 1
+  // and every refresh draws. Callbacks always get the display's own time.
   const request = globalThis.requestAnimationFrame;
   if (typeof request === "function") {
-    const STEP = 33.34;
+    // Just below 60, so a 119.88 Hz display still counts as twice 60.
+    const LONGEST_STEP = 1000 / 59;
+    const MIN_SAMPLES = 60;
+    const MAX_SAMPLES = 120;
     const queued = new Map();
     let running = new Map();
     let lastId = 0;
-    let previous = -Infinity;
     let armed = false;
+
+    // The average over many refreshes. Jitter cancels out in it, and a missed refresh only makes
+    // the display look slower, so mistakes draw more frames and never fewer.
+    let refreshes = [];
+    let period = 0;
+    let keep = 1;
+    let slower = 0;
+    const measure = (now) => {
+      const interval = now - refreshes[refreshes.length - 1];
+      slower = period && interval > period * 1.15 ? slower + 1 : 0;
+      // After a pause, or once the display has become slower, draw everything and measure again.
+      if (!(interval >= 0 && interval < 100) || slower === 6) {
+        refreshes = [];
+        period = slower = 0;
+        keep = 1;
+      }
+      refreshes.push(now);
+      if (refreshes.length > MAX_SAMPLES + 1) refreshes.shift();
+      if (refreshes.length <= MIN_SAMPLES) return;
+      period = (now - refreshes[0]) / (refreshes.length - 1);
+      keep = period > 0 ? Math.max(1, Math.floor(LONGEST_STEP / period)) : 1;
+    };
+
+    // The wait counts from the last callback that drew. A scene with its own frame limit draws
+    // nothing in most callbacks; counting those would delay its next frame. A scene that never
+    // draws on a canvas (DOM, SVG) counts every callback.
+    let drew = false;
+    let usesCanvas = false;
+    let called = -Infinity;
+    let drawn = -Infinity;
+    const apply = Reflect.apply;
+    const webgl = [
+      "clear",
+      "drawArrays",
+      "drawElements",
+      "drawArraysInstanced",
+      "drawElementsInstanced",
+      "drawRangeElements",
+      "blitFramebuffer",
+    ];
+    const canvas2d = [
+      "clearRect",
+      "fillRect",
+      "strokeRect",
+      "fill",
+      "stroke",
+      "fillText",
+      "strokeText",
+      "drawImage",
+      "putImageData",
+    ];
+    for (const [type, methods] of [
+      ["WebGLRenderingContext", webgl],
+      ["WebGL2RenderingContext", webgl],
+      ["CanvasRenderingContext2D", canvas2d],
+      ["OffscreenCanvasRenderingContext2D", canvas2d],
+      ["ImageBitmapRenderingContext", ["transferFromImageBitmap"]],
+      ["GPUQueue", ["submit"]],
+    ])
+      for (const method of methods) {
+        const prototype = globalThis[type] && globalThis[type].prototype;
+        const property = prototype && Object.getOwnPropertyDescriptor(prototype, method);
+        if (!property || !property.configurable || typeof property.value !== "function") continue;
+        const native = property.value;
+        Object.defineProperty(prototype, method, {
+          ...property,
+          value: function () {
+            drew = usesCanvas = true;
+            return apply(native, this, arguments);
+          },
+        });
+      }
+
     const arm = () => {
       if (armed || !queued.size) return;
       armed = true;
@@ -55,15 +130,19 @@
     };
     const tick = (now) => {
       armed = false;
-      const time = Math.max(now, previous + STEP);
-      if (time - now <= 1 && queued.size) {
-        previous = time;
+      measure(now);
+      // Read here, because a scene may also draw after its callback, for example after an await.
+      if (drew || !usesCanvas) drawn = called;
+      // Half a refresh early, so jitter never moves a frame to the next refresh.
+      if (queued.size && (keep === 1 || now - drawn >= (keep - 0.5) * period)) {
+        called = now;
+        drew = false;
         running = new Map(queued);
         queued.clear();
         for (const [id, callback] of running) {
           running.delete(id);
           try {
-            callback(time);
+            callback(now);
           } catch (error) {
             // As in the browser, one failing callback never stops the others.
             setTimeout(() => {
@@ -91,8 +170,15 @@
       ["webkitCancelAnimationFrame", cancelFrame],
       ["webkitCancelRequestAnimationFrame", cancelFrame],
     ])
+      // Replaceable, as in the browser: a scene may assign its own fallback. This saves power and
+      // is no security boundary.
       if (key in globalThis)
-        Object.defineProperty(globalThis, key, { value, writable: false, configurable: false });
+        Object.defineProperty(globalThis, key, {
+          value,
+          writable: true,
+          enumerable: true,
+          configurable: true,
+        });
 
     // A nested frame can run its script before it has a size. The browser may then never send
     // `resize`, and a canvas sized from the window would stay 1x1, stretched to one flat color.

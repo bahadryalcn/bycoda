@@ -14,6 +14,8 @@ export type DraftSlot = {
   dirty: boolean;
   /** The generation this draft still equals; an edit clears it. */
   jobId?: string;
+  /** The generation whose media and look this draft holds. A new name keeps it. */
+  resultOf?: string;
   /** Source edits the preview does not show yet. */
   sourceEdit?: string;
 };
@@ -53,5 +55,5 @@ export function draftReplaceable(kind: DesignKind, jobs: readonly AppearanceJobV
 }
 
 export function openDraft(draft: DesignDraft, jobId?: string) {
-  writeDraftSlot(draft.kind, { draft, dirty: !draft.saved, jobId });
+  writeDraftSlot(draft.kind, { draft, dirty: !draft.saved, jobId, resultOf: jobId });
 }

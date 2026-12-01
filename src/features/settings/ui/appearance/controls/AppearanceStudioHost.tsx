@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { t, useLocale } from "../../../../../shared/i18n";
 import { LoadingText } from "../../../../../shared/ui/LoadingText";
+import { Text } from "../../../../../shared/ui/Text";
 import { Toast } from "../../../../../shared/ui/ToastRegion";
 import { closeAiStudio, openAiStudio, useAiStudio } from "../../../model/aiStudio";
 import {
@@ -8,7 +9,11 @@ import {
   recoverAppearanceJobs,
   useAppearanceJobStatus,
 } from "../../../runtime/appearanceJobs";
-import { generationFailedLabel, generationRunningLabel } from "./ThemeGenerationActivity";
+import {
+  generationFailedLabel,
+  generationRunningLabel,
+  generationUnsavedLabel,
+} from "./ThemeGenerationActivity";
 
 const Studio = lazy(() =>
   import("./DesignStudio").then((module) => ({ default: module.DesignStudio })),
@@ -54,6 +59,10 @@ function GenerationToast() {
         ? t("{p0} generations running", { p0: visible.length })
         : generationRunningLabel(job)
       : t("Your design is ready");
+  // About money or a result that can get lost, so it never waits behind Details.
+  const warning = failed
+    ? failed.interrupted && failed.detail
+    : !active && job.unsaved && generationUnsavedLabel();
   return (
     <Toast
       // One corner for every state, so it never jumps. It can stay for minutes, so it keeps clear
@@ -64,7 +73,15 @@ function GenerationToast() {
       title={title}
       message={job.name}
       historyMessage=""
-      detail={failed ? failed.detail : active ? job.startError : undefined}
+      detail={
+        failed
+          ? failed.interrupted
+            ? undefined
+            : failed.detail
+          : active
+            ? job.startError
+            : undefined
+      }
       action={{
         label: t("Open"),
         ariaLabel: t("Open Generate with AI"),
@@ -75,6 +92,8 @@ function GenerationToast() {
         markAppearanceJobsSeen();
         setHidden(running.map((entry) => entry.jobId));
       }}
-    />
+    >
+      {warning ? <Text tone="secondary">{warning}</Text> : null}
+    </Toast>
   );
 }

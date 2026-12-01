@@ -74,6 +74,16 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+it("says that a job was interrupted, or that its result is not saved on the Host", async () => {
+  await show(job({ phase: "failed", interrupted: true, detail: "The Host stopped." }));
+  expect(card()?.dataset.toastTone).toBe("danger");
+  expect(card()?.textContent).toContain("Interrupted");
+  expect(card()?.textContent).toContain("The Host stopped.");
+  await show(job({ jobId: "two", phase: "done", unsaved: true }));
+  expect(card()?.dataset.toastTone).toBe("success");
+  expect(card()?.textContent).toContain("could not save this result");
+});
+
 it("follows one job from running to done, and a card click opens its screen", async () => {
   expect(card()).toBeNull();
   await show(job({ project: "/shop" }));

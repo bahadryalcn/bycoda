@@ -78,4 +78,6 @@ The Host owns each generation as a job instead of holding a request open. The to
 
 The automatic decorative motion off on fast displays no longer stops live scenes and video backgrounds the owner chose. An explicit off and reduced motion still do. A look or preset stores `motionChoice` only when the owner or the preset explicitly chose it. Without one, applying it leaves the owner's setting alone. The older `decorative` field mixed automatic and chosen values, so it is ignored.
 
-HTML scenes get at most about 30 animation frames a second on every display ("Sahne kalitesi düşmesin": resolution and timing stay the same). Paid results stay on the Host for 24 hours. At the limit the Host refuses new work instead of dropping an unread result.
+"Sahne kalitesi düşmesin" (2026-12-01): HTML scenes have no 30 fps limit. Every refresh is drawn up to about 118 Hz. Faster displays draw about 60 frames a second or more, in even steps, and only skip the rest. A scene with its own limit draws as often as without the guard.
+
+Paid results are saved on the Host before they show as done. They survive a restart and stay until the owner saves or dismisses them; reading one is not enough. At the limit the Host refuses new work instead of dropping a result. Work that a restart cut short shows as interrupted, and only the owner starts a new paid attempt.

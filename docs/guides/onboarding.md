@@ -41,8 +41,9 @@ The language selector applies immediately. Reopen the flow from Settings → Gen
   decorative animations independently; on displays refreshing at 120 Hz or more,
   decorative animations start off until the user turns them on. Live backgrounds
   still play there, unless the user turned animations off or the system asks for
-  reduced motion. HTML scenes get at most about 30 animation frames a second. CSS
-  animations inside them have no such limit. Saving a look or preset stores the
+  reduced motion. Up to about 118 Hz, HTML scenes draw on every refresh. On
+  faster displays they draw about 60 frames a second or more, in even steps. A
+  scene's own frame limit works as before. Saving a look or preset stores the
   animation switch only if the user has set it. Decorative
   pulses, the crew and the pacing walker hold their last frame while the bycoda
   window is behind another application. Existing appearance settings are reused.
@@ -70,9 +71,13 @@ The language selector applies immediately. Reopen the flow from Settings → Gen
   without an image clears the previous background image. A failed theme refresh keeps
   the previous suggestions. Generation activity lists every request with its own
   status and Cancel or Retry. Recent activity opens finished results, including images
-  whose original cards are gone. Unopened results stay on bycoda Host for 24 hours.
-  Restarting bycoda Host ends running generations and clears results you have not
-  opened. If bycoda Host does not answer, the status says that it is waiting. If a start
+  whose original cards are gone. Results are saved on bycoda Host and
+  stay until you save the design or dismiss them, even after a restart. Theme
+  results stay until you dismiss them. If too many are waiting, bycoda asks you to
+  save or dismiss some before it starts new work. It says so if a result could not
+  be saved. A restart ends running generations. They show as **Interrupted** and
+  never start again by themselves. A new try is a separate run and can cost money
+  again. If bycoda Host does not answer, the status says that it is waiting. If a start
   still has no answer after about 30 seconds, it shows as failed with **Check again**.
   This only asks bycoda Host and never starts the work twice. Saved designs are on
   every tab. Opening a design or result also shows its description, unless you have

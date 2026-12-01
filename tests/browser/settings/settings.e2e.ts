@@ -620,6 +620,8 @@ for (const theme of ["dark", "light"])
       ["running", "info"],
       ["done", "success"],
       ["failed", "danger"],
+      ["interrupted", "danger"],
+      ["unsaved", "success"],
     ]) {
       test(`appearance job after a reload, ${state}: ${theme} ${width}`, async ({ page }, info) => {
         await page.setViewportSize({ width, height: 900 });
@@ -638,6 +640,12 @@ for (const theme of ["dark", "light"])
         await expect(studio.getByRole("radio", { name: "Image", exact: true })).toBeChecked();
         const activity = studio.getByRole("group", { name: "Generation", exact: true });
         await expect(activity.getByText("Pine forest at dawn", { exact: true })).toBeVisible();
+        if (state === "interrupted") {
+          await expect(activity.getByText("Interrupted", { exact: true })).toBeVisible();
+          await expect(activity.getByText(/can cost money again/)).toBeVisible();
+        }
+        if (state === "unsaved")
+          await expect(activity.getByText(/could not save this result/)).toBeVisible();
         if (state === "done") {
           await activity.getByRole("button", { name: "Open Pine forest at dawn" }).click();
           await expect(studio.getByText("Unsaved draft", { exact: true })).toBeVisible();

@@ -19,6 +19,9 @@ vi.mock("../../../runtime/savedDesigns", async (original) => ({
   saveDesign: saved.save,
 }));
 
+const dismissed = vi.hoisted(() => vi.fn(async (_jobId: string) => {}));
+vi.mock("../../../runtime/appearanceJobs", () => ({ dismissAppearanceJob: dismissed }));
+
 const { DesignEditor } = await import("./DesignEditor");
 const { readDraftSlot, writeDraftSlot } = await import("../../../runtime/designDrafts");
 const { resetGeneratorSession } = await import("./themeGeneratorSession");
@@ -138,6 +141,32 @@ it("keeps a name typed while the design was being saved as an unsaved change", a
     draft: { name: "Lake at dusk", saved: { id: "one" } },
     dirty: true,
   });
+});
+
+it("lets the Host drop a result only once it is saved, also under another name", async () => {
+  const { openDraft } = await import("../../../runtime/designDrafts");
+  openDraft(draft(), "job");
+  const slot = readDraftSlot("image")!;
+  // What the name field does.
+  writeDraftSlot("image", {
+    ...slot,
+    draft: { ...slot.draft, name: "Lake at dusk" },
+    dirty: true,
+    jobId: undefined,
+  });
+  await render({ perform: (action) => action().then(undefined, () => {}) as Promise<void> });
+  saved.save.mockRejectedValueOnce(new Error("full"));
+  await click("Save");
+  expect(dismissed).not.toHaveBeenCalled();
+  saved.save.mockResolvedValueOnce({
+    id: "one",
+    name: "Lake at dusk",
+    look: {},
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  await click("Save");
+  expect(dismissed).toHaveBeenCalledExactlyOnceWith("job");
 });
 
 it("removes the design in use only after the question", async () => {

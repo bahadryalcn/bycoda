@@ -102,10 +102,14 @@ export const AppearanceJobSchema = z.strictObject({
   jobId: AppearanceJobIdSchema,
   kind: z.enum(["themes", "image", "scene", "motion"]),
   name: z.string().min(1).max(160),
-  prompt: z.string().min(1).max(2000),
+  /** Empty only when the Host's record of the job is damaged. */
+  prompt: z.string().max(2000),
   imageProvider: z.enum(["codex", "gemini"]).optional(),
   status: z.enum(["running", "done", "failed", "cancelled"]),
+  /** With `failed`: the Host stopped while it ran. Only the owner may start a new attempt. */
+  interrupted: z.boolean().optional(),
   startedAt: z.number(),
+  /** Why it failed. With `done`: why the result is not saved on the Host. */
   error: z.string().max(1000).optional(),
 });
 
