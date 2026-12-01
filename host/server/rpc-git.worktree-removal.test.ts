@@ -12,11 +12,37 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { hostGitExec } from "../git/git-exec-pool";
 import { DesktopLive } from "../desktop/desktopLive";
 import { handleGitRpc } from "./rpc-git";
 import type { OwnerRpcRequest } from "./owner-rpc-context";
+
+/** Set in a test: the repository is on another volume, and this runs after the copy. */
+const volume = vi.hoisted(() => ({
+  afterCopy: undefined as undefined | (() => Promise<void>),
+  copied: 0,
+}));
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...fs,
+    rename: async (...args: Parameters<typeof fs.rename>) => {
+      if (volume.afterCopy && String(args[1]).includes("bycoda-worktree-evidence"))
+        throw Object.assign(new Error("cross-device link"), { code: "EXDEV" });
+      return fs.rename(...args);
+    },
+    cp: async (...args: Parameters<typeof fs.cp>) => {
+      await fs.cp(...args);
+      volume.copied++;
+      await volume.afterCopy?.();
+    },
+  };
+});
+afterEach(() => {
+  volume.afterCopy = undefined;
+  volume.copied = 0;
+});
 
 async function fixture(headless?: (path: string, project: string) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), "bycoda-remote-removal-"));
@@ -567,6 +593,78 @@ it("removes nothing when the temp folder cannot be archived", async () => {
     await f.close();
   }
 }, 60_000);
+
+describe("archiving temp on another volume", () => {
+  const cases = process.platform === "win32" ? ["plain", "dependency junction"] : ["plain"];
+  const prepare = async (kind: string) => {
+    const f = await fixture();
+    await writeFile(join(f.cwd, ".git", "info", "exclude"), "temp/\nnode_modules\n");
+    await mkdir(join(f.path, "temp"));
+    await writeFile(join(f.path, "temp", "evidence.txt"), "retained evidence");
+    const target = await mkdtemp(join(tmpdir(), "bycoda-junction-target-"));
+    if (kind !== "plain") await symlink(target, join(f.path, "node_modules"), "junction");
+    const archive = join(f.cwd, ".git", "bycoda-worktree-evidence");
+    const close = async () => {
+      await rm(target, { recursive: true, force: true });
+      await f.close();
+    };
+    return { f, archive, close };
+  };
+
+  it.each(cases)(
+    "removes the worktree after an undisturbed copy (%s)",
+    async (kind) => {
+      const { f, archive, close } = await prepare(kind);
+      try {
+        volume.afterCopy = async () => {};
+        const { token } = await f.review();
+        await f.removeWithLease(token, { force: true });
+        expect(volume.copied).toBe(1);
+        expect(await worktreeListed(f)).toBe(false);
+        const [kept] = await readdir(archive);
+        expect(await readFile(join(archive, kept, "evidence.txt"), "utf8")).toBe(
+          "retained evidence",
+        );
+      } finally {
+        await close();
+      }
+    },
+    60_000,
+  );
+
+  it.each(
+    cases.flatMap((kind) =>
+      ["tracked file", "temp log", "terminal", "lost lease"].map((change) => [change, kind]),
+    ),
+  )(
+    "removes nothing when the copy meets a %s (%s)",
+    async (change, kind) => {
+      const { f, archive, close } = await prepare(kind);
+      try {
+        volume.afterCopy = async () => {
+          if (change === "tracked file") await writeFile(join(f.path, "file"), "edited meanwhile");
+          if (change === "temp log") await writeFile(join(f.path, "temp", "late.log"), "late");
+          if (change === "terminal") f.runningInWorkspace.mockReturnValue([{}]);
+          if (change === "lost lease") f.live.beat({ clientId: "second-desktop", sessions: [] });
+        };
+        const { token } = await f.review();
+        await expect(f.removeWithLease(token, { force: true })).rejects.toThrow();
+        expect(volume.copied).toBe(1);
+        expect(await worktreeListed(f)).toBe(true);
+        if (change === "tracked file")
+          expect(await readFile(join(f.path, "file"), "utf8")).toBe("edited meanwhile");
+        expect(await readFile(join(f.path, "temp", "evidence.txt"), "utf8")).toBe(
+          "retained evidence",
+        );
+        // The partial copy is not kept as evidence.
+        expect(await readdir(archive)).toEqual([]);
+      } finally {
+        await close();
+      }
+    },
+    60_000,
+  );
+});
 
 describe("the owner's own removal on this computer", () => {
   const local = async () => {
