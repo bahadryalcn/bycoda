@@ -1,4 +1,5 @@
 //! Header summaries and conversation grouping by References / In-Reply-To roots.
+use super::mime::invisible;
 use mail_parser::{Address, HeaderValue, Message as Parsed, MessageParser};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -252,21 +253,35 @@ pub(super) fn members_of(summaries: &[Summary], thread_id_value: &str) -> Vec<us
     members
 }
 
-/// Whitespace-collapsed, length-capped preview text.
+/// Whitespace-collapsed, length-capped preview text without quotes, divider lines, links and
+/// invisible filler.
 pub(super) fn preview_text(body: &str, max_chars: usize) -> String {
     let meaningful = body
         .lines()
         .map(str::trim)
-        .filter(|line| !line.starts_with('>'))
+        .filter(|line| !line.starts_with('>') && !is_divider(line))
         .take_while(|line| !(line.starts_with("On ") && line.ends_with("wrote:")))
         .collect::<Vec<_>>()
         .join(" ");
-    let collapsed = meaningful.split_whitespace().collect::<Vec<_>>().join(" ");
+    let collapsed = meaningful
+        .split_whitespace()
+        .filter(|word| !word.chars().all(invisible) && !is_link(word))
+        .collect::<Vec<_>>()
+        .join(" ");
     let mut out: String = collapsed.chars().take(max_chars).collect();
     if collapsed.chars().count() > max_chars {
         out.push('…');
     }
     out
+}
+
+fn is_divider(line: &str) -> bool {
+    line.chars().count() >= 3 && line.chars().all(|c| "=-_*~#+".contains(c))
+}
+
+fn is_link(word: &str) -> bool {
+    let word = word.trim_start_matches(['<', '(', '[']);
+    word.starts_with("http://") || word.starts_with("https://")
 }
 
 #[cfg(test)]

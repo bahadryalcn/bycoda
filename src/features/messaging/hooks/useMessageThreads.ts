@@ -3,7 +3,7 @@ import { errorText } from "../../../shared/lib/errors";
 import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
 import { listMessageThreads } from "../model/messagingApi";
 import { useStableValue } from "../../../shared/hooks/useStableValue";
-import type { MessageThread, MessagingAccount } from "../model/messagingTypes";
+import type { MessageThread, MessagingAccount, MessagingProvider } from "../model/messagingTypes";
 import {
   accountFailures,
   applyAccountResult,
@@ -61,13 +61,22 @@ function loadAccount(account: MessagingAccount): Promise<AccountThreadsResult> {
 }
 
 /**
- * Threads of every connected account, loaded in parallel and merged newest first. Each
- * account lands on its own; a failed account keeps its last-good threads and reports its
- * error. Refreshes never overlap; `active` (panel shown, window focused) enables the
- * periodic refresh, nothing polls otherwise.
+ * Threads of one service's connected accounts, newest first. Pass every account: all of them
+ * load in parallel, so switching services is instant, and the caches are synced against the
+ * full list, so a partial one would drop the other services. Each account lands on its own; a
+ * failed account keeps its last-good threads and reports its error. Refreshes never overlap;
+ * `active` (panel shown, window focused) enables the periodic refresh, nothing polls otherwise.
  */
-export function useMessageThreads(accounts: readonly MessagingAccount[], active: boolean) {
+export function useMessageThreads(
+  accounts: readonly MessagingAccount[],
+  provider: MessagingProvider,
+  active: boolean,
+) {
   const connected = useMemo(() => accounts.filter((account) => account.connected), [accounts]);
+  const shown = useMemo(
+    () => connected.filter((account) => account.provider === provider),
+    [connected, provider],
+  );
   const identity = connected.map((account) => `${account.id}:${account.updatedAt}`).join("\n");
   const connectedRef = useRef(connected);
   const [byAccount, setByAccount] = useState<Record<string, AccountThreads>>(() =>
@@ -190,14 +199,14 @@ export function useMessageThreads(accounts: readonly MessagingAccount[], active:
     [],
   );
 
-  const merged = useMemo(() => mergeThreads(connected, byAccount), [connected, byAccount]);
+  const merged = useMemo(() => mergeThreads(shown, byAccount), [shown, byAccount]);
   const threads = useStableValue(
     merged,
     (previous, next) =>
       previous.length === next.length && previous.every((thread, index) => thread === next[index]),
   );
-  const failures = useMemo(() => accountFailures(connected, byAccount), [connected, byAccount]);
-  const loaded = connected.every(
+  const failures = useMemo(() => accountFailures(shown, byAccount), [shown, byAccount]);
+  const loaded = shown.every(
     (account) => byAccount[account.id]?.loaded || byAccount[account.id]?.error,
   );
   const manualRefresh = useCallback(() => refresh(), [refresh]);

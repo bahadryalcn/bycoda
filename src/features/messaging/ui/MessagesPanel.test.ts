@@ -5,6 +5,7 @@ import { expect, it, vi } from "vitest";
 import { MessagesPanel } from "./MessagesPanel";
 import type { MessageThread, MessagingAccount, ThreadMessage } from "../model/messagingTypes";
 import { threadUnread } from "../model/messageThreads";
+import { OPEN_MESSAGING_SETTINGS_EVENT } from "../model/messagingSettings";
 
 const capture = vi.hoisted(() => ({
   select: (_thread: MessageThread) => {},
@@ -71,11 +72,13 @@ it("keeps selection callback identity across panel refresh renders and still mar
   const root = createRoot(document.createElement("div"));
   try {
     await act(async () =>
-      root.render(createElement(MessagesPanel, { accounts, sourceRow: "First" })),
+      root.render(
+        createElement(MessagesPanel, { accounts, provider: "slack", sourceRow: "First" }),
+      ),
     );
     const previous = capture.select;
     await act(async () =>
-      root.render(createElement(MessagesPanel, { accounts, sourceRow: "Next" })),
+      root.render(createElement(MessagesPanel, { accounts, provider: "slack", sourceRow: "Next" })),
     );
     expect(capture.select).toBe(previous);
     await act(async () => capture.select(threads[0]));
@@ -104,7 +107,9 @@ it("groups failed accounts under one retry and sends only those account IDs", as
   const container = document.createElement("div");
   const root = createRoot(container);
   try {
-    await act(async () => root.render(createElement(MessagesPanel, { accounts, sourceRow: null })));
+    await act(async () =>
+      root.render(createElement(MessagesPanel, { accounts, provider: "slack", sourceRow: null })),
+    );
     expect(container.textContent).toContain("Could not refresh 2 accounts.");
     const retries = [...container.querySelectorAll("button")].filter(
       (control) => control.textContent?.trim() === "Try again",
@@ -115,6 +120,55 @@ it("groups failed accounts under one retry and sends only those account IDs", as
   } finally {
     await act(async () => root.unmount());
     capture.failures = [];
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps the search per service, names the one that is not connected and opens its settings", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const accounts = (["email", "slack"] as const).map((provider): MessagingAccount => ({
+    id: provider,
+    provider,
+    label: provider,
+    identity: provider,
+    config: {},
+    connected: provider === "slack",
+    updatedAt: 1,
+    createdAt: 1,
+  }));
+  const opened: unknown[] = [];
+  const onOpen = (event: Event) => opened.push((event as CustomEvent<unknown>).detail);
+  window.addEventListener(OPEN_MESSAGING_SETTINGS_EVENT, onOpen);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const show = (provider: "email" | "slack") =>
+    act(async () =>
+      root.render(createElement(MessagesPanel, { accounts, provider, sourceRow: null })),
+    );
+  const search = () => container.querySelector<HTMLInputElement>("input")!;
+  try {
+    await show("slack");
+    expect(container.textContent).not.toContain("account connected");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        search(),
+        "shop",
+      );
+      search().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await show("email");
+    expect(search().value).toBe("");
+    expect(container.textContent).toContain("No mail account connected");
+    const settings = [...container.querySelectorAll("button")].find(
+      (control) => control.textContent?.trim() === "Open settings",
+    )!;
+    await act(async () => settings.click());
+    expect(opened).toEqual(["email"]);
+    await show("slack");
+    expect(search().value).toBe("shop");
+  } finally {
+    window.removeEventListener(OPEN_MESSAGING_SETTINGS_EVENT, onOpen);
+    await act(async () => root.unmount());
     vi.unstubAllGlobals();
   }
 });

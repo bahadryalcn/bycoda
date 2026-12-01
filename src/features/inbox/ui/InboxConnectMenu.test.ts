@@ -22,11 +22,16 @@ it("titles the menu with the action and labels each row with only the provider",
     createElement(InboxConnectMenu, {
       anchor: { x: 0, y: 0 },
       sources: ["github"],
+      messagingSources: ["email", "slack"],
       onConnect: () => {},
+      onConnectMessaging: () => {},
       onClose: () => {},
     }),
   );
   expect(markup).toContain("GitHub");
+  expect(markup).toContain("Mail");
+  expect(markup).toContain("Slack");
+  expect(markup).not.toContain("Messages");
   expect(markup).not.toContain("Connect GitHub");
   expect(markup).not.toContain("Connect an inbox source");
 });

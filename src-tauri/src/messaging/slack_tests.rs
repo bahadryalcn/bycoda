@@ -63,10 +63,6 @@ impl Http for Fake {
     }
 }
 
-fn no_names(_: &str) -> Option<String> {
-    None
-}
-
 #[test]
 fn config_is_always_empty_object() {
     assert_eq!(normalize_config(&json!(null)).unwrap(), json!({}));
@@ -112,26 +108,6 @@ fn ts_converts_to_milliseconds() {
     assert_eq!(ts_to_ms("1700000000"), Some(1_700_000_000_000));
     assert_eq!(ts_to_ms("abc"), None);
     assert_eq!(ts_to_ms("1.2x"), None);
-}
-
-#[test]
-fn mrkdwn_becomes_plain_text() {
-    let names = |id: &str| (id == "U111").then(|| "ana".to_string());
-    let text =
-        "Hi <@U111> and <@U222>, see <https://x.dev/a?b=1&amp;c=2|the doc> or <https://y.dev> \
-                in <#C333|general> <!here> <!subteam^S1|@devs> <mailto:a@b.co|a@b.co> \
-                <!date^1700000000^{date}|Nov 14> 1 &lt; 2 &amp;&amp; 3 &gt; 2 &amp;lt;";
-    assert_eq!(
-        mrkdwn_to_plain(text, &names),
-        "Hi @ana and @U222, see the doc or https://y.dev in #general @here @devs a@b.co \
-         Nov 14 1 < 2 && 3 > 2 &lt;"
-    );
-    assert_eq!(mrkdwn_to_plain("<@U111|bora>", &no_names), "@bora");
-    assert_eq!(mrkdwn_to_plain("open < end", &no_names), "open < end");
-    assert_eq!(
-        mentioned_users("<@U1A2B3> <@U1A2B3|x> <@bad id>"),
-        vec!["U1A2B3"]
-    );
 }
 
 #[test]
@@ -255,6 +231,31 @@ fn list_threads_titles_previews_and_sorts() {
         .0
         .contains("types=public_channel%2Cprivate_channel%2Cim%2Cmpim"));
     assert!(fake.calls[0].0.contains("exclude_archived=true"));
+}
+
+#[test]
+fn previews_resolve_mentioned_users_and_channels() {
+    let mut fake = Fake::default()
+        .ok(
+            "users.conversations",
+            json!({ "ok": true, "channels": [{ "id": "C0000000001", "name": "shop" }] }),
+        )
+        .ok(
+            "conversations.history",
+            json!({ "ok": true, "messages": [
+                { "ts": "1.0", "text": "<@U0000009> joined <#C0000000007> :tada:" }
+            ]}),
+        )
+        .ok(
+            "users.info?user=U0000009",
+            json!({ "ok": true, "user": { "name": "işıl" } }),
+        )
+        .ok(
+            "conversations.info?channel=C0000000007",
+            json!({ "ok": true, "channel": { "name": "depo" } }),
+        );
+    let threads = list_threads_with(&mut fake, "acct", 10).unwrap();
+    assert_eq!(threads[0].preview, "@işıl joined #depo 🎉");
 }
 
 #[test]

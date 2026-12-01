@@ -2,7 +2,11 @@
 use super::threads::Mailbox;
 use crate::messaging::types::Attachment;
 use base64::Engine as _;
+use mail_parser::decoders::{charsets::map::charset_decoder, html::add_html_token};
 use mail_parser::{Message as Parsed, MimeHeaders, PartType};
+
+/// Longest `&name;` (without the `;`) the entity table knows, rounded up.
+const MAX_ENTITY: usize = 34;
 
 /// Converts HTML to readable plain text: drops scripts, styles and comments, decodes
 /// entities and keeps block structure as line breaks. Never returns markup.
@@ -22,9 +26,14 @@ pub(super) fn html_to_text(html: &str) -> String {
             rest = after.find("-->").map(|end| &after[end + 3..]).unwrap_or("");
             continue;
         }
-        let Some(close) = tag_end(rest) else {
-            // A stray `<` that never closes is text.
-            push_text(&mut out, rest, pre > 0);
+        // As in HTML, `<` is text unless a tag name, `/`, `!` or `?` follows it.
+        if !rest[1..].starts_with(|c: char| c.is_ascii_alphabetic() || "/!?".contains(c)) {
+            push_text(&mut out, "<", pre > 0);
+            rest = &rest[1..];
+            continue;
+        }
+        // An unbalanced quote must not swallow the rest; a tag that never ends was cut off.
+        let Some(close) = tag_end(rest).or_else(|| rest.find('>')) else {
             break;
         };
         let tag = &rest[1..close];
@@ -185,14 +194,15 @@ fn tidy(text: &str) -> String {
     let mut blank = 0;
     for line in text.lines() {
         let line = line.trim_end_matches([' ', '\t']);
-        if line.is_empty() {
+        if line.chars().all(invisible) {
             blank += 1;
             if blank > 1 {
                 continue;
             }
-        } else {
-            blank = 0;
+            out.push('\n');
+            continue;
         }
+        blank = 0;
         out.push_str(line);
         out.push('\n');
     }
@@ -212,7 +222,7 @@ pub(super) fn decode_entities(input: &str) -> String {
             .find(|c: char| c == ';' || c == '&' || c.is_whitespace())
             .map(|i| i + 1);
         let decoded = end
-            .filter(|end| rest.as_bytes().get(*end) == Some(&b';') && *end <= 12)
+            .filter(|end| rest.as_bytes().get(*end) == Some(&b';') && *end <= MAX_ENTITY)
             .and_then(|end| entity(&rest[1..end]).map(|c| (c, end)));
         match decoded {
             Some((c, end)) => {
@@ -235,49 +245,72 @@ fn entity(name: &str) -> Option<char> {
             Some(hex) => u32::from_str_radix(hex, 16).ok()?,
             None => number.parse().ok()?,
         };
+        // HTML reads these control codes as windows-1252, so `&#146;` is a closing quote.
+        if let Ok(byte @ 0x80..=0x9f) = u8::try_from(code) {
+            return charset_decoder(b"windows-1252")?(&[byte]).chars().next();
+        }
         return char::from_u32(code).filter(|c| *c != '\0');
     }
-    Some(match name {
-        "amp" => '&',
-        "lt" => '<',
-        "gt" => '>',
-        "quot" => '"',
-        "apos" => '\'',
-        "nbsp" => '\u{a0}',
-        "copy" => '©',
-        "reg" => '®',
-        "trade" => '™',
-        "hellip" => '…',
-        "mdash" => '—',
-        "ndash" => '–',
-        "lsquo" => '‘',
-        "rsquo" => '’',
-        "ldquo" => '“',
-        "rdquo" => '”',
-        "laquo" => '«',
-        "raquo" => '»',
-        "bull" => '•',
-        "middot" => '·',
-        "euro" => '€',
-        "pound" => '£',
-        "yen" => '¥',
-        "cent" => '¢',
-        "deg" => '°',
-        "times" => '×',
-        "zwnj" => '\u{200c}',
-        "zwj" => '\u{200d}',
-        "shy" => '\u{ad}',
-        _ => return None,
-    })
+    if name.is_empty() || !name.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+        return None;
+    }
+    // An unknown entity comes back unchanged, so it is longer than one character.
+    let mut decoded = String::new();
+    add_html_token(&mut decoded, format!("&{name};").as_bytes(), false);
+    let mut chars = decoded.chars();
+    let first = chars.next();
+    first.filter(|_| chars.next().is_none())
 }
 
-/// The readable body: text/plain parts, else HTML converted to text.
-pub(super) fn body_text(parsed: &Parsed) -> String {
+/// Whitespace and the zero-width filler newsletters use to pad their preview text.
+pub(super) fn invisible(c: char) -> bool {
+    c.is_whitespace()
+        || matches!(
+            c,
+            '\u{ad}' | '\u{34f}' | '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}'
+        )
+}
+
+/// Drops a character whose bytes were only partly received.
+fn without_cut_char(text: &str) -> &str {
+    text.trim_end().trim_end_matches('\u{fffd}')
+}
+
+/// Drops a tag opener or entity that was only partly received.
+fn without_cut_markup(html: &str) -> &str {
+    let html = html.trim_end_matches('<');
+    match html.rfind('&') {
+        Some(start)
+            if html.len() - start <= MAX_ENTITY
+                && html[start + 1..]
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'#') =>
+        {
+            &html[..start]
+        }
+        _ => html,
+    }
+}
+
+/// The readable body: text/plain parts, else HTML converted to text. `cut` marks a message
+/// fetched only up to a byte limit; pass it through `repair` before parsing.
+pub(super) fn body_text(parsed: &Parsed, cut: bool) -> String {
+    let from_plain = |text: &str| {
+        let text = if cut { without_cut_char(text) } else { text };
+        text.replace("\r\n", "\n")
+    };
+    let from_html = |html: &str| {
+        html_to_text(if cut {
+            without_cut_markup(without_cut_char(html))
+        } else {
+            html
+        })
+    };
     let mut texts = Vec::new();
     for part in parsed.text_bodies() {
         match &part.body {
-            PartType::Text(text) => texts.push(text.replace("\r\n", "\n")),
-            PartType::Html(html) => texts.push(html_to_text(html)),
+            PartType::Text(text) => texts.push(from_plain(text)),
+            PartType::Html(html) => texts.push(from_html(html)),
             _ => {}
         }
     }
@@ -285,7 +318,7 @@ pub(super) fn body_text(parsed: &Parsed) -> String {
         texts = parsed
             .html_bodies()
             .filter_map(|part| match &part.body {
-                PartType::Html(html) => Some(html_to_text(html)),
+                PartType::Html(html) => Some(from_html(html)),
                 _ => None,
             })
             .collect();

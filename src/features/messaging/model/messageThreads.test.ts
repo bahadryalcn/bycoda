@@ -6,6 +6,7 @@ import {
   markThreadSeen,
   mergeThreads,
   messageFilterCount,
+  messagingSources,
   patchAccountThread,
   pruneMessageFilters,
   resetThreadSeenForTests,
@@ -122,22 +123,29 @@ describe("filterThreads", () => {
     expect(filterThreads(threads, DEFAULT_MESSAGE_FILTERS, "  ")).toHaveLength(3);
   });
 
-  it("hides accounts and providers", () => {
-    const filters = { hiddenAccountIds: ["a"], hiddenProviders: ["discord" as const] };
+  it("hides accounts", () => {
+    const filters = { hiddenAccountIds: ["a", "c"] };
     expect(filterThreads(threads, filters, "").map((t) => t.id)).toEqual(["2"]);
-    expect(messageFilterCount(filters)).toBe(2);
+    expect(messageFilterCount(filters)).toBe(1);
     expect(messageFilterCount(DEFAULT_MESSAGE_FILTERS)).toBe(0);
   });
 
-  it("prunes filters for removed accounts and providers", () => {
-    const pruned = pruneMessageFilters(
-      { hiddenAccountIds: ["a", "gone"], hiddenProviders: ["slack", "teams"] },
-      [account("a", "slack")],
-    );
-    expect(pruned).toEqual({ hiddenAccountIds: ["a"], hiddenProviders: ["slack"] });
+  it("prunes filters for removed accounts", () => {
+    const pruned = pruneMessageFilters({ hiddenAccountIds: ["a", "gone"] }, [
+      account("a", "slack"),
+    ]);
+    expect(pruned).toEqual({ hiddenAccountIds: ["a"] });
     expect(toggleListValue(["a"], "a")).toEqual([]);
     expect(toggleListValue(["a"], "b")).toEqual(["a", "b"]);
   });
+});
+
+it("offers one source per service with an account, mail first", () => {
+  expect(messagingSources([])).toEqual([]);
+  expect(messagingSources([account("a", "slack"), account("b"), account("c", "slack")])).toEqual([
+    "email",
+    "slack",
+  ]);
 });
 
 describe("thread updates", () => {

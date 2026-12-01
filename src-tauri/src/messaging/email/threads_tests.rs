@@ -138,3 +138,10 @@ fn previews_skip_quotes_and_cap_length() {
     assert_eq!(preview_text("a   b\n\tc", 100), "a b c");
     assert_eq!(preview_text(&"é".repeat(10), 4), "éééé…");
 }
+
+#[test]
+fn previews_skip_dividers_links_and_invisible_filler() {
+    let body = "==========\nShop\nhttps://shop.example/a?b=1\n\u{200c} \u{34f}\u{ad}\n\
+                Siparişiniz <https://shop.example> yolda.\n----";
+    assert_eq!(preview_text(body, 100), "Shop Siparişiniz yolda.");
+}

@@ -1,11 +1,11 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { applyThemePreference } from "../../../src/features/settings/model/appearance";
 import { IntegrationsPage } from "../../../src/features/settings/ui/integrations/IntegrationsSettings";
 import { RevealedSetting } from "../../../src/shared/ui/settings";
 import { InboxSourceRow } from "../../../src/features/inbox/ui/InboxSourceRow";
-import { MessagesPanel } from "../../../src/features/messaging";
+import { MessagesPanel, messagingSources } from "../../../src/features/messaging";
 import type {
   MessageThread,
   MessagingAccount,
@@ -23,8 +23,9 @@ import "../../../src/styles/index.css";
 // Memory-only fixture: synthetic accounts, threads and messages. No Host, provider,
 // mailbox, credential store or Microsoft endpoint is reachable; unknown commands fail.
 // ?view=settings&tab=email|slack renders Settings > Integrations (Discord and Teams are
-// paused, so their saved accounts appear only in Messages),
-// ?view=messages renders the Inbox Messages source. ?theme=light|dark.
+// paused, so their saved accounts appear only in the Inbox),
+// ?view=messages&source=email|slack|discord|teams renders that Inbox source (its tabs switch).
+// ?theme=light|dark.
 const params = new URLSearchParams(location.search);
 const view = params.get("view") === "messages" ? "messages" : "settings";
 const tab = params.get("tab") ?? "email";
@@ -360,6 +361,10 @@ function SettingsFixture() {
 
 function MessagesFixture() {
   const connectRef = useRef<HTMLButtonElement>(null);
+  const sources = messagingSources(messagingAccounts);
+  const [source, setSource] = useState<MessagingAccount["provider"]>(
+    sources.find((provider) => provider === params.get("source")) ?? "email",
+  );
   return (
     <div
       className="flex min-h-0"
@@ -378,14 +383,15 @@ function MessagesFixture() {
       >
         <MessagesPanel
           accounts={messagingAccounts}
+          provider={source}
           sourceRow={
             <InboxSourceRow
               sources={["github"]}
               source="github"
-              messages
-              messagesSelected
+              messagingSources={sources}
+              messagingSource={source}
               onSelect={() => undefined}
-              onSelectMessages={() => undefined}
+              onSelectMessaging={setSource}
               connectable
               connectOpen={false}
               connectButtonRef={connectRef}

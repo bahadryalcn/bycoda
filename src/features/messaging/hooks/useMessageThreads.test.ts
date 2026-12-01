@@ -38,7 +38,7 @@ it("shares unchanged threads across polls, including unchanged timestamps with c
   );
   let result!: ReturnType<typeof useMessageThreads>;
   function Probe() {
-    result = useMessageThreads(accounts, true);
+    result = useMessageThreads(accounts, "slack", true);
     return null;
   }
   const root = createRoot(document.createElement("div"));
@@ -102,7 +102,7 @@ it("retries only the failed accounts and keeps the healthy account's threads", a
   });
   let result!: ReturnType<typeof useMessageThreads>;
   function Probe() {
-    result = useMessageThreads(accounts, false);
+    result = useMessageThreads(accounts, "slack", false);
     return null;
   }
   const root = createRoot(document.createElement("div"));
@@ -119,6 +119,55 @@ it("retries only the failed accounts and keeps the healthy account's threads", a
       "broken-thread",
       "healthy-thread",
     ]);
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("shows one service and keeps the other one loaded for the switch", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const accounts = (["email", "slack"] as const).map((provider): MessagingAccount => ({
+    id: `${provider}-switch`,
+    provider,
+    label: "",
+    identity: "",
+    config: {},
+    connected: true,
+    createdAt: 1,
+    updatedAt: 1,
+  }));
+  list.mockReset();
+  list.mockImplementation(async (accountId: string) => {
+    if (accountId === "email-switch") throw new Error("offline");
+    return [
+      {
+        id: "shop",
+        accountId,
+        provider: "slack",
+        title: "#shop",
+        participants: [],
+        preview: "",
+        updatedAt: 2,
+        unread: false,
+      } satisfies MessageThread,
+    ];
+  });
+  let result!: ReturnType<typeof useMessageThreads>;
+  function Probe({ provider }: { provider: "email" | "slack" }) {
+    result = useMessageThreads(accounts, provider, false);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(Probe, { provider: "email" })));
+    expect(result.threads).toEqual([]);
+    expect(result.failures.map(({ account }) => account.id)).toEqual(["email-switch"]);
+    list.mockClear();
+    await act(async () => root.render(createElement(Probe, { provider: "slack" })));
+    expect(result.threads.map((thread) => thread.title)).toEqual(["#shop"]);
+    expect(result.failures).toEqual([]);
+    expect(list).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();

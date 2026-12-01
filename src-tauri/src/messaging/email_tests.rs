@@ -181,3 +181,21 @@ fn full_message_parses_body_and_direction() {
 fn uid_sets_are_comma_separated() {
     assert_eq!(uid_set(&[3, 9, 12]), "3,9,12");
 }
+
+#[test]
+fn a_preview_cut_at_the_byte_limit_is_still_decoded() {
+    let header = b"Content-Type: multipart/alternative; boundary=\"part\"\r\n\r\n";
+    let mut text = String::from(
+        "--part\r\nContent-Type: text/plain; charset=utf-8\r\n\
+         Content-Transfer-Encoding: quoted-printable\r\n\r\n",
+    );
+    while text.len() < PREVIEW_BYTES {
+        text.push_str("Sipari=C5=9Finiz haz=C4=B1r ve ya=\r\nr=C4=B1n yolda. ");
+    }
+    let preview = preview(header, &text.as_bytes()[..PREVIEW_BYTES]);
+    assert!(
+        preview.starts_with("Siparişiniz hazır ve yarın yolda. Siparişiniz"),
+        "{preview}"
+    );
+    assert!(!preview.contains('='), "{preview}");
+}
