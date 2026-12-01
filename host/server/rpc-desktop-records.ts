@@ -220,8 +220,8 @@ export async function handleDesktopRecordsRpc(
       request.result = await dependencies.editorDrafts.inventory();
       break;
     case EDITOR_DRAFTS_HIDE_METHOD: {
-      const { documentId, revision } = EditorDraftsHideParamsSchema.parse(params);
-      request.result = await dependencies.editorDrafts.hide(documentId, revision);
+      const { documentId, revision, payloadDigest } = EditorDraftsHideParamsSchema.parse(params);
+      request.result = await dependencies.editorDrafts.hide(documentId, revision, payloadDigest);
       break;
     }
     case SESSIONS_SEARCH_METHOD:

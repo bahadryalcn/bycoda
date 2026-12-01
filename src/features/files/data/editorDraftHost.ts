@@ -103,8 +103,13 @@ const answer = { version: 1, qualified: false } as const;
 
 /** The last written draft of each open document, so a save report can restate its digests. */
 const written = new Map<string, { payload: Payload; receipt: Receipt }>();
-/** The revision each document's draft had when a save removed it from the Host. */
-const saved = new Map<string, number>();
+/**
+ * The draft a save removed from the Host, per document. It keeps answering reads, so an edit whose
+ * first write fails afterwards still finds the record it replaces and can be written again.
+ */
+const saved = new Map<string, { metadata: Metadata; payload: Payload }>();
+/** The recovery list explains this refusal as "this copy changed". */
+const CONFLICT = "NATIVE_EDITOR_DRAFT_REVISION_CONFLICT";
 
 export async function hostEditorDraftInvoke<T>(
   command: string,
@@ -116,7 +121,7 @@ export async function hostEditorDraftInvoke<T>(
     case "native_editor_draft_read_current": {
       const { documentId } = args.document as { documentId: string };
       const stored = await localHostRequest<Payload | null>("editorDrafts.read", { documentId });
-      if (!stored) return { ...answer, record: null } as T;
+      if (!stored) return { ...answer, record: saved.get(documentId) ?? null } as T;
       const payload = ordered(stored);
       const receipt = await receiptOf(payload);
       written.set(documentId, { payload, receipt });
@@ -137,7 +142,8 @@ export async function hostEditorDraftInvoke<T>(
       const payload = ordered(rest);
       // A saved document's draft is gone from the Host, which a following edit starts again.
       const expected =
-        expectedRevision !== null && saved.get(payload.documentId) === expectedRevision
+        expectedRevision !== null &&
+        saved.get(payload.documentId)?.payload.revision === expectedRevision
           ? null
           : expectedRevision;
       const receipt = await localHostRequest<Receipt>(
@@ -150,7 +156,12 @@ export async function hostEditorDraftInvoke<T>(
       return { ...answer, record: await metadataOf(payload, receipt, "retained") } as T;
     }
     case "native_editor_draft_clear_saved": {
-      const { documentId, revision } = args.saved as { documentId: string; revision: number };
+      const { documentId, revision, payloadDigest, savedTextDigest } = args.saved as {
+        documentId: string;
+        revision: number;
+        payloadDigest: string;
+        savedTextDigest: string;
+      };
       let last = written.get(documentId);
       if (!last || last.payload.revision !== revision) {
         const stored = await localHostRequest<Payload | null>("editorDrafts.read", { documentId });
@@ -158,13 +169,25 @@ export async function hostEditorDraftInvoke<T>(
         const payload = ordered(stored);
         last = { payload, receipt: await receiptOf(payload) };
       }
-      await localHostRequest("editorDrafts.clear", { documentId, revision }, true);
+      // Only the exact text that reached the disk may leave the Host.
+      if (
+        last.receipt.revision !== revision ||
+        last.receipt.payloadDigest !== payloadDigest ||
+        last.receipt.serializedTextDigest !== savedTextDigest
+      )
+        throw new Error(CONFLICT);
+      const { cleared } = await localHostRequest<{ cleared: boolean }>(
+        "editorDrafts.clear",
+        { documentId, revision },
+        true,
+      );
+      // Nothing removed: either an earlier answer was lost, or the Host holds newer unsaved text.
+      if (!cleared && (await localHostRequest<Payload | null>("editorDrafts.read", { documentId })))
+        throw new Error(CONFLICT);
+      const metadata = await metadataOf(last.payload, last.receipt, "save-reported");
       written.delete(documentId);
-      saved.set(documentId, revision);
-      return {
-        ...answer,
-        record: await metadataOf(last.payload, last.receipt, "save-reported"),
-      } as T;
+      saved.set(documentId, { metadata, payload: last.payload });
+      return { ...answer, record: metadata } as T;
     }
     case "native_editor_draft_inventory": {
       const { after, limit } = args.request as {
@@ -177,6 +200,8 @@ export async function hostEditorDraftInvoke<T>(
           path: string;
           revision: number;
           payloadDigest: string;
+          serializedTextDigest: string;
+          baselineDigest: string;
           bytes: number;
           updatedAt: number;
         }>;
@@ -195,10 +220,11 @@ export async function hostEditorDraftInvoke<T>(
         path: draft.path,
         revision: draft.revision,
         payloadDigest: draft.payloadDigest,
-        // The listing never shows the text, so the per-part digests are not read here.
+        // The listing never shows the text, so its own digest is not read here. The other two
+        // decide whether a copy is unsaved.
         textDigest: draft.payloadDigest,
-        serializedTextDigest: draft.payloadDigest,
-        baselineDigest: draft.payloadDigest,
+        serializedTextDigest: draft.serializedTextDigest,
+        baselineDigest: draft.baselineDigest,
         retainedBytes: Math.min(Math.max(1, draft.bytes), 4 * 1024 * 1024),
         state: "retained" as const,
         saveAckId: null,
@@ -226,12 +252,13 @@ export async function hostEditorDraftInvoke<T>(
       } as T;
     }
     case "native_editor_draft_hide_recovery": {
-      const { source } = args as { source: { documentId: string; revision: number } };
-      await localHostRequest(
+      const { documentId, revision, payloadDigest } = args.source as Receipt;
+      const { hidden } = await localHostRequest<{ hidden: boolean }>(
         "editorDrafts.hide",
-        { documentId: source.documentId, revision: source.revision },
+        { documentId, revision, payloadDigest },
         true,
       );
+      if (!hidden) throw new Error(CONFLICT);
       return { version: 1 } as T;
     }
     default:

@@ -49,6 +49,8 @@ export const EditorDraftsInventoryParamsSchema = z.strictObject({});
 export const EditorDraftsHideParamsSchema = z.strictObject({
   documentId: IdentifierSchema,
   revision: SafeCounterSchema,
+  /** A document's revisions start again after a save, so the revision alone is not its identity. */
+  payloadDigest: DigestSchema,
 });
 
 export type EditorDraftReceipt = {
@@ -64,6 +66,9 @@ export type EditorDraftInventoryEntry = {
   path: string;
   revision: number;
   payloadDigest: string;
+  /** Equal to `baselineDigest` when the draft matches the file it was edited from. */
+  serializedTextDigest: string;
+  baselineDigest: string;
   bytes: number;
   updatedAt: number;
 };

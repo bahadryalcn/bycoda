@@ -71,6 +71,8 @@ async function fixture(headless?: (path: string, project: string) => Promise<voi
           path,
           revision: 1,
           payloadDigest: "0".repeat(64),
+          serializedTextDigest: "1".repeat(64),
+          baselineDigest: "2".repeat(64),
           bytes: 1,
           updatedAt: 1,
         })),

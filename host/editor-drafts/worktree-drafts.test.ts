@@ -25,6 +25,8 @@ const inventory = (...paths: string[]) => ({
       path,
       revision: 1,
       payloadDigest: "digest",
+      serializedTextDigest: "text",
+      baselineDigest: "base",
       bytes: 1,
       updatedAt: 1,
     })),

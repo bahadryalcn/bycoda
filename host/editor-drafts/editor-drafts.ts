@@ -172,27 +172,48 @@ export class EditorDrafts {
     await this.ready;
     const rows = await this.store.db
       .prepare(
-        "SELECT document_id, path, revision, payload_digest, bytes, updated_at FROM editor_drafts WHERE hidden=0 ORDER BY updated_at DESC",
+        "SELECT document_id, path, payload_json, revision, payload_digest, bytes, updated_at FROM editor_drafts WHERE hidden=0 ORDER BY updated_at DESC",
       )
       .all();
     return {
-      drafts: rows.map((row) => ({
-        documentId: String(row.document_id),
-        path: String(row.path),
-        revision: Number(row.revision),
-        payloadDigest: String(row.payload_digest),
-        bytes: Number(row.bytes),
-        updatedAt: Number(row.updated_at),
-      })),
+      drafts: rows.map((row) => {
+        // An unreadable row stays listed as unsaved: worktree removal relies on seeing it.
+        let serializedTextDigest = String(row.payload_digest);
+        let baselineDigest = sha("");
+        try {
+          const payload = JSON.parse(String(row.payload_json)) as EditorDraftPayload;
+          const text = sha(serialized(payload));
+          baselineDigest = sha(payload.diskBaseline);
+          serializedTextDigest = text;
+        } catch {
+          // Keep the unsaved digests above.
+        }
+        return {
+          documentId: String(row.document_id),
+          path: String(row.path),
+          revision: Number(row.revision),
+          payloadDigest: String(row.payload_digest),
+          serializedTextDigest,
+          baselineDigest,
+          bytes: Number(row.bytes),
+          updatedAt: Number(row.updated_at),
+        };
+      }),
     };
   }
 
-  async hide(documentId: string, revision: number): Promise<{ hidden: boolean }> {
+  async hide(
+    documentId: string,
+    revision: number,
+    payloadDigest: string,
+  ): Promise<{ hidden: boolean }> {
     await this.ready;
     return await this.store.transaction(async () => {
       const result = await this.store.db
-        .prepare("UPDATE editor_drafts SET hidden=1 WHERE document_id=? AND revision=?")
-        .run(documentId, revision);
+        .prepare(
+          "UPDATE editor_drafts SET hidden=1 WHERE document_id=? AND revision=? AND payload_digest=?",
+        )
+        .run(documentId, revision, payloadDigest);
       return { hidden: Number(result.changes) > 0 };
     });
   }

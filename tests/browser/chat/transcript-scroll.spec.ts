@@ -154,16 +154,16 @@ test("a steer keeps the running turn in place and adds no empty space", async ({
   }
   await expect(scroller.locator("[data-kept-turn] [data-kept-reply]")).toHaveCount(1);
 
-  // Still at the end: the reply to the steer is followed once it outgrows the view.
+  // Still at the end: the reply to the steer is followed once it outgrows the view. Its text
+  // appears over several frames, so the view is at the end before the reply has grown too.
   await page.evaluate(() =>
     (window as unknown as SteerFixture).replyToFixtureSteer(
       "steer-reply",
       "A long answer.\n\n".repeat(60),
     ),
   );
-  await expect
-    .poll(() => scroller.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
-    .toBeLessThanOrEqual(1);
+  await expect.poll(async () => (await geometry()).prompt).toBeLessThan(before.prompt - 200);
+  await expect.poll(async () => (await geometry()).distance).toBeLessThanOrEqual(1);
   expect((await geometry()).prompt).toBeLessThan(before.prompt - 200);
 });
 
