@@ -20,8 +20,11 @@ export const MIN_BYKIT_VERSION = "0.2.4";
 export const HEADLESS_TEXT_LIMIT = 40_000;
 /** The Host deadline is bykit's own `--timeout` plus this grace. */
 const DEADLINE_GRACE_MS = 15_000;
-/** `--close` waits up to 30 s for the session lock, then needs a moment to stop the browser. */
-const CLOSE_DEADLINE_MS = 45_000;
+/**
+ * `--close` can need 61 s: 30 s for the session lock, 6 s for a clean browser exit, 22 s of
+ * process waits when it has to be killed (Windows) and 3 s to remove the profile.
+ */
+const CLOSE_DEADLINE_MS = 70_000;
 /** Host shutdown has 45 s in total (HOST_SHUTDOWN_DEADLINE_MS); its closes run in parallel. */
 const SHUTDOWN_CLOSE_DEADLINE_MS = 20_000;
 const VERSION_DEADLINE_MS = 5_000;

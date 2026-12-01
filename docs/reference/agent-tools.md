@@ -151,7 +151,12 @@ The binary is the bundled bykit, else bykit on PATH, at version 0.2.4 or newer; 
 the call fails naming the version found. It runs in the conversation's folder with a
 deadline of `timeoutSeconds` + 15 s. The result is `{ ok, exitCode, text }`, clipped at
 40,000 characters (`truncated: true`). Exit 1 (page error) returns `ok: false` with bykit's
-message; exit 2 (invalid input, or no page yet without `url`) is a validation error. Both
+message; exit 2 (invalid input, or no page yet without `url`) is a validation error. The
+bundled bykit dismisses JavaScript dialogs that open during a call and lists their kinds, but
+never their text, under `--- dialogs: N ---`. `headless.close` has a 70 s deadline, because
+bykit can need 61 s to wait for the session, stop the browser and remove its profile. If
+bykit exits 1 because browser processes may still be running, the result has `ok: false`
+and the Host keeps the session tracked, so `headless.close` or shutdown tries again. Both
 tools are write-scoped session tools with execution effects; voice, Room, remote grants
 and external MCP credentials do not expose them. For crew members they belong to the browser
 group: the `browser` preset and any saved tool list with `browser` (the developer, designer and

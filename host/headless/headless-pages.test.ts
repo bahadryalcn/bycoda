@@ -327,6 +327,19 @@ describe("headless.close and shutdown", () => {
     expect(pages.trackedSessions("project-1", "session-a")).toEqual([]);
   });
 
+  it("keeps a session tracked when bykit could not close it completely", async () => {
+    const { pages, calls, context } = service({ mode: "close-incomplete" });
+    const name = headlessSessionName("project-1", "session-a");
+    await pages.page({ url: "http://127.0.0.1/" }, context());
+    const result = await pages.close({}, context());
+    expect(result).toMatchObject({ ok: false, exitCode: 1 });
+    expect(result.text).toContain("was not closed completely");
+    expect(pages.trackedSessions("project-1", "session-a")).toEqual([name]);
+    // Shutdown tries the same session again.
+    await pages.closeAll();
+    expect(calls().filter((call) => call.args.includes("--close"))).toHaveLength(2);
+  });
+
   it("closes every tracked session at shutdown and refuses new calls", async () => {
     const { pages, calls, context } = service();
     await pages.page({ url: "http://127.0.0.1/" }, context("session-a"));
