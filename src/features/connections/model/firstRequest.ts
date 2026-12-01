@@ -7,6 +7,8 @@ export type FirstRequest = {
   commandId: string;
   text: string;
   draft: boolean;
+  /** An AI wrote the text. */
+  agentText?: true;
   /** The requester's own check. Throws to refuse. */
   admit: () => Promise<void>;
 };

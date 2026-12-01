@@ -1,3 +1,4 @@
+import type { AgentTextMark } from "../../../features/connections/model/agentText";
 import { hostSessionBinding } from "../../../features/connections/model/sessionExecutionBinding";
 import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import {
@@ -65,11 +66,18 @@ export function useSessionDraftActions({
   setStoredLinkedSessions,
 }: SessionDraftActionDeps) {
   const onSaveDraft = useCallback(
-    (sessionId: string, text: string, attachments: Attachment[] = []) => {
+    (
+      sessionId: string,
+      text: string,
+      attachments: Attachment[] = [],
+      ...mark: [AgentTextMark?]
+    ) => {
       const current = sessionsRef.current.find((session) => session.id === sessionId);
       if (current && (hostSessionBinding(current) || remoteSessionProject(current)))
-        return !!remoteSessionActions(sessionId)?.saveDraft(text, attachments);
+        return !!remoteSessionActions(sessionId)?.saveDraft(text, attachments, ...mark);
       if (
+        // Only a Host can keep the mark.
+        mark[0]?.agentText ||
         !current ||
         current.historyLoading ||
         current.busy ||

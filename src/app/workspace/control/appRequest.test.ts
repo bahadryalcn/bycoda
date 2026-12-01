@@ -550,6 +550,46 @@ it("uses the direct path with the same id when the chat starts while it opens", 
   });
 });
 
+it("marks the message and draft of an AI, and never adds the mark by itself", async () => {
+  host.capabilities = ["sessions.agentText.v1"];
+  await send({ agentText: true });
+  expect(host.dispatch.mock.calls[0][0]).toMatchObject({ type: "send", agentText: true });
+  await send({ requestId: "owner" });
+  expect(host.dispatch.mock.calls[1][0]).not.toHaveProperty("agentText");
+  await send({ requestId: "draft", draft: true, agentText: true });
+  expect(host.dispatch.mock.calls[2][0]).toMatchObject({ type: "draft", agentText: true });
+});
+
+it("keeps the mark when the same request is sent again after a lost dispatch", async () => {
+  host.capabilities = ["sessions.agentText.v1"];
+  host.dispatch.mockRejectedValueOnce(
+    Object.assign(new Error("no reply"), { delivery: "unknown" }),
+  );
+  await expect(send({ agentText: true })).rejects.toBeInstanceOf(AppRequestUnknownError);
+  await send({ agentText: true });
+  const [first, second] = host.dispatch.mock.calls.map(([command]) => command);
+  expect(second).toEqual(first);
+  expect(second).toMatchObject({ agentText: true });
+});
+
+it("sends no marked text to this computer's Host when it cannot keep the mark", async () => {
+  await expect(send({ agentText: true })).rejects.toThrow("messages written by an AI");
+  expect(host.dispatch).not.toHaveBeenCalled();
+  const { submitRequest, open } = unstarted();
+  await expect(send({ requestId: "old-host", agentText: true, open })).rejects.toThrow(
+    "messages written by an AI",
+  );
+  expect(open).not.toHaveBeenCalled();
+  expect(submitRequest).not.toHaveBeenCalled();
+});
+
+it("gives the pane of an unstarted chat the mark", async () => {
+  host.capabilities = ["sessions.agentText.v1"];
+  const { submitRequest, open } = unstarted();
+  await send({ requestId: "marked-first", agentText: true, open });
+  expect(submitRequest.mock.calls[0][0]).toMatchObject({ agentText: true });
+});
+
 it("sends CI evidence beside the text", async () => {
   await send({ ciContext: "Evidence" });
   expect(host.dispatch.mock.calls[0][0]).toMatchObject({

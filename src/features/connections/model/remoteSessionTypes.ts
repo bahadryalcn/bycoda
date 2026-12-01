@@ -38,6 +38,8 @@ export type OptimisticTurn = {
   secondOpinion?: ComposerTurnOptions["secondOpinion"];
   /** CI evidence the model reads instead of the text. */
   ciContext?: string;
+  /** An AI wrote the text. It stays with the message, also when it is sent again. */
+  agentText?: true;
   onTurnEnded?: (outcome: TurnOutcome) => void;
   startedAt: number;
   turnModel: NonNullable<Block["turnModel"]>;

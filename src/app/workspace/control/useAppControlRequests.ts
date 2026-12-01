@@ -807,6 +807,7 @@ export function useAppControlRequests({
             requestId,
             text,
             draft,
+            agentText: true,
             allows,
             open: (chatId) =>
               openChatRef.current(chatId, { isCurrent: () => !disposed && allows(session) }),
@@ -827,7 +828,7 @@ export function useAppControlRequests({
                 throw new Error("Request ID was already used for another session launch");
               return;
             }
-            await launchQuickSessionRef.current(launch, id, placement);
+            await launchQuickSessionRef.current(launch, id, placement, { agentText: true });
           },
           sessionReference: async (id) => {
             const target = sessionsRef.current.find((session) => session.id === id) ?? { id };

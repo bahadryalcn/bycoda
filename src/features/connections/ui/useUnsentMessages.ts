@@ -1,5 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
+import { isAppRequestId } from "../../../shared/lib/id/appRequestId";
 import type { OptimisticTurn } from "../model/remoteSessionTypes";
 import {
   cancelUnsentTurn,
@@ -49,9 +50,14 @@ export function useUnsentMessages(input: {
 
   return {
     list,
-    /** Keeps a message that certainly was not sent, also after its pane closed. */
-    keep: (target: string, turn: OptimisticTurn, reason: string) =>
-      change(target, (messages) => keepUnsent(messages, turn, reason)),
+    /**
+     * Keeps a message that certainly was not sent, also after its pane closed. Not the request of
+     * a Room or an agent: its sender gets the failure, and "Try again" could send it twice.
+     */
+    keep: async (target: string, turn: OptimisticTurn, reason: string) => {
+      if (!isAppRequestId(turn.commandId))
+        await change(target, (messages) => keepUnsent(messages, turn, reason));
+    },
     move: (from: string, to: string) =>
       void moveUnsentMessages(unsentRow(environmentId, from), unsentRow(environmentId, to)).catch(
         notSaved,

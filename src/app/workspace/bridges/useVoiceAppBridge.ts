@@ -21,10 +21,12 @@ import {
   runtimeModeForNewSession,
   sessionDisplayTitle,
   titleFromPrompt,
+  type Attachment,
   type RuntimeMode,
   type Session,
 } from "../../../features/sessions/model/session";
 import { getSession, listSessionsByProject } from "../../../features/sessions/data/sessionStore";
+import type { AgentTextMark } from "../../../features/connections/model/agentText";
 import { setComposerDraft } from "../../../features/sessions/public/draftCache";
 import {
   collectRailProjects,
@@ -88,15 +90,14 @@ type Deps = {
   ) => void | Promise<unknown>;
 } & Pick<
   VoiceWorkspaceActionsDeps,
-  | "onSelectProject"
-  | "onClose"
-  | "onRename"
-  | "onArchive"
-  | "onDelete"
-  | "onSubmit"
-  | "onStop"
-  | "onStopForRoom"
+  "onSelectProject" | "onClose" | "onRename" | "onArchive" | "onDelete" | "onStop" | "onStopForRoom"
 > & {
+    onSubmit?: (
+      sessionId: string,
+      text: string,
+      attachments?: Attachment[],
+      options?: AgentTextMark,
+    ) => boolean | Promise<boolean>;
     /** The confirmed delete the owner dialog runs; voice uses it only under native Full access. */
     onDeleteNow?: (sessionId: string) => boolean | Promise<boolean>;
   };
@@ -225,7 +226,10 @@ export function useVoiceAppBridge(deps: Deps) {
       if (request.prompt.trim() && !request.submit) setComposerDraft(session.id, request.prompt);
       latest.current.appendEmpty(session);
       if (request.submit) {
-        const accepted = await latest.current.onSubmit?.(session.id, request.prompt);
+        // Only a Room's request has this id, and the Room's assistant wrote its text.
+        const accepted = await latest.current.onSubmit?.(session.id, request.prompt, [], {
+          agentText: true,
+        });
         // The session is already open: report it instead of failing the whole create.
         if (!accepted) return { notSubmitted: session.id };
       }

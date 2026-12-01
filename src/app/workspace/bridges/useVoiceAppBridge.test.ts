@@ -327,7 +327,7 @@ describe("sessions the voice assistant creates", () => {
         "room-1",
       );
       expect(result).toMatchObject({ status: "accepted", submitted: true });
-      expect(onSubmit).toHaveBeenCalledWith(expect.any(String), "do it");
+      expect(onSubmit).toHaveBeenCalledWith(expect.any(String), "do it", [], { agentText: true });
       expect(appendEmpty).toHaveBeenCalledTimes(1);
     } finally {
       await act(async () => root.unmount());

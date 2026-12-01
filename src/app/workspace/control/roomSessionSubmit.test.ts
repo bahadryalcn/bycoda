@@ -55,7 +55,12 @@ it("sends to a started chat that the Host runs, also when it is closed", async (
     alreadySubmitted: false,
   });
   expect(mocks.send).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ session: chat, requestId: "room-123", text: "work" }),
+    expect.objectContaining({
+      session: chat,
+      requestId: "room-123",
+      text: "work",
+      agentText: true,
+    }),
   );
   mocks.send.mockResolvedValue({ alreadyRecorded: true, draft: false });
   expect(await submitRoomSession(input, target, allowed)).toMatchObject({ alreadySubmitted: true });

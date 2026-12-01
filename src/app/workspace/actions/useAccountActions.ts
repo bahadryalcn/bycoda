@@ -29,7 +29,7 @@ import {
 import { RESUME_PROMPT } from "../../../features/sessions/model/inFlight";
 import { usageLimitAfterTargetChange } from "../../../features/sessions/model/usageLimit";
 import type { ResumeInPane } from "../control/resumeAtReset";
-import type { SubmitOptionsWithReason } from "../sessions/submit/submitTypes";
+import type { SubmitOptions } from "../helpers/types";
 import type { useSubmitSession } from "../sessions/submit/useSubmitSession";
 
 export interface UsageLimitAccountActionDeps {
@@ -232,7 +232,7 @@ export function useUsageLimitAccountActions(deps: UsageLimitAccountActionDeps): 
       const session = sessionsRef.current.find((entry) => entry.id === sessionId);
       const limit = session?.usageLimit;
       if (!limit || session.busy) return false;
-      const options: SubmitOptionsWithReason = { onRefused };
+      const options: SubmitOptions = { onRefused };
       const accepted = onRefused
         ? onSubmit(sessionId, RESUME_PROMPT, [], options)
         : onSubmit(sessionId, RESUME_PROMPT);

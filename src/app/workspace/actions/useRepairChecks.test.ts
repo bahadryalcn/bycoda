@@ -27,7 +27,6 @@ vi.mock("../../../shared/ui/ToastRegion", async (original) => ({
 
 import { appRequestCommandId } from "../../../shared/lib/id/appRequestId";
 import { AppRequestUnknownError } from "../control/appRequest";
-import type { SubmitOptionsWithReason } from "../sessions/submit/submitTypes";
 import { useRepairChecks, type RepairChecksDeps } from "./useRepairChecks";
 
 const request = buildCiRepairRequest({
@@ -108,7 +107,7 @@ it("opens the chat, sends the evidence with the short message and tracks the tur
 it("shows why the pane refused, and Retry uses the same empty chat", async () => {
   const submit = vi.fn<RepairChecksDeps["submitWhenOpen"]>(async () => true);
   submit.mockImplementationOnce(async (_id, _text, _files, options) => {
-    (options as SubmitOptionsWithReason).onRefused!("A rewind is in progress.");
+    options!.onRefused!("A rewind is in progress.");
     return false;
   });
   const { start, deps } = await setup(submit);

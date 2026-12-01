@@ -80,6 +80,8 @@ export function validCommand(value: unknown, followup = false): value is HostCom
     case "draft":
       return (
         typeof value.text === "string" &&
+        // Without its mark, an AI's text would count as the owner's.
+        (value.agentText === undefined || value.agentText === true) &&
         (value.attachments === undefined ||
           (Array.isArray(value.attachments) &&
             value.attachments.every(

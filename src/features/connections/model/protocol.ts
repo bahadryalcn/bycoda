@@ -617,6 +617,9 @@ type HostCommandBody =
       /** CI repair instructions and evidence (capability `sessions.ciContext.v1`): the model reads
        * them instead of the visible text, and nothing named in them runs. */
       ciContext?: string;
+      /** An AI wrote the text, so it has none of the owner's rights (capability
+       * `sessions.agentText.v1`). */
+      agentText?: true;
       /** Exact reviewed base; when present, text is the explicitly approved edited plan. */
       expectedPlanText?: string;
       /** Context delivered to the provider separately from the visible user prompt. */
@@ -630,6 +633,8 @@ type HostCommandBody =
       commandId: string;
       sessionId: string;
       text: string;
+      /** As in a send. It also counts when the saved draft is sent. */
+      agentText?: true;
       attachments?: RemoteAttachment[];
     }
   | {

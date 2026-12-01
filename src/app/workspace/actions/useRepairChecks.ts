@@ -26,7 +26,7 @@ import {
 import { trackCiRepair } from "../../../features/inbox/model/ciRepairTracking";
 import { type SidebarTabId } from "../../../features/settings/model/appearance";
 import type { useSubmitSession } from "../sessions/submit/useSubmitSession";
-import type { SubmitOptionsWithReason } from "../sessions/submit/submitTypes";
+import type { SubmitOptions } from "../helpers/types";
 import { AppRequestUnknownError } from "../control/appRequest";
 import { goesWithoutPane, sendWithoutPane } from "../control/messageWithoutPane";
 import { findStartedChat } from "../control/startedChat";
@@ -170,7 +170,7 @@ export function useRepairChecks(deps: RepairChecksDeps): {
         let ended: TurnOutcome | undefined;
         let finish: ((outcome: TurnOutcome) => void) | undefined;
         let reason = "";
-        const options: SubmitOptionsWithReason = {
+        const options: SubmitOptions = {
           ciContext: request.prompt,
           noteCard: undefined,
           handoffCard: undefined,
