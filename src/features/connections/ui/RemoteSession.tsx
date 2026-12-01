@@ -55,6 +55,11 @@ import { t, useLocale } from "../../../shared/i18n";
 import { remotePendingRequestNotice, remoteQueueReadNotice } from "../model/remoteSessionNotice";
 import { useAppCommands } from "./useAppCommands";
 import { useTurnEnd } from "./useTurnEnd";
+import { reportTurnEnd, stopWatchingTurn, watchTurnEnd } from "../model/turnEnds";
+import { unsentTurnEnd } from "../model/unsentMessageStore";
+import { commandMessageId, refusedCommandTurn, unsentBlock } from "../model/unsentMessages";
+import { UnsentMessages } from "./UnsentMessages";
+import { useUnsentMessages } from "./useUnsentMessages";
 import { canonicalJson } from "../../sync/model/canonicalJson";
 import {
   useEffect,
@@ -974,9 +979,8 @@ function ConnectedRemoteSession({
   // removed draft, no longer has it). Releasing is permanent on purpose: if a
   // later rewind drops the block again, the overlay must not come back as a
   // phantom message that keeps the chat busy. Failure paths clear their own
-  // overlay in the handlers (`launch`, `run`, `removeDraft`, `discardSession`)
-  // or keep it as `failed`, which this never touches.
-  if (starting && !starting.failed && hasHostBlock(starting.commandId)) setStarting(undefined);
+  // overlay in the handlers (`launch`, `run`, `removeDraft`, `discardSession`).
+  if (starting && hasHostBlock(starting.commandId)) setStarting(undefined);
   if (removingDraft && !hostSession?.blocks.some((block) => block.id === removingDraft))
     setRemovingDraft(undefined);
   if (
@@ -1761,6 +1765,8 @@ function ConnectedRemoteSession({
   const setWatchedTurn = useTurnEnd(snapshot);
   /** Why the last command did not reach the host, for what its queue should do next. */
   const lastRunFailure = useRef<string>(undefined);
+  /** The last failure together with its message, so no other message shows its reason. */
+  const lastTurnFailure = useRef<{ messageId: string; message: string }>(undefined);
   const approvalOccurrenceError = (occurrenceId?: string) =>
     !descriptor?.capabilities.includes("sessions.approvalOccurrence.v1")
       ? t(
@@ -1824,6 +1830,10 @@ function ConnectedRemoteSession({
     recoveredReceipt?: CommandReceipt,
     generation?: number,
   ): Promise<CommandReceipt | undefined> => {
+    const failedWith = (message: string) => {
+      lastRunFailure.current = message;
+      lastTurnFailure.current = { messageId: commandMessageId(command, followup), message };
+    };
     const sentTurn =
       command.type === "send"
         ? command
@@ -1836,7 +1846,9 @@ function ConnectedRemoteSession({
       !hostTakesCards(descriptor, sentTurn) ||
       (sentTurn?.ciContext && !descriptor?.capabilities.includes("sessions.ciContext.v1"))
     ) {
-      setError(t("Update the Host to preserve this conversation's context before sending."));
+      const message = t("Update the Host to preserve this conversation's context before sending.");
+      failedWith(message);
+      setError(message);
       return undefined;
     }
     if (!recoveredReceipt) {
@@ -1844,7 +1856,7 @@ function ConnectedRemoteSession({
         assertDesktopControlReceipts(command, descriptor?.capabilities);
       } catch (reason) {
         const message = errorText(reason);
-        lastRunFailure.current = message;
+        failedWith(message);
         setError(message);
         return undefined;
       }
@@ -1878,11 +1890,13 @@ function ConnectedRemoteSession({
           )
         ).command?.commandId === command.commandId;
     } catch (reason) {
+      failedWith(errorText(reason));
       setError(errorText(reason));
       return undefined;
     }
     if (!alive.current || version !== bindingGen.version || sendingRef.current) return undefined;
     let persisted = priorPending;
+    if (priorPending && optimistic) optimistic.saved = true;
     const owner = Symbol();
     sendingOwner.current = owner;
     sendingRef.current = true;
@@ -1918,6 +1932,18 @@ function ConnectedRemoteSession({
           followup,
         );
         persisted = true;
+        // From here on the outbox owns the message, whatever happens to this attempt or this pane.
+        if (optimistic) {
+          optimistic.saved = true;
+          if (optimistic.onTurnEnded)
+            watchTurnEnd({
+              machineId: machine.id,
+              environmentId: machine.environmentId,
+              commandId: command.commandId,
+              blockId: optimistic.commandId,
+              onEnded: optimistic.onTurnEnded,
+            });
+        }
         const current = await readDurableRemoteEntry(
           project.key,
           machine.environmentId,
@@ -2004,7 +2030,7 @@ function ConnectedRemoteSession({
         }
         if (alive.current && version === bindingGen.version) {
           setStarting((current) =>
-            current?.commandId === optimistic?.commandId ? undefined : current,
+            current?.commandId === commandMessageId(command, followup) ? undefined : current,
           );
           setUnseenSend((current) =>
             current?.commandId === command.commandId ? undefined : current,
@@ -2048,7 +2074,7 @@ function ConnectedRemoteSession({
           sessionId: receipt.sessionId,
           runId: receipt.runId,
           blockId: optimistic.commandId,
-          onTurnEnded: optimistic.onTurnEnded,
+          onTurnEnded: (outcome) => reportTurnEnd(optimistic.commandId, outcome),
         });
       if (receipt.runId) {
         setUnseenSend((current) =>
@@ -2107,7 +2133,7 @@ function ConnectedRemoteSession({
         if (current) observeRemoteApprovalSourceExpansion(shell.id, current, next);
         snapshotRef.current = next;
         setSnapshot(next);
-        setStarting(undefined);
+        setStarting((current) => (current?.commandId === command.commandId ? undefined : current));
       }
       setPending(
         (
@@ -2122,27 +2148,8 @@ function ConnectedRemoteSession({
       setRefresh((value) => value + 1);
       return receipt;
     } catch (reason) {
-      if (!alive.current || version !== bindingGen.version) return undefined;
-      if (
-        !persisted &&
-        !priorPending &&
-        String(reason).includes("Cannot save remote requests.") &&
-        optimistic?.onSendRejected?.()
-      ) {
-        optimistic.restoredDraft = true;
-        setStarting(undefined);
-        setUnseenSend((current) =>
-          current?.commandId === command.commandId ? undefined : current,
-        );
-      }
-      reportRemoteConnection(remotePath(machine.environmentId, project.cwd), "session", reason);
       const message = String(reason);
-      lastRunFailure.current = message;
       const failureClass = classifyCommandFailure(reason);
-      lastCommandFailure.current = { commandId: command.commandId, kind: failureClass };
-      // Saved to the outbox: a failure to reach the Host is retried by the pending
-      // check, which says so in the notice instead of showing the raw error.
-      if (persisted && optimistic) optimistic.saved = true;
       const blockedRetry =
         priorPending &&
         requiresDesktopControlReceipts(command) &&
@@ -2150,38 +2157,85 @@ function ConnectedRemoteSession({
         reason !== null &&
         "code" in reason &&
         reason.code === "RPC_WS_UNSUPPORTED";
-      if (
+      const refusedForGood =
         failureClass === "definitive" &&
         message.includes("Host rejected request:") &&
-        !blockedRetry
+        !blockedRetry;
+      const here = alive.current && version === bindingGen.version;
+      /** Settles a refused request. Text that no live submission holds is saved first. */
+      const settleRefused = async () => {
+        const saved = persisted
+          ? await readDurableRemoteEntry(project.key, machine.environmentId, command.commandId)
+          : undefined;
+        const messageId = commandMessageId(command, saved?.entry?.followup);
+        const onTurnEnded = stopWatchingTurn(messageId) ?? optimistic?.onTurnEnded;
+        const turn =
+          priorPending || !here
+            ? refusedCommandTurn(
+                command,
+                saved?.entry?.followup,
+                machine.environmentId,
+                optimistic?.turnModel ?? selectedTurnModel(),
+              )
+            : undefined;
+        const chat = command.type === "create" ? shell.id : command.sessionId;
+        const refused = turn && { ...turn, onTurnEnded };
+        const why = describeRemoteError(reason).message;
+        if (refused) await unsent.keep(chat, refused, why);
+        if (persisted)
+          await settleDurableRemoteCommand(project.key, machine.environmentId, command);
+        if (command.type === "create") localStorage.setItem(createRequestKey, newRequestId());
+        // Only a request without a live submission: that one keeps or returns its own message.
+        if (refused && here && !optimistic && (await unsent.toComposer(shell.id, chat, refused)))
+          setRefusal(why);
+        return messageId;
+      };
+      if (!here) {
+        // No pane is left to check this request again, so its refusal is recorded now.
+        if (refusedForGood)
+          await settleRefused().catch((error: unknown) =>
+            console.warn("A refused request could not be settled", error),
+          );
+        return undefined;
+      }
+      if (
+        !persisted &&
+        !priorPending &&
+        String(reason).includes("Cannot save remote requests.") &&
+        optimistic?.onSendRejected?.()
       ) {
+        optimistic.restoredDraft = true;
+        setStarting((current) =>
+          current?.commandId === optimistic.commandId ? undefined : current,
+        );
+        setUnseenSend((current) =>
+          current?.commandId === command.commandId ? undefined : current,
+        );
+      }
+      reportRemoteConnection(remotePath(machine.environmentId, project.cwd), "session", reason);
+      failedWith(message);
+      lastCommandFailure.current = { commandId: command.commandId, kind: failureClass };
+      if (refusedForGood) {
         if (command.type === "send" || command.type === "compact")
           setUnseenSend((current) =>
             current?.commandId === command.commandId ? undefined : current,
           );
-        if (persisted) {
-          try {
-            await settleDurableRemoteCommand(project.key, machine.environmentId, command);
-          } catch (settlementError) {
-            setError(errorText(settlementError));
-            return undefined;
-          }
+        let messageId: string;
+        try {
+          messageId = await settleRefused();
+        } catch (settlementError) {
+          setError(errorText(settlementError));
+          return undefined;
         }
         // Nothing sends it again now. A queued message is still a row, held for the owner instead
-        // of being offered in a loop; any other stays on screen as failed, with Try again.
+        // of being offered in a loop; any other stays on screen as unsent, with Try again.
         const queuedTurn =
           (command.type === "send" || command.type === "compact") && !!command.queued;
         if (queuedTurn && !isLeaseHeld(message)) queue.pause();
-        if (command.type === "create") localStorage.setItem(createRequestKey, newRequestId());
         if (optimistic) {
           optimistic.saved = false;
           optimistic.refused = true;
-        } else if (["send", "compact", "create", "draft"].includes(command.type))
-          setStarting((current) =>
-            current && !queuedTurn
-              ? { ...current, failed: true, saved: false, refused: true }
-              : undefined,
-          );
+        } else setStarting((current) => (current?.commandId === messageId ? undefined : current));
         try {
           setPending(
             (
@@ -2230,6 +2284,7 @@ function ConnectedRemoteSession({
         snapshot?.session.id === id ? snapshot.authorityGeneration : undefined,
       );
       cachedSessionSnapshots.delete(snapshotKey(machine.id, id));
+      unsent.move(id, shell.id);
       forgetRemoteQueue(id);
       if (!alive.current || version !== bindingGen.version) return;
       setSnapshot(undefined);
@@ -2250,6 +2305,7 @@ function ConnectedRemoteSession({
   const openSession = (id: string) => {
     bindingGen.bind(id);
     rememberRemoteSession(shell.id, id);
+    unsent.move(shell.id, id);
     setSessionId(id);
   };
 
@@ -2323,6 +2379,28 @@ function ConnectedRemoteSession({
         applying.current = false;
       });
   });
+
+  const turnFailure = (turn: OptimisticTurn): string | undefined =>
+    lastTurnFailure.current?.messageId === turn.commandId
+      ? lastTurnFailure.current.message
+      : undefined;
+  /** Why a message was not sent: the last refusal, or a Stop that came before it. */
+  const unsentReason = (turn: OptimisticTurn, stopped: boolean): string => {
+    if (stopped && !turn.refused) return t("The turn was stopped before this message was sent.");
+    const failure = turnFailure(turn);
+    if (failure) return describeRemoteError(failure).message;
+    return sendingRef.current ? t("This conversation is busy. Your message is kept.") : "";
+  };
+  /**
+   * A send ended without a receipt. Only a message that certainly did not go out is kept, with its
+   * reason, also after Stop or when the pane has closed. The outbox still owns a saved one.
+   */
+  const notSent = (turn: OptimisticTurn, chat: string, reason: string) => {
+    if (turn.saved) return;
+    setStarting((current) => (current?.commandId === turn.commandId ? undefined : current));
+    // The queue or the composer still has it.
+    if (!turn.queued && !turn.restoredDraft) void unsent.keep(chat, turn, reason);
+  };
 
   const dispatchTurn = async (
     id: string,
@@ -2428,7 +2506,7 @@ function ConnectedRemoteSession({
         version !== bindingGen.version ||
         generation !== submissionGeneration.current
       )
-        return;
+        return notSent(turn, shell.id, unsentReason(turn, true));
       const uploaded = await uploadRemoteAttachments(machine.id, turn.attachments, {
         environmentId: machine.environmentId,
         ownership,
@@ -2448,7 +2526,7 @@ function ConnectedRemoteSession({
         version !== bindingGen.version ||
         generation !== submissionGeneration.current
       )
-        return;
+        return notSent(turn, shell.id, unsentReason(turn, true));
       setUploadProgress(undefined);
       if (workspace) saveSessionExtraWorktrees(shell.id, prepared?.extraWorktrees ?? {});
       const worktreeCwd = workspace?.path ?? selectedCwd;
@@ -2499,13 +2577,9 @@ function ConnectedRemoteSession({
         undefined,
         generation,
       );
-      if (version !== bindingGen.version || generation !== submissionGeneration.current) return;
-      if (!receipt) {
-        if (alive.current && !turn.saved)
-          setStarting(turn.restoredDraft ? undefined : { ...turn, failed: true });
-        return;
-      }
-      if (version !== bindingGen.version) return;
+      const stopped = () => generation !== submissionGeneration.current;
+      if (!receipt) return notSent(turn, shell.id, unsentReason(turn, stopped()));
+      if (version !== bindingGen.version || stopped()) return;
       if (atomic) return;
       const sent = await run(
         { ...followup, sessionId: receipt.sessionId },
@@ -2514,22 +2588,9 @@ function ConnectedRemoteSession({
         undefined,
         generation,
       );
-      if (
-        alive.current &&
-        version === bindingGen.version &&
-        generation === submissionGeneration.current
-      )
-        if (!sent && !turn.saved)
-          setStarting(turn.restoredDraft ? undefined : { ...turn, failed: true });
+      if (!sent) notSent(turn, receipt.sessionId, unsentReason(turn, stopped()));
     } catch (reason) {
-      if (
-        alive.current &&
-        version === bindingGen.version &&
-        generation === submissionGeneration.current
-      ) {
-        setError(describeRemoteError(reason).message);
-        setStarting({ ...turn, failed: true });
-      }
+      notSent(turn, shell.id, describeRemoteError(reason).message);
     } finally {
       // The receipt has bound the session by now, or the create failed with its
       // outbox entry (which keeps the tab pending) still saved.
@@ -2675,29 +2736,24 @@ function ConnectedRemoteSession({
         if (
           alive.current &&
           version === bindingGen.version &&
-          generation === submissionGeneration.current
-        )
-          if (!receipt) {
-            if (isLeaseHeld(lastRunFailure.current) && queueForLease(turn)) {
-              setStarting(undefined);
-              retryAfterLease();
-            } else if (!turn.saved)
-              // A saved request is sent again by the pending check; it is not a failure.
-              setStarting(
-                turn.restoredDraft || turn.queued ? undefined : { ...turn, failed: true },
-              );
-          }
+          generation === submissionGeneration.current &&
+          !receipt &&
+          !turn.saved &&
+          isLeaseHeld(turnFailure(turn)) &&
+          queueForLease(turn)
+        ) {
+          setStarting(undefined);
+          retryAfterLease();
+        } else if (!receipt)
+          notSent(
+            turn,
+            hostSession.id,
+            unsentReason(turn, generation !== submissionGeneration.current),
+          );
       })
       .catch((reason) => {
         onAcceptance?.(false);
-        if (
-          alive.current &&
-          version === bindingGen.version &&
-          generation === submissionGeneration.current
-        ) {
-          setError(describeRemoteError(reason).message);
-          setStarting({ ...turn, failed: true });
-        }
+        notSent(turn, hostSession.id, describeRemoteError(reason).message);
       })
       .finally(() => {
         if (generation === submissionGeneration.current) {
@@ -2717,6 +2773,8 @@ function ConnectedRemoteSession({
     onlineWaiters.current.forEach((wake) => wake());
     onlineWaiters.current.clear();
   }, [online]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- ends the wait of a send when its pane closes, so its message is kept
+  useEffect(() => () => onlineWaiters.current.forEach((wake) => wake()), []);
   // Send while the machine is out of reach. The message is saved to the outbox at
   // once; the pending check below sends it when the machine answers again, so it
   // never waits here for a timeout. Only a refused start (nothing saved) goes back
@@ -2746,19 +2804,20 @@ function ConnectedRemoteSession({
         generation === submissionGeneration.current &&
         launchRef.current(turn, generation),
     });
+    if (outcome.sent) return;
+    const chat = sessionId ?? shell.id;
     if (
-      outcome.sent ||
       !alive.current ||
       version !== bindingGen.version ||
       generation !== submissionGeneration.current
     )
-      return;
+      return notSent(turn, chat, unsentReason(turn, true));
     preparingRef.current = false;
     preparingTurn.current = undefined;
     // The connection banner already says why a reconnect failed.
     if (options?.onSendRejected?.())
       setStarting((current) => (current?.commandId === turn.commandId ? undefined : current));
-    else setStarting({ ...turn, failed: true });
+    else notSent(turn, chat, "");
   };
 
   // `!commands` this window sent; the agent carries on once each one finishes.
@@ -3073,20 +3132,21 @@ function ConnectedRemoteSession({
       // The composer let go of the text. Only a Host refusal (or a stale pane) gives it back: the
       // text returns to an empty composer, otherwise it stays on screen with "Try again". A message
       // the Host accepted is never handed back; it is a queue row from then on.
-      const giveBack = () => {
+      const turn = {
+        ...optimisticTurn(text, attachments, "default"),
+        authorityGeneration: authority.authorityGeneration,
+      };
+      const giveBack = (reason: string) => {
         // A queued row that was not steered is still queued: there is nothing to give back.
-        if (queuedId || !alive.current || version !== bindingGen.version) return;
-        if (options?.onSendRejected?.()) return;
-        setStarting({
-          ...optimisticTurn(text, attachments, "default"),
-          authorityGeneration: authority.authorityGeneration,
-          failed: true,
-        });
+        // One in the outbox may have been sent: it stays there and is looked up under its id.
+        if (queuedId || turn.saved) return;
+        if (alive.current && version === bindingGen.version && options?.onSendRejected?.()) return;
+        notSent(turn, targetSessionId, reason);
       };
       preparingRef.current = true;
       setFollowUpPreparing(true);
       void (async () => {
-        const commandId = newRequestId();
+        const { commandId } = turn;
         let accepted = false;
         try {
           const files = await uploadRemoteAttachments(machine.id, attachments, {
@@ -3108,41 +3168,33 @@ function ConnectedRemoteSession({
             version !== bindingGen.version ||
             generation !== followUpGeneration.current
           ) {
-            giveBack();
+            giveBack(unsentReason(turn, true));
             return;
           }
-          const receipt = await run({
-            type: "steer",
-            ...authority,
-            commandId,
-            sessionId: targetSessionId,
-            runId,
-            text,
-            attachments: files,
-            ...(queuedId ? { queued: queue.dispatch(queuedId) } : {}),
-          });
+          const receipt = await run(
+            {
+              type: "steer",
+              ...authority,
+              commandId,
+              sessionId: targetSessionId,
+              runId,
+              text,
+              attachments: files,
+              ...(queuedId ? { queued: queue.dispatch(queuedId) } : {}),
+            },
+            turn,
+          );
           accepted = !!receipt;
           // The Host now holds the message as a queue row. Read the queue before the preparing
           // state ends, so the composer never shows an empty gap before the row appears.
           if (receipt) await queue.retryRead().catch(() => {});
           // Explicit rejection clears the outbox: the text goes back. An ambiguous response
           // stays there under its original command ID and is looked up, never sent twice.
-          else if (
-            (
-              await readDurableRemoteCommand(
-                project.key,
-                machine.environmentId,
-                targetSessionId,
-                shell.id,
-              )
-            ).command?.commandId !== commandId
-          )
-            giveBack();
+          else giveBack(unsentReason(turn, false));
         } catch (reason) {
-          if (alive.current && version === bindingGen.version) {
+          if (alive.current && version === bindingGen.version)
             setError(t("Could not deliver the follow-up: {p0}", { p0: errorText(reason) }));
-            giveBack();
-          }
+          giveBack(describeRemoteError(reason).message);
         } finally {
           onAcceptance?.(accepted);
           ownership?.finishJob(`submit:${commandId}`);
@@ -3278,10 +3330,16 @@ function ConnectedRemoteSession({
       reason: t("Session changed while checking its usage budget. Try again."),
     }));
     if (verdict.kind === "stale") {
-      if (!alive.current && !queuedId) {
-        keepUnsentAsDraft(shell.id, turn);
+      // A draft holds the text, files and cards, but nothing else a message can take along.
+      if (
+        !alive.current &&
+        !queuedId &&
+        !turn.ciContext &&
+        !turn.secondOpinion &&
+        keepUnsentAsDraft(shell.id, turn)
+      )
         returnCards(turn);
-      }
+      else notSent(turn, sessionId ?? shell.id, unsentReason(turn, true));
       onAcceptance?.(false);
       return;
     }
@@ -3293,7 +3351,7 @@ function ConnectedRemoteSession({
       if (queuedId) queue.pause();
       if (options?.onSendRejected?.())
         setStarting((current) => (current?.commandId === turn.commandId ? undefined : current));
-      else setStarting({ ...turn, failed: true });
+      else notSent(turn, sessionId ?? shell.id, reason);
     };
     if (verdict.kind === "blocked") return rejected(verdict.reason);
     if (verdict.warning) setRefusal(verdict.warning);
@@ -3301,10 +3359,32 @@ function ConnectedRemoteSession({
     // `launch` clears its own preparing state when it cannot start; the text goes back too.
     if (!launchRef.current(turn, generation, onAcceptance)) {
       onAcceptance?.(false);
-      options?.onSendRejected?.();
+      if (!options?.onSendRejected?.())
+        notSent(turn, sessionId ?? shell.id, t("This conversation is busy. Your message is kept."));
     }
   };
 
+  const unsent = useUnsentMessages({
+    environmentId: machine.environmentId,
+    chat: sessionId ?? shell.id,
+    online,
+    // It never reached the outbox or was refused, so it takes the normal path under a new id.
+    send: ({ turn }) =>
+      submit(
+        turn.text,
+        turn.attachments,
+        {
+          intent: turn.intent,
+          ...messageCards(turn),
+          draftBlockId: turn.draftBlockId,
+          ciContext: turn.ciContext,
+          onTurnEnded: unsentTurnEnd(turn.commandId),
+        },
+        !!turn.draft,
+        turn.planBlockId,
+      ),
+    reportError: (reason) => setError(describeRemoteError(reason).message),
+  });
   const working = sending || !!pending || followUpPreparing;
   const queuedSession: Session = {
     ...(hostSession ?? shell),
@@ -3517,7 +3597,19 @@ function ConnectedRemoteSession({
           },
         }
       : {}),
-    blocks: unconfirmed ? [...blocks, unconfirmed] : blocks,
+    blocks: [
+      ...blocks,
+      ...unsent.list
+        // A saved draft that was not sent is still in the conversation itself.
+        .filter(
+          ({ turn }) =>
+            turn.commandId !== unconfirmed?.id &&
+            !hasHostBlock(turn.commandId) &&
+            !(turn.draftBlockId && hasHostBlock(turn.draftBlockId)),
+        )
+        .map(({ turn }) => unsentBlock(turn)),
+      ...(unconfirmed ? [unconfirmed] : []),
+    ],
     historyPartial: snapshot?.history?.before !== undefined,
     historyLoading: !!snapshot?.historyLoading || remoteHistoryLoading,
     ...queueSessionFields(shownQueue),
@@ -3582,7 +3674,11 @@ function ConnectedRemoteSession({
         : undefined;
     if (version !== bindingGen.version) return "retry";
     const savedState = current ? savedRunRequest(pending, current) : "unknown";
-    if (savedState === "over") {
+    // A restart after a refused message was saved as unsent, but before its request was settled.
+    const messageId = commandMessageId(pending, stored.entry?.followup);
+    const refusedBefore =
+      !recovered && unsent.list.some(({ turn }) => turn.refused && turn.commandId === messageId);
+    if (savedState === "over" || refusedBefore) {
       await settleDurableRemoteCommand(project.key, machine.environmentId, pending);
       const next = await readDurableRemoteCommand(
         project.key,
@@ -3592,10 +3688,12 @@ function ConnectedRemoteSession({
       );
       if (version !== bindingGen.version) return "settled";
       setPending(next.command);
-      const unsent = pending.type === "answer" ? questionReplyText(pending.reply) : "";
+      const unsentAnswer = pending.type === "answer" ? questionReplyText(pending.reply) : "";
       setError(
-        unsent
-          ? t("The question closed before your answer arrived. Your answer: {p0}", { p0: unsent })
+        unsentAnswer
+          ? t("The question closed before your answer arrived. Your answer: {p0}", {
+              p0: unsentAnswer,
+            })
           : "",
       );
       return "settled";
@@ -3631,7 +3729,10 @@ function ConnectedRemoteSession({
       setError(t("Remote outcome is unknown. Check the target before another run."));
       return automatic && descriptor?.capabilities.includes("commands.status") ? "retry" : "stop";
     }
-    if (!stopped) setStarting((current) => (current ? { ...current, failed: false } : current));
+    if (!stopped)
+      setStarting((current) =>
+        current?.commandId === messageId ? { ...current, failed: false } : current,
+      );
     lastCommandFailure.current = undefined;
     const receipt = recovered
       ? await run(pending, undefined, undefined, recovered)
@@ -3754,113 +3855,61 @@ function ConnectedRemoteSession({
             () =>
               void retryPending().catch((reason) => setError(describeRemoteError(reason).message)),
           )
-        : starting?.failed
+        : refusal && !unsent.list.some(({ reason }) => reason === refusal)
           ? {
-              text: starting.draft
-                ? t("Couldn’t save the draft on {p0}.", { p0: hostLabel })
-                : t("Couldn’t send the message on {p0}.", { p0: hostLabel }),
-              detail: error,
+              text: refusal,
               action: {
-                kind: "retry",
+                kind: "dismiss",
                 get label() {
-                  return t("Try again");
+                  return t("Dismiss");
                 },
-                run: () => {
-                  const turn = {
-                    ...starting,
-                    failed: false,
-                    ...(starting.refused ? { commandId: newRequestId(), refused: false } : {}),
-                  };
-                  const version = bindingGen.version;
-                  const generation = ++submissionGeneration.current;
-                  setStarting(turn);
-                  preparingRef.current = true;
-                  preparingTurn.current = turn;
-                  if (!sessionId) void startSession(turn, generation);
-                  else
-                    void dispatchTurn(sessionId, turn, undefined, generation)
-                      .then((sent) => {
-                        if (
-                          alive.current &&
-                          version === bindingGen.version &&
-                          generation === submissionGeneration.current
-                        )
-                          if (!sent) setStarting({ ...turn, failed: true });
-                      })
-                      .catch((reason) => {
-                        if (
-                          alive.current &&
-                          version === bindingGen.version &&
-                          generation === submissionGeneration.current
-                        ) {
-                          setError(describeRemoteError(reason).message);
-                          setStarting({ ...turn, failed: true });
-                        }
-                      })
-                      .finally(() => {
-                        if (generation === submissionGeneration.current) {
-                          preparingRef.current = false;
-                          preparingTurn.current = undefined;
-                        }
-                      });
-                },
+                run: () => setRefusal(""),
               },
             }
-          : refusal
+          : taskNotice
             ? {
-                text: refusal,
-                action: {
-                  kind: "dismiss",
-                  get label() {
-                    return t("Dismiss");
-                  },
-                  run: () => setRefusal(""),
-                },
-              }
-            : taskNotice
-              ? {
-                  text: taskNotice.text,
-                  detail: taskNotice.detail,
-                  action: taskNotice.retry
-                    ? {
-                        kind: "retry",
-                        get label() {
-                          return t("Try again");
-                        },
-                        run: taskNotice.retry,
-                      }
-                    : {
-                        kind: "dismiss",
-                        get label() {
-                          return t("Dismiss");
-                        },
-                        run: dismissTaskNotice,
+                text: taskNotice.text,
+                detail: taskNotice.detail,
+                action: taskNotice.retry
+                  ? {
+                      kind: "retry",
+                      get label() {
+                        return t("Try again");
                       },
-                }
-              : error
-                ? {
-                    text: error,
-                    action: {
+                      run: taskNotice.retry,
+                    }
+                  : {
                       kind: "dismiss",
                       get label() {
                         return t("Dismiss");
                       },
-                      run: () => setError(""),
+                      run: dismissTaskNotice,
+                    },
+              }
+            : error && !unsent.list.some(({ reason }) => reason === error)
+              ? {
+                  text: error,
+                  action: {
+                    kind: "dismiss",
+                    get label() {
+                      return t("Dismiss");
+                    },
+                    run: () => setError(""),
+                  },
+                }
+              : catalogProblem
+                ? {
+                    text: t("Couldn’t load models from {p0}.", { p0: hostLabel }),
+                    detail: catalogProblem,
+                    action: {
+                      kind: "retry",
+                      get label() {
+                        return t("Retry");
+                      },
+                      run: retryCatalog,
                     },
                   }
-                : catalogProblem
-                  ? {
-                      text: t("Couldn’t load models from {p0}.", { p0: hostLabel }),
-                      detail: catalogProblem,
-                      action: {
-                        kind: "retry",
-                        get label() {
-                          return t("Retry");
-                        },
-                        run: retryCatalog,
-                      },
-                    }
-                  : undefined;
+                : undefined;
 
   // The notice the owner closed; different text or detail shows again.
   const [closedNotice, setClosedNotice] = useState("");
@@ -4824,6 +4873,8 @@ function ConnectedRemoteSession({
           resolve(false);
       });
       if (accepted) queue.sent(id);
+      else if (isLeaseHeld(lastRunFailure.current))
+        throw new Error(describeRemoteError(lastRunFailure.current).message);
       return accepted;
     },
     onResumeQueue: async () => {
@@ -4926,6 +4977,15 @@ function ConnectedRemoteSession({
             durationMs={null}
             message={deletedNotice}
             onDismiss={() => setClosedNotice(deletedNotice)}
+          />
+        ) : null}
+        {visible && !remoteDeleted ? (
+          <UnsentMessages
+            messages={unsent.list}
+            hostLabel={hostLabel}
+            disabled={!online}
+            onRetry={(id) => void unsent.retry(id)}
+            onRemove={unsent.remove}
           />
         ) : null}
         {visible &&

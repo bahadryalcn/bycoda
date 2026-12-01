@@ -3,6 +3,7 @@ import { allComposerAttachmentIds, getComposerAttachments } from "../../sessions
 import { attachmentOwnershipSourceNames, type AttachmentOwnership } from "./attachmentOwnership";
 import { durableRemoteAttachmentIds } from "./remoteOutbox";
 import { liveRemoteQueueAttachmentIds } from "./useRemoteQueue";
+import { unsentMessages, unsentRow } from "./unsentMessageStore";
 
 const MAX_ATTACHMENT_ID_LENGTH = 128;
 const MAX_QUEUES = 100;
@@ -20,6 +21,7 @@ export async function desktopAttachmentInventory(
   shellId: string,
   project: string,
   fallbackQueueId?: string,
+  chatId = shellId,
 ): Promise<Record<string, string[]>> {
   const queues = new Set(
     (await attachmentOwnershipSourceNames(machineId, environmentId, scope.ownerId))
@@ -32,11 +34,17 @@ export async function desktopAttachmentInventory(
     queues.size ? savedQueues([...queues]) : Promise.resolve<Record<string, string[]>>({}),
     savedDrafts(),
   ]);
+  // Unsent messages are kept under the chat, and under the tab until the chat exists.
+  const unsent = [shellId, chatId].map((id) => unsentRow(environmentId, id));
   const sources: Record<string, string[]> = {
     draft: [
       ...new Set([
         ...(drafts.get(shellId) ?? []),
         ...getComposerAttachments(shellId).map((file) => file.id),
+        ...unsent.flatMap((row) => [
+          ...(drafts.get(row) ?? []),
+          ...unsentMessages(row).flatMap(({ turn }) => turn.attachments.map((file) => file.id)),
+        ]),
       ]),
     ],
     pending: await durableRemoteAttachmentIds(environmentId, project, shellId),

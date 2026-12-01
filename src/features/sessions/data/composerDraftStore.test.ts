@@ -35,6 +35,17 @@ const writes = () =>
   invoke.mock.calls.filter(([cmd]) => cmd === "session_set_draft").map(([, args]) => args);
 
 describe("composer draft store", () => {
+  it("counts saved unsent messages after startup and removes them with their chat", async () => {
+    const row = "unsent:env:shop-chat";
+    answer([saved(row, { attachments: [], messages: [] })]);
+    await store.hydrateComposerDrafts();
+    expect(cache.hasUnsentComposerDraft("shop-chat")).toBe(true);
+    expect(cache.composerDraftOf(row).text).toBe("");
+    cache.clearComposerDraft("shop-chat");
+    await vi.waitFor(() => expect(writes()).toContainEqual({ sessionId: row, draft: null }));
+    expect(cache.hasUnsentComposerDraft("shop-chat")).toBe(false);
+  });
+
   it("spills aggregate inline image bytes and round-trips every attachment under the native row cap", async () => {
     const id = "aggregate-images";
     answer([]);

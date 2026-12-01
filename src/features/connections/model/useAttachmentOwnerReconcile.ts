@@ -57,6 +57,7 @@ export function useAttachmentOwnerReconcile(input: {
             shellId,
             projectKey,
             sharedQueueEnabled ? undefined : activeSessionId,
+            activeSessionId,
           );
           if (stopped) return;
           await ownership.reconcileDurable(sources);

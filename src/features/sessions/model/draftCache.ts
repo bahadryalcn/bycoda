@@ -261,10 +261,48 @@ export function setComposerDraftSnapshot(
 
 /** Typed text or an attachment that has not been sent. Whitespace alone is not a message. */
 export function hasUnsentComposerDraft(sessionId: string): boolean {
-  return !!drafts.get(sessionId)?.trim() || !!attachments.get(sessionId)?.length;
+  return (
+    !!drafts.get(sessionId)?.trim() ||
+    !!attachments.get(sessionId)?.length ||
+    unsentRows.has(sessionId)
+  );
+}
+
+/**
+ * Messages that could not be sent are saved beside the drafts, in rows with this prefix and the
+ * chat's id (or its tab's, before the chat exists) as the last part. Their owner is
+ * connections/model/unsentMessageStore.ts. Here they only count as an unsent draft.
+ */
+export const UNSENT_ROW_PREFIX = "unsent:";
+const unsentRows = new Map<string, Set<string>>();
+const unsentClearListeners = new Set<(row: string) => void>();
+
+export function markUnsentRow(row: string, present: boolean): void {
+  const id = row.slice(row.lastIndexOf(":") + 1);
+  const rows = new Set(unsentRows.get(id));
+  if (present) rows.add(row);
+  else rows.delete(row);
+  if (rows.size) unsentRows.set(id, rows);
+  else unsentRows.delete(id);
+  syncPresence(id);
+}
+
+/** Called with each row of a chat that is gone. Returns the unsubscribe. */
+export function subscribeUnsentRowClears(listener: (row: string) => void): () => void {
+  unsentClearListeners.add(listener);
+  return () => unsentClearListeners.delete(listener);
+}
+
+/** The chat is gone, and its unsent messages go with it. */
+export function clearUnsentRows(id: string): void {
+  for (const row of unsentRows.get(id) ?? []) {
+    markUnsentRow(row, false);
+    for (const listener of unsentClearListeners) listener(row);
+  }
 }
 
 export function clearComposerDraft(sessionId: string, work?: PersistenceWork): void {
+  clearUnsentRows(sessionId);
   drafts.delete(sessionId);
   mcpTags.delete(sessionId);
   attachments.delete(sessionId);

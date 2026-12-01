@@ -31,16 +31,18 @@ export function sendBudgetIdentity(session: Session): string {
 /**
  * Puts an unsent message back as its chat's draft after the pane closed during the check, when no
  * mounted composer can take it. A newer draft wins. A saved draft or plan still exists where it
- * was sent from, and so does a queued message, which callers leave out.
+ * was sent from, and so does a queued message, which callers leave out. Returns false when the
+ * message is kept nowhere yet.
  */
 export function keepUnsentAsDraft(
   sessionId: string,
   turn: Pick<OptimisticTurn, "text" | "attachments" | "draftBlockId" | "planBlockId">,
-): void {
-  if (turn.draftBlockId || turn.planBlockId) return;
-  if (getComposerDraft(sessionId) || getComposerAttachments(sessionId).length) return;
+): boolean {
+  if (turn.draftBlockId || turn.planBlockId) return true;
+  if (getComposerDraft(sessionId) || getComposerAttachments(sessionId).length) return false;
   setComposerAttachments(sessionId, turn.attachments);
   setComposerDraft(sessionId, turn.text);
+  return true;
 }
 
 export type SendBudgetVerdict =

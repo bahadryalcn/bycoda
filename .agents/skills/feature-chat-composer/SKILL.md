@@ -12,6 +12,7 @@ Own input preparation and its UI state. Provider/account policy belongs to featu
 - `src/features/sessions/ui/Composer.tsx`
 - `src/app/workspace/sessions/submit/`
 - `src/features/sessions/data/composerDraftStore.ts`
+- `src/features/connections/model/unsentMessageStore.ts` (messages that were not sent), `src/features/connections/model/turnEnds.ts` (following a sent turn to its end without a pane)
 - `src/features/sessions/model/chatCitation.ts`, `src/features/sessions/ui/ComposerCitations.tsx`
 - `src/features/sessions/ui/InterruptedNotice.tsx`: manual interrupted-turn recovery above the composer; keep Continue beside the explanation without changing continuation admission or blocked reasons.
 
@@ -29,6 +30,7 @@ Own input preparation and its UI state. Provider/account policy belongs to featu
 - Drafts survive hibernation/remount and provider/model/account changes; preserve caret, selection, IME and configured shortcuts.
 - A saved draft card offers Edit only for local chats: it removes the draft block and returns its text/files through the composer recall path, so the composer reappears. Host-bound drafts keep Send/Remove, because removing a host session's only draft discards that session.
 - Preserve queue order, edit/reorder/cancel, held messages and lease ownership. Unknown delivery is held, never automatically resent.
+- The unsent list holds only messages that never reached the outbox or that the Host refused for good; once saved to the outbox, a message belongs to it until the Host refuses it. Save the message before settling its request. Try again sends it through the normal submit under a new id. Rows live beside the drafts under `UNSENT_ROW_PREFIX`.
 - Before publishing legacy local queues, use `queuedAttachmentStorage.ts` to save inline attachments natively. Validate paths, retain bytes on failure, reuse writes and preserve concurrent edits. Pending storage never bypasses shared claims.
 - Queue write-through (`queuePersistenceSync.ts`) retries a failed write on a bounded backoff and shows one persistent notice after repeated failures. Only the newest queue is written; an edit, send or removal cancels the old retry so a stale queue never brings back a delivered message.
 - An accepted steer is a Host queue row, never handed back: shown as a queued row labelled "Steers when ready" (`queuedSteerIds`, from `steerWhenReady`) with no send or steer, but edit, reorder and remove. A real Host refusal returns the text. Its row and its pending/uncertain transcript block show as one; no dispatcher sends it.

@@ -4,9 +4,12 @@ import { createStore } from "../../../shared/lib/store";
 import {
   composerDraftOf,
   composerDraftRevision,
+  markUnsentRow,
   restoreComposerDraft,
   subscribeComposerDrafts,
+  subscribeUnsentRowClears,
   setComposerDraftSnapshot,
+  UNSENT_ROW_PREFIX,
 } from "../model/draftCache";
 import { draftFingerprint } from "../model/draftFingerprint";
 import {
@@ -358,6 +361,11 @@ function install() {
   if (installed) return;
   installed = true;
   subscribeComposerDrafts(schedule);
+  subscribeUnsentRowClears((row) => {
+    void localHostRequest("composerDrafts.clear", { sessionId: row }).catch((error: unknown) =>
+      console.warn("The unsent messages of a deleted chat could not be removed", error),
+    );
+  });
   if (typeof window === "undefined") return;
   const flush = () => void flushComposerDrafts().catch(() => {});
   window.addEventListener("blur", flush);
@@ -421,6 +429,8 @@ async function hydrateRow(
 ): Promise<void> {
   if (!row || typeof row !== "object") return;
   const { sessionId, draft } = row as { sessionId?: unknown; draft?: unknown };
+  if (typeof sessionId === "string" && sessionId.startsWith(UNSENT_ROW_PREFIX))
+    return markUnsentRow(sessionId, true);
   if (typeof sessionId !== "string" || !isPersistableId(sessionId)) return;
   await draftPersistence.run(
     [sessionId],

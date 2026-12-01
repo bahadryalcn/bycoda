@@ -72,6 +72,27 @@ it("counts a draft edit still waiting in this window as a reference", async () =
   expect((await inventory()).draft).toEqual(["typed-not-saved"]);
 });
 
+it("keeps the files of unsent messages, of the tab and of its chat", async () => {
+  answer(
+    [
+      { sessionId: "unsent:host:shell", draft: { attachments: [file("tab")] } },
+      { sessionId: "unsent:host:chat", draft: { attachments: [file("chat")] } },
+      { sessionId: "unsent:host:other", draft: { attachments: [file("elsewhere")] } },
+    ],
+    {},
+  );
+  const { draft } = await desktopAttachmentInventory(
+    scope(),
+    "machine",
+    "host",
+    "shell",
+    "project",
+    "queue",
+    "chat",
+  );
+  expect(draft).toEqual(["tab", "chat"]);
+});
+
 it.each([
   [null, {}],
   [[{ sessionId: "shell", draft: null }], {}],
