@@ -52,6 +52,8 @@ import {
   subscribeBrowserDraftTransfer,
 } from "./browserDraftTransfer";
 import {
+  ArrowLeft,
+  ArrowRight,
   CursorMagicSelection,
   Globe,
   RefreshCw,
@@ -166,12 +168,19 @@ function ProjectBrowserPanel({
   // Mounting always starts with a status read; controls wait for it instead of
   // accepting a submit that the pending read would drop.
   const [busy, setBusy] = useState(true);
-  const [defaultViewport] = useState(browserDefaultViewport);
   const [searchSettings] = useState(() => ({
     engine: toolPreferences.browserSearchEngine.load(),
     template: toolPreferences.browserSearchTemplate.load(),
   }));
   const [live, setLive] = useState(() => toolPreferences.browserLiveView.load());
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Apply Settings changes to the mounted Browser panel.
+  useEffect(
+    () =>
+      toolPreferences.browserLiveView.subscribe(() =>
+        setLive(toolPreferences.browserLiveView.load()),
+      ),
+    [],
+  );
   const activeRef = useRef(active);
   activeRef.current = active;
   const initialized = useRef(false);
@@ -486,6 +495,7 @@ function ProjectBrowserPanel({
           y: Math.min(pointer.current.y, result.viewport.height - 1),
         };
       result.runtime ??= latest.current?.runtime;
+      result.liveFps ??= latest.current?.liveFps;
       if (result.cursor && /^[a-z-]+$/.test(result.cursor)) setCursor(result.cursor);
       const previousUrl = latest.current?.url;
       const nextUrl = result.url;
@@ -643,7 +653,7 @@ function ProjectBrowserPanel({
             ...(isTauri() && !roomSubject ? { preview: true } : {}),
           })
         ) {
-          if (status.open || (await request("browser.resize", defaultViewport)))
+          if (status.open || (await request("browser.resize", browserDefaultViewport())))
             await request("browser.frame");
         }
         return;
@@ -916,21 +926,12 @@ function ProjectBrowserPanel({
   const canInput =
     active && !!state?.open && !!state.controlling && !busy && frameCurrent && !inputBlocked;
   const canPageInput = canInput && !selecting;
-  const focusAddress = (event: {
-    key: string;
-    ctrlKey: boolean;
-    metaKey: boolean;
-    preventDefault(): void;
-  }) => {
-    if (
-      event.key !== "F6" &&
-      !((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "l")
-    )
-      return false;
-    event.preventDefault();
-    addressInput.current?.focus();
-    addressInput.current?.select();
-    return true;
+  const canUseHistory = active && !busy && (localPage != null || canPageInput);
+  const navigateHistory = (direction: "back" | "forward") => {
+    if (!canUseHistory) return;
+    if (localPage) {
+      void action(() => invoke("local_browser_preview_history", { id: localPage.id, direction }));
+    } else queueInput({ kind: "history", direction });
   };
   const pasteText = (event: ClipboardEvent) => {
     if (!canPageInput) return;
@@ -1016,7 +1017,7 @@ function ProjectBrowserPanel({
       setLocalPage(undefined);
       setUrl((draft) => (draft.trim() === target ? resolved : draft));
       rememberBrowserUrl(resolved);
-      if (!current.open && !(await request("browser.resize", defaultViewport))) return;
+      if (!current.open && !(await request("browser.resize", browserDefaultViewport()))) return;
       const result = await request("browser.frame");
       if (result?.data) {
         inputBlockedRef.current = false;
@@ -1059,7 +1060,45 @@ function ProjectBrowserPanel({
       className="host-tool-panel host-browser-panel"
       aria-label={t("Shared host browser")}
       aria-busy={busy}
+      onPointerDownCapture={(event) => {
+        if (event.button !== 3 && event.button !== 4) return;
+        event.preventDefault();
+        event.stopPropagation();
+        navigateHistory(event.button === 3 ? "back" : "forward");
+      }}
+      onAuxClickCapture={(event) => {
+        if (event.button === 3 || event.button === 4) event.preventDefault();
+      }}
       onKeyDownCapture={(event) => {
+        if (event.nativeEvent.isComposing) return;
+        if (
+          !selecting &&
+          (event.key === "F6" ||
+            ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "l"))
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          addressInput.current?.focus();
+          addressInput.current?.select();
+          return;
+        }
+        if (
+          event.key === "BrowserBack" ||
+          event.key === "BrowserForward" ||
+          (event.altKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.shiftKey &&
+            (event.key === "ArrowLeft" || event.key === "ArrowRight"))
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat)
+            navigateHistory(
+              event.key === "BrowserBack" || event.key === "ArrowLeft" ? "back" : "forward",
+            );
+          return;
+        }
         if (
           event.key === "Escape" &&
           selecting &&
@@ -1096,6 +1135,30 @@ function ProjectBrowserPanel({
             size="md"
             title={localPage && !error ? t("Local") : statusLabel}
           />
+          <Button
+            motion="none"
+            type="button"
+            variant="ghost"
+            iconOnly
+            label={t("Back")}
+            disabled={!canUseHistory}
+            disabledReason={inputDisabledReason}
+            onClick={() => navigateHistory("back")}
+          >
+            <ArrowLeft className="icon-sm" aria-hidden />
+          </Button>
+          <Button
+            motion="none"
+            type="button"
+            variant="ghost"
+            iconOnly
+            label={t("Forward")}
+            disabled={!canUseHistory}
+            disabledReason={inputDisabledReason}
+            onClick={() => navigateHistory("forward")}
+          >
+            <ArrowRight className="icon-sm" aria-hidden />
+          </Button>
           <BrowserAddressInput
             inputRef={addressInput}
             url={url}
@@ -1161,6 +1224,7 @@ function ProjectBrowserPanel({
                 open={!!state?.open}
                 busy={busy}
                 selecting={selecting}
+                targetFps={nativeStream ? state?.liveFps : undefined}
                 onToggle={() => setLive((value) => !value)}
               />
               <Button
@@ -1351,7 +1415,6 @@ function ProjectBrowserPanel({
                   onKeyDown={(event) => {
                     if (!canInput || event.nativeEvent.isComposing) return;
                     if (!selecting) {
-                      if (focusAddress(event)) return;
                       const key = browserKeyInput(event);
                       if (key) {
                         event.preventDefault();
@@ -1608,7 +1671,6 @@ function ProjectBrowserPanel({
                   onPaste={pasteText}
                   onKeyDown={(event) => {
                     if (!canPageInput || event.nativeEvent.isComposing) return;
-                    if (focusAddress(event)) return;
                     const key = browserKeyInput(event);
                     if (!key) return;
                     event.preventDefault();

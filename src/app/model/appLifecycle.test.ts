@@ -728,7 +728,7 @@ it("paints transferred tabs without waiting for sidebar history", async () => {
 });
 
 it.each([true, false])(
-  "uses prefetched sidebar history only for the restored project (restored: %s)",
+  "reads sidebar history only for the restored project (restored: %s)",
   async (restored) => {
     vi.resetModules();
     const recents = await import("../../features/projects/model/recents");
@@ -740,6 +740,7 @@ it.each([true, false])(
     const rows = [{ id: "history-1", cwd: session.cwd }] as never;
     vi.mocked(store.loadWorkspaceSnapshot).mockResolvedValue(restored ? snapshot : null);
     vi.mocked(recents.lastProjectPath).mockReturnValueOnce(session.cwd);
+    vi.mocked(store.listSessionsByProject).mockClear();
     vi.mocked(store.listSessionsByProject).mockImplementationOnce(
       () => new Promise((resolve) => setTimeout(() => resolve(rows), 20)),
     );
@@ -747,8 +748,69 @@ it.each([true, false])(
       history: restored ? rows : [],
       historyCwd: restored ? session.cwd : null,
     });
+    expect(store.listSessionsByProject).toHaveBeenCalledTimes(restored ? 1 : 0);
   },
 );
+
+it("restores remote chats and editor panes without querying them on the local Host", async () => {
+  vi.resetModules();
+  const recents = await import("../../features/projects/model/recents");
+  const store = await import("../../features/sessions/data/sessionStore");
+  const { loadBootWorkspace, setQuitWorkspace: register } = await import("./appLifecycle");
+  const remote = { ...newSession("codex", "remote://office/path"), id: "remote" };
+  const scratch = {
+    ...newSession("codex", "~"),
+    id: "scratch",
+    remoteExecutionEnvironmentId: "office",
+  };
+  const base = newTab(remote.id);
+  const active = {
+    ...base,
+    layout: splitPane(base.layout, remote.id, "right", "editor"),
+    editorPanes: [
+      {
+        id: "editor",
+        files: [{ id: "file", path: "remote://office/path/a.txt", cwd: remote.cwd }],
+        activeFileId: "file",
+      },
+    ],
+  };
+  vi.mocked(store.loadWorkspaceSnapshot).mockResolvedValue(
+    collectWorkspaceSnapshot(
+      [active, newTab(scratch.id)],
+      [remote, scratch],
+      active.id,
+      remote.cwd,
+      new Map(),
+    ),
+  );
+  vi.mocked(recents.lastProjectPath).mockReturnValueOnce("/stale/project");
+  vi.mocked(store.getSession).mockClear();
+  vi.mocked(store.listSessionsByProject).mockClear();
+  const { resumed, history } = await loadBootWorkspace();
+  expect(resumed).not.toBeNull();
+  const release = register(
+    () => resumed!.sessions,
+    () => resumed!.tabs,
+    () => resumed!.activeTabId,
+    () => resumed!.projectCwd,
+    () => [],
+    () => new Map(),
+    vi.fn(),
+  );
+  try {
+    expect(resumed!.sessions.map(({ id, historyLoading }) => [id, historyLoading])).toEqual([
+      ["remote", undefined],
+      ["scratch", undefined],
+    ]);
+    expect(resumed!.tabs[0].editorPanes[0].id).toBe("editor");
+    expect(history).toEqual([]);
+    expect(store.getSession).not.toHaveBeenCalled();
+    expect(store.listSessionsByProject).not.toHaveBeenCalled();
+  } finally {
+    release();
+  }
+});
 
 it("boots secondary windows blank without reading the shared recovery snapshot", async () => {
   vi.resetModules();

@@ -200,16 +200,30 @@ export function resolveMachineSessionChoice(input: {
     .map((id) => (id ? (input.find ?? findModel)(catalog, id) : undefined))
     .find(Boolean);
   const product = productProviderDefaults(harness, catalog, accountId);
-  const global = document.global[harness];
-  const projectDefaults = project.defaults?.[harness];
-  const extras = machineProviderExtras({
-    document,
-    hostPath: input.hostPath,
+  return {
     harness,
-    models: catalog,
-    accountId,
-  });
-  const defaults: MachineProviderSessionDefaults = {
+    model: model?.id ?? product.model,
+    ...(accountId ? { accountId } : {}),
+    defaults: machineProviderSessionDefaults({
+      document,
+      hostPath: input.hostPath,
+      harness,
+      models: catalog,
+      accountId,
+    }),
+  };
+}
+
+/** The settings layers for a provider and account that have already been chosen. */
+export function machineProviderSessionDefaults(
+  input: Parameters<typeof machineProviderExtras>[0],
+): MachineProviderSessionDefaults {
+  const { document, harness, accountId, hostPath } = input;
+  const global = document.global[harness];
+  const account = accountId ? document.accounts[harness]?.[accountId] : undefined;
+  const projectDefaults = machineProjectSettings(document, hostPath).defaults?.[harness];
+  const extras = machineProviderExtras(input);
+  return {
     ...(global?.effort ? { effort: global.effort } : {}),
     ...(global?.runtimeMode ? { runtimeMode: global.runtimeMode } : {}),
     ...(account?.effort ? { effort: account.effort } : {}),
@@ -217,11 +231,5 @@ export function resolveMachineSessionChoice(input: {
     ...(projectDefaults?.effort ? { effort: projectDefaults.effort } : {}),
     ...(projectDefaults?.runtimeMode ? { runtimeMode: projectDefaults.runtimeMode } : {}),
     ...(Object.keys(extras).length ? { extras } : {}),
-  };
-  return {
-    harness,
-    model: model?.id ?? product.model,
-    ...(accountId ? { accountId } : {}),
-    defaults,
   };
 }

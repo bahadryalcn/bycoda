@@ -8,6 +8,29 @@ const titleEvidence = path.resolve("temp/verification/2026-11-04-session-titles"
 for (const [theme, width] of ["dark", "light"].flatMap((theme) =>
   [1280, 800].map((width) => [theme, width] as const),
 )) {
+  test(`projectless remote machine marker in ${theme} at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(
+      `/tests/browser/sessions/session-row-layout.html?projectless&projectless-remote&${theme}`,
+    );
+    const row = page.locator('[data-session-card="office-scratch"]');
+    const marker = row.getByRole("img", { name: "Office", exact: true });
+    const title = row.getByRole("button", { name: "Remote scratch conversation", exact: true });
+    await expect(marker.locator("svg.lucide-server")).toBeVisible();
+    await expect(row.getByText("Office", { exact: true })).toHaveCount(0);
+    await expect(row.locator("[data-session-provider=codex]")).toBeVisible();
+    const directory = path.resolve("temp/verification/projectless-machine-marker");
+    await mkdir(directory, { recursive: true });
+    await page.screenshot({ path: path.join(directory, `${theme}-${width}-rows.png`) });
+    await title.focus();
+    const detail = page.getByRole("tooltip");
+    await expect(detail.getByText("Office", { exact: true })).toBeVisible();
+    await expect(title).toHaveAttribute("aria-describedby", (await detail.getAttribute("id"))!);
+    await page.screenshot({ path: path.join(directory, `${theme}-${width}-detail.png`) });
+    await title.press("Enter");
+    await expect(page.getByLabel("Selected session")).toHaveText("office-scratch");
+  });
+
   test(`remote project and session markers in ${theme} at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(
@@ -512,6 +535,7 @@ for (const light of [false, true]) {
       const providers = row.locator("[data-session-row-model]");
       await expect(row).not.toHaveAttribute("data-ground");
       await expect(title).toContainText("Design System Clarity Review");
+      await expect(title).not.toContainText("codex ·");
       await expect(branch).toContainText("main");
       const [projectBox, titleBox, branchBox, providerBox] = await Promise.all([
         project.boundingBox(),

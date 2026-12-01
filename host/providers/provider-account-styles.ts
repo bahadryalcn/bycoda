@@ -76,10 +76,7 @@ export async function readProviderAccountStyles(
   store: Pick<HostStore, "ready" | "db">,
 ): Promise<ProviderAccountStyles> {
   await store.ready;
-  return store.db.scope(async () => {
-    await store.db.exec(
-      "CREATE TABLE IF NOT EXISTS host_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
-    );
+  return store.db.readScope(async () => {
     const row = await store.db.prepare("SELECT value FROM host_settings WHERE key=?").get(KEY);
     try {
       return row ? parseProviderAccountStyles(JSON.parse(String(row.value))) : {};

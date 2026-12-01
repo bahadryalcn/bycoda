@@ -1,8 +1,17 @@
 import { z } from "zod";
 import * as dto from "../../../src/shared/model/host-contracts/automations";
 import { assertDomainAuthority, type HostDomainContext } from "../context";
+import {
+  createWorkAccess,
+  requireWorkVisibility,
+  visibleWorkProject,
+  type WorkAccess,
+  type WorkVisibility,
+  type WorkVisibilityLoader,
+} from "../projects/work-visibility";
 
 export interface HostAutomationsServicePorts {
+  visibility?: WorkVisibilityLoader;
   propose?: (
     input: dto.AutomationProposalInput,
     context: HostDomainContext,
@@ -23,13 +32,25 @@ type Options = { legacy?: boolean };
 /** Scheduling, run ownership and effects remain in the existing HostAutomations.
  * Mutations wait for this attempt and are never automatically replayed. */
 export function createHostAutomationsService(ports: HostAutomationsServicePorts) {
+  const visibleAutomation = (
+    scope: WorkVisibility | undefined,
+    automation: Pick<dto.HostAutomation, "projectId">,
+  ) => !automation.projectId || visibleWorkProject(scope, automation.projectId);
+
+  const touchAutomation = (
+    access: WorkAccess,
+    automation: Partial<Pick<dto.HostAutomation, "projectId">> | undefined,
+  ) => {
+    if (automation?.projectId) access.touch([automation.projectId]);
+  };
+
   async function execute<S extends z.ZodObject, R>(
     schema: S,
     raw: unknown,
     context: HostDomainContext,
     options: Options,
     mutation: boolean,
-    operation: (params: z.output<S>) => R | Promise<R>,
+    operation: (params: z.output<S>, access: WorkAccess) => R | Promise<R>,
   ): Promise<R> {
     await assertDomainAuthority(context);
     let params: z.output<S>;
@@ -44,32 +65,65 @@ export function createHostAutomationsService(ports: HostAutomationsServicePorts)
     const accepted: HostDomainContext = mutation
       ? { authorized: () => context.authorized(), principalId: context.principalId }
       : context;
+    const access = createWorkAccess(ports.visibility, accepted);
     const result = await ports.automations.withAuthorization(
-      () => accepted.authorized(),
+      async () => (await accepted.authorized()) && access.retained(),
       async () => {
         await assertDomainAuthority(accepted);
-        return operation(params);
+        const scope = await access.admit();
+        if (scope && typeof params.automationId === "string") {
+          const current = (await ports.automations.list()).find(
+            ({ id }) => id === params.automationId,
+          );
+          requireWorkVisibility(!!current && visibleAutomation(scope, current));
+          touchAutomation(access, current);
+        }
+        return operation(params, access);
       },
     );
     await assertDomainAuthority(accepted);
+    if (access.scope) context.retainResultAuthority?.(access.retained);
     return result;
   }
   return {
     propose: (p: unknown, c: HostDomainContext) =>
-      execute(dto.AutomationsProposeParamsSchema, p, c, {}, false, async (v) => {
+      execute(dto.AutomationsProposeParamsSchema, p, c, {}, false, async (v, access) => {
         if (!ports.propose) throw new Error("Automation proposal helper unavailable.");
+        requireWorkVisibility(visibleWorkProject(access.scope, v.projectId));
+        access.touch([v.projectId]);
         return dto.AutomationsProposeResultSchema.parse(await ports.propose(v, c));
       }),
     list: (p: unknown, c: HostDomainContext, o: Options = {}) =>
-      execute(dto.AutomationsEmptyParamsSchema, p, c, o, false, () => ports.automations.list()),
+      execute(dto.AutomationsEmptyParamsSchema, p, c, o, false, async (_, access) => {
+        const automations = await ports.automations.list();
+        const scope = await access.latest();
+        const visible = automations.filter((automation) => visibleAutomation(scope, automation));
+        for (const automation of visible) touchAutomation(access, automation);
+        return visible;
+      }),
     preview: (p: unknown, c: HostDomainContext, o: Options = {}) =>
       execute(dto.AutomationsPreviewParamsSchema, p, c, o, false, (v) =>
         ports.automations.preview(v.schedule),
       ),
     save: (p: unknown, c: HostDomainContext, o: Options = {}) =>
-      execute(dto.AutomationsSaveParamsSchema, p, c, o, true, (v) =>
-        ports.automations.save(v.automation),
-      ),
+      execute(dto.AutomationsSaveParamsSchema, p, c, o, true, async (v, access) => {
+        const { scope } = access;
+        if (scope) {
+          const automation = v.automation as Partial<dto.HostAutomation> | undefined;
+          const current =
+            typeof automation?.id === "string"
+              ? (await ports.automations.list()).find(({ id }) => id === automation.id)
+              : undefined;
+          requireWorkVisibility(
+            (!current || visibleAutomation(scope, current)) &&
+              (!automation?.projectId ||
+                visibleAutomation(scope, { projectId: automation.projectId })),
+          );
+          touchAutomation(access, current);
+          touchAutomation(access, automation);
+        }
+        return ports.automations.save(v.automation);
+      }),
     delete: (p: unknown, c: HostDomainContext, o: Options = {}) =>
       execute(dto.AutomationsIdParamsSchema, p, c, o, true, async (v) => {
         await ports.automations.delete(v.automationId);

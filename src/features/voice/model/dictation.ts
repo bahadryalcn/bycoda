@@ -56,6 +56,7 @@ export class Dictation {
   private heartbeat?: ReturnType<typeof setInterval>;
   /** Resolves to the recognizer lease; capture does not wait for it. */
   private backend?: Promise<string>;
+  private localFallback?: Promise<string>;
   /** Completion of the latest recognition requests, bounding concurrency. */
   private inflight: Promise<void>[] = [];
   /** Keeps phrases in spoken order even when recognition overlaps. */
@@ -271,11 +272,45 @@ export class Dictation {
     const pcm = pcmBase64(resamplePcm(audio, rate));
     const hint = /^[a-z]{2}$/.test(this.language) ? this.language : undefined;
     const slot = this.inflight.length >= 2 ? this.inflight[0] : undefined;
-    const pending = Promise.all([backend, slot]).then(([lease]) => {
+    const pending = Promise.all([backend, slot]).then(async ([lease]) => {
       if (this.closed) return { text: "", language: undefined };
-      return this.engine === "local"
-        ? localVoiceBackend.transcribe(lease, pcm, hint)
-        : localVoiceBackend.cloudTranscribe(this.engine, pcm, hint, this.model);
+      if (this.engine === "local") return localVoiceBackend.transcribe(lease, pcm, hint);
+      if (this.localFallback) {
+        const localLease = await this.localFallback;
+        return this.closed
+          ? { text: "", language: undefined }
+          : localVoiceBackend.transcribe(localLease, pcm, hint);
+      }
+      try {
+        return await localVoiceBackend.cloudTranscribe(this.engine, pcm, hint, this.model);
+      } catch (cause) {
+        // The Host's quota refusal is distinct from a temporary 429. Keep the
+        // run on this computer once the cloud route has run out of quota.
+        if (
+          this.closed ||
+          !this.config ||
+          this.engine !== "openai" ||
+          !errorText(cause).includes("OpenAI speech recognition quota is exhausted.")
+        )
+          throw cause;
+        const localLease = await (this.localFallback ??= this.startLocal().then(
+          async (id) => {
+            const preview = this.localPreview;
+            this.localPreview = undefined;
+            preview?.close();
+            // Live words share the Host's request limit, so a phrase could be refused as busy.
+            await preview?.running;
+            return id;
+          },
+          () => {
+            // The next phrase tries again.
+            this.localFallback = undefined;
+            throw cause;
+          },
+        ));
+        if (this.closed) return { text: "", language: undefined };
+        return localVoiceBackend.transcribe(localLease, pcm, hint);
+      }
     });
     this.inflight = [...this.inflight, pending.then(noop, noop)].slice(-2);
     return pending;
@@ -289,7 +324,7 @@ export class Dictation {
     if (this.ended() || !this.ready || this.finals) return;
     // A provider would bill the whole phrase so far again at every step, so its phrases
     // are sent once, at the pause, and only the local recognizer makes previews.
-    if (this.engine !== "local") {
+    if (this.engine !== "local" && !this.localFallback) {
       const id = this.utteranceId;
       this.localPreview?.update(
         rate,
@@ -371,6 +406,7 @@ export class Dictation {
           language: this.processing.language || detected || this.language,
         });
         if (text && this.processing.cleanup?.enabled && !this.closed) {
+          this.report(id, text, false, raw);
           try {
             const cleanup = this.processing.cleanup;
             text = (

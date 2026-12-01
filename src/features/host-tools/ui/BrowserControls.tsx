@@ -10,12 +10,14 @@ export function BrowserLiveToggle({
   open,
   busy,
   selecting,
+  targetFps,
   onToggle,
 }: {
   live: boolean;
   open: boolean;
   busy: boolean;
   selecting: boolean;
+  targetFps?: number;
   onToggle: () => void;
 }) {
   return (
@@ -23,7 +25,13 @@ export function BrowserLiveToggle({
       variant="ghost"
       iconOnly
       label={t("Live view")}
-      tooltip={live ? t("Pause live view") : t("Resume live view")}
+      tooltip={
+        live && targetFps
+          ? `${t("Pause live view")} · ${t("Target {p0} fps", { p0: targetFps })}`
+          : live
+            ? t("Pause live view")
+            : t("Resume live view")
+      }
       pressed={live}
       disabled={busy || !open || selecting}
       disabledReason={

@@ -198,7 +198,8 @@ the browser viewport; this does not simulate a physical phone. The dimensions co
 in the Browser toolbar opens desktop, 1K, Full HD, 2K, 4K, tablet and phone presets, custom dimensions,
 and rotation. Width must be
 240–3840 pixels and height 240–2160 pixels. Resizing requires browser control and
-invalidates the previous element selection and frame geometry.
+invalidates the previous element selection and frame geometry. Use the toolbar's
+back and forward buttons or the mouse's back and forward buttons while over the preview.
 
 On desktop, click a remote conversation's HTTP development link to open it in
 your system browser. For a matching project server, bycoda creates a private
@@ -207,24 +208,34 @@ unmatched servers and unavailable forwarding use the project's Host Browser.
 
 **Settings / Conversation tools / Browser** controls agent browser access on the
 local Host, browser profiles, automatic preview presentation, recording frame rate,
-and the default viewport. A preview can
+and the default viewport, including Full HD (1920 × 1080). **Browser panel frame rate** sets
+the Host Browser's maximum live stream rate, up to 60 fps. The rate you see depends
+on the page, machine and connection. A preview can
 request its own visibility, and a recording can request its own supported frame
 rate.
 
 Use **Import browser profile** to choose an installed browser profile (Chrome, Edge,
-Brave, Vivaldi, Opera, Chromium or Firefox on Windows). The row shows your default
+Brave, Vivaldi, Opera, Chromium, Helium, Firefox or Zen). The row shows your default
 browser, and its profile is preselected. Bycoda copies the profile's cookie files to a
 temporary folder, lets the browser itself decrypt them in a hidden run, and stores
 the cookies on the computer; the temporary copy is deleted. Close the source browser
-first, because an open browser locks its cookie file. Chrome 127+ and Edge protect
-cookies with app-bound encryption that a copy cannot decrypt; Bycoda reports this
-instead of importing nothing. Firefox cookies import directly. **From file…** in the
-same dialog imports a Playwright storage-state JSON file up to 256 KB, named after
+first, because an open browser can lock its cookie file. On Windows, Chrome, Edge,
+Brave and some other Chromium browsers may protect cookies with app-bound encryption.
+Bycoda reports this before opening a copy of the profile. Firefox and Zen cookies
+import directly. **From file…** in the same dialog imports a Playwright storage-state
+JSON file up to 256 KB, named after
 the file. Imports keep at most 500 unexpired cookies, signed-in (secure or HTTP-only)
 cookies first. Bycoda opens a fresh isolated context from that
 snapshot when a conversation starts using the profile. New website sign-ins and
 other changes stay in that active context. Turning off a profile grant blocks
 subsequent agent reads and input for that profile.
+
+For protected profiles, choose **Sign in to create a profile** in Browser settings.
+Name the profile and sign in to your sites in the separate window. Leave it open while
+you return to Settings and choose **Save profile**. Bycoda stores the sign-in state on
+this computer and closes the window. The temporary browser closes after 10 minutes,
+on cancel, or when you leave Settings. Agents can use the saved profile once you
+grant it access. The first sign-in may need to download the visible Chromium browser.
 
 To choose a profile from a conversation, say “Open this site with the Work
 browser profile.” `browser.status` lists profiles the owner has granted to agents.

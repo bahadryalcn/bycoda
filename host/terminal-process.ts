@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { StringDecoder } from "node:string_decoder";
 import { windowsUtf8ConsoleSetup, type ShellProfile } from "./execution/shellProfiles";
+import { releaseGuardWatchdogOnExit } from "./provider-guardian";
 
 export type OwnedTerminalProcess = {
   write(data: string): Promise<void>;
@@ -86,18 +87,7 @@ export function startTerminalProcess(
   child.stdout.on("data", (chunk: Buffer) => output(stdout.write(chunk)));
   child.stderr.on("data", (chunk: Buffer) => output(stderr.write(chunk)));
   child.stdin.on("error", () => {});
-  if (command !== undefined)
-    child.on("message", (message: unknown) => {
-      if (
-        !message ||
-        typeof message !== "object" ||
-        !("type" in message) ||
-        message.type !== "child-exited"
-      )
-        return;
-      const watchdog = child.stdio[3];
-      if (watchdog && "end" in watchdog) watchdog.end();
-    });
+  if (command !== undefined) releaseGuardWatchdogOnExit(child);
   // Queued ahead of any user input, so the first command already runs in UTF-8.
   const startup = command === undefined ? terminalStartupInput(profile.kind) : "";
   if (startup) child.stdin.write(startup, "utf8");

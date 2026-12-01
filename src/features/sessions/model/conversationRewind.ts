@@ -1,10 +1,11 @@
+import { canRewindConversation } from "./canRewindConversation";
 import { citationPlainText } from "./citationTokens";
 import { executionUserIndex } from "./executionTurn";
 import { withPlaceNote } from "./originPlace";
 import { closeCutFence } from "./quotedData";
 import { quotedMessageText } from "./sentInboxCard";
 import { isSavedDraft, type Block, type Session } from "./session";
-import { rowsBesideReports } from "./subagentReports";
+export { canRewindConversation } from "./canRewindConversation";
 
 const MAX_REPLAY_CHARS = 24_000;
 const MAX_BLOCK_CHARS = 4_000;
@@ -75,35 +76,6 @@ export function buildConversationReplay(blocks: Block[]): string {
 
 export function conversationReplayPrompt(session: Pick<Session, "pendingContextReplay">): string {
   return session.pendingContextReplay ?? "";
-}
-
-export function canRewindConversation(session: Session, blockId: string): boolean {
-  if (
-    session.busy ||
-    session.continuingElsewhere ||
-    session.inboxAsk ||
-    session.worktreeRemoved ||
-    session.orchestrationLeadId ||
-    session.automationId ||
-    session.worktreePreparing ||
-    session.historyPartial ||
-    session.historyLoading ||
-    session.pendingQuestion ||
-    session.pendingSwitch ||
-    session.editingQueuedMessageId ||
-    rowsBesideReports(session.queuedMessages ?? []).length > 0 ||
-    session.blocks.some((block) => block.approval && !block.approval.decided)
-  )
-    return false;
-  // An answer to the agent's question replays the question as its text; rewind to the prompt.
-  return session.blocks.some(
-    (block) =>
-      block.id === blockId &&
-      block.role === "user" &&
-      !block.draft &&
-      !block.internal &&
-      !block.questionAnswers?.length,
-  );
 }
 
 /** Runtime state a cut transcript must not keep: the next turn starts fresh from `replay`. Shared by rewind and branch. */

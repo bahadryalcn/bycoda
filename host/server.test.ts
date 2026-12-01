@@ -1878,7 +1878,12 @@ it("scopes note reads to the authoritative session before accessing notes", asyn
       (await s.call("notes.list", { projectId: s.project.id, sessionId: created.sessionId })).value
         .result,
     ).toEqual({ notes: [], total: 0 });
-    expect(list).toHaveBeenCalledExactlyOnceWith(undefined, created.sessionId, undefined);
+    expect(list).toHaveBeenCalledExactlyOnceWith(
+      undefined,
+      created.sessionId,
+      undefined,
+      undefined,
+    );
     expect(
       (await s.call("notes.list", { projectId: "another-project", sessionId: created.sessionId }))
         .value.error,

@@ -36,7 +36,7 @@ it("bounds dictation preferences without splitting UTF-16 and preserves dynamic 
   ]);
   expect(settings.dictationCleanup.instructions).toHaveLength(4000);
   // No saved value may turn dictation on with a short press.
-  expect(settings.dictationHoldMs).toBe(400);
+  expect(settings.dictationHoldMs).toBe(600);
   for (const dictationHoldMs of DICTATION_HOLD_TIMES) {
     saveVoiceSettings({ ...settings, dictationHoldMs });
     expect(loadVoiceSettings().dictationHoldMs).toBe(dictationHoldMs);

@@ -15,6 +15,49 @@ const storage = {
   ],
 };
 
+it("opens a separate sign-in browser and saves only the matching completed attempt", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bycoda-browser-sign-in-"));
+  const storageState = vi.fn().mockResolvedValueOnce({ cookies: [] }).mockResolvedValue(storage);
+  const context = { newPage: vi.fn(async () => ({})), storageState, pages: () => [{}] };
+  const browser = {
+    newContext: vi.fn(async () => context),
+    isConnected: () => true,
+    close: vi.fn(async () => {}),
+  };
+  const launch = vi.fn(async () => browser);
+  const profiles = new BrowserProfiles(directory, {
+    loadSignIn: async () => ({ chromium: { launch, launchPersistentContext: vi.fn() } }),
+  });
+  try {
+    const { signInId } = await profiles.startSignIn({ name: "Work sign-in" });
+    expect(launch).toHaveBeenCalledWith({ headless: false, timeout: 15_000 });
+    expect(browser.newContext).toHaveBeenCalledWith({ acceptDownloads: false });
+    expect(context.newPage).toHaveBeenCalledOnce();
+    await expect(profiles.startSignIn({ name: "Other" })).rejects.toThrow("already open");
+    await expect(profiles.finishSignIn("other-attempt")).rejects.toThrow("no longer open");
+    expect(storageState).not.toHaveBeenCalled();
+    await expect(profiles.finishSignIn(signInId)).rejects.toThrow("no sign-in data");
+    expect((await profiles.list()).profiles).toEqual([]);
+    const result = await profiles.finishSignIn(signInId);
+    expect(result.profiles).toMatchObject([{ name: "Work sign-in", agents: false }]);
+    expect(result.defaultProfileId).toBeNull();
+    expect(await profiles.resolve(result.profiles[0]!.id, true)).toMatchObject({ storage });
+    expect(await profiles.agentProfiles()).toEqual([]);
+    expect(browser.close).toHaveBeenCalledOnce();
+    await expect(profiles.finishSignIn(signInId)).rejects.toThrow("no longer open");
+
+    const next = await profiles.startSignIn({ name: "Cancelled" });
+    await profiles.cancelSignIn(signInId);
+    expect(browser.close).toHaveBeenCalledOnce();
+    await profiles.cancelSignIn(next.signInId);
+    expect(browser.close).toHaveBeenCalledTimes(2);
+    expect((await profiles.list()).profiles).toHaveLength(1);
+  } finally {
+    await profiles.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 it("imports a profile, gates named browser access and isolates it from other sessions", async () => {
   const directory = await mkdtemp(join(tmpdir(), "bycoda-browser-profiles-"));
   const profiles = new BrowserProfiles(directory);

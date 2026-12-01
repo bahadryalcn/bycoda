@@ -1,5 +1,6 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { PROJECTLESS_PROJECT_ID } from "../../../shared/model/host-contracts/projectless-sessions";
+import { forEachConcurrent } from "../../../shared/lib/concurrent";
 import { remoteRequest } from "./connections";
 import { isLocalSyncMachine } from "./localSync";
 import {
@@ -91,6 +92,7 @@ type SessionListReply =
 
 /** Chats without a project: the Host lists their sessions, but never the scope as a project. */
 const PROJECTLESS: HostProject = { id: PROJECTLESS_PROJECT_ID, cwd: "~", name: "~" };
+const SESSION_LIST_CONCURRENCY = 8;
 
 /**
  * Re-reads the project list and every project's session list from the Host, and the chats
@@ -111,28 +113,37 @@ export function refreshLocalHostSessions(): Promise<void> {
     // One whole-list replace: the folder's first row wins in the Host's order, never the last.
     let dirty = replaceLocalHostProjects(projects);
     const scopes = [...projects, PROJECTLESS];
-    await Promise.all(
-      scopes.map(async (project) => {
-        const known = etags.get(project.id);
-        const reply = await remoteRequest<SessionListReply>(
-          host.machineId,
-          "sessions.list",
-          { projectId: project.id, ...(known ? { known } : {}) },
-          false,
-          false,
-          host.environmentId,
-        );
-        if (!Array.isArray(reply) && "unchanged" in reply) return;
-        let list = Array.isArray(reply) ? reply : reply.sessions;
-        if (!Array.isArray(reply)) etags.set(project.id, reply.etag);
-        // The Host names each chat's private scratch folder; here it belongs to no folder.
-        if (project === PROJECTLESS)
-          list = list.map((summary) => ({ ...summary, cwd: PROJECTLESS.cwd }));
-        if (setLocalHostProjectSessions(project, list)) dirty = true;
-      }),
-    );
-    if (pruneLocalHostSessions(new Set(scopes.map((scope) => scope.id)))) dirty = true;
-    if (dirty) localHostChanged();
+    const readProject = async (project: HostProject) => {
+      const known = etags.get(project.id);
+      const reply = await remoteRequest<SessionListReply>(
+        host.machineId,
+        "sessions.list",
+        { projectId: project.id, ...(known ? { known } : {}) },
+        false,
+        false,
+        host.environmentId,
+      );
+      if (!Array.isArray(reply) && "unchanged" in reply) return;
+      let list = Array.isArray(reply) ? reply : reply.sessions;
+      if (!Array.isArray(reply)) etags.set(project.id, reply.etag);
+      // The Host names each chat's private scratch folder; here it belongs to no folder.
+      if (project === PROJECTLESS)
+        list = list.map((summary) => ({ ...summary, cwd: PROJECTLESS.cwd }));
+      if (setLocalHostProjectSessions(project, list)) dirty = true;
+    };
+    try {
+      const failures: unknown[] = [];
+      // Every list is read even after a failure, and all settle before `refreshing` is released,
+      // so a retry cannot overlap them. A hung read holds only its own slot.
+      await forEachConcurrent(scopes, SESSION_LIST_CONCURRENCY, (project) =>
+        readProject(project).catch((reason: unknown) => void failures.push(reason)),
+      );
+      // An incomplete read proves nothing about what is gone.
+      if (failures.length) throw failures[0];
+      if (pruneLocalHostSessions(new Set(scopes.map((scope) => scope.id)))) dirty = true;
+    } finally {
+      if (dirty) localHostChanged();
+    }
   })().finally(() => {
     refreshing = undefined;
   });

@@ -2,9 +2,15 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { z } from "zod";
 import { isBrowserDevelopmentAddress } from "../../src/shared/lib/browserProfile";
+import { withTimeout } from "../../src/shared/lib/withTimeout";
 import { readStateFile, writeFileAtomic } from "../storage/atomic-write";
 import { RECORDING_FPS_OPTIONS } from "./browser-recording";
-import { importBrowserState, type PlaywrightLauncher } from "./browser-profile-import";
+import {
+  importBrowserState,
+  limitImportedState,
+  type PlaywrightLauncher,
+  type ProfileSignInBrowser,
+} from "./browser-profile-import";
 import { detectBrowserSources, publicSource, type BrowserSource } from "./browser-profile-sources";
 
 const MAX_PROFILES = 12;
@@ -15,6 +21,15 @@ export const LIVE_FPS_OPTIONS = [10, 15, 30, 60] as const;
 const isLiveFps = (value: unknown): value is number =>
   LIVE_FPS_OPTIONS.some((option) => option === value);
 const MAX_IMPORT_BYTES = 256 * 1024;
+const SIGN_IN_LIFETIME_MS = 10 * 60_000;
+type ProfileSignIn = {
+  id: string;
+  name: string;
+  timer: ReturnType<typeof setTimeout>;
+  browser?: ProfileSignInBrowser;
+  context?: Awaited<ReturnType<ProfileSignInBrowser["newContext"]>>;
+  saving?: boolean;
+};
 const stateSchema = z.object({
   cookies: z
     .array(
@@ -92,12 +107,14 @@ export class BrowserProfiles {
   private readonly file: string;
   private pending: Promise<unknown> = Promise.resolve();
   private current?: Promise<Settings>;
+  private signIn?: ProfileSignIn;
 
   constructor(
     directory: string,
     private readonly browserImport: {
       detect?: typeof detectBrowserSources;
       load?: PlaywrightLauncher;
+      loadSignIn?: PlaywrightLauncher;
     } = {},
   ) {
     this.file = join(directory, "browser-profiles.json");
@@ -138,6 +155,7 @@ export class BrowserProfiles {
       autoShow: settings.autoShow,
       recordingFps: settings.recordingFps,
       liveFps: settings.liveFps,
+      localSignIn: !!this.browserImport.loadSignIn,
       defaultProfileId: settings.defaultProfileId,
       developmentProfileId: settings.developmentProfileId,
       profiles: settings.profiles.map(summary),
@@ -146,6 +164,10 @@ export class BrowserProfiles {
 
   async list() {
     return this.describe(await this.read());
+  }
+
+  async liveFrameRate() {
+    return (await this.read()).liveFps;
   }
 
   /** Installed browsers whose profiles can be imported, the OS default browser first. */
@@ -160,9 +182,85 @@ export class BrowserProfiles {
     const { sources } = await (this.browserImport.detect ?? detectBrowserSources)();
     const source = sources.find(({ id }) => id === sourceId);
     if (!source) throw new Error("This browser profile is no longer available.");
-    if (!this.browserImport.load) throw new Error("The browser runtime is unavailable.");
+    if ((await this.read()).profiles.length >= MAX_PROFILES)
+      throw new Error("Browser profile limit reached.");
     const storage = stateSchema.parse(await importBrowserState(source, this.browserImport.load));
     return this.addProfile(importedName(source), storage, true);
+  }
+
+  /** An owner can sign in inside a fresh, visible browser without exposing it to a conversation. */
+  async startSignIn(value: unknown) {
+    const { name } = z.object({ name: nameSchema }).parse(value);
+    if (this.signIn) throw new Error("A browser sign-in is already open.");
+    const id = randomUUID();
+    const timer = setTimeout(() => {
+      void this.cancelSignIn(id).catch(() => undefined);
+    }, SIGN_IN_LIFETIME_MS).unref();
+    const attempt: ProfileSignIn = { id, name, timer };
+    this.signIn = attempt;
+    try {
+      if ((await this.read()).profiles.length >= MAX_PROFILES)
+        throw new Error("Browser profile limit reached.");
+      const runtime = await this.browserImport.loadSignIn?.();
+      if (!runtime?.chromium.launch) throw new Error("The browser runtime is unavailable.");
+      const browser = await runtime.chromium.launch({ headless: false, timeout: 15_000 });
+      if (this.signIn !== attempt) {
+        await withTimeout(browser.close(), 5000, "Close sign-in browser");
+        throw new Error("Browser sign-in was cancelled.");
+      }
+      attempt.browser = browser;
+      const context = await withTimeout(
+        browser.newContext({ acceptDownloads: false }),
+        5000,
+        "Open sign-in context",
+      );
+      await withTimeout(context.newPage(), 5000, "Open sign-in page");
+      if (this.signIn !== attempt) throw new Error("Browser sign-in was cancelled.");
+      attempt.context = context;
+      return { signInId: id };
+    } catch (error) {
+      await this.cancelSignIn(id);
+      throw error;
+    }
+  }
+
+  async finishSignIn(id: unknown) {
+    const attempt = this.signIn;
+    if (!attempt?.context || attempt.id !== id)
+      throw new Error("Browser sign-in is no longer open.");
+    if (!attempt.browser?.isConnected() || !attempt.context.pages().length) {
+      await this.cancelSignIn(id);
+      throw new Error("Browser sign-in is no longer open.");
+    }
+    if (attempt.saving) throw new Error("Browser sign-in is already being saved.");
+    attempt.saving = true;
+    try {
+      const raw = await withTimeout(attempt.context.storageState(), 8000, "Read browser sign-in");
+      if (this.signIn !== attempt) throw new Error("Browser sign-in is no longer open.");
+      const storage = stateSchema.parse(limitImportedState(raw, Date.now() / 1000));
+      if (!storage.cookies.length && !storage.origins.length)
+        throw new Error("The browser has no sign-in data to save.");
+      const result = await this.addProfile(attempt.name, storage, true);
+      await this.cancelSignIn(id);
+      return result;
+    } finally {
+      attempt.saving = false;
+    }
+  }
+
+  async cancelSignIn(id: unknown) {
+    const attempt = this.signIn;
+    if (!attempt || attempt.id !== id) return;
+    this.signIn = undefined;
+    clearTimeout(attempt.timer);
+    if (attempt.browser)
+      await withTimeout(attempt.browser.close(), 5000, "Close sign-in browser").catch(
+        () => undefined,
+      );
+  }
+
+  async close() {
+    await this.cancelSignIn(this.signIn?.id);
   }
 
   private addProfile(name: string, storage: BrowserProfileStorage, unique = false) {

@@ -537,6 +537,7 @@ pub fn run() {
             local_browser_preview::local_browser_preview_layout,
             local_browser_preview::local_browser_preview_navigate,
             local_browser_preview::local_browser_preview_reload,
+            local_browser_preview::local_browser_preview_history,
             local_browser_preview::local_browser_preview_location,
             local_browser_preview::local_browser_preview_close,
             package_smoke::package_smoke_dom_proof,

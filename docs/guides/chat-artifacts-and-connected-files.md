@@ -292,7 +292,8 @@ when unavailable; changing the main model does not silently replace them.
 With decorative motion enabled, selecting a provider or model briefly shows its
 provider icon beside “Ready to work together”. Reduced motion hides this acknowledgment.
 
-When a switch needs a conversation handoff, bycoda saves the earlier messages on
+Changing providers in the composer keeps the conversation title and history
+together. When the switch needs a handoff, bycoda saves the earlier messages on
 the conversation's owning computer. It includes as much history and recap as the
 target model's context budget allows, followed by a reference to the saved history.
 

@@ -5,11 +5,18 @@ export type PushEventKind = "finished" | "input" | "failed";
 
 export const PUSH_EVENT_KINDS: readonly PushEventKind[] = ["finished", "input", "failed"];
 
-export type PushEvent = { kind: PushEventKind; sessionId: string; projectId: string };
+type InputKind = HostSessionSummary["inputKind"];
+export type PushEvent = {
+  kind: PushEventKind;
+  sessionId: string;
+  projectId: string;
+  inputKind?: InputKind;
+};
 
 export type SessionPushState = {
   status: HostSessionSummary["status"];
   needsInput: boolean;
+  inputKind?: InputKind;
   failedTurn?: string;
 };
 
@@ -31,6 +38,7 @@ function stateOf(session: HostSessionSummary): SessionPushState {
   return {
     status: session.status,
     needsInput: session.needsInput === true,
+    inputKind: session.needsInput ? session.inputKind : undefined,
     ...(session.issue === "failed" ? { failedTurn: failedTurnOf(session) } : {}),
   };
 }
@@ -57,14 +65,22 @@ export function detectPushEvents(
     if (!previous) continue;
     const before = previous.get(session.id) ?? IDLE;
     const kind: PushEventKind | undefined =
-      current.needsInput && !before.needsInput
+      current.needsInput &&
+      (!before.needsInput ||
+        (current.inputKind && before.inputKind && current.inputKind !== before.inputKind))
         ? "input"
         : current.failedTurn && current.failedTurn !== before.failedTurn
           ? "failed"
           : before.status === "running" && current.status === "idle" && !current.needsInput
             ? "finished"
             : undefined;
-    if (kind) events.push({ kind, sessionId: session.id, projectId: session.projectId });
+    if (kind)
+      events.push({
+        kind,
+        sessionId: session.id,
+        projectId: session.projectId,
+        ...(kind === "input" && current.inputKind ? { inputKind: current.inputKind } : {}),
+      });
   }
   return { events, next };
 }

@@ -1,13 +1,33 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { HostStore } from "../store";
+import { readProviderAccountStyles } from "../providers/provider-account-styles";
+import { readStallProfilesEnabled } from "../diagnostics/stall-profile-setting";
+import { readAgentDevicesEnabled } from "../devices/device-agent-access";
 import {
   EMPTY_MACHINE_PROVIDER_DEFAULTS,
   PROVIDER_DEFAULTS_CONFLICT_CODE,
 } from "../../src/shared/model/host-contracts/provider-defaults";
 import { readProviderDefaults, saveProviderDefaults } from "./storage";
+
+it("reads initialized Host preferences on the reader path without running DDL", async () => {
+  const store = new HostStore(":memory:");
+  try {
+    await store.ready;
+    const readScope = vi.spyOn(store.db, "readScope");
+    const exec = vi.spyOn(store.db, "exec");
+    await expect(readProviderDefaults(store)).resolves.toMatchObject({ version: 0 });
+    await expect(readProviderAccountStyles(store)).resolves.toEqual({});
+    await expect(readStallProfilesEnabled(store)).resolves.toBe(false);
+    await expect(readAgentDevicesEnabled(store)).resolves.toBe(true);
+    expect(readScope).toHaveBeenCalledTimes(4);
+    expect(exec).not.toHaveBeenCalled();
+  } finally {
+    await store.close();
+  }
+});
 
 it("stores this machine's provider defaults with a version a save must name", async () => {
   const root = await mkdtemp(join(tmpdir(), "provider-defaults-"));

@@ -15,6 +15,17 @@ import {
 } from "node:path";
 import type { RemoteProvider } from "../src/features/connections/model/protocol";
 
+export class ProviderBinaryUnavailableError extends Error {
+  readonly code = "PROVIDER_BINARY_UNAVAILABLE";
+
+  constructor(readonly provider: RemoteProvider) {
+    super(
+      `${provider} is not installed on this host or is missing from its PATH. Install its native CLI or standard npm package.`,
+    );
+    this.name = "ProviderBinaryUnavailableError";
+  }
+}
+
 const npmEntries: Record<string, string> = {
   codex: "node_modules/@openai/codex/bin/codex.js",
   claude: "node_modules/@anthropic-ai/claude-code/cli.js",
@@ -294,9 +305,7 @@ async function scanProvider(
       }
     }
   }
-  throw new Error(
-    `${provider} is not installed on this host or is missing from its PATH. Install its native CLI or standard npm package.`,
-  );
+  throw new ProviderBinaryUnavailableError(provider);
 }
 
 /** A path inside `root` after resolving links, or undefined when it escapes. */

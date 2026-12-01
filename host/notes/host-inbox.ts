@@ -17,6 +17,7 @@ export type HostInboxItem = {
   updatedAt: number;
   sessionId?: string;
   status?: string;
+  inputKind?: HostSessionSummary["inputKind"];
 };
 /** Attention queue from host-owned work. External issue-provider inboxes remain desktop-owned. */
 export function hostInbox(
@@ -37,9 +38,16 @@ export function hostInbox(
         kind: "session",
         resourceId: session.id,
         sessionId: session.id,
+        ...(session.needsInput && session.inputKind ? { inputKind: session.inputKind } : {}),
         projectId: session.projectId,
         title: session.title,
-        detail: session.needsInput ? "Approval or answer needed" : "Session interrupted",
+        detail: !session.needsInput
+          ? "Session interrupted"
+          : session.inputKind === "approval"
+            ? "Approval needed"
+            : session.inputKind === "question"
+              ? "Answer needed"
+              : "Approval or answer needed",
         updatedAt: session.updatedAt,
         status: session.status,
       });

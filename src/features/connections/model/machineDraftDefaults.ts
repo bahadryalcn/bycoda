@@ -10,6 +10,7 @@ import {
   machineProjectAccount,
   machineProjectSettings,
   machineProviderExtras,
+  machineProviderSessionDefaults,
   resolveMachineSessionChoice,
 } from "../../../shared/model/machineProviderDefaults";
 import type { AgentModel } from "../../sessions/public/models";
@@ -20,6 +21,7 @@ import { HELPER_SETTINGS } from "./draftTarget";
 import type { RemoteProvider } from "./protocol";
 import { remoteRequest } from "./connections";
 import { carryModelSettings, findRemoteModel } from "./remoteModels";
+import type { Configuration } from "./remoteSessionTypes";
 
 /**
  * The provider defaults a new conversation on another machine starts with come from that
@@ -68,6 +70,72 @@ export type MachineDraftConfiguration = {
   mode?: RuntimeMode;
   providerAccountId?: string;
 };
+
+/** The settings picked while the new provider's defaults were still unknown. */
+export type ProviderSwitchDefaults = { settings?: string[]; mode?: true };
+
+export function withPendingProviderDefaults(
+  current: Configuration,
+  next: Configuration,
+  pending: ProviderSwitchDefaults | undefined,
+  repicked?: string,
+): ProviderSwitchDefaults | undefined {
+  if (next.harness !== current.harness) return {};
+  if (!pending) return undefined;
+  const settings = new Set(pending.settings);
+  if (current.model === next.model) {
+    for (const key of [...Object.keys(current.settings), ...Object.keys(next.settings)]) {
+      if (current.settings[key] !== next.settings[key]) settings.add(key);
+    }
+    if (repicked && repicked !== "runtimeMode") settings.add(repicked);
+  }
+  return {
+    ...(settings.size ? { settings: [...settings] } : {}),
+    ...(pending.mode || current.mode !== next.mode || repicked === "runtimeMode"
+      ? { mode: true }
+      : {}),
+  };
+}
+
+/** A switched run starts from the target model's settings. Helper choices have their own rules. */
+export function withMachineRunDefaults(
+  current: Configuration,
+  pending: ProviderSwitchDefaults,
+  input: {
+    document: MachineProviderDefaults;
+    hostPath: string | undefined;
+    projectKey?: string;
+    models: readonly AgentModel[];
+    model: AgentModel;
+    accountId: string;
+  },
+): Configuration {
+  const { effort, runtimeMode, extras } = machineProviderSessionDefaults({
+    ...input,
+    document: withEarlierProject(input),
+    harness: current.harness,
+  });
+  const settings = applySessionDefaults(
+    input.model,
+    carryModelSettings(input.model.settings ?? [], {}),
+    {
+      effort,
+      extras: Object.fromEntries(
+        Object.entries(extras ?? {}).filter(([id]) => !HELPER_SETTINGS.includes(id)),
+      ),
+    },
+  );
+  for (const key of [...HELPER_SETTINGS, ...(pending.settings ?? [])]) {
+    const value = current.settings[key];
+    if (value === undefined) delete settings[key];
+    else settings[key] = value;
+  }
+  return {
+    ...current,
+    settings,
+    mode: pending.mode ? current.mode : (runtimeMode ?? current.mode),
+  };
+}
 
 /**
  * The draft a machine's defaults give a folder on it. A project setting this desktop saved for

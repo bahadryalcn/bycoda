@@ -8,6 +8,7 @@ export interface OwnerRpcRequest {
   token: string;
   domainContext: HostDomainContext;
   tokenHash: string;
+  deviceKind?: "phone" | "desktop";
   request: IncomingMessage;
   /**
    * This computer's own desktop credential, sent straight to the loopback listener with no

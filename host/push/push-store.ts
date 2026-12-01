@@ -14,7 +14,12 @@ export type PushRegistration = {
   widgetUpdates?: boolean;
   platform: PushPlatform;
   title: string;
-  texts: Record<PushEventKind, string> & { assistant: string; approvals: string };
+  texts: Record<PushEventKind, string> & {
+    assistant: string;
+    approvals: string;
+    question?: string;
+    sessionApproval?: string;
+  };
   /** `assistant` covers Host-queued Assistant notifications, `approvals` owner approvals a phone may answer; phones that predate either get it on. */
   events: Record<PushEventKind, boolean> & { assistant: boolean; approvals: boolean };
   /** Urgent Assistant notifications may ring during quiet hours; phones that predate it get true. */
@@ -62,6 +67,10 @@ export function parsePushRegistration(input: unknown): PushRegistration {
         texts.assistant === undefined ? ASSISTANT_PUSH_TEXT : pushText(texts.assistant, "text"),
       approvals:
         texts.approvals === undefined ? APPROVAL_PUSH_TEXT : pushText(texts.approvals, "text"),
+      ...(texts.question === undefined ? {} : { question: pushText(texts.question, "text") }),
+      ...(texts.sessionApproval === undefined
+        ? {}
+        : { sessionApproval: pushText(texts.sessionApproval, "text") }),
     },
     events: {
       ...(Object.fromEntries(

@@ -21,6 +21,17 @@ function fakePage() {
 }
 
 describe("applyBrowserInput", () => {
+  it("navigates browser history without sending a synthetic page key", async () => {
+    const page = { ...fakePage(), goBack: vi.fn(async () => {}), goForward: vi.fn(async () => {}) };
+    await applyBrowserInput(page, { kind: "history", direction: "back" }, viewport);
+    await applyBrowserInput(page, { kind: "history", direction: "forward" }, viewport);
+    expect(page.goBack).toHaveBeenCalledOnce();
+    expect(page.goForward).toHaveBeenCalledOnce();
+    expect(page.keyboard.press).not.toHaveBeenCalled();
+    await expect(
+      applyBrowserInput(page, { kind: "history", direction: "reload" }, viewport),
+    ).rejects.toThrow("Invalid browser history direction");
+  });
   it("presses named keys and shortcuts with modifiers", async () => {
     const page = fakePage();
     await applyBrowserInput(page, { kind: "key", key: "Z", modifiers: ["Control"] }, viewport);

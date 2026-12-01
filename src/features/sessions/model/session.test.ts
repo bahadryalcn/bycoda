@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { titleFromPrompt } from "./session";
+import { formatSessionTitle, sessionDisplayTitle, titleFromPrompt } from "./session";
 import { withChatCitations } from "./chatCitation";
 import { terminalResultFixture } from "./terminalResult.fixture";
 
@@ -22,5 +22,25 @@ describe("titleFromPrompt", () => {
       titleFromPrompt(withChatCitations(text, [terminalResultFixture]), "codex");
     expect(title("Why does [quote1] fail?")).toBe("codex · Why does pnpm test fail?");
     expect(title("")).toBe("codex · pnpm test");
+  });
+});
+
+describe("sessionDisplayTitle", () => {
+  it("shows the same name after the Host switches providers and keeps the stored title", () => {
+    const name = "Hukukai platform modernization plan";
+    const title = formatSessionTitle("claude", name);
+    expect(sessionDisplayTitle(title, "claude")).toBe(name);
+    expect(sessionDisplayTitle(title, "codex")).toBe(name);
+  });
+
+  it("preserves provider-like text in a formatted custom name", () => {
+    const name = "codex · release notes";
+    expect(sessionDisplayTitle(formatSessionTitle("claude", name), "codex")).toBe(name);
+  });
+
+  it("keeps unformatted text and the existing new-session labels", () => {
+    expect(sessionDisplayTitle("Claude Code migration", "codex")).toBe("Claude Code migration");
+    expect(sessionDisplayTitle("notes · rollout", "codex")).toBe("notes · rollout");
+    expect(sessionDisplayTitle("Codex", "codex")).toBe("New session");
   });
 });

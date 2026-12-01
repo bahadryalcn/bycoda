@@ -1,6 +1,6 @@
 import { withoutConversationBridge } from "../src/integrations/harness/core/conversationBridgeConfig";
 import { execFileAsync as exec } from "../src/shared/lib/processExecution.node";
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createProbeGrantWarningFilter } from "./security/probe-grant-warning";
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
@@ -67,7 +67,11 @@ import {
 } from "./providers/provider-lines";
 import { ProviderProcessLifecycle } from "./provider-process-lifecycle";
 import type { ProviderChild } from "./providers/provider-child";
-import { NativeGuardianChild, ProviderGuardianError } from "./provider-guardian";
+import {
+  NativeGuardianChild,
+  ProviderGuardianError,
+  releaseGuardWatchdogOnExit,
+} from "./provider-guardian";
 import { prepareProviderGuardian } from "./provider-guardian-deployment";
 import { ProviderConstructions } from "./providers/provider-constructions";
 import {
@@ -938,8 +942,9 @@ export class HostChildBackend implements ChildBackend {
         if (Object.keys(scoped).length) target.set(id, scoped);
       }
       const guardian = await prepareProviderGuardian(this.guardianDirectory);
-      const plainSpawn = () =>
-        spawn(
+      const plainSpawn = () => {
+        const windows = process.platform === "win32";
+        const guard = spawn(
           process.execPath,
           [
             fileURLToPath(new URL("./provider-guard.mjs", import.meta.url)),
@@ -948,12 +953,15 @@ export class HostChildBackend implements ChildBackend {
           ],
           {
             cwd,
-            stdio: ["pipe", "pipe", "pipe", "pipe"],
-            detached: process.platform !== "win32",
+            stdio: ["pipe", "pipe", "pipe", "pipe", windows ? "ipc" : "ignore"],
+            detached: !windows,
             windowsHide: true,
             env: { ...env, BYCODA_HOST: "1" },
           },
-        );
+        ) as ChildProcessWithoutNullStreams;
+        if (windows) releaseGuardWatchdogOnExit(guard);
+        return guard;
+      };
       let child: ProviderChild;
       try {
         check();

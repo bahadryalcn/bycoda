@@ -438,11 +438,55 @@ for (const theme of ["dark", "light"])
       await viewport.click();
       for (const label of ["1K (1024 × 576)", "2K (2560 × 1440)", "4K (3840 × 2160)"])
         await expect(page.getByRole("option", { name: label, exact: true })).toBeVisible();
-      await page.getByRole("option", { name: "4K (3840 × 2160)", exact: true }).click();
-      await expect(viewport).toContainText("4K (3840 × 2160)");
+      await page.getByRole("option", { name: "Full HD (1920 × 1080)", exact: true }).click();
+      await expect(viewport).toContainText("Full HD (1920 × 1080)");
+      const liveFps = page.getByRole("button", { name: /^Browser panel frame rate:/ });
+      await liveFps.click();
+      await page.getByRole("option", { name: "30 fps", exact: true }).click();
+      await expect(liveFps).toContainText("30 fps");
+      await liveFps.click();
+      await page.getByRole("option", { name: "60 fps", exact: true }).click();
+      await expect(liveFps).toContainText("60 fps");
       const directory = "temp/verification/browser-profiles";
       mkdirSync(directory, { recursive: true });
       await page.screenshot({ path: `${directory}/profile-routing-${theme}-${width}.png` });
+    });
+  }
+
+test("browser profile import explains Brave app-bound encryption", async ({ page }) => {
+  await page.goto("/tests/browser/settings/settings.html?section=tools&lang=en&browserProfiles");
+  await page.getByRole("button", { name: "Import", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Import browser profile" });
+  await expect(dialog.getByRole("radio", { name: /^Brave/ })).toBeChecked();
+  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(
+    page.getByText("Brave protects its cookies in a way that cannot be imported automatically."),
+  ).toBeVisible();
+});
+
+for (const theme of ["dark", "light"])
+  for (const width of [1280, 800]) {
+    test(`browser sign-in saves a private profile ${theme} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.goto(
+        `/tests/browser/settings/settings.html?section=tools&theme=${theme}&lang=en&browserProfiles`,
+      );
+      const signIn = page.locator('[data-setting-id="browser-profile-sign-in"]');
+      await signIn.getByRole("button", { name: "Sign in", exact: true }).click();
+      const modal = page.getByRole("dialog", { name: "Sign in to create a profile" });
+      const open = modal.getByRole("button", { name: "Open sign-in page" });
+      await expect(open).toBeDisabled();
+      await modal.getByRole("textbox", { name: "Profile name" }).fill("Test sign-in");
+      await open.click();
+      await expect(modal.getByText(/Keep it open/)).toBeVisible();
+      const directory = "temp/verification/browser-profile-import";
+      mkdirSync(directory, { recursive: true });
+      await page.screenshot({ path: `${directory}/sign-in-${theme}-${width}.png` });
+      await modal.getByRole("button", { name: "Save profile" }).click();
+      await expect(modal).toHaveCount(0);
+      await expect(
+        page.getByRole("switch", { name: "Allow agents to use Test sign-in" }),
+      ).not.toBeChecked();
     });
   }
 

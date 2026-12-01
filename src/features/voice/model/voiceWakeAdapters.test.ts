@@ -51,6 +51,24 @@ it("stop during acquisition releases once without transcription or heartbeat", a
   await vi.advanceTimersByTimeAsync(60_000);
   expect(backend.keepAlive).not.toHaveBeenCalled();
 });
+
+it("stops heartbeating an expired wake lease and starts fresh for the next phrase", async () => {
+  vi.useFakeTimers();
+  backend.start.mockResolvedValueOnce({ lease: "old" }).mockResolvedValueOnce({ lease: "new" });
+  backend.transcribe.mockResolvedValue({ text: "speech" });
+  backend.keepAlive.mockRejectedValueOnce(new Error("Voice connection expired."));
+  const deps = localWakeDeps({ config: {} });
+  try {
+    await expect(deps.recognize("first")).resolves.toBe("speech");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(backend.keepAlive).toHaveBeenCalledExactlyOnceWith("old");
+    expect(backend.release).toHaveBeenCalledExactlyOnceWith("old");
+    await expect(deps.recognize("second")).resolves.toBe("speech");
+    expect(backend.transcribe).toHaveBeenLastCalledWith("new", "second", undefined);
+  } finally {
+    deps.closeRecognizer();
+  }
+});
 it.each(["resume", "worklet"])("closes tracks and context after %s failure", async (phase) => {
   const close = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal(

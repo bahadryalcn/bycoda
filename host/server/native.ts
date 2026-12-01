@@ -38,6 +38,7 @@ import {
   withProviderAccountStatus,
 } from "../providers/provider-account-status";
 import type { ServerBindings } from "./bindings";
+import { loadWorkVisibility } from "./work-visibility";
 import { resolveBinary } from "./support";
 
 /** One Host-wide cache: every catalog read shares the last known sign-in results. */
@@ -61,6 +62,7 @@ export function createNativeRuntime(
     | "stewards"
     | "crews"
     | "engine"
+    | "desktop"
     | "managed"
     | "workspaceForOwnerRpc"
     | "managedWorkspaces"
@@ -94,6 +96,7 @@ export function createNativeRuntime(
   >,
 ) {
   const automations = createHostAutomationsService({
+    visibility: loadWorkVisibility(dependencies),
     automations: dependencies.automations,
     propose: createAutomationProposer({
       store: dependencies.engine.store,

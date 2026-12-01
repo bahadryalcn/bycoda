@@ -41,8 +41,7 @@ export class HostLimits {
 
       await store.db.scope(async () => {
         await store.db.exec(
-          "CREATE TABLE IF NOT EXISTS host_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);" +
-            "CREATE TABLE IF NOT EXISTS agent_usage (day TEXT PRIMARY KEY, ms REAL NOT NULL);",
+          "CREATE TABLE IF NOT EXISTS agent_usage (day TEXT PRIMARY KEY, ms REAL NOT NULL);",
         );
         await store.db.exec(
           "CREATE TABLE IF NOT EXISTS run_duration_daily (session_id TEXT NOT NULL, run_id TEXT NOT NULL, day TEXT NOT NULL, ms REAL NOT NULL, PRIMARY KEY(session_id,run_id,day))",
@@ -81,7 +80,7 @@ export class HostLimits {
   async settings(): Promise<HostSettings> {
     await this.ready;
 
-    return await this.store.db.scope(async () => {
+    return await this.store.db.readScope(async () => {
       const row = await this.store.db
         .prepare("SELECT value FROM host_settings WHERE key='settings'")
         .get();
@@ -170,12 +169,8 @@ export class HostLimits {
   async usedMinutes(): Promise<number> {
     await this.ready;
 
-    return await this.store.db.scope(async () => {
+    const measure = async () => {
       const now = this.now();
-      const row = await this.store.db
-        .prepare("SELECT ms FROM agent_usage WHERE day=?")
-        .get(localDay(now));
-      const settled = row ? Number(row.ms) : 0;
       const midnight = new Date(now);
       midnight.setHours(0, 0, 0, 0);
       let going = 0;
@@ -184,13 +179,20 @@ export class HostLimits {
           going += Math.max(0, now - Math.max(startedAt, midnight.getTime()));
       for (const source of this.runSources)
         for (const run of await source()) await this.recordRun(run, now);
-      const observed = await this.store.db
-        .prepare(
-          "SELECT coalesce(sum(d.ms),0) AS ms FROM run_duration_daily d JOIN run_duration_quota q USING(session_id,run_id) WHERE d.day=?",
-        )
-        .get(localDay(now));
-      return (settled + going + Number(observed!.ms)) / MINUTE_MS;
-    });
+      return this.store.db.readScope(async () => {
+        const day = localDay(now);
+        const row = await this.store.db.prepare("SELECT ms FROM agent_usage WHERE day=?").get(day);
+        const observed = await this.store.db
+          .prepare(
+            "SELECT coalesce(sum(d.ms),0) AS ms FROM run_duration_daily d JOIN run_duration_quota q USING(session_id,run_id) WHERE d.day=?",
+          )
+          .get(day);
+        return (Number(row?.ms ?? 0) + going + Number(observed!.ms)) / MINUTE_MS;
+      });
+    };
+    // Legacy starts have no run id. Keep their live and settled totals in one
+    // writer scope so a finish cannot appear in both while taking the sample.
+    return this.sources.length ? this.store.db.scope(measure) : measure();
   }
 
   /** Today's time is used up: no new work starts, running work finishes. */
@@ -205,16 +207,11 @@ export class HostLimits {
   }
 
   async state(): Promise<HostSettingsState> {
-    await this.ready;
-
-    return await this.store.db.scope(async () => {
-      const settings = await this.settings();
-      const usedMinutes = await this.usedMinutes();
-      return {
-        ...settings,
-        usedMinutes,
-        limitReached: settings.dailyAgentMinutes > 0 && usedMinutes >= settings.dailyAgentMinutes,
-      };
-    });
+    const [settings, usedMinutes] = await Promise.all([this.settings(), this.usedMinutes()]);
+    return {
+      ...settings,
+      usedMinutes,
+      limitReached: settings.dailyAgentMinutes > 0 && usedMinutes >= settings.dailyAgentMinutes,
+    };
   }
 }

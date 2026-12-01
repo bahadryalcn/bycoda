@@ -22,7 +22,9 @@ async function fixture() {
       await mkdir(packageDirectory, { recursive: true });
       await writeFile(join(packageDirectory, "index.mjs"), "");
       await writeFile(join(packageDirectory, "cli.js"), "");
-    } else await writeFile(executable, "browser");
+    } else if (args.includes("--no-shell"))
+      await writeFile(join(directory, "full-chromium-not-installed"), "browser");
+    else await writeFile(executable, "browser");
     return "";
   });
   const load = vi.fn(async () => ({
@@ -75,6 +77,17 @@ describe("optional shared browser runtime", () => {
     await updatedHost.setup();
     expect(command).toHaveBeenCalledTimes(2);
     await expect(updatedHost.load()).resolves.toHaveProperty("chromium");
+  });
+
+  it("installs a visible browser only when sign-in is requested", async () => {
+    const { runtime, command } = await fixture();
+    await runtime.setup();
+    await expect(runtime.load()).resolves.toHaveProperty("chromium");
+    expect(command).toHaveBeenCalledTimes(2);
+    await expect(runtime.loadForSignIn()).rejects.toThrow("installing automatically");
+    await vi.waitFor(() => expect(runtime.loadForSignIn()).resolves.toHaveProperty("chromium"));
+    expect(command).toHaveBeenCalledTimes(3);
+    expect(command.mock.calls[2]![1].slice(1)).toEqual(["install", "--no-shell", "chromium"]);
   });
 
   it("adds the setup hint to browser state only while the runtime is missing", async () => {

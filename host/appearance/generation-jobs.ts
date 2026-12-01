@@ -267,6 +267,17 @@ export class AppearanceJobs {
       const { job, finishedAt = this.now(), readAt } = record;
       if (job.status !== "running") {
         const entry = this.add({ key, job, finishedAt, readAt });
+        // Older Hosts rejected the chat group in valid theme results and marked them damaged.
+        if (job.status === "failed" && job.damaged && key.kind === "themes") {
+          const result = await this.store.readResult(key).catch((error: unknown) => {
+            report(error);
+            return undefined;
+          });
+          if (result?.suggestions?.length && !result.design) {
+            entry.job = { ...job, status: "done", damaged: undefined, error: undefined };
+            void this.save(entry).catch(report);
+          }
+        }
         // An image is small enough to check here, so a damaged one never shows as done. A read
         // error proves nothing; opening the result reads it again.
         if (job.status === "done" && key.kind === "image")

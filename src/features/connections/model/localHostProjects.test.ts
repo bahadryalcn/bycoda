@@ -96,3 +96,82 @@ it("knows every listed row by id, so a session's own row still names its folder"
   expect(state.sameLocalHostFolder("second", "other")).toBe(false);
   expect(state.sameLocalHostFolder("second", "missing")).toBe(false);
 });
+
+it("keeps a large local index refresh from flooding the Host with list reads", async () => {
+  const { host } = await load();
+  const projects = Array.from({ length: 40 }, (_, index) => ({
+    id: `project-${index}`,
+    cwd: `G:/work/${index}`,
+    name: `Project ${index}`,
+  }));
+  let active = 0;
+  let peak = 0;
+  request.mockImplementation(async (_machine, method) => {
+    if (method === "projects.list") return projects;
+    peak = Math.max(peak, ++active);
+    await Promise.resolve();
+    active--;
+    return [];
+  });
+  await host.refreshLocalHostSessions();
+  expect(request).toHaveBeenCalledTimes(projects.length + 2);
+  expect(peak).toBeLessThanOrEqual(8);
+});
+
+it("finishes every list when one project fails and another hangs, then keeps rows and reports the first error", async () => {
+  const { state, host } = await load();
+  const projects = Array.from({ length: 20 }, (_, index) => ({
+    id: `project-${index}`,
+    cwd: `G:/work/${index}`,
+    name: `Project ${index}`,
+  }));
+  state.setLocalHostProjectSessions({ id: "removed", cwd: "G:/work/removed", name: "Removed" }, [
+    { id: "kept", title: "Kept", cwd: "G:/work/removed" } as never,
+  ]);
+  let release: (() => void) | undefined;
+  const hung = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const read: unknown[] = [];
+  request.mockImplementation(async (_machine, method, params?: { projectId?: string }) => {
+    if (method === "projects.list") return projects;
+    read.push(params?.projectId);
+    if (params?.projectId === "project-0") throw new Error("Project list failed");
+    if (params?.projectId === "project-1") await hung;
+    return [];
+  });
+  const failure = expect(host.refreshLocalHostSessions()).rejects.toThrow("Project list failed");
+  try {
+    await vi.waitFor(() => expect(read).toHaveLength(21));
+    expect(read).toContain("bycoda-projectless-sessions");
+  } finally {
+    release?.();
+    await failure;
+  }
+  expect(state.localHostSessionRow("kept")).toBeDefined();
+});
+
+it("drains an unsuccessful refresh before allowing another read of the same projects", async () => {
+  const { host } = await load();
+  let release: (() => void) | undefined;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  request.mockImplementation(async (_machine, method, params?: { projectId?: string }) => {
+    if (method === "projects.list") return [first, other];
+    if (params?.projectId === other.id) await pending;
+    if (params?.projectId === first.id) throw new Error("Host connection interrupted");
+    return [];
+  });
+  const refresh = host.refreshLocalHostSessions();
+  const failure = expect(refresh).rejects.toThrow("Host connection interrupted");
+  try {
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(4));
+    expect(host.refreshLocalHostSessions()).toBe(refresh);
+  } finally {
+    release?.();
+    await failure;
+  }
+  request.mockResolvedValue([]);
+  await expect(host.refreshLocalHostSessions()).resolves.toBeUndefined();
+});

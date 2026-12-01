@@ -350,10 +350,12 @@ let browserProfileState = {
   autoShow: true,
   recordingFps: 4,
   liveFps: 60,
+  localSignIn: true,
   defaultProfileId: null as string | null,
   developmentProfileId: null as string | null,
   profiles: [{ id: "work", name: "Work", agents: false }],
 };
+let fixtureBrowserSignIn: string | undefined;
 mockIPC(
   (command, args) => {
     if (new URLSearchParams(location.search).has("backgroundProbe")) {
@@ -438,8 +440,50 @@ mockIPC(
         if (args.method === "environment.describe")
           return { environmentId: machine.environmentId, capabilities: ["browser.profiles.v1"] };
         if (args.method === "browser.profiles.list") return browserProfileState;
+        if (args.method === "browser.profiles.sources")
+          return {
+            defaultBrowser: { browser: "brave", name: "Brave" },
+            sources: [
+              {
+                id: "brave-default",
+                browser: "brave",
+                browserName: "Brave",
+                profileName: "Default",
+                isDefault: true,
+              },
+            ],
+          };
         if (args.method === "browser.profiles.update") {
           const input = args.params as { action: string; value: unknown };
+          if (input.action === "startSignIn") {
+            fixtureBrowserSignIn = (input.value as { name: string }).name;
+            return { signInId: "fixture-sign-in" };
+          }
+          if (input.action === "cancelSignIn") {
+            fixtureBrowserSignIn = undefined;
+            return null;
+          }
+          if (input.action === "finishSignIn") {
+            if (input.value !== "fixture-sign-in" || !fixtureBrowserSignIn)
+              throw "Browser sign-in is no longer open.";
+            browserProfileState = {
+              ...browserProfileState,
+              profiles: [
+                ...browserProfileState.profiles,
+                {
+                  id: "fixture-new-profile",
+                  name: fixtureBrowserSignIn,
+                  agents: false,
+                },
+              ],
+            };
+            fixtureBrowserSignIn = undefined;
+          }
+          if (input.action === "importBrowser")
+            // Tauri command rejections arrive as strings.
+            throw "Brave protects this profile's cookies with app-bound encryption, which cannot be imported automatically.";
+          if (input.action === "liveFps")
+            browserProfileState = { ...browserProfileState, liveFps: Number(input.value) };
           if (input.action === "grant") {
             const grant = input.value as { id: string; agents: boolean };
             browserProfileState = {

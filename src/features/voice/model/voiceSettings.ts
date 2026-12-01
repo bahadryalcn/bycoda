@@ -98,7 +98,7 @@ const defaults: VoiceSettings = {
   compact: false,
   enabled: false,
   dictationEnabled: false,
-  dictationHoldMs: 400,
+  dictationHoldMs: 600,
   dictationLocalModelPath: "",
   dictationDictionary: [],
   dictationRemoveFillers: false,

@@ -19,6 +19,7 @@ import {
   machineDraftAccount,
   readMachineProviderDefaults,
   withMachineHelpers,
+  withMachineRunDefaults,
 } from "./machineDraftDefaults";
 import { isRemoteProvider, type HostModelCatalog, type RemoteProvider } from "./protocol";
 import { carryModelSettings, findRemoteModel, sameModelSettings } from "./remoteModels";
@@ -26,7 +27,8 @@ import type { Configuration } from "./remoteSessionTypes";
 
 /** `none`: the machine keeps no defaults. A read that failed is never taken for that. */
 export type DraftDefaults =
-  | { kind: "reading" | "none" | "failed" }
+  | { kind: "reading" | "none" }
+  | { kind: "failed"; reason?: unknown }
   | { kind: "ready"; document: MachineProviderDefaults };
 
 /** Where an unsent conversation is now, and what its machine offers. */
@@ -107,13 +109,25 @@ export function resolveDraft(
         )
       : carried;
   const helpersKnown = !target.helpersOpen || defaults.kind === "none" || !!document;
-  const configuration: Configuration = {
+  const carriedConfiguration: Configuration = {
     harness,
     model: model?.id ?? target.model,
     settings: sameModelSettings(settings, target.settings) ? target.settings : settings,
     mode: target.mode,
     ...(account === undefined ? {} : { providerAccountId: account }),
   };
+  const configuration =
+    target.switchDefaults && document && model && known
+      ? withMachineRunDefaults(carriedConfiguration, target.switchDefaults, {
+          document,
+          hostPath: place.hostPath,
+          projectKey: place.projectKey,
+          models,
+          model,
+          accountId: account ?? DEFAULT_PROVIDER_ACCOUNT_ID,
+        })
+      : carriedConfiguration;
+  const settingsKnown = !target.switchDefaults || defaults.kind === "none" || !!(document && model);
   if (!offered && target.chosen)
     return {
       configuration,
@@ -138,7 +152,7 @@ export function resolveDraft(
         "It is not clear which account the advisor or a subagent should use on the computer that runs this conversation. Choose it again with an account, or turn it off.",
       ),
     };
-  if (known && helpersKnown && helperAccounts === "settled")
+  if (known && helpersKnown && settingsKnown && helperAccounts === "settled")
     return { configuration, kind: "ready" };
   return { configuration, kind: defaults.kind === "failed" ? "failed" : "reading" };
 }
@@ -253,8 +267,8 @@ export function createDraftStore(chatId: string) {
       (document) => {
         if (current === attempt) set({ defaults: { kind: "ready", document } });
       },
-      () => {
-        if (current === attempt) set({ defaults: { kind: "failed" } });
+      (reason: unknown) => {
+        if (current === attempt) set({ defaults: { kind: "failed", reason } });
       },
     );
   };

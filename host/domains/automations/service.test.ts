@@ -12,6 +12,26 @@ import { createHostAutomationsService } from "./service";
 
 const cleanups: Array<() => Promise<void>> = [];
 
+it("hides the automation and refuses a known ID when its project locks", async () => {
+  const f = await fixture();
+  const projectIds = new Set([f.input.projectId]);
+  const service = createHostAutomationsService({
+    automations: f.automations,
+    visibility: async () => ({ projectIds, folders: new Set() }),
+  });
+  const automation = await service.save({ automation: f.input }, f.context);
+  expect(await service.list({}, f.context)).toMatchObject([{ id: automation.id }]);
+  projectIds.clear();
+  expect(await service.list({}, f.context)).toEqual([]);
+  await expect(service.runs({ automationId: automation.id }, f.context)).rejects.toMatchObject({
+    delivery: "not-sent",
+  });
+  await expect(
+    service.runNow({ automationId: automation.id }, f.context, { legacy: true }),
+  ).rejects.toMatchObject({ delivery: "not-sent" });
+  expect(f.provider.send).not.toHaveBeenCalled();
+});
+
 it("fails closed when proposal support is unavailable or an owner supplies extra authority", async () => {
   const f = await fixture();
   const input = {

@@ -2,6 +2,7 @@ import { HELPER_SETTINGS, onlyDecidedHelpers } from "../../../shared/model/helpe
 import { DEFAULT_PROVIDER_ACCOUNT_ID } from "../../providers/public/providerAccounts";
 import { RUNTIME_MODES, type RuntimeMode } from "../../sessions/public/session";
 import { isRemoteProvider, type RemoteProvider } from "./protocol";
+import type { ProviderSwitchDefaults } from "./machineDraftDefaults";
 
 export { choosesHelpers, HELPER_SETTINGS } from "../../../shared/model/helperSettings";
 
@@ -22,6 +23,8 @@ export type DraftTarget = {
   chosen?: "owner" | "model" | "provider";
   /** The account somebody chose on this machine (`null` is the default one); unset is open. */
   account?: string | null;
+  /** A provider pick uses the target machine's run settings when they are read. */
+  switchDefaults?: ProviderSwitchDefaults;
   /**
    * The place's defaults fill in every helper setting that is not in `helpersChosen`. `settings`
    * never holds one of those, because a value from one place must not be used in another.
@@ -110,6 +113,7 @@ function parse(stored: string | null): DraftTarget | undefined {
       mode,
       chosen,
       account,
+      switchDefaults,
       helpersOpen,
       helpersChosen,
       helperAccountsOpen,
@@ -130,6 +134,7 @@ function parse(stored: string | null): DraftTarget | undefined {
       mode: mode as RuntimeMode,
       ...(chosen === "owner" || chosen === "model" || chosen === "provider" ? { chosen } : {}),
       ...(account === null || typeof account === "string" ? { account } : {}),
+      ...parseSwitchDefaults(switchDefaults),
       ...(helpersOpen === true ? { helpersOpen } : {}),
       ...(helpersOpen === true && Array.isArray(helpersChosen)
         ? { helpersChosen: HELPER_SETTINGS.filter((id) => helpersChosen.includes(id)) }
@@ -139,4 +144,17 @@ function parse(stored: string | null): DraftTarget | undefined {
   } catch {
     return undefined;
   }
+}
+
+function parseSwitchDefaults(raw: unknown): { switchDefaults?: ProviderSwitchDefaults } {
+  if (!raw || typeof raw !== "object") return {};
+  const { settings, mode } = raw as Record<string, unknown>;
+  return {
+    switchDefaults: {
+      ...(Array.isArray(settings) && settings.every((id) => typeof id === "string")
+        ? { settings }
+        : {}),
+      ...(mode === true ? { mode } : {}),
+    },
+  };
 }

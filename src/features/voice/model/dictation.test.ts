@@ -83,7 +83,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
   // A test that needs fewer answers must not hand the rest to the next one.
-  for (const mock of [backend.transcribe, backend.cloudTranscribe, backend.processDictation])
+  for (const mock of [
+    backend.start,
+    backend.transcribe,
+    backend.cloudTranscribe,
+    backend.processDictation,
+  ])
     mock.mockReset();
 });
 
@@ -394,6 +399,91 @@ it("previews a cloud phrase on this computer and bills the provider once", async
   expect(backend.release).toHaveBeenCalledWith("dictation");
 });
 
+it("finalizes phrases locally after the cloud provider rejects its quota", async () => {
+  const events = setup();
+  backend.cloudTranscribe.mockRejectedValue(
+    "Host rejected request: OpenAI speech recognition quota is exhausted. Check billing.",
+  );
+  backend.transcribe.mockResolvedValue({ text: "Local words", language: "en" });
+  const dictation = new Dictation(events, "en", { natural: false }, undefined, "openai");
+  await dictation.start();
+  speak();
+  pause();
+  await vi.waitFor(() => expect(events.text).toHaveBeenCalledWith("Local words", true));
+  speak();
+  pause();
+  await vi.waitFor(() =>
+    expect(events.text.mock.calls.filter(([_, final]) => final)).toHaveLength(2),
+  );
+  expect(backend.cloudTranscribe).toHaveBeenCalledOnce();
+  expect(events.error).not.toHaveBeenCalled();
+  await dictation.stop();
+});
+
+it("keeps the quota error when local recognition is unavailable", async () => {
+  const events = setup();
+  const quota = "OpenAI speech recognition quota is exhausted. Check billing.";
+  backend.cloudTranscribe.mockRejectedValue(new Error(quota));
+  backend.start.mockRejectedValue(new Error("Voice setup is incomplete"));
+  const dictation = new Dictation(events, "en", { natural: false }, undefined, "openai");
+  await dictation.start();
+  speak();
+  await dictation.stop();
+  expect(events.error).toHaveBeenCalledWith(quota);
+  expect(backend.transcribe).not.toHaveBeenCalled();
+});
+
+it("tries local recognition again after its first start failed and keeps the words shown", async () => {
+  const events = setup();
+  backend.cloudTranscribe.mockRejectedValue(
+    new Error("OpenAI speech recognition quota is exhausted. Check billing."),
+  );
+  const info = { lease: "dictation", model: "large-v3-turbo", device: "cuda" };
+  // The live words start first, then the two attempts to finish a phrase locally.
+  backend.start
+    .mockResolvedValueOnce(info)
+    .mockRejectedValueOnce(new Error("Voice is busy"))
+    .mockResolvedValueOnce(info);
+  backend.transcribe
+    .mockResolvedValueOnce({ text: "first phrase", language: "en" })
+    .mockResolvedValue({ text: "second phrase", language: "en" });
+  const dictation = new Dictation(events, "en", { natural: false }, undefined, "openai");
+  await dictation.start();
+  await vi.waitFor(() => expect(events.state).toHaveBeenLastCalledWith("listening"));
+  speak(20);
+  await vi.waitFor(() => expect(events.text).toHaveBeenCalledWith("first phrase", false));
+  pause();
+  await vi.waitFor(() => expect(events.text).toHaveBeenCalledWith("first phrase", true));
+  speak();
+  pause();
+  await vi.waitFor(() => expect(events.text).toHaveBeenCalledWith("second phrase", true));
+  await dictation.stop();
+});
+
+it("waits for running live words before the first phrase is finished locally", async () => {
+  const events = setup();
+  backend.cloudTranscribe.mockRejectedValue(
+    new Error("OpenAI speech recognition quota is exhausted. Check billing."),
+  );
+  let finishPreview!: (value: unknown) => void;
+  backend.transcribe
+    .mockImplementationOnce(() => new Promise((resolve) => (finishPreview = resolve)))
+    .mockResolvedValue({ text: "final words", language: "en" });
+  const dictation = new Dictation(events, "en", { natural: false }, undefined, "openai");
+  await dictation.start();
+  await vi.waitFor(() => expect(events.state).toHaveBeenLastCalledWith("listening"));
+  speak(20);
+  expect(backend.transcribe).toHaveBeenCalledOnce();
+  pause();
+  await vi.waitFor(() => expect(backend.start).toHaveBeenCalledTimes(2));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(backend.transcribe).toHaveBeenCalledOnce();
+  finishPreview({ text: "late words", language: "en" });
+  await vi.waitFor(() => expect(events.text).toHaveBeenCalledWith("final words", true));
+  expect(events.text).not.toHaveBeenCalledWith("late words", expect.anything());
+  await dictation.stop();
+});
+
 it("passes the recognized text beside the processed one", async () => {
   const events = setup();
   backend.transcribe.mockResolvedValueOnce({ text: "Hello um please", language: "en" });
@@ -511,6 +601,7 @@ it("discards a cleanup result arriving after cancellation", async () => {
   speak();
   const stopping = dictation.stop();
   await vi.waitFor(() => expect(backend.processDictation).toHaveBeenCalled());
+  expect(events.text).toHaveBeenCalledWith("original", false);
   const runId = backend.processDictation.mock.calls[0][0].runId;
   dictation.cancel();
   expect(backend.cancelDictationCleanup).toHaveBeenCalledWith(runId);

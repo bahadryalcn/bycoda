@@ -9,6 +9,41 @@ afterEach(async () => {
 });
 
 describe("calendar day agent budget", () => {
+  it("keeps the writer available while reading the display-only list of active runs", async () => {
+    const store = new HostStore(":memory:");
+    stores.push(store);
+    const limits = new HostLimits(store);
+    let release!: () => void;
+    let sourceStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      sourceStarted = resolve;
+    });
+    limits.trackRuns(async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+        sourceStarted();
+      });
+      return [];
+    });
+    const reading = limits.state();
+    await started;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await expect(
+        Promise.race([
+          limits.save({ dailyAgentMinutes: 15 }).then(() => "saved"),
+          new Promise((resolve) => {
+            timeout = setTimeout(() => resolve("writer blocked"), 500);
+          }),
+        ]),
+      ).resolves.toBe("saved");
+    } finally {
+      clearTimeout(timeout);
+      release();
+      await reading;
+    }
+  });
+
   it("counts a run first seen without a checkpoint from zero and never holds new work", async () => {
     const store = new HostStore(":memory:");
     stores.push(store);

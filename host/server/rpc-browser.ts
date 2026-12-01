@@ -24,6 +24,27 @@ export async function handleBrowserRpc(
     case "browser.profiles.update": {
       const profiles = dependencies.sharedBrowser.profiles;
       if (!profiles) throw new Error("Browser profiles are unavailable on this Host.");
+      if (request.input.method === "browser.profiles.update") {
+        const { action, value } = request.params;
+        if (
+          ["startSignIn", "finishSignIn", "cancelSignIn"].includes(String(action)) &&
+          !request.thisComputer
+        )
+          throw new Error("Browser sign-in requires this computer's desktop app.");
+        if (action === "startSignIn") {
+          request.result = await profiles.startSignIn(value);
+          break;
+        }
+        if (action === "finishSignIn") {
+          request.result = await profiles.finishSignIn(value);
+          break;
+        }
+        if (action === "cancelSignIn") {
+          await profiles.cancelSignIn(value);
+          request.result = null;
+          break;
+        }
+      }
       request.result =
         request.input.method === "browser.profiles.list"
           ? await profiles.list()

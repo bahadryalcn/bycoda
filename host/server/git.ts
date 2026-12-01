@@ -41,10 +41,12 @@ import {
   writeHostFile,
 } from "../workspaces/workspace";
 import type { ServerBindings } from "./bindings";
+import { loadWorkVisibility } from "./work-visibility";
 export function createGitRuntime(
   dependencies: Pick<
     ServerBindings,
     | "engine"
+    | "desktop"
     | "providers"
     | "catalogs"
     | "startWorkspaceActivity"
@@ -64,6 +66,7 @@ export function createGitRuntime(
     | "conversationDelegation"
   >,
 ) {
+  const visibility = loadWorkVisibility(dependencies);
   const fileService = createFileService({
     project: (id) => dependencies.engine.store.project(id),
     resolveWorkspace: resolveHostWorktreeAsync,
@@ -153,12 +156,15 @@ export function createGitRuntime(
     action: hostGitAction,
   });
   const notesService = createHostNotesService({
+    visibility,
     session: dependencies.featureSession,
     project: (id) => dependencies.engine.store.project(id),
     notes: dependencies.hostNotes,
   });
   const { store } = dependencies.engine;
   const tasks = createHostTasksService({
+    visibility,
+    epic: (id) => dependencies.epics.read(id),
     project: (id) => dependencies.engine.store.project(id),
     tasks: dependencies.tasks,
     helpers: async (taskId, failedOnly) =>
@@ -179,7 +185,7 @@ export function createGitRuntime(
       ownerSaves.task((id) => dependencies.tasks.get(id)),
     ),
   };
-  const epics = createHostEpicsService({ epics: dependencies.epics });
+  const epics = createHostEpicsService({ epics: dependencies.epics, visibility });
   const epicsService = {
     ...epics,
     create: withOwnerWords(
@@ -212,6 +218,7 @@ export function createGitRuntime(
       );
   const compose = composeWith((raw) => dependencies.epics.create(raw));
   const work = createHostWorkService({
+    visibility,
     withAuthorization: (authorized, work) =>
       dependencies.engine.store.db.withAuthorization(authorized, work),
     compose,
@@ -237,7 +244,13 @@ export function createGitRuntime(
       return openDevServerBrowser(url);
     },
   });
-  const sprintsService = createHostSprintsService({ sprints: dependencies.sprints });
+  const sprintsService = createHostSprintsService({
+    visibility,
+    environmentId: store.environmentId,
+    epic: (id) => dependencies.epics.read(id),
+    tasks: () => dependencies.tasks.list(undefined, false),
+    sprints: dependencies.sprints,
+  });
   return {
     fileService,
     terminalService,

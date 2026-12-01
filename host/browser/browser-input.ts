@@ -1,6 +1,8 @@
 type PointerPress = { button: "left" | "middle" | "right"; clickCount?: number };
 
 type BrowserInputPage = {
+  goBack?(options: { waitUntil: "commit"; timeout: number }): Promise<unknown>;
+  goForward?(options: { waitUntil: "commit"; timeout: number }): Promise<unknown>;
   evaluate?: <T, A>(callback: (arg: A) => T, arg: A) => Promise<T>;
   mouse: {
     click(x: number, y: number): Promise<void>;
@@ -131,7 +133,14 @@ export async function applyBrowserInput(
   params: Record<string, unknown>,
   viewport: { width: number; height: number },
 ) {
-  if (params.kind === "click") {
+  if (params.kind === "history") {
+    const direction = params.direction;
+    if (direction !== "back" && direction !== "forward")
+      throw new Error("Invalid browser history direction");
+    const navigate = direction === "back" ? page.goBack : page.goForward;
+    if (!navigate) throw new Error("Browser history is unavailable on this host browser");
+    await navigate.call(page, { waitUntil: "commit", timeout: 10_000 });
+  } else if (params.kind === "click") {
     const { x, y } = position(params, viewport, "Invalid click position");
     await page.mouse.click(x, y);
   } else if (params.kind === "pointer") {

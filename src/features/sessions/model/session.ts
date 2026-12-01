@@ -25,7 +25,7 @@ import {
 } from "./models";
 import { loadProjectProviderSettings, projectDefaultAccountId } from "./projectProviders";
 import { applySessionDefaults, providerSessionDefaults } from "./providerSessionDefaults";
-import { HARNESS_LABEL, HARNESS_TITLE } from "../../../shared/model/harnessIdentity";
+import { HARNESSES, HARNESS_LABEL, HARNESS_TITLE } from "../../../shared/model/harnessIdentity";
 import type { HarnessId } from "../../../shared/model/harnessIdentity";
 import type { InterjectionMeta } from "../../../shared/model/interjection";
 
@@ -1011,10 +1011,12 @@ export function titleFromPrompt(
   return formatSessionTitle(harness, short);
 }
 
+const SESSION_TITLE_SEPARATOR = " · ";
+
 export function formatSessionTitle(harness: HarnessId, title: string): string {
   const trimmed = title.trim();
   if (!trimmed) return HARNESS_LABEL[harness];
-  return `${HARNESS_LABEL[harness]} · ${trimmed}`;
+  return `${HARNESS_LABEL[harness]}${SESSION_TITLE_SEPARATOR}${trimmed}`;
 }
 
 /** True when the stored title is still a placeholder the LLM may replace. */
@@ -1085,10 +1087,15 @@ export function removeSessionDraft(session: Session, draftBlockId: string): Sess
   };
 }
 
-/** Title without the harness prefix stored for the tab strip. */
+/** Title without its stored harness prefix, which may predate a provider switch. */
 export function sessionDisplayTitle(title: string, harness: HarnessId): string {
-  const prefix = `${HARNESS_LABEL[harness]} · `;
-  if (title.startsWith(prefix)) return title.slice(prefix.length);
+  const separator = title.indexOf(SESSION_TITLE_SEPARATOR);
+  if (separator > 0) {
+    const label = title.slice(0, separator);
+    if (HARNESSES.some((id) => HARNESS_LABEL[id] === label)) {
+      return title.slice(separator + SESSION_TITLE_SEPARATOR.length);
+    }
+  }
   if (title === HARNESS_LABEL[harness] || title === HARNESS_TITLE[harness]) {
     return "New session";
   }

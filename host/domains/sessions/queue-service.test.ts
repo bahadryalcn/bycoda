@@ -76,7 +76,7 @@ it.each(["get", "change", "claim", "finish", "release", "lease"] as const)(
     };
     const params = { ...base, ...extras[action] };
     expect(await f.service[action](params, f.context)).toBe(f.result);
-    expect(f.ports.transaction).toHaveBeenCalledTimes(1);
+    expect(f.ports.transaction).toHaveBeenCalledTimes(action === "get" ? 0 : 1);
     expect(f.ports.queues.serve).toHaveBeenCalledTimes(1);
     expect(f.ports.queues.serve.mock.calls[0]?.slice(0, 4)).toEqual([
       action,
@@ -148,7 +148,7 @@ it("rechecks at actual transaction admission after waiting behind another writer
     f.access.allowed = false;
     return work();
   });
-  await expect(f.service.get(base, f.context)).rejects.toThrow("revoked");
+  await expect(f.service.get({ ...base, leaseAware: false }, f.context)).rejects.toThrow("revoked");
   expect(f.ports.sessionStatus).toHaveBeenCalledTimes(1);
   expect(f.ports.queues.serve).not.toHaveBeenCalled();
 });

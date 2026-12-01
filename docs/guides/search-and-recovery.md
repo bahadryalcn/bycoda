@@ -48,6 +48,10 @@ the interrupted work that still needs a look. Unknown, unavailable and unverifie
 entries stay listed. After launch the dialog opens by itself only when such work
 remains.
 
+At launch a saved remote tab opens with its own Host's connection state and
+loads its conversation there. The local session list is independent of this
+restore.
+
 Stopping a turn yourself is not an interruption. Older conversations may store
 "Stopped by you." with the same internal notice kind as a crash; those notices
 do not produce an Interrupted badge or qualify for automatic continuation.

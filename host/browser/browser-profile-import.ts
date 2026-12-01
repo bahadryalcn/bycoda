@@ -3,6 +3,7 @@ import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { withTimeout } from "../../src/shared/lib/withTimeout";
 import type { BrowserSource } from "./browser-profile-sources";
 
 export const MAX_IMPORT_COOKIES = 500;
@@ -39,13 +40,23 @@ type RawCookie = Record<
   | "partitionKey",
   unknown
 >;
-type RawState = {
+export type RawBrowserState = {
   cookies: Partial<RawCookie>[];
   origins?: { origin?: unknown; localStorage?: { name?: unknown; value?: unknown }[] }[];
 };
-type PersistentContext = { storageState(): Promise<RawState>; close(): Promise<void> };
+type PersistentContext = { storageState(): Promise<RawBrowserState>; close(): Promise<void> };
+export type ProfileSignInBrowser = {
+  newContext(options: { acceptDownloads: false }): Promise<{
+    newPage(): Promise<unknown>;
+    pages(): unknown[];
+    storageState(): Promise<RawBrowserState>;
+  }>;
+  isConnected(): boolean;
+  close(): Promise<void>;
+};
 export type PlaywrightLauncher = () => Promise<{
   chromium: {
+    launch?(options: { headless: false; timeout: number }): Promise<ProfileSignInBrowser>;
     launchPersistentContext(
       userDataDir: string,
       options: {
@@ -72,7 +83,7 @@ function sameSite(value: unknown): ImportedCookie["sameSite"] {
  * the longest-lived ones.
  * shortcut: no per-cookie recency is available from Playwright; upgrade if a recency signal is exposed.
  */
-export function limitImportedState(raw: RawState, nowSeconds: number): ImportedState {
+export function limitImportedState(raw: RawBrowserState, nowSeconds: number): ImportedState {
   const seen = new Set<string>();
   const cookies: ImportedCookie[] = [];
   for (const cookie of raw.cookies) {
@@ -89,7 +100,8 @@ export function limitImportedState(raw: RawState, nowSeconds: number): ImportedS
     const expires =
       typeof cookie.expires === "number" && Number.isFinite(cookie.expires) ? cookie.expires : -1;
     if (expires !== -1 && expires <= nowSeconds) continue;
-    const key = `${domain}\0${path}\0${name}`;
+    const partitionKey = typeof cookie.partitionKey === "string" ? cookie.partitionKey : undefined;
+    const key = JSON.stringify([domain, path, name, partitionKey]);
     if (seen.has(key)) continue;
     seen.add(key);
     cookies.push({
@@ -101,7 +113,7 @@ export function limitImportedState(raw: RawState, nowSeconds: number): ImportedS
       httpOnly: cookie.httpOnly === true,
       secure: cookie.secure === true,
       sameSite: sameSite(cookie.sameSite),
-      ...(typeof cookie.partitionKey === "string" ? { partitionKey: cookie.partitionKey } : {}),
+      ...(partitionKey ? { partitionKey } : {}),
     });
   }
   const rank = (cookie: ImportedCookie) => Number(cookie.secure || cookie.httpOnly);
@@ -130,7 +142,7 @@ export function limitImportedState(raw: RawState, nowSeconds: number): ImportedS
 /** Firefox `moz_cookies.sameSite`: 0 none, 1 lax, 2 strict. */
 const FIREFOX_SAME_SITE = ["None", "Lax", "Strict"] as const;
 
-export function firefoxRowsToCookies(rows: Record<string, unknown>[]): RawState["cookies"] {
+export function firefoxRowsToCookies(rows: Record<string, unknown>[]): RawBrowserState["cookies"] {
   return rows.map((row) => {
     const expiry = Number(row.expiry);
     return {
@@ -163,8 +175,8 @@ async function copyIfPresent(from: string, to: string, browserName: string) {
   }
 }
 
-/** Cookies written with Chrome's app-bound `v20` encryption, counted on the temporary copy. */
-function appBoundCookieCount(profile: string) {
+/** Checks live cookies on the snapshot. Chrome timestamps use microseconds since 1601. */
+function hasAppBoundCookies(profile: string, nowSeconds: number) {
   for (const file of ["Network/Cookies", "Cookies"]) {
     const path = join(profile, file);
     if (!existsSync(path)) continue;
@@ -173,26 +185,30 @@ function appBoundCookieCount(profile: string) {
       try {
         const row = sqlite
           .prepare(
-            "SELECT COUNT(*) AS count FROM cookies WHERE substr(encrypted_value, 1, 3) = x'763230'",
+            `SELECT 1 FROM cookies WHERE substr(encrypted_value, 1, 3) = x'763230'
+             AND (expires_utc = 0 OR expires_utc > ?) LIMIT 1`,
           )
-          .get() as { count: number } | undefined;
-        return Number(row?.count ?? 0);
+          .get(Math.trunc((nowSeconds + 11_644_473_600) * 1_000_000));
+        return row !== undefined;
       } finally {
         sqlite.close();
       }
     } catch {
-      return 0;
+      return false;
     }
   }
-  return 0;
+  return false;
 }
 
-async function importChromium(source: BrowserSource, load: PlaywrightLauncher) {
+async function importChromium(
+  source: BrowserSource,
+  nowSeconds: number,
+  load?: PlaywrightLauncher,
+) {
   if (!source.executable) throw new BrowserImportError(`${source.browserName} was not found.`);
   const temp = await mkdtemp(join(tmpdir(), "bycoda-browser-import-"));
   try {
-    // Only the key store, preferences and cookie database: the browser decrypts cookies itself,
-    // which covers DPAPI and app-bound encryption that other processes cannot read.
+    // A separate profile lets the installed browser read cookies backed by the OS key store.
     if (
       !(await copyIfPresent(
         join(source.userDataDir, "Local State"),
@@ -208,8 +224,12 @@ async function importChromium(source: BrowserSource, load: PlaywrightLauncher) {
       "Preferences",
       "Network/Cookies",
       "Network/Cookies-journal",
+      "Network/Cookies-wal",
+      "Network/Cookies-shm",
       "Cookies",
       "Cookies-journal",
+      "Cookies-wal",
+      "Cookies-shm",
     ]) {
       const copied = await copyIfPresent(
         join(source.userDataDir, source.profileDir, file),
@@ -219,31 +239,25 @@ async function importChromium(source: BrowserSource, load: PlaywrightLauncher) {
       if (copied && file.endsWith("Cookies")) cookies = true;
     }
     if (!cookies) return { cookies: [], origins: [] };
-    const appBound = appBoundCookieCount(profile);
+    if (hasAppBoundCookies(profile, nowSeconds))
+      throw new BrowserImportError(
+        `${source.browserName} protects this profile's cookies with app-bound encryption, which cannot be imported automatically.`,
+      );
+    if (!load) throw new BrowserImportError("The browser runtime is unavailable.");
     const { chromium } = await load();
     const context = await chromium.launchPersistentContext(temp, {
       executablePath: source.executable,
       headless: true,
-      timeout: 30_000,
+      timeout: 15_000,
       args: source.profileDir ? [`--profile-directory=${source.profileDir}`] : [],
       // The cookie key lives in the macOS Keychain or the Linux secret service; Playwright's mock
       // keychain and basic password store would hide it and the browser would drop every cookie.
       ignoreDefaultArgs: KEYCHAIN_OVERRIDES,
     });
     try {
-      const state = await context.storageState();
-      // Chrome 127+ binds cookie keys to the installed app and profile location; a relocated copy
-      // cannot decrypt them and the browser silently drops every such cookie.
-      if (appBound > 0 && state.cookies.length === 0)
-        throw new BrowserImportError(
-          `${source.browserName} protects this profile's cookies with app-bound encryption, which cannot be imported automatically.`,
-        );
-      return state;
+      return await withTimeout(context.storageState(), 8000, "Read browser profile");
     } finally {
-      await Promise.race([
-        context.close(),
-        new Promise((resolve) => setTimeout(resolve, 10_000).unref()),
-      ]).catch(() => undefined);
+      await withTimeout(context.close(), 5000, "Close temporary browser").catch(() => undefined);
     }
   } finally {
     await rm(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(
@@ -252,7 +266,7 @@ async function importChromium(source: BrowserSource, load: PlaywrightLauncher) {
   }
 }
 
-async function importFirefox(source: BrowserSource): Promise<RawState> {
+async function importFirefox(source: BrowserSource): Promise<RawBrowserState> {
   const temp = await mkdtemp(join(tmpdir(), "bycoda-browser-import-"));
   try {
     const database = join(temp, "cookies.sqlite");
@@ -293,10 +307,15 @@ async function importFirefox(source: BrowserSource): Promise<RawState> {
 /** Reads a detected browser profile's sign-in state in the stored profile shape. */
 export async function importBrowserState(
   source: BrowserSource,
-  load: PlaywrightLauncher,
+  load?: PlaywrightLauncher,
   nowSeconds = Date.now() / 1000,
 ) {
   const raw =
-    source.family === "firefox" ? await importFirefox(source) : await importChromium(source, load);
-  return limitImportedState(raw, nowSeconds);
+    source.family === "firefox"
+      ? await importFirefox(source)
+      : await importChromium(source, nowSeconds, load);
+  const state = limitImportedState(raw, nowSeconds);
+  if (!state.cookies.length)
+    throw new BrowserImportError(`${source.browserName} returned no transferable cookies.`);
+  return state;
 }

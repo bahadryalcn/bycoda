@@ -98,7 +98,7 @@ afterEach(() => {
 it("starts after the hold, stays on after release and stops on the next press", () => {
   const { start } = box();
   down();
-  vi.advanceTimersByTime(399);
+  vi.advanceTimersByTime(loadVoiceSettings().dictationHoldMs - 1);
   expect(start).not.toHaveBeenCalled();
   vi.advanceTimersByTime(1);
   expect(start).toHaveBeenCalledOnce();
@@ -177,7 +177,7 @@ it("starts only the focused box and stops from any box", () => {
   const first = box(false);
   const second = box();
   down();
-  vi.advanceTimersByTime(400);
+  vi.advanceTimersByTime(loadVoiceSettings().dictationHoldMs);
   expect(first.start).not.toHaveBeenCalled();
   expect(second.start).toHaveBeenCalledOnce();
   up();
@@ -214,20 +214,21 @@ it("holds modifiers without another key, and lets other shortcuts and AltGr thro
 
   event("keydown", control);
   event("keydown", alt);
-  vi.advanceTimersByTime(400);
+  vi.advanceTimersByTime(loadVoiceSettings().dictationHoldMs);
   expect(start).toHaveBeenCalledOnce();
 });
 
-it("asks Windows for Caps Lock only while it can be used", () => {
-  saveKeybindingOverride(DICTATION_COMMAND, { shortcut: "CapsLock" });
+it.each(["CapsLock", "Command+Control"])("uses the Windows dictation hold for %s", (trigger) => {
+  saveKeybindingOverride(DICTATION_COMMAND, { shortcut: trigger });
   const { start, state } = box(false);
   focusChanged();
   expect(native.watches).toHaveLength(0);
   state.ready = true;
   focusChanged();
-  expect(native.watches).toMatchObject([{ trigger: "CapsLock", holdMs: 400 }]);
+  expect(native.watches).toMatchObject([{ trigger, holdMs: loadVoiceSettings().dictationHoldMs }]);
   const [watch] = native.watches;
   watch.signal("press");
+  expect(start).not.toHaveBeenCalled();
   watch.signal("hold");
   expect(start).toHaveBeenCalledOnce();
   // Still needed for the second press, wherever the focus is in this window.

@@ -6715,11 +6715,6 @@ const SessionCard = memo(function SessionCard({
             </Text>
           </Tooltip>
         ) : null}
-        {remoteMachineName ? (
-          <Text as="span" size="inherit" tone="secondary" truncate>
-            {remoteMachineName}
-          </Text>
-        ) : null}
         {showModel &&
           providerHistory.providers.map((harness) => (
             <Tooltip key={harness} label={HARNESS_TITLE[harness]}>

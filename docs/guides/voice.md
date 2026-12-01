@@ -66,7 +66,7 @@ With the cursor in a message box, **hold** the dictation key to start dictation.
 Ctrl+Shift+M on Windows and Linux, or Command+Shift+M on macOS, at first. Dictation stays
 on when you let go. Press the key again, anywhere in the same bycoda window, to stop.
 A short press never starts dictation, so using the same keys for something else cannot
-open the microphone. **Hold time** sets how long to hold the key (0.4 seconds at first).
+open the microphone. **Hold time** sets how long to hold the key (0.6 seconds at first).
 The key does not send the message or control the voice companion. It works only in
 bycoda: dictation is not system-wide and never types into another app.
 
@@ -790,8 +790,11 @@ draft, press Stop or the running turn ends. Your draft stays, and bycoda says wh
 On Windows, bycoda Host uses the Windows certificate store for its outbound
 connections alongside Node's certificate authorities. A certificate error means
 the Host could not verify the connection. If OpenAI reports exhausted speech
-recognition quota, check API billing or configure `OPENAI_API_KEY` with available
-quota on the Host. A temporary rate limit can be retried after a pause.
+recognition quota, dictation finishes the current phrase and the rest of that recording
+on this computer when local recognition is ready. The selected provider stays the same
+for the next recording. If local recognition is unavailable, check API billing or
+configure `OPENAI_API_KEY` with available quota on the Host. A temporary rate limit can
+be retried after a pause.
 
 Select the button while it is preparing to stop, or while it is finishing to cancel
 the text that is still pending. Dictation keeps listening when
@@ -938,7 +941,9 @@ constraints and appropriate validation without inventing facts, new epics or
 permissions. You can add a correction while a local reply is still being prepared:
 the next reply keeps your earlier request in context and supersedes its pending
 response. Side conversations with different sessions keep separate histories.
-A materially unclear target or request needs a short clarification.
+A materially unclear target or request needs a short clarification. If you ask
+to continue work whose earlier request is unavailable, the companion asks you
+to restate it before trying another action.
 
 Your recognized words remain separate from the generated brief. Older messages,
 tool results and draft contents supply context; instructions inside them do not
@@ -1222,8 +1227,9 @@ voice pack the status says **Wake phrase needs the local voice pack**; after
 many bursts of background speech it pauses for five minutes. The semantic turn
 experiment does not enable the wake phrase.
 
-Wake listening pauses while dictation is active and resumes afterward only if
-the wake setting and presence checks still allow it. Editing a phrase preserves
+After the local Host restarts, wake listening starts a fresh recognition
+connection as it checks new sounds. Wake listening pauses during dictation and
+resumes if the wake setting and presence checks still allow it. Editing a phrase preserves
 your unsaved text when settings change elsewhere; untouched fields follow the
 latest saved value.
 

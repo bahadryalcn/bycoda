@@ -10,6 +10,7 @@ import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import { Group, Row, Select, SettingsFeedback, Toggle } from "../../../shared/ui/settings";
 import { preparedFileSize, readTextFile } from "../../../platform/tauri/fs";
 import { BrowserProfileImportDialog, type BrowserImportSource } from "./BrowserProfileImportDialog";
+import { BrowserProfileSignInDialog } from "./BrowserProfileSignInDialog";
 
 type State = {
   agentAccess: boolean;
@@ -17,6 +18,7 @@ type State = {
   autoShow: boolean;
   recordingFps: number;
   liveFps?: number;
+  localSignIn?: boolean;
   defaultProfileId: string | null;
   developmentProfileId?: string | null;
   profiles: { id: string; name: string; agents: boolean }[];
@@ -43,6 +45,11 @@ function requestProfiles<T = State>(
   });
 }
 
+const startSignIn = (name: string) =>
+  requestProfiles<{ signInId: string }>("update", { action: "startSignIn", value: { name } });
+const cancelSignIn = (id: string) =>
+  requestProfiles("update", { action: "cancelSignIn", value: id });
+
 export function BrowserProfileSettings() {
   useLocale();
   const [state, setState] = useState<State>();
@@ -50,6 +57,7 @@ export function BrowserProfileSettings() {
   const [sourcesError, setSourcesError] = useState<string>();
   const [choosing, setChoosing] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [signInOpen, setSignInOpen] = useState(false);
   const { confirm, dialog } = useConfirm();
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
@@ -125,22 +133,32 @@ export function BrowserProfileSettings() {
     setProblem("");
     void update("importBrowser", { sourceId: id })
       .catch((error: unknown) => {
-        // The Host's refusal is one fixed English sentence per cause; show the matching translation.
-        const appBound = error instanceof Error && error.message.includes("app-bound");
-        setProblem(
-          appBound
-            ? t("{p0} protects its cookies in a way that cannot be imported automatically.", {
-                p0: browserName,
-              })
-            : t("Could not import {p0}. If it is open, close it completely and try again.", {
-                p0: browserName,
-              }),
-        );
+        const message = errorText(error);
+        const names = { p0: browserName };
+        if (message.includes("app-bound encryption"))
+          setProblem(
+            t("{p0} protects its cookies in a way that cannot be imported automatically.", names),
+          );
+        else if (message.includes("is using its profile"))
+          setProblem(
+            t("Could not import {p0}. If it is open, close it completely and try again.", names),
+          );
+        else if (message.includes("no transferable cookies"))
+          setProblem(t("{p0} did not return any transferable cookies.", names));
+        else if (message.includes("installing automatically"))
+          setProblem(t("Host browser setup is in progress. Try again shortly."));
+        else if (message.includes("Browser profile limit reached."))
+          setProblem(t("Browser profile limit reached."));
+        else setProblem(t("Could not import browser profile."));
       })
       .finally(() => {
         setBusy(false);
         setImporting(false);
       });
+  };
+  const openSignIn = () => {
+    setProblem("");
+    setSignInOpen(true);
   };
   const save = (action: string, value: unknown) =>
     run(() => update(action, value), t("Could not save browser profile settings."));
@@ -270,6 +288,17 @@ export function BrowserProfileSettings() {
                 {t("Import")}
               </Button>
             </Row>
+            {state.localSignIn && (
+              <Row
+                id="browser-profile-sign-in"
+                label={t("Sign in to create a profile")}
+                description={t("Save sign-ins from a separate browser window on this computer.")}
+              >
+                <Button size="sm" variant="secondary" disabled={busy} onClick={openSignIn}>
+                  {t("Sign in")}
+                </Button>
+              </Row>
+            )}
           </>
         )}
         {dialog}
@@ -284,6 +313,14 @@ export function BrowserProfileSettings() {
               importFile();
             }}
             onClose={() => setChoosing(false)}
+          />
+        )}
+        {signInOpen && (
+          <BrowserProfileSignInDialog
+            start={startSignIn}
+            save={(id) => update("finishSignIn", id)}
+            cancel={cancelSignIn}
+            onClose={() => setSignInOpen(false)}
           />
         )}
       </Group>
@@ -330,7 +367,9 @@ export function BrowserProfileSettings() {
           <Row
             id="browser-live-fps"
             label={t("Browser panel frame rate")}
-            description={t("How smoothly the live Browser panel updates. Lower uses less CPU.")}
+            description={t(
+              "Maximum frame rate for the live Host stream. Actual speed depends on the page, computer, and connection.",
+            )}
             modified={
               !busy &&
               (state.liveFps ?? BROWSER_PREFERENCE_DEFAULTS.liveFps) !==

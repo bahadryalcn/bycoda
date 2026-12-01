@@ -1,11 +1,21 @@
 import { z } from "zod";
 import * as dto from "../../../src/shared/model/host-contracts/epics";
 import { assertDomainAuthority, type HostDomainContext } from "../context";
+import {
+  createWorkAccess,
+  requireWorkVisibility,
+  visibleWorkEpic,
+  workEpicProjects,
+  type WorkAccess,
+  type WorkVisibilityLoader,
+} from "../projects/work-visibility";
 
 export interface HostEpicsServicePorts<Epic extends dto.HostEpic> {
+  visibility?: WorkVisibilityLoader;
   epics: {
     withAuthorization<T>(authorized: () => Promise<boolean>, work: () => Promise<T>): Promise<T>;
     list(): Promise<Epic[]>;
+    read?(id: string): Promise<Epic | undefined>;
     create(raw: unknown): Promise<Epic>;
     recheckFinalReview(id: string, expectedUpdatedAt: unknown): Promise<Epic>;
     approve(id: string, expectedUpdatedAt?: number): Promise<Epic>;
@@ -30,7 +40,7 @@ export function createHostEpicsService<Epic extends dto.HostEpic>(
     raw: unknown,
     context: HostDomainContext,
     options: Options,
-    operation: (params: z.output<S>) => Promise<R>,
+    operation: (params: z.output<S>, access: WorkAccess) => Promise<R>,
   ): Promise<R> {
     await assertDomainAuthority(context);
     let params: z.output<S>;
@@ -47,24 +57,61 @@ export function createHostEpicsService<Epic extends dto.HostEpic>(
       authorized: () => context.authorized(),
       principalId: context.principalId,
     };
+    const access = createWorkAccess(ports.visibility, accepted);
     const result = await ports.epics.withAuthorization(
       async () => {
         await assertDomainAuthority(accepted);
-        return true;
+        return access.retained();
       },
       async () => {
         await assertDomainAuthority(accepted);
-        return operation(params);
+        const scope = await access.admit();
+        if (scope && typeof params.epicId === "string") {
+          const current = await ports.epics.read?.(params.epicId);
+          requireWorkVisibility(!!current && visibleWorkEpic(scope, current));
+          access.touch(workEpicProjects(current));
+        }
+        return operation(params, access);
       },
     );
     await assertDomainAuthority(accepted);
+    if (access.scope) context.retainResultAuthority?.(access.retained);
     return result;
   }
   return {
     list: (p: unknown, c: HostDomainContext, o: Options = {}) =>
-      execute(dto.EpicsEmptyParamsSchema, p, c, o, () => ports.epics.list()),
+      execute(dto.EpicsEmptyParamsSchema, p, c, o, async (_, access) => {
+        const epics = await ports.epics.list();
+        const scope = await access.latest();
+        const visible = epics.filter((epic) => visibleWorkEpic(scope, epic));
+        access.touch(visible.flatMap(workEpicProjects));
+        return visible;
+      }),
     create: (p: unknown, c: HostDomainContext, o: Options = {}) =>
-      execute(dto.EpicsCreateParamsSchema, p, c, o, (v) => ports.epics.create(v.epic)),
+      execute(dto.EpicsCreateParamsSchema, p, c, o, async (v, access) => {
+        const { scope } = access;
+        if (scope) {
+          const epic = v.epic as Partial<Epic> | undefined;
+          requireWorkVisibility(
+            !!epic &&
+              Array.isArray(epic.projectIds) &&
+              typeof epic.leadProjectId === "string" &&
+              visibleWorkEpic(scope, {
+                projectIds: epic.projectIds,
+                leadProjectId: epic.leadProjectId,
+              }),
+          );
+          const existing =
+            typeof epic?.id === "string" ? await ports.epics.read?.(epic.id) : undefined;
+          requireWorkVisibility(!existing || visibleWorkEpic(scope, existing));
+          access.touch([
+            ...(epic!.projectIds ?? []),
+            epic!.leadProjectId!,
+            ...workEpicProjects(existing),
+          ]);
+        }
+        return ports.epics.create(v.epic);
+      }),
     recheckFinalReview: (p: unknown, c: HostDomainContext, o: Options = {}) =>
       execute(dto.EpicsRecheckParamsSchema, p, c, o, (v) =>
         ports.epics.recheckFinalReview(v.epicId, v.expectedUpdatedAt),

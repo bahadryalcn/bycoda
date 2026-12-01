@@ -576,6 +576,7 @@ function Workspace({
     onRemoteSnapshot,
     applyListedRunStates,
     listedInputs,
+    projectedRemoteHostIds,
   } = useRemoteHostSync();
   const linkedWorkItemActivityFetches = useRef(new Map<string, number>());
   const tabsRef = useRef(tabs);
@@ -885,6 +886,7 @@ function Workspace({
       listedRemoteSessions,
       listedLocalSessions,
       listedInputs,
+      projectedRemoteHostIds,
       unseenFinishedIds,
       unopenedRemote,
       remoteUnseenFinishedIds,

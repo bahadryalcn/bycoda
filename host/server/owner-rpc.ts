@@ -60,6 +60,7 @@ import {
   HostDomainRefusalError,
 } from "../domains/context";
 import { SessionReadError } from "../domains/sessions/read-errors";
+import { ProviderBinaryUnavailableError } from "../process";
 
 const rpcLog = createLogger("host.rpc");
 const SLOW_RPC_MS = 2_000;
@@ -920,8 +921,12 @@ export async function dispatchOwnerRpc(
   const handler =
     typeof method === "string" && Object.hasOwn(handlers, method) ? handlers[method] : undefined;
   if (!handler) throw new Error("Unsupported host method");
-  // Only the desktop app sends this heartbeat; it is how the Host recognizes the desktop principal.
-  if (method === "sessions.desktopLive") dependencies.approvals.noteDesktop(request.tokenHash);
+  if (method === "sessions.desktopLive") {
+    // A phone consumes the directory projection. Only desktop credentials can publish it.
+    if (request.deviceKind === "phone")
+      throw new Error("Desktop heartbeat requires a desktop credential.");
+    dependencies.approvals.noteDesktop(request.tokenHash);
+  }
   const startedAt = performance.now();
   const trace = currentRequestTrace();
   if (trace) trace.handlerStartedAt = startedAt;
@@ -945,7 +950,9 @@ export async function dispatchOwnerRpc(
       ...tracedSlowFields(trace, String(method), request.params, failedAt),
     };
     // A refusal made before execution is a normal answer to the caller, not a Host failure.
-    if (error instanceof HostDomainRefusalError) rpcLog.debug("refused", fields);
+    if (error instanceof ProviderBinaryUnavailableError && method === HARNESS_COMMAND_METHOD)
+      rpcLog.debug("provider unavailable", { ...fields, provider: error.provider });
+    else if (error instanceof HostDomainRefusalError) rpcLog.debug("refused", fields);
     else rpcLog.warn("handler failed", fields);
     throw error;
   }

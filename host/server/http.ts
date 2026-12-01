@@ -854,6 +854,7 @@ export function createHttpRuntime(
                   token,
                   domainContext,
                   tokenHash,
+                  deviceKind: deviceAuthority?.kind,
                   request,
                   thisComputer:
                     ingress === "direct" &&

@@ -89,6 +89,7 @@ it("detects installed browsers, their profiles and the default browser", async (
     for (const [exe, data] of [
       ["Google/Chrome/Application/chrome.exe", "Google/Chrome/User Data"],
       ["Microsoft/Edge/Application/msedge.exe", "Microsoft/Edge/User Data"],
+      ["imput/Helium/Application/chrome.exe", "imput/Helium/User Data"],
     ] as const) {
       await mkdir(join(local, exe, ".."), { recursive: true });
       await writeFile(join(local, exe), "");
@@ -103,6 +104,11 @@ it("detects installed browsers, their profiles and the default browser", async (
       join(roaming, "Mozilla/Firefox/profiles.ini"),
       "[Profile0]\nName=default\nIsRelative=1\nPath=Profiles/p.default\nDefault=1\n",
     );
+    await mkdir(join(roaming, "zen/Profiles/p.zen"), { recursive: true });
+    await writeFile(
+      join(roaming, "zen/profiles.ini"),
+      "[Profile0]\nName=Work\nIsRelative=1\nPath=Profiles/p.zen\nDefault=1\n",
+    );
     const result = await detectBrowserSources({
       platform: "win32",
       env: { LOCALAPPDATA: local, PROGRAMFILES: local, APPDATA: roaming },
@@ -112,12 +118,30 @@ it("detects installed browsers, their profiles and the default browser", async (
     expect(result.sources.map(({ id, isDefault }) => [id, isDefault])).toEqual([
       ["edge:Default", true],
       ["chrome:Default", false],
+      ["helium:Default", false],
+      ["zen:Profile0", false],
       ["firefox:Profile0", false],
     ]);
     expect(result.sources[1]?.executable).toContain("chrome.exe");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+it("orders Chromium profiles by the last used profile before the default folder", () => {
+  expect(
+    parseChromiumProfiles(
+      JSON.stringify({
+        profile: {
+          last_used: "Profile 3",
+          info_cache: { Default: {}, "Profile 3": { name: "Work" } },
+        },
+      }),
+    ),
+  ).toEqual([
+    { dir: "Profile 3", name: "Work" },
+    { dir: "Default", name: "Default" },
+  ]);
 });
 
 it("returns no sources on other systems and an unknown default when the lookup fails", async () => {

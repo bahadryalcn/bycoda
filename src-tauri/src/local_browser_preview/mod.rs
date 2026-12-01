@@ -83,6 +83,10 @@ pub(crate) async fn local_browser_preview_open(
             .with_incognito(true)
             .with_visible(false)
             .with_focused(false)
+            .with_initialization_script(
+                // WebView2 goes back on an unhandled mouseup, so one press would move twice.
+                "for (const type of ['mouseup', 'auxclick']) addEventListener(type, event => { if (event.button !== 3 && event.button !== 4) return; event.preventDefault(); if (type === 'auxclick') history.go(event.button === 3 ? -1 : 1); }, true);",
+            )
             .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
             .with_download_started_handler(|_, _| false)
             .with_navigation_handler(move |address| {
@@ -140,6 +144,26 @@ pub(crate) async fn local_browser_preview_navigate(
 #[tauri::command]
 pub(crate) async fn local_browser_preview_reload(window: Window, id: Uuid) -> Result<(), String> {
     with_view(&window, id, WebView::reload).await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum PreviewHistoryDirection {
+    Back,
+    Forward,
+}
+
+#[tauri::command]
+pub(crate) async fn local_browser_preview_history(
+    window: Window,
+    id: Uuid,
+    direction: PreviewHistoryDirection,
+) -> Result<(), String> {
+    let script = match direction {
+        PreviewHistoryDirection::Back => "history.back()",
+        PreviewHistoryDirection::Forward => "history.forward()",
+    };
+    with_view(&window, id, move |view| view.evaluate_script(script)).await
 }
 
 #[tauri::command]

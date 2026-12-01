@@ -1769,6 +1769,37 @@ setInterval(() => {}, 1000);
   15_000,
 );
 
+it("reports a successful guarded provider exit while the Host stays open", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "bycoda-provider-clean-exit-"));
+  const backend = new HostChildBackend({}, undefined, directory);
+  const output: string[] = [];
+  const exits: Array<number | null> = [];
+  const unlistenOutput = await backend.listen<{ line: string }>("harness-stdout", ({ payload }) => {
+    output.push(payload.line);
+  });
+  const unlistenExit = await backend.listen<{ code: number | null }>(
+    "harness-exit",
+    ({ payload }) => {
+      exits.push(payload.code);
+    },
+  );
+  try {
+    await backend.invoke("harness_spawn", {
+      sessionId: "bycoda-provider-login-test",
+      command: process.execPath,
+      args: ["-e", "console.log('Login complete')"],
+      cwd: directory,
+    });
+    await vi.waitFor(() => expect(output).toEqual(["Login complete"]), { timeout: 5_000 });
+    await vi.waitFor(() => expect(exits).toEqual([0]), { timeout: 3_000 });
+  } finally {
+    unlistenExit();
+    unlistenOutput();
+    await backend.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+}, 20_000);
+
 it("stops a provider tree when its host pipe closes unexpectedly", async () => {
   const directory = mkdtempSync(join(tmpdir(), "bycoda-provider-crash-"));
   const treeFile = join(directory, "tree.json");

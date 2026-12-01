@@ -7,8 +7,15 @@ import type {
   WorkDraft,
 } from "../../../src/shared/model/host-contracts/work-draft";
 import { assertDomainAuthority, HostDomainOutcomeError, type HostDomainContext } from "../context";
+import {
+  createWorkAccess,
+  requireWorkVisibility,
+  visibleWorkProject,
+  type WorkVisibilityLoader,
+} from "../projects/work-visibility";
 
 export interface HostWorkServicePorts {
+  visibility?: WorkVisibilityLoader;
   withAuthorization<T>(authorized: () => Promise<boolean>, work: () => Promise<T>): Promise<T>;
   compose(draft: WorkDraft): Promise<WorkComposeResult>;
   /** Whether the failure proves that this request created nothing. */
@@ -31,14 +38,18 @@ export function createHostWorkService(ports: HostWorkServicePorts) {
         authorized: () => context.authorized(),
         principalId: context.principalId,
       };
+      const access = createWorkAccess(ports.visibility, accepted);
       const result = await ports
         .withAuthorization(
           async () => {
             await assertDomainAuthority(accepted);
-            return true;
+            return access.retained();
           },
           async () => {
             await assertDomainAuthority(accepted);
+            const scope = await access.admit();
+            requireWorkVisibility(draft.projectIds.every((id) => visibleWorkProject(scope, id)));
+            access.touch(draft.projectIds);
             return ports.compose(draft);
           },
         )
@@ -49,6 +60,7 @@ export function createHostWorkService(ports: HostWorkServicePorts) {
           throw error;
         });
       await assertDomainAuthority(accepted);
+      if (access.scope) context.retainResultAuthority?.(access.retained);
       return result;
     },
   };

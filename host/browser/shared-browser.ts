@@ -91,6 +91,8 @@ type BrowserCdpSession = {
 };
 
 type Page = {
+  goBack?(options: { waitUntil: "commit"; timeout: number }): Promise<unknown>;
+  goForward?(options: { waitUntil: "commit"; timeout: number }): Promise<unknown>;
   goto(url: string, options: { timeout: number; waitUntil?: "commit" }): Promise<unknown>;
   setViewportSize?(viewport: { width: number; height: number }): Promise<void>;
   url(): string;
@@ -397,7 +399,10 @@ export class SharedBrowser {
         this.annotation = undefined;
       }
       const owner = fingerprint(credential);
-      if (method === "browser.status") return this.status(owner);
+      if (method === "browser.status") {
+        const liveFps = await this.options.profiles?.liveFrameRate().catch(() => undefined);
+        return { ...this.status(owner), ...(liveFps === undefined ? {} : { liveFps }) };
+      }
       if (method === "browser.claim") {
         if (this.lease && this.lease.owner !== owner) {
           if (!options.takeover)
@@ -586,8 +591,8 @@ export class SharedBrowser {
     const release = this.screencast.retainFastReader();
     const pace = () =>
       void this.options.profiles
-        ?.list()
-        .then(({ liveFps }) => this.screencast.setLiveFps(liveFps))
+        ?.liveFrameRate()
+        .then((liveFps) => this.screencast.setLiveFps(liveFps))
         .catch(() => {});
     pace();
     return {

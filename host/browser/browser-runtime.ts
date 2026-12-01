@@ -5,6 +5,7 @@ import { delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import { deviceCommand } from "../devices/device-process";
+import type { PlaywrightLauncher } from "./browser-profile-import";
 import type { BrowserLoader } from "./shared-browser";
 
 export const BROWSER_RUNTIME_VERSION = "1.64.0";
@@ -47,6 +48,8 @@ function loadPinnedRegistry(directory: string): FfmpegRegistry {
 export class BrowserRuntime {
   private pending?: Promise<void>;
   private ffmpegPending?: Promise<void>;
+  private headedPending?: Promise<void>;
+  private headedInstallFailed = false;
   private lastError?: string;
   private readonly directory: string;
   private readonly nodePath: string;
@@ -125,6 +128,41 @@ export class BrowserRuntime {
     }
     return this.module();
   };
+
+  /** The default runtime has only the headless shell. Install full Chromium on first sign-in. */
+  readonly loadForSignIn: PlaywrightLauncher = async () => {
+    const runtime = (await this.load()) as RuntimeModule;
+    const executable = runtime.chromium.executablePath();
+    if (existsSync(executable))
+      return runtime as unknown as Awaited<ReturnType<PlaywrightLauncher>>;
+    if (this.headedInstallFailed) {
+      this.headedInstallFailed = false;
+      throw new Error("The browser for sign-in could not be installed.");
+    }
+    this.headedPending ??= this.installHeaded(executable)
+      .catch(() => {
+        this.headedInstallFailed = true;
+      })
+      .finally(() => {
+        this.headedPending = undefined;
+      });
+    throw new Error("The host browser for sign-in is installing automatically. Retry shortly.");
+  };
+
+  private async installHeaded(executable: string) {
+    const cli = join(this.directory, "node_modules", "playwright", "cli.js");
+    const command = this.options.command ?? deviceCommand;
+    const env = {
+      ...this.env,
+      PATH: [dirname(this.nodePath), this.env.PATH ?? ""].join(delimiter),
+    };
+    await command(this.nodePath, [cli, "install", "--no-shell", "chromium"], {
+      cwd: this.directory,
+      env,
+      timeoutMs: 600_000,
+    });
+    if (!existsSync(executable)) throw new Error("The browser for sign-in could not be installed.");
+  }
 
   /** One download per host, hidden argument-array subprocesses. */
   async setup() {
@@ -233,7 +271,7 @@ export class BrowserRuntime {
     const cli = join(stage, "node_modules", "playwright", "cli.js");
     if (!existsSync(cli) || !existsSync(this.entry(stage)))
       throw new Error("Playwright installation is incomplete.");
-    // Every Host launch is headless, so the smaller headless shell is enough (as in the reference app).
+    // Regular Host previews use the smaller headless shell. Sign-in installs a visible browser separately.
     await command(this.nodePath, [cli, "install", "--only-shell", "chromium", "ffmpeg"], {
       cwd: stage,
       env,

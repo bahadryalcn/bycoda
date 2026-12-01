@@ -24,7 +24,7 @@ export const AppearanceBackgroundSuggestionSchema = z.strictObject({
 });
 
 /**
- * One group of optional settings (typography, interface, background, image, motion). The keys and
+ * One group of optional settings (typography, interface, chat, background, image, motion). The keys and
  * limits (including at most 24 keys per group) live in the settings model, which
  * `parseThemeSuggestions` applies on the Host and in the desktop; the wire schema only bounds the
  * shape because wire schemas cannot carry custom refinements.
@@ -50,6 +50,7 @@ export const AppearanceThemeSuggestionSchema = z.strictObject({
   density: z.enum(["compact", "comfortable", "touch"]).optional(),
   typography: AppearanceThemeFieldGroupSchema.optional(),
   interface: AppearanceThemeFieldGroupSchema.optional(),
+  chat: AppearanceThemeFieldGroupSchema.optional(),
   background: AppearanceThemeFieldGroupSchema.optional(),
   image: AppearanceThemeFieldGroupSchema.optional(),
   motion: AppearanceThemeFieldGroupSchema.optional(),

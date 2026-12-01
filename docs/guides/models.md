@@ -145,6 +145,11 @@ them reads that computer's current values. Your last model choice, favorites and
 picker layout stay on each device. A computer whose Host is older keeps the earlier
 behavior: drafts aimed at it use this device's settings.
 
+Choosing another provider in the composer loads the owning Host's run settings
+for the selected model and account. A turn already in progress uses the settings
+it started with. In a draft, explicitly chosen helpers carry over and inherited
+helper settings follow the selected provider.
+
 Effort uses ascending bars, from Faster to Deeper. The selected level appears above
 the scale; hover or focus a bar for its full label. Provider effort retains its
 Automatic or inherited choice.

@@ -10,6 +10,7 @@ import {
   HostDomainRefusalError,
 } from "../domains/context";
 import { SessionReadError } from "../domains/sessions/read-errors";
+import { ProviderBinaryUnavailableError } from "../process";
 import {
   dispatchOwnerRpc,
   HOST_STOP_GRACE_MS,
@@ -46,7 +47,7 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-/** Runs `machine.changes` with a stubbed change reader and returns what the Host logged. */
+/** Runs a stubbed owner read and returns what the Host logged. */
 async function changesCall(
   read: (advance: (ms: number) => void) => unknown,
   input: Record<string, unknown> = {},
@@ -62,6 +63,7 @@ async function changesCall(
     heldPolls: new Map(),
     engine: { store: { authenticated: async () => true } },
     remoteChanges: { read: async () => read((ms) => (clock += ms)) },
+    harnessCommands: { execute: async () => read((ms) => (clock += ms)) },
   };
   const request = {
     input: { method: "machine.changes", ...input },
@@ -70,6 +72,7 @@ async function changesCall(
     token: "token",
     pollState: { revoked: false },
     response: { once: () => undefined },
+    domainContext: { authorized: async () => true },
   };
   let failure: unknown;
   await dispatchOwnerRpc(dependencies as never, request as never).catch((error: unknown) => {
@@ -280,6 +283,24 @@ it("correlates an unexpected failure without logging its message or params", asy
   });
   expect(other.log).not.toContain(`fingerprint=${fingerprint}`);
 });
+
+it.each(["cursor", "fx"] as const)(
+  "reports a missing %s CLI as expected unavailability",
+  async (provider) => {
+    const missing = new ProviderBinaryUnavailableError(provider);
+    const { log, failure } = await changesCall(
+      () => {
+        throw missing;
+      },
+      { method: "harness.command" },
+      { command: "binary.resolve", args: { provider } },
+    );
+    expect(failure).toBe(missing);
+    expect(log).toContain("DEBUG [host.rpc] provider unavailable method=harness.command");
+    expect(log).toContain(`provider=${provider}`);
+    expect(log).not.toContain("handler failed");
+  },
+);
 
 it("logs the message only for error classes with fixed or client-safe text", () => {
   const request = {
