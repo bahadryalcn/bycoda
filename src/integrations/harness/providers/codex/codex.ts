@@ -514,7 +514,8 @@ export async function steerCodexTurn(input: SteerTurnInput): Promise<void> {
     input.nativeControlTurn,
     input.operationContext,
   );
-  if (/(?:^|\s)\$[A-Za-z0-9]/.test(input.text)) await loadCodexSkills(live, input.sessionId, rpc);
+  if (/(?:^|\s)\$[A-Za-z0-9]/.test(input.skillText ?? input.text))
+    await loadCodexSkills(live, input.sessionId, rpc);
   if (live.cancelled) throw new Error("Follow-up cancelled because the turn was stopped");
   if (
     live.turnDone !== originalLatch ||
@@ -584,6 +585,12 @@ export function respondCodexApproval(
   pending.resolve(decision);
 }
 
+/** What the owner wrote. The questions and their options are the agent's text. */
+function typedAnswers(reply: UserQuestionReply): string {
+  if (reply.kind === "skipped") return "";
+  return [...Object.values(reply.custom ?? {}), ...Object.values(reply.notes ?? {})].join("\n\n");
+}
+
 export function respondCodexQuestion(
   sessionId: string,
   requestId: number,
@@ -641,6 +648,7 @@ export function respondCodexQuestion(
         threadId: pending.threadId,
         expectedTurnId: turnId,
         prompt: text,
+        skillText: typedAnswers(reply),
       }),
     )
     .then(() => {
@@ -1372,7 +1380,8 @@ async function refreshCodexSkills(
 async function runTurn(live: Live, input: SendTurnInput, rpc: JsonRpcWriterView): Promise<void> {
   // The first skill-bearing turn must wait for discovery; later turns refresh
   // so skills created or edited in this session are available immediately.
-  if (/(?:^|\s)\$[A-Za-z0-9]/.test(input.text)) await loadCodexSkills(live, input.sessionId, rpc);
+  if (/(?:^|\s)\$[A-Za-z0-9]/.test(input.skillText ?? input.text))
+    await loadCodexSkills(live, input.sessionId, rpc);
   if (live.cancelled) return;
   live.turnInput = input;
   live.parentCompleted = false;
@@ -1416,7 +1425,7 @@ async function runTurn(live: Live, input: SendTurnInput, rpc: JsonRpcWriterView)
       {
         ...input,
         text,
-        skillText: undefined,
+        skillText: [...queued.values()].map(({ reply }) => typedAnswers(reply)).join("\n\n"),
         attachments: [],
         runtimeInstructions: undefined,
         onAccepted: () => {

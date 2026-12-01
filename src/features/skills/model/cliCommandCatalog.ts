@@ -234,13 +234,29 @@ export function registerCliCommands(harness: HarnessId, commands: readonly Nativ
   rawNames.set(harness, set);
 }
 
-export function isCliCommandText(text: string, harness: HarnessId): boolean {
-  if (harness === "codex") return /^\s*\/goal(?=\s|$)/.test(text);
-  if (!usesSlashCommands(harness)) return false;
+/**
+ * Whether a message starts with a command that the provider runs itself. The app and the Host both
+ * use this check, each with the names it knows. `maybe`: OMP reads any first word as a command and
+ * its list takes seconds to read, so nothing may depend on it being one, or on it not being one.
+ */
+export function providerCommand(
+  text: string,
+  harness: HarnessId,
+  names: ReadonlySet<string> | undefined,
+): "yes" | "no" | "maybe" {
   const name = /^\s*\/([^\s/\\]+)(?=\s|$)/.exec(text)?.[1];
-  if (!name) return false;
-  if (rawNames.get(harness)?.has(name)) return true;
-  return (CURATED[harness] ?? []).some(
-    (command) => command.name === name || command.aliases?.includes(name),
-  );
+  if (!name) return "no";
+  if (harness === "codex") return name === "goal" ? "yes" : "no";
+  if (harness === "omp") return "maybe";
+  if (!usesSlashCommands(harness)) return "no";
+  return names?.has(name) ||
+    (CURATED[harness] ?? []).some(
+      (command) => command.name === name || command.aliases?.includes(name),
+    )
+    ? "yes"
+    : "no";
+}
+
+export function isCliCommandText(text: string, harness: HarnessId): boolean {
+  return providerCommand(text, harness, rawNames.get(harness)) === "yes";
 }

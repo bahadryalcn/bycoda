@@ -15,7 +15,7 @@ import { withInstalledSkillScope } from "./skillProviderScope";
 import type { HarnessId } from "../../sessions/model/session";
 import { getHarness } from "../../../integrations/harness/core/registry";
 import type { NativeCommand } from "../../../integrations/harness/core/nativeCommands";
-import { isCliCommandText } from "./cliCommands";
+import { isCliCommandText, providerCommand } from "./cliCommands";
 import { SKILL_INVOCATION_GUIDANCE } from "../../../integrations/harness/core/skillGuidance";
 import { REMOTE_PATH_PREFIX } from "../../../shared/lib/remotePaths";
 import { CREATE_SKILL_BODY, CREATE_SKILL_DESCRIPTION, CREATE_SKILL_NAME } from "./createSkill";
@@ -190,11 +190,7 @@ export function hasNativeCommands(harness: HarnessId): boolean {
 }
 
 export function isNativeCommandPrompt(text: string, harness: HarnessId): boolean {
-  return (
-    (getHarness(harness)?.commands?.rawSlashCommands === true &&
-      /^\s*\/[^\s/\\]+(?=\s|$)/.test(text)) ||
-    isCliCommandText(text, harness)
-  );
+  return isCliCommandText(text, harness) || providerCommand(text, harness, undefined) === "maybe";
 }
 
 /** A live update supersedes any cold probe already in flight. */

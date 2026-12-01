@@ -1,4 +1,5 @@
 import { skillInvocationTokens } from "../../../features/skills/model/skillTokens";
+import { withoutOutsideCommand } from "./ownerText";
 
 /** Machine-owned bycoda restrictions, intersected with the provider's own rules. */
 export type SkillPolicy = { disabledNames: string[]; disabledPaths: string[] };
@@ -90,9 +91,20 @@ export function skillPolicyInstructions(policy: SkillPolicy): string {
 }
 
 export function withSkillPolicy<
-  T extends { text: string; runtimeInstructions?: string; skillPolicy?: SkillPolicy },
->(harness: string, input: T, policy: SkillPolicy): T {
-  assertSkillInvocationsEnabled(input.text, policy);
+  T extends {
+    text: string;
+    skillText?: string;
+    runtimeInstructions?: string;
+    skillPolicy?: SkillPolicy;
+  },
+>(harness: string, original: T, policy: SkillPolicy): T {
+  const { skillText } = original;
+  // Other text can start nothing, so a name in it must not stop the message.
+  assertSkillInvocationsEnabled(skillText ?? original.text, policy);
+  const input =
+    skillText === undefined
+      ? original
+      : { ...original, text: withoutOutsideCommand(original.text, skillText) };
   const instructions = skillPolicyInstructions(policy);
   if (!instructions) return { ...input, skillPolicy: policy };
   return {

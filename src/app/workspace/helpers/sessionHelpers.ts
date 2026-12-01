@@ -2,7 +2,6 @@ import {
   cachedRemoteSessionSummary,
   remoteSessionFor,
 } from "../../../features/connections/model/connections";
-import { noteCardMeta, type NoteComposerCard } from "../../../features/notes";
 import { isRemoteProjectPath } from "../../../features/projects/model/recents";
 import { planComposerSwitch, withHarnessChoice } from "../../../features/sessions/model/handoff";
 import { mergeModelSettings, resolveModel } from "../../../features/sessions/model/models";
@@ -10,7 +9,6 @@ import {
   sessionDisplayTitle,
   type PlanBuildTarget,
   type PlanStatus,
-  type SecondOpinionMeta,
   type Session,
 } from "../../../features/sessions/model/session";
 import {
@@ -44,17 +42,6 @@ export function lastAssistantTextInTurn(session: Session): string {
     if (block.role === "assistant" && block.text.trim()) return block.text;
   }
   return "";
-}
-
-export function userTurnCards(
-  noteCard: NoteComposerCard | undefined,
-  secondOpinion?: SecondOpinionMeta,
-) {
-  if (!noteCard && !secondOpinion) return undefined;
-  return {
-    ...(secondOpinion ? { secondOpinion } : {}),
-    ...(noteCard ? { noteCard: noteCardMeta(noteCard) } : {}),
-  };
 }
 
 /** The Host's stamp on a queue row it wrote (a subagent notice); the turn it starts keeps it,

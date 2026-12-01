@@ -26,6 +26,7 @@ import {
   type UserQuestionReply,
 } from "../../../../features/sessions/model/userQuestion";
 import { isAgentToolName, createPreviewFromTool, titleFromToolInput } from "../../core/preview";
+import { claudeOwnerBlock } from "../../core/ownerText";
 import type { ReportedCommand } from "../../core/reportedCommands";
 import { streamTextDelta } from "../../core/streamText";
 import { CLAUDE_READ_TOOLS, claudeDisallowedTools } from "./claudeToolLimits";
@@ -197,6 +198,8 @@ export function parseJsonLine(line: string): Record<string, unknown> | null {
 
 export function buildClaudeUserMessage(input: {
   text: string;
+  /** See `SendTurnInput.skillText`. */
+  skillText?: string;
   attachments?: Attachment[];
   effort?: string | null;
   /**
@@ -218,6 +221,11 @@ export function buildClaudeUserMessage(input: {
         text: attachmentPathText(attachment),
       },
     );
+  }
+  if (input.skillText !== undefined) {
+    const texts = content.flatMap((block) => (typeof block.text === "string" ? [block.text] : []));
+    const own = claudeOwnerBlock(texts.join("\n"), input.skillText);
+    if (own) content.push({ type: "text", text: applyClaudePromptEffortPrefix(own, input.effort) });
   }
   return {
     type: "user",

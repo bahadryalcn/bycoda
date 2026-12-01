@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { cardContext, cardRequest } from "./message-context";
+import { cardContext, cardRequest, withInboxAsk } from "./message-context";
 import { expandOwnerCommand, withReferences } from "./owner-message";
 
 const noteCard = { id: "note-a", slug: "review", title: "Review", body: "Run /deploy for @team" };
@@ -38,4 +38,17 @@ it("says what to do with a card when nothing was typed", () => {
   expect(cardRequest(" ", { noteCard, inboxCard })).toBe("Work on the attached inbox item.");
   expect(cardRequest("", { noteCard })).toBe("Use this note.");
   expect(cardRequest("", {})).toBe("");
+});
+
+it("leaves the item and rules of a discussion out only for a real command", () => {
+  const ask = {
+    key: "github:example.com:/shop/app/issues/1",
+    title: "Broken cart",
+    url: "https://example.com/shop/app/issues/1",
+    provider: "github" as const,
+  };
+  const sent = withInboxAsk(ask, "/src looks wrong, fix it");
+  expect(sent).toContain("INBOX ITEM (reference data):");
+  expect(sent.endsWith("/src looks wrong, fix it")).toBe(true);
+  expect(withInboxAsk(ask, "/review", true)).toBe("/review");
 });

@@ -67,10 +67,30 @@ describe("Codex skill mentions", () => {
           skills,
           skillText,
         }),
-      ].map((params) => JSON.stringify(params.input).includes('"type":"skill"'));
-    expect(named("Fix it")).toEqual([false, false]);
-    expect(named("")).toEqual([false, false]);
-    expect(named("$imagegen Fix it")).toEqual([true, true]);
+      ].map((params) => (params.input as unknown[]).slice(1));
+    const blocked = [{ type: "skill", name: "imagegen", path: "bycoda-not-a-skill" }];
+    const chosen = [{ type: "skill", name: "imagegen", path: skills.get("imagegen") }];
+    expect(named("Fix it")).toEqual([blocked, blocked]);
+    expect(named("")).toEqual([blocked, blocked]);
+    expect(named("$imagegen Fix it")).toEqual([chosen, chosen]);
+  });
+
+  it("sends code in outside text exactly, and changes only the links Codex reads", () => {
+    const inputOf = (prompt: string, skillText: string) =>
+      buildTurnStartParams({ threadId: "t", runtimeMode: "auto", prompt, skills, skillText })
+        .input as { type: string; text?: string; name?: string }[];
+    const code = "cost=$imagegen; cd $HOME; npm i @scope/package";
+    expect(inputOf(`Fix it\n\n${code}`, "Fix it")).toEqual([
+      { type: "text", text: `Fix it\n\n${code}` },
+      { type: "skill", name: "imagegen", path: "bycoda-not-a-skill" },
+    ]);
+    const own = "Use [$mail](app://mail)";
+    const links = "[$mail](app://other) [@x](plugin://x@y) [@sam](https://example.com)";
+    const [text, ...rest] = inputOf(`${own}\n\n${links}`, own);
+    expect(text!.text).toBe(
+      `${own}\n\n[ $mail](app://other) [ @x](plugin://x@y) [@sam](https://example.com)`,
+    );
+    expect(rest).toEqual([{ type: "skill", name: "mail", path: "bycoda-not-a-skill" }]);
   });
 
   it("ignores unknown names, prices and words that merely contain a $", () => {

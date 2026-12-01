@@ -52,6 +52,7 @@ import {
   lateSettlementPossible,
   requestDeliveryReview,
 } from "../../../features/sessions/model/deliveryReview";
+import { messageCards } from "../../../features/connections/model/messageCards";
 import { DeliveryUnknownError } from "../../../shared/lib/deliveryUnknown";
 import type { QueueActionResult } from "../../../features/sessions/model/queueAction";
 import {
@@ -333,8 +334,7 @@ export function useQueuedMessageActions(deps: QueuedMessageActionDeps) {
               onSubmit(session.id, head.text, head.attachments, {
                 ...(mode === "steer" ? { followUpBehavior: "steer" as const } : {}),
                 queuedMessageId: head.id,
-                noteCard: head.noteCard,
-                handoffCard: head.handoffCard,
+                ...messageCards(head),
                 intent: head.intent,
               }),
             ),
@@ -606,8 +606,7 @@ export function useQueuedMessageActions(deps: QueuedMessageActionDeps) {
         const accepted = await onSubmit(sessionId, message.text, message.attachments, {
           followUpBehavior: "steer",
           queuedMessageId: message.id,
-          noteCard: message.noteCard,
-          handoffCard: message.handoffCard,
+          ...messageCards(message),
           intent: message.intent,
         });
         if (accepted) clearRunLeaseQueueResult(sessionId, message.id);
@@ -718,8 +717,7 @@ export function useQueuedMessageActions(deps: QueuedMessageActionDeps) {
             const accepted = await onSubmit(sessionId, head.text, head.attachments, {
               followUpBehavior: "steer",
               queuedMessageId: head.id,
-              noteCard: head.noteCard,
-              handoffCard: head.handoffCard,
+              ...messageCards(head),
               intent: head.intent,
             });
             if (accepted) clearRunLeaseQueueResult(sessionId, head.id);
