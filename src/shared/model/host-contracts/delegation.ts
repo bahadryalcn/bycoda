@@ -320,19 +320,6 @@ export function withAdvisorOnSwitch<T extends Readonly<Record<string, string>>>(
   };
 }
 
-/**
- * Returns the settings unchanged: an account switch no longer rewrites the advisor.
- * shortcut: kept only for RemoteSession's calls, delete it together with them.
- */
-export function withAdvisorOnAccount<T extends Readonly<Record<string, string>>>(
-  _harness: string,
-  settings: T,
-  _from: string | null | undefined,
-  _to: string | null | undefined,
-): T {
-  return settings;
-}
-
 export function encodeAdvisor(ref: DelegateModelRef | undefined): string | undefined {
   const result = DelegateModelRefSchema.safeParse(ref);
   return result.success ? JSON.stringify(result.data) : undefined;

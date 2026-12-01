@@ -24,6 +24,7 @@ import { rewindConversationBeforeMessage } from "../../sessions/model/conversati
 import { SHELL_FOLLOW_UP_PROMPT } from "../../sessions/model/shellRun";
 import type { AgentModel } from "../../sessions/model/models";
 import {
+  loadRecentModelChoices,
   resetHarnessModelOverlays,
   resetDisabledModels,
   saveModelEnabled,
@@ -82,7 +83,15 @@ import { watchKey, watchRun, watchedRun } from "../model/remoteTurnWatch";
 import { clearComposerDraft } from "../../sessions/model/draftCache";
 import { captureApprovalRequest, readApprovalIntent } from "../../sessions/model/approvalIntents";
 import { captureRemoteSessionActions } from "../model/remoteSessionActions";
+import { saveDraftTarget } from "../model/draftTarget";
 import { handOverFirstRequest } from "../model/firstRequest";
+import { forgetMachineProviderDefaults } from "../model/machineDraftDefaults";
+import { sendInProgress } from "../model/sendInProgress";
+import {
+  EMPTY_MACHINE_PROVIDER_DEFAULTS,
+  HOST_PROVIDER_DEFAULTS,
+  type MachineProviderDefaults,
+} from "../../../shared/model/host-contracts/provider-defaults";
 import type { AgentTextOptions } from "../model/agentText";
 import { appRequestCommandId } from "../../../shared/lib/id/appRequestId";
 import { createApprovalOccurrenceId } from "../../../shared/model/approvalOccurrence";
@@ -120,7 +129,7 @@ const transportProbe = vi.hoisted(() => ({
 /** Overrides for the usage budget gate: unset, the real rules and readings apply. */
 const budgetGate = vi.hoisted(() => ({
   rules: undefined as unknown[] | undefined,
-  check: undefined as (() => Promise<unknown>) | undefined,
+  check: undefined as ((session: Session) => Promise<unknown>) | undefined,
 }));
 vi.mock("../../usage/public/sendBudgetGate", async (original) => {
   const real = await original<typeof import("../../usage/public/sendBudgetGate")>();
@@ -131,13 +140,18 @@ vi.mock("../../usage/public/sendBudgetGate", async (original) => {
       real.blockingUsageBudgets(...args),
     checkSendBudgets: (...args: Parameters<typeof real.checkSendBudgets>) =>
       budgetGate.check
-        ? (budgetGate.check() as ReturnType<typeof real.checkSendBudgets>)
+        ? (budgetGate.check(args[0]) as ReturnType<typeof real.checkSendBudgets>)
         : real.checkSendBudgets(...args),
   };
 });
 const appWork = vi.hoisted(() => ({
   createSessionTask: vi.fn(),
   openAutomationProposal: vi.fn(),
+  openWorkBoardAt: vi.fn(),
+}));
+vi.mock("../../tasks/public/workBoard", async (original) => ({
+  ...(await original<typeof import("../../tasks/public/workBoard")>()),
+  openWorkBoardAt: appWork.openWorkBoardAt,
 }));
 /** The Host's draft rows, for tests that need unsent messages to be saved. */
 const hostDrafts = vi.hoisted(() => ({ rows: undefined as Map<string, object> | undefined }));
@@ -326,6 +340,9 @@ let noteContextSupported = true;
 let handoffCardSupported = true;
 let ciContextSupported = true;
 let agentTextSupported = true;
+let secondOpinionSupported = true;
+/** The machine's provider defaults; unset, the Host keeps none. */
+let hostDefaults: (() => Promise<MachineProviderDefaults>) | undefined;
 let workspaceDefaultMode: "current" | "worktree" = "current";
 let additionalDirsSupported = false;
 let creationV2Supported = false;
@@ -424,6 +441,9 @@ beforeEach(() => {
   handoffCardSupported = true;
   ciContextSupported = true;
   agentTextSupported = true;
+  secondOpinionSupported = true;
+  hostDefaults = undefined;
+  forgetMachineProviderDefaults("env");
   createFailure = undefined;
   workspaceDefaultMode = "current";
   additionalDirsSupported = false;
@@ -542,6 +562,8 @@ beforeEach(() => {
           ...(handoffCardSupported ? ["sessions.handoffCard.v1"] : []),
           ...(ciContextSupported ? ["sessions.ciContext.v1"] : []),
           ...(agentTextSupported ? ["sessions.agentText.v1"] : []),
+          ...(secondOpinionSupported ? ["sessions.secondOpinion.v1"] : []),
+          ...(hostDefaults ? [HOST_PROVIDER_DEFAULTS] : []),
           "workspaces.managed.v1",
           "workspaces.policy.v1",
           ...(creationV2Supported ? ["workspaces.creation.v2"] : []),
@@ -595,6 +617,8 @@ beforeEach(() => {
         projects: [],
       };
     }
+    if (method === "providerDefaults.get" && hostDefaults)
+      return { state: { version: 1, document: await hostDefaults() } };
     if (method === "models.list") {
       if (catalog instanceof Error) throw catalog.message;
       return catalog;
@@ -2218,6 +2242,9 @@ it("keeps No project on the desktop and sends its first turn to the selected Hos
   expect(commands[0]).toMatchObject({ type: "create", projectId: "bycoda-projectless-sessions" });
   expect(commands[0]).not.toHaveProperty("worktreeCwd");
   expect(commands[1]).toMatchObject({ type: "send", text: "Run in scratch" });
+  await vi.waitFor(() =>
+    expect(transportProbe.current?.session?.scratchCwd).toBe(host!.session.cwd),
+  );
   const destinations = vi.mocked(invoke).mock.calls.flatMap(([command, input]) => {
     const request = input as { method?: string; machineId?: string } | undefined;
     return command === "remote_request" && request?.method === "commands.dispatch"
@@ -2226,6 +2253,13 @@ it("keeps No project on the desktop and sends its first turn to the selected Hos
   });
   expect(destinations).toEqual([machine.id, machine.id]);
   expect(remoteSessionFor("shell")).toBe("host-session");
+});
+
+it("has no scratch folder for a chat in a project", async () => {
+  openExistingChat();
+  await renderRemoteProbe();
+  expect(remoteOverrides.session?.blocks).toHaveLength(2);
+  expect(remoteOverrides.session?.scratchCwd).toBeUndefined();
 });
 
 it("keeps the projectless draft when its Host does not advertise projectless sessions", async () => {
@@ -3248,6 +3282,23 @@ function openExistingChat(patch: Partial<HostSession> = {}) {
   rememberRemoteSession("shell", "host-session");
 }
 
+/** Adds capabilities to the Host, and answers for methods that the fixture does not have. */
+function extendHost(
+  capabilities: string[],
+  answers: Record<string, (params: never) => unknown> = {},
+) {
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, input) => {
+    const request = input as { method?: string; params?: unknown } | undefined;
+    const method = command === "remote_request" ? (request?.method ?? "") : "";
+    if (Object.hasOwn(answers, method)) return answers[method]!(request!.params as never);
+    const value = await original(command, input);
+    if (method !== "environment.describe") return value;
+    const descriptor = value as HostDescriptor;
+    return { ...descriptor, capabilities: [...descriptor.capabilities, ...capabilities] };
+  });
+}
+
 function offerRemoteAccounts(includeDefault = true) {
   accountSwitchSupported = true;
   catalog = {
@@ -3338,19 +3389,9 @@ describe("a built-in advisor on a chat that changes account", () => {
     harness: "claude",
     name: "Opus",
     nativeId: "opus-5",
-    settings: [
-      {
-        id: "crossAdvisor",
-        label: "Advisor",
-        kind: "select" as const,
-        value: advisorOn("acct-a"),
-        options: ["acct-a", "acct-b", "acct-c"].map((id) => ({
-          value: advisorOn(id),
-          label: id,
-        })),
-      },
-    ],
+    settings: [],
   };
+  const chosenAdvisor = JSON.stringify({ ...JSON.parse(advisorOn("acct-c")), accountChosen: true });
   function claudeChat(advisor: string) {
     providers = ["claude", "codex"];
     harnessSwitchSupported = true;
@@ -3384,12 +3425,65 @@ describe("a built-in advisor on a chat that changes account", () => {
   }
   const lastAdvisor = () =>
     (commands.at(-1) as { modelSettings?: Record<string, string> }).modelSettings?.crossAdvisor;
+  const switchTo = (harness: "claude" | "codex") =>
+    act(async () =>
+      remoteOverrides.onModelChange!(
+        "shell",
+        harness,
+        harness === "claude" ? claudeModel.id : gpt.id,
+      ),
+    );
 
-  it("moves with the chat when the account is selected", async () => {
+  it("keeps its saved reference when the account is selected", async () => {
     claudeChat(advisorOn("acct-a"));
     await renderRemoteProbe();
     await act(async () => remoteOverrides.onSelectProviderAccount!("shell", "claude", "acct-b"));
-    await vi.waitFor(() => expect(lastAdvisor()).toBe(advisorOn("acct-b")));
+    await vi.waitFor(() =>
+      expect(commands.at(-1)).toMatchObject({ type: "configure", providerAccountId: "acct-b" }),
+    );
+    expect(lastAdvisor()).toBe(advisorOn("acct-a"));
+  });
+
+  it("never moves when the owner chose its account", async () => {
+    claudeChat(chosenAdvisor);
+    await renderRemoteProbe();
+    await act(async () => remoteOverrides.onSelectProviderAccount!("shell", "claude", "acct-b"));
+    await vi.waitFor(() =>
+      expect(commands.at(-1)).toMatchObject({ type: "configure", providerAccountId: "acct-b" }),
+    );
+    expect(lastAdvisor()).toBe(chosenAdvisor);
+    await vi.waitFor(() => expect(host!.session.providerAccountId).toBe("acct-b"));
+    await settle();
+    await switchTo("codex");
+    await vi.waitFor(() =>
+      expect(commands.at(-1)).toMatchObject({ type: "configure", harness: "codex" }),
+    );
+    expect(lastAdvisor()).toBe(chosenAdvisor);
+  });
+
+  it("keeps the account it really ran on when the chat leaves Claude", async () => {
+    claudeChat(advisorOn("acct-a"));
+    host!.session.providerAccountId = "acct-b";
+    await renderRemoteProbe();
+    await switchTo("codex");
+    await vi.waitFor(() =>
+      expect(commands.at(-1)).toMatchObject({ type: "configure", harness: "codex" }),
+    );
+    expect(JSON.parse(lastAdvisor()!)).toEqual(JSON.parse(advisorOn("acct-b")));
+  });
+
+  it("goes to another provider and back on the default account", async () => {
+    claudeChat(advisorOn("acct-a"));
+    host!.session.providerAccountId = undefined;
+    await renderRemoteProbe();
+    await switchTo("codex");
+    await vi.waitFor(() => expect(host!.session.harness).toBe("codex"));
+    expect(JSON.parse(lastAdvisor()!)).toEqual(JSON.parse(advisorOn("default")));
+    await vi.waitFor(() => expect(remoteOverrides.session?.harness).toBe("codex"));
+    await settle();
+    await switchTo("claude");
+    await vi.waitFor(() => expect(host!.session.harness).toBe("claude"));
+    expect(JSON.parse(lastAdvisor()!)).toEqual(JSON.parse(advisorOn("default")));
   });
 
   it("stays on its own account when it was chosen on a different one", async () => {
@@ -3402,13 +3496,16 @@ describe("a built-in advisor on a chat that changes account", () => {
     expect(lastAdvisor()).toBe(advisorOn("acct-c"));
   });
 
-  it("moves with the chat when a model change names another account", async () => {
+  it("keeps its saved reference when a model change names another account", async () => {
     claudeChat(advisorOn("acct-a"));
     await renderRemoteProbe();
     await act(async () =>
       remoteOverrides.onModelChange!("shell", "claude", claudeModel.id, "acct-b"),
     );
-    await vi.waitFor(() => expect(lastAdvisor()).toBe(advisorOn("acct-b")));
+    await vi.waitFor(() =>
+      expect(commands.at(-1)).toMatchObject({ type: "configure", providerAccountId: "acct-b" }),
+    );
+    expect(lastAdvisor()).toBe(advisorOn("acct-a"));
   });
 
   it("stays put on a model change when it was chosen on a different account", async () => {
@@ -3423,7 +3520,26 @@ describe("a built-in advisor on a chat that changes account", () => {
     expect(lastAdvisor()).toBe(advisorOn("acct-c"));
   });
 
-  it("moves with a new chat's draft when its account changes", async () => {
+  it("keeps the account it would run on when a new chat's draft leaves Claude", async () => {
+    claudeChat(advisorOn("acct-a"));
+    host = undefined;
+    rememberRemoteSession("shell");
+    await renderRemoteProbe(true, {
+      ...shell(),
+      harness: "claude",
+      model: claudeModel.id,
+      modelSettings: { crossAdvisor: advisorOn("acct-a") },
+    });
+    await vi.waitFor(() => expect(remoteOverrides.onSelectProviderAccount).toBeTypeOf("function"));
+    await act(async () => remoteOverrides.onSelectProviderAccount!("shell", "claude", "acct-b"));
+    await switchTo("codex");
+    await act(async () => remoteOverrides.onSubmit!("shell", "Start", []));
+    await vi.waitFor(() => expect(commands[0]).toMatchObject({ type: "create", harness: "codex" }));
+    const { modelSettings } = commands[0] as { modelSettings?: Record<string, string> };
+    expect(JSON.parse(modelSettings!.crossAdvisor!)).toEqual(JSON.parse(advisorOn("acct-b")));
+  });
+
+  it("keeps its saved reference when a new chat's draft changes account", async () => {
     claudeChat(advisorOn("acct-a"));
     host = undefined;
     const session = {
@@ -3441,7 +3557,7 @@ describe("a built-in advisor on a chat that changes account", () => {
       expect(commands[0]).toMatchObject({
         type: "create",
         providerAccountId: "acct-b",
-        modelSettings: { crossAdvisor: advisorOn("acct-b") },
+        modelSettings: { crossAdvisor: advisorOn("acct-a") },
       }),
     );
   });
@@ -4015,6 +4131,39 @@ it("exposes rewind only when supported and permits it after lazy history is full
   expect(commands.filter((command) => command.type === "rewind")).toHaveLength(1);
 });
 
+it.each([
+  ["runs while only an agent's result waits in the queue", false, true],
+  ["is refused while the owner's message waits in the queue", true, false],
+] as const)("a rewind %s", async (_name, owned, rewound) => {
+  conversationRewindSupported = true;
+  sharedQueueSupported = true;
+  openExistingChat();
+  const result = {
+    id: "result",
+    text: "The shop check is done.",
+    attachments: [],
+    author: {
+      kind: "delegation" as const,
+      runId: "run",
+      title: "Shop check",
+      reason: "completion" as const,
+    },
+  };
+  hostQueue = {
+    messages: owned ? [result, { id: "mine", text: "Next", attachments: [] }] : [result],
+    status: "paused",
+    revision: 1,
+  };
+  await renderRemoteProbe();
+  await vi.waitFor(() =>
+    expect(remoteOverrides.session?.queuedMessages).toHaveLength(hostQueue.messages.length),
+  );
+  await act(async () => {
+    expect(await remoteOverrides.onRewindMessage!("shell", "old-user")).toBe(rewound);
+  });
+  expect(commands.filter((command) => command.type === "rewind")).toHaveLength(rewound ? 1 : 0);
+});
+
 slow("keeps Send and the composer usable while an older remote page is loading", async () => {
   lazyHistorySupported = true;
   openExistingChat();
@@ -4420,6 +4569,89 @@ it("retries a failed one-off read of a hidden tab with back-off, and stops after
   }
 });
 
+describe("one-off reads of a hidden tab", () => {
+  /** Counts transcript reads, and lets a test fail or hold them. */
+  function watchReads() {
+    const original = vi.mocked(invoke).getMockImplementation()!;
+    const reads = { count: 0, fail: false, hold: undefined as Promise<void> | undefined };
+    vi.mocked(invoke).mockImplementation(async (command, input) => {
+      const method = (input as { method?: string } | undefined)?.method;
+      if (
+        command === "remote_request" &&
+        (method === "sessions.sync" || method === "sessions.page")
+      ) {
+        reads.count += 1;
+        if (reads.fail) throw new Error("temporary transcript read failure");
+        if (reads.hold) await reads.hold;
+      }
+      return original(command, input);
+    });
+    return reads;
+  }
+
+  it("keeps an unanswered request when the pane's connection restarts", async () => {
+    lazyHistorySupported = true;
+    openExistingChat();
+    await renderRemoteProbe(false);
+    const reads = watchReads();
+    reads.fail = true;
+    await act(async () => requestRemoteStatusRead("shell"));
+    await settle();
+    expect(reads.count).toBeGreaterThan(0);
+    reads.fail = false;
+    const failed = reads.count;
+    // Only the kept request makes a hidden tab read again.
+    await act(async () => notifyRemoteRecovered("env"));
+    await vi.waitFor(() => expect(reads.count).toBeGreaterThan(failed));
+    await settle();
+    const answered = reads.count;
+    await act(async () => notifyRemoteRecovered("env"));
+    await settle();
+    expect(reads.count).toBe(answered);
+  });
+
+  it("reads again for a request that arrives during a read", async () => {
+    lazyHistorySupported = true;
+    openExistingChat();
+    await renderRemoteProbe(false);
+    const reads = watchReads();
+    let release!: () => void;
+    reads.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await act(async () => requestRemoteStatusRead("shell"));
+    await vi.waitFor(() => expect(reads.count).toBeGreaterThan(0));
+    const first = reads.count;
+    await act(async () => requestRemoteStatusRead("shell"));
+    expect(reads.count).toBe(first);
+    reads.hold = undefined;
+    await act(async () => release());
+    await vi.waitFor(() => expect(reads.count).toBeGreaterThan(first));
+  });
+
+  it("keeps one retry waiting when several requests arrive during an outage", async () => {
+    lazyHistorySupported = true;
+    openExistingChat();
+    await renderRemoteProbe(false);
+    const reads = watchReads();
+    reads.fail = true;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      for (const _request of [1, 2]) {
+        await act(async () => requestRemoteStatusRead("shell"));
+        await act(async () => vi.advanceTimersByTimeAsync(0));
+      }
+      // Each request is tried at once.
+      expect(reads.count).toBe(2);
+      for (let second = 0; second < 60 && reads.count === 2; second += 1)
+        await act(async () => vi.advanceTimersByTimeAsync(1_000));
+      expect(reads.count).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 it("reopens a cached conversation as refreshing, not as an unverified notice", async () => {
   openExistingChat();
   await render();
@@ -4580,6 +4812,215 @@ slow(
     ).toHaveLength(contentReads);
   },
 );
+
+/** Shows only the saved preview: the Host answers, but its page does not arrive. */
+function holdAtSavedPreview() {
+  lazyHistorySupported = true;
+  openExistingChat();
+  const cached = {
+    ...host!,
+    history: { revision: host!.revision, totalBlocks: 2, before: 1 },
+    session: { ...host!.session, blocks: [host!.session.blocks.at(-1)!] },
+  };
+  vi.mocked(readRemotePageCache).mockResolvedValue(cached as unknown as RemotePageSnapshot);
+  tailReadDelay = new Promise<void>(() => {});
+}
+const savedPreviewShown = () =>
+  vi.waitFor(() =>
+    expect(remoteOverrides.session?.blocks.map((block) => block.id)).toContain("old-reply"),
+  );
+
+describe("a new chat from a reply", () => {
+  const reply: Block = { id: "old-reply", role: "assistant", text: "Earlier reply" };
+  const branch = () => captureRemoteSessionActions("shell")!.actions.branch!([reply]);
+  const wait = "Wait for this conversation to load, then try again.";
+  /** The Host's answers with the branch capability, and the branch commands it received. */
+  function branchHost(supported = true) {
+    const sent: unknown[] = [];
+    const answer = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async (command, input) => {
+      const request = input as { method?: string; params?: { type?: string } } | undefined;
+      if (request?.method === "commands.dispatch" && request.params?.type === "branch") {
+        sent.push(request.params);
+        const { commandId } = request.params as { commandId?: string };
+        return { commandId, sessionId: "new-chat", revision: 1 };
+      }
+      const value = await answer(command, input);
+      if (command !== "remote_request" || request?.method !== "environment.describe") return value;
+      const descriptor = value as HostDescriptor;
+      const others = descriptor.capabilities.filter((name) => name !== "sessions.branch.v1");
+      return {
+        ...descriptor,
+        capabilities: supported ? [...others, "sessions.branch.v1"] : others,
+      };
+    });
+    return sent;
+  }
+
+  it("names the Host conversation, the reply and the revision that is shown", async () => {
+    const sent = branchHost();
+    openExistingChat({ revision: 12 });
+    await renderRemoteProbe();
+    const attempt = branch();
+    expect(sent).toEqual([]);
+    await expect(attempt.run()).resolves.toMatchObject({
+      machineId: machine.id,
+      environmentId: machine.environmentId,
+      projectId: "project",
+      sessionId: "new-chat",
+    });
+    expect(sent).toEqual([
+      expect.objectContaining({
+        type: "branch",
+        sessionId: "host-session",
+        blockId: "old-reply",
+        expectedRevision: 12,
+      }),
+    ]);
+  });
+
+  it("is refused before the conversation is loaded", async () => {
+    const sent = branchHost();
+    await renderRemoteProbe();
+    expect(branch).toThrow(wait);
+    expect(sent).toEqual([]);
+  });
+
+  it("is refused while only the saved transcript preview is shown", async () => {
+    const sent = branchHost();
+    holdAtSavedPreview();
+    await renderRemoteProbe();
+    await savedPreviewShown();
+    expect(branch).toThrow(wait);
+    expect(sent).toEqual([]);
+  });
+
+  it("asks for an update of a Host that cannot branch", async () => {
+    const sent = branchHost(false);
+    openExistingChat();
+    await renderRemoteProbe();
+    expect(branch).toThrow("Update bycoda on the machine that owns this conversation.");
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("a message to a subagent", () => {
+  const message = {
+    blockId: "old-reply",
+    agentId: "agent",
+    messageId: "8ca190f8-9e1b-477d-9565-2fb1283ac578",
+    text: "Check the shop",
+  };
+  const ask = () => captureRemoteSessionActions("shell")!.actions.subagentMessage!(message);
+  const wait = {
+    state: "refused",
+    reason: "Wait for this conversation to load, then try again.",
+  };
+  function subagentHost(state: "queued" | "held" = "queued") {
+    const answer = vi.fn((_params: unknown) => ({ messageId: message.messageId, state }));
+    extendHost(["sessions.subagentMessage.v1"], { "sessions.subagentMessage": answer });
+    return answer;
+  }
+
+  it.each(["queued", "held"] as const)(
+    "goes to the Host's own conversation, and says that it is %s",
+    async (state) => {
+      const answer = subagentHost(state);
+      openExistingChat();
+      await renderRemoteProbe();
+      await expect(ask()).resolves.toEqual({ state });
+      expect(answer).toHaveBeenCalledExactlyOnceWith({ sessionId: "host-session", ...message });
+      // It is not a message of the owner in the main chat.
+      expect(commands).toHaveLength(0);
+    },
+  );
+
+  it("is refused before the conversation is loaded", async () => {
+    const answer = subagentHost();
+    await renderRemoteProbe();
+    await expect(ask()).resolves.toEqual(wait);
+    expect(answer).not.toHaveBeenCalled();
+  });
+
+  it("is refused while only the saved transcript preview is shown", async () => {
+    const answer = subagentHost();
+    holdAtSavedPreview();
+    await renderRemoteProbe();
+    await savedPreviewShown();
+    await expect(ask()).resolves.toEqual(wait);
+    expect(answer).not.toHaveBeenCalled();
+  });
+
+  it("is refused by a Host without the ability", async () => {
+    openExistingChat();
+    await renderRemoteProbe();
+    await expect(ask()).resolves.toEqual({
+      state: "refused",
+      reason: "Update bycoda on the machine that owns this conversation.",
+    });
+  });
+});
+
+describe("side questions", () => {
+  it("are only there when the Host keeps them", async () => {
+    openExistingChat();
+    await renderRemoteProbe();
+    expect(remoteOverrides.onBtwSubmit).toBeUndefined();
+    expect(remoteOverrides.onBtwStop).toBeUndefined();
+    expect(remoteOverrides.btwThreads).toBeUndefined();
+  });
+
+  it("wait for the owner's usage budget, and Retry then sends the question once", async () => {
+    const change = vi.fn((_params: unknown) => ({ status: "ready" }));
+    const empty = { epoch: "host", revision: 1, ids: [], threads: [], live: [] };
+    extendHost(["sessions.sideThreads.v1"], {
+      "sessions.sideThreads.read": () => empty,
+      "sessions.sideThreads.change": change,
+    });
+    openExistingChat();
+    await renderRemoteProbe();
+    await vi.waitFor(() => expect(remoteOverrides.onBtwSubmit).toBeTypeOf("function"));
+    expect(remoteOverrides.onBtwStop).toBeTypeOf("function");
+    const threadId = crypto.randomUUID();
+    const turn = host!.session.blocks;
+    budgetGate.rules = [{ label: "App" }];
+    budgetGate.check = async () => ({ exceeded: { label: "App" } });
+    try {
+      await act(async () => {
+        expect(
+          remoteOverrides.onBtwSubmit!(
+            "shell",
+            turn,
+            threadId,
+            crypto.randomUUID(),
+            "What changed in the shop?",
+          ),
+        ).toBe(true);
+      });
+      await vi.waitFor(() =>
+        expect(remoteOverrides.btwThreads).toMatchObject([
+          { id: threadId, status: "error", error: expect.stringContaining("App") },
+        ]),
+      );
+      expect(change).not.toHaveBeenCalled();
+    } finally {
+      budgetGate.rules = undefined;
+      budgetGate.check = undefined;
+    }
+    await act(async () => remoteOverrides.onBtwRetry!("shell", turn, threadId));
+    await vi.waitFor(() => expect(remoteOverrides.btwThreads).toEqual([]));
+    expect(change).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        action: "ask",
+        sessionId: "host-session",
+        threadId,
+        turnId: "old-user",
+        text: "What changed in the shop?",
+      }),
+    );
+    expect(commands).toHaveLength(0);
+  });
+});
 
 it("shows a saved tail offline but requires a fresh tail page before sending", async () => {
   lazyHistorySupported = true;
@@ -4965,6 +5406,67 @@ describe("commands the app handles itself", () => {
   beforeEach(() => {
     appWork.createSessionTask.mockReset();
     appWork.openAutomationProposal.mockReset().mockReturnValue(true);
+    appWork.openWorkBoardAt.mockReset();
+  });
+  const submitTask = async (text = "/task Fix the label") => {
+    await act(async () => void remoteOverrides.onSubmit!("shell", text, []));
+    await settle();
+  };
+  const toastNamed = (text: string) =>
+    [...document.querySelectorAll("[data-toast-tone]")].find((toast) =>
+      toast.textContent?.includes(text),
+    );
+  const created = {
+    kind: "created",
+    title: "Fix the label",
+    machineId: machine.id,
+    taskId: "task",
+  };
+
+  it("shows a new task as a success, and opens the board also while offline", async () => {
+    appWork.createSessionTask.mockResolvedValue(created);
+    openExistingChat();
+    await renderRemoteProbe();
+    await submitTask();
+    const notice = "Task created: Fix the label";
+    expect(toastNamed(notice)?.getAttribute("data-toast-tone")).toBe("success");
+    try {
+      machineDown = unreachable;
+      await act(async () => notifyRemoteRecovered("env"));
+      await settle();
+      expect(buttonNamed("Open")?.disabled).toBe(false);
+      await act(async () => buttonNamed("Open")!.click());
+      expect(appWork.openWorkBoardAt).toHaveBeenCalledOnce();
+    } finally {
+      machineDown = undefined;
+      await act(async () => notifyRemoteRecovered("env"));
+    }
+  });
+
+  it("shows the notice of another task with the same title after the first one was closed", async () => {
+    appWork.createSessionTask.mockResolvedValue(created);
+    await renderRemoteProbe();
+    await submitTask();
+    const notice = "Task created: Fix the label";
+    const dismiss = [...toastNamed(notice)!.querySelectorAll("button")].find(
+      (button) => button.getAttribute("aria-label") === "Dismiss notice",
+    )!;
+    await act(async () => dismiss.click());
+    expect(toastNamed(notice)).toBeUndefined();
+    await submitTask();
+    expect(toastNamed(notice)).toBeDefined();
+  });
+
+  it("never shows a question about an earlier task as a success", async () => {
+    appWork.createSessionTask.mockResolvedValue({ kind: "ask", reason: "unknown" });
+    await renderRemoteProbe();
+    await act(async () => {
+      remoteOverrides.onSubmit!("shell", "/task Fix the label", [], { onSendRejected: () => true });
+    });
+    await settle();
+    const toast = toastNamed("This message may already have created a task.");
+    expect(toast?.getAttribute("data-toast-tone")).toBe("warning");
+    expect(buttonNamed("Open")).toBeUndefined();
   });
 
   it("creates a task from /task during a running turn and starts no turn", async () => {
@@ -5237,6 +5739,35 @@ describe("a message that an AI wrote", () => {
     expect(outboxFixture.entries.size).toBe(1);
   });
 
+  it("takes the mark from the pane, and says whether the Host keeps it", async () => {
+    openExistingChat();
+    await renderRemoteProbe();
+    expect(remoteOverrides.remoteFeatures.agentText).toBe(true);
+    const retry: AgentTextOptions = { agentText: true };
+    await act(async () => void remoteOverrides.onSubmit!("shell", "Check the shop", [], retry));
+    await settle();
+    expect(sends()).toMatchObject([{ text: "Check the shop", agentText: true }]);
+  });
+
+  it("says that an older Host cannot keep the mark", async () => {
+    agentTextSupported = false;
+    openExistingChat();
+    await renderRemoteProbe();
+    expect(remoteOverrides.remoteFeatures.agentText).toBe(false);
+  });
+
+  it("tells its sender that it could not be saved, but keeps the text on screen", async () => {
+    hostDrafts.rows = new Map();
+    openExistingChat();
+    await renderRemoteProbe();
+    outboxFixture.failWrites = true;
+    const onSendRejected = vi.fn(() => true);
+    await submitMarked("Check the shop", { onSendRejected });
+    await vi.waitFor(() => expect(onSendRejected).toHaveBeenCalledOnce(), { timeout: 8_000 });
+    expect(shownTexts()).toContain("Check the shop");
+    expect(commands).toHaveLength(0);
+  }, 15_000);
+
   it("marks a saved draft, also in a new chat", async () => {
     await renderRemoteProbe();
     const { saveDraft } = captureRemoteSessionActions("shell")!.actions;
@@ -5295,6 +5826,126 @@ describe("a handoff attached to a message", () => {
     const returned = getSessions().find((session) => session.id === "shell")?.handoffCard;
     expect(returned).toEqual(handoffCard);
     expect(returned).not.toBe(handoffCard);
+  });
+});
+
+describe("a second opinion", () => {
+  const secondOpinion = {
+    from: "claude" as const,
+    to: "codex" as const,
+    files: 1,
+    source: { sessionId: "source-chat", blockId: "reply", title: "Shop search" },
+  };
+
+  it("goes out once with the first message of a new conversation", async () => {
+    await renderRemoteProbe();
+    // The app's handler stays in place: the pane does not switch second opinions off.
+    expect(remoteOverrides).not.toHaveProperty("onSecondOpinion");
+    await act(async () =>
+      expect(remoteOverrides.onSubmit!("shell", "Review this", [], { secondOpinion })).toBe(true),
+    );
+    await settle();
+    expect(sends().filter((send) => "secondOpinion" in send)).toHaveLength(1);
+    expect(sends().at(-1)).toMatchObject({ text: "Review this", secondOpinion });
+  });
+
+  it("never joins or waits behind a running turn", async () => {
+    steerSupported = true;
+    openRunningChat();
+    await renderRemoteProbe();
+    for (const followUpBehavior of ["steer", "queue"] as const)
+      await act(async () =>
+        expect(
+          remoteOverrides.onSubmit!("shell", "Review this", [], {
+            secondOpinion,
+            followUpBehavior,
+          }),
+        ).toBe(false),
+      );
+    await settle();
+    expect(commands).toHaveLength(0);
+    expect(remoteOverrides.session?.queuedMessages ?? []).toHaveLength(0);
+    expect(document.body.textContent).toContain("This conversation is busy.");
+  });
+
+  it("is not sent to a Host that would read it as the owner's words", async () => {
+    secondOpinionSupported = false;
+    await renderRemoteProbe();
+    await act(async () =>
+      expect(remoteOverrides.onSubmit!("shell", "Review this", [], { secondOpinion })).toBe(false),
+    );
+    expect(commands.some((command) => command.type === "create")).toBe(false);
+    expect(document.body.textContent).toContain("Update the Host");
+  });
+
+  it("is saved once, without a second notice, when its pane closes during the budget check", async () => {
+    const rows = new Map<string, object>();
+    hostDrafts.rows = rows;
+    await renderRemoteProbe();
+    let release!: (value: unknown) => void;
+    budgetGate.rules = [{ label: "App" }];
+    budgetGate.check = () => new Promise((resolve) => (release = resolve));
+    // `useSecondOpinion` shows its notice with Retry when this is called.
+    const onSendRejected = vi.fn(() => true);
+    try {
+      await act(async () =>
+        expect(
+          remoteOverrides.onSubmit!("shell", "Review this", [], { secondOpinion, onSendRejected }),
+        ).toBe(true),
+      );
+      await act(async () => root.unmount());
+      await act(async () => release({}));
+      const saved = () =>
+        [...rows.values()].flatMap((row) => (row as { messages?: object[] }).messages ?? []);
+      await vi.waitFor(() => expect(saved()).toHaveLength(1));
+      expect(saved()).toMatchObject([{ text: "Review this", secondOpinion }]);
+      // Nor is it in a composer draft, where the quoted text would become the owner's.
+      expect(JSON.stringify([...rows.values()]).split("Review this")).toHaveLength(2);
+      expect(onSendRejected).not.toHaveBeenCalled();
+      expect(commands).toHaveLength(0);
+    } finally {
+      budgetGate.rules = undefined;
+      budgetGate.check = undefined;
+      // The shared cleanup unmounts this one.
+      root = createRoot(container);
+    }
+  });
+
+  it("asks the provider the owner picked while the message waited", async () => {
+    providers = ["codex", "cursor"];
+    catalog = { models: { codex: [gpt], cursor: [cursor] }, errors: {} };
+    let release!: (value: unknown) => void;
+    const check = vi.fn((_session: Session) => new Promise((resolve) => (release = resolve)));
+    saveDraftTarget("shell", {
+      harness: "codex",
+      model: gpt.id,
+      settings: {},
+      mode: "supervised",
+      chosen: "model",
+    });
+    await renderRemoteProbe();
+    budgetGate.rules = [{ label: "App" }];
+    budgetGate.check = check;
+    try {
+      await act(async () =>
+        expect(remoteOverrides.onSubmit!("shell", "Review this", [], { secondOpinion })).toBe(true),
+      );
+      await vi.waitFor(() => expect(check).toHaveBeenCalledOnce());
+      await act(async () => remoteOverrides.onModelChange!("shell", "cursor", cursor.id));
+      await act(async () => release({}));
+      // The check was for another target, so the new one is checked too.
+      await vi.waitFor(() => expect(check).toHaveBeenCalledTimes(2));
+      await act(async () => release({}));
+      await vi.waitFor(() => expect(sends()).toHaveLength(1));
+      expect(commands.find((command) => command.type === "create")).toMatchObject({
+        harness: "cursor",
+        model: cursor.id,
+      });
+      expect(sends()[0]).toMatchObject({ secondOpinion: { ...secondOpinion, to: "cursor" } });
+    } finally {
+      budgetGate.rules = undefined;
+      budgetGate.check = undefined;
+    }
   });
 });
 
@@ -7100,6 +7751,287 @@ async function handOverRequest(session: Session, admit: () => Promise<void> = as
   return entry!;
 }
 const creates = () => commands.filter((command) => command.type === "create");
+
+describe("a new chat whose account is not known yet", () => {
+  const target = {
+    harness: "codex" as const,
+    model: gpt.id,
+    settings: {},
+    mode: "supervised" as const,
+    chosen: "model" as const,
+  };
+  const projectAccount = (account: string): MachineProviderDefaults => ({
+    ...structuredClone(EMPTY_MACHINE_PROVIDER_DEFAULTS),
+    projects: {
+      "/home/me/repo": { defaultHarness: "claude", accounts: { codex: account } },
+    },
+  });
+  const file = {
+    id: "slow-file",
+    name: "note.txt",
+    kind: "file" as const,
+    mimeType: "text/plain",
+    size: 1,
+    path: "C:/fictional/note.txt",
+  };
+  let answer!: (document: MachineProviderDefaults) => void;
+  const submit = (text: string) =>
+    act(async () => {
+      expect(remoteOverrides.onSubmit!("shell", text, [])).toBe(true);
+    });
+
+  beforeEach(() => {
+    hostDrafts.rows = new Map();
+    offerRemoteAccounts();
+    saveDraftTarget("shell", target);
+    hostDefaults = () => new Promise((resolve) => (answer = resolve));
+  });
+  afterEach(() => {
+    budgetGate.rules = undefined;
+    budgetGate.check = undefined;
+  });
+
+  it("starts once with the chosen model and the account that arrived late, and cannot move", async () => {
+    await renderRemoteProbe();
+    await submit("Check the shop");
+    expect(creates()).toHaveLength(0);
+    expect(sendInProgress("shell")).toBe(true);
+    expect(remoteOverrides.remoteSessionRetargetBlocked).toBe(true);
+    await act(async () => answer(projectAccount("remote-work")));
+    await vi.waitFor(() => expect(creates()).toHaveLength(1));
+    expect(creates()[0]).toMatchObject({
+      harness: "codex",
+      model: gpt.id,
+      providerAccountId: "remote-work",
+    });
+    await vi.waitFor(() => expect(sendInProgress("shell")).toBe(false));
+  });
+
+  it("uses the account the owner picks while the send waits", async () => {
+    await renderRemoteProbe();
+    await submit("Use my account");
+    expect(creates()).toHaveLength(0);
+    await act(async () => remoteOverrides.onModelChange!("shell", "codex", gpt.id, "remote-work"));
+    await vi.waitFor(() => expect(creates()).toHaveLength(1));
+    expect(creates()[0]).toMatchObject({ providerAccountId: "remote-work" });
+    await act(async () => answer(projectAccount("default")));
+    expect(creates()).toHaveLength(1);
+  });
+
+  it("sends nothing when the account cannot be read, and Try again sends it once", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    let fail = true;
+    hostDefaults = async () => {
+      if (fail) throw new Error("unavailable");
+      return projectAccount("remote-work");
+    };
+    await renderRemoteProbe();
+    await submit("Check the shop");
+    await vi.waitFor(() => expect(unsentButton("Try again", "Check the shop")).toBeDefined());
+    expect(creates()).toHaveLength(0);
+    expect(sendInProgress("shell")).toBe(false);
+    fail = false;
+    await act(async () => unsentButton("Try again", "Check the shop")!.click());
+    await vi.waitFor(() => expect(creates()).toHaveLength(1));
+    expect(creates()[0]).toMatchObject({ providerAccountId: "remote-work" });
+  });
+
+  it("sends nothing after Stop, even when the account still arrives", async () => {
+    await renderRemoteProbe();
+    await submit("Stop this");
+    await act(async () => remoteOverrides.onStop!("shell"));
+    expect(sendInProgress("shell")).toBe(false);
+    await act(async () => answer(projectAccount("remote-work")));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(creates()).toHaveLength(0);
+    expect(shownTexts().filter((text) => text === "Stop this")).toHaveLength(1);
+  });
+
+  it("refuses a chosen model the machine does not offer", async () => {
+    saveDraftTarget("shell", { ...target, model: "codex:gone" });
+    await renderRemoteProbe();
+    await act(async () => {
+      expect(remoteOverrides.onSubmit!("shell", "Check the shop", [])).toBe(false);
+    });
+    expect(creates()).toHaveLength(0);
+  });
+
+  it("holds a !command that starts the chat, and then uses the project's account", async () => {
+    shellSupported = true;
+    await renderRemoteProbe();
+    await submit("!dir");
+    expect(commands).toHaveLength(0);
+    await act(async () => answer(projectAccount("remote-work")));
+    await vi.waitFor(() =>
+      expect(commands.map((command) => command.type)).toEqual(["create", "shell"]),
+    );
+    expect(creates()[0]).toMatchObject({ providerAccountId: "remote-work" });
+    expect(commands[1]).toMatchObject({ line: "dir" });
+  });
+
+  it("checks the budgets of the account that arrived late", async () => {
+    const check = vi.fn(async (_session: Session) => ({}));
+    budgetGate.rules = [{ label: "App" }];
+    budgetGate.check = check;
+    await renderRemoteProbe();
+    await submit("Check the shop");
+    expect(check).not.toHaveBeenCalled();
+    await act(async () => answer(projectAccount("remote-work")));
+    await vi.waitFor(() => expect(creates()).toHaveLength(1));
+    expect(check).toHaveBeenCalledOnce();
+    expect(check.mock.calls[0]![0]).toMatchObject({
+      harness: "codex",
+      model: gpt.id,
+      providerAccountId: "remote-work",
+    });
+  });
+
+  it("checks the budgets again when the machine was lost during the check", async () => {
+    hostDefaults = async () => projectAccount("remote-work");
+    let release!: (value: unknown) => void;
+    const check = vi.fn((_session: Session) => new Promise((resolve) => (release = resolve)));
+    budgetGate.rules = [{ label: "App" }];
+    budgetGate.check = check;
+    await renderRemoteProbe();
+    await submit("Check the shop");
+    await vi.waitFor(() => expect(check).toHaveBeenCalledOnce());
+    machineDown = unreachable;
+    await act(async () => notifyRemoteRecovered("env"));
+    await settle();
+    await act(async () => release({}));
+    await settle();
+    expect(creates()).toHaveLength(0);
+    machineDown = undefined;
+    await act(async () => notifyRemoteRecovered("env"));
+    await vi.waitFor(() => expect(check).toHaveBeenCalledTimes(2));
+    expect(creates()).toHaveLength(0);
+    await act(async () => release({}));
+    await vi.waitFor(() => expect(creates()).toHaveLength(1));
+  }, 15_000);
+
+  it("keeps the sent model, also as the recent one, when the model changes during an upload", async () => {
+    hostDefaults = async () => projectAccount("remote-work");
+    const other: AgentModel = {
+      ...gpt,
+      id: "codex:gpt-other",
+      name: "GPT Other",
+      nativeId: "gpt-other",
+    };
+    catalog = { ...(catalog as HostModelCatalog), models: { codex: [gpt, other] } };
+    let release!: () => void;
+    attachmentReadDelay = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await renderRemoteProbe();
+    await act(async () => {
+      expect(remoteOverrides.onSubmit!("shell", "Check the shop", [file])).toBe(true);
+    });
+    await settle();
+    await act(async () => remoteOverrides.onModelChange!("shell", "codex", other.id));
+    attachmentReadDelay = undefined;
+    await act(async () => release());
+    await vi.waitFor(() => expect(sends()).toHaveLength(1));
+    expect(creates()).toMatchObject([{ model: gpt.id }]);
+    await vi.waitFor(() =>
+      expect(loadRecentModelChoices()[0]).toEqual({ harness: "codex", model: gpt.id }),
+    );
+    expect(loadRecentModelChoices()).not.toContainEqual({ harness: "codex", model: other.id });
+  });
+
+  it("takes the account of the computer it moved to, with the same model", async () => {
+    hostDefaults = async () => projectAccount("remote-work");
+    const second = { ...machine, id: "second", environmentId: "env-2", name: "Second" };
+    const moved = rememberRemoteProject("env-2", {
+      id: "project",
+      name: "repo",
+      cwd: "/home/me/repo",
+    }).key;
+    localStorage.setItem(`bycoda.managedCreate:env-2:shell:${moved}`, "host-session");
+    forgetMachineProviderDefaults("env-2");
+    const first = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async (command, input) => {
+      if (command === "remote_machines") return [machine, second];
+      const request = input as { method?: string; machineId?: string } | undefined;
+      if (command !== "remote_request" || request?.machineId !== "second")
+        return first(command, input);
+      if (request.method === "providerDefaults.get")
+        return { state: { version: 1, document: projectAccount("second-work") } };
+      const value = await first(command, input);
+      if (request.method === "environment.describe")
+        return { ...(value as HostDescriptor), environmentId: "env-2", name: "second" };
+      if (request.method === "models.list")
+        return {
+          ...(value as HostModelCatalog),
+          accounts: { codex: [{ id: "second-work", label: "Second work" }] },
+        };
+      return value;
+    });
+    await renderRemoteProbe();
+    await vi.waitFor(() => expect(remoteOverrides.session?.providerAccountId).toBe("remote-work"));
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await renderRemoteProbe(true, { ...shell(), cwd: moved });
+    await vi.waitFor(() => expect(remoteOverrides.session?.providerAccountId).toBe("second-work"));
+    await submit("Check the shop");
+    await vi.waitFor(() => expect(creates()).toHaveLength(1));
+    expect(creates()[0]).toMatchObject({
+      harness: "codex",
+      model: gpt.id,
+      providerAccountId: "second-work",
+    });
+  });
+
+  it("starts a request with the account that arrived late", async () => {
+    localExecutionHost();
+    const session = await newLocalHostSession("/home/me/repo");
+    saveDraftTarget(session.id, target);
+    await render(session);
+    const entry = await handOverRequest(session);
+    await settle();
+    expect(creates()).toHaveLength(0);
+    await act(async () => answer(projectAccount("host-work")));
+    await vi.waitFor(() => expect(entry.finished).toBe(true));
+    expect(creates()).toMatchObject([
+      { harness: "codex", model: gpt.id, providerAccountId: "host-work" },
+    ]);
+    expect(entry.refusal).toBeUndefined();
+  });
+
+  it("refuses a request whose account cannot be read, and starts nothing", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    hostDefaults = async () => {
+      throw new Error("unavailable");
+    };
+    localExecutionHost();
+    const session = await newLocalHostSession("/home/me/repo");
+    saveDraftTarget(session.id, target);
+    await render(session);
+    const entry = await handOverRequest(session);
+    await vi.waitFor(() => expect(entry.refusal).toContain("could not be read"));
+    expect(creates()).toHaveLength(0);
+    expect(sendInProgress(session.id)).toBe(false);
+  });
+});
+
+describe("the app's actions for a chat", () => {
+  const actions = ["onManageWorktrees", "onArchiveSession", "onDeleteSession"];
+
+  it("stay off for a chat on another machine", async () => {
+    openExistingChat();
+    await renderRemoteProbe();
+    for (const action of actions)
+      expect(Object.entries(remoteOverrides)).toContainEqual([action, undefined]);
+    expect(Object.keys(remoteOverrides)).toContain("onPlaceSessionInFolder");
+  });
+
+  it("stay the app's own for a chat on this computer", async () => {
+    localExecutionHost();
+    await render(await newLocalHostSession("/home/me/repo"));
+    await vi.waitFor(() => expect(transportProbe.current?.onSubmit).toBeTypeOf("function"));
+    for (const action of [...actions, "onPlaceSessionInFolder"])
+      expect(Object.keys(transportProbe.current!)).not.toContain(action);
+  });
+});
 
 it("starts a chat for a request under its fixed id with its mark, and takes no second one", async () => {
   localExecutionHost();

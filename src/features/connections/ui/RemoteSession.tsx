@@ -155,7 +155,7 @@ import {
   saveSessionExtraWorktrees,
 } from "../../projects/public/additionalDirs";
 import { newCreationProgressId } from "../../workspaces/model/creationProgress";
-import { withAdvisorOnAccount } from "../../../shared/model/host-contracts/delegation";
+import { withAdvisorOnSwitch } from "../../../shared/model/host-contracts/delegation";
 import { HOST_ADDITIONAL_DIRS_CAPABILITY } from "../../../shared/model/host-contracts/session-additional-dirs";
 import {
   MachineChannelStreamError,
@@ -214,10 +214,22 @@ import {
   usageLimitAfterTargetChange,
 } from "../../sessions/public/inFlight";
 import { consumeOperatorCommand } from "../../sessions/public/operatorCommand";
-import { queuedRowWaitsForTurn, sameQueuedModelTarget } from "../../sessions/public/messageQueue";
-import { requestSessionContext, type SessionContextRequest } from "../model/contextPreview";
 import {
+  queuedRowWaitsForTurn,
+  rowsBesideReports,
+  sameQueuedModelTarget,
+} from "../../sessions/public/messageQueue";
+import { createBranchAttempt } from "../model/branchRequest";
+import { requestSessionContext, type SessionContextRequest } from "../model/contextPreview";
+import { sendSubagentMessage } from "../model/subagentMessage";
+import type { SubagentMessageRequest } from "../../sessions/public/subagentRelay";
+import { useSideQuestions } from "./useSideQuestions";
+import { SIDE_THREADS_CAPABILITY } from "../../../shared/model/host-contracts/side-threads";
+import { openWorkBoardAt } from "../../tasks/public/workBoard";
+import {
+  cardsCanQueue,
   cardsWaitForTurn,
+  contextCapability,
   hasMessageCards,
   hostTakesCards,
   messageCardBlock,
@@ -283,12 +295,13 @@ import {
   type RemoteProject,
 } from "../model/remoteProjects";
 import { carryModelSettings, findRemoteModel, sameModelSettings } from "../model/remoteModels";
-import {
-  machineDraftConfiguration,
-  markRemoteDraftSeeded,
-  useMachineProviderDefaults,
-} from "../model/machineDraftDefaults";
-import { loadLastModelChoice } from "../../sessions/public/models";
+import { configurationAccountId } from "../model/configurationAccount";
+import { draftCreateRequestKey, draftCreationKey } from "../model/draftCreation";
+import { draftTarget } from "../model/draftTarget";
+import { checkFirstSend, type FirstSendCheck } from "../model/firstSend";
+import { useDraftTarget } from "../hooks/useDraftTarget";
+import { usePreparingSend, useSendInProgress } from "../hooks/useSendInProgress";
+import { saveRecentModelChoice } from "../../sessions/public/models";
 import {
   isRemoteProvider,
   REMOTE_PROVIDERS,
@@ -314,6 +327,7 @@ export type RemoteSessionOverrides = Partial<SessionPaneProps> & {
     plan: boolean;
     draft: boolean;
     steer?: boolean;
+    agentText?: boolean;
   };
   remoteSessionLoading: boolean;
   remoteSessionStarted: boolean;
@@ -735,7 +749,7 @@ function ConnectedRemoteSession({
   // This identity survives preparation failures/reloads, before a create receipt
   // exists. Hosts advertising managedCreation validate it before binding ownership. The project
   // is part of the key: switching the draft's project after a failed send starts a new identity.
-  const creationIdentityKey = `bycoda.managedCreate:${machine.environmentId}:${shell.id}:${shell.cwd}`;
+  const creationIdentityKey = draftCreationKey(machine.environmentId, shell);
   const managedCreateId = () => {
     if (owner) return owner.sessionId;
     const existing = localStorage.getItem(creationIdentityKey);
@@ -746,7 +760,7 @@ function ConnectedRemoteSession({
   };
   // A create the Host refused keeps its session and workspace but takes a new request id: a
   // settled id is never sent again, not even after a restart.
-  const createRequestKey = `${creationIdentityKey}:request`;
+  const createRequestKey = draftCreateRequestKey(creationIdentityKey);
   const createRequestId = (reservedSessionId: string) =>
     localStorage.getItem(createRequestKey) ?? reservedSessionId;
   // The repositories and slug frozen for this creation identity's first prepare, so a retry after
@@ -788,7 +802,11 @@ function ConnectedRemoteSession({
   const sendingRef = useRef(false);
   const sendingOwner = useRef<symbol | undefined>(undefined);
   const rewindOwner = useRef<symbol | undefined>(undefined);
-  const preparingRef = useRef(false);
+  // Shared with the rest of the app: a chat that is taking a message must not move.
+  const preparingRef = usePreparingSend(shell.id);
+  const sendActive = useSendInProgress(shell.id);
+  // The submission whose create has its final target; the account can no longer change for it.
+  const creating = useRef<number | undefined>(undefined);
   const [followUpPreparing, setFollowUpPreparing] = useState(false);
   const submissionGeneration = useRef(0);
   const preparingTurn = useRef<OptimisticTurn | undefined>(undefined);
@@ -803,6 +821,7 @@ function ConnectedRemoteSession({
       | "draftBlockId"
       | "noteCard"
       | "handoffCard"
+      | "secondOpinion"
       | "ciContext"
       | "agentText"
       | "authorityGeneration"
@@ -836,20 +855,6 @@ function ConnectedRemoteSession({
       }
     | undefined
   >(undefined);
-  const [draft, setDraft] = useState<Configuration>(() => ({
-    harness: isRemoteProvider(shell.harness) ? shell.harness : "codex",
-    model: shell.model,
-    settings: shell.modelSettings ?? {},
-    mode: shell.runtimeMode,
-    ...(owner && supportsProviderAccounts(shell.harness)
-      ? {
-          providerAccountId:
-            sessionProviderAccountId(shell.harness, shell) === DEFAULT_PROVIDER_ACCOUNT_ID
-              ? null
-              : sessionProviderAccountId(shell.harness, shell),
-        }
-      : {}),
-  }));
   // Changes to a started session, applied when it is idle.
   const [changes, setChanges] = useState<Configuration>();
   const failedAccountConfiguration = useRef<Configuration | undefined>(undefined);
@@ -1010,9 +1015,13 @@ function ConnectedRemoteSession({
   )
     setUnseenSend(undefined);
 
+  // Reads the app asked this tab for: its machine lists a different state. They belong to one
+  // session and outlive a restart of the effect below; only an accepted read answers them.
+  const statusReads = useRef({ key: "", requested: 0, answered: 0 });
+
   useEffect(() => {
     let disposed = false;
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     let contentRetryTimer: ReturnType<typeof setTimeout> | undefined;
     let unsubscribeChannel: (() => void) | undefined;
     const bindingKey = remoteBindingKey;
@@ -1020,8 +1029,10 @@ function ConnectedRemoteSession({
     let controlChannelFailed = false;
     let failed = 0;
     let polling = false;
-    // The app asked this hidden tab to read once: its machine lists a different state.
-    let statusReadRequested = false;
+    if (statusReads.current.key !== bindingKey)
+      statusReads.current = { key: bindingKey, requested: 0, answered: 0 };
+    const asked = statusReads.current;
+    const statusReadNeeded = () => asked.requested > asked.answered;
     let ownerReadPending = false;
     let ownerResetGeneration = 0;
     const historyGeneration = createRemoteHistoryGeneration();
@@ -1032,6 +1043,26 @@ function ConnectedRemoteSession({
     // may have been replaced.
     let described = false;
     const verifiedProjects = new Set([project.projectId]);
+    // The only place that schedules the next read after one ended, also when it ended early.
+    const scheduleRead = (active: boolean) => {
+      clearTimeout(timer);
+      // A content retry is already waiting, with the same back-off.
+      if (stale() || deletedOnHost || contentRetryTimer) return;
+      const hidden = !visibleRef.current || document.hidden;
+      const capabilities = cachedDescriptors.get(machine.id)?.capabilities;
+      // The machine channel says when there is something to read.
+      if (
+        !statusReadNeeded() &&
+        (unsubscribeChannel || (capabilities?.includes("machine.changes") && hidden))
+      )
+        return;
+      timer = setTimeout(
+        () => void poll(),
+        active && !hidden && failed === 0 && capabilities?.includes("sessions.longPoll")
+          ? 100
+          : remoteSessionPollDelay(active, visibleRef.current, document.hidden, failed),
+      );
+    };
     const poll = async (application?: { isCurrent(): boolean }) => {
       if (disposed || bindingGen.isDeleted(bindingKey) || application?.isCurrent() === false)
         return;
@@ -1041,14 +1072,12 @@ function ConnectedRemoteSession({
         ownerReadPending = true;
         return;
       }
-      if (contentRetryTimer) {
-        clearTimeout(contentRetryTimer);
-        contentRetryTimer = undefined;
-      }
+      // This read replaces the ones that were waiting.
+      clearTimeout(timer);
+      clearTimeout(contentRetryTimer);
+      contentRetryTimer = undefined;
       polling = true;
       let active = false;
-      // This pass answers a requested status read; a failed read asks again.
-      let answersStatusRead = false;
       let readGeneration = ownerResetGeneration;
       try {
         if (!described) {
@@ -1263,7 +1292,7 @@ function ConnectedRemoteSession({
           );
         }
         if (
-          !statusReadRequested &&
+          !statusReadNeeded() &&
           cachedDescriptors.get(machine.id)?.capabilities.includes("machine.changes") &&
           (!visibleRef.current || document.hidden)
         ) {
@@ -1273,8 +1302,8 @@ function ConnectedRemoteSession({
           reportRemoteMachineStatus(machine.id, true);
           return;
         }
-        answersStatusRead = statusReadRequested;
-        statusReadRequested = false;
+        // A request that arrives while this read runs needs a newer one.
+        const answers = asked.requested;
         const known = historyGeneration.known(
           snapshotRef.current !== diskPage.current &&
             !forceTailRead.current &&
@@ -1396,6 +1425,7 @@ function ConnectedRemoteSession({
           historyPageRequest.current = null;
           setRemoteHistoryLoading(false);
         }
+        asked.answered = answers;
         historyGeneration.loaded();
         setOnline(true);
         reportRemoteMachineStatus(machine.id, true);
@@ -1437,8 +1467,7 @@ function ConnectedRemoteSession({
         )
           return;
         failed++;
-        // The retry timer below runs while this flag is set, with the usual back-off.
-        if (answersStatusRead) statusReadRequested = true;
+
         // One timeout or busy reply proves nothing: the shared connection state ignores it,
         // so keep the last data and online status. Going offline on a blip would make the
         // next success announce a recovery that reloads every view of this machine.
@@ -1477,27 +1506,8 @@ function ConnectedRemoteSession({
                 ),
           );
         }
+        scheduleRead(active);
       }
-      if (
-        !disposed &&
-        !deletedOnHost &&
-        (statusReadRequested ||
-          (!unsubscribeChannel &&
-            !(
-              cachedDescriptors.get(machine.id)?.capabilities.includes("machine.changes") &&
-              (!visibleRef.current || document.hidden)
-            )))
-      )
-        timer = setTimeout(
-          () => void poll(),
-          active &&
-            visibleRef.current &&
-            !document.hidden &&
-            failed === 0 &&
-            cachedDescriptors.get(machine.id)?.capabilities.includes("sessions.longPoll")
-            ? 100
-            : remoteSessionPollDelay(active, visibleRef.current, document.hidden, failed),
-        );
     };
     const onVisibility = () => {
       if (bindingGen.isDeleted(bindingKey)) return;
@@ -1525,7 +1535,7 @@ function ConnectedRemoteSession({
     void poll();
     const unregisterStatusReader = registerRemoteStatusReader(shell.id, () => {
       if (bindingGen.isDeleted(bindingKey)) return;
-      statusReadRequested = true;
+      asked.requested += 1;
       void poll();
     });
     return () => {
@@ -1567,87 +1577,40 @@ function ConnectedRemoteSession({
     () => (descriptor?.providers ?? []).filter(isRemoteProvider),
     [descriptor],
   );
-  // A new draft first takes the machine's own provider defaults (its Host keeps them), as a
-  // conversation started on that machine would; a choice made in this draft is kept. Older Hosts
-  // without the defaults keep the tab's model.
-  const draftSeedKey = `bycoda.remoteDraftSeeded:${machine.environmentId}:${shell.id}:${project.cwd}`;
-  const draftSeeded = useRef<boolean | undefined>(undefined);
-  draftSeeded.current ??= !!sessionId || localStorage.getItem(draftSeedKey) === "1";
-  const markDraftSeeded = () => markRemoteDraftSeeded(draftSeeded, draftSeedKey);
-  const machineDefaults = useMachineProviderDefaults({
+  const shellAccount = supportsProviderAccounts(shell.harness)
+    ? sessionProviderAccountId(shell.harness, shell)
+    : undefined;
+  // A chosen target stays. An account nobody chose comes from this project on this machine.
+  const {
+    draft: resolvedDraft,
+    choose: chooseDraft,
+    gate: draftGate,
+  } = useDraftTarget({
+    chatId: shell.id,
+    initial: {
+      harness: isRemoteProvider(shell.harness) ? shell.harness : "codex",
+      model: shell.model,
+      settings: shell.modelSettings ?? {},
+      mode: shell.runtimeMode,
+    },
+    sessionId,
     machineId: machine.id,
     environmentId: machine.environmentId,
     capabilities: descriptor?.capabilities,
-    enabled: online && !sessionId && !draftSeeded.current,
-  });
-  // A new session starts with the machine's defaults (above), else the tab's model when the
-  // host offers it, and otherwise with the host's first model. Settings follow the host's
-  // entry: the same id can differ between machines, such as `claude:opus` offering a 1M
-  // context only on an account that has it.
-  useEffect(() => {
-    if (sessionId) {
-      // The conversation exists: its draft marker is no longer needed.
-      localStorage.removeItem(draftSeedKey);
-      return;
-    }
-    if (!online || !catalog || !providers.length) return;
-    if (!draftSeeded.current) {
-      if (machineDefaults === undefined) return;
-      markRemoteDraftSeeded(draftSeeded, draftSeedKey);
-      const seeded =
-        machineDefaults &&
-        machineDraftConfiguration({
-          document: machineDefaults,
-          hostPath: projectless ? undefined : project.cwd,
-          projectKey: projectless ? undefined : project.key,
-          providers,
-          models: (harness) => catalog.models[harness] ?? [],
-          accounts: catalog.accounts,
-          sticky: loadLastModelChoice(),
-        });
-      if (seeded) {
-        setDraft((current) => ({
-          ...current,
-          ...seeded,
-          providerAccountId: seeded.providerAccountId,
-        }));
-        return;
-      }
-    }
-    const harness = providers.includes(draft.harness) ? draft.harness : providers[0];
-    const models = catalog.models[harness] ?? [];
-    const model =
-      findRemoteModel(models, draft.model) ??
-      (harness === draft.harness ? undefined : models[0]) ??
-      models[0];
-    if (!model) return;
-    setDraft((current) => {
-      const settings = carryModelSettings(model.settings ?? [], current.settings);
-      return current.harness === harness &&
-        current.model === model.id &&
-        sameModelSettings(settings, current.settings)
-        ? current
-        : {
-            ...current,
-            harness,
-            model: model.id,
-            settings,
-            providerAccountId: current.harness === harness ? current.providerAccountId : undefined,
-          };
-    });
-  }, [
     online,
+    hostPath: projectless ? undefined : project.cwd,
+    projectKey: projectless ? undefined : project.key,
     catalog,
     providers,
-    sessionId,
-    draft.harness,
-    draft.model,
-    machineDefaults,
-    draftSeedKey,
-    projectless,
-    project.cwd,
-    project.key,
-  ]);
+    shellAccount:
+      owner && shellAccount
+        ? {
+            harness: shell.harness,
+            account: shellAccount === DEFAULT_PROVIDER_ACCOUNT_ID ? null : shellAccount,
+          }
+        : undefined,
+  });
+  const draft = resolvedDraft.configuration;
 
   const saved: Configuration | undefined = hostSession && {
     harness: hostSession.harness as RemoteProvider,
@@ -1698,22 +1661,26 @@ function ConnectedRemoteSession({
     draftWorktreeBaseRemote,
     selectedCwd,
   ]);
-  const updateConfiguration = (update: (current: Configuration) => Configuration) => {
+  const updateConfiguration = (
+    update: (current: Configuration) => Configuration,
+    accountChosen = false,
+  ) => {
     failedAccountConfiguration.current = undefined;
     if (saved)
       setChanges({
         ...update(changes ?? saved),
         authorityGeneration: remoteIntentAuthority(snapshot).authorityGeneration,
       });
-    else {
-      // The owner chose for this draft: the machine's defaults no longer replace it.
-      markDraftSeeded();
-      setDraft(update);
-    }
+    else chooseDraft(update, accountChosen);
   };
 
   const accountAvailable = (provider: "codex" | "claude" | "grok", accountId: string): boolean => {
-    if (!canSelectProviderAccount || preparingRef.current) return false;
+    // A send that still waits for its account takes the one the owner picks.
+    if (
+      !canSelectProviderAccount ||
+      (preparingRef.current && (sessionId || creating.current !== undefined))
+    )
+      return false;
     const accounts = catalog?.accounts?.[provider];
     if (accounts && !accounts.some((account) => account.id === accountId)) {
       setError(t("This account is not available on the owning Host."));
@@ -1730,37 +1697,24 @@ function ConnectedRemoteSession({
   };
   const selectAccount = (provider: "codex" | "claude" | "grok", accountId: string): boolean => {
     if (provider !== configuration.harness || !accountAvailable(provider, accountId)) return false;
-    updateConfiguration((current) => ({
-      ...current,
-      providerAccountId: accountId === DEFAULT_PROVIDER_ACCOUNT_ID ? null : accountId,
-      settings: withAdvisorOnAccount(
-        current.harness,
-        current.settings,
-        configurationAccountId(current),
-        accountId,
-      ),
-    }));
+    updateConfiguration(
+      (current) => ({
+        ...current,
+        providerAccountId: accountId === DEFAULT_PROVIDER_ACCOUNT_ID ? null : accountId,
+      }),
+      true,
+    );
     return true;
   };
-  /** The account a configuration's advisor settings belong to; an unset draft id means the provider's default account. */
-  const configurationAccountId = (current: Configuration): string => {
-    if (current.providerAccountId === null) return DEFAULT_PROVIDER_ACCOUNT_ID;
-    if (current.providerAccountId) return current.providerAccountId;
-    if (current.harness === saved?.harness && saved.providerAccountId)
-      return saved.providerAccountId;
-    return (
-      catalog?.accounts?.[current.harness as "codex" | "claude" | "grok"]?.find(
-        (account) => account.isDefault,
-      )?.id ?? DEFAULT_PROVIDER_ACCOUNT_ID
-    );
-  };
 
-  const selectedTurnModel = (): NonNullable<Block["turnModel"]> => ({
-    harness: configuration.harness,
-    id: configuration.model,
+  const selectedTurnModel = (
+    target: Configuration = configuration,
+  ): NonNullable<Block["turnModel"]> => ({
+    harness: target.harness,
+    id: target.model,
     name:
-      findRemoteModel(catalog?.models[configuration.harness] ?? [], configuration.model)?.name ??
-      modelDisplayName(configuration.model, configuration.harness),
+      findRemoteModel(catalog?.models[target.harness] ?? [], target.model)?.name ??
+      modelDisplayName(target.model, target.harness),
   });
   const optimisticTurn = (
     text: string,
@@ -2022,6 +1976,9 @@ function ConnectedRemoteSession({
         }
       }
       if (!receipt) throw new Error(t("The host did not confirm the request."));
+      // The model that was sent. A queue row or a recovered request is not a new choice.
+      if (sentTurn && optimistic && !optimistic.queued)
+        saveRecentModelChoice(optimistic.turnModel.harness, optimistic.turnModel.id);
       if (contextReplay) {
         consumedContextReplay.current = contextReplay;
         setSessions((sessions) =>
@@ -2515,7 +2472,12 @@ function ConnectedRemoteSession({
     );
   };
 
-  const startSession = async (turn: OptimisticTurn, generation = submissionGeneration.current) => {
+  const startSession = async (
+    turn: OptimisticTurn,
+    generation: number,
+    /** Checked for this send; a later choice in the pane does not change it. */
+    target: Configuration,
+  ) => {
     const version = bindingGen.version;
     // The host lists the new session before the create receipt binds it to this
     // tab; the intent keeps the rail, openers and tab cleanup from claiming it.
@@ -2525,6 +2487,7 @@ function ConnectedRemoteSession({
       machine.environmentId,
       cachedRemoteSessionIds(project.key),
     );
+    creating.current = generation;
     try {
       const managedCreation = descriptor?.capabilities.includes("sessions.managedCreation.v1");
       if (!descriptor || (!managedCreation && draftWorkspaceMode === "worktree"))
@@ -2615,11 +2578,11 @@ function ConnectedRemoteSession({
             ? { workspaceMode: "current" as const }
             : {}),
           ...(!projectless && worktreeCwd !== project.cwd ? { worktreeCwd } : {}),
-          harness: draft.harness,
-          ...(draft.providerAccountId ? { providerAccountId: draft.providerAccountId } : {}),
-          model: draft.model,
-          modelSettings: draft.settings,
-          runtimeMode: draft.mode,
+          harness: target.harness,
+          ...(target.providerAccountId ? { providerAccountId: target.providerAccountId } : {}),
+          model: target.model,
+          modelSettings: target.settings,
+          runtimeMode: target.mode,
           ...(atomic
             ? { firstTurn: followup as Extract<HostCommand, { type: "send" | "draft" }> }
             : {}),
@@ -2648,12 +2611,15 @@ function ConnectedRemoteSession({
       // outbox entry (which keeps the tab pending) still saved.
       endRemoteCreate(shell.id, createIntent);
       ownership?.finishJob(`submit:${turn.commandId}`);
+      if (creating.current === generation) creating.current = undefined;
       if (generation === submissionGeneration.current) {
         preparingRef.current = false;
         preparingTurn.current = undefined;
       }
     }
   };
+  const startSessionRef = useRef(startSession);
+  startSessionRef.current = startSession;
 
   const message = (
     id: string,
@@ -2734,13 +2700,14 @@ function ConnectedRemoteSession({
   };
   const queueForLease = (turn: OptimisticTurn): boolean => {
     if (turn.queued) return true;
-    // A queued row cannot carry CI evidence or say that an AI wrote its text, so that message
-    // stays on screen with Try again.
+    // A queued row cannot carry CI evidence or a second opinion, or say that an AI wrote its
+    // text, so that message stays on screen with Try again.
     if (
       turn.draft ||
       turn.draftBlockId ||
       turn.planBlockId ||
       turn.ciContext ||
+      !cardsCanQueue(turn) ||
       turn.agentText ||
       !queue.loaded
     )
@@ -2765,12 +2732,126 @@ function ConnectedRemoteSession({
     );
   };
 
+  /** The chat as it would start with this configuration, which is what budgets match on. */
+  const draftSession = (target: Configuration): Session => ({
+    ...shell,
+    cwd: selectedCwd,
+    harness: target.harness,
+    model: target.model,
+    modelSettings: target.settings,
+    runtimeMode: target.mode,
+    providerAccountId: target.providerAccountId ?? undefined,
+  });
+  const budgetTarget = (): Session => hostSession ?? draftSession(draft);
+  const budgetTargetRef = useRef(budgetTarget);
+  budgetTargetRef.current = budgetTarget;
+  const draftSessionRef = useRef(draftSession);
+  draftSessionRef.current = draftSession;
+  /** Settles what a new chat starts with: its account, then the budgets for exactly that. */
+  const checkDraft = (budgets: boolean, isCurrent: () => boolean) =>
+    checkFirstSend({
+      draft: draftGate,
+      session: (target) => draftSessionRef.current(target),
+      budgets,
+      isCurrent,
+    });
+
+  const hasSideThreads = !!descriptor?.capabilities.includes(SIDE_THREADS_CAPABILITY);
+  const sideQuestions = useSideQuestions({
+    environmentId: machine.environmentId,
+    sessionId: hostSession?.id ?? "",
+    enabled: hasSideThreads && online && !pageCacheOnly,
+    request: ownerRequest,
+    budgetBlock: async () => {
+      const target = budgetTarget();
+      const matching = blockingUsageBudgets(target);
+      if (!matching.length) return undefined;
+      const verdict = await gateSendBudget({
+        target,
+        matching,
+        current: () => budgetTargetRef.current(),
+        isCurrent: () => true,
+      });
+      return verdict.kind === "blocked" ? verdict.reason : undefined;
+    },
+    notify: setRefusal,
+  });
+
+  /** Attaches the cards of a message that went back to the composer, so it can be sent again. */
+  const returnCards = (cards: MessageCards) => {
+    if (!hasMessageCards(cards)) return;
+    setSessions((sessions) =>
+      sessions.map((session) =>
+        session.id === shell.id ? withReturnedCards(session, cards) : session,
+      ),
+    );
+  };
+  /** A Stop, a newer send or a closed pane ended this send before anything went out. */
+  const keepStale = (turn: OptimisticTurn, onAcceptance?: (accepted: boolean) => void) => {
+    // A draft holds the text, files and cards, but nothing else a message can take along.
+    if (
+      !alive.current &&
+      !turn.queued &&
+      !turn.ciContext &&
+      !turn.agentText &&
+      !turn.secondOpinion &&
+      keepUnsentAsDraft(shell.id, turn)
+    )
+      returnCards(turn);
+    else notSent(turn, sessionId ?? shell.id, unsentReason(turn, true));
+    onAcceptance?.(false);
+  };
+  /** Nothing went out: the text goes back, or the message is kept with the reason. */
+  const rejectSend = (
+    turn: OptimisticTurn,
+    reason: string,
+    onAcceptance?: (accepted: boolean) => void,
+  ) => {
+    preparingRef.current = false;
+    preparingTurn.current = undefined;
+    onAcceptance?.(false);
+    setRefusal(reason);
+    if (turn.queued) queue.pause();
+    if (turn.onSendRejected?.())
+      setStarting((current) => (current?.commandId === turn.commandId ? undefined : current));
+    else notSent(turn, sessionId ?? shell.id, reason);
+  };
+  const startChecked = (
+    result: FirstSendCheck,
+    turn: OptimisticTurn,
+    generation: number,
+    /** Waits for the connection if it was lost during the check. */
+    reconnect: boolean,
+    onAcceptance?: (accepted: boolean) => void,
+  ) => {
+    if (result.kind === "stale") return keepStale(turn, onAcceptance);
+    if (result.kind === "refused") return rejectSend(turn, result.reason, onAcceptance);
+    if (result.warning) setRefusal(result.warning);
+    // After the wait, `launch` checks the target again.
+    if (reconnect && !onlineRef.current)
+      return void sendWhenConnected(turn, { onSendRejected: turn.onSendRejected }, generation);
+    const target = result.configuration;
+    turn.turnModel = selectedTurnModel(target);
+    // The owner's newer choice is the one that is asked. Nothing else may change the target.
+    if (turn.secondOpinion && draftTarget(shell.id)?.chosen === "owner")
+      turn.secondOpinion = { ...turn.secondOpinion, to: target.harness };
+    const { turnModel, secondOpinion } = turn;
+    setStarting((current) =>
+      current?.commandId === turn.commandId ? { ...current, turnModel, secondOpinion } : current,
+    );
+    void startSessionRef.current(turn, generation, target);
+  };
+  const startCheckedRef = useRef(startChecked);
+  startCheckedRef.current = startChecked;
+
   // Starts a turn whose optimistic bubble is already in `starting`. Gives up,
-  // clearing it, when the session cannot take a message now.
+  // clearing it, when the session cannot take a message now. A new chat first
+  // settles its account and budgets, at once when nothing has to be read.
   const launch = (
     turn: OptimisticTurn,
     generation = submissionGeneration.current,
     onAcceptance?: (accepted: boolean) => void,
+    reconnect = true,
   ): boolean => {
     if (generation !== submissionGeneration.current) return false;
     if (!hostSession) {
@@ -2779,7 +2860,23 @@ function ConnectedRemoteSession({
         setStarting(undefined);
         return false;
       }
-      void startSession(turn, generation);
+      const version = bindingGen.version;
+      const checked = checkDraft(
+        !turn.draft,
+        () =>
+          alive.current &&
+          version === bindingGen.version &&
+          generation === submissionGeneration.current,
+      );
+      if (checked instanceof Promise)
+        void checked
+          .then((result) =>
+            startCheckedRef.current(result, turn, generation, reconnect, onAcceptance),
+          )
+          .catch((reason: unknown) =>
+            rejectSend(turn, describeRemoteError(reason).message, onAcceptance),
+          );
+      else startChecked(checked, turn, generation, false, onAcceptance);
       return true;
     }
     if (changes || hostSession.busy || pending || sendingRef.current) {
@@ -2864,7 +2961,8 @@ function ConnectedRemoteSession({
         alive.current &&
         version === bindingGen.version &&
         generation === submissionGeneration.current &&
-        launchRef.current(turn, generation),
+        // Here a lost connection must not start another wait for it.
+        launchRef.current(turn, generation, undefined, false),
     });
     if (outcome.sent) return;
     const chat = sessionId ?? shell.id;
@@ -2961,7 +3059,25 @@ function ConnectedRemoteSession({
       return false;
     }
     preparingRef.current = true;
+    const generation = submissionGeneration.current;
     void (async () => {
+      const checked = await checkDraft(
+        false,
+        () =>
+          alive.current &&
+          version === bindingGen.version &&
+          generation === submissionGeneration.current,
+      );
+      if (checked.kind === "stale") {
+        keepStale(optimistic);
+        return undefined;
+      }
+      if (checked.kind === "refused") {
+        rejectSend(optimistic, checked.reason);
+        return undefined;
+      }
+      const target = checked.configuration;
+      creating.current = generation;
       const reservedSessionId = managedCreateId();
       const progressId = newCreationProgressId();
       setCreationProgressId(progressId);
@@ -2992,10 +3108,11 @@ function ConnectedRemoteSession({
         ...(workspace ? { workspaceId: workspace.id } : {}),
         ...(draftWorkspaceMode === "current" ? { workspaceMode: "current" as const } : {}),
         ...(cwd !== project.cwd ? { worktreeCwd: cwd } : {}),
-        harness: draft.harness,
-        model: draft.model,
-        modelSettings: draft.settings,
-        runtimeMode: draft.mode,
+        harness: target.harness,
+        ...(target.providerAccountId ? { providerAccountId: target.providerAccountId } : {}),
+        model: target.model,
+        modelSettings: target.settings,
+        runtimeMode: target.mode,
       });
     })()
       .then((receipt) =>
@@ -3005,25 +3122,31 @@ function ConnectedRemoteSession({
       )
       .catch(failed)
       .finally(() => {
-        preparingRef.current = false;
+        if (creating.current === generation) creating.current = undefined;
+        // After a Stop, a newer send may already be preparing.
+        if (generation === submissionGeneration.current) preparingRef.current = false;
       });
     return true;
   };
 
-  /** Attaches the cards of a message that went back to the composer, so it can be sent again. */
-  const returnCards = (cards: MessageCards) => {
-    if (!hasMessageCards(cards)) return;
-    setSessions((sessions) =>
-      sessions.map((session) =>
-        session.id === shell.id ? withReturnedCards(session, cards) : session,
-      ),
-    );
-  };
   const sessionContext = (request: SessionContextRequest) =>
     requestSessionContext(request, {
       descriptor,
       snapshot: pageCacheOnly ? undefined : snapshotRef.current,
-      capability: request.mode === "handoff" ? "sessions.handoffCard.v1" : "sessions.contextual",
+      capability: contextCapability(request.mode),
+      request: ownerRequest,
+    });
+  const branch = (turn: readonly Block[]) =>
+    createBranchAttempt(turn, {
+      descriptor,
+      snapshot: pageCacheOnly ? undefined : snapshotRef.current,
+      machine,
+      request: ownerRequest,
+    });
+  const subagentMessage = (message: SubagentMessageRequest) =>
+    sendSubagentMessage(message, {
+      descriptor,
+      snapshot: pageCacheOnly ? undefined : snapshotRef.current,
       request: ownerRequest,
     });
 
@@ -3082,8 +3205,18 @@ function ConnectedRemoteSession({
       : submittedCards(submitted, { asDraft, planBlockId });
     const hasCards = hasMessageCards(cards);
     const options: AgentTextOptions | undefined = agentText
-      ? // A composer would make the text the owner's, so it stays on screen with Try again.
-        { ...submitted, onSendRejected: undefined }
+      ? {
+          ...submitted,
+          // A composer would make the text the owner's, so it stays on screen with Try again.
+          // Only a sender that set the mark itself hears of it (Retry frees its button).
+          onSendRejected:
+            submitted?.agentText && submitted.onSendRejected
+              ? () => {
+                  submitted.onSendRejected?.();
+                  return false;
+                }
+              : undefined,
+        }
       : hasCards && !queuedId && submitted?.onSendRejected
         ? {
             ...submitted,
@@ -3132,8 +3265,12 @@ function ConnectedRemoteSession({
       options?.followUpBehavior !== "queue"
     )
       return refuse(t("The previous message is still being sent. Your message is kept."));
-    // CI evidence starts its own turn: it never joins a running one or waits in the queue.
-    if (options?.ciContext && (busy || sending || preparingRef.current || pending))
+    // CI evidence and a second opinion start their own turn: they never join a running one or
+    // wait in the queue.
+    if (
+      (options?.ciContext || !cardsCanQueue(cards)) &&
+      (busy || sending || preparingRef.current || pending)
+    )
       return refuse(t("This conversation is busy. Your message is kept."));
     if (remoteDeleted)
       return refuse(t("This conversation was deleted on the machine. Your message is kept."));
@@ -3336,10 +3473,14 @@ function ConnectedRemoteSession({
     if (!text.trim() && !attachments.length && !hasCards) return false;
     if (sending || preparingRef.current || pending || busy)
       return refuse(t("This conversation is busy. Your message is kept."));
+    // A new chat's account may still be unknown, so `launch` settles that and checks its budgets.
+    const unsentDraft = hostSession || sessionId ? undefined : draftGate.read();
+    if (unsentDraft?.kind === "refused") return refuse(unsentDraft.reason);
     // Budgets set to block stop a new turn (not a saved draft). A send with no matching rule
-    // stays synchronous; one with a rule waits for the reading below.
+    // stays synchronous; one with a rule waits for the reading. A rule that cannot be read
+    // refuses before anything starts.
     let blockingBudgets: ReturnType<typeof blockingUsageBudgets> = [];
-    if (!asDraft) {
+    if (!asDraft && (!unsentDraft || unsentDraft.kind === "ready")) {
       try {
         blockingBudgets = blockingUsageBudgets(budgetTarget());
       } catch (reason) {
@@ -3367,8 +3508,8 @@ function ConnectedRemoteSession({
     preparingRef.current = true;
     preparingTurn.current = turn;
     setStarting(turn);
-    if (blockingBudgets.length) {
-      void sendAfterBudgetCheck(turn, options, generation, blockingBudgets, queuedId, onAcceptance);
+    if (!unsentDraft && blockingBudgets.length) {
+      void sendAfterBudgetCheck(turn, options, generation, blockingBudgets, onAcceptance);
       return true;
     }
     if (!online) {
@@ -3378,23 +3519,6 @@ function ConnectedRemoteSession({
     return launch(turn, generation, onAcceptance);
   };
 
-  /** The session and target a new turn would start with, which is what budgets match on. */
-  const budgetTarget = (): Session =>
-    hostSession
-      ? hostSession
-      : {
-          ...shell,
-          cwd: selectedCwd,
-          harness: draft.harness,
-          model: draft.model,
-          modelSettings: draft.settings,
-          runtimeMode: draft.mode,
-          providerAccountId: draft.providerAccountId ?? undefined,
-        };
-  const budgetTargetRef = useRef(budgetTarget);
-  budgetTargetRef.current = budgetTarget;
-  const startSessionRef = useRef(startSession);
-  startSessionRef.current = startSession;
   // Skips `submit` and `launch`: a request never runs a command, steers or waits in the queue.
   const submitRequest: SubmitFirstRequest = (request) => {
     if (
@@ -3427,13 +3551,17 @@ function ConnectedRemoteSession({
     preparingRef.current = true;
     preparingTurn.current = turn;
     setStarting(turn);
+    const isCurrent = () =>
+      alive.current &&
+      version === bindingGen.version &&
+      generation === submissionGeneration.current;
     return startFirstRequest(request, {
-      target: () => budgetTargetRef.current(),
-      isCurrent: () =>
-        alive.current &&
-        version === bindingGen.version &&
-        generation === submissionGeneration.current,
-      start: () => startSessionRef.current(turn, generation),
+      check: () => checkDraft(!request.draft, isCurrent),
+      isCurrent,
+      start: (target) => {
+        turn.turnModel = selectedTurnModel(target);
+        return startSessionRef.current(turn, generation, target);
+      },
       release: () => {
         preparingRef.current = false;
         preparingTurn.current = undefined;
@@ -3442,8 +3570,8 @@ function ConnectedRemoteSession({
     });
   };
   /**
-   * Holds a send until its blocking usage budgets are read (at most a few seconds), then sends it
-   * like any other. The pane stays "preparing", so a second Send is refused instead of sent twice.
+   * Holds a send to a chat the Host has until its blocking usage budgets are read (at most a few
+   * seconds), then sends it like any other. The pane stays "preparing", so a second Send is refused instead of sent twice.
    * A blocked send hands its text back to the composer, or marks the message failed, and a queued
    * message pauses the queue instead of being tried again in a loop.
    */
@@ -3452,7 +3580,6 @@ function ConnectedRemoteSession({
     options: ComposerTurnOptions | undefined,
     generation: number,
     matching: ReturnType<typeof blockingUsageBudgets>,
-    queuedId: string | undefined,
     onAcceptance?: (accepted: boolean) => void,
   ) => {
     const version = bindingGen.version;
@@ -3469,32 +3596,8 @@ function ConnectedRemoteSession({
       kind: "blocked",
       reason: t("Session changed while checking its usage budget. Try again."),
     }));
-    if (verdict.kind === "stale") {
-      // A draft holds the text, files and cards, but nothing else a message can take along.
-      if (
-        !alive.current &&
-        !queuedId &&
-        !turn.ciContext &&
-        !turn.agentText &&
-        !turn.secondOpinion &&
-        keepUnsentAsDraft(shell.id, turn)
-      )
-        returnCards(turn);
-      else notSent(turn, sessionId ?? shell.id, unsentReason(turn, true));
-      onAcceptance?.(false);
-      return;
-    }
-    const rejected = (reason: string) => {
-      preparingRef.current = false;
-      preparingTurn.current = undefined;
-      onAcceptance?.(false);
-      setRefusal(reason);
-      if (queuedId) queue.pause();
-      if (options?.onSendRejected?.())
-        setStarting((current) => (current?.commandId === turn.commandId ? undefined : current));
-      else notSent(turn, sessionId ?? shell.id, reason);
-    };
-    if (verdict.kind === "blocked") return rejected(verdict.reason);
+    if (verdict.kind === "stale") return keepStale(turn, onAcceptance);
+    if (verdict.kind === "blocked") return rejectSend(turn, verdict.reason, onAcceptance);
     if (verdict.warning) setRefusal(verdict.warning);
     if (!onlineRef.current) return void sendWhenConnected(turn, options, generation);
     // `launch` clears its own preparing state when it cannot start; the text goes back too.
@@ -3715,6 +3818,7 @@ function ConnectedRemoteSession({
     remoteExecutionEnvironmentId: shell.remoteExecutionEnvironmentId,
     worktreeCwd:
       projectless || executionCwd === project.cwd ? undefined : displayPath(executionCwd),
+    scratchCwd: projectless ? hostSession?.cwd : undefined,
     workspaceMode: hostSession ? undefined : draftWorkspaceMode,
     worktreeBase: hostSession ? undefined : draftWorktreeBase,
     worktreeBaseRemote: hostSession ? undefined : draftWorktreeBaseRemote,
@@ -3998,6 +4102,9 @@ function ConnectedRemoteSession({
     ...(queueRecordPending ? { graceMs: REMOTE_QUEUE_READ_GRACE_MS } : {}),
     scope: questionDraftScope,
   });
+  // Every other task notice has a detail, a retry or a question for the owner.
+  const taskCreated =
+    !!taskNotice && !taskNotice.detail && !taskNotice.retry && !taskNotice.createNew;
   const notice =
     queueProblem && !pendingNeedsConfirmation
       ? remoteQueueReadNotice(queueProblem, queue.retry, queue.failure, machine.name)
@@ -4025,6 +4132,8 @@ function ConnectedRemoteSession({
             ? {
                 text: taskNotice.text,
                 detail: taskNotice.detail,
+                id: taskNotice.id,
+                tone: taskCreated ? ("success" as const) : undefined,
                 action: taskNotice.retry
                   ? {
                       kind: "retry",
@@ -4033,13 +4142,21 @@ function ConnectedRemoteSession({
                       },
                       run: taskNotice.retry,
                     }
-                  : {
-                      kind: "dismiss",
-                      get label() {
-                        return t("Dismiss");
+                  : taskCreated
+                    ? {
+                        kind: "open",
+                        get label() {
+                          return t("Open");
+                        },
+                        run: () => openWorkBoardAt({}),
+                      }
+                    : {
+                        kind: "dismiss",
+                        get label() {
+                          return t("Dismiss");
+                        },
+                        run: dismissTaskNotice,
                       },
-                      run: dismissTaskNotice,
-                    },
               }
             : error && !unsent.list.some(({ reason }) => reason === error)
               ? {
@@ -4066,9 +4183,11 @@ function ConnectedRemoteSession({
                   }
                 : undefined;
 
-  // The notice the owner closed; different text or detail shows again.
+  // The notice the owner closed; different text or detail, or another task, shows again.
   const [closedNotice, setClosedNotice] = useState("");
-  const noticeKey = notice ? JSON.stringify([notice.text, notice.detail ?? ""]) : "";
+  const noticeKey = notice
+    ? JSON.stringify([notice.text, notice.detail ?? "", "id" in notice ? notice.id : ""])
+    : "";
   const deletedNotice = remoteDeleted ? t("This conversation was deleted on the host.") : "";
 
   // A transport failure has one recovery owner above the conversation. Keep
@@ -4452,7 +4571,8 @@ function ConnectedRemoteSession({
       preparingRef.current ||
       snapshot.history?.before !== undefined ||
       !descriptor?.capabilities.includes(SESSION_REWIND) ||
-      (sharedQueueEnabled && (!queue.loaded || queue.queue.messages.length > 0)) ||
+      (sharedQueueEnabled &&
+        (!queue.loaded || rowsBesideReports(queue.queue.messages).length > 0)) ||
       !canRewindConversation(hostSession, blockId)
     )
       return false;
@@ -4607,6 +4727,8 @@ function ConnectedRemoteSession({
         rewind,
         compact,
         sessionContext,
+        branch,
+        subagentMessage,
         approve,
         sessionApprovalGrantsSupported,
         approvalOccurrenceSupported:
@@ -4650,6 +4772,17 @@ function ConnectedRemoteSession({
       sessionContext: (request: SessionContextRequest) =>
         current()?.actions.sessionContext?.(request) ??
         Promise.reject(new Error(t("Wait for this conversation to load, then try again."))),
+      branch: (turn: readonly Block[]) => {
+        const attempt = current()?.actions.branch?.(turn);
+        if (!attempt) throw new Error(t("Wait for this conversation to load, then try again."));
+        return attempt;
+      },
+      subagentMessage: (message: SubagentMessageRequest) =>
+        current()?.actions.subagentMessage?.(message) ??
+        Promise.resolve({
+          state: "refused" as const,
+          reason: t("Wait for this conversation to load, then try again."),
+        }),
       get approvalOccurrenceSupported() {
         return current()?.actions.approvalOccurrenceSupported === true;
       },
@@ -4805,10 +4938,11 @@ function ConnectedRemoteSession({
       plan: !!descriptor?.capabilities.includes("sessions.plan"),
       draft: !!descriptor?.capabilities.includes("sessions.draft"),
       steer: remoteCanSteer,
+      agentText: descriptor && takesAgentText(descriptor.capabilities),
     },
     remoteSessionLoading: !!sessionId && !hostSession && !session.blocks.length,
     remoteSessionStarted: !!sessionId,
-    remoteSessionRetargetBlocked: !!pending || sending || startingActive,
+    remoteSessionRetargetBlocked: !!pending || sending || startingActive || sendActive,
     remoteLifecycleTarget:
       hostSession && !remoteDeleted && !pageCacheOnly && !blocksSending(connection.status)
         ? {
@@ -4897,6 +5031,12 @@ function ConnectedRemoteSession({
         (!supportsProviderAccounts(harness) || !accountAvailable(harness, accountId))
       )
         return;
+      // The picker always names an account. On the same provider, the one already shown is no choice.
+      const accountChosen =
+        canSelectProviderAccount &&
+        !!accountId &&
+        (harness !== configuration.harness ||
+          accountId !== (selectedProviderAccountId ?? DEFAULT_PROVIDER_ACCOUNT_ID));
       updateConfiguration((current) => {
         const providerAccountId =
           canSelectProviderAccount && accountId
@@ -4915,20 +5055,16 @@ function ConnectedRemoteSession({
           harness,
           model,
           providerAccountId,
-          // A built-in advisor follows a chat that stays on its provider but changes account.
-          settings:
-            current.harness === harness
-              ? withAdvisorOnAccount(
-                  harness,
-                  settings,
-                  configurationAccountId(current),
-                  providerAccountId === null
-                    ? DEFAULT_PROVIDER_ACCOUNT_ID
-                    : (providerAccountId ?? configurationAccountId(current)),
-                )
-              : settings,
+          settings: withAdvisorOnSwitch(
+            settings,
+            {
+              harness: current.harness,
+              providerAccountId: configurationAccountId(current, saved),
+            },
+            harness,
+          ),
         };
-      });
+      }, accountChosen);
     },
     onModelSettingsChange: (_, settings) =>
       updateConfiguration((current) => ({ ...current, settings })),
@@ -4962,10 +5098,18 @@ function ConnectedRemoteSession({
       saveProjectBaseRemote(shell.cwd, remote);
       setDraftWorktreeBaseRemote(remote);
     },
-    onManageWorktrees: undefined,
     onSaveDraft: (_, text, attachments) => saveDraft(text, attachments),
     onRemoveDraft: (_, draftBlockId) => removeDraft(draftBlockId),
-    onPlaceSessionInFolder: noop,
+    // These act on this computer's chats. A chat on another machine also gets a new id when it
+    // is first sent, so a folder placed before that would keep the old one.
+    ...(isLocalSyncMachine(machine)
+      ? {}
+      : {
+          onManageWorktrees: undefined,
+          onPlaceSessionInFolder: noop,
+          onArchiveSession: undefined,
+          onDeleteSession: undefined,
+        }),
     onDeleteQueuedMessage: (_, id) => queue.removeUndoable(id),
     onEditQueuedMessage: (_, id, text, attachments) => queue.edit(id, text, attachments),
     onQueuedMessageEditingChange: (_, id) => queue.setEditing(id),
@@ -5080,16 +5224,12 @@ function ConnectedRemoteSession({
     onUsageLimitDismiss: () => usageLimit("dismiss"),
     onOpenPlan: (_, blockId) => onOpenPlan(shell.id, blockId),
     onBuildPlan: (_, blockId, target) => buildPlan(blockId, target),
-    onSecondOpinion: undefined,
-
     onBtwSubmit: undefined,
     onBtwRetry: undefined,
+    onBtwStop: undefined,
     onBtwDelete: undefined,
     onBtwModelChange: undefined,
-    onNewTerminal: noop,
-    onArchiveSession: undefined,
-    onDeleteSession: undefined,
-    reviewUndoLocked: true,
+    ...(hasSideThreads ? sideQuestions : {}),
   };
 
   return (
@@ -5154,7 +5294,7 @@ function ConnectedRemoteSession({
           // The shared alert stack (top center for warnings and errors). Closing it only hides
           // it: sending stays held, and the same problem shows again once it changes.
           <Toast
-            tone={error ? "danger" : "warning"}
+            tone={"tone" in notice && notice.tone ? notice.tone : error ? "danger" : "warning"}
             durationMs={null}
             message={
               <span className="min-w-0 break-words">
@@ -5173,7 +5313,8 @@ function ConnectedRemoteSession({
               notice.action && notice.action.kind !== "dismiss"
                 ? {
                     label: notice.action.label,
-                    disabled: !online && !queue.error,
+                    // Opening the board needs no connection to this chat's machine.
+                    disabled: notice.action.kind !== "open" && !online && !queue.error,
                     onClick: notice.action.run,
                   }
                 : undefined

@@ -1,7 +1,5 @@
-import { useEffect, useState } from "react";
 import { carryCrossDelegation } from "../../../shared/model/host-contracts/delegation";
 import {
-  HOST_PROVIDER_DEFAULTS,
   MachineProviderDefaultsSchema,
   ProjectProviderSettingsSchema,
   ProviderDefaultsGetResultSchema,
@@ -26,7 +24,8 @@ import { carryModelSettings, findRemoteModel } from "./remoteModels";
 /**
  * The provider defaults a new conversation on another machine starts with come from that
  * machine's Host (`providerDefaults.get`), so a draft aimed at the Mac picks what the Mac would,
- * not this desktop's settings. Hosts without the capability keep the earlier behavior.
+ * not this desktop's settings. Without the capability, the chat keeps its tab's model. A read
+ * that fails sends nothing.
  */
 
 // A few drafts in a row share one read; a change on the machine shows within this window.
@@ -57,58 +56,9 @@ export function readMachineProviderDefaults(
   return read;
 }
 
-// shortcut: kept only for RemoteSession's use below, delete it together with that.
-function loadMachineProviderDefaults(
-  machineId: string,
-  environmentId: string,
-  capabilities: readonly string[] | undefined,
-): Promise<MachineProviderDefaults | null> {
-  if (!capabilities?.includes(HOST_PROVIDER_DEFAULTS)) return Promise.resolve(null);
-  return readMachineProviderDefaults(machineId, environmentId).catch(() => null);
-}
-
 /** Drops a machine's cached defaults after this device changed them. */
 export function forgetMachineProviderDefaults(environmentId: string): void {
   cache.delete(environmentId);
-}
-
-/** `undefined` while reading; `null` when the machine has no defaults to offer. */
-export function useMachineProviderDefaults(input: {
-  machineId: string;
-  environmentId: string;
-  capabilities: readonly string[] | undefined;
-  enabled: boolean;
-}): MachineProviderDefaults | null | undefined {
-  const { machineId, environmentId, capabilities, enabled } = input;
-  const supported = !!capabilities?.includes(HOST_PROVIDER_DEFAULTS);
-  const [state, setState] = useState<{ key: string; document: MachineProviderDefaults | null }>();
-  const key = `${machineId}:${environmentId}:${supported}`;
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- reads the target machine's defaults for a draft; a newer target drops an older answer
-  useEffect(() => {
-    if (!enabled) return;
-    let active = true;
-    const advertised = supported ? [HOST_PROVIDER_DEFAULTS] : [];
-    void loadMachineProviderDefaults(machineId, environmentId, advertised).then((document) => {
-      if (active) setState({ key, document });
-    });
-    return () => {
-      active = false;
-    };
-  }, [enabled, key, machineId, environmentId, supported]);
-  if (!enabled) return undefined;
-  if (capabilities && !supported) return null;
-  return state?.key === key ? state.document : undefined;
-}
-
-/** A draft took the machine's defaults or the owner chose: later answers leave it alone. */
-export function markRemoteDraftSeeded(seeded: { current: boolean | undefined }, key: string) {
-  if (seeded.current) return;
-  seeded.current = true;
-  try {
-    localStorage.setItem(key, "1");
-  } catch {
-    // Quota: the draft may take the machine's defaults again after a reload.
-  }
 }
 
 export type MachineDraftConfiguration = {

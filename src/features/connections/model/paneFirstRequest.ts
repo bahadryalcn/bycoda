@@ -1,9 +1,7 @@
-import { errorText } from "../../../shared/lib/errors";
-import type { Session } from "../../sessions/public/session";
-import { blockingUsageBudgets } from "../../usage/public/sendBudgetGate";
 import { takesAgentText } from "./agentText";
 import { refuseFirstRequest, type FirstRequest } from "./firstRequest";
-import { gateSendBudget } from "./sendBudgetGate";
+import type { FirstSendCheck } from "./firstSend";
+import type { Configuration } from "./remoteSessionTypes";
 
 /** Whether the Host can start a chat with this request in one step. */
 export function hostTakesFirstRequest(
@@ -17,34 +15,23 @@ export function hostTakesFirstRequest(
   );
 }
 
-/** Checks the budgets of a request like those of any new turn, then starts its chat. */
+/** Settles the account and the budgets like any first send, then starts the request's chat. */
 export async function startFirstRequest(
   request: FirstRequest,
   pane: {
-    /** The chat and model that the turn would start with now. */
-    target: () => Session;
+    check: () => FirstSendCheck | Promise<FirstSendCheck>;
     isCurrent: () => boolean;
-    start: () => Promise<void>;
+    start: (target: Configuration) => Promise<void>;
     /** Ends the pane's preparing state. */
     release: () => void;
   },
 ): Promise<void> {
-  try {
-    const target = pane.target();
-    const matching = request.draft ? [] : blockingUsageBudgets(target);
-    if (matching.length) {
-      const verdict = await gateSendBudget({
-        target,
-        matching,
-        current: pane.target,
-        isCurrent: pane.isCurrent,
-      });
-      if (verdict.kind === "blocked") throw new Error(verdict.reason);
-    }
-  } catch (reason) {
-    refuseFirstRequest(request.commandId, errorText(reason));
+  const checked = await pane.check();
+  if (checked.kind === "refused") {
+    refuseFirstRequest(request.commandId, checked.reason);
     if (pane.isCurrent()) pane.release();
     return;
   }
-  if (pane.isCurrent()) await pane.start();
+  // A request that ends before it was offered is refused by its handover.
+  if (checked.kind === "send" && pane.isCurrent()) await pane.start(checked.configuration);
 }
