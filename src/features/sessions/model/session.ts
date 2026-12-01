@@ -125,6 +125,11 @@ export type HandoffMeta = {
   status: HandoffStatus;
   /** Inject this brief into prompts to `to` until that harness accepts a turn. */
   pending?: boolean;
+  /**
+   * The run that took this brief, until it is clear whether the provider got it. `held`: nothing
+   * was sent. `sending`: it may have been sent, so it must never be sent again.
+   */
+  delivery?: { runId: string; state: "held" | "sending" };
   /** Original context while outgoing cleanup is unresolved; never execution authority. */
   source?: PendingHarnessSwitch;
   /** Failure detail for an interrupted preparation, without claiming a successful switch. */

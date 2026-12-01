@@ -82,9 +82,10 @@ export function createConversationRuntime(
       files: indexHostFiles,
       // The saved servers live with the desktop app of this Host's computer. Only whether the
       // id exists is kept; the record itself never reaches the message.
-      checkServer: async (id, { id: sessionId, cwd }) => {
-        // A desktop that answers too late finds the request closed instead of running it.
-        let waiting = true;
+      checkServer: async (id, { id: sessionId, cwd }, stop?: AbortSignal) => {
+        // Leaves the relay at the time limit or on Stop, so a late desktop finds it closed.
+        const done = new AbortController();
+        const signal = stop ? AbortSignal.any([stop, done.signal]) : done.signal;
         try {
           const { session, projectId } = await dependencies.engine.store.session(sessionId);
           const server = (await withTimeout(
@@ -93,7 +94,9 @@ export function createConversationRuntime(
               { id },
               cwd,
               { kind: "session", sessionId, projectId, provider: session.harness },
-              () => waiting,
+              undefined,
+              undefined,
+              signal,
             ),
             REFERENCE_LIMITS.serverCheckMs,
             "Saved servers",
@@ -102,7 +105,7 @@ export function createConversationRuntime(
         } catch (error) {
           return errorText(error).includes("Server no longer exists") ? "missing" : "unknown";
         } finally {
-          waiting = false;
+          done.abort();
         }
       },
       // The Host reads GitHub itself. The app reads the rest with its own sign-ins, which never
@@ -122,13 +125,15 @@ export function createConversationRuntime(
                 { projectId: id, number },
                 signal,
               ),
-            desktop: async (input, waiting) =>
+            desktop: async (input, signal) =>
               dependencies.conversationDesktop.call(
                 "workItems.read",
                 input,
                 cwd,
                 { kind: "session", sessionId, projectId, provider: harness },
-                waiting,
+                undefined,
+                undefined,
+                signal,
               ),
           },
           stop,

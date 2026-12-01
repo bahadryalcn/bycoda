@@ -718,3 +718,26 @@ it("gives a capture started from work detached from a finished voice call the no
     vi.useRealTimers();
   }
 });
+
+it("frees the place of a session read as soon as its caller gives up", async () => {
+  const relay = new ConversationDesktopRelay("host");
+  await relay.take(device);
+  const read = (signal: AbortSignal) =>
+    relay.call("workItems.read", {}, "/shop", principal, undefined, undefined, signal);
+  // More than the relay can hold, so one request that stays would make the last ones fail.
+  for (let count = 0; count < 70; count += 1) {
+    const stop = new AbortController();
+    const pending = read(stop.signal).catch((error: Error) => error.message);
+    stop.abort();
+    expect(await pending).toContain("cancelled");
+  }
+  expect(await relay.take(device)).toEqual([]);
+
+  const stop = new AbortController();
+  const claimed = read(stop.signal).catch((error: Error) => error.message);
+  const [request] = await relay.take(device);
+  stop.abort();
+  expect(await claimed).toContain("cancelled");
+  await expect(relay.finish(String(request.id), [], undefined, device)).rejects.toThrow("expired");
+  relay.close();
+});

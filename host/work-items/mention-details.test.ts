@@ -59,7 +59,7 @@ it("reads GitHub on the Host and asks the app for the rest, in order, without ex
         { provider: "gitlab", ref: "acme/shop!2" },
       ],
     },
-    expect.any(Function),
+    expect.any(AbortSignal),
   );
 });
 
@@ -75,7 +75,7 @@ it("reads no code host for a chat without a project", async () => {
   expect(ports.github).not.toHaveBeenCalled();
   expect(ports.desktop).toHaveBeenCalledExactlyOnceWith(
     { cwd: null, items: [{ provider: "linear", ref: "SHOP-4" }] },
-    expect.any(Function),
+    expect.any(AbortSignal),
   );
 });
 
@@ -142,8 +142,8 @@ it("keeps a known link, and only the link, of an item the app could not read", a
 function hanging() {
   const ports = sources();
   const state: { waiting: () => boolean; signal?: AbortSignal } = { waiting: () => true };
-  ports.desktop.mockImplementation((_input, waiting) => {
-    state.waiting = waiting;
+  ports.desktop.mockImplementation((_input, signal) => {
+    state.waiting = () => !signal.aborted;
     return new Promise(() => {});
   });
   ports.github.mockImplementation((_id, _number, signal) => {

@@ -346,6 +346,67 @@ export function consumeHandoff(session: Session): Session {
   return patchHandoff(session, last.id, { ...last.handoff, pending: false });
 }
 
+const runHandoff = (session: Session, runId: string | undefined) =>
+  runId === undefined
+    ? undefined
+    : session.blocks.find((block) => block.handoff?.delivery?.runId === runId);
+
+/** `runId` takes the waiting handoff. Save it together with the accepted message. */
+export function holdHandoff(session: Session, runId: string): Session {
+  const last = lastHandoffBlock(session.blocks);
+  if (!last?.handoff?.pending) return session;
+  return patchHandoff(session, last.id, {
+    ...last.handoff,
+    pending: false,
+    delivery: { runId, state: "held" },
+  });
+}
+
+/** Save this before the provider is called: after a crash, the handoff counts as maybe sent. */
+export function startHandoffDelivery(session: Session, runId: string): Session {
+  const block = runHandoff(session, runId);
+  if (block?.handoff?.delivery?.state !== "held") return session;
+  return patchHandoff(session, block.id, {
+    ...block.handoff,
+    delivery: { runId, state: "sending" },
+  });
+}
+
+/** The provider accepted the message, so it has the handoff. */
+export function finishHandoffDelivery(session: Session, runId: string): Session {
+  const block = runHandoff(session, runId);
+  return block?.handoff
+    ? patchHandoff(session, block.id, { ...block.handoff, delivery: undefined })
+    : session;
+}
+
+/**
+ * Decides what happens to a handoff whose run ended before the provider accepted it. One that
+ * was certainly not sent waits again, if no newer handoff replaced it. Any other is not sent
+ * again, and `notice` tells the owner. `unsent`: the caller knows that nothing was sent.
+ */
+export function settleHandoffDelivery(
+  session: Session,
+  runId: string | undefined,
+  unsent = false,
+): { session: Session; notice?: string } {
+  const block = runHandoff(session, runId);
+  if (!block?.handoff?.delivery) return { session };
+  const { delivery, ...handoff } = block.handoff;
+  const notSent = unsent || delivery.state === "held";
+  const pending = notSent && lastHandoffBlock(session.blocks)?.id === block.id;
+  return {
+    session: patchHandoff(session, block.id, { ...handoff, pending }),
+    ...(pending
+      ? {}
+      : {
+          notice: notSent
+            ? "Earlier context was not sent, because a newer handoff replaced it. The newer one may not include all of it."
+            : "Earlier context may not have reached the agent. It is not sent again, so that the agent never gets it twice. Mention what it needs to know.",
+        }),
+  };
+}
+
 export function chooseHandoffBrief(agentText: string, session: Session, request?: string): string {
   const agent = stripGoalSections(agentText);
   const fallback = handoffParts(session, request, session.cwd);

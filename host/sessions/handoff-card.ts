@@ -35,6 +35,8 @@ export function withHandoffCard(
       "This conversation already received this handoff summary. Remove the card and send again.",
     );
   const waiting = pendingHandoff(session);
+  // Its message ended before the provider got it, so this summary already waits.
+  if (waiting?.text.startsWith(card.brief.trim())) return session;
   const linked = withOriginRow(session, card.source, "handoff", place);
   return appendReadyHandoff(
     waiting ? consumeHandoff(linked) : linked,

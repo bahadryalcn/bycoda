@@ -18,8 +18,8 @@ type DesktopRead = z.infer<typeof DesktopWorkItemReadSchema>;
 export type WorkItemSources = {
   /** Reads one item of the project's own GitHub repository. */
   github(projectId: string, number: number, signal: AbortSignal): Promise<WorkItemResult>;
-  /** Asks this computer's app. `waiting` turns false when nobody needs the answer any more. */
-  desktop(input: DesktopRead, waiting: () => boolean): Promise<unknown>;
+  /** Asks this computer's app. `signal` ends the request when nobody needs the answer. */
+  desktop(input: DesktopRead, signal: AbortSignal): Promise<unknown>;
 };
 
 async function readGithub(
@@ -73,7 +73,7 @@ export async function readMentionDetails(
     const input = { cwd: project?.cwd ?? null, items: asked.map(({ item }) => item) };
     const answer = await bounded(
       // `async` also turns an error thrown at once, such as an offline relay, into a rejection.
-      (async () => sources.desktop(input, () => !signal.aborted))(),
+      (async () => sources.desktop(input, signal))(),
     );
     const items = z.array(WorkItemReadSchema).safeParse(answer);
     // A list of another length cannot be matched to the mentions.

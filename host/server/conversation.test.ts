@@ -239,7 +239,9 @@ describe("saved servers in the owner's message", () => {
         projectId: context.project.id,
         provider: "claude",
       },
-      expect.any(Function),
+      undefined,
+      undefined,
+      expect.any(AbortSignal),
     );
   });
 });
@@ -285,7 +287,9 @@ describe("work items in the owner's message", () => {
         projectId: context.project.id,
         provider: "claude",
       },
-      expect.any(Function),
+      undefined,
+      undefined,
+      expect.any(AbortSignal),
     );
   });
 
@@ -310,4 +314,26 @@ describe("work items in the owner's message", () => {
     expect(text).toContain("@jira:SHOP-12");
     vi.restoreAllMocks();
   });
+});
+
+it("takes a server check out of the relay at its time limit and after an answer", async () => {
+  const context = await setup("claude");
+  const signals: AbortSignal[] = [];
+  let answer: () => Promise<unknown> = () => new Promise(() => {});
+  const call = vi.fn((...args: unknown[]) => {
+    signals.push(args[6] as AbortSignal);
+    return answer();
+  });
+  createConversationRuntime({
+    engine: context.engine,
+    crews: {},
+    conversationDesktop: { call },
+  } as never);
+  const check = () =>
+    context.engine.messageReferences!.servers("On @srv:build", { id: context.id, cwd: "/shop" });
+  expect(await check()).toContain("could not be checked");
+  expect(signals[0]!.aborted).toBe(true);
+  answer = async () => ({ kind: "ssh" });
+  expect(await check()).toContain("Saved server");
+  expect(signals[1]!.aborted).toBe(true);
 });
