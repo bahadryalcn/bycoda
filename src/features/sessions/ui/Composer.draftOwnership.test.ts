@@ -11,6 +11,7 @@ import {
   setComposerDraft,
 } from "../model/draftCache";
 import type { Attachment } from "../model/session";
+import { returnToComposer } from "../model/composerIntake";
 
 const picker = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => []), isTauri: () => false }));
@@ -130,6 +131,31 @@ it("waits for a pending picker and includes its file in the original Send", asyn
   expect(submit.mock.calls[0][1]).toEqual([file]);
   expect(container.querySelector("textarea")!.value).toBe("");
   expect(container.querySelector('[data-attachment-name="selected.txt"]')).toBeNull();
+});
+
+it("never lets a returned text join a file that is still being read or a waiting Send", async () => {
+  let finish!: (files: Attachment[]) => void;
+  picker.read.mockReturnValue(
+    new Promise<Attachment[]>((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await draw({ initialDraft: "" });
+  await choose("Upload file");
+  expect(returnToComposer(id, "Check the totals")).toBe(false);
+  const field = container.querySelector("textarea")!;
+  await act(async () => {
+    field.value = "List";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click("Send");
+  await act(async () => {
+    field.value = "";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(returnToComposer(id, "Check the totals")).toBe(false);
+  await act(async () => finish([file]));
+  expect(submit.mock.calls.flat()).not.toContain("Check the totals");
 });
 
 it("retires picker results and a waiting Send when the draft is reset", async () => {

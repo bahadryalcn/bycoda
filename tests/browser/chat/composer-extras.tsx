@@ -528,6 +528,7 @@ function Fixture() {
         onWorktreeChange={workspaceFooter ? async () => {} : undefined}
         hideTopBar={!chatLayout}
         remoteSession={remoteLayout}
+        runsHere={!remoteLayout || new URLSearchParams(location.search).has("runs-here")}
         remoteFeatures={remoteLayout ? { attachments: true, plan: true, draft: true } : undefined}
         context={chatLayout ? contextSession.context : undefined}
         contextBlocks={
