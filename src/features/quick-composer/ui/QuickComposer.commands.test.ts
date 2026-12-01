@@ -200,6 +200,20 @@ it("uses Control+Enter to start and open a Windows session", async () => {
   expect(prompt.value).toBe("");
 });
 
+it("keeps the indentation that makes the first line code", async () => {
+  native.mac = false;
+  input("\n    /crew:docs Go\n");
+  await key("Enter", { ctrlKey: true });
+  expect(invoke).toHaveBeenCalledWith(
+    "quick_composer_submit_intent",
+    expect.objectContaining({
+      submission: expect.objectContaining({
+        request: expect.objectContaining({ prompt: "    /crew:docs Go" }),
+      }),
+    }),
+  );
+});
+
 it.each([
   { key: "p", label: "project" },
   { key: ".", label: "Test model" },

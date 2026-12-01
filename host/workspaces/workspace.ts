@@ -117,29 +117,30 @@ async function git(
   maxBuffer = 4 * 1024 * 1024,
   timeout = 10_000,
   literalPaths = args.includes("--") && args[0] !== "check-ignore" && args[0] !== "grep",
+  onWarning?: (warning: string) => void,
 ) {
   try {
-    return (
-      await hostGitExec.exec(
-        "git",
-        [...(literalPaths ? ["--literal-pathspecs"] : []), "-c", "core.pager=cat", ...args],
-        {
-          cwd: root,
-          timeout: ["add", "restore", "rm", "commit"].includes(args[0])
-            ? Math.max(timeout, 120_000)
-            : timeout,
-          maxBuffer,
-          encoding: "utf8",
-          windowsHide: true,
-          env: gitEnv,
-          // Long transports must not occupy the slots that short probes need.
-          lane: NETWORK_COMMANDS.has(args[0]) ? "network" : "default",
-          // The timeout measures the command, not its wait for a slot: a burst of reads at
-          // Host start must answer late, not fail as "timed out" while still queued.
-          nativeTimeout: true,
-        },
-      )
-    ).stdout;
+    const { stdout, stderr } = await hostGitExec.exec(
+      "git",
+      [...(literalPaths ? ["--literal-pathspecs"] : []), "-c", "core.pager=cat", ...args],
+      {
+        cwd: root,
+        timeout: ["add", "restore", "rm", "commit"].includes(args[0])
+          ? Math.max(timeout, 120_000)
+          : timeout,
+        maxBuffer,
+        encoding: "utf8",
+        windowsHide: true,
+        env: gitEnv,
+        // Long transports must not occupy the slots that short probes need.
+        lane: NETWORK_COMMANDS.has(args[0]) ? "network" : "default",
+        // The timeout measures the command, not its wait for a slot: a burst of reads at
+        // Host start must answer late, not fail as "timed out" while still queued.
+        nativeTimeout: true,
+      },
+    );
+    if (stderr) onWarning?.(stderr);
+    return stdout;
   } catch (reason) {
     if (
       (reason as { code?: string }).code === "ETIMEDOUT" ||
@@ -251,13 +252,15 @@ export async function listHostFiles(root: string, input: unknown): Promise<HostF
 }
 
 /** Upper bound on paths sent for Go to File, as for a local project. */
-export const MAX_INDEXED_FILES = 20_000;
+const MAX_INDEXED_FILES = 20_000;
 
 const FILE_PATHS_TTL_MS = 3_000;
 const FILE_PATHS_CACHE_LIMIT = 16;
+/** `complete` is false when files may be missing: a limit, a failed read or a skipped folder. */
+type HostFileList = { paths: string[]; complete: boolean };
 const filePathCache = new Map<
   string,
-  { at: number; generation: number; paths: Promise<string[]> }
+  { at: number; generation: number; list: Promise<HostFileList> }
 >();
 let filePathGeneration = 0;
 
@@ -273,43 +276,49 @@ export function invalidateHostFilePaths(root?: string): void {
 }
 
 /** Cached for a few seconds, so typing in Go to File does not spawn git per key. */
-function hostFilePaths(root: string): Promise<string[]> {
+function hostFilePaths(root: string): Promise<HostFileList> {
   const now = Date.now();
   const hit = filePathCache.get(root);
   if (hit && hit.generation === filePathGeneration && now - hit.at < FILE_PATHS_TTL_MS)
-    return hit.paths;
+    return hit.list;
   const entry = {
     at: now,
     generation: filePathGeneration,
-    paths: scanHostFilePaths(root),
+    list: scanHostFilePaths(root),
   };
   filePathCache.delete(root);
   filePathCache.set(root, entry);
   while (filePathCache.size > FILE_PATHS_CACHE_LIMIT)
     filePathCache.delete(filePathCache.keys().next().value as string);
   // Failures are not cached; a later call retries.
-  entry.paths.then(
+  entry.list.then(
     () => {
       // A slow cold scan must still supply a full freshness window after it completes.
       if (filePathCache.get(root) === entry) entry.at = Date.now();
     },
     () => {},
   );
-  entry.paths.catch(() => {
+  entry.list.catch(() => {
     if (filePathCache.get(root) === entry) filePathCache.delete(root);
   });
-  return entry.paths;
+  return entry.list;
 }
 
 /** Every file in the worktree, honoring .gitignore when it is a repository. */
 async function scanHostFilePaths(
   root: string,
   repositories = new Set<string>(),
-): Promise<string[]> {
+): Promise<HostFileList> {
   const actualRoot = await realpath(root);
-  if (repositories.has(actualRoot)) return [];
+  if (repositories.has(actualRoot)) return { paths: [], complete: false };
   repositories.add(actualRoot);
   let paths: string[];
+  let complete = true;
+  // A nested folder that lists nothing has no path that shows its name.
+  const addNested = (target: string[], folder: string, nested: HostFileList) => {
+    if (!nested.complete || !nested.paths.length) complete = false;
+    for (const file of nested.paths) target.push(`${folder}/${file}`);
+  };
   let repository = false;
   try {
     repository = (await git(root, ["rev-parse", "--is-inside-work-tree"])).trim() === "true";
@@ -322,6 +331,12 @@ async function scanHostFilePaths(
       root,
       ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
       8 * 1024 * 1024,
+      undefined,
+      undefined,
+      // Git leaves out a folder it cannot open, with only a warning.
+      () => {
+        complete = false;
+      },
     );
     const deleted = await git(root, ["ls-files", "-z", "--deleted"], 8 * 1024 * 1024);
     // Cached entries include worktree deletions. Keep those in Changes, but not
@@ -346,10 +361,12 @@ async function scanHostFilePaths(
       // Gitlinks and untracked nested repositories are directory records. Never
       // follow a symlink out of the owning project's authorized filesystem root.
       const info = await lstat(childPath).catch(() => undefined);
-      if (!info?.isDirectory() || info.isSymbolicLink()) continue;
+      if (!info?.isDirectory() || info.isSymbolicLink()) {
+        complete = false;
+        continue;
+      }
       const verified = await existingPath(root, child);
-      const nested = await scanHostFilePaths(verified, repositories);
-      expanded.push(...nested.map((file) => `${child}/${file}`));
+      addNested(expanded, child, await scanHostFilePaths(verified, repositories));
     }
     paths = expanded;
   } else {
@@ -359,7 +376,10 @@ async function scanHostFilePaths(
       const dir = pending.pop()!;
       const entries = await readdir(resolve(root, dir), {
         withFileTypes: true,
-      }).catch(() => []);
+      }).catch(() => {
+        complete = false;
+        return [];
+      });
       for (const entry of entries) {
         if (entry.name === ".git" || entry.name === "node_modules") continue;
         const path = dir ? `${dir}/${entry.name}` : entry.name;
@@ -371,19 +391,33 @@ async function scanHostFilePaths(
               () => false,
             )
           ) {
-            const nested = await scanHostFilePaths(nestedRoot, repositories);
-            paths.push(...nested.map((file) => `${path}/${file}`));
+            addNested(paths, path, await scanHostFilePaths(nestedRoot, repositories));
           } else pending.push(path);
         } else if (entry.isFile()) paths.push(path);
+        // A link is never followed, so its name and what is behind it are missing.
+        else complete = false;
       }
     }
+    if (pending.length) complete = false;
   }
-  return paths;
+  return { paths, complete };
 }
 
-/** Relative paths of the worktree's files, for fuzzy Go to File on the client. */
+/**
+ * Relative paths of the worktree's files, and whether none can be missing. Code that decides
+ * something because a file is not listed must check `complete` first.
+ */
+export async function listAllHostFiles(root: string): Promise<HostFileList> {
+  const { paths, complete } = await hostFilePaths(root);
+  return {
+    paths: paths.slice(0, MAX_INDEXED_FILES),
+    complete: complete && paths.length <= MAX_INDEXED_FILES,
+  };
+}
+
+/** The same paths, also when some are missing. Only for showing them, as in Go to File. */
 export async function indexHostFiles(root: string): Promise<string[]> {
-  return (await hostFilePaths(root)).slice(0, MAX_INDEXED_FILES);
+  return (await listAllHostFiles(root)).paths;
 }
 
 /** Bounded filename search for the remote Explorer. */
@@ -391,7 +425,7 @@ export async function searchHostFiles(root: string, input: unknown): Promise<Hos
   if (typeof input !== "string" || input.length > 200) throw new Error("Invalid search");
   const query = input.trim().toLocaleLowerCase();
   if (!query) return [];
-  return (await hostFilePaths(root))
+  return (await hostFilePaths(root)).paths
     .filter((path) => path.toLocaleLowerCase().includes(query))
     .slice(0, 200)
     .map((path) => ({

@@ -1,5 +1,9 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanups, setup } from "../engine-support/engine.test-support";
+import { invalidateHostFilePaths } from "../workspaces/workspace";
 import { createConversationRuntime } from "./conversation";
 import { createSessionQueueRuntime } from "./session-queue";
 import { PROJECTLESS_PROJECT_ID } from "../../src/shared/model/host-contracts/projectless-sessions";
@@ -78,6 +82,27 @@ describe("crews in the owner's message", () => {
       t.project.id,
     );
     t.turns[0].finish();
+  });
+
+  it("starts nothing for a bare name when the project's file list is not complete", async () => {
+    const t = await chat();
+    const shop = mkdtempSync(join(tmpdir(), "bycoda-crew-files-"));
+    cleanups.push(() => rmSync(shop, { recursive: true, force: true }));
+    mkdirSync(join(shop, "project"));
+    mkdirSync(join(shop, "elsewhere"));
+    const cwd = join(shop, "project");
+    const ask = (id: string) =>
+      t.engine.messageReferences!.crews(
+        { id, text: "Ask @reviewer" },
+        { id: t.id, projectId: t.project.id, cwd, isCurrent: () => true },
+      );
+    expect(await ask("complete")).toContain("(task task-1)");
+    t.crews.call.mockClear();
+    invalidateHostFilePaths(cwd);
+    symlinkSync(join(shop, "elsewhere"), join(cwd, "docs"), "junction");
+    vi.spyOn(console, "warn").mockImplementationOnce(() => {});
+    expect(await ask("linked")).toContain("could not be compared");
+    expect(t.crews.call).not.toHaveBeenCalled();
   });
 
   it("starts once when the reply is lost and the same message arrives again", async () => {

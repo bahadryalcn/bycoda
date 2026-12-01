@@ -3,11 +3,13 @@ import type { CrewDefinition, SavedCrewAgent } from "../../src/features/crews/pu
 import { fileMentionNames, hasFileReference } from "../../src/features/files/model/fileMentions";
 import { extractChatCitations } from "../../src/features/sessions/model/chatCitation";
 import { writtenByAgent } from "../../src/features/sessions/model/agentText";
+import { joinMessages } from "../../src/features/sessions/model/composerReturn";
 import {
   crewMentionTargets,
   delegationNote,
   type CrewMentionTarget,
 } from "../../src/features/sessions/model/crewMentions";
+import { userBlockRecall } from "../../src/features/sessions/model/editLastTurn";
 import { executionUserIndex } from "../../src/features/sessions/model/executionTurn";
 import type { Block } from "../../src/features/sessions/model/session";
 import { isSessionErrorBlock } from "../../src/features/sessions/model/sessionIssue";
@@ -34,6 +36,18 @@ type CrewLibrary = { agents: SavedCrewAgent[]; definitions: CrewDefinition[] };
 export type CrewStart = { id?: string; waiting?: string };
 
 const prose = (text: string) => extractChatCitations(text).text;
+
+/**
+ * Whether `text` is what Retry sends for these messages. The app numbers their file and quote
+ * tokens again; the phone only joins the texts. Quotes never reach a crew, so they don't count.
+ */
+function repeats(text: string, sent: readonly Block[]): boolean {
+  const same = (joined: string) => prose(joined).trim() === prose(text).trim();
+  return (
+    same(sent.map((block) => block.text).join("\n\n")) ||
+    same(joinMessages(sent.flatMap((block) => userBlockRecall(block) ?? [])).text)
+  );
+}
 
 /**
  * A retry sends a failed run's messages again under a new id, joined into one text. This returns
@@ -64,7 +78,7 @@ function originalMessages(message: OwnerMessage, blocks: readonly Block[]): Owne
     failed < 0 ||
     recovered ||
     sent.some((block) => writtenByAgent(block) || block.ciContext) ||
-    sent.map((block) => block.text.trim()).join("\n\n") !== message.text.trim()
+    !repeats(message.text, sent)
   )
     return [message];
   // A queued row's block has the id of the command that sent it; its work is named after the row.
@@ -72,7 +86,8 @@ function originalMessages(message: OwnerMessage, blocks: readonly Block[]): Owne
     id: block.ownerMessageId ?? block.id,
     text: block.text,
   }));
-  return originals.length === 1 ? originalMessages(originals[0]!, earlier) : originals;
+  // The prompt can be a retry too. Without its own steers, also drafts, it ends the blocks.
+  return [...originalMessages(originals[0]!, earlier.slice(0, start + 1)), ...originals.slice(1)];
 }
 
 /**
@@ -175,7 +190,8 @@ export function createOwnerCrews(ports: {
           // A message that was edited after its first text started this target.
           if (error instanceof CrewRequestConflictError)
             refuse(
-              `${target.name} did not get the new text, because an earlier version of this message already started its work. That work is unchanged. Follow or stop it on the Work board. To start work with the new text, send it as a new message.`,
+              // After a failed or stopped turn, the same text would count as a retry again.
+              `${target.name} did not get the new text, because an earlier version of this message already started its work. That work is unchanged. Follow or stop it on the Work board. To start new work, send a new message and change the wording. The same text can count as a retry of this message.`,
             );
           else
             report({

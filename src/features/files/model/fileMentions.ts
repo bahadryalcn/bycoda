@@ -192,9 +192,17 @@ export function fileReferences(text: string, paths: readonly string[], limit = I
 const FILE_NAME =
   /[^/]\.(?:astro|bat|c|cc|cfg|conf|cpp|cs|css|csv|dart|docx?|env|gif|go|gradle|h|hpp|html?|ini|ipynb|java|jpe?g|jsx?|json[5c]?|kts?|less|lock|log|lua|mdx?|[cm]js|[cm]ts|pdf|php|plist|png|pptx?|properties|proto|ps1|py|rb|rs|sass|scala|scss|sh|sql|svelte|svg|swift|toml|tsx?|txt|vue|webp|xlsx?|xml|ya?ml|zip)$/i;
 
-/** Every name that means a listed file or folder after `@`, in lower case. */
+/**
+ * Every name that means a listed file or folder after `@`, in lower case. A file's name counts
+ * also when several files share it, although it is then no label of one file.
+ */
 export function fileMentionNames(paths: readonly string[]): Set<string> {
-  return new Set([...pathLabels(paths).keys()].map((label) => label.toLowerCase()));
+  const names = new Set([...pathLabels(paths).keys()].map((label) => label.toLowerCase()));
+  for (const path of paths) {
+    const name = encodeMentionToken(path.slice(path.lastIndexOf("/") + 1));
+    if (name) names.add(name.toLowerCase());
+  }
+  return names;
 }
 
 /**

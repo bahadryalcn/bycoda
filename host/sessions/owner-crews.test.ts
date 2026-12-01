@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CrewDefinition, SavedCrewAgent } from "../../src/features/crews/public/handles";
 import { withChatCitations } from "../../src/features/sessions/model/chatCitation";
-import type { Block } from "../../src/features/sessions/model/session";
+import { attachmentTokens } from "../../src/features/sessions/model/attachmentTokens";
+import { joinMessages } from "../../src/features/sessions/model/composerReturn";
+import type { Attachment, Block } from "../../src/features/sessions/model/session";
 import { PROJECTLESS_PROJECT_ID } from "../../src/shared/model/host-contracts/projectless-sessions";
 import { CrewRequestConflictError } from "../crews/crew-request-conflict";
 import { createOwnerCrews, type CrewStart } from "./owner-crews";
@@ -215,6 +217,32 @@ describe("the outcome", () => {
     expect(t.notify).toHaveBeenLastCalledWith("chat", expect.stringContaining("new message"));
   });
 
+  it("gives advice that works after that turn was stopped", async () => {
+    const blocks = [user("sent-by-hand", "/crew:docs New", { ownerMessageId: "row" })];
+    const t = setup(blocks);
+    const inputs = new Map<string, string>();
+    t.delegate.mockImplementation(async (_target, { prompt, requestId }) => {
+      if ((inputs.get(requestId) ?? prompt) !== prompt)
+        throw new CrewRequestConflictError("Run request ID was reused with different input");
+      inputs.set(requestId, prompt);
+      return { id: "r1" };
+    });
+    const old = setup([user("row", "/crew:docs Old")]);
+    await old.crews({ id: "row", text: "/crew:docs Old" }, session);
+    inputs.set(old.started[0]!.requestId, "Old");
+
+    const advice = "send a new message and change the wording";
+    expect(await t.crews({ id: "row", text: "/crew:docs New" }, session)).toContain(advice);
+    const stop: Block = { id: "stop", role: "system", text: "Stopped by you." };
+    // The same text is a retry of the stopped message, so it meets the same work.
+    blocks.push(stop, user("m2", "/crew:docs New"));
+    expect(await t.crews({ id: "m2", text: "/crew:docs New" }, session)).toContain(advice);
+    expect([...inputs.values()]).toEqual(["Old"]);
+    blocks.push({ ...stop, id: "stop-2" }, user("m3", "/crew:docs New, please"));
+    await t.crews({ id: "m3", text: "/crew:docs New, please" }, session);
+    expect([...inputs.values()]).toEqual(["Old", "New, please"]);
+  });
+
   it("tells a waiting start from a failed one, and still starts the rest", async () => {
     const text = "Ask @release-team, @docs and @reviewer";
     const t = setup([user("m", text)]);
@@ -274,6 +302,105 @@ describe("a message sent again after its turn failed", () => {
     const ids = await again([user("m1", text), steer, failure], `${text}\n\n${steer.text}`);
     expect(ids).toHaveLength(2);
     expect(ids[0]).toBe(await first());
+  });
+
+  describe("after retries, steers and queued rows in any order", () => {
+    const also = "Also @crews:docs";
+    const more = "Then @crews:release-team";
+    const steer = (id: string, owner: string, message = also, extra: Partial<Block> = {}) =>
+      user(id, message, { continuationOf: owner, ...extra });
+    const requestOf = async (id: string, message: string) => {
+      const t = setup([user(id, message)]);
+      await t.crews({ id, text: message }, session);
+      return t.started[0]!.requestId;
+    };
+    const interrupted = {
+      id: "cut",
+      role: "system",
+      notice: "interrupt",
+      text: "Interrupted",
+    } as Block;
+    const row = user("sent-by-hand", text, { ownerMessageId: "row" });
+
+    it.each<[string, string, Block]>([
+      ["a sent message", "m1", user("m1", text)],
+      ["a queued row", "row", row],
+    ])("finds the first start of %s when its retry was steered", async (_, id, prompt) => {
+      const blocks = [prompt, failure, user("m2", text), steer("s1", "m2"), failure];
+      const expected = [await requestOf(id, text), await requestOf("s1", also)];
+      expect(await again(blocks, `${text}\n\n${also}`)).toEqual(expected);
+      // Retry the joined message, steer it too, and retry that.
+      const longer = [
+        ...blocks,
+        user("m3", `${text}\n\n${also}`),
+        failure,
+        user("m4", `${text}\n\n${also}`),
+        steer("s2", "m4", more),
+        failure,
+      ];
+      expect(await again(longer, `${text}\n\n${also}\n\n${more}`)).toEqual([
+        ...expected,
+        await requestOf("s2", more),
+      ]);
+    });
+
+    it("finds them in the chat as it is read after a Host restart", async () => {
+      // JSON stands in for the store: no start is kept in memory between the messages.
+      const blocks: Block[] = JSON.parse(
+        JSON.stringify([
+          row,
+          interrupted,
+          user("m2", text),
+          steer("s1", "m2"),
+          interrupted,
+          user("m3", `${text}\n\n${also}`),
+          interrupted,
+        ]),
+      );
+      expect(await again(blocks, `${text}\n\n${also}`)).toEqual([
+        await requestOf("row", text),
+        await requestOf("s1", also),
+      ]);
+    });
+
+    it("finds the first start when a steer of the retry may not have been delivered", async () => {
+      const uncertain = steer("s1", "m2", also, { draft: true, followUpDelivery: "uncertain" });
+      const blocks = [user("m1", text), failure, user("m2", text), uncertain, interrupted];
+      expect(await again(blocks)).toEqual([await first()]);
+      // Its row keeps its id when it is sent on its own later.
+      const sent = user("drained", also, { ownerMessageId: "s1" });
+      expect(await again([...blocks.slice(0, 3), failure, sent, failure], also)).toEqual([
+        await requestOf("s1", also),
+      ]);
+    });
+
+    it("finds them when Retry numbers a steer's file again, and when the phone does not", async () => {
+      const file = (id: string) =>
+        ({ id, name: `${id}.png`, mimeType: "image/png", kind: "image", size: 1 }) as Attachment;
+      const [one, two] = attachmentTokens([file("a"), file("b")]);
+      const prompt = `${text} with ${one}`;
+      const added = `${also} with ${one}`;
+      const run = [
+        user("m1", prompt, { attachments: [file("a")] }),
+        steer("s1", "m1", added, { attachments: [file("b")] }),
+      ];
+      const { text: joined } = joinMessages(
+        run.map((block) => ({ text: block.text, attachments: block.attachments! })),
+      );
+      expect(joined).toBe(`${prompt}\n\n${also} with ${two}`);
+      const expected = [await requestOf("m1", prompt), await requestOf("s1", added)];
+      expect(await again([...run, failure], joined)).toEqual(expected);
+      expect(await again([...run, failure], `${prompt}\n\n${added}`)).toEqual(expected);
+    });
+
+    it("finds them when a steer starts with indented code", async () => {
+      const code = `    npm test\n\n${also}`;
+      const run = [user("m1", text), steer("s1", "m1", code), failure];
+      expect(await again(run, `${text}\n\n${code}`)).toEqual([
+        await first(),
+        await requestOf("s1", code),
+      ]);
+    });
   });
 
   it.each<[string, Block[]]>([
