@@ -9,6 +9,8 @@ vi.mock("./useComposerSkills", () => ({ useComposerSkills: () => catalog }));
 vi.mock("./useCliCommands", () => ({
   useCliCommands: () => ({ slashCommands: [], dollarSkills: [] }),
 }));
+const loadSource = vi.hoisted(() => vi.fn());
+vi.mock("../model/crewDelegation", () => ({ loadCrewMentionSource: loadSource }));
 
 const skill = (name: string) => ({
   kind: "file",
@@ -50,5 +52,44 @@ it("offers the work commands in a Host conversation, ahead of skills with the sa
   expect(names).toContain("file:release");
   expect(names).not.toContain("file:task");
   expect(names).not.toContain("file:epic");
+  await act(async () => root.unmount());
+  expect(loadSource).not.toHaveBeenCalled();
+});
+
+it.each([true, false])("offers the saved crews as /crew:name (remote: %s)", async (remote) => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  catalog.skills = [];
+  loadSource.mockResolvedValue({
+    agents: [],
+    definitions: [{ id: "host:1", name: "Release Team", agents: [{ id: "m" }] }],
+    memberAsk: true,
+  });
+  let ranked: { name: string; invocation: string }[] = [];
+  function Probe({ query }: { query: string }) {
+    ranked = useComposerSlashInventory({
+      harness: "codex",
+      executionCwd: "/worktrees/fix",
+      projectCwd: "/repo",
+      pickerOpen: true,
+      remote,
+      remotePlan: true,
+      hideOrchestrator: true,
+      canStartNewSession: false,
+      canSaveDraft: false,
+      canResumeProviderSession: false,
+      slashTrigger: undefined,
+      slashQuery: query,
+    }).rankedSkills;
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Probe, { query: "crew" })));
+  expect(ranked.slice(0, 2).map((entry) => entry.invocation)).toEqual([
+    "crew",
+    "crew:release-team",
+  ]);
+  await act(async () => root.render(createElement(Probe, { query: "crew:rel" })));
+  expect(ranked[0]?.invocation).toBe("crew:release-team");
+  expect(loadSource).toHaveBeenCalledWith("/repo");
   await act(async () => root.unmount());
 });

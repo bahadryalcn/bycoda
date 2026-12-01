@@ -30,8 +30,13 @@ describe("readAppCommand", () => {
   });
 
   it("refuses a command without a request", () => {
-    for (const name of ["task", "subagents", "epic", "crew"])
+    for (const name of ["task", "subagents", "epic"])
       expect(read(`/${name} `)).toEqual({ refusal: `Add a request after /${name}.` });
+    expect(read("/crew:review")).toEqual({ refusal: "Add a request after /crew." });
+    for (const text of ["/crew", "/crew:", "/crew review audit"])
+      expect(read(text)).toEqual({
+        refusal: "Add a crew and a request. For example: /crew:release-team Prepare the release.",
+      });
     expect(read("/automation")).toEqual({
       refusal: "Add a recurring request after /automation.",
     });

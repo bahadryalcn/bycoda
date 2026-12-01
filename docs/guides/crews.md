@@ -263,6 +263,18 @@ crew work dialog.
 If starting fails after the task was created, the dialog offers **Retry** for the
 created task rather than creating another.
 
+You can also start work from a chat in a project. Type `@` to pick a crew or a
+member, or start the message with `/crew:name` and your request. The `/` menu lists
+the saved crews after you type `/crew`. For a name with spaces, use its name from the
+menu or quotes, as in `/crew:"Release team" Prepare the release`. With `/crew`, only
+the request goes to the crew; a mention sends the whole message. Names that look the
+same get a short ending in the menu. A name that could mean two crews or members,
+that the project does not have, or whose provider is off starts nothing, and the
+agent tells you why. Plan mode starts nothing either. A crew's work is on the Work
+board, where you can follow, open and stop it. A member's work also shows as a card
+in the chat. If the turn failed or was stopped and you send the same message again,
+it does not start that work a second time. To start it again, change the text.
+
 ## Member library and copies
 
 The **Members** tab of the Crews page lists library members with their groups,

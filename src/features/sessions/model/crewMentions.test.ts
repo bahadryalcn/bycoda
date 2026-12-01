@@ -6,6 +6,7 @@ import {
   findCrewMentions,
   mentionSlug,
   rankCrewMentions,
+  resolveCrewMentions,
   type CrewMentionSource,
 } from "./crewMentions";
 
@@ -77,13 +78,40 @@ describe("rankCrewMentions", () => {
     expect(rows.map((row) => row.relative)).toEqual(["data-team"]);
   });
 
-  it("gives a member without a handle a slug token and skips taken tokens", () => {
+  it("gives a member without a handle a slug token, and leaves a handle to its member", () => {
     expect(mentionSlug("Release Manager")).toBe("release-manager");
     expect(mentionSlug("日本語")).toBeUndefined();
     const targets = crewMentionTargets(
       source({ agents: [agent("a", "Zed", "zed"), agent("b", "Zed")] }),
     );
     expect(targets.filter((target) => target.token === "zed")).toHaveLength(1);
+    expect(targets.find((target) => target.id === "b")?.token).toMatch(/^zed-\w{4}$/);
+    expect(resolveCrewMentions("@zed", targets).found.map(({ id }) => id)).toEqual(["a"]);
+  });
+
+  it("gives same-named crews, and names without Latin letters, tokens that work", () => {
+    const definitions = [
+      crew("c1", "Data Team", [dba]),
+      crew("c2", "Data  team", [dba]),
+      crew("c3", "設計", [dba]),
+    ];
+    const targets = crewMentionTargets(source({ agents: [], definitions }));
+    expect(new Set(targets.map(({ token }) => token)).size).toBe(3);
+    for (const target of targets)
+      expect(resolveCrewMentions(`Ask @crews:${target.token}.`, targets).found).toEqual([target]);
+    expect(resolveCrewMentions("Ask @data-team", targets)).toEqual({
+      found: [],
+      refused: [
+        {
+          token: "data-team",
+          reason: "ambiguous",
+          choices: targets.slice(0, 2).map(({ token }) => token),
+        },
+      ],
+    });
+    // The unique token still works after the other crew is gone.
+    const alone = crewMentionTargets(source({ agents: [], definitions: [definitions[0]!] }));
+    expect(resolveCrewMentions(`@${targets[0]!.token}`, alone).found[0]?.id).toBe("c1");
   });
 });
 
@@ -124,7 +152,7 @@ describe("delegationNote", () => {
       "Delegated to @dba (task t1); results will appear here.",
     );
     expect(delegationNote({ kind: "crew", token: "data-team" }, undefined)).toBe(
-      "Delegated to @data-team; results will appear here.",
+      "Delegated to @data-team; the owner can follow, open and stop it on the Work board.",
     );
   });
 });

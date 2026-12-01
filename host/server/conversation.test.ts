@@ -1,0 +1,166 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanups, setup } from "../engine-support/engine.test-support";
+import { createConversationRuntime } from "./conversation";
+import { createSessionQueueRuntime } from "./session-queue";
+
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+const author = {
+  kind: "conversation",
+  id: "other-chat",
+  name: "Other chat",
+  reason: "message",
+  operationId: "op",
+} as const;
+
+async function chat() {
+  const context = await setup("claude");
+  const member = { id: "member-1", name: "Reviewer", handle: "reviewer" };
+  const crews = {
+    list: vi.fn(async () => ({
+      agents: [member],
+      definitions: [{ id: "host:release", name: "Release Team", agents: [member] }],
+    })),
+    call: vi.fn(async (..._args: unknown[]) => ({ taskId: "task-1" })),
+    startRun: vi.fn(
+      async (
+        ..._args: unknown[]
+      ): Promise<{ id: string; error?: string; routingWait?: object }> => ({ id: "run-1" }),
+    ),
+  };
+  createConversationRuntime({ engine: context.engine, crews } as never);
+  const send = (text: string, extra: Record<string, unknown> = {}) => ({
+    type: "send",
+    commandId: "message",
+    sessionId: context.id,
+    text,
+    ...extra,
+  });
+  return { ...context, crews, send };
+}
+
+describe("crews in the owner's message", () => {
+  it.each([
+    ["/crew:release-team Ship it", "Ship it"],
+    ["Ship it with @crews:release-team", "Ship it with @crews:release-team"],
+  ])("starts the saved crew for %s in its own conversation", async (text, prompt) => {
+    const t = await chat();
+    await t.engine.command(t.send(text), undefined, { ownerClient: true });
+    await t.waitForTurnStart();
+    expect(t.crews.startRun).toHaveBeenCalledExactlyOnceWith(
+      t.project.id,
+      "host:release",
+      prompt,
+      // The saved id has a colon, which `crews.start` refuses in a request id.
+      expect.stringMatching(/^[A-Za-z0-9_-]{1,64}$/),
+      undefined,
+      undefined,
+      true,
+    );
+    expect(t.turns[0].input.text).toContain("(run run-1)");
+    t.turns[0].finish();
+  });
+
+  it("asks a member on behalf of this chat", async () => {
+    const t = await chat();
+    await t.engine.command(t.send("Ask @reviewer"), undefined, { ownerClient: true });
+    await t.waitForTurnStart();
+    expect(t.crews.call).toHaveBeenCalledExactlyOnceWith(
+      "crews.member.ask",
+      expect.objectContaining({
+        memberId: "member-1",
+        parentSessionId: t.id,
+        prompt: "Ask @reviewer",
+      }),
+      t.project.id,
+    );
+    t.turns[0].finish();
+  });
+
+  it("starts once when the reply is lost and the same message arrives again", async () => {
+    const t = await chat();
+    const message = t.send("/crew:release-team Ship it");
+    await t.engine.command(message, undefined, { ownerClient: true });
+    await t.waitForTurnStart();
+    await t.engine.command(message, undefined, { ownerClient: true });
+    expect(t.crews.startRun).toHaveBeenCalledOnce();
+    t.turns[0].finish();
+  });
+
+  it("sends the message and says why when the crew waits or cannot start", async () => {
+    const t = await chat();
+    t.crews.startRun
+      .mockResolvedValueOnce({ id: "run-1", routingWait: {}, error: "Waiting for a model." })
+      .mockRejectedValueOnce(new Error("No eligible model for Lead."));
+    const text = "/crew:release-team Ship it";
+    await t.engine.command(t.send(text), undefined, { ownerClient: true });
+    await t.waitForTurnStart();
+    expect(t.turns[0].input.text).toContain("It has not begun yet: Waiting for a model.");
+    t.turns[0].finish();
+    await vi.waitFor(async () => expect((await t.store.session(t.id)).status).toBe("idle"));
+
+    await t.engine.command(t.send(text, { commandId: "second" }), undefined, {
+      ownerClient: true,
+    });
+    await t.waitForTurnStart(2);
+    expect(t.turns[1].input.text).toContain("No eligible model for Lead.");
+    t.turns[1].finish();
+  });
+
+  it.each(["/crew:release-team Ship it", "Ask @reviewer"])(
+    "starts nothing for %s in Plan mode",
+    async (text) => {
+      const t = await chat();
+      await t.engine.command(t.send(text, { intent: "plan" }), undefined, { ownerClient: true });
+      await t.waitForTurnStart();
+      expect(t.turns[0].input.text).toContain("do not start in Plan mode");
+      expect(t.crews.startRun).not.toHaveBeenCalled();
+      expect(t.crews.call).not.toHaveBeenCalled();
+      t.turns[0].finish();
+    },
+  );
+
+  it("starts nothing for text the owner did not write", async () => {
+    const t = await chat();
+    const text = "/crew:release-team Ship it with @reviewer";
+    await t.engine.withMessageAuthor(author, () =>
+      t.engine.command(t.send(text), undefined, { ownerClient: true }),
+    );
+    await t.waitForTurnStart();
+    expect(t.crews.list).not.toHaveBeenCalled();
+    t.turns[0].finish();
+  });
+});
+
+describe("crews in a queued row", () => {
+  async function drain(row: Record<string, unknown>) {
+    const t = await chat();
+    const runtime = await createSessionQueueRuntime(
+      {
+        engine: t.engine,
+        sessionQueues: t.queues,
+        queueSessionKnown: async () => "idle",
+        touchSessionWorkspace: async () => {},
+        inHost: async () => true,
+        featureMeta: async (id: string) => await t.store.session(id),
+      } as never,
+      () => {},
+    );
+    cleanups.push(() => runtime.queueDrainer.close());
+    const queued = { id: "row", text: "/crew:release-team Ship it", attachments: [], ...row };
+    await t.queues.change(t.id, { messages: [] }, { messages: [queued] });
+    runtime.queueDrainer.start();
+    runtime.queueDrainer.kick(t.id);
+    await t.waitForTurnStart();
+    return t;
+  }
+
+  it("starts the crew for a row the owner typed", async () => {
+    const t = await drain({});
+    expect(t.crews.startRun).toHaveBeenCalledOnce();
+    expect(t.crews.startRun.mock.calls[0]![1]).toBe("host:release");
+    t.turns[0].finish();
+  });
+});

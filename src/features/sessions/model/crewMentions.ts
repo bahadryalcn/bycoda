@@ -29,9 +29,14 @@ export type CrewMentionSource = {
   memberAsk: boolean;
 };
 
-export type CrewMentionTarget =
-  | { kind: "member"; id: string; token: string; name: string; agent: SavedCrewAgent }
-  | { kind: "crew"; id: string; token: string; name: string; definition: CrewDefinition };
+export type CrewMentionTarget = {
+  id: string;
+  /** What the menu inserts. No other target uses it. */
+  token: string;
+  name: string;
+  /** Every token that can mean this target. One that others share is ambiguous. */
+  tokens: readonly string[];
+} & ({ kind: "member"; agent: SavedCrewAgent } | { kind: "crew"; definition: CrewDefinition });
 
 /** A picker row: a `ProjectFile`-shaped entry plus the crew data the picker draws. */
 export type CrewMentionRow = RankedFile & { crew: CrewMentionTarget };
@@ -57,35 +62,56 @@ export function mentionSlug(name: string): string | undefined {
   return CREW_HANDLE_PATTERN.test(slug) ? slug : undefined;
 }
 
+/** Four characters that stay the same for one saved id. */
+function idSuffix(id: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 0x01000193);
+  return ((hash >>> 0) % 36 ** 4).toString(36).padStart(4, "0");
+}
+
 /**
- * Every writable `@token` and what it means. A handle is the token when the member has one,
- * else the name's slug. Handles claim first, members before crews; a taken token is skipped,
- * so one token never means two things.
+ * Every member and crew with the token that names only it. A handle is the member's own token;
+ * any other target uses its name's slug. Targets that would share a token get one with a suffix
+ * from their id, which always works. A shared slug itself is ambiguous.
  */
 export function crewMentionTargets(
   source: Pick<CrewMentionSource, "agents" | "definitions" | "memberAsk">,
 ): CrewMentionTarget[] {
-  const taken = new Set<string>();
-  const targets: CrewMentionTarget[] = [];
-  const claim = (target: CrewMentionTarget | undefined) => {
-    if (!target || taken.has(target.token)) return;
-    taken.add(target.token);
-    targets.push(target);
-  };
   const members = source.memberAsk ? source.agents : [];
-  const member = (
-    agent: SavedCrewAgent,
-    token: string | undefined,
-  ): CrewMentionTarget | undefined =>
-    token ? { kind: "member", id: agent.id, token, name: agent.name, agent } : undefined;
-  for (const agent of members) if (agent.handle) claim(member(agent, agent.handle));
-  for (const agent of members) if (!agent.handle) claim(member(agent, mentionSlug(agent.name)));
-  for (const definition of source.definitions) {
-    const token = mentionSlug(definition.name);
-    if (token && definition.agents.length)
-      claim({ kind: "crew", id: definition.id, token, name: definition.name, definition });
-  }
-  return targets;
+  const handles = new Set(members.flatMap((agent) => agent.handle ?? []));
+  const tokensFor = (id: string, name: string, kind: string, handle?: string): string[] => {
+    const slug = handle ?? mentionSlug(name);
+    const own = `${(slug ?? kind).slice(0, 19).replace(/-+$/, "")}-${idSuffix(id)}`;
+    // A handle is exact, so a name's slug never competes with it.
+    return slug && (handle || !handles.has(slug)) ? [slug, own] : [own];
+  };
+  const named = [
+    ...members.map((agent) => ({
+      kind: "member" as const,
+      id: agent.id,
+      name: agent.name,
+      agent,
+      tokens: tokensFor(agent.id, agent.name, "member", agent.handle),
+    })),
+    ...source.definitions
+      .filter((definition) => definition.agents.length)
+      .map((definition) => ({
+        kind: "crew" as const,
+        id: definition.id,
+        name: definition.name,
+        definition,
+        tokens: tokensFor(definition.id, definition.name, "crew"),
+      })),
+  ];
+  const uses = new Map<string, number>();
+  for (const { tokens } of named)
+    for (const token of tokens) uses.set(token, (uses.get(token) ?? 0) + 1);
+  return named.map((target) => ({
+    ...target,
+    token:
+      target.tokens.find((token) => uses.get(token) === 1) ??
+      target.tokens[target.tokens.length - 1]!,
+  }));
 }
 
 /** Lower is better; undefined means no match. A handle prefix beats a name match. */
@@ -129,28 +155,53 @@ const FENCED_CODE = /```[\s\S]*?(?:```|$)/g;
 const INLINE_CODE = /`[^`\n]*`/g;
 /** `@token` at a word start, ended by whitespace or end of text (after trailing punctuation). */
 const MENTION =
-  /(^|\s)@(?:crews:|(?!crews:|notes:))([A-Za-z0-9][A-Za-z0-9-]*)(?=[.,;:!?)\]}"']*(?:\s|$))/gi;
+  /(^|\s)@(crews:|(?!crews:|notes:))([A-Za-z0-9][A-Za-z0-9-]*)(?=[.,;:!?)\]}"']*(?:\s|$))/gi;
+
+export type CrewMentionRefusal = {
+  token: string;
+  reason: "ambiguous" | "unknown" | "limit";
+  /** For an ambiguous token: the tokens that name one target each. */
+  choices: string[];
+};
 
 /**
- * The members and crews a message names with a resolved `@token`, in order, once each.
- * Emails, code spans and quoted text never resolve; an unknown token stays plain text.
+ * The members and crews a message names, in order and once each, and the mentions that name
+ * none or several. Emails, code and quoted text never count. Only `@crews:name` is surely a
+ * crew mention, so any other unknown `@name` stays plain text.
  */
+export function resolveCrewMentions(
+  text: string,
+  targets: readonly CrewMentionTarget[],
+): { found: CrewMentionTarget[]; refused: CrewMentionRefusal[] } {
+  const blank = (match: string) => " ".repeat(match.length);
+  const scanned = text.replace(FENCED_CODE, blank).replace(INLINE_CODE, blank);
+  const found = new Map<string, CrewMentionTarget>();
+  const refused = new Map<string, CrewMentionRefusal>();
+  for (const match of scanned.matchAll(MENTION)) {
+    const start = match.index + (match[1] ?? "").length;
+    if (isMarkdownBlockquotePosition(text, start)) continue;
+    const token = match[3]!.toLowerCase();
+    const named = targets.filter((target) => target.tokens.includes(token));
+    const [target] = named;
+    if (!target) {
+      if (match[2]) refused.set(token, { token, reason: "unknown", choices: [] });
+    } else if (named.length > 1) {
+      const choices = named.map((entry) => entry.token);
+      refused.set(token, { token, reason: "ambiguous", choices });
+    } else {
+      const key = `${target.kind}:${target.id}`;
+      if (found.has(key) || found.size < MAX_DELEGATIONS) found.set(key, target);
+      else refused.set(token, { token, reason: "limit", choices: [] });
+    }
+  }
+  return { found: [...found.values()], refused: [...refused.values()] };
+}
+
 export function findCrewMentions(
   text: string,
   targets: readonly CrewMentionTarget[],
 ): CrewMentionTarget[] {
-  if (!text.includes("@") || !targets.length) return [];
-  const byToken = new Map(targets.map((target) => [target.token, target]));
-  const blank = (match: string) => " ".repeat(match.length);
-  const scanned = text.replace(FENCED_CODE, blank).replace(INLINE_CODE, blank);
-  const found = new Map<string, CrewMentionTarget>();
-  for (const match of scanned.matchAll(MENTION)) {
-    const start = match.index + (match[1] ?? "").length;
-    if (isMarkdownBlockquotePosition(text, start)) continue;
-    const target = byToken.get(match[2]!.toLowerCase());
-    if (target) found.set(`${target.kind}:${target.id}`, target);
-  }
-  return [...found.values()].slice(0, MAX_DELEGATIONS);
+  return resolveCrewMentions(text, targets).found;
 }
 
 /** The line appended for the conversation's agent after a delegation. */
@@ -158,7 +209,7 @@ export function delegationNote(
   target: Pick<CrewMentionTarget, "kind" | "token">,
   reference: string | undefined,
 ): string {
-  const label = target.kind === "member" ? "task" : "run";
-  const ref = reference ? ` (${label} ${reference})` : "";
-  return `Delegated to @${target.token}${ref}; results will appear here.`;
+  const member = target.kind === "member";
+  const ref = reference ? ` (${member ? "task" : "run"} ${reference})` : "";
+  return `Delegated to @${target.token}${ref}; ${member ? "results will appear here." : "the owner can follow, open and stop it on the Work board."}`;
 }
