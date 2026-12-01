@@ -7,6 +7,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Hold a key to dictate and press it again to stop, including Caps Lock and Ctrl+Win on Windows. Words that can still change are faded, and Send waits for the last words.
+- Voice has a simpler screen with the conversation and actions in a side panel, and a new animated orb with an optional face.
+- Generate with AI is one screen for themes, images, live scenes and motion presets. Work continues on the Host when you close it, and finished results survive a restart.
+- Start crews and members from chat with mentions or `/crew:name`.
+- Room and agents can message this project's chats on this computer, including closed, new and worktree chats, without sending a request twice.
+- You can message Claude and Codex subagents again through the main agent, which cannot guarantee delivery.
+- Side questions (`/btw`) work again with Claude, Codex, OpenCode, Pi and OMP, survive restarts, and can be stopped and retried.
+- `/task` also works from queued messages and mobile.
+- Questions and approvals from projects and chats without a project appear in Activity on connected desktops without opening the chat.
+- Notes and inbox items reach the agent as context, and you can reopen an inbox discussion after a restart.
+- Settings > Services lists every service at once with its connection state.
+- Messages that wait for a connection, account, helpers or budget are saved first and listed as not sent if bycoda closes meanwhile.
+- Unsent messages are saved one by one with their cards and files, and bycoda asks before closing a tab would delete one.
+- Workspaces line up with projects under their group.
+
+### Changed
+
+- Inbox shows Mail and Slack as separate sources, shows HTML details that a short plain text version used to hide, and copes with very large or malformed mail, slow accounts and messages with many links.
+- Auto-compact and Fast have simpler choices, the auto-compact window is a slider, and any Claude account can be the advisor.
+- A Claude advisor stays on the chat's account unless you choose another one, and changing model keeps your advisor, subagent and image model settings.
+- In new desktop chats, an advisor and subagents you did not choose follow the project and computer. When an unsent chat moves to another computer, its helpers do not keep this computer's accounts, and the message waits until the account is clear.
+- Voice errors show what went wrong, failed actions show their reason, and changed speakers are a notice. If a speaker fails, audio restarts on the system default, and local voices continue where they stopped.
+- Voice scenes in Generate with AI run at about the same speed on every display, and a design you are using can be removed.
+- Cloud dictation and cloud voice can show speech recognition already set up on this computer while you speak.
+- Commands run from chat show the real exit code in PowerShell, and after a confirmed Stop you can add the output so far.
+- Terminal results show labelled details, look clickable, and copy and search by command name.
+- Retrying a turn keeps each message's own files and results.
+- Edit from here keeps your unsent draft, and indented code in a message no longer starts a crew.
+- Steering keeps the conversation in place: running work no longer folds and the message no longer jumps to the top.
+- A second opinion on a review gets the original request, and shortened requests on cards say so.
+- New chats keep the model chosen for them and use the right account after changing project. New terminal opens in the chat's project.
+- Handoffs and second opinions started through the Host also work in chats without a project, and handoffs link back to their source.
+- You can start a new chat from a reply again, and new chats, handoffs and second opinions say when they work on different files.
+- Voice messages, CI repairs, Resume at reset and Stop work in chats whose tabs are asleep, and Resume at reset lets your own messages go first and never guesses a reset time.
+- Smaller text selection menu: Copy and Add citation keep labels, other actions are icon buttons.
+- Task routing and MCP session startup use the standard settings rows.
+- The Host ships with a pinned bykit 0.3.1 with new `wait` and `mv` commands, YAML and TOML edits, more `bykit run` summaries and richer `bykit page` tabs. Closing the headless browser can now take up to 70 seconds.
+
+### Fixed
+
+- Text an agent wrote, its answers to questions, and text from reviews, checks or other agents no longer start skills. Only the words you saved do.
+- Note, server and file mentions work again, and work items mentioned in a message send their details to the agent.
+- A long typed answer to a question now sends, up to 100,000 characters, and a longer one is flagged with its text kept.
+- Pasted text stays in the message if it cannot be saved as a file, and a paste that is too long is stopped before your draft changes.
+- Code, quotes and names that are also files start no crew. Stop prevents further starts, and Retry does not start the same work twice.
+- Two windows no longer create the same task twice, and a task that cannot be created returns your text to the message box or keeps it as an unsent message.
+- A side question you stop before it is sent is never sent. Cursor and Grok are not supported for side questions.
+- A Git rewind of a Host chat is refused while a turn runs and no longer stops it, and a refused rewind or clear keeps the conversation.
+- A subagent result no longer stays stuck when the queue empties at the same moment, and results waiting for the parent no longer show in the queue.
+- Queues with messages from other chats load again, and one refused queue change no longer blocks the others.
+- Undoing the removal of a queued message keeps track of who wrote it.
+- Renaming a workspace's folder or removing a project's data on one computer no longer takes projects out of their groups or locks.
+- Adding a Claude, Codex or Grok account works again, and a failed sign-in shows the real cause.
+- Waiting tasks and crew assignments start at once, reconnecting no longer reuses a closed Host connection, and the message box is not measured again on every streamed update.
+- A project that is on two computers shows one session list.
+- Removed the always-on "Up to date" tick from the chat header, which flickered while a turn ran.
+- Claude advisor calls with no answer say "No answer" instead of "Interrupted".
+- Add model in a group adds one model per pick and closes the picker.
+- A link to a chat's source no longer scrolls that chat at a later visit, and shortened CI text keeps emoji whole.
+
 ## [0.7.36]
 
 ### Added
