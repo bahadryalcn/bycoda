@@ -235,3 +235,38 @@ it("forces one fresh remote file-index read for an explicit retry", async () => 
     await act(async () => root.unmount());
   }
 });
+
+it.each([
+  [true, true],
+  [false, false],
+])(
+  "a Host-backed chat that runs here (%s) offers this computer's servers (%s)",
+  async (runsHere, offered) => {
+    listFiles.mockReset().mockResolvedValue([]);
+    const root = createRoot(document.createElement("div"));
+    let loading: boolean | undefined;
+    let scopes: string[] = [];
+    function Probe({ query }: { query: string }) {
+      const sources = useComposerMentionSources({
+        executionCwd: "~",
+        indexFiles: false,
+        remote: true,
+        runsHere,
+        notesEnabled: true,
+        mentionOpen: true,
+        mentionQuery: query,
+      });
+      loading = sources.serversLoading;
+      scopes = sources.rankedFiles.map((row) => row.relative);
+      return null;
+    }
+    try {
+      act(() => root.render(createElement(Probe, { query: "srv:" })));
+      expect(loading).toBe(offered);
+      await act(async () => root.render(createElement(Probe, { query: "notes" })));
+      expect(scopes.includes("notes:")).toBe(offered);
+    } finally {
+      act(() => root.unmount());
+    }
+  },
+);

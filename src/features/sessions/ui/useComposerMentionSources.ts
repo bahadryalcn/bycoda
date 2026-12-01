@@ -203,18 +203,25 @@ export function useComposerMentionSources(input: {
   projectCwd?: string;
   indexFiles: boolean;
   remote: boolean;
+  /** The chat runs on this computer, whose notes and saved servers the menu lists. */
+  runsHere?: boolean;
   notesEnabled: boolean;
   mentionOpen: boolean;
   mentionQuery: string;
 }) {
   const { executionCwd, indexFiles, remote, notesEnabled, mentionOpen, mentionQuery } = input;
   const projectCwd = input.projectCwd ?? executionCwd;
+  const runsHere = input.runsHere ?? !remote;
   const {
     files,
     failed: filesFailed,
     retry: retryFiles,
-  } = useComposerProjectFiles({ cwd: indexFiles ? executionCwd : "", remote, mentionOpen });
-  const notesAvailable = !remote && notesEnabled;
+  } = useComposerProjectFiles({
+    cwd: indexFiles ? executionCwd : "",
+    remote: !runsHere,
+    mentionOpen,
+  });
+  const notesAvailable = runsHere && notesEnabled;
   const loadedNotes = useComposerNotes(notesAvailable && mentionOpen);
   const notes = loadedNotes ?? NO_NOTES;
   const scope = composerMentionScope(mentionQuery);
@@ -226,7 +233,7 @@ export function useComposerMentionSources(input: {
   const [serverAttempt, setServerAttempt] = useState(0);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Sync the local picker with desktop SSH inventory while the menu is open.
   useEffect(() => {
-    if (remote || !mentionOpen) return;
+    if (!runsHere || !mentionOpen) return;
     let cancelled = false;
     void loadServerMentionInventory()
       .then((inventory) => {
@@ -242,7 +249,7 @@ export function useComposerMentionSources(input: {
     return () => {
       cancelled = true;
     };
-  }, [mentionOpen, remote, serverAttempt]);
+  }, [mentionOpen, runsHere, serverAttempt]);
   const serversFailed = serverFailedAt === serverAttempt;
   const workItems = useComposerWorkItemMentions({
     cwd: executionCwd,
@@ -282,7 +289,7 @@ export function useComposerMentionSources(input: {
     if (scope === NOTES_MENTION_SCOPE) {
       return notesAvailable ? rankNoteFiles(notes, mentionQuery.slice(scope.length)) : [];
     }
-    const serverHits = remote || !servers ? [] : serverMentionRows(mentionQuery, servers);
+    const serverHits = runsHere && servers ? serverMentionRows(mentionQuery, servers) : [];
     if (serversScoped) return serverHits;
     if (workItems.scoped) return workItems.rows;
     const noteHits = notesAvailable ? rankNoteFiles(notes, deferredMentionQuery) : [];
@@ -306,7 +313,7 @@ export function useComposerMentionSources(input: {
     mentionQuery,
     notes,
     notesAvailable,
-    remote,
+    runsHere,
     scope,
     servers,
     serversScoped,
@@ -333,8 +340,8 @@ export function useComposerMentionSources(input: {
     workItemsFailure: workItems.failure,
     serversScoped,
     serversAvailable: rankedFiles.some(serverMentionOf),
-    serversLoading: serversScoped && !remote && !serversFailed && servers === null,
-    serversFailed: serversScoped && !remote && serversFailed,
+    serversLoading: serversScoped && runsHere && !serversFailed && servers === null,
+    serversFailed: serversScoped && runsHere && serversFailed,
     retryServers: () => setServerAttempt((count) => count + 1),
   };
 }

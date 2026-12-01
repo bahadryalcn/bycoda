@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
 import type { CrewDefinition, SavedCrewAgent } from "../../src/features/crews/public/handles";
-import { fileReferences, hasFileReference } from "../../src/features/files/model/fileMentions";
+import { hasFileReference } from "../../src/features/files/model/fileMentions";
 import { findWorkItemMentions } from "../../src/features/inbox/model/workItemRefs";
-import { noteReferences, noteSlugsInText } from "../../src/features/notes/noteContext";
 import { extractChatCitations } from "../../src/features/sessions/model/chatCitation";
 import {
   crewMentionTargets,
@@ -16,6 +15,16 @@ import type { HarnessId } from "../../src/features/sessions/model/session";
 import { consumeWorkCommand } from "../../src/features/sessions/model/workCommands";
 import { nativeCommandPrompt } from "../../src/integrations/harness/core/nativeCommands";
 import { errorText } from "../../src/shared/lib/errors";
+import {
+  resolveFiles,
+  resolveNoteImages,
+  resolveNotes,
+  resolveServers,
+  type ReferencedImages,
+  type ReferencedNote,
+  type ServerCheck,
+} from "./message-references";
+import type { NoteImageFile } from "../notes/note-assets";
 import { isProjectlessScope } from "./projectless-scope";
 
 /** A message the owner wrote. `id` stays the same when the same queued message is sent again. */
@@ -36,19 +45,23 @@ export function expandOwnerCommand(text: string, intent?: string, harness?: Harn
 // Quoted content and file snapshots are not the owner's words.
 const prose = (text: string) => extractChatCitations(text).text;
 
-/** What the owner's text names that the agent looks up itself: work items and saved servers. */
-export function namedReferences(text: string): string[] {
+/**
+ * What the owner's text names that the agent looks up itself: work items and saved servers.
+ * `servers` is the checked result of `MessageReferences.servers`; without it ids are unchecked.
+ */
+export function namedReferences(text: string, servers?: string): string[] {
   const own = prose(text);
   const items = findWorkItemMentions(own).map((mention) => mention.raw);
-  const servers = findServerMentionIds(own);
+  const ids = servers === undefined ? findServerMentionIds(own) : [];
   return [
     ...(items.length
       ? [
           `Referenced work items: ${items.join(", ")}. Read their details with the inbox tools when you need them.`,
         ]
       : []),
-    ...(servers.length
-      ? [`Saved server references (resolve by id using servers.get): ${servers.join(", ")}`]
+    ...(servers ? [servers] : []),
+    ...(ids.length
+      ? [`Saved server references (resolve by id using servers.get): ${ids.join(", ")}`]
       : []),
   ];
 }
@@ -59,16 +72,20 @@ export function namedReferences(text: string): string[] {
  */
 export type MessageReferences = {
   notes(text: string): Promise<string>;
+  /** The images of the named notes; `attached` counts the files the message already has. */
+  noteImages?(text: string, attached: number): Promise<ReferencedImages>;
   files(text: string, cwd: string): Promise<string>;
+  /** Says which of the named saved servers exist, for `namedReferences`. */
+  servers?(text: string, session: { id: string; cwd: string }): Promise<string>;
   /** Hands the message to each crew and member it names; one message starts each work once. */
   crews(message: OwnerMessage, session: { id: string; projectId: string }): Promise<string>;
 };
 
-type ReferencedNote = { id: string; title: string; body: string };
-
 export function createMessageReferences(ports: {
   noteBySlug(slug: string): Promise<ReferencedNote | null>;
+  noteImage(asset: string): Promise<NoteImageFile>;
   files(cwd: string): Promise<string[]>;
+  checkServer(id: string, session: { id: string; cwd: string }): Promise<ServerCheck>;
   crewLibrary(
     projectId: string,
   ): Promise<{ agents: SavedCrewAgent[]; definitions: CrewDefinition[] }>;
@@ -110,18 +127,14 @@ export function createMessageReferences(ports: {
       }
       return notes.join("\n");
     },
-    async notes(text) {
-      const found: ReferencedNote[] = [];
-      for (const slug of noteSlugsInText(prose(text))) {
-        const note = await ports.noteBySlug(slug);
-        if (note && !found.some((entry) => entry.id === note.id)) found.push(note);
-      }
-      return noteReferences(found);
-    },
-    async files(text, cwd) {
-      const own = prose(text);
-      return hasFileReference(own) ? fileReferences(own, await ports.files(cwd)) : "";
-    },
+    notes: (text) => resolveNotes(prose(text), ports.noteBySlug),
+    noteImages: (text, attached) =>
+      resolveNoteImages(prose(text), attached, {
+        bySlug: ports.noteBySlug,
+        image: ports.noteImage,
+      }),
+    files: (text, cwd) => resolveFiles(prose(text), cwd, ports.files),
+    servers: (text, session) => resolveServers(prose(text), (id) => ports.checkServer(id, session)),
   };
 }
 

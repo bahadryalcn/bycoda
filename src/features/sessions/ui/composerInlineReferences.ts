@@ -34,7 +34,7 @@ export type InlineReferenceContext = ComposerReferenceContext & {
 };
 
 export function isInlineMentionMark({ kind }: InlineReference) {
-  return kind === "crew" || kind === "note" || kind === "work-item";
+  return kind === "crew" || kind === "note" || kind === "work-item" || kind === "server";
 }
 
 /**

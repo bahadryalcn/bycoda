@@ -5,6 +5,7 @@ import {
   fileMentionParts,
   fileMentionsInText,
   fileReferences,
+  pickedMentionLabel,
   mentionLabel,
   mentionTokenAt,
   rankMentionFiles,
@@ -403,4 +404,18 @@ describe("fileReferences", () => {
   it("does not invent a path from a token that is not in the index", () => {
     expect(fileReferences("look at @notes/read-me.md~2", paths)).toBe("");
   });
+});
+
+it("writes a picked path the Host can resolve, also when it has spaces", () => {
+  const paths = ["docs/read me.md", "src/App.tsx"];
+  const picked = paths.map((path) => ({
+    name: path.slice(path.lastIndexOf("/") + 1),
+    path: `/shop/${path}`,
+    relative: path,
+  }));
+  const index = buildMentionIndex(picked);
+  const [spaced, plain] = picked.map((file) => pickedMentionLabel(file, index));
+  expect(plain).toBe("src/App.tsx");
+  expect(spaced).not.toMatch(/\s/);
+  expect(fileReferences(`See @${spaced}`, paths)).toContain("docs/read me.md");
 });

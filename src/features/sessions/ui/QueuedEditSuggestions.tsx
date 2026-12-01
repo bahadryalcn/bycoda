@@ -9,7 +9,7 @@ import {
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { useT } from "../../../shared/i18n";
 import {
-  mentionLabel,
+  pickedMentionLabel,
   mentionTokenAt,
   replaceMentionToken,
   type MentionToken,
@@ -53,8 +53,12 @@ import { isProjectlessCwd } from "../model/recentSessions";
 export type QueuedEditSuggestionScope = {
   harness: HarnessId;
   executionCwd: string;
+  /** The chat's project; a worktree chat runs in another folder. */
+  projectCwd?: string;
   sessionId?: string;
   remote: boolean;
+  /** The chat runs on this computer, so its notes and saved servers can be named. */
+  runsHere?: boolean;
   remotePlan: boolean;
   notesEnabled: boolean;
 };
@@ -99,6 +103,7 @@ export function QueuedEditSuggestions({
 }) {
   const t = useT();
   const { harness, executionCwd, sessionId, remote, remotePlan, notesEnabled } = scope;
+  const runsHere = scope.runsHere ?? !remote;
   const [slash, setSlash] = useState<SlashToken | null>(null);
   const [mention, setMention] = useState<MentionToken | null>(null);
   const [skillSelection, setSkillSelection] = useState({ query: "", index: 0 });
@@ -107,7 +112,7 @@ export function QueuedEditSuggestions({
   const mentionOpen =
     mention !== null &&
     (looksLikeProject(executionCwd) ||
-      (!remote &&
+      (runsHere &&
         (notesEnabled ||
           serverMentionAliasHint(mention.query) !== undefined ||
           parseServerMentionQuery(mention.query) !== null)));
@@ -130,9 +135,11 @@ export function QueuedEditSuggestions({
   );
   const mentions = useComposerMentionSources({
     executionCwd,
+    projectCwd: scope.projectCwd,
     // A projectless session has no files to index, as in the composer.
     indexFiles: looksLikeProject(executionCwd) && !isProjectlessCwd(executionCwd),
     remote,
+    runsHere,
     notesEnabled,
     mentionOpen,
     mentionQuery: mention?.query ?? "",
@@ -204,9 +211,7 @@ export function QueuedEditSuggestions({
       (crew ? `${CREWS_MENTION_SCOPE}${crew.token}` : undefined) ??
       (isNoteMentionPath(file.path)
         ? scopedNoteMentionLabel(file.relative)
-        : remote
-          ? file.relative
-          : mentionLabel(file, mentions.mentionIndex));
+        : pickedMentionLabel(file, mentions.mentionIndex));
     const next = replaceMentionToken(el.value, token, label, !hint);
     let caret = token.start + label.length + 1;
     if (!hint && next[caret] === " ") caret += 1;

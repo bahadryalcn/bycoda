@@ -43,7 +43,7 @@ export function scopedNoteMentionLabel(label: string): string {
   return `${NOTES_MENTION_SCOPE}${label.slice(NOTE_MENTION_PREFIX.length)}`;
 }
 
-export type ScopedMentionKind = "crew" | "note" | "work-item";
+export type ScopedMentionKind = "crew" | "note" | "work-item" | "server";
 
 /** Visual ranges also work for saved messages with no project catalog. */
 export function scopedMentionRanges(
@@ -53,7 +53,7 @@ export function scopedMentionRanges(
   if (!text.includes("@")) return [];
   const ranges: ReturnType<typeof scopedMentionRanges> = [];
   const tokens =
-    /(^|[\s([{])(@(?:(?:crews:|notes:|note\/)[a-z0-9_-]+(?=[.,;:!?)\]}"']*(?:\s|$))|([a-z]+):[a-z0-9](?:[a-z0-9_./#!-]*[a-z0-9])?))/gi;
+    /(^|[\s([{])(@(?:(?:(?:crews:|notes:|note\/)[a-z0-9_-]+|(?:srv|server):[a-z0-9_-]{1,64})(?=[.,;:!?)\]}"']*(?:\s|$))|([a-z]+):[a-z0-9](?:[a-z0-9_./#!-]*[a-z0-9])?))/gi;
   let ignored: Uint8Array | undefined;
   for (const match of text.matchAll(tokens)) {
     const [, boundary, token, alias] = match;
@@ -63,9 +63,11 @@ export function scopedMentionRanges(
     if (ignored?.[start] || (markdownTree && isMarkdownBlockquotePosition(text, start))) continue;
     const kind = alias
       ? "work-item"
-      : token.slice(1).toLowerCase().startsWith(CREWS_MENTION_SCOPE)
-        ? "crew"
-        : "note";
+      : /^@(?:srv|server):/i.test(token)
+        ? "server"
+        : token.slice(1).toLowerCase().startsWith(CREWS_MENTION_SCOPE)
+          ? "crew"
+          : "note";
     ranges.push({ start, end: start + token.length, kind });
   }
   return ranges;

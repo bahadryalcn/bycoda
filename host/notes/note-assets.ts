@@ -70,16 +70,21 @@ function assetPath(dataDir: string, asset: string): string {
   return join(noteAssetsRoot(dataDir), parts[1]!, parts[2]!);
 }
 
-export async function readNoteImage(dataDir: string, asset: string): Promise<NoteImageContent> {
+export type NoteImageFile = { path: string; mimeType: string; size: number };
+
+/** The checked file behind a `/note-assets/…` path of a note body. */
+export async function noteImageFile(dataDir: string, asset: string): Promise<NoteImageFile> {
   const path = assetPath(dataDir, asset);
   const info = await stat(path).catch(() => undefined);
   if (!info?.isFile()) throw new Error("Note image was not found");
   if (info.size > NOTE_IMAGE_MAX_BYTES) throw new Error("Note image is too large");
   const extension = extname(path).slice(1).toLowerCase();
-  return {
-    mimeType: MIME[extension] ?? "application/octet-stream",
-    dataBase64: (await readFile(path)).toString("base64"),
-  };
+  return { path, mimeType: MIME[extension] ?? "application/octet-stream", size: info.size };
+}
+
+export async function readNoteImage(dataDir: string, asset: string): Promise<NoteImageContent> {
+  const { path, mimeType } = await noteImageFile(dataDir, asset);
+  return { mimeType, dataBase64: (await readFile(path)).toString("base64") };
 }
 
 /** Removes every image of a note; used when the note is deleted or was never saved. */

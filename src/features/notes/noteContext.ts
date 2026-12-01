@@ -1,7 +1,7 @@
-import { isMarkdownBlockquotePosition } from "../sessions/public/quoteDraft";
+import { ignoredMentionMarkdown } from "../../shared/lib/text/ignoredMentionMarkdown";
 import type { Note, NoteCardMeta, NoteComposerCard } from "./notes";
 
-const NOTE_SLUG_RE = /(^|\s)@(?:note\/|notes:)([A-Za-z0-9_-]+)/gi;
+const NOTE_SLUG_RE = /(^|[\s([{])@(?:note\/|notes:)([A-Za-z0-9_-]+)/gi;
 
 /** Shared desktop/host context shape; display metadata never stores the body. */
 export function readNoteContext(value: unknown): NoteComposerCard {
@@ -31,12 +31,25 @@ export function readNoteContext(value: unknown): NoteComposerCard {
   };
 }
 
-/** The notes a text refers to with `@note/<slug>` or `@notes:<slug>`, outside quotes, each once. */
+/**
+ * The notes a text refers to with `@note/<slug>` or `@notes:<slug>`, each once. Quotes and code
+ * are left out, as in the chips (`scopedMentionRanges`).
+ */
 export function noteSlugsInText(text: string): string[] {
   const found = new Set<string>();
-  for (const match of text.matchAll(NOTE_SLUG_RE))
-    if (!isMarkdownBlockquotePosition(text, match.index + match[1].length)) found.add(match[2]);
+  let ignored: Uint8Array | undefined;
+  for (const match of text.matchAll(NOTE_SLUG_RE)) {
+    ignored ??= ignoredMentionMarkdown(text);
+    if (!ignored[match.index + match[1].length]) found.add(match[2]);
+  }
   return [...found];
+}
+
+const NOTE_ASSET_RE = /(?<![\w:/])\/note-assets\/[A-Za-z0-9_-]{1,200}\/[A-Za-z0-9_.-]+/g;
+
+/** The images a note body shows, each once. */
+export function noteImageAssets(body: string): Set<string> {
+  return new Set(body.match(NOTE_ASSET_RE) ?? []);
 }
 
 /** Referenced notes as context for after a message. */

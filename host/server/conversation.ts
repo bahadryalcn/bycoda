@@ -2,14 +2,18 @@ import { ConversationWorkspaceTools } from "../conversation/conversation-workspa
 import { dirname } from "node:path";
 import type { askCrewMember } from "../crews/crew-member-ask";
 import { HostNotes } from "../notes/host-notes";
+import { noteImageFile } from "../notes/note-assets";
 import { hostInbox } from "../notes/host-inbox";
 import { ProviderInboxBridge } from "../providers/provider-inbox";
 import { createOwnerCrews } from "../sessions/owner-crews";
+import { REFERENCE_LIMITS } from "../sessions/message-references";
 import { createMessageReferences } from "../sessions/owner-message";
 import { indexHostFiles } from "../workspaces/workspace";
 import type { ServerBindings } from "./bindings";
 import { sessionFullAccessCoversInbox } from "./management";
 import { isRemoteJiraOperation } from "../../src/features/inbox/model/jiraBoardProtocol";
+import { errorText } from "../../src/shared/lib/errors";
+import { withTimeout } from "../../src/shared/lib/withTimeout";
 export function createConversationRuntime(
   dependencies: Pick<
     ServerBindings,
@@ -65,6 +69,32 @@ export function createConversationRuntime(
     ...createMessageReferences({
       noteBySlug: (slug) => hostNotes.bySlug(slug),
       files: indexHostFiles,
+      // The saved servers live with the desktop app of this Host's computer. Only whether the
+      // id exists is kept; the record itself never reaches the message.
+      checkServer: async (id, { id: sessionId, cwd }) => {
+        // A desktop that answers too late finds the request closed instead of running it.
+        let waiting = true;
+        try {
+          const { session, projectId } = await dependencies.engine.store.session(sessionId);
+          const server = (await withTimeout(
+            dependencies.conversationDesktop.call(
+              "servers.get",
+              { id },
+              cwd,
+              { kind: "session", sessionId, projectId, provider: session.harness },
+              () => waiting,
+            ),
+            REFERENCE_LIMITS.serverCheckMs,
+            "Saved servers",
+          )) as { kind?: unknown } | null;
+          return server?.kind === "ssh" ? "saved" : "missing";
+        } catch (error) {
+          return errorText(error).includes("Server no longer exists") ? "missing" : "unknown";
+        } finally {
+          waiting = false;
+        }
+      },
+      noteImage: (asset) => noteImageFile(dirname(dependencies.engine.store.attachmentDir), asset),
       // `crews` below replaces the one these belong to.
       crewLibrary: async () => ({ agents: [], definitions: [] }),
       delegate: async () => undefined,

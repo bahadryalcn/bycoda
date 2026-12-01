@@ -26,6 +26,7 @@ import {
   type FileCommentCitation,
 } from "../model/chatCitation";
 import { SkillTokenText } from "./SkillTokenText";
+import { ServerMentionChip } from "./ServerMentionChip";
 import { TerminalResultPill } from "./TerminalResult";
 import { WorkItemMentionChip } from "./WorkItemMentionChip";
 import { tokenLabel } from "../model/attachmentTokens";
@@ -39,6 +40,8 @@ export function ScopedMentionText({ text }: { text: string }) {
   return scopedMentionParts(text).map((part, index) =>
     part.kind === "work-item" ? (
       <WorkItemMentionChip key={index} token={part.text} />
+    ) : part.kind === "server" ? (
+      <ServerMentionChip key={index} token={part.text} />
     ) : part.kind ? (
       <Badge
         key={index}

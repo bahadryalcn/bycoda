@@ -164,3 +164,38 @@ describe("crews in a queued row", () => {
     t.turns[0].finish();
   });
 });
+
+describe("saved servers in the owner's message", () => {
+  it.each([
+    [async () => ({ id: "build", kind: "ssh", sshEndpoint: { host: "private" } }), "Saved server"],
+    [async () => ({ id: "build", kind: "host" }), "do not exist"],
+    [() => Promise.reject(new Error("Server no longer exists")), "do not exist"],
+    [() => Promise.reject(new Error("Desktop relay is offline.")), "could not be checked"],
+  ])("checks the id with the desktop and keeps its record out (%#)", async (answer, expected) => {
+    const context = await setup("claude");
+    const call = vi.fn(answer as (...args: unknown[]) => Promise<unknown>);
+    createConversationRuntime({
+      engine: context.engine,
+      crews: {},
+      conversationDesktop: { call },
+    } as never);
+    const text = await context.engine.messageReferences!.servers!("On @srv:build", {
+      id: context.id,
+      cwd: "/shop",
+    });
+    expect(text).toContain(expected);
+    expect(text).not.toContain("private");
+    expect(call).toHaveBeenCalledExactlyOnceWith(
+      "servers.get",
+      { id: "build" },
+      "/shop",
+      {
+        kind: "session",
+        sessionId: context.id,
+        projectId: context.project.id,
+        provider: "claude",
+      },
+      expect.any(Function),
+    );
+  });
+});

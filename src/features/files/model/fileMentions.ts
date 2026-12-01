@@ -1,5 +1,6 @@
 import { isSpace } from "../../../shared/lib/text";
 import { clamp } from "../../../shared/lib/numbers";
+import { ignoredMentionMarkdown } from "../../../shared/lib/text/ignoredMentionMarkdown";
 
 import { rankMentionCandidates, type RankedFile } from "./rankProjectFiles";
 import type { ProjectFile } from "../../../platform/tauri/fs";
@@ -119,6 +120,14 @@ export function mentionLabel(file: ProjectFile, index: MentionIndex): string {
   return index.labelOf.get(file.path) ?? file.relative;
 }
 
+/**
+ * The label a picked file writes: its path, which the Host that runs the chat resolves even if
+ * its file list differs. A path with spaces takes the encoded label the Host also knows.
+ */
+export function pickedMentionLabel(file: ProjectFile, index: MentionIndex): string {
+  return isTokenSafe(file.relative) ? file.relative : mentionLabel(file, index);
+}
+
 /** Files the picker offers: recents first without a query, fuzzy after. */
 export function rankMentionFiles(
   files: ProjectFile[],
@@ -166,16 +175,45 @@ export function fileMentionsInText(
  * which `App.tsx` the user meant. Tokens already written as a project-relative
  * path need no help. `paths` are relative to the project; empty when nothing needs help.
  */
-export function fileReferences(text: string, paths: readonly string[]): string {
-  const files = paths.map((path) => ({
-    name: path.slice(path.lastIndexOf("/") + 1),
-    path,
-    relative: path,
-  }));
-  const lines = fileMentionsInText(text, buildMentionIndex(files).labels)
+export function fileReferences(text: string, paths: readonly string[], limit = Infinity): string {
+  const lines = fileMentionsInText(text, pathLabels(paths))
     .filter((hit) => hit.label !== hit.file.relative)
     .map((hit) => `- @${hit.label} → ${hit.file.relative}`);
-  return lines.length ? ["Referenced with @ above:", ...lines].join("\n") : "";
+  if (!lines.length) return "";
+  const more = lines.length - limit;
+  return [
+    "Referenced with @ above:",
+    ...lines.slice(0, limit),
+    ...(more > 0 ? [`${more} more file names were not resolved. Tell the owner.`] : []),
+  ].join("\n");
+}
+
+/**
+ * The `@` names that look like a file (`@src/App.tsx`) or a folder (`@docs/`) but are not in
+ * `paths`, each once. Other names, such as `@types/node` or a person, are left alone.
+ */
+export function unresolvedFileMentions(text: string, paths: readonly string[]): string[] {
+  const labels = pathLabels(paths);
+  const ignored = ignoredMentionMarkdown(text);
+  const found = new Set<string>();
+  for (const match of text.matchAll(MENTION_TOKEN_RE)) {
+    const raw = match[2]!;
+    if (ignored[match.index + match[1]!.length] || resolveLabel(raw, labels)) continue;
+    const name = raw.replace(/[.,;:!?)\]}"']+$/, "");
+    if (!isTokenSafe(name) || name.includes(":")) continue;
+    if (/\/$/.test(name) || /[^/]\.[A-Za-z][A-Za-z0-9]{0,7}$/.test(name)) found.add(name);
+  }
+  return [...found];
+}
+
+function pathLabels(paths: readonly string[]): MentionIndex["labels"] {
+  return buildMentionIndex(
+    paths.map((path) => ({
+      name: path.slice(path.lastIndexOf("/") + 1),
+      path,
+      relative: path,
+    })),
+  ).labels;
 }
 
 /** Parent folders of indexed files, so `@` can point at a directory. */

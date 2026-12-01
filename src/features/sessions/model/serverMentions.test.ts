@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { findServerMentionIds } from "./serverMentionIds";
+import { deleteScopedMentionAtCaret, scopedMentionParts } from "./composerMentionScopes";
 import { serverMentionRows } from "./serverMentions";
 
 describe("server mentions", () => {
@@ -24,6 +25,12 @@ describe("server mentions", () => {
   });
 
   it("deduplicates IDs and ignores code, quotes, and malformed tokens", () => {
+    expect(scopedMentionParts("Check @srv:Saved_1, not `@srv:other`")).toEqual([
+      { text: "Check " },
+      { text: "@srv:Saved_1", kind: "server" },
+      { text: ", not `@srv:other`" },
+    ]);
+    expect(deleteScopedMentionAtCaret("@server:saved-one ", 18, "back")?.text).toBe("");
     expect(
       findServerMentionIds(
         "@srv:saved-one; @SERVER:saved-one `@srv:other` email@srv:other\n> @srv:quote\n~~~\n@srv:code\n~~~\n@server:saved-two @srv:invalid/part",
