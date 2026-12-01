@@ -60,8 +60,9 @@ function GenerationToast() {
         : generationRunningLabel(job)
       : t("Your design is ready");
   // About money or a result that can get lost, so it never waits behind Details.
+  const costly = failed?.interrupted || failed?.damaged;
   const warning = failed
-    ? failed.interrupted && failed.detail
+    ? costly && failed.detail
     : !active && job.unsaved && generationUnsavedLabel();
   return (
     <Toast
@@ -73,15 +74,7 @@ function GenerationToast() {
       title={title}
       message={job.name}
       historyMessage=""
-      detail={
-        failed
-          ? failed.interrupted
-            ? undefined
-            : failed.detail
-          : active
-            ? job.startError
-            : undefined
-      }
+      detail={failed ? (costly ? undefined : failed.detail) : active ? job.startError : undefined}
       action={{
         label: t("Open"),
         ariaLabel: t("Open Generate with AI"),

@@ -50,7 +50,7 @@ export type AppearanceJobView = Omit<HostJob, "status" | "error"> &
     phase: "running" | "cancelling" | "saving" | "done" | "failed" | "cancelled";
     /** Why it failed, or why a cancel could not be confirmed. */
     detail?: string;
-    /** The Host could not save the result, so it is lost when the Host restarts. */
+    /** The Host has not been able to save the result yet, so a Host restart would lose it. */
     unsaved?: boolean;
     cancelFailed?: boolean;
     /** The Host holds the result, so a retry reads it again instead of paying for a new one. */
@@ -246,7 +246,11 @@ export function startAppearanceJob(
 }
 
 /** Why a job ended, in the owner's words where the Host only names the reason. */
-function hostDetail({ interrupted, error }: HostJob) {
+function hostDetail({ interrupted, damaged, error }: HostJob) {
+  if (damaged)
+    return t(
+      "This generation's saved files are damaged. Other generations are not affected. Generating it again can cost money again.",
+    );
   return interrupted
     ? t(
         "bycoda Host stopped before this finished. It does not start again by itself. A new try is a separate run and can cost money again.",
@@ -271,7 +275,11 @@ function merge(host: HostJob) {
     ]);
     return;
   }
-  if (!isPending(known)) return;
+  if (!isPending(known)) {
+    // The Host keeps trying to save it, and the warning ends once it has.
+    if (status === "done" && !!known.unsaved !== unsaved) update(host.jobId, { unsaved });
+    return;
+  }
   // Its real outcome is news, even if the owner has already seen the assumed failure.
   if (known.unresolved)
     seenJobs.save(
@@ -292,6 +300,7 @@ function merge(host: HostJob) {
       detail,
       unsaved,
       interrupted: host.interrupted,
+      damaged: host.damaged,
       cancelFailed: false,
       hostDone: status === "done",
     });
@@ -369,8 +378,11 @@ async function refresh() {
     if (elapsedSince(unansweredSince) >= UNANSWERED_MS) markUnanswered();
     return;
   }
-  // A dismissed job the Host still lists has to be dismissed again, so polling goes on.
-  recovered = !listed.some((job) => isDismissed(job.jobId));
+  // Polling goes on while the Host still lists a dismissed job, which has to be dismissed again,
+  // or has a result that it could not save yet.
+  recovered = !listed.some(
+    (job) => isDismissed(job.jobId) || (job.status === "done" && !!job.error),
+  );
   unansweredSince = null;
   listed.forEach(merge);
   const known = new Set(listed.map((job) => job.jobId));
@@ -411,13 +423,19 @@ export function recoverAppearanceJobs() {
   return dismissedJobs.subscribe(dropDismissed);
 }
 
-/** Whether reading the result again can work. Without an answer, assume the Host still has it. */
-async function hostHolds(jobId: string): Promise<boolean> {
+/**
+ * What a failed read means for the job. Reading again can only work while the Host has the result;
+ * without an answer, assume it does.
+ */
+async function readFailure(jobId: string): Promise<Partial<AppearanceJobView>> {
   try {
     const { jobs } = await call(AppearanceJobListResultSchema, "appearance.jobs.list", {}, false);
-    return jobs.some((job) => job.jobId === jobId && job.status === "done");
+    const job = jobs.find((entry) => entry.jobId === jobId);
+    if (job?.damaged)
+      return { hostDone: false, damaged: true, unsaved: false, detail: hostDetail(job) };
+    return { hostDone: job?.status === "done" };
   } catch {
-    return true;
+    return { hostDone: true };
   }
 }
 
@@ -440,8 +458,8 @@ export function loadAppearanceResult(jobId: string, place = false): Promise<Appe
       return content;
     } catch (error) {
       // Once the Host has dropped it, Retry has to generate again instead of reading forever.
-      const hostDone = await hostHolds(jobId);
-      update(jobId, { phase: "failed", detail: themeSuggestionFailureDetail(error), hostDone });
+      const failure = await readFailure(jobId);
+      update(jobId, { phase: "failed", detail: themeSuggestionFailureDetail(error), ...failure });
       dropDismissed();
       throw error;
     } finally {

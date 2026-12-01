@@ -193,8 +193,11 @@ export function DesignEditor({
       dirty: edited,
       resultOf: undefined,
     });
-    // Saved designs now has this result, so the Host no longer has to keep it.
-    if (slot?.resultOf) void dismissAppearanceJob(slot.resultOf).catch(console.error);
+    // Saving synced its file to the background library on disk, so the Host can let go of its
+    // copy. A motion preset has no file: it is only in webview storage, which can reach the disk
+    // later, so its result stays until the owner dismisses it.
+    if (slot?.resultOf && saved.imageId)
+      void dismissAppearanceJob(slot.resultOf).catch(console.error);
   };
   const apply = async (next: DesignDraft) => {
     // A preset always belongs to the app, whatever the studio was opened for.

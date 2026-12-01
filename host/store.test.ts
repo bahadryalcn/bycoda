@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1744,6 +1745,39 @@ describe("HostStore device credentials", () => {
     expect(await store.revokeOtherDevice(third.id, owner.token)).toBe(true);
     expect(await store.authenticated(hidden.token)).toBe(false);
     expect(await store.authenticated(otherPhone.token)).toBe(true);
+  });
+  it("remembers which credentials a confirmed replacement retired, and no unrelated ones", async () => {
+    const store = new HostStore(join(open(), "host.db"));
+    cleanups.push(async () => await store.close());
+    const key = (jkt: string) => ({ jkt, x: `${jkt}-x` });
+    const hash = (token: string) => createHash("sha256").update(token).digest("hex");
+    const earlier = async (token: string) =>
+      (await store.deviceCredentials()).find((device) => device.hash === hash(token))?.earlier;
+    const desktop = await store.issueDevice("Desktop", "desktop", true, key("desktop"));
+    const first = await store.issueDevice("Laptop", "desktop", false, key("key-1"));
+    const unrelated = await store.issueDevice("Laptop", "desktop", false, key("other"));
+    const second = await store.issueDevice("Laptop", "desktop", false, key("key-2"), {
+      jkt: "key-1",
+    });
+    // Not confirmed yet, so it takes nothing over.
+    expect(await earlier(second.token)).toEqual([]);
+    await store.completeDeviceReplacement(second.token);
+    expect(await earlier(second.token)).toEqual([hash(first.token)]);
+    const third = await store.issueDevice("Laptop", "desktop", false, key("key-3"), {
+      jkt: "key-2",
+    });
+    await store.completeDeviceReplacement(third.token);
+    expect((await earlier(third.token))?.sort()).toEqual(
+      [hash(first.token), hash(second.token)].sort(),
+    );
+    expect(await earlier(unrelated.token)).toEqual([]);
+    expect(
+      (await store.deviceCredentials())
+        .filter((device) => device.localDesktop)
+        .map((device) => device.hash),
+    ).toEqual([hash(desktop.token)]);
+    await store.revokeDevice(third.id);
+    expect(await earlier(third.token)).toBeUndefined();
   });
   it("drops a hidden replacement left behind by a revoke interrupted before its sweep", async () => {
     const path = join(open(), "host.db");

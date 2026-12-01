@@ -201,7 +201,7 @@ it("never puts a drawing for an older list on a new card", async () => {
 });
 
 it("revokes an explicit image use while its copy is pending", async () => {
-  const pending = deferred<string>();
+  const pending = Promise.withResolvers<string>();
   let applied = false;
   chooseBackground.mockImplementation(async (_path: string, meta: { isCurrent: () => boolean }) => {
     await pending.promise;

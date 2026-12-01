@@ -9,13 +9,14 @@ import {
   type SocialImageAdapters,
 } from "../social/social-images";
 import { writeFileAtomic } from "../storage/atomic-write";
+import { imagesInUse } from "./images-in-use";
 
 type Params = { prompt: string; provider: "codex" | "gemini" };
 
 const IMAGE_DIRECTORY = join(tmpdir(), "bycoda-appearance-images");
 /** Bounds the provider work itself. It runs in a Host job, so no request waits for it. */
 const TIMEOUT_MS = 600_000;
-/** Only until `job-store.ts` moves the file in. Longer, in case that fails and this stays the only copy. */
+/** `job-store.ts` normally moves the file in at once. Files in `imagesInUse` are never pruned. */
 const IMAGE_RETENTION_MS = 25 * 60 * 60 * 1_000;
 
 /** The owner's words stay quoted data; the frame keeps the image usable behind chat text. */
@@ -36,6 +37,7 @@ async function pruneOldImages() {
       .filter((name) => name.startsWith("background-"))
       .map(async (name) => {
         const path = join(IMAGE_DIRECTORY, name);
+        if (imagesInUse.has(path)) return;
         const file = await stat(path).catch(() => undefined);
         if (file?.isFile() && file.mtimeMs < cutoff)
           await rm(path, { force: true }).catch(() => undefined);

@@ -202,7 +202,7 @@ const consentFixture = new Map<
 >();
 const imageReviewFixture = new URLSearchParams(location.search).has("appearanceImageReview");
 /**
- * `appearanceJob=running|done|failed|interrupted|unsaved` starts with one job that outlived a
+ * `appearanceJob=running|done|failed|interrupted|damaged|unsaved` starts with one job that outlived a
  * reload. With `silent` there is no job, and the Host answers no job request.
  */
 const seededJob = new URLSearchParams(location.search).get("appearanceJob");
@@ -219,6 +219,7 @@ type FixtureJob = {
   imageProvider?: string;
   status: string;
   interrupted?: boolean;
+  damaged?: boolean;
   startedAt: number;
   error?: string;
 };
@@ -231,7 +232,13 @@ if (seededJob && seededJob !== "silent")
     name: "Pine forest at dawn",
     prompt: "Pine forest at dawn",
     imageProvider: "codex",
-    status: seededJob === "interrupted" ? "failed" : seededJob === "unsaved" ? "done" : seededJob,
+    status:
+      seededJob === "interrupted" || seededJob === "damaged"
+        ? "failed"
+        : seededJob === "unsaved"
+          ? "done"
+          : seededJob,
+    ...(seededJob === "damaged" ? { damaged: true, error: "The image is damaged." } : {}),
     ...(seededJob === "interrupted" ? { interrupted: true, error: "bycoda Host stopped." } : {}),
     ...(seededJob === "unsaved" ? { error: "The disk is full." } : {}),
     startedAt: Date.now(),

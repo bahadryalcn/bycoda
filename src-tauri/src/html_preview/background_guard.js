@@ -44,33 +44,83 @@
   if (typeof request === "function") {
     // Just below 60, so a 119.88 Hz display still counts as twice 60.
     const LONGEST_STEP = 1000 / 59;
-    const MIN_SAMPLES = 60;
-    const MAX_SAMPLES = 120;
+    const MEASURE_EVERY = 60;
+    const LONG_GAPS = 6;
+    // Above what 1 ms of jitter on each refresh can add up to.
+    const MAX_BEHIND = 3;
     const queued = new Map();
     let running = new Map();
     let lastId = 0;
     let armed = false;
 
-    // The average over many refreshes. Jitter cancels out in it, and a missed refresh only makes
-    // the display look slower, so mistakes draw more frames and never fewer.
-    let refreshes = [];
+    // The time of one refresh, from the last gaps between refreshes. A gap with missed refreshes
+    // counts as that many refreshes, so a busy scene never makes the display look slower.
+    const gaps = new Float64Array(2 * MEASURE_EVERY);
+    const sorted = new Float64Array(gaps.length);
+    let count = 0;
+    let last = NaN;
     let period = 0;
     let keep = 1;
-    let slower = 0;
+    let gap = 0;
+    let skipped = false;
+    // Long gaps in a row. `waited`: a refresh was skipped among them. `lost`: the gap after a
+    // skipped one was as long as a missed refresh.
+    let long = 0;
+    let waited = false;
+    let lost = false;
+    // How far single refreshes have fallen behind, in ms. Jitter cancels out in the sum.
+    let behind = 0;
     const measure = (now) => {
-      const interval = now - refreshes[refreshes.length - 1];
-      slower = period && interval > period * 1.15 ? slower + 1 : 0;
-      // After a pause, or once the display has become slower, draw everything and measure again.
-      if (!(interval >= 0 && interval < 100) || slower === 6) {
-        refreshes = [];
-        period = slower = 0;
-        keep = 1;
+      gap = now - last;
+      last = now;
+      // A pause says nothing about the display.
+      if (!(gap > 0 && gap < 100)) {
+        long = behind = 0;
+        waited = lost = false;
+        return;
       }
-      refreshes.push(now);
-      if (refreshes.length > MAX_SAMPLES + 1) refreshes.shift();
-      if (refreshes.length <= MIN_SAMPLES) return;
-      period = (now - refreshes[0]) / (refreshes.length - 1);
-      keep = period > 0 ? Math.max(1, Math.floor(LONGEST_STEP / period)) : 1;
+      const missed = gap > period * 1.5;
+      behind = period && !missed ? Math.max(0, behind + gap - period * 1.045) : 0;
+      if (period && gap > period * 1.15) {
+        long++;
+        lost = lost || (missed && skipped);
+      } else {
+        long = 0;
+        waited = lost = false;
+      }
+      // Skipping costs almost no time, so only a slower display has long gaps after it, never a
+      // busy scene. Then draw everything and measure again.
+      if (behind > MAX_BEHIND || (long >= LONG_GAPS && lost)) {
+        count = period = long = behind = 0;
+        keep = 1;
+        waited = lost = false;
+      }
+      gaps[count++ % gaps.length] = gap;
+      if (count % MEASURE_EVERY === 0) update();
+    };
+    const update = () => {
+      const size = Math.min(count, gaps.length);
+      sorted.set(gaps);
+      sorted.fill(Infinity, size);
+      sorted.sort();
+      // Up to three of four gaps may hold missed refreshes. Once known, the time of one refresh
+      // only gets longer through small corrections here, or when it is measured again.
+      const shortest = Math.min(sorted[size >> 2], period || Infinity);
+      let sum = 0;
+      let singles = 0;
+      for (; sorted[singles] < shortest * 1.5; singles++) sum += sorted[singles];
+      period = singles ? sum / singles : shortest;
+      // Each pass counts with a better value, so jitter is not taken for a missed refresh.
+      for (let pass = 0; pass < 3; pass++) {
+        let total = 0;
+        let refreshes = 0;
+        for (let i = 0; i < size; i++) {
+          total += gaps[i];
+          refreshes += Math.max(1, Math.round(gaps[i] / period));
+        }
+        period = total / refreshes;
+      }
+      keep = Math.max(1, Math.floor(LONGEST_STEP / period));
     };
 
     // The wait counts from the last callback that drew. A scene with its own frame limit draws
@@ -133,8 +183,14 @@
       measure(now);
       // Read here, because a scene may also draw after its callback, for example after an await.
       if (drew || !usesCanvas) drawn = called;
-      // Half a refresh early, so jitter never moves a frame to the next refresh.
-      if (queued.size && (keep === 1 || now - drawn >= (keep - 0.5) * period)) {
+      // Half a refresh early, so jitter never moves a frame to the next refresh. While every gap is
+      // long and draws, the display is slower or the scene is busy. Nothing is skipped until a gap
+      // is short again.
+      const slow = long >= LONG_GAPS && !waited && gap >= Math.max(LONGEST_STEP / 2, period * 1.3);
+      const due = keep === 1 || slow || now - drawn >= (keep - 0.5) * period;
+      skipped = !due;
+      waited = waited || skipped;
+      if (due && queued.size) {
         called = now;
         drew = false;
         running = new Map(queued);

@@ -334,6 +334,43 @@ it("says when the Host could not save a result", async () => {
   expect(view(id)).toMatchObject({ phase: "done", unsaved: true });
 });
 
+it("follows an unsaved result until the Host has saved it, and then stops polling", async () => {
+  const id = start();
+  await poll();
+  finish(id);
+  Object.assign(host.jobs.get(id)!, { error: "disk full" });
+  await poll();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(view(id)).toMatchObject({ phase: "done", unsaved: true });
+  delete host.jobs.get(id)!.error;
+  await vi.advanceTimersByTimeAsync(16_000);
+  expect(view(id)).toMatchObject({ phase: "done", unsaved: false });
+  const reads = count("appearance.jobs.list");
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(count("appearance.jobs.list")).toBe(reads);
+  // The result was read and placed only once.
+  expect(count("appearance.jobs.result")).toBe(1);
+});
+
+it("says that a damaged result needs a new paid try, and starts it only on Retry", async () => {
+  const id = start();
+  await poll();
+  finish(id);
+  host.before = (method) => {
+    if (method !== "appearance.jobs.result") return;
+    Object.assign(host.jobs.get(id)!, { status: "failed", damaged: true, error: "damaged" });
+    throw new Error("damaged");
+  };
+  await poll();
+  expect(view(id)).toMatchObject({ phase: "failed", damaged: true, hostDone: false });
+  expect(view(id)?.detail).toContain("can cost money again");
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(count("appearance.jobs.start")).toBe(1);
+  expect(jobs.retryAppearanceJob(view(id)!)).toBe(true);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(count("appearance.jobs.start")).toBe(2);
+});
+
 it("recovers jobs after a reload and waits for Open before it reads a result", async () => {
   const id = start();
   await poll();

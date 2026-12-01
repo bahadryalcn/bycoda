@@ -122,6 +122,110 @@ function play(scene, times, guarded = true) {
   return [...context.draws];
 }
 
+const RATES = [60, 75, 90, 100, 119.88, 120, 144, 165, 180, 240];
+/** How many refreshes apart frames are drawn on a steady display. */
+const stepAt = (hz) => Math.max(1, Math.floor(hz / 59));
+
+/**
+ * The frames of a scene whose work can take longer than one refresh: the callback that would come
+ * during that work comes at the next free refresh, as in a browser. `work` returns the time one
+ * frame takes. `pause` stops all callbacks for `length` ms, every `every` ms.
+ */
+function busy(phases, { work = () => 0, pause, jitter = 0, seed = 7, guarded = true } = {}) {
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const context = createContext({ frames: [], draws: [] });
+  runInContext(
+    `globalThis.requestAnimationFrame = (callback) => frames.push(callback);
+     globalThis.cancelAnimationFrame = () => {};
+     globalThis.CanvasRenderingContext2D = class { fillRect() {} };
+     globalThis.context2d = new CanvasRenderingContext2D();`,
+    context,
+  );
+  if (guarded) runInContext(guard, context);
+  runInContext(FREE, context);
+  let time = 0;
+  let free = 0;
+  let nextPause = pause ? pause.every : Infinity;
+  for (const [hz, seconds] of phases)
+    for (let i = 0; i < Math.round(hz * seconds); i++) {
+      time += 1000 / hz;
+      if (time >= nextPause) {
+        free = time + pause.length;
+        nextPause += pause.every;
+      }
+      const now = time + (random() * 2 - 1) * jitter;
+      if (time < free) continue;
+      const before = context.draws.length;
+      context.frames.splice(0).forEach((callback) => callback(now));
+      if (context.draws.length > before) free = time + work(random, 1000 / hz);
+    }
+  return [...context.draws];
+}
+
+const LOADS = {
+  "4% missed refreshes": { work: (random, period) => (random() < 0.04 ? period * 1.01 : 0) },
+  "6% missed refreshes": { work: (random, period) => (random() < 0.06 ? period * 1.01 : 0) },
+  "frames that take about one refresh": {
+    work: (random, period) => period * (0.9 + 0.2 * random()),
+  },
+  "short pauses": { pause: { every: 3000, length: 120 } },
+  "long pauses": { pause: { every: 4000, length: 1500 } },
+  "pauses and missed refreshes": {
+    work: (random, period) => (random() < 0.04 ? period * 1.01 : 0),
+    pause: { every: 3000, length: 120 },
+  },
+};
+
+test("missed refreshes, busy frames and pauses never turn pacing off or cost extra frames", () => {
+  for (const [name, load] of Object.entries(LOADS))
+    for (const hz of RATES)
+      for (const jitter of [0, 0.3, 1])
+        for (const seed of [7, 7919, 15838]) {
+          const options = { ...load, jitter, seed };
+          const label = `${name}, ${hz} Hz, ${jitter} ms jitter, seed ${seed}`;
+          const draws = busy([[hz, 12]], options);
+          if (hz <= 100) {
+            assert.deepEqual(draws, busy([[hz, 12]], { ...options, guarded: false }), label);
+            continue;
+          }
+          const steady = draws.filter((time) => time > 2000);
+          const steps = steady
+            .slice(1)
+            .map((time, i) => Math.round(((time - steady[i]) * hz) / 1000));
+          const step = stepAt(hz);
+          assert.ok(
+            steps.every((taken) => taken >= step),
+            `${label}: never faster, so a scene with fixed steps keeps its speed`,
+          );
+          const even = steps.filter((taken) => taken === step).length;
+          assert.ok(even >= steps.length * 0.98, `${label}: ${even} of ${steps.length} even steps`);
+        }
+});
+
+test("a slower display loses at most a few frames, all within about 0.1 s", () => {
+  for (const before of RATES)
+    for (const after of RATES.filter((hz) => hz < before - 1))
+      for (const jitter of [0, 0.3]) {
+        const draws = busy(
+          [
+            [before, 5],
+            [after, 5],
+          ],
+          { jitter },
+        );
+        const label = `${before} to ${after} Hz with ${jitter} ms jitter`;
+        const step = stepAt(after);
+        const late = draws.filter(
+          (time, i) =>
+            time > 5000 + 1000 / after && Math.round(((time - draws[i - 1]) * after) / 1000) > step,
+        );
+        assert.ok(late.length <= 4 && late.every((time) => time < 5110), `${label}: ${late}`);
+        const steady = draws.filter((time) => time > 7500);
+        for (let i = 1; i < steady.length; i++)
+          assert.equal(Math.round(((steady[i] - steady[i - 1]) * after) / 1000), step, label);
+      }
+});
+
 test("up to 100 Hz every refresh is drawn, exactly as without the guard", () => {
   for (const hz of [60, 75, 90, 100])
     for (const jitter of [0, 0.3, 1]) {
@@ -137,6 +241,7 @@ test("faster displays draw about 60 frames a second or more, in even steps of re
     [144, 2],
     [165, 2],
     [175, 2],
+    [180, 3],
     [240, 4],
   ])
     for (const jitter of [0, 0.3, 1]) {
@@ -194,7 +299,7 @@ test("a scene with its own frame limit draws exactly the frames it drew without 
     "let last = 0; const step = 1000 / 30; const loop = (now) => { const passed = now - last; if (passed >= step) { context2d.fillRect(); draws.push(now); last = now - (passed % step); } requestAnimationFrame(loop); }; requestAnimationFrame(loop);";
   // The first is the check of the bundled mountain lake.
   for (const scene of [limited("1000 / 30"), limited(33), limited("1000 / 60"), carrying])
-    for (const hz of [60, 75, 90, 100, 120, 144, 165, 240])
+    for (const hz of RATES)
       for (const jitter of [0, 0.3, 1]) {
         const times = refreshes([[hz, 10]], jitter);
         const label = `${hz} Hz with ${jitter} ms jitter: ${scene}`;

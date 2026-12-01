@@ -9,6 +9,7 @@ import {
   type AppearanceJobResult,
   type AppearanceJobStart,
 } from "./generation-jobs";
+import { imagesInUse } from "./images-in-use";
 import { AppearanceJobStore } from "./job-store";
 
 vi.mock("./create-design", () => ({ createAppearanceDesign: vi.fn() }));
@@ -27,6 +28,13 @@ const result: AppearanceJobResult = {
   design: { kind: "scene", name: "Lake", html: "<canvas></canvas>" },
 };
 const unwatched = () => () => {};
+/** A 2x1 PNG header is enough for the Host's image check. */
+const PNG = Buffer.alloc(32);
+Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(PNG);
+PNG.write("IHDR", 12);
+PNG.writeUInt32BE(2, 16);
+PNG.writeUInt32BE(1, 20);
+const DAY = 24 * 60 * 60_000;
 
 let root: string;
 let directory: string;
@@ -36,13 +44,19 @@ beforeEach(async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(async () => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
+  imagesInUse.clear();
   // A record may still be on its way to disk.
   await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
 });
 
-function harness(store = new AppearanceJobStore(directory)) {
-  let now = 1_000;
+function harness(
+  store = new AppearanceJobStore(directory),
+  reachable?: () => Promise<readonly string[]>,
+  startAt = 1_000,
+) {
+  let now = startAt;
   const runs: {
     signal: AbortSignal;
     resolve: (value: AppearanceJobResult) => void;
@@ -54,7 +68,7 @@ function harness(store = new AppearanceJobStore(directory)) {
         runs.push({ signal, resolve, reject });
       }),
   );
-  const jobs = new AppearanceJobs(store, run, () => now);
+  const jobs = new AppearanceJobs(store, run, () => now, reachable);
   return {
     store,
     jobs,
@@ -81,6 +95,12 @@ const records = async () =>
   (await readdir(directory)).filter(
     (name) => name.endsWith(".json") && !name.endsWith(".result.json"),
   );
+/** A drawn image in the temporary folder, as the provider work leaves it. */
+async function drawn(name = "background-1.png") {
+  const path = join(root, name);
+  await writeFile(path, PNG);
+  return { path, result: { design: { kind: "image" as const, name: "Background", path } } };
+}
 /** The job's record on disk, once it has the given status. */
 const saved = (jobId: string, status: string) =>
   vi.waitFor(async () => {
@@ -160,18 +180,14 @@ it("shows a result as done only once it is saved, and a cancel cannot discard it
 
 it("keeps a finished result and its image through a Host restart", async () => {
   const host = harness();
-  const drawn = join(root, "background-1.png");
-  await writeFile(drawn, "image");
-  const input = await finished(host, params({ kind: "image" }), {
-    design: { kind: "image", name: "Background", path: drawn },
-  });
+  const input = await finished(host, params({ kind: "image" }), (await drawn()).result);
   await saved(input.jobId, "done");
 
   const restarted = harness();
   expect((await restarted.jobs.start(input, "owner", unwatched)).status).toBe("done");
   expect(restarted.run).not.toHaveBeenCalled();
   const { design } = await restarted.jobs.result(input.jobId, "owner");
-  expect(await readFile(design!.path!, "utf8")).toBe("image");
+  expect(await readFile(design!.path!)).toEqual(PNG);
   expect((await restarted.jobs.list("other")).jobs).toEqual([]);
   // The time of the first read is kept too.
   await vi.waitFor(async () =>
@@ -207,6 +223,48 @@ it("recovers a result that was saved just before the Host stopped", async () => 
   const restarted = harness();
   expect(await restarted.status(input.jobId)).toBe("done");
   expect(await restarted.jobs.result(input.jobId, "owner")).toEqual(result);
+});
+
+it("recovers a paid image when the Host stopped right after writing it", async () => {
+  const host = harness();
+  const input = params({ kind: "image" });
+  await host.jobs.start(input, "owner", unwatched);
+  const [{ key }] = await host.store.load();
+  const image = join(directory, `${key.owner}.${input.jobId}.image.png`);
+  await writeFile(image, PNG);
+  const restarted = harness();
+  expect(await restarted.status(input.jobId)).toBe("done");
+  expect((await restarted.jobs.result(input.jobId, "owner")).design?.path).toBe(image);
+});
+
+it("never shows a damaged image as done, and remembers the failure", async () => {
+  const host = harness();
+  const listed = async (jobs: AppearanceJobs, jobId: string) =>
+    (await jobs.list("owner")).jobs.find((job) => job.jobId === jobId);
+  const input = await finished(host, params({ kind: "image" }), (await drawn()).result);
+  const other = await finished(host, params({ kind: "image" }), (await drawn()).result);
+  await saved(input.jobId, "done");
+  await saved(other.jobId, "done");
+  const image = (await readdir(directory)).find((name) =>
+    name.endsWith(`${input.jobId}.image.png`),
+  )!;
+  await writeFile(join(directory, image), "");
+
+  // Found when the Host loads its jobs, before anyone opens the image.
+  const restarted = harness();
+  expect(await listed(restarted.jobs, input.jobId)).toMatchObject({
+    status: "failed",
+    damaged: true,
+    error: expect.stringContaining("can cost money again"),
+  });
+  expect(await restarted.status(other.jobId)).toBe("done");
+  await saved(input.jobId, "failed");
+  expect(await listed(harness().jobs, input.jobId)).toMatchObject({ damaged: true });
+  // The same id never starts again, and the job stays until it is dismissed.
+  expect((await restarted.jobs.start(input, "owner", unwatched)).status).toBe("failed");
+  expect(restarted.run).not.toHaveBeenCalled();
+  restarted.advance(90 * DAY);
+  expect(await restarted.status(input.jobId)).toBe("failed");
 });
 
 it("counts a Host stop as an interruption and lost access as a cancel", async () => {
@@ -280,6 +338,254 @@ it("still serves a result it could not save and says that a restart would lose i
   expect(await host.jobs.result(input.jobId, "owner")).toEqual(result);
   // The record never claims a result that is not on disk.
   expect((await harness().jobs.list("owner")).jobs[0]).toMatchObject({ interrupted: true });
+});
+
+it("saves an unsaved result later, clears the warning and keeps it through a restart", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const host = harness();
+  const { path, result: image } = await drawn();
+  const save = vi
+    .spyOn(host.store, "saveResult")
+    .mockRejectedValueOnce(new Error("disk full"))
+    .mockRejectedValueOnce(new Error("disk full"));
+  const input = params({ kind: "image" });
+  const release = vi.fn();
+  await host.jobs.start(input, "owner", () => release);
+  host.runs[0].resolve(image);
+  await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+  await vi.waitFor(async () =>
+    expect((await host.jobs.list("owner")).jobs[0].error).toContain("could not save"),
+  );
+  // No new image may prune the only copy, and a Host stop has to end the retries.
+  expect([...imagesInUse]).toEqual([path]);
+  expect(release).not.toHaveBeenCalled();
+  // Listing, which the app does often, never tries again by itself.
+  for (let read = 0; read < 20; read++) await host.jobs.list("owner");
+  expect(save).toHaveBeenCalledOnce();
+
+  await vi.advanceTimersByTimeAsync(5_000);
+  await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+  expect((await host.jobs.list("owner")).jobs[0].error).toContain("could not save");
+  await vi.advanceTimersByTimeAsync(30_000);
+  await vi.waitFor(async () => {
+    const [job] = (await host.jobs.list("owner")).jobs;
+    expect(job).toMatchObject({ status: "done" });
+    expect(job.error).toBeUndefined();
+  });
+  expect(save).toHaveBeenCalledTimes(3);
+  expect(imagesInUse.size).toBe(0);
+  expect(release).toHaveBeenCalledOnce();
+  // The app may be copying the drawn image right now.
+  expect(await readFile(path)).toEqual(PNG);
+
+  await saved(input.jobId, "done");
+  const restarted = harness();
+  const { design } = await restarted.jobs.result(input.jobId, "owner");
+  expect(await readFile(design!.path!)).toEqual(PNG);
+});
+
+it("tries again a limited number of times, and once more when the owner opens the result", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const host = harness();
+  const save = vi.spyOn(host.store, "saveResult").mockRejectedValue(new Error("disk full"));
+  const input = await finished(host);
+  await vi.advanceTimersByTimeAsync(7 * DAY);
+  expect(save).toHaveBeenCalledTimes(10);
+  save.mockRestore();
+  expect(await host.jobs.result(input.jobId, "owner")).toEqual(result);
+  await vi.waitFor(async () =>
+    expect((await host.jobs.list("owner")).jobs[0].error).toBeUndefined(),
+  );
+  expect(await harness().jobs.result(input.jobId, "owner")).toEqual(result);
+});
+
+it("does not bring back a job that is dismissed while its result is saved again", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const host = harness();
+  const { result: image } = await drawn();
+  const write = host.store.saveResult.bind(host.store);
+  let release = () => {};
+  const save = vi
+    .spyOn(host.store, "saveResult")
+    .mockRejectedValueOnce(new Error("disk full"))
+    .mockImplementationOnce(async (...args) => {
+      await new Promise<void>((resolve) => (release = resolve));
+      await write(...args);
+    });
+  const input = await finished(host, params({ kind: "image" }), image);
+  await vi.advanceTimersByTimeAsync(5_000);
+  await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+  const dismissed = host.jobs.dismiss(input.jobId, "owner");
+  release();
+  expect(await dismissed).toEqual({ dismissed: true });
+  await vi.advanceTimersByTimeAsync(7 * DAY);
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(await readdir(directory)).toEqual([]);
+  expect(imagesInUse.size).toBe(0);
+  expect((await harness().jobs.list("owner")).jobs).toEqual([]);
+});
+
+it("stops trying to save when the job is dismissed or the Host stops", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const host = harness();
+  const save = vi.spyOn(host.store, "saveResult").mockRejectedValue(new Error("disk full"));
+  const release = vi.fn();
+  let end: (reason: AppearanceJobEnd) => void = () => {};
+  const stopped = params();
+  await host.jobs.start(stopped, "owner", (stop) => {
+    end = stop;
+    return release;
+  });
+  host.runs[0].resolve(result);
+  await vi.waitFor(async () => expect(await host.status(stopped.jobId)).toBe("done"));
+  const dismissed = await finished(host);
+  expect(save).toHaveBeenCalledTimes(2);
+  // Losing access stops paid work, but a result that is already paid for is still saved.
+  end("revoked");
+  expect(release).not.toHaveBeenCalled();
+  end("closing");
+  expect(release).toHaveBeenCalledOnce();
+  await host.jobs.dismiss(dismissed.jobId, "owner");
+  await vi.advanceTimersByTimeAsync(7 * DAY);
+  await host.jobs.result(stopped.jobId, "owner");
+  expect(save).toHaveBeenCalledTimes(2);
+});
+
+it("fails an unsaved image job when its only image is damaged", async () => {
+  const host = harness();
+  const { path, result: image } = await drawn();
+  vi.spyOn(host.store, "saveResult").mockRejectedValue(new Error("disk full"));
+  const input = await finished(host, params({ kind: "image" }), image);
+  await writeFile(path, "");
+  await expect(host.jobs.result(input.jobId, "owner")).rejects.toThrow("can cost money again");
+  expect((await host.jobs.list("owner")).jobs[0]).toMatchObject({
+    status: "failed",
+    damaged: true,
+  });
+  expect(imagesInUse.size).toBe(0);
+});
+
+it("gives a replaced device its earlier jobs, and no other device", async () => {
+  const host = harness();
+  const input = await finished(host);
+  const replaced = ["new", "owner"];
+  expect((await host.jobs.list(replaced)).jobs).toMatchObject([{ jobId: input.jobId }]);
+  expect(await host.jobs.result(input.jobId, replaced)).toEqual(result);
+  // A start repeated with the new credential finds the job instead of paying again.
+  expect((await host.jobs.start(input, replaced, unwatched)).status).toBe("done");
+  expect(host.run).toHaveBeenCalledOnce();
+  for (const other of ["new", "other", ["other", "another"]]) {
+    expect((await host.jobs.list(other)).jobs).toEqual([]);
+    await expect(host.jobs.result(input.jobId, other)).rejects.toThrow("no longer available");
+  }
+  expect(await host.jobs.dismiss(input.jobId, replaced)).toEqual({ dismissed: true });
+  expect((await host.jobs.list("owner")).jobs).toEqual([]);
+});
+
+it("deletes a removed device's jobs 30 days after the Host first noticed, and no others", async () => {
+  const host = harness();
+  const kept = await finished(host);
+  const removed = params();
+  await host.jobs.start(removed, "removed", unwatched);
+  host.runs.at(-1)!.resolve(result);
+  await saved(kept.jobId, "done");
+  await saved(removed.jobId, "done");
+
+  const reachable = vi.fn(async () => ["owner"]);
+  const first = harness(undefined, reachable, DAY);
+  await first.jobs.list("owner");
+  await vi.waitFor(async () =>
+    expect(Object.values(await first.store.readUnreachable())).toEqual([DAY]),
+  );
+  // The time survives a restart, and it starts only when the Host notices.
+  const second = harness(undefined, reachable, 30 * DAY);
+  await second.jobs.list("owner");
+  await vi.waitFor(() => expect(reachable).toHaveBeenCalledTimes(2));
+  expect(await second.status(removed.jobId, "removed")).toBe("done");
+
+  // A check that fails deletes nothing.
+  reachable.mockRejectedValueOnce(new Error("database busy"));
+  const third = harness(undefined, reachable, 40 * DAY);
+  await third.jobs.list("owner");
+  await vi.waitFor(() => expect(reachable).toHaveBeenCalledTimes(3));
+  expect(await third.status(removed.jobId, "removed")).toBe("done");
+  third.advance(60 * 60_000);
+  await third.jobs.list("owner");
+  await vi.waitFor(async () =>
+    expect((await readdir(directory)).some((name) => name.includes(removed.jobId))).toBe(false),
+  );
+  expect(await third.status(kept.jobId)).toBe("done");
+});
+
+it("starts the 30 days again when a device came back in between", async () => {
+  const host = harness();
+  const input = await finished(host);
+  await saved(input.jobId, "done");
+  const times = async (at: number, owners: string[], expected: number[]) => {
+    const next = harness(undefined, async () => owners, at);
+    await next.jobs.list("any");
+    await vi.waitFor(async () =>
+      expect(Object.values(await next.store.readUnreachable())).toEqual(expected),
+    );
+    return next;
+  };
+  await times(DAY, [], [DAY]);
+  await times(20 * DAY, ["owner"], []);
+  const last = await times(40 * DAY, [], [40 * DAY]);
+  expect(await last.status(input.jobId)).toBe("done");
+});
+
+it("refuses new work when all devices together reach the Host's limit", async () => {
+  const store = new AppearanceJobStore(directory);
+  const stored = Array.from({ length: 192 }, (_, index) => {
+    const { jobId } = params();
+    const owner = (index % 5).toString().repeat(64);
+    return {
+      key: { owner, jobId, kind: "scene" as const },
+      record: {
+        owner,
+        job: {
+          jobId,
+          kind: "scene" as const,
+          name: "Lake",
+          prompt: "A lake",
+          status: "done" as const,
+          startedAt: index,
+        },
+        finishedAt: index,
+      },
+    };
+  });
+  vi.spyOn(store, "load").mockResolvedValue(stored);
+  const remove = vi.spyOn(store, "remove");
+  const host = harness(store);
+  await expect(host.jobs.start(params(), "owner", unwatched)).rejects.toThrow("from all devices");
+  expect(host.run).not.toHaveBeenCalled();
+  expect(remove).not.toHaveBeenCalled();
+});
+
+it("waits until a pruned job is deleted before its id can start again", async () => {
+  const host = harness();
+  const input = params();
+  await host.jobs.start(input, "owner", unwatched);
+  host.runs[0].reject(new Error("failed"));
+  await saved(input.jobId, "failed");
+  const remove = host.store.remove.bind(host.store);
+  let release = () => {};
+  const removal = vi.spyOn(host.store, "remove").mockImplementationOnce(async (key) => {
+    await new Promise<void>((resolve) => (release = resolve));
+    await remove(key);
+  });
+  host.advance(DAY);
+  const again = host.jobs.start(input, "owner", unwatched);
+  await vi.waitFor(() => expect(removal).toHaveBeenCalledOnce());
+  expect(host.run).toHaveBeenCalledOnce();
+  release();
+  expect((await again).status).toBe("running");
+  // The late removal has not taken the new record with it.
+  expect((await harness().jobs.list("owner")).jobs).toMatchObject([
+    { jobId: input.jobId, interrupted: true },
+  ]);
 });
 
 it("shows the provider's own reason when a generation fails", async () => {
@@ -392,7 +698,7 @@ it("drops old failures with their files, but refuses new work instead of droppin
   const calls = host.run.mock.calls.length;
   for (const input of inputs) await host.jobs.result(input.jobId, "owner");
   await expect(host.jobs.start(params(), "owner", unwatched)).rejects.toThrow(
-    "Save or dismiss some",
+    "Dismiss some in Generate with AI",
   );
   expect(host.run).toHaveBeenCalledTimes(calls);
   expect((await host.jobs.list("owner")).jobs).toHaveLength(48);

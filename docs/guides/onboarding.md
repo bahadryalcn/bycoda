@@ -71,13 +71,20 @@ The language selector applies immediately. Reopen the flow from Settings → Gen
   without an image clears the previous background image. A failed theme refresh keeps
   the previous suggestions. Generation activity lists every request with its own
   status and Cancel or Retry. Recent activity opens finished results, including images
-  whose original cards are gone. Results are saved on bycoda Host and
-  stay until you save the design or dismiss them, even after a restart. Theme
-  results stay until you dismiss them. If too many are waiting, bycoda asks you to
-  save or dismiss some before it starts new work. It says so if a result could not
-  be saved. A restart ends running generations. They show as **Interrupted** and
-  never start again by themselves. A new try is a separate run and can cost money
-  again. If bycoda Host does not answer, the status says that it is waiting. If a start
+  whose original cards are gone. Results are saved on bycoda Host and stay after a
+  restart. Saving an image or live scene removes its result from the list. Theme and
+  motion results stay until you dismiss them. If too many are waiting, bycoda asks you
+  to dismiss some before it starts new work. If a result could not be saved, bycoda
+  says so, tries again several times over about 17 hours, and tries again when you
+  open the result. The warning ends once it is saved. This computer's results stay
+  when you update bycoda, or when this app pairs with the same Host again, as long as
+  the Host's data is kept. Replacing another device keeps its results only if the
+  Host confirms the replacement. If you
+  remove another device, its results are deleted 30 days after bycoda Host first
+  notices. A restart ends running generations. They show as **Interrupted** and
+  never start again by themselves. If a saved result is damaged, only that result
+  fails. In both cases, a new try is a separate run and can cost money again. If
+  bycoda Host does not answer, the status says that it is waiting. If a start
   still has no answer after about 30 seconds, it shows as failed with **Check again**.
   This only asks bycoda Host and never starts the work twice. Saved designs are on
   every tab. Opening a design or result also shows its description, unless you have

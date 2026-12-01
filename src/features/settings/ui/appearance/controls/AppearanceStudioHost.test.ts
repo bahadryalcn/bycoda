@@ -79,6 +79,8 @@ it("says that a job was interrupted, or that its result is not saved on the Host
   expect(card()?.dataset.toastTone).toBe("danger");
   expect(card()?.textContent).toContain("Interrupted");
   expect(card()?.textContent).toContain("The Host stopped.");
+  await show(job({ jobId: "three", phase: "failed", damaged: true, detail: "It is damaged." }));
+  expect(card()?.textContent).toContain("It is damaged.");
   await show(job({ jobId: "two", phase: "done", unsaved: true }));
   expect(card()?.dataset.toastTone).toBe("success");
   expect(card()?.textContent).toContain("could not save this result");

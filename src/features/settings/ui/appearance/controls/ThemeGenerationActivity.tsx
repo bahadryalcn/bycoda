@@ -104,6 +104,7 @@ export function ThemeGenerationActivity({
               : undefined;
         const signedOut =
           !job.interrupted &&
+          !job.damaged &&
           detail &&
           /authenticat|log ?in|credential|expired|unauthori/i.test(detail);
         // A second job of this kind has to wait, but reading a finished result again never does.
