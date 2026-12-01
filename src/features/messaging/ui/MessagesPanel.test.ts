@@ -173,6 +173,57 @@ it("keeps the search per service, names the one that is not connected and opens 
   }
 });
 
+it("never filters a service by the other one's search, not even for one render", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const accounts = (["email", "slack"] as const).map((provider): MessagingAccount => ({
+    id: provider,
+    provider,
+    label: provider,
+    identity: provider,
+    config: {},
+    connected: true,
+    updatedAt: 1,
+    createdAt: 1,
+  }));
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  let commits: string[] = [];
+  // A new ref callback runs in every commit of the panel, after its DOM changed.
+  const show = (provider: "email" | "slack") =>
+    act(async () =>
+      root.render(
+        createElement(MessagesPanel, {
+          accounts,
+          provider,
+          sourceRow: createElement("span", {
+            ref: (node: HTMLSpanElement | null) => {
+              if (node) commits.push(container.textContent ?? "");
+            },
+          }),
+        }),
+      ),
+    );
+  try {
+    await show("slack");
+    const search = container.querySelector<HTMLInputElement>("input")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        search,
+        "nothing matches",
+      );
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(container.textContent).toContain("No conversations match these filters.");
+    commits = [];
+    await show("email");
+    expect(commits.length).toBeGreaterThan(0);
+    for (const text of commits) expect(text).not.toContain("No conversations");
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
 it("keeps the reader's scroll position on arrival and jumps only when asked", async () => {
   const { MessageThreadView } =
     await vi.importActual<typeof import("./MessageThreadView")>("./MessageThreadView");

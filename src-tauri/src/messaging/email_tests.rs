@@ -183,6 +183,35 @@ fn uid_sets_are_comma_separated() {
 }
 
 #[test]
+fn a_preview_reads_on_when_the_html_text_starts_late() {
+    let news = "Siparişiniz yarın kargoya veriliyor. ".repeat(12);
+    let header: &[u8] = b"Content-Type: multipart/alternative; boundary=part\r\n\r\n";
+    let text = format!(
+        "--part\r\nContent-Type: text/plain\r\n\r\nView online: https://shop.example/mail\r\n\
+         --part\r\nContent-Type: text/html; charset=utf-8\r\n\r\n\
+         <style>{}</style><p>{news}</p>\r\n--part--\r\n",
+        "p { color: red }\r\n".repeat(2_000)
+    );
+    let read = |limit: usize| {
+        let end = text.len().min(limit);
+        preview(header, &text.as_bytes()[..end], limit)
+    };
+    assert_eq!(read(PREVIEW_BYTES), ("View online:".to_string(), true));
+    let (preview, needs_more) = read(LONG_PREVIEW_BYTES);
+    assert!(preview.starts_with("Siparişiniz yarın"), "{preview}");
+    assert!(!needs_more);
+
+    let fetched = Fetched {
+        uid: 5,
+        size: Some((header.len() + text.len()) as u64),
+        sections: vec![("BODY[]<0>".into(), [header, text.as_bytes()].concat())],
+        ..Fetched::default()
+    };
+    let message = full_message(&config(), "e:t", &Summary::default(), &fetched);
+    assert_eq!(message.body, news.trim());
+}
+
+#[test]
 fn a_preview_cut_at_the_byte_limit_is_still_decoded() {
     let header = b"Content-Type: multipart/alternative; boundary=\"part\"\r\n\r\n";
     let mut text = String::from(
@@ -192,7 +221,8 @@ fn a_preview_cut_at_the_byte_limit_is_still_decoded() {
     while text.len() < PREVIEW_BYTES {
         text.push_str("Sipari=C5=9Finiz haz=C4=B1r ve ya=\r\nr=C4=B1n yolda. ");
     }
-    let preview = preview(header, &text.as_bytes()[..PREVIEW_BYTES]);
+    let (preview, needs_more) = preview(header, &text.as_bytes()[..PREVIEW_BYTES], PREVIEW_BYTES);
+    assert!(!needs_more);
     assert!(
         preview.starts_with("Siparişiniz hazır ve yarın yolda. Siparişiniz"),
         "{preview}"

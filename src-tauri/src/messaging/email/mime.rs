@@ -1,20 +1,36 @@
 //! Plain-text extraction from parsed mail and RFC 5322 reply construction.
-use super::threads::Mailbox;
+use super::threads::{is_link, Mailbox};
 use crate::messaging::types::Attachment;
 use base64::Engine as _;
 use mail_parser::decoders::{charsets::map::charset_decoder, html::add_html_token};
-use mail_parser::{Message as Parsed, MimeHeaders, PartType};
+use mail_parser::{Message as Parsed, MessagePart, MimeHeaders, PartType};
 
 /// Longest `&name;` (without the `;`) the entity table knows, rounded up.
 const MAX_ENTITY: usize = 34;
+/// Most letters and digits a plain text part that only points to the HTML part has.
+const MAX_STUB: usize = 160;
+/// Fewest letters and digits the HTML text needs to replace such a part.
+const MIN_FULL: usize = 200;
+/// Words of the lines that send the reader to a web page.
+const ONLINE: [&str; 7] = [
+    "browser",
+    "online",
+    "webversion",
+    "tarayıcı",
+    "çevrimiçi",
+    "navigateur",
+    "navegador",
+];
 
 /// Converts HTML to readable plain text: drops scripts, styles and comments, decodes
-/// entities and keeps block structure as line breaks. Never returns markup.
+/// entities and keeps block structure as line breaks. Never returns markup. The work must
+/// stay linear: one mail can hold 2 MiB of crafted HTML.
 pub(super) fn html_to_text(html: &str) -> String {
     let mut out = String::with_capacity(html.len() / 2);
     let mut rest = html;
     let mut pre = 0usize;
-    let mut links: Vec<(usize, Option<String>)> = Vec::new();
+    let mut link: Option<(usize, Option<String>)> = None;
+    let mut balanced = true;
     while !rest.is_empty() {
         let Some(open) = rest.find('<') else {
             push_text(&mut out, rest, pre > 0);
@@ -33,7 +49,10 @@ pub(super) fn html_to_text(html: &str) -> String {
             continue;
         }
         // An unbalanced quote must not swallow the rest; a tag that never ends was cut off.
-        let Some(close) = tag_end(rest).or_else(|| rest.find('>')) else {
+        // The quote-aware search reads to the end when it fails, so it may fail only once.
+        let quoted_end = if balanced { tag_end(rest) } else { None };
+        balanced = quoted_end.is_some();
+        let Some(close) = quoted_end.or_else(|| rest.find('>')) else {
             break;
         };
         let tag = &rest[1..close];
@@ -82,13 +101,12 @@ pub(super) fn html_to_text(html: &str) -> String {
                     pre + 1
                 };
             }
-            "a" if !closing => links.push((
-                out.len(),
-                attribute(tag, "href").map(|href| decode_entities(&href)),
-            )),
+            // As in HTML, links do not nest: a new one ends the open one.
             "a" => {
-                if let Some((start, href)) = links.pop() {
-                    close_link(&mut out, start, href);
+                close_link(&mut out, link.take());
+                if !closing {
+                    let href = attribute(tag, "href").map(|href| decode_entities(&href));
+                    link = Some((out.len(), href));
                 }
             }
             "img" if !closing => {
@@ -99,17 +117,16 @@ pub(super) fn html_to_text(html: &str) -> String {
             _ => {}
         }
     }
-    while let Some((start, href)) = links.pop() {
-        close_link(&mut out, start, href);
-    }
+    close_link(&mut out, link);
     tidy(&out)
 }
 
 /// Appends ` <url>` after link text when the text does not already show the URL.
-fn close_link(out: &mut String, start: usize, href: Option<String>) {
-    let Some(href) = href.map(|href| href.trim().to_string()) else {
+fn close_link(out: &mut String, link: Option<(usize, Option<String>)>) {
+    let Some((start, Some(href))) = link else {
         return;
     };
+    let href = href.trim().to_string();
     if !(href.starts_with("http://") || href.starts_with("https://")) {
         return;
     }
@@ -135,9 +152,17 @@ fn tag_end(input: &str) -> Option<usize> {
     None
 }
 
-fn find_ci(haystack: &str, needle: &str) -> Option<usize> {
-    let lower = haystack.to_ascii_lowercase();
-    lower.find(&needle.to_ascii_lowercase())
+/// Finds an end tag such as `</style` without copying the rest of the mail.
+fn find_ci(haystack: &str, end_tag: &str) -> Option<usize> {
+    haystack
+        .match_indices("</")
+        .map(|(index, _)| index)
+        .find(|index| {
+            haystack
+                .as_bytes()
+                .get(*index..*index + end_tag.len())
+                .is_some_and(|found| found.eq_ignore_ascii_case(end_tag.as_bytes()))
+        })
 }
 
 fn attribute(tag: &str, name: &str) -> Option<String> {
@@ -292,47 +317,81 @@ fn without_cut_markup(html: &str) -> &str {
     }
 }
 
-/// The readable body: text/plain parts, else HTML converted to text. `cut` marks a message
-/// fetched only up to a byte limit; pass it through `repair` before parsing.
+/// The readable body: text/plain parts, else HTML converted to text. HTML also replaces a
+/// plain text that only points to it. `cut` marks a message fetched only up to a limit.
 pub(super) fn body_text(parsed: &Parsed, cut: bool) -> String {
-    let from_plain = |text: &str| {
-        let text = if cut { without_cut_char(text) } else { text };
-        text.replace("\r\n", "\n")
-    };
-    let from_html = |html: &str| {
-        html_to_text(if cut {
-            without_cut_markup(without_cut_char(html))
-        } else {
-            html
-        })
-    };
-    let mut texts = Vec::new();
-    for part in parsed.text_bodies() {
-        match &part.body {
-            PartType::Text(text) => texts.push(from_plain(text)),
-            PartType::Html(html) => texts.push(from_html(html)),
-            _ => {}
+    let mut text = join_texts(parsed.text_bodies(), cut);
+    if letters(&text).chars().count() <= MAX_STUB {
+        let html = join_texts(parsed.html_bodies(), cut);
+        if is_stub(&text, &html) {
+            text = html;
         }
     }
-    if texts.iter().all(|text| text.trim().is_empty()) {
-        texts = parsed
-            .html_bodies()
-            .filter_map(|part| match &part.body {
-                PartType::Html(html) => Some(from_html(html)),
-                _ => None,
-            })
-            .collect();
+    text.trim_end().to_string()
+}
+
+fn join_texts<'a>(parts: impl Iterator<Item = &'a MessagePart<'a>>, cut: bool) -> String {
+    parts
+        .filter_map(|part| part_text(part, cut))
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+fn part_text(part: &MessagePart, cut: bool) -> Option<String> {
+    match &part.body {
+        PartType::Text(text) if cut => Some(without_cut_char(text).replace("\r\n", "\n")),
+        PartType::Text(text) => Some(text.replace("\r\n", "\n")),
+        PartType::Html(html) if cut => {
+            Some(html_to_text(without_cut_markup(without_cut_char(html))))
+        }
+        PartType::Html(html) => Some(html_to_text(html)),
+        _ => None,
     }
-    texts.join("\n\n").trim_end().to_string()
+}
+
+/// Whether a short plain text only stands in for a much longer HTML text. A real short
+/// message stays, even when its HTML version adds a long footer: the HTML repeats its longest
+/// line. A "view this online" line may be repeated too, but comes with a link.
+fn is_stub(plain: &str, html: &str) -> bool {
+    let short = letters(plain);
+    let full = letters(html);
+    if short.is_empty() {
+        return !full.is_empty();
+    }
+    if full.chars().count() < MIN_FULL.max(short.chars().count() * 4) {
+        return false;
+    }
+    let longest = plain.lines().map(letters).max_by_key(String::len);
+    let repeated = longest.is_some_and(|line| full.contains(&line));
+    let has_link = plain.split_whitespace().any(is_link);
+    !repeated || (has_link && ONLINE.iter().any(|word| short.contains(word)))
+}
+
+/// Lower-case letters and digits without links, to compare texts with different formatting.
+fn letters(text: &str) -> String {
+    text.split_whitespace()
+        .filter(|word| !is_link(word))
+        .flat_map(str::chars)
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// A nested message or digest, which `Flat` keeps closed under these type names.
+fn is_nested(part: &MessagePart) -> bool {
+    part.content_type().is_some_and(|kind| {
+        matches!(
+            kind.ctype(),
+            "message-rfc822" | "message-global" | "multipart-digest"
+        )
+    })
 }
 
 /// Attachment names and decoded sizes; sizes only when the message was fetched whole.
 pub(super) fn attachments(parsed: &Parsed, complete: bool) -> Vec<Attachment> {
     parsed
         .attachments()
-        .filter(|part| {
-            !matches!(part.body, PartType::Message(_)) || part.attachment_name().is_some()
-        })
+        .filter(|part| !is_nested(part) || part.attachment_name().is_some())
         .map(|part| Attachment {
             name: part
                 .attachment_name()

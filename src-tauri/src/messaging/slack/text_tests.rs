@@ -66,6 +66,68 @@ fn emoji_codes_become_emoji() {
 }
 
 #[test]
+fn slack_names_and_flags_become_emoji() {
+    let plain = |text: &str| mrkdwn_to_plain(text, &no_names);
+    assert_eq!(
+        plain(":large_green_circle: :large_yellow_circle: :hugging_face: :robot_face:"),
+        "🟢 🟡 🤗 🤖"
+    );
+    assert_eq!(
+        plain(":face_with_rolling_eyes: :rolling_on_the_floor_laughing:"),
+        "🙄 🤣"
+    );
+    // GitHub uses these names for other emoji.
+    assert_eq!(plain(":umbrella: :snowman: :satellite:"), "☂️ ☃️ 🛰️");
+    assert_eq!(
+        plain(":flag-tr: :tr: :flag-zz: :flag-t:"),
+        "🇹🇷 🇹🇷 :flag-zz: :flag-t:"
+    );
+}
+
+#[test]
+fn app_attachments_follow_the_text() {
+    let message = json!({
+        "text": "Build failed",
+        "attachments": [
+            {
+                "fallback": "not shown",
+                "pretext": "Build failed",
+                "title": "Sipariş &amp; stok",
+                "title_link": "https://shop.example/build",
+                "text": "*2* test kaldı",
+                "fields": [{ "title": "Dal", "value": "main" }, { "value": ":x:" }]
+            },
+            { "from_url": "https://shop.example", "text": "link preview" },
+            { "original_url": "https://shop.example", "title": "link preview" },
+            { "from_url": "https://shop.example/m", "is_share": true, "text": "Paylaşılan mesaj" },
+            { "fallback": "Son durum" }
+        ]
+    });
+    assert_eq!(
+        message_text(&message, &no_names),
+        "Build failed\nSipariş & stok <https://shop.example/build>\n2 test kaldı\n\
+         Dal: main\n❌\nPaylaşılan mesaj\nSon durum"
+    );
+}
+
+#[test]
+fn code_in_rich_text_keeps_its_backticks() {
+    let message = json!({ "text": "x", "blocks": [{ "type": "rich_text", "elements": [
+        { "type": "rich_text_section", "elements": [
+            { "type": "text", "text": "Run " },
+            { "type": "text", "text": "shop_build", "style": { "code": true } }
+        ] },
+        { "type": "rich_text_preformatted", "elements": [
+            { "type": "text", "text": "a = 1\nb = 2\n" }
+        ] }
+    ] }] });
+    assert_eq!(
+        message_text(&message, &no_names),
+        "Run `shop_build`\n```a = 1\nb = 2```"
+    );
+}
+
+#[test]
 fn rich_text_blocks_are_rendered_from_their_structure() {
     let message = json!({
         "text": "fallback",

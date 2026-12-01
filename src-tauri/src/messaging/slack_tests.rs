@@ -7,6 +7,10 @@ struct Fake {
     responses: Vec<(String, Response)>,
     calls: Vec<(String, Option<String>)>,
     waits: Vec<Duration>,
+    timeouts: Vec<Duration>,
+    /// Time every request takes.
+    latency: Duration,
+    elapsed: Duration,
 }
 
 impl Fake {
@@ -47,7 +51,18 @@ fn rate_limited(seconds: f64) -> Response {
 }
 
 impl Http for Fake {
-    fn send(&mut self, url: &str, json_body: Option<&str>) -> Result<Response, String> {
+    fn elapsed(&self) -> Duration {
+        self.elapsed
+    }
+
+    fn send(
+        &mut self,
+        url: &str,
+        json_body: Option<&str>,
+        timeout: Duration,
+    ) -> Result<Response, String> {
+        self.timeouts.push(timeout);
+        self.elapsed += self.latency;
         self.calls
             .push((url.to_string(), json_body.map(str::to_string)));
         let index = self
@@ -426,6 +441,49 @@ fn user_lookups_stop_after_rate_limit() {
         .messages;
     assert_eq!(fake.count("users.info"), 1);
     assert_eq!(messages[0].author, "U0000001");
+}
+
+fn mentions(count: usize) -> Fake {
+    let text: String = (0..count)
+        .map(|index| format!("<@U000000{index}> "))
+        .collect();
+    Fake::default()
+        .ok("auth.test", json!({ "ok": true, "user_id": "UBOT" }))
+        .ok(
+            "conversations.history",
+            json!({ "ok": true, "messages": [{ "ts": "1.0", "text": text }] }),
+        )
+}
+
+#[test]
+fn name_lookups_stop_after_their_total_time() {
+    let mut fake = mentions(6);
+    for _ in 0..6 {
+        fake = fake.ok(
+            "users.info",
+            json!({ "ok": true, "user": { "name": "ana" } }),
+        );
+    }
+    fake.latency = Duration::from_secs(4);
+    let messages = thread_messages_with(&mut fake, "C0000000001", None)
+        .unwrap()
+        .messages;
+    assert_eq!(fake.count("users.info"), 3);
+    // Two required calls first; each lookup gets only the time that is left.
+    let seconds: Vec<u64> = fake.timeouts.iter().map(Duration::as_secs).collect();
+    assert_eq!(seconds, vec![20, 20, 10, 6, 2]);
+    assert!(messages[0].body.starts_with("@ana @ana @ana @U0000003"));
+}
+
+#[test]
+fn name_lookups_stop_after_a_transport_error() {
+    // The fake has no answer for users.info, which is a transport error.
+    let mut fake = mentions(3);
+    let messages = thread_messages_with(&mut fake, "C0000000001", None)
+        .unwrap()
+        .messages;
+    assert_eq!(fake.count("users.info"), 1);
+    assert!(messages[0].body.starts_with("@U0000000 @U0000001"));
 }
 
 #[test]

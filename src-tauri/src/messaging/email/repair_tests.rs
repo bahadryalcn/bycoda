@@ -5,7 +5,7 @@ use base64::Engine as _;
 
 fn read(raw: &[u8], cut: bool) -> String {
     let raw = repair(raw, cut);
-    let parsed = MessageParser::default().parse(&*raw).unwrap();
+    let parsed = raw.parse().unwrap();
     body_text(&parsed, cut)
 }
 
@@ -91,7 +91,7 @@ fn missing_closing_boundaries_are_added_where_each_multipart_ends() {
     );
     assert_eq!(read(raw.as_bytes(), false), "yarın");
     let raw = repair(raw.as_bytes(), false);
-    let parsed = MessageParser::default().parse(&*raw).unwrap();
+    let parsed = raw.parse().unwrap();
     let attachments = attachments(&parsed, true);
     assert_eq!(attachments[0].name, "not.txt");
     assert_eq!(attachments[0].size, Some(3));
@@ -125,7 +125,9 @@ fn a_valid_message_is_not_copied() {
         "Content-Type: multipart/mixed; boundary=b1\r\n\r\n",
         "--b1\r\n\r\nText\r\n--b1--\r\n",
     );
-    assert!(matches!(repair(raw.as_bytes(), false), Cow::Borrowed(_)));
+    let repaired = repair(raw.as_bytes(), false);
+    assert!(std::ptr::eq(repaired.raw(), raw.as_bytes()));
+    assert!(!repaired.cut);
 }
 
 #[test]
@@ -152,6 +154,6 @@ fn attachment_names_split_between_encoded_words_are_joined() {
         "Content-Transfer-Encoding: base64\r\n\r\nYWJj\r\n--b1--\r\n",
     );
     let raw = repair(raw.as_bytes(), false);
-    let parsed = MessageParser::default().parse(&*raw).unwrap();
+    let parsed = raw.parse().unwrap();
     assert_eq!(attachments(&parsed, true)[0].name, "faturaı.pdf");
 }

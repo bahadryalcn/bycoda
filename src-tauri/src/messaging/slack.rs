@@ -1,13 +1,14 @@
 //! Slack provider over the Web API, authenticated either by a browser sign-in user token
 //! (`secret.slack`, see `oauth`) or a pasted bot token (`xoxb-`). A thread is one
 //! conversation (channel, private channel, DM or group DM); only top-level messages are read.
+mod emoji;
 mod text;
 
 use super::oauth::{self, Purpose};
 use super::types::{Account, Attachment, Message, MessagePage, Provider, Secret, Thread};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use text::{message_text, preview_text, referenced_ids, Names};
 
 const API: &str = "https://slack.com/api/";
@@ -18,6 +19,8 @@ const MAX_PAGES: usize = 5;
 const HISTORY_LIMIT: &str = "50";
 /// Name lookups per command; users and channels beyond the budget fall back to their ID.
 const MAX_NAME_LOOKUPS: usize = 80;
+/// Total time for them per command. Names are optional, so they must not hold up the messages.
+const NAME_LOOKUP_TIME: Duration = Duration::from_secs(10);
 
 /// Scopes the app needs, as bot scopes or as user scopes (`oauth::SLACK_USER_SCOPE`);
 /// shown when Slack reports a missing scope.
@@ -184,7 +187,14 @@ pub(super) struct Response {
 
 pub(super) trait Http {
     /// `json_body` makes the request a JSON POST; otherwise it is a GET.
-    fn send(&mut self, url: &str, json_body: Option<&str>) -> Result<Response, String>;
+    fn send(
+        &mut self,
+        url: &str,
+        json_body: Option<&str>,
+        timeout: Duration,
+    ) -> Result<Response, String>;
+    /// Time since the command started.
+    fn elapsed(&self) -> Duration;
     fn wait(&mut self, delay: Duration) {
         std::thread::sleep(delay);
     }
@@ -193,6 +203,7 @@ pub(super) trait Http {
 struct UreqHttp {
     agent: ureq::Agent,
     authorization: String,
+    started: Instant,
 }
 
 impl UreqHttp {
@@ -200,22 +211,34 @@ impl UreqHttp {
         Self {
             agent: crate::integrations::http::agent(HTTP_TIMEOUT, Some(0)),
             authorization: format!("Bearer {token}"),
+            started: Instant::now(),
         }
     }
 }
 
 impl Http for UreqHttp {
-    fn send(&mut self, url: &str, json_body: Option<&str>) -> Result<Response, String> {
+    fn elapsed(&self) -> Duration {
+        self.started.elapsed()
+    }
+
+    fn send(
+        &mut self,
+        url: &str,
+        json_body: Option<&str>,
+        timeout: Duration,
+    ) -> Result<Response, String> {
         let result = match json_body {
             Some(body) => self
                 .agent
                 .post(url)
+                .timeout(timeout)
                 .set("Authorization", &self.authorization)
                 .set("Content-Type", "application/json; charset=utf-8")
                 .send_string(body),
             None => self
                 .agent
                 .get(url)
+                .timeout(timeout)
                 .set("Authorization", &self.authorization)
                 .call(),
         };
@@ -249,6 +272,8 @@ impl Http for UreqHttp {
 #[derive(Debug, PartialEq)]
 pub(super) enum ApiError {
     RateLimited(u64),
+    /// No usable answer arrived, for example after a timeout.
+    Unreachable(String),
     Failed(String),
 }
 
@@ -256,7 +281,7 @@ impl ApiError {
     fn text(self) -> String {
         match self {
             ApiError::RateLimited(seconds) => rate_limit_text(seconds),
-            ApiError::Failed(message) => message,
+            ApiError::Unreachable(message) | ApiError::Failed(message) => message,
         }
     }
 }
@@ -283,13 +308,24 @@ fn call(
     body: Option<&Value>,
     retry: bool,
 ) -> Result<(Value, Response), ApiError> {
+    call_within(http, method, params, body, retry, HTTP_TIMEOUT)
+}
+
+fn call_within(
+    http: &mut dyn Http,
+    method: &str,
+    params: &[(&str, &str)],
+    body: Option<&Value>,
+    retry: bool,
+    timeout: Duration,
+) -> Result<(Value, Response), ApiError> {
     let url = api_url(method, params);
     let payload = body.map(Value::to_string);
     let mut retried = false;
     loop {
         let mut response = http
-            .send(&url, payload.as_deref())
-            .map_err(ApiError::Failed)?;
+            .send(&url, payload.as_deref(), timeout)
+            .map_err(ApiError::Unreachable)?;
         match parse_response(&response) {
             Err(ApiError::RateLimited(seconds))
                 if retry && !retried && seconds <= MAX_RETRY_WAIT_SECS =>
@@ -524,12 +560,13 @@ pub(super) fn verify_with(http: &mut dyn Http) -> Result<String, String> {
     })
 }
 
-/// Per-command cache of user and channel names with a lookup budget.
+/// Per-command cache of user and channel names with a budget of lookups and time.
 #[derive(Default)]
 pub(super) struct Users {
     names: HashMap<String, String>,
     failed: HashSet<String>,
     lookups: usize,
+    spent: Duration,
     blocked: bool,
 }
 
@@ -544,6 +581,7 @@ impl Users {
         }
         if self.blocked
             || self.lookups >= MAX_NAME_LOOKUPS
+            || self.spent >= NAME_LOOKUP_TIME
             || self.failed.contains(id)
             || !valid_user_id(id)
         {
@@ -556,7 +594,11 @@ impl Users {
         } else {
             ("users.info", "user")
         };
-        match call(http, method, &[(key, id)], None, false) {
+        let started = http.elapsed();
+        let left = NAME_LOOKUP_TIME - self.spent;
+        let result = call_within(http, method, &[(key, id)], None, false, left);
+        self.spent += http.elapsed().saturating_sub(started);
+        match result {
             Ok((value, _)) => match value.get(key).and_then(|found| {
                 if is_channel {
                     non_empty(found.get("name"))
@@ -573,7 +615,7 @@ impl Users {
                     None
                 }
             },
-            Err(ApiError::RateLimited(_)) => {
+            Err(ApiError::RateLimited(_) | ApiError::Unreachable(_)) => {
                 self.blocked = true;
                 None
             }
@@ -704,8 +746,8 @@ pub(super) fn list_threads_with(
                         .cloned();
                 }
                 Err(ApiError::RateLimited(_)) => history_open = false,
-                Err(ApiError::Failed(message)) => {
-                    history_error.get_or_insert(message);
+                Err(error) => {
+                    history_error.get_or_insert(error.text());
                 }
             }
         }

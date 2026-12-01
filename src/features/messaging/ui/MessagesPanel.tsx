@@ -70,7 +70,10 @@ export function MessagesPanel({
   const { threads, failures, loading, loaded, refresh, refreshAccounts, patchThread } =
     useMessageThreads(allAccounts, provider, active);
   const [search, setSearch] = useRetainedState(`${stateKey}:search`, "");
-  const deferredSearch = useDeferredValue(search);
+  // Deferred with its service, so a switch never filters by the other service's search.
+  const query = useMemo(() => ({ provider, search }), [provider, search]);
+  const deferredQuery = useDeferredValue(query);
+  const listSearch = deferredQuery.provider === provider ? deferredQuery.search : search;
   const [savedFilters, setFilters] = useRetainedState<MessageFilters>(
     `${stateKey}:filters`,
     DEFAULT_MESSAGE_FILTERS,
@@ -99,8 +102,8 @@ export function MessagesPanel({
   });
 
   const visible = useMemo(
-    () => filterThreads(threads, filters, deferredSearch),
-    [threads, filters, deferredSearch],
+    () => filterThreads(threads, filters, listSearch),
+    [threads, filters, listSearch],
   );
   const filterCount = messageFilterCount(filters);
   const narrowed = filterCount > 0 || search.trim().length > 0;

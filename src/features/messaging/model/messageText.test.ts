@@ -26,6 +26,23 @@ describe("splitMessageText", () => {
     ]);
   });
 
+  it("drops punctuation after a balanced parenthesis", () => {
+    const wiki = "https://en.wikipedia.org/wiki/Foo_(bar)";
+    expect(splitMessageText(`${wiki}).`)).toEqual([
+      { kind: "link", text: wiki, url: wiki },
+      { kind: "text", text: ")." },
+    ]);
+  });
+
+  // Each size takes many minutes if the work per character grows with the length.
+  it.each([")", ".", ")."])("stays fast for a link with a long tail of %s", (tail) => {
+    const text = tail.repeat(1_000_000);
+    expect(splitMessageText(`https://x${text}`)).toEqual([
+      { kind: "link", text: "https://x", url: "https://x" },
+      { kind: "text", text },
+    ]);
+  });
+
   it("does not link other schemes or markup", () => {
     expect(splitMessageText("javascript:alert(1) <a href=x>y</a> file:///etc")).toEqual([
       { kind: "text", text: "javascript:alert(1) <a href=x>y</a> file:///etc" },

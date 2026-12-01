@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 /// Header fields fetched for every scanned message.
 pub(super) const HEADER_FIELDS: &str =
-    "MESSAGE-ID IN-REPLY-TO REFERENCES SUBJECT FROM REPLY-TO TO CC DATE CONTENT-TYPE CONTENT-TRANSFER-ENCODING";
+    "MESSAGE-ID IN-REPLY-TO REFERENCES SUBJECT FROM REPLY-TO DATE CONTENT-TYPE CONTENT-TRANSFER-ENCODING";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Mailbox {
@@ -98,7 +98,7 @@ pub(super) fn summarize(parsed: &Parsed, uid: u32, internal_date_secs: Option<i6
 }
 
 pub(super) fn parse_headers(raw: &[u8]) -> Option<Parsed<'_>> {
-    MessageParser::default().parse(raw)
+    MessageParser::default().parse_headers(raw)
 }
 
 /// Lower-cased subject without reply/forward prefixes and list tags, for fallback grouping.
@@ -111,15 +111,14 @@ pub(super) fn normalize_subject(subject: &str) -> String {
                 rest = rest[end + 1..].trim_start();
             }
         }
-        if let Some(colon) = rest.find(':') {
+        // A prefix ends within the first bytes; a full search per prefix would be quadratic.
+        if let Some(colon) = rest.bytes().take(9).position(|byte| byte == b':') {
             let prefix = rest[..colon].trim().to_ascii_lowercase();
             let base = prefix.split('[').next().unwrap_or("").trim();
-            if colon <= 8
-                && matches!(
-                    base,
-                    "re" | "fw" | "fwd" | "aw" | "wg" | "sv" | "vs" | "tr" | "ynt" | "ilt"
-                )
-            {
+            if matches!(
+                base,
+                "re" | "fw" | "fwd" | "aw" | "wg" | "sv" | "vs" | "tr" | "ynt" | "ilt"
+            ) {
                 rest = rest[colon + 1..].trim_start();
             }
         }
@@ -279,7 +278,7 @@ fn is_divider(line: &str) -> bool {
     line.chars().count() >= 3 && line.chars().all(|c| "=-_*~#+".contains(c))
 }
 
-fn is_link(word: &str) -> bool {
+pub(super) fn is_link(word: &str) -> bool {
     let word = word.trim_start_matches(['<', '(', '[']);
     word.starts_with("http://") || word.starts_with("https://")
 }

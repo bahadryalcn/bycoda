@@ -125,6 +125,56 @@ it("retries only the failed accounts and keeps the healthy account's threads", a
   }
 });
 
+it("keeps refreshing the other accounts while one is slow", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  const accounts = (["email", "slack"] as const).map((provider): MessagingAccount => ({
+    id: `${provider}-slow`,
+    provider,
+    label: "",
+    identity: "",
+    config: {},
+    connected: true,
+    createdAt: 1,
+    updatedAt: 1,
+  }));
+  let finish!: (threads: MessageThread[]) => void;
+  list.mockReset();
+  list.mockImplementation((accountId: string) =>
+    accountId === "slack-slow"
+      ? new Promise<MessageThread[]>((resolve) => {
+          finish = resolve;
+        })
+      : Promise.resolve([]),
+  );
+  const reads = (accountId: string) =>
+    list.mock.calls.filter(([called]) => called === accountId).length;
+  let result!: ReturnType<typeof useMessageThreads>;
+  function Probe({ provider }: { provider: "email" | "slack" }) {
+    result = useMessageThreads(accounts, provider, true);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(Probe, { provider: "email" })));
+    const before = reads("email-slow");
+    expect(result.loading).toBe(false);
+    await act(async () => vi.advanceTimersByTimeAsync(MESSAGES_REFRESH_INTERVAL_MS));
+    expect(reads("email-slow")).toBe(before + 1);
+    expect(reads("slack-slow")).toBe(1);
+    await act(async () => root.render(createElement(Probe, { provider: "slack" })));
+    expect(result.loading).toBe(true);
+    await act(async () => finish([]));
+    expect(result.loading).toBe(false);
+    await act(async () => vi.advanceTimersByTimeAsync(MESSAGES_REFRESH_INTERVAL_MS));
+    expect(reads("slack-slow")).toBe(2);
+  } finally {
+    await act(async () => root.unmount());
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("shows one service and keeps the other one loaded for the switch", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const accounts = (["email", "slack"] as const).map((provider): MessagingAccount => ({

@@ -63,8 +63,9 @@ function loadAccount(account: MessagingAccount): Promise<AccountThreadsResult> {
 /**
  * Threads of one service's connected accounts, newest first. Pass every account: all of them
  * load in parallel, so switching services is instant, and the caches are synced against the
- * full list, so a partial one would drop the other services. Each account lands on its own; a
- * failed account keeps its last-good threads and reports its error. Refreshes never overlap;
+ * full list, so a partial one would drop the other services. Each account loads and lands on
+ * its own, so a slow one delays no other; a failed account keeps its last-good threads and
+ * reports its error. Reads of one account never overlap. `loading` is about the shown service.
  * `active` (panel shown, window focused) enables the periodic refresh, nothing polls otherwise.
  */
 export function useMessageThreads(
@@ -82,16 +83,15 @@ export function useMessageThreads(
   const [byAccount, setByAccount] = useState<Record<string, AccountThreads>>(() =>
     Object.fromEntries(threadListCache),
   );
-  const [loading, setLoading] = useState(false);
-  const inFlight = useRef(false);
-  const queued = useRef(false);
+  const [loadingIds, setLoadingIds] = useState<readonly string[]>([]);
+  // The generation each running read started with, by account.
+  const inFlight = useRef(new Map<string, number>());
+  // Accounts that changed during their read and were then refreshed: they load again after it.
+  const queued = useRef(new Set<string>());
   const alive = useRef(true);
 
-  /**
-   * `queueIfBusy` is for account changes; manual and timed refreshes never stack. `accountIds`
-   * limits the load to those accounts; the others keep their current result.
-   */
-  const refresh = useCallback((queueIfBusy = false, accountIds?: readonly string[]) => {
+  /** `accountIds` limits the load to those accounts; the others keep their current result. */
+  const refresh = useCallback((accountIds?: readonly string[]) => {
     const settle = (
       account: MessagingAccount,
       generation: number,
@@ -115,36 +115,32 @@ export function useMessageThreads(
           previous[account.id] === next ? previous : { ...previous, [account.id]: next },
         );
     };
-    const run = (queue: boolean, scope?: readonly string[]) => {
-      // Drops caches of accounts that left or changed before any read starts.
-      syncMessagingAccounts(connectedRef.current);
-      if (inFlight.current) {
-        if (queue) queued.current = true;
-        return;
-      }
-      const targets = connectedRef.current.filter(
-        (account) => !scope || scope.includes(account.id),
-      );
-      if (targets.length === 0) return;
-      inFlight.current = true;
-      queued.current = false;
-      setLoading(true);
-      Promise.all(
-        targets.map((account) => {
-          const generation = accountGeneration(account.id);
-          return loadAccount(account).then((result) => settle(account, generation, result));
-        }),
-      )
+    const load = (account: MessagingAccount) => {
+      const { id } = account;
+      const generation = accountGeneration(id);
+      inFlight.current.set(id, generation);
+      loadAccount(account)
+        .then((result) => settle(account, generation, result))
         .catch((error: unknown) => console.error("Messages refresh failed:", error))
         .finally(() => {
-          inFlight.current = false;
+          inFlight.current.delete(id);
           lastLoadedAt = monotonicNow();
-          if (alive.current) setLoading(false);
-          // An account added mid-flight still needs its first load.
-          if (queued.current && alive.current) run(true);
+          if (!alive.current) return;
+          // Never reload only because the caches were dropped: a group lock does that too.
+          const current = connectedRef.current.find((other) => other.id === id);
+          if (queued.current.delete(id) && current) load(current);
+          setLoadingIds([...inFlight.current.keys()]);
         });
     };
-    run(queueIfBusy, accountIds);
+    // Drops caches of accounts that left or changed before any read starts.
+    syncMessagingAccounts(connectedRef.current);
+    for (const account of connectedRef.current) {
+      if (accountIds && !accountIds.includes(account.id)) continue;
+      const running = inFlight.current.get(account.id);
+      if (running === undefined) load(account);
+      else if (running !== accountGeneration(account.id)) queued.current.add(account.id);
+    }
+    setLoadingIds([...inFlight.current.keys()]);
   }, []);
 
   useEffect(() => {
@@ -175,7 +171,7 @@ export function useMessageThreads(
 
   // First load and every change to the connected account set.
   useEffect(() => {
-    refresh(true);
+    refresh();
   }, [identity, refresh]);
 
   useEffect(() => {
@@ -209,9 +205,10 @@ export function useMessageThreads(
   const loaded = shown.every(
     (account) => byAccount[account.id]?.loaded || byAccount[account.id]?.error,
   );
+  const loading = shown.some((account) => loadingIds.includes(account.id));
   const manualRefresh = useCallback(() => refresh(), [refresh]);
   const refreshAccounts = useCallback(
-    (accountIds: readonly string[]) => refresh(false, accountIds),
+    (accountIds: readonly string[]) => refresh(accountIds),
     [refresh],
   );
   return {

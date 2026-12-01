@@ -53,10 +53,12 @@ messaging surface yet.
 - Replies are explicit user actions. One `requestId` per draft dedupes retries natively.
 - Message bodies are plain text; HTML is converted natively and never rendered. Content is
   decoded in the native parsers, never cleaned up in the UI: `email/repair.rs` makes cut or
-  malformed mail decodable before `mail-parser` reads it (run it on every partial fetch), and
-  `slack/text.rs` renders blocks, mrkdwn, emoji codes and names.
+  malformed mail decodable, and `slack/text.rs` renders blocks, mrkdwn, emoji and names.
+- Parse mail bodies only through `repair` and its `Flat` result (`email/flat.rs`): it keeps
+  nested messages closed and limits headers and multiparts, or one mail can end the app.
+  Text conversion must stay linear in the size of the message.
 - `useMessageThreads` gets every account plus the shown provider; a partial account list
-  would drop the other services' caches. Search, filter and selection are kept per service.
+  would drop the other services' caches. Each account loads on its own. Search, filter and selection are kept per service.
 - Thread ids are validated before they reach URLs or IMAP commands.
 - Every network call has a deadline; rate limits are honoured once when short.
 - Messages refresh only while the view is visible and the window is focused.
