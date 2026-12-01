@@ -41,6 +41,7 @@ import {
   assistantCriticalExclusions,
 } from "../assistant/management/assistant-permissions";
 import { type HostDomainContext } from "../domains/context";
+import { operatorCovers } from "../operator/operator-access";
 import type { ServerBindings } from "./bindings";
 
 /** Publication that the owner's Assistant critical exclusions (pushMain, sendMessages) can hold. */
@@ -122,18 +123,22 @@ export function createManagementRuntime(
     principal: import("../execution/runtime-log-tools").RuntimeLogSubjectPrincipal,
     authorized: () => Promise<boolean>,
   ) => {
-    if (
-      principal.kind === "session" &&
-      (await dependencies.featureSession(principal.sessionId)).session.runtimeMode ===
-        "full-access" &&
-      (await sessionFullAccessCovers(operation, () => dependencies.assistant.profile()))
-    ) {
+    const source =
+      principal.kind === "session"
+        ? await dependencies.featureSession(principal.sessionId)
+        : undefined;
+    const approvedBy = !source
+      ? undefined
+      : source.session.runtimeMode === "full-access" &&
+          (await sessionFullAccessCovers(operation, () => dependencies.assistant.profile()))
+        ? "sessionFullAccess"
+        : source.projectId === principal.projectId &&
+            (await operatorCovers(operation, source, dependencies.featureSession))
+          ? "sessionOperator"
+          : undefined;
+    if (approvedBy) {
       if (!(await authorized())) throw new Error("Conversation authority revoked.");
-      return {
-        approved: true,
-        operationHash: operation.operationHash,
-        approvedBy: "sessionFullAccess",
-      };
+      return { approved: true, operationHash: operation.operationHash, approvedBy };
     }
     const decision = (await dependencies.conversationDesktop.call(
       "management.write.authorize",

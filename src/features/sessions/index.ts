@@ -77,6 +77,7 @@ export type * as modelDeliveryProgressApi from "./public/deliveryProgress";
 export type * as modelDeliveryReviewApi from "./public/deliveryReview";
 export type * as modelDraftCacheApi from "./public/draftCache";
 export type * as modelHandoffApi from "./public/handoff";
+export type * as modelHostWorkModesApi from "./public/hostWorkModes";
 export type * as modelInFlightApi from "./public/inFlight";
 export type * as modelMessageQueueApi from "./public/messageQueue";
 export type * as modelModelDisplayNameApi from "./public/modelDisplayName";

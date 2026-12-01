@@ -26,6 +26,7 @@ export default defineConfig({
     rolldownOptions: {
       input: [
         "tests/browser/tasks/tasks.html",
+        "tests/browser/tasks/session-epics.html",
         "tests/browser/workspace/workspace-rewind.html",
         "tests/browser/chat/transcript.html",
       ],
