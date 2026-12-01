@@ -28,6 +28,15 @@ import {
   runOwnerTask,
   type ComposeWork,
 } from "./sessions/owner-task";
+import { assertNoOpenOwnerEpic, runOwnerEpic } from "./orchestration/owner-epic";
+import {
+  assertOperatorLimit,
+  beginOperatorRun,
+  endOperatorRun,
+  isOperatorMessage,
+  readOperatorMessage,
+} from "./operator/operator-access";
+import { t } from "../src/shared/i18n/core";
 import { isStoppedConversation } from "./sessions/queue-ready";
 import { executionUserIndex } from "../src/features/sessions/model/executionTurn";
 import { HostRunWriters } from "./execution/run-writers";
@@ -477,7 +486,7 @@ function parseCommandBody(input: unknown): HostCommand {
     if (
       v.type === "send" &&
       v.intent !== undefined &&
-      !["default", "plan", "build"].includes(String(v.intent))
+      !["default", "plan", "build", "orchestrate"].includes(String(v.intent))
     )
       throw new Error("Invalid turn intent");
     if (v.planBlockId !== undefined && (v.type !== "send" || v.intent !== "build"))
@@ -517,7 +526,7 @@ function parseCommandBody(input: unknown): HostCommand {
         : {}),
       ...(attachments.length ? { attachments } : {}),
       ...(v.type === "send" && v.intent
-        ? { intent: v.intent as "default" | "plan" | "build" }
+        ? { intent: v.intent as Extract<HostCommand, { type: "send" }>["intent"] }
         : {}),
       ...(v.type === "send" && v.draftBlockId !== undefined
         ? { draftBlockId: text(v.draftBlockId, "draft block ID") }
@@ -868,6 +877,11 @@ export class HostEngine {
   private dispatching = new Map<string, { runId: string | undefined; settled: Promise<void> }>();
   private readonly providerActivities = new ProviderActivityRetirements();
   private readonly deletingSessions = new Set<string>();
+  /**
+   * Whether messages may start Operator or Orchestrator. Off until the Host announces both
+   * capabilities, so neither works before every client part does.
+   */
+  workModes = false;
   private readonly activityProviders = new Map<
     ProviderActivityRetirement,
     { id: string; provider: HostProvider }
@@ -2984,7 +2998,7 @@ export class HostEngine {
               const turnIntent = plan
                 ? "build"
                 : command.type === "send"
-                  ? command.intent
+                  ? (command.intent as "default" | "plan" | "build" | "orchestrate" | undefined)
                   : undefined;
               if (
                 command.type === "send" &&
@@ -3050,6 +3064,41 @@ export class HostEngine {
                       text: command.text,
                     }
                   : undefined;
+              // Drained and hand-sent rows set the author. This is the access the run will use.
+              await assertOperatorLimit(
+                this.store,
+                command.sessionId,
+                value.session.runtimeMode,
+                this.messageAuthors.getStore(),
+              );
+              const orchestrate = turnIntent === "orchestrate";
+              if (orchestrate && !this.workModes)
+                throw new HostDomainRefusalError(
+                  "COMMAND_INVALID",
+                  "validation",
+                  false,
+                  "Invalid turn intent",
+                );
+              if (orchestrate && !owner)
+                throw new HostDomainRefusalError(
+                  "COMMAND_INVALID",
+                  "validation",
+                  false,
+                  t("Orchestrator takes only your own messages."),
+                );
+              const operator =
+                this.workModes && owner && !orchestrate
+                  ? await readOperatorMessage(this.store, value, owner.text, turnIntent)
+                  : undefined;
+              // A saved draft has no certain author.
+              if (operator && draft)
+                throw new HostDomainRefusalError(
+                  "COMMAND_INVALID",
+                  "validation",
+                  false,
+                  t("Send Operator requests from the composer, not from a saved draft."),
+                );
+              if (owner && operator) owner.text = operator.text;
               const sentText =
                 owner !== undefined
                   ? expandOwnerCommand(owner.text, turnIntent, value.session.harness)
@@ -3061,7 +3110,7 @@ export class HostEngine {
                   ? { noteCard: command.noteCard, inboxCard: command.inboxCard }
                   : {};
               // Added after skills and references, so nothing named in a card runs.
-              const context = cardContext(cards);
+              const context = [...cardContext(cards), ...(operator ? [operator.context] : [])];
               let turnText =
                 command.type === "send"
                   ? plan
@@ -3075,7 +3124,7 @@ export class HostEngine {
                   ? ""
                   : plan
                     ? (approvedPlanText ?? plan.text)
-                    : messageSkillText(command.text);
+                    : messageSkillText(operator?.text ?? command.text);
               const codexGoal =
                 command.type === "send" &&
                 value.session.harness === "codex" &&
@@ -3098,23 +3147,42 @@ export class HostEngine {
                 value = { ...value, session: { ...value.session, pendingContextReplay: context } };
               }
               const taskRequest =
-                owner && command.type === "send"
+                owner && command.type === "send" && !orchestrate
                   ? readOwnerTask(owner.text, {
                       plan: turnIntent === "plan",
                       attachments: attachments.length > 0,
                       cards: !!(command.noteCard || command.handoffCard || command.inboxCard),
                     })
                   : undefined;
-              if (owner && taskRequest !== undefined) {
-                // No turn starts. The task, its row and the receipt commit together or not at all.
+              if (owner && command.type === "send" && (orchestrate || taskRequest !== undefined)) {
+                // No turn starts. The work, its row and the receipt commit together or not at all.
                 const { session, projectId } = value;
-                const row = await runOwnerTask(this.composeWork, {
-                  session,
-                  projectId,
-                  messageId: owner.id,
-                  blockId: command.commandId,
-                  request: taskRequest,
-                });
+                const request = taskRequest ?? owner.text;
+                // Either this sees the deletion, or the deletion's later check sees the epic.
+                if (this.deletingSessions.has(command.sessionId))
+                  throw new HostDomainRefusalError(
+                    "COMMAND_BUSY",
+                    "conflict",
+                    true,
+                    "Session deletion is in progress",
+                  );
+                const row = orchestrate
+                  ? await runOwnerEpic(this.composeWork, {
+                      store: this.store,
+                      value,
+                      messageId: owner.id,
+                      blockId: command.commandId,
+                      request,
+                      attachments: attachments.length > 0,
+                      cards: !!(command.noteCard || command.handoffCard || command.inboxCard),
+                    })
+                  : await runOwnerTask(this.composeWork, {
+                      session,
+                      projectId,
+                      messageId: owner.id,
+                      blockId: command.commandId,
+                      request,
+                    });
                 const untitled =
                   !session.blocks.some((block) => !block.draft) &&
                   (!session.title ||
@@ -3130,9 +3198,7 @@ export class HostEngine {
                     updatedAt: Date.now(),
                     session: {
                       ...session,
-                      title: untitled
-                        ? titleFromPrompt(taskRequest, session.harness)
-                        : session.title,
+                      title: untitled ? titleFromPrompt(request, session.harness) : session.title,
                       blocks: [...session.blocks.filter((block) => block.id !== draft?.id), row],
                     },
                   },
@@ -3417,7 +3483,9 @@ export class HostEngine {
                       this.closing ||
                       current.runId !== saved.runId ||
                       current.status !== "running" ||
-                      current.authorityGeneration !== saved.authorityGeneration
+                      current.authorityGeneration !== saved.authorityGeneration ||
+                      // The Operator limit was checked against this access.
+                      current.session.runtimeMode !== saved.session.runtimeMode
                     )
                       throw new Error("Accepted provider turn changed before dispatch");
                     // Naming can commit after acceptance but before this callback.
@@ -3429,6 +3497,7 @@ export class HostEngine {
                     this.store.db.outsideScope(() => {
                       if (additionalDirs)
                         setSessionAdditionalDirs(command.sessionId, additionalDirs);
+                      beginOperatorRun(this.store, command.sessionId, current.runId, !!operator);
                       // Codex parses /goal only as the first token; context travels separately.
                       this.run(
                         current,
@@ -3439,7 +3508,8 @@ export class HostEngine {
                             : handoffPromptPrepared
                               ? `${earlier}${turnText}`
                               : withShellContext(shellRuns, `${earlier}${turnText}`),
-                        turnIntent,
+                        // An Orchestrator message never reaches a run.
+                        turnIntent === "orchestrate" ? undefined : turnIntent,
                         attachments,
                         resumeAtReset,
                         handoffFrom,
@@ -3628,8 +3698,8 @@ export class HostEngine {
                 // Fail now, before the message is accepted, on a file that is not there.
                 await resolveAttachments(this.store, command.attachments ?? []);
                 const author = this.messageAuthors.getStore();
-                // A `/task` never joins a turn: it waits as an ordinary row. A command that is
-                // refused stays with its sender.
+                // A `/task` or `/operator` never joins a turn: it waits as an ordinary row. A
+                // command that is refused stays with its sender.
                 if (
                   options.ownerClient &&
                   !options.agentText &&
@@ -3637,11 +3707,12 @@ export class HostEngine {
                   (!command.queued ||
                     (await this.steerQueue.rowSource(command.sessionId, command.queued.id))
                       .owner) &&
-                  readOwnerTask(command.text, {
-                    plan: false,
-                    attachments: !!command.attachments?.length,
-                    cards: false,
-                  }) !== undefined
+                  ((this.workModes && isOperatorMessage(command.text)) ||
+                    readOwnerTask(command.text, {
+                      plan: false,
+                      attachments: !!command.attachments?.length,
+                      cards: false,
+                    }) !== undefined)
                 )
                   late = true;
                 // The Host owns the message from here on: a durable queue row that steers this
@@ -3851,6 +3922,9 @@ export class HostEngine {
                       reply: structuredClone(answerReply),
                       author: structuredClone(author),
                     });
+                  // The command service sets `ownerClient` for every caller, so it proves nothing alone.
+                  if (author || !options.ownerClient || options.agentText)
+                    endOperatorRun(this.store, command.sessionId);
                   try {
                     provider.answer(command.sessionId, command.requestId, answerReply);
                   } catch {
@@ -4013,6 +4087,8 @@ export class HostEngine {
     try {
       await this.flush(command.sessionId);
       const initial = await this.store.session(command.sessionId);
+      // A new epic adds a row, so the revision check in the commit below covers a later one.
+      await assertNoOpenOwnerEpic(this.store, command.sessionId);
       await this.managedWorkspace(initial);
       if (
         initial.status === "running" ||
@@ -4077,6 +4153,8 @@ export class HostEngine {
     try {
       await this.flush(command.sessionId);
       const initial = await this.store.session(command.sessionId);
+      // A new epic adds a row, so the revision check in the commit below covers a later one.
+      await assertNoOpenOwnerEpic(this.store, command.sessionId);
       const workspace = await this.managedWorkspace(initial);
       const exactGitRewind = await this.exactGitRewindEnabled();
       if (workspace && exactGitRewind)
@@ -4461,14 +4539,17 @@ export class HostEngine {
       if (!current()) return "not_delivered";
       // A row marked earlier. It goes back to the queue, whose send runs or refuses the command.
       if (
-        ownerText &&
-        isHeldCommand(row.text, {
-          plan: row.intent === "plan",
-          attachments: !!row.attachments?.length,
-        })
+        row.intent === "orchestrate" ||
+        (ownerText &&
+          ((this.workModes && isOperatorMessage(row.text)) ||
+            isHeldCommand(row.text, {
+              plan: row.intent === "plan",
+              attachments: !!row.attachments?.length,
+            })))
       )
         return "not_delivered";
       const { session, projectId } = await this.store.session(id);
+      await assertOperatorLimit(this.store, id, session.runtimeMode, row.author);
       const attachments = await resolveAttachments(this.store, row.attachments ?? []);
       const owner = session.blocks[executionUserIndex(session.blocks)];
       await this.changeSteerBlocks(id, runId, (blocks) => [
@@ -4534,6 +4615,8 @@ export class HostEngine {
       relayProviderSession(row.author, (await this.store.session(id)).session);
       // The run was replaced or retired after the fence: nothing was written, and the block goes.
       if (!current()) return "not_delivered";
+      // Before the provider gets text the owner did not write.
+      if (!ownerText) endOperatorRun(this.store, id);
       written = true;
       await active.provider.steer!(prepared);
       // Cancellation can resolve a provider's steer without submitting it.
