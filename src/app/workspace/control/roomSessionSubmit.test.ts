@@ -61,6 +61,13 @@ it("sends to a started chat that the Host runs, also when it is closed", async (
   expect(await submitRoomSession(input, target, allowed)).toMatchObject({ alreadySubmitted: true });
 });
 
+it("passes on how to open a chat that has not started", async () => {
+  const open = vi.fn(allowed);
+  await submitRoomSession(input, target, allowed, open);
+  expect(mocks.send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ open }));
+  expect(open).not.toHaveBeenCalled();
+});
+
 it("refuses chats outside the Room's authority, also by the Host's copy", async () => {
   await submitRoomSession(input, target, allowed);
   const { allows } = mocks.send.mock.calls[0][0];

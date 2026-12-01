@@ -16,12 +16,7 @@ import type { SidebarTabId } from "../../../features/settings/model/appearance";
 export interface QuickSessionLaunchDeps {
   appendTab: (tab: WorkspaceTab, cwd: string) => void;
   submitSession: Submit;
-  onSaveDraft: (
-    id: string,
-    prompt: string,
-    attachments: Attachment[],
-    requestId: string,
-  ) => boolean;
+  onSaveDraft: (id: string, prompt: string, attachments: Attachment[]) => boolean;
   tabsRef: MutableRefObject<WorkspaceTab[]>;
   setTabs: (tabs: WorkspaceTab[]) => void;
   setActiveTabId: (id: string) => void;
@@ -107,10 +102,10 @@ export function useQuickSessionLaunch({
             setSidebarTab("sessions", cwd);
           },
           submit: submitSession,
-          saveDraft: async (id, prompt, attachments, requestId) => {
+          saveDraft: async (id, prompt, attachments) => {
             // The new conversation's pane saves its draft.
             await waitForRemoteSessionActions(id);
-            return flushSync(() => onSaveDraft(id, prompt, attachments, requestId));
+            return flushSync(() => onSaveDraft(id, prompt, attachments));
           },
         },
         placement,

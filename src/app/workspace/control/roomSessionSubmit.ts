@@ -38,11 +38,15 @@ async function roomAdmission(
 const findSession = async (id: string) =>
   sessionsRef.current.find((session) => session.id === id) ?? (await getSession(id));
 
-/** Sends a Room message to a started chat of this computer; the Host's record is the answer. */
+/**
+ * Sends a Room message to a chat of this computer; the Host's record is the answer. `open` opens
+ * the tab of a chat that has not started.
+ */
 export async function submitRoomSession(
   input: Record<string, unknown>,
   room: RoomTarget | undefined,
   authorize: () => Promise<boolean>,
+  open?: (sessionId: string) => Promise<boolean>,
 ) {
   const { requestId, sessionId, text } = input;
   if (
@@ -65,6 +69,7 @@ export async function submitRoomSession(
     session,
     requestId,
     text,
+    open,
     allows: (host) => roomMayUse(host, target.projectCwd),
     admit: async () => {
       await roomAdmission(target, authorize);

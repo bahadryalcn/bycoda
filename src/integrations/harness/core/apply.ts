@@ -739,7 +739,6 @@ type UserTurnExtra = {
   internal?: boolean;
   bycoda?: boolean;
   intent?: Block["intent"];
-  appRequestId?: string;
   /** Set only for a queue row the Host authored (a delegation notice), never for owner input. */
   author?: Block["author"];
 };
@@ -752,7 +751,6 @@ function userTurnFields(extra?: UserTurnExtra) {
     ...(extra?.internal ? { internal: true } : {}),
     ...(extra?.bycoda ? { bycoda: true } : {}),
     ...(extra?.intent ? { intent: extra.intent } : {}),
-    ...(extra?.appRequestId ? { appRequestId: extra.appRequestId } : {}),
     ...(extra?.author ? { author: extra.author } : {}),
   };
 }

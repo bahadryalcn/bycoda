@@ -1,4 +1,9 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+  admitFirstRequest,
+  refuseFirstRequest,
+  type FirstRequest,
+} from "../../../features/connections/model/firstRequest";
 import { newSession, type Session } from "../../../features/sessions/model/session";
 import { resetSessionsStore, sessionsRef } from "../../../features/sessions/model/sessionsStore";
 import { appRequestCommandId } from "../../../shared/lib/id/appRequestId";
@@ -18,6 +23,10 @@ const host = vi.hoisted(() => ({
   budgets: vi.fn(),
   gate: vi.fn(),
   getSession: vi.fn(),
+  pane: undefined as
+    | { submitRequest?: (request: FirstRequest) => Promise<void> | undefined }
+    | undefined,
+  runsHere: true,
 }));
 vi.mock("../../../features/connections/model/connections", () => ({
   remoteRequest: host.request,
@@ -43,6 +52,7 @@ vi.mock("../../../features/connections/model/localHost", () => ({
   refreshLocalHostSessions: vi.fn(async () => {}),
 }));
 vi.mock("../../../features/connections/model/sessionExecutionBinding", () => ({
+  sessionRunsHere: () => host.runsHere,
   hostSessionBinding: (session: { id: string }) => ({
     machineId: "machine",
     environmentId: "here",
@@ -54,6 +64,10 @@ vi.mock("../../../features/connections/model/sessionExecutionBinding", () => ({
 vi.mock("../../../features/connections/model/remoteOutbox", () => ({
   readDurableRemoteCommand: host.pending,
   remoteIntentAuthority: () => ({}),
+}));
+vi.mock("../../../features/connections/model/remoteSessionActions", () => ({
+  remoteSessionActions: () => host.pane,
+  waitForRemoteSessionActions: async () => !!host.pane,
 }));
 vi.mock("../../../features/connections/model/remoteSessionDirs", () => ({
   remoteSessionAdditionalDirs: () => [],
@@ -126,7 +140,10 @@ beforeEach(() => {
   host.budgets.mockReset().mockReturnValue([]);
   host.gate.mockReset().mockResolvedValue({ kind: "send" });
   host.getSession.mockReset().mockResolvedValue(null);
+  host.pane = undefined;
+  host.runsHere = true;
 });
+afterEach(() => vi.restoreAllMocks());
 
 it("sends to a started chat without a pane and answers from the Host record", async () => {
   expect(await readAppRequest(chat, "request-1")).toBeUndefined();
@@ -308,6 +325,229 @@ it("refuses a connected chat that moved, lost its computer or cannot take the co
   host.machineEnabled = false;
   await expect(send(owner)).rejects.toThrow("not connected");
   expect(host.dispatch).not.toHaveBeenCalled();
+});
+
+const start = ({ commandId, text, draft }: FirstRequest) => {
+  record({ type: draft ? "draft" : "send", commandId, sessionId: "chat", text });
+  host.created = true;
+};
+/** An unstarted chat without a pane. The waits between the checks pass at once. */
+function unstarted() {
+  host.created = false;
+  vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void) => {
+    queueMicrotask(run);
+    return 0;
+  }) as never);
+  // Like the pane: the create is admitted, saved, admitted again and then recorded.
+  const submitRequest = vi.fn(async (request: FirstRequest): Promise<void> => {
+    await admitFirstRequest(request.commandId, () => true);
+    await admitFirstRequest(request.commandId, () => true);
+    start(request);
+  });
+  const open = vi.fn(async () => {
+    host.pane = { submitRequest };
+    return true;
+  });
+  return { submitRequest, open };
+}
+
+it("starts a chat once through its pane, which it opens only when there is none", async () => {
+  const { submitRequest, open } = unstarted();
+  expect(await send({ requestId: "first-1", open })).toEqual({
+    alreadyRecorded: false,
+    draft: false,
+  });
+  expect(submitRequest.mock.calls[0][0]).toMatchObject({
+    commandId: await appRequestCommandId("chat", "first-1"),
+    text: "Check the shop",
+    draft: false,
+  });
+  expect(host.pending).toHaveBeenCalledWith("/shop", "here", null, "chat");
+  expect(await send({ requestId: "first-1", open })).toMatchObject({ alreadyRecorded: true });
+  expect(submitRequest).toHaveBeenCalledOnce();
+  expect(host.dispatch).not.toHaveBeenCalled();
+
+  host.created = false;
+  host.session.blocks = [];
+  expect(await send({ requestId: "first-draft", draft: true, open })).toEqual({
+    alreadyRecorded: false,
+    draft: true,
+  });
+  expect(open).toHaveBeenCalledOnce();
+});
+
+it("does not start a chat without its pane or its action, or on another computer", async () => {
+  const { submitRequest, open } = unstarted();
+  await expect(send({ requestId: "none-1" })).rejects.toThrow("not started");
+  await expect(send({ requestId: "none-2", ciContext: "Evidence", open })).rejects.toThrow(
+    "not started",
+  );
+  host.runsHere = false;
+  await expect(send({ requestId: "none-3", open })).rejects.toThrow("not started");
+  host.runsHere = true;
+  await expect(send({ requestId: "none-4", open: async () => false })).rejects.toThrow(
+    "could not be opened",
+  );
+  host.pane = {};
+  await expect(send({ requestId: "none-5", open })).rejects.toThrow("Nothing was sent");
+  // This pane never becomes ready.
+  host.pane = { submitRequest: () => undefined };
+  await expect(send({ requestId: "none-6", open })).rejects.toThrow("Nothing was sent");
+  expect(submitRequest).not.toHaveBeenCalled();
+  expect(host.receipts.size).toBe(0);
+});
+
+it("waits until a pane that just opened is ready", async () => {
+  const { submitRequest, open } = unstarted();
+  submitRequest.mockReturnValueOnce(undefined as never);
+  expect(await send({ requestId: "ready", open })).toMatchObject({ alreadyRecorded: false });
+  expect(submitRequest).toHaveBeenCalledTimes(2);
+});
+
+it("refuses busy, drafted and disallowed chats before it opens them", async () => {
+  const { open } = unstarted();
+  await expect(send({ requestId: "no-1", open, allows: () => false })).rejects.toThrow(
+    "unavailable",
+  );
+  resetSessionsStore([{ ...chat, busy: true }]);
+  await expect(send({ requestId: "no-2", open })).rejects.toThrow("busy");
+  resetSessionsStore([
+    { ...chat, blocks: [{ id: "draft", role: "user", text: "Later", draft: true }] },
+  ]);
+  await expect(send({ requestId: "no-3", open })).rejects.toThrow("unsent draft");
+  resetSessionsStore([chat]);
+  host.pending.mockResolvedValue({ command: { type: "create", commandId: "owner" }, revision: 1 });
+  await expect(send({ requestId: "no-4", open })).rejects.toThrow("earlier message");
+  expect(open).not.toHaveBeenCalled();
+});
+
+it("starts nothing when any single authority check fails, also the ones in the pane", async () => {
+  const { open } = unstarted();
+  const admit = vi.fn(async () => {});
+  await send({ requestId: "admit-all", open, admit });
+  // At the start, before and after opening, then in the pane before its save and its dispatch.
+  expect(admit).toHaveBeenCalledTimes(5);
+  for (let failing = 1; failing <= 5; failing += 1) {
+    host.created = false;
+    host.pane = undefined;
+    host.receipts.clear();
+    host.session.blocks = [];
+    let checks = 0;
+    const error: unknown = await send({
+      requestId: `admit-${failing}`,
+      open,
+      admit: async () => {
+        checks += 1;
+        if (checks === failing) throw new Error("authority lost");
+      },
+    }).catch((reason: unknown) => reason);
+    // After the save, another window may have sent it.
+    if (failing === 5) expect(error).toBeInstanceOf(AppRequestUnknownError);
+    else expect(String(error)).toContain("authority lost");
+    expect(host.receipts.size).toBe(0);
+  }
+});
+
+it("checks again in the pane whether the chat may take the request", async () => {
+  const { submitRequest, open } = unstarted();
+  let allowed = true;
+  submitRequest.mockImplementationOnce(async (request) => {
+    allowed = false;
+    await admitFirstRequest(request.commandId, () => true);
+    start(request);
+  });
+  await expect(send({ requestId: "moved", open, allows: () => allowed })).rejects.toThrow(
+    "unavailable",
+  );
+  expect(host.receipts.size).toBe(0);
+});
+
+it("joins the running attempt of the same request, and refuses other text under its id", async () => {
+  const { submitRequest, open } = unstarted();
+  let release = () => {};
+  const prepared = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  submitRequest.mockImplementationOnce(async (request) => {
+    await prepared;
+    await admitFirstRequest(request.commandId, () => true);
+    start(request);
+  });
+  // With these instant waits a call can stop waiting before the pane is done.
+  const first = Promise.allSettled([send({ requestId: "twice", open })]);
+  await vi.waitFor(() => expect(submitRequest).toHaveBeenCalledOnce());
+  await expect(send({ requestId: "twice", text: "Something else", open })).rejects.toThrow(
+    "different submission",
+  );
+  const second = Promise.allSettled([send({ requestId: "twice", open })]);
+  release();
+  await Promise.all([first, second]);
+  expect(await send({ requestId: "twice", open })).toMatchObject({ alreadyRecorded: true });
+  expect(submitRequest).toHaveBeenCalledOnce();
+  expect(host.session.blocks).toHaveLength(1);
+});
+
+it("reports an unknown outcome without a record in time, and never hands it over again", async () => {
+  const { submitRequest, open } = unstarted();
+  submitRequest.mockImplementationOnce(async (request) => {
+    await admitFirstRequest(request.commandId, () => true);
+  });
+  for (let attempt = 0; attempt < 2; attempt += 1)
+    await expect(send({ requestId: "lost", open })).rejects.toBeInstanceOf(AppRequestUnknownError);
+  // The create reaches the Host late.
+  start(submitRequest.mock.calls[0][0]);
+  expect(await send({ requestId: "lost", open })).toMatchObject({ alreadyRecorded: true });
+  expect(submitRequest).toHaveBeenCalledOnce();
+});
+
+it("accepts a first message whose reply was lost, and passes on a proven refusal", async () => {
+  const { submitRequest, open } = unstarted();
+  submitRequest.mockImplementationOnce(async (request) => {
+    await admitFirstRequest(request.commandId, () => true);
+    start(request);
+    throw new Error("connection closed");
+  });
+  expect(await send({ requestId: "reply", open })).toMatchObject({ alreadyRecorded: false });
+
+  host.created = false;
+  submitRequest.mockImplementationOnce(async (request) => {
+    await admitFirstRequest(request.commandId, () => true);
+    refuseFirstRequest(request.commandId, "no model");
+  });
+  await expect(send({ requestId: "refused", open })).rejects.toThrow("no model");
+});
+
+it("only waits for a create that a reload left in the outbox", async () => {
+  const { open } = unstarted();
+  const commandId = await appRequestCommandId("chat", "reload");
+  const firstTurn = { type: "send", commandId, text: "Check the shop" };
+  host.pending.mockResolvedValue({ command: { type: "create", firstTurn }, revision: 1 });
+  await expect(send({ requestId: "reload", open })).rejects.toBeInstanceOf(AppRequestUnknownError);
+  await expect(send({ requestId: "reload", text: "Something else", open })).rejects.toThrow(
+    "different submission",
+  );
+  // An outbox that cannot be read may hold it too.
+  host.pending.mockRejectedValueOnce(new Error("storage"));
+  await expect(send({ requestId: "reload", open })).rejects.toBeInstanceOf(AppRequestUnknownError);
+  start({ commandId, text: "Check the shop", draft: false, admit: async () => {} });
+  expect(await send({ requestId: "reload", open })).toMatchObject({ alreadyRecorded: true });
+  expect(open).not.toHaveBeenCalled();
+  expect(host.dispatch).not.toHaveBeenCalled();
+});
+
+it("uses the direct path with the same id when the chat starts while it opens", async () => {
+  const { submitRequest, open } = unstarted();
+  open.mockImplementationOnce(async () => {
+    host.created = true;
+    host.pane = { submitRequest };
+    return true;
+  });
+  expect(await send({ requestId: "started", open })).toMatchObject({ alreadyRecorded: false });
+  expect(submitRequest).not.toHaveBeenCalled();
+  expect(host.dispatch.mock.calls[0][0]).toMatchObject({
+    type: "send",
+    commandId: await appRequestCommandId("chat", "started"),
+  });
 });
 
 it("sends CI evidence beside the text", async () => {

@@ -89,7 +89,7 @@ function setup(reveal = false) {
       state.activeTabId = id;
     }),
     submit,
-    saveDraft: vi.fn((id: string, text: string, _attachments: Attachment[], requestId: string) => {
+    saveDraft: vi.fn((id: string, text: string, _attachments: Attachment[]) => {
       state.sessions = state.sessions.map((session) =>
         session.id === id
           ? {
@@ -101,7 +101,6 @@ function setup(reveal = false) {
                   role: "user" as const,
                   text,
                   draft: true,
-                  appRequestId: requestId,
                 },
               ],
             }
@@ -153,16 +152,13 @@ it("starts the first turn in the mode picked in the floating composer", async ()
   await acceptQuickLaunch(request, "quick-session", workspace);
   expect(workspace.submit).toHaveBeenCalledWith("quick-session", request.prompt, [], {
     intent: "orchestrate",
-    appRequestId: "quick-session",
   });
 });
 
-it("tags the submitted first turn with the delivery ID", async () => {
+it("starts the first turn in the session named by the delivery", async () => {
   const { request, workspace } = setup();
   await acceptQuickLaunch(request, "app-lead-start-1", workspace);
-  expect(workspace.submit).toHaveBeenCalledWith("app-lead-start-1", request.prompt, [], {
-    appRequestId: "app-lead-start-1",
-  });
+  expect(workspace.submit).toHaveBeenCalledWith("app-lead-start-1", request.prompt, [], {});
 });
 
 it("creates a draft-only session without submitting an agent turn", async () => {
@@ -170,12 +166,7 @@ it("creates a draft-only session without submitting an agent turn", async () => 
   request.draft = true;
   await acceptQuickLaunch(request, "quick-session", workspace);
   expect(workspace.submit).not.toHaveBeenCalled();
-  expect(workspace.saveDraft).toHaveBeenCalledWith(
-    "quick-session",
-    request.prompt,
-    [],
-    "quick-session",
-  );
+  expect(workspace.saveDraft).toHaveBeenCalledWith("quick-session", request.prompt, []);
   expect(state.sessions.find((session) => session.id === "quick-session")).toMatchObject({
     quickLaunchAccepted: true,
     blocks: [
@@ -183,7 +174,6 @@ it("creates a draft-only session without submitting an agent turn", async () => 
         role: "user",
         text: request.prompt,
         draft: true,
-        appRequestId: "quick-session",
       },
     ],
   });

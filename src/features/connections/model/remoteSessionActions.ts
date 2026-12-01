@@ -1,5 +1,6 @@
 import type { Attachment, ComposerTurnOptions, PlanBuildTarget, Session } from "../../sessions";
 import type { HostSession } from "./protocol";
+import type { SubmitFirstRequest } from "./firstRequest";
 import type { SessionContext, SessionContextRequest } from "./contextPreview";
 import type { ApprovalDecision, UserQuestionReply } from "../../../integrations/harness";
 import type {
@@ -16,6 +17,8 @@ type RemoteActions = {
     options?: ComposerTurnOptions,
   ) => boolean | void;
   saveDraft: (text: string, attachments: Attachment[]) => boolean | void;
+  /** Starts an unstarted conversation with the message or draft of a Room or an agent. */
+  submitRequest?: SubmitFirstRequest;
   removeDraft?: (draftBlockId: string) => boolean;
   selectAccount?: (provider: ProviderAccountProvider, accountId: string) => boolean;
   stop: () => void;
