@@ -98,6 +98,7 @@ import { TranscriptToolPaths } from "./TranscriptToolPaths";
 import { sessionToolFilePaths } from "../model/sessionToolPaths";
 import { ChatCitationList } from "./ChatCitationText";
 import { extractChatCitations } from "../model/chatCitation";
+import { citationPlainText } from "../model/citationTokens";
 import { TranscriptSkills } from "./SkillTokenText";
 import { RunHarness } from "./SubagentAnatomy";
 import { UserMessageMarkdown, UserTextPreview } from "./UserTextPreview";
@@ -2547,6 +2548,7 @@ function UserMessageBlock({
       ? ""
       : visibleUserPrompt(bycoda ? operatorUserPrompt(block) : block.text);
   const { text: messageText, citations } = extractChatCitations(rawText);
+  const plainText = citationPlainText(rawText);
   const attachmentFiles = block.attachments ?? [];
   const pastedTextOnly =
     !card &&
@@ -2581,7 +2583,7 @@ function UserMessageBlock({
   // Attachments sit above the bubble; the bubble itself exists only when something is written in it.
   const hasBubble = Boolean(text || card || note || citations.length || block.ciContext);
   const hasActions = Boolean(
-    text || block.attachments?.length || block.startedAt != null || onEdit || onRewind,
+    plainText || block.attachments?.length || block.startedAt != null || onEdit || onRewind,
   );
   const overflows = useClampOverflow(textRef, Boolean(text), expanded, text, compactText ? 1 : 0);
 
@@ -2598,16 +2600,20 @@ function UserMessageBlock({
           className="me-1 self-center whitespace-nowrap font-sans text-ui-caption tabular-nums text-(--transcript-ink-faint)"
         />
       ) : null}
-      {text || block.attachments?.length ? (
+      {plainText || block.attachments?.length ? (
         <CopyTurnButton
-          text={messageText}
+          text={plainText}
           attachments={block.attachments}
           label={t("Copy message")}
           showLabel={showLabels}
         />
       ) : null}
       {text && onSaveNote ? (
-        <SaveNoteButton text={text} onSave={onSaveNote} showLabel={showLabels} />
+        <SaveNoteButton
+          text={citations.length ? plainText : text}
+          onSave={onSaveNote}
+          showLabel={showLabels}
+        />
       ) : null}
       {onRewind && !block.draft && !block.internal ? (
         <Button

@@ -2,6 +2,7 @@ import { isEditTool } from "../../../integrations/harness/core/preview";
 import { compactCiRepairContext } from "../../inbox/model/ciRepair";
 import { limitSection } from "../../../shared/lib/jsonText";
 import { displayPath } from "../../../shared/lib/paths";
+import { citationPlainText } from "./citationTokens";
 import {
   HARNESSES,
   HARNESS_TITLE,
@@ -143,7 +144,7 @@ export function buildSecondOpinionPrompt(input: {
   ciContext?: string;
 }): string {
   const fromTitle = HARNESS_TITLE[input.from];
-  const request = input.userRequest.trim();
+  const request = citationPlainText(input.userRequest).trim();
   const report = input.report.trim();
   const files = input.files.map((path) => path.trim()).filter(Boolean);
 
@@ -182,7 +183,7 @@ export function buildSecondOpinionCard(input: {
   files: string[];
   kind?: "handoff";
 }): SecondOpinionMeta {
-  const request = input.userRequest.replace(/\s+/g, " ").trim();
+  const request = citationPlainText(input.userRequest).replace(/\s+/g, " ").trim();
   return {
     from: input.from,
     to: input.to,

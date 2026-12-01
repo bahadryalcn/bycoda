@@ -21,6 +21,8 @@ and shows the command before the process produces output. Remote runs stream
 output from the conversation's machine and show **Stop** and the exit code in
 the dock. Conversations outside the open project use the terminal dialog.
 If completion cannot be confirmed, the status remains unknown.
+Play is hidden in a conversation without a project on a connected computer, because
+commands cannot run there yet.
 The output feed keeps its last lines during a brief connection interruption and
 checks again in the background. If the interruption lasts, the terminal reports
 that the command status is unknown.
@@ -36,10 +38,12 @@ A result is a block named after the command, with its exit code, instead of raw
 text. The draft shows it above the text and as a chip inside it. Move the chip to
 mention the result in a sentence. Deleting its last chip, or **Remove terminal
 result**, removes the result. A queued or sent message keeps it. Click a block or
-chip to open **Terminal result**: the folder, shell, command, exit status and
-output, with **Copy command** and **Copy output**. Opening it runs nothing. The
-model receives the same details as data, not as instructions. Long output includes
-only the latest retained terminal output.
+chip to open **Terminal result**: the exit code, folder, shell, command and
+output, with **Copy command** and, when there is output, **Copy output**. A value
+bycoda does not know shows **Unknown**. Opening it runs nothing. Copying a message,
+saving it as a note and searching use the command's name. The model receives the
+same details as data, not as instructions. Long output includes only the latest
+retained terminal output.
 
 CMD/batch fences and other programming-language blocks do not show Play because
 their quoting is not yet supported safely.

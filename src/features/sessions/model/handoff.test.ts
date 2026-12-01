@@ -27,6 +27,8 @@ import {
   wrapHandoffPrompt,
 } from "./handoff";
 import { newSession, type Block, type Session } from "./session";
+import { withChatCitations } from "./chatCitation";
+import { terminalResultFixture } from "./terminalResult.fixture";
 
 function sessionWith(blocks: Block[], extra?: Partial<Session>): Session {
   return {
@@ -143,6 +145,19 @@ describe("deterministic handoff", () => {
     );
     expect(brief).toContain("## Plan\nUse two layers.");
     expect(brief).toContain("## Current tasks\n[x] Inspect\n[~] Implement");
+  });
+
+  it("names an earlier terminal result instead of its raw marker", () => {
+    const text = withChatCitations("Why does [quote1] fail?", [terminalResultFixture]);
+    const brief = buildDeterministicHandoff(
+      sessionWith([
+        { id: "u1", role: "user", text },
+        { id: "a1", role: "assistant", text: "A price is wrong." },
+        { id: "u2", role: "user", text: "Fix it" },
+      ]),
+    );
+    expect(brief).toContain("Why does pnpm test fail?");
+    expect(brief).not.toContain("bycoda-citation:");
   });
 
   it("keeps a short recent recap instead of the whole transcript", () => {

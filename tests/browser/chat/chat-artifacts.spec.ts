@@ -109,6 +109,95 @@ for (const theme of ["light", "dark"])
     });
 
 for (const theme of ["light", "dark"])
+  for (const width of [320, 800, 1280])
+    test(`terminal result states ${theme} ${width}`, async ({ page }) => {
+      const shot = (name: string) =>
+        page.screenshot({
+          path: `temp/verification/code-terminal-1114/${theme}-${width}-states-${name}.png`,
+        });
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, "clipboard", {
+          value: {
+            writeText: async (text: string) =>
+              void ((window as unknown as { copiedText: string }).copiedText = text),
+          },
+        });
+      });
+      const copied = () =>
+        page.evaluate(() => (window as unknown as { copiedText: string }).copiedText);
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto("/tests/browser/chat/transcript.html?code-terminal=states");
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        theme === "light",
+      );
+      const details = page.getByRole("dialog", { name: "Terminal result" });
+      for (const [name, command, exit, folder] of [
+        ["passed", "pnpm lint", "0", "C:/fixture/project"],
+        ["stopped", "pnpm watch", "130", "C:/fixture/project"],
+        ["unknown", "pnpm build", "Unknown", "Unknown"],
+      ]) {
+        const pill = page.getByRole("button", { name: new RegExp(command) });
+        await expect(pill.getByText(command, { exact: true })).toHaveCSS(
+          "text-decoration-line",
+          "underline",
+        );
+        await pill.click();
+        for (const [term, value] of [
+          ["Exit code", exit],
+          ["Folder", folder],
+        ])
+          await expect(
+            details.locator("dt", { hasText: term }).locator("xpath=following-sibling::dd"),
+          ).toHaveText(value);
+        await details.getByRole("button", { name: "Copy command", exact: true }).click();
+        await expect.poll(copied).toBe(command);
+        await expect(details.getByRole("button", { name: "Copy output", exact: true })).toHaveCount(
+          name === "unknown" ? 0 : 1,
+        );
+        await settled(page);
+        await shot(name);
+        await page.keyboard.press("Escape");
+        await expect(details).toBeHidden();
+      }
+
+      // The real draft editor: the chip looks clickable and opens by mouse and keyboard.
+      const chip = page.locator('[data-inline-reference="terminal"]');
+      await expect(chip).toHaveAccessibleName(/^Open pnpm test/);
+      await page.mouse.move(0, 0);
+      await settled(page);
+      await shot("draft");
+      await chip.click();
+      await expect(details).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(details).toBeHidden();
+      await chip.focus();
+      await page.keyboard.press("Enter");
+      await expect(details).toBeVisible();
+      await settled(page);
+      await shot("draft-details");
+      await page.keyboard.press("Escape");
+      await expect(details).toBeHidden();
+
+      // Sent from the composer, then copied: the command's name, never a marker.
+      await page.locator(".cm-content").focus();
+      await page.keyboard.press("Enter");
+      await expect(chip).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /pnpm test.*exit 1/ })).toBeVisible();
+      await page.getByRole("button", { name: "Copy message", exact: true }).last().focus();
+      await page.keyboard.press("Enter");
+      await expect.poll(copied).toMatch(/^Why does pnpm test.* fail\?$/);
+      await expect(page.getByText(/\[quote\d+\]|bycoda-citation:/)).toHaveCount(0);
+      await settled(page);
+      await shot("sent");
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        ),
+      ).toBeLessThanOrEqual(0);
+    });
+
+for (const theme of ["light", "dark"])
   for (const width of [800, 1280])
     test(`tool wrap selected indicator ${theme} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });

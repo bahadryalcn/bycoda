@@ -52,6 +52,60 @@ it("hides execution outside session scope and on non-shell fences", async () => 
   }
 });
 
+it.each(["~", "C:/project"])(
+  "hides Run when another computer's conversation has no address (%s)",
+  async (projectCwd) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          createElement(CodeExecutionProvider, {
+            scope: { sessionId: "s", projectCwd, native: false },
+            cwd: projectCwd,
+            children: createElement(CodeRunButton, {
+              code: "echo hi",
+              language: "bash",
+              incomplete: false,
+            }),
+          }),
+        ),
+      );
+      expect(container.querySelector("button")).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+    }
+  },
+);
+
+it("runs in the conversation's own folder when the transcript does not name it", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  mocks.start.mockResolvedValue(undefined);
+  mocks.create.mockReturnValue({ start: mocks.start });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        createElement(CodeExecutionProvider, {
+          scope: { sessionId: "s", projectCwd: "~", native: true, cwd: "/scratch/shop" },
+          cwd: "~",
+          children: createElement(CodeRunButton, {
+            code: "echo hi",
+            language: "bash",
+            incomplete: false,
+          }),
+        }),
+      ),
+    );
+    await act(async () => container.querySelector("button")!.click());
+    expect(mocks.create.mock.calls[0][0]).toMatchObject({ cwd: "/scratch/shop" });
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("blocks partial source and executes complete source once despite double click", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   mocks.start.mockResolvedValue(undefined);

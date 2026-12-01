@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { historyKey, userPromptHistory, type HistoryKeyInput } from "./composerHistory";
 import type { Attachment, Block, QueuedMessage } from "./session";
 import { CONTINUE_PROMPT, RESUME_PROMPT } from "./inFlight";
+import { withChatCitations } from "./chatCitation";
+import { terminalResultFixture } from "./terminalResult.fixture";
 
 const user = (text: string, extra: Partial<Block> = {}): Block => ({
   id: text + Math.random(),
@@ -41,6 +43,14 @@ describe("userPromptHistory", () => {
       user("   "),
     ];
     expect(userPromptHistory({ blocks })).toEqual(["real"]);
+  });
+
+  it("recalls the words without a marker for a result it does not restore", () => {
+    const blocks: Block[] = [
+      user(withChatCitations("[quote1]", [terminalResultFixture])),
+      user(withChatCitations("Fix it [quote1]", [terminalResultFixture])),
+    ];
+    expect(userPromptHistory({ blocks })).toEqual(["Fix it"]);
   });
 
   it("skips the prompts bycoda sent to resume a turn", () => {

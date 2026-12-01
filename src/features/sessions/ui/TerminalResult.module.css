@@ -27,6 +27,11 @@
 .command {
   min-inline-size: 0;
 }
+/* The command keeps the link's underline, so the chip looks clickable without hovering. */
+.pill .command {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
 .exit {
   flex-shrink: 0;
 }

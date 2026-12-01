@@ -4,9 +4,12 @@ import {
   barLift,
   previewLines,
   promptBlocks,
+  promptLabel,
   promptPreview,
 } from "./promptOutline";
 import type { Block } from "./session";
+import { withChatCitations } from "./chatCitation";
+import { terminalResultFixture } from "./terminalResult.fixture";
 
 const viewport = { top: 100, bottom: 500 };
 
@@ -130,6 +133,11 @@ describe("promptPreview", () => {
   it("returns null for an unknown prompt", () => {
     expect(promptPreview([], "missing")).toBeNull();
   });
+});
+
+it("names a terminal result by its command", () => {
+  const text = withChatCitations("Why does [quote1] fail?", [terminalResultFixture]);
+  expect(promptLabel({ id: "result", role: "user", text })).toBe("Why does pnpm test fail?");
 });
 
 it("lists the owner's messages, not answers to the agent's questions", () => {

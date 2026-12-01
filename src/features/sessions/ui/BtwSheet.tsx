@@ -38,6 +38,7 @@ import {
   type HarnessId,
 } from "../model/session";
 import { compactQuestion } from "../model/btwQuestion";
+import { citationPlainText } from "../model/citationTokens";
 import { presentBtwThreadErrorWith } from "../model/btwError";
 
 type Options = {
@@ -181,9 +182,11 @@ export function useBtwConversation({
     const pending = pendingOptimistic?.threadId === tab.id ? pendingOptimistic : null;
     return {
       ...tab,
-      question:
+      question: citationPlainText(
         tab.thread?.messages.find((message) => message.role === "user")?.text ??
-        pending?.message.text,
+          pending?.message.text ??
+          "",
+      ),
       status: tab.thread?.status ?? (pending ? "running" : undefined),
     };
   });
@@ -561,7 +564,7 @@ export function BtwSheet({
                   selected={selected}
                   {...surfaceAttributes({ radius: "row" }, "flex max-w-60 shrink-0 items-center")}
                 >
-                  <Tab value={tab.id} tooltip={tab.question} className="min-w-0">
+                  <Tab value={tab.id} tooltip={tab.question || undefined} className="min-w-0">
                     {tab.status ? <BtwStatusDot status={tab.status} /> : null}
                     <Text size="inherit" tone="inherit" truncate>
                       {label}

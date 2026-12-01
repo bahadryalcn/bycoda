@@ -184,6 +184,9 @@ export function createCodeTerminal(options: CodeTerminalOptions) {
           update({ phase: "running", shell: profile.name, profile: profile.id });
           return;
         }
+        // A folder without its computer's address would resolve to this computer's Host.
+        if (!parseRemotePath(options.projectCwd))
+          throw new Error("Commands cannot run on this conversation's computer.");
         // Capture the exact machine/project once. Poll/stop never rediscover a replacement Host.
         const { machine, projectId } = await featureHost(
           options.projectCwd,

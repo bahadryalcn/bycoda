@@ -61,6 +61,19 @@ for (const theme of ["light", "dark"]) {
   }
 }
 
+for (const theme of ["light", "dark"])
+  test(`terminal output keeps most of a narrow dock: ${theme}`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await page.goto(`/tests/browser/terminal/terminal-tools.html?dock&theme=${theme}`);
+    const dock = page.locator("[data-project-terminal-dock]");
+    await expect(dock.locator(".terminal-sidebar")).toBeVisible();
+    const body = (await dock.locator(".terminal-body").boundingBox())!;
+    await expect
+      .poll(async () => (await dock.locator(".terminal-sidebar").boundingBox())!.width)
+      .toBeLessThanOrEqual(body.width * 0.4);
+    await dock.screenshot({ path: info.outputPath(`dock-${theme}-320.png`) });
+  });
+
 test("terminal dock header fits the minimum side dock width", async ({ page }, info) => {
   await page.goto("/tests/browser/terminal/terminal-tools.html?dock");
   const dock = page.locator("[data-project-terminal-dock]");

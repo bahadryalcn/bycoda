@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Block } from "./session";
 import { findTranscriptBlocks } from "./transcriptFind";
+import { withChatCitations } from "./chatCitation";
+import { terminalResultFixture } from "./terminalResult.fixture";
 
 describe("findTranscriptBlocks", () => {
   const blocks: Block[] = [
@@ -40,6 +42,14 @@ describe("findTranscriptBlocks", () => {
       { id: "b", role: "user", text: "websocket only" },
     ];
     expect(findTranscriptBlocks(words, "reconnect websocket")).toEqual(["a"]);
+  });
+
+  it("finds a terminal result by its command, never by its raw marker", () => {
+    const text = withChatCitations("Why does [quote1] fail?", [terminalResultFixture]);
+    const sent: Block = { id: "sent", role: "user", text };
+    expect(findTranscriptBlocks([sent], "pnpm test")).toEqual(["sent"]);
+    for (const raw of ["quote1", "bycoda-citation", "exitCode"])
+      expect(findTranscriptBlocks([sent], raw)).toEqual([]);
   });
 
   it("ignores empty queries and hidden reasoning", () => {

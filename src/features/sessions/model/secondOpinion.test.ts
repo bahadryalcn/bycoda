@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Block, HarnessId } from "./session";
+import { withChatCitations } from "./chatCitation";
+import { terminalResultFixture } from "./terminalResult.fixture";
 import {
   buildSecondOpinionCard,
   buildSecondOpinionPrompt,
@@ -229,6 +231,19 @@ describe("buildSecondOpinionPrompt", () => {
     expect(prompt).toContain("(no written summary");
     expect(prompt).toContain("(none recorded on this turn)");
   });
+});
+
+it("names a terminal result by its command in the second opinion's request", () => {
+  const input = {
+    from: "codex" as const,
+    to: "claude" as const,
+    userRequest: withChatCitations("Why does [quote1] fail?", [terminalResultFixture]),
+    files: [],
+  };
+  expect(buildSecondOpinionCard(input).request).toBe("Why does pnpm test fail?");
+  const prompt = buildSecondOpinionPrompt({ ...input, report: "" });
+  expect(prompt).toContain("Why does pnpm test fail?");
+  expect(prompt).not.toContain("bycoda-citation:");
 });
 
 describe("buildSecondOpinionCard", () => {

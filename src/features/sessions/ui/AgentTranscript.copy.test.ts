@@ -3,6 +3,8 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AgentTranscript } from "./AgentTranscript";
+import { withChatCitations } from "../model/chatCitation";
+import { terminalResultFixture } from "../model/terminalResult.fixture";
 import { messageFilesFromClipboard } from "../../../platform/tauri/clipboard";
 
 vi.mock("../../../integrations/harness/core/availability", () => ({
@@ -18,6 +20,23 @@ vi.mock("../../../integrations/harness/core/registry", () => ({
 
 let container: HTMLDivElement;
 let root: Root;
+
+it("saves a message with the name of its terminal result, not its raw marker", async () => {
+  const onSaveNote = vi.fn();
+  const text = withChatCitations("Why does [quote1] fail?", [terminalResultFixture]);
+  act(() =>
+    root.render(
+      createElement(AgentTranscript, {
+        blocks: [{ id: "prompt", role: "user", text }],
+        onSaveNote,
+      }),
+    ),
+  );
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Save as note"]')!.click(),
+  );
+  expect(onSaveNote).toHaveBeenCalledWith("Why does pnpm test fail?");
+});
 
 it("shows the user's send time next to the message actions", () => {
   act(() =>

@@ -1,9 +1,11 @@
 import { foldSearchText } from "../../../shared/lib/searchFold";
+import { citationPlainText } from "./citationTokens";
 import type { Block } from "./session";
 
 export function transcriptBlockText(block: Block): string {
   const parts: string[] = [];
-  if (block.text.trim()) parts.push(block.text);
+  const text = block.role === "user" ? citationPlainText(block.text) : block.text;
+  if (text.trim()) parts.push(text);
   if (block.tool?.title) parts.push(block.tool.title);
   if (block.image?.name) parts.push(block.image.name);
   if (block.image?.alt) parts.push(block.image.alt);

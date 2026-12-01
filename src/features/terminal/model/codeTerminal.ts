@@ -1,4 +1,5 @@
 import { stripAnsi } from "../../../shared/lib/ansi";
+import { parseRemotePath } from "../../connections/public/remoteProjects";
 
 export type CodeShellKind = "powershell" | "posix" | "cmd";
 
@@ -59,9 +60,21 @@ export type CodeRunResult = {
   truncated: boolean;
 };
 
+/** The folder as its own computer names it, without this app's `remote://` address. */
+export function codeRunFolder(cwd: string): string {
+  return parseRemotePath(cwd)?.hostPath ?? cwd;
+}
+
 export function codeRunResult(
   { command, cwd }: Pick<CodeRunResult, "command" | "cwd">,
   { shell, exitCode, output, truncated }: Omit<CodeRunResult, "command" | "cwd">,
 ): CodeRunResult {
-  return { command, cwd, shell, exitCode, output: stripAnsi(output), truncated };
+  return {
+    command,
+    cwd: codeRunFolder(cwd),
+    shell,
+    exitCode,
+    output: stripAnsi(output),
+    truncated,
+  };
 }
