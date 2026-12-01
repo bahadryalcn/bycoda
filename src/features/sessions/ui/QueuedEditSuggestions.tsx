@@ -32,6 +32,7 @@ import { isSkillGroupPickerItem, skillGroupInsertion } from "../../skills/public
 import { composerMentionScopeHintOf, scopedNoteMentionLabel } from "../model/composerMentionScopes";
 import { tokenSyncUnchanged } from "../model/composerTokenSync";
 import { CREWS_MENTION_SCOPE, crewMentionOf } from "../model/crewMentions";
+import { SUBAGENTS_COMMAND, TASK_COMMAND } from "../model/delegationCommands";
 import { insertTemplateBody } from "../model/promptTemplates";
 import {
   parseServerMentionQuery,
@@ -39,6 +40,7 @@ import {
   serverMentionOf,
 } from "../model/serverMentions";
 import type { HarnessId } from "../model/session";
+import { CREW_COMMAND, EPIC_COMMAND } from "../model/workCommands";
 import { workItemMentionOf } from "../model/workItemMentionRows";
 import { ComposerSuggestions } from "./ComposerSuggestions";
 import { FileMentionPicker } from "./FileMentionPicker";
@@ -68,10 +70,15 @@ export type QueuedEditSuggestionsHandle = {
   dismiss: () => boolean;
 };
 
+/** The commands the Host runs when it sends a queued message. */
+const QUEUED_COMMANDS = new Set(
+  [SUBAGENTS_COMMAND, TASK_COMMAND, EPIC_COMMAND, CREW_COMMAND].map((command) => command.name),
+);
+
 /**
- * The composer's skill and mention menus for a queued message. Bycoda commands
- * are left out: they act on the composer or set the intent at send time, and a
- * queued message already has its intent.
+ * The composer's skill and mention menus for a queued message. Of bycoda's commands it lists only
+ * those the Host runs from the queue. The others act on the composer, set the intent at send
+ * time, or, like `/automation`, need the owner's review first.
  */
 export function QueuedEditSuggestions({
   ref,
@@ -118,7 +125,9 @@ export function QueuedEditSuggestions({
     slashTrigger: slash?.trigger,
     slashQuery: slash?.query ?? "",
   });
-  const skills = inventory.rankedSkills.filter((skill) => skill.kind !== "builtin");
+  const skills = inventory.rankedSkills.filter(
+    (skill) => skill.kind !== "builtin" || QUEUED_COMMANDS.has(skill.name),
+  );
   const mentions = useComposerMentionSources({
     executionCwd,
     // A projectless session has no files to index, as in the composer.

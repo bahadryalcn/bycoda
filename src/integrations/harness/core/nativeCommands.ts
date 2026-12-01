@@ -21,7 +21,17 @@ export type NativeCommandProvider = {
   rawSlashCommands?: boolean;
 };
 
-const RESERVED_COMMANDS = new Set(["plan", "compact", "add-to-folder"]);
+/** Names that run bycoda's own command. The provider's command is `/<provider>:<name>`. */
+const RESERVED_COMMANDS = new Set([
+  "plan",
+  "compact",
+  "add-to-folder",
+  "subagents",
+  "task",
+  "epic",
+  "crew",
+  "automation",
+]);
 
 export function nativeCommandInvocation(harness: HarnessId, name: string): string {
   return RESERVED_COMMANDS.has(name) ? `${harness}:${name}` : name;

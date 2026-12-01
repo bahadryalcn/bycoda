@@ -7,7 +7,13 @@ import { createSessionTask } from "../../tasks/public/taskCreation";
 import { presentRemoteError } from "../model/remoteFailure";
 import { keepUnsentAsDraft } from "../model/sendBudgetGate";
 
-type TaskNotice = { text: string; detail?: string; retry?: () => void };
+type TaskNotice = {
+  /** New for every notice: closing one never hides a later one with the same text. */
+  id: string;
+  text: string;
+  detail?: string;
+  retry?: () => void;
+};
 
 /** Runs `/task` and `/automation` in the app. No turn starts, so a running turn is no obstacle. */
 export function useAppCommands(input: {
@@ -19,6 +25,8 @@ export function useAppCommands(input: {
 }) {
   const { session, shellId, alive, refuse } = input;
   const [taskNotice, setTaskNotice] = useState<TaskNotice>();
+  const notify = (notice: Omit<TaskNotice, "id">) =>
+    setTaskNotice({ ...notice, id: crypto.randomUUID() });
 
   const createTask = (
     target: Session,
@@ -29,17 +37,17 @@ export function useAppCommands(input: {
     setTaskNotice(undefined);
     void createSessionTask(target, request).then(
       (task) => {
-        if (alive.current) setTaskNotice({ text: t("Task created: {p0}", { p0: task.title }) });
+        if (alive.current) notify({ text: t("Task created: {p0}", { p0: task.title }) });
       },
       (error: unknown) => {
         if (!alive.current) return keepUnsentAsDraft(shellId, { text, attachments: [] });
         const reason = presentRemoteError(error, { explicit: true });
         const failed = t("Couldn’t create the task.");
-        if (onSendRejected?.()) setTaskNotice({ text: failed, detail: reason });
+        if (onSendRejected?.()) notify({ text: failed, detail: reason });
         // Newer text owns the composer, so the notice keeps the request. The same request sent
         // again does not create a second task.
         else
-          setTaskNotice({
+          notify({
             text: failed,
             detail: `${reason}\n\n${text}`,
             retry: () => createTask(target, text, request),
